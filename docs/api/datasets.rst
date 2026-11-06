@@ -685,6 +685,7 @@ Available Datasets
     datasets/pyhealth.datasets.WESADDataset
     datasets/pyhealth.datasets.EHRShotDataset
     datasets/pyhealth.datasets.Support2Dataset
+    datasets/pyhealth.datasets.TADPOLEDataset
     datasets/pyhealth.datasets.MetabricDataset
     datasets/pyhealth.datasets.GBSGDataset
     datasets/pyhealth.datasets.RotterdamDataset

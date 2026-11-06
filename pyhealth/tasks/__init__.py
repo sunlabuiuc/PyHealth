@@ -1,4 +1,5 @@
 from .base_task import BaseTask
+from .ad_progression import ADProgressionPrediction
 from .cdc_covid_mortality import (
     CDCCOVIDMortalityPrediction as CDCCOVIDMortalityPrediction,
 )
