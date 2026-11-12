@@ -435,6 +435,7 @@ from .vasopressor_onset_mimic4 import VasopressorOnsetMIMIC4 as VasopressorOnset
 from .short_term_survival import (
     ShortTermSurvivalMIMIC3 as ShortTermSurvivalMIMIC3,
 )
+from .decompensation_mimic3 import DecompensationMIMIC3 as DecompensationMIMIC3
 
 def __getattr__(name: str):
     if name == "MPFClinicalPredictionTask":
