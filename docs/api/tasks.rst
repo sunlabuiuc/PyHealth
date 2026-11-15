@@ -367,4 +367,4 @@ Available Tasks
     Vasopressor Onset (MIMIC-IV) <tasks/pyhealth.tasks.VasopressorOnsetMIMIC4>
     Temporal Clinical Outcome Prediction (MIMIC-IV) <tasks/pyhealth.tasks.temporal_outcome_prediction_mimic4>
     Diffmv Length of Stay (eICU) <tasks/pyhealth.tasks.DiffmvLengthOfStayEICU>
-    Decompensation (MIMIC-III) <tasks/pyhealth.tasks.DecompensationMIMIC3>
+    Decompensation (MIMIC-III) <tasks/pyhealth.tasks.decompensation_mimic3>
