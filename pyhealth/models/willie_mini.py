@@ -713,6 +713,13 @@ def localization_ap50(
 # ──────────────────────────────────────────────────────────────────────────────
 
 
+# numpy types allowed in ``torch.load(weights_only=True)``: the released WILLIE
+# checkpoints store their validation metrics as numpy scalars.
+_NUMPY_SAFE_GLOBALS = [np._core.multiarray.scalar, np.dtype] + [
+    getattr(np.dtypes, name) for name in dir(np.dtypes) if name.endswith("DType")
+]
+
+
 def _dice_loss(pred: torch.Tensor, target: torch.Tensor, smooth: float = 1.0):
     p = torch.sigmoid(pred).flatten(1)
     t = target.flatten(1)
@@ -755,9 +762,7 @@ class WILLIEMini(BaseModel):
         >>> dataset = WILLIEDataset(root="/content/Willie")
         >>> samples = dataset.set_task(WILLIEClassification(split="test"))
         >>> model = WILLIEMini(samples, pretrained_backbone=False)
-        >>> ckpt = model.load_original_checkpoint(
-        ...     "willie_mini_fold0_best.pt", trusted=True
-        ... )
+        >>> ckpt = model.load_original_checkpoint("willie_mini_fold0_best.pt")
         >>> batch = next(iter(get_dataloader(samples, batch_size=4)))
         >>> out = model(**batch, return_seg=True)
         >>> boxes = model.predict_boxes(out["seg_logit"])
@@ -900,12 +905,12 @@ class WILLIEMini(BaseModel):
     ) -> dict[str, Any]:
         """Loads a checkpoint released with the original WILLIE code.
 
-        By default the file is read with ``torch.load(weights_only=True)``,
-        which only accepts tensors and plain containers. The released
-        checkpoints also store numpy scalars and their training config; if
-        they cannot be read that way, pass ``trusted=True`` to unpickle the
-        file in full. Only do that for files from a source you trust, such as
-        the authors' Hugging Face repository.
+        The file is read with ``torch.load(weights_only=True)``, which only
+        accepts tensors, plain containers and, here, numpy scalars and dtypes
+        (the released checkpoints store their metrics as numpy scalars). A
+        file that holds any other Python object is rejected unless
+        ``trusted=True``, which unpickles it in full; only do that for files
+        from a source you trust.
 
         Args:
             path: Path to a ``.pt`` file with a ``model_state_dict`` entry,
@@ -924,14 +929,17 @@ class WILLIEMini(BaseModel):
         Examples:
             >>> model = WILLIEMini(pretrained_backbone=False)  # doctest: +SKIP
             >>> ckpt = model.load_original_checkpoint(  # doctest: +SKIP
-            ...     "willie_mini_fold0_best.pt", trusted=True
+            ...     "willie_mini_fold0_best.pt"
             ... )
         """
         if trusted:
             ckpt = torch.load(path, map_location=map_location, weights_only=False)
         else:
             try:
-                ckpt = torch.load(path, map_location=map_location, weights_only=True)
+                with torch.serialization.safe_globals(_NUMPY_SAFE_GLOBALS):
+                    ckpt = torch.load(
+                        path, map_location=map_location, weights_only=True
+                    )
             except pickle.UnpicklingError as exc:
                 raise RuntimeError(
                     f"{path} contains objects other than tensors. If you trust "

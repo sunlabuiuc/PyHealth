@@ -392,6 +392,14 @@ class TestWILLIE(unittest.TestCase):
             _PickledConfig,
         )
 
+    def test_load_checkpoint_accepts_numpy_metrics(self):
+        a, b = self._model(self.cls_samples), self._model(self.cls_samples)
+        path = Path(self.tmp.name) / "numpy_ckpt.pt"
+        metrics = {"cls_acc": 84.7, "seg_dice": np.float64(79.2)}
+        torch.save({"model_state_dict": a.state_dict(), "metrics": metrics}, path)
+        ckpt = b.load_original_checkpoint(str(path))
+        self.assertAlmostEqual(float(ckpt["metrics"]["seg_dice"]), 79.2)
+
     def test_load_checkpoint_roundtrip(self):
         a, b = self._model(self.cls_samples), self._model(self.cls_samples)
         path = Path(self.tmp.name) / "ok_ckpt.pt"
