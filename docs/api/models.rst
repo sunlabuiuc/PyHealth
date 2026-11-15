@@ -51,6 +51,9 @@ routes each feature type automatically.
    * - :doc:`models/pyhealth.models.UNet`
      - Your task is pixel/voxel-level segmentation with an image and a mask
      - ``UNet2D``/``UNet3D``; pair with ``PatchDataset``, ``PatchSampler`` and Dice/IoU metrics
+   * - :doc:`models/pyhealth.models.WILLIEMini`
+     - You need wound type, wound mask and wound box from one photo
+     - Multi-task DINOv2 model; boxes come from the predicted mask; loads the released WILLIE weights
    * - :doc:`models/pyhealth.models.GNN`
      - Features include graph-structured data
      - Works with ``GraphProcessor``; see :doc:`graph` for setup
@@ -315,6 +318,7 @@ API Reference
     models/pyhealth.models.CNN
     models/pyhealth.models.camchex
     models/pyhealth.models.UNet
+    models/pyhealth.models.WILLIEMini
     models/pyhealth.models.RNN
     models/pyhealth.models.GNN
     models/pyhealth.models.Transformer

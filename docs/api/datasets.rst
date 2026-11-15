@@ -425,6 +425,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `ISIC <https://challenge2020.isic-archive.com/>`__
      - Yes
      - —
+   * - :doc:`WILLIE wound benchmark <datasets/pyhealth.datasets.WILLIEDataset>`
+     - Open; FUSeg data-use agreement
+     - `Hugging Face <https://huggingface.co/datasets/QianGroup/willie-benchmark>`__
+     - No
+     - —
    * - :doc:`Medical Transcriptions <datasets/pyhealth.datasets.MedicalTranscriptionsDataset>`
      - Open (Kaggle account)
      - `Kaggle <https://www.kaggle.com/datasets/tboyle10/medicaltranscriptions>`__
@@ -647,6 +652,7 @@ Available Datasets
     datasets/pyhealth.datasets.MSDProstateDataset
     datasets/pyhealth.datasets.MSDSpleenDataset
     datasets/pyhealth.datasets.CHAOSDataset
+    datasets/pyhealth.datasets.WILLIEDataset
     datasets/pyhealth.datasets.RSNAPneumoniaDataset
     datasets/pyhealth.datasets.PADUFES20Dataset
     datasets/pyhealth.datasets.ISIC2020Dataset

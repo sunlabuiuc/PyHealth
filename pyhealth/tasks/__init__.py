@@ -354,6 +354,10 @@ from .value_set_pair_classification import (
     ValueSetPairClassification as ValueSetPairClassification,
     build_hybrid_retrieval_index as build_hybrid_retrieval_index,
 )
+from .willie_tasks import (
+    WILLIEClassification as WILLIEClassification,
+    WILLIESegmentation as WILLIESegmentation,
+)
 from .yaib_mimic3 import (
     YAIBAKIMIMIC3 as YAIBAKIMIMIC3,
     YAIBKidneyFunctionMIMIC3 as YAIBKidneyFunctionMIMIC3,
