@@ -314,6 +314,7 @@ Available Tasks
     WESAD Stress Classification <tasks/pyhealth.tasks.wesad>
     Sleep Staging v2 <tasks/pyhealth.tasks.sleep_staging_v2>
     SHHS Multimodal Sleep Staging <tasks/pyhealth.tasks.shhs_multimodal_sleep_staging>
+    Sleep Staging (SHHS) <tasks/pyhealth.tasks.sleep_staging_shhs>
     Benchmark EHRShot <tasks/pyhealth.tasks.benchmark_ehrshot>
     EHR Text Serialization (LLM encoders) <tasks/pyhealth.tasks.ehr_text_serialization>
     EHR Foundation Model Timelines <tasks/pyhealth.tasks.ehr_foundation_model>
