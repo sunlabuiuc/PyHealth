@@ -696,6 +696,7 @@ Available Datasets
     datasets/pyhealth.datasets.CHBMITDataset
     datasets/pyhealth.datasets.HelsinkiNeonatalDataset
     datasets/pyhealth.datasets.EESM23Dataset
+    datasets/pyhealth.datasets.NHANESDataset
     datasets/pyhealth.datasets.IIICDataset
     datasets/pyhealth.datasets.ClinVarDataset
     datasets/pyhealth.datasets.COSMICDataset
