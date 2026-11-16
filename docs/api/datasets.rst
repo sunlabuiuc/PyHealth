@@ -681,6 +681,7 @@ Available Datasets
     datasets/pyhealth.datasets.PMDataDataset
     datasets/pyhealth.datasets.SHHSDataset
     datasets/pyhealth.datasets.SleepEDFDataset
+    datasets/pyhealth.datasets.NHANESDataset
     datasets/pyhealth.datasets.NSRRSleepDataset
     datasets/pyhealth.datasets.WESADDataset
     datasets/pyhealth.datasets.EHRShotDataset
