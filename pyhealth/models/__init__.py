@@ -271,3 +271,10 @@ from .llm_code_transfer import (
     load_llm_code_embeddings as load_llm_code_embeddings,
 )
 from .causal_gated_imputer import CausalGatedImputer as CausalGatedImputer
+from .taskaug import (
+    ResNet1D as ResNet1D,
+    TaskAug as TaskAug,
+    TaskAugPolicy as TaskAugPolicy,
+    hyper_step as hyper_step,
+    train_taskaug as train_taskaug,
+)
