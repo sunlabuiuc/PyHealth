@@ -85,6 +85,10 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
+graft = [
+  "lifelines>=0.30,<0.31",
+  "torchsort==0.1.10",
+]
 imaging = [
   "pydicom>=3.0",
   "nibabel>=5.0",

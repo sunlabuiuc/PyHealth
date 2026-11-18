@@ -91,6 +91,7 @@ from .generators.synthea import Synthea as Synthea
 from .generators.corgan import CorGAN as CorGAN
 from .survival_mdn import SurvivalMDN as SurvivalMDN
 from .cet import CET as CET
+from .graft import GRAFT as GRAFT
 from .trajsurv import TrajSurv as TrajSurv
 from .knowrare import KnowRare as KnowRare
 from .trace import (
