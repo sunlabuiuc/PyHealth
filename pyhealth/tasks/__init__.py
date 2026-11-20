@@ -387,6 +387,7 @@ from .yaib_eicu import (
     YAIBMortalityEICU as YAIBMortalityEICU,
     YAIBSepsisEICU as YAIBSepsisEICU,
 )
+from .clip_pretraining import StressPredictionPMData as StressPredictionPMData
 
 from .tpc_eicu import TPCLengthOfStayEICU as TPCLengthOfStayEICU
 from .tpc_day_one import TPCDayOne as TPCDayOne
