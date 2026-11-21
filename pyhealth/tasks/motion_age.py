@@ -21,8 +21,8 @@ class ActivityEpochs(NamedTuple):
     wear_mask: npt.NDArray[np.bool_]
 
 
-class NHANESMortality60Month(BaseTask):
-    """Task for predicting 60-month mortality from accelerometer data.
+class NHANES60MonthMortality(BaseTask):
+    """Task for predicting 60-month (5 year) mortality from accelerometer data.
 
     Works with :class:`~pyhealth.datasets.NHANESDataset`.
 

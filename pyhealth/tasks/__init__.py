@@ -209,7 +209,6 @@ from .next_visit_diagnosis_prediction import (
     NextVisitDiagnosisPredictionMIMIC3 as NextVisitDiagnosisPredictionMIMIC3,
     NextVisitDiagnosisPredictionMIMIC4 as NextVisitDiagnosisPredictionMIMIC4,
 )
-from .motion_age import NHANESMortality60Month as NHANESMortality60Month
 from .medical_transcriptions_classification import MedicalTranscriptionsClassification
 from .mortality_prediction import (
     MortalityPredictionEICU,
@@ -220,6 +219,7 @@ from .mortality_prediction import (
     MultimodalMortalityPredictionMIMIC3,
     MultimodalMortalityPredictionMIMIC4,
 )
+from .motion_age import NHANES60MonthMortality as NHANES60MonthMortality
 from .survival_metabric import (
     MetabricSurvivalPrediction as MetabricSurvivalPrediction,
 )
