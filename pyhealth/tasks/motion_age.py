@@ -1,4 +1,8 @@
-"""NHANES task for predicting 60-month mortality from accelerometer data."""
+"""NHANES task for predicting 60-month mortality from accelerometer data.
+
+Reference: MotionAge: A Deep Learning Framework for Biological Age Prediction
+from Wearable Activity (https://github.com/jackie-jiaqi-yin/MotionAge).
+"""
 
 from itertools import pairwise
 from math import isfinite
@@ -45,6 +49,14 @@ class NHANES60MonthMortality(BaseTask):
         window_coverage: Minimum fraction of valid epochs for a retained window.
         require_calibration: Exclude minutes from monitors not in calibration.
         features: ``"wearable"`` (F), ``"age"`` (FA), or ``"routine"`` (FRC).
+
+    Examples:
+        >>> from pyhealth.data import Event
+        >>> from pyhealth.tasks import NHANES60MonthMortality
+        >>> task = NHANES60MonthMortality()
+        >>> task.label(Event("participants", ridageyr=65, eligstat=1,
+        ...                  mortstat=1, permth_int=60))
+        1
     """
 
     task_name: str = "NHANESMortality60Month"
@@ -90,16 +102,20 @@ class NHANES60MonthMortality(BaseTask):
             input_schema["static_numeric"] = "tensor"
         if features == "routine":
             input_schema["static_categorical"] = ("tensor", {"dtype": torch.long})
-        # The dataset accepts (processor, options) tuples, but BaseTask's annotation does not.
+        # BaseDataset accepts processor options; BaseTask's annotation does not.
         self.input_schema = input_schema  # pyright: ignore[reportAttributeAccessIssue]
 
     def label(self, event: Event) -> int | None:
         """Assign a 60-month mortality label from the NHANES interview date.
 
+        Args:
+            event: Participant metadata with age and public mortality fields.
+
         Returns:
-            1 if the participant died within 60 months
-            0 if the participant survived beyond that point
-            None if the participant is ineligible or their follow-up is insufficient.
+            1 if the participant died within 60 months of the interview,
+            0 if they are known to have survived through month 60, or
+            None if they are ineligible or if there is not enough information
+            to assign a label.
         """
 
         age, months = event.ridageyr, event.permth_int
@@ -121,12 +137,19 @@ class NHANES60MonthMortality(BaseTask):
 
     @staticmethod
     def not_worn_mask(
-        counts: np.ndarray, valid: npt.NDArray[np.bool_]
+        counts: npt.NDArray[np.float64], valid: npt.NDArray[np.bool_]
     ) -> npt.NDArray[np.bool_]:
         """Flag the minutes when the accelerometer was likely not worn.
 
         Uses a Choi-style rule to identify sustained periods of little or no
         activity. Invalid minutes are not flagged and break these periods.
+
+        Args:
+            counts: Activity counts in chronological order, one entry per minute.
+            valid: Boolean mask of observed usable minutes.
+
+        Returns:
+            Boolean non-wear mask with one entry per input minute.
         """
 
         not_worn = np.zeros(counts.size, dtype=bool)
@@ -173,10 +196,24 @@ class NHANES60MonthMortality(BaseTask):
         return not_worn
 
     def __call__(self, patient: Patient) -> list[dict[str, Any]]:
+        """Build the fixed-length samples consumed by ``dataset.set_task``.
+
+        Args:
+            patient: Participant with one metadata event and a recording path.
+
+        Returns:
+            Fixed-length activity windows in which at least ``window_coverage``
+            of the five-minute epochs meet the wear threshold. Returns an empty
+            list if no window qualifies or no mortality label can be assigned.
+
+        Raises:
+            ValueError: When the number of participant metadata events does not equal 1.
+        """
         events = cast(list[Event], patient.get_events("participants", return_df=False))
         if len(events) != 1:
             raise ValueError(
-                f"NHANES participant {patient.patient_id} must have one participant event"
+                f"NHANES participant {patient.patient_id} must have one "
+                "participant event"
             )
 
         event = events[0]
@@ -226,7 +263,20 @@ class NHANES60MonthMortality(BaseTask):
     def build_epochs(
         self, df_minutes: pd.DataFrame, patient_id: str
     ) -> ActivityEpochs | None:
-        """Aggregates a minute recording on a regular five-minute grid."""
+        """Summarize minute-by-minute accelerometer readings into five-minute blocks.
+
+        Args:
+            df_minutes: Readings ordered by minute index (PAXN).
+            patient_id: Participant identifier for validation errors.
+
+        Returns:
+            Activity, clock indices, and wear mask. Returns None if there
+            are no readings or if the recording spans fewer than ``seq_len``
+            five-minute epochs.
+
+        Raises:
+            ValueError: If an observed time field is not a valid integer index.
+        """
 
         if df_minutes.empty:
             return None
@@ -274,7 +324,14 @@ class NHANES60MonthMortality(BaseTask):
         return ActivityEpochs(intensity, hour, day, wear_mask)
 
     def static_features(self, event: Event) -> dict[str, list[float] | list[int]]:
-        """Return participant features that stay the same across activity windows."""
+        """Extract the configured covariates shared across a participant's windows.
+
+        Args:
+            event: Participant metadata event. Missing numeric covariates stay NaN.
+
+        Returns:
+            The numeric and categorical inputs configured for this task.
+        """
 
         if self.features == "wearable":
             return {}
