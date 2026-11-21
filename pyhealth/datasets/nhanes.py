@@ -1,4 +1,8 @@
-"""NHANES 2003-2006 accelerometry data and public-use mortality linkage."""
+"""NHANES 2003-2006 accelerometry and public-use mortality linkage.
+
+Reference: MotionAge: A Deep Learning Framework for Biological Age Prediction
+from Wearable Activity (https://github.com/jackie-jiaqi-yin/MotionAge).
+"""
 
 import json
 from collections.abc import Generator, Iterator, Sequence
@@ -7,7 +11,7 @@ from operator import index
 from pathlib import Path
 from shutil import copyfileobj
 from tempfile import TemporaryDirectory
-from typing import SupportsIndex, TypedDict, cast
+from typing import Any, SupportsIndex, TypedDict, cast
 from zipfile import ZipFile
 
 import narwhals as nw
@@ -15,6 +19,7 @@ import pandas as pd
 
 from .base_dataset import BaseDataset
 
+PARTICIPANT_INDEX = "participants.parquet"
 CYCLES = {"2003-2004": "C", "2005-2006": "D"}
 ACTIVITY_COLUMNS = (
     "SEQN",
@@ -30,10 +35,9 @@ EXAM_COLUMNS = {
     "BMX": ("BMXBMI", "BMXWAIST"),
     "BPX": tuple(f"{kind}{i}" for kind in ("BPXSY", "BPXDI") for i in range(1, 5)),
 }
-PARTICIPANT_INDEX = "participants.parquet"
 
 
-class CycleSummary(TypedDict):
+class _CycleSummary(TypedDict):
     demographics: int
     recordings: int
     recordings_with_demographics: int
@@ -67,7 +71,7 @@ class NHANESDataset(BaseDataset):
         root: str | Path,
         dataset_name: str | None = None,
         config_path: str | Path | None = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> None:
         root = Path(root).expanduser().resolve()
         if config_path is None:
@@ -92,8 +96,13 @@ class NHANESDataset(BaseDataset):
             )
 
     def preprocess_participants(self, frame: nw.LazyFrame) -> nw.LazyFrame:
-        """Hook for the ``participants`` table that resolves paths relative to the
-        current dataset root.
+        """Resolve the recording paths when BaseDataset loads the participants table.
+
+        Args:
+            frame: Participant table with paths relative to the prepared root.
+
+        Returns:
+            The table containing absolute paths to the recordings.
         """
         root_prefix = f"{Path(self.root).as_posix()}/"
         relative_path = nw.col("activity_file")
@@ -171,7 +180,7 @@ class NHANESDataset(BaseDataset):
             (stage / "activity").mkdir(parents=True)
 
             parts: list[pd.DataFrame] = []
-            summaries: dict[str, CycleSummary] = {}
+            summaries: dict[str, _CycleSummary] = {}
             seen_demo: set[int] = set()
             seen_activity: set[int] = set()
 
@@ -209,7 +218,8 @@ class NHANESDataset(BaseDataset):
                 ).astype(dict.fromkeys(columns[1:], "Int64"))
                 if mortality["SEQN"].duplicated().any():
                     raise ValueError(f"Duplicate SEQN in {mortality_path}")
-                if mortality["PERMTH_INT"].lt(0).any():
+                follow_up = cast(pd.Series, mortality["PERMTH_INT"])
+                if follow_up.lt(0).any():
                     raise ValueError(
                         f"Negative mortality follow-up months in {mortality_path}"
                     )
@@ -252,11 +262,11 @@ class NHANESDataset(BaseDataset):
 
                             seen_activity.add(seqn)
                             records = records.sort_values("PAXN")
-                            minutes = records["PAXN"]
+                            minutes = cast(pd.Series, records["PAXN"])
 
                             if (
                                 not minutes.between(1, 10_080).all()
-                                or (minutes % 1 != 0).any()
+                                or minutes.mod(1).ne(0).any()
                                 or minutes.duplicated().any()
                             ):
                                 raise ValueError(
@@ -272,7 +282,7 @@ class NHANESDataset(BaseDataset):
                             minute_rows += len(records)
 
                 index = pd.DataFrame(
-                    recordings, columns=["SEQN", "activity_file"]
+                    recordings, columns=pd.Index(["SEQN", "activity_file"])
                 ).astype({"SEQN": "int64", "activity_file": "string"})
 
                 participants = index.merge(
@@ -286,7 +296,7 @@ class NHANESDataset(BaseDataset):
                     "recordings": len(index),
                     # Cast to int needed for json.dumps to serialize
                     "recordings_with_demographics": int(
-                        index["SEQN"].isin(demo_ids).sum()
+                        index["SEQN"].isin(demo["SEQN"]).sum()
                     ),
                     "recordings_with_mortality_record": int(
                         index["SEQN"].isin(mortality["SEQN"]).sum()
@@ -315,7 +325,7 @@ class NHANESDataset(BaseDataset):
 
     @staticmethod
     @contextmanager
-    def survey_file(folder: Path, stem: str, temp_parent: Path) -> Generator:
+    def survey_file(folder: Path, stem: str, temp_parent: Path) -> Generator[Path]:
         """Locate a survey file and extract it temporarily if it is zipped.
 
         Args:
@@ -382,13 +392,13 @@ class NHANESDataset(BaseDataset):
             raise ValueError(f"Missing columns in {path}: {sorted(missing)}")
 
         frame = frame.reindex(columns=list(columns))
-        frame = frame.apply(pd.to_numeric, errors="raise")
+        frame = cast(pd.DataFrame, frame.apply(pd.to_numeric, errors="raise"))
         if path.suffix.lower() == ".xpt":
             # Pandas can decode an IBM-format zero as a tiny nonzero float.
             frame = frame.mask(frame.abs().lt(1e-10), 0)
 
-        ids = frame["SEQN"]
-        if not ids.between(1, 999_999).all() or (ids % 1 != 0).any():
+        ids = cast(pd.Series, frame["SEQN"])
+        if not ids.between(1, 999_999).all() or ids.mod(1).ne(0).any():
             raise ValueError(
                 f"Invalid SEQN in {path}; expected positive integer participant IDs"
             )
@@ -408,7 +418,7 @@ class NHANESDataset(BaseDataset):
 
         Args:
             folder: Cycle directory containing the survey file.
-            stem: CDC filename without its extension.
+            file_stem: CDC filename without its extension.
             columns: Metadata columns to read in addition to ``SEQN``.
             temp_parent: Directory in which to extract a zipped XPORT file.
             optional: Metadata columns that may be missing from the source.
@@ -423,7 +433,7 @@ class NHANESDataset(BaseDataset):
                 else pd.read_sas(path, format="xport", encoding="utf-8")
             )
             frame = NHANESDataset.numeric_columns(
-                df_raw, path, ("SEQN", *columns), optional
+                cast(pd.DataFrame, df_raw), path, ("SEQN", *columns), optional
             )
             if frame["SEQN"].duplicated().any():
                 raise ValueError(f"Duplicate SEQN in {path}")
@@ -453,7 +463,7 @@ class NHANESDataset(BaseDataset):
         )
 
         with reader:
-            for df_raw in reader:
+            for df_raw in cast(Iterator[pd.DataFrame], reader):
                 chunk = NHANESDataset.numeric_columns(df_raw, path, ACTIVITY_COLUMNS)
                 if chunk.empty:
                     continue
