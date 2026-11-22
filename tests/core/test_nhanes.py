@@ -343,7 +343,7 @@ def test_preparation_error_cleans_staged_files(
         NHANESDataset.prepare(
             raw_nhanes,
             tmp_path / "prepared",
-            cycles=("2003-2004",),
+            cycles=["2003-2004"],
             chunk_size=1,  # Check participant ordering across chunk boundaries
         )
     assert list(tmp_path.iterdir()) == [raw_nhanes]
