@@ -234,3 +234,4 @@ from .watchsleepnet import (
     CausalTemporalBlock as CausalTemporalBlock,
 )
 from .cnn2d_lstm import CNN2DLSTM as CNN2DLSTM
+from .motion_age import MotionAgeRiskModel as MotionAgeRiskModel
