@@ -35,22 +35,22 @@ How to run
     python examples/willie_wound_classification_willie_mini.py \\
         --root /path/to/Willie --epochs 20 --device cuda
 
-Results on the synthetic data (default settings: 6 epochs, seed 0, CPU, ~40 s)
+Results on the synthetic data (default settings: 6 epochs, seed 0)
     The synthetic data only checks that every step runs; the numbers say
     nothing about wound photos, and with 40 test images one image is 2.5
     points of accuracy.
 
     Classification (test, n=40)             accuracy  macro-F1
-      2 experts, smoothing 0.1 (released)     0.775     0.774
+      2 experts, smoothing 0.1 (released)     0.800     0.760
       1 expert,  smoothing 0.1                0.800     0.733
-      4 experts, smoothing 0.1                0.750     0.709
-      2 experts, smoothing 0.0                0.875     0.870
+      4 experts, smoothing 0.1                0.750     0.727
+      2 experts, smoothing 0.0                0.800     0.733
 
     Localization (val, n=16, Dice 0.398)    mask-derived AP@0.5
       min component 20 px                     0.016
       min component 50 px                     0.031
-    Dropping small components removes spurious boxes, so the larger
-    threshold of the original code scores higher on this weak model.
+    On the real benchmark (released fold-0 checkpoint, n=202) both
+    thresholds give the same localization score, 81.29.
 
     Robustness, released configuration (test accuracy)
       clean 0.775, contrast x0.3 0.800, blur 2 px 0.825, noise 32 0.850,
