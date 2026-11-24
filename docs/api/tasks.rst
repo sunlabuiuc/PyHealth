@@ -311,3 +311,4 @@ Available Tasks
     Value Set Completion (VSAC) <tasks/pyhealth.tasks.ValueSetCompletion>
     Time-to-event survival (GBSG and SUPPORT) <tasks/pyhealth.tasks.survival_time_to_event>
     TCGA RNA-seq Survival Prediction <tasks/pyhealth.tasks.TCGASurvivalPrediction>
+    TCGA RNA-seq Cancer Type Classification <tasks/pyhealth.tasks.TCGACancerClassification>

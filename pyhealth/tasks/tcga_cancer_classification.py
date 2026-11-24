@@ -1,0 +1,88 @@
+"""Cancer-type classification task for TCGA BulkRNABert embeddings."""
+
+import json
+from typing import Any, ClassVar
+
+import numpy as np
+
+from pyhealth.data import Patient
+from pyhealth.tasks import BaseTask
+
+from .tcga_survival_prediction import TCGA_COHORTS
+
+
+class TCGACancerClassification(BaseTask):
+    """Classify a TCGA patient's cancer type from a BulkRNABert embedding.
+
+    Input:
+        - embedding: cached 256-dimensional BulkRNABert representation.
+
+    Output:
+        - cancer_type: one of the 33 TCGA cancer cohort labels.
+
+    Embeddings are generated offline using the frozen BulkRNABert encoder.
+    This task does not accept raw RNA-seq expression vectors.
+    """
+
+    task_name: str = "TCGACancerClassification"
+
+    input_schema: ClassVar[dict[str, str]] = {"embedding": "tensor"}
+
+    output_schema: ClassVar[dict[str, Any]] = {
+        "cancer_type": ("multiclass", {"labels": list(TCGA_COHORTS)})
+    }
+
+    def __call__(self, patient: Patient) -> list[dict[str, Any]]:
+        events = patient.get_events(event_type="tcga_rna_seq")
+
+        if not events:
+            return []
+
+        if len(events) > 1:
+            raise ValueError(
+                f"Expected exactly one tcga_rna_seq event for patient "
+                f"{patient.patient_id}, got {len(events)}"
+            )
+
+        event = events[0]
+
+        try:
+            raw_cohort = event["cohort"]
+            raw_embedding = event["embedding"]
+        except KeyError as err:
+            raise ValueError(
+                f"Missing field {err} for patient {patient.patient_id}"
+            ) from err
+
+        cohort = str(raw_cohort).removeprefix("TCGA-")
+
+        if cohort not in TCGA_COHORTS:
+            raise ValueError(f"Unknown TCGA cohort: {cohort!r}")
+
+        try:
+            if isinstance(raw_embedding, str):
+                embedding = np.asarray(
+                    json.loads(raw_embedding), dtype=np.float32
+                )
+            else:
+                embedding = np.asarray(raw_embedding, dtype=np.float32)
+        except (TypeError, ValueError) as err:
+            raise ValueError(
+                f"Invalid embedding for patient {patient.patient_id}: {err}"
+            ) from err
+
+        if embedding.shape != (256,):
+            raise ValueError(
+                f"Embedding must be shape (256,), got {embedding.shape}"
+            )
+
+        if not np.isfinite(embedding).all():
+            raise ValueError("Embedding contains non-finite values")
+
+        return [
+            {
+                "patient_id": patient.patient_id,
+                "embedding": embedding,
+                "cancer_type": cohort,
+            }
+        ]
