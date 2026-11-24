@@ -1,8 +1,8 @@
 """Discovery-validity metrics for model-imputed phenotypes.
 
 Authors:
-    Habib Ezimokhai (GT username: <fill in>)
-    Tawheed Makhdoomi (GT username: <fill in>)
+    Tawheed Makhdoomi - tmakhdoomi3
+    Habib Ezimokhai - hezimokhai6
 
 Paper being reproduced:
     Mukherjee et al. (2025), "Causal considerations can determine the utility
@@ -40,35 +40,26 @@ def marginal_association_pvalues(features: np.ndarray, y: np.ndarray) -> np.ndar
     Returns:
         Two-sided p-values, shape ``(n_features,)``. A feature that never
         changes gets p-value 1.0.
-
-    Examples:
-        >>> x = np.array([[0, 1], [1, 1], [2, 1], [0, 1], [2, 1]])
-        >>> y = np.array([0.0, 1.0, 2.1, 0.1, 1.9])
-        >>> p = marginal_association_pvalues(x, y)
-        >>> bool(p[0] < 0.05), float(p[1])
-        (True, 1.0)
     """
     features = np.asarray(features, dtype=float)
     y = np.asarray(y, dtype=float)
     if features.ndim != 2 or y.ndim != 1 or len(y) != features.shape[0]:
         raise ValueError("features must be (n, p) and y must be (n,)")
-    n = len(y)
-    if n < 3:
+    if len(y) < 3:
         raise ValueError("need at least 3 samples")
 
-    centered = features - features.mean(axis=0)
-    y_centered = y - y.mean()
-    scale = np.sqrt((centered**2).sum(axis=0) * (y_centered**2).sum())
-    # Correlation of every feature with y (0 where the feature is constant).
-    corr = np.divide(
-        centered.T @ y_centered,
-        scale,
-        out=np.zeros(features.shape[1]),
-        where=scale > 0,
-    )
-    corr = np.clip(corr, -0.999999, 0.999999)
-    t_stat = corr * np.sqrt((n - 2) / (1 - corr**2))
-    return 2 * stats.t.sf(np.abs(t_stat), df=n - 2)
+    # Start with p = 1.0 ("no evidence") for every feature.
+    pvalues = np.ones(features.shape[1])
+    if y.std() == 0:
+        return pvalues  # a constant outcome cannot be associated with anything
+
+    # Fit one simple regression per feature and keep its p-value.
+    for j in range(features.shape[1]):
+        column = features[:, j]
+        if column.std() == 0:
+            continue  # a feature that never changes cannot be tested
+        pvalues[j] = stats.linregress(column, y).pvalue
+    return pvalues
 
 
 def discovery_metrics(
@@ -89,13 +80,6 @@ def discovery_metrics(
         Dict with ``tpr``, ``fdr``, ``tp`` (true positives), ``fp`` (false
         positives) and ``n_discoveries``. ``fdr`` is 0.0 when nothing is
         discovered, and ``tpr`` is 0.0 when nothing is causal.
-
-    Examples:
-        >>> p = np.array([1e-9, 0.2, 1e-9, 0.9])
-        >>> truth = np.array([True, True, False, False])
-        >>> m = discovery_metrics(p, truth)
-        >>> m["tpr"], m["fdr"]
-        (0.5, 0.5)
     """
     pvalues = np.asarray(pvalues, dtype=float)
     is_causal = np.asarray(is_causal, dtype=bool)
@@ -104,11 +88,19 @@ def discovery_metrics(
     if alpha is None:
         alpha = 0.05 / len(pvalues)
 
-    found = pvalues < alpha
-    true_pos = int((found & is_causal).sum())
-    false_pos = int((found & ~is_causal).sum())
+    # Go through the features one at a time and count the outcomes.
+    true_pos = 0  # found, and really causal
+    false_pos = 0  # found, but not causal
+    n_causal = 0  # all really causal features
+    for i in range(len(pvalues)):
+        if is_causal[i]:
+            n_causal += 1
+        if pvalues[i] < alpha:  # this feature is a "discovery"
+            if is_causal[i]:
+                true_pos += 1
+            else:
+                false_pos += 1
     n_found = true_pos + false_pos
-    n_causal = int(is_causal.sum())
     return {
         "tpr": true_pos / n_causal if n_causal else 0.0,
         "fdr": false_pos / n_found if n_found else 0.0,
@@ -135,29 +127,32 @@ def correlation_decomposition(
 
     Returns:
         Dict with ``corr_total``, ``corr_genetic`` and ``corr_residual``.
-
-    Examples:
-        >>> rng = np.random.default_rng(0)
-        >>> x = rng.normal(size=(300, 3))
-        >>> y = x[:, 0] + rng.normal(size=300)
-        >>> out = correlation_decomposition(x, y, y + rng.normal(size=300))
-        >>> sorted(out)
-        ['corr_genetic', 'corr_residual', 'corr_total']
     """
+    true_y = np.asarray(true_y, dtype=float)
+    proxy_y = np.asarray(proxy_y, dtype=float)
+    # Design matrix: a column of ones (the intercept) next to the features.
     design = np.column_stack([np.ones(len(true_y)), np.asarray(features, float)])
 
-    def split(y: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
-        coef = np.linalg.lstsq(design, y, rcond=None)[0]
-        explained = design @ coef
-        return explained, y - explained
-
-    true_gen, true_rest = split(np.asarray(true_y, dtype=float))
-    proxy_gen, proxy_rest = split(np.asarray(proxy_y, dtype=float))
+    true_gen, true_rest = _explained_and_leftover(design, true_y)
+    proxy_gen, proxy_rest = _explained_and_leftover(design, proxy_y)
     return {
         "corr_total": float(np.corrcoef(true_y, proxy_y)[0, 1]),
         "corr_genetic": float(np.corrcoef(true_gen, proxy_gen)[0, 1]),
         "corr_residual": float(np.corrcoef(true_rest, proxy_rest)[0, 1]),
     }
+
+
+def _explained_and_leftover(
+    design: np.ndarray, y: np.ndarray
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Splits ``y`` into the part the design matrix explains and the rest.
+
+    Fits a least-squares line (``y`` is approximately ``design @ coef``).
+    The fitted values are the explained part; what is left over is the rest.
+    """
+    coef = np.linalg.lstsq(design, y, rcond=None)[0]
+    explained = design @ coef
+    return explained, y - explained
 
 
 def expected_discovery_bounds(

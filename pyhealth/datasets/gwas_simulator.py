@@ -1,34 +1,37 @@
 """Causal simulator for ML-assisted (proxy-phenotype) GWAS.
 
 Authors:
-    Habib Ezimokhai (GT username: <fill in>)
-    Tawheed Makhdoomi (GT username: <fill in>)
+    Tawheed Makhdoomi - tmakhdoomi3
+    Habib Ezimokhai - hezimokhai6
 
 Paper being reproduced:
     Mukherjee et al. (2025), "Causal considerations can determine the utility
     of machine learning assisted GWAS". Proceedings of the Sixth Conference on
     Health, Inference, and Learning (CHIL), PMLR volume 287, pages 179-193.
-    Link: https://proceedings.mlr.press/v287/mukherjee25a.html
+
+Paper Link: https://proceedings.mlr.press/v287/mukherjee25a.html
+
+Authors' simulation code (used as the reference for the settings below):
+    https://github.com/insitro/causal_considerations_ml_assisted_gwas
 
 Description:
-    An independent reimplementation of the paper's simulation framework,
-    written from the paper's description (not copied from the authors' code).
-    It generates genotypes, biomarkers (B) and a target phenotype (P) under
-    four causal architectures:
+    A reimplementation of the paper's simulation framework. The data-generating
+    recipe and the default settings follow the authors' public notebooks and
+    ``sim_framework.py`` as closely as possible. It generates genotypes,
+    biomarkers (B) and a target phenotype (P) under four causal
+    architectures:
 
-    ============================  ==========================================
     ``upstream``                  genotype -> B -> P
     ``upstream_direct``           genotype -> B -> P, and genotype -> P
     ``downstream``                genotype -> P -> B
     ``downstream_direct``         genotype -> P -> B, and genotype -> B
-    ============================  ==========================================
 
     Because the data is simulated, we know exactly which variants are causal
     for P. That lets us score a GWAS run on a model-imputed phenotype.
 """
 
 from dataclasses import asdict, dataclass
-from typing import Dict, Optional, Tuple
+from typing import Dict, Tuple
 
 import numpy as np
 
@@ -39,64 +42,64 @@ SCENARIOS: Tuple[str, ...] = (
     "downstream_direct",
 )
 
+# Used when a path has no variants (an empty list of variant indices).
+NO_VARIANTS = np.array([], dtype=int)
+
 
 @dataclass
 class SimConfig:
     """Settings of the generative model.
+
+    The defaults are the ones used in the authors' notebooks (25,000 people,
+    100 variants, 5 biomarkers, 50 causal variants, 25 direct-effect
+    variants, allele frequency 0.25). Everyone is "labeled" by default,
+    which matches the authors, who fit the proxy model and run the GWAS on
+    the same people. Set ``n_unlabeled`` above zero to get the more realistic
+    setting where the proxy is trained on some people and imputed for others.
 
     Attributes:
         scenario: One of ``SCENARIOS``.
         n_variants: Number of independent common variants.
         n_labeled: People whose target phenotype is measured. The proxy
             model is trained on them.
-        n_unlabeled: People with biomarkers only. The proxy GWAS runs on them.
+        n_unlabeled: People with biomarkers only (imputation targets).
         n_biomarkers: Number of biomarkers.
         n_causal: Variants on the main causal path. In upstream scenarios
             each one affects every biomarker (with its own random effect on
             each); in downstream scenarios each one affects the target.
-        n_extra: Variants on the bypass path. In ``upstream_direct`` these
-            affect the target directly. In ``downstream_direct`` every
-            biomarker gets its own random set of ``n_extra`` variants that
-            affect it directly (the union is the bypass set). Ignored in the
-            other two scenarios.
-        maf: Allele frequency shared by all variants (the authors' code uses
-            0.25). ``None`` draws a different frequency per variant from
-            0.05-0.5.
-        h2_b: Share of each biomarker's variance that is genetic (upstream).
-        h2_p: Share of the target's variance that is genetic (downstream).
-        r2_med: Share of the target's variance carried by the biomarkers
-            (upstream).
-        r2_dir: Share of the target's variance from direct genetic effects
-            (``upstream_direct``).
-        r2_pb: Share of each biomarker's variance carried by the target
-            (downstream).
-        r2_bypass: Share of each biomarker's variance from bypass genetic
-            effects (``downstream_direct``).
-        env_shared: Fraction of every noise term that is one shared
-            environmental factor. It correlates B and P without any genetic
-            link, so that part of the correlation cannot transfer to GWAS.
-
-    Examples:
-        >>> config = SimConfig(scenario="upstream_direct", n_variants=80)
-        >>> config.n_causal
-        50
+        n_direct: Variants with a direct effect. In ``upstream_direct`` they
+            affect the target directly (skipping the biomarkers). In
+            ``downstream_direct`` every biomarker gets its own random set of
+            ``n_direct`` variants that affect it directly (skipping the
+            target). Ignored in the other two scenarios.
+        maf: Allele frequency, the same for every variant.
+        effect_variance: Variance of the random effect sizes of the main
+            causal variants. Larger values make the trait more heritable.
+        direct_variance: Variance of the random effect sizes of the direct
+            variants.
+        noise_variance: Variance of the environmental noise added to the
+            first layer (the biomarkers in upstream scenarios, the target in
+            downstream ones).
+        correlation: Link strength between the layers. Each input is
+            multiplied by this number to build the next layer (the target
+            from the biomarkers, or each biomarker from the target).
+        min_env_variance: Smallest allowed variance for the noise added to
+            the second layer.
     """
 
     scenario: str = "upstream"
     n_variants: int = 100
-    n_labeled: int = 5000
-    n_unlabeled: int = 20000
+    n_labeled: int = 25000
+    n_unlabeled: int = 0
     n_biomarkers: int = 5
     n_causal: int = 50
-    n_extra: int = 25
-    maf: Optional[float] = 0.25
-    h2_b: float = 0.5
-    h2_p: float = 0.5
-    r2_med: float = 0.6
-    r2_dir: float = 0.2
-    r2_pb: float = 0.5
-    r2_bypass: float = 0.2
-    env_shared: float = 0.5
+    n_direct: int = 25
+    maf: float = 0.25
+    effect_variance: float = 0.1
+    direct_variance: float = 0.01
+    noise_variance: float = 1.0
+    correlation: float = 0.31
+    min_env_variance: float = 0.001
 
     def __post_init__(self) -> None:
         """Checks that the settings make sense."""
@@ -104,21 +107,26 @@ class SimConfig:
             raise ValueError(
                 f"scenario must be one of {SCENARIOS}, got '{self.scenario}'"
             )
-        if self.n_labeled < 2 or self.n_unlabeled < 2:
-            raise ValueError("n_labeled and n_unlabeled must both be >= 2")
+        if self.n_labeled < 2:
+            raise ValueError("n_labeled must be >= 2")
+        if self.n_unlabeled < 0:
+            raise ValueError("n_unlabeled cannot be negative")
         if self.n_biomarkers < 1:
             raise ValueError("n_biomarkers must be >= 1")
-        if self.n_causal + self.n_extra > self.n_variants:
-            raise ValueError("n_causal + n_extra cannot exceed n_variants")
-        if self.maf is not None and not 0.0 < self.maf < 1.0:
-            raise ValueError("maf must be strictly between 0 and 1, or None")
-        for name in ("h2_b", "h2_p", "env_shared"):
-            if not 0.0 <= getattr(self, name) < 1.0:
-                raise ValueError(f"{name} must be in [0, 1)")
-        if self.r2_med + self.r2_dir >= 1.0:
-            raise ValueError("r2_med + r2_dir must be below 1")
-        if self.r2_pb + self.r2_bypass >= 1.0:
-            raise ValueError("r2_pb + r2_bypass must be below 1")
+        if self.n_causal < 1:
+            raise ValueError("n_causal must be >= 1")
+        if self.n_direct < 0:
+            raise ValueError("n_direct cannot be negative")
+        if self.n_causal + self.n_direct > self.n_variants:
+            raise ValueError("n_causal + n_direct cannot exceed n_variants")
+        if not 0.0 < self.maf < 1.0:
+            raise ValueError("maf must be strictly between 0 and 1")
+        if self.effect_variance <= 0 or self.noise_variance <= 0:
+            raise ValueError("effect_variance and noise_variance must be > 0")
+        if self.direct_variance < 0 or self.min_env_variance < 0:
+            raise ValueError("variances cannot be negative")
+        if not 0.0 < self.correlation < 1.0:
+            raise ValueError("correlation must be strictly between 0 and 1")
 
     def to_dict(self) -> Dict[str, object]:
         """Returns the settings as a plain dict (for saving as JSON)."""
@@ -158,31 +166,108 @@ class SimData:
     bypass: np.ndarray
 
 
-def _zscore(x: np.ndarray) -> np.ndarray:
-    """Rescales to mean 0 and standard deviation 1 (all zeros if constant)."""
-    spread = x.std()
-    if spread == 0:
-        return np.zeros_like(x, dtype=float)
-    return (x - x.mean()) / spread
+def _standardize(values: np.ndarray) -> np.ndarray:
+    """Rescales each column to mean 0 and standard deviation 1."""
+    return (values - values.mean(axis=0)) / values.std(axis=0)
 
 
-def _genetic_value(
-    std_geno: np.ndarray, variants: np.ndarray, rng: np.random.Generator
-) -> np.ndarray:
-    """Adds up random effects of the chosen variants into one score per person.
+def _first_layer(
+    config: SimConfig,
+    genotypes: np.ndarray,
+    n_outputs: int,
+    rng: np.random.Generator,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Makes the first layer: variables driven directly by genes plus noise.
+
+    This is the biomarkers in upstream scenarios (``n_outputs`` = number of
+    biomarkers) and the target phenotype in downstream ones (``n_outputs`` =
+    1). Each main causal variant gets its own random effect on each output.
 
     Args:
-        std_geno: Standardised genotypes, shape ``(n, n_variants)``.
-        variants: Indices of the variants that have an effect.
+        config: The model settings.
+        genotypes: Allele counts, shape ``(n_people, n_variants)``.
+        n_outputs: Number of variables to make.
         rng: Random number generator.
 
     Returns:
-        Array of shape ``(n,)``. All zeros if ``variants`` is empty.
+        ``(values, causal_variants)``. ``values`` has shape
+        ``(n_people, n_outputs)``. ``causal_variants`` holds the indices of
+        the main causal variants.
     """
-    if len(variants) == 0:
-        return np.zeros(std_geno.shape[0])
-    effects = rng.standard_normal(len(variants))
-    return std_geno[:, variants] @ effects
+    n_people = genotypes.shape[0]
+
+    # Pick which variants are causal.
+    causal = rng.choice(config.n_variants, size=config.n_causal, replace=False)
+
+    # One random effect per causal variant per output (variance effect_variance).
+    effects = rng.normal(
+        0.0, np.sqrt(config.effect_variance), size=(config.n_causal, n_outputs)
+        )
+
+    genetic_part = genotypes[:, causal] @ effects
+
+    # Environmental noise
+    noise = rng.normal(
+        0.0, np.sqrt(config.noise_variance), size=(n_people, n_outputs)
+        )
+    return genetic_part + noise, causal
+
+
+def _second_layer(
+    config: SimConfig,
+    genotypes: np.ndarray,
+    inputs: np.ndarray,
+    n_direct: int,
+    exclude: np.ndarray,
+    rng: np.random.Generator,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Builds one variable from the first layer.
+
+    The output is ``inputs * correlation`` (added up over the inputs), plus
+    a direct genetic effect, plus noise. The noise variance is chosen so the
+    total variance is about 1, but never below ``min_env_variance``.
+
+    Args:
+        config: The model settings.
+        genotypes: Allele counts, shape ``(n_people, n_variants)``.
+        inputs: First-layer variables, shape ``(n_people, n_inputs)``,
+            already standardized.
+        n_direct: How many variants get a direct effect on the output.
+        exclude: Variants that cannot be chosen for the direct effect
+            (the main causal variants).
+        rng: Random number generator.
+
+    Returns:
+        ``(output, direct_variants)``. ``output`` has shape ``(n_people,)``.
+    """
+    n_people, n_inputs = inputs.shape
+
+    # Weight of each input: correlation divided by its spread (spread is 1
+    # for standardized inputs).
+    spread = inputs.std(axis=0)
+    weights = config.correlation / spread
+    from_inputs = inputs @ weights
+
+    # Noise: whatever variance is left to reach 1, but not below the minimum.
+    explained_variance = 0.0
+    for j in range(n_inputs):
+        explained_variance += (weights[j] * spread[j]) ** 2
+    noise_variance = max(1.0 - explained_variance, config.min_env_variance)
+    noise = rng.normal(0.0, np.sqrt(noise_variance), size=n_people)
+
+    # Direct genetic effect from variants that are not main causal variants.
+    if n_direct > 0:
+        allowed = np.setdiff1d(np.arange(config.n_variants), exclude)
+        direct_variants = rng.choice(allowed, size=n_direct, replace=False)
+        direct_effects = rng.normal(
+            0.0, np.sqrt(config.direct_variance), size=n_direct
+        )
+        direct_part = genotypes[:, direct_variants] @ direct_effects
+    else:
+        direct_variants = NO_VARIANTS
+        direct_part = np.zeros(n_people)
+
+    return from_inputs + direct_part + noise, direct_variants
 
 
 def simulate(config: SimConfig, seed: int = 0) -> SimData:
@@ -190,69 +275,60 @@ def simulate(config: SimConfig, seed: int = 0) -> SimData:
 
     Args:
         config: The model settings.
-        seed: Random seed. Same config and seed always give the same data.
+        seed: Random seed.
 
     Returns:
         A :class:`SimData` with genotypes, biomarkers, phenotype and the
         ground-truth causal labels.
-
-    Examples:
-        >>> data = simulate(SimConfig(n_variants=30, n_causal=6, n_extra=3,
-        ...                           n_labeled=50, n_unlabeled=100), seed=1)
-        >>> data.genotypes.shape
-        (150, 30)
     """
     rng = np.random.default_rng(seed)
-    n = config.n_labeled + config.n_unlabeled
-    m = config.n_variants
+    n_people = config.n_labeled + config.n_unlabeled
+    n_variants = config.n_variants
 
-    # Genotypes. Standardise them so every variant's effect is on one scale.
-    if config.maf is None:
-        freq = rng.uniform(0.05, 0.5, size=m)
+    # Genotypes: for each person and variant, two coin flips with probability
+    # maf of coming up "alternate allele". The count of heads is 0, 1 or 2.
+    genotypes = rng.binomial(2, config.maf, size=(n_people, n_variants))
+
+    # Direct effects only exist in the two "_direct" scenarios.
+    if config.scenario in ("upstream_direct", "downstream_direct"):
+        n_direct = config.n_direct
     else:
-        freq = np.full(m, config.maf)
-    genotypes = rng.binomial(2, freq, size=(n, m))
-    std_geno = (genotypes - 2 * freq) / np.sqrt(2 * freq * (1 - freq))
+        n_direct = 0
 
-    # Randomly pick the main causal variants; the rest can only ever be used
-    # for the bypass path.
-    order = rng.permutation(m)
-    main_variants = order[: config.n_causal]
-    other_variants = order[config.n_causal :]
+    causal_target = np.zeros(n_variants, dtype=bool)
+    causal_biomarker = np.zeros(n_variants, dtype=bool)
+    mediated = np.zeros(n_variants, dtype=bool)
+    bypass = np.zeros(n_variants, dtype=bool)
 
-    # One environmental factor shared by B and P (not genetic).
-    shared_env = rng.standard_normal(n)
-
-    def noise() -> np.ndarray:
-        own = rng.standard_normal(n)
-        return (
-            np.sqrt(config.env_shared) * shared_env
-            + np.sqrt(1 - config.env_shared) * own
+    if config.scenario in ("upstream", "upstream_direct"):
+        # Genes > biomarkers > phenotype (plus a direct path to P).
+        biomarkers_raw, causal = _first_layer(
+            config, genotypes, config.n_biomarkers, rng
         )
+        biomarkers = _standardize(biomarkers_raw)
 
-    if config.scenario.startswith("upstream"):
-        biomarkers, phenotype, extra = _simulate_upstream(
-            config, std_geno, main_variants, other_variants, noise, rng
+        phenotype, direct_variants = _second_layer(
+            config, genotypes, biomarkers, n_direct, causal, rng
         )
+        causal_target[causal] = True
+        causal_target[direct_variants] = True  # direct effect on P
+        causal_biomarker[causal] = True
+        mediated[causal] = True
     else:
-        biomarkers, phenotype, extra = _simulate_downstream(
-            config, std_geno, main_variants, other_variants, noise, rng
-        )
-
-    # Ground truth labels.
-    causal_target = np.zeros(m, dtype=bool)
-    causal_biomarker = np.zeros(m, dtype=bool)
-    mediated = np.zeros(m, dtype=bool)
-    bypass = np.zeros(m, dtype=bool)
-    causal_target[main_variants] = True
-    causal_biomarker[main_variants] = True
-    if config.scenario.startswith("upstream"):
-        mediated[main_variants] = True
-    if config.scenario == "upstream_direct":
-        causal_target[extra] = True  # direct effect on P only
-    if config.scenario == "downstream_direct":
-        causal_biomarker[extra] = True
-        bypass[extra] = True  # affects B but not P
+        # Genes > phenotype > biomarkers (plus a direct path to each B).
+        phenotype_raw, causal = _first_layer(config, genotypes, 1, rng)
+        phenotype_column = _standardize(phenotype_raw)
+        biomarkers = np.zeros((n_people, config.n_biomarkers))
+        causal_target[causal] = True
+        causal_biomarker[causal] = True
+        for j in range(config.n_biomarkers):
+            # Every biomarker draws its own random direct-effect variants.
+            biomarkers[:, j], direct_variants = _second_layer(
+                config, genotypes, phenotype_column, n_direct, causal, rng
+            )
+            causal_biomarker[direct_variants] = True
+            bypass[direct_variants] = True  # affects B but not P
+        phenotype = phenotype_column[:, 0]
 
     return SimData(
         config=config,
@@ -264,93 +340,3 @@ def simulate(config: SimConfig, seed: int = 0) -> SimData:
         mediated=mediated,
         bypass=bypass,
     )
-
-
-def _simulate_upstream(
-    config: SimConfig,
-    std_geno: np.ndarray,
-    main_variants: np.ndarray,
-    other_variants: np.ndarray,
-    noise,
-    rng: np.random.Generator,
-) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Genotype -> biomarkers -> target (plus optional direct effect on P).
-
-    Returns:
-        ``(biomarkers, phenotype, extra_variants)`` where ``extra_variants``
-        are the variants acting directly on P (empty unless
-        ``upstream_direct``).
-    """
-    n = std_geno.shape[0]
-    k = config.n_biomarkers
-
-    # Every main causal variant has its own random effect on every biomarker.
-    biomarkers = np.empty((n, k))
-    for j in range(k):
-        genetic = _genetic_value(std_geno, main_variants, rng)
-        biomarkers[:, j] = (
-            np.sqrt(config.h2_b) * _zscore(genetic)
-            + np.sqrt(1 - config.h2_b) * noise()
-        )
-
-    # The target adds up the (standardised) biomarkers with equal weight, plus
-    # noise, plus (in upstream_direct) a genetic effect that skips them.
-    if config.scenario == "upstream_direct":
-        extra = other_variants[: config.n_extra]
-        r2_dir = config.r2_dir
-    else:
-        extra = other_variants[:0]
-        r2_dir = 0.0
-    direct = _zscore(_genetic_value(std_geno, extra, rng))
-    from_biomarkers = sum(_zscore(biomarkers[:, j]) for j in range(k))
-    phenotype = (
-        np.sqrt(config.r2_med) * _zscore(from_biomarkers)
-        + np.sqrt(r2_dir) * direct
-        + np.sqrt(1 - config.r2_med - r2_dir) * noise()
-    )
-    return biomarkers, phenotype, extra
-
-
-def _simulate_downstream(
-    config: SimConfig,
-    std_geno: np.ndarray,
-    main_variants: np.ndarray,
-    other_variants: np.ndarray,
-    noise,
-    rng: np.random.Generator,
-) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Genotype -> target -> biomarkers (plus optional direct effect on B).
-
-    Returns:
-        ``(biomarkers, phenotype, extra_variants)`` where ``extra_variants``
-        are all variants acting directly on some biomarker (empty unless
-        ``downstream_direct``).
-    """
-    n = std_geno.shape[0]
-    k = config.n_biomarkers
-
-    genetic = _genetic_value(std_geno, main_variants, rng)
-    phenotype = (
-        np.sqrt(config.h2_p) * _zscore(genetic)
-        + np.sqrt(1 - config.h2_p) * noise()
-    )
-
-    # Each biomarker is driven by the target. In downstream_direct, each
-    # biomarker also gets its own random bypass variants that never touch P.
-    r2_bypass = config.r2_bypass if config.scenario == "downstream_direct" else 0.0
-    biomarkers = np.empty((n, k))
-    bypass_sets = []
-    for j in range(k):
-        if config.scenario == "downstream_direct":
-            chosen = rng.choice(other_variants, size=config.n_extra, replace=False)
-        else:
-            chosen = other_variants[:0]
-        bypass_sets.append(chosen)
-        direct = _zscore(_genetic_value(std_geno, chosen, rng))
-        biomarkers[:, j] = (
-            np.sqrt(config.r2_pb) * _zscore(phenotype)
-            + np.sqrt(r2_bypass) * direct
-            + np.sqrt(1 - config.r2_pb - r2_bypass) * noise()
-        )
-    extra = np.unique(np.concatenate(bypass_sets))
-    return biomarkers, phenotype, extra

@@ -1,8 +1,8 @@
 """Simulated cohort for ML-assisted (proxy-phenotype) GWAS.
 
 Authors:
-    Habib Ezimokhai (GT username: <fill in>)
-    Tawheed Makhdoomi (GT username: <fill in>)
+    Tawheed Makhdoomi - tmakhdoomi3
+    Habib Ezimokhai - hezimokhai6
 
 Paper being reproduced:
     Mukherjee et al. (2025), "Causal considerations can determine the utility
@@ -76,14 +76,6 @@ class GWASProxySimDataset(BaseDataset):
     Raises:
         ValueError: If ``root`` already holds a simulation made with
             different settings than ``config`` (to avoid mixing them up).
-
-    Examples:
-        >>> from pyhealth.datasets import GWASProxySimDataset
-        >>> from pyhealth.datasets.gwas_simulator import SimConfig
-        >>> config = SimConfig(scenario="downstream_direct")
-        >>> dataset = GWASProxySimDataset(root="/tmp/gwas_demo", config=config)
-        >>> dataset.stats()
-        >>> samples = dataset.set_task()  # labelled people, for training
     """
 
     def __init__(
@@ -141,7 +133,8 @@ class GWASProxySimDataset(BaseDataset):
                 )
             return saved
 
-        config = config or SimConfig()
+        if config is None:
+            config = SimConfig()
         logger.info("Simulating a '%s' cohort into %s", config.scenario, root)
         data = simulate(config, seed=seed)
 
@@ -150,21 +143,31 @@ class GWASProxySimDataset(BaseDataset):
         # Unlabelled people have no measured phenotype, so we leave it empty.
         phenotype = pd.Series(data.phenotype).astype(float)
         phenotype.iloc[n_labeled:] = np.nan
+        # Store each person's biomarkers as one text cell, e.g. "0.1;-1.2;0.5".
+        biomarker_text = []
+        for row in data.biomarkers:
+            biomarker_text.append(";".join(f"{value:.6f}" for value in row))
+        # The first n_labeled people are labeled, the rest are unlabeled.
+        cohort = ["labeled"] * n_labeled + ["unlabeled"] * (n_people - n_labeled)
+        # Give each person an id like "ind_000042".
+        individual_ids = []
+        for i in range(n_people):
+            individual_ids.append(f"ind_{i:06d}")
         table = pd.DataFrame(
             {
-                "individual_id": [f"ind_{i:06d}" for i in range(n_people)],
-                "cohort": ["labeled"] * n_labeled
-                + ["unlabeled"] * (n_people - n_labeled),
-                "biomarkers": [
-                    ";".join(f"{value:.6f}" for value in row)
-                    for row in data.biomarkers
-                ],
+                "individual_id": individual_ids,
+                "cohort": cohort,
+                "biomarkers": biomarker_text,
                 "phenotype": phenotype,
             }
         )
+        # Give each variant a name like "var_0007".
+        variant_names = []
+        for j in range(config.n_variants):
+            variant_names.append(f"var_{j:04d}")
         truth = pd.DataFrame(
             {
-                "variant": [f"var_{j:04d}" for j in range(config.n_variants)],
+                "variant": variant_names,
                 "causal_target": data.causal_target,
                 "causal_biomarker": data.causal_biomarker,
                 "mediated": data.mediated,
@@ -213,11 +216,12 @@ class GWASProxySimDataset(BaseDataset):
         table = pd.read_csv(os.path.join(self.root, EVENTS_FILE))
         genotypes = np.load(os.path.join(self.root, GENOTYPES_FILE))
         rows = (table["cohort"] == cohort).to_numpy()
-        biomarkers = np.array(
-            [
-                [float(value) for value in text.split(";")]
-                for text in table.loc[rows, "biomarkers"]
-            ]
+        # Turn each "0.1;-1.2;0.5" text cell back into a row of numbers.
+        biomarker_rows = []
+        for text in table.loc[rows, "biomarkers"]:
+            biomarker_rows.append([float(value) for value in text.split(";")])
+        biomarkers = np.array(biomarker_rows).reshape(
+            len(biomarker_rows), self.sim_config.n_biomarkers
         )
         return {
             "individual_id": table.loc[rows, "individual_id"].to_numpy(),

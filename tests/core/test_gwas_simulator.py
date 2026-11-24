@@ -11,12 +11,12 @@ from pyhealth.datasets.gwas_simulator import SCENARIOS, SimConfig, simulate
 
 
 def small_config(scenario: str = "upstream") -> SimConfig:
-    """A tiny, fast configuration used by all tests."""
+    """A tiny, fast configuration used by most tests."""
     return SimConfig(
         scenario=scenario,
         n_variants=20,
         n_causal=6,
-        n_extra=3,
+        n_direct=3,
         n_biomarkers=2,
         n_labeled=30,
         n_unlabeled=50,
@@ -24,10 +24,14 @@ def small_config(scenario: str = "upstream") -> SimConfig:
 
 
 class TestSimConfig(unittest.TestCase):
-    def test_defaults_are_valid(self):
+    def test_defaults_match_the_authors_notebooks(self):
         config = SimConfig()
-        self.assertEqual(config.scenario, "upstream")
+        self.assertEqual(config.n_variants, 100)
+        self.assertEqual(config.n_biomarkers, 5)
+        self.assertEqual(config.n_causal, 50)
+        self.assertEqual(config.n_direct, 25)
         self.assertEqual(config.maf, 0.25)
+        self.assertEqual(config.n_labeled + config.n_unlabeled, 25000)
 
     def test_unknown_scenario_raises(self):
         with self.assertRaises(ValueError):
@@ -35,25 +39,27 @@ class TestSimConfig(unittest.TestCase):
 
     def test_too_many_causal_variants_raises(self):
         with self.assertRaises(ValueError):
-            SimConfig(n_variants=10, n_causal=8, n_extra=5)
-
-    def test_variance_shares_must_stay_below_one(self):
-        with self.assertRaises(ValueError):
-            SimConfig(r2_med=0.7, r2_dir=0.4)
-        with self.assertRaises(ValueError):
-            SimConfig(r2_pb=0.6, r2_bypass=0.5)
-
-    def test_bad_heritability_raises(self):
-        with self.assertRaises(ValueError):
-            SimConfig(h2_b=1.0)
+            SimConfig(n_variants=10, n_causal=8, n_direct=5)
 
     def test_bad_maf_raises(self):
         with self.assertRaises(ValueError):
             SimConfig(maf=0.0)
 
+    def test_bad_correlation_raises(self):
+        with self.assertRaises(ValueError):
+            SimConfig(correlation=1.0)
+
+    def test_bad_variance_raises(self):
+        with self.assertRaises(ValueError):
+            SimConfig(effect_variance=0.0)
+
     def test_too_few_people_raises(self):
         with self.assertRaises(ValueError):
             SimConfig(n_labeled=1)
+
+    def test_negative_unlabeled_raises(self):
+        with self.assertRaises(ValueError):
+            SimConfig(n_unlabeled=-1)
 
     def test_to_dict_round_trip(self):
         config = small_config("downstream")
@@ -67,6 +73,13 @@ class TestSimulate(unittest.TestCase):
         self.assertEqual(data.biomarkers.shape, (80, 2))
         self.assertEqual(data.phenotype.shape, (80,))
         self.assertEqual(data.causal_target.shape, (20,))
+
+    def test_everyone_labeled_option(self):
+        config = SimConfig(
+            n_variants=10, n_causal=3, n_direct=2, n_biomarkers=2, n_labeled=40
+        )
+        data = simulate(config, seed=0)
+        self.assertEqual(data.genotypes.shape, (40, 10))
 
     def test_genotypes_are_allele_counts(self):
         data = simulate(small_config(), seed=0)
@@ -88,19 +101,6 @@ class TestSimulate(unittest.TestCase):
             data = simulate(small_config(scenario), seed=3)
             self.assertTrue(np.isfinite(data.biomarkers).all(), scenario)
             self.assertTrue(np.isfinite(data.phenotype).all(), scenario)
-
-    def test_random_allele_frequency_option(self):
-        config = SimConfig(
-            n_variants=10,
-            n_causal=3,
-            n_extra=2,
-            n_biomarkers=2,
-            n_labeled=20,
-            n_unlabeled=20,
-            maf=None,
-        )
-        data = simulate(config, seed=0)
-        self.assertEqual(data.genotypes.shape, (40, 10))
 
 
 class TestGroundTruth(unittest.TestCase):
@@ -137,31 +137,50 @@ class TestGroundTruth(unittest.TestCase):
 
 
 class TestSignal(unittest.TestCase):
-    """Sanity check that a causal variant really shows up in the data."""
+    """Sanity checks that the causal structure really shows up in the data."""
+
+    @staticmethod
+    def strength(data, variant: int, values: np.ndarray) -> float:
+        """Absolute correlation between one variant and some values."""
+        return abs(np.corrcoef(data.genotypes[:, variant], values)[0, 1])
 
     def test_upstream_biomarker_tracks_causal_genotypes(self):
         config = SimConfig(
             scenario="upstream",
             n_variants=10,
             n_causal=3,
-            n_extra=2,
+            n_direct=2,
             n_biomarkers=2,
             n_labeled=500,
             n_unlabeled=500,
-            h2_b=0.8,
+            effect_variance=1.0,
         )
         data = simulate(config, seed=0)
-
-        def strength(variant: int) -> float:
-            return abs(
-                np.corrcoef(data.genotypes[:, variant], data.biomarkers[:, 0])[0, 1]
-            )
-
         causal = np.flatnonzero(data.causal_biomarker)
         other = np.flatnonzero(~data.causal_biomarker)
-        self.assertGreater(
-            max(strength(j) for j in causal), max(strength(j) for j in other)
+        causal_best = max(
+            self.strength(data, j, data.biomarkers[:, 0]) for j in causal
         )
+        other_best = max(
+            self.strength(data, j, data.biomarkers[:, 0]) for j in other
+        )
+        self.assertGreater(causal_best, other_best)
+
+    def test_downstream_biomarkers_follow_the_phenotype(self):
+        # In downstream scenarios the biomarkers are built from the phenotype,
+        # so each biomarker should correlate with it.
+        config = SimConfig(
+            scenario="downstream",
+            n_variants=10,
+            n_causal=3,
+            n_biomarkers=2,
+            n_direct=0,
+            n_labeled=1000,
+            correlation=0.5,
+        )
+        data = simulate(config, seed=0)
+        corr = np.corrcoef(data.phenotype, data.biomarkers[:, 0])[0, 1]
+        self.assertGreater(corr, 0.3)
 
 
 if __name__ == "__main__":

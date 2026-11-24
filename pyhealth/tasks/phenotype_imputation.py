@@ -1,8 +1,8 @@
 """Phenotype imputation task for ML-assisted GWAS.
 
 Authors:
-    Habib Ezimokhai (GT username: <fill in>)
-    Tawheed Makhdoomi (GT username: <fill in>)
+    Tawheed Makhdoomi - tmakhdoomi3
+    Habib Ezimokhai - hezimokhai6
 
 Paper being reproduced:
     Mukherjee et al. (2025), "Causal considerations can determine the utility
@@ -43,13 +43,6 @@ class PhenotypeImputation(BaseTask):
         placeholder label 0.0 only because PyHealth samples need a label. The
         value is meaningless: use the model's prediction for them, never the
         label. The patient id of each sample identifies the person.
-
-    Examples:
-        >>> from pyhealth.datasets import GWASProxySimDataset
-        >>> from pyhealth.tasks import PhenotypeImputation
-        >>> dataset = GWASProxySimDataset(root="/tmp/gwas_demo")
-        >>> train = dataset.set_task(PhenotypeImputation(cohort="labeled"))
-        >>> to_impute = dataset.set_task(PhenotypeImputation(cohort="unlabeled"))
     """
 
     task_name: str = "PhenotypeImputation"
