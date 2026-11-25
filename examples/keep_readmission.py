@@ -12,18 +12,52 @@ from pyhealth.models.embedding import init_embedding_with_pretrained
 from sklearn.metrics import roc_auc_score, average_precision_score
 import random
 import numpy as np
-
+import argparse
 
 
 def main():
 
+    parser = argparse.ArgumentParser(
+        description="Evaluate KEEP embeddings on MIMIC-IV readmission prediction"
+    )
 
-    seed = 42
+    parser.add_argument(
+        "--embedding",
+        choices=["random", "glove", "initialized_glove", "keep"],
+        required=True,
+        help="Embedding initialization method",
+    )
+
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=42,
+        help="Random seed",
+    )
+
+    parser.add_argument(
+        "--evaluate-only",
+        action="store_true",
+        help="Load the saved checkpoint and evaluate the held-out test set",
+    )
+
+    parser.add_argument(
+        "--experiment", choices=["legacy", "reproduction"],
+        default="reproduction", help="Select embedding and checkpoint directory",
+    )
+
+    args = parser.parse_args()
+
+    embedding_method = args.embedding
+    
+    seed = args.seed
+
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
     torch.cuda.manual_seed_all(seed)
 
+    
     mimic_root = (
         Path(__file__).resolve().parents[2]
         / "physionet.org"
@@ -64,33 +98,47 @@ def main():
 
     print(f"Training patients: {len(train_patient_ids):,}")
 
-    with open("outputs/keep/train_patient_ids.txt", "w") as f:
-        for patient_id in sorted(train_patient_ids):
-            f.write(f"{patient_id}\n")
+    root = Path(__file__).resolve().parents[1] / "outputs" / "keep"
+    output_dir = root / "reproduction" if args.experiment == "reproduction" else root
+    output_dir.mkdir(parents=True, exist_ok=True)
 
-    # print(f"Train: {len(train):,}")
-    # print(f"Validation: {len(val):,}")
-    # print(f"Test: {len(test):,}")
-    # print("Input features:", list(samples.input_processors.keys()))
+    if not args.evaluate_only:
+        with (output_dir / "train_patient_ids.txt").open("w") as f:
+            for patient_id in sorted(train_patient_ids):
+                f.write(f"{patient_id}\n")
 
-    # for name, processor in samples.input_processors.items():
-        # if hasattr(processor, "code_vocab"):
-            # print(name, list(processor.code_vocab.items())[:10])
+    suffix = "2" if args.experiment == "legacy" else ""
+    embedding_files = {
+        method: f"{method}_vectors{suffix}.txt"
+        for method in ("glove", "initialized_glove", "keep")
+    }
 
-    # vector_path = Path(__file__).resolve().parents[1] / "outputs/keep/keep_vectors2.txt"
     vector_path = (
-        Path(__file__).resolve().parents[1]
-        / "outputs/keep/initialized_glove_vectors2.txt"
+        output_dir / embedding_files[embedding_method]
+        if embedding_method != "random"
+        else None
     )
 
-    with open(vector_path, encoding="utf-8") as f:
-        keep_codes = {line.split()[0] for line in f}
+    checkpoint_path = output_dir / (
+        f"best_transformer_{embedding_method}_seed{seed}.pt"
+    )
 
-    diagnosis_codes = set(samples.input_processors["conditions"].code_vocab)
-    matched = diagnosis_codes & keep_codes
 
-    # print(f"KEEP vectors matched: {len(matched):,}")
-    # print(f"Diagnosis vocabulary: {len(diagnosis_codes):,}")
+    # with open(vector_path, encoding="utf-8") as f:
+    #     keep_codes = {line.split()[0] for line in f}
+
+    # diagnosis_codes = set(samples.input_processors["conditions"].code_vocab)
+    # matched = diagnosis_codes & keep_codes
+
+
+    if not args.evaluate_only and vector_path is not None and not vector_path.is_file():
+        raise FileNotFoundError(f"Vectors not found: {vector_path}")
+
+    if args.evaluate_only and not checkpoint_path.is_file():
+        raise FileNotFoundError(
+            f"Checkpoint not found: {checkpoint_path}. "
+            "Check the filename of your existing checkpoint."
+        )
 
     model = Transformer(
         dataset=samples,
@@ -99,78 +147,92 @@ def main():
         num_layers=1,
     )
 
-    loaded = init_embedding_with_pretrained(
-        embedding=model.embedding_model.embedding_layers["conditions"],
-        code_vocab=samples.input_processors["conditions"].code_vocab,
-        pretrained_path=str(vector_path),
-        embedding_dim=100,
-    )
-
-    print(f"KEEP vectors loaded: {loaded:,}")
-
-    train_loader = get_dataloader(train, batch_size=128, shuffle=True)
-    val_loader = get_dataloader(val, batch_size=128, shuffle=False)
 
     model = model.to("cuda")
-    optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
-    best_val_loss = float("inf")
-    patience = 2
-    epochs_without_improvement = 0
-    for epoch in range(1, 6):
-        model.train()
-        total_loss = 0.0
 
-        for batch in train_loader:
-            optimizer.zero_grad()
-            loss = model(**batch)["loss"]
-            loss.backward()
-            optimizer.step()
-            total_loss += loss.item()
+    if not args.evaluate_only:
+        train_loader = get_dataloader(train, batch_size=128, shuffle=True)
+        val_loader = get_dataloader(val, batch_size=128, shuffle=False)
 
-        model.eval()
-        val_loss = 0.0
 
-        with torch.no_grad():
-            for batch in val_loader:
-                val_loss += model(**batch)["loss"].item()
 
-        print(
-            f"Epoch {epoch}: "
-            f"train={total_loss / len(train_loader):.4f}, "
-            f"val={val_loss / len(val_loader):.4f}",
-            flush=True,
-        )
-        avg_val_loss = val_loss / len(val_loader)
-
-        if avg_val_loss < best_val_loss:
-            best_val_loss = avg_val_loss
-            epochs_without_improvement = 0
-            torch.save(
-                model.state_dict(),
-                "outputs/keep/best_transformer_initialized_glove_seed42.pt",
+        if vector_path is not None:
+            loaded = init_embedding_with_pretrained(
+                embedding=model.embedding_model.embedding_layers["conditions"],
+                code_vocab=samples.input_processors["conditions"].code_vocab,
+                pretrained_path=str(vector_path),
+                embedding_dim=100,
             )
-            print("  Saved best model")
-        else:
-            epochs_without_improvement += 1
+            print(f"Pretrained vectors loaded: {loaded}")
 
-        if epochs_without_improvement >= patience:
-            print("Early stopping")
-            break    
+        optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
+        best_val_loss = float("inf")
+        patience = 2
+        epochs_without_improvement = 0
+        for epoch in range(1, 6):
+            model.train()
+            total_loss = 0.0
+
+            for batch in train_loader:
+                optimizer.zero_grad()
+                loss = model(**batch)["loss"]
+                loss.backward()
+                optimizer.step()
+                total_loss += loss.item()
+
+            model.eval()
+            val_loss = 0.0
+
+            with torch.no_grad():
+                for batch in val_loader:
+                    val_loss += model(**batch)["loss"].item()
+
+            print(
+                f"Epoch {epoch}: "
+                f"train={total_loss / len(train_loader):.4f}, "
+                f"val={val_loss / len(val_loader):.4f}",
+                flush=True,
+            )
+            avg_val_loss = val_loss / len(val_loader)
+
+            if avg_val_loss < best_val_loss:
+                best_val_loss = avg_val_loss
+                epochs_without_improvement = 0
+                torch.save(
+                    model.state_dict(),
+                    checkpoint_path,
+                )
+                print("  Saved best model")
+            else:
+                epochs_without_improvement += 1
+
+            if epochs_without_improvement >= patience:
+                print("Early stopping")
+                break    
     model.load_state_dict(
-    torch.load("outputs/keep/best_transformer_initialized_glove_seed42.pt", weights_only=True)
+        torch.load(checkpoint_path, weights_only=True, map_location="cuda")
     )
     model.eval()
 
+    if args.evaluate_only:
+        evaluation_loader = get_dataloader(test, batch_size=128, shuffle=False)
+        split_name = "Test"
+    else:
+        evaluation_loader = val_loader
+        split_name = "Validation"
+
+    print(f"Checkpoint: {checkpoint_path}")
+    print(f"Embedding: {embedding_method}, seed: {seed}")
     y_true, y_prob = [], []
 
     with torch.no_grad():
-        for batch in val_loader:
+        for batch in evaluation_loader:
             output = model(**batch)
             y_true.extend(output["y_true"].cpu().numpy().ravel())
             y_prob.extend(output["y_prob"].cpu().numpy().ravel())
 
-    print("Validation AUROC:", round(roc_auc_score(y_true, y_prob), 4))
-    print("Validation AUPRC:", round(average_precision_score(y_true, y_prob), 4))
+    print(f"{split_name} AUROC:", round(roc_auc_score(y_true, y_prob), 4))
+    print(f"{split_name} AUPRC:", round(average_precision_score(y_true, y_prob), 4))
 if __name__ == "__main__":
     main()
 

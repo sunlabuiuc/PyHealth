@@ -25,6 +25,8 @@ class KEEPConfig:
     lambda_reg: float = 1e-5
     regularization: Literal["cosine", "l2", "none"] = "cosine"
     seed: int = 42
+    regularization_scope: Literal["full", "batch"] = "full"
+    random_init: Literal["normal", "uniform"] = "normal"
 
 
 class KEEP(nn.Module):
@@ -52,8 +54,12 @@ class KEEP(nn.Module):
         self.context = nn.Embedding(vocab_size, d)
         self.target_bias = nn.Embedding(vocab_size, 1)
         self.context_bias = nn.Embedding(vocab_size, 1)
-        nn.init.normal_(self.target.weight, std=0.01)
-        nn.init.normal_(self.context.weight, std=0.01)
+        if self.config.random_init == "uniform":
+            nn.init.uniform_(self.target.weight, -0.5, 0.5)
+            nn.init.uniform_(self.context.weight, -0.5, 0.5)
+        else:
+            nn.init.normal_(self.target.weight, std=0.01)
+            nn.init.normal_(self.context.weight, std=0.01)
         nn.init.zeros_(self.target_bias.weight)
         nn.init.zeros_(self.context_bias.weight)
         if initial_embeddings is None:
@@ -91,11 +97,19 @@ class KEEP(nn.Module):
             return glove
         if self.config.lambda_reg == 0:
             return glove
-        vectors = self.embeddings()
+        if self.config.regularization_scope == "batch":
+            indices = torch.cat((rows, cols))
+            vectors = (self.target(indices) + self.context(indices)) / 2
+            reference = self.initial[indices]
+        elif self.config.regularization_scope == "full":
+            vectors = self.embeddings()
+            reference = self.initial
+        else:
+            raise ValueError("Unknown regularization scope")
         if self.config.regularization == "cosine":
-            penalty = (1 - nn.functional.cosine_similarity(vectors, self.initial, dim=-1)).sum()
+            penalty = (1 - nn.functional.cosine_similarity(vectors, reference, dim=-1)).sum()
         elif self.config.regularization == "l2":
-            penalty = (vectors - self.initial).square().sum()
+            penalty = (vectors - reference).square().sum()
         else:
             raise ValueError(f"Unknown regularization: {self.config.regularization}")
         return glove + self.config.lambda_reg * penalty
