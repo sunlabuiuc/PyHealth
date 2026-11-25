@@ -17,14 +17,21 @@ _CSV_PARTICIPANT_WITH_EXAMS: Final[int] = 1
 _MALE: Final[int] = 1
 _FEMALE: Final[int] = 2
 _INCOME_REFUSED: Final[int] = 77
+_MORTALITY_ELIGIBLE: Final[int] = 1
 _DECEASED: Final[int] = 1
 _ALIVE_AT_FOLLOW_UP: Final[int] = 0
 _FIRST_FOLLOW_UP_MONTHS: Final[int] = 60
+_MORTALITY_ONLY_FOLLOW_UP_MONTHS: Final[int] = 61
 
-_PARTICIPANT_DEMOGRAPHICS: Final[dict[str, int]] = {
+_DEMOGRAPHICS_WITH_EXAMS: Final[dict[str, int]] = {
     "RIDAGEYR": 32,
     "RIAGENDR": _MALE,
     "INDHHINC": _INCOME_REFUSED,
+}
+_DEMOGRAPHICS_ONLY: Final[dict[str, int]] = {
+    "RIDAGEYR": 21,
+    "RIAGENDR": _FEMALE,
+    "INDHHINC": 12,
 }
 _BODY_MEASUREMENTS: Final[dict[str, float]] = {
     "BMXBMI": 27.8,
@@ -48,16 +55,21 @@ def _mortality_row(seqn: int, *, status: int, months: int) -> str:
     row: list[str] = [" "] * 48
     # The NHANES file layout uses 1-based column numbers
     row[0:6] = f"{seqn:06d}"  # Columns 1-6: SEQN
-    row[14] = "1"  # Column 15: ELIGSTAT (eligible)
+    row[14] = str(_MORTALITY_ELIGIBLE)  # Column 15: ELIGSTAT
     row[15] = str(status)  # Column 16: MORTSTAT
     row[42:45] = f"{months:3d}"  # Columns 43-45: PERMTH_INT
     return "".join(row) + "\n"
 
 
 def _write_nhanes_metadata(
-    raw: Path, *, with_exams: int, without_exams: int, without_recording: int
+    raw: Path,
+    *,
+    with_exams: int,
+    demographics_only: int,
+    mortality_only: int,
+    without_recording: int,
 ) -> None:
-    """Write metadata for 2 recorded participants and 1 without a recording."""
+    """Write complete metadata, partial linkage, and metadata without activity."""
 
     cycle_dir: Path = raw / "2003-2004"
     mortality_dir: Path = raw / "mortality"
@@ -67,17 +79,16 @@ def _write_nhanes_metadata(
 
     (mortality_dir / "NHANES_2003_2004_MORT_2019_PUBLIC.dat").write_text(
         _mortality_row(with_exams, status=_DECEASED, months=_FIRST_FOLLOW_UP_MONTHS)
-        + _mortality_row(without_exams, status=_DECEASED, months=61)
+        + _mortality_row(
+            mortality_only,
+            status=_ALIVE_AT_FOLLOW_UP,
+            months=_MORTALITY_ONLY_FOLLOW_UP_MONTHS,
+        )
         + _mortality_row(without_recording, status=_ALIVE_AT_FOLLOW_UP, months=60)
     )
     demographics: list[dict[str, int]] = [
-        {"SEQN": with_exams, **_PARTICIPANT_DEMOGRAPHICS},
-        {
-            "SEQN": without_exams,
-            "RIDAGEYR": 21,
-            "RIAGENDR": _FEMALE,
-            "INDHHINC": 12,
-        },
+        {"SEQN": with_exams, **_DEMOGRAPHICS_WITH_EXAMS},
+        {"SEQN": demographics_only, **_DEMOGRAPHICS_ONLY},
         {
             "SEQN": without_recording,
             "RIDAGEYR": 53,
@@ -100,8 +111,9 @@ def raw_nhanes(tmp_path: Path) -> Path:
     _write_nhanes_metadata(
         raw,
         with_exams=_CSV_PARTICIPANT_WITH_EXAMS,
-        without_exams=2,
-        without_recording=3,
+        demographics_only=2,
+        mortality_only=3,
+        without_recording=4,
     )
     return raw
 
@@ -121,13 +133,14 @@ def test_loads_xport_and_preserves_source_values(
     recording_ids: list[int] = [
         int(seqn) for seqn in source_minutes["SEQN"].drop_duplicates()
     ]
-    with_exams, without_exams, without_metadata = recording_ids
+    with_exams, demographics_only, mortality_only, without_metadata = recording_ids
 
     raw: Path = tmp_path / "raw"
     _write_nhanes_metadata(
         raw,
         with_exams=with_exams,
-        without_exams=without_exams,
+        demographics_only=demographics_only,
+        mortality_only=mortality_only,
         without_recording=max(recording_ids) + 1,
     )
 
@@ -152,12 +165,12 @@ def test_loads_xport_and_preserves_source_values(
     row = participants.loc[with_exams]
     assert isinstance(row, pd.Series)
     assert (row.eligstat, row.mortstat, row.permth_int) == (
-        1,
+        _MORTALITY_ELIGIBLE,
         _DECEASED,
         _FIRST_FOLLOW_UP_MONTHS,
     )
 
-    for fields in (_PARTICIPANT_DEMOGRAPHICS, _BODY_MEASUREMENTS, _BLOOD_PRESSURE):
+    for fields in (_DEMOGRAPHICS_WITH_EXAMS, _BODY_MEASUREMENTS, _BLOOD_PRESSURE):
         for column, expected in fields.items():
             actual: object = row.at[column.lower()]
             if expected is None:
@@ -165,15 +178,34 @@ def test_loads_xport_and_preserves_source_values(
             else:
                 assert actual == expected, column
 
+    expected_demographics = {
+        column.lower(): value for column, value in _DEMOGRAPHICS_ONLY.items()
+    }
+    demographic_columns = list(expected_demographics)
+    mortality_columns = ["eligstat", "mortstat", "permth_int"]
+
+    demographic_row = participants.loc[demographics_only]
+    assert isinstance(demographic_row, pd.Series)
+    assert demographic_row[demographic_columns].to_dict() == expected_demographics
+    assert demographic_row[mortality_columns].isna().all()
+
+    mortality_row = participants.loc[mortality_only]
+    assert isinstance(mortality_row, pd.Series)
+    assert mortality_row[demographic_columns].isna().all()
+    assert mortality_row[mortality_columns].tolist() == [
+        _MORTALITY_ELIGIBLE,
+        _ALIVE_AT_FOLLOW_UP,
+        _MORTALITY_ONLY_FOLLOW_UP_MONTHS,
+    ]
+
     missing_metadata = participants.loc[
-        without_metadata, ["ridageyr", "eligstat", "permth_int"]
+        without_metadata, demographic_columns + mortality_columns
     ]
     assert isinstance(missing_metadata, pd.Series)
     assert missing_metadata.isna().all()
 
-    columns: list[str] = ["PAXN", "PAXINTEN", "PAXSTAT"]
     for participant_id in recording_ids:
-        source = source_minutes.loc[source_minutes["SEQN"] == participant_id, columns]
+        source = source_minutes.loc[source_minutes["SEQN"] == participant_id]
         assert isinstance(source, pd.DataFrame)
 
         activity_file = participants.at[participant_id, "activity_file"]
@@ -183,17 +215,24 @@ def test_loads_xport_and_preserves_source_values(
         minute_records: pd.DataFrame = pd.read_parquet(output / activity_file)
         assert minute_records["PAXN"].dtype == "int32"
 
-        expected_minutes: list[list[int]] = source.to_numpy(dtype=int).tolist()
-        assert minute_records[columns].to_numpy().tolist() == expected_minutes
+        # Pandas can decode an XPORT zero as a tiny nonzero float.
+        pd.testing.assert_frame_equal(
+            minute_records.reset_index(drop=True),
+            source.reset_index(drop=True),
+            check_dtype=False,
+            check_exact=False,
+            rtol=0,
+            atol=1e-12,
+        )
 
     summary: object = json.loads((output / "preparation_summary.json").read_text())
     assert summary == {
-        "participants": 3,
+        "participants": 4,
         "include_exams": True,
         "cycles": {
             "2003-2004": {
                 "demographics": 3,
-                "recordings": 3,
+                "recordings": 4,
                 "recordings_with_demographics": 2,
                 "recordings_with_mortality_record": 2,
                 "minute_rows": len(source_minutes),

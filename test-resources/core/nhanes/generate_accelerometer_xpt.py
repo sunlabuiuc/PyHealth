@@ -105,14 +105,14 @@ class _NumericXportV5:
 
 if __name__ == "__main__":
     columns = {
-        "SEQN": (101, 101, 101, 202, 303),
-        "PAXN": (1, 2, 4, 1, 1),
-        "PAXDAY": (1, 1, 1, 2, 3),
-        "PAXHOUR": (0, 0, 0, 8, 12),
-        "PAXMINUT": (0, 1, 3, 0, 0),
-        "PAXINTEN": (12, 0, 0, 45, 90),
-        "PAXSTAT": (1, 1, 2, 1, 1),
-        "PAXCAL": (1, 1, 1, 1, 1),
+        "SEQN": (101, 101, 101, 202, 303, 404),
+        "PAXN": (1, 2, 4, 1, 1, 1),
+        "PAXDAY": (7, 7, 1, 2, 3, 4),
+        "PAXHOUR": (23, 23, 0, 8, 12, 15),
+        "PAXMINUT": (58, 59, 1, 20, 35, 0),
+        "PAXINTEN": (12, 0, 0, 45, 90, 60),
+        "PAXSTAT": (1, 1, 2, 1, 1, 1),
+        "PAXCAL": (1, 2, 1, 1, 2, 1),
     }
     Path(__file__).with_name("accelerometer_data.xpt").write_bytes(
         _NumericXportV5.encode(columns)
