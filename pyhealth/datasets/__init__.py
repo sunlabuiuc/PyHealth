@@ -81,7 +81,7 @@ from .chapman_shaoxing import ChapmanShaoxingDataset as ChapmanShaoxingDataset
 from .physionet2012 import PhysioNet2012Dataset as PhysioNet2012Dataset
 from .pmdata import PMDataDataset as PMDataDataset
 from .dreamt import DREAMTDataset
-from .lifesnaps import LifeSnapsDataset
+from .lifesnaps import LifeSnapsDataset as LifeSnapsDataset
 from .ehrshot import EHRShotDataset
 from .eicu import eICUDataset
 from .isruc import ISRUCDataset

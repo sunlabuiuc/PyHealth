@@ -148,7 +148,7 @@ from .ecg_branch_resnet import (
     ResNetBranch as ResNetBranch,
 )
 from .td_cnn_lstm import TDCNNLSTM as TDCNNLSTM
-from .wearable_stress import WearableStressModel
+from .wearable_stress import WearableStressModel as WearableStressModel
 from .generators.halo import HALO
 from .generators.gpt2 import GPT2
 from .generators.promptehr import PromptEHR
