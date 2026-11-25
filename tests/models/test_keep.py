@@ -46,3 +46,25 @@ def test_reject_nonpositive_counts():
     model = KEEP(2, KEEPConfig(embedding_dim=3))
     with pytest.raises(ValueError):
         fit_keep(model, np.array([0]), np.array([1]), np.array([0.]))
+
+def test_batch_scope_and_uniform_init():
+    init = torch.randn(4, 3)
+    cfg = KEEPConfig(embedding_dim=3, regularization="cosine", lambda_reg=1.0,
+                     regularization_scope="batch", random_init="uniform")
+    m = KEEP(4, cfg, init)
+    loss = m(torch.tensor([0, 1]), torch.tensor([1, 2]), torch.tensor([3., 4.]))
+    assert torch.isfinite(loss)
+    loss.backward()
+    assert m.target.weight.grad is not None
+
+def test_batch_scope_only_penalizes_batch_codes():
+    init = torch.randn(4, 3)
+    cfg = KEEPConfig(embedding_dim=3, regularization="l2", lambda_reg=1.0,
+                     regularization_scope="batch")
+    m = KEEP(4, cfg, init)
+    r, c, x = torch.tensor([0]), torch.tensor([1]), torch.tensor([2.])
+    base = m(r, c, x).item()
+    with torch.no_grad():
+        m.target.weight[3] += 5      # code 3 is not in the batch
+        m.context.weight[3] += 5
+    assert abs(m(r, c, x).item() - base) < 1e-6
