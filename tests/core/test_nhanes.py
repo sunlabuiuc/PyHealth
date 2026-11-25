@@ -353,12 +353,12 @@ def _activity_row(
                 _activity_row(participant_id=100, minute_number=1, activity_count=1),
             ],
             "Invalid or duplicate PAXN",
-            id="duplicate_minute",
+            id="duplicate minute",
         ),
         pytest.param(
             [_activity_row(participant_id=100), _activity_row(participant_id=100.5)],
             "Invalid SEQN",
-            id="fractional_participant_id",
+            id="fractional participant id",
         ),
         pytest.param(
             [
@@ -367,7 +367,7 @@ def _activity_row(
                 _activity_row(participant_id=101),
             ],
             "ordered by SEQN",
-            id="out_of_order_participants",
+            id="out of order participants",
         ),
     ],
 )
