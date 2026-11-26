@@ -1,4 +1,9 @@
-"""Synthetic archive tests for WESAD wrist EDA stress classification."""
+"""Synthetic archive tests for WESAD wrist EDA stress classification.
+
+Author: Tamaya Sara
+Paper: Contrastive Learning of Electrodermal Activity Representations for
+Stress Detection. https://proceedings.mlr.press/v209/matton23a.html
+"""
 
 import gc
 import pickle
@@ -87,22 +92,24 @@ class TestWESADStressClassification(unittest.TestCase):
             (2, 6, 8),
             (3, 4, 12),
         ):
-            with self.subTest(window_seconds=window_seconds):
-                with dataset.set_task(
+            with (
+                self.subTest(window_seconds=window_seconds),
+                dataset.set_task(
                     WESADStressClassification(window_seconds=window_seconds),
                     num_workers=1,
-                ) as samples:
-                    try:
-                        self.assertEqual(len(samples), expected_count)
-                        self.assertEqual(
-                            tuple(samples[0]["signal"].shape), (1, expected_samples)
-                        )
-                        label_processor = samples.output_processors["label"]
-                        self.assertEqual(
-                            set(label_processor.label_vocab), {"baseline", "stress"}
-                        )
-                    finally:
-                        samples.reset()
+                ) as samples,
+            ):
+                try:
+                    self.assertEqual(len(samples), expected_count)
+                    self.assertEqual(
+                        tuple(samples[0]["signal"].shape), (1, expected_samples)
+                    )
+                    label_processor = samples.output_processors["label"]
+                    self.assertEqual(
+                        set(label_processor.label_vocab), {"baseline", "stress"}
+                    )
+                finally:
+                    samples.reset()
 
     def test_discards_mixed_other_and_incomplete_windows(self):
         eda = np.arange(24, dtype=np.float32)

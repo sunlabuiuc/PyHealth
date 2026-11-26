@@ -9,7 +9,7 @@ wrist electrodermal activity (EDA) windows from
 :class:`~pyhealth.datasets.WESADDataset`. The adapter indexes one ``eda``
 event per participant without extracting the archive. The task reads the
 recording pickle using the event's ``archive_path`` and ``member_path`` and
-uses ``signal["wrist"]["EDA"]`` and ``label`` from the recording.
+uses ``signal["wrist"]["EDA"]`` and ``label`` from the recording. Use only a trusted WESAD archive.
 
 Parameters and windowing
 ------------------------

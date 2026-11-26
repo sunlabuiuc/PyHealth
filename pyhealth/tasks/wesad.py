@@ -1,4 +1,9 @@
-"""WESAD wrist EDA stress-classification task."""
+"""WESAD wrist EDA stress-classification task.
+
+Author: Tamaya Sara
+Paper: Contrastive Learning of Electrodermal Activity Representations for
+Stress Detection. https://proceedings.mlr.press/v209/matton23a.html
+"""
 
 from __future__ import annotations
 
@@ -66,7 +71,7 @@ class WESADStressClassification(BaseTask):
     def __init__(self, window_seconds: float = 60) -> None:
         super().__init__()
         if isinstance(window_seconds, bool):
-            raise ValueError("window_seconds must be a positive number.")
+            raise TypeError("window_seconds must be a positive number.")
         try:
             duration = float(window_seconds)
         except (TypeError, ValueError) as exc:
@@ -101,10 +106,12 @@ class WESADStressClassification(BaseTask):
                     "archive_path or member_path."
                 )
 
-            with ZipFile(archive_path) as archive:
-                with archive.open(member_path) as recording_file:
-                    # The original recordings contain Python 2 NumPy pickles.
-                    recording = pickle.load(recording_file, encoding="latin1")
+            with (
+                ZipFile(archive_path) as archive,
+                archive.open(member_path) as recording_file,
+            ):
+                # The original recordings contain Python 2 NumPy pickles.
+                recording = pickle.load(recording_file, encoding="latin1")
             eda, labels = self._extract_signals(recording, member_path)
 
             label_eda_samples = labels.size // label_samples_per_eda
@@ -150,12 +157,12 @@ class WESADStressClassification(BaseTask):
     ) -> tuple[np.ndarray, np.ndarray]:
         """Validate and return one recording's wrist EDA and 700 Hz labels."""
         if not isinstance(recording, Mapping):
-            raise ValueError(f"WESAD recording {member_path} is not a mapping.")
+            raise TypeError(f"WESAD recording {member_path} is not a mapping.")
         wrist = recording.get("signal")
         if not isinstance(wrist, Mapping) or not isinstance(
             wrist.get("wrist"), Mapping
         ):
-            raise ValueError(
+            raise TypeError(
                 f"WESAD recording {member_path} is missing wrist signal data."
             )
         if "EDA" not in wrist["wrist"] or "label" not in recording:

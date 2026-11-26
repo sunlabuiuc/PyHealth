@@ -1,4 +1,9 @@
-"""Synthetic archive tests for the WESAD recording index."""
+"""Synthetic archive tests for the WESAD recording index.
+
+Author: William D'Onofrio
+Paper: Contrastive Learning of Electrodermal Activity Representations for
+Stress Detection. https://proceedings.mlr.press/v209/matton23a.html
+"""
 
 import tempfile
 import unittest

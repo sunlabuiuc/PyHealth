@@ -6,7 +6,9 @@ at 60 s. Shorter windows yielded more training updates over the same ten epochs.
 
     python examples/wesad_stress_classification_cnn.py
 
-The 60-second setting follows Matton et al. (https://proceedings.mlr.press/v209/matton23a.html).
+Author: William D'Onofrio
+Paper: Contrastive Learning of Electrodermal Activity Representations for
+Stress Detection. https://proceedings.mlr.press/v209/matton23a.html
 """
 
 import argparse
