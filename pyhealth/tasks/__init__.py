@@ -313,6 +313,7 @@ from .yaib_eicu import (
     YAIBSepsisEICU as YAIBSepsisEICU,
 )
 from .tcga_survival_prediction import TCGASurvivalPrediction as TCGASurvivalPrediction
+from .glucose_control import GlucoseControlTask as GlucoseControlTask
 
 def __getattr__(name: str):
     if name == "MPFClinicalPredictionTask":
