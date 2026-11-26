@@ -72,6 +72,9 @@ routes each feature type automatically.
    * - :doc:`models/pyhealth.models.cnn2d_lstm`
      - You are classifying multichannel EEG windows, such as seizure vs. non-seizure activity
      - Three-stage CNN2D encoder followed by a configurable LSTM for temporal EEG classification
+   * - :doc:`models/pyhealth.models.survival_moe`
+     - You want discrete-time survival predictions with right-censoring
+     - Supports personalized or fixed experts and an MTLR baseline
    * - :doc:`models/pyhealth.models.td_cnn_lstm`
      - You want real-time ICU mortality risk for each measurement-time state of irregular event streams
      - Temporal-difference training needs paired ``next_*`` successor states and a custom loop that calls ``model.update_target()`` after each optimizer step
@@ -412,6 +415,7 @@ API Reference
     models/pyhealth.models.DKAFT
     models/pyhealth.models.personalized_survival_moe
     models/pyhealth.models.MENSA
+    models/pyhealth.models.survival_moe
     models/pyhealth.models.cet
     models/pyhealth.models.TrajSurv
     models/pyhealth.models.KnowRare
