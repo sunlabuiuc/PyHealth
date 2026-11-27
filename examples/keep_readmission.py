@@ -27,7 +27,12 @@ def main():
         required=True,
         help="Embedding initialization method",
     )
-
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=None,
+        help="Custom embedding and checkpoint directory",
+    )
     parser.add_argument(
         "--seed",
         type=int,
@@ -99,7 +104,12 @@ def main():
     print(f"Training patients: {len(train_patient_ids):,}")
 
     root = Path(__file__).resolve().parents[1] / "outputs" / "keep"
-    output_dir = root / "reproduction" if args.experiment == "reproduction" else root
+
+    if args.output_dir is not None:
+        output_dir = args.output_dir
+    else:
+        output_dir = root / "reproduction" if args.experiment == "reproduction" else root
+
     output_dir.mkdir(parents=True, exist_ok=True)
 
     if not args.evaluate_only:
