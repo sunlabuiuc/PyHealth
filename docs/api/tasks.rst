@@ -304,6 +304,7 @@ Available Tasks
     De-Identification NER <tasks/pyhealth.tasks.DeIDNERTask>
     ChestX-ray14 Multilabel Classification <tasks/pyhealth.tasks.ChestXray14MultilabelClassification>
     MIMIC-CXR Study Classification <tasks/pyhealth.tasks.MIMICCXRStudyClassification>
+    Barttender ChestX-ray14 Classification <tasks/pyhealth.tasks.BarttenderChestXray14Classification>
     HAM10000 Skin Lesion Classification <tasks/pyhealth.tasks.HAM10000Classification>
     PH2 Artifact Sensitivity Classification <tasks/pyhealth.tasks.PH2ArtifactClassification>
     Polyp Detection <tasks/pyhealth.tasks.PolypDetection>

@@ -33,6 +33,9 @@ from .chestxray14_multilabel_classification import ChestXray14MultilabelClassifi
 from .mimic_cxr_study_classification import (
     MIMICCXRStudyClassification as MIMICCXRStudyClassification,
 )
+from .barttender_chestxray14 import (
+    BarttenderChestXray14Classification as BarttenderChestXray14Classification,
+)
 from .ham10000_classification import (
     HAM10000Classification as HAM10000Classification,
 )
