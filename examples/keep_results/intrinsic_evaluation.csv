@@ -1,0 +1,4 @@
+embedding,negative_spearman_ontology_distance,spearman_log_cooccurrence
+glove,-0.075,0.01
+initialized_glove,0.25,0.122
+keep,0.521,0.153

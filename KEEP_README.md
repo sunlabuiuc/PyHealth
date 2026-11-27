@@ -2,7 +2,7 @@
 
 This project implements and evaluates **KEEP** (Knowledge-Enhanced Embedding of clinical codes) within PyHealth. It combines an ICD-10-CM medical ontology with diagnosis co-occurrence statistics from MIMIC-IV and evaluates the resulting embeddings on a 30-day hospital readmission prediction task.
 
-> **Project status:** Research/reproduction implementation. The revised 300-epoch embedding experiments and all 12 downstream validation runs are complete. Evaluation of the revised checkpoints on the test split is pending.
+> **Project status:** Research/reproduction implementation. Full-data reproduction and data-sparsity ablation are complete: 36 downstream training runs and 36 test evaluations. Seven KEEP unit tests pass.
 
 ## Overview
 
@@ -25,11 +25,14 @@ The pipeline is:
 | `examples/keep_synthetic.py` | Small synthetic example for checking the KEEP implementation without MIMIC-IV. |
 | `examples/keep_mimic_preprocessing.py` | Loads MIMIC-IV diagnosis records, filters ICD-10 codes, builds the diagnosis vocabulary and co-occurrence matrix, and extracts the corresponding ICD-10-CM ontology subgraph. Training-patient filtering is used to avoid evaluation-patient leakage. |
 | `examples/keep_train_node2vec.py` | Trains Node2Vec embeddings on the extracted ontology graph. |
-| `examples/keep_node2vec_benchmark.py` | Benchmarks Node2Vec training and helps assess runtime and resource requirements. |
 | `examples/keep_prepare_embeddings.py` | Aligns Node2Vec vectors with the diagnosis vocabulary and creates an initialization matrix for GloVe/KEEP. |
 | `examples/keep_train_glove.py` | Trains the embedding model on diagnosis co-occurrence counts. Configuration determines whether the run is standard GloVe (random initialization, no regularization), initialized GloVe (Node2Vec initialization, no regularization), or KEEP (Node2Vec initialization plus cosine regularization). CLI selects the variant, training duration, regularization, and output directory; saves embeddings and JSON configuration/loss history. |
 | `examples/keep_export_vectors.py` | Exports all three reproduction matrices in one run, validates shape and finite values, and uses `10_` prefixes for ICD-10 codes. |
 | `examples/keep_readmission.py` | Builds a MIMIC-IV 30-day readmission task, splits patients into train/validation/test groups, initializes a Transformer with the selected vectors, trains with early stopping, and reports validation AUROC/AUPRC. Supports legacy/reproduction directories and checkpoint-only test evaluation. |
+| `examples/keep_sparsity_preprocessing.py` | Builds nested patient-level co-occurrence subsets with a fixed vocabulary and verifies the full matrix against the reference. |
+| `examples/keep_intrinsic_eval.py` | Computes ontology-distance and co-occurrence Spearman correlations. |
+| `summarize.py` | Summarizes validation/test logs by data fraction and method. |
+| `examples/keep_results/` | Sanitized run-level metrics and reproducible plots. |
 
 ## Data requirements
 
@@ -59,7 +62,7 @@ python examples/keep_readmission.py --embedding random --seed 42 --experiment le
 python examples/keep_mimic_preprocessing.py
 ```
 
-**Note:** The first command also trains the Transformer and can overwrite the legacy random seed-42 checkpoint. Run it only for a fresh setup, or reuse the existing `outputs/keep/train_patient_ids.txt` when the split is unchanged. The legacy directory is used here because preprocessing consumes the original training-patient list. A dedicated split-only command is not yet implemented. Configure the local MIMIC-IV path before running. The current readmission script expects CUDA.
+**Note:** The first command also trains the Transformer and can overwrite the legacy random seed-42 checkpoint. Run it only for a fresh setup, or reuse the existing `outputs/keep/train_patient_ids.txt` when the split is unchanged. The legacy directory is used here because preprocessing consumes the original training-patient list. A dedicated split-only command is not yet implemented. Configure the local MIMIC-IV path before running. The merged readmission script selects CUDA, then Apple MPS, then CPU; the reported experiments used CUDA. Non-CUDA execution has not been independently validated here.
 
 ### 3. Train ontology embeddings
 
@@ -106,7 +109,7 @@ All three matrices and corresponding `.json` files (configuration and epoch loss
 
 The revised model uses separate target/context tables and biases. The GloVe objective is the mean weighted squared error between the predicted and log-transformed co-occurrence counts. KEEP adds a weighted sum of cosine distances between the averaged target/context embeddings and fixed Node2Vec references for the row and column indices in each batch (including repeated indices). Exported vectors are the mean of the two embedding tables. The model also supports full-vocabulary and squared L2 regularization; the reported reproduction uses batch cosine regularization. The trainer explicitly selects the reproduction settings; the model class retains its earlier defaults for compatibility.
 
-Optional trainer arguments: `--lambda-reg`, `--scope {batch,full}`, `--regularization {cosine,l2}`, `--x-max`, and `--output-dir`. CUDA is selected automatically when available, otherwise CPU is used.
+Optional trainer arguments: `--lambda-reg`, `--scope {batch,full}`, `--regularization {cosine,l2}`, `--x-max`, `--matrix` (alias `--cooc-path`), and `--output-dir`. CUDA is selected automatically when available, otherwise CPU is used.
 
 ### 5. Export vectors
 
@@ -114,7 +117,7 @@ Optional trainer arguments: `--lambda-reg`, `--scope {batch,full}`, `--regulariz
 python examples/keep_export_vectors.py
 ```
 
-The exporter loads all three reproduction matrices, checks their shape and finite values, and writes `glove_vectors.txt`, `initialized_glove_vectors.txt`, and `keep_vectors.txt` in the reproduction directory. Each file contains 5,567 ICD-10 vectors with 100 dimensions and the `10_` code prefix. Custom trainer output directories are not automatically consumed by this exporter.
+The exporter loads all three reproduction matrices, checks their shape and finite values, and writes `glove_vectors.txt`, `initialized_glove_vectors.txt`, and `keep_vectors.txt` in the reproduction directory. Each file contains 5,567 ICD-10 vectors with 100 dimensions and the `10_` code prefix. Use `--output-dir` (alias `--dir`) to export from a custom directory and `--methods glove keep` to export only those variants.
 
 ### 6. Train downstream Transformers
 
@@ -149,7 +152,7 @@ The random baseline does not load pretrained condition vectors. All pretrained r
 | Early stopping patience | 2 |
 | Checkpoint selection | Minimum validation loss |
 
-`--experiment reproduction` (default) uses the new vectors and checkpoints; `--experiment legacy` uses the earlier `*vectors2.txt` files and checkpoints under `outputs/keep/`. Checkpoints are named `best_transformer_<embedding>_seed<seed>.pt`. Training reruns can overwrite matching checkpoints and logs.
+`--experiment reproduction` (default) uses the new vectors and checkpoints; `--experiment legacy` uses the earlier `*vectors2.txt` files and checkpoints under `outputs/keep/`. Checkpoints are named `best_transformer_<embedding>_seed<seed>.pt`. Training reruns can overwrite matching checkpoints and logs. Use `--output-dir` (alias `--vector-dir`) to select a custom directory for vectors and checkpoints; custom runs do not rewrite the patient-ID file.
 
 ### 7. Evaluate saved checkpoints on the test split
 
@@ -243,9 +246,114 @@ Mean ± sample standard deviation across three downstream seeds:
 
 KEEP achieved the highest mean test AUROC and AUPRC, improving over initialized GloVe by 0.00357 and 0.00393, respectively. Much of the gain comes from seed 123. These descriptive results do not establish statistical significance. Absolute KEEP performance is similar to the earlier 10-epoch experiment. The same test split was previously evaluated, so this is a follow-up reproduction rather than an independent confirmation.
 
+## Intrinsic evaluation
+
+```bash
+python examples/keep_intrinsic_eval.py
+```
+
+The script samples 20,000 candidate code pairs per method, skips self-pairs, and reports negative Spearman correlation between ontology shortest-path distance and embedding cosine similarity (connected pairs only), and Spearman correlation between log1p co-occurrence counts and cosine similarity.
+
+| Embedding | Ontology correlation | Co-occurrence correlation |
+| --- | ---: | ---: |
+| GloVe | -0.075 | 0.010 |
+| Initialized GloVe | 0.250 | 0.122 |
+| KEEP | 0.521 | 0.153 |
+
+These are exploratory diagnostics from the existing script. Its random generator advances between methods, so the sampled pairs are not identical; the co-occurrence statistic includes zero-count pairs. The results suggest improved ontology alignment, not independent clinical validity.
+
+## Data-sparsity ablation
+
+We test whether KEEP retains a greater advantage when empirical embedding pretraining data are scarce. A single seeded permutation (42) of all 50,935 training patient IDs defines nested 50%, 25%, 10%, and 5% subsets before diagnosis eligibility filtering. The full vocabulary (5,567 codes), ontology subgraph, Node2Vec initialization, downstream patient split and downstream training cohort are held fixed. The full co-occurrence matrix is reconstructed and checked for exact equality before generating subsets. Only GloVe and KEEP are compared in the reduced-data experiments.
+
+| Fraction | Sampled training patients | Active codes (nonzero rows) | Matrix nonzeros |
+| --- | ---: | ---: | ---: |
+| 100% | 50,935 | — | 1,247,250 |
+| 50% | 25,467 | 4,416 | 843,014 |
+| 25% | 12,733 | 3,400 | 524,800 |
+| 10% | 5,093 | 2,341 | 291,528 |
+| 5% | 2,546 | 1,736 | 180,808 |
+
+### Reproduce the ablation
+
+Run after the full-data preprocessing and ontology initialization. Existing subset matrices and embedding matrices are protected against overwriting; use a fresh setup for regeneration. The following commands train 24 downstream models and evaluate the saved checkpoints (300 embedding epochs, fixed x_max=50).
+
+```bash
+set -o pipefail
+python examples/keep_sparsity_preprocessing.py --seed 42 || exit 1
+for fraction in 50pct 25pct 10pct 05pct; do
+    DIR="outputs/keep/sparsity/$fraction"
+    mkdir -p "$DIR/logs" "$DIR/test_logs"
+    for embedding in glove keep; do
+        python -u examples/keep_train_glove.py --embedding "$embedding" \
+            --epochs 300 --x-max 50 --matrix "$DIR/cooccurrence_train.npz" \
+            --output-dir "$DIR" || exit 1
+    done
+    python examples/keep_export_vectors.py --output-dir "$DIR" --methods glove keep || exit 1
+    for embedding in glove keep; do
+        for seed in 42 123 456; do
+            python -u examples/keep_readmission.py --embedding "$embedding" \
+                --seed "$seed" --output-dir "$DIR" \
+                2>&1 | tee "$DIR/logs/${embedding}_seed${seed}.log" || exit 1
+            python -u examples/keep_readmission.py --embedding "$embedding" \
+                --seed "$seed" --output-dir "$DIR" --evaluate-only \
+                2>&1 | tee "$DIR/test_logs/${embedding}_seed${seed}.log" || exit 1
+        done
+    done
+done
+python summarize.py
+python summarize.py --test
+```
+
+The summary script defaults to the primary `50pct`/`05pct` layout and can also read the partner's `p050`/`p005` layout (`--layout p`). Do not combine runs from different subsampling protocols.
+
+### Validation results
+
+Mean ± sample SD across three downstream seeds. The 100% row reuses the reproduction baseline.
+
+| Fraction | GloVe AUROC | KEEP AUROC | GloVe AUPRC | KEEP AUPRC |
+| --- | ---: | ---: | ---: | ---: |
+| 100% | 0.6690 ± 0.0027 | 0.6710 ± 0.0047 | 0.5148 ± 0.0025 | 0.5187 ± 0.0048 |
+| 50% | 0.6688 ± 0.0024 | 0.6690 ± 0.0031 | 0.5147 ± 0.0024 | 0.5163 ± 0.0032 |
+| 25% | 0.6688 ± 0.0023 | 0.6710 ± 0.0056 | 0.5143 ± 0.0026 | 0.5188 ± 0.0056 |
+| 10% | 0.6685 ± 0.0028 | 0.6710 ± 0.0055 | 0.5142 ± 0.0025 | 0.5185 ± 0.0054 |
+| 5% | 0.6687 ± 0.0030 | 0.6710 ± 0.0058 | 0.5143 ± 0.0032 | 0.5186 ± 0.0062 |
+
+### Test results
+
+Mean ± sample SD across three downstream seeds. The 100% row reuses the reproduction baseline.
+
+| Fraction | GloVe AUROC | KEEP AUROC | GloVe AUPRC | KEEP AUPRC |
+| --- | ---: | ---: | ---: | ---: |
+| 100% | 0.6678 ± 0.0021 | 0.6717 ± 0.0058 | 0.5128 ± 0.0027 | 0.5172 ± 0.0053 |
+| 50% | 0.6682 ± 0.0018 | 0.6680 ± 0.0012 | 0.5126 ± 0.0024 | 0.5129 ± 0.0028 |
+| 25% | 0.6677 ± 0.0023 | 0.6716 ± 0.0066 | 0.5120 ± 0.0026 | 0.5170 ± 0.0060 |
+| 10% | 0.6678 ± 0.0016 | 0.6712 ± 0.0063 | 0.5112 ± 0.0019 | 0.5163 ± 0.0059 |
+| 5% | 0.6671 ± 0.0018 | 0.6711 ± 0.0063 | 0.5103 ± 0.0020 | 0.5157 ± 0.0051 |
+
+![Test AUROC](examples/keep_results/sparsity_auroc.png)
+
+![Test AUPRC](examples/keep_results/sparsity_auprc.png)
+
+![Paired mean test improvement](examples/keep_results/sparsity_improvement.png)
+
+For test AUROC, the KEEP–GloVe mean gap changes from +0.0039 at 100% to +0.0041 at 5%; KEEP retains 99.92% of its full-data score. For test AUPRC, the KEEP–GloVe mean gap changes from +0.0044 at 100% to +0.0054 at 5%; KEEP retains 99.72% of its full-data score. Both methods retain substantial performance. The evidence for an increasing KEEP advantage is mixed rather than monotonic; the hypothesis is only partially supported. The downstream embeddings are fine-tuned using the full downstream cohort, so this is not a low-data downstream training experiment. Fixed vocabulary/ontology construction uses the full training cohort, pretraining and subset seeds are fixed, and smaller matrices result in fewer optimizer updates per epoch. Three downstream seeds do not establish significance or uncertainty across patient subsets.
+
+### Recreate figures from sanitized metrics
+
+```bash
+python examples/keep_results/plot_results.py
+```
+
+The CSVs contain only experiment labels, downstream seeds and aggregate performance metrics (no patient-level data). Figures show mean ± sample SD, not confidence intervals.
+
+## Comparison with the original paper
+
+The original KEEP paper reports MIMIC-IV 30-day readmission AUPRC of 0.113 for GloVe and 0.122 for KEEP. Our full-data reproduction likewise shows a directional improvement (0.5128 to 0.5172), but absolute scores are not directly comparable because the exact preprocessing, cohort and downstream setup have not been matched. This is a PyHealth reproduction of the approach rather than an exact numerical replication.
+
 ## Outputs and version control
 
-Intermediate files and legacy checkpoints are written under `outputs/keep/`; revised embeddings, JSON histories, exported vectors, checkpoints and logs are kept under `outputs/keep/reproduction/`. Examples include co-occurrence matrices (`.npz`), vocabularies and embedding matrices (`.npy`), Node2Vec vectors, exported pretrained vectors (`.txt`), and Transformer checkpoints (`.pt`). These can be large and may be sensitive to the MIMIC-IV data-use restrictions.
+Intermediate files and legacy checkpoints are written under `outputs/keep/`; revised embeddings, JSON histories, exported vectors, checkpoints and logs are kept under `outputs/keep/reproduction/` or `outputs/keep/sparsity/`. Examples include co-occurrence matrices (`.npz`), vocabularies and embedding matrices (`.npy`), Node2Vec vectors, exported pretrained vectors (`.txt`), and Transformer checkpoints (`.pt`). These can be large and may be sensitive to the MIMIC-IV data-use restrictions.
 
 A conservative `.gitignore` addition is:
 
@@ -264,7 +372,7 @@ Review the repository's existing `.gitignore` and use `git status` before stagin
 
 ## Limitations and next steps
 
-- Five KEEP unit tests passed after the implementation revision. This does not establish exact numerical equivalence with the original KEEP implementation.
+- Seven KEEP unit tests passed after the implementation revision. This does not establish exact numerical equivalence with the original KEEP implementation.
 - The reproduction configuration is informed by the released implementation; exact fidelity to the paper and preprocessing choices remains to be verified.
 - Embedding pretraining uses training patients and ICD-10 diagnoses only. The downstream vocabulary is constructed from the full sample dataset, and ICD-9 codes are not covered by these pretrained vectors.
 - Only downstream random seeds vary; uncertainty from embedding pretraining is not measured.
@@ -274,6 +382,7 @@ Review the repository's existing `.gitignore` and use `git status` before stagin
 
 ## References
 
+- Original KEEP paper: https://arxiv.org/abs/2510.05049
 - Original KEEP implementation: https://github.com/G2Lab/keep
 - PyHealth: https://github.com/sunlabuiuc/PyHealth
 - MIMIC-IV: https://physionet.org/content/mimiciv/
