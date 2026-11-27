@@ -373,6 +373,7 @@ API Reference
     models/pyhealth.models.TFMTokenizer
     models/pyhealth.models.GAN
     models/pyhealth.models.VAE
+    models/pyhealth.models.ShowTell
     models/pyhealth.models.HALO
     models/pyhealth.models.GPT2
     models/pyhealth.models.PromptEHR

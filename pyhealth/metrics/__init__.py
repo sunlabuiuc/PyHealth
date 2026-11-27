@@ -40,6 +40,13 @@ from .multiclass import multiclass_metrics_fn
 from .multilabel import multilabel_metrics_fn
 from .ranking import multilabel_ranking_at_k, ranking_metrics_fn
 from .regression import regression_metrics_fn, timeseries_regression_metrics_fn
+from .report_generation import (
+    CHEXPERT_LABELS,
+    CheXpertKeywordLabeler,
+    bleu_scores,
+    cider_d,
+    clinical_efficacy,
+)
 from .segmentation import (
     case_level_segmentation_metrics,
     dice_score,
@@ -71,6 +78,11 @@ from .value_set import (
 )
 
 __all__ = [
+    "CHEXPERT_LABELS",
+    "CheXpertKeywordLabeler",
+    "bleu_scores",
+    "cider_d",
+    "clinical_efficacy",
     "CensoringDistribution",
     "MetricSupportError",
     "competing_risk_brier",
