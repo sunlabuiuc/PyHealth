@@ -11,26 +11,30 @@ import pytest
 import yaml
 
 from pyhealth.datasets import NHANESDataset
+from tests.core.nhanes_test_utils import (
+    ALIVE_AT_FOLLOW_UP,
+    DECEASED,
+    FEMALE,
+    INCOME_REFUSED,
+    MALE,
+    MORTALITY_ELIGIBLE,
+    ActivityMinute,
+    mortality_row,
+)
 
 _CSV_PARTICIPANT_WITH_EXAMS: Final[int] = 1
 
-_MALE: Final[int] = 1
-_FEMALE: Final[int] = 2
-_INCOME_REFUSED: Final[int] = 77
-_MORTALITY_ELIGIBLE: Final[int] = 1
-_DECEASED: Final[int] = 1
-_ALIVE_AT_FOLLOW_UP: Final[int] = 0
 _FIRST_FOLLOW_UP_MONTHS: Final[int] = 60
 _MORTALITY_ONLY_FOLLOW_UP_MONTHS: Final[int] = 61
 
 _DEMOGRAPHICS_WITH_EXAMS: Final[dict[str, int]] = {
     "RIDAGEYR": 32,
-    "RIAGENDR": _MALE,
-    "INDHHINC": _INCOME_REFUSED,
+    "RIAGENDR": MALE,
+    "INDHHINC": INCOME_REFUSED,
 }
 _DEMOGRAPHICS_ONLY: Final[dict[str, int]] = {
     "RIDAGEYR": 21,
-    "RIAGENDR": _FEMALE,
+    "RIAGENDR": FEMALE,
     "INDHHINC": 12,
 }
 _BODY_MEASUREMENTS: Final[dict[str, float]] = {
@@ -47,18 +51,6 @@ _BLOOD_PRESSURE: Final[dict[str, int | None]] = {
     "BPXDI3": None,
     "BPXDI4": 67,
 }
-
-
-def _mortality_row(seqn: int, *, status: int, months: int) -> str:
-    """Build a row for the NHANES fixed-width public mortality file."""
-
-    row: list[str] = [" "] * 48
-    # The NHANES file layout uses 1-based column numbers
-    row[0:6] = f"{seqn:06d}"  # Columns 1-6: SEQN
-    row[14] = str(_MORTALITY_ELIGIBLE)  # Column 15: ELIGSTAT
-    row[15] = str(status)  # Column 16: MORTSTAT
-    row[42:45] = f"{months:3d}"  # Columns 43-45: PERMTH_INT
-    return "".join(row) + "\n"
 
 
 def _write_nhanes_metadata(
@@ -78,13 +70,17 @@ def _write_nhanes_metadata(
     mortality_dir.mkdir()
 
     (mortality_dir / "NHANES_2003_2004_MORT_2019_PUBLIC.dat").write_text(
-        _mortality_row(with_exams, status=_DECEASED, months=_FIRST_FOLLOW_UP_MONTHS)
-        + _mortality_row(
-            mortality_only,
-            status=_ALIVE_AT_FOLLOW_UP,
-            months=_MORTALITY_ONLY_FOLLOW_UP_MONTHS,
+        mortality_row(
+            with_exams, status=DECEASED, follow_up_months=_FIRST_FOLLOW_UP_MONTHS
         )
-        + _mortality_row(without_recording, status=_ALIVE_AT_FOLLOW_UP, months=60)
+        + mortality_row(
+            mortality_only,
+            status=ALIVE_AT_FOLLOW_UP,
+            follow_up_months=_MORTALITY_ONLY_FOLLOW_UP_MONTHS,
+        )
+        + mortality_row(
+            without_recording, status=ALIVE_AT_FOLLOW_UP, follow_up_months=60
+        )
     )
     demographics: list[dict[str, int]] = [
         {"SEQN": with_exams, **_DEMOGRAPHICS_WITH_EXAMS},
@@ -92,7 +88,7 @@ def _write_nhanes_metadata(
         {
             "SEQN": without_recording,
             "RIDAGEYR": 53,
-            "RIAGENDR": _MALE,
+            "RIAGENDR": MALE,
             "INDHHINC": 2,
         },
     ]
@@ -165,8 +161,8 @@ def test_loads_xport_and_preserves_source_values(
     row = participants.loc[with_exams]
     assert isinstance(row, pd.Series)
     assert (row.eligstat, row.mortstat, row.permth_int) == (
-        _MORTALITY_ELIGIBLE,
-        _DECEASED,
+        MORTALITY_ELIGIBLE,
+        DECEASED,
         _FIRST_FOLLOW_UP_MONTHS,
     )
 
@@ -189,12 +185,12 @@ def test_loads_xport_and_preserves_source_values(
     assert demographic_row[demographic_columns].to_dict() == expected_demographics
     assert demographic_row[mortality_columns].isna().all()
 
-    mortality_row = participants.loc[mortality_only]
-    assert isinstance(mortality_row, pd.Series)
-    assert mortality_row[demographic_columns].isna().all()
-    assert mortality_row[mortality_columns].tolist() == [
-        _MORTALITY_ELIGIBLE,
-        _ALIVE_AT_FOLLOW_UP,
+    mortality_only_row = participants.loc[mortality_only]
+    assert isinstance(mortality_only_row, pd.Series)
+    assert mortality_only_row[demographic_columns].isna().all()
+    assert mortality_only_row[mortality_columns].tolist() == [
+        MORTALITY_ELIGIBLE,
+        ALIVE_AT_FOLLOW_UP,
         _MORTALITY_ONLY_FOLLOW_UP_MONTHS,
     ]
 
@@ -247,16 +243,7 @@ def test_combines_two_cycles(raw_nhanes: Path, tmp_path: Path) -> None:
     participant_id2 = 200
     follow_up_months2 = 80
 
-    activity1 = {
-        "SEQN": _CSV_PARTICIPANT_WITH_EXAMS,
-        "PAXN": 1,
-        "PAXDAY": 1,
-        "PAXHOUR": 0,
-        "PAXMINUT": 0,
-        "PAXINTEN": 10,
-        "PAXSTAT": 1,
-        "PAXCAL": 1,
-    }
+    activity1 = {"SEQN": _CSV_PARTICIPANT_WITH_EXAMS, **ActivityMinute.row(counts=10)}
     pd.DataFrame([activity1]).to_csv(
         raw_nhanes / cycle_c_name / "PAXRAW_C.csv", index=False
     )
@@ -264,22 +251,17 @@ def test_combines_two_cycles(raw_nhanes: Path, tmp_path: Path) -> None:
     cycle_d_dir: Path = raw_nhanes / cycle_d_name
     cycle_d_dir.mkdir()
     pd.DataFrame(
-        [{"SEQN": participant_id2, "RIDAGEYR": 55, "RIAGENDR": _FEMALE}]
+        [{"SEQN": participant_id2, "RIDAGEYR": 55, "RIAGENDR": FEMALE}]
     ).to_csv(cycle_d_dir / "DEMO_D.csv", index=False)
 
-    activity2 = {
-        **activity1,
-        "SEQN": participant_id2,
-        "PAXDAY": 2,
-        "PAXINTEN": 20,
-    }
+    activity2 = {"SEQN": participant_id2, **ActivityMinute.row(day=2, counts=20)}
     pd.DataFrame([activity2]).to_csv(cycle_d_dir / "PAXRAW_D.csv", index=False)
 
     (raw_nhanes / "mortality" / "NHANES_2005_2006_MORT_2019_PUBLIC.dat").write_text(
-        _mortality_row(
+        mortality_row(
             participant_id2,
-            status=_ALIVE_AT_FOLLOW_UP,
-            months=follow_up_months2,
+            status=ALIVE_AT_FOLLOW_UP,
+            follow_up_months=follow_up_months2,
         )
     )
 
@@ -327,44 +309,30 @@ def test_loader_uses_configured_participant_index(tmp_path: Path) -> None:
     ]
 
 
-def _activity_row(
-    *, participant_id: float, minute_number: int = 1, activity_count: int = 0
-) -> dict[str, int | float]:
-    """Build an accelerometer row with defaults for fields not under test."""
-
-    return {
-        "SEQN": participant_id,
-        "PAXN": minute_number,
-        "PAXDAY": 1,
-        "PAXHOUR": 0,
-        "PAXMINUT": 0,
-        "PAXINTEN": activity_count,
-        "PAXSTAT": 1,
-        "PAXCAL": 1,
-    }
-
-
 @pytest.mark.parametrize(
     ("rows", "error"),
     [
         pytest.param(
             [
-                _activity_row(participant_id=100, minute_number=1),
-                _activity_row(participant_id=100, minute_number=1, activity_count=1),
+                {"SEQN": 100, **ActivityMinute.row(minute_number=1)},
+                {"SEQN": 100, **ActivityMinute.row(minute_number=1, counts=1)},
             ],
             "Invalid or duplicate PAXN",
             id="duplicate minute",
         ),
         pytest.param(
-            [_activity_row(participant_id=100), _activity_row(participant_id=100.5)],
+            [
+                {"SEQN": 100, **ActivityMinute.row()},
+                {"SEQN": 100.5, **ActivityMinute.row()},
+            ],
             "Invalid SEQN",
             id="fractional participant id",
         ),
         pytest.param(
             [
-                _activity_row(participant_id=100),
-                _activity_row(participant_id=102),
-                _activity_row(participant_id=101),
+                {"SEQN": 100, **ActivityMinute.row()},
+                {"SEQN": 102, **ActivityMinute.row()},
+                {"SEQN": 101, **ActivityMinute.row()},
             ],
             "ordered by SEQN",
             id="out of order participants",
