@@ -46,6 +46,8 @@ def main():
         default="reproduction", help="Select embedding and checkpoint directory",
     )
 
+    parser.add_argument("--vector-dir", type=Path, default=None)
+
     args = parser.parse_args()
 
     embedding_method = args.embedding
@@ -99,10 +101,11 @@ def main():
     print(f"Training patients: {len(train_patient_ids):,}")
 
     root = Path(__file__).resolve().parents[1] / "outputs" / "keep"
-    output_dir = root / "reproduction" if args.experiment == "reproduction" else root
+    output_dir = args.vector_dir if args.vector_dir else (
+        root / "reproduction" if args.experiment == "reproduction" else root)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    if not args.evaluate_only:
+    if not args.evaluate_only and args.vector_dir is None:
         with (output_dir / "train_patient_ids.txt").open("w") as f:
             for patient_id in sorted(train_patient_ids):
                 f.write(f"{patient_id}\n")
@@ -147,8 +150,13 @@ def main():
         num_layers=1,
     )
 
-
-    model = model.to("cuda")
+    if torch.cuda.is_available():
+        device = torch.device("cuda")
+    elif torch.backends.mps.is_available():
+        device = torch.device("mps")
+    else:
+        device = torch.device("cpu")
+    model = model.to(device)
 
     if not args.evaluate_only:
         train_loader = get_dataloader(train, batch_size=128, shuffle=True)
@@ -210,7 +218,7 @@ def main():
                 print("Early stopping")
                 break    
     model.load_state_dict(
-        torch.load(checkpoint_path, weights_only=True, map_location="cuda")
+        torch.load(checkpoint_path, weights_only=True, map_location=device)
     )
     model.eval()
 
