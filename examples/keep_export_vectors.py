@@ -5,9 +5,9 @@ import numpy as np
 parser = argparse.ArgumentParser()
 
 parser.add_argument(
-    "--output-dir",
+    "--output-dir", "--dir",
     type=Path,
-    default=Path("outputs/keep/reproduction")
+    default=None
 )
 
 parser.add_argument(
@@ -20,7 +20,7 @@ parser.add_argument(
 args = parser.parse_args()
 
 root = Path(__file__).resolve().parents[1] / "outputs" / "keep"
-output_dir = args.output_dir
+output_dir = args.output_dir if args.output_dir is not None else root / "reproduction"
 
 vocab = np.load(root / "vocabulary_train.npy", allow_pickle=True)
 

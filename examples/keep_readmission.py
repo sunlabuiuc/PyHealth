@@ -28,7 +28,7 @@ def main():
         help="Embedding initialization method",
     )
     parser.add_argument(
-        "--output-dir",
+        "--output-dir", "--vector-dir",
         type=Path,
         default=None,
         help="Custom embedding and checkpoint directory",
@@ -112,7 +112,7 @@ def main():
 
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    if not args.evaluate_only:
+    if not args.evaluate_only and args.output_dir is None:
         with (output_dir / "train_patient_ids.txt").open("w") as f:
             for patient_id in sorted(train_patient_ids):
                 f.write(f"{patient_id}\n")
@@ -158,7 +158,13 @@ def main():
     )
 
 
-    model = model.to("cuda")
+    if torch.cuda.is_available():
+        device = torch.device("cuda")
+    elif torch.backends.mps.is_available():
+        device = torch.device("mps")
+    else:
+        device = torch.device("cpu")
+    model = model.to(device)
 
     if not args.evaluate_only:
         train_loader = get_dataloader(train, batch_size=128, shuffle=True)
@@ -220,7 +226,7 @@ def main():
                 print("Early stopping")
                 break    
     model.load_state_dict(
-        torch.load(checkpoint_path, weights_only=True, map_location="cuda")
+        torch.load(checkpoint_path, weights_only=True, map_location=device)
     )
     model.eval()
 
@@ -245,4 +251,3 @@ def main():
     print(f"{split_name} AUPRC:", round(average_precision_score(y_true, y_prob), 4))
 if __name__ == "__main__":
     main()
-
