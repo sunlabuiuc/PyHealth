@@ -14,10 +14,10 @@ from pyhealth.datasets import NHANESDataset
 from tests.core.nhanes_test_utils import (
     ALIVE_AT_FOLLOW_UP,
     DECEASED,
+    ELIGIBLE,
     FEMALE,
     INCOME_REFUSED,
     MALE,
-    MORTALITY_ELIGIBLE,
     ActivityMinute,
     mortality_row,
 )
@@ -161,7 +161,7 @@ def test_loads_xport_and_preserves_source_values(
     row = participants.loc[with_exams]
     assert isinstance(row, pd.Series)
     assert (row.eligstat, row.mortstat, row.permth_int) == (
-        MORTALITY_ELIGIBLE,
+        ELIGIBLE,
         DECEASED,
         _FIRST_FOLLOW_UP_MONTHS,
     )
@@ -189,7 +189,7 @@ def test_loads_xport_and_preserves_source_values(
     assert isinstance(mortality_only_row, pd.Series)
     assert mortality_only_row[demographic_columns].isna().all()
     assert mortality_only_row[mortality_columns].tolist() == [
-        MORTALITY_ELIGIBLE,
+        ELIGIBLE,
         ALIVE_AT_FOLLOW_UP,
         _MORTALITY_ONLY_FOLLOW_UP_MONTHS,
     ]
