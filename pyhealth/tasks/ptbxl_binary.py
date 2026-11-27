@@ -30,7 +30,7 @@ from pyhealth.tasks.base_task import BaseTask
 
 class PTBXLBinary(BaseTask):
 
-    task_name: str = "MyPTLXLBinary"
+    task_name: str = "PTLXLBinary"
 
     input_schema: ClassVar[dict[str, str]] = {
         "signal": "tensor"
