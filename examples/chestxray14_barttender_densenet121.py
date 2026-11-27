@@ -6,7 +6,7 @@ Paper:
     https://proceedings.mlr.press/v259/singla25a.html
 
 Authors:
-    <Your Name> (<gt-username>), <Partner Name> (<gt-username>)
+    Joshua Widjanarko (jwidjanarko3), Ashir Imran (aimran41)
 
 What this script does
 ---------------------

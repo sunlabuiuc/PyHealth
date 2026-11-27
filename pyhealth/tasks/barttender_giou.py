@@ -6,7 +6,7 @@ Paper:
     https://proceedings.mlr.press/v259/singla25a.html  (the gIoU score)
 
 Authors:
-    <Your Name> (<gt-username>), <Partner Name> (<gt-username>)
+    Joshua Widjanarko (jwidjanarko3), Ashir Imran (aimran41)
 
 In plain words:
     After training, ask the model which pixels of a picture it paid the most
