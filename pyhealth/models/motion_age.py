@@ -4,7 +4,6 @@ Reference: MotionAge: A Deep Learning Framework for Biological Age Prediction
 from Wearable Activity (https://github.com/jackie-jiaqi-yin/MotionAge).
 """
 
-from math import isfinite
 from typing import Any
 
 import torch
@@ -24,9 +23,6 @@ class MotionAgeRiskModel(BaseModel):
     Args:
         dataset: Processed activity windows with the required wearable inputs
             and a single binary ``mortality_60m`` label.
-        intensity_mean: Mean intensity of valid epochs in training windows.
-        intensity_std: Standard deviation of those epochs (use 1 if constant).
-        positive_weight: Ratio of negative to positive training windows.
         hidden_size: Width of each GRU layer.
         dropout: Dropout probability between GRU layers and before the output.
 
@@ -49,35 +45,22 @@ class MotionAgeRiskModel(BaseModel):
         >>> dataset = create_sample_dataset(
         ...     samples, task.input_schema, task.output_schema
         ... )
-        >>> model = MotionAgeRiskModel(dataset, 2., 1., 1., hidden_size=4)
+        >>> model = MotionAgeRiskModel(dataset, hidden_size=4)
         >>> loader = get_dataloader(dataset, batch_size=1)
         >>> out = model(**next(iter(loader)))
         >>> out["y_prob"].shape
         torch.Size([1, 1])
     """
 
-    intensity_mean: torch.Tensor
-    intensity_std: torch.Tensor
-    positive_weight: torch.Tensor
-
     def __init__(
         self,
         dataset: SampleDataset,
         *,
-        intensity_mean: float,
-        intensity_std: float,
-        positive_weight: float,
         hidden_size: int = 64,
         dropout: float = 0.117,
     ) -> None:
         super().__init__(dataset)
 
-        if not isfinite(intensity_mean):
-            raise ValueError("Intensity mean must be finite")
-        if not isfinite(intensity_std) or intensity_std <= 0:
-            raise ValueError("Intensity std must be finite and positive")
-        if not isfinite(positive_weight) or positive_weight <= 0:
-            raise ValueError("Positive weight must be finite and positive")
         missing_keys = {"intensity", "hour", "day", "wear_mask"}.difference(
             self.feature_keys
         )
@@ -89,9 +72,6 @@ class MotionAgeRiskModel(BaseModel):
         if self.label_keys != ["mortality_60m"] or self.mode != "binary":
             raise ValueError("MotionAgeRiskModel requires a binary mortality_60m label")
 
-        self.register_buffer("intensity_mean", torch.tensor(float(intensity_mean)))
-        self.register_buffer("intensity_std", torch.tensor(float(intensity_std)))
-        self.register_buffer("positive_weight", torch.tensor(float(positive_weight)))
         self.hour_embedding = nn.Embedding(24, 8)
         self.day_embedding = nn.Embedding(7, 2)
         self.encoder = nn.GRU(
@@ -116,9 +96,7 @@ class MotionAgeRiskModel(BaseModel):
             and ``y_true`` when the target is supplied.
         """
 
-        intensity: torch.Tensor = (
-            batch["intensity"].to(self.device) - self.intensity_mean
-        ) / (self.intensity_std)
+        intensity: torch.Tensor = batch["intensity"].to(self.device)
         features = torch.cat(
             [
                 intensity.unsqueeze(-1),
@@ -140,8 +118,6 @@ class MotionAgeRiskModel(BaseModel):
             target: torch.Tensor = (
                 batch["mortality_60m"].to(self.device).reshape_as(logit)
             )
-            result["loss"] = self.label_processor.loss(
-                logit, target, pos_weight=self.positive_weight
-            )
+            result["loss"] = self.label_processor.loss(logit, target)
             result["y_true"] = target
         return result

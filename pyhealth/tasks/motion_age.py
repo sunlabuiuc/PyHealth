@@ -4,8 +4,10 @@ Reference: MotionAge: A Deep Learning Framework for Biological Age Prediction
 from Wearable Activity (https://github.com/jackie-jiaqi-yin/MotionAge).
 """
 
+from collections.abc import Iterable
 from itertools import pairwise
 from math import isfinite
+from numbers import Real
 from typing import Any, Literal, NamedTuple, cast
 
 import numpy as np
@@ -14,15 +16,48 @@ import pandas as pd
 import torch
 
 from pyhealth.data import Event, Patient
+from pyhealth.processors import TensorProcessor
+from pyhealth.processors.utils import fit_normalization
 
 from .base_task import BaseTask
 
 
-class ActivityEpochs(NamedTuple):
+class _ActivityEpochs(NamedTuple):
     intensity: npt.NDArray[np.float64]
     hour: npt.NDArray[np.intp]
     day: npt.NDArray[np.intp]
     wear_mask: npt.NDArray[np.bool_]
+
+
+class _WearIntensityProcessor(TensorProcessor):
+    """Fit one intensity scale on worn NHANES epochs, then transform the full grid."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.learns_statistics = True
+
+    def fit(self, samples: Iterable[dict[str, Any]], field: str) -> None:
+        """Fit from re-iterable task samples, each with a ``wear_mask`` field."""
+
+        super().fit(samples, field)
+        center, scale = fit_normalization(
+            (
+                np.asarray(sample[field], dtype=np.float64)[mask].reshape(-1, 1)
+                for sample in samples
+                if (mask := np.asarray(sample["wear_mask"], dtype=bool)).any()
+            ),
+            "zscore",
+        )
+        if not center:
+            raise ValueError("Intensity normalization requires worn training epochs")
+        self.mean = center[0]
+        self.std = scale[0]
+
+    def process(self, value: Any) -> torch.Tensor:
+        return (super().process(value) - self.mean) / self.std
+
+    def __repr__(self) -> str:
+        return f"_WearIntensityProcessor(dtype={self.dtype})"
 
 
 class NHANES60MonthMortality(BaseTask):
@@ -41,14 +76,25 @@ class NHANES60MonthMortality(BaseTask):
     meet the wear threshold are masked rather than removed, preserving the
     regular five-minute spacing.
 
+    When fitting intensity normalization or balanced loss weights, pass a
+    participant split to ``dataset.set_task`` so they are fitted on training
+    windows only.
+
     Args:
-        min_age: Minimum age at interview. The original implementation uses 18.
+        features: ``"wearable"`` (F), ``"age"`` (FA), or ``"routine"`` (FRC).
         seq_len: Window length in five-minute epochs.
         stride: Window step in epochs. Defaults to non-overlapping windows.
-        epoch_coverage: Minimum fraction of worn minutes for a valid epoch.
         window_coverage: Minimum fraction of valid epochs for a retained window.
+        epoch_coverage: Minimum fraction of worn minutes for a valid epoch.
+        min_age: Minimum age at interview. The original implementation uses 18.
         require_calibration: Exclude minutes from monitors not in calibration.
-        features: ``"wearable"`` (F), ``"age"`` (FA), or ``"routine"`` (FRC).
+        normalize_intensity: Standardize intensity using the mean and population
+            standard deviation of worn epochs in the fitted windows. The same
+            transform applies to every epoch, including masked positions.
+            By default, intensity is left unscaled.
+        pos_weight: A finite, strictly positive loss weight for the positive class,
+            ``"balanced"`` for the ratio of negative to positive fitted windows,
+            or ``None`` (default) for unweighted loss.
 
     Examples:
         >>> from pyhealth.data import Event
@@ -59,17 +105,20 @@ class NHANES60MonthMortality(BaseTask):
         1
     """
 
-    task_name: str = "NHANESMortality60Month"
+    task_name: str = "NHANES60MonthMortality"
 
     def __init__(
         self,
-        min_age: int = 18,
+        *,
+        features: Literal["wearable", "age", "routine"] = "wearable",
         seq_len: int = 1008,
         stride: int | None = None,
-        epoch_coverage: float = 0.2,
         window_coverage: float = 0.3,
+        epoch_coverage: float = 0.2,
+        min_age: int = 18,
         require_calibration: bool = True,
-        features: Literal["wearable", "age", "routine"] = "wearable",
+        normalize_intensity: bool = False,
+        pos_weight: float | Literal["balanced"] | None = None,
     ) -> None:
         super().__init__()
 
@@ -84,26 +133,43 @@ class NHANES60MonthMortality(BaseTask):
         if features not in ("wearable", "age", "routine"):
             raise ValueError("features must be wearable, age, or routine")
 
-        self.min_age = min_age
+        if pos_weight is None:
+            valid_pos_weight = True
+        elif isinstance(pos_weight, str):
+            valid_pos_weight = pos_weight == "balanced"
+        elif isinstance(pos_weight, Real) and not isinstance(pos_weight, bool):
+            valid_pos_weight = isfinite(pos_weight) and pos_weight > 0
+        else:
+            valid_pos_weight = False
+        if not valid_pos_weight:
+            raise ValueError(
+                "pos_weight must be None, 'balanced', or a finite positive number"
+            )
+
+        self.features = features
         self.seq_len = seq_len
         self.stride = seq_len if stride is None else stride
-        self.epoch_coverage = epoch_coverage
         self.window_coverage = window_coverage
+        self.epoch_coverage = epoch_coverage
+        self.min_age = min_age
         self.require_calibration = require_calibration
-        self.features = features
-        self.output_schema = {"mortality_60m": "binary"}
-        input_schema: dict[str, str | tuple[str, dict[str, torch.dtype]]] = {
-            "intensity": "tensor",
+        self.normalize_intensity = normalize_intensity
+        self.pos_weight = pos_weight
+        self.output_schema: dict[str, Any] = {
+            "mortality_60m": "binary"
+            if pos_weight is None
+            else ("binary", {"pos_weight": pos_weight})
+        }
+        self.input_schema: dict[str, Any] = {
+            "intensity": _WearIntensityProcessor if normalize_intensity else "tensor",
             "hour": ("tensor", {"dtype": torch.long}),
             "day": ("tensor", {"dtype": torch.long}),
             "wear_mask": ("tensor", {"dtype": torch.bool}),
         }
         if features != "wearable":
-            input_schema["static_numeric"] = "tensor"
+            self.input_schema["static_numeric"] = "tensor"
         if features == "routine":
-            input_schema["static_categorical"] = ("tensor", {"dtype": torch.long})
-        # BaseDataset accepts processor options; BaseTask's annotation does not.
-        self.input_schema = input_schema  # pyright: ignore[reportAttributeAccessIssue]
+            self.input_schema["static_categorical"] = ("tensor", {"dtype": torch.long})
 
     def label(self, event: Event) -> int | None:
         """Assign a 60-month mortality label from the NHANES interview date.
@@ -262,7 +328,7 @@ class NHANES60MonthMortality(BaseTask):
 
     def build_epochs(
         self, df_minutes: pd.DataFrame, patient_id: str
-    ) -> ActivityEpochs | None:
+    ) -> _ActivityEpochs | None:
         """Summarize minute-by-minute accelerometer readings into five-minute blocks.
 
         Args:
@@ -321,7 +387,7 @@ class NHANES60MonthMortality(BaseTask):
         )
         hour = epoch_minutes // 60 % 24
         day = (int(first.PAXDAY) - 1 + epoch_minutes // 1440) % 7
-        return ActivityEpochs(intensity, hour, day, wear_mask)
+        return _ActivityEpochs(intensity, hour, day, wear_mask)
 
     def static_features(self, event: Event) -> dict[str, list[float] | list[int]]:
         """Extract the configured covariates shared across a participant's windows.
