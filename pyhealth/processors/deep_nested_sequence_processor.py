@@ -3,11 +3,11 @@ from typing import Any, Dict, List, Iterable
 import torch
 
 from . import register_processor
-from .base_processor import FeatureProcessor, TokenProcessorInterface
+from .base_processor import LegacyFeatureProcessor, TokenProcessorInterface, _warn_truncated
 
 
 @register_processor("deep_nested_sequence")
-class DeepNestedSequenceProcessor(FeatureProcessor, TokenProcessorInterface):
+class DeepNestedSequenceProcessor(LegacyFeatureProcessor, TokenProcessorInterface):
     """
     Feature processor for deeply nested categorical sequences with vocabulary.
 
@@ -43,6 +43,8 @@ class DeepNestedSequenceProcessor(FeatureProcessor, TokenProcessorInterface):
         >>> result = processor.process([[["A", "B"], ["C"]]])
         >>> result.shape  # (1, max_visits_per_group, max_codes_per_visit)
     """
+
+    stores_tensor = True
 
     def __init__(self):
         self.code_vocab: Dict[Any, int] = {"<pad>": self.PAD, "<unk>": self.UNK}
@@ -91,6 +93,7 @@ class DeepNestedSequenceProcessor(FeatureProcessor, TokenProcessorInterface):
         order = [k for k, v in sorted(self.code_vocab.items(), key=lambda x: x[1]) if k in keep]
         
         self.code_vocab = { k : i for i, k in enumerate(order) }
+        self._next_index = len(self.code_vocab)
 
     def retain(self, tokens: set[str]):
         """Retain only the specified vocabularies in the processor."""
@@ -98,6 +101,7 @@ class DeepNestedSequenceProcessor(FeatureProcessor, TokenProcessorInterface):
         order = [k for k, v in sorted(self.code_vocab.items(), key=lambda x: x[1]) if k in keep]
         
         self.code_vocab = { k : i for i, k in enumerate(order) }
+        self._next_index = len(self.code_vocab)
 
     def add(self, tokens: set[str]):
         """Add specified vocabularies to the processor."""
@@ -106,6 +110,7 @@ class DeepNestedSequenceProcessor(FeatureProcessor, TokenProcessorInterface):
             if token not in self.code_vocab:
                 self.code_vocab[token] = i
                 i += 1
+        self._next_index = len(self.code_vocab)
 
     def tokens(self) -> set[str]:
         """Return the set of tokens in the processor's vocabulary."""
@@ -159,7 +164,10 @@ class DeepNestedSequenceProcessor(FeatureProcessor, TokenProcessorInterface):
                     else:
                         indices.append(self.code_vocab[code])
 
-                # Pad codes dimension to max_inner_len
+                # Truncate to, or pad to, max_inner_len from fit()
+                if len(indices) > self._max_inner_len:
+                    _warn_truncated(self, "codes in a visit", len(indices), self._max_inner_len)
+                    indices = indices[: self._max_inner_len]
                 while len(indices) < self._max_inner_len:
                     indices.append(pad_token)
 
@@ -210,7 +218,7 @@ class DeepNestedSequenceProcessor(FeatureProcessor, TokenProcessorInterface):
 
 
 @register_processor("deep_nested_sequence_floats")
-class DeepNestedFloatsProcessor(FeatureProcessor):
+class DeepNestedFloatsProcessor(LegacyFeatureProcessor):
     """
     Feature processor for 3-level nested numerical sequences without vocabulary.
 
@@ -248,10 +256,16 @@ class DeepNestedFloatsProcessor(FeatureProcessor):
         >>> result.shape  # (1, max_visits_per_group, max_values_per_visit)
     """
 
+    stores_tensor = True
+    _saw_values: bool | None = None
+    """Whether ``fit()`` saw any values; None for a processor pickled before
+    this was recorded."""
+
     def __init__(self, forward_fill: bool = True):
         self._max_middle_len = 1  # Maximum length of middle sequences (visits)
         self._max_inner_len = 1   # Maximum length of inner sequences (values per visit)
         self.forward_fill = forward_fill
+        self._saw_values = False
 
     def fit(self, samples: Iterable[Dict[str, Any]], field: str) -> None:
         """Determine maximum sequence lengths.
@@ -279,6 +293,7 @@ class DeepNestedFloatsProcessor(FeatureProcessor):
 
         self._max_middle_len = max(1, max_middle_len)
         self._max_inner_len = max(1, max_inner_len)
+        self._saw_values = max_inner_len > 0
 
     def process(self, value: List[List[List[float]]]) -> torch.Tensor:
         """Process deep nested numerical sequence with optional forward fill.
@@ -341,7 +356,10 @@ class DeepNestedFloatsProcessor(FeatureProcessor):
                             else:
                                 values.append(0.0)
 
-                # Pad inner dimension
+                # Truncate to, or pad to, max_inner_len from fit()
+                if len(values) > self._max_inner_len:
+                    _warn_truncated(self, "values in a visit", len(values), self._max_inner_len)
+                    values = values[: self._max_inner_len]
                 while len(values) < self._max_inner_len:
                     if self.forward_fill:
                         values.append(float("nan"))

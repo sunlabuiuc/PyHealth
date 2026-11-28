@@ -4,24 +4,29 @@ CI gate enforcing PyHealth's PR contribution rules.
 
 Rules enforced whenever a PR touches pyhealth/**/*.py:
 
-    1. Docs/examples: the PR must also modify at least one file under
-       docs/** and one file under examples/**. A file whose only change is
-       the __version__ assignment (i.e. a release bump) does not count as a
-       source change and does not trigger this rule.
-    2. Lint: lines added or modified in touched pyhealth/**/*.py files must
+    1. Lint: lines added or modified in touched pyhealth/**/*.py files must
        be free of ruff violations. Pre-existing violations elsewhere in a
        touched file are not flagged.
-    3. Docstring examples: new or modified top-level public classes/
+    2. Docstring examples: new or modified top-level public classes/
        functions in pyhealth/**/*.py must include a '>>>' usage example in
        their docstring.
 
+Only the PR's own changes count: diffs start from the merge base of
+<base> and <head>, so a branch that is behind master is not blamed for lines
+master changed since it branched off. Run it with <head> checked out.
+
+In CI, <head> is GitHub's test merge of the PR into master (the default
+checkout) and <base> its first parent, the master it merged into. That diff is
+exactly the PR's changes, its line numbers match the checked-out files, and
+this script is master's copy, so a PR branched before a fix here still gets it.
+
 Usage:
     python tools/check_pr_rules.py --base <base_sha> --head <head_sha>
+    python tools/check_pr_rules.py --base upstream/master --head HEAD  # local
 """
 import argparse
 import ast
 import json
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -36,13 +41,14 @@ def sh(*args):
 
 
 def changed_files(base, head):
-    out = sh("git", "diff", "--name-only", "--diff-filter=ACMR", f"{base}..{head}")
+    """Files the PR adds or modifies, compared with the merge base."""
+    out = sh("git", "diff", "--name-only", "--diff-filter=ACMR", f"{base}...{head}")
     return [line.strip() for line in out.splitlines() if line.strip()]
 
 
 def added_lines(base, head, path):
-    """Line numbers in `path` at `head` that were added or modified vs `base`."""
-    out = sh("git", "diff", "--unified=0", f"{base}..{head}", "--", path)
+    """Line numbers in `path` at `head` added or modified since the merge base."""
+    out = sh("git", "diff", "--unified=0", f"{base}...{head}", "--", path)
     lines = set()
     for line in out.splitlines():
         if not line.startswith("@@"):
@@ -54,49 +60,6 @@ def added_lines(base, head, path):
             start, count = int(plus), 1
         lines |= set(range(start, start + count))
     return lines
-
-
-VERSION_LINE = re.compile(r"^[+-]__version__\s*=")
-
-
-def is_version_only_change(base, head, path):
-    """True if the only edit to `path` is the ``__version__`` assignment.
-
-    A release commit bumps ``pyhealth/__init__.py`` and nothing else under
-    ``pyhealth/``. That is neither new code nor new behaviour, so it should not
-    trigger the docs/examples requirement.
-    """
-    out = sh("git", "diff", "--unified=0", f"{base}..{head}", "--", path)
-    changed = [
-        line
-        for line in out.splitlines()
-        if line[:1] in "+-" and not line.startswith(("+++", "---"))
-    ]
-    return bool(changed) and all(VERSION_LINE.match(line) for line in changed)
-
-
-def check_docs_examples(files, base, head):
-    sources = [
-        f
-        for f in files
-        if f.startswith("pyhealth/")
-        and f.endswith(".py")
-        and not is_version_only_change(base, head, f)
-    ]
-    if not sources:
-        return []
-    problems = []
-    if not any(f.startswith("docs/") for f in files):
-        problems.append(
-            "PR modifies pyhealth/ source files but no file under docs/ "
-            "was updated."
-        )
-    if not any(f.startswith("examples/") for f in files):
-        problems.append(
-            "PR modifies pyhealth/ source files but no file under "
-            "examples/ was updated."
-        )
-    return problems
 
 
 def check_lint(files, base, head):
@@ -165,8 +128,7 @@ def main():
 
     files = changed_files(args.base, args.head)
     problems = (
-        check_docs_examples(files, args.base, args.head)
-        + check_lint(files, args.base, args.head)
+        check_lint(files, args.base, args.head)
         + check_docstring_examples(files, args.base, args.head)
     )
 

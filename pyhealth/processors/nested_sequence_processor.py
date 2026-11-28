@@ -3,11 +3,11 @@ from typing import Any, Dict, List, Iterable
 import torch
 
 from . import register_processor
-from .base_processor import FeatureProcessor, TokenProcessorInterface
+from .base_processor import LegacyFeatureProcessor, TokenProcessorInterface, _warn_truncated
 
 
 @register_processor("nested_sequence")
-class NestedSequenceProcessor(FeatureProcessor, TokenProcessorInterface):
+class NestedSequenceProcessor(LegacyFeatureProcessor, TokenProcessorInterface):
     """
     Feature processor for nested categorical sequences with vocabulary.
 
@@ -18,7 +18,8 @@ class NestedSequenceProcessor(FeatureProcessor, TokenProcessorInterface):
     The processor:
     1. Builds a vocabulary from all codes across all samples
     2. Encodes codes to indices
-    3. Pads inner sequences to the maximum sequence length found during fit
+    3. Pads inner sequences to the maximum sequence length found during fit,
+       and truncates longer ones (keeping the first codes)
     4. Returns a 2D tensor of shape (num_visits, max_codes_per_visit)
 
     Special tokens:
@@ -28,8 +29,9 @@ class NestedSequenceProcessor(FeatureProcessor, TokenProcessorInterface):
     Args:
         padding: Additional padding to add on top of the observed maximum inner
             sequence length. The actual padding length will be observed_max + padding.
-            This ensures the processor can handle sequences longer than those in the
-            training data. Default: 0 (no extra padding).
+            Inner sequences longer than this are truncated to it (keeping the first
+            elements, with a one-time warning) so every sample has the same width;
+            raise padding to keep longer sequences. Default: 0 (no extra padding).
 
     Examples:
         >>> processor = NestedSequenceProcessor()
@@ -43,6 +45,8 @@ class NestedSequenceProcessor(FeatureProcessor, TokenProcessorInterface):
         >>> result = processor.process([["A", "B"], ["C"]])
         >>> result.shape  # (2, 3) - 2 visits, padded to observed_max
     """
+
+    stores_tensor = True
 
     def __init__(self, padding: int = 0):
         self.code_vocab: Dict[Any, int] = {"<pad>": self.PAD, "<unk>": self.UNK}
@@ -87,6 +91,7 @@ class NestedSequenceProcessor(FeatureProcessor, TokenProcessorInterface):
         order = [k for k, v in sorted(self.code_vocab.items(), key=lambda x: x[1]) if k in keep]
         
         self.code_vocab = { k : i for i, k in enumerate(order) }
+        self._next_index = len(self.code_vocab)
 
     def retain(self, tokens: set[str]):
         """Retain only the specified vocabularies in the processor."""
@@ -94,6 +99,7 @@ class NestedSequenceProcessor(FeatureProcessor, TokenProcessorInterface):
         order = [k for k, v in sorted(self.code_vocab.items(), key=lambda x: x[1]) if k in keep]
         
         self.code_vocab = { k : i for i, k in enumerate(order) }
+        self._next_index = len(self.code_vocab)
 
     def add(self, tokens: set[str]):
         """Add specified vocabularies to the processor."""
@@ -102,6 +108,7 @@ class NestedSequenceProcessor(FeatureProcessor, TokenProcessorInterface):
             if token not in self.code_vocab:
                 self.code_vocab[token] = i
                 i += 1
+        self._next_index = len(self.code_vocab)
 
     def tokens(self) -> set[str]:
         """Return the set of tokens in the processor's vocabulary."""
@@ -142,7 +149,10 @@ class NestedSequenceProcessor(FeatureProcessor, TokenProcessorInterface):
                 else:
                     indices.append(self.code_vocab[code])
 
-            # Pad to maximum inner length
+            # Truncate to, or pad to, the maximum inner length from fit()
+            if len(indices) > self._max_inner_len:
+                _warn_truncated(self, "codes in a visit", len(indices), self._max_inner_len)
+                indices = indices[: self._max_inner_len]
             while len(indices) < self._max_inner_len:
                 indices.append(pad_token)
 
@@ -210,7 +220,7 @@ class NestedSequenceProcessor(FeatureProcessor, TokenProcessorInterface):
 
 
 @register_processor("nested_sequence_floats")
-class NestedFloatsProcessor(FeatureProcessor):
+class NestedFloatsProcessor(LegacyFeatureProcessor):
     """
     Feature processor for nested numerical sequences without vocabulary.
 
@@ -229,8 +239,9 @@ class NestedFloatsProcessor(FeatureProcessor):
             Default is True.
         padding: Additional padding to add on top of the observed maximum inner
             sequence length. The actual padding length will be observed_max + padding.
-            This ensures the processor can handle sequences longer than those in the
-            training data. Default: 0 (no extra padding).
+            Inner sequences longer than this are truncated to it (keeping the first
+            elements, with a one-time warning) so every sample has the same width;
+            raise padding to keep longer sequences. Default: 0 (no extra padding).
 
     Examples:
         >>> processor = NestedFloatsProcessor()
@@ -245,10 +256,16 @@ class NestedFloatsProcessor(FeatureProcessor):
         >>> result.shape  # (2, 3) - 2 visits, padded to observed_max
     """
 
+    stores_tensor = True
+    _saw_values: bool | None = None
+    """Whether ``fit()`` saw any values; None for a processor pickled before
+    this was recorded."""
+
     def __init__(self, forward_fill: bool = True, padding: int = 0):
         self._max_inner_len = 1  # Maximum length of inner sequences
         self.forward_fill = forward_fill
         self._padding = padding  # Additional padding beyond observed max
+        self._saw_values = False
 
     def fit(self, samples: Iterable[Dict[str, Any]], field: str) -> None:
         """Determine maximum inner sequence length.
@@ -274,6 +291,7 @@ class NestedFloatsProcessor(FeatureProcessor):
         # This ensures the processor can handle sequences longer than those in training data
         observed_max = max(1, max_inner_len)
         self._max_inner_len = observed_max + self._padding
+        self._saw_values = max_inner_len > 0
 
     def process(self, value: List[List[float]]) -> torch.Tensor:
         """Process nested numerical sequence with optional forward fill.
@@ -308,8 +326,15 @@ class NestedFloatsProcessor(FeatureProcessor):
                 if self.forward_fill and last_valid_values is not None:
                     # Forward fill: use last valid visit's values
                     encoded_sequences.append(last_valid_values.copy())
+                elif self.forward_fill:
+                    # No prior visit to fill from yet: use NaN, like every other
+                    # unresolved slot in forward_fill mode, so the column-wise and
+                    # within-visit fill passes below can still resolve it from a
+                    # later visit. A literal 0.0 here would look like a real
+                    # observation to those passes and get propagated forward.
+                    encoded_sequences.append([float("nan")] * self._max_inner_len)
                 else:
-                    # No forward fill or no prior visit, use zeros
+                    # No forward fill, use zeros
                     encoded_sequences.append([0.0] * self._max_inner_len)
                 continue
 
@@ -331,7 +356,10 @@ class NestedFloatsProcessor(FeatureProcessor):
                         else:
                             values.append(0.0)
 
-            # Pad to maximum inner length
+            # Truncate to, or pad to, the maximum inner length from fit()
+            if len(values) > self._max_inner_len:
+                _warn_truncated(self, "values in a visit", len(values), self._max_inner_len)
+                values = values[: self._max_inner_len]
             while len(values) < self._max_inner_len:
                 if self.forward_fill:
                     values.append(float("nan"))
