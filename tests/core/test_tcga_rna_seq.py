@@ -51,11 +51,13 @@ def test_dataset_loads_and_exposes_patients():
 
 
 def test_dataset_raises_on_missing_csv():
-    with tempfile.TemporaryDirectory() as tmp:
-        with pytest.raises(FileNotFoundError, match="tcga_rna_seq.csv"):
-            TCGARNASeqDataset(
-                root=tmp, cache_dir=str(Path(tmp) / "cache")
-            )
+    with (
+        tempfile.TemporaryDirectory() as tmp,
+        pytest.raises(FileNotFoundError, match="tcga_rna_seq.csv"),
+    ):
+        TCGARNASeqDataset(
+            root=tmp, cache_dir=str(Path(tmp) / "cache")
+        )
 
 
 def test_from_huggingface_downloads_and_loads():

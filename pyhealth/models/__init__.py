@@ -184,6 +184,7 @@ from .evicare import (
     EviCare as EviCare,
     EviCarePrediction as EviCarePrediction,
 )
+from .bulk_rna_bert_classifier import BulkRNABertClassifier as BulkRNABertClassifier
 from .dearllm import (
     DearLLM as DearLLM,
     DearLLMGraphEncoder as DearLLMGraphEncoder,
