@@ -98,14 +98,23 @@ ALL_GROUPS = [
     "wellness",
 ]
 
-#: Task configurations of the ablation, by name.
+#: Task configurations of the ablation, by name. Each one is passed to
+#: PMDataStressDetection; the hourly wearable series is always used.
 CONFIGS: Dict[str, Dict] = {
+    # The paper's setting: every survey and Fitbit daily feature.
     "all features (paper)": {"feature_groups": ALL_GROUPS},
+    # Drop fatigue, readiness, sleep duration and quality, and soreness,
+    # which are answered on the same form as the stress score.
     "no same-day wellness": {
         "feature_groups": [g for g in ALL_GROUPS if g != "wellness"]
     },
+    # Only what a watch records without asking the person (plus static
+    # demographics): no questionnaires, training logs or food.
     "passive sensing only": {"feature_groups": ["demographics", "activity", "sleep"]},
+    # Static per-person features only: measures how much of the score comes
+    # from recognising the participant rather than the day.
     "demographics only": {"feature_groups": ["demographics"]},
+    # Label definition: stressed means a score above 2 instead of above 3.
     "all features, stress > 2": {
         "feature_groups": ALL_GROUPS,
         "stress_threshold": 2,
@@ -270,11 +279,16 @@ def main() -> None:
             min_hours = 0
         dataset = PMDataDataset(root=root, cache_dir=str(Path(tmp) / "cache"))
 
+        # Two evaluation settings: random days (the paper's main split, a
+        # participant's days can fall in both train and test) and unseen
+        # participants (every test participant is new to the model).
         splits = {
             "random days": lambda seed: DaySplit((0.6, 0.2, 0.2), seed),
             "unseen participants": lambda seed: PatientSplit((0.6, 0.2, 0.2), seed),
         }
         rows = []
+        # Same MLP, training and seeds for every configuration, so the AUC
+        # differences come from the task's features and labels alone.
         for config_name, config in CONFIGS.items():
             task = PMDataStressDetection(min_hours=min_hours, **config)
             for split_name, make_split in splits.items():

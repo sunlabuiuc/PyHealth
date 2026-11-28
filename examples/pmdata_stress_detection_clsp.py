@@ -326,6 +326,9 @@ def run_seed(
         rows.append({"experiment": name, "split": split, "auc": auc})
         print(f"seed {seed} | {split:19s} | {name:44s} | {auc}")
 
+    # Reproduction: the same CLSP network trained with labels only, against
+    # contrastive pretraining (labels unused) followed by a linear probe or
+    # end-to-end fine-tuning, on both evaluation splits.
     task = PMDataStressDetection(include_text=True, min_hours=min_hours)
     splits = {
         "random days": DaySplit((0.6, 0.2, 0.2), seed),
@@ -343,6 +346,8 @@ def run_seed(
         )
         pretrained = experiment.pretrain(train, seed)
         if split_name == "random days":
+            # Ablation: no labels at all; each day is matched to the class
+            # texts "label: relaxed" / "label: stressed" in the shared space.
             add(
                 "zero-shot (no labels)",
                 split_name,
@@ -360,8 +365,13 @@ def run_seed(
             experiment.train_labels(pretrained, "finetune", train, val, test),
         )
 
+    # The remaining ablations use random day splits and compare against
+    # "CLSP + fine-tuning" above, changing one thing at a time.
     day_split = splits["random days"]
     train, val, test = dataset.set_task(task, split=day_split, num_workers=1)
+    # Ablation: the authors' code uses soft contrastive targets (similar
+    # days count as partial matches), while the paper's Eq. 1 uses
+    # one-to-one targets (CLSP's default).
     soft = experiment.pretrain(train, seed, soft_targets=True)
     add(
         "CLSP (soft targets) + fine-tuning",
@@ -379,6 +389,8 @@ def run_seed(
             experiment.train_labels(model, "finetune", train, val, test),
         )
 
+    # Ablation: text with only the "name: value" feature lines, without the
+    # nine statistics per hourly channel, to see what the numbers add.
     no_stats = PMDataStressDetection(
         include_text=True, text_statistics=False, min_hours=min_hours
     )
@@ -390,6 +402,8 @@ def run_seed(
         experiment.train_labels(model, "finetune", train, val, test),
     )
 
+    # Ablation: label scarcity, where pretraining should help most.
+    # Pretraining sees all training days, fine-tuning only 10% of labels.
     subset = LabeledSubsetSplit(day_split, fraction=0.1, seed=seed)
     train, labeled, val, test = dataset.set_task(task, split=subset, num_workers=1)
     if has_both_classes(labeled):
