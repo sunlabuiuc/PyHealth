@@ -46,9 +46,9 @@ Test weighted F1     0.7428       0.8980
 
 Validation Results
 ------------------
-Metric               SVM          MLP
-Best val macro F1    N/A          0.8650
-Best epoch           N/A          13
+Metric               MLP
+Best val macro F1    0.8650
+Best epoch           13
 
 Separate SVM validation metrics were not recorded.
 
