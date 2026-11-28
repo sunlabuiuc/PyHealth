@@ -283,6 +283,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--root", required=True, type=existing_dir, help="real dataset root"
     )
     parser.add_argument(
+        "--cache-dir",
+        default=None,
+        help="reuse a PyHealth cache from training (e.g. <training-output>/cache)",
+    )
+    parser.add_argument(
         "--output-dir", required=True, type=Path, help="report directory"
     )
     parser.add_argument("--batch-size", type=int, default=16)
@@ -339,7 +344,9 @@ def main(argv: list[str] | None = None) -> int:
     np.random.seed(seed)
     torch.manual_seed(seed)
 
-    dataset = build_dataset(args.dataset, args.root)
+    dataset = build_dataset(
+        args.dataset, args.root, cache_dir=args.cache_dir
+    )
     task = build_task(
         args.dataset,
         points_per_epoch=points,
