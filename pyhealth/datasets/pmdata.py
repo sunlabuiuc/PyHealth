@@ -29,12 +29,15 @@ import re
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
-from typing import Callable, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
 
 import orjson
 import pandas as pd
 
 from .base_dataset import BaseDataset
+
+if TYPE_CHECKING:
+    from pyhealth.tasks import PMDataStressDetection
 
 logger = logging.getLogger(__name__)
 
@@ -146,7 +149,7 @@ class PMDataDataset(BaseDataset):
         tables: Optional[List[str]] = None,
         dataset_name: Optional[str] = None,
         config_path: Optional[str] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> None:
         root_path = Path(root)
         if not root_path.is_dir():
@@ -221,7 +224,7 @@ class PMDataDataset(BaseDataset):
             logger.info("Wrote %d rows to %s", len(df), _csv_name(table))
 
     @property
-    def default_task(self):
+    def default_task(self) -> "PMDataStressDetection":
         """Returns the default task, binary daily stress detection.
 
         Returns:
@@ -245,7 +248,7 @@ def _csv_name(table: str) -> str:
     return f"pmdata-{table}.csv"
 
 
-def _format_times(values: pd.Series, **kwargs) -> pd.Series:
+def _format_times(values: pd.Series, **kwargs: Any) -> pd.Series:
     """Parses times and formats them as ``TIMESTAMP_FORMAT`` strings.
 
     A trailing ``Z`` is dropped so that times stay in the local clock time

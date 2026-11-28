@@ -26,6 +26,9 @@ Experiments:
     Ablations (not in the paper), random day splits:
       - soft contrastive targets (the authors' code) instead of the
         one-to-one targets of the paper's Eq. 1;
+      - hyperparameters, one at a time: contrastive temperature 0.03 and
+        0.2 (default 0.07), hidden and projection size 32 and 128 (default
+        64);
       - text descriptions without the hourly statistics lines;
       - zero-shot prediction: no labels at all, each day is compared with
         "label: relaxed" and "label: stressed" in the shared space;
@@ -47,6 +50,10 @@ Results on the real PMData (1,688 labeled days, 5 seeds, test ROC-AUC):
     CLSP + linear probe                          0.743 ± 0.020 0.568 ± 0.117
     CLSP + fine-tuning                           0.824 ± 0.033 0.522 ± 0.104
     CLSP (soft targets) + fine-tuning            0.803 ± 0.017
+    CLSP (temperature 0.03) + fine-tuning        0.805 ± 0.023
+    CLSP (temperature 0.2) + fine-tuning         0.829 ± 0.027
+    CLSP (hidden/projection 32) + fine-tuning    0.807 ± 0.023
+    CLSP (hidden/projection 128) + fine-tuning   0.820 ± 0.016
     CLSP (text without statistics) + fine-tuning 0.813 ± 0.015
     zero-shot (no labels)                        0.463 ± 0.051
     10% labels: supervised                       0.684 ± 0.063
@@ -68,6 +75,11 @@ Findings:
     - The paper's one-to-one targets beat the code's soft targets (0.824 vs
       0.803, better in 4 of 5 seeds); dropping the hourly statistics from
       the text costs 0.011.
+    - Hyperparameters (one at a time around temperature 0.07 and size 64):
+      a sharper temperature of 0.03 costs 0.019 and size 32 costs 0.017,
+      while temperature 0.2 (+0.005) and size 128 (-0.003) match the
+      default within noise, so the paper's settings are close to the best
+      and a too-small temperature or network hurts.
     - Zero-shot matching to "label: stressed" is at chance (0.463): the
       descriptions never mention stress, so the text space carries no label
       information.
@@ -85,7 +97,7 @@ Usage:
 import argparse
 import tempfile
 from pathlib import Path
-from typing import Callable, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 
 import numpy as np
 import pandas as pd
@@ -104,6 +116,14 @@ from pyhealth.models import CLSP
 from pyhealth.models.clsp import FrozenTextEncoder
 from pyhealth.tasks import PMDataStressDetection
 from pyhealth.trainer import Trainer
+
+# One-at-a-time changes to CLSP's defaults for the hyperparameter ablation.
+HYPERPARAMETERS: Dict[str, Dict[str, Any]] = {
+    "temperature 0.03": {"temperature": 0.03},
+    "temperature 0.2": {"temperature": 0.2},
+    "hidden/projection 32": {"hidden_dim": 32, "projection_dim": 32},
+    "hidden/projection 128": {"hidden_dim": 128, "projection_dim": 128},
+}
 
 
 class LabeledSubsetSplit(Split):
@@ -171,7 +191,7 @@ class Experiment:
         self.pretrain_epochs = pretrain_epochs
         self.epochs = epochs
 
-    def new_model(self, train: SampleDataset, seed: int, **kwargs) -> CLSP:
+    def new_model(self, train: SampleDataset, seed: int, **kwargs: Any) -> CLSP:
         """Builds a CLSP model with the shared text encoder.
 
         Args:
@@ -185,7 +205,7 @@ class Experiment:
         torch.manual_seed(seed)
         return CLSP(train, text_encoder=self.text_encoder, **kwargs)
 
-    def pretrain(self, train: SampleDataset, seed: int, **kwargs) -> CLSP:
+    def pretrain(self, train: SampleDataset, seed: int, **kwargs: Any) -> CLSP:
         """Pretrains a new model contrastively on all training samples.
 
         Args:
@@ -204,7 +224,7 @@ class Experiment:
         )
         return model
 
-    def copy(self, model: CLSP, train: SampleDataset, **kwargs) -> CLSP:
+    def copy(self, model: CLSP, train: SampleDataset, **kwargs: Any) -> CLSP:
         """Copies a model's weights into a new model (sharing the encoder).
 
         Args:
@@ -304,7 +324,7 @@ def run_seed(
 
     def add(name: str, split: str, auc: Optional[float]) -> None:
         rows.append({"experiment": name, "split": split, "auc": auc})
-        print(f"seed {seed} | {split:19s} | {name:40s} | {auc}")
+        print(f"seed {seed} | {split:19s} | {name:44s} | {auc}")
 
     task = PMDataStressDetection(include_text=True, min_hours=min_hours)
     splits = {
@@ -348,6 +368,16 @@ def run_seed(
         "random days",
         experiment.train_labels(soft, "finetune", train, val, test),
     )
+
+    # Hyperparameter sweep around the defaults (temperature 0.07, hidden and
+    # projection size 64), changing one setting at a time.
+    for name, options in HYPERPARAMETERS.items():
+        model = experiment.pretrain(train, seed, **options)
+        add(
+            f"CLSP ({name}) + fine-tuning",
+            "random days",
+            experiment.train_labels(model, "finetune", train, val, test),
+        )
 
     no_stats = PMDataStressDetection(
         include_text=True, text_statistics=False, min_hours=min_hours

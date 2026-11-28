@@ -25,7 +25,7 @@ Description:
 """
 
 import logging
-from typing import Callable, Dict, List, Optional, Sequence, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Union
 
 import torch
 import torch.nn as nn
@@ -477,7 +477,7 @@ class CLSP(BaseModel):
         """
         return torch.as_tensor(kwargs[key], dtype=torch.float32).to(self.device)
 
-    def encode(self, **kwargs) -> torch.Tensor:
+    def encode(self, **kwargs: Any) -> torch.Tensor:
         """Embeds samples with the multimodal encoder and projection head.
 
         Args:
@@ -537,7 +537,7 @@ class CLSP(BaseModel):
             F.cross_entropy(logits, targets) + F.cross_entropy(logits.T, targets)
         ) / 2
 
-    def forward(self, **kwargs) -> Dict[str, torch.Tensor]:
+    def forward(self, **kwargs: Any) -> Dict[str, torch.Tensor]:
         """Runs the model in its current stage.
 
         Args:
@@ -572,7 +572,7 @@ class CLSP(BaseModel):
     def zero_shot(
         self,
         class_texts: Sequence[str] = ("label: relaxed", "label: stressed"),
-        **kwargs,
+        **kwargs: Any,
     ) -> torch.Tensor:
         """Predicts without a classifier by matching samples to class texts.
 
