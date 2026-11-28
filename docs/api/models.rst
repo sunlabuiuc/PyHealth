@@ -60,6 +60,9 @@ routes each feature type automatically.
    * - :doc:`models/pyhealth.models.td_cnn_lstm`
      - You want real-time ICU mortality risk for each measurement-time state of irregular event streams
      - Temporal-difference training needs paired ``next_*`` successor states and a custom loop that calls ``model.update_target()`` after each optimizer step
+   * - :doc:`models/pyhealth.models.HiCu`
+     - You predict ICD codes from clinical notes (e.g. ``MIMIC3ICD9Coding``) and many codes are rare
+     - MultiResCNN with label attention, trained level by level down the ICD tree; call ``set_level`` between training stages
 
 How BaseModel Works
 --------------------
@@ -292,7 +295,9 @@ API Reference
 
     models/pyhealth.models.BaseModel
     models/pyhealth.models.NeuralFineGray
+    models/pyhealth.models.DeepHit
     models/pyhealth.models.LogisticRegression
+    models/pyhealth.models.GA2M
     models/pyhealth.models.MLP
     models/pyhealth.models.CNN
     models/pyhealth.models.UNet
@@ -302,6 +307,7 @@ API Reference
     models/pyhealth.models.BEHRT
     models/pyhealth.models.BiteNet
     models/pyhealth.models.TransformersModel
+    models/pyhealth.models.RASCCrossEncoder
     models/pyhealth.models.LLMEHREncoder
     models/pyhealth.models.HFEHRFoundationModel
     models/pyhealth.models.CLMBR
@@ -320,8 +326,10 @@ API Reference
     models/pyhealth.models.EHRMambaCEHR
     models/pyhealth.models.ETHOS
     models/pyhealth.models.Delphi
+    models/pyhealth.models.ECGJEPA
     models/pyhealth.models.JambaEHR
     models/pyhealth.models.ContraWR
+    models/pyhealth.models.CLIPStress
     models/pyhealth.models.EEGNet
     models/pyhealth.models.DeepSleepNet
     models/pyhealth.models.SleepKD
@@ -333,6 +341,8 @@ API Reference
     models/pyhealth.models.Agent
     models/pyhealth.models.GRASP
     models/pyhealth.models.MedFuse
+    models/pyhealth.models.EHRCXREarlyFusion
+    models/pyhealth.models.ConVIRT
     models/pyhealth.models.MAESTRO
     models/pyhealth.models.DAFT
     models/pyhealth.models.DiPro
@@ -358,20 +368,29 @@ API Reference
     models/pyhealth.models.XGBoostModel
     models/pyhealth.models.survival_mdn
     models/pyhealth.models.personalized_survival_moe
+    models/pyhealth.models.MENSA
     models/pyhealth.models.cet
     models/pyhealth.models.TrajSurv
     models/pyhealth.models.KnowRare
     models/pyhealth.models.APRICOTM
     models/pyhealth.models.ProtoECGNet
+    models/pyhealth.models.ECGBranchResNet
     models/pyhealth.models.HeartLang
     models/pyhealth.models.APN
     models/pyhealth.models.tpc
+    models/pyhealth.models.JointSeqImage
     models/pyhealth.models.td_cnn_lstm
     models/pyhealth.models.TRACE
     models/pyhealth.models.MIRA
+    models/pyhealth.models.GLIP
     models/pyhealth.models.UDC
     models/pyhealth.models.DescEmb
     models/pyhealth.models.bulk_rna_bert
     models/pyhealth.models.DearLLM
+    models/pyhealth.models.CHET
     models/pyhealth.models.GAME
+    models/pyhealth.models.MedTok
+    models/pyhealth.models.EviCare
+    models/pyhealth.models.QueryFocusedEHRModel
+    models/pyhealth.models.HiCu
 
