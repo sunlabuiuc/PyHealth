@@ -1,0 +1,12 @@
+version: "1.0"
+tables:
+  segments:
+    file_path: "dsa-pyhealth.csv"
+    patient_id: "patient_id"
+    timestamp: null
+    attributes:
+      - "record_id"
+      - "activity_id"
+      - "activity"
+      - "segment"
+      - "signal_file"
