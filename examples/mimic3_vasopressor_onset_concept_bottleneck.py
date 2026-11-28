@@ -610,7 +610,16 @@ def main(default_dataset: str = "mimic3") -> None:
     parser.add_argument("--num-concepts", type=int, default=4)
     parser.add_argument("--l1-lambda", type=float, default=0.001)
     parser.add_argument("--cos-sim-lambda", type=float, default=0.01)
-    parser.add_argument("--greedy-budget", type=int, default=8)
+    parser.add_argument(
+        "--greedy-budget",
+        type=int,
+        default=8,
+        help=(
+            "number of (concept, feature) pairs to select; the paper "
+            "uses 10 * k (40 at k=4) and this demo default selects 8 "
+            "for a short run"
+        ),
+    )
     parser.add_argument("--greedy-candidates", type=int, default=15)
     args = parser.parse_args()
 

@@ -443,7 +443,7 @@ class _VasopressorOnsetTask(BaseTask):
         max_los_hours: float = 600.0,
         forward_fill: bool = True,
         require_weight: bool = True,
-        weight_within_window: bool = False,
+        weight_within_window: bool = True,
         itemid_map: dict[str, Sequence[int]] | None = None,
         vasopressor_itemids: Sequence[int] | None = None,
     ) -> None:
@@ -794,10 +794,10 @@ class _VasopressorOnsetTask(BaseTask):
                 measurements of the stay, sorted by time.
 
         Returns:
-            All of them by default (the original's behaviour, which can
-            include weights charted after the input window); only those
-            charted in the first ``time_len`` hours when
-            ``weight_within_window`` is set.
+            Only those charted in the first ``time_len`` hours by
+            default; all of them (the original's behaviour, which can
+            include weights charted after the input window) when
+            ``weight_within_window`` is False.
         """
         if not self.weight_within_window:
             return weights
@@ -920,12 +920,12 @@ class VasopressorOnsetMIMIC3(_VasopressorOnsetTask):
     variance and uses full-cohort statistics. To reproduce that scaling,
     use ``normalization=None`` with :func:`fit_standardizer`.
 
-    Possible leakage, kept by default for fidelity: as in the original
-    notebooks, the ``Weight`` static is the first weight charted anywhere
-    in the ICU stay and the no-weight exclusion looks at the whole stay,
-    so both can use a weight charted after the 6-hour input window. Pass
-    ``weight_within_window=True`` to restrict both to the window (the
-    ``weight`` static already only reads the window when it can).
+    By default, the ``Weight`` static and the no-weight exclusion
+    use only weights charted inside the 6-hour input window
+    (``weight_within_window=True``). The original instead reads the
+    first weight charted anywhere in the ICU stay, so
+    ``weight_within_window=False`` reproduces that behaviour at the
+    cost of possibly reading a weight charted after the window.
 
     Args:
         normalization: ``"zscore"`` or ``None`` (raw values, NaN where
@@ -942,7 +942,7 @@ class VasopressorOnsetMIMIC3(_VasopressorOnsetTask):
             Default is True.
         weight_within_window: use only weights charted in the first
             ``time_len`` hours for the ``Weight`` static and for
-            ``require_weight``. Default is False, which follows the
+            ``require_weight``. Default is True; False follows the
             original code (first weight of the whole stay) and can
             read a weight charted after the input window.
         itemid_map: variable name to itemids, replacing
@@ -981,7 +981,7 @@ class VasopressorOnsetMIMIC3(_VasopressorOnsetTask):
         forward_fill: bool = True,
         metavision_only: bool = True,
         require_weight: bool = True,
-        weight_within_window: bool = False,
+        weight_within_window: bool = True,
         itemid_map: dict[str, Sequence[int]] | None = None,
         vasopressor_itemids: Sequence[int] | None = None,
     ) -> None:

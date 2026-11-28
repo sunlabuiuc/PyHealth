@@ -296,39 +296,46 @@ class TestVasopressorOnsetTask(unittest.TestCase):
         )
 
     def test_weight_window_static(self):
-        """``Weight`` is the stay's first weight unless limited to the window."""
+        """``Weight`` uses only in-window weights unless the window is off."""
         late = [_event("chartevents", 30.0, itemid=226512, valuenum=82.0)]
         patient = _patient(weight=None, extra=late)
-        statics = dict(zip(STATIC_VARS, self.task(patient)[0]["statics"]))
-        # Default (original behaviour): a weight charted at hour 30 is read.
+        # Default: a weight charted at hour 30 is outside the window.
+        relaxed = VasopressorOnsetMIMIC3(
+            normalization=None, weight_within_window=False, require_weight=False
+        )
+        statics = dict(zip(STATIC_VARS, relaxed(patient)[0]["statics"]))
         self.assertEqual(statics["Weight"], 82.0)
         self.assertEqual(statics["weight"], 82.0)
-        strict = VasopressorOnsetMIMIC3(
-            normalization=None, weight_within_window=True, require_weight=False
+        # Default: the patient has no weight in the window, so the
+        # cohort rule excludes them (unless require_weight is off).
+        self.assertEqual(self.task(patient), [])
+        self.assertEqual(self.task.exclusion_reason(patient), "no_weight")
+        off = VasopressorOnsetMIMIC3(
+            normalization=None, require_weight=False
         )
-        statics = dict(zip(STATIC_VARS, strict(patient)[0]["statics"]))
+        statics = dict(zip(STATIC_VARS, off(patient)[0]["statics"]))
         self.assertTrue(np.isnan(statics["Weight"]))
         self.assertTrue(np.isnan(statics["weight"]))
         # A weight inside the window is used either way, not the later one.
         both = _patient(weight=70.0, extra=late)
-        for task in (self.task, strict):
+        for task in (self.task, relaxed):
             statics = dict(zip(STATIC_VARS, task(both)[0]["statics"]))
             self.assertEqual(statics["Weight"], 70.0)
             self.assertEqual(statics["weight"], 70.0)
 
     def test_weight_window_cohort_gate(self):
-        """``require_weight`` looks at the window under the option."""
+        """``require_weight`` looks only inside the window by default."""
         late = [_event("chartevents", 6.5, itemid=226512, valuenum=82.0)]
         patient = _patient(weight=None, extra=late)
-        self.assertEqual(len(self.task(patient)), 1)
-        self.assertIsNone(self.task.exclusion_reason(patient))
-        strict = VasopressorOnsetMIMIC3(
-            normalization=None, weight_within_window=True
+        self.assertEqual(self.task(patient), [])
+        self.assertEqual(self.task.exclusion_reason(patient), "no_weight")
+        relaxed = VasopressorOnsetMIMIC3(
+            normalization=None, weight_within_window=False
         )
-        self.assertEqual(strict(patient), [])
-        self.assertEqual(strict.exclusion_reason(patient), "no_weight")
-        self.assertEqual(len(strict(_patient())), 1)
-        self.assertIsNone(strict.exclusion_reason(_patient()))
+        self.assertEqual(len(relaxed(patient)), 1)
+        self.assertIsNone(relaxed.exclusion_reason(patient))
+        self.assertEqual(len(self.task(_patient())), 1)
+        self.assertIsNone(self.task.exclusion_reason(_patient()))
 
     def test_samples_load_with_default_processors(self):
         """Four synthetic patients become a z-scored, NaN-free dataset."""
@@ -467,23 +474,23 @@ class TestVasopressorOnsetMIMIC4Task(unittest.TestCase):
         )
 
     def test_weight_within_window(self):
-        """The window option limits the ``Weight`` static and the gate."""
+        """``Weight`` uses only in-window weights unless the window is off."""
         late = [
             _event("chartevents", 12.0, itemid=226531, valuenum=200.0, stay_id=100)
         ]
         patient = _patient4(weight=None, extra=late)
-        statics = dict(zip(STATIC_VARS, self.task(patient)[0]["statics"]))
-        self.assertAlmostEqual(statics["Weight"], 200.0 * 0.45359237)
-        strict = VasopressorOnsetMIMIC4(
-            normalization=None, weight_within_window=True
-        )
-        self.assertEqual(strict(patient), [])
-        self.assertEqual(strict.exclusion_reason(patient), "no_weight")
         relaxed = VasopressorOnsetMIMIC4(
-            normalization=None, weight_within_window=True, require_weight=False
+            normalization=None, weight_within_window=False
         )
-        self.assertTrue(np.isnan(relaxed(patient)[0]["statics"][-1]))
-        statics = dict(zip(STATIC_VARS, strict(_patient4())[0]["statics"]))
+        statics = dict(zip(STATIC_VARS, relaxed(patient)[0]["statics"]))
+        self.assertAlmostEqual(statics["Weight"], 200.0 * 0.45359237)
+        self.assertEqual(self.task(patient), [])
+        self.assertEqual(self.task.exclusion_reason(patient), "no_weight")
+        strict = VasopressorOnsetMIMIC4(
+            normalization=None, require_weight=False
+        )
+        self.assertTrue(np.isnan(strict(patient)[0]["statics"][-1]))
+        statics = dict(zip(STATIC_VARS, self.task(_patient4())[0]["statics"]))
         self.assertEqual(statics["Weight"], 70.0)
 
     def test_events_in_the_admission_minute_count(self):

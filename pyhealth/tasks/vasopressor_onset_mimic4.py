@@ -180,7 +180,12 @@ class VasopressorOnsetMIMIC4(_VasopressorOnsetTask):
     MIMIC-III task. As there, the ``Weight`` static and the no-weight
     exclusion look at the whole ICU stay by default and can use a weight
     charted after the input window (possible leakage);
-    ``weight_within_window=True`` restricts both to the window.
+    By default (``weight_within_window=True``), the ``Weight`` static
+    and the no-weight exclusion use only weights charted inside the
+    6-hour input window. Pass ``weight_within_window=False`` to read
+    the first weight charted anywhere in the ICU stay, as the original
+    does, at the cost of possibly reading a weight charted after the
+    window.
 
     Args:
         normalization: ``"zscore"`` or ``None`` (raw values, NaN where
@@ -195,7 +200,7 @@ class VasopressorOnsetMIMIC4(_VasopressorOnsetTask):
             Default is True.
         weight_within_window: use only weights charted in the first
             ``time_len`` hours for the ``Weight`` static and for
-            ``require_weight``. Default is False, which follows the
+            ``require_weight``. Default is True; False follows the
             original code (first weight of the whole stay) and can
             read a weight charted after the input window.
         itemid_map: variable name to itemids, replacing
@@ -245,7 +250,7 @@ class VasopressorOnsetMIMIC4(_VasopressorOnsetTask):
         max_los_hours: float = 600.0,
         forward_fill: bool = True,
         require_weight: bool = True,
-        weight_within_window: bool = False,
+        weight_within_window: bool = True,
         itemid_map: dict[str, Sequence[int]] | None = None,
         vasopressor_itemids: Sequence[int] | None = None,
         careunit_flags: dict[str, Sequence[str]] | None = None,
