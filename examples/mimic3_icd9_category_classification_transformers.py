@@ -38,6 +38,23 @@ from Hugging Face on first use. Use a GPU for the full MIMIC-III data.
 The encoder reads at most ``--max-length`` tokens (512 by default), which is
 roughly 350 words of clinical text. Word limits above that make no difference,
 because the extra words are cut by the encoder, not by the task.
+
+Results on synthetic notes (``--synthetic --epochs 3 --seeds 0 1 2``, Colab T4
+GPU, ``Bio_ClinicalBERT``, 80 patients and 122 admissions). The notes are
+synthetic, so this only shows that the pipeline trains end to end. It says
+nothing about the real task::
+
+    | configuration | pr_auc_micro | roc_auc_micro | f1_micro |
+    |---|---|---|---|
+    | discharge_64_words | 0.181 ± 0.020 | 0.755 ± 0.012 | 0.221 ± 0.015 |
+    | discharge_128_words | 0.222 ± 0.064 | 0.779 ± 0.050 | 0.225 ± 0.038 |
+    | discharge_256_words | 0.201 ± 0.035 | 0.796 ± 0.047 | 0.276 ± 0.042 |
+    | discharge_physician_256_words | 0.187 ± 0.037 | 0.780 ± 0.047 | 0.264 ± 0.029 |
+
+Mean ± standard deviation over 3 seeds. The test split has only about 18
+admissions, and the differences between settings are no larger than the spread
+across seeds, so no setting is better than another here. Real MIMIC-III notes
+have not been run.
 """
 
 import argparse
