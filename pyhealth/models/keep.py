@@ -1,7 +1,12 @@
 """Sparse GloVe/KEEP embedding pretraining core.
 
-This module is deliberately independent of PyHealth's BaseModel until its
-installed interface is verified. No patient data are required to test it.
+Authors: Stanislav Sheludko and Kalindu Madduma Hewage.
+Reference: Elhussein et al., KEEP, CHIL 2025.
+https://arxiv.org/abs/2510.05049
+
+KEEP is an embedding pretraining module rather than a supervised prediction
+model. It inherits from torch.nn.Module and consumes sparse co-occurrence
+triplets directly. No patient data are required to test it.
 """
 from __future__ import annotations
 
@@ -16,6 +21,22 @@ from torch.utils.data import DataLoader, TensorDataset
 
 @dataclass
 class KEEPConfig:
+    """Configuration for GloVe and ontology-informed embedding pretraining.
+
+    Attributes:
+        embedding_dim: Number of dimensions in each code vector.
+        learning_rate: Adagrad learning rate.
+        epochs: Number of training epochs.
+        batch_size: Number of co-occurrence pairs per batch.
+        x_max: Saturation threshold for the GloVe weighting function.
+        alpha: Exponent in the GloVe weighting function.
+        lambda_reg: Weight of the ontology penalty.
+        regularization: Ontology penalty type, or none to disable it.
+        seed: Random seed for initialization and sparse training.
+        regularization_scope: Apply the penalty to all codes or batch indices.
+        random_init: Distribution for initialization without reference vectors.
+    """
+
     embedding_dim: int = 100
     learning_rate: float = 0.05
     epochs: int = 50
@@ -36,6 +57,12 @@ class KEEP(nn.Module):
     ontology penalty anchors the mean of the two tables to fixed Node2Vec
     vectors. The cosine variant follows the released-code behavior described
     in the project review; L2 is an alternative matching the paper's formula.
+
+    Args:
+        vocab_size: Number of codes in the vocabulary.
+        config: Training and regularization settings. Defaults to KEEPConfig.
+        initial_embeddings: Optional ontology vectors of shape
+            (vocab_size, embedding_dim), aligned with vocabulary indices.
     """
 
     def __init__(
@@ -76,7 +103,16 @@ class KEEP(nn.Module):
             raise ValueError("lambda_reg cannot be negative")
 
     def forward(self, rows: Tensor, cols: Tensor, counts: Tensor) -> Tensor:
-        """Return mean weighted GloVe loss plus one ontology penalty."""
+        """Compute the weighted GloVe loss and optional ontology penalty.
+
+        Args:
+            rows: Target code indices.
+            cols: Context code indices, with the same shape as rows.
+            counts: Positive co-occurrence counts, matching the index shape.
+
+        Returns:
+            Scalar loss tensor for the batch.
+        """
         if rows.numel() == 0:
             raise ValueError("At least one nonzero pair is required")
         if not (rows.shape == cols.shape == counts.shape):
@@ -91,7 +127,9 @@ class KEEP(nn.Module):
             + self.target_bias(rows).squeeze(-1)
             + self.context_bias(cols).squeeze(-1)
         )
-        weights = torch.clamp((counts / self.config.x_max) ** self.config.alpha, max=1.0)
+        weights = torch.clamp(
+            (counts / self.config.x_max) ** self.config.alpha, max=1.0
+        )
         glove = (weights * (prediction - torch.log(counts)).square()).mean()
         if self.initial is None or self.config.regularization == "none":
             return glove
@@ -107,7 +145,9 @@ class KEEP(nn.Module):
         else:
             raise ValueError("Unknown regularization scope")
         if self.config.regularization == "cosine":
-            penalty = (1 - nn.functional.cosine_similarity(vectors, reference, dim=-1)).sum()
+            penalty = (
+                1 - nn.functional.cosine_similarity(vectors, reference, dim=-1)
+            ).sum()
         elif self.config.regularization == "l2":
             penalty = (vectors - reference).square().sum()
         else:
@@ -136,6 +176,16 @@ def fit_keep(
 
     Inputs must contain positive nonzero counts. The same pair should be
     aggregated before calling this function. No dense matrix is constructed.
+
+    Args:
+        model: KEEP instance to optimize.
+        rows: One-dimensional target code indices.
+        cols: One-dimensional context code indices.
+        counts: One-dimensional positive co-occurrence counts.
+        device: Device on which to train the model.
+
+    Returns:
+        Mean training loss for each epoch, weighted by batch size.
     """
     r = torch.as_tensor(np.asarray(rows), dtype=torch.long)
     c = torch.as_tensor(np.asarray(cols), dtype=torch.long)
@@ -144,7 +194,12 @@ def fit_keep(
         raise ValueError("rows, cols, counts must be equally sized 1D arrays")
     if len(x) == 0 or torch.any(x <= 0) or not torch.isfinite(x).all():
         raise ValueError("Provide finite, positive co-occurrence counts")
-    if r.min() < 0 or c.min() < 0 or r.max() >= model.target.num_embeddings or c.max() >= model.target.num_embeddings:
+    if (
+        r.min() < 0
+        or c.min() < 0
+        or r.max() >= model.target.num_embeddings
+        or c.max() >= model.target.num_embeddings
+    ):
         raise ValueError("Code index out of vocabulary range")
     model.to(device)
     optimizer = torch.optim.Adagrad(model.parameters(), lr=model.config.learning_rate)
