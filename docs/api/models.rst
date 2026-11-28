@@ -370,5 +370,6 @@ API Reference
     models/pyhealth.models.UDC
     models/pyhealth.models.DescEmb
     models/pyhealth.models.bulk_rna_bert
+    models/pyhealth.models.bulk_rna_bert_classifier
     models/pyhealth.models.DearLLM
 

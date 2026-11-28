@@ -1,3 +1,99 @@
+"""TCGA RNA-seq cancer classification using cached BulkRNABert embeddings.
+
+PyHealth Experiment
+-------------------
+Loads cached 256-dimensional BulkRNABert embeddings and trains a
+PyHealth MLP classifier. An RBF SVM is included as a baseline.
+The example supports synthetic data for reproducible execution.
+
+Experimental Setup
+------------------
+Patients: 10,400.
+Cancer classes: 33.
+Training patients: 7,279.
+Validation patients: 1,041.
+Testing patients: 2,080.
+Patient split: 70/10/20.
+Random seed: 42.
+
+MLP Configuration
+-----------------
+Embedding dimension: 256.
+Hidden dimension: 128.
+Number of layers: 2.
+Maximum epochs: 15.
+Batch size: 32.
+Learning rate: 0.001.
+Early stopping patience: 5.
+Validation metric: Macro F1.
+
+SVM Configuration
+-----------------
+Kernel: RBF.
+C: 1.0.
+Gamma: scale.
+Class weights: balanced.
+
+Test Results
+------------
+Metric              SVM         MLP
+Accuracy            0.7312      0.9024
+Macro F1            0.7269      0.8627
+Weighted F1         0.7428      0.8933
+
+Validation Results
+------------------
+The MLP achieved its best validation macro F1 of 0.8680
+at epoch 11.
+
+Separate SVM validation metrics were not recorded.
+
+Findings
+--------
+The MLP outperformed the RBF SVM across all three test metrics
+on the cached BulkRNABert embedding dataset.
+
+Related BulkRNABert Fine-Tuning Ablation
+----------------------------------------
+A separate raw RNA-seq experiment compared:
+
+1. Frozen BulkRNABert: encoder frozen; classification head trained.
+2. Partial fine-tuning: final Transformer block and classification
+   head trained.
+3. SVM baseline: RBF SVM using the same five-cohort data splits.
+
+Reported five-fold cross-validation results:
+
+Configuration                  Macro F1
+Frozen BulkRNABert             0.9039
+Final-block fine-tuning        0.9741
+SVM baseline                   0.9860
+
+Partial fine-tuning improved macro F1 by approximately seven
+percentage points over the frozen encoder.
+
+These results come from a separate raw-expression experiment.
+They are not results produced by this cached-embedding example.
+
+An additional frozen, last-block, and full fine-tuning ablation
+is documented in:
+tcga_rna_seq_tcga_cancer_classification_bulk_rna_bert_classifier.py
+
+These experiments use different patient populations and evaluation
+protocols, so their results should not be directly compared.
+
+Synthetic Demo
+--------------
+Run without --download or --data-dir to use 120 synthetic
+patients across three cancer cohorts.
+
+Real Data Experiment
+--------------------
+Run from the repository root:
+
+    python examples/tcga_rna_seq_tcga_cancer_classification_mlp.py --download --epochs 15 --batch-size 32 --seed 42
+"""
+
 from __future__ import annotations
 
 import argparse
@@ -15,41 +111,6 @@ from pyhealth.models import MLP
 from pyhealth.tasks import TCGACancerClassification
 from pyhealth.trainer import Trainer
 
-"""
-TCGA RNA-seq cancer classification using cached BulkRNABert embeddings.
-
-PyHealth experiment:
-    Loads cached 256-dimensional BulkRNABert embeddings and trains a
-    PyHealth MLP classifier. An RBF SVM is included as a baseline.
-    The example supports synthetic data for reproducible execution.
-
-Related BulkRNABert fine-tuning ablation:
-    A separate raw RNA-seq experiment compared:
-
-    1. Frozen BulkRNABert: encoder frozen; classification head trained.
-    2. Partial fine-tuning: final Transformer block and classification
-       head trained.
-    3. SVM baseline: RBF SVM using the same five-cohort data splits.
-
-    Five-fold cross-validation results:
-
-    Configuration                 Macro-F1
-    Frozen BulkRNABert             0.9039
-    Final-block fine-tuning        0.9741
-    SVM baseline                   0.9860
-
-    Partial fine-tuning improved macro-F1 by approximately 7 percentage
-    points over the frozen encoder.
-
-    These results come from the separate raw-expression experiment.
-    They are not results produced by this cached-embedding PyHealth
-    example.
-
-Run:
-    PYTHONPATH=. python examples/tcga_rna_seq_tcga_cancer_classification_mlp.py
-
-    PYTHONPATH=. python examples/tcga_rna_seq_tcga_cancer_classification_mlp.py --download
-"""
 
 def _write_synthetic_csv(
     root: Path,
