@@ -62,8 +62,8 @@ Implementation summary
   ``RNN_V2(rnn_type="LSTM")`` training, all six paper metrics
   (MAD, MAPE, MSE, MSLE, R^2, and Cohen's linear weighted Kappa),
   and the 2x3 missingness robustness ablation study.
-* ``tests/integration/test_tpc_checkpoint.py`` provides an opt-in
-  synthetic CSV-to-task loader check.
+* ``tests/core/test_tpc_checkpoint.py`` provides a synthetic
+  CSV-to-task loader check that runs as part of the core test suite.
 
 Usage and validation
 --------------------
@@ -74,15 +74,19 @@ From a repository checkout in Python 3.12 or 3.13::
     python examples/tpc_support/generate_synthetic.py /tmp/tpc_synthetic
     python -m examples.tpc_support.checkpoint --output /tmp/tpc_checkpoint.json
     python -m pytest tests/core/test_tpc_eicu.py -q --durations=5
-    PYHEALTH_RUN_TPC_INTEGRATION=1 python -m pytest \
-        tests/integration/test_tpc_checkpoint.py -q
+    python -m pytest tests/core/test_tpc_checkpoint.py -q
     python examples/eicu_hourly_los_lstm.py --synthetic --epochs 2
 
 The synthetic CSV generator produces invented records across five patients.
+The committed CSV files in ``examples/tpc_support/synthetic_eicu/``
+serve as illustrative examples of the expected eICU data format for
+manual inspection. They are not required at runtime. The synthetic
+generator creates fresh CSV files for the example and checkpoint scripts.
+
 The checkpoint script validates cohort selection, static values, aggregated
 measurements, and remaining-LOS labels against independent numerical
-expectations without training a model. The CSV integration test is opt-in to
-keep routine unit test runs fast.
+expectations without training a model. The CSV-to-task checkpoint test
+is included in the core test suite.
 
 Input and output specification
 ------------------------------
