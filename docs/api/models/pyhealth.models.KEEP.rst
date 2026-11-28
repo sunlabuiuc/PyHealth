@@ -3,7 +3,7 @@ KEEP: Ontology-Informed Clinical Code Embeddings in PyHealth
 
 This project implements and evaluates **KEEP** (Knowledge-Enhanced Embedding of clinical codes) within PyHealth. It combines an ICD-10-CM medical ontology with diagnosis co-occurrence statistics from MIMIC-IV and evaluates the resulting embeddings on a 30-day hospital readmission prediction task.
 
-   **Project status:** Research/reproduction implementation. Full-data reproduction and data-sparsity ablation are complete: 36 downstream training runs and 36 test evaluations. Seven KEEP unit tests pass.
+   **Project status:** Research/reproduction implementation. Full-data reproduction and data-sparsity ablation are complete: 36 downstream training runs and 36 test evaluations. The original seven KEEP unit tests passed; additional regression tests were added during review.
 
 Public API
 ----------
@@ -14,7 +14,7 @@ KEEP is an unsupervised embedding pretrainer that inherits from ``torch.nn.Modul
 
    from pyhealth.models import KEEP, KEEPConfig, fit_keep
 
-The seven local unit tests cover 103 of 113 executable statements (91%); CI coverage must be confirmed after relocating the tests.
+The original seven tests achieved 91% local statement coverage. Additional regression tests cover missing references and RNG isolation; CI coverage of the revised implementation must be confirmed.
 
 Overview
 --------
@@ -59,8 +59,6 @@ Implementation and scripts
 +---------------------------------------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
 | ``examples/keep_summarize.py``              | Summarizes validation/test logs by data fraction and method.                                                                                                                                                                                                                                                                                                                                                                               |
 +---------------------------------------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-| ``examples/keep_results/``                  | Sanitized run-level metrics and reproducible plots.                                                                                                                                                                                                                                                                                                                                                                                        |
-+---------------------------------------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
 
 Data requirements
 -----------------
@@ -74,7 +72,16 @@ Data requirements
 Reproduction workflow
 ---------------------
 
-Run commands from the root of the PyHealth repository, using the same Python environment as the installed PyHealth package.
+Run commands from the root of the PyHealth repository, using the same Python environment as the installed PyHealth package. Set the dataset location in your shell (Bash examples below):
+
+.. code:: bash
+
+   export MIMIC_ROOT=/path/to/mimiciv/3.1
+   python -m pip install node2vec gensim
+
+Only the ontology training and alignment examples require these optional dependencies. All data-processing examples accept ``--root`` to override the default ``outputs/keep`` artifact directory; the commands below use the default. The ontology graph is stored in ``icd10_subgraph_train.json`` with explicit node and edge lists (including isolated nodes), not a pickle. Regenerate the graph from preprocessing if starting with old artifacts.
+
+The reported experimental tables are historical results obtained before the missing-reference and RNG fixes. They have not been rerun with the revised code. Zero reference rows now identify unmatched codes: KEEP initializes their trainable vectors randomly and excludes them from the ontology penalty. Matched codes retain their reference initialization. The model uses a local CPU generator without resetting or advancing the global PyTorch RNG.
 
 .. _1-verify-the-implementation:
 
@@ -95,8 +102,8 @@ The readmission script constructs the patient-level split. In the current workfl
 
 .. code:: bash
 
-   python examples/keep_readmission.py --embedding random --seed 42 --experiment legacy
-   python examples/keep_mimic_preprocessing.py
+   python examples/keep_readmission.py --mimic-root "$MIMIC_ROOT" --embedding random --seed 42 --experiment legacy
+   python examples/keep_mimic_preprocessing.py --mimic-root "$MIMIC_ROOT"
 
 **Note:** The first command also trains the Transformer and can overwrite the legacy random seed-42 checkpoint. Run it only for a fresh setup, or reuse the existing ``outputs/keep/train_patient_ids.txt`` when the split is unchanged. The legacy directory is used here because preprocessing consumes the original training-patient list. A dedicated split-only command is not yet implemented. Configure the local MIMIC-IV path before running. The merged readmission script selects CUDA, then Apple MPS, then CPU; the reported experiments used CUDA. Non-CUDA execution has not been independently validated here.
 
@@ -193,7 +200,7 @@ The exporter loads all three reproduction matrices, checks their shape and finit
    mkdir -p "$LOG_DIR"
    for embedding in random glove initialized_glove keep; do
        for seed in 42 123 456; do
-           python -u examples/keep_readmission.py \
+           python -u examples/keep_readmission.py --mimic-root "$MIMIC_ROOT" \
                --embedding "$embedding" --seed "$seed" \
                --experiment reproduction \
                2>&1 | tee "$LOG_DIR/${embedding}_seed${seed}.log" || exit 1
@@ -233,7 +240,7 @@ Checkpoint selection      Minimum validation loss
    mkdir -p "$LOG_DIR"
    for embedding in random glove initialized_glove keep; do
        for seed in 42 123 456; do
-           python -u examples/keep_readmission.py \
+           python -u examples/keep_readmission.py --mimic-root "$MIMIC_ROOT" \
                --embedding "$embedding" --seed "$seed" \
                --experiment reproduction --evaluate-only \
                2>&1 | tee "$LOG_DIR/${embedding}_seed${seed}.log" || exit 1
@@ -380,7 +387,7 @@ Run after the full-data preprocessing and ontology initialization. Existing subs
 .. code:: bash
 
    set -o pipefail
-   python examples/keep_sparsity_preprocessing.py --seed 42 || exit 1
+   python examples/keep_sparsity_preprocessing.py --mimic-root "$MIMIC_ROOT" --seed 42 || exit 1
    for fraction in 50pct 25pct 10pct 05pct; do
        DIR="outputs/keep/sparsity/$fraction"
        mkdir -p "$DIR/logs" "$DIR/test_logs"
@@ -392,10 +399,10 @@ Run after the full-data preprocessing and ontology initialization. Existing subs
        python examples/keep_export_vectors.py --output-dir "$DIR" --methods glove keep || exit 1
        for embedding in glove keep; do
            for seed in 42 123 456; do
-               python -u examples/keep_readmission.py --embedding "$embedding" \
+               python -u examples/keep_readmission.py --mimic-root "$MIMIC_ROOT" --embedding "$embedding" \
                    --seed "$seed" --output-dir "$DIR" \
                    2>&1 | tee "$DIR/logs/${embedding}_seed${seed}.log" || exit 1
-               python -u examples/keep_readmission.py --embedding "$embedding" \
+               python -u examples/keep_readmission.py --mimic-root "$MIMIC_ROOT" --embedding "$embedding" \
                    --seed "$seed" --output-dir "$DIR" --evaluate-only \
                    2>&1 | tee "$DIR/test_logs/${embedding}_seed${seed}.log" || exit 1
            done
@@ -436,34 +443,7 @@ Fraction GloVe AUROC     KEEP AUROC      GloVe AUPRC     KEEP AUPRC
 5%       0.6671 ± 0.0018 0.6711 ± 0.0063 0.5103 ± 0.0020 0.5157 ± 0.0051
 ======== =============== =============== =============== ===============
 
-.. figure:: ../../../examples/keep_results/sparsity_auroc.png
-   :alt: Test AUROC
-   :width: 85%
-
-   Test AUROC.
-
-.. figure:: ../../../examples/keep_results/sparsity_auprc.png
-   :alt: Test AUPRC
-   :width: 85%
-
-   Test AUPRC.
-
-.. figure:: ../../../examples/keep_results/sparsity_improvement.png
-   :alt: Paired mean test improvement
-   :width: 85%
-
-   Paired mean test improvement.
-
 For test AUROC, the KEEP–GloVe mean gap changes from +0.0039 at 100% to +0.0041 at 5%; KEEP retains 99.92% of its full-data score. For test AUPRC, the KEEP–GloVe mean gap changes from +0.0044 at 100% to +0.0054 at 5%; KEEP retains 99.72% of its full-data score. Both methods retain substantial performance. The evidence for an increasing KEEP advantage is mixed rather than monotonic; the hypothesis is only partially supported. The downstream embeddings are fine-tuned using the full downstream cohort, so this is not a low-data downstream training experiment. Fixed vocabulary/ontology construction uses the full training cohort, pretraining and subset seeds are fixed, and smaller matrices result in fewer optimizer updates per epoch. Three downstream seeds do not establish significance or uncertainty across patient subsets.
-
-Recreate figures from sanitized metrics
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-.. code:: bash
-
-   python examples/keep_results/plot_results.py
-
-The CSVs contain only experiment labels, downstream seeds and aggregate performance metrics (no patient-level data). Figures show mean ± sample SD, not confidence intervals.
 
 Comparison with the original paper
 ----------------------------------
@@ -493,13 +473,13 @@ Review the repository's existing ``.gitignore`` and use ``git status`` before st
 Limitations and next steps
 --------------------------
 
--  Seven KEEP unit tests passed after the implementation revision. This does not establish exact numerical equivalence with the original KEEP implementation.
+-  The original seven KEEP unit tests passed before the latest review fixes. This does not establish exact numerical equivalence with the original KEEP implementation.
 -  The reproduction configuration is informed by the released implementation; exact fidelity to the paper and preprocessing choices remains to be verified.
 -  Embedding pretraining uses training patients and ICD-10 diagnoses only. The downstream vocabulary is constructed from the full sample dataset, and ICD-9 codes are not covered by these pretrained vectors.
 -  Only downstream random seeds vary; uncertainty from embedding pretraining is not measured.
 -  The legacy models were previously evaluated on the same test split. The revised experiment is a follow-up reproduction, not a completely independent held-out confirmation. The revised test evaluation is complete; avoid further tuning on this split.
 -  Review the upstream PyHealth pull request. Do not commit raw logs containing local paths, patient identifiers, clinical data, embeddings or checkpoints.
--  Verify the local preprocessing and Node2Vec script paths before a fresh end-to-end run; those scripts were not revised in this documentation update.
+-  A fresh end-to-end run with the review fixes is still needed.
 
 References
 ----------

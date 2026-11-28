@@ -18,10 +18,13 @@ def main():
     parser.add_argument('--scope', choices=['batch', 'full'], default='batch')
     parser.add_argument('--regularization', choices=['cosine', 'l2'], default='cosine')
     parser.add_argument('--x-max', type=float, default=None)
-    parser.add_argument('--output-dir', type=Path, default=Path('outputs/keep/reproduction'))
-    parser.add_argument('--matrix', '--cooc-path', type=Path, default=Path('outputs/keep/cooccurrence_train.npz'))
+    parser.add_argument('--output-dir', type=Path, default=None)
+    parser.add_argument('--matrix', '--cooc-path', type=Path, default=None)
+    parser.add_argument("--root", type=Path, default=Path("outputs/keep"))
     args = parser.parse_args()
-    source = Path('outputs/keep')
+    source = args.root
+    args.matrix = args.matrix or source / 'cooccurrence_train.npz'
+    args.output_dir = args.output_dir or source / 'reproduction'
     matrix = load_npz(args.matrix).tocoo()
     matrix.sum_duplicates()
     matrix.eliminate_zeros()

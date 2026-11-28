@@ -35,7 +35,8 @@ class KEEPConfig:
         seed: Random seed for initialization and sparse training.
         regularization_scope: Apply the penalty to all codes or batch indices.
         random_init: Distribution for initialization without reference vectors.
-            Examples:
+
+    Examples:
         >>> from pyhealth.models import KEEPConfig
         >>> config = KEEPConfig(embedding_dim=100, epochs=300)
         >>> config.embedding_dim
@@ -68,6 +69,8 @@ class KEEP(nn.Module):
         config: Training and regularization settings. Defaults to KEEPConfig.
         initial_embeddings: Optional ontology vectors of shape
             (vocab_size, embedding_dim), aligned with vocabulary indices.
+            All-zero rows indicate missing references; these rows receive
+            random trainable vectors and are excluded from ontology penalties.
     Examples:
         >>> from pyhealth.models import KEEP, KEEPConfig
         >>> config = KEEPConfig(embedding_dim=8)
@@ -86,30 +89,36 @@ class KEEP(nn.Module):
         self.config = config or KEEPConfig()
         if vocab_size < 1 or self.config.embedding_dim < 1:
             raise ValueError("vocab_size and embedding_dim must be positive")
-        torch.manual_seed(self.config.seed)
         d = self.config.embedding_dim
-        self.target = nn.Embedding(vocab_size, d)
-        self.context = nn.Embedding(vocab_size, d)
-        self.target_bias = nn.Embedding(vocab_size, 1)
-        self.context_bias = nn.Embedding(vocab_size, 1)
-        if self.config.random_init == "uniform":
-            nn.init.uniform_(self.target.weight, -0.5, 0.5)
-            nn.init.uniform_(self.context.weight, -0.5, 0.5)
-        else:
-            nn.init.normal_(self.target.weight, std=0.01)
-            nn.init.normal_(self.context.weight, std=0.01)
-        nn.init.zeros_(self.target_bias.weight)
-        nn.init.zeros_(self.context_bias.weight)
+        # Supply weights explicitly so nn.Embedding does not consume global RNG.
+        generator = torch.Generator(device="cpu").manual_seed(self.config.seed)
+
+        def random_weights():
+            weights = torch.empty((vocab_size, d), device="cpu", dtype=torch.float32)
+            if self.config.random_init == "uniform":
+                return weights.uniform_(-0.5, 0.5, generator=generator)
+            return weights.normal_(std=0.01, generator=generator)
+
+        target, context = random_weights(), random_weights()
         if initial_embeddings is None:
             self.register_buffer("initial", None)
+            self.register_buffer("ontology_mask", None)
         else:
-            initial = torch.as_tensor(initial_embeddings, dtype=torch.float32).clone()
+            initial = torch.as_tensor(initial_embeddings, dtype=torch.float32).detach().cpu().clone()
             if initial.shape != (vocab_size, d):
                 raise ValueError(f"Expected initial_embeddings shape {(vocab_size, d)}")
+            if not torch.isfinite(initial).all():
+                raise ValueError("initial_embeddings must be finite")
+            # All-zero rows denote missing ontology references, not anchors.
+            matched = initial.ne(0).any(dim=1)
+            target[matched] = initial[matched]
+            context[matched] = initial[matched]
             self.register_buffer("initial", initial)
-            with torch.no_grad():
-                self.target.weight.copy_(initial)
-                self.context.weight.copy_(initial)
+            self.register_buffer("ontology_mask", matched)
+        self.target = nn.Embedding(vocab_size, d, _weight=target)
+        self.context = nn.Embedding(vocab_size, d, _weight=context)
+        self.target_bias = nn.Embedding(vocab_size, 1, _weight=torch.zeros(vocab_size, 1, device="cpu"))
+        self.context_bias = nn.Embedding(vocab_size, 1, _weight=torch.zeros(vocab_size, 1, device="cpu"))
         if self.config.lambda_reg < 0:
             raise ValueError("lambda_reg cannot be negative")
 
@@ -150,11 +159,14 @@ class KEEP(nn.Module):
             indices = torch.cat((rows, cols))
             vectors = (self.target(indices) + self.context(indices)) / 2
             reference = self.initial[indices]
+            matched = self.ontology_mask[indices]
         elif self.config.regularization_scope == "full":
             vectors = self.embeddings()
             reference = self.initial
+            matched = self.ontology_mask
         else:
             raise ValueError("Unknown regularization scope")
+        vectors, reference = vectors[matched], reference[matched]
         if self.config.regularization == "cosine":
             penalty = (
                 1 - nn.functional.cosine_similarity(vectors, reference, dim=-1)

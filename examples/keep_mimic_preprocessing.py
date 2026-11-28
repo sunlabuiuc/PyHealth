@@ -2,28 +2,16 @@
 from pathlib import Path
 from collections import Counter
 from itertools import combinations
-from pyhealth.medcode import InnerMap
 import pandas as pd
 from scipy.sparse import coo_matrix
-import networkx as nx
-import pickle
+import json
+import argparse
 import numpy as np
 from scipy.sparse import save_npz
 
 
-# Path relative to the PyHealth repository
-MIMIC_HOSP = (
-    Path(__file__).resolve().parents[2]
-    / "physionet.org"
-    / "files"
-    / "mimiciv"
-    / "3.1"
-    / "hosp"
-)
-
-
-def load_diagnoses():
-    path = MIMIC_HOSP / "diagnoses_icd.csv.gz"
+def load_diagnoses(mimic_root, root):
+    path = Path(mimic_root) / "hosp" / "diagnoses_icd.csv.gz"
 
     df = pd.read_csv(
         path,
@@ -38,7 +26,7 @@ def load_diagnoses():
 
     train_patient_ids = set(
         pd.read_csv(
-            "outputs/keep/train_patient_ids.txt",
+            Path(root) / "train_patient_ids.txt",
             header=None,
             dtype=str,
         )[0]
@@ -134,8 +122,14 @@ def build_cooccurrence(patient_codes):
     return matrix, vocabulary
 
 
-if __name__ == "__main__":
-    diagnoses = load_diagnoses()
+def main():
+    parser = argparse.ArgumentParser(description="Build KEEP training co-occurrences and ontology graph")
+    parser.add_argument("--mimic-root", type=Path, required=True)
+    parser.add_argument("--root", type=Path, default=Path("outputs/keep"))
+    args = parser.parse_args()
+    from pyhealth.medcode import InnerMap
+
+    diagnoses = load_diagnoses(args.mimic_root, args.root)
 
     patient_codes = build_patient_codes(
         diagnoses,
@@ -179,17 +173,22 @@ if __name__ == "__main__":
         relevant_nodes.update(icd.get_ancestors(ontology_code))
 
     subgraph = icd.graph.subgraph(relevant_nodes).copy()
-    output = Path("outputs/keep")
+    output = args.root
     output.mkdir(parents=True, exist_ok=True)
 
-    with open(output / "icd10_subgraph_train.pkl", "wb") as f:
-        pickle.dump(subgraph.to_undirected(), f)
+    # Explicit node and edge lists preserve isolated nodes without pickle.
+    graph = subgraph.to_undirected()
+    with (output / "icd10_subgraph_train.json").open("w", encoding="utf-8") as f:
+        json.dump({"nodes": list(graph.nodes), "edges": list(graph.edges)}, f)
 
     # print(f"Relevant ontology nodes: {subgraph.number_of_nodes():,}")
     # print(f"Relevant ontology edges: {subgraph.number_of_edges():,}")
 
-    output = Path("outputs/keep")
+    output = args.root
     output.mkdir(parents=True, exist_ok=True)
 
     save_npz(output / "cooccurrence_train.npz", matrix)
     np.save(output / "vocabulary_train.npy", vocabulary)
+
+if __name__ == "__main__":
+    main()

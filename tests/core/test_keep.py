@@ -68,3 +68,38 @@ def test_batch_scope_only_penalizes_batch_codes():
         m.target.weight[3] += 5      # code 3 is not in the batch
         m.context.weight[3] += 5
     assert abs(m(r, c, x).item() - base) < 1e-6
+
+
+@pytest.mark.parametrize('scope', ['batch', 'full'])
+@pytest.mark.parametrize('regularization', ['cosine', 'l2'])
+def test_missing_ontology_rows_train_without_anchoring(scope, regularization):
+    initial = np.array([[1., 2., 3.], [0., 0., 0.], [0., 0., 0.]], dtype=np.float32)
+    model = KEEP(3, KEEPConfig(embedding_dim=3, random_init='uniform',
+                 regularization_scope=scope, regularization=regularization,
+                 lambda_reg=1.), initial)
+    assert model.ontology_mask.tolist() == [True, False, False]
+    assert torch.count_nonzero(model.target.weight[1:]) == 6
+    assert torch.count_nonzero(model.context.weight[1:]) == 6
+    r, c, x = torch.tensor([1]), torch.tensor([2]), torch.tensor([5.])
+    loss = model(r, c, x)
+    model.config.lambda_reg = 0
+    torch.testing.assert_close(loss, model(r, c, x))
+    loss.backward()
+    assert model.target.weight.grad[1].abs().sum() > 0
+    assert model.context.weight.grad[2].abs().sum() > 0
+
+
+def test_constructor_preserves_global_rng_and_is_reproducible():
+    before = torch.random.get_rng_state().clone()
+    first = KEEP(4, KEEPConfig(embedding_dim=3, seed=7))
+    assert torch.equal(before, torch.random.get_rng_state())
+    second = KEEP(4, KEEPConfig(embedding_dim=3, seed=7))
+    third = KEEP(4, KEEPConfig(embedding_dim=3, seed=8))
+    torch.testing.assert_close(first.target.weight, second.target.weight)
+    assert not torch.equal(first.target.weight, third.target.weight)
+    assert torch.equal(before, torch.random.get_rng_state())
+
+
+def test_reject_nonfinite_reference():
+    with pytest.raises(ValueError, match='finite'):
+        KEEP(1, KEEPConfig(embedding_dim=2), np.array([[np.nan, 0.]]))

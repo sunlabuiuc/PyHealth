@@ -1,9 +1,7 @@
 
 from pathlib import Path
 from datetime import timedelta
-from collections import Counter
 import torch
-from torch.utils.data import DataLoader
 from pyhealth.datasets import MIMIC4Dataset, get_dataloader
 from pyhealth.tasks import ReadmissionPredictionMIMIC4
 from pyhealth.datasets.splitter import split_by_patient
@@ -51,6 +49,8 @@ def main():
         default="reproduction", help="Select embedding and checkpoint directory",
     )
 
+    parser.add_argument("--mimic-root", type=Path, required=True)
+    parser.add_argument("--root", type=Path, default=Path("outputs/keep"))
     args = parser.parse_args()
 
     embedding_method = args.embedding
@@ -63,13 +63,7 @@ def main():
     torch.cuda.manual_seed_all(seed)
 
 
-    mimic_root = (
-        Path(__file__).resolve().parents[2]
-        / "physionet.org"
-        / "files"
-        / "mimiciv"
-        / "3.1"
-    )
+    mimic_root = args.mimic_root
 
     dataset = MIMIC4Dataset(
         ehr_root=str(mimic_root),
@@ -88,11 +82,6 @@ def main():
     samples = dataset.set_task(task, num_workers=1)
     # print("Readmission samples:", len(samples))
 
-    labels = Counter(
-        int(samples[i]["readmission"].item())
-        for i in range(len(samples))
-    )
-
     train, val, test = split_by_patient(
         samples,
         ratios=(0.70, 0.15, 0.15),
@@ -103,7 +92,7 @@ def main():
 
     print(f"Training patients: {len(train_patient_ids):,}")
 
-    root = Path(__file__).resolve().parents[1] / "outputs" / "keep"
+    root = args.root
 
     if args.output_dir is not None:
         output_dir = args.output_dir

@@ -17,12 +17,13 @@ parser.add_argument(
     default=["glove", "initialized_glove", "keep"]
 )
 
+parser.add_argument("--root", type=Path, default=Path("outputs/keep"))
 args = parser.parse_args()
 
-root = Path(__file__).resolve().parents[1] / "outputs" / "keep"
+root = args.root
 output_dir = args.output_dir if args.output_dir is not None else root / "reproduction"
 
-vocab = np.load(root / "vocabulary_train.npy", allow_pickle=True)
+vocab = np.load(root / "vocabulary_train.npy", allow_pickle=False)
 
 for method in args.methods:
     embeddings = np.load(output_dir / f"{method}_embeddings.npy")

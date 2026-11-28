@@ -34,9 +34,11 @@ def build_fixed_matrix(patient_codes, vocabulary):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--seed', type=int, default=42)
+    parser.add_argument("--mimic-root", type=Path, required=True)
+    parser.add_argument("--root", type=Path, default=Path("outputs/keep"))
     args = parser.parse_args()
-    root = Path('outputs/keep')
-    vocabulary = np.load(root / 'vocabulary_train.npy', allow_pickle=True).tolist()
+    root = args.root
+    vocabulary = np.load(root / 'vocabulary_train.npy', allow_pickle=False).tolist()
     reference = load_npz(root / 'cooccurrence_train.npz').tocsr()
     ids = sorted(set(pd.read_csv(root / 'train_patient_ids.txt', header=None, dtype=str)[0]))
     reproduction_ids = root / 'reproduction' / 'train_patient_ids.txt'
@@ -47,7 +49,7 @@ def main():
     if not ids or len(set(vocabulary)) != len(vocabulary):
         raise ValueError('Empty patient list or duplicate vocabulary entries.')
 
-    diagnoses = load_diagnoses()
+    diagnoses = load_diagnoses(args.mimic_root, root)
     patient_codes = build_patient_codes(diagnoses, min_occurrences=2)
     observed_vocab = sorted({code for codes in patient_codes for code in codes})
     if observed_vocab != vocabulary:
