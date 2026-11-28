@@ -32,6 +32,7 @@ class TPCLengthOfStayEICU(YAIBLengthOfStayEICU):
 
     Static features are inherited from YAIB. Labels are in hours,
     starting at hour 5 and continuing through min(floor(LOS), 336).
+    Remaining LOS labels are clamped to a minimum of 0.5 hours.
 
     Dynamic timestamps represent completed hourly bins:
     bin [h-1, h) is available at hour h.
@@ -51,6 +52,9 @@ class TPCLengthOfStayEICU(YAIBLengthOfStayEICU):
             between 0 and 1.
         seed: Seed combined with stay ID for reproducible masking.
         include_decay: Whether to add per-feature decay sequences.
+        normalize_labels: Whether to apply min-max normalization to LOS
+            labels during processing. Defaults to True. Set to False
+            to preserve raw LOS labels in hours.
 
     Examples:
         >>> from pyhealth.datasets import eICUDataset
@@ -82,8 +86,9 @@ class TPCLengthOfStayEICU(YAIBLengthOfStayEICU):
         missing_rate: float = 0.0,
         seed: int = 42,
         include_decay: bool = False,
+        normalize_labels: bool = True,
     ) -> None:
-        """Configure masking and optional decay features."""
+        """Configure masking, decay features, and label normalization."""
 
         if not 0.0 <= missing_rate <= 1.0:
             raise ValueError("missing_rate must be between 0 and 1.")
@@ -93,6 +98,9 @@ class TPCLengthOfStayEICU(YAIBLengthOfStayEICU):
         self.include_decay = include_decay
         self.input_schema = deepcopy(type(self).input_schema)
         self.output_schema = deepcopy(type(self).output_schema)
+
+        if not normalize_labels:
+            self.output_schema["los"][1]["normalization"] = None
 
         if include_decay:
             self.input_schema["decay"] = (
@@ -298,9 +306,10 @@ class TPCLengthOfStayEICU(YAIBLengthOfStayEICU):
                 )
             ]
 
+            # Clamp remaining LOS to 0.5 hours for MSLE compatibility.
             remaining = [
                 max(
-                    0.0,
+                    0.5,
                     float(los_hours) - hour,
                 )
                 for hour in prediction_hours

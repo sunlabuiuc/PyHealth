@@ -86,7 +86,7 @@ def test_labels_and_horizon():
 
     short_sample = task(_patient(hours=5, hr_hours=[]))[0]
 
-    assert _labels(short_sample["los"]) == [0]
+    assert _labels(short_sample["los"]) == [0.5]
 
 
 def test_fractional_remaining_hours():
@@ -95,6 +95,40 @@ def test_fractional_remaining_hours():
 
     assert sample["los"]["time"] == [5, 6]
     assert _labels(sample["los"]) == [1.5, 0.5]
+
+
+def test_minimum_remaining_los():
+    """Ensure remaining LOS labels are at least 0.5 hours."""
+    sample = TPCLengthOfStayEICU()(_patient(hours=6.25, hr_hours=[]))[0]
+
+    assert sample["los"]["time"] == [5, 6]
+    assert _labels(sample["los"]) == [1.25, 0.5]
+
+
+def test_optional_label_normalization():
+    """Verify optional LOS normalization and schema isolation."""
+    from pyhealth.processors import TimeseriesRegressionLabelProcessor
+
+    normalized = TPCLengthOfStayEICU()
+    raw = TPCLengthOfStayEICU(normalize_labels=False)
+
+    assert normalized.output_schema["los"][1]["normalization"] == "minmax"
+    assert raw.output_schema["los"][1]["normalization"] is None
+
+    default_task = TPCLengthOfStayEICU()
+    assert default_task.output_schema["los"][1]["normalization"] == "minmax"
+
+    sample = raw(_patient(hours=6.25, hr_hours=[]))[0]
+
+    processor = TimeseriesRegressionLabelProcessor(**raw.output_schema["los"][1])
+    processor.fit([sample], "los")
+
+    values, times = processor.process(sample["los"])
+
+    np.testing.assert_allclose(
+        values.reshape(-1).numpy(),
+        [1.25, 0.5],
+    )
 
 
 def test_missingness_count_repeatability_no_mutation():

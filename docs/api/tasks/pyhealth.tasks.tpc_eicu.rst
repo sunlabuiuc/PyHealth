@@ -26,6 +26,14 @@ The task implements adult cohort selection, hourly dynamic feature
 extraction, admission static features, and hourly remaining-LOS labels.
 The observation horizon is capped at 336 hours.
 
+Remaining LOS labels are clamped to a minimum of 0.5 hours
+(1/48 day).
+
+Label normalization is controlled by ``normalize_labels``.
+The default is ``True``, which preserves YAIB's min-max label
+normalization. Set ``normalize_labels=False`` to preserve raw
+remaining-LOS labels in hours for MSLE-based models.
+
 Observation removal is controlled by ``missing_rate`` (0.0 to 1.0).
 Removal uses one deterministic mask per stay for a given seed and stay
 identifier, so repeated training epochs over the same dataset see the same
@@ -90,9 +98,10 @@ One sample is produced per eligible stay:
   values have shape (H,48), with missing values retained as NaN.
 * Bin [b,b+1) becomes available at timestamp b+1. At hour 5 the model may
   consume bins 0–4 only.
-* Labels at hours 5..H have shape (H-4,1) and equal total LOS hours minus h.
-  Exact-discharge labels may be zero. The observation horizon is capped;
-  remaining LOS is not capped.
+* Labels at hours 5..H have shape (H-4,1) and equal
+  max(0.5, total LOS hours - h). All raw labels are at least
+  0.5 hours, including exact-discharge labels. The observation
+  horizon is capped; remaining LOS is not capped.
 * ``missing_rate`` controls deterministic per-stay removal of observed hourly
   feature cells prior to forward-fill. A rate of 0.0 preserves observations;
   1.0 removes all observed cells.
@@ -100,8 +109,19 @@ One sample is produced per eligible stay:
   feature dimensions. Decay resets to 1.0 upon observation and
   decreases by a factor of 0.75 per unobserved hour.
 * Split by ``patient_id`` rather than ``stay_id``, and fit learned processors
-  on training patients only. Existing YAIB label processors min-max scale
-  training targets, while inference returns unscaled predictions in hours.
+  on training patients only. By default, YAIB label processors min-max scale
+  training targets. Set ``normalize_labels=False`` to disable label
+  normalization and retain raw LOS targets in hours for MSLE-based models.
+
+For models requiring unnormalized LOS targets::
+
+    from pyhealth.tasks import TPCLengthOfStayEICU
+
+    task = TPCLengthOfStayEICU(
+        missing_rate=0.1,
+        include_decay=True,
+        normalize_labels=False,
+    )
 
 This task reproduces the hourly remaining-LOS prediction formulation from the
 paper using YAIB feature extraction and PyHealth's existing preprocessing
