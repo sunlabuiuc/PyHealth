@@ -382,6 +382,7 @@ API Reference
     models/pyhealth.models.DescEmb
     models/pyhealth.models.bulk_rna_bert
     models/pyhealth.models.DearLLM
+    models/pyhealth.models.tpc
     models/pyhealth.models.CHET
     models/pyhealth.models.GAME
     models/pyhealth.models.MedTok
