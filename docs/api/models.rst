@@ -393,3 +393,4 @@ API Reference
     models/pyhealth.models.QueryFocusedEHRModel
     models/pyhealth.models.HiCu
 
+    models/pyhealth.models.ResNet1D

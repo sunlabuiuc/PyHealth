@@ -210,3 +210,5 @@ from .medtok import (
 )
 from .query_focused_ehr import QueryFocusedEHRModel as QueryFocusedEHRModel
 from .hicu import HiCu as HiCu
+
+from .resnet1d import ResNet1D as ResNet1D
