@@ -1,11 +1,15 @@
 pyhealth.tasks.SleepStagingDREAMT
 =================================
 
-Sleep staging preprocessing on DREAMT dataset, as described in Wang et al. 
+Sleep staging task for the DREAMT dataset, inspired by the preprocessing in
+Wang et al. It is not an exact reproduction: by default, beats are detected in
+the BVP waveform with a lightweight SciPy stand-in for the paper's NeuroKit
+pipeline, so results can differ from NeuroKit's.
 
-Data is divided into 30-second epochs. Using blood volume pulse signals, the 
-task calculates inter-beat intervals (IBI) values per epoch, removing anomalous
-IBI values greater than 2. 
+Each night is divided into 30-second epochs. By default, inter-beat intervals
+(IBI) are derived from the blood volume pulse (BVP) signal, or taken from the
+dataset's IBI column with ``ibi_source="e4"``. IBI values above 2 seconds are
+treated as missing and, by default, filled with zero as in the paper.
 
 Paper:
     Wang et al. "WatchSleepNet: A Novel Model and Pretraining Approach for

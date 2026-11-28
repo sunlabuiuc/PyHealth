@@ -36,7 +36,8 @@ Setup of the reported experiment:
     Metrics: accuracy, macro F1, REM F1 (REM is always the last class) and
     Cohen's kappa, reported as mean +/- std over seeds.
 
-Results:
+Results (command: ``python examples/dreamt_sleep_staging_watchsleepnet.py
+--root <dreamt_dir> --full-size``; every other option at its default):
         group                config        accuracy        macro_f1           kappa
      baseline              baseline 0.708 +/- 0.007 0.486 +/- 0.006 0.441 +/- 0.018
 preprocessing      fill=interpolate 0.667 +/- 0.027 0.460 +/- 0.016 0.375 +/- 0.043
@@ -58,13 +59,13 @@ preprocessing          mask_channel 0.659 +/- 0.018 0.455 +/- 0.013 0.361 +/- 0.
       hparams  dropout=0.4,lr=0.001 0.644 +/- 0.086 0.398 +/- 0.120 0.289 +/- 0.205
       hparams dropout=0.4,lr=0.0003 0.709 +/- 0.012 0.489 +/- 0.006 0.448 +/- 0.019
 
-    The baseline model parameters from the paper (run with --full-size, rest default)
-    outperformed most alternate configurations in terms of accuracy and Cohen's Kappa.
-    The main changes that led to promising results compared to the baseline were 
-    certain preprocessing parameter adjustments. For example, normalizing IBI values 
-    per night led to a higher accuracy score of 0.729, compared to the baseline 
-    accuracy 0.708. The improvements are suggestive, though not conclusive with only 
-    3 seeds.
+    The baseline model parameters from the paper (run with --full-size, all other
+    args default) outperformed most alternate configurations in terms of accuracy
+    and Cohen's Kappa. The main changes that led to promising results compared to
+    the baseline were certain preprocessing parameter adjustments. For example,
+    normalizing IBI values per night led to a higher accuracy score of 0.729,
+    compared to the baseline accuracy 0.708. The improvements are suggestive, though
+    not conclusive with only 3 seeds.
 """
 
 import argparse
