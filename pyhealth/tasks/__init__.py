@@ -316,6 +316,9 @@ from .eegbci import (
     EEGBCIPatternDiscovery as EEGBCIPatternDiscovery,
     EEGMotorImageryEEGBCI as EEGMotorImageryEEGBCI,
 )
+from .dsa_activity_classification import (
+    DSAActivityClassification as DSAActivityClassification,
+)
 from .bciiv2a_left_right_imagery import (
     BCIIV2aLeftRightImagery as BCIIV2aLeftRightImagery,
 )

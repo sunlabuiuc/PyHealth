@@ -465,6 +465,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `PhysioNet <https://physionet.org/content/eegmmidb/1.0.0/>`__
      - Yes
      - —
+   * - :doc:`Daily and Sports Activities (DSA) <datasets/pyhealth.datasets.DSADataset>`
+     - Open
+     - `UCI <https://archive.ics.uci.edu/dataset/256/daily+and+sports+activities>`__
+     - Yes
+     - —
    * - :doc:`HMC Sleep Staging <datasets/pyhealth.datasets.HMCDataset>`
      - Open
      - `PhysioNet <https://physionet.org/content/hmc-sleep-staging/1.1/>`__
@@ -687,6 +692,7 @@ Available Datasets
     datasets/pyhealth.datasets.PolypDataset
     datasets/pyhealth.datasets.PhysioNetDeIDDataset
     datasets/pyhealth.datasets.EEGBCIDataset
+    datasets/pyhealth.datasets.DSADataset
     datasets/pyhealth.datasets.AHEPADementiaDataset
     datasets/pyhealth.datasets.BCICompetitionIV2aDataset
     PTB-XL Dataset <datasets/pyhealth.datasets.PTBXLDataset>
