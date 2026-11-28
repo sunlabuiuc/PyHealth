@@ -450,11 +450,13 @@ def fit_and_score(
         optimizer_params={"lr": lr},
         monitor="roc_auc",
     )
-    try:
-        return trainer.evaluate(test_loader)
-    except ValueError:
+    labels = torch.cat(
+        [batch[LABEL].reshape(-1) for batch in test_loader]
+    )
+    if labels.unique().numel() < 2:
         # AUROC is undefined when the test part has a single class.
         return {metric: float("nan") for metric in METRICS}
+    return trainer.evaluate(test_loader)
 
 
 def predict(model: torch.nn.Module, loader: Any) -> tuple[np.ndarray, np.ndarray]:

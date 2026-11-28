@@ -158,16 +158,18 @@ def _patient4(
     return Patient(patient_id=patient_id, data_source=frame)
 
 
-def _tiny_dataset(num_patients=4, changing_dim=2, static_dim=1):
-    """Builds a synthetic dataset with (6, C) series per patient."""
+def _tiny_dataset(num_patients=4, changing_dim=2, static_dim=1, time_len=6):
+    """Builds a synthetic dataset with (time_len, C) series per patient."""
     rng = np.random.default_rng(0)
     samples = []
     for i in range(num_patients):
         samples.append(
             {
                 "patient_id": f"patient-{i}",
-                "values": rng.normal(size=(6, changing_dim)).tolist(),
-                "indicators": rng.integers(0, 2, (6, changing_dim)).tolist(),
+                "values": rng.normal(size=(time_len, changing_dim)).tolist(),
+                "indicators": rng.integers(
+                    0, 2, (time_len, changing_dim)
+                ).tolist(),
                 "statics": rng.normal(size=(static_dim,)).tolist(),
                 "vasopressor_onset": i % 2,
             }
@@ -694,6 +696,18 @@ class TestConceptBottleneckModel(unittest.TestCase):
             loss.backward()
             optimizer.step()
         self.assertLess(float(loss), float(first))
+
+    def test_non_default_time_len(self):
+        """A 4-hour window works when the model gets the same time_len."""
+        dataset = _tiny_dataset(time_len=4)
+        batch = next(iter(get_dataloader(dataset, batch_size=4)))
+        model = ConceptBottleneckModel(
+            dataset=dataset, changing_dim=2, static_dim=1, time_len=4
+        )
+        ret = model(**batch)
+        self.assertEqual(ret["logit"].shape, (4, 1))
+        self.assertTrue(torch.isfinite(ret["loss"]))
+        ret["loss"].backward()
 
     def test_penalties_increase_loss(self):
         """The L1 and cosine penalties add to the plain BCE loss."""

@@ -403,12 +403,18 @@ class _VasopressorOnsetTask(BaseTask):
     attributes below and override the four hooks ``_stay_allowed``,
     ``_age``, ``_admission_flags`` and ``_unit_flags``.
 
-    Weight and the input window: by default the ``Weight`` static and
-    the ``require_weight`` cohort rule use the first weight charted
-    anywhere in the ICU stay, as the original code does, so they can
-    read a weight charted after the ``time_len``-hour input window
-    (possible leakage). ``weight_within_window=True`` restricts both to
-    weights charted inside the window.
+    Weight and the input window: by default
+    (``weight_within_window=True``) the ``Weight`` static and the
+    ``require_weight`` cohort rule use only weights charted inside the
+    ``time_len``-hour input window. ``weight_within_window=False``
+    reproduces the original code, which uses the first weight charted
+    anywhere in the ICU stay and can therefore read a weight charted
+    after the window (possible leakage).
+
+    Window length: a model fed by this task needs the same ``time_len``
+    (for example ``ConceptBottleneckModel(..., time_len=task.time_len)``,
+    which passes it to ``SummaryEncoder``); a mismatch fails with a
+    shape error.
 
     Attributes:
         _INPUT_TABLE: event type holding the vasopressor infusions.
@@ -930,7 +936,8 @@ class VasopressorOnsetMIMIC3(_VasopressorOnsetTask):
     Args:
         normalization: ``"zscore"`` or ``None`` (raw values, NaN where
             unmeasured). Default is ``"zscore"``.
-        time_len: number of hourly input steps. Default is 6.
+        time_len: number of hourly input steps. Default is 6. Pass the
+            same value as ``time_len`` to the model.
         min_los_hours: minimum ICU length of stay. Default is 6.
         max_los_hours: maximum ICU length of stay, and the latest onset
             counted as positive. Default is 600.

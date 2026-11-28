@@ -177,10 +177,8 @@ class VasopressorOnsetMIMIC4(_VasopressorOnsetTask):
     the demo sets no flag.
 
     Scaling, carry-forward and unit conversions are those of the
-    MIMIC-III task. As there, the ``Weight`` static and the no-weight
-    exclusion look at the whole ICU stay by default and can use a weight
-    charted after the input window (possible leakage);
-    By default (``weight_within_window=True``), the ``Weight`` static
+    MIMIC-III task. As there, by default
+    (``weight_within_window=True``) the ``Weight`` static
     and the no-weight exclusion use only weights charted inside the
     6-hour input window. Pass ``weight_within_window=False`` to read
     the first weight charted anywhere in the ICU stay, as the original
@@ -190,7 +188,8 @@ class VasopressorOnsetMIMIC4(_VasopressorOnsetTask):
     Args:
         normalization: ``"zscore"`` or ``None`` (raw values, NaN where
             unmeasured). Default is ``"zscore"``.
-        time_len: number of hourly input steps. Default is 6.
+        time_len: number of hourly input steps. Default is 6. Pass the
+            same value as ``time_len`` to the model.
         min_los_hours: minimum ICU length of stay. Default is 6.
         max_los_hours: maximum ICU length of stay, and the latest onset
             counted as positive. Default is 600.
