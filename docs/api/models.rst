@@ -72,6 +72,9 @@ routes each feature type automatically.
    * - :doc:`models/pyhealth.models.HiCu`
      - You predict ICD codes from clinical notes (e.g. ``MIMIC3ICD9Coding``) and many codes are rare
      - MultiResCNN with label attention, trained level by level down the ICD tree; call ``set_level`` between training stages
+   * - :doc:`models/pyhealth.models.ResNet1D18`
+     - You have multi-lead ECG signals and need multi-label diagnosis classification
+     - 1D ResNet-18 with global average pooling and a classification head; accepts input shaped (batch, leads, time)
 
 For unsupervised code embedding pretraining, see :doc:`models/pyhealth.models.KEEP`.
 KEEP accepts sparse co-occurrence triplets rather than a ``SampleDataset``.
@@ -417,4 +420,4 @@ API Reference
     models/pyhealth.models.QueryFocusedEHRModel
     models/pyhealth.models.HiCu
     models/pyhealth.models.WatchSleepNet
-
+    models/pyhealth.models.ResNet1D18

@@ -219,7 +219,7 @@ from .game import (
     load_game_embeddings as load_game_embeddings,
     normalize_game_code as normalize_game_code,
 )
-<<<<<<< HEAD
+
 from .medtok import (
     MedTokEmbedding as MedTokEmbedding,
     apply_medtok as apply_medtok,
@@ -237,6 +237,4 @@ from .watchsleepnet import (
     CausalTemporalBlock as CausalTemporalBlock,
 )
 from .cnn2d_lstm import CNN2DLSTM as CNN2DLSTM
-=======
 from .resnet1d_18 import ResNet1D18
->>>>>>> 083afbde (Include resnet1d_18 in model package)
