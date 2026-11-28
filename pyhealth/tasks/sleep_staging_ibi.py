@@ -104,6 +104,39 @@ _ISRUC_ECG_CHANNELS = (
 _ISRUC_SCORE_MAP = {0: 0, 1: 1, 2: 2, 3: 3, 5: 4, -1: -1}
 
 
+def _edf_transducer_labels(path: str | Path) -> list[str]:
+    """Returns the per-channel EDF transducer labels without reading data.
+
+    Some ISRUC exports label the ECG channel numerically (for example ``25``)
+    rather than with a name such as ``X2``. In those recordings the EDF
+    ``transducer`` header field is authoritative: the ECG channel is marked
+    ``EKG_Channel``. 
+
+    Args:
+        path: Path to the EDF/``.rec`` recording.
+
+    Returns:
+        One transducer label per EDF signal, in channel order.
+
+    Raises:
+        ValueError: If the file does not have a valid EDF header.
+    """
+    with open(path, "rb") as file:
+        head = file.read(256)
+        if len(head) < 256 or not head[:8].startswith(b"0"):
+            raise ValueError(f"{path} is not a valid EDF file")
+        n_signals = int(head[252:256])
+        fields = file.read(n_signals * 96)
+    if n_signals <= 0 or len(fields) < n_signals * 96:
+        raise ValueError(f"{path} has an invalid EDF header")
+    return [
+        fields[n_signals * 16 + i * 80 : n_signals * 16 + (i + 1) * 80]
+        .decode("ascii", "ignore")
+        .strip()
+        for i in range(n_signals)
+    ]
+
+
 def _clean_signal(waveform: Sequence[float]) -> np.ndarray:
     """Interpolates non-finite samples in a 1-D waveform.
 
@@ -781,6 +814,26 @@ def _isruc_samples(task: "_SleepStagingIBIBase", patient: Any) -> list[dict]:
                 by_base.setdefault(base_channel_name(name), name)
             channel = next((c for c in channels if c in by_base), None)
             if channel is None:
+                # Name-based resolution failed (some ISRUC exports use
+                # numeric channel labels). Fall back to the EDF transducer
+                # field, which marks the ECG channel as EKG_Channel.
+                try:
+                    transducers = _edf_transducer_labels(event.signal_file)
+                except (OSError, ValueError):
+                    transducers = []
+                matches = [
+                    i
+                    for i, transducer in enumerate(transducers)
+                    if "EKG" in transducer.upper() or "ECG" in transducer.upper()
+                ]
+                if matches and matches[0] < len(raw.ch_names):
+                    channel = raw.ch_names[matches[0]]
+                    logger.info(
+                        "Using EDF transducer-labelled ECG channel %r for %s",
+                        channel,
+                        event.signal_file,
+                    )
+            if channel is None:
                 logger.warning(
                     "Skipping %s: no ECG channel among %s; channels are %s",
                     event.signal_file,
@@ -1335,7 +1388,9 @@ class SleepStagingIBIISRUC(_SleepStagingIBIBase):
     Args:
         scorer: ``"expert1"`` or ``"expert2"`` hypnogram.
         channel: Optional ECG channel override. Defaults to the released
-            candidates, beginning with ``"X2"``.
+            candidates, beginning with ``"X2"``. When a recording uses
+            numeric channel labels, the EDF transducer field (``EKG_Channel``)
+            is used to locate the ECG channel.
         source_fs: Sampling rate used for the epoch grid.
         downsample_factor: Integer stride from ``source_fs`` to 25 Hz.
         epoch_seconds: Seconds per epoch.
