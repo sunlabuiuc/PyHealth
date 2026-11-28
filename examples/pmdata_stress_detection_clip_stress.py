@@ -44,7 +44,52 @@ Setup:
     architecture: hidden size 64, projection 128, temperature 0.07).
     Every number is the mean ± std of test ROC-AUC over ``--seeds`` seeds.
 
-RESULTS_PLACEHOLDER
+Results on the real PMData (1,688 labeled days, 5 seeds, test ROC-AUC;
+"vs" is the mean paired difference to the reference row of the same seed):
+
+    ========================================== ============= =============
+    experiment                                 random days   unseen part.
+    ========================================== ============= =============
+    supervised (no pretraining)                0.746 ± 0.055 0.590 ± 0.108
+    pretrained + linear probe                  0.723 ± 0.032 0.571 ± 0.135
+    pretrained + fine-tuning                   0.748 ± 0.047 0.590 ± 0.076
+    soft targets (authors' code) + fine-tuning 0.750 ± 0.036
+    temperature 0.03 + fine-tuning             0.745 ± 0.049
+    temperature 0.2 + fine-tuning              0.747 ± 0.039
+    hidden size 32 + fine-tuning               0.754 ± 0.036
+    hidden size 128 + fine-tuning              0.761 ± 0.028
+    text without statistics + fine-tuning      0.760 ± 0.025
+    zero-shot (no labels)                      0.518 ± 0.086
+    10% labels: supervised                     0.648 ± 0.048
+    10% labels: pretrained + fine-tuning       0.668 ± 0.061
+    ========================================== ============= =============
+
+Findings:
+    - Pretraining then fine-tuning matches the same network trained with
+      labels only (0.748 vs 0.746, +0.001, better in 3 of 5 seeds). The
+      paper's PMData gain is also small (81.14 vs 80.81); here it is well
+      inside the seed-to-seed spread. A linear probe on the frozen
+      pretrained encoder is lower (0.723).
+    - Absolute AUCs are below the paper's ~81 and below an MLP on the same
+      task (0.821, examples/pmdata_stress_detection_mlp.py). The authors'
+      architecture attends across only 4 sensor channels (model width 24)
+      and uses 0.5 dropout in the tabular and projection blocks, which
+      seems to underfit about 1,000 training days.
+    - For unseen participants every variant is near chance (0.57-0.59,
+      std > 0.07), far from the paper's 89.36 for its participant-level
+      split; pretraining does not change this.
+    - The paper's cosine objective and the code's soft targets give the
+      same result (+0.003); temperature does not matter between 0.03 and
+      0.2. A wider network (hidden size 128) is slightly better (+0.014,
+      4 of 5 seeds).
+    - Dropping the hourly statistics from the text does not hurt (+0.012):
+      the numbers in the descriptions add nothing the encoder can use.
+    - Zero-shot matching to "label: stressed" is at chance (0.518): the
+      descriptions never mention stress, so the text space carries no
+      label information.
+    - With 10% of the labels, pretraining on all training days helps a
+      little (+0.019, 3 of 5 seeds): the setting the method targets, but
+      PMData has too few unlabeled days for a large effect.
 
 Usage:
     # Smoke test on synthetic data (results are not meaningful):
