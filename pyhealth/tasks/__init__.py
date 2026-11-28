@@ -342,6 +342,12 @@ from .value_set_pair_classification import (
     ValueSetPairClassification as ValueSetPairClassification,
     build_hybrid_retrieval_index as build_hybrid_retrieval_index,
 )
+from .icu_outcome_prediction_mimic3 import (
+    BENCHMARK_ITEMIDS as BENCHMARK_ITEMIDS,
+    BENCHMARK_VARIABLES as BENCHMARK_VARIABLES,
+    ICUOutcomePredictionMIMIC3 as ICUOutcomePredictionMIMIC3,
+    sinusoidal_time_encoding as sinusoidal_time_encoding,
+)
 from .yaib_mimic3 import (
     YAIBAKIMIMIC3 as YAIBAKIMIMIC3,
     YAIBKidneyFunctionMIMIC3 as YAIBKidneyFunctionMIMIC3,

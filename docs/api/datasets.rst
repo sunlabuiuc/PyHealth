@@ -642,6 +642,7 @@ Available Datasets
     datasets/pyhealth.datasets.ISIC2020Dataset
     datasets/pyhealth.datasets.CBISDDSMDataset
     datasets/pyhealth.datasets.MIMIC3Dataset
+    datasets/pyhealth.datasets.MIMIC3ICUDataset
     datasets/pyhealth.datasets.JichiDRDataset
     datasets/pyhealth.datasets.MIMIC4Dataset
     datasets/pyhealth.datasets.LNDbDataset

@@ -77,6 +77,15 @@ from .molerec import MoleRec, MoleRecLayer
 from .retain import MultimodalRETAIN, RETAIN, RETAINLayer
 from .rnn import MultimodalRNN, RNN, RNNLayer
 from .rnn import RNN_V2 as RNN_V2
+from .mixlstm import (
+    HourlyMLP as HourlyMLP,
+    HyperLSTM as HyperLSTM,
+    HyperLSTMLayer as HyperLSTMLayer,
+    MixedLinear as MixedLinear,
+    MixLSTM as MixLSTM,
+    MixLSTMLayer as MixLSTMLayer,
+    mixing_smoothness as mixing_smoothness,
+)
 from .safedrug import SafeDrug, SafeDrugLayer
 from .shy import SHy as SHy
 from .sleepkd import SleepKD as SleepKD
