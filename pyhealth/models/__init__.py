@@ -35,6 +35,11 @@ from .biot import BIOT
 from .cnn import CNN, CNNLayer
 from .concare import ConCare, ConCareLayer
 from .contrawr import ContraWR, ResBlock2D
+from .spes_cnn_transformer import (
+    ResBlock1D as ResBlock1D,
+    SPESCNNTransformer as SPESCNNTransformer,
+    SPESTokenEncoder as SPESTokenEncoder,
+)
 from .deepsleepnet import DeepSleepNet as DeepSleepNet
 from .deepr import Deepr, DeeprLayer
 from .delphi import Delphi as Delphi
