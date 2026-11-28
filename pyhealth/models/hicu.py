@@ -454,8 +454,13 @@ class HiCu(BaseModel):
     ``"cat"`` (HiCu-C), a fixed Poincare embedding of each node corrects its
     query, so that siblings starting from the same parent can differ.
 
-    ``use_curriculum=False`` gives the plain MultiResCNN baseline: one
-    level (the codes) with randomly initialized queries.
+    ``use_curriculum=False`` gives the MultiResCNN baseline: one level (the
+    codes) with randomly initialized queries. Pass ``loss="bce"`` as well for
+    the paper's plain baseline; the default loss is ``"asl"``.
+
+    With ``loss="bce"``, the codes level uses the label processor's loss
+    (including any ``pos_weight``) and the upper levels use unweighted binary
+    cross-entropy. The asymmetric loss ignores ``pos_weight``.
 
     Implementation notes, relative to the original code:
 
