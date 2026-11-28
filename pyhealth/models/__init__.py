@@ -8,6 +8,7 @@ from .apn import (
     masked_mse as masked_mse,
 )
 from .base_model import BaseModel
+from .samil import SAMIL as SAMIL
 from .behrt import (
     BEHRT as BEHRT,
     BEHRTEmbedding as BEHRTEmbedding,

@@ -2,6 +2,7 @@ from .base_task import BaseTask
 from .cdc_covid_mortality import (
     CDCCOVIDMortalityPrediction as CDCCOVIDMortalityPrediction,
 )
+from .tmed2_as import TMED2AorticStenosis as TMED2AorticStenosis
 from .task_card import (
     DIRECTIONS as DIRECTIONS,
     FeatureInfo as FeatureInfo,
