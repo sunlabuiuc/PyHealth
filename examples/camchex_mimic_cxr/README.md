@@ -36,7 +36,7 @@ patient subset, run one script, and send back a few small JSON files.
 Python 3.12 or 3.13 is required (Colab's default Python works).
 
 ```bash
-git clone <REPO_URL> PyHealth      # the team will send the URL and branch
+git clone https://github.com/dylanrivas505/PyHealth.git PyHealth
 cd PyHealth
 git checkout camchex-mimic-cxr
 pip install -e .
@@ -157,7 +157,7 @@ python examples/camchex_mimic_cxr/summarize.py camchex_results/*.json \
 Use a GPU runtime (Runtime → Change runtime type → T4 GPU). In a cell:
 
 ```python
-!git clone <REPO_URL> PyHealth
+!git clone https://github.com/dylanrivas505/PyHealth.git PyHealth
 %cd PyHealth
 !git checkout camchex-mimic-cxr
 !pip install -q -e .
