@@ -63,6 +63,7 @@ class MotionAgeRiskModel(BaseModel):
     def __init__(
         self,
         dataset: SampleDataset,
+        *,
         intensity_mean: float,
         intensity_std: float,
         positive_weight: float,
