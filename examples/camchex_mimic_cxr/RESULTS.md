@@ -1,0 +1,64 @@
+# CaMCheX image-only reproduction on MIMIC-CXR-JPG: setup and results
+
+Paper: Sloan, Simpson and Mirmehdi, "Clinically-aligned Multi-modal Chest
+X-ray Classification", ML4H 2025 (PMLR 297).
+<https://proceedings.mlr.press/v297/sloan26a.html>
+
+## What we reproduce
+
+The paper's claim that classifying a whole study from all of its views beats
+classifying from a single image (Table 3: single-view 0.346 mAP / 0.837
+AUROC vs multi-view 0.392 / 0.859 on the 26 CXR-LT 2023 labels). We
+reproduce the image branch only: no clinical indications, vital signs,
+noisy-student pretraining, ML-Decoder head or asymmetric loss.
+
+## Setup
+
+| | Paper | This reproduction |
+|---|---|---|
+| Data | MIMIC-CXR + CXR-LT labels, plus CheXpert, ChestX-ray14 and VinDr for pretraining | MIMIC-CXR-JPG v2.1.0 only; all official validate/test patients and a seeded random sample of train patients (`make_subset.py`) |
+| Labels | 26 CXR-LT 2023 labels | 14 CheXpert labels supplied with MIMIC-CXR-JPG; blank = negative; uncertain (−1) = negative (U-Zeros), or positive (U-Ones) in the ablation |
+| Unit | Study, at most 4 images (random subset per epoch) | Study, at most 4 images (frontal first, then lateral; fixed order) |
+| Views | Frontal and lateral, separate encoders | PA/AP = frontal, LATERAL/LL = lateral, other views dropped |
+| Encoder | ConvNeXt, noisy-student pretrained | ConvNeXt-Tiny, ImageNet weights |
+| Fusion and head | Transformer + ML-Decoder | Transformer + linear head on a [CLS] token |
+| Loss | Weighted asymmetric loss | Binary cross-entropy |
+| Training | AdamW 3e-5, cosine schedule, EMA, batch 16, 1024 px | Adam (PyHealth Trainer) 1e-4, weight decay 1e-4, batch 16, 224 px unless noted, 5 epochs |
+| Model selection | Not stated | Lowest validation loss |
+| Test set | CXR-LT 2023 test | Official MIMIC-CXR test patients, restricted to studies with both a frontal and a lateral image after the 4-image cap |
+| Metrics | Macro mAP, macro AUROC; mean of 3 seeds | Same, over labels with both classes in the test set; mean ± SD of 3 seeds |
+
+Because the labels, training data and model differ, our scores are **not
+comparable with the paper's numbers**. Only the direction of the
+single-view vs multi-view difference can be compared.
+
+## Experiments
+
+1. **Main comparison (reproduction).** Single-view (the study's first
+   retained image, frontal when available), multi-view, and multi-view
+   trained with view dropout 0.3, all on the same paired test studies.
+2. **Missing lateral view (extension).** Each paired test study is scored
+   twice: with all its retained views, and with its frontal views only.
+   Δ = frontal-only minus all views. View dropout during training (randomly
+   hiding images, always keeping one) is our extension; the paper does not
+   test it.
+3. **Uncertain-label policy (ablation).** Multi-view trained and scored with
+   uncertain findings counted as positive (U-Ones) instead of negative
+   (U-Zeros). The paper does not state its policy for MIMIC-CXR labels.
+   Caveat: the policy also changes the test labels, so this compares two
+   label definitions end to end, not two models on identical targets.
+
+Commands: see `README.md` in this folder. Each run writes one JSON file;
+`summarize.py` fills the section below from those files.
+
+## Results
+
+<!-- results:start -->
+Not yet run on real data. These tables are filled by `summarize.py` from the
+real-data JSON files; no numbers are entered by hand.
+<!-- results:end -->
+
+## Compute and data
+
+To be filled in from the run report: GPU, run time, number of train
+patients, and any changed settings (image size, batch size, training cap).
