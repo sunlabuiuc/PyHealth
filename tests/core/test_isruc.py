@@ -29,7 +29,11 @@ CHANNELS = ["LOC-A2", "F3-A2", "C3-A2", "O1-A2", "F4-A1", "C4-M1", "O2-A1", "X1"
 
 
 def _write_edf(
-    path: Path, channels: list[str], data: np.ndarray, fs: int = SFREQ
+    path: Path,
+    channels: list[str],
+    data: np.ndarray,
+    fs: int = SFREQ,
+    transducers: list[str] | None = None,
 ) -> None:
     """Write ``data`` (microvolts, one row per channel) as a minimal EDF file.
 
@@ -38,6 +42,7 @@ def _write_edf(
     """
     n_channels = len(channels)
     n_records = data.shape[1] // fs
+    transducers = transducers or [""] * n_channels
 
     def field(value, width):
         return f"{value:<{width}}"[:width]
@@ -56,7 +61,7 @@ def _write_edf(
     )
     for width, values in [
         (16, channels),
-        (80, [""] * n_channels),
+        (80, transducers),
         (8, ["uV"] * n_channels),
         (8, ["-32768"] * n_channels),
         (8, ["32767"] * n_channels),
@@ -418,6 +423,7 @@ class TestSleepStagingIBIISRUC(unittest.TestCase):
         scores: list[int],
         scores2: list[int] | None = None,
         channels: list[str] | None = None,
+        transducers: list[str] | None = None,
     ) -> None:
         self.folder.mkdir(parents=True, exist_ok=True)
         channels = channels or ["X2"]
@@ -426,6 +432,7 @@ class TestSleepStagingIBIISRUC(unittest.TestCase):
             channels,
             _ecg_signal(30 * len(scores)),
             fs=200,
+            transducers=transducers,
         )
         (self.folder / "1_1.txt").write_text(
             "".join(f"{score}\n" for score in scores)
@@ -476,6 +483,20 @@ class TestSleepStagingIBIISRUC(unittest.TestCase):
 
         self.assertEqual(samples, [])
         self.assertIn("no ECG channel", logs.output[0])
+
+    def test_numeric_ecg_channel_uses_edf_transducer(self) -> None:
+        self._write(
+            [0, 2],
+            channels=["25"],
+            transducers=["EKG_Channel"],
+        )
+
+        samples = SleepStagingIBIISRUC(peak_backend="scipy")(
+            _patient("1", [_event(self.folder, "1")])
+        )
+
+        self.assertEqual(len(samples), 1)
+        self.assertEqual(samples[0]["signal"].shape, (2, 750))
 
     def test_invalid_arguments(self) -> None:
         for kwargs in (
