@@ -181,6 +181,25 @@ class TestMITBIHDatasetAndTask(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             MITBIHDataset(root=partial, metadata_cache_dir=self.tmp / "meta2")
 
+    def test_changed_records_get_a_new_cache_name(self):
+        import wfdb
+
+        root = self.tmp / "changed"
+        shutil.copytree(self.root, root)
+        dirs = {"metadata_cache_dir": self.tmp / "meta3", "cache_dir": self.tmp / "c3"}
+        before = MITBIHDataset(root=root, **dirs)
+        # Record 100 gets an abnormal beat in place of its first normal one.
+        ann = wfdb.rdann(str(root / "100"), "atr")
+        symbols = list(ann.symbol)
+        symbols[symbols.index("N")] = "V"
+        wfdb.wrann("100", "atr", ann.sample, symbols, write_dir=str(root))
+        after = MITBIHDataset(root=root, **dirs)
+        self.assertNotEqual(before.dataset_name, after.dataset_name)
+        self.assertEqual(before.record_metadata["100"]["anomaly_ratio"], 0.0)
+        self.assertAlmostEqual(after.record_metadata["100"]["anomaly_ratio"], 1 / 6)
+        event = after.get_patient("100").get_events(event_type="records")[0]
+        self.assertAlmostEqual(float(event.anomaly_ratio), 1 / 6)
+
     def test_metadata_table_matches_yaml_config(self):
         csv_path = self.meta_dir / MITBIH_METADATA_FILE
         self.assertTrue(csv_path.is_file())
