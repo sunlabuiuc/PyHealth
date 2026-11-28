@@ -540,6 +540,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `PH2 <https://www.fc.up.pt/addi/ph2%20database.html>`__
      - No
      - —
+   * - :doc:`Polyp detection (PraNet benchmark) <datasets/pyhealth.datasets.PolypDataset>`
+     - Open (research use)
+     - `PraNet <https://github.com/DengPingFan/PraNet>`__
+     - No
+     - —
    * - :doc:`SUPPORT2 <datasets/pyhealth.datasets.Support2Dataset>`
      - Open
      - `UCI <https://archive.ics.uci.edu/dataset/880/support2>`__
@@ -560,6 +565,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `GitHub <https://github.com/neheller/kits23>`__ + `Hugging Face <https://huggingface.co/datasets/neheller/KiTS-Challenge-Imaging>`__
      - No (``kits23_download_data``)
      - Single CTs by URL (``wget``)
+   * - :doc:`Rotterdam <datasets/pyhealth.datasets.RotterdamDataset>`
+     - Open
+     - `R survival <https://stat.ethz.ch/R-manual/R-devel/library/survival/html/rotterdam.html>`__
+     - No
+     - —
    * - :doc:`TCGA-PRAD <datasets/pyhealth.datasets.TCGAPRADDataset>`
      - Open
      - `GDC <https://portal.gdc.cancer.gov/projects/TCGA-PRAD>`__
@@ -671,6 +681,7 @@ Available Datasets
     datasets/pyhealth.datasets.Support2Dataset
     datasets/pyhealth.datasets.MetabricDataset
     datasets/pyhealth.datasets.GBSGDataset
+    datasets/pyhealth.datasets.RotterdamDataset
     datasets/pyhealth.datasets.BMDHSDataset
     datasets/pyhealth.datasets.COVID19CXRDataset
     datasets/pyhealth.datasets.ISIC2019Dataset
@@ -679,6 +690,7 @@ Available Datasets
     datasets/pyhealth.datasets.ChestImaGenomeDataset
     datasets/pyhealth.datasets.HAM10000Dataset
     datasets/pyhealth.datasets.PH2Dataset
+    datasets/pyhealth.datasets.PolypDataset
     datasets/pyhealth.datasets.PhysioNetDeIDDataset
     datasets/pyhealth.datasets.EEGBCIDataset
     datasets/pyhealth.datasets.AHEPADementiaDataset

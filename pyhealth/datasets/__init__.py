@@ -67,6 +67,10 @@ from .chest_imagenome import ChestImaGenomeDataset as ChestImaGenomeDataset
 from .chestxray14 import ChestXray14Dataset
 from .ham10000 import HAM10000Dataset as HAM10000Dataset
 from .ph2 import PH2Dataset as PH2Dataset
+from .polyp import (
+    POLYP_TEST_SETS as POLYP_TEST_SETS,
+    PolypDataset as PolypDataset,
+)
 from .clinvar import ClinVarDataset
 from .cosmic import COSMICDataset
 from .covid19_cxr import COVID19CXRDataset
@@ -89,6 +93,7 @@ from .msd import (
 )
 from .meds import MEDSDataset as MEDSDataset
 from .metabric import MetabricDataset as MetabricDataset
+from .rotterdam import RotterdamDataset as RotterdamDataset
 from .mimic3 import MIMIC3Dataset
 from .mimic4 import MIMIC4CXRDataset, MIMIC4Dataset, MIMIC4EHRDataset, MIMIC4NoteDataset
 from .mimic4 import MIMIC4EDDataset as MIMIC4EDDataset

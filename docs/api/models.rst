@@ -296,6 +296,7 @@ API Reference
     models/pyhealth.models.BaseModel
     models/pyhealth.models.NeuralFineGray
     models/pyhealth.models.LogisticRegression
+    models/pyhealth.models.GA2M
     models/pyhealth.models.MLP
     models/pyhealth.models.CNN
     models/pyhealth.models.UNet
@@ -367,17 +368,20 @@ API Reference
     models/pyhealth.models.XGBoostModel
     models/pyhealth.models.survival_mdn
     models/pyhealth.models.personalized_survival_moe
+    models/pyhealth.models.MENSA
     models/pyhealth.models.cet
     models/pyhealth.models.TrajSurv
     models/pyhealth.models.KnowRare
     models/pyhealth.models.APRICOTM
     models/pyhealth.models.ProtoECGNet
+    models/pyhealth.models.ECGBranchResNet
     models/pyhealth.models.HeartLang
     models/pyhealth.models.APN
     models/pyhealth.models.JointSeqImage
     models/pyhealth.models.td_cnn_lstm
     models/pyhealth.models.TRACE
     models/pyhealth.models.MIRA
+    models/pyhealth.models.GLIP
     models/pyhealth.models.UDC
     models/pyhealth.models.DescEmb
     models/pyhealth.models.bulk_rna_bert
