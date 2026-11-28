@@ -54,7 +54,7 @@ def main():
     args = parser.parse_args()
 
     embedding_method = args.embedding
-    
+
     seed = args.seed
 
     random.seed(seed)
@@ -62,7 +62,7 @@ def main():
     torch.manual_seed(seed)
     torch.cuda.manual_seed_all(seed)
 
-    
+
     mimic_root = (
         Path(__file__).resolve().parents[2]
         / "physionet.org"
@@ -87,7 +87,7 @@ def main():
 
     samples = dataset.set_task(task, num_workers=1)
     # print("Readmission samples:", len(samples))
-    
+
     labels = Counter(
         int(samples[i]["readmission"].item())
         for i in range(len(samples))
@@ -224,7 +224,7 @@ def main():
 
             if epochs_without_improvement >= patience:
                 print("Early stopping")
-                break    
+                break
     model.load_state_dict(
         torch.load(checkpoint_path, weights_only=True, map_location=device)
     )
