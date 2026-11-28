@@ -19,8 +19,12 @@ Author:
 
 from __future__ import annotations
 
+import argparse
 import atexit
+import contextlib
 import functools
+import importlib.util
+import io
 import shutil
 import tempfile
 import unittest
@@ -1263,6 +1267,135 @@ class TestComputeMultilabelPosWeight(unittest.TestCase):
         samples = [{"y": ["a"]}, {"y": ["a", "b"]}, {"y": ["b"]}]
         weights = compute_multilabel_pos_weight(samples, label_key="y")
         self.assertEqual(weights, [0.5, 0.5])
+
+
+def _load_benchmark_example():
+    """Load the benchmark driver as a module, without running ``main``."""
+    path = (
+        Path(__file__).resolve().parents[2]
+        / "examples"
+        / "ecg"
+        / "ptbxl"
+        / "ptbxl_multilabel_classification_resnet1d.py"
+    )
+    spec = importlib.util.spec_from_file_location("ptbxl_benchmark_example", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _bench_run(
+    split: int,
+    depth: int,
+    auc: float,
+    variant: str | None = None,
+    label: str = "diagnostic",
+) -> dict:
+    """One driver run record; ``variant`` omitted mimics JSONs saved earlier."""
+    run = {
+        "split": split,
+        "depth": depth,
+        "label": label,
+        "test": {"roc_auc_macro": auc, "f1_macro": 0.3},
+    }
+    if variant is not None:
+        run["variant"] = variant
+    return run
+
+
+class TestPTBXLBenchmarkExample(unittest.TestCase):
+    """Arm naming in the benchmark driver: an extension run never pools
+    with the protocol run at the same depth."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.example = _load_benchmark_example()
+
+    def test_run_variant_names_the_extension_flags(self):
+        rv = self.example.run_variant
+        base = argparse.Namespace(pos_weight=False, label_smoothing=0.0)
+        self.assertEqual(rv(base), "")
+        self.assertEqual(
+            rv(argparse.Namespace(pos_weight=True, label_smoothing=0.0)),
+            "+pos_weight",
+        )
+        self.assertEqual(
+            rv(argparse.Namespace(pos_weight=False, label_smoothing=0.1)),
+            "+ls0.1",
+        )
+        self.assertEqual(
+            rv(argparse.Namespace(pos_weight=True, label_smoothing=0.05)),
+            "+pos_weight+ls0.05",
+        )
+
+    def test_collect_scores_keeps_arms_apart(self):
+        scores = self.example.collect_scores(
+            [
+                _bench_run(1, 18, 0.900, ""),
+                _bench_run(2, 18, 0.910, ""),
+                _bench_run(1, 18, 0.930, "+pos_weight"),
+            ]
+        )
+        arms = scores["diagnostic/roc_auc_macro"]
+        self.assertEqual(arms["18"], [0.900, 0.910])
+        self.assertEqual(arms["18+pos_weight"], [0.930])
+
+    def test_collect_scores_reads_old_jsons_as_protocol_arm(self):
+        # Records saved before the ``variant`` field existed join the
+        # protocol arm instead of forming their own.
+        scores = self.example.collect_scores(
+            [_bench_run(1, 18, 0.900), _bench_run(2, 18, 0.910, "")]
+        )
+        self.assertEqual(scores["diagnostic/roc_auc_macro"]["18"], [0.900, 0.910])
+
+    def test_print_comparison_tests_extension_against_protocol(self):
+        runs = []
+        for split, (base, ext) in enumerate(
+            zip(
+                [0.900, 0.910, 0.905, 0.915, 0.908],
+                [0.930, 0.935, 0.932, 0.928, 0.934],
+                strict=True,
+            ),
+            start=1,
+        ):
+            runs.append(_bench_run(split, 18, base, ""))
+            runs.append(_bench_run(split, 18, ext, "+pos_weight"))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rows = self.example.print_comparison(runs, baseline_depth=18, alpha=0.05)
+        text = buf.getvalue()
+        self.assertIn("18+pos_weight", text)
+
+        by_arm = {row["arm"]: row for row in rows}
+        self.assertNotIn("18", by_arm)  # the baseline is never its own row
+        ext_row = by_arm["18+pos_weight"]
+        self.assertEqual(ext_row["baseline"], "18")
+        self.assertTrue(ext_row["tested"])
+        self.assertGreater(ext_row["mean"], ext_row["baseline_mean"])
+
+    def test_print_comparison_without_protocol_arm_says_so(self):
+        runs = [_bench_run(s, 18, 0.93, "+pos_weight") for s in (1, 2)]
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rows = self.example.print_comparison(runs, baseline_depth=18, alpha=0.05)
+        self.assertEqual(len(rows), 2)  # one per setting, none tested
+        for row in rows:
+            self.assertFalse(row["tested"])
+            self.assertIn("missing", row["reason"])
+
+    def test_print_mean_summary_labels_each_arm(self):
+        runs = [
+            _bench_run(1, 18, 0.900, ""),
+            _bench_run(1, 18, 0.930, "+pos_weight"),
+            _bench_run(2, 18, 0.910, ""),
+        ]
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.example.print_mean_summary(runs)
+        text = buf.getvalue()
+        self.assertIn("ResNet-18 diagnostic/roc_auc_macro: 0.9050", text)
+        self.assertIn("ResNet-18+pos_weight diagnostic/roc_auc_macro", text)
+        self.assertNotIn("0.9133", text)  # the three runs did not pool
 
 
 if __name__ == "__main__":

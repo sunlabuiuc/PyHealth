@@ -34,7 +34,10 @@ benchmark's full protocol:
   baseline arm (ResNet-18 by default) with a two-sided Welch's t-test
   corrected across settings with Benjamini-Hochberg
   (``pyhealth.metrics.welch_relative_improvement_test``). Arms with no
-  relative improvement are excluded from testing.
+  relative improvement are excluded from testing. An arm is a depth plus
+  the loss extensions it used, named ``18`` for the paper protocol and
+  ``18+pos_weight`` / ``18+ls0.1`` for the extension arms, so a run that
+  differs only by an extension flag never pools with the protocol run.
 
 The paper's headline numbers for ResNet-18 on PTB-XL, for comparison with
 ``--split all``: macro ROC-AUC 0.914 ± 0.011 (all), 0.928 ± 0.007
@@ -137,9 +140,8 @@ from pyhealth.trainer import Trainer
 SAMPLING_RATE = 500
 ALL_FOLDS = tuple(range(1, 11))
 
-# A pseudo PTB-XL corpus for running the pipeline without PhysioNet
-# access (PTB-XL is CC-BY but the ~2 GB corpus needs a PhysioNet
-# login). Three label patterns mirror the
+# A pseudo PTB-XL corpus for running the pipeline without downloading
+# the ~2 GB public corpus (PTB-XL is CC-BY 4.0 on PhysioNet). Three label patterns mirror the
 # 3-way multi-class task: NORM-bearing (normal), AFIB-bearing
 # (target for --dx AF), and neither (other); every pattern also
 # carries rhythm codes and most carry a form code so each multilabel
@@ -353,14 +355,39 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def run_variant(args: argparse.Namespace) -> str:
+    """Name the loss extensions a run used, as an arm-name suffix.
+
+    The paper only ever varied the depth, but the extensions vary the loss
+    at the same depth. Joined to the depth they give the arm name used to
+    collect and compare results (``18`` for the benchmark protocol,
+    ``18+pos_weight`` for a class-balanced run), which keeps two runs that
+    differ only by a flag from pooling into one row.
+
+    Args:
+        args: parsed arguments, with ``pos_weight`` and ``label_smoothing``.
+
+    Returns:
+        The extension suffix, ``""`` when no extension flag is set.
+    """
+    parts = []
+    if args.pos_weight:
+        parts.append("pos_weight")
+    if args.label_smoothing:
+        parts.append(f"ls{args.label_smoothing:g}")
+    return "".join(f"+{part}" for part in parts)
+
+
 def run_split(args: argparse.Namespace, split_number: int, depth: int) -> dict:
     """Train, select and evaluate one arm (depth) on one official split.
 
     Returns:
-        dict with ``split``, ``depth``, ``label``, the test-fold metrics
+        dict with ``split``, ``depth``, ``variant`` (the extension suffix
+        from :func:`run_variant`), ``label``, the test-fold metrics
         (``test``) and, when ``--boot-samples`` is set, the bootstrap
         intervals for the headline metric (``bootstrap``).
     """
+    variant = run_variant(args)
     val_fold, test_fold = PTBXL_PAPER_FOLD_SPLITS[split_number]
     train_folds = tuple(
         f for f in ALL_FOLDS if f not in (val_fold, test_fold)
@@ -447,7 +474,7 @@ def run_split(args: argparse.Namespace, split_number: int, depth: int) -> dict:
         device=args.device,
         enable_logging=args.output_dir is not None,
         output_path=args.output_dir,
-        exp_name=f"split{split_number}_{args.task}_resnet{depth}",
+        exp_name=f"split{split_number}_{args.task}_resnet{depth}{variant}",
     )
 
     train_loader = get_dataloader(
@@ -505,24 +532,29 @@ def run_split(args: argparse.Namespace, split_number: int, depth: int) -> dict:
     return {
         "split": split_number,
         "depth": depth,
+        "variant": variant,
         "label": label,
         "test": test_scores,
         "bootstrap": bootstrap,
     }
 
 
-def collect_scores(runs: list[dict]) -> dict[str, dict[int, list[float]]]:
-    """Group test metrics into ``{setting: {depth: [score per split]}}``.
+def collect_scores(runs: list[dict]) -> dict[str, dict[str, list[float]]]:
+    """Group test metrics into ``{setting: {arm: [score per split]}}``.
 
     A setting is one label set (or target diagnosis) scored with one
     metric, e.g. ``diagnostic/roc_auc_macro``, which is how the paper's
-    tables are laid out.
+    tables are laid out. The arm joins the depth to the run's extension
+    suffix (``18``, ``18+pos_weight``), so an extension run never pools
+    with the protocol run at the same depth. Runs saved before the
+    ``variant`` field existed read as the plain depth arm.
     """
-    scores: dict[str, dict[int, list[float]]] = {}
+    scores: dict[str, dict[str, list[float]]] = {}
     for run in runs:
+        arm = f"{run['depth']}{run.get('variant', '')}"
         for metric, value in run["test"].items():
             setting = f"{run['label']}/{metric}"
-            scores.setdefault(setting, {}).setdefault(run["depth"], []).append(value)
+            scores.setdefault(setting, {}).setdefault(arm, []).append(value)
     return scores
 
 
@@ -533,14 +565,18 @@ def _fmt(value: float | None, spec: str = ".4f", dash: str = "   -  ") -> str:
 def print_comparison(runs: list[dict], baseline_depth: int, alpha: float) -> list[dict]:
     """Print the paper's relative-improvement table with significance tests.
 
-    One row per (setting, depth): the mean and sample standard deviation of
+    One row per (setting, arm): the mean and sample standard deviation of
     the per-split scores, the relative improvement over the baseline arm,
     and the Welch p-value after Benjamini-Hochberg correction across every
     setting. Arms whose relative improvement is not positive are shown but
-    excluded from testing.
+    excluded from testing. The baseline arm is the protocol run at
+    ``baseline_depth`` (no extension flag), so extension arms are tested
+    against the paper protocol at the same depth.
     """
     scores = collect_scores(runs)
-    rows = welch_relative_improvement_test(scores, baseline=baseline_depth, alpha=alpha)
+    rows = welch_relative_improvement_test(
+        scores, baseline=f"{baseline_depth}", alpha=alpha
+    )
 
     trials = max((len(v) for arm in scores.values() for v in arm.values()), default=0)
     print(
@@ -548,13 +584,16 @@ def print_comparison(runs: list[dict], baseline_depth: int, alpha: float) -> lis
         f"(Welch t-test, Benjamini-Hochberg, alpha={alpha}) ==="
     )
     if not rows:
-        print(f"  only ResNet-{baseline_depth} was run; pass more --depth values")
+        print(
+            f"  only the ResNet-{baseline_depth} protocol arm was run; pass more "
+            "--depth values or an extension flag such as --pos-weight"
+        )
         return rows
 
     for setting in sorted({row["setting"] for row in rows}, key=str):
         print(f"\n  {setting}")
         print(
-            f"    {'depth':>5}  {'mean':>7}  {'std':>7}  "
+            f"    {'arm':>16}  {'mean':>7}  {'std':>7}  "
             f"{'rel. imp.%':>10}  {'p':>7}  {'q':>7}  significant"
         )
         for row in rows:
@@ -564,7 +603,7 @@ def print_comparison(runs: list[dict], baseline_depth: int, alpha: float) -> lis
             if not row["tested"]:
                 verdict = f"not tested ({row['reason']})"
             print(
-                f"    {row['arm']:>5}  {_fmt(row['mean']):>7}  {_fmt(row['std']):>7}  "
+                f"    {row['arm']:>16}  {_fmt(row['mean']):>7}  {_fmt(row['std']):>7}  "
                 f"{_fmt(row['relative_improvement'], '.3f'):>10}  "
                 f"{_fmt(row['p_value'], '.4f'):>7}  {_fmt(row['q_value'], '.4f'):>7}  "
                 f"{verdict}"
@@ -582,9 +621,9 @@ def print_mean_summary(runs: list[dict]) -> None:
     scores = collect_scores(runs)
     print(f"\n=== Mean +/- std over {len(runs)} run(s) ===")
     for setting, arms in sorted(scores.items()):
-        for depth, values in sorted(arms.items()):
+        for arm, values in sorted(arms.items()):
             std = np.std(values, ddof=1) if len(values) > 1 else float("nan")
-            print(f"  ResNet-{depth} {setting}: {np.mean(values):.4f} +/- {std:.4f}")
+            print(f"  ResNet-{arm} {setting}: {np.mean(values):.4f} +/- {std:.4f}")
 
 
 def main() -> None:
