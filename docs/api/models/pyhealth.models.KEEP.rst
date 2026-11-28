@@ -3,8 +3,6 @@ KEEP: Ontology-Informed Clinical Code Embeddings in PyHealth
 
 This project implements and evaluates **KEEP** (Knowledge-Enhanced Embedding of clinical codes) within PyHealth. It combines an ICD-10-CM medical ontology with diagnosis co-occurrence statistics from MIMIC-IV and evaluates the resulting embeddings on a 30-day hospital readmission prediction task.
 
-   **Project status:** Research/reproduction implementation. Full-data reproduction and data-sparsity ablation are complete: 36 downstream training runs and 36 test evaluations. The original seven KEEP unit tests passed; additional regression tests were added during review.
-
 Public API
 ----------
 
@@ -14,7 +12,7 @@ KEEP is an unsupervised embedding pretrainer that inherits from ``torch.nn.Modul
 
    from pyhealth.models import KEEP, KEEPConfig, fit_keep
 
-The original seven tests achieved 91% local statement coverage. Additional regression tests cover missing references and RNG isolation; CI coverage of the revised implementation must be confirmed.
+The KEEP test suite includes 33 unit test cases covering model initialization, loss computation, gradient propagation, ontology regularization, sparse training, RNG isolation, and input validation.
 
 Overview
 --------
@@ -455,31 +453,16 @@ Outputs and version control
 
 Intermediate files and legacy checkpoints are written under ``outputs/keep/``; revised embeddings, JSON histories, exported vectors, checkpoints and logs are kept under ``outputs/keep/reproduction/`` or ``outputs/keep/sparsity/``. Examples include co-occurrence matrices (``.npz``), vocabularies and embedding matrices (``.npy``), Node2Vec vectors, exported pretrained vectors (``.txt``), and Transformer checkpoints (``.pt``). These can be large and may be sensitive to the MIMIC-IV data-use restrictions.
 
-A conservative ``.gitignore`` addition is:
-
-.. code:: gitignore
-
-   # KEEP data and experiment artifacts
-   outputs/keep/
-   **/train_patient_ids.txt
-
-   # Python local artifacts
-   __pycache__/
-   .pytest_cache/
-   .venv/
-
-Review the repository's existing ``.gitignore`` and use ``git status`` before staging files.
-
 Limitations and next steps
 --------------------------
 
--  The original seven KEEP unit tests passed before the latest review fixes. This does not establish exact numerical equivalence with the original KEEP implementation.
+-  Unit tests do not establish exact numerical equivalence with the original KEEP implementation.
 -  The reproduction configuration is informed by the released implementation; exact fidelity to the paper and preprocessing choices remains to be verified.
 -  Embedding pretraining uses training patients and ICD-10 diagnoses only. The downstream vocabulary is constructed from the full sample dataset, and ICD-9 codes are not covered by these pretrained vectors.
 -  Only downstream random seeds vary; uncertainty from embedding pretraining is not measured.
 -  The legacy models were previously evaluated on the same test split. The revised experiment is a follow-up reproduction, not a completely independent held-out confirmation. The revised test evaluation is complete; avoid further tuning on this split.
--  Review the upstream PyHealth pull request. Do not commit raw logs containing local paths, patient identifiers, clinical data, embeddings or checkpoints.
--  A fresh end-to-end run with the review fixes is still needed.
+-  Do not commit raw logs containing local paths, patient identifiers, clinical data, embeddings or checkpoints.
+-  The reported experimental results have not been independently reproduced using the current implementation.
 
 References
 ----------
@@ -488,7 +471,6 @@ References
 -  Original KEEP implementation: https://github.com/G2Lab/keep
 -  PyHealth: https://github.com/sunlabuiuc/PyHealth
 -  MIMIC-IV: https://physionet.org/content/mimiciv/
-
 
 API reference
 -------------

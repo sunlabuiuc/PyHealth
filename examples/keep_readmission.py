@@ -80,7 +80,6 @@ def main():
     )
 
     samples = dataset.set_task(task, num_workers=1)
-    # print("Readmission samples:", len(samples))
 
     train, val, test = split_by_patient(
         samples,

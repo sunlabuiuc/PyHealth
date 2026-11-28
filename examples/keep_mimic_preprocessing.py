@@ -136,19 +136,11 @@ def main():
         min_occurrences=2,
     )
 
-    # print(
-    #     f"Patients after filtering: "
-    #     f"{len(patient_codes):,}"
-    # )
 
     matrix, vocabulary = build_cooccurrence(
         patient_codes
     )
 
-    # print(f"Vocabulary size: {len(vocabulary):,}")
-    # print(f"Matrix shape: {matrix.shape}")
-    # print(f"Nonzero entries: {matrix.nnz:,}")
-    # print(f"Total co-occurrences: {matrix.sum():,.0f}")
 
     icd = InnerMap.load("ICD10CM")
 
@@ -160,9 +152,6 @@ def main():
     matched = [c for c in vocabulary if c in ontology_codes]
     unmatched = [c for c in vocabulary if c not in ontology_codes]
 
-    # print(f"Matched: {len(matched):,} / {len(vocabulary):,}")
-    # print(f"Unmatched: {len(unmatched):,}")
-    # print("Unmatched examples:", unmatched[:20])
 
     # Keep matched ICD-10-CM codes and all their ancestors.
     relevant_nodes = set()
@@ -181,11 +170,7 @@ def main():
     with (output / "icd10_subgraph_train.json").open("w", encoding="utf-8") as f:
         json.dump({"nodes": list(graph.nodes), "edges": list(graph.edges)}, f)
 
-    # print(f"Relevant ontology nodes: {subgraph.number_of_nodes():,}")
-    # print(f"Relevant ontology edges: {subgraph.number_of_edges():,}")
 
-    output = args.root
-    output.mkdir(parents=True, exist_ok=True)
 
     save_npz(output / "cooccurrence_train.npz", matrix)
     np.save(output / "vocabulary_train.npy", vocabulary)

@@ -103,3 +103,72 @@ def test_constructor_preserves_global_rng_and_is_reproducible():
 def test_reject_nonfinite_reference():
     with pytest.raises(ValueError, match='finite'):
         KEEP(1, KEEPConfig(embedding_dim=2), np.array([[np.nan, 0.]]))
+
+
+@pytest.mark.parametrize("rows, cols, counts", [
+    ([[0]], [1], [2.]),
+    ([0, 1], [1], [2.]),
+    ([0], [1], [[2.]]),
+])
+def test_fit_keep_rejects_invalid_shapes(rows, cols, counts):
+    model = KEEP(2, KEEPConfig(embedding_dim=3))
+    with pytest.raises(ValueError, match="equally sized 1D arrays"):
+        fit_keep(model, np.array(rows), np.array(cols), np.array(counts))
+
+
+@pytest.mark.parametrize("rows, cols", [
+    ([-1], [0]), ([0], [-1]), ([2], [0]), ([0], [2]),
+])
+def test_fit_keep_rejects_out_of_range_indices(rows, cols):
+    model = KEEP(2, KEEPConfig(embedding_dim=3))
+    with pytest.raises(ValueError, match="Code index out of vocabulary range"):
+        fit_keep(model, np.array(rows), np.array(cols), np.array([2.]))
+
+
+@pytest.mark.parametrize("counts", [[], [np.nan], [np.inf], [-1.]])
+def test_fit_keep_rejects_empty_or_invalid_counts(counts):
+    model = KEEP(2, KEEPConfig(embedding_dim=3))
+    indices = np.zeros(len(counts), dtype=np.int64)
+    with pytest.raises(ValueError, match="finite, positive co-occurrence counts"):
+        fit_keep(model, indices, indices, np.array(counts))
+
+
+@pytest.mark.parametrize("vocab_size, embedding_dim", [(0, 3), (2, 0)])
+def test_reject_invalid_dimensions(vocab_size, embedding_dim):
+    with pytest.raises(ValueError, match="must be positive"):
+        KEEP(vocab_size, KEEPConfig(embedding_dim=embedding_dim))
+
+
+def test_reject_invalid_initial_shape():
+    with pytest.raises(ValueError, match="Expected initial_embeddings shape"):
+        KEEP(2, KEEPConfig(embedding_dim=3), np.ones((2, 2)))
+
+
+def test_reject_negative_regularization_weight():
+    with pytest.raises(ValueError, match="lambda_reg cannot be negative"):
+        KEEP(2, KEEPConfig(embedding_dim=3, lambda_reg=-1.0))
+
+
+@pytest.mark.parametrize("rows, cols, counts, message", [
+    ([], [], [], "At least one nonzero pair"),
+    ([0, 1], [1], [2.], "must have matching shapes"),
+    ([0], [1], [0.], "must be positive"),
+])
+def test_forward_rejects_invalid_inputs(rows, cols, counts, message):
+    model = KEEP(2, KEEPConfig(embedding_dim=3))
+    with pytest.raises(ValueError, match=message):
+        model(torch.tensor(rows, dtype=torch.long),
+              torch.tensor(cols, dtype=torch.long),
+              torch.tensor(counts, dtype=torch.float32))
+
+
+@pytest.mark.parametrize("field, message", [
+    ("regularization_scope", "Unknown regularization scope"),
+    ("regularization", "Unknown regularization:"),
+])
+def test_forward_rejects_unknown_regularization_settings(field, message):
+    config = KEEPConfig(embedding_dim=3, lambda_reg=1.0)
+    model = KEEP(2, config, np.ones((2, 3), dtype=np.float32))
+    setattr(config, field, "invalid")
+    with pytest.raises(ValueError, match=message):
+        model(torch.tensor([0]), torch.tensor([1]), torch.tensor([2.]))
