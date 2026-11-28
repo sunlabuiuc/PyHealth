@@ -599,7 +599,7 @@ class TPC(BaseModel):
             diag_out = diag_embedding_size
             self.diag_encoder = nn.Sequential(
                 nn.Linear(num_diag, diag_out),
-                nn.BatchNorm1d(diag_out),
+                nn.LayerNorm(diag_out),
                 nn.Dropout(main_dropout),
                 nn.ReLU(),
             )
