@@ -89,6 +89,10 @@ Example and results
 Rotterdam protocol: the authors' stratified 70/10/20 split, CoxPH and
 DeepSurv baselines, and global/local C-index, AUC, IBS, MAE and
 D-calibration. It also runs a learning curve (E2) and ablations (E3, E4).
+The script needs three packages that PyHealth does not install::
+
+    pip install scikit-multilearn SurvivalEVAL scikit-survival
+
 To run the whole pipeline on synthetic data (no download)::
 
     python examples/rotterdam_multi_event_survival_mensa.py --synthetic
