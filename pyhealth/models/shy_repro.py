@@ -31,12 +31,13 @@ Input code IDs and label positions may use separate vocabularies. The hierarchy
 embedding rows are aligned to the fitted input vocabulary used by ``conditions``.
 """
 
-from typing import Any, Dict, List, Optional, Sequence, Tuple
 import warnings
+from collections.abc import Sequence
+from typing import Any
 
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
+from torch import nn
 
 from pyhealth.datasets import SampleDataset
 from pyhealth.medcode import InnerMap
@@ -135,7 +136,7 @@ class SHyRepro(BaseModel):
         self,
         dataset: SampleDataset,
         embedding_dim: int = 64,
-        hidden_dim: Optional[int] = None,
+        hidden_dim: int | None = None,
         num_hierarchy_levels: int = 4,
         num_message_passing_layers: int = 2,
         augmentation_ratio: float = 0.2,
@@ -242,7 +243,7 @@ class SHyRepro(BaseModel):
                 "(diagnosis token -> integer ID) to align M with H"
             )
         self.num_nodes = input_processor.vocab_size()
-        id_to_token: List[Optional[str]] = [None] * self.num_nodes
+        id_to_token: list[str | None] = [None] * self.num_nodes
         for token, token_id in code_vocab.items():
             token_id = int(token_id)
             if not 0 <= token_id < self.num_nodes:
@@ -383,8 +384,8 @@ class SHyRepro(BaseModel):
 
     @staticmethod
     def _make_level_node_ids(
-        id_to_code: Sequence[Optional[str]], icd9cm: Any, num_levels: int
-    ) -> Tuple[torch.Tensor, List[int], List[str]]:
+        id_to_code: Sequence[str | None], icd9cm: Any, num_levels: int
+    ) -> tuple[torch.Tensor, list[int], list[str]]:
         """Map processor IDs to [chapter, section, category, full-code] nodes.
 
         PyHealth returns ancestors closest-first. We reverse them and retain the
@@ -402,11 +403,11 @@ class SHyRepro(BaseModel):
 
         # SHy's preprocessing uses all-zero IDs for codes absent from its ICD-9
         # range file. Reserve ID 0 in every table for that shared fallback.
-        level_vocabularies: List[Dict[str, int]] = [
+        level_vocabularies: list[dict[str, int]] = [
             {"__unmapped__": 0} for _ in range(num_levels)
         ]
-        rows: List[List[int]] = []
-        unmapped: List[str] = []
+        rows: list[list[int]] = []
+        unmapped: list[str] = []
         special_tokens = {"<pad>", "<unk>"}
 
         for raw_token in id_to_code:
@@ -489,9 +490,7 @@ class SHyRepro(BaseModel):
             & (codes < self.num_nodes)
         )
 
-    def _get_values_and_mask(
-        self, value
-    ) -> Tuple[torch.Tensor, Optional[torch.Tensor]]:
+    def _get_values_and_mask(self, value) -> tuple[torch.Tensor, torch.Tensor | None]:
         """Unpack a processor value, whose nested-sequence schema may include a mask."""
         if isinstance(value, torch.Tensor):
             return value, None
@@ -502,7 +501,7 @@ class SHyRepro(BaseModel):
 
     def construct_initial_hypergraph(
         self, codes: torch.Tensor
-    ) -> Tuple[torch.Tensor, torch.Tensor]:
+    ) -> tuple[torch.Tensor, torch.Tensor]:
         """Build patient-isolated incidence H and a valid-visit mask.
 
         H has shape [batch, num_nodes, num_visits]. H[b, i, j] is 1 when input
@@ -579,7 +578,7 @@ class SHyRepro(BaseModel):
         H: torch.Tensor,
         node_states: torch.Tensor,
         visit_states: torch.Tensor,
-    ) -> Tuple[torch.Tensor, torch.Tensor]:
+    ) -> tuple[torch.Tensor, torch.Tensor]:
         """Add high-scoring missing code-to-visit links, patient by patient.
 
         This follows SHy's missing-diagnosis augmentation: score every currently
@@ -718,9 +717,9 @@ class SHyRepro(BaseModel):
         node_states: torch.Tensor,
         visit_states: torch.Tensor,
         *,
-        valid_visits: Optional[torch.Tensor] = None,
-        sample: Optional[bool] = None,
-    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        valid_visits: torch.Tensor | None = None,
+        sample: bool | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Score existing diagnosis-visit links and extract K sub-hypergraphs.
 
         Equation 6 conceptually assigns a mask score to every diagnosis/visit
@@ -928,8 +927,8 @@ class SHyRepro(BaseModel):
         phenotype_hypergraphs: torch.Tensor,
         node_states: torch.Tensor,
         *,
-        valid_visits: Optional[torch.Tensor] = None,
-    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        valid_visits: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Embed each phenotype's diagnosis links over its visit sequence.
 
         This implements the paper's Equation 9 and the following GRU/attention
@@ -1064,7 +1063,7 @@ class SHyRepro(BaseModel):
 
     def predict_from_phenotypes(
         self, phenotype_vectors: torch.Tensor
-    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Apply SHy's phenotype self-attention and per-phenotype classifier.
 
         This implements Equations 13–15. Self-attention lets phenotype vectors
@@ -1155,7 +1154,7 @@ class SHyRepro(BaseModel):
         valid_visits: torch.Tensor,
         mask_gram: torch.Tensor,
         phenotype_weights: torch.Tensor,
-    ) -> Dict[str, torch.Tensor]:
+    ) -> dict[str, torch.Tensor]:
         """Calculate SHy's prediction, fidelity, distinctness, and alpha losses.
 
         The reductions follow the paper: BCE for diagnosis prediction and graph
@@ -1241,7 +1240,7 @@ class SHyRepro(BaseModel):
             "loss_alpha": loss_alpha,
         }
 
-    def forward(self, **kwargs) -> Dict[str, torch.Tensor]:
+    def forward(self, **kwargs) -> dict[str, torch.Tensor]:
         # STEP 1 — Decode the processed batch fields needed by this model.
         # The integer IDs in `codes` use exactly the input processor mapping used
         # above to create code_level_node_ids and therefore the rows of M.
