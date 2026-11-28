@@ -312,6 +312,7 @@ API Reference
     models/pyhealth.models.HFEHRFoundationModel
     models/pyhealth.models.CLMBR
     models/pyhealth.models.MEME
+    models/pyhealth.models.MotionAge
     models/pyhealth.models.TransformerDeID
     models/pyhealth.models.RETAIN
     models/pyhealth.models.GAMENet
