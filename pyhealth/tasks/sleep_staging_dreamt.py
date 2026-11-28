@@ -170,8 +170,9 @@ class SleepStagingDREAMT(BaseTask):
             (3 class: 0 Wake, 1 NREM, 2 REM).
 
     Args:
-        ibi_source: ``"bvp"`` detects beats in the BVP waveform (the paper's
-            approach); ``"e4"`` uses the device's own ``IBI`` column.
+       ibi_source: ``"bvp"`` detects beats in the BVP waveform, using a
+            lightweight SciPy stand-in for the paper's NeuroKit pipeline;
+            ``"e4"`` uses the device's own ``IBI`` column.
         fill: How missing IBI is filled: ``"zero"`` (paper), ``"interpolate"``
             (linear) or ``"median"`` (night median).
         normalize: ``"none"``, ``"night"`` or ``"epoch"`` z-scoring of valid
@@ -257,9 +258,10 @@ class SleepStagingDREAMT(BaseTask):
         """
         rows_per_epoch = int(self.epoch_seconds * self.sampling_rate)
         n_epochs = min(len(stages) // rows_per_epoch, self.max_epochs)
-        if n_epochs == 0:
-            return np.zeros((0, 750), dtype=np.float32), np.zeros(0, dtype=np.int64)
         points = self.epoch_seconds * self.grid_hz
+        if n_epochs == 0:
+            shape = (0, 2, points) if self.add_mask else (0, points)
+            return np.zeros(shape, dtype=np.float32), np.zeros(0, dtype=np.int64)
 
         if self.ibi_source == "bvp":
             times, intervals = _beats_from_bvp(bvp, self.sampling_rate)
