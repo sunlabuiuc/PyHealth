@@ -96,8 +96,9 @@ Usage:
 
 import argparse
 import tempfile
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -118,7 +119,7 @@ from pyhealth.tasks import PMDataStressDetection
 from pyhealth.trainer import Trainer
 
 # One-at-a-time changes to CLSP's defaults for the hyperparameter ablation.
-HYPERPARAMETERS: Dict[str, Dict[str, Any]] = {
+HYPERPARAMETERS: dict[str, dict[str, Any]] = {
     "temperature 0.03": {"temperature": 0.03},
     "temperature 0.2": {"temperature": 0.2},
     "hidden/projection 32": {"hidden_dim": 32, "projection_dim": 32},
@@ -146,7 +147,7 @@ class LabeledSubsetSplit(Split):
 
     def split_indices(
         self, patient_to_index: Mapping[str, Sequence[int]]
-    ) -> List[np.ndarray]:
+    ) -> list[np.ndarray]:
         """Splits indices and draws the labeled training subset.
 
         Args:
@@ -156,7 +157,7 @@ class LabeledSubsetSplit(Split):
             ``[train, labeled_train, val, test]`` index arrays.
         """
         train, val, test = self.base.split_indices(patient_to_index)
-        size = max(2, int(round(len(train) * self.fraction)))
+        size = max(2, round(len(train) * self.fraction))
         rng = np.random.default_rng(self.seed)
         labeled = np.sort(rng.choice(train, size=size, replace=False))
         return [train, labeled, val, test]
@@ -308,7 +309,7 @@ def run_seed(
     experiment: Experiment,
     seed: int,
     min_hours: int,
-) -> List[Dict]:
+) -> list[dict]:
     """Runs every experiment for one seed.
 
     Args:
@@ -320,9 +321,9 @@ def run_seed(
     Returns:
         One row per experiment with its test ROC-AUC.
     """
-    rows: List[Dict] = []
+    rows: list[dict] = []
 
-    def add(name: str, split: str, auc: Optional[float]) -> None:
+    def add(name: str, split: str, auc: float | None) -> None:
         rows.append({"experiment": name, "split": split, "auc": auc})
         print(f"seed {seed} | {split:19s} | {name:44s} | {auc}")
 

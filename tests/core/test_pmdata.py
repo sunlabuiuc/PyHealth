@@ -23,7 +23,7 @@ import unittest
 import zipfile
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import pandas as pd
 import polars as pl
@@ -41,9 +41,9 @@ from pyhealth.tasks.pmdata_stress_detection import (
 DAY = "2019-11-01"
 
 
-def _write_xlsx(path: Path, rows: List[List[str]]) -> None:
+def _write_xlsx(path: Path, rows: list[list[str]]) -> None:
     """Writes a minimal ``.xlsx`` whose cells are all shared strings."""
-    strings: List[str] = []
+    strings: list[str] = []
     cells = []
     for r, row in enumerate(rows, start=1):
         row_cells = []
@@ -65,7 +65,7 @@ def _write_xlsx(path: Path, rows: List[List[str]]) -> None:
         )
 
 
-def _write_json(path: Path, records: List[Dict[str, Any]]) -> None:
+def _write_json(path: Path, records: list[dict[str, Any]]) -> None:
     """Writes a Fitbit-style JSON export."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(records))
@@ -329,7 +329,7 @@ class TestPMDataDataset(unittest.TestCase):
         cls.dataset = PMDataDataset(root=str(cls.root), cache_dir=cls.cache)
         # Build the event cache once here (BaseDataset starts a Dask cluster
         # for it, which takes a few seconds), so each test runs quickly.
-        cls.dataset.unique_patient_ids
+        cls.patient_ids = cls.dataset.unique_patient_ids
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -393,7 +393,7 @@ class TestPMDataDataset(unittest.TestCase):
 
 
 def _patient(
-    events: List[Tuple[str, Optional[datetime], Dict[str, Any]]],
+    events: list[tuple[str, datetime | None, dict[str, Any]]],
     patient_id: str = "p01",
 ) -> Patient:
     """Builds a Patient from ``(table, timestamp, attributes)`` tuples.
@@ -403,7 +403,7 @@ def _patient(
     columns = sorted({f"{t}/{k}" for t, _, attrs in events for k in attrs})
     rows = []
     for table, timestamp, attrs in events:
-        row: Dict[str, Any] = {"event_type": table, "timestamp": timestamp}
+        row: dict[str, Any] = {"event_type": table, "timestamp": timestamp}
         for column in columns:
             prefix, key = column.split("/", 1)
             value = attrs.get(key) if prefix == table else None
@@ -414,9 +414,9 @@ def _patient(
     return Patient(patient_id=patient_id, data_source=pl.DataFrame(rows, schema=schema))
 
 
-def _day(hours: int = 24, stress: int = 4) -> List[Tuple[str, Any, Dict[str, Any]]]:
+def _day(hours: int = 24, stress: int = 4) -> list[tuple[str, Any, dict[str, Any]]]:
     """Events of one synthetic day: hourly data, a report and context."""
-    events: List[Tuple[str, Any, Dict[str, Any]]] = [
+    events: list[tuple[str, Any, dict[str, Any]]] = [
         ("participants", None, {"age": 30, "height": 180, "gender": "female"}),
         (
             "wellness",
@@ -487,7 +487,7 @@ def _day(hours: int = 24, stress: int = 4) -> List[Tuple[str, Any, Dict[str, Any
 class TestPMDataStressDetection(unittest.TestCase):
     """Task logic on in-memory patients."""
 
-    def _features(self, task: PMDataStressDetection, sample: Dict[str, Any]) -> Dict:
+    def _features(self, task: PMDataStressDetection, sample: dict[str, Any]) -> dict:
         return dict(zip(task.feature_names, sample["survey"]))
 
     def test_schema(self) -> None:

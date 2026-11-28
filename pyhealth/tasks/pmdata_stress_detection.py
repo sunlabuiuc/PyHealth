@@ -23,8 +23,9 @@ Description:
 """
 
 import math
+from collections.abc import Sequence
 from datetime import date, datetime
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, ClassVar
 
 import numpy as np
 from scipy import stats
@@ -32,10 +33,10 @@ from scipy import stats
 from .base_task import BaseTask
 
 #: Hourly Fitbit channels, in the order of the wearable tensor's last axis.
-WEARABLE_CHANNELS: List[str] = ["steps", "heart_rate", "calories", "distance"]
+WEARABLE_CHANNELS: list[str] = ["steps", "heart_rate", "calories", "distance"]
 
 #: Daily features per group, in the order they appear in ``survey``.
-FEATURE_GROUPS: Dict[str, List[str]] = {
+FEATURE_GROUPS: dict[str, list[str]] = {
     "demographics": ["age", "height", "gender_female"],
     "activity": [
         "sedentary_minutes",
@@ -122,7 +123,7 @@ def _format_number(value: float) -> str:
     return f"{rounded:.1f}"
 
 
-def channel_statistics(values: Sequence[float]) -> Dict[str, float]:
+def channel_statistics(values: Sequence[float]) -> dict[str, float]:
     """Summarises one day of an hourly channel as in the paper's prompts.
 
     The paper's code describes each channel with these nine statistics,
@@ -161,7 +162,7 @@ def channel_statistics(values: Sequence[float]) -> Dict[str, float]:
 def describe_day(
     wearable: Sequence[Sequence[float]],
     channels: Sequence[str],
-    features: Dict[str, float],
+    features: dict[str, float],
     feature_names: Sequence[str],
     include_statistics: bool = True,
 ) -> str:
@@ -303,7 +304,7 @@ class PMDataStressDetection(BaseTask):
     """
 
     task_name: str = "PMDataStressDetection"
-    input_schema: Dict[str, Any] = {
+    input_schema: ClassVar[dict[str, Any]] = {
         "wearable": (
             "tensor",
             {"normalization": "zscore", "impute_strategy": "zero"},
@@ -313,13 +314,13 @@ class PMDataStressDetection(BaseTask):
             {"normalization": "zscore", "impute_strategy": "zero"},
         ),
     }
-    output_schema: Dict[str, str] = {"stress": "binary"}
+    output_schema: ClassVar[dict[str, str]] = {"stress": "binary"}
 
     def __init__(
         self,
         stress_threshold: int = 3,
-        feature_groups: Optional[Sequence[str]] = None,
-        wearable_channels: Optional[Sequence[str]] = None,
+        feature_groups: Sequence[str] | None = None,
+        wearable_channels: Sequence[str] | None = None,
         min_hours: int = 24,
         include_text: bool = False,
         text_statistics: bool = True,
@@ -359,7 +360,7 @@ class PMDataStressDetection(BaseTask):
             self.input_schema = {**type(self).input_schema, "text": "raw"}
 
     @property
-    def feature_names(self) -> List[str]:
+    def feature_names(self) -> list[str]:
         """Names of the ``survey`` features, in order.
 
         Returns:
@@ -367,7 +368,7 @@ class PMDataStressDetection(BaseTask):
         """
         return [name for g in self.feature_groups for name in FEATURE_GROUPS[g]]
 
-    def __call__(self, patient: Any) -> List[Dict[str, Any]]:
+    def __call__(self, patient: Any) -> list[dict[str, Any]]:
         """Makes one sample per labeled day of a participant.
 
         Args:
@@ -380,7 +381,7 @@ class PMDataStressDetection(BaseTask):
             ``stress`` and, with ``include_text``, ``text``. Empty if the
             participant has no usable day.
         """
-        reports: Dict[date, Any] = {}
+        reports: dict[date, Any] = {}
         for event in patient.get_events(event_type="wellness"):
             if event.timestamp is None:
                 continue
@@ -431,7 +432,7 @@ class PMDataStressDetection(BaseTask):
             samples.append(sample)
         return samples
 
-    def _hourly_by_day(self, patient: Any) -> Dict[date, Dict[int, Dict[str, float]]]:
+    def _hourly_by_day(self, patient: Any) -> dict[date, dict[int, dict[str, float]]]:
         """Groups hourly Fitbit values by day and hour.
 
         Hours whose selected channels are all missing are left out, so the
@@ -443,7 +444,7 @@ class PMDataStressDetection(BaseTask):
         Returns:
             ``{day: {hour: {channel: value}}}``.
         """
-        by_day: Dict[date, Dict[int, Dict[str, float]]] = {}
+        by_day: dict[date, dict[int, dict[str, float]]] = {}
         for event in patient.get_events(event_type="fitbit_hourly"):
             if event.timestamp is None:
                 continue
@@ -456,7 +457,7 @@ class PMDataStressDetection(BaseTask):
         return by_day
 
     @staticmethod
-    def _static_features(patient: Any) -> Dict[str, float]:
+    def _static_features(patient: Any) -> dict[str, float]:
         """Reads the participant's demographics.
 
         Args:
@@ -477,7 +478,7 @@ class PMDataStressDetection(BaseTask):
         }
 
     @staticmethod
-    def _daily_features(patient: Any) -> Dict[date, Dict[str, float]]:
+    def _daily_features(patient: Any) -> dict[date, dict[str, float]]:
         """Collects the per-day features of every table.
 
         Args:
@@ -487,9 +488,9 @@ class PMDataStressDetection(BaseTask):
             ``{day: {feature: value}}`` for the activity, sleep, training,
             nutrition and injury groups.
         """
-        days: Dict[date, Dict[str, float]] = {}
+        days: dict[date, dict[str, float]] = {}
 
-        def put(day: date, values: Dict[str, float]) -> None:
+        def put(day: date, values: dict[str, float]) -> None:
             days.setdefault(day, {}).update(values)
 
         for event in patient.get_events(event_type="fitbit_daily"):
@@ -522,7 +523,7 @@ class PMDataStressDetection(BaseTask):
                     },
                 )
 
-        training: Dict[date, List[float]] = {}
+        training: dict[date, list[float]] = {}
         for event in patient.get_events(event_type="srpe"):
             if event.timestamp is None:
                 continue
@@ -566,7 +567,7 @@ class PMDataStressDetection(BaseTask):
         return days
 
     @staticmethod
-    def _wellness_features(report: Any) -> Dict[str, float]:
+    def _wellness_features(report: Any) -> dict[str, float]:
         """Reads the same-day wellness answers other than stress and mood.
 
         Args:

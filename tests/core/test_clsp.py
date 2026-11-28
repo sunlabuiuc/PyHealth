@@ -17,7 +17,7 @@ that returns fixed random vectors, so no language model is downloaded.
 
 import unittest
 import zlib
-from typing import Sequence
+from collections.abc import Sequence
 
 import torch
 
@@ -74,14 +74,14 @@ class TestCLSP(unittest.TestCase):
 
     def _model(self, **kwargs) -> CLSP:
         torch.manual_seed(0)
-        options = dict(
-            hidden_dim=8,
-            projection_dim=4,
-            num_layers=1,
-            num_heads=2,
-            dropout=0.0,
-            text_encoder=FakeTextEncoder(),
-        )
+        options = {
+            "hidden_dim": 8,
+            "projection_dim": 4,
+            "num_layers": 1,
+            "num_heads": 2,
+            "dropout": 0.0,
+            "text_encoder": FakeTextEncoder(),
+        }
         options.update(kwargs)
         return CLSP(self.dataset, **options)
 

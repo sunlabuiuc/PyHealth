@@ -25,11 +25,12 @@ Description:
 """
 
 import logging
-from typing import Any, Callable, Dict, List, Optional, Sequence, Union
+from collections.abc import Callable, Sequence
+from typing import Any
 
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
+from torch import nn
 
 from pyhealth.datasets import SampleDataset
 
@@ -84,7 +85,7 @@ class FrozenTextEncoder:
         self.embedding_dim: int = self.model.config.hidden_size
         self.max_length = max_length
         self.batch_size = batch_size
-        self._cache: Dict[str, torch.Tensor] = {}
+        self._cache: dict[str, torch.Tensor] = {}
 
     @torch.no_grad()
     def __call__(self, texts: Sequence[str], device: torch.device) -> torch.Tensor:
@@ -350,8 +351,8 @@ class CLSP(BaseModel):
         self,
         dataset: SampleDataset,
         wearable_key: str = "wearable",
-        survey_key: Optional[str] = "survey",
-        text_key: Optional[str] = "text",
+        survey_key: str | None = "survey",
+        text_key: str | None = "text",
         hidden_dim: int = 64,
         projection_dim: int = 64,
         num_layers: int = 3,
@@ -359,7 +360,7 @@ class CLSP(BaseModel):
         dropout: float = 0.1,
         temperature: float = 0.07,
         soft_targets: bool = False,
-        text_encoder: Union[str, Callable] = "bert-base-uncased",
+        text_encoder: str | Callable = "bert-base-uncased",
         stage: str = "finetune",
     ) -> None:
         super().__init__(dataset)
@@ -390,7 +391,7 @@ class CLSP(BaseModel):
             num_steps, num_channels, hidden_dim, num_layers, num_heads, dropout
         )
         fused_inputs = hidden_dim
-        self.survey_encoder: Optional[TabularResNet] = None
+        self.survey_encoder: TabularResNet | None = None
         if survey_key is not None:
             num_features = int(sample[survey_key].numel())
             self.survey_encoder = TabularResNet(
@@ -403,8 +404,8 @@ class CLSP(BaseModel):
 
         # Kept out of the module tree: frozen, not saved in checkpoints.
         self._text_encoder_spec = text_encoder
-        self._text_encoder: Optional[Callable] = None
-        self.text_projection: Optional[ProjectionHead] = None
+        self._text_encoder: Callable | None = None
+        self.text_projection: ProjectionHead | None = None
         if text_key is not None:
             text_dim = self._get_text_encoder().embedding_dim
             self.text_projection = ProjectionHead(text_dim, projection_dim, dropout)
@@ -425,13 +426,13 @@ class CLSP(BaseModel):
             )
         return self._text_encoder
 
-    def _encoder_modules(self) -> List[nn.Module]:
+    def _encoder_modules(self) -> list[nn.Module]:
         """Returns the modules frozen by linear probing.
 
         Returns:
             The encoders, fusion layer and sample projection head.
         """
-        modules: List[nn.Module] = [
+        modules: list[nn.Module] = [
             self.wearable_encoder,
             self.fusion,
             self.sample_projection,
@@ -465,7 +466,7 @@ class CLSP(BaseModel):
                 param.requires_grad = trainable
         self.stage = stage
 
-    def _tensor(self, kwargs: Dict, key: str) -> torch.Tensor:
+    def _tensor(self, kwargs: dict, key: str) -> torch.Tensor:
         """Reads an input tensor from a batch and moves it to the device.
 
         Args:
@@ -537,7 +538,7 @@ class CLSP(BaseModel):
             F.cross_entropy(logits, targets) + F.cross_entropy(logits.T, targets)
         ) / 2
 
-    def forward(self, **kwargs: Any) -> Dict[str, torch.Tensor]:
+    def forward(self, **kwargs: Any) -> dict[str, torch.Tensor]:
         """Runs the model in its current stage.
 
         Args:

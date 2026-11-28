@@ -28,8 +28,9 @@ import logging
 import re
 import xml.etree.ElementTree as ET
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
+from typing import TYPE_CHECKING, Any
 
 import orjson
 import pandas as pd
@@ -42,7 +43,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 #: Every table the dataset provides, in the order they are prepared.
-PMDATA_TABLES: List[str] = [
+PMDATA_TABLES: list[str] = [
     "participants",
     "fitbit_hourly",
     "fitbit_daily",
@@ -146,9 +147,9 @@ class PMDataDataset(BaseDataset):
     def __init__(
         self,
         root: str,
-        tables: Optional[List[str]] = None,
-        dataset_name: Optional[str] = None,
-        config_path: Optional[str] = None,
+        tables: list[str] | None = None,
+        dataset_name: str | None = None,
+        config_path: str | None = None,
         **kwargs: Any,
     ) -> None:
         root_path = Path(root)
@@ -178,7 +179,7 @@ class PMDataDataset(BaseDataset):
         )
 
     @staticmethod
-    def prepare_metadata(root: str, tables: Optional[List[str]] = None) -> None:
+    def prepare_metadata(root: str, tables: list[str] | None = None) -> None:
         """Converts the raw PMData files into ``pmdata-<table>.csv`` files.
 
         Called by ``__init__`` for every table whose CSV is missing. A
@@ -205,7 +206,7 @@ class PMDataDataset(BaseDataset):
                 "pass the unzipped folder as root."
             )
 
-        builders: Dict[str, Callable[[Path, List[str]], pd.DataFrame]] = {
+        builders: dict[str, Callable[[Path, list[str]], pd.DataFrame]] = {
             "participants": _build_participants,
             "fitbit_hourly": _build_fitbit_hourly,
             "fitbit_daily": _build_fitbit_daily,
@@ -266,7 +267,7 @@ def _format_times(values: pd.Series, **kwargs: Any) -> pd.Series:
     return times.dt.strftime(TIMESTAMP_FORMAT)
 
 
-def _concat(frames: List[pd.DataFrame], columns: List[str]) -> pd.DataFrame:
+def _concat(frames: list[pd.DataFrame], columns: list[str]) -> pd.DataFrame:
     """Concatenates per-participant frames into one table.
 
     Args:
@@ -293,7 +294,7 @@ def _read_json(path: Path) -> list:
     return orjson.loads(path.read_bytes())
 
 
-def _raw_file(root: Path, participant: str, relative: str) -> Optional[Path]:
+def _raw_file(root: Path, participant: str, relative: str) -> Path | None:
     """Returns a participant's raw file, or ``None`` if it is missing.
 
     Args:
@@ -312,7 +313,7 @@ def _raw_file(root: Path, participant: str, relative: str) -> Optional[Path]:
     return path
 
 
-def _read_xlsx_rows(path: Path) -> List[List[str]]:
+def _read_xlsx_rows(path: Path) -> list[list[str]]:
     """Reads the first sheet of an ``.xlsx`` file with the standard library.
 
     Avoids a dependency on ``openpyxl`` for the one small spreadsheet in
@@ -325,7 +326,7 @@ def _read_xlsx_rows(path: Path) -> List[List[str]]:
         The rows of the first sheet, each a list of cell strings.
     """
     with zipfile.ZipFile(path) as archive:
-        shared: List[str] = []
+        shared: list[str] = []
         if "xl/sharedStrings.xml" in archive.namelist():
             tree = ET.fromstring(archive.read("xl/sharedStrings.xml"))
             for item in tree.findall("s:si", _XLSX_NS):
@@ -334,9 +335,9 @@ def _read_xlsx_rows(path: Path) -> List[List[str]]:
                 )
         sheet = ET.fromstring(archive.read("xl/worksheets/sheet1.xml"))
 
-    rows: List[List[str]] = []
+    rows: list[list[str]] = []
     for row in sheet.iter(f"{{{_XLSX_NS['s']}}}row"):
-        cells: Dict[int, str] = {}
+        cells: dict[int, str] = {}
         for cell in row.findall("s:c", _XLSX_NS):
             letters = re.match(r"[A-Z]+", cell.get("r", "A")).group(0)
             column = 0
@@ -352,7 +353,7 @@ def _read_xlsx_rows(path: Path) -> List[List[str]]:
     return rows
 
 
-def _build_participants(root: Path, participants: List[str]) -> pd.DataFrame:
+def _build_participants(root: Path, participants: list[str]) -> pd.DataFrame:
     """Builds the static ``participants`` table from the overview sheet.
 
     Args:
@@ -373,7 +374,7 @@ def _build_participants(root: Path, participants: List[str]) -> pd.DataFrame:
         "stride_walk",
         "stride_run",
     ]
-    records: Dict[str, Dict[str, str]] = {}
+    records: dict[str, dict[str, str]] = {}
     sheet_path = root / "participant-overview.xlsx"
     if sheet_path.exists():
         rows = _read_xlsx_rows(sheet_path)
@@ -452,7 +453,7 @@ def _hourly_heart_rate(path: Path) -> pd.Series:
     return series[series.index.notna()].resample("h").mean()
 
 
-def _build_fitbit_hourly(root: Path, participants: List[str]) -> pd.DataFrame:
+def _build_fitbit_hourly(root: Path, participants: list[str]) -> pd.DataFrame:
     """Builds the ``fitbit_hourly`` table.
 
     Args:
@@ -493,7 +494,7 @@ def _build_fitbit_hourly(root: Path, participants: List[str]) -> pd.DataFrame:
     return _concat(frames, columns)
 
 
-def _build_fitbit_daily(root: Path, participants: List[str]) -> pd.DataFrame:
+def _build_fitbit_daily(root: Path, participants: list[str]) -> pd.DataFrame:
     """Builds the ``fitbit_daily`` table.
 
     Args:
@@ -565,7 +566,7 @@ def _build_fitbit_daily(root: Path, participants: List[str]) -> pd.DataFrame:
     return _concat(frames, columns)
 
 
-def _build_sleep(root: Path, participants: List[str]) -> pd.DataFrame:
+def _build_sleep(root: Path, participants: list[str]) -> pd.DataFrame:
     """Builds the ``sleep`` table, one row per Fitbit sleep log.
 
     Args:
@@ -619,7 +620,7 @@ def _build_sleep(root: Path, participants: List[str]) -> pd.DataFrame:
     return table
 
 
-def _build_sleep_score(root: Path, participants: List[str]) -> pd.DataFrame:
+def _build_sleep_score(root: Path, participants: list[str]) -> pd.DataFrame:
     """Builds the ``sleep_score`` table.
 
     Args:
@@ -652,7 +653,7 @@ def _build_sleep_score(root: Path, participants: List[str]) -> pd.DataFrame:
     return _concat(frames, columns)
 
 
-def _build_exercise(root: Path, participants: List[str]) -> pd.DataFrame:
+def _build_exercise(root: Path, participants: list[str]) -> pd.DataFrame:
     """Builds the ``exercise`` table from Fitbit exercise logs.
 
     Args:
@@ -703,10 +704,10 @@ def _build_exercise(root: Path, participants: List[str]) -> pd.DataFrame:
 
 def _build_pmsys(
     root: Path,
-    participants: List[str],
+    participants: list[str],
     file_name: str,
     time_column: str,
-    columns: List[str],
+    columns: list[str],
 ) -> pd.DataFrame:
     """Builds a table from one of the PMSYS questionnaire CSVs.
 
@@ -733,7 +734,7 @@ def _build_pmsys(
     return _concat(frames, columns)
 
 
-def _build_wellness(root: Path, participants: List[str]) -> pd.DataFrame:
+def _build_wellness(root: Path, participants: list[str]) -> pd.DataFrame:
     """Builds the ``wellness`` table (daily PMSYS wellness report).
 
     Args:
@@ -760,7 +761,7 @@ def _build_wellness(root: Path, participants: List[str]) -> pd.DataFrame:
     )
 
 
-def _build_srpe(root: Path, participants: List[str]) -> pd.DataFrame:
+def _build_srpe(root: Path, participants: list[str]) -> pd.DataFrame:
     """Builds the ``srpe`` table (PMSYS training sessions).
 
     Args:
@@ -780,7 +781,7 @@ def _build_srpe(root: Path, participants: List[str]) -> pd.DataFrame:
     return _build_pmsys(root, participants, "srpe.csv", "end_date_time", columns)
 
 
-def _build_injury(root: Path, participants: List[str]) -> pd.DataFrame:
+def _build_injury(root: Path, participants: list[str]) -> pd.DataFrame:
     """Builds the ``injury`` table (PMSYS injury reports).
 
     Args:
@@ -797,7 +798,7 @@ def _build_injury(root: Path, participants: List[str]) -> pd.DataFrame:
     )
 
 
-def _build_reporting(root: Path, participants: List[str]) -> pd.DataFrame:
+def _build_reporting(root: Path, participants: list[str]) -> pd.DataFrame:
     """Builds the ``reporting`` table (daily Google Forms report).
 
     Args:
@@ -828,7 +829,7 @@ def _build_reporting(root: Path, participants: List[str]) -> pd.DataFrame:
     return _concat(frames, columns)
 
 
-def _image_capture_time(path: Path) -> Optional[str]:
+def _image_capture_time(path: Path) -> str | None:
     """Reads a photo's EXIF capture time.
 
     Args:
@@ -849,11 +850,12 @@ def _image_capture_time(path: Path) -> Optional[str]:
         return pd.to_datetime(raw, format="%Y:%m:%d %H:%M:%S").strftime(
             TIMESTAMP_FORMAT
         )
-    except Exception:  # unreadable image or malformed EXIF
+    # Missing PIL, unreadable or truncated image, malformed EXIF date.
+    except (ImportError, OSError, SyntaxError, ValueError):
         return None
 
 
-def _build_food_images(root: Path, participants: List[str]) -> pd.DataFrame:
+def _build_food_images(root: Path, participants: list[str]) -> pd.DataFrame:
     """Builds the ``food_images`` table of meal photo paths.
 
     Args:

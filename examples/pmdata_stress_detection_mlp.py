@@ -76,8 +76,8 @@ Usage:
 import argparse
 import json
 import tempfile
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Dict, List, Mapping, Optional, Sequence
 
 import numpy as np
 import pandas as pd
@@ -100,7 +100,7 @@ ALL_GROUPS = [
 
 #: Task configurations of the ablation, by name. Each one is passed to
 #: PMDataStressDetection; the hourly wearable series is always used.
-CONFIGS: Dict[str, Dict] = {
+CONFIGS: dict[str, dict] = {
     # The paper's setting: every survey and Fitbit daily feature.
     "all features (paper)": {"feature_groups": ALL_GROUPS},
     # Drop fatigue, readiness, sleep duration and quality, and soreness,
@@ -139,7 +139,7 @@ class DaySplit(Split):
 
     def split_indices(
         self, patient_to_index: Mapping[str, Sequence[int]]
-    ) -> List[np.ndarray]:
+    ) -> list[np.ndarray]:
         """Shuffles all sample indices and cuts them by ``ratios``.
 
         Args:
@@ -229,7 +229,7 @@ def run_once(
     seed: int,
     epochs: int,
     hidden_dim: int,
-) -> Optional[float]:
+) -> float | None:
     """Trains an MLP on one split and returns its test ROC-AUC.
 
     Args:
