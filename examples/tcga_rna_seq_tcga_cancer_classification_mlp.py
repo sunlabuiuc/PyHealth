@@ -15,6 +15,41 @@ from pyhealth.models import MLP
 from pyhealth.tasks import TCGACancerClassification
 from pyhealth.trainer import Trainer
 
+"""
+TCGA RNA-seq cancer classification using cached BulkRNABert embeddings.
+
+PyHealth experiment:
+    Loads cached 256-dimensional BulkRNABert embeddings and trains a
+    PyHealth MLP classifier. An RBF SVM is included as a baseline.
+    The example supports synthetic data for reproducible execution.
+
+Related BulkRNABert fine-tuning ablation:
+    A separate raw RNA-seq experiment compared:
+
+    1. Frozen BulkRNABert: encoder frozen; classification head trained.
+    2. Partial fine-tuning: final Transformer block and classification
+       head trained.
+    3. SVM baseline: RBF SVM using the same five-cohort data splits.
+
+    Five-fold cross-validation results:
+
+    Configuration                 Macro-F1
+    Frozen BulkRNABert             0.9039
+    Final-block fine-tuning        0.9741
+    SVM baseline                   0.9860
+
+    Partial fine-tuning improved macro-F1 by approximately 7 percentage
+    points over the frozen encoder.
+
+    These results come from the separate raw-expression experiment.
+    They are not results produced by this cached-embedding PyHealth
+    example.
+
+Run:
+    PYTHONPATH=. python examples/tcga_rna_seq_tcga_cancer_classification_mlp.py
+
+    PYTHONPATH=. python examples/tcga_rna_seq_tcga_cancer_classification_mlp.py --download
+"""
 
 def _write_synthetic_csv(
     root: Path,
@@ -178,15 +213,6 @@ def main():
                 seed=args.seed,
             ),
         )
-
-        batch = next(iter(get_dataloader(train_ds, batch_size=4, shuffle=False)))
-        
-        print("Batch keys:", batch.keys())
-        for key, value in batch.items():
-            print(key, type(value), getattr(value, "shape", None))
-            if isinstance(value, dict):
-                for subkey, subvalue in value.items():
-                    print(" ", subkey, type(subvalue), getattr(subvalue, "shape", None))
 
         print(
             f"Train: {len(train_ds)} | "
