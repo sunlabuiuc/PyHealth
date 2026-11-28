@@ -1,12 +1,11 @@
 """Deep Kernel Accelerated Failure Time (DKAFT) model for PyHealth.
 
-Authors: <your name(s)> (<NetID(s) if applicable>)
+Authors: Gayatri Gopavajhala and Abhinav Pasula
 
 Paper: Wu et al., "Uncertainty-Aware Time-to-Event Prediction using Deep Kernel
 Accelerated Failure Time Models", arXiv:2107.12250.
 Original code: https://github.com/ZhiliangWu/DKAFT (MIT License,
-Copyright (c) Siemens AG, 2021). ``SVGPLayer`` below is taken from its
-``gp_layer.py``; keep this notice.
+Copyright (c) Siemens AG, 2021). 
 
 A recurrent feature extractor built from PyHealth layers (``EmbeddingModel`` and
 ``RNNLayer``) feeds a variational Gaussian process that models the *log* time to
@@ -14,11 +13,7 @@ event (accelerated failure time). Two GP objectives are available:
 
 * ``gp_head="svgp"``: SVGP (Hensman et al., 2013), expected log-likelihood ELBO.
 * ``gp_head="ppgp"``: PPGP (Jankowiak et al., 2020), the same variational GP trained
-  with the predictive log-likelihood (GPyTorch's ``PredictiveLogLikelihood``).
-
-Right-censored samples (``event == 0``) contribute the survival probability
-``log S(z | x) = log(1 - Phi((log z - mu) / std))`` instead of the density; set
-``event_key=None`` to treat every sample as observed (the original code's setting).
+  with the predictive log-likelihood.
 """
 import math
 from typing import Dict, List, Optional
@@ -30,18 +25,14 @@ from gpytorch.kernels import RBFKernel, ScaleKernel
 from gpytorch.likelihoods import GaussianLikelihood
 from gpytorch.means import ConstantMean
 from gpytorch.models import ApproximateGP
-from gpytorch.variational import (
-    CholeskyVariationalDistribution,
-    VariationalStrategy,
-)
+from gpytorch.variational import CholeskyVariationalDistribution, VariationalStrategy
 
 from pyhealth.models import BaseModel, RNNLayer
-from pyhealth.models.embedding import EmbeddingModel  # VERIFY import path
+from pyhealth.models.embedding import EmbeddingModel
 
 
-class SVGPLayer(ApproximateGP):
-    """Variational GP output layer with an RBF kernel (original ``gp_layer.py``).
-
+class GPLayer(ApproximateGP):
+    """Variational GP output layer with an RBF kernel lifted from Original DKAFT Code.
     Used by both heads: SVGP and PPGP differ only in the training objective.
 
     Args:
@@ -68,29 +59,6 @@ class SVGPLayer(ApproximateGP):
         )
 
 
-def predictive_std(
-    var_f: torch.Tensor, noise: torch.Tensor, mode: str = "paper"
-) -> torch.Tensor:
-    """Std of the predictive log-time used in the censored (survival) term.
-
-    Args:
-        var_f: GP posterior function variance, shape ``(B,)``.
-        noise: Observation noise variance ``sigma_obs^2``.
-        mode: ``"paper"`` uses ``sigma_f + sigma_obs`` as printed in the paper;
-            ``"exact"`` uses ``sqrt(sigma_f^2 + sigma_obs^2)``, the true
-            predictive std.
-
-    Returns:
-        Tensor of shape ``(B,)``.
-    """
-    s2 = noise.reshape(-1)[0]
-    if mode == "paper":
-        return var_f.clamp_min(1e-12).sqrt() + s2.sqrt()
-    if mode == "exact":
-        return (var_f + s2).sqrt()
-    raise ValueError("censor_std must be 'paper' or 'exact'")
-
-
 def dkaft_loss(
     mu: torch.Tensor,
     var_f: torch.Tensor,
@@ -100,18 +68,10 @@ def dkaft_loss(
     kl: torch.Tensor,
     num_data: float,
     head: str = "svgp",
-    censor_std: str = "paper",
-    beta: float = 1.0,
+    beta: float = 0.01,
 ) -> torch.Tensor:
     """Negative objective per sample, with right-censoring.
-
-    Observed samples (``event == 1``):
-        * svgp: ``E_q[log N(y | f, s2)] = log N(y | mu, s2) - var_f / (2 s2)``
-        * ppgp: ``log N(y | mu, var_f + s2)`` (GPyTorch ``log_marginal``)
-    Censored samples (``event == 0``), both heads: ``log(1 - Phi(z))`` with
-    ``z = (y - mu) / std``.
-    With all events observed this equals GPyTorch's ``VariationalELBO`` (svgp) or
-    ``PredictiveLogLikelihood`` (ppgp): ``-mean(ll) + beta * KL / num_data``.
+        Manual implementation of Formulas (3) and (5) from the paper. 
 
     Args:
         mu: GP posterior mean of the (log) target, shape ``(B,)``.
@@ -122,8 +82,6 @@ def dkaft_loss(
         kl: KL(q(u) || p(u)), scalar.
         num_data: Number of training samples (scales the KL term).
         head: ``"svgp"`` or ``"ppgp"``.
-        censor_std: See :func:`predictive_std`.
-        beta: Weight of the KL term (GPyTorch's PPGPR example uses 0.01).
 
     Returns:
         Scalar loss.
@@ -139,21 +97,16 @@ def dkaft_loss(
     else:
         raise ValueError("gp_head must be 'svgp' or 'ppgp'")
 
-    z = (y - mu) / predictive_std(var_f, noise, censor_std)
-    log_surv = torch.special.log_ndtr(-z)  # log(1 - Phi(z)), numerically stable
+    s2 = noise.reshape(-1)[0]
+    z = (y - mu) / var_f.clamp_min(1e-12).sqrt() + s2.sqrt()
+    log_surv = torch.special.log_ndtr(-z)
     ll = torch.where(event > 0.5, ll_obs, log_surv)
     return -ll.mean() + beta * kl / num_data
 
 
 class DKAFT(BaseModel):
     """RNN feature extractor (PyHealth layers) + variational GP (SVGP or PPGP).
-
-    Defaults are the original MIMIC-III length-of-stay settings (4 static units,
-    64 sequential units, 64-d embeddings, one GRU layer, no dropout).
-
-    The GP is built in ``__init__`` with ``num_inducing`` placeholder inducing
-    points so that ``state_dict`` round-trips. Call :meth:`init_gp` once before
-    training to set them from the (pre-trained) feature extractor.
+    DKAFT uses a variational GP to supplement an AFT for time to event prediction. 
 
     Args:
         dataset: SampleDataset returned by ``dataset.set_task(...)``.
@@ -168,14 +121,12 @@ class DKAFT(BaseModel):
         rnn_type: ``"GRU"`` or ``"LSTM"``.
         num_layers: Number of RNN layers.
         rnn_dropout: RNN dropout.
-        num_inducing: Number of inducing points. The original code uses
-            ``num_batches * batch_size`` (e.g. 4 x 256 = 1024 on MIMIC-III).
+        num_inducing: Number of inducing points.
         gp_head: ``"svgp"`` or ``"ppgp"``.
-        censor_std: ``"paper"`` or ``"exact"``, see :func:`predictive_std`.
         kl_beta: Weight of the KL term in the objective.
         log_target: Take ``log`` of the time inside the model. Set ``False`` if
             the stored target is already log-time.
-        mask_mode: ``"none"`` (all steps valid, e.g. fixed 48h MIMIC windows) or
+        mask_mode: ``"none"`` (all steps valid) or
             ``"auto"`` (all-zero step / id 0 counts as padding).
         num_train: Training-set size for the KL scaling. Defaults to
             ``len(dataset)``; :meth:`init_gp` overrides it with the loader's size.
@@ -203,7 +154,6 @@ class DKAFT(BaseModel):
         rnn_dropout: float = 0.0,
         num_inducing: int = 1024,
         gp_head: str = "svgp",
-        censor_std: str = "paper",
         kl_beta: float = 1.0,
         log_target: bool = True,
         mask_mode: str = "none",
@@ -212,14 +162,12 @@ class DKAFT(BaseModel):
         super().__init__(dataset)
         assert gp_head in ("svgp", "ppgp"), "gp_head must be 'svgp' or 'ppgp'"
         assert mask_mode in ("none", "auto"), "mask_mode must be 'none' or 'auto'"
-        assert censor_std in ("paper", "exact")
         self.seq_keys, self.static_keys = list(seq_keys), list(static_keys)
         self.time_key, self.event_key = time_key, event_key
-        self.gp_head, self.censor_std, self.kl_beta = gp_head, censor_std, kl_beta
+        self.gp_head, self.kl_beta = gp_head, kl_beta
         self.log_target, self.mask_mode = log_target, mask_mode
         self.num_inducing = num_inducing
 
-        # --- reused PyHealth pieces ---------------------------------------
         self.embedding_model = EmbeddingModel(dataset, embedding_dim)
         self.rnn = nn.ModuleDict(
             {
@@ -240,8 +188,7 @@ class DKAFT(BaseModel):
             len(self.static_keys) * n_sta_repr + len(self.seq_keys) * n_seq_repr
         )
 
-        # --- GP head: sized now, filled from data in init_gp --------------
-        self.gp = SVGPLayer(torch.randn(num_inducing, self.repr_dim))
+        self.gp = GPLayer(torch.randn(num_inducing, self.repr_dim))
         self.likelihood = GaussianLikelihood()
         if num_train is None:
             try:
@@ -251,9 +198,6 @@ class DKAFT(BaseModel):
         self.register_buffer("num_train", torch.tensor(float(num_train)))
         self.register_buffer("gp_ready", torch.tensor(False))
 
-    # ------------------------------------------------------------------
-    # helpers
-    # ------------------------------------------------------------------
     @staticmethod
     def _primary(feature):
         """Some processors return tuples such as (time, values); take the values."""
@@ -278,20 +222,8 @@ class DKAFT(BaseModel):
         if mask.shape != emb.shape[:2]:
             return full
         mask = mask.clone()
-        mask[:, 0] = True  # RNNLayer needs length >= 1
+        mask[:, 0] = True 
         return mask
-
-    def feature_parameters(self) -> List[nn.Parameter]:
-        """Parameters of the feature extractor: every non-empty parameter that is
-        not part of the GP head (so nothing registered by ``BaseModel`` is missed)."""
-        gp_ids = {id(p) for p in self.gp_parameters()}
-        return [
-            p for p in self.parameters() if id(p) not in gp_ids and p.numel() > 0
-        ]
-
-    def gp_parameters(self) -> List[nn.Parameter]:
-        """Parameters of the GP layer and the Gaussian likelihood."""
-        return list(self.gp.parameters()) + list(self.likelihood.parameters())
 
     def get_time(self, batch: Dict) -> torch.Tensor:
         """Raw time to event / censoring, shape ``(B,)``."""
@@ -308,17 +240,11 @@ class DKAFT(BaseModel):
             return torch.ones_like(self.get_time(batch))
         return batch[self.event_key].to(self.device).float().view(-1)
 
-    def observed_mask(self, batch: Dict) -> torch.Tensor:
-        """Boolean mask of samples whose event was observed."""
-        return self.get_event(batch) > 0.5
-
-    # ------------------------------------------------------------------
-    # feature extractor f_Phi(x_sta, X_seq) -> h
-    # ------------------------------------------------------------------
+    
     def encode(self, **kwargs) -> torch.Tensor:
         """Map a batch to the GP input representation ``(B, repr_dim)``."""
         inputs = {k: self._to_device(kwargs[k]) for k in self.feature_keys}
-        embedded: Dict[str, torch.Tensor] = self.embedding_model(inputs)  # VERIFY
+        embedded: Dict[str, torch.Tensor] = self.embedding_model(inputs)
 
         parts = []
         for k in self.static_keys:
@@ -335,12 +261,10 @@ class DKAFT(BaseModel):
     @torch.no_grad()
     def init_gp(self, dataloader, num_train: Optional[int] = None) -> None:
         """Set the inducing points from the (pre-trained) feature extractor.
-
-        Draws fresh batches (``next(iter(dataloader))``, as the original code does)
-        until ``num_inducing`` representations are available, then keeps a random
-        subset of that size. Use a shuffling training loader. Safe to call after
-        the optimizer is built: the points are overwritten in place.
-
+        
+        Draws fresh batches until ``num_inducing`` representations are available, 
+        then keeps a random subset of that size. Use a shuffling training loader. 
+        
         Args:
             dataloader: Shuffling training dataloader.
             num_train: Training-set size for the KL scaling. Defaults to
@@ -358,7 +282,6 @@ class DKAFT(BaseModel):
         strategy = self.gp.variational_strategy
         strategy.inducing_points.data.copy_(z[idx])
         if hasattr(strategy, "variational_params_initialized"):
-            # re-initialise q(u) from the prior at the new inducing points
             strategy.variational_params_initialized.zero_()
         if num_train is None:
             num_train = len(dataloader.dataset)
@@ -366,7 +289,6 @@ class DKAFT(BaseModel):
         self.gp_ready.fill_(True)
         self.train(was_training)
 
-    # ------------------------------------------------------------------
     def forward(self, **kwargs) -> Dict[str, torch.Tensor]:
         """Compute the loss and predictions for a batch.
 
@@ -388,7 +310,6 @@ class DKAFT(BaseModel):
             self.gp.variational_strategy.kl_divergence(),
             float(self.num_train),
             head=self.gp_head,
-            censor_std=self.censor_std,
             beta=self.kl_beta,
         )
         return {
@@ -414,7 +335,8 @@ class DKAFT(BaseModel):
         self.eval()
         f = self.gp(self.encode(**kwargs))
         mu, var_f = f.mean, f.variance
-        std = predictive_std(var_f, self.likelihood.noise, self.censor_std)
+        s2 = self.likelihood.noise.reshape(-1)[0]
+        std = var_f.clamp_min(1e-12).sqrt() + s2.sqrt()
         t = times.to(mu.device).float()
         t = torch.log(t.clamp_min(1e-6)) if self.log_target else t
         z = (t.unsqueeze(0) - mu.unsqueeze(1)) / std.unsqueeze(1)
