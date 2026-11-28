@@ -435,6 +435,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `PhysioNet <https://physionet.org/content/challenge-2012/1.0.0/>`__
      - Yes
      - —
+   * - :doc:`MIT-BIH Arrhythmia <datasets/pyhealth.datasets.MITBIHDataset>`
+     - Open
+     - `PhysioNet <https://physionet.org/content/mitdb/1.0.0/>`__
+     - No
+     - —
    * - :doc:`PTB-XL <datasets/pyhealth.datasets.PTBXLDataset>`
      - Open
      - `PhysioNet <https://physionet.org/content/ptb-xl/1.0.3/>`__
