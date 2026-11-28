@@ -23,6 +23,7 @@ from pyhealth.metrics.motionage import (
     participant_fields,
 )
 from pyhealth.models.motionage import MotionAgeMapping
+from tests.core.survival_test_utils import threaded_csv_loading
 
 
 class TestAggregateWindowPredictions(unittest.TestCase):
@@ -202,9 +203,10 @@ class TestEndToEnd(unittest.TestCase):
     """Synthetic NHANES -> dataset -> task -> MotionAge -> participant table."""
 
     @classmethod
+    @threaded_csv_loading()
     def setUpClass(cls):
-        # Built once here, not in the test: PyHealth's first load builds the
-        # event table through Dask (~1 s), over the 1 s budget for one test.
+        # Built once for the class. Dask runs with threads instead of worker
+        # processes, as in the GBSG tests, so the setup takes well under 1 s.
         from pyhealth.datasets import get_dataloader
         from pyhealth.datasets.nhanes import NHANESDataset
         from pyhealth.datasets.nhanes_synthetic import generate_synthetic_nhanes

@@ -22,6 +22,7 @@ from pyhealth.datasets.nhanes_synthetic import (
     generate_synthetic_nhanes,
 )
 from pyhealth.tasks.nhanes_mortality_prediction import NHANESMortalityPrediction
+from tests.core.survival_test_utils import threaded_csv_loading
 
 
 def _zeros(n: int) -> list[float]:
@@ -297,6 +298,7 @@ class TestNHANESDataset(unittest.TestCase):
     """End to end on the generator's five edge-case participants (2 days)."""
 
     @classmethod
+    @threaded_csv_loading()
     def setUpClass(cls):
         cls._tmp = tempfile.TemporaryDirectory()
         root = Path(cls._tmp.name) / "raw"
@@ -317,8 +319,7 @@ class TestNHANESDataset(unittest.TestCase):
         cls.table = pd.read_parquet(
             cls.dataset.prepared_dir / "nhanes-participants.parquet"
         ).set_index("seqn")
-        # PyHealth's first load builds the event table through Dask (~1 s);
-        # do it once here.
+        # The first load builds the event table through Dask; do it once here.
         cls.patient_ids = cls.dataset.unique_patient_ids
         seqn = int(cls.people.loc["died_within_5y", "SEQN"])
         cls.event = cls.dataset.get_patient(str(seqn)).get_events(event_type="nhanes")[
