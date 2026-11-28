@@ -1,5 +1,6 @@
 from .adacare import AdaCare, AdaCareLayer, MultimodalAdaCare
 from .agent import Agent, AgentLayer
+from .deephit import DeepHit as DeepHit
 from .apn import (
     APN as APN,
     LearnableTimeEncoding as LearnableTimeEncoding,
@@ -210,3 +211,4 @@ from .medtok import (
 from .query_focused_ehr import QueryFocusedEHRModel as QueryFocusedEHRModel
 from .motionage import MotionAge as MotionAge
 from .motionage import MotionAgeMapping as MotionAgeMapping
+from .hicu import HiCu as HiCu
