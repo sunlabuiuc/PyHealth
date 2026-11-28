@@ -6,16 +6,14 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
+from sklearn.metrics import accuracy_score, f1_score
+from sklearn.svm import SVC
 
 from pyhealth.datasets import PatientSplit, TCGARNASeqDataset, get_dataloader
 from pyhealth.metrics import multiclass_metrics_fn
 from pyhealth.models import MLP
 from pyhealth.tasks import TCGACancerClassification
 from pyhealth.trainer import Trainer
-
-
-from sklearn.svm import SVC
-from sklearn.metrics import accuracy_score, f1_score
 
 
 def _write_synthetic_csv(

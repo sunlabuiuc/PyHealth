@@ -1,10 +1,11 @@
 
-import numpy as np
-import pytest
 import json
 
+import numpy as np
+import pytest
 
 from pyhealth.tasks import TCGACancerClassification
+
 
 class FakePatient:
     def __init__(self, patient_id: str, events: dict) -> None:

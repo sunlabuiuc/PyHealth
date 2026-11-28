@@ -33,6 +33,24 @@ class TCGACancerClassification(BaseTask):
     }
 
     def __call__(self, patient: Patient) -> list[dict[str, Any]]:
+        """Generate a cancer classification sample for one patient.
+
+        Extracts the patient's cached BulkRNABert embedding and TCGA
+        cohort label from their event data.
+
+        Args:
+            patient: Patient containing exactly one TCGA RNA-seq event.
+
+        Returns:
+            A list containing one classification sample with patient ID,
+            embedding, and cancer type. Returns an empty list if the
+            patient has no TCGA RNA-seq events.
+
+        Raises:
+            ValueError: If the patient has multiple events, required fields
+                are missing, the cohort is unknown, or the embedding is
+                invalid.
+        """
         events = patient.get_events(event_type="tcga_rna_seq")
 
         if not events:
