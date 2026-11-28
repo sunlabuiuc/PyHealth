@@ -46,6 +46,18 @@ class MaskedNorm1d(nn.Module):
         momentum: running-statistics momentum.
         affine: whether to learn a per-channel scale and shift.
         eps: numerical stability constant.
+
+    Examples:
+        >>> import torch
+        >>> from pyhealth.models.tpc import MaskedNorm1d
+        >>> norm = MaskedNorm1d(num_features=3)
+        >>> x = torch.randn(2, 3, 5)  # [batch, channels, hours]
+        >>> mask = torch.tensor([[True] * 5, [True] * 3 + [False] * 2])
+        >>> out = norm(x, mask)
+        >>> out.shape
+        torch.Size([2, 3, 5])
+        >>> bool((out[1, :, 3:] == 0).all())  # padded hours stay zero
+        True
     """
 
     def __init__(
@@ -84,10 +96,12 @@ class MaskedNorm1d(nn.Module):
             count = m.sum()
             if count > 0:
                 mean = (x * m).sum(dim=(0, 2)) / count
-                var = (((x - mean[None, :, None]) ** 2) * m).sum(dim=(0, 2)) / count
+                sq_diff = (x - mean[None, :, None]) ** 2
+                var = (sq_diff * m).sum(dim=(0, 2)) / count
                 with torch.no_grad():
-                    self.running_mean.mul_(1 - self.momentum).add_(self.momentum * mean.detach())
-                    self.running_var.mul_(1 - self.momentum).add_(self.momentum * var.detach())
+                    keep = 1 - self.momentum
+                    self.running_mean.mul_(keep).add_(self.momentum * mean.detach())
+                    self.running_var.mul_(keep).add_(self.momentum * var.detach())
             else:  # batch with no real hours: fall back to the running stats
                 mean, var = self.running_mean, self.running_var
         else:
@@ -102,7 +116,8 @@ class TPCLayer(nn.Module):
     """One TPC layer: temporal convolution + pointwise convolution + skips.
 
     Channel layout of the layer input (and output), in this order:
-        [raw features F | temporal outputs F * temp_channels | pointwise outputs point_size]
+        [raw features F | temporal outputs F * temp_channels |
+        pointwise outputs point_size]
     A block is present only if it applies (the first layer receives just the
     raw features; raw features are carried forward only with ``use_skips``).
 
@@ -117,7 +132,24 @@ class TPCLayer(nn.Module):
         use_temporal: enable the temporal branch.
         use_pointwise: enable the pointwise branch.
         use_skips: concatenate inputs and earlier outputs (full model).
-        first_layer: True for the first layer (its input is the raw features only).
+        first_layer: True for the first layer (its input is the raw features
+            only).
+
+    Examples:
+        >>> import torch
+        >>> from pyhealth.models.tpc import TPCLayer
+        >>> layer = TPCLayer(
+        ...     num_features=3,
+        ...     temp_channels=2,
+        ...     point_size=4,
+        ...     kernel_size=2,
+        ...     dilation=1,
+        ...     dropout=0.0,
+        ... )
+        >>> x = torch.randn(2, 3, 5)  # [batch, labs, hours]
+        >>> mask = torch.ones(2, 5, dtype=torch.bool)
+        >>> layer(x, mask).shape  # 3 raw + 3 * 2 temporal + 4 pointwise
+        torch.Size([2, 13, 5])
     """
 
     def __init__(
@@ -136,7 +168,9 @@ class TPCLayer(nn.Module):
     ):
         super().__init__()
         if not (use_temporal or use_pointwise):
-            raise ValueError("At least one of use_temporal / use_pointwise must be True.")
+            raise ValueError(
+                "At least one of use_temporal / use_pointwise must be True."
+            )
         self.num_features = num_features
         self.temp_channels = temp_channels
         self.point_size = point_size
@@ -279,11 +313,16 @@ class TPC(BaseModel):
         if dilation not in ("linear", "exponential"):
             raise ValueError("dilation must be 'linear' or 'exponential'.")
         if min(kernel_size, temp_channels, point_size, last_linear_size) < 1:
-            raise ValueError("kernel_size, temp_channels, point_size and last_linear_size must be >= 1.")
+            raise ValueError(
+                "kernel_size, temp_channels, point_size and last_linear_size "
+                "must be >= 1."
+            )
         if not 0.0 <= dropout < 1.0:
             raise ValueError("dropout must be in [0, 1).")
         if not (use_temporal or use_pointwise):
-            raise ValueError("At least one of use_temporal / use_pointwise must be True.")
+            raise ValueError(
+                "At least one of use_temporal / use_pointwise must be True."
+            )
         if len(self.feature_keys) != 1:
             raise ValueError("TPC expects exactly one timeseries feature key.")
         if len(self.label_keys) != 1:

@@ -31,7 +31,8 @@ def _make_patient(pid, hours, label, rng, n_features=5):
     times = [t0 + timedelta(hours=h) for h in range(hours)]
     values = rng.normal(100, 20, size=(hours, n_features))
     values[rng.random(values.shape) < 0.6] = 0.0  # most labs unmeasured
-    values[np.arange(hours), rng.integers(0, n_features, size=hours)] = 50.0  # >= 1 lab per hour
+    # At least one lab per hour, so no real hour looks like padding.
+    values[np.arange(hours), rng.integers(0, n_features, size=hours)] = 50.0
     return {"patient_id": pid, "labs": (times, values), "mortality": label}
 
 
@@ -120,8 +121,11 @@ class TestTPC(unittest.TestCase):
         """5 linear layers with kernel_size 4 see 46 hours."""
         model = TPC(dataset=self.dataset, num_layers=5, kernel_size=4)
         self.assertEqual(model.receptive_field, 46)
-        self.assertEqual(TPC(dataset=self.dataset, num_layers=5, use_temporal=False).receptive_field, 1)
-        exp = TPC(dataset=self.dataset, num_layers=3, kernel_size=3, dilation="exponential")
+        no_temp = TPC(dataset=self.dataset, num_layers=5, use_temporal=False)
+        self.assertEqual(no_temp.receptive_field, 1)
+        exp = TPC(
+            dataset=self.dataset, num_layers=3, kernel_size=3, dilation="exponential"
+        )
         self.assertEqual(exp.receptive_field, 1 + 2 * (1 + 2 + 4))
 
     def test_padding_does_not_change_prediction(self):
@@ -130,9 +134,8 @@ class TestTPC(unittest.TestCase):
         model.eval()
         with torch.no_grad():
             together = model(**self.batch)["logit"]
-            alone = torch.cat(
-                [model(**b)["logit"] for b in get_dataloader(self.dataset, batch_size=1)]
-            )
+            loader = get_dataloader(self.dataset, batch_size=1)
+            alone = torch.cat([model(**b)["logit"] for b in loader])
         torch.testing.assert_close(together, alone, atol=1e-5, rtol=1e-4)
 
 
@@ -154,7 +157,9 @@ class TestMaskedNorm1d(unittest.TestCase):
         self.assertTrue(torch.all(out[1, :, 2:] == 0))  # padded steps are zero
         real = torch.cat([out[0], out[1, :, :2]], dim=1)  # [3, 8] real steps
         torch.testing.assert_close(real.mean(dim=1), torch.zeros(3), atol=1e-5, rtol=0)
-        torch.testing.assert_close(real.var(dim=1, unbiased=False), torch.ones(3), atol=1e-3, rtol=0)
+        torch.testing.assert_close(
+            real.var(dim=1, unbiased=False), torch.ones(3), atol=1e-3, rtol=0
+        )
         # The junk in padded steps did not influence the real outputs.
         torch.testing.assert_close(out, norm(x, mask))
 

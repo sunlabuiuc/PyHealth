@@ -103,17 +103,25 @@ def resolve_root(root=None, smoke=False):
         )
     missing = [d for d in ("hosp", "icu") if not os.path.isdir(os.path.join(root, d))]
     if missing:
-        raise SystemExit(f"{root} is missing {missing}; point to the folder that contains hosp/ and icu/.")
+        raise SystemExit(
+            f"{root} is missing {missing}; "
+            "point to the folder that contains hosp/ and icu/."
+        )
     # labevents may be .csv or .csv.gz depending on the download
     hosp = os.listdir(os.path.join(root, "hosp"))
     if not any(f.startswith("labevents") for f in hosp):
-        raise SystemExit(f"No labevents file in {root}/hosp (found: {sorted(hosp)[:8]}...).")
+        raise SystemExit(
+            f"No labevents file in {root}/hosp (found: {sorted(hosp)[:8]}...)."
+        )
     # MIMIC-IV v2.x keeps patients/admissions in hosp/; v0.4-v1.0 keep them in core/.
     if not any(f.startswith("patients") for f in hosp):
         core = os.path.join(root, "core")
         hint = " (found in core/: pre-2.0 layout)" if os.path.isdir(core) and any(
             f.startswith("patients") for f in os.listdir(core)) else ""
-        raise SystemExit(f"hosp/ has no patients file{hint}. PyHealth's MIMIC4EHRDataset expects the v2.x layout.")
+        raise SystemExit(
+            f"hosp/ has no patients file{hint}. "
+            "PyHealth's MIMIC4EHRDataset expects the v2.x layout."
+        )
     return root
 
 
@@ -151,7 +159,10 @@ def set_seed(seed):
         torch.cuda.manual_seed_all(seed)
 
 def measured_means(dataset, n_features=27):
-    """Per-feature mean over measured (nonzero) values; 1.0 for features never measured."""
+    """Per-feature mean over measured (nonzero) values.
+
+    Features that are never measured get 1.0.
+    """
     total = torch.zeros(n_features)
     count = torch.zeros(n_features)
     for i in range(len(dataset)):
@@ -162,7 +173,7 @@ def measured_means(dataset, n_features=27):
 
 
 def with_input_scale(model_cls):
-    """Subclass that divides the lab inputs by self.scale before the usual forward pass."""
+    """Subclass that divides the lab inputs by self.scale before forward."""
     class Scaled(model_cls):
         def forward(self, **kwargs):
             key = self.feature_keys[0]
@@ -246,8 +257,12 @@ def main():
     parser.add_argument("--seeds", nargs="*", type=int, default=[0, 1, 2])
     parser.add_argument("--epochs", type=int, default=30)
     parser.add_argument("--batch-size", type=int, default=32)
-    parser.add_argument("--smoke", action="store_true", help="1 seed, 2 epochs, demo data")
-    parser.add_argument("--root", default=None, help="MIMIC-IV folder (overrides env vars)")
+    parser.add_argument(
+        "--smoke", action="store_true", help="1 seed, 2 epochs, demo data"
+    )
+    parser.add_argument(
+        "--root", default=None, help="MIMIC-IV folder (overrides env vars)"
+    )
     parser.add_argument("--csv", default="tpc_results.csv")
     args = parser.parse_args()
 
