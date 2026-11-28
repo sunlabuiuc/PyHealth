@@ -41,12 +41,16 @@ Metric conventions (Section 5.3.1 & Appendix A/D of Rocheteau et al.):
     * Cohen's linear weighted Kappa discretizes days into 10 ordered bins:
       ``[0-1, 1-2, 2-3, 3-4, 4-5, 5-6, 6-7, 7-8, 8-14, 14+]``.
 
-Pre-Rebase Experimental Setup & Results (15,000-patient eICU-CRD subset):
+Pre-Rebase Experimental Setup & Results (eICU-CRD subset):
     * Note: These single-seed (``seed=42``) numerical results were measured
       prior to rebasing onto upstream PyHealth ``master`` and have not been
       rerun after the rebase.
-    * Subset & split: 15,000 unique patients sampled uniformly at random
-      (seed=42), split 70% / 15% / 15% by ``patient_id``.
+    * Subset & split: The reported pre-rebase experiments used a subset
+      of 15,000 eICU-CRD patients. The current script does not perform
+      patient subsampling automatically. To reproduce the reported
+      results, the corresponding subset must be prepared externally
+      and provided through ``--root``.
+      Patients are split 70% / 15% / 15% by ``patient_id`` (seed=42).
     * Model & training: ``RNN_V2(rnn_type="LSTM")``, ``embedding_dim=64``,
       ``hidden_dim=128``, ``num_layers=2``, ``dropout=0.2``, ``mask="concat"``,
       ``include_decay=True``, ``lr=0.00129``, ``batch_size=128``, ``epochs=8``,
@@ -75,13 +79,13 @@ Pre-Rebase Experimental Setup & Results (15,000-patient eICU-CRD subset):
       +-----------------------+------------+-----------+-------+----------+-------+-------+--------+---------+
 
     * Findings:
-      1. Baseline alignment: our 15k subset baselines closely match the full
+      1. Baseline alignment: our experimental subset baselines closely match the full
          eICU paper baselines (Table 2: Mean MAD 3.21 / MSE 29.5; Median MAD
          2.76 / MSE 32.6), and ``LSTM (Train 0% drop)`` at 0% test drop
          closely tracks the paper's ``Standard LSTM (MSE)`` (MSE 24.72 vs
-         24.5, Kappa 0.253 vs 0.28). Remaining gaps reflect using ~10% of
-         patients, 48 YAIB dynamic + 4 static features (vs 87 + 17), and
-         MSE loss rather than log-space MSLE loss.
+         24.5, Kappa 0.253 vs 0.28). Remaining gaps may reflect differences in cohort
+         size, 48 YAIB dynamic + 4 static features (vs 87 + 17), and MSE loss rather
+         than log-space MSLE loss.
       2. Robustness ablation: in this single-seed (``seed=42``) evaluation, as
          test missingness increases from 0% to 20%, Model A (0% train drop)
          degrades by +0.12 MSE and -0.005 R^2, whereas Model B (10% train drop)
