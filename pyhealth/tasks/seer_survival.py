@@ -5,11 +5,12 @@ This follows Algorithm 1 in Hegselmann et al. (MLHC 2018).
 from __future__ import annotations
 
 from math import isfinite
-from typing import Any
+from typing import Any, ClassVar
 
-from pyhealth.tasks import BaseTask
-from pyhealth.processors import MultiHotProcessor
 import torch
+
+from pyhealth.processors import MultiHotProcessor
+from pyhealth.tasks import BaseTask
 
 # Confirm these labels using SEER's export dictionary when using a new release.
 CANCER_DEATH_LABELS = {
@@ -43,6 +44,12 @@ def survival_label(
     Note:
         These outcome fields are used to generate labels only, and must
         never be fed to a model as predictor variables.
+
+    Examples:
+        >>> survival_label(11, "Dead (attributable to this cancer dx)", 12)
+        0
+        >>> survival_label(12, "Alive", 12)
+        1
     """
     if months not in (12, 60):
         raise ValueError("This reproduction supports only 12 and 60 months")
@@ -65,6 +72,12 @@ class SEEROOVMultiHotProcessor(MultiHotProcessor):
     Unseen categorical tokens in validation/test data are skipped rather
     than causing a ``KeyError`` or leaking held-out information into the
     vocabulary. This may discard information from rare categories.
+
+    Examples:
+        >>> processor = SEEROOVMultiHotProcessor()
+        >>> processor.fit([{"features": ["sex=Female"]}], "features")
+        >>> processor.process(["sex=Female", "unseen=value"]).tolist()
+        [1.0]
     """
 
     def process(self, value: Any) -> torch.Tensor:
@@ -77,10 +90,10 @@ class SEEROOVMultiHotProcessor(MultiHotProcessor):
             Tensor with one entry per token in the fitted vocabulary.
 
         Raises:
-            ValueError: If the input is not a list.
+            TypeError: If the input is not a list.
         """
         if not isinstance(value, list):
-            raise ValueError("Expected a list of categorical feature tokens")
+            raise TypeError("Expected a list of categorical feature tokens")
         encoded = torch.zeros(len(self.label_vocab), dtype=torch.float32)
         for token in value:
             index = self.label_vocab.get(token)
@@ -102,10 +115,17 @@ class SEERSurvivalPrediction(BaseTask):
     Note:
         Use ``PatientSplit`` to keep the same patient's case records
         together when splitting data and fitting feature processors.
+
+    Examples:
+        >>> task = SEERSurvivalPrediction(months=12)
+        >>> task.task_name
+        'SEERSurvival_12Months'
     """
 
-    input_schema = {"features": SEEROOVMultiHotProcessor}
-    output_schema = {"label": "binary"}
+    input_schema: ClassVar[dict[str, type[SEEROOVMultiHotProcessor]]] = {
+        "features": SEEROOVMultiHotProcessor
+    }
+    output_schema: ClassVar[dict[str, str]] = {"label": "binary"}
 
     def __init__(self, months: int = 12) -> None:
         """Initialize the cancer-survival prediction task.

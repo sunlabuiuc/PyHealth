@@ -27,8 +27,10 @@ class SEERDataset(BaseDataset):
         Keep ``root`` and ``cache_dir`` outside the public source tree.
         The prepared CSV contains confidential case-level records.
 
-    Example:
-        ``SEERDataset(root="/approved/data", cache_dir="/approved/cache")``
+    Examples:
+        >>> dataset = SEERDataset(  # doctest: +SKIP
+        ...     root="/approved/data", cache_dir="/approved/cache"
+        ... )
     """
 
     def __init__(
