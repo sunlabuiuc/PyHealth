@@ -8,6 +8,11 @@ Paper:
     Kulkarni, Kanhere, Yi, Parekh. "From Isolation to Collaboration: Federated
     Class-Heterogeneous Learning for Chest X-Ray Classification." Machine Learning
     for Health (ML4H), PMLR 259:623-635, 2025.
+    https://proceedings.mlr.press/v259/kulkarni25a.html
+
+Contributors:
+    Tyler Hiatt (thiatt3@gatech.edu) and Rowan Emslie (remslie3@gatech.edu),
+    Georgia Tech CSE6250.
 """
 
 from collections.abc import Sequence
@@ -69,7 +74,8 @@ def _check_owned(owned: torch.Tensor) -> None:
     """Validates a client-by-class ownership matrix."""
     if owned.dim() != 2:
         raise ValueError(
-            f"owned must have shape (num_clients, num_classes), got {tuple(owned.shape)}."
+            "owned must have shape (num_clients, num_classes), "
+            f"got {tuple(owned.shape)}."
         )
     unowned = (~owned.bool()).all(dim=0).nonzero().flatten().tolist()
     if unowned:
@@ -259,7 +265,9 @@ def masked_bce_with_logits(
         >>> import torch
         >>> from pyhealth.models.surgical_aggregation import masked_bce_with_logits
         >>> loss = masked_bce_with_logits(
-        ...     torch.zeros(1, 2), torch.tensor([[1.0, 0.0]]), torch.tensor([True, False])
+        ...     torch.zeros(1, 2),
+        ...     torch.tensor([[1.0, 0.0]]),
+        ...     torch.tensor([True, False]),
         ... )
         >>> round(loss.item(), 4)
         0.6931
