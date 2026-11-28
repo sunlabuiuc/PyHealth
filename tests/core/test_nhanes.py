@@ -317,7 +317,8 @@ class TestNHANESDataset(unittest.TestCase):
         cls.table = pd.read_parquet(
             cls.dataset.prepared_dir / "nhanes-participants.parquet"
         ).set_index("seqn")
-        # PyHealth's first load starts a Dask cluster (~1-2 s); do it once here.
+        # PyHealth's first load builds the event table through Dask (~1 s);
+        # do it once here.
         cls.patient_ids = cls.dataset.unique_patient_ids
         seqn = int(cls.people.loc["died_within_5y", "SEQN"])
         cls.event = cls.dataset.get_patient(str(seqn)).get_events(event_type="nhanes")[

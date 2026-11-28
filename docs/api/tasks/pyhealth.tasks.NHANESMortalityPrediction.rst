@@ -1,6 +1,10 @@
 pyhealth.tasks.NHANESMortalityPrediction
 ========================================
 
+Paper: Song, Yin, et al., `MotionAge: A Deep Learning Framework for
+Biological Age Prediction from Wearable Activity
+<https://openreview.net/pdf?id=xGw1o9acWa>`_.
+
 5-year all-cause mortality prediction from NHANES accelerometer data,
 following MotionAge.
 

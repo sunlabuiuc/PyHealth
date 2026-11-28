@@ -1,7 +1,11 @@
 pyhealth.metrics.motionage
 ==========================
 
-Participant-level evaluation for MotionAge (Song, Yin, et al.). The helpers
+Paper: Song, Yin, et al., `MotionAge: A Deep Learning Framework for
+Biological Age Prediction from Wearable Activity
+<https://openreview.net/pdf?id=xGw1o9acWa>`_.
+
+Participant-level evaluation for MotionAge. The helpers
 average a participant's window probabilities into one mortality risk, collect
 the age and sex that :class:`~pyhealth.tasks.NHANESMortalityPrediction` passes
 through, compute age acceleration (MotionAge minus age), the paper's C-index

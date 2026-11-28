@@ -52,14 +52,16 @@ class NHANESMortalityPrediction(BaseTask):
 
     * ``intensity``: float ``[seq_len, 1]``, mean counts per worn minute,
       z-scored with statistics fitted on the worn epochs of the training
-      split. Epochs that were not worn become 0 (the training mean), so
-      models must use ``wear_mask`` to ignore them.
+      split (with ``set_task(..., split=...)``; otherwise on all samples).
+      Epochs that were not worn become 0 (the training mean), so models must
+      use ``wear_mask`` to ignore them.
     * ``hour``: long ``[seq_len]``, hour of day 0-23.
     * ``day``: long ``[seq_len]``, day of week 0-6 (0 = Sunday).
     * ``wear_mask``: float ``[seq_len]``, 1 where the epoch was worn.
     * ``covariates`` (unless ``covariate_set`` is ``None``): float, the
       numeric covariates in ``numeric_covariates`` order, z-scored on the
-      training split, missing values set to 0, followed by one missing-value
+      training split (with ``set_task(..., split=...)``; otherwise on all
+      samples), missing values set to 0, followed by one missing-value
       indicator per covariate.
     * ``covariate_codes`` (unless ``covariate_set`` is ``None``): long, one
       code per entry of ``categorical_covariates``, 0 when missing. Sizes for
@@ -67,6 +69,9 @@ class NHANESMortalityPrediction(BaseTask):
     * ``mortality``: binary label.
     * ``age``, ``sex`` and ``window_start``: raw values passed through
       unprocessed, for mapping risk to MotionAge and for bookkeeping.
+      ``window_start`` is the index of the window's first 5-minute epoch.
+      Windows start every ``stride`` epochs; a partial last window is
+      dropped.
 
     Args:
         seq_len: Window length in 5-minute epochs. 1008 is 3.5 days; 288 is

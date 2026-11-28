@@ -98,10 +98,13 @@ class NHANESDataset(BaseDataset):
 
     The participant table has one row per adult (age >= 18) who is eligible
     for mortality linkage and has accelerometer data. Its attributes are
-    ``cycle``, ``age``, ``sex`` (1 = male, 2 = female), ``income`` (INDHHINC
-    code; refused/don't know are missing), ``bmi``, ``waist``, ``sbp`` and
-    ``dbp`` (means of up to four readings; a diastolic of 0 is treated as
-    missing), ``eligstat``, ``mortstat``, ``permth_int``, ``permth_exm``,
+    ``cycle``, ``age`` (``RIDAGEYR``, years; top-coded at 85 in the public
+    files), ``sex`` (1 = male, 2 = female), ``income`` (INDHHINC code;
+    refused/don't know are missing), ``bmi``, ``waist``, ``sbp`` and ``dbp``
+    (means of up to four readings; a diastolic of 0 is treated as missing),
+    ``eligstat`` (1 = eligible for linkage), ``mortstat`` (1 = died, 0 =
+    alive at the end of follow-up), ``permth_int`` and ``permth_exm``
+    (months of follow-up from the interview and from the exam),
     ``n_epochs``, ``n_wear_epochs`` and ``epoch_file``.
 
     Each epoch file has one row per 5-minute epoch: ``epoch``, ``day``

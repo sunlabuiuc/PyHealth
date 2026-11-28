@@ -1,5 +1,8 @@
 """Synthetic NHANES 2003-2006 data for testing the MotionAge pipeline.
 
+Paper: Song, Yin, et al., "MotionAge: A Deep Learning Framework for Biological
+Age Prediction from Wearable Activity." https://openreview.net/pdf?id=xGw1o9acWa
+
 Writes small, fake versions of the five NHANES tables that the MotionAge
 pipeline uses, with the same column names and codes as the real files:
 
@@ -13,13 +16,11 @@ pipeline uses, with the same column names and codes as the real files:
 
 ``<s>`` is the NHANES cycle suffix ("C" for 2003-2004, "D" for 2005-2006).
 
-The real NHANES examination files are SAS transport (.xpt) files. This module
-writes CSV instead so it needs only numpy and pandas. The dataset loader's
-``prepare_metadata`` should use these CSV files when they are already present
-in ``root``, and convert the real .xpt files to the same CSV layout only when
-they are not, so real and synthetic data share the rest of the pipeline. The
-mortality file is written in its real fixed-width format because parsing it
-is logic worth testing.
+The real NHANES examination files are SAS transport (.xpt) files; this module
+writes CSV so it needs only numpy and pandas. ``NHANESDataset`` reads either
+format (CSV first), so real and synthetic data share the rest of the pipeline.
+The mortality file is written in its real fixed-width format because parsing
+it is logic worth testing.
 
 The generator also returns the ground truth that tests need: which minutes
 were actually worn, and each participant's 5-year mortality label.

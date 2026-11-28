@@ -1,6 +1,10 @@
 pyhealth.datasets.NHANESDataset
 ===============================
 
+Paper: Song, Yin, et al., `MotionAge: A Deep Learning Framework for
+Biological Age Prediction from Wearable Activity
+<https://openreview.net/pdf?id=xGw1o9acWa>`_.
+
 Data are available from the CDC: accelerometer and exam files at
 https://wwwn.cdc.gov/nchs/nhanes/ and the linked mortality files at
 https://www.cdc.gov/nchs/data-linkage/mortality-public.htm.

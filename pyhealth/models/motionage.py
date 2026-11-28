@@ -56,8 +56,9 @@ class MotionAge(BaseModel):
     Designed for :class:`~pyhealth.tasks.NHANESMortalityPrediction` samples:
     ``intensity`` ``[T, 1]`` (or ``[T]``), ``hour`` and ``day`` ``[T]``,
     ``wear_mask`` ``[T]``, and optionally ``covariates`` and
-    ``covariate_codes``; the label must be binary. Defaults are the paper's
-    hyperparameters.
+    ``covariate_codes``; the label must be binary. Defaults follow the
+    authors' paper configs (e.g.
+    ``configs/paper/gru_level1_latefusion_60m.yaml``).
 
     Args:
         dataset: The training :class:`~pyhealth.datasets.SampleDataset`.

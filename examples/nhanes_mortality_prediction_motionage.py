@@ -54,11 +54,11 @@ after 5 epochs without a better validation AUPRC), which ``Trainer`` lacks.
 
 The defaults (1000 synthetic participants, 7 days, 10 epochs, batch size 32,
 one split) run in about 2 minutes on a laptop CPU; each extra fold adds about
-as much again. The authors train with batch size 128
-for up to 80 epochs; on 1000 synthetic participants that gives too few steps
-to learn in a few minutes, so use ``--batch-size 128 --epochs 80`` on real
-data. Synthetic data only checks that the pipeline works; its numbers say
-nothing about the paper's results.
+as much again. The authors train with batch size 128 for up to 80 epochs; on
+1000 synthetic participants that gives too few steps to learn in a few
+minutes, so use ``--batch-size 128 --epochs 80 --patience 10`` on real data.
+Synthetic data only checks that the pipeline works; its numbers say nothing
+about the paper's results.
 
 Results on real NHANES 2003-2006: mean ± SD over 5 folds, test participants
 aged 40+ (about 1,000 per fold, about 103 deaths within 5 years). Every run used
@@ -99,7 +99,9 @@ Notes:
 Usage:
     python examples/nhanes_mortality_prediction_motionage.py
     python examples/nhanes_mortality_prediction_motionage.py \\
-        --root ../data/nhanes --min-age 40 --n-folds 5 --out results.json
+        --root /path/to/nhanes --min-age 40 --n-folds 5 --out results.json
+
+``--root`` is the folder holding the raw NHANES files or ``nhanes-prepared/``.
 """
 
 import argparse
@@ -211,8 +213,10 @@ def five_year_labels(
 ) -> dict[str, int]:
     """Each participant's label by the task's own rule (``permth_int``).
 
-    Participants whose label is unknown are left out; the task gives them no
-    samples, so they never reach a split.
+    Calls the task's private ``_label`` on purpose, so the folds are
+    stratified on exactly the label the task assigns. Participants whose
+    label is unknown are left out; the task gives them no samples, so they
+    never reach a split.
     """
     labels = {}
     for row in follow.itertuples(index=False):

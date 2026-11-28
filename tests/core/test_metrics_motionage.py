@@ -203,8 +203,8 @@ class TestEndToEnd(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        # Built once here, not in the test: PyHealth's first dataset load
-        # starts a Dask cluster (~1-2 s), over the 1 s budget for one test.
+        # Built once here, not in the test: PyHealth's first load builds the
+        # event table through Dask (~1 s), over the 1 s budget for one test.
         from pyhealth.datasets import get_dataloader
         from pyhealth.datasets.nhanes import NHANESDataset
         from pyhealth.datasets.nhanes_synthetic import generate_synthetic_nhanes
