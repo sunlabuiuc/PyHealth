@@ -110,13 +110,31 @@ class TestHiCu(unittest.TestCase):
         bce = F.binary_cross_entropy_with_logits(logits, targets)
         self.assertTrue(torch.allclose(asl(logits, targets), bce, atol=1e-6))
 
-    def test_asl_downweights_easy_negatives(self) -> None:
-        """A confident correct negative costs less under ASL than BCE."""
-        logits = torch.tensor([[-3.0]])
-        targets = torch.zeros(1, 1)
-        asl = AsymmetricLoss(gamma_neg=1.0, gamma_pos=0.0, clip=0.05)
-        bce = F.binary_cross_entropy_with_logits(logits, targets, reduction="sum")
-        self.assertLess(asl(logits, targets).item(), bce.item())
+    def test_asl_focusing(self) -> None:
+        """gamma_neg and gamma_pos scale the loss by (1 - p_t) ** gamma."""
+        neg_logit, neg_target = torch.tensor([[-1.0]]), torch.zeros(1, 1)
+        pos_logit, pos_target = torch.tensor([[1.0]]), torch.ones(1, 1)
+        plain = AsymmetricLoss(gamma_neg=0.0, gamma_pos=0.0, clip=0.0)
+        # easy negative: p = sigmoid(-1), weight p ** 1
+        focal_neg = AsymmetricLoss(gamma_neg=1.0, gamma_pos=0.0, clip=0.0)
+        expected = torch.sigmoid(neg_logit) * plain(neg_logit, neg_target)
+        self.assertTrue(
+            torch.allclose(focal_neg(neg_logit, neg_target), expected.sum())
+        )
+        # easy positive: p = sigmoid(1), weight (1 - p) ** 1
+        focal_pos = AsymmetricLoss(gamma_neg=0.0, gamma_pos=1.0, clip=0.0)
+        expected = (1 - torch.sigmoid(pos_logit)) * plain(pos_logit, pos_target)
+        self.assertTrue(
+            torch.allclose(focal_pos(pos_logit, pos_target), expected.sum())
+        )
+
+    def test_asl_clip(self) -> None:
+        """The margin removes the loss of very easy negatives."""
+        logit, target = torch.tensor([[-3.0]]), torch.zeros(1, 1)
+        plain = AsymmetricLoss(gamma_neg=0.0, gamma_pos=0.0, clip=0.0)
+        clipped = AsymmetricLoss(gamma_neg=0.0, gamma_pos=0.0, clip=0.05)
+        self.assertGreater(plain(logit, target).item(), 0.0)
+        self.assertEqual(clipped(logit, target).item(), 0.0)
 
     # -------------------------------------------------------- construction
 
