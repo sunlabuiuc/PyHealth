@@ -1,86 +1,163 @@
-from typing import Any, List, Dict
+"""EMDOT backtesting of logistic regression for in-ICU mortality on MIMIC-IV.
+
+Replicates the MIMIC-IV experiment of Zhou, Chen & Lipton, "Evaluating Model
+Performance in Medical Datasets Over Time" (MLHC 2023) with PyHealth:
+
+* Task: :class:`~pyhealth.tasks.InICUMortalityEMDOTMIMIC4` (first ICU stay,
+  prediction 24 h after ICU admission, one sample per patient, with an
+  estimated year ``est_year``).
+* Model: :class:`~pyhealth.models.LogisticRegression`.
+* Evaluation regimes: all-period (time-agnostic baseline), all-historical
+  (every year up to the threshold year), all-historical subsampled to the
+  size of the sliding window, and sliding window (the last ``window_size``
+  years). Each threshold year's model is tested on its in-period test set
+  and on each later year.
+* Extension, sample weighting (``recency``): each in-period patient gets the
+  exponential ageing weight ``0.5 ** ((D - est_year) / h)`` (D = threshold
+  year, half-life ``h`` years), rescaled to average 1, so recent patients
+  count more in the training loss.
+
+Usage:
+    # quick check of the weights and the weighted loss
+    python examples/mimic4_in_icu_mortality_emdot_logistic_regression.py \\
+        --root /path/to/mimiciv/3.1 --cache-dir /path/to/private/cache \\
+        --dev --check-loss --show-weights 2018
+
+    # full run: all regimes, with and without weighting, then the report
+    python examples/mimic4_in_icu_mortality_emdot_logistic_regression.py \\
+        --root /path/to/mimiciv/3.1 --cache-dir /path/to/private/cache \\
+        --out results/emdot_results.csv --plots-dir results/plots
+
+``root`` must hold ``hosp/``, ``icu/`` and ``derived/`` (see
+``pyhealth/datasets/configs/mimic4_emdot.yaml``). The output CSV holds AUROCs
+only, no patient-level data.
+"""
+
+import argparse
+import os
 import random
-from pyhealth.datasets import MIMIC4EHRDataset, SampleDataset, split_by_patient, create_sample_dataset
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import torch
+import torch.nn.functional as F
+
+from pyhealth.datasets import (
+    MIMIC4EHRDataset,
+    SampleDataset,
+    create_sample_dataset,
+    split_by_patient,
+)
 from pyhealth.datasets.utils import get_dataloader
 from pyhealth.models import LogisticRegression
-from pyhealth.trainer import Trainer
 from pyhealth.tasks.in_icu_mortality_emdot_mimic4 import (
     EMDOT_CONFIG,
     EMDOT_TABLES,
     InICUMortalityEMDOTMIMIC4,
     cohort_summary,
     select_features,
-    vectorize
+    vectorize,
 )
+from pyhealth.trainer import Trainer
 
-# Folder that holds hosp/, icu/ and derived/ (change to yours)
-ROOT = "/Users/karen/mimic-iv-3.1"
 
-def flatten_records(sample_ds: SampleDataset) -> List[Dict[str, Any]]:
-    '''Further process resulting SampleDataset from set_task: 
-        Remove excluded samples and organize numeric vs binary features.
-        Remove nesting level for patient record.
+# ===========================================================================
+# Data preparation, splits and model training
+# ===========================================================================
+def flatten_records(sample_ds: SampleDataset) -> list[dict[str, Any]]:
+    """Further processes the SampleDataset returned by ``set_task``.
+
+    Removes excluded samples, organizes numeric vs binary features, and
+    removes the nesting level of the patient record. Uses the module-level
+    ``spec`` (feature specification from ``select_features``).
 
     Args:
-        sample_ds: SampleDataset produced from setting task on base MIMIC4EHRDataset with EMDOT config
+        sample_ds: SampleDataset produced by setting the task on the base
+            MIMIC4EHRDataset with the EMDOT config.
 
     Returns:
-        flat_records: Further pre-processed list of samples
-    '''
+        flat_records: Further pre-processed list of samples.
+    """
     flat_records = []
 
     for pt in sample_ds:
         pt_rec_dict = {}
-        pt_rec = pt['record']
+        pt_rec = pt["record"]
 
-        pt_rec_dict['patient_id'] = pt_rec['patient_id']
-        pt_rec_dict['hadm_id'] = pt_rec['hadm_id']
-        pt_rec_dict['stay_id'] = pt_rec['stay_id']
-        pt_rec_dict['est_year'] = pt_rec['est_year']
+        pt_rec_dict["patient_id"] = pt_rec["patient_id"]
+        pt_rec_dict["hadm_id"] = pt_rec["hadm_id"]
+        pt_rec_dict["stay_id"] = pt_rec["stay_id"]
+        pt_rec_dict["est_year"] = pt_rec["est_year"]
 
-        if pt_rec['excluded_at'] is None:
+        if pt_rec["excluded_at"] is None:
             num, bin = vectorize(pt_rec, spec)
-            pt_rec_dict['numeric'] = num
-            pt_rec_dict['binary'] = bin
+            pt_rec_dict["numeric"] = num
+            pt_rec_dict["binary"] = bin
 
-            pt_rec_dict['mortality'] = pt['mortality'].item()
+            pt_rec_dict["mortality"] = pt["mortality"].item()
 
             flat_records.append(pt_rec_dict)
 
     return flat_records
 
-def split_sd_aftertask(allperiod: List[Dict[str, Any]],
-                       threshold_yr: int | None,
-                       window: int | None,
-                       historical_subsampling: bool | None,
-                       train_frac: float,
-                       valid_frac: float,
-                       inperiod_test_frac: float,
-                       seed: int) -> tuple[SampleDataset | dict]:
-    '''Splits in-period records into training, validation, and test sets. Also splits out-of-period records into separate test sets by year.
-        For numeric features, applies z-score normalization and zero-imputation for missing values on the *training* set, then extracts the fitted processors to apply to the validation, in-period test, and out-of-period test sets.
+
+def split_sd_aftertask(
+    allperiod: list[dict[str, Any]],
+    threshold_yr: int | None,
+    window: int | None,
+    historical_subsampling: bool | None,
+    train_frac: float,
+    valid_frac: float,
+    inperiod_test_frac: float,
+    seed: int,
+) -> tuple[SampleDataset | dict]:
+    """Splits in-period records into training, validation and test sets.
+
+    Also splits out-of-period records into separate test sets by year. For
+    numeric features, applies z-score normalization and zero-imputation of
+    missing values fitted on the *training* set, then applies the fitted
+    processors to the validation, in-period test and out-of-period test sets.
+
+    Evaluation regimes:
+        All-historical: ``window=None``, ``historical_subsampling=False``
+        and ``threshold_yr`` set.
+        Sliding window: ``window`` set, ``historical_subsampling=False``
+        and ``threshold_yr`` set.
+        All-historical subsampled: ``window`` set,
+        ``historical_subsampling=True`` and ``threshold_yr`` set.
+        All-period: ``window=None`` and ``threshold_yr=None``.
 
     Args:
-        allperiod: Flattened records for patients in all years. 
-        threshold_yr: Cutoff year, before which patient data is included for model training. Includes the cutoff year itself. If None, this becomes all-period model training, which Zhou et al. use as a baseline benchmark. They remark that this time-agnostic 
-        window: Width of sliding window, if evaluating model drift using sliding window approach. 
-            All-historical evaluation: window = None, historical_subsampling = False, and threshold_yr != None
-            All-historical subsampled evaluation: window != None, historical_subsampling = True, and threshold_yr != None
-            All-period evaluation: window = None, threshold_yr = None
-        historical_subsampling: If all-historical evaluation, should the in-period set be subsampled to match the same size of sliding window.
-            If historical_subsampling = True: window should not be None.
-        train_frac: Proportion of in-period set to be used for model training.
-        valid_frac: Proportion of in-period set to be used for model validation.
-        inperiod_test_frac: Proportion of in-period set to be used for model test.
-        seed: Random seed for splitting in-period set.
-    
+        allperiod: Flattened records for patients in all years.
+        threshold_yr: Cutoff year, up to which patient data is included for
+            model training (the cutoff year included). If None, this becomes
+            all-period model training, which Zhou et al. use as a baseline
+            benchmark.
+        window: Width of the sliding window, when evaluating model drift with
+            the sliding window approach.
+        historical_subsampling: For all-historical evaluation, whether the
+            in-period set is subsampled to the size of the sliding window. If
+            True, ``window`` must not be None.
+        train_frac: Proportion of the in-period set used for model training.
+        valid_frac: Proportion of the in-period set used for model validation.
+        inperiod_test_frac: Proportion of the in-period set used for model
+            test.
+        seed: Random seed for splitting the in-period set.
+
     Returns:
-        inperiod_train_proc: SampleDataset, training set. Numeric features z-score normalized, and missing values zero-imputed. 
-        inperiod_valid_proc: SampleDataset, validation set. Training set feature processor applied. 
-        inperiod_test_proc: SampleDataset, in-period test set. Training set feature processor applied.
-        outperiod_test_proc: List of SampleDatasets, one per out-of-period year. Empty if all-period evaluation (threshold_yr = None), or if threshold_yr is the most recent year represented in the dataset. Training set feature processor applied.
-    '''
-    yr_list = sorted(list(set([rec['est_year'] for rec in allperiod])))
+        inperiod_train_proc: SampleDataset, training set. Numeric features
+            z-score normalized, and missing values zero-imputed.
+        inperiod_valid_proc: SampleDataset, validation set. Training set
+            feature processor applied.
+        inperiod_test_proc: SampleDataset, in-period test set. Training set
+            feature processor applied.
+        outperiod_test_proc: Dict of SampleDatasets, one per out-of-period
+            year. Empty for all-period evaluation (``threshold_yr=None``) or
+            when ``threshold_yr`` is the most recent year in the dataset.
+            Training set feature processor applied.
+    """
+    yr_list = sorted({rec["est_year"] for rec in allperiod})
     min_year_extent = min(yr_list)
     max_year_extent = max(yr_list)
 
@@ -88,264 +165,730 @@ def split_sd_aftertask(allperiod: List[Dict[str, Any]],
     if threshold_yr is None:
         # All-period
         if window is None:
-            print('Inferring all-period evaluation.')
+            print("Inferring all-period evaluation.")
             inperiod = allperiod
         else:
-            raise ValueError('Sliding window width provided without threshold year.')
+            raise ValueError("Sliding window width provided without threshold year.")
     else:
         # All-historical
         if window is None:
             if historical_subsampling is False:
-                print('Inferring all-historical evaluation of model drift.')
-                inperiod = [rec for rec in allperiod if rec['est_year'] <= threshold_yr]
-            else: # historical_subsampling == True
-                raise ValueError('Missing window width to be able to perform subsampling.')
-        else: # window != None
+                print("Inferring all-historical evaluation of model drift.")
+                inperiod = [rec for rec in allperiod if rec["est_year"] <= threshold_yr]
+            else:  # historical_subsampling == True
+                raise ValueError(
+                    "Missing window width to be able to perform subsampling."
+                )
+        else:  # window != None
             if (threshold_yr > max_year_extent) or (threshold_yr < min_year_extent):
-                raise ValueError('Threshold year out of timespan covered by dataset.')
+                raise ValueError("Threshold year out of timespan covered by dataset.")
             if threshold_yr == max_year_extent:
-                print('Threshold year is the latest year covered by dataset - this is equivalent to all-period evaluation.')
+                print(
+                    "Threshold year is the latest year covered by dataset - "
+                    "this is equivalent to all-period evaluation."
+                )
             if window <= 0:
-                raise ValueError('Sliding window width must be a positive integer.')
-            inperiod_sw = [rec for rec in allperiod if (rec['est_year'] <= threshold_yr) and (rec['est_year'] >= threshold_yr - window + 1)]
+                raise ValueError("Sliding window width must be a positive integer.")
+            inperiod_sw = [
+                rec
+                for rec in allperiod
+                if (rec["est_year"] <= threshold_yr)
+                and (rec["est_year"] >= threshold_yr - window + 1)
+            ]
             if historical_subsampling is False:
-                # Sliding window. If dataset small, classes imbalanced, and/or window small, this or the later splitting step may throw a ValueError reflecting detection of 1 class label though 2 class labels expected.    
-                print('Inferring sliding window evaluation of model drift.')
-                inperiod = inperiod_sw         
-            # All-historical subsampling          
-            else: 
-                print('Inferring all-historical subsampled evaluation of model drift. Subsampling will create an in-period dataset of the same size as a sliding window of width ' + str(window) + ' preceding threshold year ' + str(threshold_yr) + '.')
-                inperiod = random.sample([rec for rec in allperiod if rec['est_year'] <= threshold_yr], 
-                                         k = len(inperiod_sw))
-                # print(set([rec['est_year'] for rec in inperiod]))
-                # print(set([rec['est_year'] for rec in inperiod_sw]))
+                # Sliding window. If dataset small, classes imbalanced, and/or
+                # window small, this or the later splitting step may throw a
+                # ValueError reflecting detection of 1 class label though 2
+                # class labels expected.
+                print("Inferring sliding window evaluation of model drift.")
+                inperiod = inperiod_sw
+            # All-historical subsampling
+            else:
+                print(
+                    "Inferring all-historical subsampled evaluation of model "
+                    "drift. Subsampling will create an in-period dataset of the "
+                    "same size as a sliding window of width "
+                    + str(window)
+                    + " preceding threshold year "
+                    + str(threshold_yr)
+                    + "."
+                )
+                random.seed(seed)  # same subsample for the same seed
+                inperiod = random.sample(
+                    [rec for rec in allperiod if rec["est_year"] <= threshold_yr],
+                    k=len(inperiod_sw),
+                )
 
     if (train_frac + valid_frac + inperiod_test_frac) != 1:
-        raise ValueError('Sum of in-period training, validation, and test set proportions != 1.')
+        raise ValueError(
+            "Sum of in-period training, validation, and test set proportions != 1."
+        )
 
     ### In-period dataset ###
 
-    # Convert inperiod to SampleDataset using create_sample_dataset, in preparation for splitting into train/validation/test sets. Pass RawProcessors to avoid early normalization before splitting.
+    # Convert inperiod to SampleDataset using create_sample_dataset, in
+    # preparation for splitting into train/validation/test sets. Pass
+    # RawProcessors to avoid early normalization before splitting.
     inperiod_presplit = create_sample_dataset(
-        samples = inperiod,
-        input_schema = {"numeric": 'raw', 
-                        "binary": 'raw'},
-        output_schema = {'mortality': 'raw'},
-        in_memory = False
+        samples=inperiod,
+        input_schema={"numeric": "raw", "binary": "raw"},
+        output_schema={"mortality": "raw"},
+        in_memory=False,
     )
 
     # Use split_by_patient to split inperiod into train/valid/test sets
-    inperiod_train, inperiod_valid, inperiod_test = split_by_patient(dataset = inperiod_presplit, ratios = (train_frac, valid_frac, inperiod_test_frac), seed = seed)
+    inperiod_train, inperiod_valid, inperiod_test = split_by_patient(
+        dataset=inperiod_presplit,
+        ratios=(train_frac, valid_frac, inperiod_test_frac),
+        seed=seed,
+    )
 
-    # For in-period training set only: generate copy of training set but this time with actual type-specific processors (e.g. TensorProcessor with normalization & impute_strategy, etc.)
+    # For in-period training set only: generate copy of training set but this
+    # time with actual type-specific processors (e.g. TensorProcessor with
+    # normalization & impute_strategy, etc.)
     INPUT_SCHEMA = {
         "numeric": ("tensor", {"normalization": "zscore", "impute_strategy": "zero"}),
-        "binary": "tensor"
-        }
+        "binary": "tensor",
+    }
     OUTPUT_SCHEMA = {"mortality": "binary"}
 
     inperiod_train_proc = create_sample_dataset(
-        samples = inperiod_train,
-        input_schema = INPUT_SCHEMA,
-        output_schema = OUTPUT_SCHEMA,
-        in_memory = False
+        samples=inperiod_train,
+        input_schema=INPUT_SCHEMA,
+        output_schema=OUTPUT_SCHEMA,
+        in_memory=False,
     )
 
     # Fitted train processors
     train_input_processors = inperiod_train_proc.input_processors
     train_output_processors = inperiod_train_proc.output_processors
 
-    # For valid, inperiod test (& outperiod test, eventually): apply fitted train processors
+    # For valid, inperiod test (& outperiod test, eventually): apply fitted
+    # train processors
     inperiod_valid_proc = create_sample_dataset(
-        samples = inperiod_valid,
-        input_schema = INPUT_SCHEMA,
-        output_schema = OUTPUT_SCHEMA,
-        input_processors = train_input_processors,
-        output_processors = train_output_processors
+        samples=inperiod_valid,
+        input_schema=INPUT_SCHEMA,
+        output_schema=OUTPUT_SCHEMA,
+        input_processors=train_input_processors,
+        output_processors=train_output_processors,
     )
 
     inperiod_test_proc = create_sample_dataset(
-        samples = inperiod_test,
-        input_schema = INPUT_SCHEMA,
-        output_schema = OUTPUT_SCHEMA,
-        input_processors = train_input_processors,
-        output_processors = train_output_processors
+        samples=inperiod_test,
+        input_schema=INPUT_SCHEMA,
+        output_schema=OUTPUT_SCHEMA,
+        input_processors=train_input_processors,
+        output_processors=train_output_processors,
     )
 
     ### Out-of-period dataset ###
-    
+
     # All-period
-    if ((threshold_yr is None) and (window is None)) or (threshold_yr == max_year_extent):
+    if ((threshold_yr is None) and (window is None)) or (
+        threshold_yr == max_year_extent
+    ):
         outperiod_test_proc = {}
     # All-historical +/- subsampling, sliding window
-    else: 
-        outperiod = [rec for rec in allperiod if rec['est_year'] > threshold_yr]
-        out_yrs = sorted(list(set([rec['est_year'] for rec in outperiod])))
+    else:
+        outperiod = [rec for rec in allperiod if rec["est_year"] > threshold_yr]
+        out_yrs = sorted({rec["est_year"] for rec in outperiod})
         outperiod_test_sets = {yr: [] for yr in out_yrs}
         outperiod_test_proc = {}
 
         for pt in outperiod:
-            outperiod_test_sets[pt['est_year']].append(pt)
+            outperiod_test_sets[pt["est_year"]].append(pt)
 
         for yr in sorted(outperiod_test_sets.keys()):
             yr_set = create_sample_dataset(
-                samples = outperiod_test_sets[yr],
-                input_schema = INPUT_SCHEMA,
-                output_schema = INPUT_SCHEMA,
-                input_processors = train_input_processors,
-                output_processors = train_output_processors
+                samples=outperiod_test_sets[yr],
+                input_schema=INPUT_SCHEMA,
+                output_schema=OUTPUT_SCHEMA,
+                input_processors=train_input_processors,
+                output_processors=train_output_processors,
             )
             outperiod_test_proc[yr] = yr_set
 
     return inperiod_train_proc, inperiod_valid_proc, inperiod_test_proc, outperiod_test_proc
 
-def emdot_lr_modeling(inperiod_train: SampleDataset, 
-                      inperiod_valid: SampleDataset, 
-                      inperiod_test: SampleDataset, 
-                      outperiod_test_proc: dict[int, SampleDataset] | None,
-                      num_epochs: int = 50,
-                      patience: int = 10) -> dict[str, Any]:
 
-    num_features = len(inperiod_train[0]['numeric']) + len(inperiod_train[0]['binary'])
-    aurocs = {'inperiod': {}, 'outperiod': {}}
-    inperiod_train_dl = get_dataloader(inperiod_train, batch_size = len(dataset.unique_patient_ids))
-    inperiod_valid_dl = get_dataloader(inperiod_valid, batch_size = len(dataset.unique_patient_ids))
+def emdot_lr_modeling(
+    inperiod_train: SampleDataset,
+    inperiod_valid: SampleDataset,
+    inperiod_test: SampleDataset,
+    outperiod_test_proc: dict[int, SampleDataset] | None,
+    num_epochs: int = 50,
+    patience: int = 10,
+    seed: int | None = None,
+) -> dict[str, Any]:
+    """Trains the logistic regression and returns its test AUROCs.
+
+    Uses :class:`WeightedLogisticRegression`, which equals PyHealth's
+    LogisticRegression when the samples carry no ``weight``. Uses the
+    module-level ``batch_size``; the training batches are shuffled.
+
+    Args:
+        inperiod_train: Training set from :func:`split_sd_aftertask`.
+        inperiod_valid: Validation set.
+        inperiod_test: In-period test set.
+        outperiod_test_proc: Out-of-period test sets by year (empty for
+            all-period evaluation).
+        num_epochs: Maximum number of training epochs.
+        patience: Epochs without validation improvement before stopping.
+        seed: Seed of the model's starting coefficients and of the order of
+            the training batches; None leaves them random.
+
+    Returns:
+        ``{"inperiod": {...}, "outperiod": {...}}``. Without out-of-period
+        test sets, ``inperiod`` maps each year of the in-period test set to
+        its AUROC; otherwise ``inperiod`` is ``{"test_auroc": AUROC}`` and
+        ``outperiod`` maps each later year to its AUROC.
+    """
+    num_features = len(inperiod_train[0]["numeric"]) + len(inperiod_train[0]["binary"])
+    aurocs = {"inperiod": {}, "outperiod": {}}
+    if seed is not None:
+        torch.manual_seed(seed)  # same starting coefficients for the same seed
+    inperiod_train_dl = get_dataloader(
+        inperiod_train, batch_size=batch_size, shuffle=True, seed=seed
+    )
+    inperiod_valid_dl = get_dataloader(inperiod_valid, batch_size=batch_size)
 
     # All-period would not have any out-of-period test sets
     if not outperiod_test_proc:
-        allperiod_phlr_model = LogisticRegression(dataset = inperiod_train, embedding_dim = num_features)
+        allperiod_phlr_model = WeightedLogisticRegression(
+            dataset=inperiod_train, embedding_dim=num_features
+        )
 
-        allperiod_ph_trainer = Trainer(model = allperiod_phlr_model, 
-                                       device = 'cpu', 
-                                       metrics = ['roc_auc'])
+        allperiod_ph_trainer = Trainer(
+            model=allperiod_phlr_model, device="cpu", metrics=["roc_auc"]
+        )
 
-        allperiod_ph_trainer.train(train_dataloader = inperiod_train_dl, 
-                                val_dataloader = inperiod_valid_dl,
-                                epochs = num_epochs,
-                                patience = patience,
-                                load_best_model_at_last = True)
-        
-        # Partition "in-period" test set by year, then report by-year test set AUROC for plotting
-        test_set_yrs = sorted(list(set([rec['est_year'] for rec in inperiod_test])))
+        allperiod_ph_trainer.train(
+            train_dataloader=inperiod_train_dl,
+            val_dataloader=inperiod_valid_dl,
+            epochs=num_epochs,
+            patience=patience,
+            load_best_model_at_last=True,
+        )
+
+        # Partition "in-period" test set by year, then report by-year test set
+        # AUROC for plotting
+        test_set_yrs = sorted({rec["est_year"] for rec in inperiod_test})
         test_set_partitioned = {yr: [] for yr in test_set_yrs}
 
         for pt in inperiod_test:
-            test_set_partitioned[pt['est_year']].append(pt)
+            test_set_partitioned[pt["est_year"]].append(pt)
 
-        for yr in test_set_partitioned.keys():
-            inperiod_test_dl = get_dataloader(test_set_partitioned[yr], batch_size = len(dataset.unique_patient_ids))
-            yr_scores = allperiod_ph_trainer.evaluate(dataloader = inperiod_test_dl)
-            aurocs['inperiod'][yr] = yr_scores['roc_auc']
-        
+        for yr, yr_test_set in test_set_partitioned.items():
+            inperiod_test_dl = get_dataloader(yr_test_set, batch_size=batch_size)
+            yr_scores = allperiod_ph_trainer.evaluate(dataloader=inperiod_test_dl)
+            aurocs["inperiod"][yr] = yr_scores["roc_auc"]
+
     else:
-        inperiod_test_dl = get_dataloader(inperiod_test, batch_size = len(dataset.unique_patient_ids))
+        inperiod_test_dl = get_dataloader(inperiod_test, batch_size=batch_size)
 
-        phlr_model = LogisticRegression(dataset = inperiod_train, embedding_dim = num_features)
+        phlr_model = WeightedLogisticRegression(
+            dataset=inperiod_train, embedding_dim=num_features
+        )
 
-        ph_trainer = Trainer(model = phlr_model, 
-                             device = 'cpu', 
-                             metrics = ['roc_auc'])
+        ph_trainer = Trainer(model=phlr_model, device="cpu", metrics=["roc_auc"])
 
-        ph_trainer.train(train_dataloader = inperiod_train_dl, 
-                    val_dataloader = inperiod_valid_dl,
-                    epochs = num_epochs,
-                    patience = patience,
-                    load_best_model_at_last = True)
+        ph_trainer.train(
+            train_dataloader=inperiod_train_dl,
+            val_dataloader=inperiod_valid_dl,
+            epochs=num_epochs,
+            patience=patience,
+            load_best_model_at_last=True,
+        )
 
         # In-period test performance
-        inperiod_scores = ph_trainer.evaluate(dataloader = inperiod_test_dl)
-        aurocs['inperiod']['test_auroc'] = inperiod_scores['roc_auc']
+        inperiod_scores = ph_trainer.evaluate(dataloader=inperiod_test_dl)
+        aurocs["inperiod"]["test_auroc"] = inperiod_scores["roc_auc"]
 
         # Out-of-period test performance
         for yr, testset in outperiod_test_proc.items():
-            outperiod_test_dl = get_dataloader(testset, batch_size = len(dataset.unique_patient_ids))
-            outperiod_scores = ph_trainer.evaluate(dataloader = outperiod_test_dl)
-            aurocs['outperiod'][yr] = outperiod_scores['roc_auc']
+            outperiod_test_dl = get_dataloader(testset, batch_size=batch_size)
+            outperiod_scores = ph_trainer.evaluate(dataloader=outperiod_test_dl)
+            aurocs["outperiod"][yr] = outperiod_scores["roc_auc"]
 
     return aurocs
 
-def compute_results_by_yr(flat_records: List[Dict[str, Any]],
-                          window: int | None,
-                          historical_subsampling: bool,
-                          seed: int) -> dict[int, Any]:
+
+def compute_results_by_yr(
+    flat_records: list[dict[str, Any]],
+    window: int | None,
+    historical_subsampling: bool,
+    seed: int,
+) -> dict[int, Any]:
+    """Trains and evaluates one model per threshold year.
+
+    Every year in the data is used as the threshold year in turn. Uses the
+    module-level ``train_frac``, ``valid_frac``, ``inperiod_test_frac``,
+    ``epochs`` and ``patience``, and ``weighting`` / ``half_life`` for the
+    sample weights of the in-period records.
+
+    Args:
+        flat_records: Output of :func:`flatten_records`.
+        window: Sliding window width, or None for all-historical.
+        historical_subsampling: Whether to subsample all-historical data to
+            the size of the sliding window.
+        seed: Random seed for splitting the in-period set.
+
+    Returns:
+        Threshold year → output of :func:`emdot_lr_modeling`.
+    """
     results_by_yr = {}
-    yr_list = sorted(list(set([rec['est_year'] for rec in flat_records])))
+    yr_list = sorted({rec["est_year"] for rec in flat_records})
 
     for yr in yr_list:
         train, valid, test, outperiod_test = split_sd_aftertask(
-            allperiod = flat_records, 
-            threshold_yr = yr, 
-            window = window, 
-            historical_subsampling = historical_subsampling, 
-            train_frac = train_frac, 
-            valid_frac = valid_frac, 
-            inperiod_test_frac = inperiod_test_frac, 
-            seed = seed)
+            allperiod=add_inperiod_weights(flat_records, yr, weighting, half_life),
+            threshold_yr=yr,
+            window=window,
+            historical_subsampling=historical_subsampling,
+            train_frac=train_frac,
+            valid_frac=valid_frac,
+            inperiod_test_frac=inperiod_test_frac,
+            seed=seed,
+        )
         yr_aurocs = emdot_lr_modeling(
-            inperiod_train = train,
-            inperiod_valid = valid,
-            inperiod_test = test,
-            outperiod_test_proc = outperiod_test,
-            num_epochs = epochs,
-            patience = patience
+            inperiod_train=train,
+            inperiod_valid=valid,
+            inperiod_test=test,
+            outperiod_test_proc=outperiod_test,
+            num_epochs=epochs,
+            patience=patience,
+            seed=seed,
         )
         results_by_yr[yr] = yr_aurocs
 
     return results_by_yr
 
-def get_emdot_results(sd_posttask: SampleDataset,
-                      seed: int):
 
+def get_emdot_results(sd_posttask: SampleDataset, seed: int):
+    """Runs the four EMDOT regimes.
+
+    Args:
+        sd_posttask: SampleDataset returned by ``set_task``.
+        seed: Random seed for splitting the in-period sets.
+
+    Returns:
+        ``(allperiod_res, allhist_res, allhistsub_res, sw_res)``: the
+        all-period result from :func:`emdot_lr_modeling`, then the results
+        of :func:`compute_results_by_yr` for all-historical, all-historical
+        subsampled and sliding window.
+    """
     flattened_records = flatten_records(sd_posttask)
 
-    # All-period - no need to call compute_results_by_yr; the emdot_lr_modeling function will output the AUROCs for all-period if input arguments correct
-    allperiod_train, allperiod_valid, allperiod_test, outperiod_test = split_sd_aftertask(
-        allperiod = flattened_records, 
-        threshold_yr = None, 
-        window = None, 
-        historical_subsampling = False, 
-        train_frac = train_frac, 
-        valid_frac = valid_frac, 
-        inperiod_test_frac = inperiod_test_frac, 
-        seed = run_seed
+    # All-period - no need to call compute_results_by_yr; the
+    # emdot_lr_modeling function will output the AUROCs for all-period if
+    # input arguments correct
+    allperiod_train, allperiod_valid, allperiod_test, outperiod_test = (
+        split_sd_aftertask(
+            allperiod=flattened_records,
+            threshold_yr=None,
+            window=None,
+            historical_subsampling=False,
+            train_frac=train_frac,
+            valid_frac=valid_frac,
+            inperiod_test_frac=inperiod_test_frac,
+            seed=run_seed,
+        )
     )
     allperiod_res = emdot_lr_modeling(
-        inperiod_train = allperiod_train,
-        inperiod_valid = allperiod_valid,
-        inperiod_test = allperiod_test,
-        outperiod_test_proc = outperiod_test, # should be {}
-        num_epochs = epochs,
-        patience = patience
+        inperiod_train=allperiod_train,
+        inperiod_valid=allperiod_valid,
+        inperiod_test=allperiod_test,
+        outperiod_test_proc=outperiod_test,  # should be {}
+        num_epochs=epochs,
+        patience=patience,
+        seed=seed,
     )
 
     # All-historical
     allhist_res = compute_results_by_yr(
-        flat_records = flattened_records,
-        window = None,
-        historical_subsampling = False,
-        seed = seed
+        flat_records=flattened_records,
+        window=None,
+        historical_subsampling=False,
+        seed=seed,
     )
 
     # All-historical, subsampling
     allhistsub_res = compute_results_by_yr(
-        flat_records = flattened_records,
-        window = window_size,
-        historical_subsampling = True,
-        seed = seed
+        flat_records=flattened_records,
+        window=window_size,
+        historical_subsampling=True,
+        seed=seed,
     )
 
     # Sliding window
     sw_res = compute_results_by_yr(
-        flat_records = flattened_records,
-        window = window_size,
-        historical_subsampling = False,
-        seed = seed
+        flat_records=flattened_records,
+        window=window_size,
+        historical_subsampling=False,
+        seed=seed,
     )
 
     return allperiod_res, allhist_res, allhistsub_res, sw_res
 
+
+# ===========================================================================
+# Sample weighting
+# ===========================================================================
+def add_weights(
+    train: list[dict[str, Any]], deploy: int, weighting: str, half_life: float
+) -> list[dict[str, Any]]:
+    """Samples with a ``weight``, or unchanged for ``weighting="none"``.
+
+    ``recency``: ``0.5 ** ((deploy - est_year) / half_life)``, i.e. the
+    exponential ageing function ``exp(-lambda * age)`` with
+    ``lambda = ln 2 / half_life``, rescaled to average 1 so the loss keeps its
+    usual size.
+    """
+    if weighting == "none":
+        return train
+    if weighting == "recency":
+        years = np.array([s["est_year"] for s in train], dtype=float)
+        w = 0.5 ** ((deploy - years) / half_life)
+        w = w / w.mean()
+        return [{**s, "weight": float(x)} for s, x in zip(train, w)]
+    raise ValueError(f"unknown weighting: {weighting}")
+
+
+def add_inperiod_weights(
+    records: list[dict[str, Any]],
+    threshold_yr: int | None,
+    weighting: str,
+    half_life: float,
+) -> list[dict[str, Any]]:
+    """Weights the records up to the threshold year; later records unchanged.
+
+    Only in-period records (``est_year <= threshold_yr``) can be trained on,
+    so only they get a weight. The weight only enters the training loss;
+    validation and test AUROC do not use it.
+    """
+    if weighting == "none":
+        return records
+    if threshold_yr is None:
+        raise ValueError("recency weighting needs a threshold year")
+    inperiod = [r for r in records if r["est_year"] <= threshold_yr]
+    later = [r for r in records if r["est_year"] > threshold_yr]
+    return add_weights(inperiod, threshold_yr, weighting, half_life) + later
+
+
+class WeightedLogisticRegression(LogisticRegression):
+    """PyHealth's LogisticRegression with an optional weight per patient.
+
+    If a batch has a ``weight`` key, the loss is the weighted mean of the
+    per-patient binary cross-entropy; otherwise it is the usual loss. The
+    weight is not in the input schema, so it is never used as a feature.
+    """
+
+    def forward(self, **kwargs):
+        results = super().forward(**kwargs)
+        weight = kwargs.get("weight")
+        if weight is not None and "y_true" in results:
+            w = torch.as_tensor(weight, dtype=torch.float32, device=self.device)
+            per_patient = F.binary_cross_entropy_with_logits(
+                results["logit"].view(-1),
+                results["y_true"].float().view(-1),
+                reduction="none",
+            )
+            results["loss"] = (per_patient * w.view(-1)).sum() / w.sum()
+        return results
+
+
+def weight_report(train) -> pd.DataFrame:
+    """Patients and weight per training year.
+
+    ``share_patients`` vs ``share_weight`` shows how much each year counts in
+    the loss compared with how many patients it has: equal without weights,
+    larger for recent years with recency weighting.
+    """
+    df = pd.DataFrame({
+        "est_year": [int(s["est_year"]) for s in train],
+        "weight": [float(s.get("weight", 1.0)) for s in train],
+    })
+    table = df.groupby("est_year").agg(
+        patients=("weight", "size"), weight=("weight", "mean"), total=("weight", "sum")
+    )
+    table["share_patients"] = table["patients"] / table["patients"].sum()
+    table["share_weight"] = table["total"] / table["total"].sum()
+    return table.drop(columns="total").round(3)
+
+
+def check_weighted_loss(
+    samples: list[dict[str, Any]], deploy: int, half_life: float
+) -> None:
+    """Checks the weighted model on one batch of samples.
+
+    1. All weights 1: same loss as PyHealth's LogisticRegression.
+    2. Recency weights: the loss equals the hand-computed weighted mean of
+       the per-patient losses.
+    3. ``weight`` is not a model input.
+    """
+    input_schema = {
+        "numeric": ("tensor", {"normalization": "zscore", "impute_strategy": "zero"}),
+        "binary": "tensor",
+    }
+    output_schema = {"mortality": "binary"}
+    batch_samples = [s for s in samples if s["est_year"] <= deploy][:512]
+    if len({s["mortality"] for s in batch_samples}) < 2:
+        print("check_weighted_loss: needs deaths and survivors; skipped")
+        return
+    weighted = add_weights(batch_samples, deploy, "recency", half_life)
+    ones = [{**s, "weight": 1.0} for s in batch_samples]
+
+    ds_w = create_sample_dataset(
+        samples=weighted,
+        input_schema=input_schema,
+        output_schema=output_schema,
+        dataset_name="check_weighted",
+    )
+    ds_1 = create_sample_dataset(
+        samples=ones,
+        input_schema=input_schema,
+        output_schema=output_schema,
+        dataset_name="check_ones",
+        input_processors=ds_w.input_processors,
+        output_processors=ds_w.output_processors,
+    )
+    torch.manual_seed(0)
+    model = WeightedLogisticRegression(dataset=ds_w)
+    model.eval()
+    n = len(batch_samples)
+    batch_w = next(iter(get_dataloader(ds_w, batch_size=n, shuffle=False)))
+    batch_1 = next(iter(get_dataloader(ds_1, batch_size=n, shuffle=False)))
+    with torch.no_grad():
+        plain = LogisticRegression.forward(
+            model, **{k: v for k, v in batch_1.items() if k != "weight"}
+        )["loss"].item()
+        ones_loss = model(**batch_1)["loss"].item()
+        out_w = model(**batch_w)
+        per_patient = F.binary_cross_entropy_with_logits(
+            out_w["logit"].view(-1), out_w["y_true"].float().view(-1), reduction="none"
+        )
+        w = torch.tensor(batch_w["weight"], dtype=torch.float32)
+        by_hand = ((per_patient * w).sum() / w.sum()).item()
+    weighted_loss = out_w["loss"].item()
+
+    print(f"\ncheck_weighted_loss (deployment {deploy}, {n} samples):")
+    print(f"  PyHealth loss {plain:.6f} | weights = 1: {ones_loss:.6f} "
+          f"-> same: {abs(plain - ones_loss) < 1e-6}")
+    print(f"  recency loss {weighted_loss:.6f} | by hand: {by_hand:.6f} "
+          f"-> same: {abs(weighted_loss - by_hand) < 1e-6}")
+    print(f"  weight is a model input: {'weight' in model.feature_keys}")
+
+
+# ===========================================================================
+# Report: tables and plots
+# ===========================================================================
+WEIGHTING_COLORS = {"none": "#257de0", "recency": "#f47230"}
+REFERENCE_COLOR = "#191919"
+
+
+def results_table(
+    results_by_yr: dict[int, Any], regime: str, weighting: str, seed: int
+) -> pd.DataFrame:
+    """One row per model and test set, from :func:`compute_results_by_yr`.
+
+    For each threshold year D, the in-period test AUROC becomes the row with
+    ``years_ahead = 0`` (``test_year = D``), and each later year's AUROC a
+    row with ``years_ahead = test_year - D``. For the last threshold year,
+    which has no later years, the in-period AUROC by year is kept with
+    ``years_ahead = test_year - D`` (0 or below). For all-period results pass
+    ``{None: result}``; their ``years_ahead`` is empty.
+    """
+    rows = []
+    run = {"regime": regime, "weighting": weighting, "seed": seed}
+    for deploy, aurocs in results_by_yr.items():
+        inperiod = aurocs["inperiod"]
+        if "test_auroc" in inperiod:
+            rows.append({**run, "deploy_year": deploy, "test_year": deploy,
+                         "years_ahead": 0, "test_set": "in-period",
+                         "auroc": inperiod["test_auroc"]})
+        else:
+            for year, auroc in inperiod.items():
+                rows.append({**run, "deploy_year": deploy, "test_year": year,
+                             "years_ahead": None if deploy is None else year - deploy,
+                             "test_set": "in-period by year", "auroc": auroc})
+        for year, auroc in aurocs["outperiod"].items():
+            rows.append({**run, "deploy_year": deploy, "test_year": year,
+                         "years_ahead": year - deploy, "test_set": "out-of-period",
+                         "auroc": auroc})
+    return pd.DataFrame(rows)
+
+
+def overall_summary(results: pd.DataFrame) -> pd.DataFrame:
+    """Mean, std and number of AUROCs by weighting and years ahead.
+
+    Averages over seeds and threshold years; NaN AUROCs (test years with no
+    deaths or no survivors) are left out and not counted in ``runs``.
+    """
+    return (results.groupby(["weighting", "years_ahead"])["auroc"]
+            .agg(mean="mean", std="std", runs="count").round(3).reset_index())
+
+
+def weighting_difference(
+    results: pd.DataFrame, base: str = "none", other: str = "recency"
+) -> pd.DataFrame:
+    """Paired AUROC difference ``other - base`` by years after deployment.
+
+    Each pair is the same seed, threshold year and test year, so both models
+    are trained on the same patients and tested on the same patients: only
+    the weighting differs. ``ci95`` is 1.96 standard errors of the mean
+    difference. Empty when one of the two weightings was not run.
+    """
+    keys = ["seed", "deploy_year", "test_year", "years_ahead"]
+    a = results[results["weighting"] == base].set_index(keys)["auroc"]
+    b = results[results["weighting"] == other].set_index(keys)["auroc"]
+    diff = (b - a).dropna().rename("diff").reset_index()
+    if diff.empty:
+        return pd.DataFrame()
+    table = diff.groupby("years_ahead")["diff"].agg(mean="mean", std="std", runs="count")
+    table["ci95"] = 1.96 * table["std"] / np.sqrt(table["runs"])
+    return table.round(4).reset_index()
+
+
+def _pyplot():
+    """matplotlib.pyplot without a display, or None if not installed."""
+    try:
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except ImportError:
+        print("matplotlib is not installed: skipping plots (pip install matplotlib)")
+        return None
+    plt.rcParams.update({
+        "font.size": 11, "axes.spines.top": False, "axes.spines.right": False,
+        "axes.grid": True, "grid.color": "#e6e6e6", "grid.linewidth": 0.8,
+    })
+    return plt
+
+
+def _save(plt, fig, path: str) -> str:
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    return path
+
+
+def plot_overall(plt, summary: pd.DataFrame, path: str) -> str:
+    """Mean AUROC by years after deployment, one line per weighting (± 1 std)."""
+    fig, ax = plt.subplots(figsize=(7.5, 4.8))
+    for weighting, part in summary.dropna(subset=["mean"]).groupby("weighting"):
+        color = WEIGHTING_COLORS.get(weighting, REFERENCE_COLOR)
+        x, m, sd = part["years_ahead"], part["mean"], part["std"].fillna(0)
+        ax.fill_between(x, m - sd, m + sd, color=color, alpha=0.12, linewidth=0)
+        ax.plot(x, m, color=color, lw=2, marker="o", ms=8, label=weighting)
+    ax.set(title="AUROC over time (all-historical)",
+           xlabel="Years after deployment", ylabel="Mean test AUROC (± 1 std)")
+    ax.legend(title="weighting", frameon=False)
+    return _save(plt, fig, path)
+
+
+def plot_difference(plt, diff: pd.DataFrame, path: str) -> str:
+    """Paired recency − none AUROC difference by years ahead, with 95% CI."""
+    fig, ax = plt.subplots(figsize=(7.5, 4.8))
+    ax.axhline(0, color=REFERENCE_COLOR, lw=1.5, ls="--")
+    ax.errorbar(diff["years_ahead"], diff["mean"], yerr=diff["ci95"].fillna(0),
+                color=WEIGHTING_COLORS["recency"], lw=2, marker="o", ms=8, capsize=4)
+    ax.set(title="Effect of recency weighting (recency − none, paired)",
+           xlabel="Years after deployment", ylabel="AUROC difference (95% CI)")
+    return _save(plt, fig, path)
+
+
+def plot_heatmap(plt, results: pd.DataFrame, weighting: str, path: str) -> str:
+    """Mean AUROC for each threshold year (rows) and test year (columns)."""
+    grid = results[results["weighting"] == weighting].pivot_table(
+        index="deploy_year", columns="test_year", values="auroc", aggfunc="mean"
+    )
+    fig, ax = plt.subplots(figsize=(1.2 + 0.6 * grid.shape[1], 1.2 + 0.5 * grid.shape[0]))
+    image = ax.imshow(grid.values, cmap="Blues", aspect="auto")
+    ax.grid(False)
+    ax.set_xticks(range(grid.shape[1]), grid.columns, rotation=45)
+    ax.set_yticks(range(grid.shape[0]), grid.index)
+    for i in range(grid.shape[0]):
+        for j in range(grid.shape[1]):
+            value = grid.values[i, j]
+            if not np.isnan(value):
+                dark = value > np.nanmean(grid.values)
+                ax.text(j, i, f"{value:.2f}", ha="center", va="center", fontsize=8,
+                        color="white" if dark else REFERENCE_COLOR)
+    ax.set(title=f"Mean AUROC, {weighting} weighting (all-historical)",
+           xlabel="Test year", ylabel="Threshold (deployment) year")
+    fig.colorbar(image, ax=ax, label="AUROC")
+    return _save(plt, fig, path)
+
+
+def report(results: pd.DataFrame, out: str, plots_dir: str) -> None:
+    """Saves and prints the summary tables, then saves the plots.
+
+    Uses the all-historical rows with ``years_ahead >= 0``.
+
+    Tables, next to ``out``:
+        ``<out>_summary.csv``: mean AUROC by weighting and years ahead.
+        ``<out>_weighting_difference.csv``: paired recency − none difference
+        (when both weightings ran).
+
+    Plots, in ``plots_dir``:
+        ``auroc_over_time.png``, ``weighting_difference.png`` and
+        ``heatmap_<weighting>.png``.
+    """
+    results = results[results["regime"] == "all_historical"]
+    results = results[pd.to_numeric(results["years_ahead"]) >= 0]
+    base = os.path.splitext(out)[0]
+    saved = []
+
+    summary = overall_summary(results)
+    summary.to_csv(base + "_summary.csv", index=False)
+    saved.append(base + "_summary.csv")
+    print("\nMean AUROC by years after deployment (all-historical):\n"
+          + summary.to_string(index=False))
+
+    diff = weighting_difference(results)
+    if not diff.empty:
+        diff.to_csv(base + "_weighting_difference.csv", index=False)
+        saved.append(base + "_weighting_difference.csv")
+        print("\nRecency − none AUROC (paired), by years after deployment:\n"
+              + diff.to_string(index=False))
+
+    plt = _pyplot()
+    if plt is not None and summary["mean"].notna().any():
+        os.makedirs(plots_dir, exist_ok=True)
+        path = os.path.join(plots_dir, "{}.png").format
+        saved.append(plot_overall(plt, summary, path("auroc_over_time")))
+        if not diff.empty:
+            saved.append(plot_difference(plt, diff, path("weighting_difference")))
+        for weighting in sorted(results["weighting"].unique()):
+            saved.append(plot_heatmap(plt, results, weighting, path(f"heatmap_{weighting}")))
+    for item in saved:
+        print(f"Saved {item}")
+
+
+# ===========================================================================
+# Main
+# ===========================================================================
+def parse_args():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--root", required=True,
+                        help="folder with hosp/, icu/ and derived/")
+    parser.add_argument("--cache-dir", default=None,
+                        help="PyHealth cache, inside storage approved for MIMIC data")
+    parser.add_argument("--dev", action="store_true",
+                        help="small sample first; remove for the full run")
+    parser.add_argument("--out", default="emdot_results.csv")
+    parser.add_argument("--plots-dir", default="emdot_plots")
+    parser.add_argument("--check-loss", action="store_true",
+                        help="check the weighted loss on one batch, then stop")
+    parser.add_argument("--show-weights", type=int, default=None, metavar="YEAR",
+                        help="print patients and weight per year up to YEAR, then stop")
+    return parser.parse_args()
+
+
 if __name__ == "__main__":
-    
+    args = parse_args()
+
     # For train/valid/test splits
     train_frac = 0.5
     valid_frac = 0.25
@@ -356,12 +899,18 @@ if __name__ == "__main__":
     run_seed = 6250
     epochs = 50
     patience = 10
+    batch_size = 256  # mini-batches: many model updates per epoch
+
+    # Sample weighting config: each entry runs the whole pipeline once
+    weightings = ["none", "recency"]
+    half_life = 4.0
 
     dataset = MIMIC4EHRDataset(
-        root=ROOT,
+        root=args.root,
         tables=EMDOT_TABLES,
         config_path=EMDOT_CONFIG,
-        dev=True,  # small sample first; remove for the full run
+        cache_dir=args.cache_dir,
+        dev=args.dev,  # small sample first; remove for the full run
     )
 
     # First set_task: To get feature_spec and select_features dictionary
@@ -374,8 +923,37 @@ if __name__ == "__main__":
     print(selection)
     print(by_year)
 
-    # Run the EMDOT pipeline
-    allperiod_res, allhist_res, allhistsub_res, sw_res = get_emdot_results(
-        sd_posttask = ds_sd, 
-        seed = run_seed
-    )
+    # Checks of the sample weighting only
+    if args.check_loss or args.show_weights is not None:
+        flat = flatten_records(ds_sd)
+        if args.check_loss:
+            check_weighted_loss(flat, max(r["est_year"] for r in flat), half_life)
+        if args.show_weights is not None:
+            year = args.show_weights
+            weighted = add_inperiod_weights(flat, year, "recency", half_life)
+            print(f"\nRecency weights of in-period patients, threshold year {year}:")
+            print(weight_report([r for r in weighted if r["est_year"] <= year]))
+        raise SystemExit(0)
+
+    # Run the EMDOT pipeline, once per weighting
+    tables = []
+    for weighting in weightings:
+        print(f"\n===== weighting: {weighting} =====")
+        allperiod_res, allhist_res, allhistsub_res, sw_res = get_emdot_results(
+            sd_posttask=ds_sd, seed=run_seed
+        )
+        for regime, res in (
+            ("all_historical", allhist_res),
+            ("all_historical_subsampled", allhistsub_res),
+            ("sliding_window", sw_res),
+        ):
+            tables.append(results_table(res, regime, weighting, run_seed))
+        tables.append(
+            results_table({None: allperiod_res}, "all_period", weighting, run_seed)
+        )
+
+    results = pd.concat(tables, ignore_index=True)
+    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    results.to_csv(args.out, index=False)
+    print(f"\nSaved {len(results)} rows to {args.out}")
+    report(results, args.out, args.plots_dir)
