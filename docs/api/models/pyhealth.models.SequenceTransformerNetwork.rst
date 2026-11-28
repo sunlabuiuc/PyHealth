@@ -15,6 +15,33 @@ code uses 2D convolutions. This implementation also uses a continuous leaky clam
 and dropout after the classifier's hidden layer. These choices differ from the
 released code and are described in the model docstring.
 
+Running the demo
+----------------
+
+Install PyHealth from the checkout and unpack the `MIMIC-III demo v1.4
+<https://physionet.org/content/mimiciii-demo/1.4/>`_. From the repository
+root, run the following commands with the path to the unpacked CSV files.
+
+.. code-block:: bash
+
+    python -m pip install -e .
+    python examples/mimic3_mortality_sequence_transformer.py --root /path/to/demo
+    python examples/mimic3_mortality_sequence_transformer.py --root /path/to/demo --study matched-dropout
+
+The default study compares six configurations. With ``--study matched-dropout``,
+both the baseline CNN and the full STN use dropout 0.2.
+The example's module docstring contains the scores from both studies.
+Each study writes its own local JSON with per-run scores, split counts, and
+training settings. Pass ``--output`` to choose another file.
+
+The model uses hourly measurements and missing-value indicators in this
+experiment. The example drops the entire static field because height and
+weight summaries can include measurements recorded after the input window.
+The YAIB eligibility rules still use measurement gaps from the whole stay.
+
+API
+---
+
 .. autoclass:: pyhealth.models.SequenceTransformerNetwork
     :members:
     :undoc-members:

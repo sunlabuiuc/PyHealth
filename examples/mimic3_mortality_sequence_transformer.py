@@ -29,9 +29,28 @@ magnitude part (value shift/scale and phi).
 - Matched-dropout study: CNN and full STN both use dropout 0.2, isolating
   the transformation from the original configurations' dropout difference.
 
-Results:
-Writes each run to JSON and prints the mean and SD. See README_STN.md for
-the results without static features. AUPR here is average precision.
+Demo results (99 ICU stays, 70 patients, 21 ICU deaths)
+-------------------------------------------------------
+Test scores are the mean and sample SD over ten patient splits. AP is
+average precision. The equal-dropout study repeated the full STN at 0.2
+and added the CNN at 0.2 on the same splits.
+
+======================  =======  =============  =============
+Model                   Dropout  AUROC          AP
+======================  =======  =============  =============
+CNN                     0.3      0.493 ± 0.109  0.399 ± 0.081
+Temporal only           0.2      0.495 ± 0.106  0.396 ± 0.096
+Magnitude only          0.2      0.453 ± 0.126  0.356 ± 0.126
+Full STN                0.2      0.472 ± 0.140  0.368 ± 0.120
+Full STN                0.0      0.462 ± 0.132  0.370 ± 0.103
+Full STN                0.5      0.497 ± 0.126  0.380 ± 0.114
+CNN                     0.2      0.478 ± 0.113  0.387 ± 0.100
+======================  =======  =============  =============
+
+To repeat the paired comparison, group the matched-dropout JSON's ``runs``
+by ``seed``. For ``auroc`` and ``aupr_ap``, subtract the CNN score from the
+STN score within each seed and take the mean and sample SD of those ten
+differences. Count absolute differences of at most 1e-12 as ties.
 
 The splits overlap, so the SD is not a confidence interval. The demo is small
 and contains patients who eventually died. The task also differs from the
@@ -45,6 +64,7 @@ Usage:
         --root /path/to/mimic-iii-clinical-database-demo-1.4
 
     Add --study matched-dropout for the two-configuration control.
+    Set --output to choose where to save the per-run JSON.
 
 """
 
