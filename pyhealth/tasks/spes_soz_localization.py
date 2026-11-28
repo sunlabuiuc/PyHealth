@@ -214,19 +214,19 @@ def build_session_cache(
         )
 
         data, sfreq = _read_raw(Path(run["signal_file"]), universe, l_freq, h_freq)
-        fs = int(round(sfreq))
-        pre = int(round(-BASE_START_S * fs))
-        post = int(round(POST_END_S * fs))
+        fs = round(sfreq)
+        pre = round(-BASE_START_S * fs)
+        post = round(POST_END_S * fs)
         # first sample >= 9 ms (the rounding guards against float error)
         k0 = math.ceil(round(POST_START_S * fs, 6))
-        n_base = int(round((BASE_END_S - BASE_START_S) * fs))
+        n_base = round((BASE_END_S - BASE_START_S) * fs)
         n_t = post - k0
 
         for _, row in stim.iterrows():
             site = row["electrical_stimulation_site"].strip()
             if site.lower() in _EMPTY:
                 continue
-            start = int(round(float(row["onset"]) * fs))
+            start = round(float(row["onset"]) * fs)
             a, b = start - pre, start + post
             if a < 0 or b > data.shape[1]:
                 continue

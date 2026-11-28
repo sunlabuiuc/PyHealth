@@ -17,11 +17,11 @@ References:
       Transformer. Proceedings of Machine Learning Research 252, 2024.
 """
 
-from typing import Dict, Sequence
+from collections.abc import Sequence
 
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
+from torch import nn
 
 from pyhealth.datasets import SampleDataset
 from pyhealth.models import BaseModel
@@ -328,7 +328,7 @@ class SPESCNNTransformer(BaseModel):
             embedded[valid] = self.encoder(signal[valid].unsqueeze(1))
         return embedded
 
-    def forward(self, **kwargs) -> Dict[str, torch.Tensor]:
+    def forward(self, **kwargs) -> dict[str, torch.Tensor]:
         """Forward propagation.
 
         Args:
