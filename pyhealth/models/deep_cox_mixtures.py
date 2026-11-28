@@ -37,6 +37,7 @@ difference is documented, not claimed as an exact match.
 from __future__ import annotations
 
 import importlib
+from typing import TYPE_CHECKING
 
 import numpy as np
 import torch
@@ -47,10 +48,13 @@ from pyhealth.datasets import SampleDataset
 from pyhealth.models.base_model import BaseModel
 from pyhealth.processors import LabelProcessor
 
+if TYPE_CHECKING:
+    from sksurv.linear_model.coxph import BreslowEstimator
+
 __all__ = ["DeepCoxMixtures"]
 
 
-def _import_breslow_estimator():
+def _import_breslow_estimator() -> type[BreslowEstimator]:
     """Import ``BreslowEstimator`` from the optional scikit-survival package.
 
     scikit-survival is an optional dependency (``pip install 'pyhealth[survival]'``),
@@ -150,7 +154,9 @@ def _partial_ll_loss(log_hazards: Tensor, durations: Tensor, events: Tensor) -> 
     return -per_sample[sorted_events == 1].sum()
 
 
-def _fit_spline(times: np.ndarray, survival: np.ndarray, s: float):
+def _fit_spline(
+    times: np.ndarray, survival: np.ndarray, s: float
+) -> UnivariateSpline:
     """Linear spline through a Breslow baseline survival curve."""
     return UnivariateSpline(times, survival, s=s, ext=3, k=1)
 
