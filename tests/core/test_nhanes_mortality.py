@@ -13,6 +13,7 @@ from torch.testing import assert_close
 
 from pyhealth.data import Event, Patient
 from pyhealth.datasets import NHANESDataset, SubjectSplit, get_dataloader
+from pyhealth.datasets.sample_dataset import SampleBuilder
 from pyhealth.tasks import NHANES60MonthMortality
 from tests.core.dataset_test_utils import threaded_event_loading
 from tests.core.nhanes_test_utils import (
@@ -95,6 +96,37 @@ def test_choi_non_wear_positions(
     valid[invalid_indices] = False
     mask = NHANES60MonthMortality.not_worn_mask(counts, valid)
     np.testing.assert_array_equal(np.flatnonzero(mask), nonwear_indices)
+
+
+@pytest.mark.parametrize(
+    "weight", [0.0, -1.0, float("nan"), float("inf"), "auto", True]
+)
+def test_invalid_positive_weight_raises_at_construction(weight) -> None:
+    with pytest.raises(ValueError, match="pos_weight"):
+        NHANES60MonthMortality(pos_weight=weight)
+
+
+def test_intensity_normalization_uses_worn_training_epochs() -> None:
+    task = NHANES60MonthMortality(seq_len=3, normalize_intensity=True)
+    train = {
+        "patient_id": "train",
+        "intensity": [1.0, 900.0, 4.0],
+        "wear_mask": [True, False, True],
+    }
+    held_out = {
+        "patient_id": "held_out",
+        "intensity": [100.0, 0.0, 50.0],
+        "wear_mask": [True, False, True],
+    }
+    builder = SampleBuilder({"intensity": task.input_schema["intensity"]}, {})
+    builder.fit([train, held_out], split=SubjectSplit((["train"], ["held_out"])))
+
+    worn_intensity = torch.tensor(train["intensity"])[torch.tensor(train["wear_mask"])]
+    std, mean = torch.std_mean(worn_intensity, correction=0)
+    # The training scale applies to all held-out epochs, including masked ones.
+    expected = (torch.tensor(held_out["intensity"]) - mean) / std
+    actual = builder.input_processors["intensity"].process(held_out["intensity"])
+    assert_close(actual, expected)
 
 
 def test_feature_modes_and_missing_routine_values() -> None:
