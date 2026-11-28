@@ -22,6 +22,13 @@ class TCGACancerClassification(BaseTask):
 
     Embeddings are generated offline using the frozen BulkRNABert encoder.
     This task does not accept raw RNA-seq expression vectors.
+
+    Example:
+        >>> from pyhealth.tasks import TCGACancerClassification
+        >>> task = TCGACancerClassification()
+        >>> task.task_name
+        'TCGACancerClassification'
+
     """
 
     task_name: str = "TCGACancerClassification"

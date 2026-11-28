@@ -32,6 +32,24 @@ def efficient_attention(
     CUDA is restricted to fused SDPA kernels so that an unsupported kernel
     fails instead of silently allocating a quadratic attention matrix.
     The CPU path is intended for short synthetic tests only.
+
+    Example:
+        >>> import torch
+        >>> from torch import nn
+        >>> from types import SimpleNamespace
+        >>> attention = SimpleNamespace(
+        ...     w_q=nn.Linear(8, 8),
+        ...     w_k=nn.Linear(8, 8),
+        ...     w_v=nn.Linear(8, 8),
+        ...     output=nn.Linear(8, 8),
+        ...     num_heads=2,
+        ...     key_size=4,
+        ...     value_size=4,
+        ... )
+        >>> x = torch.randn(1, 4, 8)
+        >>> output = efficient_attention(attention, x, x, x)
+        >>> output["embeddings"].shape
+        torch.Size([1, 4, 8])
     """
     if attention_mask is not None or attention_weight_bias is not None:
         raise ValueError("This classifier supports complete, unmasked profiles only.")
@@ -61,7 +79,12 @@ class BulkRNABertClassifier(BaseModel):
         hidden_dim: Width of the downstream classification head.
 
     Example:
-        ``BulkRNABertClassifier(dataset, finetune_mode="last_block")``
+        Given a prepared PyHealth sample dataset:
+
+        >>> from pyhealth.models import BulkRNABertClassifier
+        >>> model = BulkRNABertClassifier(
+        ...     dataset, finetune_mode="last_block"
+        ... ) # doctest: +SKIP
     """
 
     def __init__(
