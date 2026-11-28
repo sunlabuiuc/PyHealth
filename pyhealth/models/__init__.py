@@ -160,6 +160,7 @@ from .heartlang import (
     ecg_to_heartbeat_sentence as ecg_to_heartbeat_sentence,
 )
 from .meme import MEME as MEME
+from .keep import KEEP as KEEP, KEEPConfig as KEEPConfig, fit_keep as fit_keep
 from .meme import DomainSelfAttention as DomainSelfAttention
 from .mira import (
     MIRA as MIRA,
@@ -209,5 +210,4 @@ from .medtok import (
     medtok_keys as medtok_keys,
 )
 from .query_focused_ehr import QueryFocusedEHRModel as QueryFocusedEHRModel
-
-from .keep import KEEP as KEEP, KEEPConfig as KEEPConfig, fit_keep as fit_keep
+from .hicu import HiCu as HiCu
