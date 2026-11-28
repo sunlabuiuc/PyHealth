@@ -60,6 +60,9 @@ routes each feature type automatically.
    * - :doc:`models/pyhealth.models.td_cnn_lstm`
      - You want real-time ICU mortality risk for each measurement-time state of irregular event streams
      - Temporal-difference training needs paired ``next_*`` successor states and a custom loop that calls ``model.update_target()`` after each optimizer step
+   * - :doc:`models/pyhealth.models.HiCu`
+     - You predict ICD codes from clinical notes (e.g. ``MIMIC3ICD9Coding``) and many codes are rare
+     - MultiResCNN with label attention, trained level by level down the ICD tree; call ``set_level`` between training stages
 
 How BaseModel Works
 --------------------
@@ -292,7 +295,9 @@ API Reference
 
     models/pyhealth.models.BaseModel
     models/pyhealth.models.NeuralFineGray
+    models/pyhealth.models.DeepHit
     models/pyhealth.models.LogisticRegression
+    models/pyhealth.models.GA2M
     models/pyhealth.models.MLP
     models/pyhealth.models.CNN
     models/pyhealth.models.UNet
@@ -369,12 +374,14 @@ API Reference
     models/pyhealth.models.KnowRare
     models/pyhealth.models.APRICOTM
     models/pyhealth.models.ProtoECGNet
+    models/pyhealth.models.ECGBranchResNet
     models/pyhealth.models.HeartLang
     models/pyhealth.models.APN
     models/pyhealth.models.JointSeqImage
     models/pyhealth.models.td_cnn_lstm
     models/pyhealth.models.TRACE
     models/pyhealth.models.MIRA
+    models/pyhealth.models.GLIP
     models/pyhealth.models.UDC
     models/pyhealth.models.DescEmb
     models/pyhealth.models.bulk_rna_bert
@@ -384,5 +391,6 @@ API Reference
     models/pyhealth.models.MedTok
     models/pyhealth.models.EviCare
     models/pyhealth.models.QueryFocusedEHRModel
+    models/pyhealth.models.HiCu
     models/pyhealth.models.SHyRepro
 

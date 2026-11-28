@@ -1,5 +1,6 @@
 from .adacare import AdaCare, AdaCareLayer, MultimodalAdaCare
 from .agent import Agent, AgentLayer
+from .deephit import DeepHit as DeepHit
 from .apn import (
     APN as APN,
     LearnableTimeEncoding as LearnableTimeEncoding,
@@ -46,6 +47,7 @@ from .sequence_embedding import (
     SequenceEmbeddingModel as SequenceEmbeddingModel,
 )
 from .armr import ARMR as ARMR
+from .ga2m import GA2M as GA2M
 from .gamenet import GAMENet, GAMENetLayer
 from .jamba_ehr import JambaEHR, JambaLayer
 from .joint_seq_image import (
@@ -53,6 +55,11 @@ from .joint_seq_image import (
 )
 from .logistic_regression import LogisticRegression
 from .gan import GAN
+from .glip import (
+    GLIP as GLIP,
+    GLIPDetector as GLIPDetector,
+    build_caption as build_caption,
+)
 from .gnn import GAT, GCN
 from .graph_torchvision_model import Graph_TorchvisionModel
 from .graphcare import GraphCare
@@ -119,6 +126,10 @@ from .protoecgnet import (
     PrototypeBranch as PrototypeBranch,
     ResNet1dBackbone as ResNet1dBackbone,
     ResNet2dBackbone as ResNet2dBackbone,
+)
+from .ecg_branch_resnet import (
+    ECGBranchResNet as ECGBranchResNet,
+    ResNetBranch as ResNetBranch,
 )
 from .td_cnn_lstm import TDCNNLSTM as TDCNNLSTM
 from .generators.halo import HALO
@@ -198,4 +209,5 @@ from .medtok import (
     medtok_keys as medtok_keys,
 )
 from .query_focused_ehr import QueryFocusedEHRModel as QueryFocusedEHRModel
+from .hicu import HiCu as HiCu
 from .shy_repro import SHyRepro as SHyRepro

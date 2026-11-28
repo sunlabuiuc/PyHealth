@@ -46,11 +46,17 @@ from .chaos_segmentation import (
 from .brain_tumor_mri_classification import (
     BrainTumorMRIClassification as BrainTumorMRIClassification,
 )
+from .clinical_presence_mortality_mimic3 import (
+    ClinicalPresenceMortalityMIMIC3 as ClinicalPresenceMortalityMIMIC3,
+)
 from .covid19_cxr_classification import COVID19CXRClassification
 from .covid19_cxr_generation import (
     COVID19CXRImageGeneration as COVID19CXRImageGeneration,
 )
 from .ptbxl_multilabel_classification import PTBXLMultilabelClassification as PTBXLMultilabelClassification
+from .ptbxl_label_group_classification import (
+    PTBXLLabelGroupClassification as PTBXLLabelGroupClassification,
+)
 from .ptbxl_heartlang import PTBXLHeartLangClassification as PTBXLHeartLangClassification
 from .cpsc2018_heartlang import (
     CPSC2018HeartLangClassification as CPSC2018HeartLangClassification,
@@ -73,6 +79,13 @@ from .physionet2012_forecasting import (
     physionet2012_benchmark_split as physionet2012_benchmark_split,
     physionet2012_statistics as physionet2012_statistics,
 )
+from .signal_forecasting import (
+    PTBXL_LEADS as PTBXL_LEADS,
+    SLEEPEDF_CHANNELS as SLEEPEDF_CHANNELS,
+    PTBXLForecasting as PTBXLForecasting,
+    SleepEDFForecasting as SleepEDFForecasting,
+)
+from .polyp_detection import PolypDetection as PolypDetection
 from .physionet2012_inhospital_mortality import (
     PhysioNet2012InHospitalMortality as PhysioNet2012InHospitalMortality,
     build_mortality_sample as build_mortality_sample,
@@ -127,6 +140,9 @@ from .ehr_text_serialization import (
 from .in_hospital_mortality_meds import (
     InHospitalMortalityMEDS as InHospitalMortalityMEDS,
 )
+from .in_hospital_mortality_48h_mimic3 import (
+    InHospitalMortality48hMIMIC3 as InHospitalMortality48hMIMIC3,
+)
 from .in_hospital_mortality_mimic4 import InHospitalMortalityMIMIC4
 from .kits23_classification import (
     KiTS23MalignancyClassification as KiTS23MalignancyClassification,
@@ -155,6 +171,11 @@ from .length_of_stay_prediction import (
 )
 from .length_of_stay_stagenet_mimic4 import LengthOfStayStageNetMIMIC4
 from .medical_coding import MIMIC3ICD9Coding
+from .mimic3_icd9_category_classification import (
+    ICD9_CATEGORIES as ICD9_CATEGORIES,
+    MIMIC3ICD9CategoryClassification as MIMIC3ICD9CategoryClassification,
+    icd9_to_category as icd9_to_category,
+)
 from .medmod_decompensation_mimic4 import (
     MedModDecompensationMIMIC4 as MedModDecompensationMIMIC4,
 )
