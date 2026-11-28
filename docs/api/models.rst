@@ -307,6 +307,7 @@ API Reference
     models/pyhealth.models.LSTMNextStateBaseline
     models/pyhealth.models.MLP
     models/pyhealth.models.CNN
+    models/pyhealth.models.camchex
     models/pyhealth.models.UNet
     models/pyhealth.models.RNN
     models/pyhealth.models.GNN

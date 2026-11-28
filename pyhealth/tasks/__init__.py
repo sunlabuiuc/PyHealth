@@ -30,6 +30,9 @@ from .isic2019_classification import (
     ISIC2019Classification as ISIC2019Classification,
 )
 from .chestxray14_multilabel_classification import ChestXray14MultilabelClassification
+from .mimic_cxr_study_classification import (
+    MIMICCXRStudyClassification as MIMICCXRStudyClassification,
+)
 from .ham10000_classification import (
     HAM10000Classification as HAM10000Classification,
 )
