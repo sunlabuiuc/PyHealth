@@ -387,3 +387,4 @@ API Reference
     models/pyhealth.models.EviCare
     models/pyhealth.models.QueryFocusedEHRModel
     models/pyhealth.models.TPC
+

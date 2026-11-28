@@ -364,7 +364,7 @@ class TPC(BaseModel):
             nn.Linear(self.layers[-1].out_channels, last_linear_size),
             nn.ReLU(),
             nn.Dropout(dropout),
-            nn.Linear(last_linear_size, self.get_output_size()),
+            nn.Linear(last_linear_size, self.label_processor.output_size()),
         )
 
     @property
@@ -403,8 +403,8 @@ class TPC(BaseModel):
 
         logits = self.head(h)
         y_true = kwargs[self.label_key].to(self.device)
-        loss = self.get_loss_function()(logits, y_true)
-        y_prob = self.prepare_y_prob(logits)
+        loss = self.label_processor.loss(logits, y_true)
+        y_prob = self.label_processor.activation(logits)
 
         results = {"loss": loss, "y_prob": y_prob, "y_true": y_true, "logit": logits}
         if kwargs.get("embed", False):
