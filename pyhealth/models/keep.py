@@ -35,6 +35,11 @@ class KEEPConfig:
         seed: Random seed for initialization and sparse training.
         regularization_scope: Apply the penalty to all codes or batch indices.
         random_init: Distribution for initialization without reference vectors.
+            Examples:
+        >>> from pyhealth.models import KEEPConfig
+        >>> config = KEEPConfig(embedding_dim=100, epochs=300)
+        >>> config.embedding_dim
+        100
     """
 
     embedding_dim: int = 100
@@ -63,6 +68,12 @@ class KEEP(nn.Module):
         config: Training and regularization settings. Defaults to KEEPConfig.
         initial_embeddings: Optional ontology vectors of shape
             (vocab_size, embedding_dim), aligned with vocabulary indices.
+    Examples:
+        >>> from pyhealth.models import KEEP, KEEPConfig
+        >>> config = KEEPConfig(embedding_dim=8)
+        >>> model = KEEP(vocab_size=3, config=config)
+        >>> model.export_embeddings().shape
+        (3, 8)
     """
 
     def __init__(
@@ -186,6 +197,18 @@ def fit_keep(
 
     Returns:
         Mean training loss for each epoch, weighted by batch size.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pyhealth.models import KEEP, KEEPConfig, fit_keep
+        >>> config = KEEPConfig(embedding_dim=8, epochs=2)
+        >>> model = KEEP(vocab_size=3, config=config)
+        >>> rows = np.array([0, 1, 2])
+        >>> cols = np.array([1, 2, 0])
+        >>> counts = np.array([10.0, 5.0, 3.0])
+        >>> losses = fit_keep(model, rows, cols, counts)
+        >>> len(losses)
+        2
     """
     r = torch.as_tensor(np.asarray(rows), dtype=torch.long)
     c = torch.as_tensor(np.asarray(cols), dtype=torch.long)
