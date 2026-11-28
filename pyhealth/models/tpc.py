@@ -1,7 +1,7 @@
 """Temporal Pointwise Convolutional Networks (TPC).
 
-PURPOSE OF THIS FILE
-    The model itself. This is the main file of our PyHealth contribution.
+Contributors: Avni Mohan (UIUC NetID: avnim2), Pawel Kostadinow
+(UIUC NetID: pawel2) and Surabhi Pathak (UIUC NetID: pathak5).
 
 Paper: Rocheteau, Lio & Hyland. "Temporal Pointwise Convolutional Networks for
 Length of Stay Prediction in the Intensive Care Unit." CHIL 2021.
@@ -21,8 +21,6 @@ in-hospital death. Each TPC layer has two branches that run side by side:
 The branch outputs, plus the layer's inputs (skip connections), are
 concatenated and passed to the next layer. The prediction is made from each
 patient's last real (non-padded) hour.
-
-STATUS: implemented and unit-tested (tests/core/test_tpc.py).
 """
 
 from typing import Dict, List
@@ -66,7 +64,7 @@ class MaskedNorm1d(nn.Module):
         momentum: float = 0.1,
         affine: bool = True,
         eps: float = 1e-5,
-    ):
+    ) -> None:
         super().__init__()
         self.num_features = num_features
         self.momentum = momentum
@@ -165,7 +163,7 @@ class TPCLayer(nn.Module):
         use_pointwise: bool = True,
         use_skips: bool = True,
         first_layer: bool = True,
-    ):
+    ) -> None:
         super().__init__()
         if not (use_temporal or use_pointwise):
             raise ValueError(
@@ -306,7 +304,7 @@ class TPC(BaseModel):
         kernel_size: int = 4,
         dropout: float = 0.3,
         last_linear_size: int = 32,
-    ):
+    ) -> None:
         super().__init__(dataset=dataset)
         if num_layers < 1:
             raise ValueError("num_layers must be at least 1.")

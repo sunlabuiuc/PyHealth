@@ -1,13 +1,17 @@
-"""Unit tests for the TPC model.
+"""Unit tests for the TPC model (pyhealth.models.tpc).
 
-PURPOSE OF THIS FILE
-    Fast tests the rubric requires: instantiation, forward pass, output shapes
-    and gradients. They must use small synthetic data (never MIMIC, not even
-    the demo) and finish in milliseconds.
+Contributors: Avni Mohan (UIUC NetID: avnim2), Pawel Kostadinow
+(UIUC NetID: pawel2) and Surabhi Pathak (UIUC NetID: pathak5).
+
+Paper: Rocheteau, Lio & Hyland, "Temporal Pointwise Convolutional Networks for
+Length of Stay Prediction in the Intensive Care Unit", CHIL 2021.
+https://arxiv.org/abs/2007.09483
+
+Fast tests on small synthetic data (never MIMIC): instantiation, forward
+pass, output shapes, gradients, ablation options, causality, padding
+handling and saving/loading weights.
 
 Run: python -m pytest tests/core/test_tpc.py -q
-
-STATUS: implemented.
 """
 
 import os

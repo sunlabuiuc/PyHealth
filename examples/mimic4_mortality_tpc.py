@@ -1,10 +1,10 @@
-"""TPC on MIMIC-IV in-hospital mortality: model comparison and hyperparameter sweep.
+"""TPC on MIMIC-IV in-hospital mortality: model comparison and ablations.
 
-PURPOSE OF THIS FILE
-    The example script the rubric requires (named
-    examples/{dataset}_{task_name}_{model}.py). It runs every experiment:
-    trains each configuration, tests it, and appends one row of scores per
-    run to a CSV. Our final findings go in the RESULTS section below.
+Contributors: Avni Mohan (UIUC NetID: avnim2), Pawel Kostadinow
+(UIUC NetID: pawel2) and Surabhi Pathak (UIUC NetID: pathak5).
+
+Trains and tests each configuration and appends one row of test scores per
+run to a CSV. The findings are summarized in the RESULTS section below.
 
 Paper: Rocheteau, Lio & Hyland, "Temporal Pointwise Convolutional Networks for
 Length of Stay Prediction in the Intensive Care Unit", CHIL 2021.
@@ -31,8 +31,6 @@ Only aggregate counts and scores are printed, never patient rows.
 
 RESULTS
     TODO: fill in the summary table once the full MIMIC-IV runs are done.
-
-STATUS: implemented; full-data results still to be collected.
 """
 
 import argparse
@@ -41,12 +39,18 @@ import hashlib
 import os
 import random
 import time
+from typing import Any, Dict, Optional, Set, Tuple, Type
 
 import numpy as np
 import torch
 
-from pyhealth.datasets import MIMIC4EHRDataset, get_dataloader, split_by_patient
-from pyhealth.models import RNN, TCN, TPC, Transformer
+from pyhealth.datasets import (
+    MIMIC4EHRDataset,
+    SampleDataset,
+    get_dataloader,
+    split_by_patient,
+)
+from pyhealth.models import RNN, TCN, TPC, BaseModel, Transformer
 from pyhealth.tasks import InHospitalMortalityMIMIC4
 from pyhealth.trainer import Trainer
 
@@ -93,7 +97,7 @@ CSV_FIELDS = [
 ]
 
 
-def resolve_root(root=None, smoke=False):
+def resolve_root(root: Optional[str] = None, smoke: bool = False) -> str:
     """Picks and checks the MIMIC-IV folder to load."""
     root = root or (MIMIC4_DEMO_ROOT if smoke else MIMIC4_ROOT)
     if not root:
@@ -125,7 +129,7 @@ def resolve_root(root=None, smoke=False):
     return root
 
 
-def load_samples(root=None, smoke=False):
+def load_samples(root: Optional[str] = None, smoke: bool = False) -> SampleDataset:
     """Loads MIMIC-IV labevents and applies the in-hospital mortality task.
 
     Returns the SampleDataset. Prints only aggregate counts, never patient rows.
@@ -150,7 +154,7 @@ def load_samples(root=None, smoke=False):
     return samples
 
 
-def set_seed(seed):
+def set_seed(seed: int) -> None:
     """Seeds python, numpy and torch."""
     random.seed(seed)
     np.random.seed(seed)
@@ -158,7 +162,7 @@ def set_seed(seed):
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
 
-def measured_means(dataset, n_features=27):
+def measured_means(dataset: Any, n_features: int = 27) -> torch.Tensor:
     """Per-feature mean over measured (nonzero) values.
 
     Features that are never measured get 1.0.
@@ -172,22 +176,24 @@ def measured_means(dataset, n_features=27):
     return torch.where(count > 0, total / count.clamp(min=1), torch.ones(n_features))
 
 
-def with_input_scale(model_cls):
+def with_input_scale(model_cls: Type[BaseModel]) -> Type[BaseModel]:
     """Subclass that divides the lab inputs by self.scale before forward."""
     class Scaled(model_cls):
-        def forward(self, **kwargs):
+        def forward(self, **kwargs: Any) -> Dict[str, torch.Tensor]:
             key = self.feature_keys[0]
             kwargs[key] = kwargs[key].to(self.scale.device).float() / self.scale
             return super().forward(**kwargs)
     Scaled.__name__ = model_cls.__name__
     return Scaled
 
-def count_deaths(dataset):
+def count_deaths(dataset: Any) -> int:
     """Number of positive labels in a (sub)dataset."""
     return sum(int(dataset[i]["mortality"]) for i in range(len(dataset)))
 
 
-def run_one(name, samples, seed, args):
+def run_one(
+    name: str, samples: SampleDataset, seed: int, args: argparse.Namespace
+) -> Dict[str, Any]:
     """Trains and tests one configuration; returns one results row (dict)."""
     set_seed(seed)
     model_cls, kwargs = CONFIGS[name]
@@ -232,7 +238,7 @@ def run_one(name, samples, seed, args):
     }
 
 
-def finished_runs(csv_path):
+def finished_runs(csv_path: str) -> Set[Tuple[str, int]]:
     """Set of (config, seed) pairs already in the CSV, so a crashed run can resume."""
     if not os.path.exists(csv_path):
         return set()
@@ -240,7 +246,7 @@ def finished_runs(csv_path):
         return {(r["config"], int(r["seed"])) for r in csv.DictReader(f)}
 
 
-def append_row(csv_path, row):
+def append_row(csv_path: str, row: Dict[str, Any]) -> None:
     """Appends one results row, writing the header if the file is new."""
     is_new = not os.path.exists(csv_path) or os.path.getsize(csv_path) == 0
     with open(csv_path, "a", newline="") as f:
@@ -250,7 +256,7 @@ def append_row(csv_path, row):
         writer.writerow(row)
 
 
-def main():
+def main() -> None:
     """Parses arguments and runs the chosen configs and seeds."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--configs", nargs="*", default=list(CONFIGS))
