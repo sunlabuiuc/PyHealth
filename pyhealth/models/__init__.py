@@ -201,6 +201,12 @@ from .game import (
     load_game_embeddings as load_game_embeddings,
     normalize_game_code as normalize_game_code,
 )
+
+from .ptbxl_resnet import (
+    PTBXLResNet as PTBXLResNet,
+    TaskAugResNet as TaskAugResNet,
+)
+
 from .medtok import (
     MedTokEmbedding as MedTokEmbedding,
     apply_medtok as apply_medtok,
@@ -210,3 +216,4 @@ from .medtok import (
 )
 from .query_focused_ehr import QueryFocusedEHRModel as QueryFocusedEHRModel
 from .hicu import HiCu as HiCu
+
