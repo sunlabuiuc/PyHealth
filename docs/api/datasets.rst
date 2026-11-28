@@ -600,6 +600,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `HL7 <https://www.hl7.org/fhir/>`__
      - —
      - `MIMIC-IV FHIR demo <https://physionet.org/content/mimic-iv-fhir-demo/2.1.0/>`__
+   * - :doc:`SimGlucose <datasets/pyhealth.datasets.SimGlucoseDataset>`
+     - Open (synthetic)
+     - `GitHub <https://github.com/MLD3/RL4BG>`__
+     - No (setup script)
+     - —
 
 Available Datasets
 ------------------
@@ -681,3 +686,4 @@ Available Datasets
     datasets/pyhealth.datasets.GoldTestSplit
     datasets/pyhealth.datasets.utils
     datasets/pyhealth.datasets.TCGARNASeqDataset
+    datasets/pyhealth.datasets.SimGlucoseDataset

@@ -1,6 +1,18 @@
-# Authors: Sushmit Mallik (smallik3@gatech.edu), Joyeeta Sharma (jsharma66@gatech.edu)
+# Authors:
+#   Sushmit Mallik (smallik3@gatech.edu)
+#   Joyeeta Sharma (jsharma66@gatech.edu)
+#
+# Paper: Deep Reinforcement Learning for Closed-Loop Blood Glucose Control
+# Fox et al., MLHC 2020
+# Paper URL: https://proceedings.mlr.press/v126/fox20a.html
+# Source: https://github.com/MLD3/RL4BG
+#
+# Configuration for virtual patient physiological parameters,
+# basal-bolus controller parameters, and PID controller parameters.
+
 version: "1.0"
 tables:
+  # Virtual patient physiological parameters
   simglucose:
     file_path: "vpatient_params.csv"
     patient_id: "name"
@@ -68,8 +80,9 @@ tables:
       - "kp1"
       - "patient_history"
 
+  # Basal-bolus controller parameters
   quest2:
-    file_path: "quest2.csv"
+    file_path: "Quest2.csv"
     patient_id: "name"
     timestamp: null
     attributes:
@@ -78,6 +91,7 @@ tables:
       - "age"
       - "tdi"
 
+  # Proportional-integral-derivative controller parameters
   pid_params:
     file_path: "pid_params.csv"
     patient_id: "name"
@@ -87,4 +101,3 @@ tables:
       - "kp"
       - "ki"
       - "kd"
-     
