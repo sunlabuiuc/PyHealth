@@ -1,97 +1,101 @@
-"""TCGA RNA-seq cancer classification using cached BulkRNABert embeddings.
+"""TCGA cancer classification using cached BulkRNABert embeddings.
 
-PyHealth Experiment
--------------------
-Loads cached 256-dimensional BulkRNABert embeddings and trains a
-PyHealth MLP classifier. An RBF SVM is included as a baseline.
-The example supports synthetic data for reproducible execution.
+Overview
+--------
+This example evaluates two classification configurations using
+cached 256-dimensional BulkRNABert embeddings:
+
+1. SVM: RBF support vector machine.
+2. MLP: PyHealth multilayer perceptron classifier.
 
 Experimental Setup
 ------------------
-Patients: 10,400.
-Cancer classes: 33.
-Training patients: 7,279.
-Validation patients: 1,041.
-Testing patients: 2,080.
-Patient split: 70/10/20.
-Random seed: 42.
+Dataset:               TCGA RNA-seq cached embeddings
+Total patients:        10,400
+Cancer classes:        33
+Training patients:     7,279
+Validation patients:   1,041
+Testing patients:      2,080
+Patient split:         70/10/20
+Random seed:           42
 
-MLP Configuration
------------------
-Embedding dimension: 256.
-Hidden dimension: 128.
-Number of layers: 2.
-Maximum epochs: 15.
-Batch size: 32.
-Learning rate: 0.001.
-Early stopping patience: 5.
-Validation metric: Macro F1.
+Model Configuration: MLP
+------------------------
+Embedding dimension:   256
+Hidden dimension:      128
+Number of layers:      2
+Maximum epochs:        15
+Batch size:            32
+Learning rate:         0.001
+Early stopping:        Patience of 5
+Validation metric:     Macro F1
 
-SVM Configuration
------------------
-Kernel: RBF.
-C: 1.0.
-Gamma: scale.
-Class weights: balanced.
+Model Configuration: SVM
+------------------------
+Kernel:                RBF
+C:                     1.0
+Gamma:                 Scale
+Class weights:         Balanced
 
 Test Results
 ------------
-Metric              SVM         MLP
-Accuracy            0.7312      0.9024
-Macro F1            0.7269      0.8627
-Weighted F1         0.7428      0.8933
+Metric               SVM          MLP
+Test accuracy        0.7312       0.9053
+Test macro F1        0.7269       0.8765
+Test weighted F1     0.7428       0.8980
 
 Validation Results
 ------------------
-The MLP achieved its best validation macro F1 of 0.8680
-at epoch 11.
+Metric               SVM          MLP
+Best val macro F1    N/A          0.8650
+Best epoch           N/A          13
 
 Separate SVM validation metrics were not recorded.
 
 Findings
 --------
-The MLP outperformed the RBF SVM across all three test metrics
-on the cached BulkRNABert embedding dataset.
+The MLP outperformed the RBF SVM across all three test
+metrics on the cached BulkRNABert embedding dataset.
 
-Related BulkRNABert Fine-Tuning Ablation
-----------------------------------------
-A separate raw RNA-seq experiment compared:
+The MLP achieved a test accuracy of 0.9053 and a test
+macro F1 of 0.8765, demonstrating the effectiveness of
+the MLP classifier on pretrained BulkRNABert embeddings.
 
-1. Frozen BulkRNABert: encoder frozen; classification head trained.
-2. Partial fine-tuning: final Transformer block and classification
-   head trained.
-3. SVM baseline: RBF SVM using the same five-cohort data splits.
-
-Reported five-fold cross-validation results:
-
-Configuration                  Macro F1
-Frozen BulkRNABert             0.9039
-Final-block fine-tuning        0.9741
-SVM baseline                   0.9860
-
-Partial fine-tuning improved macro F1 by approximately seven
-percentage points over the frozen encoder.
-
-These results come from a separate raw-expression experiment.
-They are not results produced by this cached-embedding example.
-
-An additional frozen, last-block, and full fine-tuning ablation
-is documented in:
+Related Experiments
+-------------------
+The accompanying example
 tcga_rna_seq_tcga_cancer_classification_bulk_rna_bert_classifier.py
+documents frozen, last-block, and full fine-tuning
+experiments using raw RNA-seq data from 500 patients
+across five cancer classes.
 
-These experiments use different patient populations and evaluation
-protocols, so their results should not be directly compared.
+These experiments are reported separately because their
+patient populations, input features, and evaluation
+protocols differ. Their results should not be directly
+compared.
 
 Synthetic Demo
 --------------
-Run without --download or --data-dir to use 120 synthetic
+Running without --download or --data-dir uses 120 synthetic
 patients across three cancer cohorts.
+
+Run from the repository root:
+
+    python examples/tcga_rna_seq_tcga_cancer_classification_mlp.py \
+        --epochs 2 --batch-size 32 --seed 42
+
+Synthetic experiments demonstrate pipeline functionality
+rather than reproducing the reported scientific results.
 
 Real Data Experiment
 --------------------
 Run from the repository root:
 
-    python examples/tcga_rna_seq_tcga_cancer_classification_mlp.py --download --epochs 15 --batch-size 32 --seed 42
+    python examples/tcga_rna_seq_tcga_cancer_classification_mlp.py \
+        --download --epochs 15 --batch-size 32 --seed 42
+
+Both synthetic and real-data experiments can run on CPU.
+A CUDA-enabled GPU is not required.
 """
 
 from __future__ import annotations

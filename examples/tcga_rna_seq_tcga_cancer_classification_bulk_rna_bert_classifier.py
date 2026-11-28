@@ -1,7 +1,9 @@
-"""Ablation study of BulkRNABert fine-tuning strategies.
+"""TCGA cancer classification using BulkRNABert fine-tuning.
 
-This example compares three fine-tuning configurations for
-TCGA cancer-type classification:
+Overview
+--------
+This example evaluates three fine-tuning configurations using
+pretrained BulkRNABert:
 
 1. Frozen: Train only the classification head.
 2. Last-block: Train the final Transformer block and
@@ -11,37 +13,44 @@ TCGA cancer-type classification:
 
 Experimental Setup
 ------------------
-Dataset: TCGA RNA-seq.
-Total patients: 500.
-Cancer cohorts: BLCA, BRCA, GBMLGG, LUAD, UCEC.
-Patients per cohort: 100.
-Input: 19,062 genes quantized into 64 expression bins.
-Training patients: 350.
-Validation patients: 50.
-Testing patients: 100.
-Patient split: Stratified 70/10/20.
-Random seed: 42.
-Optimizer: AdamW.
-Learning rate: 0.0001.
-Batch size: 1.
-Gradient accumulation: 8.
-Gradient clipping: 1.0.
-Hardware: NVIDIA A10 GPU.
-Precision: BF16 mixed precision.
-Checkpoint selection: Best validation macro F1.
+Dataset:               TCGA RNA-seq
+Total patients:        500
+Cancer classes:        5
+Cancer cohorts:        BLCA, BRCA, GBMLGG, LUAD, UCEC
+Patients per cohort:   100
+Training patients:     350
+Validation patients:   50
+Testing patients:      100
+Patient split:         Stratified 70/10/20
+Random seed:           42
 
-Ablation Study: 5 Epochs
+Model Configuration
+-------------------
+Input genes:           19,062
+Expression bins:       64
+Optimizer:             AdamW
+Maximum epochs:        5 and 15
+Batch size:            1
+Learning rate:         0.0001
+Gradient accumulation: 8
+Gradient clipping:     1.0
+Hardware:              NVIDIA A10 GPU
+Precision:             BF16 mixed precision
+Validation metric:     Macro F1
+Checkpoint selection:  Best validation macro F1
+
+Test Results: 5 Epochs
+----------------------
+Metric               Frozen       Last-block    Full
+Test accuracy        0.6700       0.8900        0.9800
+Test macro F1        0.6624       0.8860        0.9800
+Test weighted F1     0.6624       0.8860        0.9800
+Trainable params     33,541       560,645       6,022,709
+Training time (s)    63.20        94.94         195.57
+GPU memory (MiB)     125          265           788
+
+Test Results: 15 Epochs
 -----------------------
-Metric               Last-block     Full
-Test accuracy        0.8900         0.9800
-Test macro F1        0.8860         0.9800
-Test weighted F1     0.8860         0.9800
-Trainable params     560,645        6,022,709
-Training time (s)    94.94          195.57
-GPU memory (MiB)     265            788
-
-Ablation Study: 15 Epochs
-------------------------
 Metric               Frozen       Last-block    Full
 Test accuracy        0.7300       0.9900        0.9800
 Test macro F1        0.7322       0.9900        0.9800
@@ -74,13 +83,17 @@ Findings
 Full fine-tuning converged faster in terms of epochs,
 achieving a test macro F1 of 0.9800 after five epochs.
 
+Increasing the training duration from 5 to 15 epochs improved
+the test macro F1 of both frozen and last-block configurations,
+while full fine-tuning maintained the same test performance.
+
 After 15 epochs, last-block fine-tuning achieved comparable
 test performance while requiring fewer trainable parameters,
 less training time, and less GPU memory than full fine-tuning
 over the same number of epochs.
 
 Both fine-tuning configurations outperformed the frozen
-encoder on the selected TCGA subset.
+encoder at both epoch budgets.
 
 These results are based on a single split and random seed.
 The small difference in test performance between last-block
@@ -89,21 +102,18 @@ and full fine-tuning does not establish statistical superiority.
 The efficiency comparison is based on equal epoch budgets,
 not necessarily equal time to reach a target performance.
 
-Related Baseline Experiments
-----------------------------
+Related Experiments
+-------------------
 The accompanying example
 tcga_rna_seq_tcga_cancer_classification_mlp.py
 documents SVM and MLP classification using cached
 BulkRNABert embeddings from 10,400 patients across
 33 cancer classes.
 
-It also documents a separate five-fold cross-validation
-experiment involving frozen BulkRNABert, final-block
-fine-tuning, and an SVM baseline.
-
 These experiments are reported separately because their
 patient populations, input features, and evaluation
-protocols differ.
+protocols differ. Their results should not be directly
+compared.
 
 Synthetic Demo
 --------------
@@ -111,29 +121,55 @@ Running without --data uses 40 synthetic patients and a
 small randomly initialized encoder. No pretrained model
 or real dataset download is required.
 
-Example configurations:
+Run from the repository root:
 
-    --mode frozen --epochs 2 --output results/demo_frozen
-    --mode last_block --epochs 2 --output results/demo_last_block
-    --mode full --epochs 2 --output results/demo_full
+Frozen encoder:
+
+    python examples/tcga_rna_seq_tcga_cancer_classification_bulk_rna_bert_classifier.py \
+        --mode frozen --epochs 2 --seed 42 \
+        --output results/demo_frozen
+
+Last-block fine-tuning:
+
+    python examples/tcga_rna_seq_tcga_cancer_classification_bulk_rna_bert_classifier.py \
+        --mode last_block --epochs 2 --seed 42 \
+        --output results/demo_last_block
+
+Full fine-tuning:
+
+    python examples/tcga_rna_seq_tcga_cancer_classification_bulk_rna_bert_classifier.py \
+        --mode full --epochs 2 --seed 42 \
+        --output results/demo_full
+
+All synthetic configurations can run on CPU without
+requiring a CUDA GPU.
 
 Synthetic experiments demonstrate pipeline functionality
 rather than reproducing the reported scientific results.
 
 Real Data Experiment
 --------------------
-Prepare the TCGA inputs using tools/prepare_tcga_finetuning.py.
+Real-data fine-tuning requires a CUDA-enabled GPU with
+BF16 support. The pretrained model was tested with
+transformers==4.57.6.
+
+Prepare the TCGA inputs from the repository root:
+
+    python tools/prepare_tcga_finetuning.py \
+        --per-cohort 100 --seed 42 \
+        --output data/tcga_tokens.npz
 
 Run this example with the following arguments:
 
-    --data data/tcga_tokens.npz
-    --mode frozen
-    --epochs 15
-    --batch-size 1
-    --output results/frozen_15
+python examples/tcga_rna_seq_tcga_cancer_classification_bulk_rna_bert_classifier.py \
+    --data data/tcga_tokens.npz \
+    --mode last_block --epochs 15 \
+    --batch-size 1 --seed 42 \
+    --output results/last_block_15
 
-Repeat with --mode last_block and --mode full to evaluate
-the remaining fine-tuning configurations.
+Repeat with --mode frozen or --mode full and adjust
+--epochs to evaluate the remaining configurations.
+Use a separate output directory for each experiment.
 
 Each run saves evaluation metrics, patient splits, training
 history, and the best validation checkpoint.
