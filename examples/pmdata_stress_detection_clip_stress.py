@@ -1,4 +1,4 @@
-"""Full pipeline: PMData stress detection with CLSP pretraining, with ablations.
+"""Full pipeline: PMData stress detection with CLIPStress pretraining, with ablations.
 
 Contributors:
     Brian Zhao (NetID: bnzhao2, bnzhao2@illinois.edu)
@@ -12,86 +12,45 @@ Paper (reproduced):
     https://proceedings.mlr.press/v287/yang25a.html
 
 Pipeline:
-    PMDataDataset -> PMDataStressDetection(include_text=True) -> CLSP
-    (contrastive pretraining against BERT embeddings of each day's text
-    description) -> linear probe or fine-tuning -> test ROC-AUC.
+    PMDataDataset -> PMDataStressDetection(include_text=True) -> CLIPStress
+    (the paper's model, already in PyHealth) trained directly on the task's
+    raw text through ``text_encoder`` (frozen BERT, cached per text) ->
+    contrastive pretraining -> linear probe or fine-tuning -> test ROC-AUC.
 
 Experiments:
-    Reproduction (paper Table 1, PMData): the same CLSP network trained
-    with labels only ("supervised", the paper's supervised multimodal
-    baseline) against contrastive pretraining followed by fine-tuning or a
-    linear probe. Run with random day splits (the paper's main setting) and
-    with unseen participants.
+    Reproduction (paper Table 1, PMData): the same CLIPStress network
+    trained with labels only ("supervised", the paper's supervised
+    multimodal baseline) against contrastive pretraining with the paper's
+    paired cosine objective (Eq. 1, ``objective="paper_cosine"``) followed
+    by fine-tuning or a linear probe. Run with random day splits (the
+    paper's main setting) and with unseen participants.
 
     Ablations (not in the paper), random day splits:
-      - soft contrastive targets (the authors' code) instead of the
-        one-to-one targets of the paper's Eq. 1;
+      - the authors' code's soft contrastive targets
+        (``objective="reference_soft"``) instead of the paper's Eq. 1;
       - hyperparameters, one at a time: contrastive temperature 0.03 and
-        0.2 (default 0.07), hidden and projection size 32 and 128 (default
-        64);
+        0.2 (default 0.07), hidden size 32 and 128 (default 64);
       - text descriptions without the hourly statistics lines;
-      - zero-shot prediction: no labels at all, each day is compared with
-        "label: relaxed" and "label: stressed" in the shared space;
+      - zero-shot prediction (``CLIPStress.zero_shot``): no labels at all,
+        each day is compared with "label: relaxed" and "label: stressed" in
+        the shared space;
       - label scarcity: only 10% of the training days keep their label for
         fine-tuning, while pretraining uses all training days.
 
 Setup:
     60/20/20 split; pretraining 50 epochs (batch 128), then 30 epochs of
     fine-tuning or linear probing (batch 64) keeping the best validation
-    AUC; Adam, lr 1e-3; hidden and projection size 64; temperature 0.07.
+    AUC; Adam, lr 1e-3; CLIPStress defaults otherwise (authors'
+    architecture: hidden size 64, projection 128, temperature 0.07).
     Every number is the mean ± std of test ROC-AUC over ``--seeds`` seeds.
 
-Results on the real PMData (1,688 labeled days, 5 seeds, test ROC-AUC):
-
-    ============================================ ============= =============
-    experiment                                   random days   unseen part.
-    ============================================ ============= =============
-    supervised (no pretraining)                  0.804 ± 0.029 0.547 ± 0.127
-    CLSP + linear probe                          0.743 ± 0.020 0.568 ± 0.117
-    CLSP + fine-tuning                           0.824 ± 0.033 0.522 ± 0.104
-    CLSP (soft targets) + fine-tuning            0.803 ± 0.017
-    CLSP (temperature 0.03) + fine-tuning        0.805 ± 0.023
-    CLSP (temperature 0.2) + fine-tuning         0.829 ± 0.027
-    CLSP (hidden/projection 32) + fine-tuning    0.807 ± 0.023
-    CLSP (hidden/projection 128) + fine-tuning   0.820 ± 0.016
-    CLSP (text without statistics) + fine-tuning 0.813 ± 0.015
-    zero-shot (no labels)                        0.463 ± 0.051
-    10% labels: supervised                       0.684 ± 0.063
-    10% labels: CLSP + fine-tuning               0.694 ± 0.051
-    ============================================ ============= =============
-
-Findings:
-    - The paper's PMData result reproduces: pretraining then fine-tuning
-      beats the same network trained with labels only, 0.824 vs 0.804
-      (+0.020, better in 4 of 5 seeds), close to the paper's 81.14 vs
-      80.81. The gain is smaller than the seed-to-seed spread.
-    - A linear probe on the frozen pretrained encoder (0.743) is well
-      below fine-tuning, so the contrastive features alone are weaker than
-      supervised ones here.
-    - For unseen participants neither model is above chance in a stable
-      way (0.52-0.57, std > 0.1), and pretraining does not help (better in
-      1 of 5 seeds); the paper reports 89.36 for its participant-level
-      split.
-    - The paper's one-to-one targets beat the code's soft targets (0.824 vs
-      0.803, better in 4 of 5 seeds); dropping the hourly statistics from
-      the text costs 0.011.
-    - Hyperparameters (one at a time around temperature 0.07 and size 64):
-      a sharper temperature of 0.03 costs 0.019 and size 32 costs 0.017,
-      while temperature 0.2 (+0.005) and size 128 (-0.003) match the
-      default within noise, so the paper's settings are close to the best
-      and a too-small temperature or network hurts.
-    - Zero-shot matching to "label: stressed" is at chance (0.463): the
-      descriptions never mention stress, so the text space carries no label
-      information.
-    - With 10% of the labels, pretraining on all training days adds 0.010
-      (3 of 5 seeds): PMData has too few unlabeled days for contrastive
-      pretraining to help much, as the paper notes.
+RESULTS_PLACEHOLDER
 
 Usage:
     # Smoke test on synthetic data (results are not meaningful):
-    python examples/pmdata_stress_detection_clsp.py
+    python examples/pmdata_stress_detection_clip_stress.py
     # Real data (folder holding p01 ... p16):
-    python examples/pmdata_stress_detection_clsp.py --root /path/to/pmdata
+    python examples/pmdata_stress_detection_clip_stress.py --root /path/to/pmdata
 """
 
 import argparse
@@ -113,17 +72,26 @@ from pyhealth.datasets import (
     get_dataloader,
 )
 from pyhealth.metrics import binary_metrics_fn
-from pyhealth.models import CLSP
-from pyhealth.models.clsp import FrozenTextEncoder
+from pyhealth.models import CLIPStress
+from pyhealth.models.clip_stress_utils import FrozenTextEncoder
 from pyhealth.tasks import PMDataStressDetection
 from pyhealth.trainer import Trainer
 
-# One-at-a-time changes to CLSP's defaults for the hyperparameter ablation.
+#: CLIPStress settings shared by every experiment: the task's keys, and the
+#: paper's paired cosine objective (Eq. 1) for pretraining.
+MODEL_DEFAULTS: dict[str, Any] = {
+    "signal_key": "wearable",
+    "tabular_key": "survey",
+    "text_key": "text",
+    "objective": "paper_cosine",
+}
+
+# One-at-a-time changes to the defaults for the hyperparameter ablation.
 HYPERPARAMETERS: dict[str, dict[str, Any]] = {
     "temperature 0.03": {"temperature": 0.03},
     "temperature 0.2": {"temperature": 0.2},
-    "hidden/projection 32": {"hidden_dim": 32, "projection_dim": 32},
-    "hidden/projection 128": {"hidden_dim": 128, "projection_dim": 128},
+    "hidden size 32": {"hidden_dim": 32},
+    "hidden size 128": {"hidden_dim": 128},
 }
 
 
@@ -177,7 +145,7 @@ class LabeledSubsetSplit(Split):
 
 
 class Experiment:
-    """Builds, pretrains and evaluates CLSP models with shared settings.
+    """Builds, pretrains and evaluates CLIPStress models with shared settings.
 
     Args:
         text_encoder: Shared frozen text encoder.
@@ -192,27 +160,28 @@ class Experiment:
         self.pretrain_epochs = pretrain_epochs
         self.epochs = epochs
 
-    def new_model(self, train: SampleDataset, seed: int, **kwargs: Any) -> CLSP:
-        """Builds a CLSP model with the shared text encoder.
+    def new_model(self, train: SampleDataset, seed: int, **kwargs: Any) -> CLIPStress:
+        """Builds a CLIPStress model on the task's keys and raw text.
 
         Args:
             train: Training samples.
             seed: Seed for the initial weights.
-            **kwargs: Extra CLSP arguments (e.g. ``soft_targets``).
+            **kwargs: CLIPStress arguments overriding ``MODEL_DEFAULTS``.
 
         Returns:
             The model.
         """
         torch.manual_seed(seed)
-        return CLSP(train, text_encoder=self.text_encoder, **kwargs)
+        options = {**MODEL_DEFAULTS, **kwargs}
+        return CLIPStress(train, text_encoder=self.text_encoder, **options)
 
-    def pretrain(self, train: SampleDataset, seed: int, **kwargs: Any) -> CLSP:
+    def pretrain(self, train: SampleDataset, seed: int, **kwargs: Any) -> CLIPStress:
         """Pretrains a new model contrastively on all training samples.
 
         Args:
             train: Training samples (labels are not used).
             seed: Seed for weights and batch order.
-            **kwargs: Extra CLSP arguments.
+            **kwargs: Extra CLIPStress arguments.
 
         Returns:
             The pretrained model.
@@ -225,13 +194,15 @@ class Experiment:
         )
         return model
 
-    def copy(self, model: CLSP, train: SampleDataset, **kwargs: Any) -> CLSP:
+    def copy(
+        self, model: CLIPStress, train: SampleDataset, **kwargs: Any
+    ) -> CLIPStress:
         """Copies a model's weights into a new model (sharing the encoder).
 
         Args:
             model: The model to copy.
             train: Training samples.
-            **kwargs: The CLSP arguments the model was built with.
+            **kwargs: The CLIPStress arguments the model was built with.
 
         Returns:
             The copy.
@@ -242,7 +213,7 @@ class Experiment:
 
     def train_labels(
         self,
-        model: CLSP,
+        model: CLIPStress,
         stage: str,
         labeled: SampleDataset,
         val: SampleDataset,
@@ -272,7 +243,7 @@ class Experiment:
         return trainer.evaluate(get_dataloader(test, batch_size=256))["roc_auc"]
 
     @staticmethod
-    def zero_shot(model: CLSP, test: SampleDataset) -> float:
+    def zero_shot(model: CLIPStress, test: SampleDataset) -> float:
         """Scores the test samples by similarity to the two class texts.
 
         Args:
@@ -327,7 +298,7 @@ def run_seed(
         rows.append({"experiment": name, "split": split, "auc": auc})
         print(f"seed {seed} | {split:19s} | {name:44s} | {auc}")
 
-    # Reproduction: the same CLSP network trained with labels only, against
+    # Reproduction: the same CLIPStress network trained with labels only, against
     # contrastive pretraining (labels unused) followed by a linear probe or
     # end-to-end fine-tuning, on both evaluation splits.
     task = PMDataStressDetection(include_text=True, min_hours=min_hours)
@@ -356,26 +327,26 @@ def run_seed(
             )
         probe = experiment.copy(pretrained, train)
         add(
-            "CLSP + linear probe",
+            "pretrained + linear probe",
             split_name,
             experiment.train_labels(probe, "linear_probe", train, val, test),
         )
         add(
-            "CLSP + fine-tuning",
+            "pretrained + fine-tuning",
             split_name,
             experiment.train_labels(pretrained, "finetune", train, val, test),
         )
 
     # The remaining ablations use random day splits and compare against
-    # "CLSP + fine-tuning" above, changing one thing at a time.
+    # "pretrained + fine-tuning" above, changing one thing at a time.
     day_split = splits["random days"]
     train, val, test = dataset.set_task(task, split=day_split, num_workers=1)
     # Ablation: the authors' code uses soft contrastive targets (similar
     # days count as partial matches), while the paper's Eq. 1 uses
-    # one-to-one targets (CLSP's default).
-    soft = experiment.pretrain(train, seed, soft_targets=True)
+    # one-to-one targets (used here as the default).
+    soft = experiment.pretrain(train, seed, objective="reference_soft")
     add(
-        "CLSP (soft targets) + fine-tuning",
+        "soft targets (authors' code) + fine-tuning",
         "random days",
         experiment.train_labels(soft, "finetune", train, val, test),
     )
@@ -385,7 +356,7 @@ def run_seed(
     for name, options in HYPERPARAMETERS.items():
         model = experiment.pretrain(train, seed, **options)
         add(
-            f"CLSP ({name}) + fine-tuning",
+            f"{name} + fine-tuning",
             "random days",
             experiment.train_labels(model, "finetune", train, val, test),
         )
@@ -398,7 +369,7 @@ def run_seed(
     train, val, test = dataset.set_task(no_stats, split=day_split, num_workers=1)
     model = experiment.pretrain(train, seed)
     add(
-        "CLSP (text without statistics) + fine-tuning",
+        "text without statistics + fine-tuning",
         "random days",
         experiment.train_labels(model, "finetune", train, val, test),
     )
@@ -416,7 +387,7 @@ def run_seed(
         )
         model = experiment.pretrain(train, seed)
         add(
-            "10% labels: CLSP + fine-tuning",
+            "10% labels: pretrained + fine-tuning",
             "random days",
             experiment.train_labels(model, "finetune", labeled, val, test),
         )

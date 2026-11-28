@@ -18,8 +18,8 @@ Description:
     sleep, training, nutrition, injury and same-day wellness answers), and
     a binary label that is 1 when the self-reported 1-5 stress score is
     above a threshold (3 in the paper). Optionally, each sample also gets a
-    text description of the day, generated as in the paper, for contrastive
-    language-sequence pretraining (:class:`~pyhealth.models.CLSP`).
+    text description of the day, generated as in the paper, for the paper's
+    contrastive pretraining (:class:`~pyhealth.models.CLIPStress`).
 """
 
 import math
@@ -248,7 +248,8 @@ class PMDataStressDetection(BaseTask):
       statistics of each hourly channel and one line per known feature of
       ``feature_groups``. The stress score, mood and label are left out.
       It is kept as a string (``"raw"`` processor) for a model with a text
-      encoder, such as :class:`~pyhealth.models.CLSP`.
+      encoder, such as :class:`~pyhealth.models.CLIPStress` built with
+      ``text_encoder``.
 
     Output: ``stress`` is 1 if the stress score is above
     ``stress_threshold`` and 0 otherwise.

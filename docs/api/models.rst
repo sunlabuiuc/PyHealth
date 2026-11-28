@@ -63,9 +63,6 @@ routes each feature type automatically.
    * - :doc:`models/pyhealth.models.HiCu`
      - You predict ICD codes from clinical notes (e.g. ``MIMIC3ICD9Coding``) and many codes are rare
      - MultiResCNN with label attention, trained level by level down the ICD tree; call ``set_level`` between training stages
-   * - :doc:`models/pyhealth.models.CLSP`
-     - You have wearable time series plus tabular features, few labels, and text descriptions of each sample
-     - CLIP-style contrastive pretraining against a frozen text encoder, then a linear probe or fine-tuning; needs ``transformers`` weights (BERT by default)
 
 How BaseModel Works
 --------------------
@@ -306,7 +303,6 @@ API Reference
     models/pyhealth.models.LogisticRegressionWithSummaries
     models/pyhealth.models.LSTMNextStateBaseline
     models/pyhealth.models.MLP
-    models/pyhealth.models.CLSP
     models/pyhealth.models.CNN
     models/pyhealth.models.UNet
     models/pyhealth.models.RNN
