@@ -10,6 +10,8 @@ Run: python -m pytest tests/core/test_tpc.py -q
 STATUS: implemented.
 """
 
+import os
+import tempfile
 import unittest
 from datetime import datetime, timedelta
 
@@ -18,7 +20,7 @@ import torch
 
 from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.models import TPC
-from pyhealth.models.tpc import MaskedNorm1d
+from pyhealth.models.tpc import MaskedNorm1d, TPCLayer
 
 
 def _make_patient(pid, hours, label, rng, n_features=5):
@@ -138,6 +140,76 @@ class TestTPC(unittest.TestCase):
             alone = torch.cat([model(**b)["logit"] for b in loader])
         torch.testing.assert_close(together, alone, atol=1e-5, rtol=1e-4)
 
+    def test_embed_output(self):
+        """embed=True also returns one patient vector per sample."""
+        model = TPC(dataset=self.dataset, num_layers=2)
+        out = model(**self.batch, embed=True)
+        self.assertIn("embed", out)
+        self.assertEqual(
+            tuple(out["embed"].shape), (2, model.layers[-1].out_channels)
+        )
+
+    def test_save_and_load(self):
+        """Weights saved to a temp folder load into a new model unchanged."""
+        torch.manual_seed(0)
+        model = TPC(dataset=self.dataset, num_layers=2)
+        model.eval()
+        with torch.no_grad():
+            before = model(**self.batch)["logit"]
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = os.path.join(tmpdir, "tpc.pt")
+            torch.save(model.state_dict(), path)
+            self.assertTrue(os.path.exists(path))
+
+            torch.manual_seed(1)  # different starting weights
+            loaded = TPC(dataset=self.dataset, num_layers=2)
+            loaded.load_state_dict(torch.load(path))
+        # The temp folder and the saved file are cleaned up.
+        self.assertFalse(os.path.exists(tmpdir))
+
+        loaded.eval()
+        with torch.no_grad():
+            after = loaded(**self.batch)["logit"]
+        torch.testing.assert_close(before, after)
+
+
+class TestTPCLayer(unittest.TestCase):
+    """Test cases for a single TPC layer."""
+
+    def _layer(self):
+        return TPCLayer(
+            num_features=3,
+            temp_channels=2,
+            point_size=4,
+            kernel_size=2,
+            dilation=1,
+            dropout=0.0,
+        )
+
+    def test_output_channels(self):
+        """Output is raw F + F * temp_channels + point_size channels."""
+        layer = self._layer()
+        out = layer(torch.randn(2, 3, 6), torch.ones(2, 6, dtype=torch.bool))
+        self.assertEqual(tuple(out.shape), (2, 3 + 3 * 2 + 4, 6))
+        self.assertEqual(layer.out_channels, 13)
+
+    def test_causal(self):
+        """Changing later hours never changes the outputs for earlier hours."""
+        torch.manual_seed(0)
+        layer = self._layer()
+        layer.eval()  # use running statistics, so hours do not mix via the norm
+        mask = torch.ones(1, 10, dtype=torch.bool)
+        x = torch.randn(1, 3, 10)
+        x_future = x.clone()
+        x_future[:, :, 5:] = torch.randn(1, 3, 5) * 10  # change hours 5..9
+
+        with torch.no_grad():
+            out = layer(x, mask)
+            out_future = layer(x_future, mask)
+        torch.testing.assert_close(out[:, :, :5], out_future[:, :, :5])
+        self.assertFalse(torch.allclose(out[:, :, 5:], out_future[:, :, 5:]))
+
 
 class TestMaskedNorm1d(unittest.TestCase):
     """Test cases for the padding-aware normalization."""
@@ -162,6 +234,34 @@ class TestMaskedNorm1d(unittest.TestCase):
         )
         # The junk in padded steps did not influence the real outputs.
         torch.testing.assert_close(out, norm(x, mask))
+
+    def test_eval_uses_running_stats(self):
+        """In eval mode the stored statistics are used and not updated."""
+        norm = MaskedNorm1d(3)
+        norm.train()
+        mask = torch.ones(2, 6, dtype=torch.bool)
+        norm(torch.randn(2, 3, 6) * 5 + 2, mask)  # one training step
+        mean, var = norm.running_mean.clone(), norm.running_var.clone()
+
+        norm.eval()
+        x = torch.randn(2, 3, 6)
+        out = norm(x, mask)
+        expected = (x - mean[None, :, None]) / torch.sqrt(
+            var[None, :, None] + norm.eps
+        )
+        torch.testing.assert_close(out, expected)
+        torch.testing.assert_close(norm.running_mean, mean)
+        torch.testing.assert_close(norm.running_var, var)
+
+    def test_all_padding_batch(self):
+        """A batch with no real hours gives zeros, not NaNs."""
+        norm = MaskedNorm1d(3)
+        norm.train()
+        mask = torch.zeros(2, 4, dtype=torch.bool)
+        out = norm(torch.randn(2, 3, 4), mask)
+        self.assertTrue(torch.all(out == 0))
+        torch.testing.assert_close(norm.running_mean, torch.zeros(3))
+        torch.testing.assert_close(norm.running_var, torch.ones(3))
 
 
 if __name__ == "__main__":
