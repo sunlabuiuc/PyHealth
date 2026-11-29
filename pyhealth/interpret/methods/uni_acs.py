@@ -21,7 +21,6 @@ from sklearn.ensemble import GradientBoostingClassifier
 
 from pyhealth.models import BaseModel
 
-import shap
 
 class UniACS():
     """
@@ -39,20 +38,12 @@ class UniACS():
         bins (int): The number of bins to be utilized by shap_to_phi
 
     Examples:
-        >>> import numpy as np
-        >>> import pandas as pd
-        >>> from pyhealth.interpret.methods.uni_acs import UniACS
-        >>> X = pd.DataFrame({
-        ...     "age": [20, 30, 40, 50, 60],
-        ...     "LOS": [18, 13, 17, 9, 19]
-        ... })
-        >>> shap_values = np.array([
-        ...     [-0.2, 0.5] , [-0.1, 0.3], [0.1, 0.4], [0.3, -0.1], [0.4, 0.5],
-        ... ])
-        >>> explainer = UniACS(top_k=10,min_unit_threshold=0.05,bins=20)
-        >>> range = explainer.shap_to_phi(X, shap_values)
-        >>> table = explainer.phi_to_scores(range)
-        >>> probs = explainer.calculate_probabilites(table, -0.4)
+        >>> explainer = UniACS()
+        >>> effects, baseline = explainer.shap_from_data(X_train, y_train, params)
+        >>> ranges = explainer.shap_to_phi(X_train, effects)
+        >>> table = explainer.phi_to_scores(ranges)
+        >>> totals = explainer.score_patients(X_test_imputed, table)
+        >>> risks = totals.map(explainer.calculate_probabilites(table, baseline))
 
     """
 
@@ -97,8 +88,9 @@ class UniACS():
             Tuple(nd.array[float], float): the average SHAP values in shape of X_train and the 
                 expected value from the SHAP explainer
         """
+        import shap
+
         model = GradientBoostingClassifier(**params)
-        model.fit(X_train, y_train)
         clf = CalibratedClassifierCV(model, cv=cv)
         clf.fit(X_train, y_train)
         shap_list = []
@@ -153,10 +145,9 @@ class UniACS():
             index=X.index,
             columns=X.columns,
         )
-        top_k = phi.abs().mean().nlargest(self.top_k).index
-        X = X[top_k]
-        shap_values = phi[top_k]
-        phi = np.asarray(shap_values, dtype=float)
+        selected = phi.abs().mean().nlargest(self.top_k).index
+        X = X.loc[:, selected]
+        phi = phi.loc[:, selected].to_numpy(dtype=float)
         values = X.to_numpy(dtype=float)
         if phi.shape != values.shape or not np.isfinite(phi).all() or not np.isfinite(values).all():
             raise ValueError("X and SHAP must be aligned, finite 2-D numeric matrices.")
@@ -228,60 +219,18 @@ class UniACS():
         table["points"] = [value - minimum for value in signed]
         return table.groupby("feature").agg(list)
 
-    def calculate_probabilites(
-        self,
-        table: pd.DataFrame,
-        expected: float,
-    ) -> Dict[int, float]:
-        """
-        Computes the probability of all possible scores
-
-        This method computes the probability of all scores by summing all of the max scores
-        in each category, and finding the absolute minimum across all features. Using 
-        those values loop through every possible value between [min_score, max_score]
-        and calculate the probability by using explit on the expected + score * phi_unit 
-        (from previous step)
-
-        Args:
-            table (pd.Dataframe): The output from phi_to_scores
-            expected (float): The expected value from SHAP explainer
-
-        Returns:
-            Dict[int: float]: Dictionary with the key being score and the value being 
-                the probability from said score
-        """
-        max_score = 0
-        min_score = np.inf
-        for feature in table["points"]:
-            max_score += max(feature)
-            min_val = min(feature)
-            if min_score > min_val:
-                min_score = min_val
-        prob_dict = {}
-        for score in range(min_score, max_score+1):
-            prob = expit((score)*self.unit + expected)
-            prob_dict[score] = float(prob)
-        return prob_dict
-
-    def score_patients(
-            self, 
-            X: pd.DataFrame, 
-            table: pd.DataFrame, 
-            *,
-            feature_names=None, 
-            imputer=None,
-        ):
+    def score_patients(self, X, table, *, feature_names=None, imputer=None):
         """Score a feature DataFrame or an iterable of PyHealth patient samples.
 
         Args:
-            X (pd.Dataframe): Named features or samples with patient_id and a 1-D features vector.
-            table (pd.Dataframe): Fitted category points, grouped by feature or one row per range.
-            feature_names (array-like): Full vector order from the task, required for samples.
+            X: Named features or samples with patient_id and a 1-D features vector.
+            table: Fitted category points, grouped by feature or one row per range.
+            feature_names: Full vector order from the task, required for samples.
             imputer: Optional training-fitted transformer for raw features. Omit
                 for previously imputed inputs.
 
         Returns:
-            Panda Series of Integer totals indexed in the original patient order.
+            Integer totals indexed in the original patient order.
         """
         if not isinstance(X, pd.DataFrame):
             if feature_names is None:
@@ -316,3 +265,30 @@ class UniACS():
             bins = np.searchsorted(rows["lower"].to_numpy()[1:], x, side="right")
             totals = totals + rows["points"].to_numpy(dtype=int)[bins]
         return totals
+
+    def calculate_probabilites(
+        self,
+        table: pd.DataFrame,
+        expected: float,
+    ) -> Dict[int, float]:
+        """
+        Computes the probability of all possible scores
+
+        Map each total to an approximate raw-model probability using the
+        signed point total and SHAP baseline. Fold calibration is not applied.
+
+        Args:
+            table (pd.Dataframe): The output from phi_to_scores
+            expected (float): The expected value from SHAP explainer
+
+        Returns:
+            Dict[int, float]: Dictionary with the key being score and the value being 
+                the probability from said score
+        """
+        min_score = sum(min(points) for points in table["points"])
+        max_score = sum(max(points) for points in table["points"])
+        # Undo the global offset once for every scored feature.
+        shift = sum(points[0] - signed[0] for points, signed in
+                    zip(table["points"], table["signed_points"]))
+        return {total: expit(expected + (total - shift) * self.unit)
+                for total in range(min_score, max_score + 1)}
