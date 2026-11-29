@@ -367,11 +367,18 @@ class TestWILLIE(unittest.TestCase):
         )
 
     def test_processor_metadata_and_pillow_mask_errors(self):
-        for proc in (WoundImageProcessor(), WoundMaskProcessor()):
+        img = next((self.root / "data" / "AZH").rglob("1.png"))
+        mask = self.root / "data" / "FUSeg" / "train" / "labels" / "0.png"
+        for proc, path in (
+            (WoundImageProcessor(image_size=IMG), img),
+            (WoundMaskProcessor(mask_size=IMG), mask),
+        ):
             self.assertFalse(proc.is_token())
             self.assertEqual(proc.schema(), ("value",))
             self.assertEqual(proc.dim(), (3,))
             self.assertEqual(proc.spatial_dim(), (2,))
+            self.assertEqual(proc.spatial(), (False, True, True))
+            self.assertEqual(len(proc.spatial()), proc.process(path).dim())
         bad = Path(self.tmp.name) / "pillow_bad_mask.png"
         bad.write_bytes(b"not an image")
         with (
@@ -556,6 +563,17 @@ class TestEquivalenceWithOriginal(unittest.TestCase):
     https://github.com/Qian-Group-HRI/Willie, commit ``221f2e7``) built with
     ``tiny_config()`` and the ``TinyViT`` backbone. It was generated once
     outside this repo, so no external code runs here.
+
+    To regenerate it: in a checkout of the authors' repo, take the code of
+    ``06_WILLIE_MINI.ipynb`` between ``# 2. MODEL CONFIGURATIONS`` and
+    ``# 12. CHECKPOINT MANAGER`` (it needs ``einops``), build
+    ``ModelConfig`` with the ``backbone_dim``, ``img_size``, ``fpn_dim``,
+    ``cls_embed_dim`` and ``wa_csa_heads`` of ``tiny_config()``, patch
+    ``torch.hub.load`` to return ``TinyViT()``, call ``torch.manual_seed(0)``
+    and build ``WILLIEModel`` in eval mode. Run it with
+    ``target_seg_size=IMG`` on ``torch.randn(3, 3, IMG, IMG)`` drawn from a
+    generator seeded with 1, and ``torch.save`` a dict with ``state_dict``,
+    ``input``, ``cls_logits``, ``seg_mask`` and ``det_objectness``.
     """
 
     def test_same_outputs_as_original_code(self):

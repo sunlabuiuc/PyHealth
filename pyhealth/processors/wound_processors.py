@@ -145,6 +145,10 @@ class WoundImageProcessor(FeatureProcessor):
         """Number of dimensions of the processed tensor (C, H, W)."""
         return (3,)
 
+    def spatial(self) -> tuple[bool, ...]:
+        """Spatial axes of the (C, H, W) output: height and width, not channels."""
+        return (False, True, True)
+
     def spatial_dim(self) -> tuple:
         """Number of spatial dimensions (H, W)."""
         return (2,)
@@ -210,6 +214,10 @@ class WoundMaskProcessor(FeatureProcessor):
     def dim(self) -> tuple:
         """Number of dimensions of the processed tensor (C, H, W)."""
         return (3,)
+
+    def spatial(self) -> tuple[bool, ...]:
+        """Spatial axes of the (C, H, W) output: height and width, not channels."""
+        return (False, True, True)
 
     def spatial_dim(self) -> tuple:
         """Number of spatial dimensions (H, W)."""
