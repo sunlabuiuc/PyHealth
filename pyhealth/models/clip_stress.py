@@ -7,11 +7,16 @@ Detection with Multimodal Wearable Sensor Data and Surveys".
 https://proceedings.mlr.press/v287/yang25a.html
 
 Independent implementation of the paper's method for PyHealth.
+
+Raw-text input (``text_encoder``) and ``zero_shot`` were added by Brian Zhao
+(bnzhao2), Wanting Mao (wmao8) and Aditya Radhakrishnan (aditya63) for the
+PMData stress detection pipeline.
 """
 
 from __future__ import annotations
 
 import math
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import torch
@@ -25,7 +30,7 @@ from pyhealth.models.clip_stress_layers import (
     StressTabularResNet,
     stress_contrastive_loss,
 )
-from pyhealth.processors import LabelProcessor
+from pyhealth.processors import LabelProcessor, RawProcessor
 
 
 class CLIPStress(BaseModel):
@@ -43,6 +48,8 @@ class CLIPStress(BaseModel):
         signal_key: Wearable field; None disables this branch.
         tabular_key: Survey field; None disables this branch.
         text_key: Cached frozen BERT vector; required only for pretraining.
+            It may instead be a ``"raw"`` string field (e.g. a task's text
+            description), which is then embedded by ``text_encoder``.
         mask_key: Optional all-true mask. Partial or variable windows are rejected:
             the reference architecture requires fixed complete windows.
         hidden_dim: Transformer feedforward width and tabular output width.
@@ -58,6 +65,11 @@ class CLIPStress(BaseModel):
         projection_dropout: Projection-head dropout (0.5).
         objective: reference_soft matches the public code; paper_cosine follows
             the printed paired-cosine objective with the minimization sign fixed.
+        text_encoder: Embeds a raw ``text_key`` field: a Hugging Face model
+            name for :class:`~pyhealth.models.clip_stress_utils.FrozenTextEncoder`,
+            or any callable ``(texts, device) -> (batch, width)`` tensor with an
+            ``embedding_dim`` attribute. Required only when ``text_key`` is a
+            raw field; it is frozen and never saved in the model's state dict.
 
     Notes:
         Pretraining never reads labels; use label-excluded text, an explicit
@@ -108,6 +120,7 @@ class CLIPStress(BaseModel):
         residual_dropout: float = 0.5,
         projection_dropout: float = 0.5,
         objective: str = "reference_soft",
+        text_encoder: str | Callable | None = None,
     ) -> None:
         super().__init__(dataset)
         if any(v <= 0 for v in (hidden_dim, projection_dim, num_layers, num_heads)):
@@ -184,10 +197,30 @@ class CLIPStress(BaseModel):
             if self.label_key is not None
             else None
         )
+        # A raw text field is embedded on the fly by a frozen encoder, held
+        # outside the module tree so it is neither trained nor checkpointed.
+        self.raw_text = isinstance(dataset.input_processors.get(text_key), RawProcessor)
+        object.__setattr__(self, "text_encoder", None)
+        if self.raw_text:
+            if text_encoder is None:
+                raise ValueError("A raw text field requires a text_encoder.")
+            if isinstance(text_encoder, str):
+                from pyhealth.models.clip_stress_utils import FrozenTextEncoder
+
+                text_encoder = FrozenTextEncoder(text_encoder)
+            if not callable(text_encoder):
+                raise TypeError("text_encoder must be a model name or a callable.")
+            object.__setattr__(self, "text_encoder", text_encoder)
         # Optional text must not affect initialization of the supervised network.
         self.text_projection = (
             StressProjection(
-                self._feature_width(text_key, 1), projection_dim, projection_dropout
+                (
+                    int(text_encoder.embedding_dim)
+                    if self.raw_text
+                    else self._feature_width(text_key, 1)
+                ),
+                projection_dim,
+                projection_dropout,
             )
             if text_key in dataset.input_processors
             else None
@@ -343,6 +376,81 @@ class CLIPStress(BaseModel):
             raise ValueError("Modalities must have matching nonempty batch sizes.")
         return self.fusion(torch.cat(features, dim=-1))
 
+    def _text(self, batch: dict[str, Any]) -> torch.Tensor:
+        """Returns the batch's text vectors, embedding raw text if needed."""
+        if not self.raw_text:
+            return self._value(batch, self.text_key)
+        if self.text_key not in batch:
+            raise ValueError(f"Missing required batch feature {self.text_key!r}.")
+        return self.embed_texts(batch[self.text_key])
+
+    def embed_texts(self, texts: Sequence[str]) -> torch.Tensor:
+        """Embeds raw texts with the frozen ``text_encoder``.
+
+        Args:
+            texts: Descriptions, in the format the model was pretrained on.
+
+        Returns:
+            Text vectors of shape (len(texts), text width), before projection.
+
+        Raises:
+            ValueError: If the model was built without a ``text_encoder``.
+
+        Examples:
+            >>> model.embed_texts(["label: stressed"]).shape  # doctest: +SKIP
+            torch.Size([1, 768])
+        """
+        if self.text_encoder is None:
+            raise ValueError("embed_texts requires a model built with text_encoder.")
+        vectors = self.text_encoder(list(texts), self.device)
+        return vectors.to(device=self.device, dtype=self.fusion.weight.dtype)
+
+    @torch.no_grad()
+    def zero_shot(
+        self,
+        class_texts: Sequence[str] = ("label: relaxed", "label: stressed"),
+        class_embeddings: torch.Tensor | None = None,
+        **kwargs: Any,
+    ) -> torch.Tensor:
+        """Classifies samples by similarity to class descriptions, without labels.
+
+        Each sample's projected sensor/table embedding is compared with the
+        projected embedding of every class text in the shared contrastive
+        space, scored as in pretraining (cosine similarity for
+        ``paper_cosine``, dot product for ``reference_soft``) and divided by
+        the temperature. No classifier or label is used, and no gradients
+        are recorded.
+
+        Args:
+            class_texts: One description per class, in class order. Embedded
+                with ``text_encoder``; ignored if ``class_embeddings`` is given.
+            class_embeddings: Precomputed text vectors, shape
+                (num_classes, text width), for models trained on cached
+                ``text_embedding`` tensors.
+            **kwargs: Processed batch fields of the numeric modalities.
+
+        Returns:
+            Class probabilities of shape (batch, num_classes).
+
+        Raises:
+            ValueError: If the model has no text projection, or neither class
+                texts with a ``text_encoder`` nor class embeddings are given.
+
+        Examples:
+            >>> model.eval()  # doctest: +SKIP
+            >>> model.zero_shot(**batch)[:, 1]  # P(stressed)  # doctest: +SKIP
+        """
+        if self.text_projection is None:
+            raise ValueError("Zero-shot prediction requires a text projection.")
+        if class_embeddings is None:
+            class_embeddings = self.embed_texts(class_texts)
+        text = class_embeddings.to(device=self.device, dtype=self.fusion.weight.dtype)
+        sensor = self.signal_projection(self.encode(**kwargs))
+        text = self.text_projection(text)
+        if self.objective == "paper_cosine":
+            sensor, text = F.normalize(sensor, dim=-1), F.normalize(text, dim=-1)
+        return (sensor @ text.T / self.temperature).softmax(dim=-1)
+
     def forward(self, **kwargs: Any) -> dict[str, torch.Tensor]:
         """Compute contrastive loss or downstream predictions.
 
@@ -361,7 +469,7 @@ class CLIPStress(BaseModel):
         """
         fused = self.encode(**kwargs)
         if self.stage == "pretrain":
-            text = self._value(kwargs, self.text_key)
+            text = self._text(kwargs)
             width = self.text_projection.input_dim
             if text.ndim != 2 or text.shape != (fused.shape[0], width):
                 raise ValueError(f"Text must have shape ({fused.shape[0]}, {width}).")

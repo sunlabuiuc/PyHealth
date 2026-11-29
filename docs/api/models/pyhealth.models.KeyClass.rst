@@ -10,7 +10,32 @@ Paper: Chufan Gao, Mononito Goswami, Jieshi Chen and Artur Dubrawski.
 `Classifying Unstructured Clinical Notes via Automatic Weak Supervision
 <https://arxiv.org/abs/2206.12088v2>`_. MLHC 2022.
 
-The pipeline:
+Installation
+------------
+
+Mining keyword rules needs NLTK and its English stopword list, and the optional
+Snorkel label model needs Snorkel. Neither is a PyHealth dependency; install
+them with::
+
+    pip install "nltk~=3.9.1" "snorkel>=0.10,<0.11"
+    python -m nltk.downloader stopwords
+
+Snorkel is needed only for ``aggregate_votes(..., method="snorkel")``. Without
+these packages, the functions that need them raise an ``ImportError`` that says
+what to install.
+
+MIMIC-III data
+--------------
+
+:class:`~pyhealth.tasks.mimic3_icd9_category_classification.MIMIC3ICD9CategoryClassification` builds the paper's
+MIMIC-III cohort: one sample per admission with its discharge summary
+(``"text"``) and its 19-category ICD-9 labels (``"categories"``). KeyClass
+trains without those labels; use ``pyhealth.tasks.ICD9_CATEGORIES`` as
+``category_ids`` and, to evaluate against them, pass them as 0/1 vectors in
+that order under the model's ``gold_key``.
+
+Pipeline
+--------
 
 1. Clean notes with :func:`~pyhealth.weak_supervision.clean_note`.
 2. Fit a :class:`~pyhealth.weak_supervision.KeywordLabeler` on training notes and
