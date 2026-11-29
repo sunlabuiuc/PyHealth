@@ -13,6 +13,7 @@ patient subset, run one script, and send back a few small JSON files.
 |---|---|
 | `make_subset.py` | Picks a reproducible patient subset and lists only the images to download |
 | `run_all.sh` | Runs every experiment and seed, one JSON file per run, resumable |
+| `convert_iu_xray.py` | Converts the public Indiana University collection for the supplementary experiment (see the last section) |
 | `summarize.py` | Turns the JSON files into the tables in `RESULTS.md` (the team does this) |
 | `RESULTS.md` | Experimental setup and results |
 
@@ -171,3 +172,55 @@ in a cell and replace `--ask-password` with
 when the session ends; that is fine for privacy but means re-downloading in a
 new session. Copy the JSON files out (e.g. download them) before the session
 ends.
+
+## Supplementary experiment: public Indiana University data (no credentialing)
+
+The Indiana University (IU) chest X-ray collection is public, so anyone on
+the team can run this, with no PhysioNet access. It is much smaller than
+MIMIC-CXR (about 4,000 studies), so it runs quickly. `RESULTS.md` explains
+how its labels and split differ from MIMIC-CXR. Cite Demner-Fushman et al.,
+"Preparing a collection of radiology examinations for distribution and
+retrieval", JAMIA 2016, and check the dataset's terms on the download page.
+
+1. Download the Kaggle release
+   <https://www.kaggle.com/datasets/raddar/chest-xrays-indiana-university>
+   (needs a free Kaggle account) and unzip it. It contains
+   `indiana_projections.csv`, `indiana_reports.csv` and the PNG images.
+   On Colab, use the Kaggle command line instead of uploading: on kaggle.com
+   go to Settings → API → Create New Token, which downloads `kaggle.json`,
+   then in a cell:
+
+   ```python
+   from google.colab import files; files.upload()   # choose kaggle.json
+   !mkdir -p ~/.kaggle && mv kaggle.json ~/.kaggle/ && chmod 600 ~/.kaggle/kaggle.json
+   !pip install -q kaggle
+   !kaggle datasets download -d raddar/chest-xrays-indiana-university -p /content/iu_kaggle --unzip
+   ```
+
+2. Convert it to the MIMIC-CXR-JPG layout (takes a minute or two):
+
+   ```bash
+   python examples/camchex_mimic_cxr/convert_iu_xray.py \
+     --source /content/iu_kaggle --out /content/iu-cxr --seed 0
+   ```
+
+   It prints the patients, images and paired studies per split. If it
+   reports missing columns, the download has a different format: send the
+   error message (it holds only column names) to the team.
+
+3. Check the timing, then run. Use `TIERS=main`: IU has no uncertain labels,
+   so the U-Ones runs would only repeat the main runs.
+
+   ```bash
+   export ROOT=/content/iu-cxr CACHE=/content/iu-cache OUT=$PWD/iu_results TIERS=main
+   QUICK=1 SEEDS=0 bash examples/camchex_mimic_cxr/run_all.sh
+   bash examples/camchex_mimic_cxr/run_all.sh
+   ```
+
+4. Every run's JSON records the dataset, so IU and MIMIC-CXR results are
+   never averaged together. To fill the IU section of `RESULTS.md`:
+
+   ```bash
+   python examples/camchex_mimic_cxr/summarize.py iu_results/*.json \
+     --write examples/camchex_mimic_cxr/RESULTS.md --section iu
+   ```

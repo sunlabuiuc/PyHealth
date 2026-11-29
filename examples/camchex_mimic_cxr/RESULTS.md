@@ -58,6 +58,33 @@ Not yet run on real data. These tables are filled by `summarize.py` from the
 real-data JSON files; no numbers are entered by hand.
 <!-- results:end -->
 
+## Supplementary experiment: public Indiana University chest X-rays
+
+A second run of the main comparison on the public Indiana University (IU)
+collection (Demner-Fushman et al., JAMIA 2016; NLM Open-i), which needs no
+credentialing. `convert_iu_xray.py` rewrites it into the MIMIC-CXR-JPG
+layout, so the same task, models and evaluation run unchanged. It differs
+from the MIMIC-CXR setup above as follows:
+
+| | MIMIC-CXR setup above | IU collection |
+|---|---|---|
+| Size | Patient subset of MIMIC-CXR-JPG (377k images in full) | About 4,000 reports and 8,000 images (exact counts in `dataset_source.json`) |
+| Labels | CheXpert labeler output | Radiologist-assigned MeSH terms mapped to CheXpert findings with the fixed table in `convert_iu_xray.py`; Enlarged Cardiomediastinum and Pleural Other are never positive; `normal` = No Finding; `No Indexing` reports dropped |
+| Uncertain labels | Yes (U-Zeros / U-Ones) | None, so the U-Ones ablation does not apply |
+| Patients | Several studies per patient | One study per patient |
+| Split | Official | Seeded random patient split, 70/10/20 |
+
+The data source, label mapping, dropped reports and per-split label counts
+of a converted copy are in its `dataset_source.json`. These results test
+whether the single- vs multi-view difference also appears on a second,
+smaller public dataset with different labels. They are not a reproduction of
+the paper's MIMIC-CXR numbers.
+
+<!-- results:iu:start -->
+Not yet run. Filled by `summarize.py --section iu` from the IU JSON files;
+no numbers are entered by hand.
+<!-- results:iu:end -->
+
 ## Compute and data
 
 To be filled in from the run report: GPU, run time, number of train

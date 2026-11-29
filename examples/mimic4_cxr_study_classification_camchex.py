@@ -331,6 +331,21 @@ def build_model(name, train, args):
     )
 
 
+def dataset_name(root, synthetic):
+    """Names the data a run used, so results from different data never mix.
+
+    ``convert_iu_xray.py`` writes ``dataset_source.json`` into its output;
+    any other real root is taken to be MIMIC-CXR-JPG.
+    """
+    if synthetic:
+        return "synthetic"
+    marker = Path(root) / "dataset_source.json"
+    if marker.exists():
+        with marker.open(encoding="utf-8") as handle:
+            return json.load(handle)["dataset"]
+    return "mimic-cxr-jpg"
+
+
 def run_experiment(args, root, cache_dir):
     dataset = MIMIC4CXRDataset(
         root=str(root.resolve()),
@@ -419,6 +434,7 @@ def run_experiment(args, root, cache_dir):
     return {
         "settings": {
             "synthetic": args.synthetic,
+            "dataset": dataset_name(root, args.synthetic),
             "seed": args.seed,
             "device": args.device,
             "backbone": args.backbone,

@@ -9,9 +9,16 @@ and each table cell is the mean and sample standard deviation over seeds.
         --write examples/camchex_mimic_cxr/RESULTS.md
 
 ``--write`` replaces the text between the ``results:start`` and
-``results:end`` markers of that file. Synthetic runs are refused unless
-``--allow-synthetic`` is given, so smoke-test numbers cannot end up in the
-results by mistake.
+``results:end`` markers of that file; with ``--section iu`` it uses the
+``results:iu:start`` and ``results:iu:end`` markers instead, so the public
+Indiana University results get their own section:
+
+    python examples/camchex_mimic_cxr/summarize.py iu_results/*.json \\
+        --write examples/camchex_mimic_cxr/RESULTS.md --section iu
+
+Synthetic runs are refused unless ``--allow-synthetic`` is given, so
+smoke-test numbers cannot end up in the results by mistake. Every table names
+the dataset its runs used.
 """
 
 import argparse
@@ -21,6 +28,7 @@ from pathlib import Path
 
 START = "<!-- results:start -->"
 END = "<!-- results:end -->"
+DEFAULT_DATASET = "mimic-cxr-jpg"  # run files written before the field existed
 IGNORED_SETTINGS = {"seed", "device"}
 COLUMNS = [
     ("all", "map", "mAP (all views)"),
@@ -45,6 +53,7 @@ def load_runs(paths: list[Path], allow_synthetic: bool) -> list[dict]:
             raise ValueError(
                 f"{path} is a synthetic smoke test. Its scores are not results."
             )
+        run["settings"].setdefault("dataset", DEFAULT_DATASET)
         run["path"] = str(path)
         runs.append(run)
     if not runs:
@@ -78,6 +87,7 @@ def describe(settings: dict, models: list[str]) -> str:
     labels = "U-Ones" if settings["uncertain_as_positive"] else "U-Zeros"
     pretrained = "ImageNet" if settings["pretrained"] else "random init"
     text = (
+        f"{settings['dataset']}; "
         f"{labels} labels; {settings['backbone']} ({pretrained}); "
         f"{settings['image_size']}px; {settings['epochs']} epochs; "
         f"batch {settings['batch_size']}; lr {settings['lr']}; "
@@ -129,7 +139,14 @@ def group_table(runs: list[dict]) -> str:
 def summarize(runs: list[dict]) -> str:
     """Markdown for all groups, main U-Zeros comparison first."""
     groups = list(group_runs(runs).values())
-    groups.sort(key=lambda g: (g[0]["settings"]["uncertain_as_positive"], -len(g)))
+    groups.sort(
+        key=lambda g: (
+            g[0]["settings"]["dataset"] != DEFAULT_DATASET,
+            g[0]["settings"]["dataset"],
+            g[0]["settings"]["uncertain_as_positive"],
+            -len(g),
+        )
+    )
     note = (
         "Mean ± sample SD over seeds. Scores are macro averages over the labels "
         "with both classes in the paired test set. Δ is frontal-only minus all "
@@ -138,26 +155,37 @@ def summarize(runs: list[dict]) -> str:
     return note + "\n\n" + "\n\n".join(group_table(g) for g in groups)
 
 
-def write_between_markers(path: Path, text: str) -> None:
-    """Replaces the text between the result markers of ``path``."""
+def markers(section: str | None) -> tuple[str, str]:
+    """Start and end markers of a results section; ``None`` is the main one."""
+    if section is None:
+        return START, END
+    return f"<!-- results:{section}:start -->", f"<!-- results:{section}:end -->"
+
+
+def write_between_markers(path: Path, text: str, section: str | None = None) -> None:
+    """Replaces the text between one pair of result markers of ``path``."""
+    start, end = markers(section)
     content = path.read_text(encoding="utf-8")
-    if content.count(START) != 1 or content.count(END) != 1:
-        raise ValueError(f"{path} needs exactly one {START} and one {END}.")
-    head, rest = content.split(START)
-    _, tail = rest.split(END)
-    path.write_text(f"{head}{START}\n{text}\n{END}{tail}", encoding="utf-8")
+    if content.count(start) != 1 or content.count(end) != 1:
+        raise ValueError(f"{path} needs exactly one {start} and one {end}.")
+    head, rest = content.split(start)
+    _, tail = rest.split(end)
+    path.write_text(f"{head}{start}\n{text}\n{end}{tail}", encoding="utf-8")
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("runs", nargs="+", type=Path)
     parser.add_argument("--write", type=Path, help="Markdown file to update.")
+    parser.add_argument(
+        "--section", help="Marker section to write, e.g. iu. Default: main."
+    )
     parser.add_argument("--allow-synthetic", action="store_true")
     args = parser.parse_args(argv)
     text = summarize(load_runs(args.runs, args.allow_synthetic))
     print(text)
     if args.write is not None:
-        write_between_markers(args.write, text)
+        write_between_markers(args.write, text, args.section)
         print(f"\nUpdated {args.write}")
 
 
