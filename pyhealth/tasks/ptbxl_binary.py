@@ -29,8 +29,24 @@ from pyhealth.tasks.base_task import BaseTask
 
 
 class PTBXLBinary(BaseTask):
+    """Binary classification task for the PTB-XL ECG dataset.
 
-    task_name: str = "PTLXLBinary"
+    Predicts whether a SCP diagnostic code is present in a ECG recording.
+    Supports baseline-wander removal as well as per-record standardization.
+
+    Attributes:
+        target_class: SCP code to be used as the positive label.
+        remove_baseline: If True, then apply a high-pass filter to remove baseline-wander.
+        standardize: Standardization mode; set as "record" or None.
+
+    Example:
+        >>> from pyhealth.tasks.ptbxl_binary import PTBXLBinary
+        >>> task = PTBXLBinary(target_class="IMI", remove_baseline=True,
+        ...                    standardize="record")
+        >>> samples = dataset.set_task(task)
+    """
+
+    task_name: str = "PTBXLBinary"
 
     input_schema: ClassVar[dict[str, str]] = {
         "signal": "tensor"
@@ -46,6 +62,14 @@ class PTBXLBinary(BaseTask):
         remove_baseline: bool = False,
         standardize: str | None = None
     ):
+        """Initialize the task.
+
+        Args:
+            target_class: SCP code to be used as the positive label.
+            remove_baseline: Whether to remove baseline wander.
+            standardize: set as "record" or None.
+        """
+
         super().__init__()
 
         self.target_class = target_class
@@ -53,7 +77,15 @@ class PTBXLBinary(BaseTask):
         self.standardize = standardize
 
     def __call__(self, patient: Patient) -> List[Dict[str, Any]]:
+        """Generate one sample per ECG record for a patient.
 
+        Args:
+            patient: A patient from the dataset.
+
+        Returns:
+            A list of samples with keys "patient_id", "strat_fold", "signal", and "labels".
+        """
+        
         from pyhealth.datasets.ptbxl import parse_scp_codes
 
         samples = []
@@ -80,6 +112,17 @@ class PTBXLBinary(BaseTask):
         signal_file: str,
         sampling_rate: int
     ) -> np.ndarray:
+        """Load and preprocess a single ECG signal.
+
+        Pads or truncates to 10 seconds, then optionally removes baseline wander and standardizes.
+
+        Args:
+            signal_file: Record's signal file path.
+            sampling_rate: Sampling rate of the recording.
+
+        Returns:
+            The processed signal as a float32 array of shape.
+        """
 
         from pyhealth.datasets.ptbxl import load_ptbxl_record
 
