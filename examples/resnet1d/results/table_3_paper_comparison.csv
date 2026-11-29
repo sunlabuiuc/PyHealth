@@ -1,0 +1,5 @@
+Protocol,Original AUROC,Our AUROC
+Real,0.7165 ± 0.0351,0.8326 ± 0.2125
+Syn,0.5000 ± 0.0000,0.5408 ± 0.0481
+Syn → Real,0.7857 ± 0.0074,0.9380 ± 0.0070
+Mixed,Not reported,0.8907 ± 0.0159

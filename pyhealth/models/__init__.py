@@ -232,3 +232,4 @@ from .watchsleepnet import (
     CausalTemporalBlock as CausalTemporalBlock,
 )
 from .cnn2d_lstm import CNN2DLSTM as CNN2DLSTM
+from .resnet1d import ResNet1D as ResNet1D

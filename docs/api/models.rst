@@ -412,3 +412,4 @@ API Reference
     models/pyhealth.models.HiCu
     models/pyhealth.models.WatchSleepNet
 
+    models/pyhealth.models.ResNet1D
