@@ -404,6 +404,7 @@ API Reference
     models/pyhealth.models.td_cnn_lstm
     models/pyhealth.models.TRACE
     models/pyhealth.models.MIRA
+    models/pyhealth.models.taskaug
     models/pyhealth.models.GLIP
     models/pyhealth.models.UDC
     models/pyhealth.models.DescEmb

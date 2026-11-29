@@ -387,6 +387,7 @@ from .yaib_eicu import (
     YAIBMortalityEICU as YAIBMortalityEICU,
     YAIBSepsisEICU as YAIBSepsisEICU,
 )
+from .ptbxl_71_scp import PTBXLAllDiagnosticClassification as PTBXLAllDiagnosticClassification
 
 from .tpc_eicu import TPCLengthOfStayEICU as TPCLengthOfStayEICU
 from .tpc_day_one import TPCDayOne as TPCDayOne
