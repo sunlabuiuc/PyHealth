@@ -410,6 +410,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `Kaggle <https://www.kaggle.com/datasets/tawsifurrahman/covid19-radiography-database>`__
      - No
      - —
+   * - :doc:`PMData <datasets/pyhealth.datasets.PMDataDataset>`
+     - Open (CC BY-NC 4.0)
+     - `Simula <https://datasets.simula.no/pmdata/>`__
+     - No
+     - —
    * - :doc:`ISIC 2019 <datasets/pyhealth.datasets.ISIC2019Dataset>`
      - Open (CC BY-NC 4.0)
      - `ISIC <https://challenge.isic-archive.com/data/#2019>`__
@@ -434,6 +439,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - Open
      - `PhysioNet <https://physionet.org/content/challenge-2012/1.0.0/>`__
      - Yes
+     - —
+   * - :doc:`MIT-BIH Arrhythmia <datasets/pyhealth.datasets.MITBIHDataset>`
+     - Open
+     - `PhysioNet <https://physionet.org/content/mitdb/1.0.0/>`__
+     - No
      - —
    * - :doc:`PTB-XL <datasets/pyhealth.datasets.PTBXLDataset>`
      - Open
@@ -533,6 +543,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
    * - :doc:`PH2 <datasets/pyhealth.datasets.PH2Dataset>`
      - Restricted / request (form)
      - `PH2 <https://www.fc.up.pt/addi/ph2%20database.html>`__
+     - No
+     - —
+   * - :doc:`Polyp detection (PraNet benchmark) <datasets/pyhealth.datasets.PolypDataset>`
+     - Open (research use)
+     - `PraNet <https://github.com/DengPingFan/PraNet>`__
      - No
      - —
    * - :doc:`SUPPORT2 <datasets/pyhealth.datasets.Support2Dataset>`
@@ -663,9 +678,11 @@ Available Datasets
     datasets/pyhealth.datasets.OMOPDataset
     datasets/pyhealth.datasets.SyntheaCSVDataset
     datasets/pyhealth.datasets.DREAMTDataset
+    datasets/pyhealth.datasets.PMDataDataset
     datasets/pyhealth.datasets.SHHSDataset
     datasets/pyhealth.datasets.SleepEDFDataset
     datasets/pyhealth.datasets.NSRRSleepDataset
+    datasets/pyhealth.datasets.WESADDataset
     datasets/pyhealth.datasets.EHRShotDataset
     datasets/pyhealth.datasets.Support2Dataset
     datasets/pyhealth.datasets.MetabricDataset
@@ -679,10 +696,12 @@ Available Datasets
     datasets/pyhealth.datasets.ChestImaGenomeDataset
     datasets/pyhealth.datasets.HAM10000Dataset
     datasets/pyhealth.datasets.PH2Dataset
+    datasets/pyhealth.datasets.PolypDataset
     datasets/pyhealth.datasets.PhysioNetDeIDDataset
     datasets/pyhealth.datasets.EEGBCIDataset
     datasets/pyhealth.datasets.AHEPADementiaDataset
     datasets/pyhealth.datasets.BCICompetitionIV2aDataset
+    MIT-BIH Arrhythmia Dataset <datasets/pyhealth.datasets.MITBIHDataset>
     PTB-XL Dataset <datasets/pyhealth.datasets.PTBXLDataset>
     PhysioNet 2012 Dataset <datasets/pyhealth.datasets.PhysioNet2012Dataset>
     datasets/pyhealth.datasets.TUABDataset

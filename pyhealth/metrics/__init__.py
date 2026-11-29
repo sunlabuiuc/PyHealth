@@ -1,3 +1,8 @@
+from .anomaly_detection import (
+    anomaly_detection_metrics,
+    point_adjust,
+    reconstruction_anomaly_scores,
+)
 from .binary import binary_metrics_fn, timeseries_binary_metrics_fn
 from .bootstrap import (
     bootstrap_ci,
@@ -17,6 +22,7 @@ from .competing_risks import (
     competing_risk_brier,
     competing_risk_concordance,
 )
+from .detection import box_iou, detection_metrics_fn
 from .drug_recommendation import ddi_rate_score
 from .fairness import fairness_metrics_fn
 from .generative import (
@@ -72,10 +78,12 @@ __all__ = [
     "RemovalBasedMetric",
     "SufficiencyMetric",
     "alert_rate_metrics",
+    "anomaly_detection_metrics",
     "binary_metrics_fn",
     "benjamini_hochberg",
     "bootstrap_ci",
     "bootstrap_metrics_ci",
+    "box_iou",
     "calc_membership_inference",
     "calc_nnaar",
     "calibration_bins",
@@ -89,6 +97,7 @@ __all__ = [
     "cumulative_dynamic_auc",
     "d_calibration",
     "ddi_rate_score",
+    "detection_metrics_fn",
     "dice_score",
     "evaluate_attribution",
     "evaluate_synthetic_ehr",
@@ -104,7 +113,9 @@ __all__ = [
     "paired_bootstrap_diff",
     "per_class_dice_score",
     "per_class_segmentation_metrics",
+    "point_adjust",
     "ranking_metrics_fn",
+    "reconstruction_anomaly_scores",
     "regression_metrics_fn",
     "remap_class_mask",
     "segmentation_metrics_fn",

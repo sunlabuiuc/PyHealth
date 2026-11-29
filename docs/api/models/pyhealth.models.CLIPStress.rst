@@ -84,6 +84,36 @@ ordinal categorical fields retain their codes. Text must be regenerated from
 the normalized sensor windows separately for each fold. A single globally
 cached text archive cannot represent this protocol.
 
+Raw text and zero-shot prediction
+---------------------------------
+
+Instead of cached ``text_embedding`` vectors, ``text_key`` may name a ``raw``
+string field, such as the ``text`` description produced by
+``PMDataStressDetection(include_text=True)``. Pass ``text_encoder`` (a Hugging
+Face model name, or a callable ``(texts, device) -> tensor`` with an
+``embedding_dim`` attribute): ``FrozenTextEncoder`` embeds each distinct text
+once with gradients off, averaging token states over the attention mask, and
+caches the result. The encoder is held outside the module tree, so it is not
+trained and not saved in the state dict; classification stages never call it.
+
+``zero_shot`` classifies samples without labels or a classifier: each sample's
+sensor/table projection is compared with the text projection of one
+description per class (default ``"label: relaxed"`` and ``"label: stressed"``),
+scored as in pretraining and divided by the temperature, then softmaxed.
+Models trained on cached vectors pass ``class_embeddings`` instead::
+
+    task = PMDataStressDetection(include_text=True)
+    train, val, test = dataset.set_task(task)
+    model = CLIPStress(train, signal_key="wearable", tabular_key="survey",
+                       text_key="text", text_encoder="bert-base-uncased",
+                       objective="paper_cosine")
+    # ... pretrain with Trainer, then:
+    model.eval()
+    probs = model.zero_shot(**batch)  # (batch, 2): P(relaxed), P(stressed)
+
+``examples/pmdata_stress_detection_clip_stress.py`` runs the complete PMData
+pipeline with these options.
+
 Runnable comparisons
 --------------------
 
