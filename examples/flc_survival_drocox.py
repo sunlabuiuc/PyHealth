@@ -1,7 +1,7 @@
 # Authors: Brian Paspuel (bpaspuel3) and Oladele Oluwaseun (ooladele8).
 # Hu and Chen, Distributionally Robust Survival Analysis: A Novel Fairness Loss
 # Without Demographics, 2022. https://arxiv.org/abs/2211.10508
-"""Tune and compare Cox, DRO-COX and DRO-COX (SPLIT) on FLC or SUPPORT2.
+"""Tune and compare Cox, DRO-COX and Weibull DRO models on FLC or SUPPORT2.
 
 Experimental setup, following the paper:
 
@@ -14,6 +14,13 @@ Experimental setup, following the paper:
   architecture, then take the one with the lowest validation concordance
   imparity. If none qualifies, take the highest validation c-index. The
   unregularized baselines are chosen by validation c-index.
+
+Extension: ``weibull`` and ``dro_weibull`` fit a Weibull accelerated failure
+time model, whose per-patient loss needs no sample splitting. Their baseline is
+the maximum likelihood Weibull model of the same architecture. The network
+outputs each patient's scale and shape; the ``_aft`` methods share one shape
+(run them with ``--methods``). Group fairness is not reported for Weibull
+models, whose risk score is not a Cox log hazard ratio.
 
 Usage (``--root`` holds ``flc.csv`` or ``support2.csv``, see
 ``prepare_flc_csv`` and ``prepare_support2_csv``)::
@@ -28,11 +35,12 @@ are held out, so use a separate ``--out`` per split and report both.
 
 ``run`` appends one row per trained model and skips rows already present, so it
 can be stopped and resumed, or split across processes with ``--repeats`` and a
-separate ``--out`` for each. A full dataset is 780 models. ``--demo`` trains on
+separate ``--out`` for each. The default methods are 1200 models per dataset. ``--demo`` trains on
 a small synthetic cohort instead, to check the installation.
 
 Ablations: the table printed by ``summarize`` compares loss (average, DRO,
-split DRO) by architecture; ``--alphas`` shows the effect of ``alpha``.
+split DRO) and likelihood (Cox, Weibull) by architecture; ``--alphas`` shows
+the effect of ``alpha``.
 """
 
 import argparse
@@ -50,7 +58,13 @@ from pyhealth.metrics.survival import (
     concordance_index,
     group_fairness,
 )
-from pyhealth.models import DROCox, dro_cox_split_ids, fit_dro_cox
+from pyhealth.models import (
+    DROCox,
+    DROWeibullAFT,
+    dro_cox_split_ids,
+    fit_dro_cox,
+    weibull_time_scale,
+)
 from pyhealth.tasks import (
     SurvivalFairnessFLC,
     SurvivalFairnessSupport2,
@@ -67,10 +81,26 @@ METHODS = {
     "deepsurv": (False, False, 24),
     "deep_dro_cox": (True, False, 24),
     "deep_dro_cox_split": (True, True, 24),
+    "weibull": (False, False, None),
+    "dro_weibull": (True, False, None),
+    "deep_weibull": (False, False, 24),
+    "deep_dro_weibull": (True, False, 24),
+    "weibull_aft": (False, False, None),
+    "dro_weibull_aft": (True, False, None),
+    "deep_weibull_aft": (False, False, 24),
+    "deep_dro_weibull_aft": (True, False, 24),
 }
+DEFAULT_METHODS = tuple(m for m in METHODS if not m.endswith("_aft"))
 ALPHAS = (0.1, 0.15, 0.2, 0.3, 0.4, 0.5)
 LEARNING_RATES = (0.01, 0.001, 0.0001)
 KEY = ("repeat", "method", "alpha", "lr")
+
+
+def family(method: str) -> str:
+    """Likelihood of a method: ``cox``, ``weibull`` or ``weibull_aft``."""
+    if "weibull" not in method:
+        return "cox"
+    return "weibull_aft" if method.endswith("_aft") else "weibull"
 
 
 def released_split_ids(samples: Mapping, repeat: int, seed: int = 7) -> dict:
@@ -118,8 +148,11 @@ def make_batch(samples: Mapping, ids: Sequence[str], stats: Mapping) -> dict:
     }
 
 
-def score(model: DROCox, batch: dict, samples: Mapping, prefix: str) -> dict:
-    """C-index, concordance imparity and group fairness on one batch."""
+def score(model: torch.nn.Module, batch: dict, samples: Mapping, prefix: str) -> dict:
+    """C-index, concordance imparity and group fairness on one batch.
+
+    Group fairness compares hazard ratios, so it is NaN for Weibull models.
+    """
     with torch.no_grad():
         risk = model(features=batch["features"])["logit"].reshape(-1).numpy()
     duration = batch["duration"].reshape(-1).numpy()
@@ -130,8 +163,12 @@ def score(model: DROCox, batch: dict, samples: Mapping, prefix: str) -> dict:
         group = [samples[i][name] for i in batch["patient_id"]]
         short = name.removesuffix("_group")
         out[f"{prefix}_ci_{short}"] = concordance_imparity(duration, event, risk, group)
-        out[f"{prefix}_fg_{short}"] = group_fairness(risk, group)
-        out[f"{prefix}_fg_smoothed_{short}"] = group_fairness(risk, group, 1.0)
+        for key, smoothing in (("fg", 0.0), ("fg_smoothed", 1.0)):
+            out[f"{prefix}_{key}_{short}"] = (
+                group_fairness(risk, group, smoothing)
+                if isinstance(model, DROCox)
+                else float("nan")
+            )
     return out
 
 
@@ -151,6 +188,7 @@ def train_and_score(
     scaler is fitted on D1 only, as in the authors' code.
     """
     _, use_split, hidden = METHODS[method]
+    kind = family(method)
     train_ids = split["train"]
     d1 = None
     fit_ids = train_ids
@@ -161,7 +199,16 @@ def train_and_score(
     stats = fit_survival_preprocessing(samples.values(), fit_ids, train_ids)
     train = make_batch(samples, train_ids, stats)
     torch.manual_seed(seed)
-    model = DROCox(dataset, alpha=alpha, hidden_dim=hidden, d1_ids=d1)
+    if kind == "cox":
+        model = DROCox(dataset, alpha=alpha, hidden_dim=hidden, d1_ids=d1)
+    else:
+        model = DROWeibullAFT(
+            dataset,
+            alpha=alpha,
+            hidden_dim=hidden,
+            shared_shape=kind == "weibull_aft",
+            time_scale=weibull_time_scale(train["duration"], train["event"]),
+        )
     fit_dro_cox(model, train, lr=lr, iterations=iterations)
     row = {}
     for part in ("val", "test"):
@@ -196,19 +243,19 @@ def select(rows: Sequence[dict], group: str, tolerance: float = 0.05) -> list[di
     for repeat in sorted({r["repeat"] for r in rows}):
         here = [r for r in rows if r["repeat"] == repeat]
         best = {}
-        for name in ("cox", "deepsurv"):
+        for name, (dro, _, hidden) in METHODS.items():
             base = [r for r in here if r["method"] == name]
-            if base:
+            if base and not dro:
                 pick = max(base, key=lambda r: r["val_c_index"])
-                best[METHODS[name][2]] = pick
+                best[family(name), hidden] = pick
                 chosen.append({**pick, "fallback": False})
         for name, (dro, _, hidden) in METHODS.items():
             options = [r for r in here if r["method"] == name]
             if not dro or not options:
                 continue
-            if hidden not in best:
+            if (family(name), hidden) not in best:
                 raise ValueError(f"{name} needs its unregularized baseline")
-            floor = (1 - tolerance) * best[hidden]["val_c_index"]
+            floor = (1 - tolerance) * best[family(name), hidden]["val_c_index"]
             allowed = [
                 r
                 for r in options
@@ -352,7 +399,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     runner.add_argument("--out", required=True, help="results CSV (appended)")
     runner.add_argument("--demo", action="store_true", help="synthetic data")
     runner.add_argument(
-        "--methods", nargs="+", choices=list(METHODS), default=list(METHODS)
+        "--methods", nargs="+", choices=list(METHODS), default=list(DEFAULT_METHODS)
     )
     runner.add_argument("--alphas", nargs="+", type=float, default=list(ALPHAS))
     runner.add_argument("--lrs", nargs="+", type=float, default=list(LEARNING_RATES))

@@ -1,4 +1,4 @@
-"""Synthetic tests for the DRO-COX tuning example."""
+"""Synthetic tests for the DRO survival tuning example."""
 
 import contextlib
 import io
@@ -58,6 +58,19 @@ class TestSelection(unittest.TestCase):
         self.assertEqual(chosen["dro_cox"]["alpha"], 0.2)
         self.assertFalse(chosen["deep_dro_cox"]["fallback"])
 
+    def test_weibull_uses_its_own_baseline(self):
+        rows = [
+            result("cox", np.nan, 0.80, 0.1),
+            result("weibull", np.nan, 0.60, 0.1),
+            result("dro_weibull", 0.1, 0.58, 0.01),
+            result("dro_weibull", 0.2, 0.59, 0.02),
+        ]
+        chosen = {r["method"]: r for r in select(rows, "age")}
+        self.assertEqual(chosen["dro_weibull"]["alpha"], 0.1)
+        self.assertFalse(chosen["dro_weibull"]["fallback"])
+        with self.assertRaisesRegex(ValueError, "baseline"):
+            select([rows[0], result("dro_weibull_aft", 0.1, 0.7, 0.1)], "age")
+
     def test_missing_baseline_is_an_error(self):
         with self.assertRaisesRegex(ValueError, "baseline"):
             select([result("dro_cox", 0.1, 0.7, 0.1)], "age")
@@ -109,8 +122,8 @@ class TestExample(unittest.TestCase):
                 main(args)
                 main(args)
                 main(["summarize", out])
-            self.assertEqual(len(read_rows([out])), 6)
-            self.assertIn("deep_dro_cox_split", log.getvalue())
+            self.assertEqual(len(read_rows([out])), 10)
+            self.assertIn("deep_dro_weibull", log.getvalue())
             self.assertIn("Sensitive attribute: age", log.getvalue())
 
 

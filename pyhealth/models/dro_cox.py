@@ -155,6 +155,18 @@ def chi_square_dro_loss(losses: Tensor, alpha: float) -> Tensor:
     return c * torch.linalg.vector_norm(excess) / math.sqrt(losses.numel()) + eta
 
 
+def _dro_loss(losses: Tensor, alpha: float, training: bool) -> Tensor:
+    """DRO loss that warns when a training batch is too small for ``alpha``."""
+    c_squared = 2 * (1 / alpha - 1) ** 2 + 1
+    if training and losses.numel() <= c_squared:
+        warnings.warn(
+            f"{losses.numel()} samples at alpha={alpha} reduce the DRO "
+            "loss to the single largest loss; use a larger batch",
+            stacklevel=3,
+        )
+    return chi_square_dro_loss(losses, alpha)
+
+
 def dro_cox_split_ids(
     train_ids: Sequence[str], events: Sequence[float], seed: int = 7
 ) -> tuple[list[str], list[str]]:
@@ -370,25 +382,21 @@ class DROCox(BaseModel):
         return self._dro(losses)
 
     def _dro(self, losses: Tensor) -> Tensor:
-        c_squared = 2 * (1 / self.alpha - 1) ** 2 + 1
-        if self.training and losses.numel() <= c_squared:
-            warnings.warn(
-                f"{losses.numel()} samples at alpha={self.alpha} reduce the DRO "
-                "loss to the single largest loss; use a larger batch",
-                stacklevel=2,
-            )
-        return chi_square_dro_loss(losses, self.alpha)
+        return _dro_loss(losses, self.alpha, self.training)
 
 
 def fit_dro_cox(
-    model: DROCox,
+    model: BaseModel,
     train_batch: Mapping,
     lr: float = 0.01,
     iterations: int = 500,
     val_batch: Mapping | None = None,
     eval_every: int = 10,
 ) -> list[dict]:
-    """Train a :class:`DROCox` model with full-batch Adam.
+    """Train a DRO survival model with full-batch Adam.
+
+    Works with :class:`DROCox` and
+    :class:`~pyhealth.models.DROWeibullAFT`.
 
     Every iteration is one Adam step on the loss of the whole training batch,
     as in the paper. There is no early stopping and no weight decay, and the
@@ -476,7 +484,7 @@ def fit_dro_cox(
     return history
 
 
-def _batch_c_index(model: DROCox, batch: Mapping) -> float:
+def _batch_c_index(model: BaseModel, batch: Mapping) -> float:
     """C-index of the model's risks on a labeled batch."""
     model.eval()
     with torch.no_grad():
