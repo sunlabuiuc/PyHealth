@@ -94,6 +94,10 @@ def integrated_brier_training_km(
 ) -> dict[str, Any]:
     """Evaluate GRAFT-style IPCW IBS with a training censoring distribution.
 
+    See pyhealth.metrics.survival_curve.integrated_brier_score_td for the
+    shared metric. This helper retains the released training-KM reference,
+    censoring floor and retained-grid integration protocol.
+
     Args:
         train_duration: Training follow-up times [Ntrain].
         train_event: Training observed-event indicators [Ntrain].

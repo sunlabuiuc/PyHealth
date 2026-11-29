@@ -12,12 +12,37 @@ Contributors — UIUC CS598 Deep Learning for Healthcare:
 The experiments use the GBSG loader and survival task contributed by Aritra
 Saha and Ugochukwu Njoku in [PyHealth PR #1443](https://github.com/sunlabuiuc/PyHealth/pull/1443).
 The [API documentation](../../docs/api/models/pyhealth.models.graft.rst)
-describes the model interface and manual installation of the optional
-fitting packages.
+describes the model interface; installation is explained below.
 The [ablation study](ABLATION.md) compares gate penalties and a linear-only model.
 Full-precision results for all 45 fits are available in [results.json](results.json).
 [Summary calculation instructions](ABLATION.md#recomputing-the-summary-statistics)
 rebuild the means, sample standard deviations and paired comparisons from those rows.
+
+## Installation
+
+Install `lifelines>=0.30,<0.31` and `torchsort==0.1.10` separately when fitting
+GRAFT. Importing the model or using feature-only scores does not require either
+package. The training loss needs torchsort; KM preparation and Cox calibration
+need lifelines. Missing packages raise an `ImportError` when first needed.
+
+Torchsort has a compiled extension tied to the installed PyTorch version.
+For Linux/WSL CPU development, use an isolated Python 3.12 environment and
+install PyTorch and build tools first. With uv available, from the repository root:
+
+```sh
+uv venv --python 3.12 .venv
+source .venv/bin/activate
+uv pip install --torch-backend cpu torch torchvision
+uv pip install hatchling editables setuptools wheel ninja
+uv pip install -e . "lifelines>=0.30,<0.31"
+MAX_JOBS=1 uv pip install --no-build-isolation --torch-backend cpu torchsort==0.1.10
+```
+
+A system C++ compiler is needed when no compatible wheel exists. Do not use a
+wheel built for a different PyTorch version; see [torchsort's build guidance](https://github.com/teddykoker/torchsort).
+The verified combination is Python 3.12.16, PyTorch 2.15.0+cpu, torchsort 0.1.10
+and lifelines 0.30.3 on Ubuntu 22.04/WSL. GPU and native Windows builds have not
+been verified; this tested combination is narrower than PyHealth's Python support.
 
 ## Experimental setup
 
@@ -113,7 +138,13 @@ than confirmed patient identities.
 ## Reproducing the experiment
 
 Run from the repository root with lifelines and torchsort installed separately.
-Supply a local GBSG CSV directory prepared with `pyhealth.datasets.prepare_gbsg_csv`.
+Convert an existing local DeepSurv HDF5 into `gbsg.csv` and
+`gbsg-source.json` using `pyhealth.datasets.prepare_gbsg_csv(source, output_dir)`.
+The conversion requires the optional h5py package. Pass its output directory
+as `--gbsg-root`; the example does not create or download the source HDF5.
+The default `grouped` protocol keeps identical full source-value records
+together in approximately 80/10/10 partitions; `graft-cv` uses the three-fold
+row protocol described above. Both fit normalization on training records only.
 
 ```sh
 # Download-free example.
@@ -133,3 +164,8 @@ done
 Each run writes configuration, split IDs and fitted preprocessing to `run.json`,
 metrics to `results.json`, and a calibrated model to `graft.pt`. Keep run outputs
 outside the contribution: model checkpoints include training reference data.
+
+The epoch counts and selected epochs in the recorded tables were extracted
+from each fit's captured Trainer log, not from the example's JSON files.
+See [collecting new experiment rows](ABLATION.md#collecting-new-experiment-rows)
+for the exact field sources and a runnable log-extraction command.

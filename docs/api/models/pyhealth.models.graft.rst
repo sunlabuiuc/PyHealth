@@ -16,49 +16,14 @@ Larger raw ``score`` means longer survival. ``risk_score`` is its negative,
 so larger means an earlier event. Neither raw output is an absolute event
 time or a calibrated event probability.
 
-Contributors and reused components
-----------------------------------------
+Setup and examples
+------------------
 
-UIUC CS598 Deep Learning for Healthcare:
-
-* Shiyuan Wang (NetID: shiyuan8; GitHub: `Saran-Wang <https://github.com/Saran-Wang>`_).
-* Kyle Cruz (NetID: kcruz27; GitHub: `kcruz27 <https://github.com/kcruz27>`_).
-* Dangelo Feliciano (NetID: dfeli3; GitHub: `dangelofeli <https://github.com/dangelofeli>`_).
-
-The example reuses the existing GBSG dataset/task from `PyHealth PR #1443
-<https://github.com/sunlabuiuc/PyHealth/pull/1443>`_, contributed by Aritra
-Saha and Ugochukwu Njoku.
-The adapted original GRAFT code retains its MIT copyright/permission notice.
-
-Optional installation
----------------------
-
-Install ``lifelines>=0.30,<0.31`` and ``torchsort==0.1.10`` separately
-when fitting GRAFT. Importing GRAFT or using feature-only scores does not
-require either optional dependency. Training loss needs torchsort; KM
-preparation and Cox calibration need lifelines.
-
-Torchsort has a compiled extension tied to the installed PyTorch version.
-For Linux/WSL CPU development, use an isolated Python 3.12 environment and
-install PyTorch/build tools before building torchsort. With ``uv`` available,
-from the cloned repository root:
-
-.. code-block:: bash
-
-   uv venv --python 3.12 .venv
-   source .venv/bin/activate
-   uv pip install --torch-backend cpu torch torchvision
-   uv pip install hatchling editables setuptools wheel ninja
-   uv pip install -e . "lifelines>=0.30,<0.31"
-   MAX_JOBS=1 uv pip install --no-build-isolation --torch-backend cpu torchsort==0.1.10
-
-A system C++ compiler (for example g++) is required when no compatible wheel
-exists. Do not install a wheel built for a different PyTorch version. See
-`torchsort's build guidance <https://github.com/teddykoker/torchsort>`_. The
-verified development combination is Python 3.12.16, PyTorch 2.15.0+cpu,
-torchsort 0.1.10 and lifelines 0.30.3 on Ubuntu 22.04/WSL. GPU and native
-Windows compilation have not been verified. The project's general Python
-requirement is broader than this tested GRAFT combination.
+Fitting requires separately installed lifelines and torchsort; score-only
+inference does not. See the `GBSG example README <https://github.com/Saran-Wang/PyHealth/blob/feature/graft-survival/examples/graft_results/README.md>`_
+for installation, contributors, dataset/task attribution and measured results.
+The `ablation instructions <https://github.com/Saran-Wang/PyHealth/blob/feature/graft-survival/examples/graft_results/ABLATION.md>`_
+describe the configurations, saved artifacts and summary calculations.
 
 Input/output contract
 ---------------------
@@ -164,53 +129,6 @@ and hyperparameters before loading. Variable-size fitted buffers are restored
 by the model's loading hook; ``torch.load(..., weights_only=True)`` is tested.
 Training reference records are part of the checkpoint: keep checkpoints
 local and exclude them from published source files.
-
-Example, results and ablation
-----------------------------------------
-
-From the repository root, use a fresh output directory:
-
-.. code-block:: bash
-
-   # Offline example: no data download.
-   python examples/gbsg_survival_graft.py --epochs 3 --output-dir /tmp/graft-demo
-
-   # Offline paired ablation: five arms for one seed/split.
-   python examples/gbsg_survival_graft.py --ablation --epochs 3 \
-       --output-dir /tmp/graft-ablation-demo
-
-   # Real data: existing GBSGDataset and SurvivalTimeToEventGBSG task.
-   python examples/gbsg_survival_graft.py --gbsg-root /data/gbsg_csv \
-       --protocol graft-cv --seed 42 --fold 1 --epochs 1000 --patience 8 \
-       --output-dir /tmp/graft-real
-
-Convert an existing local DeepSurv HDF5 file into ``gbsg.csv`` and
-``gbsg-source.json`` using :func:`~pyhealth.datasets.prepare_gbsg_csv`.
-Pass the output directory as ``--gbsg-root``. The conversion requires
-the optional ``h5py`` package; it does not create or download the source HDF5.
-The example does not download or redistribute source patient data.
-
-Default grouped partitions keep identical full source-value records together
-in approximately 80/10/10 parts. ``graft-cv`` matches the original outer
-three-fold row partitions, then reserves 15% of each outer training pool for
-validation. All normalization is fitted on the actual inner training subset.
-
-Run metadata, metrics and a calibrated checkpoint are saved per setting.
-The primary C-index uses lifelines with the longer-survival score direction;
-a separately named PyHealth C-index uses strict-duration pairs. IBS fits the
-censoring KM on training records, uses 50 evaluation-range times and the
-released 0.01 censoring floor. This differs from Antolini concordance and the
-evaluation-KM IBS protocol used in the SurvivalMDN example.
-
-The recorded nine-fit baseline averages C-index 0.6676 and IBS 0.1795.
-The 45-fit study varies gate penalties 0, 0.001, 0.01 and 0.1 and compares
-linear-only versus full GRAFT. Strong penalty 0.1 zeroes six gates but lowers
-mean C-index to 0.6486; linear-only gives 0.6596. Full setup, paired differences
-and limitations are in ``examples/graft_results/README.md`` and
-``examples/graft_results/ABLATION.md``. Overlapping CV patients do not provide
-independent replications, and test scores must not select hyperparameters.
-Linear-only uses the same numeric seeds but different initialization RNG
-consumption. These are documented comparisons, not exact paper reproduction.
 
 Tests
 -----

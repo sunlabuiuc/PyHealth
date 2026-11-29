@@ -168,10 +168,85 @@ six for the tables above. The JSON preserves full precision. This command
 prints the recalculated `aggregate` fields and additional table statistics;
 it does not overwrite the recorded report or rerun experiments.
 
-For new experiments, collect each arm's `results.json` and `run.json` into the
-same row schema: arm, seed, fold, `c_index` (the run's `harrell_c_index`), IBS,
-`active_features`, `gate_values`, `epochs_completed` and `selected_epoch`.
-Keep one row per physical fit, including the nine baseline fits only once.
-Retain the new source/protocol/version metadata rather than relabeling new
-runs as the recorded study. Repeated folds share patients, so these summaries
-remain descriptive, not independent-replicate significance tests.
+## Collecting new experiment rows
+
+The recorded study used an external runner to capture each physical fit's
+stdout/stderr and extract its epoch information from Trainer messages. The
+shipped example does **not** save `epochs_completed` or `selected_epoch` in
+`results.json` or `run.json`, and `Trainer.train` does not return those values.
+
+| Row field | Source |
+| --- | --- |
+| `arm` | Derived from `run.json` config: `linear_only` and `reg_weight` |
+| `seed`, `fold` | `run.json` config |
+| `c_index` | `results.json` field `harrell_c_index` |
+| `ibs`, `active_features`, `gate_values` | Same-named `results.json` fields |
+| `hard_zero_gates` | Count of saved gate values equal to zero |
+| `epochs_completed` | Largest `--- Train epoch-N` log index, plus one |
+| `selected_epoch` | Last `New best loss score ... at epoch-N` index, plus one |
+
+Trainer logs use zero-based epoch indices; the recorded tables use one-based
+epoch numbers. Do not infer completed epochs from the configured cap or infer
+the selected epoch from the final loss. Missing logs mean these two fields
+cannot be reconstructed from the saved JSON files alone.
+
+For this collection workflow, run one configuration per command and retain a
+separate complete log for each fit. For example, from the repository root:
+
+```sh
+mkdir -p runs
+python examples/gbsg_survival_graft.py \
+  --gbsg-root /path/to/gbsg_csv --protocol graft-cv --seed 42 --fold 1 \
+  --reg-weight 0.01 --epochs 1000 --patience 8 \
+  --output-dir runs/full_penalty_0.01-seed42-fold1 \
+  > runs/full_penalty_0.01-seed42-fold1.log 2>&1
+```
+
+Use a fresh output directory and log filename for every fit. Repeat for seeds
+42/43/44, folds 1/2/3 and penalties 0/0.001/0.01/0.1; the fifth configuration
+uses `--reg-weight 0.01 --linear-only`. The earlier `--ablation` command is
+still a convenient way to run all five arms, but its combined log must not be
+treated as a single fit by the collector below.
+
+Adjust `run_dir` to the completed fit, then run:
+
+```sh
+python - <<'PY'
+import json
+from pathlib import Path
+import re
+
+run_dir = Path("runs/full_penalty_0.01-seed42-fold1")
+metrics = json.loads((run_dir / "results.json").read_text())
+config = json.loads((run_dir / "run.json").read_text())["config"]
+text = Path(str(run_dir) + ".log").read_text()
+epochs = [int(n) for n in re.findall(r"--- Train epoch-(\d+)", text)]
+best = [int(n) for n in re.findall(r"New best loss score .*? at epoch-(\d+)", text)]
+if not epochs or not best:
+    raise ValueError("Missing epoch records: retain a complete per-fit Trainer log")
+if config["protocol"] != "graft-cv":
+    raise ValueError("This row collector expects the documented graft-cv protocol")
+prefix = "linear" if config["linear_only"] else "full"
+row = {
+    "arm": f"{prefix}_penalty_{config['reg_weight']:g}",
+    "seed": config["seed"], "fold": config["fold"],
+    "c_index": metrics["harrell_c_index"], "ibs": metrics["ibs"],
+    "active_features": metrics["active_features"],
+    "gate_values": metrics["gate_values"],
+    "hard_zero_gates": sum(g == 0 for g in metrics["gate_values"]),
+    "epochs_completed": max(epochs) + 1,
+    "selected_epoch": best[-1] + 1,
+}
+print(json.dumps(row, indent=2))
+PY
+```
+
+This is the extraction used by the original experiment runners, expressed
+without their machine-specific paths. It depends on the shown Trainer log
+format and fails explicitly when the required messages are absent. Collect
+one row per physical fit, with the nine baseline fits included only once,
+into a `runs` array for the summary command above. Retain each new study's
+source/protocol/version metadata rather than relabeling it as the recorded
+study. The shipped example does not itself assemble the 45-row report.
+Repeated folds share patients, so summaries remain descriptive, not
+independent-replicate significance tests.
