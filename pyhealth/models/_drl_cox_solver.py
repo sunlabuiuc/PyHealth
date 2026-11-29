@@ -236,6 +236,64 @@ def drl_cox_objective(
     return _objective_from_indices(x[indices.order], indices, b, alpha, epsilon, q)
 
 
+def _require_cvxpy(solver: str) -> Any:
+    """Import the optional optimization backend and check the requested solver."""
+    try:
+        import cvxpy as cp
+    except ImportError as exc:
+        raise ImportError(
+            "DRL-Cox fitting requires cvxpy; install it with "
+            "'pip install cvxpy clarabel'."
+        ) from exc
+    installed = cp.installed_solvers()
+    if solver.upper() not in installed:
+        package = {"CLARABEL": "clarabel", "SCS": "scs"}.get(solver.upper())
+        hint = (
+            f"Install it with 'pip install {package}'."
+            if package is not None
+            else "Install a compatible solver or use CLARABEL ('pip install clarabel')."
+        )
+        raise ImportError(
+            f"CVXPY solver {solver.upper()!r} is not installed. {hint} "
+            f"Available solvers: {installed}"
+        )
+    return cp
+
+
+def _build_conic_problem(
+    cp: Any, x_sorted: np.ndarray, indices: RiskConstraints, q: float
+) -> tuple[Any, Any, Any, Any]:
+    """Build the shared epigraph and return its problem and fit variables.
+
+    Keeping the backend-specific construction separate allows the retry and
+    objective-verification logic to be tested without importing CVXPY.
+    """
+    n, d = x_sorted.shape
+    beta = cp.Variable(d, name="beta")
+    alpha = cp.Variable(nonneg=True, name="alpha")
+    risk_log = cp.Variable(n, name="log_cumulative_risk")
+    slack = cp.Variable(len(indices.event_indices), nonneg=True, name="event_slack")
+    radius = cp.Parameter(nonneg=True, name="epsilon")
+    scores = x_sorted @ beta
+
+    constraints = [risk_log[0] == scores[0]]
+    if n > 1:
+        previous_and_current = cp.vstack([risk_log[:-1], scores[1:]])
+        constraints.append(cp.log_sum_exp(previous_and_current, axis=0) <= risk_log[1:])
+
+    event_scores = scores[indices.patient]
+    two_terms = cp.vstack([event_scores, risk_log[indices.end]])
+    robust_loss = (
+        cp.log_sum_exp(two_terms, axis=0)
+        - event_scores
+        - cp.multiply(indices.time_gap, alpha)
+    )
+    constraints.append(robust_loss <= slack[indices.owner])
+    objective = radius * cp.norm(cp.hstack([beta, alpha]), p=q) + cp.sum(slack) / n
+    problem = cp.Problem(cp.Minimize(objective), constraints)
+    return problem, beta, alpha, radius
+
+
 def solve_drl_cox_path(
     features: Any,
     duration: Any,
@@ -284,7 +342,7 @@ def solve_drl_cox_path(
         Successful fits, failed radii with their reasons, and elapsed seconds.
 
     Raises:
-        ImportError: If CVXPY is unavailable.
+        ImportError: If CVXPY or the requested solver is unavailable.
         ValueError: For invalid training arrays or configuration.
     """
     x, t, e = validate_survival_arrays(features, duration, event)
@@ -297,17 +355,8 @@ def solve_drl_cox_path(
         raise ValueError("supply at least one finite, nonnegative epsilon")
     if not np.isfinite(objective_tolerance) or objective_tolerance <= 0:
         raise ValueError("objective_tolerance must be finite and positive")
-    try:
-        import cvxpy as cp
-    except ImportError as exc:
-        raise ImportError(
-            "DRL-Cox fitting requires cvxpy and an exponential-cone solver; "
-            "install the 'drlcox' extra or pip install cvxpy clarabel."
-        ) from exc
-
     solver = solver.upper()
-    if solver not in cp.installed_solvers():
-        raise ValueError(f"CVXPY solver {solver!r} is not installed")
+    cp = _require_cvxpy(solver)
     options = dict(solver_options or {})
     if "solver" in options or "warm_start" in options:
         raise ValueError("set solver separately; warm_start is managed internally")
@@ -322,29 +371,7 @@ def solve_drl_cox_path(
     started = perf_counter()
     indices = build_risk_constraints(t, e, gamma, tie_mode)
     x_sorted = x[indices.order]
-    n, d = x_sorted.shape
-    beta = cp.Variable(d, name="beta")
-    alpha = cp.Variable(nonneg=True, name="alpha")
-    risk_log = cp.Variable(n, name="log_cumulative_risk")
-    slack = cp.Variable(len(indices.event_indices), nonneg=True, name="event_slack")
-    radius = cp.Parameter(nonneg=True, name="epsilon")
-    scores = x_sorted @ beta
-
-    constraints = [risk_log[0] == scores[0]]
-    if n > 1:
-        previous_and_current = cp.vstack([risk_log[:-1], scores[1:]])
-        constraints.append(cp.log_sum_exp(previous_and_current, axis=0) <= risk_log[1:])
-
-    event_scores = scores[indices.patient]
-    two_terms = cp.vstack([event_scores, risk_log[indices.end]])
-    robust_loss = (
-        cp.log_sum_exp(two_terms, axis=0)
-        - event_scores
-        - cp.multiply(indices.time_gap, alpha)
-    )
-    constraints.append(robust_loss <= slack[indices.owner])
-    objective = radius * cp.norm(cp.hstack([beta, alpha]), p=q) + cp.sum(slack) / n
-    problem = cp.Problem(cp.Minimize(objective), constraints)
+    problem, beta, alpha, radius = _build_conic_problem(cp, x_sorted, indices, q)
     if not problem.is_dcp():
         raise RuntimeError("internal error: DRL-Cox formulation is not convex")
 

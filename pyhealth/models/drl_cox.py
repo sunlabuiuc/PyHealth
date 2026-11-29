@@ -105,6 +105,10 @@ class DRLCox(BaseModel):
     hazard, not a probability or an estimated survival time. Compute survival
     metrics using both observed times and event indicators.
 
+    Fitting requires the optional CVXPY and solver packages
+    (`pip install cvxpy clarabel` for the default solver). Importing the model,
+    loading fitted coefficients, and predicting risks do not require them.
+
     Args:
         dataset: Processed PyHealth SampleDataset. May be None when input_dim
             is given explicitly, e.g. for a small synthetic unit test.
@@ -214,6 +218,7 @@ class DRLCox(BaseModel):
             order. Call select_epsilon after evaluating validation data.
 
         Raises:
+            ImportError: If CVXPY or the requested solver is unavailable.
             RuntimeError: If the solver cannot fit any requested radius.
         """
         self.fitted_.fill_(False)

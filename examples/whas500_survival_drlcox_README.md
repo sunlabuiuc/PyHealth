@@ -12,33 +12,22 @@ and other baselines outside the proposal are not included.
 
 ## Installation and reproducible commands
 
-Use the PyHealth 2.x development checkout with Python 3.12. Install the optional
-solver/experiment dependencies from the repository root:
+From the repository root, install PyHealth and the optional example packages separately:
 
 ```bash
-python -m pip install -e ".[drlcox]" pytest
+python -m pip install -e .
+python -m pip install cvxpy clarabel lifelines scikit-survival matplotlib
 ```
 
-If the optional extra has not yet been added to `pyproject.toml`, install the
-same packages directly (`cvxpy`, `clarabel`, `lifelines`, `scikit-survival`,
-`matplotlib`) alongside the editable PyHealth installation.
-
-Run the focused tests:
-
-```bash
-python -m pytest tests/core/test_whas500_survival.py tests/core/test_drl_cox_solver.py tests/core/test_drl_cox.py tests/core/test_whas500_drlcox_experiment.py -q
-```
-
-The same test classes are compatible with PyHealth's `unittest` discovery:
+The model imports and predicts from fitted coefficients without CVXPY or a
+solver. Solver and example dependencies are loaded only when needed. Run the
+core tests with the repository's unittest discovery commands (the genuine
+conic integration tests skip if the solver is unavailable):
 
 ```bash
 python -m unittest discover -t tests -s tests/core -p 'test_drl_cox*.py' -v
-python -m unittest discover -t tests -s tests/core -p 'test_whas500*.py' -v
+python -m unittest discover -t tests -s tests/core -p 'test_whas500_survival.py' -v
 ```
-
-The optional conic-solver and scikit-survival metric tests skip when their
-respective dependencies are unavailable; installing the `drlcox` extra
-exercises all 23 focused cases.
 
 Run the **synthetic full-pipeline demo first**. This requires no real patient
 file and generates results from the actual dataset/task/model APIs, not a
@@ -210,15 +199,14 @@ values indicate that the relative advantage grows under shift. The degradation
 files also let you compare how much each penalized Cox baseline loses relative
 to its own clean score, instead of looking only at absolute scores.
 
-For the reproducibility submission, include **actual** measured results from the
-completed run, along with the corresponding configuration, and discuss whether
-DRL-Cox retains a relative advantage at large covariate shifts and whether
-larger gamma improves robustness enough to justify its additional cost. Results
-may fail to support either hypothesis; that is a valid reproduction outcome.
-Do not add raw WHAS500 CSVs, local caches, virtual environments, or sample
-patient records to the pull request. Synthetic results are software evidence,
-not evidence of the paper's clinical performance.
+Keep the generated results and configurations locally for reproducibility.
+Only the concise measured summary belongs in the pull request. Do not commit
+raw WHAS500 CSVs, local caches, generated figures, virtual environments, or
+per-run evidence files. Synthetic results are software evidence, not evidence
+of the paper's clinical performance.
 
 ## Measured results
 
-See the [WHAS500 reproduction and gamma ablation results](whas500_survival_drlcox_RESULTS.md) for the measured figures, paired comparisons, solver audit, and experimental limitations.
+See the [WHAS500 reproduction and gamma ablation results](whas500_survival_drlcox_RESULTS.md)
+for the measured summary tables and limitations. The example generates the
+detailed CSVs, configurations, and plots locally.

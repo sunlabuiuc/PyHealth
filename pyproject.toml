@@ -85,14 +85,6 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-drlcox = [
-    "cvxpy>=1.6,<2",
-    "clarabel>=0.9,<1",
-    "lifelines>=0.29,<1",
-    "scikit-survival>=0.23,<1",
-    "matplotlib>=3.8,<4",
-]
-
 imaging = [
   "pydicom>=3.0",
   "nibabel>=5.0",

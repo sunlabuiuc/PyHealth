@@ -1,5 +1,0 @@
-run,trials,patients,expected_evaluations,completed_evaluations,drl_candidate_fits,drl_optimal,drl_optimal_inaccurate,drl_selected_evaluations,selected_evaluations_optimal_inaccurate,fits_with_retry_notes,fits_with_solver_error_noted,logged_failures
-whas500_smoke,1,120,24,24,4,4,0,12,0,0,0,0
-whas500_quick_retry,5,500,160,160,80,72,8,80,5,22,1,0
-whas500_reproduction,50,500,2250,2250,650,571,79,450,40,110,1,0
-whas500_ablation,50,500,1600,1600,1000,897,103,800,44,221,5,0

@@ -7,12 +7,22 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from importlib import import_module
 from time import perf_counter
+from types import ModuleType
 from typing import Sequence
 import warnings
 
 import numpy as np
 import pandas as pd
+
+
+def import_optional(module: str, package: str) -> ModuleType:
+    """Load an example dependency only when used, with an installation hint."""
+    try:
+        return import_module(module)
+    except ImportError as exc:
+        raise ImportError(f"Install {package} with 'pip install {package}'.") from exc
 
 
 @dataclass(frozen=True)
@@ -142,7 +152,9 @@ class AUCDesign:
 
     def score(self, risk: np.ndarray) -> float:
         """Return scikit-survival's integrated cumulative/dynamic AUC."""
-        from sksurv.metrics import cumulative_dynamic_auc
+        cumulative_dynamic_auc = import_optional(
+            "sksurv.metrics", "scikit-survival"
+        ).cumulative_dynamic_auc
 
         scores = np.asarray(risk, dtype=np.float64).reshape(-1)
         if len(scores) != len(self.outcome) or not np.isfinite(scores).all():
@@ -179,7 +191,7 @@ def prepare_auc_design(
     Returns:
         AUCDesign ready to evaluate different risk scores.
     """
-    from sksurv.util import Surv
+    Surv = import_optional("sksurv.util", "scikit-survival").Surv
 
     train_t = np.asarray(t_train, dtype=float).reshape(-1)
     train_e_values = np.asarray(e_train, dtype=float).reshape(-1)
@@ -264,7 +276,7 @@ def fit_cox_baselines(
     coefficients. An unsuccessful unpenalized fit is never substituted with
     a regularized result.
     """
-    from lifelines import CoxPHFitter
+    CoxPHFitter = import_optional("lifelines", "lifelines").CoxPHFitter
 
     names = np.asarray(feature_names, dtype=str)
     keep = np.ptp(x, axis=0) > 0

@@ -4,8 +4,11 @@
 
 """Reproduce WHAS500 covariate shift and ablate the DRL-Cox constraint window.
 
-Run from a PyHealth checkout after installing the optional drlcox extra:
+Run from an installed PyHealth checkout with the optional example dependencies
+(CVXPY and CLARABEL for fitting, lifelines for the Cox baselines,
+scikit-survival for WHAS500 and iAUC, and matplotlib for plots):
 
+    python -m pip install cvxpy clarabel lifelines scikit-survival matplotlib
     python examples/whas500_survival_drlcox.py --profile smoke
     python examples/whas500_survival_drlcox.py --profile quick
     python examples/whas500_survival_drlcox.py --profile reproduction --trials 50
@@ -37,6 +40,7 @@ if __package__:
         AUCDesign,
         fit_cox_baselines,
         fit_train_scaling,
+        import_optional,
         prepare_auc_design,
         shift_covariates,
         split_patients,
@@ -47,6 +51,7 @@ else:
         AUCDesign,
         fit_cox_baselines,
         fit_train_scaling,
+        import_optional,
         prepare_auc_design,
         shift_covariates,
         split_patients,
@@ -503,9 +508,9 @@ def plot_results(summary: pd.DataFrame, fits: pd.DataFrame, out: Path) -> None:
     """Generate readable performance curves and a solver-time comparison."""
     if summary.empty:
         return
-    import matplotlib
+    matplotlib = import_optional("matplotlib", "matplotlib")
     matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
+    plt = import_optional("matplotlib.pyplot", "matplotlib")
 
     fig, axes = plt.subplots(1, 2, figsize=(12, 4.8), layout="constrained")
     for series, values in summary.groupby("series"):
@@ -608,16 +613,15 @@ def main(argv: list[str] | None = None) -> None:
         CONTINUOUS_FEATURES, FEATURE_NAMES, synthetic_whas500, write_whas500_csv,
     )
     from pyhealth.models.drl_cox import collect_survival_arrays
+    from pyhealth.models._drl_cox_solver import _require_cvxpy
     from pyhealth.tasks.whas500_survival import WHAS500SurvivalPrediction
 
     # Fail early with a useful dependency message rather than after dataset caching.
-    import cvxpy as cp
-    import lifelines  # noqa: F401
-    import sksurv  # noqa: F401
-    if args.solver.upper() not in cp.installed_solvers():
-        raise ValueError(
-            f"Solver {args.solver!r} is not installed: {cp.installed_solvers()}"
-        )
+    cp = _require_cvxpy(args.solver)
+    import_optional("lifelines", "lifelines")
+    import_optional("sksurv.metrics", "scikit-survival")
+    import_optional("sksurv.util", "scikit-survival")
+    import_optional("matplotlib", "matplotlib")
 
     feature_names = tuple(FEATURE_NAMES)
     if args.feature_set == "no-los":
