@@ -30,10 +30,12 @@ from pyhealth.models import TPC, TPCLayer
 from pyhealth.models.tpc import (
     MAX_LOS_DAYS,
     MIN_LOS_DAYS,
+    MyBatchNorm1d,
     asymmetric_msle_loss,
     compute_decay_indicators,
     huber_log_loss,
     msle_loss,
+    per_stay_loss,
     prepare_time_series,
 )
 from pyhealth.tasks import TPCDayOne
@@ -665,6 +667,425 @@ class TestClinicalPreparation(unittest.TestCase):
                 normalization["inputs"]["time_series"]["center"][1], 2.5
             )
         self.assertFalse(checkpoint.exists())
+
+
+class TestTPCPaperOptions(unittest.TestCase):
+    @staticmethod
+    def _make_multitask_dataset(
+        mortality_schema: str = "binary",
+        seq_labels: bool = False,
+        normalized_los: bool = False,
+    ):
+        g = torch.Generator().manual_seed(11)
+        samples = []
+        for i in range(4):
+            mask = [1.0] * (2 + i) + [0.0] * (STEPS - (2 + i))
+            if seq_labels:
+                los = [1.0 + i + 0.1 * t for t in range(STEPS)]
+                mort = [float(i % 2)] * STEPS if mortality_schema == "tensor" else i % 2
+            else:
+                los = 1.0 + i
+                mort = i % 2
+            samples.append(
+                {
+                    "patient_id": f"mp{i}",
+                    "visit_id": f"mv{i}",
+                    "ts": torch.randn(STEPS, FEATS, generator=g).tolist(),
+                    "decay": torch.rand(STEPS, FEATS, generator=g).tolist(),
+                    "static": torch.randn(STATIC, generator=g).tolist(),
+                    "diag": (torch.rand(DIAG, generator=g) > 0.5).float().tolist(),
+                    "mask": mask,
+                    "los": los,
+                    "mortality": mort,
+                }
+            )
+        los_schema: object = (
+            ("regression", {"normalization": "minmax"})
+            if normalized_los
+            else ("tensor" if seq_labels else "regression")
+        )
+        return create_sample_dataset(
+            samples=samples,
+            input_schema={
+                "ts": "tensor",
+                "decay": "tensor",
+                "static": "tensor",
+                "diag": "tensor",
+                "mask": "tensor",
+            },
+            output_schema={"los": los_schema, "mortality": mortality_schema},
+            dataset_name="tpc_multitask_test",
+            in_memory=True,
+        )
+
+    def test_mybatchnorm1d_eval_uses_batch_stats_and_freezes_running(self):
+        bn = MyBatchNorm1d(4)
+        x_train = torch.randn(3, 4, STEPS)
+        _ = bn(x_train)
+        running_mean_before = bn.running_mean.clone()
+        running_var_before = bn.running_var.clone()
+        batches_before = bn.num_batches_tracked.clone()
+
+        bn.eval()
+        shifted = torch.randn(3, 4, STEPS) + 25.0
+        out = bn(shifted)
+        self.assertTrue(torch.allclose(out.mean(dim=(0, 2)), torch.zeros(4), atol=1e-4))
+        torch.testing.assert_close(bn.running_mean, running_mean_before)
+        torch.testing.assert_close(bn.running_var, running_var_before)
+        torch.testing.assert_close(bn.num_batches_tracked, batches_before)
+
+        # Momentum=None branch and 2D input
+        bn_cma = MyBatchNorm1d(4, momentum=None)
+        out_2d = bn_cma(torch.randn(3, 4))
+        self.assertEqual(out_2d.shape, (3, 4))
+
+        # B * T == 1 falls back to running stats safely
+        bn.eval()
+        out_single = bn(torch.randn(1, 4, 1))
+        self.assertTrue(torch.isfinite(out_single).all())
+
+        for bad in (torch.randn(4), torch.randn(2, 4, 3, 2)):
+            with self.assertRaises(ValueError):
+                bn(bad)
+
+    def test_batchnorm_variants_on_tpc(self):
+        ds = _make_dataset()
+        batch = next(iter(get_dataloader(ds, batch_size=4)))
+        for mode in ("mybatchnorm", "none"):
+            with self.subTest(batchnorm=mode):
+                model = _small_model(ds, batchnorm=mode)
+                out = model(**batch)
+                self.assertTrue(torch.isfinite(out["loss"]))
+                out["loss"].backward()
+                self.assertTrue(torch.isfinite(model.final2.weight.grad).all())
+        with self.assertRaises(ValueError):
+            _small_model(ds, batchnorm="invalid")
+
+    def test_per_stay_loss_eq6_and_edge_cases(self):
+        # Stay 0 has 2 valid steps (error a=1.0), stay 1 has 6 valid steps (error b=9.0).
+        # Eq. 6 gives (1.0 + 9.0) / 2 = 5.0 rather than (2*1 + 6*9) / 8 = 7.0.
+        pred = torch.cat([torch.full((1, 6), 2.0), torch.full((1, 6), 4.0)], dim=0)
+        true = torch.ones((2, 6))
+        mask = torch.tensor(
+            [[1, 1, 0, 0, 0, 0], [1, 1, 1, 1, 1, 1]], dtype=torch.bool
+        )
+        loss = per_stay_loss(pred, true, mask=mask, loss="mse")
+        torch.testing.assert_close(loss, torch.tensor(5.0))
+
+        # 3D shapes, 3D mask, min_time warmup, and fallback when all valid steps < min_time
+        loss_3d = per_stay_loss(
+            pred.unsqueeze(-1),
+            true.unsqueeze(-1),
+            mask=mask.unsqueeze(-1),
+            loss="mse",
+            min_time=1,
+        )
+        torch.testing.assert_close(loss_3d, torch.tensor(5.0))
+
+        early_only_mask = torch.tensor(
+            [[1, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0]], dtype=torch.bool
+        )
+        fallback = per_stay_loss(
+            pred, true, mask=early_only_mask, loss="mse", min_time=3
+        )
+        torch.testing.assert_close(fallback, torch.tensor(5.0))
+
+        # All-masked batch still returns finite 0.0
+        zero_mask = torch.zeros((2, 6), dtype=torch.bool)
+        torch.testing.assert_close(
+            per_stay_loss(pred, true, mask=zero_mask, loss="mse"), torch.tensor(0.0)
+        )
+
+        # All supported losses in per_stay_loss
+        for mode in ("msle", "mse", "asymmetric_msle", "huber_log"):
+            val = per_stay_loss(pred, true, mask=mask, loss=mode)
+            self.assertTrue(torch.isfinite(val))
+
+        # Validation errors
+        for invoke in (
+            lambda: per_stay_loss(pred, true[:, :3]),
+            lambda: per_stay_loss(torch.ones(2), torch.ones(2)),
+            lambda: per_stay_loss(pred, true, mask=torch.ones(2, 3)),
+            lambda: per_stay_loss(pred, true, min_time=-1),
+            lambda: per_stay_loss(pred, true, loss="bad"),
+            lambda: per_stay_loss(pred, true, loss="asymmetric_msle", underprediction_weight=0.5),
+            lambda: per_stay_loss(pred, true, loss="huber_log", huber_delta=0.0),
+        ):
+            with self.assertRaises(ValueError):
+                invoke()
+
+    def test_tpc_per_stay_reduction_sequence_and_scalar(self):
+        samples = [
+            {
+                "patient_id": f"sp{i}",
+                "visit_id": f"sv{i}",
+                "ts": torch.randn(STEPS, FEATS).tolist(),
+                "decay": torch.rand(STEPS, FEATS).tolist(),
+                "mask": [1.0] * (3 + i % 3) + [0.0] * (STEPS - (3 + i % 3)),
+                "los": 1.0 + i,
+            }
+            for i in range(4)
+        ]
+        seq_ds = create_sample_dataset(
+            samples=samples,
+            input_schema={"ts": "tensor", "decay": "tensor", "mask": "tensor"},
+            output_schema={"los": "regression"},
+            dataset_name="tpc_seq_only",
+            in_memory=True,
+        )
+        # Verify scalar regression dataset still works with loss_reduction="per_stay"
+        ds_scalar = _make_dataset()
+        scalar_batch = next(iter(get_dataloader(ds_scalar, batch_size=4)))
+        m_scalar = _small_model(ds_scalar, loss_reduction="per_stay")
+        out_scalar = m_scalar(**scalar_batch)
+        self.assertEqual(out_scalar["y_prob"].shape, (4, 1))
+        out_scalar["loss"].backward()
+
+        # Verify sequence-level targets (B, T) and (B, T, 1) with mask & min_time
+        m_seq = _small_model(
+            seq_ds,
+            loss_reduction="per_stay",
+            mask_key="mask",
+            min_time=2,
+        ).eval()
+        batch_seq = next(iter(get_dataloader(seq_ds, batch_size=4)))
+        los_seq = torch.tensor(
+            [[1.0 + i + 0.1 * t for t in range(STEPS)] for i in range(4)],
+            dtype=torch.float32,
+        )
+        batch_seq["los"] = los_seq
+        out_seq = m_seq(**batch_seq)
+        self.assertEqual(out_seq["y_prob"].shape, (4, STEPS))
+        self.assertEqual(out_seq["y_true"].shape, (4, STEPS))
+        self.assertIn("mask", out_seq)
+        expected = per_stay_loss(
+            out_seq["y_prob"],
+            out_seq["y_true"],
+            mask=batch_seq["mask"],
+            min_time=2,
+        )
+        torch.testing.assert_close(out_seq["loss"], expected)
+        out_seq["loss"].backward()
+        self.assertTrue(torch.isfinite(m_seq.final2.weight.grad).all())
+
+        # Also verify 3D (B, T, 1) sequence target
+        batch_seq_3d = dict(batch_seq)
+        batch_seq_3d["los"] = los_seq.unsqueeze(-1)
+        out_seq_3d = m_seq(**batch_seq_3d)
+        torch.testing.assert_close(out_seq_3d["loss"], expected)
+
+    def test_mortality_multitask_head_scalar_and_sequence(self):
+        # 1. Binary mortality label alongside regression LoS label
+        ds_bin = self._make_multitask_dataset(mortality_schema="binary")
+        batch_bin = next(iter(get_dataloader(ds_bin, batch_size=4)))
+        model = _small_model(
+            ds_bin,
+            static_key="static",
+            diag_key="diag",
+            mortality_key="mortality",
+            mortality_loss_weight=50.0,
+        )
+        out = model(**batch_bin)
+        for key in (
+            "y_prob",
+            "logit",
+            "y_true",
+            "loss",
+            "los_loss",
+            "mortality_logit",
+            "mortality_prob",
+            "mortality_true",
+            "mortality_loss",
+        ):
+            self.assertIn(key, out)
+        self.assertEqual(out["y_prob"].shape, (4, 1))
+        self.assertEqual(out["mortality_logit"].shape, (4, 1))
+        self.assertTrue(bool((out["mortality_prob"] >= 0.0).all()))
+        self.assertTrue(bool((out["mortality_prob"] <= 1.0).all()))
+        torch.testing.assert_close(
+            out["loss"], out["los_loss"] + 50.0 * out["mortality_loss"]
+        )
+        out["loss"].backward()
+        grads = [
+            p.grad
+            for name, p in model.named_parameters()
+            if p.requires_grad and name != "_dummy_param"
+        ]
+        self.assertTrue(all(g is not None and torch.isfinite(g).all() for g in grads))
+
+        mort_seq = model.forward_mortality_sequence(**batch_bin)
+        self.assertEqual(mort_seq.shape, (4, STEPS))
+
+        # 2. Sequence-level per_stay multitask with binary stay-level mortality
+        m_seq = _small_model(
+            ds_bin,
+            mortality_key="mortality",
+            mortality_loss_weight=10.0,
+            loss_reduction="per_stay",
+            mask_key="mask",
+            min_time=1,
+        )
+        seq_batch = dict(batch_bin)
+        seq_batch["los"] = torch.full((4, STEPS), 2.5)
+        out_seq = m_seq(**seq_batch)
+        self.assertEqual(out_seq["mortality_logit"].shape, (4, STEPS))
+        self.assertEqual(out_seq["mortality_true"].shape, (4, STEPS))
+        torch.testing.assert_close(
+            out_seq["loss"], out_seq["los_loss"] + 10.0 * out_seq["mortality_loss"]
+        )
+        out_seq["loss"].backward()
+
+        # Sequence-level mortality target variants: (B, 1), (B, T), (B, T, 1), and mortality-only loss
+        for mort_tensor in (
+            torch.ones(4, 1),
+            torch.ones(4, STEPS),
+            torch.ones(4, STEPS, 1),
+        ):
+            seq_batch_var = dict(seq_batch)
+            seq_batch_var["mortality"] = mort_tensor
+            self.assertEqual(m_seq(**seq_batch_var)["mortality_true"].shape, (4, STEPS))
+
+        no_los_batch = {k: v for k, v in batch_bin.items() if k != "los"}
+        out_mort_only = model(**no_los_batch)
+        torch.testing.assert_close(out_mort_only["loss"], out_mort_only["mortality_loss"])
+
+        # Incompatible mortality shape raises ValueError
+        bad_mort_batch = dict(seq_batch)
+        bad_mort_batch["mortality"] = torch.ones(4, 2)
+        with self.assertRaises(ValueError):
+            m_seq(**bad_mort_batch)
+
+        # forward_mortality_sequence raises when mortality_key is not configured
+        base_model = _small_model(_make_dataset())
+        with self.assertRaises(ValueError):
+            base_model.forward_mortality_sequence(**self.make_plain_batch())
+
+    @staticmethod
+    def make_plain_batch():
+        ds = _make_dataset()
+        return next(iter(get_dataloader(ds, batch_size=2)))
+
+    def test_mortality_and_option_validation_errors(self):
+        ds_bin = self._make_multitask_dataset(mortality_schema="binary")
+        ds_mc = self._make_multitask_dataset(mortality_schema="multiclass")
+        ds_norm = self._make_multitask_dataset(
+            mortality_schema="binary", normalized_los=True
+        )
+        ds_bad_primary = create_sample_dataset(
+            samples=[
+                {
+                    "patient_id": f"bp{i}",
+                    "visit_id": f"bv{i}",
+                    "ts": torch.randn(STEPS, FEATS).tolist(),
+                    "los": i % 2,
+                    "mortality": i % 2,
+                }
+                for i in range(2)
+            ],
+            input_schema={"ts": "tensor"},
+            output_schema={"los": "binary", "mortality": "binary"},
+            dataset_name="tpc_bad_primary",
+            in_memory=True,
+        )
+        ds_three_labels = create_sample_dataset(
+            samples=[
+                {
+                    "patient_id": f"tp{i}",
+                    "visit_id": f"tv{i}",
+                    "ts": torch.randn(STEPS, FEATS).tolist(),
+                    "los": 1.0 + i,
+                    "extra": 2.0 + i,
+                    "mortality": i % 2,
+                }
+                for i in range(2)
+            ],
+            input_schema={"ts": "tensor"},
+            output_schema={
+                "los": "regression",
+                "extra": "regression",
+                "mortality": "binary",
+            },
+            dataset_name="tpc_three_labels",
+            in_memory=True,
+        )
+
+        for invoke in (
+            lambda: _small_model(ds_bin),  # 2 labels without mortality_key
+            lambda: _small_model(ds_bin, mortality_key="missing"),
+            lambda: _small_model(ds_mc, mortality_key="mortality"),
+            lambda: _small_model(ds_norm, mortality_key="mortality"),
+            lambda: _small_model(ds_bad_primary, mortality_key="mortality"),
+            lambda: _small_model(ds_three_labels, mortality_key="mortality"),
+            lambda: _small_model(_make_dataset(), mortality_loss_weight=10.0),
+            lambda: _small_model(ds_bin, mortality_key="mortality", mortality_loss_weight=-1.0),
+            lambda: _small_model(_make_dataset(), loss_reduction="bad"),
+            lambda: _small_model(_make_dataset(), min_time=-1),
+            lambda: _small_model(_make_dataset(), mask_key="missing"),
+        ):
+            with self.assertRaises(ValueError):
+                invoke()
+
+    def test_share_weights_and_no_skip_ablations(self):
+        ds = _make_dataset()
+        batch = next(iter(get_dataloader(ds, batch_size=4)))
+
+        baseline = _small_model(ds, static_key="static", diag_key="diag")
+        ws = _small_model(ds, static_key="static", diag_key="diag", share_weights=True)
+        no_skip = _small_model(ds, static_key="static", diag_key="diag", use_skip=False)
+
+        base_params = sum(p.numel() for p in baseline.parameters())
+        ws_params = sum(p.numel() for p in ws.parameters())
+        no_skip_params = sum(p.numel() for p in no_skip.parameters())
+        self.assertLess(ws_params, base_params)
+        self.assertLess(no_skip_params, base_params)
+        self.assertTrue(all(layer.R == FEATS for layer in no_skip.layers))
+
+        # Causality holds for both ablations in eval() mode
+        for model in (ws, no_skip):
+            model.eval()
+            base_seq = model.forward_sequence(**batch)
+            perturbed = {
+                k: v.clone() if torch.is_tensor(v) else v for k, v in batch.items()
+            }
+            perturbed["ts"][:, -1, :] += 10.0
+            changed_seq = model.forward_sequence(**perturbed)
+            torch.testing.assert_close(base_seq[:, :-1], changed_seq[:, :-1])
+
+            model.train()
+            out = model(**batch)
+            out["loss"].backward()
+            grads = [
+                p.grad
+                for name, p in model.named_parameters()
+                if p.requires_grad and name != "_dummy_param"
+            ]
+            self.assertTrue(all(g is not None and torch.isfinite(g).all() for g in grads))
+
+        # Combined ablations + MyBatchNorm1d + mortality multitask + time_key
+        ds_mt = self._make_multitask_dataset(mortality_schema="binary")
+        batch_mt = next(iter(get_dataloader(ds_mt, batch_size=4)))
+        combined = _small_model(
+            ds_mt,
+            static_key="static",
+            diag_key="diag",
+            time_key="ts",
+            batchnorm="mybatchnorm",
+            share_weights=True,
+            use_skip=False,
+            mortality_key="mortality",
+            loss_reduction="per_stay",
+            mask_key="mask",
+            min_time=1,
+        )
+        out_comb = combined(**batch_mt)
+        self.assertTrue(torch.isfinite(out_comb["loss"]))
+        out_comb["loss"].backward()
+        grads = [
+            p.grad
+            for name, p in combined.named_parameters()
+            if p.requires_grad and name != "_dummy_param"
+        ]
+        self.assertTrue(all(g is not None and torch.isfinite(g).all() for g in grads))
 
 
 if __name__ == "__main__":

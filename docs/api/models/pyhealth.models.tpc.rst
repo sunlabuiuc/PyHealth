@@ -42,9 +42,24 @@ remain **pending**; small-demo results do not reproduce the paper's benchmarks.
 Standard BatchNorm uses running statistics at inference, unlike the released
 code's batch-statistics normalization. Only evaluation-mode predictions are
 strictly causal: training BatchNorm pools statistics over the time axis.
+Set ``batchnorm="mybatchnorm"`` to use :class:`~pyhealth.models.tpc.MyBatchNorm1d`
+from the official implementation (or ``batchnorm="none"`` to disable it).
+
+``loss_reduction="per_stay"`` (with optional ``mask_key`` and ``min_time``)
+enables Equation (6) two-stage per-stay loss averaging via
+:func:`~pyhealth.models.tpc.per_stay_loss`. Setting ``mortality_key`` (with
+``mortality_loss_weight``) adds the parallel binary mortality multitask head
+from Appendix C. ``share_weights=True`` and ``use_skip=False`` implement the
+paper's temporal weight-sharing and no-skip ablations.
 
 API
 ---
+
+.. autoclass:: pyhealth.models.tpc.MyBatchNorm1d
+    :members:
+    :undoc-members:
+    :show-inheritance:
+    :no-inherited-members:
 
 .. autoclass:: pyhealth.models.tpc.TPCLayer
     :members:
@@ -65,5 +80,7 @@ API
 .. autofunction:: pyhealth.models.tpc.asymmetric_msle_loss
 
 .. autofunction:: pyhealth.models.tpc.huber_log_loss
+
+.. autofunction:: pyhealth.models.tpc.per_stay_loss
 
 .. autofunction:: pyhealth.models.tpc.prepare_time_series
