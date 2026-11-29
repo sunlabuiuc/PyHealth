@@ -85,11 +85,25 @@ With the default seed-0 split, several findings are rare in the IU test set
 Pneumonia), so their scores, and therefore the macro averages, are noisy.
 
 <!-- results:iu:start -->
-Not yet run. Filled by `summarize.py --section iu` from the IU JSON files;
-no numbers are entered by hand.
+Mean ± sample SD over seeds. Scores are macro averages over the labels with both classes in the paired test set. Δ is frontal-only minus all views on the same studies.
+
+**iu-cxr (Open-i, Indiana University); U-Zeros labels; convnext_tiny (ImageNet); 224px; 5 epochs; batch 16; lr 0.0001; max 4 images; view dropout 0.3 (dropout model only)**
+
+Seeds: 0, 1, 2. Train studies used: 2631 (2631 patients). Paired test studies (frontal + lateral): 666 (666 patients).
+
+| Model | mAP (all views) | AUROC (all views) | mAP (frontal only) | AUROC (frontal only) | Δ mAP | Δ AUROC | Labels |
+|---|---|---|---|---|---|---|---|
+| single_view | 0.261 ± 0.028 | 0.791 ± 0.023 | 0.261 ± 0.028 | 0.791 ± 0.023 | 0.000 ± 0.000 | 0.000 ± 0.000 | 12/14 |
+| multi_view | 0.245 ± 0.005 | 0.749 ± 0.005 | 0.244 ± 0.008 | 0.739 ± 0.010 | -0.001 ± 0.003 | -0.009 ± 0.006 | 12/14 |
+| multi_view_dropout | 0.232 ± 0.005 | 0.738 ± 0.011 | 0.233 ± 0.013 | 0.728 ± 0.015 | 0.001 ± 0.008 | -0.010 ± 0.010 | 12/14 |
 <!-- results:iu:end -->
 
 ## Compute and data
 
-To be filled in from the run report: GPU, run time, number of train
-patients, and any changed settings (image size, batch size, training cap).
+- **IU collection:** free Google Colab, one NVIDIA T4 GPU. About 26 minutes per
+  seed for all three models (including about 4 minutes of image preprocessing),
+  so about 80 minutes for seeds 0, 1 and 2. Default settings, no `EXTRA` flags,
+  converted with `convert_iu_xray.py --seed 0`.
+- **MIMIC-CXR-JPG:** to be filled in from the run report: GPU, run time, number
+  of train patients, and any changed settings (image size, batch size, training
+  cap).
