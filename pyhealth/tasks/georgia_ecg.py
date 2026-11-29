@@ -10,12 +10,16 @@ https://github.com/seitalab/dnn_ecg_comparison
 """
 import json
 from pathlib import Path
+from typing import ClassVar
+
 import numpy as np
-import wfdb
 import torch
-from pyhealth.tasks.base_task import BaseTask
+import wfdb
 from torch.utils.data import Dataset, Subset
+
 from pyhealth.datasets import CardiologyDataset
+from pyhealth.tasks.base_task import BaseTask
+
 
 def load_normalized_ecg(
     record_path: str | Path,
@@ -33,6 +37,16 @@ def load_normalized_ecg(
 
     Returns:
         array with shape (12, number of samples)
+        
+    Examples:
+        >>> leads = [
+        ...     "I", "II", "III", "aVR", "aVL", "aVF",
+        ...     "V1", "V2", "V3", "V4", "V5", "V6",
+        ... ]
+        >>> signal = load_normalized_ecg(
+        ...     "data/georgia/g1/E00001",
+        ...     np.zeros(12), np.ones(12), leads,
+        ... )  # doctest: +SKIP
     """
     record = wfdb.rdrecord(str(record_path))
 
@@ -85,6 +99,12 @@ def random_window(
 ) -> np.ndarray:
     """during training pick a random section of the ecg for training.
        the window is 500 hz 10 seconds so we take 2.5 seconds 
+       
+    Examples:
+        >>> signal = np.zeros((12, 5000), dtype=np.float32)
+        >>> window = random_window(signal, np.random.default_rng(1))
+        >>> window.shape
+        (12, 1250)
     """
     if window_size <= 0:
         raise ValueError("window size must be positive")
@@ -106,6 +126,12 @@ def eval_window(
 ) -> np.ndarray:
     """
     split the ecg into overlapping windows for evaluation
+    
+    Examples:
+        >>> signal = np.zeros((12, 5000), dtype=np.float32)
+        >>> windows = eval_window(signal)
+        >>> windows.shape
+        (8, 12, 1250)
     """
     if window_size < 2 or window_size % 2 != 0:
         raise ValueError("window size must be a positive even number")
@@ -135,12 +161,24 @@ class GeorgiaECGClassification(BaseTask):
     """
     load georgia ecg signals
     also load diagnosis labels
+    
+    Examples:
+        >>> codes = [str(100000 + i) for i in range(30)]
+        >>> leads = [
+        ...     "I", "II", "III", "aVR", "aVL", "aVF",
+        ...     "V1", "V2", "V3", "V4", "V5", "V6",
+        ... ]
+        >>> task = GeorgiaECGClassification(
+        ...     codes, np.zeros(12), np.ones(12), leads
+        ... )
+        >>> task.output_schema["labels"][0]
+        'multilabel'
     """
 
     #task_name = "GeorgiaECGClassification"
     #updated for caching purposes related to padding issues
     task_name = "GeorgiaECGClassification_leftpad_v2"
-    input_schema = {"signal": "tensor"}
+    input_schema: ClassVar[dict[str, str]] = {"signal": "tensor"}
 
     def __init__(self, codes, mean, std, lead_names):
         super().__init__()
@@ -202,6 +240,15 @@ class GeorgiaECGClassification(BaseTask):
 class GeorgiaTrainingDataset(Dataset):
     """
     select a random ecg window when loading a training sample
+    
+    Examples:
+        >>> samples = [{
+        ...     "signal": torch.zeros(12, 5000),
+        ...     "labels": torch.zeros(30),
+        ... }]
+        >>> dataset = GeorgiaTrainingDataset(samples, seed=1)
+        >>> tuple(dataset[0]["signal"].shape)
+        (12, 1250)
     """
 
     def __init__(self, samples, seed=1):
@@ -223,6 +270,15 @@ class GeorgiaTrainingDataset(Dataset):
 class GeorgiaEvaluationDataset(Dataset):
     """
     load all evaluation windows for one recording
+    
+    Examples:
+        >>> samples = [{
+        ...     "signal": torch.zeros(12, 5000),
+        ...     "labels": torch.zeros(30),
+        ... }]
+        >>> dataset = GeorgiaEvaluationDataset(samples)
+        >>> tuple(dataset[0]["signal"].shape)
+        (8, 12, 1250)
     """
 
     def __init__(self, samples):
@@ -243,6 +299,13 @@ class GeorgiaEvaluationDataset(Dataset):
 def load_georgia_data(data_root, processed_root, seed=1):
     """
     load the saved splits and prepare training and evaluation datasets
+    
+    Examples:
+        >>> train, val, test, codes, samples = load_georgia_data(
+        ...     data_root="data",
+        ...     processed_root="data/georgia_processed",
+        ...     seed=1,
+        ... )  # doctest: +SKIP
     """
     processed_root = Path(processed_root)
 
