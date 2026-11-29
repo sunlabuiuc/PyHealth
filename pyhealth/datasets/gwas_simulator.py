@@ -253,11 +253,17 @@ def _second_layer(
     exclude: np.ndarray,
     rng: np.random.Generator,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Builds one variable from the first layer.
+    """Builds one variable of the second layer from the first layer.
 
-    The output is ``inputs * correlation`` (added up over the inputs), plus
-    a direct genetic effect, plus noise. The noise variance is chosen so the
-    total variance is about 1, but never below ``min_env_variance``.
+    Following the paper's description, the new variable is made of three
+    parts added together:
+
+    1. a signal passed on from the inputs: each input, scaled to standard
+       deviation 1, is multiplied by ``correlation``;
+    2. an optional direct genetic effect from ``n_direct`` variants that are
+       not on the main causal path;
+    3. environmental noise, sized so the signal plus noise has a variance of
+       about 1 (but never less than ``min_env_variance``).
 
     Args:
         config: The model settings.
@@ -274,32 +280,29 @@ def _second_layer(
     """
     n_people, n_inputs = inputs.shape
 
-    # Weight of each input: correlation divided by its spread (spread is 1
-    # for standardized inputs).
-    spread = inputs.std(axis=0)
-    weights = config.correlation / spread
-    from_inputs = inputs @ weights
+    # Part 1: the signal from the inputs. Dividing by each input's standard
+    # deviation makes sure every input counts the same, even if it was not
+    # perfectly standardized.
+    signal = (inputs / inputs.std(axis=0)) @ np.full(n_inputs, config.correlation)
 
-    # Noise: whatever variance is left to reach 1, but not below the minimum.
-    explained_variance = 0.0
-    for j in range(n_inputs):
-        explained_variance += (weights[j] * spread[j]) ** 2
-    noise_variance = max(1.0 - explained_variance, config.min_env_variance)
+    # Part 3 (drawn before part 2 so the random numbers come out in a fixed
+    # order): each input adds correlation**2 to the variance, so the noise
+    # fills the gap up to 1.
+    signal_variance = n_inputs * config.correlation**2
+    noise_variance = max(1.0 - signal_variance, config.min_env_variance)
     noise = rng.normal(0.0, np.sqrt(noise_variance), size=n_people)
 
-    # Direct genetic effect from variants that are not main causal variants.
+    # Part 2: the direct genetic effect, from variants off the main path.
+    direct_variants = NO_VARIANTS
+    direct_effect = np.zeros(n_people)
     if n_direct > 0:
-        allowed = np.setdiff1d(np.arange(config.n_variants), exclude)
-        direct_variants = rng.choice(allowed, size=n_direct, replace=False)
-        direct_effects = rng.normal(
-            0.0, np.sqrt(config.direct_variance), size=n_direct
-        )
-        direct_part = genotypes[:, direct_variants] @ direct_effects
-    else:
-        direct_variants = NO_VARIANTS
-        direct_part = np.zeros(n_people)
+        candidates = np.setdiff1d(np.arange(config.n_variants), exclude)
+        direct_variants = rng.choice(candidates, size=n_direct, replace=False)
+        sizes = rng.normal(0.0, np.sqrt(config.direct_variance), size=n_direct)
+        direct_effect = genotypes[:, direct_variants] @ sizes
 
-    return from_inputs + direct_part + noise, direct_variants
+    output = signal + direct_effect + noise
+    return output, direct_variants
 
 
 def simulate(config: SimConfig, seed: int = 0) -> SimData:

@@ -121,6 +121,12 @@ class TestPrepareData(unittest.TestCase):
             with self.assertRaises(ValueError):
                 GWASProxySimDataset.prepare_data(root, tiny_config("downstream"))
 
+    def test_reusing_folder_with_other_seed_raises(self):
+        with tempfile.TemporaryDirectory() as root:
+            GWASProxySimDataset.prepare_data(root, tiny_config(), seed=1)
+            with self.assertRaises(ValueError):
+                GWASProxySimDataset.prepare_data(root, tiny_config(), seed=2)
+
 
 class TestGWASProxySimDataset(unittest.TestCase):
     """The dataset loaded through PyHealth (built once for the whole class)."""

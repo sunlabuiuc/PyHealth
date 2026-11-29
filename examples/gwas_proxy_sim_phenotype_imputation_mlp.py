@@ -10,8 +10,8 @@ Paper being reproduced:
     Link: https://proceedings.mlr.press/v287/mukherjee25a.html
 
 What this script does:
-    For each of the four causal scenarios (upstream, upstream_direct,
-    downstream, downstream_direct) it
+    For each causal scenario (the paper's upstream, upstream_direct,
+    downstream and downstream_direct, plus our downstream_mixed) it
 
     1. simulates a cohort with :class:`GWASProxySimDataset`,
     2. trains three "proxy" models that predict the phenotype from the
@@ -22,13 +22,19 @@ What this script does:
     4. scores the discoveries against the known causal variants (TPR / FDR).
 
     A GWAS on the true phenotype ("gold") is shown for comparison.
+
+    Every setting is repeated over several random seeds (``--n-seeds``,
+    default 5), and the table shows the mean TPR / FDR with the range
+    (min-max) across seeds. Each seed sets numpy, the simulator, the data
+    loader, XGBoost and the PyTorch weight initialisation, so a run can be
+    reproduced exactly. Use ``--n-seeds 1 --n-people 5000`` for a quick check.
 """
 
 import argparse
 import tempfile
-from typing import Dict, List
 
 import numpy as np
+import torch
 
 from pyhealth.datasets import GWASProxySimDataset, get_dataloader
 from pyhealth.datasets.gwas_simulator import SCENARIOS, SimConfig
@@ -88,7 +94,7 @@ def run_one_setup(
     epochs: int,
     seed: int,
     root: str,
-) -> List[Dict[str, object]]:
+) -> list[dict[str, object]]:
     """Runs the three proxies for one scenario and one setup.
 
     Args:
@@ -102,6 +108,10 @@ def run_one_setup(
     Returns:
         One result row per method (gold, linear, gbm, mlp).
     """
+    # Seed everything that is random, so the run can be repeated exactly.
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+
     if setup == "in_sample":
         n_labeled, n_unlabeled = n_people, 0
     else:
@@ -171,6 +181,7 @@ def run_one_setup(
             {
                 "scenario": scenario,
                 "setup": setup,
+                "seed": seed,
                 "method": method,
                 "tpr": scores["tpr"],
                 "fdr": scores["fdr"],
@@ -187,24 +198,38 @@ def main() -> None:
         "--setup", choices=["in_sample", "out_of_sample", "both"], default="both"
     )
     parser.add_argument("--epochs", type=int, default=10)
-    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--seed", type=int, default=0, help="first seed")
+    parser.add_argument("--n-seeds", type=int, default=5)
     args = parser.parse_args()
+    seeds = range(args.seed, args.seed + args.n_seeds)
 
     setups = ["in_sample", "out_of_sample"] if args.setup == "both" else [args.setup]
     all_rows = []
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work_dir:
         for setup in setups:
             for scenario in SCENARIOS:
-                root = f"{work_dir}/{setup}_{scenario}"
-                all_rows += run_one_setup(
-                    scenario, setup, args.n_people, args.epochs, args.seed, root
-                )
+                for seed in seeds:
+                    # One folder per simulation: the dataset refuses to reuse
+                    # a folder made with another seed.
+                    root = f"{work_dir}/{setup}_{scenario}_seed{seed}"
+                    all_rows += run_one_setup(
+                        scenario, setup, args.n_people, args.epochs, seed, root
+                    )
 
-    print(f"{'setup':14s} {'scenario':18s} {'method':7s} {'TPR':>5s} {'FDR':>5s} found")
+    # Average over seeds for each (setup, scenario, method).
+    print(f"Mean over {args.n_seeds} seed(s), range (min-max) in brackets")
+    print(f"{'setup':14s} {'scenario':18s} {'method':7s} {'TPR':>17s} {'FDR':>17s}")
+    groups = {}
     for row in all_rows:
+        key = (row["setup"], row["scenario"], row["method"])
+        groups.setdefault(key, []).append(row)
+    for (setup, scenario, method), rows in groups.items():
+        tpr = np.array([row["tpr"] for row in rows])
+        fdr = np.array([row["fdr"] for row in rows])
         print(
-            f"{row['setup']:14s} {row['scenario']:18s} {row['method']:7s} "
-            f"{row['tpr']:5.2f} {row['fdr']:5.2f} {row['n_discoveries']:5d}"
+            f"{setup:14s} {scenario:18s} {method:7s} "
+            f"{tpr.mean():5.2f} [{tpr.min():.2f}-{tpr.max():.2f}] "
+            f"{fdr.mean():5.2f} [{fdr.min():.2f}-{fdr.max():.2f}]"
         )
 
 

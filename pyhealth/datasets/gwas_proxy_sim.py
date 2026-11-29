@@ -74,7 +74,8 @@ class GWASProxySimDataset(BaseDataset):
 
     Raises:
         ValueError: If ``root`` already holds a simulation made with
-            different settings than ``config`` (to avoid mixing them up).
+            different settings or a different seed than requested (to avoid
+            mixing them up).
 
     Examples:
         >>> import tempfile
@@ -131,7 +132,8 @@ class GWASProxySimDataset(BaseDataset):
             The settings that the data in ``root`` was simulated with.
 
         Raises:
-            ValueError: If ``root`` holds a simulation with other settings.
+            ValueError: If ``root`` holds a simulation with other settings
+                or another seed.
         """
         os.makedirs(root, exist_ok=True)
         events_path = os.path.join(root, EVENTS_FILE)
@@ -139,10 +141,18 @@ class GWASProxySimDataset(BaseDataset):
 
         if os.path.exists(events_path):
             saved = GWASProxySimDataset._read_saved_config(config_file)
-            if config is not None and config.to_dict() != saved.to_dict():
+            saved_seed = GWASProxySimDataset._read_saved_seed(config_file)
+            # Reusing the folder is only safe if it holds the same simulation:
+            # same settings and same seed. Otherwise the caller would silently
+            # get the old data.
+            different = config is not None and (
+                config.to_dict() != saved.to_dict() or seed != saved_seed
+            )
+            if different:
                 raise ValueError(
                     f"{root} already holds a simulation made with different "
-                    "settings. Use a new folder for each simulation."
+                    "settings or a different seed. Use a new folder for each "
+                    "simulation."
                 )
             return saved
 
@@ -206,6 +216,12 @@ class GWASProxySimDataset(BaseDataset):
             )
         with open(config_file) as f:
             return SimConfig(**json.load(f)["config"])
+
+    @staticmethod
+    def _read_saved_seed(config_file: str) -> int:
+        """Reads the seed saved next to the data (0 if none was saved)."""
+        with open(config_file) as f:
+            return int(json.load(f).get("seed", 0))
 
     # ------------------------------------------------------------------
     # Reading the arrays back (used for GWAS and scoring)
