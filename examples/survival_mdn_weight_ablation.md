@@ -51,8 +51,10 @@ all per-seed values apart from elapsed time.
 | 32 | −0.00038 | 2 of 3 | −0.00031 | 2 of 3 |
 | 64 | −0.00192 | 3 of 3 | −0.00139 | 2 of 3 |
 
-Patient-specific weights lowered mean IBS at both widths. Individual seeds
-varied, and the comparison covers one data split.
+The width-32 IBS difference against shared weights was small relative to the
+variation across seeds (paired standard deviation 0.00056). At width 64,
+patient-specific weights lowered IBS against shared weights for all three
+seeds. The comparison covers one data split.
 
 The [native SUPPORT2 notebook](survival_mdn_support2.ipynb) demonstrates the
 same comparison through PyHealth's existing `Support2Dataset` and

@@ -225,6 +225,11 @@ def test_invalid_configuration(config):
         SurvivalMDN(_make_dataset(), **config)
 
 
+def test_invalid_weight_mode_is_rejected():
+    with pytest.raises(ValueError, match="weight_mode"):
+        SurvivalMDN(_make_dataset(), weight_mode="unknown")
+
+
 def test_state_roundtrip_and_embedding(tmp_path):
     ds = _make_dataset()
     model = SurvivalMDN(ds, hidden_dim=4, num_components=2)

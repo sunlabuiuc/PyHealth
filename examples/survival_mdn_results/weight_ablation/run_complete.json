@@ -1,8 +1,6 @@
 {
   "arguments": {
-    "data_dir": "../Survival-MDN/data/support",
     "synthetic": false,
-    "output_dir": "/private/tmp/cs598-rebased-full.IbIhpd/results",
     "epochs": 100,
     "patience": 10,
     "seeds": [

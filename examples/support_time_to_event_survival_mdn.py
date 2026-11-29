@@ -181,7 +181,11 @@ def main(argv: list[str] | None = None) -> None:
     except (OSError, subprocess.CalledProcessError):
         revision = dirty = None
     marker = {
-        "arguments": vars(args),
+        "arguments": {
+            key: value
+            for key, value in vars(args).items()
+            if key not in ("data_dir", "output_dir")
+        },
         "data": data,
         "model": {
             **MODEL_SETTINGS,
