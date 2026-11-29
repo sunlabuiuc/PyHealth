@@ -555,6 +555,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `UCI <https://archive.ics.uci.edu/dataset/880/support2>`__
      - No
      - —
+   * - :doc:`FLC (serum free light chain) <datasets/pyhealth.datasets.FLCDataset>`
+     - Open
+     - `R survival package <https://cran.r-project.org/package=survival>`__
+     - No (``prepare_flc_csv``)
+     - —
    * - :doc:`LNDb (lung nodule CT) <datasets/pyhealth.datasets.LNDbDataset>`
      - Open, no account (CC BY 4.0 or CC BY-NC-ND 4.0; the record states both)
      - `Zenodo <https://doi.org/10.5281/zenodo.8348419>`__
@@ -688,6 +693,7 @@ Available Datasets
     datasets/pyhealth.datasets.MetabricDataset
     datasets/pyhealth.datasets.GBSGDataset
     datasets/pyhealth.datasets.RotterdamDataset
+    datasets/pyhealth.datasets.FLCDataset
     datasets/pyhealth.datasets.BMDHSDataset
     datasets/pyhealth.datasets.COVID19CXRDataset
     datasets/pyhealth.datasets.ISIC2019Dataset

@@ -344,6 +344,7 @@ Available Tasks
     Value Set Completion (VSAC) <tasks/pyhealth.tasks.ValueSetCompletion>
     Value Set Pair Classification (VSAC) <tasks/pyhealth.tasks.ValueSetPairClassification>
     Time-to-event survival (GBSG and SUPPORT) <tasks/pyhealth.tasks.survival_time_to_event>
+    Survival with fairness groups (FLC and SUPPORT) <tasks/pyhealth.tasks.survival_fairness>
     TCGA RNA-seq Survival Prediction <tasks/pyhealth.tasks.TCGASurvivalPrediction>
     Hourly remaining ICU LOS <tasks/pyhealth.tasks.tpc_eicu>
     Query-Focused EHR Summarization (MIMIC-III) <tasks/pyhealth.tasks.QueryFocusedEHRTask>

@@ -236,3 +236,15 @@ from .watchsleepnet import (
     CausalTemporalBlock as CausalTemporalBlock,
 )
 from .cnn2d_lstm import CNN2DLSTM as CNN2DLSTM
+from .dro_cox import (
+    DROCox as DROCox,
+    chi_square_dro_loss as chi_square_dro_loss,
+    cox_individual_losses as cox_individual_losses,
+    dro_cox_split_ids as dro_cox_split_ids,
+    fit_dro_cox as fit_dro_cox,
+)
+from .dro_weibull import (
+    DROWeibullAFT as DROWeibullAFT,
+    weibull_individual_losses as weibull_individual_losses,
+    weibull_time_scale as weibull_time_scale,
+)

@@ -1,0 +1,22 @@
+# Authors: Brian Paspuel (bpaspuel3) and Oladele Oluwaseun (ooladele8).
+# Distributionally Robust Survival Analysis: A Novel Fairness Loss Without
+# Demographics, Hu and Chen, ML4H 2022. https://arxiv.org/abs/2211.10508
+# Table schema of the prepared FLC (serum free light chain) CSV.
+version: "1.0"
+tables:
+  flc:
+    file_path: "flc.csv"
+    patient_id: "source_id"
+    timestamp: null
+    attributes:
+      - "age"
+      - "sex"
+      - "sample.yr"
+      - "kappa"
+      - "lambda"
+      - "flc.grp"
+      - "creatinine"
+      - "mgus"
+      - "futime"
+      - "death"
+      - "chapter"

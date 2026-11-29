@@ -393,6 +393,8 @@ API Reference
     models/pyhealth.models.MENSA
     models/pyhealth.models.cet
     models/pyhealth.models.TrajSurv
+    models/pyhealth.models.DROCox
+    models/pyhealth.models.DROWeibullAFT
     models/pyhealth.models.KnowRare
     models/pyhealth.models.APRICOTM
     models/pyhealth.models.ProtoECGNet
