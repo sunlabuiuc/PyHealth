@@ -268,6 +268,7 @@ from .sequence_embedding import (
 )
 from .sequence_embedding import (
     SequenceEmbeddingModel as SequenceEmbeddingModel,
+)
 from .sequence_transformer import (
     SequenceTransformerLayer as SequenceTransformerLayer,
     SequenceTransformerNetwork as SequenceTransformerNetwork,
@@ -356,6 +357,7 @@ from .trace import (
 )
 from .trace import (
     TRACETimeEmbedding as TRACETimeEmbedding,
+)
 from .meme import MEME as MEME
 from .keep import KEEP as KEEP, KEEPConfig as KEEPConfig, fit_keep as fit_keep
 from .meme import DomainSelfAttention as DomainSelfAttention
