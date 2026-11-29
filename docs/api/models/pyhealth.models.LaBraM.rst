@@ -19,8 +19,8 @@ tokenizer and the masked pre-training are not included.
 
 Inputs are 200 Hz signals in microvolts, of at most 16 seconds. The authors
 fine-tune on TUAB and TUEV with 23 referential channels, which
-:class:`~pyhealth.tasks.EEGAbnormalTUABReferential` and
-:class:`~pyhealth.tasks.EEGEventsTUEVReferential` provide.
+:class:`~pyhealth.tasks.tuh_referential_tasks.EEGAbnormalTUABReferential` and
+:class:`~pyhealth.tasks.tuh_referential_tasks.EEGEventsTUEVReferential` provide.
 
 ``examples/eeg/eeg_models/labram_tuh_finetuning.py`` fine-tunes the released
 weights on TUAB or TUEV, and

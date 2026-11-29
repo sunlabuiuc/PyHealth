@@ -93,7 +93,7 @@ def channel_indices(ch_names: Sequence[str]) -> list[int]:
     """Map channel names to rows of the LaBraM spatial embedding.
 
     The match ignores case. Row 0 is the class token, so the first electrode
-    of :data:`LABRAM_CHANNELS` maps to 1.
+    of :data:`~pyhealth.models.labram.LABRAM_CHANNELS` maps to 1.
 
     Args:
         ch_names: Electrode names, in the order of the signal channels.
@@ -103,9 +103,9 @@ def channel_indices(ch_names: Sequence[str]) -> list[int]:
 
     Raises:
         ValueError: If ``ch_names`` is empty, has a duplicate, has a name
-            outside :data:`LABRAM_CHANNELS`, or has a name beyond the 128
-            positions of the spatial embedding (the bipolar names at the end
-            of the official list).
+            outside :data:`~pyhealth.models.labram.LABRAM_CHANNELS`, or has a
+            name beyond the 128 positions of the spatial embedding (the
+            bipolar names at the end of the official list).
 
     Examples:
         >>> channel_indices(["FP1", "Fp2", "A1"])
@@ -389,7 +389,7 @@ class LaBraMEncoder(nn.Module):
     """LaBraM encoder: temporal patches, spatial and temporal embeddings.
 
     Each channel is cut into patches of ``patch_size`` samples. A patch is
-    encoded by :class:`TemporalConv`, receives the embedding of its electrode
+    encoded by ``TemporalConv``, receives the embedding of its electrode
     and of its position in time, and the tokens of all channels go through
     the transformer blocks together. The output is the layer-normalized mean
     of the patch tokens. Parameter names follow ``NeuralTransformer`` of the
@@ -504,7 +504,7 @@ class LaBraMEncoder(nn.Module):
             x: Signal of shape ``(batch, channels, patches, patch_size)``.
             input_chans: Rows of the spatial embedding, of shape
                 ``(channels + 1,)``: 0 for the class token, then one row per
-                channel (see :func:`channel_indices`).
+                channel (see :func:`~pyhealth.models.labram.channel_indices`).
             return_patch_tokens: Return every patch token instead of their
                 mean.
 
@@ -568,7 +568,7 @@ def load_labram_state_dict(
         map_location: Device to map the tensors to. Default is ``"cpu"``.
 
     Returns:
-        A state dict for :class:`LaBraMEncoder`.
+        A state dict for :class:`~pyhealth.models.labram.LaBraMEncoder`.
 
     Raises:
         ValueError: If the file holds no encoder weight.
@@ -609,17 +609,21 @@ class LaBraM(BaseModel):
 
     The input is one signal feature of shape ``(channels, time)`` per sample,
     sampled at 200 Hz and expressed in microvolts. The model cuts it into
-    one-second patches, encodes them with :class:`LaBraMEncoder` and
-    classifies the mean patch token with a linear head.
+    one-second patches, encodes them with
+    :class:`~pyhealth.models.labram.LaBraMEncoder` and classifies the mean
+    patch token with a linear head.
 
     Channels: LaBraM has no fixed montage. It indexes a learned spatial
     embedding by electrode name, so ``ch_names`` must give the name of every
     row of the signal, in order, taken from
     :data:`~pyhealth.models.labram.LABRAM_CHANNELS`. The authors fine-tune on
     TUAB and TUEV with 23 referential channels. The 16 bipolar channels that
-    :class:`~pyhealth.tasks.EEGAbnormalTUAB` and
-    :class:`~pyhealth.tasks.EEGEventsTUEV` produce are not electrodes of
-    that list: use a task that keeps the referential channels.
+    :class:`~pyhealth.tasks.temple_university_EEG_tasks.EEGAbnormalTUAB` and
+    :class:`~pyhealth.tasks.temple_university_EEG_tasks.EEGEventsTUEV`
+    produce are not electrodes of that list: use
+    :class:`~pyhealth.tasks.tuh_referential_tasks.EEGAbnormalTUABReferential`
+    or :class:`~pyhealth.tasks.tuh_referential_tasks.EEGEventsTUEVReferential`,
+    which keep the referential channels.
 
     Scaling: the official loops divide the signal by 100 before the model;
     this class does it in ``forward`` (``signal_scale``). Give it signals in
@@ -868,7 +872,7 @@ class LaBraM(BaseModel):
         """Run LaBraM on a batch.
 
         Args:
-            **kwargs: A batch from :func:`~pyhealth.datasets.get_dataloader`:
+            **kwargs: A batch from ``pyhealth.datasets.get_dataloader``:
                 the signal feature of shape ``(batch, channels, time)`` and,
                 optionally, the label. Pass ``embed=True`` to also return the
                 embeddings.

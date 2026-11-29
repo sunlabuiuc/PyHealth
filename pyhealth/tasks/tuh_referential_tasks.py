@@ -5,13 +5,14 @@ Paper: W.-B. Jiang, L.-M. Zhao, B.-L. Lu. "Large Brain Model for Learning
     Generic Representations with Tremendous EEG Data in BCI". International
     Conference on Learning Representations (ICLR), 2024.
 Paper link: https://openreview.net/forum?id=QzTpTRVtrP
-Description: Variants of :class:`~pyhealth.tasks.EEGAbnormalTUAB` and
-    :class:`~pyhealth.tasks.EEGEventsTUEV` whose ``signal`` holds the 23
-    referential channels of the LaBraM preprocessing (``make_TUAB.py`` and
-    ``make_TUEV.py`` in https://github.com/935963004/LaBraM, MIT License)
-    instead of the 16 bipolar channels of the BIOT preprocessing. Filtering,
-    resampling, windowing and labels are those of the parent tasks, which
-    already match the LaBraM scripts; only the montage step differs.
+Description: Variants of
+    :class:`~pyhealth.tasks.temple_university_EEG_tasks.EEGAbnormalTUAB` and
+    :class:`~pyhealth.tasks.temple_university_EEG_tasks.EEGEventsTUEV` whose ``signal``
+    holds the 23 referential channels of the LaBraM preprocessing (``make_TUAB.py`` and
+    ``make_TUEV.py`` in https://github.com/935963004/LaBraM, MIT License) instead of the
+    16 bipolar channels of the BIOT preprocessing. Filtering, resampling, windowing and
+    labels are those of the parent tasks, which already match the LaBraM scripts; only
+    the montage step differs.
 """
 
 import logging
@@ -64,7 +65,7 @@ def select_referential_channels(data: np.ndarray, ch_names: list[str]) -> np.nda
 
     Returns:
         An array of shape ``(23, n_samples)`` whose rows follow
-        :data:`TUH_REFERENTIAL_CHANNELS`.
+        :data:`~pyhealth.tasks.tuh_referential_tasks.TUH_REFERENTIAL_CHANNELS`.
 
     Raises:
         KeyError: If a referential channel is missing; the message lists
@@ -87,12 +88,13 @@ def select_referential_channels(data: np.ndarray, ch_names: list[str]) -> np.nda
 class EEGAbnormalTUABReferential(EEGAbnormalTUAB):
     """Abnormal EEG detection on TUAB with 23 referential channels.
 
-    Same task as :class:`~pyhealth.tasks.EEGAbnormalTUAB` (bandpass 0.1-75 Hz,
-    50 Hz notch, 200 Hz, non-overlapping 10 s windows, signals in microvolts,
-    label 0 = normal and 1 = abnormal), except that ``signal`` keeps the 23
-    referential channels of :data:`TUH_REFERENTIAL_CHANNELS` instead of
-    building 16 bipolar ones. This is the input of the LaBraM fine-tuning on
-    TUAB, and suits any model that takes electrode-level channels.
+    Same task as :class:`~pyhealth.tasks.temple_university_EEG_tasks.EEGAbnormalTUAB`
+    (bandpass 0.1-75 Hz, 50 Hz notch, 200 Hz, non-overlapping 10 s windows, signals in
+    microvolts, label 0 = normal and 1 = abnormal), except that ``signal`` keeps the 23
+    referential channels of
+    :data:`~pyhealth.tasks.tuh_referential_tasks.TUH_REFERENTIAL_CHANNELS` instead of
+    building 16 bipolar ones. This is the input of the LaBraM fine-tuning on TUAB, and
+    suits any model that takes electrode-level channels.
 
     Recordings that cannot be read, or that lack one of the 23 ``EEG
     XX-REF`` channels, are skipped with a warning.
@@ -200,7 +202,7 @@ class EEGAbnormalTUABReferential(EEGAbnormalTUAB):
 
         Returns:
             An array of shape ``(23, n_samples)`` following
-            :data:`TUH_REFERENTIAL_CHANNELS`.
+            :data:`~pyhealth.tasks.tuh_referential_tasks.TUH_REFERENTIAL_CHANNELS`.
         """
         return select_referential_channels(raw_data, ch_name)
 
@@ -208,11 +210,12 @@ class EEGAbnormalTUABReferential(EEGAbnormalTUAB):
 class EEGEventsTUEVReferential(EEGEventsTUEV):
     """EEG event classification on TUEV with 23 referential channels.
 
-    Same task as :class:`~pyhealth.tasks.EEGEventsTUEV` (bandpass 0.1-75 Hz,
-    50 Hz notch, 200 Hz, one 5 s window per annotated event, signals in
-    microvolts, six classes), except that ``signal`` keeps the 23 referential
-    channels of :data:`TUH_REFERENTIAL_CHANNELS` instead of building 16
-    bipolar ones. This is the input of the LaBraM fine-tuning on TUEV.
+    Same task as :class:`~pyhealth.tasks.temple_university_EEG_tasks.EEGEventsTUEV`
+    (bandpass 0.1-75 Hz, 50 Hz notch, 200 Hz, one 5 s window per annotated event,
+    signals in microvolts, six classes), except that ``signal`` keeps the 23 referential
+    channels of :data:`~pyhealth.tasks.tuh_referential_tasks.TUH_REFERENTIAL_CHANNELS`
+    instead of building 16 bipolar ones. This is the input of the LaBraM fine-tuning on
+    TUEV.
 
     Recordings without the 23 ``EEG XX-REF`` channels (TUEV also has
     linked-ear recordings) are skipped with a warning.
@@ -283,7 +286,7 @@ class EEGEventsTUEVReferential(EEGEventsTUEV):
 
         Returns:
             An array of shape ``(23, n_samples)`` following
-            :data:`TUH_REFERENTIAL_CHANNELS`.
+            :data:`~pyhealth.tasks.tuh_referential_tasks.TUH_REFERENTIAL_CHANNELS`.
 
         Raises:
             KeyError: If a referential channel is missing.
