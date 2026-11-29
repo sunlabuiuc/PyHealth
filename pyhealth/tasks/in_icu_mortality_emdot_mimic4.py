@@ -1,6 +1,6 @@
 """In-ICU mortality 24 hours after ICU admission, for EMDOT on MIMIC-IV.
 
-Contributors: 
+Contributors:
 Paper: Evaluating Model Performance in Medical Datasets Over Time
     (Zhou, Chen & Lipton, MLHC 2023)
 Paper link: https://proceedings.mlr.press/v219/zhou23a.html
@@ -274,7 +274,7 @@ class InICUMortalityEMDOTMIMIC4(BaseTask):
 
     * ``numeric``: continuous features, raw: no scaling, and missing values
       kept as NaN. Scale and fill them after splitting the data by year, with
-      statistics from each window's training patients only 
+      statistics from each window's training patients only
     * ``binary``: yes/no features (code columns, flags, and one column per
       category of each text feature, named ``"column=category"``).
 
@@ -321,6 +321,11 @@ class InICUMortalityEMDOTMIMIC4(BaseTask):
         use_diagnoses: bool = False,
         use_medications: bool = False,
     ) -> None:
+        """Initializes the task; the arguments are listed in the class docstring.
+
+        Raises:
+            ValueError: If ``label`` is not one of the three label rules.
+        """
         super().__init__()
         if label not in LABELS:
             raise ValueError(f"label must be one of {LABELS}, got {label!r}")
@@ -608,6 +613,29 @@ class InICUMortalityEMDOTMIMIC4(BaseTask):
         return rows
 
     def __call__(self, patient: Any) -> list[dict[str, Any]]:
+        """Turns one patient into at most one sample.
+
+        Without ``feature_spec`` (first pass) every patient with an ICU stay
+        gives one sample holding the full record, excluded or not, so the
+        cohort can be counted. With ``feature_spec`` (second pass) only kept
+        patients give a sample, holding the model inputs.
+
+        Args:
+            patient: A PyHealth Patient from MIMIC4EHRDataset.
+
+        Returns:
+            An empty list when the patient has no ICU stay (or, on the second
+            pass, is excluded). Otherwise one dict with ``patient_id`` and
+            ``mortality``, plus ``record`` on the first pass, or ``numeric``,
+            ``binary``, the ids, ``est_year`` and all three labels on the
+            second.
+
+        Examples:
+            >>> task = InICUMortalityEMDOTMIMIC4()
+            >>> samples = task(patient)  # doctest: +SKIP
+            >>> samples[0]["mortality"]  # doctest: +SKIP
+            0
+        """
         record = self.build_record(patient)
         if record is None:
             return []

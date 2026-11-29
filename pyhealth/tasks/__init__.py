@@ -77,6 +77,9 @@ from .lab_nowcasting import (
     LabNowcastingMIMIC4 as LabNowcastingMIMIC4,
     lab_flag as lab_flag,
 )
+from .in_icu_mortality_emdot_mimic4 import (
+    InICUMortalityEMDOTMIMIC4 as InICUMortalityEMDOTMIMIC4,
+)
 from .length_of_stay_prediction import (
     LengthOfStayPredictioneICU,
     LengthOfStayPredictionMIMIC3,
@@ -203,9 +206,6 @@ from .yaib_eicu import (
     YAIBLengthOfStayEICU as YAIBLengthOfStayEICU,
     YAIBMortalityEICU as YAIBMortalityEICU,
     YAIBSepsisEICU as YAIBSepsisEICU,
-)
-from .in_icu_mortality_emdot_mimic4 import (
-    InICUMortalityEMDOTMIMIC4 as InICUMortalityEMDOTMIMIC4,
 )
 
 

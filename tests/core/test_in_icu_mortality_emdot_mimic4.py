@@ -6,6 +6,7 @@ the first-day (mimiciv_derived) tables.
 
 import unittest
 from datetime import datetime, timedelta
+from typing import Any
 
 import polars as pl
 import torch
@@ -25,11 +26,13 @@ FMT = "%Y-%m-%d %H:%M:%S"
 TASK = InICUMortalityEMDOTMIMIC4
 
 
-def h(hours):
+def h(hours: float) -> datetime:
+    """Time ``hours`` after the synthetic ICU admission."""
     return T0 + timedelta(hours=hours)
 
 
-def ev(table, timestamp, **attrs):
+def ev(table: str, timestamp: datetime | None, **attrs: Any) -> dict[str, Any]:
+    """One event row in PyHealth's format (``table/attribute`` columns)."""
     row = {"event_type": table, "timestamp": timestamp}
     row.update(
         {f"{table}/{k}": None if v is None else str(v) for k, v in attrs.items()}
@@ -37,7 +40,10 @@ def ev(table, timestamp, **attrs):
     return row
 
 
-def stay(intime=T0, hours=48.0, stay_id=1, hadm_id=10):
+def stay(
+    intime: datetime = T0, hours: float = 48.0, stay_id: int = 1, hadm_id: int = 10
+) -> dict[str, Any]:
+    """An ``icustays`` row."""
     outtime = (intime + timedelta(hours=hours)).strftime(FMT)
     return ev(
         "icustays",
@@ -49,7 +55,14 @@ def stay(intime=T0, hours=48.0, stay_id=1, hadm_id=10):
     )
 
 
-def admission(hadm_id=10, deathtime=None, edreg=None, edout=None, admittime=None):
+def admission(
+    hadm_id: int = 10,
+    deathtime: datetime | None = None,
+    edreg: datetime | None = None,
+    edout: datetime | None = None,
+    admittime: datetime | None = None,
+) -> dict[str, Any]:
+    """An ``admissions`` row."""
     return ev(
         "admissions",
         admittime or h(-3),
@@ -63,15 +76,24 @@ def admission(hadm_id=10, deathtime=None, edreg=None, edout=None, admittime=None
     )
 
 
-def vitals(stay_id=1, **values):
+def vitals(stay_id: int = 1, **values: Any) -> dict[str, Any]:
+    """A ``first_day_vitalsign`` row for one stay."""
     return ev("first_day_vitalsign", None, stay_id=stay_id, **values)
 
 
-def labs(stay_id=1, **values):
+def labs(stay_id: int = 1, **values: Any) -> dict[str, Any]:
+    """A ``first_day_lab`` row for one stay."""
     return ev("first_day_lab", None, stay_id=stay_id, **values)
 
 
-def patient(*events, group="2014 - 2016", dod=None, age=60, pid="p1"):
+def patient(
+    *events: dict[str, Any],
+    group: str = "2014 - 2016",
+    dod: datetime | None = None,
+    age: int = 60,
+    pid: str = "p1",
+) -> Patient:
+    """A Patient built from the given rows plus a ``patients`` row."""
     person = ev(
         "patients",
         None,
@@ -90,12 +112,16 @@ def patient(*events, group="2014 - 2016", dod=None, age=60, pid="p1"):
     return Patient(patient_id=pid, data_source=df)
 
 
-def basic(*extra, **kwargs):
+def basic(*extra: dict[str, Any], **kwargs: Any) -> Patient:
+    """A patient who passes every cohort rule by default."""
     return patient(stay(), admission(), vitals(heart_rate_min=80), *extra, **kwargs)
 
 
 class TestDerivedTables(unittest.TestCase):
-    def test_values_come_from_the_stay_row(self):
+    """Values read from the first-day derived tables."""
+
+    def test_values_come_from_the_stay_row(self) -> None:
+        """Only the row of the first stay is used."""
         p = patient(
             stay(),
             admission(),
@@ -112,8 +138,11 @@ class TestDerivedTables(unittest.TestCase):
         self.assertIsNone(values["sofa_liver"])
         self.assertIsNone(values["vit_spo2_mean"])
 
-    def test_rrt_present_or_active(self):
-        def rrt(**flags):
+    def test_rrt_present_or_active(self) -> None:
+        """RRT is 1 if dialysis is present or active."""
+
+        def rrt(**flags: Any) -> int:
+            """The ``rrt_rrt`` value for one first_day_rrt row."""
             row = ev("first_day_rrt", None, stay_id=1, **flags)
             return TASK().build_record(basic(row))["values"]["rrt_rrt"]
 
@@ -125,13 +154,18 @@ class TestDerivedTables(unittest.TestCase):
 
 
 class TestCohort(unittest.TestCase):
-    def excluded(self, p, **kwargs):
+    """Cohort inclusion and exclusion rules."""
+
+    def excluded(self, p: Patient, **kwargs: Any) -> str | None:
+        """The step at which the patient is excluded, or None."""
         return TASK(**kwargs).build_record(p)["excluded_at"]
 
-    def test_kept_with_default_rules(self):
+    def test_kept_with_default_rules(self) -> None:
+        """A basic patient is kept."""
         self.assertIsNone(self.excluded(basic()))
 
-    def test_each_rule(self):
+    def test_each_rule(self) -> None:
+        """Each rule excludes, and each option turns it on or off."""
         self.assertIsNone(self.excluded(basic(group="2008 - 2010")))  # all years
         self.assertEqual(
             self.excluded(basic(group="2011 - 2013"), min_anchor_start=2014),
@@ -156,7 +190,8 @@ class TestCohort(unittest.TestCase):
             "ICU discharge time recorded",
         )
 
-    def test_first_stay_only_and_year(self):
+    def test_first_stay_only_and_year(self) -> None:
+        """The first stay is used and its year is estimated."""
         later = T0 + timedelta(days=400)
         p = patient(
             stay(intime=later, stay_id=2, hadm_id=11),
@@ -170,7 +205,12 @@ class TestCohort(unittest.TestCase):
 
 
 class TestLabels(unittest.TestCase):
-    def labels(self, deathtime=None, dod=None):
+    """The three mortality label rules."""
+
+    def labels(
+        self, deathtime: datetime | None = None, dod: datetime | None = None
+    ) -> tuple[int, int, int]:
+        """The three labels for one 48 h stay."""
         p = patient(
             stay(hours=48),
             admission(deathtime=deathtime),
@@ -180,19 +220,24 @@ class TestLabels(unittest.TestCase):
         r = TASK().build_record(p)
         return r["died_icu_outtime_dod"], r["died_in_icu"], r["died_in_icu_deathtime"]
 
-    def test_three_rules(self):
+    def test_three_rules(self) -> None:
+        """Death at, during and after the ICU stay."""
         self.assertEqual(self.labels(), (0, 0, 0))
         self.assertEqual(self.labels(h(48), h(48)), (1, 1, 1))  # at ICU discharge
         self.assertEqual(self.labels(h(20), h(20)), (0, 1, 1))  # during the stay
         self.assertEqual(self.labels(h(100), h(100)), (0, 0, 0))  # after the ICU
 
-    def test_invalid_label(self):
+    def test_invalid_label(self) -> None:
+        """An unknown label name raises ValueError."""
         with self.assertRaises(ValueError):
             TASK(label="hospital")
 
 
 class TestFeatures(unittest.TestCase):
-    def test_codes_and_text_features(self):
+    """Code, category and value features."""
+
+    def test_codes_and_text_features(self) -> None:
+        """Codes inside the first 24 h are kept, later ones are not."""
         midnight = T0.replace(hour=0, minute=0)
         p = basic(
             ev("procedures_icd", midnight, hadm_id=10, icd_code="5491", icd_version=9),
@@ -251,8 +296,11 @@ class TestFeatures(unittest.TestCase):
         self.assertEqual(r["values"]["age_at_icu"], 60)
         self.assertEqual(r["has_emar"], 1)
 
-    def test_any_ed_counts_hour_boundaries(self):
-        def any_ed(reg, out):
+    def test_any_ed_counts_hour_boundaries(self) -> None:
+        """ED time is counted by whole hours."""
+
+        def any_ed(reg: datetime | None, out: datetime | None) -> int:
+            """The ``adm_any_ed`` value for given ED times."""
             p = patient(
                 stay(), admission(edreg=reg, edout=out), vitals(heart_rate_min=80)
             )
@@ -267,7 +315,10 @@ class TestFeatures(unittest.TestCase):
 
 
 class TestCohortLevel(unittest.TestCase):
-    def records(self):
+    """Cohort tables, feature selection and model inputs."""
+
+    def records(self) -> list[dict[str, Any]]:
+        """Records of 10 synthetic patients, one excluded."""
         out = []
         for i in range(10):
             died = h(30) if i % 3 == 0 else None
@@ -293,7 +344,8 @@ class TestCohortLevel(unittest.TestCase):
             out.append(task.build_record(patient(*events, dod=died, pid=f"p{i}")))
         return out
 
-    def test_summary_and_selection(self):
+    def test_summary_and_selection(self) -> None:
+        """Cohort counts and selected features."""
         records = self.records()
         selection, by_year = cohort_summary(records, label="died_in_icu_deathtime")
         self.assertEqual(selection["patients"].tolist(), [10, 9])
@@ -307,7 +359,8 @@ class TestCohortLevel(unittest.TestCase):
         self.assertIn("curr_service=MISSING", spec["binary"])
         self.assertTrue(dictionary["role"].str.startswith("dropped").any())
 
-    def test_model_inputs_train_pyhealth_lr(self):
+    def test_model_inputs_train_pyhealth_lr(self) -> None:
+        """Samples load into PyHealth and train its LogisticRegression."""
         spec, _ = select_features(self.records(), top_n=2)
         task = TASK(feature_spec=spec, label="died_in_icu_deathtime")
         samples = []
@@ -352,7 +405,10 @@ class TestCohortLevel(unittest.TestCase):
 
 
 class TestPreFilter(unittest.TestCase):
-    def test_keeps_only_given_emar_events(self):
+    """The eMAR pre-filter."""
+
+    def test_keeps_only_given_emar_events(self) -> None:
+        """Only eMAR events that were given are kept."""
         df = pl.DataFrame(
             {
                 "event_type": ["emar", "emar", "emar", "icustays"],
@@ -369,7 +425,10 @@ class TestPreFilter(unittest.TestCase):
 
 
 class TestEstimateYear(unittest.TestCase):
-    def test_formula(self):
+    """The estimated-year formula."""
+
+    def test_formula(self) -> None:
+        """First year of the group + 1 + years since the anchor year."""
         self.assertEqual(estimate_year(2180, "2014 - 2016", datetime(2180, 1, 1)), 2015)
         self.assertEqual(estimate_year(2180, "2008 - 2010", datetime(2182, 6, 1)), 2011)
 

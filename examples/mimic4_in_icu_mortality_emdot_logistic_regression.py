@@ -28,6 +28,10 @@ Usage:
         --root /path/to/mimiciv/3.1 --cache-dir /path/to/private/cache \\
         --out results/emdot_results.csv --plots-dir results/plots
 
+    # rebuild the tables and plots from a saved results CSV (no training)
+    python examples/mimic4_in_icu_mortality_emdot_logistic_regression.py \\
+        --report-from results/emdot_results.csv --plots-dir results/plots
+
 ``root`` must hold ``hosp/``, ``icu/`` and ``derived/`` (see
 ``pyhealth/datasets/configs/mimic4_emdot.yaml``). The output CSV holds AUROCs
 only, no patient-level data.
@@ -36,6 +40,7 @@ only, no patient-level data.
 import argparse
 import os
 import random
+from types import ModuleType
 from typing import Any
 
 import numpy as np
@@ -111,7 +116,7 @@ def split_sd_aftertask(
     valid_frac: float,
     inperiod_test_frac: float,
     seed: int,
-) -> tuple[SampleDataset | dict]:
+) -> tuple[SampleDataset, SampleDataset, SampleDataset, dict[int, SampleDataset]]:
     """Splits in-period records into training, validation and test sets.
 
     Also splits out-of-period records into separate test sets by year. For
@@ -308,7 +313,12 @@ def split_sd_aftertask(
             )
             outperiod_test_proc[yr] = yr_set
 
-    return inperiod_train_proc, inperiod_valid_proc, inperiod_test_proc, outperiod_test_proc
+    return (
+        inperiod_train_proc,
+        inperiod_valid_proc,
+        inperiod_test_proc,
+        outperiod_test_proc,
+    )
 
 
 def emdot_lr_modeling(
@@ -464,7 +474,9 @@ def compute_results_by_yr(
     return results_by_yr
 
 
-def get_emdot_results(sd_posttask: SampleDataset, seed: int):
+def get_emdot_results(
+    sd_posttask: SampleDataset, seed: int
+) -> tuple[dict[str, Any], dict[int, Any], dict[int, Any], dict[int, Any]]:
     """Runs the four EMDOT regimes.
 
     Args:
@@ -583,7 +595,18 @@ class WeightedLogisticRegression(LogisticRegression):
     weight is not in the input schema, so it is never used as a feature.
     """
 
-    def forward(self, **kwargs):
+    def forward(self, **kwargs: Any) -> dict[str, torch.Tensor]:
+        """Runs the model and, when ``weight`` is given, re-weights the loss.
+
+        Args:
+            **kwargs: The batch from the dataloader: the feature keys, the
+                label key and, optionally, ``weight`` (one value per patient).
+
+        Returns:
+            The outputs of LogisticRegression.forward (``loss``, ``y_prob``,
+            ``y_true``, ``logit``). With ``weight``, ``loss`` is
+            sum(w * BCE) / sum(w) over the patients in the batch.
+        """
         results = super().forward(**kwargs)
         weight = kwargs.get("weight")
         if weight is not None and "y_true" in results:
@@ -597,17 +620,19 @@ class WeightedLogisticRegression(LogisticRegression):
         return results
 
 
-def weight_report(train) -> pd.DataFrame:
+def weight_report(train: list[dict[str, Any]]) -> pd.DataFrame:
     """Patients and weight per training year.
 
     ``share_patients`` vs ``share_weight`` shows how much each year counts in
     the loss compared with how many patients it has: equal without weights,
     larger for recent years with recency weighting.
     """
-    df = pd.DataFrame({
-        "est_year": [int(s["est_year"]) for s in train],
-        "weight": [float(s.get("weight", 1.0)) for s in train],
-    })
+    df = pd.DataFrame(
+        {
+            "est_year": [int(s["est_year"]) for s in train],
+            "weight": [float(s.get("weight", 1.0)) for s in train],
+        }
+    )
     table = df.groupby("est_year").agg(
         patients=("weight", "size"), weight=("weight", "mean"), total=("weight", "sum")
     )
@@ -672,10 +697,14 @@ def check_weighted_loss(
     weighted_loss = out_w["loss"].item()
 
     print(f"\ncheck_weighted_loss (deployment {deploy}, {n} samples):")
-    print(f"  PyHealth loss {plain:.6f} | weights = 1: {ones_loss:.6f} "
-          f"-> same: {abs(plain - ones_loss) < 1e-6}")
-    print(f"  recency loss {weighted_loss:.6f} | by hand: {by_hand:.6f} "
-          f"-> same: {abs(weighted_loss - by_hand) < 1e-6}")
+    print(
+        f"  PyHealth loss {plain:.6f} | weights = 1: {ones_loss:.6f} "
+        f"-> same: {abs(plain - ones_loss) < 1e-6}"
+    )
+    print(
+        f"  recency loss {weighted_loss:.6f} | by hand: {by_hand:.6f} "
+        f"-> same: {abs(weighted_loss - by_hand) < 1e-6}"
+    )
     print(f"  weight is a model input: {'weight' in model.feature_keys}")
 
 
@@ -703,18 +732,39 @@ def results_table(
     for deploy, aurocs in results_by_yr.items():
         inperiod = aurocs["inperiod"]
         if "test_auroc" in inperiod:
-            rows.append({**run, "deploy_year": deploy, "test_year": deploy,
-                         "years_ahead": 0, "test_set": "in-period",
-                         "auroc": inperiod["test_auroc"]})
+            rows.append(
+                {
+                    **run,
+                    "deploy_year": deploy,
+                    "test_year": deploy,
+                    "years_ahead": 0,
+                    "test_set": "in-period",
+                    "auroc": inperiod["test_auroc"],
+                }
+            )
         else:
             for year, auroc in inperiod.items():
-                rows.append({**run, "deploy_year": deploy, "test_year": year,
-                             "years_ahead": None if deploy is None else year - deploy,
-                             "test_set": "in-period by year", "auroc": auroc})
+                rows.append(
+                    {
+                        **run,
+                        "deploy_year": deploy,
+                        "test_year": year,
+                        "years_ahead": None if deploy is None else year - deploy,
+                        "test_set": "in-period by year",
+                        "auroc": auroc,
+                    }
+                )
         for year, auroc in aurocs["outperiod"].items():
-            rows.append({**run, "deploy_year": deploy, "test_year": year,
-                         "years_ahead": year - deploy, "test_set": "out-of-period",
-                         "auroc": auroc})
+            rows.append(
+                {
+                    **run,
+                    "deploy_year": deploy,
+                    "test_year": year,
+                    "years_ahead": year - deploy,
+                    "test_set": "out-of-period",
+                    "auroc": auroc,
+                }
+            )
     return pd.DataFrame(rows)
 
 
@@ -724,8 +774,12 @@ def overall_summary(results: pd.DataFrame) -> pd.DataFrame:
     Averages over seeds and threshold years; NaN AUROCs (test years with no
     deaths or no survivors) are left out and not counted in ``runs``.
     """
-    return (results.groupby(["weighting", "years_ahead"])["auroc"]
-            .agg(mean="mean", std="std", runs="count").round(3).reset_index())
+    return (
+        results.groupby(["weighting", "years_ahead"])["auroc"]
+        .agg(mean="mean", std="std", runs="count")
+        .round(3)
+        .reset_index()
+    )
 
 
 def weighting_difference(
@@ -744,12 +798,14 @@ def weighting_difference(
     diff = (b - a).dropna().rename("diff").reset_index()
     if diff.empty:
         return pd.DataFrame()
-    table = diff.groupby("years_ahead")["diff"].agg(mean="mean", std="std", runs="count")
+    table = diff.groupby("years_ahead")["diff"].agg(
+        mean="mean", std="std", runs="count"
+    )
     table["ci95"] = 1.96 * table["std"] / np.sqrt(table["runs"])
     return table.round(4).reset_index()
 
 
-def _pyplot():
+def _pyplot() -> ModuleType | None:
     """matplotlib.pyplot without a display, or None if not installed."""
     try:
         import matplotlib
@@ -759,21 +815,28 @@ def _pyplot():
     except ImportError:
         print("matplotlib is not installed: skipping plots (pip install matplotlib)")
         return None
-    plt.rcParams.update({
-        "font.size": 11, "axes.spines.top": False, "axes.spines.right": False,
-        "axes.grid": True, "grid.color": "#e6e6e6", "grid.linewidth": 0.8,
-    })
+    plt.rcParams.update(
+        {
+            "font.size": 11,
+            "axes.spines.top": False,
+            "axes.spines.right": False,
+            "axes.grid": True,
+            "grid.color": "#e6e6e6",
+            "grid.linewidth": 0.8,
+        }
+    )
     return plt
 
 
-def _save(plt, fig, path: str) -> str:
+def _save(plt: ModuleType, fig: Any, path: str) -> str:
+    """Saves a figure to ``path``, closes it and returns the path."""
     fig.tight_layout()
     fig.savefig(path, dpi=150)
     plt.close(fig)
     return path
 
 
-def plot_overall(plt, summary: pd.DataFrame, path: str) -> str:
+def plot_overall(plt: ModuleType, summary: pd.DataFrame, path: str) -> str:
     """Mean AUROC by years after deployment, one line per weighting (± 1 std)."""
     fig, ax = plt.subplots(figsize=(7.5, 4.8))
     for weighting, part in summary.dropna(subset=["mean"]).groupby("weighting"):
@@ -781,29 +844,47 @@ def plot_overall(plt, summary: pd.DataFrame, path: str) -> str:
         x, m, sd = part["years_ahead"], part["mean"], part["std"].fillna(0)
         ax.fill_between(x, m - sd, m + sd, color=color, alpha=0.12, linewidth=0)
         ax.plot(x, m, color=color, lw=2, marker="o", ms=8, label=weighting)
-    ax.set(title="AUROC over time (all-historical)",
-           xlabel="Years after deployment", ylabel="Mean test AUROC (± 1 std)")
+    ax.set(
+        title="AUROC over time (all-historical)",
+        xlabel="Years after deployment",
+        ylabel="Mean test AUROC (± 1 std)",
+    )
     ax.legend(title="weighting", frameon=False)
     return _save(plt, fig, path)
 
 
-def plot_difference(plt, diff: pd.DataFrame, path: str) -> str:
+def plot_difference(plt: ModuleType, diff: pd.DataFrame, path: str) -> str:
     """Paired recency − none AUROC difference by years ahead, with 95% CI."""
     fig, ax = plt.subplots(figsize=(7.5, 4.8))
     ax.axhline(0, color=REFERENCE_COLOR, lw=1.5, ls="--")
-    ax.errorbar(diff["years_ahead"], diff["mean"], yerr=diff["ci95"].fillna(0),
-                color=WEIGHTING_COLORS["recency"], lw=2, marker="o", ms=8, capsize=4)
-    ax.set(title="Effect of recency weighting (recency − none, paired)",
-           xlabel="Years after deployment", ylabel="AUROC difference (95% CI)")
+    ax.errorbar(
+        diff["years_ahead"],
+        diff["mean"],
+        yerr=diff["ci95"].fillna(0),
+        color=WEIGHTING_COLORS["recency"],
+        lw=2,
+        marker="o",
+        ms=8,
+        capsize=4,
+    )
+    ax.set(
+        title="Effect of recency weighting (recency − none, paired)",
+        xlabel="Years after deployment",
+        ylabel="AUROC difference (95% CI)",
+    )
     return _save(plt, fig, path)
 
 
-def plot_heatmap(plt, results: pd.DataFrame, weighting: str, path: str) -> str:
+def plot_heatmap(
+    plt: ModuleType, results: pd.DataFrame, weighting: str, path: str
+) -> str:
     """Mean AUROC for each threshold year (rows) and test year (columns)."""
     grid = results[results["weighting"] == weighting].pivot_table(
         index="deploy_year", columns="test_year", values="auroc", aggfunc="mean"
     )
-    fig, ax = plt.subplots(figsize=(1.2 + 0.6 * grid.shape[1], 1.2 + 0.5 * grid.shape[0]))
+    fig, ax = plt.subplots(
+        figsize=(1.2 + 0.6 * grid.shape[1], 1.2 + 0.5 * grid.shape[0])
+    )
     image = ax.imshow(grid.values, cmap="Blues", aspect="auto")
     ax.grid(False)
     ax.set_xticks(range(grid.shape[1]), grid.columns, rotation=45)
@@ -813,11 +894,79 @@ def plot_heatmap(plt, results: pd.DataFrame, weighting: str, path: str) -> str:
             value = grid.values[i, j]
             if not np.isnan(value):
                 dark = value > np.nanmean(grid.values)
-                ax.text(j, i, f"{value:.2f}", ha="center", va="center", fontsize=8,
-                        color="white" if dark else REFERENCE_COLOR)
-    ax.set(title=f"Mean AUROC, {weighting} weighting (all-historical)",
-           xlabel="Test year", ylabel="Threshold (deployment) year")
+                ax.text(
+                    j,
+                    i,
+                    f"{value:.2f}",
+                    ha="center",
+                    va="center",
+                    fontsize=8,
+                    color="white" if dark else REFERENCE_COLOR,
+                )
+    ax.set(
+        title=f"Mean AUROC, {weighting} weighting (all-historical)",
+        xlabel="Test year",
+        ylabel="Threshold (deployment) year",
+    )
     fig.colorbar(image, ax=ax, label="AUROC")
+    return _save(plt, fig, path)
+
+
+def plot_by_test_year(
+    plt: ModuleType, results: pd.DataFrame, path: str, n_lines: int = 4
+) -> str:
+    """AUROC by calendar test year: the all-period model and a few deployments.
+
+    The dashed line is the all-period model on each year's test patients (its
+    in-period AUROC by year). Each solid line is one all-historical model (no
+    weighting), from its deployment year (in-period test) through every later
+    year; ``n_lines`` deployment years are picked evenly, light to dark from
+    oldest to newest.
+    """
+    rows = results[results["weighting"] == "none"]
+    all_period = (
+        rows[rows["regime"] == "all_period"].groupby("test_year")["auroc"].mean()
+    )
+    deployed = rows[rows["regime"] == "all_historical"]
+    deployed = deployed[pd.to_numeric(deployed["years_ahead"]) >= 0]
+    years = sorted(int(y) for y in deployed["deploy_year"].dropna().unique())
+    picks = sorted(
+        {
+            years[round(float(i))]
+            for i in np.linspace(
+                min(2, len(years) - 1), max(len(years) - 3, 0), n_lines
+            )
+        }
+    )
+    fig, ax = plt.subplots(figsize=(9, 5))
+    ax.plot(
+        all_period.index,
+        all_period.values,
+        "--",
+        color=REFERENCE_COLOR,
+        lw=2.5,
+        marker="o",
+        ms=7,
+        label="All-period model (conventional)",
+    )
+    shades = plt.get_cmap("Blues")(np.linspace(0.45, 0.95, len(picks)))
+    for color, deploy in zip(shades, picks):
+        line = deployed[deployed["deploy_year"] == deploy].sort_values("test_year")
+        ax.plot(
+            line["test_year"],
+            line["auroc"],
+            color=color,
+            lw=2,
+            marker="o",
+            ms=7,
+            label=f"Deployed {deploy}",
+        )
+    ax.set(
+        title="AUROC by test year: all-period vs. models deployed over time",
+        xlabel="Test year",
+        ylabel="Test AUROC",
+    )
+    ax.legend(frameon=False, fontsize=10, ncol=2)
     return _save(plt, fig, path)
 
 
@@ -832,9 +981,11 @@ def report(results: pd.DataFrame, out: str, plots_dir: str) -> None:
         (when both weightings ran).
 
     Plots, in ``plots_dir``:
-        ``auroc_over_time.png``, ``weighting_difference.png`` and
-        ``heatmap_<weighting>.png``.
+        ``auroc_over_time.png``, ``weighting_difference.png``,
+        ``heatmap_<weighting>.png`` and ``auroc_by_test_year.png`` (when the
+        all-period model ran).
     """
+    all_results = results
     results = results[results["regime"] == "all_historical"]
     results = results[pd.to_numeric(results["years_ahead"]) >= 0]
     base = os.path.splitext(out)[0]
@@ -843,15 +994,19 @@ def report(results: pd.DataFrame, out: str, plots_dir: str) -> None:
     summary = overall_summary(results)
     summary.to_csv(base + "_summary.csv", index=False)
     saved.append(base + "_summary.csv")
-    print("\nMean AUROC by years after deployment (all-historical):\n"
-          + summary.to_string(index=False))
+    print(
+        "\nMean AUROC by years after deployment (all-historical):\n"
+        + summary.to_string(index=False)
+    )
 
     diff = weighting_difference(results)
     if not diff.empty:
         diff.to_csv(base + "_weighting_difference.csv", index=False)
         saved.append(base + "_weighting_difference.csv")
-        print("\nRecency − none AUROC (paired), by years after deployment:\n"
-              + diff.to_string(index=False))
+        print(
+            "\nRecency − none AUROC (paired), by years after deployment:\n"
+            + diff.to_string(index=False)
+        )
 
     plt = _pyplot()
     if plt is not None and summary["mean"].notna().any():
@@ -861,7 +1016,14 @@ def report(results: pd.DataFrame, out: str, plots_dir: str) -> None:
         if not diff.empty:
             saved.append(plot_difference(plt, diff, path("weighting_difference")))
         for weighting in sorted(results["weighting"].unique()):
-            saved.append(plot_heatmap(plt, results, weighting, path(f"heatmap_{weighting}")))
+            saved.append(
+                plot_heatmap(plt, results, weighting, path(f"heatmap_{weighting}"))
+            )
+        no_weighting = all_results[all_results["weighting"] == "none"]
+        if (no_weighting["regime"] == "all_period").any():
+            saved.append(
+                plot_by_test_year(plt, all_results, path("auroc_by_test_year"))
+            )
     for item in saved:
         print(f"Saved {item}")
 
@@ -869,25 +1031,53 @@ def report(results: pd.DataFrame, out: str, plots_dir: str) -> None:
 # ===========================================================================
 # Main
 # ===========================================================================
-def parse_args():
+def parse_args() -> argparse.Namespace:
+    """Reads the command-line options (see the module docstring for usage)."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--root", required=True,
-                        help="folder with hosp/, icu/ and derived/")
-    parser.add_argument("--cache-dir", default=None,
-                        help="PyHealth cache, inside storage approved for MIMIC data")
-    parser.add_argument("--dev", action="store_true",
-                        help="small sample first; remove for the full run")
+    parser.add_argument(
+        "--root", default=None, help="folder with hosp/, icu/ and derived/"
+    )
+    parser.add_argument(
+        "--cache-dir",
+        default=None,
+        help="PyHealth cache, inside storage approved for MIMIC data",
+    )
+    parser.add_argument(
+        "--dev", action="store_true", help="small sample first; remove for the full run"
+    )
     parser.add_argument("--out", default="emdot_results.csv")
     parser.add_argument("--plots-dir", default="emdot_plots")
-    parser.add_argument("--check-loss", action="store_true",
-                        help="check the weighted loss on one batch, then stop")
-    parser.add_argument("--show-weights", type=int, default=None, metavar="YEAR",
-                        help="print patients and weight per year up to YEAR, then stop")
-    return parser.parse_args()
+    parser.add_argument(
+        "--report-from",
+        default=None,
+        metavar="CSV",
+        help="rebuild the report from a saved results CSV, then stop",
+    )
+    parser.add_argument(
+        "--check-loss",
+        action="store_true",
+        help="check the weighted loss on one batch, then stop",
+    )
+    parser.add_argument(
+        "--show-weights",
+        type=int,
+        default=None,
+        metavar="YEAR",
+        help="print patients and weight per year up to YEAR, then stop",
+    )
+    args = parser.parse_args()
+    if args.root is None and args.report_from is None:
+        parser.error("--root is required (or use --report-from)")
+    return args
 
 
 if __name__ == "__main__":
     args = parse_args()
+
+    # Report only: tables and plots from a saved results CSV, no training
+    if args.report_from is not None:
+        report(pd.read_csv(args.report_from), args.report_from, args.plots_dir)
+        raise SystemExit(0)
 
     # For train/valid/test splits
     train_frac = 0.5
