@@ -30,7 +30,21 @@ Usage:
 Only aggregate counts and scores are printed, never patient rows.
 
 RESULTS
-    TODO: fill in the summary table once the full MIMIC-IV runs are done.
+    Full write-up: examples/mimic4_mortality_tpc_results.md. Full MIMIC-IV
+    v2.2 (224,791 admissions, 2.8% deaths), 15 epochs, mean of 3 seeds:
+
+    ===========  =========  =========
+    Model        AUROC      AUPRC
+    ===========  =========  =========
+    TPC          0.811      0.168
+    LSTM         0.787      0.160
+    Transformer  0.774      0.115
+    TCN          0.762      0.147
+    ===========  =========  =========
+
+    TPC beat every baseline in all 3 seeds. In the sweep, lr 1e-2 (-0.028
+    AUROC) and dropout 0.5 (-0.013) hurt in every seed; temp_channels and
+    point_size changed AUROC by 0.003 or less.
 """
 
 import argparse
@@ -261,7 +275,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--configs", nargs="*", default=list(CONFIGS))
     parser.add_argument("--seeds", nargs="*", type=int, default=[0, 1, 2])
-    parser.add_argument("--epochs", type=int, default=30)
+    parser.add_argument("--epochs", type=int, default=15)
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument(
         "--smoke", action="store_true", help="1 seed, 2 epochs, demo data"

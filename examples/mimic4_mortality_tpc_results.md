@@ -5,7 +5,8 @@ Temporal Pointwise Convolutional (TPC) model (`pyhealth/models/tpc.py`), run wit
 `examples/mimic4_mortality_tpc.py`.
 
 Reference: Rocheteau, Liò, Hyland. *Temporal Pointwise Convolutional Networks for
-Length of Stay Prediction in the Intensive Care Unit.*
+Length of Stay Prediction in the Intensive Care Unit.* CHIL 2021.
+https://arxiv.org/abs/2007.09483
 
 ## 1. Experimental setup
 
@@ -16,7 +17,7 @@ Length of Stay Prediction in the Intensive Care Unit.*
 | Patients / samples | 299,712 patients, 224,791 admissions, 6,244 deaths (2.8% mortality) |
 | Features | The task's 27 lab itemids on PyHealth's default 1-hour grid, forward-fill imputation (0 = not yet measured) |
 | Split | `split_by_patient`, 70 / 10 / 20 (train / validation / test); about 1,222-1,279 test deaths per split |
-| Training | Fixed 15 epochs, no early stopping, PyHealth `Trainer`, batch size 32 |
+| Training | 15 epochs, PyHealth `Trainer`, batch size 32; test scores use the checkpoint with the best validation AUROC (`monitor="roc_auc"`) |
 | Seeds | 3 per configuration; each configuration compared against default TPC paired by seed |
 | Metrics | Test AUROC (primary), test AUPRC |
 | Hardware | Local laptop, NVIDIA RTX 5090, CUDA 12.8 PyTorch build, 4 background processes in parallel |
@@ -77,8 +78,8 @@ TPC beat every baseline in all 3 seeds on both AUROC and AUPRC (paired AUROC gap
    the default.
 4. **Model capacity has no measurable effect.** `temp_channels` and `point_size`
    changed AUROC by 0.003 or less.
-5. **TPC benefits from longer training; the baselines do not.** Going from 5 to 15
-   epochs changed the baselines by at most 0.004 AUROC but raised TPC by 0.009 in
+5. **TPC benefits from longer training; the baselines do not.** In earlier 5-epoch
+   runs (not tabulated here), going from 5 to 15 epochs changed the baselines by at most 0.004 AUROC but raised TPC by 0.009 in
    every seed, with the same ranking, so the 5-epoch comparison did not
    disadvantage the baselines.
 6. **TPC is parameter-efficient but slower.** TPC has 60,863 parameters versus
@@ -94,16 +95,22 @@ TPC beat every baseline in all 3 seeds on both AUROC and AUPRC (paired AUROC gap
   minutes) because the laptop went to sleep; those timings are not valid. A clean
   default TPC run takes 74-79 minutes with four jobs running in parallel.
 - Per-configuration AUPRC for the sweep is not reported here; the raw values are in
-  the results CSVs.
+  the results CSVs written by the script.
 
 ## 6. Reproducing
 
-Results CSVs (one row per run):
-
-- `results/full15_<config>.csv`: 15-epoch model comparison
-- `results/sweepfull15_A-D.csv`: 15-epoch full-data hyperparameter sweep
-
 Run the experiments with `examples/mimic4_mortality_tpc.py`, pointing it at the
-MIMIC-IV v2.2 folder that contains `hosp/` and `icu/`. When launching several
+MIMIC-IV v2.2 folder that contains `hosp/` and `icu/`. The script appends one row
+per run (config, seed, test AUROC/AUPRC, parameter count, time) to the CSV given
+by `--csv`. The CSVs are not included in the repository because MIMIC-IV results
+are produced locally under its data use agreement.
+
+```
+python examples/mimic4_mortality_tpc.py --root /path/to/mimic-iv-2.2 \
+    --configs tpc lstm transformer tcn --epochs 15 --csv full15.csv
+python examples/mimic4_mortality_tpc.py --root /path/to/mimic-iv-2.2 \
+    --configs dropout_0.0 dropout_0.5 temp_channels_4 temp_channels_16 \
+    point_size_8 point_size_32 lr_1e-4 lr_1e-2 --epochs 15 --csv sweep15.csv
+``` When launching several
 processes in parallel, give each its own working directory so the PyHealth
 `Trainer` checkpoint folders do not collide.
