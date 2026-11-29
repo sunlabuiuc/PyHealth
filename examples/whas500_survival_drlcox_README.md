@@ -29,6 +29,17 @@ Run the focused tests:
 python -m pytest tests/core/test_whas500_survival.py tests/core/test_drl_cox_solver.py tests/core/test_drl_cox.py tests/core/test_whas500_drlcox_experiment.py -q
 ```
 
+The same test classes are compatible with PyHealth's `unittest` discovery:
+
+```bash
+python -m unittest discover -t tests -s tests/core -p 'test_drl_cox*.py' -v
+python -m unittest discover -t tests -s tests/core -p 'test_whas500*.py' -v
+```
+
+The optional conic-solver and scikit-survival metric tests skip when their
+respective dependencies are unavailable; installing the `drlcox` extra
+exercises all 23 focused cases.
+
 Run the **synthetic full-pipeline demo first**. This requires no real patient
 file and generates results from the actual dataset/task/model APIs, not a
 standalone imitation of the pipeline.
@@ -37,11 +48,11 @@ standalone imitation of the pipeline.
 python examples/whas500_survival_drlcox.py --profile smoke --results-dir results/whas500_smoke
 ```
 
-Then run a time-limited real-data experiment and the complete ablation:
+Then run a time-limited real-data experiment and the submitted 50-trial ablation:
 
 ```bash
 python examples/whas500_survival_drlcox.py --profile quick --results-dir results/whas500_quick
-python examples/whas500_survival_drlcox.py --profile ablation --results-dir results/whas500_ablation
+python examples/whas500_survival_drlcox.py --profile ablation --trials 50 --results-dir results/whas500_ablation
 ```
 
 For the closest reproduction of Figure 1, at the original trial count:
@@ -136,8 +147,11 @@ candidates; the CLI experiments use the four proposed finite windows.
   equal risks earn half credit and equal times are excluded, following the
   authors' reference code. This is a discrimination metric, not classification
   accuracy.
-- **iAUC:** scikit-survival's `cumulative_dynamic_auc` returns an integrated
-  cumulative/dynamic AUC. The `reproduction` profile uses `--auc-mode reference`
+- **iAUC:** we use the second return value of scikit-survival's
+  `cumulative_dynamic_auc`, the survival-weighted AUC summary. The authors'
+  `metrics.py` also takes the second return value; its `np.mean` is applied to
+  that scalar, not to the array of time-specific AUCs. The `reproduction`
+  profile uses `--auc-mode reference`
   (the evaluated cohort as the censoring reference and the authors' interior
   time grid, with an endpoint adjustment only if needed to retain cases and
   controls). The other profiles use `--auc-mode train` (training-based censoring

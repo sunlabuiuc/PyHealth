@@ -13,6 +13,7 @@ from ..data import Patient
 from ..datasets._whas500_data import FEATURE_NAMES
 from .base_task import BaseTask
 
+
 class WHAS500SurvivalPrediction(BaseTask):
     """Map each WHAS500 patient to numeric features and a censored outcome.
 

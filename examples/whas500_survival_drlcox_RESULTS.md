@@ -59,6 +59,11 @@ evaluations**, as confirmed by its console output. The archived synthetic
 CSV summaries and solver-status table below describe the earlier smoke run;
 the final rerun was verified separately from its console output.
 
+After rebasing the contribution onto upstream `178f09c8`, commit `ca73c312`
+passed the same 23 focused tests again (34.82 s total, the same third-party
+warning) and a fresh smoke run completed 24/24 evaluations. These checks
+were made before the later test-discovery, export-style, and documentation cleanup.
+
 ### Reproduce these commands
 
 ```bash
@@ -83,7 +88,9 @@ The reproduction profile uses γ = 3 and the reference code's 13-radius
 grid `[0, 0.001, 0.005, 0.01, 0.05, 0.09, 0.1, 0.11, 0.2, 0.3, 0.4,
 0.5, 1]`. It uses the reference index-prefix risk sets and evaluation-cohort
 censoring weights for cumulative/dynamic iAUC, to facilitate comparison with
-the authors. C-index counts strictly later, comparable follow-up pairs and
+the authors. Both this example and the authors' `metrics.py` use the second
+return of `cumulative_dynamic_auc`, its survival-weighted summary, rather
+than an unweighted mean of the per-time AUC array. C-index counts strictly later, comparable follow-up pairs and
 gives half credit for tied risk scores. We additionally include an unshifted
 control (k = 0), which is not plotted in the paper's Figure 1.
 
@@ -270,7 +277,8 @@ Other limitations include: repeated, overlapping splits of a single small
 historical dataset (seed SD is descriptive, not a confidence interval);
 validation shift conditions matching the test shift mechanism; a deliberately
 simulated corruption procedure rather than an external clinical cohort; and
-the four rather than seven baseline methods in our proposal. The original
+the four conventional Cox baselines specified in our proposal rather than
+all seven baseline methods evaluated in the paper. The original
 14-feature benchmark includes hospital length of stay, so these experiments
 should not be interpreted as prospective admission-time clinical prediction.
 No claims are made for the private PRESTO experiment or real-world clinical

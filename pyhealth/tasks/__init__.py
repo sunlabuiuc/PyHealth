@@ -393,6 +393,9 @@ from .short_term_survival import (
     ShortTermSurvivalMIMIC3 as ShortTermSurvivalMIMIC3,
 )
 
+from .whas500_survival import WHAS500SurvivalPrediction as WHAS500SurvivalPrediction
+
+
 def __getattr__(name: str):
     if name == "MPFClinicalPredictionTask":
         from .mpf_clinical_prediction import MPFClinicalPredictionTask
@@ -407,5 +410,3 @@ def __getattr__(name: str):
 
         return PTBXLSuperclassClassification
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
-from .whas500_survival import WHAS500SurvivalPrediction
