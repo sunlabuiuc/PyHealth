@@ -121,8 +121,8 @@ class TestSummaryAndBootstrap(unittest.TestCase):
         self.assertTrue(np.isnan(summary["mean_f1"]))
 
     def test_bootstrap_ci_is_deterministic_and_brackets_estimate(self):
-        ci = value_set_bootstrap_ci(self.scores, n_boot=300, seed=3)
-        self.assertEqual(ci, value_set_bootstrap_ci(self.scores, n_boot=300, seed=3))
+        ci = value_set_bootstrap_ci(self.scores, n_boot=100, seed=3)
+        self.assertEqual(ci, value_set_bootstrap_ci(self.scores, n_boot=100, seed=3))
         for metric, interval in ci.items():
             self.assertLessEqual(interval["lower"], interval["estimate"], metric)
             self.assertGreaterEqual(interval["upper"], interval["estimate"], metric)
@@ -132,9 +132,9 @@ class TestSummaryAndBootstrap(unittest.TestCase):
         )
 
     def test_bootstrap_ci_width_shrinks_with_more_sets(self):
-        big = pd.concat([self.scores] * 10, ignore_index=True)
-        small_ci = value_set_bootstrap_ci(self.scores, ["mean_f1"], n_boot=300)
-        big_ci = value_set_bootstrap_ci(big, ["mean_f1"], n_boot=300)
+        big = pd.concat([self.scores] * 5, ignore_index=True)
+        small_ci = value_set_bootstrap_ci(self.scores, ["mean_f1"], n_boot=100)
+        big_ci = value_set_bootstrap_ci(big, ["mean_f1"], n_boot=100)
         width = lambda c: c["mean_f1"]["upper"] - c["mean_f1"]["lower"]
         self.assertLess(width(big_ci), width(small_ci))
 

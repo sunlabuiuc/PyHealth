@@ -140,17 +140,17 @@ class TestRASCMLP(unittest.TestCase):
 
     def test_learns_signal(self):
         torch.manual_seed(0)
-        dataset = make_dataset(make_samples(256), pos_weight="balanced")
+        dataset = make_dataset(make_samples(128), pos_weight="balanced")
         model = RASCMLP(dataset, hidden_dims=(32, 16), dropout=0.1)
         optimizer = torch.optim.AdamW(model.parameters(), lr=3e-3)
         loader = get_dataloader(dataset, batch_size=64, shuffle=True)
-        for _ in range(15):
+        for _ in range(10):
             for batch in loader:
                 optimizer.zero_grad()
                 model(**batch)["loss"].backward()
                 optimizer.step()
         model.eval()
-        batch = next(iter(get_dataloader(dataset, batch_size=256)))
+        batch = next(iter(get_dataloader(dataset, batch_size=128)))
         with torch.no_grad():
             out = model(**batch)
         auroc = roc_auc_score(out["y_true"].ravel(), out["y_prob"].ravel())

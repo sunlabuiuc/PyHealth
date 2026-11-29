@@ -35,6 +35,14 @@ class _BatchNorm1d(nn.BatchNorm1d):
     """
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Normalizes a batch.
+
+        Args:
+            x: Input of shape ``(batch, num_features)``.
+
+        Returns:
+            The normalized input, of the same shape.
+        """
         if self.training and x.size(0) == 1:
             return F.batch_norm(
                 x,
