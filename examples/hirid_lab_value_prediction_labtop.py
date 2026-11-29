@@ -4,7 +4,7 @@ For HiRID 1.1.1 archive extraction, cache setup and logging, follow the guide
 linked from examples/labtop/README.md. From the repository root, run one epoch
 on an extracted HiRID directory with
 
-    python -m examples.labtop.train /path/to/hirid --lab-only --epochs 1
+    python -m examples.hirid_lab_value_prediction_labtop /path/to/hirid --lab-only --epochs 1
 
 Pass --tokenizer /path/to/Bio_ClinicalBERT for offline execution.
 """
@@ -30,7 +30,10 @@ from pyhealth.tasks.labtop import (
     END, LabTOPHiRIDProcessor, LabTOPHiRIDTask, collate_labtop, collate_labtop_prompts,
 )
 
-
+"""
+Used for reading Patient objects from the test set of patient ids. this is
+deliberately separated from the valid/train paradigm as the task is not the same
+"""
 def iter_patient_batches(dataset, patient_ids, batch_size, stage):
     """Read several patients per parquet query and yield them in the requested order."""
     total = len(patient_ids)
@@ -137,7 +140,9 @@ def main():
     parser.add_argument("--accumulation-steps", type=int, default=4)
     parser.add_argument("--epochs", type=int, default=15)
     parser.add_argument("--batch-size", type=int, default=32)
-    parser.add_argument("--max-seq-len", type=int, default=2048)
+    parser.add_argument("--max-seq-len", type=int, default=2048,
+        help="default 2048, LabTOP uses 4096 and 2048, where the former is "
+             "better for long stays but requires substantially more compute.")
     parser.add_argument("--hidden-dim", type=int, default=512)
     parser.add_argument("--layers", type=int, default=12)
     parser.add_argument("--heads", type=int, default=8)

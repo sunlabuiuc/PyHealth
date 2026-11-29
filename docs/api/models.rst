@@ -256,7 +256,7 @@ API Reference
     models/pyhealth.models.MedLink
     models/pyhealth.models.TCN
     models/pyhealth.models.TFMTokenizer
-    models/pyhealth.models.LabTOP
+    models/pyhealth.models.labtop
     models/pyhealth.models.GAN
     models/pyhealth.models.VAE
     models/pyhealth.models.HALO

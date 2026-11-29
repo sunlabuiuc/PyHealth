@@ -23,13 +23,13 @@ from tests.core.labtop_test_utils import (
 
 
 @pytest.fixture
-def tokenizer(tmp_path):
-    return build_tokenizer(tmp_path)
+def tokenizer(labtop_tmp_path):
+    return build_tokenizer(labtop_tmp_path)
 
 
 @pytest.fixture
-def make_processor(tmp_path, tokenizer):
-    reference = write_variable_reference(tmp_path / "reference.csv")
+def make_processor(labtop_tmp_path, tokenizer):
+    reference = write_variable_reference(labtop_tmp_path / "reference.csv")
 
     def make(max_seq_len=512):
         return LabTOPHiRIDProcessor(tokenizer, reference, max_seq_len=max_seq_len)

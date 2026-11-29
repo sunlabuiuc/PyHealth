@@ -3,6 +3,8 @@
 The invented admissions from ``labtop_test_utils`` are written in HiRID's
 raw-stage layout and loaded once through the real ``HIRIDDataset``. Dask runs
 threaded, as in a notebook, to keep the single event-cache build fast.
+
+This test file provides coverage for both the dataset and the preprocessing task
 """
 
 from datetime import datetime
@@ -23,8 +25,8 @@ TABLES = ["general_table", "observation_tables", "pharma_records"]
 
 
 @pytest.fixture(scope="module")
-def dataset(tmp_path_factory):
-    root = write_hirid_root(tmp_path_factory.mktemp("hirid"))
+def dataset(hirid_tmp_root):
+    root = write_hirid_root(hirid_tmp_root)
     with patch("pyhealth.datasets.base_dataset.in_notebook", return_value=True):
         dataset = HIRIDDataset(root, TABLES, cache_dir=root / "cache")
         _ = dataset.global_event_df  # build the event cache once
@@ -65,8 +67,8 @@ def test_drops_duplicate_and_untimed_rows(dataset):
     assert [event.value for event in glucose] == [7.2, 6.8, 8.1]
 
 
-def test_loaded_patients_feed_the_labtop_task(dataset, tmp_path):
-    tokenizer = build_tokenizer(tmp_path)
+def test_loaded_patients_feed_the_labtop_task(dataset, labtop_tmp_path):
+    tokenizer = build_tokenizer(labtop_tmp_path)
     processor = LabTOPHiRIDProcessor(tokenizer, dataset.variable_reference_path)
     processor.fit([dataset.get_patient("1"), dataset.get_patient("3")])
 
@@ -79,12 +81,12 @@ def test_loaded_patients_feed_the_labtop_task(dataset, tmp_path):
     assert processor.preprocess(dataset.get_patient("2")) == []
 
 
-def test_canonicalizes_table_order(tmp_path):
-    write_hirid_root(tmp_path)
-    dataset = HIRIDDataset(tmp_path, TABLES[::-1], cache_dir=tmp_path / "cache")
+def test_canonicalizes_table_order(labtop_tmp_path):
+    write_hirid_root(labtop_tmp_path)
+    dataset = HIRIDDataset(labtop_tmp_path, TABLES[::-1], cache_dir=labtop_tmp_path / "cache")
     assert dataset.tables == TABLES
     assert dataset.variable_reference_path == (
-        tmp_path / "hirid_variable_reference.csv"
+        labtop_tmp_path / "hirid_variable_reference.csv"
     )
 
 
@@ -96,11 +98,11 @@ def test_canonicalizes_table_order(tmp_path):
         ([], "at least one"),
     ],
 )
-def test_rejects_tables_labtop_cannot_use(tmp_path, tables, message):
+def test_rejects_tables_labtop_cannot_use(labtop_tmp_path, tables, message):
     with pytest.raises(ValueError, match=message):
-        HIRIDDataset(tmp_path, tables)
+        HIRIDDataset(labtop_tmp_path, tables, cache_dir=labtop_tmp_path / "cache")
 
-def test_labtop_set_task_matches_direct_stays_and_batches(tmp_path):
+def test_labtop_set_task_matches_direct_stays_and_batches(labtop_tmp_path):
     from pathlib import Path
 
     import torch
@@ -110,10 +112,10 @@ def test_labtop_set_task_matches_direct_stays_and_batches(tmp_path):
     from pyhealth.tasks.labtop import LabTOPHiRIDProcessor, LabTOPHiRIDTask, collate_labtop
 
     root = Path(__file__).resolve().parents[2] / "test-resources/core/hirid-demo"
-    dataset = HIRIDDataset(root, list(REQUIRED_TABLES), cache_dir=tmp_path)
-    vocab = tmp_path / "vocab.txt"
+    dataset = HIRIDDataset(root, list(REQUIRED_TABLES), cache_dir=labtop_tmp_path)
+    vocab = labtop_tmp_path / "vocab.txt"
     vocab.write_text("[PAD]\n[UNK]\n[CLS]\n[SEP]\n[MASK]\nheart\nrate\nglucose\n")
-    tokenizer = BertTokenizerFast.from_pretrained(tmp_path)
+    tokenizer = BertTokenizerFast.from_pretrained(labtop_tmp_path)
     processor = LabTOPHiRIDProcessor(tokenizer, dataset.variable_reference_path)
     train_ids, valid_ids = ["1", "3", "5"], ["2"]  # seeded split of the fixture
     processor.fit(dataset.get_patient(pid) for pid in train_ids)

@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 from torch import nn
 
-from examples.labtop.train import evaluate
+from examples.hirid_lab_value_prediction_labtop import evaluate
 from pyhealth.metrics.labtop import (
     labtop_metrics,
     labtop_uncertainty,
@@ -169,8 +169,8 @@ def test_uncertainty_ranks_against_span_normalized_error():
     assert math.isnan(tied["spearman_rho"])
 
 
-def test_value_entropy_averages_tokens_covering_the_value(tmp_path):
-    tokenizer = build_tokenizer(tmp_path)
+def test_value_entropy_averages_tokens_covering_the_value(labtop_tmp_path):
+    tokenizer = build_tokenizer(labtop_tmp_path)
     ids = tokenizer.encode("1 2 mmol / l", add_special_tokens=False)
     # Only the two value tokens ("1", "2") count; unit tokens are ignored.
     score = mean_value_token_entropy(
@@ -196,9 +196,9 @@ class ScriptedModel(nn.Module):
         return ids, [float(len(self.prompts))] * len(ids)
 
 
-def test_evaluate_scores_held_out_prompts(tmp_path):
-    tokenizer = build_tokenizer(tmp_path)
-    reference = write_variable_reference(tmp_path / "reference.csv")
+def test_evaluate_scores_held_out_prompts(labtop_tmp_path):
+    tokenizer = build_tokenizer(labtop_tmp_path)
+    reference = write_variable_reference(labtop_tmp_path / "reference.csv")
     processor = LabTOPHiRIDProcessor(tokenizer, reference, max_seq_len=512)
     processor.fit([make_patient("1")])
     prompts = list(processor.make_inference_dataset(make_patient("1")))

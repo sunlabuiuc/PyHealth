@@ -1,5 +1,5 @@
 pyhealth.models.LabTOP
-=====================
+======================
 
 LabTOP predicts numeric laboratory results from a chronological ICU event
 sequence. The example trains on HiRID ICU admissions
@@ -8,11 +8,32 @@ and evaluates the best validation epoch on held-out prompts.
 .. autoclass:: pyhealth.models.LabTOP
     :members:
 
-.. autoclass:: pyhealth.tasks.labtop.LabTOPHiRIDProcessor
-    :members:
-    :inherited-members:
-
 .. autofunction:: pyhealth.metrics.labtop.labtop_metrics
+
+Train and evaluate with prepared inputs
+---------------------------------------
+
+The :download:`full Python example <../../../examples/hirid_lab_value_prediction_labtop.py>`
+shows how to load the Bio_ClinicalBERT tokenizer, extend it with the LabTOP
+event tokens, and prepare the HiRID inputs. Given that tokenizer, the training
+and validation loaders, and the held-out prompt iterable, call the example's
+training and evaluation functions directly.
+
+.. code-block:: python
+
+    import torch
+    from examples.hirid_lab_value_prediction_labtop import evaluate, train
+    from pyhealth.models import LabTOP
+
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    model = LabTOP(tokenizer, max_seq_len=2048, lab_only=True).to(device)
+    train(model, train_loader, valid_loader, epochs=1, device=device, accumulation_steps=4)
+    metrics = evaluate(model, test_model_dataset, tokenizer, max_new_tokens=50)
+
+Use the same sequence length as the processor. ``train()`` restores the model
+weights from the epoch with the lowest validation loss. ``evaluate()`` scores
+the held-out prompts with those weights and returns the per-item errors and
+pooled uncertainty report.
 
 Running the HiRID example
 -------------------------
@@ -23,8 +44,8 @@ fresh checkout, install the repository into that environment once::
     python -m pip install -e .
 
 HiRID 1.1.1 is from PhysioNet.com. In Bash, set ``HIRID_DOWNLOAD`` to the
-directory containing ``reference_data.tar.gz`` and ``raw_stage/``. On WSL 
-(or whatever is equivalent for your shell). The following commands put the 
+directory containing ``reference_data.tar.gz`` and ``raw_stage/``. On WSL
+(or whatever is equivalent for your shell). The following commands put the
 extracted data, reusable cache and logs alongside the download::
 
     HIRID_DOWNLOAD="/path/to/hirid-1.1.1"
@@ -49,7 +70,7 @@ set ``HIRID_ROOT`` to that directory and skip this block::
 After extraction succeeds, run one epoch and evaluate it on the held-out
 patients. Run this in the same shell from the repository root::
 
-    python -u -m examples.labtop.train "$HIRID_ROOT" --lab-only --epochs 1 \
+    python -u -m examples.hirid_lab_value_prediction_labtop "$HIRID_ROOT" --lab-only --epochs 1 \
         --cache-dir "$RUN_DIR/cache" 2>&1 | tee -a "$LOG"
 
 The example loads the parquet data, creates the patient splits (80/10/10 with seed 42),

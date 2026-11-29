@@ -22,9 +22,9 @@ from tests.core.labtop_test_utils import (
 
 
 @pytest.fixture
-def processor(tmp_path):
-    tokenizer = build_tokenizer(tmp_path)
-    reference = write_variable_reference(tmp_path / "reference.csv")
+def processor(labtop_tmp_path):
+    tokenizer = build_tokenizer(labtop_tmp_path)
+    reference = write_variable_reference(labtop_tmp_path / "reference.csv")
     processor = LabTOPHiRIDProcessor(tokenizer, reference, max_seq_len=256)
     processor.fit([make_patient("1")])
     return processor
