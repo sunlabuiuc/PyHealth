@@ -1,5 +1,6 @@
 from .adacare import AdaCare, AdaCareLayer, MultimodalAdaCare
 from .agent import Agent, AgentLayer
+from .deephit import DeepHit as DeepHit
 from .apn import (
     APN as APN,
     LearnableTimeEncoding as LearnableTimeEncoding,
@@ -28,6 +29,7 @@ from .unet import (
     evaluate_segmentation as evaluate_segmentation,
     sliding_window_inference as sliding_window_inference,
 )
+from .clip_stress import CLIPStress as CLIPStress
 from .transformer_deid import TransformerDeID
 from .biot import BIOT
 from .cnn import CNN, CNNLayer
@@ -35,6 +37,8 @@ from .concare import ConCare, ConCareLayer
 from .contrawr import ContraWR, ResBlock2D
 from .deepsleepnet import DeepSleepNet as DeepSleepNet
 from .deepr import Deepr, DeeprLayer
+from .delphi import Delphi as Delphi
+from .ecg_jepa import ECGJEPA as ECGJEPA, ECGJEPAEncoder as ECGJEPAEncoder
 from .eegnet import EEGNet as EEGNet
 from .embedding import EmbeddingModel
 from .sequence_embedding import (
@@ -43,10 +47,25 @@ from .sequence_embedding import (
     SequenceEmbeddingModel as SequenceEmbeddingModel,
 )
 from .armr import ARMR as ARMR
+from .ga2m import GA2M as GA2M
 from .gamenet import GAMENet, GAMENetLayer
 from .jamba_ehr import JambaEHR, JambaLayer
+from .joint_seq_image import (
+    JointSeqImage as JointSeqImage,
+)
 from .logistic_regression import LogisticRegression
+from .concept_bottleneck import (
+    ConceptBottleneckModel as ConceptBottleneckModel,
+    LogisticRegressionWithSummaries as LogisticRegressionWithSummaries,
+    LSTMNextStateBaseline as LSTMNextStateBaseline,
+    SummaryEncoder as SummaryEncoder,
+)
 from .gan import GAN
+from .glip import (
+    GLIP as GLIP,
+    GLIPDetector as GLIPDetector,
+    build_caption as build_caption,
+)
 from .gnn import GAT, GCN
 from .graph_torchvision_model import Graph_TorchvisionModel
 from .graphcare import GraphCare
@@ -55,6 +74,8 @@ from .dipro import DiPro as DiPro
 from .daft import DAFT as DAFT, DAFTBlock as DAFTBlock, DAFTLayer as DAFTLayer
 from .maestro import MAESTRO as MAESTRO
 from .medfuse import MedFuse, MedFuseLayer
+from .ehr_cxr_early_fusion import EHRCXREarlyFusion as EHRCXREarlyFusion
+from .convirt import ConVIRT as ConVIRT, ConVIRTLinearProbe as ConVIRTLinearProbe
 from .medlink import MedLink
 from .micron import MICRON, MICRONLayer
 from .mlp import MLP
@@ -63,12 +84,18 @@ from .retain import MultimodalRETAIN, RETAIN, RETAINLayer
 from .rnn import MultimodalRNN, RNN, RNNLayer
 from .rnn import RNN_V2 as RNN_V2
 from .safedrug import SafeDrug, SafeDrugLayer
+from .sequence_transformer import (
+    SequenceTransformerLayer as SequenceTransformerLayer,
+    SequenceTransformerNetwork as SequenceTransformerNetwork,
+    temporal_sample as temporal_sample,
+)
 from .shy import SHy as SHy
 from .sleepkd import SleepKD as SleepKD
 from .sparcnet import DenseBlock, DenseLayer, SparcNet, TransitionLayer
 from .stagenet import StageNet, StageNetLayer
 from .stagenet_mha import StageAttentionNet, StageNetAttentionLayer
 from .tcn import TCN, TCNLayer
+from .tpc import TPC as TPC, TPCLayer as TPCLayer
 from .tfm_tokenizer import (
     TFMTokenizer,
     TFM_VQVAE2_deep,
@@ -80,6 +107,7 @@ from .tfm_tokenizer import (
 from .torchvision_model import TorchvisionModel
 from .transformer import Transformer, TransformerLayer
 from .transformers_model import TransformersModel
+from .rasc import RASCCrossEncoder as RASCCrossEncoder
 from .llm_ehr_encoder import LLMEHREncoder as LLMEHREncoder
 from .ehr_fm import (
     EHRFoundationModelBase as EHRFoundationModelBase,
@@ -92,6 +120,7 @@ from .clmbr import (
     CLMBRTokenizer as CLMBRTokenizer,
     CLMBRTransformer as CLMBRTransformer,
 )
+from .medtsllm_anomaly import MedTsLLMAnomaly as MedTsLLMAnomaly
 from .ehrmamba import EHRMamba, MambaBlock
 from .ehrmamba_cehr import EHRMambaCEHR
 from .vae import VAE
@@ -111,6 +140,10 @@ from .protoecgnet import (
     ResNet1dBackbone as ResNet1dBackbone,
     ResNet2dBackbone as ResNet2dBackbone,
 )
+from .ecg_branch_resnet import (
+    ECGBranchResNet as ECGBranchResNet,
+    ResNetBranch as ResNetBranch,
+)
 from .td_cnn_lstm import TDCNNLSTM as TDCNNLSTM
 from .generators.halo import HALO
 from .generators.gpt2 import GPT2
@@ -120,6 +153,7 @@ from .generators.synthea import Synthea as Synthea
 from .generators.corgan import CorGAN as CorGAN
 from .generators.tardiff import TarDiff as TarDiff
 from .survival_mdn import SurvivalMDN as SurvivalMDN
+from .mensa import MENSA as MENSA
 from .deep_cox_mixtures import DeepCoxMixtures as DeepCoxMixtures
 from .personalized_survival_moe import PersonalizedSurvivalMoE as PersonalizedSurvivalMoE
 from .cet import CET as CET
@@ -140,6 +174,7 @@ from .heartlang import (
     ecg_to_heartbeat_sentence as ecg_to_heartbeat_sentence,
 )
 from .meme import MEME as MEME
+from .keep import KEEP as KEEP, KEEPConfig as KEEPConfig, fit_keep as fit_keep
 from .meme import DomainSelfAttention as DomainSelfAttention
 from .mira import (
     MIRA as MIRA,
@@ -159,7 +194,39 @@ from .descemb import (
     simple_word_tokenize as simple_word_tokenize,
 )
 from .bulk_rna_bert import BulkRNABert as BulkRNABert
+from .evicare import (
+    CooccurrenceGraph as CooccurrenceGraph,
+    EviCare as EviCare,
+    EviCarePrediction as EviCarePrediction,
+)
 from .dearllm import (
     DearLLM as DearLLM,
     DearLLMGraphEncoder as DearLLMGraphEncoder,
+)
+from .chet import (
+    CHET as CHET,
+    DotProductAttention as DotProductAttention,
+    SingleHeadAttentionLayer as SingleHeadAttentionLayer,
+    compute_cooccurrence_adj as compute_cooccurrence_adj,
+)
+from .game import (
+    GAME as GAME,
+    GAMEEmbedding as GAMEEmbedding,
+    init_embedding_with_game as init_embedding_with_game,
+    load_game_embeddings as load_game_embeddings,
+    normalize_game_code as normalize_game_code,
+)
+from .medtok import (
+    MedTokEmbedding as MedTokEmbedding,
+    apply_medtok as apply_medtok,
+    convert_medtok_embeddings as convert_medtok_embeddings,
+    load_medtok as load_medtok,
+    medtok_keys as medtok_keys,
+)
+from .query_focused_ehr import QueryFocusedEHRModel as QueryFocusedEHRModel
+from .hicu import HiCu as HiCu
+from .watchsleepnet import (
+    WatchSleepNet as WatchSleepNet,
+    ResidualBlock1d as ResidualBlock1d,
+    CausalTemporalBlock as CausalTemporalBlock,
 )
