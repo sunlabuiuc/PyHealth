@@ -1,14 +1,12 @@
 """Tests for the WILLIE dataset, tasks, processors and WILLIE-MINI model.
 
 All tests use synthetic images and a tiny stand-in backbone, so they need no
-downloads. The equivalence test also needs a checkout of
-https://github.com/Qian-Group-HRI/Willie (set ``WILLIE_REPO``); it is skipped
-otherwise.
+downloads. The equivalence test compares against saved outputs of the
+authors' code in ``test-resources/core/willie``.
 
 Authors: Fanghui Xiang (fxiang4), Seyeon Kim (seyeon3), Yinan Rao (yinanr2)
 """
 
-import json
 import os
 import tempfile
 import unittest
@@ -455,56 +453,37 @@ class TestMetrics(unittest.TestCase):
             self.assertEqual(sorted(mask_to_boxes(mask, 50)), ref)
 
 
-@unittest.skipUnless(
-    os.environ.get("WILLIE_REPO") and Path(os.environ.get("WILLIE_REPO", "")).exists(),
-    "set WILLIE_REPO to a checkout of Qian-Group-HRI/Willie",
+REFERENCE = (
+    Path(__file__).resolve().parents[2]
+    / "test-resources"
+    / "core"
+    / "willie"
+    / "willie_mini_reference.pt"
 )
+
+
 class TestEquivalenceWithOriginal(unittest.TestCase):
-    """The PyHealth model must be the original network, weight for weight."""
+    """The PyHealth model must be the original network, weight for weight.
+
+    ``willie_mini_reference.pt`` holds the weights, a random input batch and
+    the outputs of the authors' ``WILLIEModel`` (``06_WILLIE_MINI.ipynb`` in
+    https://github.com/Qian-Group-HRI/Willie, commit ``221f2e7``) built with
+    ``tiny_config()`` and the ``TinyViT`` backbone. It was generated once
+    outside this repo, so no external code runs here.
+    """
 
     def test_same_outputs_as_original_code(self):
-        nb_path = Path(os.environ["WILLIE_REPO"]) / "06_WILLIE_MINI.ipynb"
-        nb = json.loads(nb_path.read_text())
-        src = "".join(nb["cells"][0]["source"])
-        body = src[
-            src.index("# 2. MODEL CONFIGURATIONS") : src.index(
-                "# 12. CHECKPOINT MANAGER"
-            )
-        ]
-        ns = {}
-        # Runs the model definition from the authors' notebook (opt-in test)
-        exec(  # noqa: S102
-            "import torch, torch.nn as nn, torch.nn.functional as F\n"
-            "from dataclasses import dataclass, field\n"
-            "from typing import List, Optional, Dict, Tuple, Any\n"
-            "from einops import rearrange\n" + body,
-            ns,
-        )
-        cfg = tiny_config()
-        ocfg = ns["ModelConfig"](
-            backbone_dim=cfg.backbone_dim,
-            img_size=cfg.img_size,
-            fpn_dim=cfg.fpn_dim,
-            cls_embed_dim=cfg.cls_embed_dim,
-            wa_csa_heads=cfg.wa_csa_heads,
-        )
-        real_load = torch.hub.load
-        torch.hub.load = lambda *a, **k: TinyViT()
-        try:
-            torch.manual_seed(0)
-            original = ns["WILLIEModel"](ocfg).eval()
-        finally:
-            torch.hub.load = real_load
-        mine = WILLIEMini(None, backbone=TinyViT(), config=cfg, seg_size=IMG).eval()
+        ref = torch.load(REFERENCE, map_location="cpu", weights_only=True)
+        mine = WILLIEMini(
+            None, backbone=TinyViT(), config=tiny_config(), seg_size=IMG
+        ).eval()
 
-        result = mine.load_state_dict(original.state_dict(), strict=False)
+        result = mine.load_state_dict(ref["state_dict"], strict=False)
         self.assertEqual([k for k in result.missing_keys if k != "_dummy_param"], [])
         self.assertEqual(list(result.unexpected_keys), [])
 
-        x = torch.randn(3, 3, IMG, IMG)
         with torch.no_grad():
-            ref = original(x, target_seg_size=IMG)
-            out = mine(image=x, return_seg=True)
+            out = mine(image=ref["input"], return_seg=True)
         torch.testing.assert_close(
             out["logit"], ref["cls_logits"], atol=1e-5, rtol=1e-5
         )
