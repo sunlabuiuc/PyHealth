@@ -227,6 +227,8 @@ from .medtok import (
     medtok_keys as medtok_keys,
 )
 from .query_focused_ehr import QueryFocusedEHRModel as QueryFocusedEHRModel
+from .motionage import MotionAge as MotionAge
+from .motionage import MotionAgeMapping as MotionAgeMapping
 from .hicu import HiCu as HiCu
 from .watchsleepnet import (
     WatchSleepNet as WatchSleepNet,
