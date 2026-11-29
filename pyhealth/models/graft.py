@@ -33,6 +33,10 @@ def soft_rank(values: Tensor, strength: float = 0.1) -> Tensor:
         Differentiable ascending soft ranks, with ties treated symmetrically.
         Pool boundaries are discrete; within each region autograd differentiates
         the exact block means. Work is O(n log n), with O(n) storage.
+
+    Examples:
+        >>> soft_rank(torch.tensor([3., 1., 2.]), strength=0.01)
+        tensor([3., 1., 2.])
     """
     if values.ndim != 1 or not values.is_floating_point():
         raise ValueError("values must be a floating point vector")
@@ -72,6 +76,13 @@ class LocalKMImputer:
     beyond censoring is renormalized over finite observed event times, matching
     the reference. Unidentified tails fall back to 1.1 times censoring time.
     ``fallback_fraction`` records how often this convention is necessary.
+
+    Examples:
+        >>> imputer = LocalKMImputer(min_events=1, min_neighbors=2)
+        >>> _ = imputer.fit(np.zeros((3, 2)), np.array([1., 2., 3.]),
+        ...                 np.array([1, 0, 1]))
+        >>> imputer.sample(np.arange(3), 2, np.random.default_rng(0)).shape
+        torch.Size([2, 3])
     """
 
     def __init__(
