@@ -2,23 +2,104 @@ import torch
 from torch import nn
 import torch.nn.functional as F
 from pyhealth.models import BaseModel
+from typing import Any
+from pyhealth.datasets import SampleDataset
 
 
 class EBCL(BaseModel):
+    """Event-Based Contrastive Learning (EBCL).
+
+    EBCL learns representations of longitudinal clinical observations
+    surrounding a clinical event. A shared Transformer encoder with
+    attention pooling encodes observations before and after the event.
+    Separate projection layers map these representations into a shared
+    contrastive embedding space.
+
+    During pretraining, a symmetric contrastive loss encourages matching
+    pre-event and post-event representations to be similar while
+    distinguishing representations from other events.
+
+    During supervised fine-tuning, pre-event observations are used
+    for binary outcome prediction.
+    
+    Paper:
+        Oufattole et al. Event-Based Contrastive Learning for
+        Medical Time Series. Machine Learning for Healthcare, 2024.
+        https://arxiv.org/abs/2312.10308
+    
+    Args:
+        dataset: PyHealth sample dataset with a binary output schema.
+        n_variable: Number of distinct clinical variable identifiers.
+            Defaults to 370.
+        n_cat_value: Number of distinct categorical value identifiers.
+            Defaults to 1.
+        embed_size: Observation embedding dimension. Defaults to 32.
+        seq_len: Maximum observation sequence length. Defaults to 512.
+        dim_feedforward: Transformer feedforward dimension.
+            Defaults to 128.
+        projection_dim: Contrastive projection dimension.
+            Defaults to 32.
+        nhead: Number of Transformer attention heads. Defaults to 4.
+        num_layers: Number of Transformer encoder layers. Defaults to 2.
+        dropout: Dropout probability. Defaults to 0.5.
+
+    Note:
+        Supervised forward passes require pre-event observations
+        and a binary label under the key "label". Contrastive
+        pretraining is performed through pretrain_forward().
+
+
+    Examples:
+        >>> from pyhealth.datasets import create_sample_dataset
+        >>> from pyhealth.models import EBCL
+        >>> pre = [
+        ...     {
+        ...         "cont": {
+        ...             "date": [-3.0, -1.0],
+        ...             "variable": [0, 1],
+        ...             "value": [80.0, 37.2],
+        ...         },
+        ...         "cat": {"date": [], "variable": [], "value": []},
+        ...     },
+        ...     {
+        ...         "cont": {
+        ...             "date": [-4.0, -1.0],
+        ...             "variable": [0, 1],
+        ...             "value": [110.0, 38.5],
+        ...         },
+        ...         "cat": {"date": [], "variable": [], "value": []},
+        ...     },
+        ... ]
+        >>> samples = [
+        ...     {"patient_id": "1", "record_id": "1",
+        ...      "pre": pre[0], "label": 0},
+        ...     {"patient_id": "2", "record_id": "2",
+        ...      "pre": pre[1], "label": 1},
+        ... ]
+        >>> dataset = create_sample_dataset(
+        ...     samples=samples,
+        ...     input_schema={"pre": "raw"},
+        ...     output_schema={"label": "binary"},
+        ... )
+        >>> model = EBCL(dataset=dataset, n_variable=2)
+        >>> output = model(pre=pre, label=[0, 1])
+        >>> output["y_prob"].shape
+        torch.Size([2, 1])    
+    """
 
     def __init__(
         self,
-        dataset,
-        n_variable=370,
-        n_cat_value=1,
-        embed_size=32,
-        seq_len=512,
-        dim_feedforward=128,
-        projection_dim=32,
-        nhead=4,
-        num_layers=2,
-        dropout=0.5,
-    ):
+        dataset: SampleDataset,
+        n_variable: int=370,
+        n_cat_value: int=1,
+        embed_size: int=32,
+        seq_len: int=512,
+        dim_feedforward: int=128,
+        projection_dim: int=32,
+        nhead: int=4,
+        num_layers: int=2,
+        dropout: float=0.5,
+    ) -> None:
         super().__init__(dataset=dataset)
 
         self.seq_len = seq_len
@@ -59,7 +140,23 @@ class EBCL(BaseModel):
         # 4. Binary LOS classification
         self.classifier = nn.Linear(projection_dim, 1)
 
-    def get_embedding(self, batch, categorical):
+    def get_embedding(self, batch: dict[str, Any], categorical: bool
+    ) -> torch.Tensor:
+        """Embed continuous or categorical clinical observations.
+
+        Combines relative time, variable identity, and observed value
+        embeddings through element-wise addition.
+
+        Args:
+            batch: Observation dictionary containing "date",
+                "variable", and "value" sequences of equal length.
+            categorical: Whether the observations contain categorical
+                rather than continuous values.
+
+        Returns:
+            Observation embeddings of shape
+            (num_observations, embed_size).
+        """
 
         device = self.variable_embedder.weight.device
 
@@ -92,7 +189,26 @@ class EBCL(BaseModel):
 
         return embedding
 
-    def embed(self, batch):
+    def embed(self, batch: list[dict[str, Any]]
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Embed and pad a batch of clinical observation sequences.
+
+        Args:
+            batch: List of observation dictionaries, each containing
+                "cont" and "cat" observation groups.
+
+        Returns:
+            A tuple containing:
+                - Padded embeddings of shape
+                  (batch_size, max_length, embed_size).
+                - Boolean padding mask of shape
+                  (batch_size, max_length), where True indicates padding.
+
+        Raises:
+            ValueError: If the batch is empty, an observation sequence
+                is empty, or a sequence exceeds the maximum length.
+        """
+        
         if len(batch) == 0:
             raise ValueError("Observation batch cannot be empty")
 
@@ -137,7 +253,19 @@ class EBCL(BaseModel):
 
         return src, padding_mask
 
-    def encode(self, batch):
+    def encode(self, batch: list[dict[str, Any]]) -> torch.Tensor:
+        """Encode clinical observation sequences into fixed-size vectors.
+
+        Applies a Transformer encoder followed by attention pooling.
+        Padded observations are excluded from attention aggregation.
+
+        Args:
+            batch: List of observation dictionaries containing
+                continuous and categorical observation groups.
+
+        Returns:
+            Patient representations of shape (batch_size, embed_size).
+        """
 
     # Embed observations
         src, padding_mask = self.embed(batch)
@@ -166,8 +294,27 @@ class EBCL(BaseModel):
         
         return patient_embedding
     
-    def forward(self, **kwargs):
+    def forward(self, **kwargs: Any) -> dict[str, torch.Tensor]:
+        """Perform supervised binary outcome prediction.
 
+        Encodes pre-event observations and applies the pretrained
+        projection layer followed by activation, dropout, and
+        binary classification.
+
+        Args:
+            **kwargs: Batch containing "pre" observation sequences
+                and binary targets under the key "label".
+
+        Returns:
+            Dictionary containing:
+                - loss: Scalar supervised classification loss.
+                - y_prob: Predicted probabilities.
+                - y_true: Ground-truth binary labels.
+                - logit: Raw classification logits.
+
+            Predictions, labels, and logits have shape (batch_size, 1).
+        """
+         
         patient_embedding = self.encode(kwargs["pre"])
 
 
@@ -197,8 +344,43 @@ class EBCL(BaseModel):
 
 
 
-    def pretrain_forward(self, pre, post, patient_id=None):
+    def pretrain_forward(
+            self, 
+            pre: list[dict[str, Any]], 
+            post: list[dict[str, Any]],
+            patient_id: list[str | int] | None = None
+        ) -> dict[str, torch.Tensor]:
+        """Perform event-based contrastive pretraining.
 
+        Encodes paired pre-event and post-event observations,
+        projects them into a shared embedding space, and computes
+        a symmetric contrastive loss using scaled cosine similarity.
+
+        Args:
+            pre: List of pre-event observation dictionaries.
+            post: List of corresponding post-event observation
+                dictionaries in the same order as pre.
+            patient_id: Optional patient identifiers used to exclude
+                same-patient events from negative pairs.
+
+        Returns:
+            Dictionary containing:
+                - loss: Scalar symmetric contrastive loss.
+                - pre_normalized: L2-normalized pre-event projections.
+                - post_normalized: L2-normalized post-event projections.
+                - logits: Scaled similarity matrix with optional masking.
+                - similarity: Unmasked cosine similarity matrix.
+
+            Normalized projections have shape
+            (batch_size, projection_dim). Similarity and logits
+            have shape (batch_size, batch_size).
+
+        Raises:
+            ValueError: If either batch is empty, batch sizes differ,
+                or the number of patient identifiers does not match
+                the batch size.
+        """
+        
         if len(pre) == 0 or len(post) == 0:
             raise ValueError("Pre and post batches cannot be empty")
 
