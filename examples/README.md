@@ -32,6 +32,10 @@ Older examples that no longer run, or that duplicated a maintained one, are in
 
 ## By task
 
+For a complete DuETT reproduction with synthetic/real commands, measured
+PhysioNet 2012 results and input-indicator ablations, see
+[DuETT on PhysioNet 2012](duett/README.md).
+
 | Folder | Contents |
 |---|---|
 | [`mortality_prediction/`](mortality_prediction/) | In-hospital mortality on MIMIC-III, MIMIC-IV and eICU: RNN, StageNet, StageAttentionNet, Transformer, AdaCare, ConCare, GRASP, Agent, TCN, XGBoost, EHRMamba, multimodal (labs, notes, CXR) |
