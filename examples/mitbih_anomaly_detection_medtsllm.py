@@ -36,7 +36,10 @@ Ablations (evaluation-time, one trained model):
     1. Evaluation protocol. The paper's threshold flags the top
        ``contamination`` fraction of scores, with the contamination computed
        from the *test* labels ("auto"), and then applies point adjustment
-       (one hit marks a whole true anomalous segment as detected). We compare
+       (one hit marks a whole true anomalous segment as detected). As in the
+       authors' code, "auto" divides the test anomalous steps by the test plus
+       training steps; we keep their formula so the results are comparable.
+       Because it uses the test labels, "auto" is optimistic. We compare
        it with a threshold from the *training* labels and without point
        adjustment.
     2. Label definition (task configuration). Abnormal beats are expanded by
@@ -290,7 +293,9 @@ def main() -> None:
                     )
                 )
             )
-            if threshold == "auto":  # the authors' choice: uses test labels
+            if threshold == "auto":
+                # The authors' formula (tasks/anomaly_detection.py): test
+                # anomalous steps over test plus training steps.
                 contamination = labels.sum() / (labels.size + n_train)
             else:  # from the training labels only
                 contamination = n_train_anom / n_train

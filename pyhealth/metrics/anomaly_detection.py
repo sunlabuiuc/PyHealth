@@ -29,7 +29,9 @@ Follows the authors' ``tasks/anomaly_detection.py`` evaluation. Two parts of
 that protocol make scores optimistic, and both can be turned off: the
 threshold's contamination taken from the *test* labels ("auto"), and point
 adjustment (Xu et al., 2018), which counts a whole true anomalous segment as
-detected if any of its steps is flagged.
+detected if any of its steps is flagged. The caller passes the contamination;
+the authors' "auto" value is the test anomalous steps divided by the test plus
+training steps (see ``examples/mitbih_anomaly_detection_medtsllm.py``).
 """
 
 from __future__ import annotations

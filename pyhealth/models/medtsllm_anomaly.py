@@ -267,7 +267,8 @@ class MedTsLLMAnomaly(BaseModel):
         llm_name: Hugging Face model ID or local path of the LLM. Defaults to
             Llama-2-7B. Ignored if ``backbone`` is given.
         llm_layers: If positive, keep only the first ``llm_layers`` layers of
-            the LLM. Defaults to 0 (all layers).
+            the LLM. Defaults to 0 (all layers). Applies only when the LLM is
+            loaded from ``llm_name``; a passed ``backbone`` is used as is.
         random_backbone: Use the LLM architecture with random weights instead
             of the pretrained ones (still frozen). Seed beforehand.
         torch_dtype: Data type of the LLM weights. Defaults to float32.
