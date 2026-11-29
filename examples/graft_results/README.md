@@ -16,6 +16,8 @@ describes the model interface and manual installation of the optional
 fitting packages.
 The [ablation study](ABLATION.md) compares gate penalties and a linear-only model.
 Full-precision results for all 45 fits are available in [results.json](results.json).
+[Summary calculation instructions](ABLATION.md#recomputing-the-summary-statistics)
+rebuild the means, sample standard deviations and paired comparisons from those rows.
 
 ## Experimental setup
 

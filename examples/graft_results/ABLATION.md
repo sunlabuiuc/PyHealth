@@ -95,3 +95,80 @@ Use new output directories. Each configuration has its own `run.json`,
 `results.json` and `graft.pt`; `ablation.json` collects all five configurations
 for that seed/fold. The recorded study reused the baseline's nine fits, whereas
 the command above recomputes them. Synthetic runs demonstrate execution only.
+
+## Recomputing the summary statistics
+
+The `runs` array in `results.json` is the source for the summaries; its
+`aggregate` field is derived rather than a separate set of experiments.
+Each arm has nine equally weighted seed/fold rows. Compute ordinary arithmetic
+means and sample standard deviations (`ddof=1`, dividing by eight). Match each
+row to `full_penalty_0.01` by **both seed and fold**, then subtract the baseline
+before computing the paired mean and sample SD. Better-run counts use strictly
+higher C-index or strictly lower IBS. Mean gate value is computed within each
+run before averaging runs; hard-zero counts use exactly `gate == 0`.
+Seed-level SD first averages the three folds within each seed, then takes the
+sample SD of the three seed means. This is distinct from the nine-run SD.
+
+From the repository root, the following standard-library-only command
+recomputes the numeric summaries from all 45 recorded rows, without fitting
+models or using the saved `aggregate` values:
+
+```sh
+python - <<'PY'
+import json
+from pathlib import Path
+from statistics import mean, stdev
+
+report = json.loads(Path("examples/graft_results/results.json").read_text())
+runs = report["runs"]
+baseline = {
+    (r["seed"], r["fold"]): r
+    for r in runs if r["arm"] == "full_penalty_0.01"
+}
+keys = {(seed, fold) for seed in (42, 43, 44) for fold in (1, 2, 3)}
+assert set(baseline) == keys and len(runs) == 45
+aggregate, details = {}, {}
+for arm in dict.fromkeys(r["arm"] for r in runs):
+    rows = [r for r in runs if r["arm"] == arm]
+    assert len(rows) == 9 and {(r["seed"], r["fold"]) for r in rows} == keys
+    aggregate[arm] = {}
+    for metric in ("c_index", "ibs", "active_features", "gate_value_mean",
+                   "epochs_completed"):
+        values, deltas = [], []
+        for row in rows:
+            ref = baseline[row["seed"], row["fold"]]
+            value = mean(row["gate_values"]) if metric == "gate_value_mean" else row[metric]
+            reference = mean(ref["gate_values"]) if metric == "gate_value_mean" else ref[metric]
+            values.append(value)
+            deltas.append(value - reference)
+        aggregate[arm][metric] = {
+            "mean": mean(values), "run_sample_sd": stdev(values),
+            "paired_delta_mean": mean(deltas),
+            "paired_delta_sample_sd": stdev(deltas),
+        }
+    details[arm] = {
+        "hard_zero_gates_mean": mean(sum(g == 0 for g in r["gate_values"]) for r in rows),
+        "better_c_index": sum(r["c_index"] > baseline[r["seed"], r["fold"]]["c_index"] for r in rows),
+        "better_ibs": sum(r["ibs"] < baseline[r["seed"], r["fold"]]["ibs"] for r in rows),
+        "seed_mean_sd": {
+            m: stdev(mean(r[m] for r in rows if r["seed"] == seed)
+                     for seed in (42, 43, 44)) for m in ("c_index", "ibs")
+        },
+    }
+print(json.dumps({"aggregate": aggregate, "table_details": details}, indent=2))
+PY
+```
+
+Use the `full_penalty_0.01` summaries for the baseline README. Round C-index
+and IBS means to four decimals, their run SDs to five, and paired means/SDs to
+six for the tables above. The JSON preserves full precision. This command
+prints the recalculated `aggregate` fields and additional table statistics;
+it does not overwrite the recorded report or rerun experiments.
+
+For new experiments, collect each arm's `results.json` and `run.json` into the
+same row schema: arm, seed, fold, `c_index` (the run's `harrell_c_index`), IBS,
+`active_features`, `gate_values`, `epochs_completed` and `selected_epoch`.
+Keep one row per physical fit, including the nine baseline fits only once.
+Retain the new source/protocol/version metadata rather than relabeling new
+runs as the recorded study. Repeated folds share patients, so these summaries
+remain descriptive, not independent-replicate significance tests.

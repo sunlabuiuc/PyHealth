@@ -138,6 +138,7 @@ class GRAFT(BaseModel):
         reference data and should not be published with a code contribution.
 
     Examples:
+        >>> import torch
         >>> from pyhealth.datasets import create_sample_dataset
         >>> samples = [
         ...     {"patient_id": "a", "features": [0., 1.],

@@ -173,8 +173,10 @@ From the repository root, use a fresh output directory:
        --protocol graft-cv --seed 42 --fold 1 --epochs 1000 --patience 8 \
        --output-dir /tmp/graft-real
 
-Prepare a local DeepSurv source HDF5 with
-:func:`~pyhealth.datasets.prepare_gbsg_csv` if needed (optional h5py).
+Convert an existing local DeepSurv HDF5 file into ``gbsg.csv`` and
+``gbsg-source.json`` using :func:`~pyhealth.datasets.prepare_gbsg_csv`.
+Pass the output directory as ``--gbsg-root``. The conversion requires
+the optional ``h5py`` package; it does not create or download the source HDF5.
 The example does not download or redistribute source patient data.
 
 Default grouped partitions keep identical full source-value records together
