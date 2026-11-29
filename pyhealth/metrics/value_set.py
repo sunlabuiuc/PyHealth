@@ -204,6 +204,17 @@ def value_set_summary(scores: pd.DataFrame) -> dict[str, float]:
 def _percentile_ci(
     estimate: float, stats: np.ndarray, n_boot: int, alpha: float
 ) -> dict[str, float]:
+    """Builds a percentile interval from bootstrap statistics.
+
+    Args:
+        estimate: The statistic on the full sample.
+        stats: The statistic on each resample.
+        n_boot: Number of resamples.
+        alpha: 1 - confidence level.
+
+    Returns:
+        ``estimate``, ``lower``, ``upper`` and ``n_boot``.
+    """
     lower, upper = np.quantile(stats, [alpha / 2, 1 - alpha / 2])
     return {
         "estimate": float(estimate),
@@ -221,6 +232,23 @@ def _bootstrap(
     seed: int,
     alpha: float,
 ) -> dict[str, dict[str, float]]:
+    """Resamples value sets with replacement and returns percentile intervals.
+
+    Args:
+        n_sets: Number of value sets.
+        statistic: Maps row indices of the value sets to summary metrics.
+        metrics: Names from ``SUMMARY_METRICS`` to report.
+        n_boot: Number of resamples.
+        seed: Random seed.
+        alpha: 1 - confidence level.
+
+    Returns:
+        For each metric, the output of :func:`_percentile_ci`.
+
+    Raises:
+        ValueError: If ``n_sets`` is 0, ``n_boot`` is not positive or a
+            metric is unknown.
+    """
     if n_sets == 0:
         raise ValueError("Need at least one value set to bootstrap.")
     if n_boot < 1:
@@ -332,6 +360,7 @@ def value_set_paired_bootstrap_diff(
     b = scores_b.sort_values("set_id").reset_index(drop=True)
 
     def diff(idx: np.ndarray) -> dict[str, float]:
+        """Metric differences A - B on the value sets at ``idx``."""
         sa, sb = value_set_summary(a.iloc[idx]), value_set_summary(b.iloc[idx])
         return {m: sa[m] - sb[m] for m in SUMMARY_METRICS}
 

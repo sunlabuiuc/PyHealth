@@ -306,7 +306,9 @@ class SampledValueSetCompletion(ValueSetCompletion):
         ValueError: If ``sample_frac`` is outside ``(0, 1]``.
     """
 
-    def __init__(self, index_dir: str, sample_frac: float = 1.0, **kwargs: Any):
+    def __init__(
+        self, index_dir: str, sample_frac: float = 1.0, **kwargs: Any
+    ) -> None:
         if not 0.0 < sample_frac <= 1.0:
             raise ValueError(f"sample_frac must be in (0, 1], got {sample_frac}.")
         super().__init__(index_dir, **kwargs)
