@@ -655,6 +655,12 @@ def dice_score(
     Returns:
         One Dice value per image (1.0 when both masks are empty).
 
+    Note:
+        This is separate from :func:`pyhealth.metrics.segmentation.dice_score`
+        because WILLIE scores an image with an empty prediction and an empty
+        mask as 1.0, as the original evaluation code does, and works on a
+        batch of logits at once.
+
     Examples:
         >>> import torch
         >>> from pyhealth.models.willie_mini import dice_score
@@ -713,11 +719,23 @@ def localization_ap50(
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-# numpy types allowed in ``torch.load(weights_only=True)``: the released WILLIE
-# checkpoints store their validation metrics as numpy scalars.
-_NUMPY_SAFE_GLOBALS = [np._core.multiarray.scalar, np.dtype] + [
-    getattr(np.dtypes, name) for name in dir(np.dtypes) if name.endswith("DType")
-]
+def _numpy_safe_globals() -> list:
+    """numpy types allowed in ``torch.load(weights_only=True)``.
+
+    The released WILLIE checkpoints store their validation metrics as numpy
+    scalars. Built on demand so that importing PyHealth never depends on numpy
+    internals: ``multiarray`` moved from ``np.core`` to ``np._core`` in numpy 2,
+    and ``np.dtypes`` only exists from numpy 1.25.
+    """
+    core = getattr(np, "_core", None) or getattr(np, "core", None)
+    scalar = getattr(getattr(core, "multiarray", None), "scalar", None)
+    dtypes = getattr(np, "dtypes", None)
+    found = [scalar, np.dtype] + [
+        getattr(dtypes, name)
+        for name in dir(dtypes or object())
+        if name.endswith("DType")
+    ]
+    return [g for g in found if g is not None]
 
 
 def _dice_loss(pred: torch.Tensor, target: torch.Tensor, smooth: float = 1.0):
@@ -936,7 +954,7 @@ class WILLIEMini(BaseModel):
             ckpt = torch.load(path, map_location=map_location, weights_only=False)
         else:
             try:
-                with torch.serialization.safe_globals(_NUMPY_SAFE_GLOBALS):
+                with torch.serialization.safe_globals(_numpy_safe_globals()):
                     ckpt = torch.load(
                         path, map_location=map_location, weights_only=True
                     )

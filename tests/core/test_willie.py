@@ -72,6 +72,35 @@ class _PickledConfig:
     """Stand-in for the training config object stored in released checkpoints."""
 
 
+class _FakeCV2:
+    """Minimal stand-in for the parts of ``cv2`` the processors use."""
+
+    COLOR_BGR2RGB = 4
+    IMREAD_GRAYSCALE = 0
+    INTER_LINEAR = 1
+
+    def __init__(self):
+        self.calls = []
+
+    def imread(self, path, flag=None):
+        self.calls.append("imread")
+        try:
+            with Image.open(path) as img:
+                if flag == self.IMREAD_GRAYSCALE:
+                    return np.asarray(img.convert("L"))
+                return np.asarray(img.convert("RGB"))[..., ::-1]  # BGR
+        except OSError:
+            return None  # cv2.imread returns None on undecodable files
+
+    def cvtColor(self, img, code):
+        self.calls.append("cvtColor")
+        return np.ascontiguousarray(img[..., ::-1])
+
+    def resize(self, img, size, interpolation=None):
+        self.calls.append("resize")
+        return np.asarray(Image.fromarray(img).resize(size, Image.BILINEAR))
+
+
 def tiny_config():
     return WILLIEConfig(
         backbone_dim=32,
@@ -317,6 +346,47 @@ class TestWILLIE(unittest.TestCase):
             ):
                 WoundImageProcessor().process(bad)
 
+    def test_opencv_branches_with_fake_cv2(self):
+        """Runs the OpenCV code paths on CI, where cv2 is not installed."""
+        fake = _FakeCV2()
+        img = next((self.root / "data" / "AZH").rglob("1.png"))
+        mask = self.root / "data" / "FUSeg" / "train" / "labels" / "0.png"
+        bad = Path(self.tmp.name) / "fake_cv2_bad.png"
+        bad.write_bytes(b"not an image")
+        with mock.patch.object(wound_processors, "_cv2", return_value=fake):
+            out = WoundImageProcessor(image_size=IMG).process(img)
+            gray = WoundMaskProcessor(mask_size=IMG).process(mask)
+            with self.assertRaises(ValueError):
+                WoundImageProcessor().process(bad)
+            with self.assertRaises(ValueError):
+                WoundMaskProcessor().process(bad)
+        self.assertEqual(tuple(out.shape), (3, IMG, IMG))
+        self.assertEqual(set(gray.unique().tolist()), {0.0, 1.0})
+        self.assertEqual(
+            fake.calls, ["imread", "cvtColor", "resize", "imread", "imread", "imread"]
+        )
+
+    def test_processor_metadata_and_pillow_mask_errors(self):
+        for proc in (WoundImageProcessor(), WoundMaskProcessor()):
+            self.assertFalse(proc.is_token())
+            self.assertEqual(proc.schema(), ("value",))
+            self.assertEqual(proc.dim(), (3,))
+            self.assertEqual(proc.spatial_dim(), (2,))
+        bad = Path(self.tmp.name) / "pillow_bad_mask.png"
+        bad.write_bytes(b"not an image")
+        with (
+            mock.patch.object(wound_processors, "_cv2", return_value=None),
+            self.assertRaises(ValueError),
+        ):
+            WoundMaskProcessor().process(bad)
+
+    def test_cv2_lookup_returns_module_when_installed(self):
+        fake = object()
+        with mock.patch.dict("sys.modules", {"cv2": fake}):
+            self.assertIs(wound_processors._cv2(), fake)
+        with mock.patch.dict("sys.modules", {"cv2": None}):
+            self.assertIsNone(wound_processors._cv2())
+
     def test_mask_processor_is_binary_and_nearest(self):
         path = next((self.root / "data" / "FUSeg" / "train" / "labels").glob("0.png"))
         with mock.patch.object(wound_processors, "_cv2", return_value=None):
@@ -408,6 +478,22 @@ class TestWILLIE(unittest.TestCase):
         self.assertEqual(b.load_original_checkpoint(str(path))["epoch"], 3)
         for (_, x), (_, y) in zip(a.state_dict().items(), b.state_dict().items()):
             self.assertTrue(torch.equal(x, y))
+
+
+class TestNumpyCompat(unittest.TestCase):
+    def test_safe_globals_without_numpy_2_internals(self):
+        from types import SimpleNamespace
+
+        from pyhealth.models import willie_mini
+
+        scalar = object()
+        old_np = SimpleNamespace(
+            core=SimpleNamespace(multiarray=SimpleNamespace(scalar=scalar)),
+            dtype=np.dtype,
+        )  # numpy 1.x before 1.25: no np._core, no np.dtypes
+        with mock.patch.object(willie_mini, "np", old_np):
+            self.assertEqual(willie_mini._numpy_safe_globals(), [scalar, np.dtype])
+        self.assertIn(np.dtype, willie_mini._numpy_safe_globals())
 
 
 class TestMetrics(unittest.TestCase):
