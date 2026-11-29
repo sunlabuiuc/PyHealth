@@ -41,21 +41,25 @@ Results on the synthetic data (default settings: 6 epochs, seed 0)
     points of accuracy.
 
     Classification (test, n=40)             accuracy  macro-F1
-      2 experts, smoothing 0.1 (released)     0.800     0.760
-      1 expert,  smoothing 0.1                0.800     0.733
-      4 experts, smoothing 0.1                0.750     0.727
+      2 experts, smoothing 0.1 (released)     0.800     0.733
+      1 expert,  smoothing 0.1                0.800     0.721
+      4 experts, smoothing 0.1                0.775     0.722
       2 experts, smoothing 0.0                0.800     0.733
 
-    Localization (val, n=16, Dice 0.398)    mask-derived AP@0.5
-      min component 20 px                     0.016
+    Localization (val, n=16, Dice 0.343)    mask-derived AP@0.5
+      min component 20 px                     0.021
       min component 50 px                     0.031
     On the real benchmark (released fold-0 checkpoint, n=202) both
     thresholds give the same localization score, 81.29.
 
-    Robustness, released configuration (test accuracy)
-      clean 0.775, contrast x0.3 0.800, blur 2 px 0.825, noise 32 0.850,
-      JPEG q20 0.775, JPEG q5 0.650. Only the strongest JPEG compression
+    Robustness, released configuration (test accuracy; same model and run
+    as the first row above, so "clean" equals its accuracy)
+      clean 0.800, contrast x0.3 0.800, blur 2 px 0.775, noise 32 0.800,
+      JPEG q20 0.800, JPEG q5 0.600. Only the strongest JPEG compression
       hurts the synthetic model.
+
+    The training loaders are seeded with ``--seed``, so repeated runs on the
+    same machine print the same numbers.
 
     Results on the real benchmark with the released fold-0 checkpoint are in
     the pull request description (test accuracy 87.61%, identical to the
@@ -287,7 +291,7 @@ def run_classification_ablation(dataset, args):
     val = dataset.set_task(WILLIEClassification(split="val", **size))
     test = dataset.set_task(WILLIEClassification(split="test", **size))
     loaders = [
-        get_dataloader(train, batch_size=args.batch_size, shuffle=True),
+        get_dataloader(train, batch_size=args.batch_size, shuffle=True, seed=args.seed),
         get_dataloader(val, batch_size=args.batch_size),
         get_dataloader(test, batch_size=args.batch_size),
     ]
@@ -332,7 +336,9 @@ def train_segmentation(dataset, args):
     optimizer = torch.optim.AdamW(
         [p for p in model.parameters() if p.requires_grad], lr=args.lr
     )
-    loader = get_dataloader(train, batch_size=args.batch_size, shuffle=True)
+    loader = get_dataloader(
+        train, batch_size=args.batch_size, shuffle=True, seed=args.seed
+    )
     for _ in range(args.epochs * 2):
         model.train()
         for batch in loader:

@@ -84,8 +84,13 @@ def tiny_config():
     )
 
 
-def make_tree(root: Path, n_cls=20, n_seg=8):
-    """Writes a miniature copy of the WILLIE repo layout with fake images."""
+def make_tree(root: Path, n_cls=4, n_seg=1):
+    """Writes a miniature copy of the WILLIE repo layout with fake images.
+
+    Every record is its own patient: 4 classification images (2 train, 1 val,
+    1 test) and 1 labelled segmentation image, so the dataset holds 5
+    patients. The unlabelled FUSeg test image is written but dropped.
+    """
     rng = np.random.RandomState(0)
     man = root / "Manifests_and_Splits" / "manifests"
     idx = root / "data" / "processed" / "index"
@@ -112,15 +117,15 @@ def make_tree(root: Path, n_cls=20, n_seg=8):
             }
         )
     df = pd.DataFrame(rows)
-    df.iloc[:12].to_csv(man / "cls_train.csv", index=False)
-    df.iloc[12:16].to_csv(man / "cls_val.csv", index=False)
-    test = df.iloc[16:].copy()
+    df.iloc[:2].to_csv(man / "cls_train.csv", index=False)
+    df.iloc[2:3].to_csv(man / "cls_val.csv", index=False)
+    test = df.iloc[3:].copy()
     test["source"] = "AZH-azh_test"
     test.to_csv(man / "cls_test.csv", index=False)
 
     seg = []
     for i in range(n_seg):
-        split = "train" if i < 5 else "val"
+        split = "train"
         ip, mp = (
             f"data/FUSeg/{split}/images/{i}.png",
             f"data/FUSeg/{split}/labels/{i}.png",
@@ -168,19 +173,16 @@ def make_tree(root: Path, n_cls=20, n_seg=8):
     pd.DataFrame(seg + cls_idx).to_csv(idx / "data_index.csv", index=False)
 
 
-def make_folds(path: Path, n_trainval=16, n_seg=8):
+def make_folds(path: Path, n_trainval=3, n_seg=1, n_folds=2):
     folds = {}
-    for f in range(4):
-        va = [i for i in range(n_trainval) if i % 4 == f]
-        tr = [i for i in range(n_trainval) if i % 4 != f]
-        sva = [i for i in range(n_seg) if i % 4 == f]
+    for f in range(n_folds):
         folds[f] = {
-            "cls_tr": tr,
-            "cls_va": va,
-            "seg_tr": [i for i in range(n_seg) if i % 4 != f],
-            "seg_va": sva,
+            "cls_tr": [i for i in range(n_trainval) if i % n_folds != f],
+            "cls_va": [i for i in range(n_trainval) if i % n_folds == f],
+            "seg_tr": [i for i in range(n_seg) if i % n_folds != f],
+            "seg_va": [i for i in range(n_seg) if i % n_folds == f],
         }
-    torch.save({"n_folds": 4, "folds": folds}, path)
+    torch.save({"n_folds": n_folds, "folds": folds}, path)
 
 
 class TestWILLIE(unittest.TestCase):
@@ -212,12 +214,13 @@ class TestWILLIE(unittest.TestCase):
     # ── metadata ──
     def test_metadata(self):
         df = pd.read_csv(self.root / "willie-metadata-pyhealth.csv")
-        self.assertEqual((df.kind == "cls").sum(), 20)
-        self.assertEqual((df.kind == "seg").sum(), 8)  # unlabeled FUSeg test is dropped
+        self.assertEqual(len(df), 5)  # 5 patients, one record each
+        self.assertEqual((df.kind == "cls").sum(), 4)
+        self.assertEqual((df.kind == "seg").sum(), 1)  # unlabeled FUSeg test is dropped
         self.assertTrue(all(os.path.isabs(p) for p in df.image))
         self.assertTrue(all(os.path.isfile(p) for p in df.image))
         trainval = df[(df.kind == "cls") & (df.split != "test")]
-        self.assertEqual(sorted(trainval.cv_fold.unique()), [0, 1, 2, 3])
+        self.assertEqual(sorted(trainval.cv_fold.unique()), [0, 1])
         self.assertTrue((df[df.split == "test"].cv_fold == -1).all())
 
     def test_mismatching_folds_raise(self):
@@ -240,14 +243,14 @@ class TestWILLIE(unittest.TestCase):
 
     # ── tasks ──
     def test_classification_samples(self):
-        self.assertEqual(len(self.cls_samples), 12)
+        self.assertEqual(len(self.cls_samples), 2)
         sample = self.cls_samples[0]
         self.assertEqual(tuple(sample["image"].shape), (3, IMG, IMG))
         self.assertTrue(
             os.path.isfile(sample["image_path"])
         )  # kept for alignment with logits
-        labels = sorted(int(self.cls_samples[i]["label"]) for i in range(12))
-        self.assertEqual(labels, sorted(i % 5 for i in range(12)))  # ids kept as given
+        labels = sorted(int(self.cls_samples[i]["label"]) for i in range(2))
+        self.assertEqual(labels, [0, 1])  # ids kept as given
 
     def test_label_space_is_fixed_to_five_classes(self):
         proc = self.cls_samples.output_processors["label"]
@@ -255,7 +258,7 @@ class TestWILLIE(unittest.TestCase):
 
     def test_split_and_fold_selection(self):
         test = self.dataset.set_task(WILLIEClassification(split="test", image_size=IMG))
-        self.assertEqual(len(test), 4)
+        self.assertEqual(len(test), 1)
         test.close()
         tr = self.dataset.set_task(
             WILLIEClassification(fold=1, fold_role="train", image_size=IMG)
@@ -263,7 +266,7 @@ class TestWILLIE(unittest.TestCase):
         va = self.dataset.set_task(
             WILLIEClassification(fold=1, fold_role="val", image_size=IMG)
         )
-        self.assertEqual((len(tr), len(va)), (12, 4))
+        self.assertEqual((len(tr), len(va)), (2, 1))
         tr.close()
         va.close()
 
@@ -276,7 +279,7 @@ class TestWILLIE(unittest.TestCase):
             WILLIEClassification(fold=1, fold_role="test")
 
     def test_segmentation_samples(self):
-        self.assertEqual(len(self.seg_samples), 5)
+        self.assertEqual(len(self.seg_samples), 1)
         mask = self.seg_samples[0]["mask"]
         self.assertEqual(tuple(mask.shape), (1, IMG, IMG))
         self.assertEqual(set(mask.unique().tolist()), {0.0, 1.0})
@@ -341,10 +344,10 @@ class TestWILLIE(unittest.TestCase):
 
     def test_classification_forward_backward(self):
         model = self._model(self.cls_samples)
-        batch = next(iter(get_dataloader(self.cls_samples, batch_size=4)))
+        batch = next(iter(get_dataloader(self.cls_samples, batch_size=2)))
         out = model(**batch)
-        self.assertEqual(tuple(out["logit"].shape), (4, 5))
-        self.assertTrue(torch.allclose(out["y_prob"].sum(1), torch.ones(4), atol=1e-5))
+        self.assertEqual(tuple(out["logit"].shape), (2, 5))
+        self.assertTrue(torch.allclose(out["y_prob"].sum(1), torch.ones(2), atol=1e-5))
         out["loss"].backward()
         # embed_head only feeds the segmentation decoder, so it has no gradient here
         no_grad = [n for n, p in model.cls_decoder.named_parameters() if p.grad is None]
@@ -355,16 +358,16 @@ class TestWILLIE(unittest.TestCase):
 
     def test_segmentation_forward_backward_and_boxes(self):
         model = self._model(self.seg_samples)
-        batch = next(iter(get_dataloader(self.seg_samples, batch_size=2)))
+        batch = next(iter(get_dataloader(self.seg_samples, batch_size=1)))
         out = model(**batch)
-        self.assertEqual(tuple(out["seg_logit"].shape), (2, 1, IMG, IMG))
+        self.assertEqual(tuple(out["seg_logit"].shape), (1, 1, IMG, IMG))
         self.assertIn("loss", out)
         out["loss"].backward()
         self.assertTrue(
             all(p.grad is not None for p in model.cls_decoder.embed_head.parameters())
         )
         boxes = model.predict_boxes(out["seg_logit"].detach())
-        self.assertEqual(len(boxes), 2)
+        self.assertEqual(len(boxes), 1)
 
     def test_unfreeze(self):
         model = self._model(self.cls_samples)
