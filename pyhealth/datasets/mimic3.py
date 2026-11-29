@@ -92,6 +92,7 @@ class MIMIC3Dataset(BaseDataset):
         preserving the existing dataset behavior. A separate indicator
         allows downstream tasks to distinguish recorded timestamps from
         imputed timestamps and apply conservative temporal filtering.
+        See: https://mimic.mit.edu/docs/iii/tables/noteevents/#chartdate-charttime-storetime.
 
         Args:
             df: Lazy frame containing MIMIC-III clinical notes.

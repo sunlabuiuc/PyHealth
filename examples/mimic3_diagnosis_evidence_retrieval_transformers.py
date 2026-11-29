@@ -3,6 +3,10 @@
 This example demonstrates how historical note deduplication affects
 diagnosis-specific evidence retrieval.
 
+This example evaluates risk-factor retrieval using evidence_type="risk".
+The evidence_type parameter is a label for downstream retrieval and
+does not change historical note selection or deduplication.
+
 Three task configurations are compared:
     1. No deduplication.
     2. Exact text deduplication.
@@ -10,6 +14,7 @@ Three task configurations are compared:
 
 The experiment uses synthetic patients and manually assigned evidence
 annotations. No protected MIMIC-III data or model training is required.
+
 
 Experimental Results
 --------------------

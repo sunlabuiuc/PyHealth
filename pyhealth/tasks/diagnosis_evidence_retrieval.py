@@ -27,10 +27,22 @@ class DiagnosisEvidenceRetrievalMIMIC3(BaseTask):
     The task prepares retrieval inputs without inventing evidence
     relevance labels.
 
+
     Args:
         reviewed_queries: Reviewed diagnosis records containing
             patient_id and index_note_id, or the original research
             fields subject_id and report_id, together with diagnosis.
+            Optional keys include report_hash, hadm_id, and
+            report_time for index report validation.
+
+            Only emergency or urgent admissions with index reports
+            within window_hours of ED registration are eligible.
+            At most one sample is returned per patient and diagnosis,
+            based on the earliest eligible report.
+
+            Reviewed queries that do not satisfy eligibility
+            requirements are skipped. Report integrity and metadata
+            mismatches may raise validation errors.
         min_prior_notes: Minimum eligible notes before history limits.
         max_notes: Maximum historical notes. None retains all notes.
         window_hours: Maximum ED-registration-to-imaging interval.
@@ -39,7 +51,11 @@ class DiagnosisEvidenceRetrievalMIMIC3(BaseTask):
             storage timestamps.
         deduplication: One of "none", "exact", or "report_versions".
         history_order: Select "recent" or "earliest" historical notes.
-        evidence_type: Evidence retrieval target, "risk" or "sign".
+        evidence_type: Label for downstream evidence retrieval,
+            either "risk" or "sign". Included in the output sample
+            and record identifier. Does not change historical note
+            selection or deduplication.
+
 
     Examples:
         >>> task = DiagnosisEvidenceRetrievalMIMIC3(

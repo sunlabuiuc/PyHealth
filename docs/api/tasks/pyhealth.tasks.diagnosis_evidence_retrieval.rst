@@ -1,4 +1,3 @@
-
 pyhealth.tasks.diagnosis_evidence_retrieval
 ==========================================
 
@@ -31,6 +30,7 @@ diagnosis queries associated with index radiology reports.
         max_notes=40,
         strict_availability=True,
         deduplication="exact",
+        evidence_type="risk",
     )
 
     samples = dataset.set_task(task, num_workers=1)
@@ -42,11 +42,31 @@ The task returns historical notes, source note identifiers,
 diagnosis queries, temporal metadata, and deduplication audit
 information. It does not generate ground-truth relevance labels.
 
+The ``evidence_type`` parameter accepts ``"risk"`` or ``"sign"``
+as a label for downstream evidence retrieval. It is included
+in the output sample and record identifier but does not change
+historical note selection or deduplication. Downstream retrieval
+models are responsible for evidence-specific ranking or extraction.
+
+Dataset Requirements
+--------------------
+
+The task requires original chart-time provenance, chart dates,
+and note error indicators for conservative temporal filtering.
+
+Missing chart times are imputed as midnight by the MIMIC-III
+dataset loader. The additional chart-time provenance indicator
+allows the task to distinguish genuine midnight timestamps
+from imputed timestamps.
+
 To retain historical notes without admission identifiers,
 use a dataset configuration with a left join for note events.
 
-Rebuild any outdated MIMIC-III dataset caches that do not
-contain the required note metadata and chart-time provenance.
+.. note::
+
+    Rebuild existing MIMIC-III dataset caches that do not
+    contain the required note metadata and original
+    chart-time provenance before using this task.
 
 Runnable Example
 ----------------
@@ -55,6 +75,11 @@ A runnable synthetic example with an evaluated deduplication
 ablation is available at:
 
 ``examples/mimic3_diagnosis_evidence_retrieval_transformers.py``.
+
+The example uses ``evidence_type="risk"`` and evaluates
+historical note retrieval using risk-factor queries and
+pretrained Bio_ClinicalBERT embeddings through PyHealth's
+existing TransformersModel.
 
 Reference
 ---------
