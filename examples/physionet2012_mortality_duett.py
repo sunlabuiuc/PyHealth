@@ -1,91 +1,60 @@
-r"""Run DuETT masked pretraining and mortality fine-tuning in PyHealth.
+r"""Run one DuETT SSL/fine-tuning workflow, or see the full-budget matrix.
 
 Author: Orlando Xie (UIUC NetID: ox2).
 Paper: DuETT: Dual Event Time Transformer for Electronic Health Records.
 https://proceedings.mlr.press/v219/labach23a.html
 
-From an editable checkout, run the complete offline synthetic smoke workflow::
+Offline source-to-evaluation smoke test::
 
-    python examples/physionet2012_mortality_duett.py --synthetic --tiny \
-        --device cpu --output-dir .artifacts/duett/model-smoke
+    python examples/my_replication.py --synthetic --tiny --device cpu \
+        --output-dir .artifacts/duett/smoke
 
-Or use the saved real-data preprocessing artifacts::
+Primary full-budget matrix with all training patients and three fine-tune seeds::
 
-    python examples/physionet2012_mortality_duett.py \
-        --preprocessed-dir .artifacts/duett/real32 --device cuda \
-        --ssl-epochs 20 --finetune-epochs 10 --batch-size 32 \
-        --ssl-warmup-steps 126 --finetune-warmup-steps 63 \
-        --output-dir .artifacts/duett/runA
+    python examples/duett_full_budget.py --root ../data/physionet2012 \
+        --device cuda --output-dir .artifacts/duett/full-budget
 
---root can instead load/prepare raw records with the existing preprocessing
-example. Default training is one epoch per stage for an engineering smoke run.
-Validation selects SSL by four-head loss and fine-tuning by average precision;
-the held-out test is evaluated only after checkpoint selection. Checkpoints
-include model/configuration, preprocessing, optimizer/scheduler and RNG state.
---resume recovers complete epochs, including optimizer/scheduler, RNG and data
-order. Fine-tuning averages the five best validation checkpoints by default.
-See the DuETT API page for the deliberately reduced training budget.
+This single-run entry point supports --preprocessed-dir or --root. Raw-source
+preparation uses the full training pool by default; --train-limit explicitly
+selects a smaller pilot subset. Its default one epoch per stage is an engineering
+smoke budget. Use the matrix above for the measured 300/50-epoch experiment.
 
 Ablation study
 --------------
-Each run of this script trains one configuration. The bin count comes from
-``--preprocessed-dir`` (``real32`` or ``real16``), or from ``--bins`` when
-preparing data from ``--synthetic`` or ``--root``. ``--count-mode`` selects
-the observation input. All configurations share the split, the 2,000
-training patients, seed 2020, batch 32 and 20 SSL / 10 fine-tuning epochs:
+A uses 32 bins/counts, B uses 16 bins/counts, C uses 32 bins/binary presence,
+and D uses 32 bins/no explicit indicator. Select --count-mode and the matching
+preprocessed bin count, or --bins when preparing raw inputs. D retains all
+four SSL heads, parameter shapes and raw-count cleanup.
 
-    Run  Bins  --count-mode  Question
-    A    32    counts        DuETT reference input
-    B    16    counts        Does coarser temporal aggregation lose accuracy?
-    C    32    presence      Does frequency add to observed/missing?
-    D    32    none          Does an explicit observation indicator help?
+The full matrix uses 8,390 train / 1,799 validation / 1,799 test patients,
+batch 512, one 300-epoch SSL run per configuration, and three 50-epoch
+fine-tunes (seeds 2020/2021/2022). Mean +/- sample SD held-out AP:
 
-Two further comparisons use the same records:
+    A counts       0.5763 +/- 0.0146    ROC-AUC 0.8778 +/- 0.0013
+    B 16 bins      0.5812 +/- 0.0063    ROC-AUC 0.8767 +/- 0.0009
+    C presence     0.5711 +/- 0.0138    ROC-AUC 0.8765 +/- 0.0019
+    D no indicator 0.5645 +/- 0.0029    ROC-AUC 0.8727 +/- 0.0009
+    Tuned XGB/counts   AP 0.5343 +/- 0.0206, ROC-AUC 0.8622 +/- 0.0024
+    Tuned XGB/presence AP 0.5309 +/- 0.0136, ROC-AUC 0.8596 +/- 0.0064
 
-- Feature variation with an existing PyHealth model: ``XGBoostModel`` on
-  flattened values plus either counts or binary presence, plus statics.
-- Missingness robustness: trained A, C and D are evaluated after removing
-  10/30/50% of valid raw observations before binning (corruption seeds
-  0/1/2, identical masks across models). Statics, labels and training-fitted
-  normalization stay fixed, and nothing is retrained.
+The existing PyHealth XGBoostModel compares counts/presence with both a fixed
+recipe and 100 additional validation-selected random candidates per seed.
+A/C/D also share 10/30/50% raw-observation removal (corruption seeds 0/1/2)
+before binning, with no retraining. Average corruptions within a training seed
+before calculating training-seed SD; keep corruption variation separate.
 
-Commands used for the reported results (see ``examples/duett/README.md``)::
+A beats the matching baselines in mean AP/AUROC. Removing the indicator lowers
+clean AP but has a smaller observed AP decrease at 50% removal. B's higher
+mean AP also changes model capacity, so A remains the primary configuration.
+These observations do not establish significance, full convergence or exact
+paper replication. Full results, deltas, departures and figures are in
+examples/duett/README.md and examples/duett/results/. Historical reduced-budget
+results are preserved under examples/duett/results/pilot/.
 
-    # A, B and C
-    python examples/duett_reproduction.py --device cuda
-    # D: this script with no explicit observation indicator
-    python examples/physionet2012_mortality_duett.py \
-        --preprocessed-dir .artifacts/duett/real32 --count-mode none \
-        --ssl-epochs 20 --finetune-epochs 10 --batch-size 32 \
-        --seed 2020 --top-k 5 --device cuda \
-        --output-dir .artifacts/duett/indicator-ablation/D
-    # Clean A/B/C, both XGBoost baselines, A/C missingness
-    python examples/duett_evaluate.py --device cuda
-    # D on the same corrupted inputs, compared with A/C
-    python examples/duett_indicator_ablation.py --device cuda --plot \
-        --evaluation-dir .artifacts/duett/evaluation \
-        --output-dir .artifacts/duett/indicator-ablation/report
-
-Measured held-out test results (1,799 patients, one training seed)::
-
-    Run                Test AP   Test ROC-AUC
-    A  32 / counts     0.3745    0.7669
-    B  16 / counts     0.4143    0.7954
-    C  32 / presence   0.3710    0.7688
-    D  32 / none       0.4065    0.7860
-    XGBoost counts     0.4998    0.8512
-    XGBoost presence   0.4876    0.8483
-
-Findings: under this reduced budget both XGBoost baselines beat every DuETT
-configuration. Counts and presence differ little: 0.0035 AP between A and C,
-0.0122 between the two XGBoost variants. B scores highest among the neural
-runs, but fewer bins also changes token width and model capacity. Removing
-observations lowers ROC-AUC slightly and monotonically for A, C and D, with
-D losing the most (-0.0062 at 50%); AP changes are small and not monotonic.
-Validation AP was still rising, so these runs are not converged; the paper
-reports AP/ROC-AUC 0.564/0.872 with its full training schedule.
-Per-condition tables, changes from clean and figures are in
-``examples/duett/README.md`` and ``examples/duett/results/``.
+Checkpoint selection uses validation only. --resume restores matching complete
+epochs with model, optimizer, scheduler, RNG and data order. The matrix shares
+the selected encoder across fresh seeded classifiers and averages each seed's
+five highest-validation-AP checkpoints. Test does not select models.
 """
 
 from __future__ import annotations
@@ -117,7 +86,7 @@ def _prepare(args: argparse.Namespace) -> Path:
         cache_dir=args.cache_dir,
         bins=args.bins,
         split_seed=0,
-        train_limit=2000,
+        train_limit=getattr(args, "train_limit", None),
         clip=5.0,
         splits=None,
         preprocessing=None,
@@ -198,6 +167,12 @@ def main() -> None:
     source.add_argument("--root", type=Path)
     source.add_argument("--preprocessed-dir", type=Path)
     parser.add_argument("--download", action="store_true")
+    parser.add_argument(
+        "--train-limit",
+        type=int,
+        default=None,
+        help="Optional raw-source pilot cap; default uses all training patients",
+    )
     parser.add_argument(
         "--output-dir", type=Path, default=Path(".artifacts/duett/model-smoke")
     )
@@ -395,7 +370,7 @@ def main() -> None:
             "finetune": fine_result["completed_optimizer_updates"],
         },
         "notes": (
-            "Reduced-budget reproduction; validation-selected SSL "
+            "Recorded-budget PR run; validation-selected SSL "
             "and top-k fine-tuning weight average"
         ),
     }

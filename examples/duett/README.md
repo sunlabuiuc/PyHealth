@@ -1,251 +1,236 @@
 # DuETT on PhysioNet 2012
 
-Contributor: Orlando Xie (UIUC NetID: **ox2**).
+Contributor: Orlando Xie (UIUC NetID **ox2**).
 
-This independently written reproduction adds the dual event/time Transformer,
-masked value/presence pretraining and mortality fine-tuning to PyHealth. It
-extends the existing PhysioNet 2012 loader and adds a dedicated task rather
-than introducing a second loader.
+This independently implemented PyHealth pipeline predicts in-hospital mortality
+from the first 48 hours of ICU measurements. It includes strict source checks,
+a mortality task, dual event/time attention, four masked reconstruction heads,
+fine-tuning, checkpoint recovery and matched tree/missingness experiments.
 
-Paper: [Labach et al., DuETT, ML4H 2023](https://proceedings.mlr.press/v219/labach23a.html).
+Paper: [Labach et al., ML4H 2023](https://proceedings.mlr.press/v219/labach23a.html).
 Reference code audited at
 [`a99282ce`](https://github.com/layer6ai-labs/DuETT/tree/a99282ce1bd6bae289905d6dfad3c40b1a9256a5).
 
-**Scope:** a reduced-budget PhysioNet reproduction and new input/robustness
-experiments. These results do not establish convergence or reproduce the
-paper's numerical results. The full-sized reference architecture is used for
-the 32-bin runs: D=24, two dual layers, two heads, head dimension 12 and FFN=512.
-Data loading, task processing, training and evaluation run on synthetic data
-without downloading patient records.
+The primary evidence is now a **full-budget PhysioNet experiment**, using all
+8,390 eligible training-pool patients, 300 SSL epochs and 50 fine-tuning epochs
+for each of three seeds. The reference architecture is full sized for 32 bins:
+D=24, two dual layers, two heads, head dimension 12 and FFN=512.
+This is an independent reproduction with documented preprocessing and training
+corrections. It does not reproduce every task or experiment in the paper.
 
-## Installation and offline smoke run
+## Installation and executable workflows
 
-Run commands from the PyHealth checkout root. Python 3.12/3.13 and the project's
-supported PyTorch environment are required. The tested GPU environment was
-Windows, Python 3.13, torch 2.10.0+cu128 and an RTX 5070 Ti. CPU operation is
-supported; use a CUDA build compatible with your GPU for real-data training.
+Run from an editable PyHealth checkout with Python 3.12/3.13:
 
 ```bash
 pip install -e ".[xgboost,lint]"
-# Optional plotting dependency:
-pip install matplotlib
+pip install matplotlib  # optional figures
 
+# Offline, tiny single-run integration check:
 python examples/my_replication.py --synthetic --tiny --device cpu \
-    --output-dir .artifacts/duett/pr-smoke
+    --output-dir .artifacts/duett/smoke
 
-# Also exercises both tree baselines and all nine corruption conditions:
-python examples/duett_evaluate.py --synthetic --device cpu \
-    --output-dir .artifacts/duett/pr-eval-smoke
+# Offline matrix integration check; smoke preset uses one epoch per stage:
+python examples/duett_full_budget.py --smoke --device cpu --configs A D \
+    --seeds 2020 --output-dir .artifacts/duett/matrix-smoke
+
+# Full real-data matrix: A/B/C/D, three fine-tuning seeds, trees and missingness:
+python examples/duett_full_budget.py --root ../data/physionet2012 --device cuda \
+    --output-dir .artifacts/duett/full-budget --cache-dir .artifacts/dc
+
+# Add --download if the open-access source files are not already present.
+# Resume the same source/data/settings after interruption:
+python examples/duett_full_budget.py --root ../data/physionet2012 --device cuda \
+    --output-dir .artifacts/duett/full-budget --cache-dir .artifacts/dc --resume
+
+python examples/duett_full_budget_report.py \
+    --results-dir .artifacts/duett/full-budget
 ```
 
-Choose fresh output directories for repeated workflows. Training can resume
-complete epochs with `--resume` when the originally planned configuration,
-data, source hashes, architecture and Torch version still match. Existing
-experiment files retain their original provenance; edits to source files,
-including formatting, can make strict resume checks reject an old run.
+`--configs`, `--seeds`, `--skip-baselines` and `--skip-missingness` can select
+parts of the workflow. The default real matrix has **no training-patient cap**.
+An optional `--splits` imports prior partitions and restores all unused training
+IDs. The original 20/10-epoch matrix scripts remain available for pilot work;
+they do not generate the primary results below.
 
-## Prepare the real data
+The measured environment was Windows, Python 3.13, torch 2.10.0+cu128 and an
+RTX 5070 Ti. CPU operation is supported. Use a short cache path on Windows.
+Source/data/configuration hashes guard resume, including byte-level source
+changes such as formatting. Preserve historical checkpoints rather than
+rewriting their fingerprints after packaging changes.
 
-The [PhysioNet 2012 challenge data](https://physionet.org/content/challenge-2012/1.0.0/)
-are open access. The following commands use the existing loader, validate all
-three source sets, export fixed patient partitions and fit normalization on
-the selected training patients only. A shared cache avoids repeated ingestion.
+## Cohort and protocol
 
-```bash
-python examples/physionet2012_duett_preprocessing.py \
-    --root ../data/physionet2012 --download --bins 32 \
-    --output-dir .artifacts/duett/real32
-python examples/physionet2012_duett_preprocessing.py \
-    --root ../data/physionet2012 --bins 16 \
-    --splits .artifacts/duett/real32/splits.json \
-    --output-dir .artifacts/duett/real16
-```
+Under the documented cleanup, 11,988 of 12,000 stays are eligible; 12 have no
+valid dynamic observations. The full experiment uses **8,390 train / 1,799
+validation / 1,799 test**, with no unused training patients. Validation/test
+membership is identical to the earlier pilot, rather than a fresh external
+validation set. The expanded training pool supplies the fitted statistics.
 
-Under the documented cleanup policy, 11,988 of 12,000 records are eligible;
-12 have no valid dynamic observations. The exported experiment uses 2,000
-training patients and the full 1,799-patient validation and test partitions.
-The remaining 6,390 training-pool patients are recorded as unused. The schema
-has 36 dynamic variables, including MechVent, and eight static features, with
-Weight treated as static. Counts retain duplicate raw measurement rows.
+There are 36 dynamic variables, including MechVent, and eight static features,
+with Weight treated as static. Fixed 48-hour bins hold the last observed value;
+each duplicate raw row contributes to counts. Normalization uses only observed
+training-bin values (population SD), with standardized clipping at +/-5. Held-out
+statistics are never fitted. Training-fitted processors are reused at inference.
 
-## Train and evaluate
+A=32 bins/counts; B=16 bins/counts; C=32 bins/binary presence; D=32 bins/no
+explicit indicator. Each has one 300-epoch SSL run (seed 2020) and shares its
+selected encoder across fine-tuning seeds 2020/2021/2022, each trained 50 epochs.
+Batch size is 512. AdamW LR/weight decay are 3e-4/0.1 for SSL and 1e-4/1e-5 for
+fine-tuning, with gradient clipping at norm 1. Warmup is 2,000/1,000 optimizer
+calls, followed by inverse-square-root decay. There are 17 calls per epoch:
+5,100 SSL and 850 fine-tuning calls per seed. Fine-tuning therefore remains in
+the released 1,000-call warmup throughout its planned 50 epochs.
 
-```bash
-# A: 32 bins/counts; B: 16 bins/counts; C: 32 bins/presence
-python examples/duett_reproduction.py --device cuda
+SSL selects minimum validation four-head loss. Fine-tuning initializes a fresh
+classifier, transfers the encoder, then averages the five highest-validation-AP
+checkpoints. Test scores do not choose checkpoints or search candidates. SSL
+selected epoch 299 for A/C/D and 300 for B; best individual fine-tuning epochs
+range from 44 to 50. These boundary-adjacent selections do not establish full
+convergence. The [training curves](results/training_curves.png) show the actual
+trajectories rather than the earlier blanket claim that every run is rising.
 
-# D: 32 bins with no explicit count/presence input
-python examples/physionet2012_mortality_duett.py \
-    --preprocessed-dir .artifacts/duett/real32 --count-mode none \
-    --ssl-epochs 20 --finetune-epochs 10 --batch-size 32 \
-    --seed 2020 --top-k 5 --device cuda \
-    --output-dir .artifacts/duett/indicator-ablation/D
+## Clean held-out results
 
-# Clean A/B/C, two XGBoost baselines, and paired A/C missingness
-python examples/duett_evaluate.py --device cuda
+AP means `sklearn.average_precision_score` over the full test cohort, not
+trapezoidal PR integration. Values are **mean +/- sample SD over three supervised
+training seeds**, which share one SSL encoder per configuration.
 
-# D on the same saved raw-corruption exports, with cached A/C references
-python examples/duett_indicator_ablation.py --device cuda --plot \
-    --evaluation-dir .artifacts/duett/evaluation \
-    --output-dir .artifacts/duett/indicator-ablation/report
+| Model | Test AP | Test ROC-AUC |
+|---|---:|---:|
+| **A: 32 bins, counts (primary)** | **0.5763 +/- 0.0146** | **0.8778 +/- 0.0013** |
+| B: 16 bins, counts | 0.5812 +/- 0.0063 | 0.8767 +/- 0.0009 |
+| C: 32 bins, presence | 0.5711 +/- 0.0138 | 0.8765 +/- 0.0019 |
+| D: 32 bins, no explicit indicator | 0.5645 +/- 0.0029 | 0.8727 +/- 0.0009 |
+| XGBoost counts, fixed | 0.5265 +/- 0.0012 | 0.8598 +/- 0.0016 |
+| XGBoost counts, validation-selected | 0.5343 +/- 0.0206 | 0.8622 +/- 0.0024 |
+| XGBoost presence, fixed | 0.5268 +/- 0.0052 | 0.8614 +/- 0.0009 |
+| XGBoost presence, validation-selected | 0.5309 +/- 0.0136 | 0.8596 +/- 0.0064 |
 
-python examples/duett_reproduction_plot.py
-python examples/duett_evaluation_plot.py
-```
+Primary A has higher observed mean AP by **0.0420** and ROC-AUC by **0.0156**
+than the validation-selected counts baseline. All four neural configurations
+have higher mean scores than the reported tree baselines. These are descriptive
+results; no confidence interval or statistical-significance claim is made.
+B has the highest observed mean AP while A has higher ROC-AUC. B also changes
+flattened widths and model capacity, so the experiment does not isolate temporal
+resolution. A remains the predefined primary configuration.
 
-For a fresh A/B/C/D matrix, `duett_reproduction.py --include-none` also trains
-D; pass its D directory through `--none-run-dir` to the comparison script.
-The general evaluator checks model-source hashes against training. After
-editing model code, use matching source for old runs or train a fresh matrix;
-the indicator report deliberately reuses saved historical A/C predictions.
+The paper reports DuETT AP/AUROC 0.564/0.872 and XGBoost 0.531/0.865. Our different
+cohort, splits, preprocessing and training corrections prevent a claim of
+outperforming the published method or reproducing its numbers exactly.
 
-All neural runs use seed 2020, batch 32, 20 SSL and 10 fine-tuning epochs.
-AdamW LR/weight decay are 3e-4/0.1 for SSL and 1e-4/1e-5 for fine-tuning,
-with gradient norm clipping at 1. Linear warmup uses 126/63 updates, followed
-by inverse-square-root decay. SSL transfers the lowest-validation-loss encoder;
-fine-tuning averages the five highest-validation-AP checkpoints. Test outcomes
-do not select checkpoints. The released reference uses batch 512, 300/50
-epochs, fixed 2,000/1,000 warmups and three supervised seeds.
+![Full-budget clean comparison](results/clean_comparison.png)
+![Primary PR/ROC curves, individual seeds](results/clean_curves.png)
 
-XGBoost uses normalized flattened values, counts or presence, then statics
-(2,312 columns), with standardized zero imputation. Both variants use 200
-depth-3 histogram trees, LR 0.05, row/column subsampling 0.8, seed 2020,
-four CPU threads and balanced training-label weights. There is no search or
-early stopping. The paper instead forward-fills values and selects among 100
-random hyperparameter trials by validation PR-AUC.
+## Baseline search and extensions
 
-## Measured results
+Both tree variants use the existing PyHealth `XGBoostModel`, normalized
+flattened values, counts or presence, and statics (2,312 columns). Missing
+standardized values remain zero. The fixed control uses 200 depth-3 histogram
+trees, LR 0.05, row/column subsampling 0.8, balanced training-label positive
+weight and four CPU threads.
 
-AP means `sklearn.average_precision_score`, computed over the full cohort;
-it is not trapezoidal PR integration. Curves and tables below are actual
-held-out measurements, not expected or synthetic results.
+For each mode and training seed, 100 additional random candidates vary rounds
+50-250, depth 2-16, LR/L1/L2 log-uniform 0.001-1, row subsampling 0.2-1, and
+minimum child weight log-uniform 0.01-100. Column subsampling stays 0.8.
+Validation AP chooses among the fixed control and 100 candidates: **606 fits**
+total across the two modes and three seeds. Each selected model is reloaded
+for evaluation. Tuning can improve validation while worsening test performance
+for an individual seed; both the fixed and selected results are reported.
+The paper's tree baseline instead uses forward-fill, so this is not its exact
+baseline feature protocol.
 
-| Model | Bins | Observation input | Test AP | Test ROC-AUC |
-|---|---:|---|---:|---:|
-| DuETT A | 32 | Counts | 0.3745 | 0.7669 |
-| DuETT B | 16 | Counts | 0.4143 | 0.7954 |
-| DuETT C | 32 | Presence | 0.3710 | 0.7688 |
-| DuETT D | 32 | No explicit indicator | 0.4065 | 0.7860 |
-| XGBoost | 32 | Counts | 0.4998 | 0.8512 |
-| XGBoost | 32 | Presence | 0.4876 | 0.8483 |
+D replaces the count embedding input to each value MLP with constant zero.
+It preserves parameter shapes, initialization, raw-count cleanup, augmentation,
+and all four SSL heads. It removes the explicit input indicator, not presence
+supervision or all implicit missingness cues. Counts/presence parity against
+the pre-ablation model remains separately verified in the pilot audit.
 
-In this reduced-budget run, both tree baselines have higher AP/AUROC than all
-neural configurations. B has higher observed neural scores, but changing bin
-count also changes flattened token widths and model capacity. All runs selected
-the last SSL epoch, and fine-tuning validation AP was still increasing, so
-these results do not establish convergence or a general ordering of methods.
+**The full-budget interpretation differs from the pilot:** removing the
+indicator lowers clean AP (A 0.5763 versus D 0.5645). Count frequency versus
+binary presence has a smaller observed clean difference (A versus C 0.0052 AP).
+Neither difference establishes a general or significant advantage.
 
-The paper reports PhysioNet DuETT AP/AUROC 0.564/0.872 and XGBoost 0.531/0.865.
-Those are published means across three training seeds; our one-seed results,
-different preprocessing/splits and reduced budgets are not directly comparable.
+## Paired raw-observation removal
 
-![Clean held-out curves](results/clean_curves.png)
+A/C/D receive identical retained raw observations after independent 10/30/50%
+removal before binning, with corruption seeds 0/1/2 and no retraining. A removed
+last measurement may reveal an earlier value. Statics, labels, bin times,
+patient membership and clean training normalization stay fixed, including
+patients emptied by corruption. Clean reaggregation must match exported inputs.
 
-## Extensions and missingness
+The 81 corrupted evaluations cover three model variants x three training seeds
+x three removal rates x three corruption seeds. **Average the three corruptions
+within each training seed first**, then report the mean and sample SD over the
+three training seeds. Those nine combinations are not nine independent fitted
+models. Within-model corruption SD is exported separately.
 
-A/C compare frequency counts with binary presence. D completes the comparison
-by feeding constant zero instead of a count embedding into each value MLP.
-Raw counts still handle missing-value cleanup, all four SSL targets and the
-existing augmentation. Shapes and parameter initialization remain shared.
-Counts/presence forward outputs were checked against the pre-ablation model
-and matched exactly in eight train/eval and SSL/fine-tuning combinations.
-D removes the explicit indicator from the input, not presence supervision
-or all implicit missingness information in zero-filled values.
-
-At each nonzero removal rate, valid raw dynamic observations are dropped
-independently before aggregation, using corruption seeds 0/1/2. The exact same
-retained inputs are passed to A/C/D. A removed last measurement can reveal an
-earlier value in the bin. Normalization is not refitted; statics, labels, bin
-times and patient membership remain unchanged, including emptied patients.
-There is no retraining for corruption conditions.
-
-Test AP, with the change from the uncorrupted (0%) condition in parentheses:
-
-| Raw removal | A counts AP | C presence AP | D no-indicator AP |
+| Removal | A counts AP (delta) | C presence AP (delta) | D no-indicator AP (delta) |
 |---|---:|---:|---:|
-| 0% | 0.3745 | 0.3710 | 0.4065 |
-| 10% | 0.3761 (+0.0016) | 0.3762 (+0.0053) | 0.4066 (+0.0001) |
-| 30% | 0.3876 (+0.0131) | 0.3797 (+0.0087) | 0.4067 (+0.0002) |
-| 50% | 0.3767 (+0.0022) | 0.3725 (+0.0015) | 0.3943 (-0.0122) |
+| 0% | 0.5763 | 0.5711 | 0.5645 |
+| 10% | 0.5731 (-0.0032) | 0.5715 (+0.0004) | 0.5633 (-0.0013) |
+| 30% | 0.5642 (-0.0121) | 0.5623 (-0.0088) | 0.5568 (-0.0077) |
+| 50% | 0.5364 (-0.0399) | 0.5380 (-0.0331) | 0.5443 (-0.0203) |
 
-Test ROC-AUC, with the change from the uncorrupted (0%) condition in
-parentheses:
+D has lower clean AP but a smaller observed AP decrease at heavy removal,
+and higher AP at 50% removal than A/C. This is an exploratory robustness
+tradeoff, not a universal robustness ranking: at 50%, D's ROC-AUC remains below
+A/C. AP is not strictly monotonic for every input mode.
 
-| Raw removal | A counts ROC-AUC | C presence ROC-AUC | D no-indicator ROC-AUC |
-|---|---:|---:|---:|
-| 0% | 0.7669 | 0.7688 | 0.7860 |
-| 10% | 0.7664 (-0.0005) | 0.7687 (-0.0002) | 0.7842 (-0.0018) |
-| 30% | 0.7657 (-0.0012) | 0.7682 (-0.0007) | 0.7818 (-0.0042) |
-| 50% | 0.7650 (-0.0019) | 0.7673 (-0.0015) | 0.7798 (-0.0062) |
+![Missingness, training-seed variation](results/indicator_missingness.png)
+![Paired changes from clean](results/missingness_deltas.png)
 
-ROC-AUC declines slightly and monotonically with removal for all three inputs;
-D shows the largest decrease. AP changes are within about one corruption-seed
-SD except A and C at 30% (increases) and D at 50% (decrease). With three
-corruption seeds and one training seed, these are descriptive, not tests of
-significance.
+These input and robustness experiments differ from removing the paper's SSL
+presence loss. Existing Table 2 ablations are not claimed as new. Focal loss,
+structured outages and additional datasets remain unimplemented future work.
 
-Nonzero entries are means across the three **corruption seeds**; changes are
-computed from unrounded means in
-[missingness_summary.json](results/missingness_summary.json). Clean results
-are evaluated once. Error bars in the figure are sample SD across corruptions,
-not training variability or confidence intervals. D's higher scores are
-exploratory single-training-seed observations. AP need not decline monotonically
-under these perturbations; no settings were retuned using the test results.
+## Compatibility, provenance and historical pilot
 
-![Observation indicator and missingness](results/indicator_missingness.png)
+Important departures remain: fixed-window binning, train-only binned statistics,
+clipping at +/-5, independently seeded stratified membership, and duplicate-row
+counting. The authors' PhysioNet loader uses final-time scaling, partition-wise
+raw-row/sample-SD statistics, no clipping and timestamp-pivot averaging. The
+reference model uses duplicated optimizer parameters and three-head SSL
+validation; this implementation uses unique parameters and all four heads.
+Compatible reference fine-tuning loads the SSL classification head and averages
+integer buffers too; this implementation deliberately creates a fresh head and
+retains latest-selected integer counters. Reference splits were recovered in
+separate research; they are not substituted into these PR measurements.
 
-These are project extensions/sensitivity experiments. The paper's Table 2
-already includes attention-direction, SSL-loss/masking, aggregation,
-embedding-injection and static-fusion ablations; those are not claimed as new.
-Focal loss, structured outages and additional datasets are not implemented.
+The historical [pilot artifacts](results/pilot/README.md) retain the original
+2,000-patient, 20/10-epoch, batch-32, one-seed results and fingerprints. Those
+runs had trees ahead of DuETT and D ahead of A/C on clean AP. They are no longer
+the headline evidence, and their hashes/checkpoints are not rewritten. Changes
+in training data, normalization statistics, schedule and seed count mean the
+improvement cannot be attributed to epoch count alone.
 
-## Preprocessing departures and compatibility
-
-- Fixed 48-hour bins replace the released loader's per-patient final-time scaling.
-- Training-only population statistics over observed last-value bins replace
-  partition-specific statistics in the released loader.
-- Values/statics are clipped to normalized +/-5; paper text describes three
-  median absolute deviations, while the released loader has no clipping.
-- Explicit stratified split membership replaces unrecovered torchtime IDs.
-- Duplicate source rows each contribute to counts; the released representation
-  counts a variable at most once per timestamp.
-- The native PyTorch implementation follows the released hidden-layer embedding
-  and pinned x-transformers 1.5.3 ScaleNorm behavior. Paper prose differs on
-  embedding depth. Validation consistently includes all four SSL loss heads.
-
-The existing dataset's default loading API remains available. Strict validation
-is opt-in. No base class, Trainer, or shared metric implementation is changed.
+Primary training used PR commit `7e37a86054b7e85a75903e9319a0239020b765f8`.
+The public runner packages its historical external orchestration portably;
+[experiment_manifest.json](results/experiment_manifest.json) preserves the
+actual training source/data hashes, including the historical coordinator.
+No retraining is implied by documentation/packaging changes. Exact-run peak
+GPU memory was not recorded; do not substitute the pilot's memory numbers.
+[training_times.csv](results/training_times.csv) records stage timings with
+shared SSL counted once per configuration.
 
 ## Files and verification
 
-- `pyhealth/datasets/physionet2012.py`: strict source validation/cache manifests.
-- `pyhealth/tasks/physionet2012_duett.py`: task, preprocessing and splits.
-- `pyhealth/models/duett.py`: encoder, dual attention and SSL/classification heads.
-- `examples/physionet2012_duett_preprocessing.py`: source-to-array preparation.
-- `examples/physionet2012_mortality_duett.py`, `my_replication.py`: full pipeline.
-- `examples/duett_training.py`, `duett_reproduction.py`: recovery and matrix runs.
-- `examples/duett_evaluation.py`, `duett_evaluate.py`: metrics, trees, corruption.
-- `examples/duett_indicator_ablation.py`: A/C/D matched comparison.
-- `tests/core/test_duett*.py`, `test_physionet2012_duett.py`: offline fixtures.
-- Model/task/dataset RST pages and package exports integrate the contribution.
+- `pyhealth/models/duett.py`: model and encoder; mathematics unchanged by packaging.
+- `pyhealth/tasks/physionet2012_duett.py`: task, preprocessing and stratified splits.
+- `pyhealth/datasets/physionet2012.py`: opt-in strict source/cache validation.
+- `examples/duett_full_budget.py`: portable full experiment and recovery.
+- `examples/duett_full_budget_report.py`: aggregate tables and figures.
+- `examples/physionet2012_mortality_duett.py`, `my_replication.py`: single workflow.
+- Training/evaluation helpers, API pages and package exports integrate the pipeline.
 
 ```bash
 python -m pytest tests/core/test_duett.py tests/core/test_duett_training.py \
     tests/core/test_duett_evaluation.py tests/core/test_physionet2012_duett.py \
-    tests/core/test_physionet2012_inhospital_mortality.py -q
+    tests/core/test_physionet2012_inhospital_mortality.py \
+    tests/core/test_duett_full_budget.py -q
 ```
 
-The implementation audit passed 98 tests. New test calls took less than one
-second; the existing upstream mortality fixture has a slower class setup.
-Unit tests use tiny synthetic data and never download patient records.
-The numerical audit checked epoch/update counts, LR schedules, validation-only
-ranking, exact averaged weights, global metrics and every D corruption replay.
-
-The committed [clean metrics](results/clean_metrics.csv),
-[condition metrics](results/condition_metrics.csv),
-[summaries](results/missingness_summary.json) and
-[experiment manifest](results/experiment_manifest.json) contain aggregate
-results only. Raw records, patient IDs/predictions, fitted patient-specific
-exports, caches and checkpoints remain local under ignored `.artifacts/`.
-Original runs were on an uncommitted tree based on `5213360`; source hashes
-in the manifest retain that historical provenance.
+Committed CSV/JSON/PNG/SVG files are aggregate evidence only. Patient IDs,
+probabilities, preprocessing arrays and checkpoints stay in local run folders.
+All metrics and patient alignment were checked against saved predictions; full
+histories have 5,100 SSL / 850 fine-tuning optimizer calls per run.

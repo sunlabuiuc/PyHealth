@@ -139,288 +139,136 @@ Transformer dropout. Batch normalization uses its running statistics for a
 singleton training batch; this is an explicit compatibility adjustment to the
 reference so small batches do not fail.
 
-Executable workflow and limits
-------------------------------
+Full-budget workflow and results
+--------------------------------
+
+The primary experiment uses all 8,390 eligible training-pool patients and the
+same 1,799 validation / 1,799 test patients as the historical pilot. Training-only
+normalization is refitted on that expanded training pool. The full matrix is
+portable and uses the unmodified model/loss/optimizer implementation:
 
 .. code-block:: bash
 
-   python examples/physionet2012_mortality_duett.py --synthetic --tiny \
-       --device cpu --output-dir .artifacts/duett/model-smoke
+   python examples/duett_full_budget.py --root ../data/physionet2012 \
+       --device cuda --output-dir .artifacts/duett/full-budget
+   python examples/duett_full_budget.py --root ../data/physionet2012 \
+       --device cuda --output-dir .artifacts/duett/full-budget --resume
+   python examples/duett_full_budget_report.py \
+       --results-dir .artifacts/duett/full-budget
 
-   python examples/physionet2012_mortality_duett.py \
-       --preprocessed-dir .artifacts/duett/real32 --device cuda \
-       --ssl-epochs 20 --finetune-epochs 10 --batch-size 32 \
-       --ssl-warmup-steps 126 --finetune-warmup-steps 63 \
-       --output-dir .artifacts/duett/runA
+``--download`` enables open-access source download. Use a short ``--cache-dir``
+on Windows. A separate ``--smoke --device cpu`` preset exercises the matrix
+without source downloads or long unit tests. ``examples/my_replication.py``
+remains the thin single-workflow entry point; its raw-source preparation now
+uses all training patients unless an explicit ``--train-limit`` is supplied.
 
-``examples/my_replication.py`` is a thin entry point to the same workflow.
-``examples/duett_reproduction.py --device cuda`` runs the agreed A/B/C matrix:
-32 bins/counts, 16 bins/counts, and 32 bins/presence. It requires real32/real16
-exports with identical split manifests and labels, checks source archive
-hashes, and uses 2,000 training patients, 20 SSL and 10 fine-tuning epochs,
-batch size 32, seed 2020 and top-five averaging. Per-run logs, metadata,
-checkpoints and predictions are saved below ``.artifacts/duett/reproduction``;
-``metrics.json``/``metrics.csv`` collect completed runs. The matrix does not
-run XGBoost or the additional raw-observation-missingness experiment.
-Afterward, ``python examples/duett_reproduction_plot.py`` exports PNG/SVG
-training and validation curves from saved histories (requires matplotlib).
-``--root`` and optional ``--download`` run source loading/task/preprocessing
-first. ``--preprocessed-dir`` reuses saved clean artifacts. The example checks
-patient separation and reuses training-fitted processors for held-out data.
+A/B/C/D are 32-bin counts, 16-bin counts, 32-bin presence and 32-bin no indicator.
+Each has one 300-epoch SSL run (seed 2020), whose selected encoder is shared
+across three 50-epoch fine-tunes (seeds 2020/2021/2022). Batch size is 512.
+AdamW LR/weight decay are 3e-4/0.1 for SSL and 1e-4/1e-5 for fine-tuning;
+gradient clipping is norm 1. Warmup is 2,000/1,000 zero-based optimizer calls,
+followed by inverse-square-root decay. There are 17 calls per epoch, 5,100 SSL
+calls and 850 fine-tuning calls per seed. Fine-tuning remains in warmup through
+its planned 50 epochs. These explicit budgets replace the pilot's 126/63 warmups.
 
-AdamW uses learning rate/weight decay 3e-4/0.1 for SSL and 1e-4/1e-5 for
-fine-tuning, with gradient norm clipping at 1. One epoch per stage is the default
-smoke budget. The default batch size is 32, a deliberate departure from the
-reference's 512. This changes both batch-normalization statistics and optimizer
-updates per epoch, and is recorded in results and checkpoints. With 2,000
-training patients, batch size 32 gives 63 updates per epoch: the 20/10-epoch
-budget gives 1,260 SSL and 630 fine-tuning updates.
+SSL selection uses all four validation losses. Fine-tuning starts a fresh
+classifier and averages the five highest-validation-AP checkpoints. Floating
+weights/BN statistics are averaged; integer counters come from the latest
+selected epoch. The optimizer receives each parameter once. The released
+reference instead duplicates optimizer/clipping entries, omits event-presence
+validation loss, transfers compatible classifier tensors and averages integer
+buffers too. Those corrections and the task's preprocessing departures remain
+deliberate, even at full budget.
 
-The optimizer receives each parameter once (``model.parameters()``), as in
-standard AdamW and the paper's description. The released reference instead
-passes ``[p for l in self.modules() for p in l.parameters()]``. Because
-``parameters()`` is recursive, every parameter appears once for each module
-that contains it; PyTorch only warns about the duplicates, and AdamW then
-applies the update and decoupled weight decay once per occurrence. Each
-reference parameter therefore receives a multiple of the stated learning rate
-and weight decay equal to its module nesting depth (roughly 2x to 8x,
-depending on the x-transformers internals). This implementation does not
-reproduce that behavior, so the reference's effective learning rates were
-likely higher and nonuniform across modules.
+Checkpoint recovery
+-------------------
 
-Each stage uses linear warmup followed by inverse-square-root decay. At
-zero-based optimizer update k, the LR multiplier is ``k / W`` before warmup W,
-then ``sqrt(W / k)`` starting at k=W. The first update uses LR zero, and update
-W uses the base LR, matching the reference's batch-start callback. The default
-warmup is ceil(10% of each stage's planned updates), capped at one less than
-the total; a one-update smoke stage uses constant LR. This is an explicit
-budget-scaled choice rather than the reference's fixed 2,000 SSL / 1,000
-fine-tuning warmup steps. The command above passes 126/63 explicitly.
+The existing loop saves model/configuration, preprocessing, optimizer/scheduler,
+Python/NumPy/Torch/CUDA RNG, mask-generator and loader states atomically after
+each completed epoch. ``--resume`` repeats any unfinished partial epoch and
+rejects source/data/configuration/version mismatches. Formatting/docstring edits
+can change source hashes; preserve historical checkpoints and fingerprints.
+Each fine-tuning stage starts its own seeded loader. CPU recovery is tested;
+CUDA backend nondeterminism can affect repeated executions.
 
-``--ssl-warmup-steps`` and ``--finetune-warmup-steps`` set separate stage
-budgets. ``--warmup-steps`` remains a common override; stage overrides take
-precedence. An explicit 0 disables scheduling for that stage (or both stages
-with the common flag). Epoch histories record actual first/last applied LRs.
+``ssl_last.pt`` and ``finetune_last.pt`` are recovery states;
+``ssl_best.pt`` is the selected encoder and ``finetune_averaged.pt`` is an
+inference checkpoint. Stage timing records distinguish training batches,
+validation and processing/checkpoint overhead. Shared SSL is counted once per
+configuration. The full matrix did not record an exact peak GPU memory value;
+the older batch-32 pilot's measurement must not be substituted for it.
 
-SSL selects minimum validation four-head loss and transfers that encoder.
-Fine-tuning retains the five checkpoints with highest validation average
-precision (``--top-k`` changes this number) and uniformly averages their
-weights and floating batch-normalization statistics before evaluation. Integer
-batch counters come from the latest selected epoch. This follows the released
-reference's weight averaging rather than ensembling predictions; fewer than
-five completed epochs use all available checkpoints. Ties prefer earlier
-epochs. The averaged model's validation metrics are diagnostic and do not
-select a different model. Test results are computed only after selection;
-PR-AUC explicitly means ``sklearn.average_precision_score``. Results record
-epochs, selected checkpoints, dataset sizes and peak PyTorch-allocated GPU
-memory. ``training_seconds`` measures training batches only, while
-``validation_seconds`` sums per-epoch validation. ``workflow_seconds`` also
-includes model initialization, checkpoint writes and final weight averaging,
-excluding source loading and final test evaluation. Stage times accumulate
-across resumed invocations; workflow time measures the current invocation.
-These loop-version-2 timing fields differ from the earlier pilot's single
-workflow timing. Batch size,
-warmup policy/steps, steps per epoch and planned/completed optimizer updates
-are recorded per stage, along with updates at the selected checkpoint.
-Synthetic/tiny
-results are smoke measurements.
+Measured full-budget evidence
+-----------------------------
 
-Checkpoints save model/configuration, preprocessing, epoch, optimizer/scheduler,
-Python/NumPy/Torch/CUDA RNG, masking-generator state and loader epoch/generator
-state. ``--resume`` restores the last complete epoch; an interrupted partial
-epoch repeats from that boundary. Each fresh stage starts its seeded training
-shuffle at epoch one. The resume contract requires unchanged data/source hashes,
-configuration, architecture, device and Torch version, including the originally
-planned total epochs. Recovery checkpoints are atomically replaced and retained
-validation checkpoints are removed only after the updated recovery checkpoint
-is published. ``ssl_last.pt``/``finetune_last.pt`` are recovery files;
-``ssl_best.pt`` is the transferred encoder, and ``finetune_averaged.pt`` is an
-inference-only checkpoint without optimizer state. Existing stage checkpoints
-require ``--resume`` or a fresh output directory. Bitwise recovery is tested on
-CPU; CUDA backend nondeterminism can still affect repeated executions.
+Test AP/AUROC (mean over three supervised seeds): A 0.5763/0.8778,
+B 0.5812/0.8767, C 0.5711/0.8765, D 0.5645/0.8727. The validation-selected
+PyHealth XGBoost counts/presence baselines reach 0.5343/0.8622 and 0.5309/0.8596.
+The example README includes sample SD and fixed-baseline controls. Primary A's
+observed mean AP advantage over selected counts is 0.0420. No statistical
+significance or exact paper-metric reproduction is claimed. B changes capacity
+as well as time resolution and is not selected as the primary model by test AP.
 
-``examples/duett_training.py`` implements the shared loop using native PyTorch
-attention and normalization components rather than the historical
-x-transformers environment.
-The task API page lists the fixed-window, train-only normalization, explicit
-split, clipping and duplicate-count preprocessing departures. Full-budget
-experiments, ablations and any paper-level performance claims require separate
-real-data runs.
+SSL selected epoch 299 for A/C/D and 300 for B; best individual fine-tuning
+epochs range from 44 to 50. Boundary-adjacent selections do not establish
+convergence. The paper reports AP/AUROC 0.564/0.872, but cohort/split and
+preprocessing differences prevent a direct claim of beating its result.
 
-The corrected architecture is identified as ``duett-reference-1.5.3-v1`` in
-results/checkpoints. Earlier unversioned pilots used a different ScaleNorm
-initialization and extra output norms. Their metrics are preserved as historical
-engineering runs; retrain with the corrected model rather than reuse those
-checkpoints. The pinned source inspected for normalization is the official
-`x-transformers 1.5.3 source distribution
-<https://files.pythonhosted.org/packages/52/79/3088080df921f7d8e456a2f45ada30a6b64739f9541b5b24b010c31043f1/x-transformers-1.5.3.tar.gz>`_
-(SHA256 ``2da860b5d46e4a0abeadfd4d32022a6a1bb843fc382b7ecf72d284d524c86cfc``).
+Baselines and paired missingness
+--------------------------------
 
-On Windows, use a short shared ``--cache-dir`` such as ``.artifacts/duett/cache``.
-Dask shuffle scratch paths below a deeply nested cache can exceed Windows path
-limits. Output and cache directories are independent; a long output path does
-not by itself deepen Dask's shared cache paths. This example does not change
-machine-wide long-path settings.
+Counts/presence XGBoostModel inputs concatenate normalized values, indicators
+and static features (2,312 columns), with standardized zero imputation. The
+fixed recipe has 200 depth-3 trees, LR 0.05, row/column subsampling 0.8 and
+training-label balanced positive weights. Each mode/seed receives 100 further
+random candidates over the paper's search distributions, retaining column
+subsampling 0.8. Validation AP selects among the fixed and random candidates:
+606 fits total. Test is never a selection criterion, and tuning can hurt a
+particular seed's test score. The reference tree uses forward-fill instead.
 
-Metrics and held-out evaluation
--------------------------------
+A/C/D share 10/30/50% raw-observation removal before binning, corruption seeds
+0/1/2 and three supervised training seeds: 81 corrupted evaluations. Statics,
+labels, patient membership, bin times and training normalization remain fixed.
+Removing a last measurement can expose an earlier value. Clean reaggregation
+must exactly reproduce the saved export before generating corruption conditions.
 
-After the A/B/C training matrix completes, run:
-
-.. code-block:: bash
-
-   python examples/duett_evaluate.py --device cuda
-   python examples/duett_evaluation_plot.py
-
-The evaluation command requires the optional ``xgboost`` package. It reads
-``.artifacts/duett/reproduction/{A,B,C}/finetune_averaged.pt`` and the existing
-``real32``/``real16`` preprocessing exports. ``--runs-dir``, ``--real32``,
-``--real16``, ``--root`` and ``--cache-dir`` override those locations. Choose a
-fresh ``--output-dir`` when repeating evaluation; existing artifacts are
-preserved. The default output is ``.artifacts/duett/evaluation``.
-
-``examples/duett_evaluation.py`` computes average precision and ROC-AUC over
-all held-out predictions, rather than averaging batch metrics. Its PR-AUC is
-explicitly ``sklearn.average_precision_score``, not trapezoidal PR integration.
-Evaluation disables dropout, validates labels/probabilities and exports patient
-IDs, labels, probabilities and PR/ROC curve coordinates. Both binary classes
-must be present for the reported ROC-AUC. Clean re-evaluation must reproduce
-the previously saved checkpoint metrics (within 1e-6), and data/model source
-hashes, checkpoint configuration and preprocessing must match the training
-artifacts. The same patient membership/labels and ordered feature schema are
-required across A/B/C.
-
-Two existing PyHealth ``XGBoostModel`` baselines use 32-bin flattened values,
-then raw counts or binary presence, then static descriptors (2,312 features).
-Missing normalized values and static descriptors remain zero, their
-standardized training mean; the count/presence block distinguishes dynamic
-missingness. Constant bin times are omitted. There is no additional imputation
-fit. The fixed recipe is 200 boosting rounds, depth 3, LR 0.05, row/column
-subsampling 0.8, histogram trees, training-label-derived balanced class weights,
-CPU with four threads and seed 2020. There is no parameter search or early
-stopping. Validation AP/AUROC are diagnostic; validation logloss is logged by
-XGBoost during fitting. Baseline checkpoints include the fitted trees, feature
-ordering, preprocessing, recipe and validation scores, and are reloaded before
-held-out prediction. They are a manageable comparison, not the paper's tuned
-XGBoost experiment.
-
-Specifically, paper Appendix B forward-fills missing dynamic values with the
-last previously observed value when available, whereas this project leaves
-them at standardized zero. The paper also selects the best validation PR-AUC
-from 100 random hyperparameter trials; this project uses the fixed recipe
-above. These deliberate scope choices prevent direct comparison of our
-DuETT-versus-XGBoost gap with paper Table 1. They do not establish which
-imputation strategy would perform better on our cohort.
-
-A and C are additionally evaluated at 10%, 30% and 50% Bernoulli removal of
-valid raw dynamic observations, with corruption seeds 0/1/2. Raw test records
-are loaded once and their clean reaggregation must exactly reproduce the
-saved clean test export before corruption. Removal precedes last-value
-aggregation, so removing the latest observation can reveal an earlier value.
-The clean training-fitted preprocessing is reused. Each condition is generated
-once and passed unchanged to both models. Raw counts remain in the export even
-for C. Static features, bin times, outcomes and patient membership are checked
-unchanged; patients emptied by removal remain in the cohort. DuETT is not
-retrained. Clean evaluation occurs once per model, with no corruption seed.
-
-``metrics.json``/``metrics.csv`` contain every actual condition and its data/
-checkpoint hashes. Copied split, preprocessing and cohort metadata, source
-audit, environment versions, raw observation retention counts, and individual
-prediction/curve NPZ files are saved alongside the results. A final
-``complete.json`` distinguishes a complete workflow from partial results after
-interruption. ``missingness_summary.json`` reports mean, sample SD (ddof=1),
-minimum and maximum across corruption seeds; clean SD is undefined (null).
-``paired_count_minus_presence.json`` reports A-minus-C differences on the
-same inputs. This spread measures corruption sensitivity with one training
-seed, not uncertainty across independent model training runs or a significance
-interval. ``evaluation_seconds`` measures prediction only; training time and
-peak GPU memory on DuETT rows refer to the original training run. CPU tree
-models have null peak GPU memory.
-
-Clean model comparisons are descriptive scores from one training seed, with
-no confidence intervals. Small observed differences do not establish a
-reliable ordering of methods. An optional paired bootstrap would resample the
-same test patients for every model and report intervals for score differences;
-those intervals would quantify test-sample uncertainty conditional on the
-fitted models, not variation across training seeds. No interval width or
-statistical significance is inferred from the corruption-seed SD.
-
-``examples/duett_evaluation_plot.py`` requires matplotlib and exports PNG/SVG
-clean PR/ROC curves, missingness mean/SD curves and paired difference plots
-from completed artifacts. For an offline integration check:
-
-.. code-block:: bash
-
-   python examples/duett_evaluate.py --synthetic --device cpu \
-       --output-dir .artifacts/duett/eval-synthetic
-   python examples/duett_evaluation_plot.py \
-       --results-dir .artifacts/duett/eval-synthetic
-
-This deliberately trains tiny one-epoch synthetic A/B/C models and ten-tree
-baselines before exercising the same evaluation workflow. Its results are
-software smoke evidence only.
+Average the three corruptions within each training seed first, then compute
+mean/sample SD across the three training seeds. Corruption SD is separate;
+nine combinations are not nine independent fitted models. The report exports
+both variance sources and paired deltas from each fitted model's clean score.
 
 Observation indicator ablation
 ------------------------------
 
-``count_mode='none'`` feeds a constant zero as the second input of each value
-embedding MLP, bypassing the learned count table. It retains the two-input MLP
-shapes and count-table allocation so parameter initialization/RNG consumption
-match the counts/presence modes. The unused table receives no gradients.
-Observed values remain intact. Raw counts still validate/zero-fill missing
-cells, determine SSL targets, and control the existing SSL augmentation.
-Both value losses and both presence losses remain enabled. This removes an
-explicit input indicator; it does not remove missingness supervision or all
-implicit missingness clues in zero-filled values.
+``count_mode='none'`` supplies constant zero in place of the count embedding
+input to each value MLP, retaining shape/initialization, raw-count cleanup,
+augmentation and all four SSL heads. Presence supervision and implicit
+missingness cues in zero-filled values remain. Counts/presence parity against
+the pre-ablation implementation was verified separately.
 
-Train the matched 32-bin D variant using the canonical example:
+Full-budget A has higher clean mean AP than D (0.5763 versus 0.5645). At 50%
+removal, A/C/D AP is 0.5364/0.5380/0.5443, respectively: decreases of
+0.0399/0.0331/0.0203. D shows an exploratory AP robustness tradeoff, rather than
+a general advantage: its ROC-AUC at that removal rate remains below A/C.
+The historical short-budget ordering was different and is not the headline
+conclusion. Focal loss, structured outages and new datasets remain future work.
 
-.. code-block:: bash
+Provenance and historical pilot
+-------------------------------
 
-   python examples/physionet2012_mortality_duett.py \
-       --preprocessed-dir .artifacts/duett/real32 --count-mode none \
-       --ssl-epochs 20 --finetune-epochs 10 --batch-size 32 \
-       --seed 2020 --top-k 5 --device cuda \
-       --output-dir .artifacts/duett/indicator-ablation/D
+Training used PR commit ``7e37a86054b7e85a75903e9319a0239020b765f8``. The public
+runner packages the historical external coordinator portably without changing
+model mathematics. Aggregate source/data hashes retain the actual training
+provenance. Primary tables/figures are under ``examples/duett/results``; the
+preserved one-seed 2,000-patient 20/10-epoch pilot is under ``results/pilot``.
+Its original hashes are unchanged. The separate legacy reference-code research
+experiment is not pooled with these corrected-PR results.
 
-For a fresh full matrix, ``examples/duett_reproduction.py --include-none``
-adds D to A/B/C. The default matrix remains A/B/C.
-
-``examples/duett_indicator_ablation.py`` compares D against saved A/C reference
-predictions. It verifies identical data hashes, training budgets, optimizer
-settings, architecture/configuration and seed, allowing count mode and source
-provenance to differ. D is reloaded for inference; A/C source fingerprints and
-historical artifacts are preserved. The counts/presence forward paths were
-also checked for exact parity against the pre-ablation implementation. The
-general evaluator's strict source guards are retained; historical baseline
-predictions are deliberately reused for this comparison.
-
-.. code-block:: bash
-
-   python examples/duett_indicator_ablation.py --device cuda --plot \
-       --evaluation-dir .artifacts/duett/evaluation \
-       --output-dir .artifacts/duett/indicator-ablation/report-new
-
-Use an empty output directory. Omitting ``--evaluation-dir`` compares clean
-predictions only; including it adds D on the same nine raw-corruption exports
-previously evaluated for A/C. ``--plot`` needs matplotlib. The report contains
-patient predictions/curves, metrics CSV/JSON, corruption-seed summaries,
-paired D-minus-A/C differences, provenance, figures and a completion marker.
-
-The completed local report is
-``.artifacts/duett/indicator-ablation/review-rerun``: 30 rows, comprising three
-clean models and nine shared corrupted conditions per model. The earlier
-``comparison`` directory was interrupted and has no completion marker; use
-the completed report. Verification is saved separately in
-``.artifacts/duett/indicator-ablation/verification.json``.
-
-With 2,000 training patients and the 20/10-epoch budget, clean AP/AUROC were
-A counts 0.3745/0.7669, C presence 0.3710/0.7688, and D no indicator
-0.4065/0.7860. D's higher point estimates are exploratory single-seed findings,
-not evidence that observation indicators generally harm DuETT. All runs
-selected their last SSL epoch and fine-tuning validation was still improving;
-convergence is not established. B changes flattened token widths/model
-capacity along with time resolution and is a separate sensitivity comparison.
+The example README documents exact commands and remaining differences: fixed
+48-hour bins, train-only population statistics over last-value bins, normalized
+clipping at 5, independent stratified membership and raw-duplicate counting.
+Reference splits were later recovered in separate research. No full-paper
+claim is made for the unreproduced MIMIC tasks and other paper experiments.
 
 API reference
 -------------
