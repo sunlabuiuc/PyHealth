@@ -345,6 +345,18 @@ class TestSurgicalAggregationModel(unittest.TestCase):
         torch.testing.assert_close(mean_state[key_b], (ba + bb) / 2)
         self.assertNotIn("owned", state)
 
+    def test_forward_from_embedding_matches_forward(self):
+        model = self._model(owned_classes=["cardiomegaly", "effusion"]).eval()
+        with torch.no_grad():
+            full = model(**self.batch)
+            embed = model(**self.batch, embed=True)["embed"]
+            out = model.forward_from_embedding(embed, **self.batch)
+        self.assertEqual(set(out), {"loss", "y_prob", "y_true", "logit"})
+        torch.testing.assert_close(out["logit"], full["logit"])
+        torch.testing.assert_close(out["loss"], full["loss"])
+        expected = masked_bce_with_logits(out["logit"], out["y_true"], model.owned)
+        torch.testing.assert_close(out["loss"], expected)
+
     def test_loading_the_global_state_keeps_client_ownership(self):
         a = self._model(owned_classes=["cardiomegaly"])
         b = self._model(owned_classes=[c for c in CLASSES if c != "cardiomegaly"])

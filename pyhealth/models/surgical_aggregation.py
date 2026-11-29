@@ -501,10 +501,10 @@ class SurgicalAggregationModel(TorchvisionModel):
     ) -> dict[str, torch.Tensor]:
         """Aggregates client models into the global state dict for the next round.
 
-        Ownership is read from each client's :attr:`owned` mask. Only trainable
-        parameters and buffers of the model are returned, and the ``owned`` mask
-        itself is kept out so loading the result into a client leaves its
-        ownership unchanged.
+        Ownership is read from each client's :attr:`owned` mask. The result is the
+        full averaged state dict (backbone, batch-norm buffers and head) except the
+        ``owned`` mask, which is left out so loading the result into a client leaves
+        its ownership unchanged.
 
         Args:
             clients: The client models after local training, all with the same
