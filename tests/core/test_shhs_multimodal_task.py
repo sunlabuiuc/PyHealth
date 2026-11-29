@@ -7,9 +7,8 @@ import numpy as np
 import pytest
 import torch
 
-from pyhealth.tasks.shhs_multimodal_sleep_staging import SHHSMultimodalSleepStaging
+from pyhealth.tasks.shhs_multimodal_sleep_staging import SHHSMultimodalSleepStaging, _read_stage_codes
 from pyhealth.tasks.shhs_multimodal_masking import apply_modality_mask, collate_shhs_epochs, sample_input_mask
-from pyhealth.tasks.sleep_staging_nsrr import _read_stage_codes
 
 
 def write_fixture(root: Path, missing_abd: bool = False, patient_id: int = 1) -> tuple[Path, Path]:

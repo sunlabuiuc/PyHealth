@@ -6,11 +6,15 @@ from pyhealth.datasets import NSRRSleepDataset, get_dataloader
 from pyhealth.tasks import SHHSMultimodalSleepStaging
 from pyhealth.tasks.shhs_multimodal_masking import apply_modality_mask
 from tests.core.test_shhs_multimodal_task import write_fixture
+from pyhealth.tasks.shhs_multimodal_sleep_staging import (
+    prepare_shhs_metadata,
+)
 
 
 def test_nsrr_event_index_and_processors(tmp_path):
     data = tmp_path / "data"
     write_fixture(data, missing_abd=True)
+    prepare_shhs_metadata(data)
     dataset = NSRRSleepDataset(str(data), cache_dir=str(tmp_path / "cache"))
     samples = dataset.set_task(SHHSMultimodalSleepStaging())
     assert len(samples) == 6
@@ -28,6 +32,7 @@ def test_multiple_patients(tmp_path):
     for patient_id in range(1, 6):
         write_fixture(data, patient_id=patient_id)
 
+    prepare_shhs_metadata(data)
     dataset = NSRRSleepDataset(
         str(data),
         cache_dir=str(tmp_path / "cache"),

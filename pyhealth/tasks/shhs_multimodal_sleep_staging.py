@@ -1,11 +1,14 @@
 """Mask-aware SHHS epoch task for reproducing wav2sleep modality ablations."""
 
 import logging
-import xml.etree.ElementTree as ET
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
+import re
 
+import xml.etree.ElementTree as ET
+
+import pandas as pd
 import numpy as np
 import torch
 
@@ -16,13 +19,170 @@ from pyhealth.tasks.sleep_staging_nsrr import (
     LABEL_SCHEMES,
     POINTS_PER_EPOCH,
     _read_edf_channels,
-    _read_stage_codes,
     _to_epochs,
 )
 
 logger = logging.getLogger(__name__)
 MODALITIES = ("ecg", "abd", "thx")
 
+
+def _read_stage_codes(path: str) -> np.ndarray:
+    """Read sleep stage codes from Profusion or NSRR XML."""
+    root = ET.parse(path).getroot()
+
+    length = root.find(".//EpochLength")
+
+    if length is not None and length.text:
+        if int(length.text) != EPOCH_SECONDS:
+            raise ValueError(
+                f"{path}: expected {EPOCH_SECONDS} s epochs"
+            )
+
+    stages = [
+        int(s.text)
+        for s in root.iter("SleepStage")
+        if s.text
+    ]
+
+    if stages:
+        return np.asarray(stages, dtype=np.int64)
+
+    return _expand_nsrr_stage_events(root, path)
+
+
+def _expand_nsrr_stage_events(
+    root: ET.Element,
+    path: str,
+) -> np.ndarray:
+    """Expand NSRR stage intervals into individual epochs."""
+    codes: list[int] = []
+
+    for event in root.iter("ScoredEvent"):
+        if event.findtext("EventType") != "Stages|Stages":
+            continue
+
+        try:
+            start = (
+                float(event.findtext("Start", ""))
+                / EPOCH_SECONDS
+            )
+            duration = (
+                float(event.findtext("Duration", ""))
+                / EPOCH_SECONDS
+            )
+            code = int(
+                event.findtext("EventConcept", "")
+                .rsplit("|", 1)[-1]
+            )
+
+        except (ValueError, TypeError) as err:
+            raise ValueError(
+                f"{path}: malformed stage event"
+            ) from err
+
+        if (
+            not start.is_integer()
+            or not duration.is_integer()
+            or duration <= 0
+            or start != len(codes)
+        ):
+            raise ValueError(
+                f"{path}: noncontiguous or misaligned stage interval"
+            )
+
+        codes.extend([code] * int(duration))
+
+    if not codes:
+        raise ValueError(
+            f"{path}: no sleep stage annotations"
+        )
+
+    return np.asarray(codes, dtype=np.int64)
+
+def prepare_shhs_metadata(
+    root: str | Path,
+    overwrite: bool = False,
+) -> Path:
+    """Prepare metadata for SHHS1 EDF/XML recording pairs.
+
+    Args:
+        root: Directory containing EDF and XML files.
+        overwrite: Whether to replace existing metadata.
+
+    Returns:
+        Path to the generated metadata CSV.
+
+    Raises:
+        ValueError: If no matching recordings are found.
+        FileExistsError: If metadata already exists.
+
+    Examples:
+        >>> prepare_shhs_metadata("/data/shhs1")  # doctest: +SKIP
+    """
+    root = Path(root).resolve()
+    output = root / "nsrr-shhs-pyhealth.csv"
+
+    if output.exists() and not overwrite:
+        raise FileExistsError(
+            f"Metadata already exists: {output}"
+        )
+
+    pattern = re.compile(
+        r"^shhs1-(?P<pid>\d+)\.edf$",
+        re.IGNORECASE,
+    )
+
+    xml_files = {}
+    edf_files = []
+
+    for path in root.rglob("*"):
+        if not path.is_file():
+            continue
+
+        name = path.name.lower()
+
+        if name.endswith(("-profusion.xml", "-nsrr.xml")):
+            if name in xml_files:
+                raise ValueError(
+                    f"Duplicate annotation filename: {name}"
+                )
+            xml_files[name] = path
+
+        elif pattern.fullmatch(path.name):
+            edf_files.append(path)
+
+    rows = []
+
+    for edf in sorted(edf_files):
+        match = pattern.fullmatch(edf.name)
+        stem = edf.stem.lower()
+
+        xml = (
+            xml_files.get(f"{stem}-profusion.xml")
+            or xml_files.get(f"{stem}-nsrr.xml")
+        )
+
+        if xml is None:
+            logger.warning(
+                "No annotation found for %s; skipped", edf
+            )
+            continue
+
+        rows.append({
+            "patient_id": match.group("pid"),
+            "visit": "shhs1",
+            "signal_file": str(edf),
+            "label_file": str(xml),
+        })
+
+    if not rows:
+        raise ValueError(
+            f"No matching SHHS1 recordings found in {root}"
+        )
+
+    pd.DataFrame(rows).to_csv(output, index=False)
+
+    return output
 
 class SHHSMultimodalSleepStaging(BaseTask):
     """Build deterministic, mask-aware samples from SHHS recordings.
@@ -41,6 +201,23 @@ class SHHSMultimodalSleepStaging(BaseTask):
             polyphase resampling.
         min_std: Minimum standard deviation in EDF physical units for a
             channel to count as usable.
+
+    Examples:
+        >>> task = SHHSMultimodalSleepStaging()
+        >>> task.modalities
+        ('ecg', 'abd', 'thx')
+        >>> task.normalize
+        True
+        >>> task.output_schema["label"]
+        ('multiclass', {'labels': 4})
+        >>> task = SHHSMultimodalSleepStaging(
+        ...     modalities=("ecg", "thx"),
+        ...     normalize=False,
+        ... )
+        >>> task.modalities
+        ('ecg', 'thx')
+        >>> task.normalize
+        False
     """
 
     task_name = "SHHSMultimodalSleepStaging"

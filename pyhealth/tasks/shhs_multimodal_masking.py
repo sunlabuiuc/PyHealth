@@ -34,6 +34,23 @@ def sample_input_mask(
 
     Raises:
         ValueError: On invalid policy, subset, mask, or no available input.
+
+    Examples:
+        >>> availability = [True, False, True]
+        >>> mask = sample_input_mask(availability, policy="none")
+        >>> mask.tolist()
+        [True, False, True]
+        >>> mask = sample_input_mask(
+        ...     availability,
+        ...     policy="eval",
+        ...     requested_subset=("ecg",),
+        ... )
+        >>> mask.tolist()
+        [True, False, False]
+        >>> rng = np.random.default_rng(42)
+        >>> mask = sample_input_mask(availability, "balanced", rng)
+        >>> bool(mask.any())
+        True
     """
     if isinstance(availability, torch.Tensor):
         availability = availability.detach().cpu().numpy()
@@ -76,6 +93,25 @@ def collate_shhs_epochs(samples: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
 
     Returns:
         Model-ready tensor batch with natural availability and integer labels.
+
+    Examples:
+        >>> sample = {
+        ...     "ecg": np.ones(1024, dtype=np.float32),
+        ...     "abd": np.ones(256, dtype=np.float32),
+        ...     "thx": np.ones(256, dtype=np.float32),
+        ...     "availability_mask": [True, True, True],
+        ...     "label": 1,
+        ...     "patient_id": "000001",
+        ...     "recording_id": "shhs1-000001",
+        ...     "epoch_index": 0,
+        ... }
+        >>> batch = collate_shhs_epochs([sample])
+        >>> batch["ecg"].shape
+        torch.Size([1, 1024])
+        >>> batch["abd"].shape
+        torch.Size([1, 256])
+        >>> batch["label"].tolist()
+        [1]
     """
     if not samples:
         raise ValueError("Cannot collate an empty sample list")
@@ -116,6 +152,29 @@ def apply_modality_mask(
         Copy of the batch dictionary with masked waveform tensors and a
         bool[B,3] input_mask on the availability mask's device. Natural
         availability and labels are not modified.
+
+    Examples:
+        >>> batch = {
+        ...     "ecg": torch.ones(2, 1024),
+        ...     "abd": torch.ones(2, 256),
+        ...     "thx": torch.ones(2, 256),
+        ...     "availability_mask": torch.tensor([
+        ...         [True, True, True],
+        ...         [True, True, True],
+        ...     ]),
+        ...     "label": torch.tensor([0, 1]),
+        ... }
+        >>> masked = apply_modality_mask(
+        ...     batch,
+        ...     policy="eval",
+        ...     requested_subset=("ecg", "thx"),
+        ... )
+        >>> masked["input_mask"].tolist()
+        [[True, False, True], [True, False, True]]
+        >>> masked["abd"].sum().item()
+        0.0
+        >>> batch["abd"].sum().item()
+        512.0
     """
     available = batch["availability_mask"]
     if not isinstance(available, torch.Tensor) or available.dtype != torch.bool:
