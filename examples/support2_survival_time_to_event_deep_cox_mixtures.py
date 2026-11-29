@@ -69,8 +69,8 @@ loss) calibrates worst, the paper's sampled-hard is in between, and
 argmax hard is best. Argmax hard has similar C-td but lower early and
 mid AUC (0.634 / 0.618 vs 0.660 / 0.642), so committing each patient to
 one group traded some early discrimination for better calibration.
-Note that only the M-step loss changes: ``fit_baselines`` samples one
-group per patient in every mode.
+The baseline refit follows the assignment. Argmax hard refits with
+argmax, while sampled-hard and true-soft refit with sampled assignment.
 
 Caveat: single seed. ECE varies by about +/-0.01 between folds, so the
 small gaps are directional rather than conclusive.
