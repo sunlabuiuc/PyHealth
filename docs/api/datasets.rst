@@ -565,6 +565,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `GitHub <https://github.com/XintianHan/Survival-MDN>`__
      - Yes
      - —
+   * - :doc:`SEER (cancer registry) <datasets/pyhealth.datasets.SEERDataset>`
+     - Free, after signing the SEER Research Data Use Agreement
+     - `NCI SEER <https://seer.cancer.gov/data/access.html>`__
+     - No (export from the SEER*Stat client)
+     - —
    * - :doc:`KiTS23 (kidney tumour CT) <datasets/pyhealth.datasets.KiTS23Dataset>`
      - Open, no account (CC BY-NC-SA 4.0)
      - `GitHub <https://github.com/neheller/kits23>`__ + `Hugging Face <https://huggingface.co/datasets/neheller/KiTS-Challenge-Imaging>`__
@@ -686,6 +691,7 @@ Available Datasets
     datasets/pyhealth.datasets.EHRShotDataset
     datasets/pyhealth.datasets.Support2Dataset
     datasets/pyhealth.datasets.MetabricDataset
+    datasets/pyhealth.datasets.SEERDataset
     datasets/pyhealth.datasets.GBSGDataset
     datasets/pyhealth.datasets.RotterdamDataset
     datasets/pyhealth.datasets.BMDHSDataset
