@@ -32,6 +32,8 @@ from .unet import (
 from .clip_stress import CLIPStress as CLIPStress
 from .transformer_deid import TransformerDeID
 from .biot import BIOT
+from .camchex import CaMCheXMultiView as CaMCheXMultiView
+from .camchex import CaMCheXSingleView as CaMCheXSingleView
 from .cnn import CNN, CNNLayer
 from .concare import ConCare, ConCareLayer
 from .contrawr import ContraWR, ResBlock2D
@@ -230,3 +232,4 @@ from .watchsleepnet import (
     ResidualBlock1d as ResidualBlock1d,
     CausalTemporalBlock as CausalTemporalBlock,
 )
+from .cnn2d_lstm import CNN2DLSTM as CNN2DLSTM
