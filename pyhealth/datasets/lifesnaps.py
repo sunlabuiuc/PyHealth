@@ -81,8 +81,10 @@ class LifeSnapsDataset(BaseDataset):
         dataset_name: optional dataset name, defaults to ``"lifesnaps"``.
         config_path: optional config path, defaults to ``lifesnaps.yaml``.
         cache_dir: optional directory for processed data caches.
-        num_workers: worker count. The default one executes event conversion
-            synchronously without a distributed scheduler or local server.
+        num_workers: worker count for task and processor transformation.
+        sequential_events: when True (the default here), event conversion runs
+            in this process rather than starting a local Dask cluster, so no
+            listening socket is required. Pass False for the distributed path.
 
     Examples:
         >>> from pyhealth.datasets import LifeSnapsDataset
@@ -99,6 +101,7 @@ class LifeSnapsDataset(BaseDataset):
         config_path: str | None = None,
         cache_dir: str | Path | None = None,
         num_workers: int = 1,
+        sequential_events: bool = True,
     ) -> None:
         if config_path is None:
             logger.info("No config provided, using default lifesnaps.yaml")
@@ -115,6 +118,7 @@ class LifeSnapsDataset(BaseDataset):
             config_path=config_path,
             cache_dir=cache_dir,
             num_workers=num_workers,
+            sequential_events=sequential_events,
         )
 
     @staticmethod

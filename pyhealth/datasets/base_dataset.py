@@ -516,6 +516,7 @@ class BaseDataset(ABC):
         cache_dir: str | Path | None = None,
         num_workers: int = 1,
         dev: bool = False,
+        sequential_events: bool = False,
     ):
         """Initializes the BaseDataset.
 
@@ -532,9 +533,11 @@ class BaseDataset(ABC):
                 - **str** or **Path**: Used as the root cache directory path. A UUID
                   is appended to the provided path to capture dataset configuration.
             num_workers (int): Number of worker processes for parallel operations.
-                One uses the synchronous Dask scheduler for event conversion,
-                without starting a local distributed cluster or network server.
             dev (bool): Whether to run in dev mode (limits to 1000 patients).
+            sequential_events (bool): When True, event conversion runs in this
+                process using Dask's synchronous scheduler instead of starting a
+                local cluster, which needs a listening socket. Defaults to False,
+                leaving the existing distributed behavior unchanged.
         """
         if len(set(tables)) != len(tables):
             logger.warning("Duplicate table names in tables list. Removing duplicates.")
@@ -544,6 +547,7 @@ class BaseDataset(ABC):
         self.dataset_name = dataset_name or self.__class__.__name__
         self.num_workers = num_workers
         self.dev = dev
+        self.sequential_events = sequential_events
         self.config = load_yaml_config(config_path) if config_path else None
 
         logger.info(
@@ -863,9 +867,10 @@ class BaseDataset(ABC):
         compute_ok = False
         try:
             df = self.load_data()
-            if self.num_workers == 1:
-                # Match the sequential task/processor paths for small datasets.
-                # Execute the same event graph without a distributed scheduler.
+            if self.sequential_events:
+                # Opt-in: run the same event graph in this process, so no local
+                # cluster and no listening socket are needed. Off by default,
+                # which leaves the distributed path below unchanged.
                 if self.dev:
                     logger.info("Dev mode enabled: limiting to 1000 patients")
                     # head() reads only the first partition unless told
