@@ -12,11 +12,13 @@ import numpy as np
 import torch
 
 from pyhealth.datasets import create_sample_dataset, get_dataloader
+from pyhealth.metrics.survival import concordance_index
 from pyhealth.models import (
     DROCox,
     chi_square_dro_loss,
     cox_individual_losses,
     dro_cox_split_ids,
+    fit_dro_cox,
 )
 from pyhealth.trainer import Trainer
 
@@ -288,6 +290,104 @@ class TestSplitIds(unittest.TestCase):
             dro_cox_split_ids(["a", "a"], [0, 1])
         with self.assertRaisesRegex(ValueError, "length"):
             dro_cox_split_ids(["a", "b"], [0])
+
+
+class TestTrainingLoop(unittest.TestCase):
+    def setUp(self):
+        rng = np.random.default_rng(3)
+        n = 40
+        features = rng.normal(size=(n, 3)).astype("float32")
+        duration = rng.exponential(np.exp(-features[:, 0])).astype("float32")
+        self.samples = [
+            {
+                "patient_id": str(i),
+                "features": features[i].tolist(),
+                "duration": [float(duration[i])],
+                "event": [float(i % 4 != 0)],
+            }
+            for i in range(n)
+        ]
+        self.dataset = create_sample_dataset(
+            samples=self.samples,
+            input_schema={"features": "tensor"},
+            output_schema={"duration": "tensor", "event": "tensor"},
+        )
+        self.batch = next(iter(get_dataloader(self.dataset, batch_size=n)))
+
+    def build(self, **kwargs):
+        torch.manual_seed(0)
+        return DROCox(self.dataset, **kwargs)
+
+    def test_matches_plain_adam_loop(self):
+        d1 = [str(i) for i in range(20)]
+        for kwargs in (
+            {"alpha": None},
+            {"alpha": 0.5, "hidden_dim": 4},
+            {"alpha": 0.5, "d1_ids": d1},
+        ):
+            expected = self.build(**kwargs)
+            optimizer = torch.optim.Adam(expected.parameters(), lr=0.01)
+            losses = []
+            for _ in range(5):
+                optimizer.zero_grad()
+                loss = expected(**self.batch)["loss"]
+                loss.backward()
+                optimizer.step()
+                losses.append(loss.item())
+            model = self.build(**kwargs)
+            history = fit_dro_cox(model, self.batch, iterations=5)
+            self.assertEqual([r["loss"] for r in history], losses)
+            for got, want in zip(model.parameters(), expected.parameters()):
+                torch.testing.assert_close(got, want, rtol=0, atol=0)
+
+    def test_matches_pyhealth_trainer(self):
+        loop = self.build(alpha=0.5)
+        fit_dro_cox(loop, self.batch, iterations=3)
+        other = self.build(alpha=0.5)
+        trainer = Trainer(other, device="cpu", enable_logging=False)
+        trainer.train(
+            get_dataloader(self.dataset, batch_size=40, shuffle=True),
+            epochs=3,
+            optimizer_params={"lr": 0.01},
+        )
+        torch.testing.assert_close(other.network.weight, loop.network.weight)
+
+    def test_history_and_validation_do_not_change_training(self):
+        plain = self.build(alpha=0.5)
+        fit_dro_cox(plain, self.batch, iterations=7)
+        watched = self.build(alpha=0.5)
+        history = fit_dro_cox(
+            watched, self.batch, iterations=7, val_batch=self.batch, eval_every=3
+        )
+        self.assertEqual([r["iteration"] for r in history], list(range(1, 8)))
+        scored = [r["iteration"] for r in history if "val_c_index" in r]
+        self.assertEqual(scored, [3, 6, 7])
+        self.assertFalse(watched.training)
+        torch.testing.assert_close(watched.network.weight, plain.network.weight)
+        with torch.no_grad():
+            risk = watched(features=self.batch["features"])["logit"]
+        want = concordance_index(
+            self.batch["duration"].numpy(),
+            self.batch["event"].numpy(),
+            risk.numpy(),
+        )
+        self.assertEqual(history[-1]["val_c_index"], want)
+
+    def test_errors(self):
+        model = self.build(alpha=0.5)
+        for kwargs in ({"lr": 0}, {"iterations": 0}, {"eval_every": 0}):
+            with self.assertRaises(ValueError):
+                fit_dro_cox(model, self.batch, **kwargs)
+        unlabeled = {"features": self.batch["features"]}
+        with self.assertRaisesRegex(ValueError, "duration"):
+            fit_dro_cox(model, unlabeled)
+        with self.assertRaisesRegex(ValueError, "duration"):
+            fit_dro_cox(model, self.batch, val_batch=unlabeled)
+        diverged = self.build(alpha=None)
+        with torch.no_grad():
+            diverged.network.weight.fill_(float("nan"))
+        with self.assertRaisesRegex(RuntimeError, "iteration 1"):
+            fit_dro_cox(diverged, self.batch, iterations=1)
 
 
 if __name__ == "__main__":

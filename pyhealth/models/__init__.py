@@ -241,4 +241,5 @@ from .dro_cox import (
     chi_square_dro_loss as chi_square_dro_loss,
     cox_individual_losses as cox_individual_losses,
     dro_cox_split_ids as dro_cox_split_ids,
+    fit_dro_cox as fit_dro_cox,
 )

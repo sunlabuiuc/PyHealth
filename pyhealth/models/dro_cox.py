@@ -22,13 +22,14 @@ without being told what the groups are (equation numbers follow the paper):
 
 import math
 import warnings
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 
 import torch
 from sklearn.model_selection import train_test_split
 from torch import Tensor, nn
 
 from ..datasets import SampleDataset
+from ..metrics.survival import concordance_index
 from .base_model import BaseModel
 
 
@@ -207,8 +208,9 @@ class DROCox(BaseModel):
     gives the paper's two-layer ReLU network (24 units for DeepSurv).
 
     The paper trains on the **full training set in one batch** with Adam for 500
-    iterations: use ``batch_size=len(train_dataset)`` and ``epochs=500``.
-    Smaller batches change both the Cox risk sets and the DRO objective.
+    iterations: use :func:`fit_dro_cox`, or ``Trainer`` with
+    ``batch_size=len(train_dataset)`` and ``epochs=500``. Smaller batches change
+    both the Cox risk sets and the DRO objective.
 
     The dataset's output processors are plain tensors, so :attr:`mode` is
     ``None`` and ``Trainer`` reports only the loss. Score the returned risks
@@ -376,3 +378,111 @@ class DROCox(BaseModel):
                 stacklevel=2,
             )
         return chi_square_dro_loss(losses, self.alpha)
+
+
+def fit_dro_cox(
+    model: DROCox,
+    train_batch: Mapping,
+    lr: float = 0.01,
+    iterations: int = 500,
+    val_batch: Mapping | None = None,
+    eval_every: int = 10,
+) -> list[dict]:
+    """Train a :class:`DROCox` model with full-batch Adam.
+
+    Every iteration is one Adam step on the loss of the whole training batch,
+    as in the paper. There is no early stopping and no weight decay, and the
+    model keeps the weights of the last iteration. ``val_batch`` is only
+    monitored: it never changes the training.
+
+    Set the random seed (``torch.manual_seed``) before building the model to
+    make the initial weights, and so the run, repeatable.
+
+    Args:
+        model: Model to train in place.
+        train_batch: The whole training set as one batch holding the features,
+            durations and events, plus ``patient_id`` for the split method.
+        lr: Adam learning rate. The paper tunes over 0.01, 0.001 and 0.0001.
+        iterations: Number of Adam steps.
+        val_batch: Optional validation batch with the same keys, for tracking
+            the c-index.
+        eval_every: With ``val_batch``, score it every this many iterations and
+            after the last one.
+
+    Returns:
+        One record per iteration with ``iteration`` (from 1) and ``loss``, the
+        training loss before that iteration's update. Evaluated iterations also
+        have ``val_c_index``, measured after the update. The model is left in
+        evaluation mode.
+
+    Raises:
+        ValueError: For invalid arguments or a batch without labels.
+        RuntimeError: If the loss stops being finite.
+
+    Examples:
+        >>> import torch
+        >>> from pyhealth.datasets import create_sample_dataset, get_dataloader
+        >>> from pyhealth.models import DROCox, fit_dro_cox
+        >>> samples = [
+        ...     {"patient_id": str(i), "features": [float(i) / 8, 1.0],
+        ...      "duration": [float(8 - i)], "event": [1.0]}
+        ...     for i in range(8)
+        ... ]
+        >>> dataset = create_sample_dataset(
+        ...     samples=samples,
+        ...     input_schema={"features": "tensor"},
+        ...     output_schema={"duration": "tensor", "event": "tensor"},
+        ... )
+        >>> batch = next(iter(get_dataloader(dataset, batch_size=8)))
+        >>> _ = torch.manual_seed(0)
+        >>> model = DROCox(dataset, alpha=0.5)
+        >>> history = fit_dro_cox(model, batch, iterations=20, val_batch=batch)
+        >>> len(history), history[-1]["loss"] < history[0]["loss"]
+        (20, True)
+        >>> history[-1]["val_c_index"]
+        1.0
+    """
+    if not lr > 0:
+        raise ValueError("lr must be positive")
+    if iterations < 1 or eval_every < 1:
+        raise ValueError("iterations and eval_every must be at least 1")
+    for batch in (train_batch, val_batch):
+        if batch is None:
+            continue
+        for key in (model.duration_key, model.event_key):
+            if key not in batch:
+                raise ValueError(f"each batch needs {key!r}")
+    optimizer = torch.optim.Adam(model.parameters(), lr=lr)
+    history = []
+    model.train()
+    for iteration in range(1, iterations + 1):
+        optimizer.zero_grad()
+        loss = model(**train_batch)["loss"]
+        if not torch.isfinite(loss):
+            raise RuntimeError(
+                f"loss is {loss.item()} at iteration {iteration}; "
+                "try a smaller learning rate"
+            )
+        loss.backward()
+        optimizer.step()
+        record = {"iteration": iteration, "loss": loss.item()}
+        if val_batch is not None and (
+            iteration % eval_every == 0 or iteration == iterations
+        ):
+            record["val_c_index"] = _batch_c_index(model, val_batch)
+            model.train()
+        history.append(record)
+    model.eval()
+    return history
+
+
+def _batch_c_index(model: DROCox, batch: Mapping) -> float:
+    """C-index of the model's risks on a labeled batch."""
+    model.eval()
+    with torch.no_grad():
+        risk = model(**{model.feature_key: batch[model.feature_key]})["logit"]
+    return concordance_index(
+        batch[model.duration_key].cpu().numpy(),
+        batch[model.event_key].cpu().numpy(),
+        risk.reshape(-1).cpu().numpy(),
+    )

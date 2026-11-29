@@ -50,7 +50,7 @@ from pyhealth.metrics.survival import (
     concordance_index,
     group_fairness,
 )
-from pyhealth.models import DROCox, dro_cox_split_ids
+from pyhealth.models import DROCox, dro_cox_split_ids, fit_dro_cox
 from pyhealth.tasks import (
     SurvivalFairnessFLC,
     SurvivalFairnessSupport2,
@@ -162,13 +162,7 @@ def train_and_score(
     train = make_batch(samples, train_ids, stats)
     torch.manual_seed(seed)
     model = DROCox(dataset, alpha=alpha, hidden_dim=hidden, d1_ids=d1)
-    optimizer = torch.optim.Adam(model.parameters(), lr=lr)
-    model.train()
-    for _ in range(iterations):
-        optimizer.zero_grad()
-        model(**train)["loss"].backward()
-        optimizer.step()
-    model.eval()
+    fit_dro_cox(model, train, lr=lr, iterations=iterations)
     row = {}
     for part in ("val", "test"):
         row.update(score(model, make_batch(samples, split[part], stats), samples, part))
