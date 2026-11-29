@@ -306,6 +306,7 @@ API Reference
     :maxdepth: 3
 
     models/pyhealth.models.BaseModel
+    models/pyhealth.models.graft
     models/pyhealth.models.NeuralFineGray
     models/pyhealth.models.DeepHit
     models/pyhealth.models.LogisticRegression
