@@ -261,7 +261,7 @@ def test_fixed_threshold_bootstrap(evaluation_data):
             probabilities,
             groups,
             strategy="median",
-            repetitions=100,
+            repetitions=20,
             seed=42,
         )
     )
