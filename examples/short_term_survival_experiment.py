@@ -1,3 +1,12 @@
+# Contributors: Kaiwen Xu, Jianning Jiang
+# Georgia Tech: kxu47@gatech.edu, jjiang412@gatech.edu
+# Paper: Imputation Strategies Under Clinical Presence:
+#        Impact on Algorithmic Fairness (Jeanselme et al., 2022)
+# Paper link: https://proceedings.mlr.press/v193/jeanselme22a.html
+# arXiv: https://arxiv.org/abs/2208.06648
+# Research code: https://github.com/Jeanselme/ClinicalPresenceFairness
+# Description: Imputation reproduction and subgroup fairness evaluation.
+
 """
 Original research: https://github.com/Jeanselme/ClinicalPresenceFairness
 Run from repository root: python -m examples.short_term_survival_experiment
@@ -359,7 +368,8 @@ def run_experiment(args):
     train, validation, internal, external = split_patients(y, args.seed)
     test = np.sort(np.concatenate([internal, external]))
     print(
-        f"Patients: {len(y)}; features: {X.shape[1]}; deaths: {y.sum()}; missingness: {np.isnan(X).mean():.2%}"
+        f"Patients: {len(y)}; features: {X.shape[1]}; "
+        f"deaths: {y.sum()}; missingness: {np.isnan(X).mean():.2%}"
     )
     for name, idx in [
         ("Training", train),
@@ -441,7 +451,9 @@ def run_experiment(args):
             )
     print(pd.DataFrame(overall).round(4).to_string(index=False))
     print(
-        f"\nResults: {args.output_dir}\nRuntime: {time.perf_counter() - started:.2f} seconds\n[OK] Experiment complete"
+        f"\nResults: {args.output_dir}\n"
+        f"Runtime: {time.perf_counter() - started:.2f} seconds\n"
+        "[OK] Experiment complete"
     )
 
 

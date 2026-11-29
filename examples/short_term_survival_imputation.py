@@ -1,3 +1,12 @@
+# Contributors: Kaiwen Xu, Jianning Jiang
+# Georgia Tech: kxu47@gatech.edu, jjiang412@gatech.edu
+# Paper: Imputation Strategies Under Clinical Presence:
+#        Impact on Algorithmic Fairness (Jeanselme et al., 2022)
+# Paper link: https://proceedings.mlr.press/v193/jeanselme22a.html
+# arXiv: https://arxiv.org/abs/2208.06648
+# Research code: https://github.com/Jeanselme/ClinicalPresenceFairness
+# Description: Missing laboratory measurement imputation strategies.
+
 """Imputation strategies for short-term mortality experiments.
 
 Inspired by Jeanselme et al. (2022), Imputation Strategies Under
@@ -14,7 +23,8 @@ import numpy as np
 from sklearn.linear_model import LinearRegression
 
 STRATEGIES = (
-    "mean",  # the paper says that they used median imputation, but the code uses mean imputation
+    # the paper says that they used median imputation, but the code uses mean imputation
+    "mean",
     "median",
     "mice",
     "group_mice",

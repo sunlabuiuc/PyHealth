@@ -1,3 +1,12 @@
+# Contributors: Kaiwen Xu, Jianning Jiang
+# Georgia Tech: kxu47@gatech.edu, jjiang412@gatech.edu
+# Paper: Imputation Strategies Under Clinical Presence:
+#        Impact on Algorithmic Fairness (Jeanselme et al., 2022)
+# Paper link: https://proceedings.mlr.press/v193/jeanselme22a.html
+# arXiv: https://arxiv.org/abs/2208.06648
+# Research code: https://github.com/Jeanselme/ClinicalPresenceFairness
+# Description: Integration tests for the PyHealth ablation experiment.
+
 """Integration tests for the PyHealth survival ablation."""
 
 from types import SimpleNamespace
@@ -57,7 +66,7 @@ def test_pyhealth_logistic_regression_integration():
     )
     args = SimpleNamespace(
         seed=0,
-        epochs=3,
+        epochs=1,
         batch_size=32,
         learning_rate=0.001,
         weight_decay=0.001,

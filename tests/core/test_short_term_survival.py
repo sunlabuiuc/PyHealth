@@ -1,3 +1,12 @@
+# Contributors: Kaiwen Xu, Jianning Jiang
+# Georgia Tech: kxu47@gatech.edu, jjiang412@gatech.edu
+# Paper: Imputation Strategies Under Clinical Presence:
+#        Impact on Algorithmic Fairness (Jeanselme et al., 2022)
+# Paper link: https://proceedings.mlr.press/v193/jeanselme22a.html
+# arXiv: https://arxiv.org/abs/2208.06648
+# Research code: https://github.com/Jeanselme/ClinicalPresenceFairness
+# Description: Unit tests for the short-term survival prediction task.
+
 """Unit tests for the MIMIC-III short-term survival task."""
 
 from datetime import datetime, timedelta
