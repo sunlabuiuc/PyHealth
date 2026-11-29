@@ -226,7 +226,9 @@ def collect_arrays(
         Feature arrays keyed by group, durations in days and events.
     """
     samples = []
-    for patient_id in dataset.unique_patient_ids:
+    # Sort IDs: BaseDataset does not guarantee an order, and the folds are
+    # assigned by position, so a fixed order keeps results reproducible.
+    for patient_id in sorted(dataset.unique_patient_ids):
         samples.extend(task(dataset.get_patient(patient_id)))
     features = {
         name: np.asarray([s[name] for s in samples], dtype=float)
