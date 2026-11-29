@@ -1,8 +1,7 @@
-"""Reproduce short-term mortality and clinical missingness experiments.
-Inspired by Jeanselme et al. (2022), Imputation Strategies Under
-Clinical Presence: Impact on Algorithmic Fairness.
-Original implementation:
-https://github.com/Jeanselme/ClinicalPresenceFairness
+"""
+Original research: https://github.com/Jeanselme/ClinicalPresenceFairness
+Run from repository root: python -m examples.short_term_survival_experiment
+Only aggregate results are exported.
 """
 
 import argparse
@@ -11,41 +10,41 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from short_term_survival_imputation import (
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import roc_auc_score, roc_curve
+from sklearn.model_selection import ParameterSampler, train_test_split
+from sklearn.preprocessing import StandardScaler
+from threadpoolctl import threadpool_limits
+
+from examples.short_term_survival_imputation import (
     STRATEGIES,
     get_observed_feature_mask,
     multiple_imputations,
 )
-from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import roc_auc_score
-from sklearn.model_selection import train_test_split
-from sklearn.preprocessing import StandardScaler
-from threadpoolctl import threadpool_limits
-
 from pyhealth.datasets import MIMIC3Dataset
 from pyhealth.tasks import ShortTermSurvivalMIMIC3
 
-# Same as paper for grids
 C_VALUES = (0.01, 0.1, 1.0, 10.0)
-PUBLISHED_AUC = {
-    "mean": np.nan,
-    "median": 0.748,
-    "mice": 0.742,
-    "group_mice": 0.738,
-    "group_mice_missing": 0.786,
-}
+PUBLISHED_AUC = dict(zip(STRATEGIES, [np.nan, 0.748, 0.742, 0.738, 0.786]))
+COMPARISONS = (
+    ("Ethnicity", "Black", "Non-Black", "Black", True),
+    ("Gender", "Female", "Male", "Male", False),
+    ("Insurance", "Non-private", "Private", "Private", False),
+)
+METRICS = (
+    "auc",
+    "fnr",
+    "prioritization_rate",
+    "fpr",
+    "brier",
+    "fpr_at_90_tpr",
+    "tpr_at_10_fpr",
+)
 
 
-def load_lab_mapping(
-    mapping_file: Path,
-    data_dir: Path,
-) -> dict[str, str]:
-    """Load standardized laboratory feature mappings."""
-    mapping = pd.read_csv(
-        mapping_file,
-        dtype={"ITEMID": "Int64"},
-    )
-
+def load_lab_mapping(mapping_file, data_dir):
+    """Load the MIMIC-Extract laboratory mapping."""
+    mapping = pd.read_csv(mapping_file, dtype={"ITEMID": "Int64"})
     selected = mapping.loc[
         mapping["LEVEL2"].fillna("").str.strip().ne("")
         & pd.to_numeric(mapping["COUNT"], errors="coerce").gt(0)
@@ -54,598 +53,419 @@ def load_lab_mapping(
     lab_file = data_dir / "D_LABITEMS.csv.gz"
     if not lab_file.exists():
         lab_file = data_dir / "D_LABITEMS.csv"
-    lab_items = pd.read_csv(
-        lab_file,
-        usecols=["ITEMID"],
-        dtype={"ITEMID": "Int64"},
+    labs = pd.read_csv(lab_file, usecols=["ITEMID"], dtype={"ITEMID": "Int64"})
+    selected = (
+        selected.loc[selected.ITEMID.isin(labs.ITEMID)]
+        .dropna(subset=["ITEMID", "LEVEL1"])
+        .copy()
     )
-    selected = selected.loc[selected["ITEMID"].isin(lab_items["ITEMID"])].copy()
-    selected = selected.dropna(subset=["ITEMID", "LEVEL1"])
-    selected["LEVEL1"] = selected["LEVEL1"].astype(str).str.strip()
-    selected = selected.loc[selected["LEVEL1"].ne("")]
-    conflicts = selected.groupby("ITEMID")["LEVEL1"].nunique()
-    if (conflicts > 1).any():
+    selected["LEVEL1"] = selected.LEVEL1.astype(str).str.strip()
+    selected = selected.loc[selected.LEVEL1.ne("")]
+    if (selected.groupby("ITEMID").LEVEL1.nunique() > 1).any():
         raise ValueError("Conflicting laboratory mappings.")
-    selected = selected.drop_duplicates(subset=["ITEMID"])
     return {
-        str(int(row.ITEMID)): row.LEVEL1 for row in selected.itertuples(index=False)
+        str(int(r.ITEMID)): r.LEVEL1
+        for r in selected.drop_duplicates("ITEMID").itertuples(index=False)
     }
 
 
 def load_samples(args):
-    """Construct and retrieve samples through PyHealth."""
-    lab_mapping = load_lab_mapping(
-        args.mapping_file,
-        args.data_dir,
-    )
+    """Retrieve the validated PyHealth task samples."""
     dataset = MIMIC3Dataset(
         root=str(args.data_dir),
         tables=["labevents"],
-        dataset_name=("survival_dev" if args.dev else "survival_full"),
+        dataset_name="survival_dev" if args.dev else "survival_full",
         cache_dir=str(args.cache_dir),
         dev=args.dev,
         num_workers=1,
     )
     task = ShortTermSurvivalMIMIC3(
-        lab_mapping=lab_mapping,
+        lab_mapping=load_lab_mapping(args.mapping_file, args.data_dir),
         observation_anchor=args.anchor,
         observation_hours=args.hours,
         prediction_days=7,
         admission_selection="last",
     )
-    sample_dataset = dataset.set_task(
-        task,
-        num_workers=1,
+    sample_dataset = dataset.set_task(task, num_workers=1)
+    samples = sorted(
+        (sample_dataset[i] for i in range(len(sample_dataset))),
+        key=lambda row: str(row["patient_id"]),
     )
-    samples = [sample_dataset[i] for i in range(len(sample_dataset))]
-    samples.sort(key=lambda row: str(row["patient_id"]))
-    patient_ids = [str(sample["patient_id"]) for sample in samples]
-    if len(set(patient_ids)) != len(patient_ids):
+    if len({str(s["patient_id"]) for s in samples}) != len(samples):
         raise ValueError("Expected one sample per patient.")
-    X = np.asarray(
-        [sample["lab_values"] for sample in samples],
-        dtype=float,
-    )
-    y = np.asarray(
-        [int(sample["label"]) for sample in samples],
-        dtype=int,
-    )
+    X = np.asarray([s["lab_values"] for s in samples], dtype=float)
+    y = np.asarray([int(s["label"]) for s in samples], dtype=int)
     demographics = pd.DataFrame(
-        {
-            "ethnicity": [sample["ethnicity"] for sample in samples],
-            "gender": [sample["gender"] for sample in samples],
-            "insurance": [sample["insurance"] for sample in samples],
-        }
+        [{k: s[k] for k in ("ethnicity", "gender", "insurance")} for s in samples]
     )
-
-    # Binary group definitions used in the released notebook.
     groups = pd.DataFrame(
         {
-            "Black": (
-                demographics["ethnicity"]
-                .fillna("")
-                .str.upper()
-                .str.contains("BLACK", regex=False)
-            ),
-            "Male": (demographics["gender"].fillna("").str.upper().eq("M")),
-            "Private": (demographics["insurance"].fillna("").str.upper().eq("PRIVATE")),
+            "Black": demographics.ethnicity.fillna("")
+            .str.upper()
+            .str.contains("BLACK", regex=False),
+            "Male": demographics.gender.fillna("").str.upper().eq("M"),
+            "Private": demographics.insurance.fillna("").str.upper().eq("PRIVATE"),
         }
     )
     return X, y, groups, task.feature_names
 
 
-def split_patients(
-    y: np.ndarray,
-    seed: int,
-):
-    """Create disjoint 80/10/10 patient-level partitions.Same as paper for reproducibility."""
+def split_patients(y, seed):
+    """Reproduce nested source, training, validation and test splitting."""
     indices = np.arange(len(y))
+    # Preserve original row order after drawing the outer membership mask.
+    source = np.sort(pd.Series(indices).sample(frac=0.8, random_state=seed).to_numpy())
+    external = np.setdiff1d(indices, source)
+    remaining, internal = train_test_split(source, train_size=0.9, random_state=seed)
+    train, validation = train_test_split(remaining, train_size=0.9, random_state=seed)
+    assert len(
+        np.unique(np.concatenate([train, validation, internal, external]))
+    ) == len(y)
+    return train, validation, internal, external
 
-    train, heldout = train_test_split(
-        indices,
-        test_size=0.2,
-        random_state=seed,
-        stratify=y,
+
+def safe_auc(y, probabilities):
+    return (
+        float(roc_auc_score(y, probabilities))
+        if np.unique(y).size == 2
+        else float("nan")
     )
 
-    validation, test = train_test_split(
-        heldout,
-        test_size=0.5,
-        random_state=seed,
-        stratify=y[heldout],
+
+def fit_strategy(X, y, groups, train, validation, test, strategy, args):
+    """Tune each draw independently and average its probabilities."""
+    val_predictions, test_predictions, selected_cs = [], [], []
+    candidates = list(
+        ParameterSampler(
+            {"C": list(C_VALUES)}, n_iter=len(C_VALUES), random_state=args.seed
+        )
     )
-    assert not np.intersect1d(train, validation).size
-    assert not np.intersect1d(train, test).size
-    assert not np.intersect1d(validation, test).size
-
-    return train, validation, test
-
-
-def safe_auc(
-    y: np.ndarray,
-    probabilities: np.ndarray,
-) -> float:
-    """Return NaN when ROC-AUC is undefined."""
-    if len(y) == 0 or np.unique(y).size < 2:
-        return float("nan")
-    return float(roc_auc_score(y, probabilities))
-
-
-def fit_strategy(
-    X,
-    y,
-    groups,
-    train,
-    validation,
-    test,
-    strategy,
-    args,
-):
-    """Train one or multiple models and average predictions."""
-    validation_predictions = {c: [] for c in C_VALUES}
-    test_predictions = {c: [] for c in C_VALUES}
-    group_matrix = groups.to_numpy(dtype=float)
     draws = multiple_imputations(
         X=X,
         train_indices=train,
         strategy=strategy,
-        groups=group_matrix,
+        groups=groups.to_numpy(dtype=float),
         n_imputations=args.imputations,
         max_iter=args.iterations,
         seed=args.seed,
     )
-    for draw_number, completed in enumerate(draws, start=1):
+    for number, completed in enumerate(draws, 1):
         if not np.isfinite(completed).all():
-            raise ValueError(f"Invalid completed matrix: {strategy}")
-        # Fit scaling parameters on training patients only.
-        scaler = StandardScaler()
-        scaler.fit(completed[train])
-        Z = scaler.transform(completed)
-        for c in C_VALUES:
+            raise ValueError(f"Invalid imputation: {strategy}")
+        Z = StandardScaler().fit(completed[train]).transform(completed)
+        best_score, best_model, best_c = -np.inf, None, None
+        for candidate in candidates:
             model = LogisticRegression(
-                C=c,
-                solver="sag",
-                max_iter=1000,
-                random_state=args.seed,
+                C=candidate["C"], solver="sag", max_iter=1000, random_state=args.seed
+            ).fit(Z[train], y[train])
+            prediction = model.predict_proba(Z[validation])[:, 1]
+            score = (
+                model.score(Z[validation], y[validation])
+                if args.selection_metric == "accuracy"
+                else safe_auc(y[validation], prediction)
             )
-            model.fit(
-                Z[train],
-                y[train],
-            )
-            validation_predictions[c].append(model.predict_proba(Z[validation])[:, 1])
-            test_predictions[c].append(model.predict_proba(Z[test])[:, 1])
+            if np.isfinite(score) and score > best_score:
+                best_score, best_model, best_c = score, model, candidate["C"]
+        if best_model is None:
+            raise ValueError("No valid validation model.")
+        selected_cs.append(best_c)
+        val_predictions.append(best_model.predict_proba(Z[validation])[:, 1])
+        test_predictions.append(best_model.predict_proba(Z[test])[:, 1])
         print(
-            f"  Completed imputation draw {draw_number}",
+            f"  Draw {number}: C={best_c}, {args.selection_metric}={best_score:.4f}",
             flush=True,
         )
-
-    validation_auc = {
-        c: safe_auc(
-            y[validation],
-            np.mean(
-                validation_predictions[c],
-                axis=0,
-            ),
-        )
-        for c in C_VALUES
-    }
-    best_c = max(
-        C_VALUES,
-        key=lambda c: validation_auc[c],
-    )
-    probabilities = np.mean(
-        test_predictions[best_c],
-        axis=0,
-    )
     return (
-        probabilities,
-        best_c,
-        validation_auc[best_c],
+        np.mean(test_predictions, axis=0),
+        selected_cs,
+        safe_auc(y[validation], np.mean(val_predictions, axis=0)),
+        np.std(test_predictions, axis=0),
     )
 
 
-def prioritize(
-    probabilities: np.ndarray,
-    fraction: float = 0.3,
-) -> np.ndarray:
-    """Select the highest-risk fraction of the population."""
-    selected = np.zeros(
-        len(probabilities),
-        dtype=bool,
+def risk_threshold(probabilities, fraction=0.3):
+    """Fixed top-fraction threshold, rounding down and including ties."""
+    count = int(len(probabilities) * fraction)
+    if count == 0:
+        return np.inf
+    return float(pd.Series(probabilities).nlargest(count, keep="all").min())
+
+
+def prioritize(probabilities, fraction=0.3):
+    return probabilities >= risk_threshold(probabilities, fraction)
+
+
+def operating_thresholds(y, probabilities):
+    """Derive population ROC operating thresholds as in the notebook."""
+    if np.unique(y).size != 2:
+        return np.nan, np.nan
+    fpr, tpr, thresholds = roc_curve(y, probabilities)
+    # Modern sklearn uses infinity for the first ROC threshold. The older
+    # finite sentinel is restored for interpolation compatibility.
+    thresholds = thresholds.copy()
+    if np.isinf(thresholds[0]):
+        thresholds[0] = np.max(probabilities) + 1
+    ts, fs = np.argsort(tpr), np.argsort(fpr)
+    return np.interp(0.9, tpr[ts], thresholds[ts]), np.interp(
+        0.1, fpr[fs], thresholds[fs]
     )
-    count = int(np.ceil(len(probabilities) * fraction))
-    order = np.argsort(
-        -probabilities,
-        kind="stable",
-    )
-    selected[order[:count]] = True
-    return selected
 
 
-def calculate_metrics(
-    y: np.ndarray,
-    probabilities: np.ndarray,
-    selected: np.ndarray,
-    mask: np.ndarray,
-) -> dict:
-    """Calculate performance and prioritization metrics."""
-    labels = y[mask]
-    scores = probabilities[mask]
-    decisions = selected[mask]
-
-    positives = labels == 1
-
-    fnr = float((~decisions[positives]).mean()) if positives.any() else float("nan")
-    return {
-        "n": int(mask.sum()),
-        "deaths": int(positives.sum()),
-        "fnr": fnr,
+def calculate_metrics(y, probabilities, selected, mask, operating=None):
+    labels, scores, decisions = y[mask], probabilities[mask], selected[mask]
+    pos, neg = labels == 1, labels == 0
+    result = {
+        "n": len(labels),
+        "deaths": int(pos.sum()),
         "auc": safe_auc(labels, scores),
-        "prioritization_rate": (
-            float(decisions.mean()) if len(decisions) else float("nan")
-        ),
+        "fnr": float((~decisions[pos]).mean()) if pos.any() else np.nan,
+        "prioritization_rate": float(decisions.mean()) if len(labels) else np.nan,
+        "fpr": float(decisions[neg].mean()) if neg.any() else np.nan,
+        "brier": float(np.mean((scores - labels) ** 2)) if len(labels) else np.nan,
+        "fpr_at_90_tpr": np.nan,
+        "tpr_at_10_fpr": np.nan,
     }
+    if (
+        operating is not None
+        and pos.any()
+        and neg.any()
+        and np.isfinite(operating).all()
+    ):
+        fpr, tpr, thresholds = roc_curve(labels, scores)
+        thresholds = thresholds.copy()
+        if np.isinf(thresholds[0]):
+            thresholds[0] = np.max(scores) + 1
+        order = np.argsort(thresholds)
+        result["fpr_at_90_tpr"] = float(
+            np.interp(operating[0], thresholds[order], fpr[order])
+        )
+        result["tpr_at_10_fpr"] = float(
+            np.interp(operating[1], thresholds[order], tpr[order])
+        )
+    return result
 
 
-def evaluate_groups(
-    y,
-    probabilities,
-    groups,
-    strategy,
-):
-    """Evaluate overall and subgroup performance."""
+def group_masks(groups, n):
+    yield "Overall", "All", np.ones(n, dtype=bool)
+    for attribute, target, reference, column, positive in COMPARISONS:
+        mask = groups[column].to_numpy(dtype=bool) == positive
+        yield attribute, target, mask
+        yield attribute, reference, ~mask
+
+
+def evaluate_groups(y, probabilities, groups, strategy):
     selected = prioritize(probabilities)
-    rows = []
-    overall = calculate_metrics(
-        y,
-        probabilities,
-        selected,
-        np.ones(len(y), dtype=bool),
-    )
-    rows.append(
+    operating = operating_thresholds(y, probabilities)
+    return [
         {
             "strategy": strategy,
-            "attribute": "Overall",
-            "group": "All",
-            **overall,
+            "attribute": attribute,
+            "group": name,
+            **calculate_metrics(y, probabilities, selected, mask, operating),
         }
-    )
-
-    definitions = [
-        ("Ethnicity", "Black", "Non-Black"),
-        ("Gender", "Male", "Female"),
-        ("Insurance", "Private", "Non-private"),
+        for attribute, name, mask in group_masks(groups, len(y))
     ]
-    for attribute, positive, negative in definitions:
-        membership = groups[positive].to_numpy(dtype=bool)
-
-        for name, mask in (
-            (positive, membership),
-            (negative, ~membership),
-        ):
-            metrics = calculate_metrics(
-                y,
-                probabilities,
-                selected,
-                mask,
-            )
-
-            rows.append(
-                {
-                    "strategy": strategy,
-                    "attribute": attribute,
-                    "group": name,
-                    **metrics,
-                }
-            )
-
-    return rows
 
 
-def bootstrap_metrics(
-    y,
-    probabilities,
-    groups,
-    strategy,
-    repetitions,
-    seed,
-):
-    """Estimate percentile intervals using patient resampling."""
-    if repetitions <= 0:
-        return []
-
-    rng = np.random.default_rng(seed)
-    records = []
-
-    for _ in range(repetitions):
-        indices = rng.integers(
-            0,
-            len(y),
-            size=len(y),
-        )
-
-        records.extend(
-            evaluate_groups(
-                y[indices],
-                probabilities[indices],
-                groups.iloc[indices],
-                strategy,
-            )
-        )
-
-    frame = pd.DataFrame(records)
-    intervals = []
-    for keys, subset in frame.groupby(
-        ["strategy", "attribute", "group"],
-        sort=False,
-    ):
-        for metric in (
-            "auc",
-            "fnr",
-            "prioritization_rate",
-        ):
-            values = subset[metric].dropna().to_numpy()
-
-            if len(values):
-                lower, upper = np.percentile(
-                    values,
-                    [2.5, 97.5],
-                )
-            else:
-                lower = upper = np.nan
-
-            intervals.append(
-                {
-                    "strategy": keys[0],
-                    "attribute": keys[1],
-                    "group": keys[2],
-                    "metric": metric,
-                    "lower_95": lower,
-                    "upper_95": upper,
-                    "valid_bootstraps": len(values),
-                }
-            )
-    return intervals
-
-
-def calculate_gaps(metrics: pd.DataFrame):
-    """Compute signed subgroup differences."""
-    comparisons = [
-        ("Ethnicity", "Black", "Non-Black"),
-        ("Gender", "Female", "Male"),
-        ("Insurance", "Non-private", "Private"),
-    ]
+def calculate_gaps(metrics):
     rows = []
-    for strategy, subset in metrics.groupby(
-        "strategy",
-        sort=False,
-    ):
-        for attribute, target, reference in comparisons:
-            target_row = subset.loc[
-                (subset["attribute"] == attribute) & (subset["group"] == target)
+    for strategy, subset in metrics.groupby("strategy", sort=False):
+        for attribute, target, reference, _, _ in COMPARISONS:
+            a = subset.loc[
+                (subset.attribute == attribute) & (subset.group == target)
             ].iloc[0]
-
-            reference_row = subset.loc[
-                (subset["attribute"] == attribute) & (subset["group"] == reference)
+            b = subset.loc[
+                (subset.attribute == attribute) & (subset.group == reference)
             ].iloc[0]
-
             rows.append(
                 {
                     "strategy": strategy,
                     "attribute": attribute,
                     "target": target,
                     "reference": reference,
-                    "auc_gap": (target_row["auc"] - reference_row["auc"]),
-                    "fnr_gap": (target_row["fnr"] - reference_row["fnr"]),
-                    "prioritization_gap": (
-                        target_row["prioritization_rate"]
-                        - reference_row["prioritization_rate"]
-                    ),
+                    **{f"{m}_gap": a[m] - b[m] for m in METRICS},
                 }
             )
-
     return pd.DataFrame(rows)
 
 
-def run_experiment(args):
-    """Execute the complete reproduction pipeline."""
-    start_time = time.perf_counter()
-    X, y, groups, feature_names = load_samples(args)
-    print("\n" + "=" * 60)
-    print("SHORT-TERM SURVIVAL EXPERIMENT")
-    print("=" * 60)
-    print("Development mode:", args.dev)
-    print("Observation anchor:", args.anchor)
-    print("Observation hours:", args.hours)
-    print("Patients:", len(y))
-    print("Candidate features:", X.shape[1])
-    print("Mortality cases:", int(y.sum()))
-    print("Mortality rate:", f"{y.mean():.2%}")
-    print("Missingness:", f"{np.isnan(X).mean():.2%}")
-    train, validation, test = split_patients(
-        y,
-        args.seed,
-    )
-    print("\nPatient partitions:")
-    for name, indices in (
-        ("Training", train),
-        ("Validation", validation),
-        ("Test", test),
-    ):
-        print(f"{name}: {len(indices)} patients, {int(y[indices].sum())} deaths")
-    keep = get_observed_feature_mask(
-        X,
-        train,
-    )
-    print("\nUsable training features:", int(keep.sum()))
-    print(
-        "Excluded features:",
-        [name for name, usable in zip(feature_names, keep) if not usable],
-    )
-
-    overall_rows = []
-    subgroup_rows = []
-    bootstrap_rows = []
-
-    # Limit BLAS threads to avoid excessive thread overhead.
-    with threadpool_limits(limits=args.threads):
-        for strategy in args.strategies:
-            strategy_start = time.perf_counter()
-            print("\n" + "-" * 60)
-            print("Strategy:", strategy, flush=True)
-            probabilities, best_c, val_auc = fit_strategy(
-                X,
-                y,
-                groups,
-                train,
-                validation,
-                test,
-                strategy,
-                args,
+def bootstrap_metrics(y, probabilities, groups, strategy, repetitions, seed=42):
+    """Resample within groups, retaining a fixed population threshold."""
+    if repetitions <= 0:
+        return []
+    selected = prioritize(probabilities)
+    operating = operating_thresholds(y, probabilities)
+    draws = {}
+    # Reset seed for each attribute, as in the original analysis notebook.
+    previous = None
+    for attribute, name, mask in group_masks(groups, len(y)):
+        if attribute != previous:
+            rng = np.random.RandomState(seed)
+            previous = attribute
+        indices = np.flatnonzero(mask)
+        values = {m: [] for m in METRICS}
+        for _ in range(repetitions):
+            idx = (
+                rng.choice(indices, size=len(indices), replace=True)
+                if len(indices)
+                else indices
             )
-            test_auc = safe_auc(
-                y[test],
-                probabilities,
+            metrics = calculate_metrics(
+                y[idx],
+                probabilities[idx],
+                selected[idx],
+                np.ones(len(idx), dtype=bool),
+                operating,
             )
-            overall_rows.append(
+            for m in METRICS:
+                values[m].append(metrics[m])
+        draws[(attribute, name)] = {m: np.asarray(v) for m, v in values.items()}
+    for attribute, target, reference, _, _ in COMPARISONS:
+        draws[(attribute, f"{target} minus {reference}")] = {
+            f"{m}_gap": draws[(attribute, target)][m] - draws[(attribute, reference)][m]
+            for m in METRICS
+        }
+    rows = []
+    for (attribute, name), metrics in draws.items():
+        for metric, values in metrics.items():
+            valid = values[np.isfinite(values)]
+            n = len(valid)
+            mean, std = (
+                (float(valid.mean()), float(valid.std())) if n else (np.nan, np.nan)
+            )
+            low, high = np.percentile(valid, [2.5, 97.5]) if n else (np.nan, np.nan)
+            half = 1.96 * std / np.sqrt(n) if n else np.nan
+            rows.append(
                 {
                     "strategy": strategy,
-                    "best_c": best_c,
-                    "validation_auc": val_auc,
-                    "test_auc": test_auc,
-                    "published_auc": (PUBLISHED_AUC[strategy]),
-                    "auc_difference": (test_auc - PUBLISHED_AUC[strategy]),
-                    "runtime_seconds": (time.perf_counter() - strategy_start),
+                    "attribute": attribute,
+                    "group": name,
+                    "metric": metric,
+                    "bootstrap_mean": mean,
+                    "bootstrap_std": std,
+                    "lower_95": low,
+                    "upper_95": high,
+                    "authors_mean_lower_95": mean - half,
+                    "authors_mean_upper_95": mean + half,
+                    "valid_bootstraps": n,
                 }
             )
-            subgroup_rows.extend(
-                evaluate_groups(
-                    y[test],
-                    probabilities,
-                    groups.iloc[test],
-                    strategy,
-                )
-            )
-            bootstrap_rows.extend(
-                bootstrap_metrics(
-                    y[test],
-                    probabilities,
-                    groups.iloc[test],
-                    strategy,
-                    args.bootstrap,
-                    args.seed,
-                )
-            )
-            print("Best C:", best_c)
-            print("Validation AUC:", f"{val_auc:.4f}")
-            print("Test AUC:", f"{test_auc:.4f}")
+    return rows
 
-    overall = pd.DataFrame(overall_rows)
-    subgroups = pd.DataFrame(subgroup_rows)
-    gaps = calculate_gaps(subgroups)
-    args.output_dir.mkdir(
-        parents=True,
-        exist_ok=True,
-    )
-    overall.to_csv(
-        args.output_dir / "overall_results.csv",
-        index=False,
-    )
-    subgroups.to_csv(
-        args.output_dir / "subgroup_results.csv",
-        index=False,
-    )
-    gaps.to_csv(
-        args.output_dir / "fairness_gaps.csv",
-        index=False,
-    )
-    if bootstrap_rows:
-        pd.DataFrame(bootstrap_rows).to_csv(
-            args.output_dir / "bootstrap_intervals.csv",
-            index=False,
-        )
-    print("\n" + "=" * 60)
-    print("OVERALL RESULTS")
-    print("=" * 60)
-    print(overall.round(4).to_string(index=False))
-    print("\nFAIRNESS GAPS")
-    print(gaps.round(4).to_string(index=False))
-    print("\nResults saved to:", args.output_dir)
 
+def run_experiment(args):
+    started = time.perf_counter()
+    X, y, groups, names = load_samples(args)
+    train, validation, internal, external = split_patients(y, args.seed)
+    test = np.sort(np.concatenate([internal, external]))
     print(
-        "Total runtime:",
-        f"{time.perf_counter() - start_time:.2f} seconds",
+        f"Patients: {len(y)}; features: {X.shape[1]}; deaths: {y.sum()}; missingness: {np.isnan(X).mean():.2%}"
     )
-    print("\n[OK] Experiment complete")
+    for name, idx in [
+        ("Training", train),
+        ("Validation", validation),
+        ("Internal", internal),
+        ("External", external),
+        ("Combined test", test),
+    ]:
+        print(f"{name}: {len(idx)} patients, {y[idx].sum()} deaths")
+    keep = get_observed_feature_mask(X, train)
+    print(
+        "Excluded training features:",
+        [name for name, flag in zip(names, keep) if not flag],
+    )
+    overall, subgroups, intervals = [], [], []
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    with threadpool_limits(limits=args.threads):
+        for strategy in args.strategies:
+            start = time.perf_counter()
+            print(f"\nStrategy: {strategy}", flush=True)
+            p, cs, val_auc, pred_std = fit_strategy(
+                X, y, groups, train, validation, test, strategy, args
+            )
+            metrics = evaluate_groups(y[test], p, groups.iloc[test], strategy)
+            boot = bootstrap_metrics(
+                y[test],
+                p,
+                groups.iloc[test],
+                strategy,
+                args.bootstrap,
+                args.bootstrap_seed,
+            )
+            boot_auc = next(
+                (
+                    r["bootstrap_mean"]
+                    for r in boot
+                    if r["attribute"] == "Overall" and r["metric"] == "auc"
+                ),
+                np.nan,
+            )
+            auc = safe_auc(y[test], p)
+            overall.append(
+                {
+                    "strategy": strategy,
+                    "best_c": ",".join(map(str, cs)),
+                    "validation_auc": val_auc,
+                    "test_auc": auc,
+                    "bootstrap_mean_auc": boot_auc,
+                    "internal_auc": safe_auc(
+                        y[test][np.isin(test, internal)], p[np.isin(test, internal)]
+                    ),
+                    "external_auc": safe_auc(
+                        y[test][np.isin(test, external)], p[np.isin(test, external)]
+                    ),
+                    "published_auc": PUBLISHED_AUC[strategy],
+                    "auc_difference": boot_auc - PUBLISHED_AUC[strategy],
+                    "mean_prediction_std": float(pred_std.mean()),
+                    "runtime_seconds": time.perf_counter() - start,
+                }
+            )
+            subgroups.extend(metrics)
+            intervals.extend(boot)
+            # Checkpoint aggregate outputs after every completed strategy.
+            pd.DataFrame(overall).to_csv(
+                args.output_dir / "overall_results.csv", index=False
+            )
+            frame = pd.DataFrame(subgroups)
+            frame.to_csv(args.output_dir / "subgroup_results.csv", index=False)
+            calculate_gaps(frame).to_csv(
+                args.output_dir / "fairness_gaps.csv", index=False
+            )
+            if intervals:
+                pd.DataFrame(intervals).to_csv(
+                    args.output_dir / "bootstrap_intervals.csv", index=False
+                )
+            print(
+                f"Combined AUC: {auc:.4f}; bootstrap mean AUC: {boot_auc:.4f}",
+                flush=True,
+            )
+    print(pd.DataFrame(overall).round(4).to_string(index=False))
+    print(
+        f"\nResults: {args.output_dir}\nRuntime: {time.perf_counter() - started:.2f} seconds\n[OK] Experiment complete"
+    )
 
 
 def parse_args():
-    """Parse command-line experiment configuration."""
     parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("data-dir", "mapping-file", "cache-dir", "output-dir"):
+        parser.add_argument(f"--{name}", type=Path, required=True)
+    parser.add_argument("--dev", action="store_true")
+    parser.add_argument("--anchor", choices=["hospital", "icu"], default="hospital")
+    for name, default in [
+        ("hours", 24),
+        ("imputations", 10),
+        ("iterations", 10),
+        ("bootstrap", 100),
+        ("seed", 0),
+        ("bootstrap-seed", 42),
+        ("threads", 4),
+    ]:
+        parser.add_argument(f"--{name}", type=int, default=default)
     parser.add_argument(
-        "--data-dir",
-        type=Path,
-        required=True,
+        "--strategies", nargs="+", choices=STRATEGIES, default=list(STRATEGIES)
     )
     parser.add_argument(
-        "--mapping-file",
-        type=Path,
-        required=True,
-    )
-    parser.add_argument(
-        "--cache-dir",
-        type=Path,
-        required=True,
-    )
-    parser.add_argument(
-        "--output-dir",
-        type=Path,
-        required=True,
-    )
-    parser.add_argument(
-        "--dev",
-        action="store_true",
-    )
-    parser.add_argument(
-        "--anchor",
-        choices=["hospital", "icu"],
-        default="hospital",
-    )
-    parser.add_argument(
-        "--hours",
-        type=int,
-        default=24,
-    )
-    parser.add_argument(
-        "--imputations",
-        type=int,
-        default=10,
-    )
-    parser.add_argument(
-        "--iterations",
-        type=int,
-        default=10,
-    )
-    parser.add_argument(
-        "--bootstrap",
-        type=int,
-        default=100,
-    )
-    parser.add_argument(
-        "--seed",
-        type=int,
-        default=0,
-    )
-    parser.add_argument(
-        "--threads",
-        type=int,
-        default=4,
-    )
-    parser.add_argument(
-        "--strategies",
-        nargs="+",
-        choices=STRATEGIES,
-        default=list(STRATEGIES),
+        "--selection-metric", choices=["accuracy", "auc"], default="accuracy"
     )
     return parser.parse_args()
 

@@ -143,6 +143,8 @@ class ShortTermSurvivalMIMIC3(BaseTask):
         """Return the configured hospital or ICU admission time."""
         if self.observation_anchor == "hospital":
             return self._parse_datetime(admission.timestamp)
+        if not patient.get_events(event_type="icustays"):
+            return None
         stays = patient.get_events(
             event_type="icustays",
             filters=[("hadm_id", "==", admission.hadm_id)],
