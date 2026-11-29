@@ -11,6 +11,9 @@ from datetime import datetime
 
 import polars as pl
 
+import hashlib
+import json
+
 from pyhealth.data import Patient
 from pyhealth.tasks import DiagnosisEvidenceRetrievalMIMIC3
 from pyhealth.tasks._diagnosis_evidence_utils import (
@@ -529,6 +532,38 @@ class TestDiagnosisEvidenceRetrievalMIMIC3(unittest.TestCase):
         samples = make_task([query])(self.patient)
 
         self.assertEqual(len(samples), 1)
+
+    def test_independently_computed_report_hash(self):
+        text = self.notes[-1]["text"]
+
+        expected_hash = hashlib.sha256(
+            json.dumps(
+                text,
+                sort_keys=True,
+                ensure_ascii=False,
+                default=str,
+            ).encode("utf-8")
+        ).hexdigest()
+
+        query = dict(REPORT, report_hash=expected_hash)
+
+        samples = make_task([query])(self.patient)
+
+        self.assertEqual(len(samples), 1)
+
+    def test_plain_text_hash_is_rejected(self):
+        text = self.notes[-1]["text"]
+
+        raw_hash = hashlib.sha256(
+            text.encode("utf-8")
+        ).hexdigest()
+
+        query = dict(REPORT, report_hash=raw_hash)
+
+        with self.assertRaisesRegex(
+            ValueError, "text hash mismatch"
+        ):
+            make_task([query])(self.patient)
 
     def test_incorrect_report_hash(self):
         query = dict(

@@ -558,6 +558,53 @@ class TestDiagnosisEvidenceRetrievalIntegration(unittest.TestCase):
         del cached
         gc.collect()
 
+
+    def test_missing_iserror_column(self):
+        """Load notes and construct samples without an ISERROR column."""
+        root = Path(self.tmp.name) / "mimic3_without_iserror"
+        root.mkdir()
+
+        create_synthetic_mimic3(root)
+
+        # Remove ISERROR from the synthetic source table.
+        path = root / "NOTEEVENTS.csv.gz"
+
+        with gzip.open(path, "rt", encoding="utf-8", newline="") as file:
+            reader = csv.reader(file)
+            columns = next(reader)
+            rows = list(reader)
+
+        index = columns.index("iserror")
+        columns.pop(index)
+
+        for row in rows:
+            row.pop(index)
+
+        write_table(root, path.name, columns, rows)
+
+        dataset = MIMIC3Dataset(
+            root=str(root),
+            tables=["noteevents"],
+            cache_dir=self.cache,
+            num_workers=1,
+        )
+
+        patient = dataset.get_patient("100")
+
+        for event in patient.get_events("noteevents"):
+            self.assertIn("iserror", event.attr_dict)
+            self.assertIsNone(event.attr_dict["iserror"])
+
+        task = make_task()
+        samples = task(patient)
+
+        self.assertEqual(len(samples), 1)
+        self.assertEqual(
+            set(samples[0]["note_ids"]),
+            {"101", "103"},
+        )
+
+
     def test_task_cache_isolation(self):
         """Different task parameters must not share sample caches."""
         risk_task = make_task(evidence_type="risk")

@@ -1,5 +1,6 @@
+
 pyhealth.tasks.diagnosis_evidence_retrieval
-==========================================
+===========================================
 
 Usage
 -----
@@ -48,6 +49,36 @@ in the output sample and record identifier but does not change
 historical note selection or deduplication. Downstream retrieval
 models are responsible for evidence-specific ranking or extraction.
 
+Report Integrity Verification
+-----------------------------
+
+Reviewed queries may optionally include ``report_hash``
+to verify that the index radiology report has not changed.
+
+For compatibility with the original research pipeline,
+the hash is computed from the UTF-8 encoded JSON-serialized
+report text, rather than the raw report text.
+
+.. code-block:: python
+
+    import hashlib
+    import json
+
+    report_text = "Synthetic radiology report."
+
+    report_hash = hashlib.sha256(
+        json.dumps(
+            report_text,
+            sort_keys=True,
+            ensure_ascii=False,
+            default=str,
+        ).encode("utf-8")
+    ).hexdigest()
+
+Include the resulting hexadecimal digest in the
+``report_hash`` field of the reviewed query. Use the exact
+report text without additional normalization or modification.
+
 Dataset Requirements
 --------------------
 
@@ -59,14 +90,36 @@ dataset loader. The additional chart-time provenance indicator
 allows the task to distinguish genuine midnight timestamps
 from imputed timestamps.
 
-To retain historical notes without admission identifiers,
-use a dataset configuration with a left join for note events.
+If the source NOTEEVENTS table does not contain an ISERROR
+column, the dataset loader supplies a null error indicator.
+
+The default MIMIC-III configuration uses an inner join with
+ADMISSIONS, which excludes notes without admission identifiers.
+
+To retain these historical notes, copy
+``pyhealth/datasets/configs/mimic3.yaml`` to a separate file,
+such as ``mimic3_longitudinal.yaml``.
+
+In the ``noteevents`` section, change the ADMISSIONS join
+from ``how: inner`` to ``how: left``, leaving all other
+configuration fields unchanged.
+
+Pass the modified configuration when creating the dataset:
+
+.. code-block:: python
+
+    dataset = MIMIC3Dataset(
+        root="/path/to/mimiciii",
+        tables=["noteevents"],
+        config_path="/path/to/mimic3_longitudinal.yaml",
+    )
 
 .. note::
 
-    Rebuild existing MIMIC-III dataset caches that do not
-    contain the required note metadata and original
-    chart-time provenance before using this task.
+    Different dataset configurations use separate caches.
+    If an existing cache lacks the required note metadata
+    or chart-time provenance, rebuild that cache before
+    using this task.
 
 Runnable Example
 ----------------

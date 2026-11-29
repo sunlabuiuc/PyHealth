@@ -35,6 +35,13 @@ class DiagnosisEvidenceRetrievalMIMIC3(BaseTask):
             Optional keys include report_hash, hadm_id, and
             report_time for index report validation.
 
+            The report_hash is the SHA-256 hexadecimal digest
+            of the UTF-8 encoded JSON-serialized report text,
+            computed using json.dumps with sort_keys=True,
+            ensure_ascii=False, and default=str. This preserves
+            compatibility with the original research pipeline.
+            It is not a SHA-256 digest of the raw report text.
+
             Only emergency or urgent admissions with index reports
             within window_hours of ED registration are eligible.
             At most one sample is returned per patient and diagnosis,
