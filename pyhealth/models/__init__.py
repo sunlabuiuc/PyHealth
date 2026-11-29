@@ -38,6 +38,7 @@ from .cnn import CNN, CNNLayer
 from .concare import ConCare, ConCareLayer
 from .contrawr import ContraWR, ResBlock2D
 from .deepsleepnet import DeepSleepNet as DeepSleepNet
+from .wav2sleep import Wav2Sleep as Wav2Sleep
 from .deepr import Deepr, DeeprLayer
 from .delphi import Delphi as Delphi
 from .ebcl import EBCL as EBCL
