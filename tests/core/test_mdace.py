@@ -44,6 +44,10 @@ class TestMDACE(unittest.TestCase):
     def _events(self, pid):
         return self.dataset.get_patient(pid).get_events(event_type="mdace")
 
+    def test_requires_cache_dir(self):
+        with self.assertRaises(ValueError):
+            MDACEDataset(root=str(ROOT / "MDace"), mimic3_root=str(ROOT / "mimic3"))
+
     def test_patients_and_notes(self):
         # Distractor note 99 (patient 503) is not annotated and must be dropped.
         self.assertEqual(sorted(self.dataset.unique_patient_ids), ["501", "502"])

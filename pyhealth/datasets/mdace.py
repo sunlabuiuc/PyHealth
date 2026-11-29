@@ -141,10 +141,12 @@ class MDACEDataset(BaseDataset):
     row per annotated note into a temporary directory. The data folders are
     only read.
 
-    The temporary directory (``pyhealth_mdace_*`` in the system temp folder,
-    e.g. ``/tmp``; path in ``dataset._tmp_dir``) holds MIMIC-III note text.
-    It is deleted when the dataset object is garbage-collected, so keep the
-    process on a machine covered by your PhysioNet data use agreement.
+    MIMIC-III note text is written to two places. The temporary directory
+    (``pyhealth_mdace_*`` in the system temp folder) is deleted when the
+    dataset object is garbage-collected. ``cache_dir`` keeps PyHealth's
+    processed event table and task samples, both with the note text, and is
+    not cleaned up. ``cache_dir`` is therefore required here and must point to
+    storage covered by your PhysioNet data use agreement.
 
     Per-note attributes: ``hadm_id``, ``note_id``, ``category``,
     ``description``, ``text``, ``codes`` / ``code_systems`` (JSON lists) and
@@ -160,7 +162,12 @@ class MDACEDataset(BaseDataset):
         icd_version: 9 or 10.
         splits_dir: Optional folder with ``MDace-ev-{train,val,test}.csv``.
         config_path: Path to the YAML config. Defaults to ``mdace.yaml``.
-        **kwargs: Passed to :class:`BaseDataset` (e.g. ``cache_dir``).
+        **kwargs: Passed to :class:`BaseDataset`. Must include
+            ``cache_dir`` (see above).
+
+    Raises:
+        ValueError: If ``cache_dir`` is not given.
+        FileNotFoundError: If the annotations or NOTEEVENTS are missing.
 
     Examples:
         >>> from pyhealth.datasets import MDACEDataset
@@ -168,6 +175,7 @@ class MDACEDataset(BaseDataset):
         ...     root="/path/to/MDace",
         ...     mimic3_root="/path/to/mimic-iii/1.4",
         ...     splits_dir="/path/to/splits/mdace/inpatient",
+        ...     cache_dir="/approved/storage/pyhealth_cache",
         ... )
         >>> samples = dataset.set_task()
     """
@@ -184,6 +192,12 @@ class MDACEDataset(BaseDataset):
         ),
         **kwargs,
     ) -> None:
+        if kwargs.get("cache_dir") is None:
+            raise ValueError(
+                "MDACEDataset needs cache_dir=...: PyHealth keeps processed "
+                "copies of the MIMIC-III note text there, so it must be storage "
+                "covered by your PhysioNet data use agreement."
+            )
         ann_dir = Path(root) / setting / f"ICD-{icd_version}" / "1.0"
         if not ann_dir.is_dir():
             raise FileNotFoundError(f"MDACE annotation folder not found: {ann_dir}")

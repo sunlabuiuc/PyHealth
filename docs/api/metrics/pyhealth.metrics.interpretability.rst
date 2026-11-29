@@ -116,7 +116,7 @@ Higher comprehensiveness and lower sufficiency are better. These differ from
 
 .. currentmodule:: pyhealth.metrics.interpretability.faithfulness
 
-.. autofunction:: faithfulness
+.. autofunction:: faithfulness_metrics
 
 .. autofunction:: perturbation_curve
 

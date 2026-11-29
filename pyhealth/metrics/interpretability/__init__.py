@@ -4,7 +4,7 @@ from .base import RemovalBasedMetric
 from .comprehensiveness import ComprehensivenessMetric
 from .evaluator import Evaluator, evaluate_attribution
 from .faithfulness import (
-    faithfulness,
+    faithfulness_metrics,
     perturbation_curve,
     roberta_word_map,
     word_feature_map,
@@ -29,7 +29,7 @@ __all__ = [
     "Evaluator",
     "evaluate_attribution",
     # Faithfulness as in Edin et al. (2024)
-    "faithfulness",
+    "faithfulness_metrics",
     "perturbation_curve",
     "roberta_word_map",
     "word_feature_map",

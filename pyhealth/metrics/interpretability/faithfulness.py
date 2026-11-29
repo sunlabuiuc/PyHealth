@@ -176,7 +176,7 @@ def perturbation_curve(
     return p.item(), (p - p_steps).double().numpy()
 
 
-def faithfulness(
+def faithfulness_metrics(
     model: torch.nn.Module,
     input_ids: torch.Tensor,
     attention_mask: torch.Tensor,
@@ -201,7 +201,7 @@ def faithfulness(
 
     Example:
         >>> ids, mask = model.tokenize(text)
-        >>> faithfulness(model, ids[0], mask[0], scores, class_idx,
+        >>> faithfulness_metrics(model, ids[0], mask[0], scores, class_idx,
         ...              model.tokenizer.mask_token_id)
     """
     args = (

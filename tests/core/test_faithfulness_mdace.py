@@ -18,7 +18,7 @@ import numpy as np
 import torch
 
 from pyhealth.metrics.interpretability import (
-    faithfulness,
+    faithfulness_metrics,
     perturbation_curve,
     roberta_word_map,
     word_feature_map,
@@ -71,7 +71,7 @@ class TestHandComputed(unittest.TestCase):
     mask = torch.ones(7)
 
     def run_pair(self, attributions, **kw):
-        return faithfulness(
+        return faithfulness_metrics(
             one_token_model(), self.ids, self.mask, attributions, 0, MASK, **kw
         )
 
@@ -101,7 +101,7 @@ class TestHandComputed(unittest.TestCase):
     def test_sufficiency_clips_increases(self):
         model = one_token_model(strength=-4.0, bias=1.0)  # token 7 lowers p
         scores = [0.1, 0.9, 0.2, 0.3, 0.05]
-        out = faithfulness(model, self.ids, self.mask, scores, 0, MASK)
+        out = faithfulness_metrics(model, self.ids, self.mask, scores, 0, MASK)
         self.assertEqual(out["sufficiency"], 0.0)
         self.assertLess(out["comprehensiveness"], 0.0)  # not clipped
 
@@ -110,7 +110,7 @@ class TestHandComputed(unittest.TestCase):
         padded = torch.cat([self.ids, torch.full((5,), PAD)])
         mask = torch.cat([self.mask, torch.zeros(5)])
         a = self.run_pair(attributions)
-        b = faithfulness(one_token_model(), padded, mask, attributions, 0, MASK)
+        b = faithfulness_metrics(one_token_model(), padded, mask, attributions, 0, MASK)
         self.assertEqual(a, b)
 
     def test_word_level(self):

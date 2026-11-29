@@ -522,7 +522,10 @@ def evaluate(args: argparse.Namespace) -> None:
         # Comprehensiveness / sufficiency as in the authors' evaluation code:
         # word-level (byte-level BPE tokenizers), mask-token baseline, K=100,
         # step 2, only pairs whose code is predicted (p > 0.5).
-        from pyhealth.metrics.interpretability import faithfulness, word_feature_map
+        from pyhealth.metrics.interpretability import (
+            faithfulness_metrics,
+            word_feature_map,
+        )
 
         vocab = model.dataset.output_processors[LABEL_KEY].label_vocab
         faith = {method: [] for method in EXPLANATION_METHODS}
@@ -549,7 +552,7 @@ def evaluate(args: argparse.Namespace) -> None:
             words = word_feature_map(tokens) if byte_level else None
             for method in EXPLANATION_METHODS:
                 faith[method].append(
-                    faithfulness(
+                    faithfulness_metrics(
                         model,
                         input_ids[0],
                         attention_mask[0],
