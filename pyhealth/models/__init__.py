@@ -218,3 +218,8 @@ from .medtok import (
 )
 from .query_focused_ehr import QueryFocusedEHRModel as QueryFocusedEHRModel
 from .hicu import HiCu as HiCu
+from .watchsleepnet import (
+    WatchSleepNet as WatchSleepNet,
+    ResidualBlock1d as ResidualBlock1d,
+    CausalTemporalBlock as CausalTemporalBlock,
+)
