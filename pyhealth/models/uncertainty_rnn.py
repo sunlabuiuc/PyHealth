@@ -7,11 +7,13 @@ Reference:
     Inference, and Learning (CHIL '20), 2020, pp. 204-213.
 """
 
-from typing import Any, Dict, Optional
+from __future__ import annotations
+
+from typing import Any
 
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
+from torch import nn
 
 from pyhealth.datasets import SampleDataset
 from pyhealth.models import BaseModel
@@ -36,6 +38,13 @@ class VariationalEmbedding(nn.Module):
         embedding_dim: Dimensionality of each embedding vector.
         prior_std: Standard deviation of the isotropic Gaussian prior.
         padding_idx: Index whose embedding gradient is masked out during padding.
+
+    Examples:
+        >>> import torch
+        >>> emb = VariationalEmbedding(num_embeddings=10, embedding_dim=4)
+        >>> out = emb(torch.tensor([1, 2, 3]))
+        >>> out.shape
+        torch.Size([3, 4])
     """
 
     def __init__(
@@ -75,7 +84,7 @@ class VariationalEmbedding(nn.Module):
     def kl_divergence(self) -> torch.Tensor:
         """Computes analytical KL divergence ``KL(q(W) || p(W))``."""
         sigma = F.softplus(self.weight_rho)
-        prior_var = self.prior_std ** 2
+        prior_var = self.prior_std**2
         kl = (
             torch.log(self.prior_std / sigma)
             + (sigma.pow(2) + self.weight_mu.pow(2)) / (2.0 * prior_var)
@@ -92,6 +101,13 @@ class VariationalLinear(nn.Module):
         out_features: Size of each output sample.
         prior_std: Standard deviation of the Gaussian weight prior.
         bias_uncertainty: Whether to place a variational posterior on bias terms.
+
+    Examples:
+        >>> import torch
+        >>> layer = VariationalLinear(in_features=4, out_features=2)
+        >>> out = layer(torch.randn(3, 4))
+        >>> out.shape
+        torch.Size([3, 2])
     """
 
     def __init__(
@@ -137,7 +153,7 @@ class VariationalLinear(nn.Module):
     def kl_divergence(self) -> torch.Tensor:
         """Computes analytical KL divergence ``KL(q(W, b) || p(W, b))``."""
         sigma = F.softplus(self.weight_rho)
-        prior_var = self.prior_std ** 2
+        prior_var = self.prior_std**2
         kl = (
             torch.log(self.prior_std / sigma)
             + (sigma.pow(2) + self.weight_mu.pow(2)) / (2.0 * prior_var)
@@ -196,7 +212,7 @@ class UncertaintyRNN(BaseModel):
         hidden_dim: int = 512,
         prior_std: float = 0.292,
         annealing_steps: int = 972200,
-        num_train_samples: Optional[int] = None,
+        num_train_samples: int | None = None,
     ) -> None:
         super().__init__(dataset=dataset)
         if uncertainty_type not in VALID_UNCERTAINTY_TYPES:
@@ -285,7 +301,7 @@ class UncertaintyRNN(BaseModel):
         Returns:
             Final valid LSTM hidden state tensor of shape ``[batch_size, rnn_dim]``.
         """
-        raw_tokens: Dict[str, torch.Tensor] = {}
+        raw_tokens: dict[str, torch.Tensor] = {}
         max_len = 0
 
         for feature_key in self.feature_keys:
@@ -296,7 +312,7 @@ class UncertaintyRNN(BaseModel):
             max_len = max(max_len, tokens.size(1))
 
         embedded_features = []
-        combined_mask: Optional[torch.Tensor] = None
+        combined_mask: torch.Tensor | None = None
 
         for feature_key in self.feature_keys:
             tokens = raw_tokens[feature_key]
@@ -322,7 +338,7 @@ class UncertaintyRNN(BaseModel):
         batch_indices = torch.arange(rnn_out.size(0), device=self.device)
         return rnn_out[batch_indices, lengths]
 
-    def forward(self, **kwargs: Any) -> Dict[str, torch.Tensor]:
+    def forward(self, **kwargs: Any) -> dict[str, torch.Tensor]:
         """Runs a forward pass and computes NLL or annealed ELBO loss.
 
         Args:
