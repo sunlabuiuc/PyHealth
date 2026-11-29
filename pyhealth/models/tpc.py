@@ -40,6 +40,7 @@ from torch import nn
 
 from pyhealth.datasets import SampleDataset
 from pyhealth.models.base_model import BaseModel
+from pyhealth.processors import TensorProcessor
 
 # Prediction bounds from the paper (Appendix A): 30 minutes to 100 days.
 MIN_LOS_DAYS = 1.0 / 48.0
@@ -61,9 +62,11 @@ class MyBatchNorm1d(nn.BatchNorm1d):
         For 3D ``(B, C, T)`` sequences, normalizing across both batch and time
         dimensions in ``eval()`` mode means predictions at hour ``t`` depend
         on inputs at later hours ``t' > t`` (breaking strict evaluation-mode
-        causality), as well as batch composition and right-padding. Use
-        ``batchnorm="default"`` or ``batchnorm="none"`` when strict causality
-        and batch-independent inference are required.
+        causality), as well as batch composition and right-padding. When
+        ``batch * time == 1``, it falls back to running statistics, so
+        ``track_running_stats=False`` raises ``ValueError`` for single-element
+        inputs. Use ``batchnorm="default"`` or ``batchnorm="none"`` when strict
+        causality and batch-independent inference are required.
 
     Args:
         num_features: Number of feature channels ``C``.
@@ -114,6 +117,11 @@ class MyBatchNorm1d(nn.BatchNorm1d):
                 exponential_average_factor = self.momentum
 
         use_batch_stats = (input.numel() // max(input.size(1), 1)) > 1
+        if not use_batch_stats and not self.track_running_stats:
+            raise ValueError(
+                "MyBatchNorm1d with track_running_stats=False requires "
+                "batch * time > 1."
+            )
         return F.batch_norm(
             input,
             self.running_mean,
@@ -675,7 +683,10 @@ class TPC(BaseModel):
 
     Args:
         dataset: A :class:`~pyhealth.datasets.SampleDataset` with a single
-            ``"regression"`` label (remaining LoS in days).
+            ``"regression"`` LoS label (remaining LoS in days), or a
+            ``"tensor"`` LoS output schema (``(time,)`` per sample) when
+            ``loss_reduction="per_stay"``. Optional binary mortality labels may
+            be included via ``mortality_key``.
         value_key: Input key holding time series of shape ``(time, F)``.
             Without ``observed_key``, supply finite, already forward-filled
             values. With ``observed_key``, supply raw values; unobserved entries
@@ -727,15 +738,20 @@ class TPC(BaseModel):
             pointwise layers. Set to False for the ``TPC (no skip)`` ablation.
         loss_reduction: ``"mean"`` (default scalar/elementwise mean at the
             final step) or ``"per_stay"`` (Eq. 6 two-stage per-stay mean over
-            sequence targets).
+            sequence targets). With ``loss_reduction="per_stay"``, the dataset
+            may use a ``"tensor"`` LoS output schema (``(time,)`` per sample,
+            batched to ``(batch, time)``) for end-to-end ``DataLoader`` /
+            ``Trainer`` sequence training, or fall back to final-step scalar
+            ``"regression"`` labels.
         mask_key: Optional input key holding boolean or 0/1 validity masks of
             shape ``(batch, time)`` or ``(batch, time, 1)`` for
-            ``loss_reduction="per_stay"``.
+            ``loss_reduction="per_stay"``. Has no effect in the scalar
+            fallback.
         min_time: Number of initial warmup hours (indices ``< min_time``)
             excluded per stay from ``loss_reduction="per_stay"``. Stays with no
             valid steps at or after ``min_time`` receive zero weight and are
             excluded from the batch mean (returning ``0.0`` if no stay has valid
-            post-warmup steps).
+            post-warmup steps). Has no effect in the scalar fallback.
         mortality_key: Optional binary mortality target key in the dataset
             schema enabling the parallel mortality multitask head.
         mortality_loss_weight: Weight applied to the auxiliary mortality BCE
@@ -753,11 +769,14 @@ class TPC(BaseModel):
           strict evaluation-mode causality (future hours affect earlier
           predictions), unlike ``batchnorm="default"`` or ``"none"``.
         * ``loss_reduction="per_stay"`` with ``mask_key`` and ``min_time``
-          scores per-hour sequences using Equation (6) of Rocheteau et al.
+          scores per-hour sequences (from a ``"tensor"`` LoS output schema or
+          custom sequence batch) using Equation (6) of Rocheteau et al.
           Indices ``< min_time`` are always masked per stay; stays with no
           valid steps at or after ``min_time`` are excluded from the batch
           mean (returning ``0.0`` if none remain), independent of batch
-          composition.
+          composition. When stay-level scalar targets ``(batch,)`` or
+          ``(batch, 1)`` are supplied, ``forward`` falls back to scoring only
+          the final step, and ``mask_key`` and ``min_time`` have no effect.
         * ``mortality_key`` adds the parallel mortality prediction head and
           weighted multitask loss.
         * ``share_weights=True`` (temporal weight sharing across features in
@@ -839,14 +858,6 @@ class TPC(BaseModel):
         if mortality_key is None:
             if len(self.label_keys) != 1:
                 raise ValueError("TPC supports a single label key.")
-            if self.mode != "regression":
-                raise ValueError(
-                    f"TPC needs a 'regression' label, got mode={self.mode!r}."
-                )
-            if self.label_processor.normalization is not None:
-                raise ValueError(
-                    "TPC requires unnormalized remaining-LoS labels in days."
-                )
             self.label_key = self.label_keys[0]
         else:
             if (
@@ -867,15 +878,27 @@ class TPC(BaseModel):
             if len(primary_keys) != 1:
                 raise ValueError("TPC supports a single primary LoS label key.")
             self.label_key = primary_keys[0]
-            los_proc = self.label_processors.get(self.label_key)
-            if los_proc is None or los_proc.mode != "regression":
+
+        los_proc = self.label_processors.get(self.label_key)
+        if los_proc is not None:
+            if los_proc.mode != "regression":
                 raise ValueError(
-                    "TPC needs a 'regression' primary LoS label."
+                    f"TPC needs a 'regression' label, got mode={los_proc.mode!r}."
                 )
             if los_proc.normalization is not None:
                 raise ValueError(
                     "TPC requires unnormalized remaining-LoS labels in days."
                 )
+        elif not (
+            loss_reduction == "per_stay"
+            and isinstance(
+                dataset.output_processors.get(self.label_key), TensorProcessor
+            )
+        ):
+            raise ValueError(
+                "TPC needs a 'regression' label (or a 'tensor' output "
+                "processor when loss_reduction='per_stay')."
+            )
 
         if loss not in ("msle", "mse", "asymmetric_msle", "huber_log"):
             raise ValueError(
@@ -1144,10 +1167,12 @@ class TPC(BaseModel):
         """Forward pass for LoS and optional mortality multitask prediction.
 
         By default (or with scalar targets), predicts the final time step with
-        shape ``(batch, 1)``. When ``loss_reduction="per_stay"`` and sequence
-        targets of shape ``(batch, time)`` or ``(batch, time, 1)`` are passed
-        (with ``time > 1``), computes the two-stage per-stay loss (Eq. 6) over
-        all valid hours.
+        shape ``(batch, 1)`` (in this scalar fallback, ``mask_key`` and
+        ``min_time`` have no effect). When ``loss_reduction="per_stay"`` and
+        sequence targets of shape ``(batch, time)`` or ``(batch, time, 1)``
+        (e.g. from a ``"tensor"`` LoS output schema) are passed (with
+        ``time > 1``), computes the two-stage per-stay loss (Eq. 6) over all
+        valid hours.
 
         Args:
             **kwargs: Batch features and, optionally, label/mask keys.

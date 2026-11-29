@@ -51,14 +51,18 @@ strict evaluation-mode causality does not hold.
 
 ``loss_reduction="per_stay"`` (with optional ``mask_key`` and ``min_time``)
 enables Equation (6) two-stage per-stay loss averaging via
-:func:`~pyhealth.models.tpc.per_stay_loss`. Hours with index ``< min_time`` are
-always masked per stay: stays with no valid steps at or after ``min_time`` are
-excluded from the batch mean (returning ``0.0`` when no stay in the batch has
-post-warmup steps), so a stay's loss contribution never depends on batch
-composition. Setting ``mortality_key`` (with ``mortality_loss_weight``) adds
-the parallel binary mortality multitask head from Appendix C.
-``share_weights=True`` and ``use_skip=False`` implement the temporal
-weight-sharing and no-skip ablations.
+:func:`~pyhealth.models.tpc.per_stay_loss`. It accepts a ``"tensor"`` LoS
+output schema (``(time,)`` per sample) so per-hour targets flow directly from
+``SampleDataset`` and ``DataLoader`` into ``TPC.forward()``, or falls back to
+the final time step for scalar ``"regression"`` labels (in the scalar
+fallback, ``mask_key`` and ``min_time`` have no effect). Hours with index
+``< min_time`` are always masked per stay: stays with no valid steps at or
+after ``min_time`` are excluded from the batch mean (returning ``0.0`` when no
+stay in the batch has post-warmup steps), so a stay's loss contribution never
+depends on batch composition. Setting ``mortality_key`` (with
+``mortality_loss_weight``) adds the parallel binary mortality multitask head
+from Appendix C. ``share_weights=True`` and ``use_skip=False`` implement the
+temporal weight-sharing and no-skip ablations.
 
 API
 ---

@@ -739,10 +739,14 @@ class TestTPCPaperOptions(unittest.TestCase):
         out_2d = bn_cma(torch.randn(3, 4))
         self.assertEqual(out_2d.shape, (3, 4))
 
-        # B * T == 1 falls back to running stats safely
+        # B * T == 1 falls back to running stats safely when tracking stats,
+        # and raises ValueError when track_running_stats=False.
         bn.eval()
         out_single = bn(torch.randn(1, 4, 1))
         self.assertTrue(torch.isfinite(out_single).all())
+        bn_no_track = MyBatchNorm1d(4, track_running_stats=False).eval()
+        with self.assertRaises(ValueError):
+            bn_no_track(torch.randn(1, 4, 1))
 
         for bad in (torch.randn(4), torch.randn(2, 4, 3, 2)):
             with self.assertRaises(ValueError):
@@ -858,17 +862,21 @@ class TestTPCPaperOptions(unittest.TestCase):
                 "ts": torch.randn(STEPS, FEATS).tolist(),
                 "decay": torch.rand(STEPS, FEATS).tolist(),
                 "mask": [1.0] * (3 + i % 3) + [0.0] * (STEPS - (3 + i % 3)),
-                "los": 1.0 + i,
+                "los": [1.0 + i + 0.1 * t for t in range(STEPS)],
             }
             for i in range(4)
         ]
         seq_ds = create_sample_dataset(
             samples=samples,
             input_schema={"ts": "tensor", "decay": "tensor", "mask": "tensor"},
-            output_schema={"los": "regression"},
+            output_schema={"los": "tensor"},
             dataset_name="tpc_seq_only",
             in_memory=True,
         )
+        # Tensor LoS output schema is only valid with loss_reduction="per_stay"
+        with self.assertRaises(ValueError):
+            _small_model(seq_ds, loss_reduction="mean")
+
         # Verify scalar regression dataset still works with loss_reduction="per_stay"
         ds_scalar = _make_dataset()
         scalar_batch = next(iter(get_dataloader(ds_scalar, batch_size=4)))
@@ -877,19 +885,15 @@ class TestTPCPaperOptions(unittest.TestCase):
         self.assertEqual(out_scalar["y_prob"].shape, (4, 1))
         out_scalar["loss"].backward()
 
-        # Verify sequence-level targets (B, T) and (B, T, 1) with mask & min_time
+        # Verify end-to-end SampleDataset -> DataLoader -> TPC -> loss.backward()
+        # without patching the batch.
         m_seq = _small_model(
             seq_ds,
             loss_reduction="per_stay",
             mask_key="mask",
             min_time=2,
-        ).eval()
-        batch_seq = next(iter(get_dataloader(seq_ds, batch_size=4)))
-        los_seq = torch.tensor(
-            [[1.0 + i + 0.1 * t for t in range(STEPS)] for i in range(4)],
-            dtype=torch.float32,
         )
-        batch_seq["los"] = los_seq
+        batch_seq = next(iter(get_dataloader(seq_ds, batch_size=4)))
         out_seq = m_seq(**batch_seq)
         self.assertEqual(out_seq["y_prob"].shape, (4, STEPS))
         self.assertEqual(out_seq["y_true"].shape, (4, STEPS))
@@ -906,7 +910,7 @@ class TestTPCPaperOptions(unittest.TestCase):
 
         # Also verify 3D (B, T, 1) sequence target
         batch_seq_3d = dict(batch_seq)
-        batch_seq_3d["los"] = los_seq.unsqueeze(-1)
+        batch_seq_3d["los"] = batch_seq["los"].unsqueeze(-1)
         out_seq_3d = m_seq(**batch_seq_3d)
         torch.testing.assert_close(out_seq_3d["loss"], expected)
 
@@ -952,17 +956,19 @@ class TestTPCPaperOptions(unittest.TestCase):
         mort_seq = model.forward_mortality_sequence(**batch_bin)
         self.assertEqual(mort_seq.shape, (4, STEPS))
 
-        # 2. Sequence-level per_stay multitask with binary stay-level mortality
+        # 2. End-to-end sequence-level per_stay multitask from dataset -> DataLoader -> TPC
+        ds_seq_mt = self._make_multitask_dataset(
+            mortality_schema="binary", seq_labels=True
+        )
         m_seq = _small_model(
-            ds_bin,
+            ds_seq_mt,
             mortality_key="mortality",
             mortality_loss_weight=10.0,
             loss_reduction="per_stay",
             mask_key="mask",
             min_time=1,
         )
-        seq_batch = dict(batch_bin)
-        seq_batch["los"] = torch.full((4, STEPS), 2.5)
+        seq_batch = next(iter(get_dataloader(ds_seq_mt, batch_size=4)))
         out_seq = m_seq(**seq_batch)
         self.assertEqual(out_seq["mortality_logit"].shape, (4, STEPS))
         self.assertEqual(out_seq["mortality_true"].shape, (4, STEPS))
