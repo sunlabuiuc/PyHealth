@@ -200,7 +200,17 @@ def test_local_km_matches_reference_and_excludes_self():
     knots = km.survival_function_.index.to_numpy()
     sf = km.survival_function_.values.ravel()
     mask = knots > t[i]
-    at = np.interp(t[i], knots, sf)
+    # Independently evaluate the documented release convention by a weighted
+    # average of its enclosing knots, rather than calling the model's helper.
+    upper = np.searchsorted(knots, t[i], side="right")
+    if upper == 0:
+        at = sf[0]
+    elif upper == len(knots):
+        at = sf[-1]
+    else:
+        left, right = knots[upper - 1], knots[upper]
+        weight = (t[i] - left) / (right - left)
+        at = (1 - weight) * sf[upper - 1] + weight * sf[upper]
     support, probabilities, fallback = net._distribution(x[i], t[i], net._ids[i])
     if at >= 1e-6 and mask.any():
         mass = np.maximum(-np.diff(np.r_[1.0, sf[mask] / at]), 0)
@@ -299,6 +309,9 @@ def test_calibration_matches_lifelines_and_state_roundtrip(tmp_path):
         }
     )
     cox = CoxPHFitter().fit(frame, "duration", "event")
+    assert net.cox_center.item() == pytest.approx(
+        float(cox._norm_mean["score"]), abs=1e-14, rel=0
+    )
     times = torch.tensor([0.0, 1.0, 2.0, 3.0, 5.0], dtype=torch.float64)
     actual = net.predict_survival(data["features"], times)
     assert torch.equal(actual[:, 0], torch.ones(32, dtype=torch.float64))
@@ -409,7 +422,6 @@ def fitting_stubs(monkeypatch):
         def fit(self, frame, duration_col, event_col):
             assert duration_col == "duration" and event_col == "event"
             self.params_ = pd.Series({"score": -0.7})
-            self._norm_mean = pd.Series({"score": frame["score"].mean()})
             self.baseline_cumulative_hazard_ = pd.DataFrame(
                 {"hazard": [0.0, 0.2, 0.8]}, index=[1.0, 2.0, 4.0]
             )
@@ -469,7 +481,8 @@ def test_imputation_and_loss_without_optional_packages(fitting_stubs, tiny_cohor
     x = data["features"]
     support, p, fallback = net._distribution(x[1].numpy(), 1.5, "tiny1")
     np.testing.assert_array_equal(support, [2.0, 4.0, 8.0])
-    # S(1.5)=0.7: masses are 1/7, 3/7, 3/7 after conditioning.
+    # Released interpolation gives S(1.5)=0.7, not the step-KM value 0.8.
+    # Conditional masses are hand-calculated, not derived with np.interp.
     np.testing.assert_allclose(p, [1 / 7, 3 / 7, 3 / 7])
     assert not fallback
     fits_before = len(calls)
@@ -519,6 +532,8 @@ def test_calibration_and_reload_without_optional_packages(
     data = batch(tiny_cohort)
     net.fit_calibration(tiny_cohort)
     assert net.training and net.calibrated
+    expected_center = net.predict_score(data["features"]).double().mean()
+    torch.testing.assert_close(net.cox_center, expected_center, rtol=0, atol=0)
     grid = torch.tensor([0.0, 0.5, 1.0, 2.0, 3.0, 4.0, 8.0])
     curves = net.predict_survival(data["features"], grid)
     hazard = torch.tensor([0, 0, 0, 0.2, 0.5, 0.8, 0.8], dtype=torch.float64)
@@ -584,3 +599,42 @@ def test_preparation_and_batch_errors_without_optional_packages(
     ) + net.mu
     torch.testing.assert_close(scores, expected)
     assert all(v.shape == (2,) for v in net.get_feature_importance().values())
+
+
+@pytest.mark.parametrize(
+    "censor_time,expected_support,expected_mass,fallback",
+    [
+        (1.0, [2.0, 4.0, 8.0], [1 / 4, 3 / 8, 3 / 8], False),
+        (1.5, [2.0, 4.0, 8.0], [1 / 7, 3 / 7, 3 / 7], False),
+        (2.0, [4.0, 8.0], [1 / 2, 1 / 2], False),
+        (3.0, [4.0, 8.0], [1 / 3, 2 / 3], False),
+        (4.0, [8.0], [1.0], False),
+        (9.0, [9.9], [1.0], True),
+    ],
+)
+def test_released_imputation_convention_by_hand(
+    fitting_stubs,
+    tiny_cohort,
+    censor_time,
+    expected_support,
+    expected_mass,
+    fallback,
+):
+    """Distinguish release interpolation from step KM, including boundaries.
+
+    The fixed fitter returns knots (0, 1, 2, 4, 8) and survival
+    (1, .8, .6, .3, 0). The between-knot values are S(1.5)=.7 and
+    S(3)=.45. Expected masses above are calculated by hand from those values.
+    Step KM would instead give S(1.5)=.8 and masses (.25, .375, .375).
+    """
+    net = GRAFT(tiny_cohort, k_min=2, min_events=1)
+    net.prepare_training_data(tiny_cohort)
+    support, mass, actual_fallback = net._distribution(
+        np.array([0.0, 0.0], dtype=np.float32), censor_time, "heldout"
+    )
+    np.testing.assert_allclose(support, expected_support)
+    np.testing.assert_allclose(mass, expected_mass)
+    assert actual_fallback is fallback
+    assert np.all(support > censor_time) and mass.sum() == pytest.approx(1)
+    if censor_time == 1.5:
+        assert not np.allclose(mass, [1 / 4, 3 / 8, 3 / 8])

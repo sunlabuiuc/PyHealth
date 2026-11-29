@@ -125,6 +125,17 @@ KM mass is unavailable, the released fallback is 1.1 times censoring time;
 the example reports its frequency. At least one observed training event is
 required.
 
+Imputation retains the released sampler's linear interpolation of survival
+at the censoring time, S(c). This is a compatibility convention, not standard
+right-continuous step-function KM evaluation. See
+`sample_from_conditional_km, lines 178-204 (S(c) at line 184)
+<https://github.com/anonymous-785-u/GRAFT/blob/49d9d747869fd9410bf329baa57289a6497f9d60/Experiment_1.py#L178-L204>`_.
+For knots (1, 2, 4, 8) with survival (.8, .6, .3, 0), censoring at 1.5
+uses S(c)=.7 and conditional masses (1/7, 3/7, 3/7) at (2, 4, 8).
+Step-KM evaluation would use S(c)=.8 and masses (.25, .375, .375).
+The difference affects imputed training targets. The recorded experiments use
+the release convention; changing it requires retraining and new result tables.
+
 ``mode=None`` intentionally disables classification metrics. The standard
 ``Trainer.train`` and ``Trainer.evaluate`` paths support this model's loss.
 Generic ``Trainer.inference`` expects classification-style ``y_prob`` and

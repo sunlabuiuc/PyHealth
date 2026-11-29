@@ -47,6 +47,18 @@ The best validation-loss weights are restored before calibration. All nine
 baseline fits stopped before the epoch limit. Runs used Python 3.12.16 and
 PyTorch 2.15.0+cpu, with four CPU threads per fit.
 
+## Imputation convention
+
+For compatibility with the authors' executable, imputation linearly
+interpolates survival at each censoring time. This follows
+[sample_from_conditional_km, lines 178-204; S(c) at line 184](https://github.com/anonymous-785-u/GRAFT/blob/49d9d747869fd9410bf329baa57289a6497f9d60/Experiment_1.py#L178-L204).
+It differs from standard right-continuous step-function Kaplan-Meier evaluation
+between knots and changes the conditional masses used for imputed targets.
+For example, the API documentation and hand-calculated tests distinguish the
+release's S(1.5)=0.7 from step KM's 0.8 on a fixed illustrative curve.
+All recorded baseline and ablation fits use the released interpolation.
+A step-KM alternative would require retraining and a separately reported study.
+
 ## Evaluation
 
 The primary metric is Harrell's C-index from lifelines, using raw GRAFT scores

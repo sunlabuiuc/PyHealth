@@ -19,6 +19,9 @@ normalization, numeric seeds, optimizer settings, batch size, 1,000-epoch cap,
 patience 8, calibration data and metric definitions described in the baseline
 experiment. Checkpoint selection uses validation loss within each configuration.
 Test results were not used to choose a configuration or change the defaults.
+All arms retain the released sampler's interpolated S(c), rather than standard
+step-KM evaluation, as explained in the [baseline setup](README.md#imputation-convention).
+This convention is fixed across arms, not an additional ablation.
 
 ## Results
 

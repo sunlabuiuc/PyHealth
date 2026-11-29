@@ -113,6 +113,12 @@ class GRAFT(BaseModel):
     standard Trainer. Fit Cox calibration after selecting neural weights.
     Optional torchsort/lifelines imports are deferred until first use.
 
+    For release compatibility, conditional imputation linearly interpolates
+    S(c) between KM knots rather than using the standard right-continuous
+    step value. This changes conditional masses for between-knot censoring.
+    See the released Experiment_1.py, sample_from_conditional_km, lines 178-204:
+    https://github.com/anonymous-785-u/GRAFT/blob/49d9d747/Experiment_1.py#L184
+
     Args:
         dataset: SampleDataset with dense features and duration/event outputs.
         feature_key: Numerical feature field [B,D].
@@ -391,7 +397,13 @@ class GRAFT(BaseModel):
     def _distribution(
         self, x: np.ndarray, censor_time: float, pid: str
     ) -> ConditionalDistribution:
-        """Build or reuse a conditional local KM distribution.
+        """Build or reuse the release's interpolated conditional distribution.
+
+        S(c) uses linear interpolation, matching sample_from_conditional_km
+        in Experiment_1.py (revision 49d9d747, line 184). This intentionally
+        differs from evaluating a standard right-continuous KM step curve.
+        The class references the exact release source. Retaining this
+        convention preserves the training targets used in recorded results.
 
         Args:
             x: Processed feature vector [D].
@@ -427,6 +439,7 @@ class GRAFT(BaseModel):
             km = km_class().fit(times[selected], events[selected])
             knots = km.survival_function_.index.to_numpy()
             survival = km.survival_function_.to_numpy().ravel()
+            # Match the released sampler's S(c), not standard step-KM S(c).
             at_censor = np.interp(censor_time, knots, survival)
             mask = knots > censor_time
             if at_censor >= 1e-6 and mask.any():
@@ -682,7 +695,7 @@ class GRAFT(BaseModel):
             device=self.device,
         ).clone()
         self.cox_coefficient.fill_(float(cox.params_["score"]))
-        self.cox_center.fill_(float(cox._norm_mean["score"]))
+        self.cox_center.fill_(float(np.mean(scores, dtype=np.float64)))
         self.calibrated.fill_(True)
         return self
 
