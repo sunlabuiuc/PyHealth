@@ -115,8 +115,35 @@ def _first_present(df: pd.DataFrame, candidates: Sequence[str]) -> pd.Series:
     return pd.Series(pd.NA, index=df.index, dtype="string")
 
 
+def _read_follow_up(path: Path) -> pd.DataFrame:
+    """Returns the latest follow-up day per patient from ``follow_up.tsv``.
+
+    Newer GDC clinical downloads keep many follow-up times in a separate
+    ``follow_up.tsv`` instead of ``clinical.tsv``.
+
+    Args:
+        path: Path to a GDC ``follow_up.tsv``.
+
+    Returns:
+        A DataFrame with columns ``patient_id`` and ``follow_up_days``.
+    """
+    raw = pd.read_csv(path, sep="\t", dtype=str, low_memory=False)
+    ids = _first_present(raw, _CLINICAL_ALIASES["patient_id"])
+    cols = [c for c in _FOLLOW_UP_COLUMNS if c in raw.columns]
+    if ids.isna().all() or not cols:
+        return pd.DataFrame(columns=["patient_id", "follow_up_days"])
+    days = pd.concat(
+        [pd.to_numeric(_clean(raw[c]), errors="coerce") for c in cols], axis=1
+    ).max(axis=1)
+    out = pd.DataFrame({"patient_id": ids, "follow_up_days": days})
+    out = out.dropna(subset=["patient_id"])
+    return out.groupby("patient_id", as_index=False)["follow_up_days"].max()
+
+
 def prepare_clinical_table(
-    clinical_path: Path, projects: Optional[Iterable[str]] = None
+    clinical_path: Path,
+    projects: Optional[Iterable[str]] = None,
+    follow_up_path: Optional[Path] = None,
 ) -> pd.DataFrame:
     """Builds one standardized clinical row per TCGA patient.
 
@@ -129,6 +156,8 @@ def prepare_clinical_table(
     Args:
         clinical_path: Path to a GDC clinical TSV export (``clinical.tsv``).
         projects: Optional TCGA project IDs to keep, e.g. ``["TCGA-BRCA"]``.
+        follow_up_path: Optional GDC ``follow_up.tsv``. If it exists, its
+            follow-up times extend ``days_to_last_follow_up``.
 
     Returns:
         A DataFrame with columns ``patient_id``, ``project_id``, ``gender``,
@@ -202,6 +231,14 @@ def prepare_clinical_table(
         age_at_diagnosis_days=("age_at_diagnosis_days", "min"),
         age_at_index_years=("age_at_index_years", "min"),
     )
+
+    if follow_up_path is not None and follow_up_path.exists():
+        extra = _read_follow_up(follow_up_path)
+        df = df.merge(extra, on="patient_id", how="left")
+        df["days_to_last_follow_up"] = df[
+            ["days_to_last_follow_up", "follow_up_days"]
+        ].max(axis=1)
+        df = df.drop(columns="follow_up_days")
 
     df["event"] = (df["vital_status"] == "dead").astype(int)
     df["survival_days"] = np.where(
@@ -317,9 +354,19 @@ def prepare_expression_table(
         raise FileNotFoundError(f"Expression dir not found: {expression_dir}")
 
     sheet = pd.read_csv(sample_sheet_path, sep="\t", dtype=str)
+    # Older sample sheets have "Sample Type" (e.g. "Primary Tumor"); newer
+    # ones have "Tissue Type" ("Tumor" or "Normal").
+    type_col = next(
+        (c for c in ("Sample Type", "Tissue Type") if c in sheet.columns), None
+    )
+    if type_col is None:
+        raise ValueError(
+            "Sample sheet needs a 'Sample Type' or 'Tissue Type' column."
+        )
+    sample_type = sheet[type_col].fillna("").str.lower()
     sheet = sheet[
-        sheet["Sample Type"].str.lower().str.contains("|".join(_TUMOR_SAMPLE_KEYWORDS))
-        & ~sheet["Sample Type"].str.lower().str.contains("normal")
+        sample_type.str.contains("|".join(_TUMOR_SAMPLE_KEYWORDS))
+        & ~sample_type.str.contains("normal")
     ]
     # A file can list several comma-separated case IDs; the first is the
     # patient the tumor sample came from.
@@ -423,6 +470,7 @@ class TCGAPanCancerDataset(BaseDataset):
 
         root/
             clinical.tsv            # GDC clinical export
+            follow_up.tsv           # optional, same GDC clinical download
             gdc_sample_sheet.tsv    # GDC sample sheet for the RNA-seq files
             rna_seq/                # downloaded STAR counts files
             TCGA_Reports.csv        # optional, from TCGA-Reports
@@ -554,7 +602,11 @@ class TCGAPanCancerDataset(BaseDataset):
 
         clinical_out = root / CLINICAL_TABLE
         if refresh or not clinical_out.exists():
-            clinical = prepare_clinical_table(root / clinical_file, projects)
+            clinical = prepare_clinical_table(
+                root / clinical_file,
+                projects,
+                follow_up_path=root / "follow_up.tsv",
+            )
             clinical.to_csv(clinical_out, index=False)
             logger.info("Wrote %d patients to %s", len(clinical), clinical_out)
         patient_ids = pd.read_csv(clinical_out, usecols=["patient_id"])[

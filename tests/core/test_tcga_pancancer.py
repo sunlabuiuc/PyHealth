@@ -366,5 +366,80 @@ class TestDatasetIntegration(unittest.TestCase):
             )
 
 
+
+class TestNewGDCFormats(unittest.TestCase):
+    """Column layouts used by newer GDC exports (2026 data releases)."""
+
+    def setUp(self) -> None:
+        self.root = Path(tempfile.mkdtemp())
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def _write_clinical(self) -> Path:
+        clinical = pd.DataFrame(
+            {
+                "cases.submitter_id": ["Q1", "Q2", "Q3"],
+                "project.project_id": ["TCGA-KIRC", "TCGA-KIRC", "TCGA-LGG"],
+                "demographic.sex_at_birth": ["male", "female", "unknown"],
+                "demographic.race": ["white", "white", "white"],
+                "demographic.ethnicity": ["'--", "'--", "'--"],
+                "demographic.vital_status": ["Alive", "Dead", "Alive"],
+                "demographic.days_to_death": ["'--", "500", "'--"],
+                "diagnoses.days_to_last_follow_up": ["'--", "'--", "800"],
+                "diagnoses.age_at_diagnosis": [str(60 * 365)] * 3,
+            }
+        )
+        path = self.root / "clinical.tsv"
+        clinical.to_csv(path, sep="\t", index=False)
+        return path
+
+    def test_sex_at_birth_and_unknown_sex_dropped(self) -> None:
+        df = prepare_clinical_table(self._write_clinical())
+        self.assertNotIn("Q3", set(df["patient_id"]))  # sex "unknown"
+        row = df.set_index("patient_id").loc["Q2"]
+        self.assertEqual(row["gender"], "female")
+        self.assertEqual(row["survival_days"], 500)
+
+    def test_follow_up_file_recovers_censored_patients(self) -> None:
+        path = self._write_clinical()
+        without = prepare_clinical_table(path)
+        self.assertNotIn("Q1", set(without["patient_id"]))
+        pd.DataFrame(
+            {
+                "cases.submitter_id": ["Q1", "Q1"],
+                "follow_ups.days_to_follow_up": ["300", "900"],
+            }
+        ).to_csv(self.root / "follow_up.tsv", sep="\t", index=False)
+        with_fu = prepare_clinical_table(
+            path, follow_up_path=self.root / "follow_up.tsv"
+        )
+        row = with_fu.set_index("patient_id").loc["Q1"]
+        self.assertEqual(row["survival_days"], 900)  # latest follow-up
+        self.assertEqual(row["event"], 0)
+
+    def test_tissue_type_sample_sheet(self) -> None:
+        pd.DataFrame(
+            {
+                "File Name": ["t.tsv", "n.tsv"],
+                "Case ID": ["Q1", "Q1"],
+                "Tissue Type": ["Tumor", "Normal"],
+            }
+        ).to_csv(self.root / "sheet.tsv", sep="\t", index=False)
+        rna = self.root / "rna"
+        rna.mkdir()
+        for name, tpm in (("t.tsv", 3.0), ("n.tsv", 999.0)):
+            pd.DataFrame(
+                {
+                    "gene_id": ["ENSG01"],
+                    "gene_type": ["protein_coding"],
+                    "tpm_unstranded": [tpm],
+                }
+            ).to_csv(rna / name, sep="\t", index=False)
+        out = prepare_expression_table(self.root / "sheet.tsv", rna, ["Q1"], n_genes=1)
+        self.assertEqual(int(out.loc[0, "n_samples"]), 1)  # normal ignored
+        self.assertAlmostEqual(float(out.loc[0, "expression"]), 2.0)  # log2(3+1)
+
+
 if __name__ == "__main__":
     unittest.main()
