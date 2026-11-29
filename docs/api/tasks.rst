@@ -236,6 +236,7 @@ Available Tasks
     Unsupported-Fact Filter <tasks/pyhealth.tasks.patient_summarization_filter>
     BMD-HS Disease Classification <tasks/pyhealth.tasks.bmd_hs_disease_classification>
     Cardiology Detection <tasks/pyhealth.tasks.cardiology_detect>
+    Georgia ECG Multilabel Classification <tasks/pyhealth.tasks.georgia_ecg>
     CPSC 2018 HeartLang Classification <tasks/pyhealth.tasks.CPSC2018HeartLangClassification>
     Clinical Presence Mortality (MIMIC-III) <tasks/pyhealth.tasks.ClinicalPresenceMortalityMIMIC3>
     COVID-19 CXR Classification <tasks/pyhealth.tasks.COVID19CXRClassification>
