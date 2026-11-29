@@ -1,4 +1,3 @@
-
 """Observation-window ablation for MIMIC-III short-term survival.
 
 Uses the existing PyHealth LogisticRegression model to compare
@@ -19,6 +18,16 @@ import pandas as pd
 import torch
 from sklearn.preprocessing import StandardScaler
 
+from examples.short_term_survival_experiment import (
+    calculate_gaps,
+    evaluate_groups,
+    load_lab_mapping,
+    safe_auc,
+    split_patients,
+)
+from examples.short_term_survival_synthetic import (
+    load_synthetic_cohorts,
+)
 from pyhealth.datasets import (
     MIMIC3Dataset,
     create_sample_dataset,
@@ -27,16 +36,8 @@ from pyhealth.datasets import (
 from pyhealth.models import LogisticRegression
 from pyhealth.tasks import ShortTermSurvivalMIMIC3
 
-from examples.short_term_survival_experiment import (
-    calculate_gaps,
-    evaluate_groups,
-    load_lab_mapping,
-    safe_auc,
-    split_patients,
-)
-
-
 WINDOWS = (12, 24, 48)
+
 
 def set_seed(seed):
     """Set reproducible random seeds."""
@@ -55,11 +56,7 @@ def load_cohorts(args):
     dataset = MIMIC3Dataset(
         root=str(args.data_dir),
         tables=["labevents"],
-        dataset_name=(
-            "survival_dev"
-            if args.dev
-            else "survival_full"
-        ),
+        dataset_name=("survival_dev" if args.dev else "survival_full"),
         cache_dir=str(args.cache_dir),
         dev=args.dev,
         num_workers=1,
@@ -98,9 +95,7 @@ def load_cohorts(args):
             key = (patient_id, admission_id)
 
             if key in samples:
-                raise ValueError(
-                    "Duplicate patient-admission sample."
-                )
+                raise ValueError("Duplicate patient-admission sample.")
 
             samples[key] = sample
 
@@ -111,18 +106,14 @@ def load_cohorts(args):
         if feature_names is None:
             feature_names = current_features
         elif feature_names != current_features:
-            raise ValueError(
-                "Feature definitions differ across windows."
-            )
+            raise ValueError("Feature definitions differ across windows.")
 
         print(
             f"{hours}h eligible cohort: {len(samples)}",
             flush=True,
         )
 
-    common = set.intersection(
-        *(set(cohorts[h]) for h in WINDOWS)
-    )
+    common = set.intersection(*(set(cohorts[h]) for h in WINDOWS))
 
     keys = sorted(common)
 
@@ -130,9 +121,7 @@ def load_cohorts(args):
         raise ValueError("No common eligible patients.")
 
     if len({key[0] for key in keys}) != len(keys):
-        raise ValueError(
-            "Expected one admission per matched patient."
-        )
+        raise ValueError("Expected one admission per matched patient.")
 
     print(
         "\nMatched cohort:",
@@ -147,20 +136,14 @@ def load_cohorts(args):
 def extract_arrays(samples, keys):
     """Extract aligned clinical vectors and outcomes."""
     X = np.asarray(
-        [
-            samples[key]["lab_values"]
-            for key in keys
-        ],
+        [samples[key]["lab_values"] for key in keys],
         dtype=float,
     )
 
     X[~np.isfinite(X)] = np.nan
 
     y = np.asarray(
-        [
-            int(samples[key]["label"])
-            for key in keys
-        ],
+        [int(samples[key]["label"]) for key in keys],
         dtype=int,
     )
 
@@ -169,35 +152,19 @@ def extract_arrays(samples, keys):
 
 def extract_groups(samples, keys):
     """Construct demographic groups for fairness metrics."""
-    ethnicity = pd.Series(
-        [samples[key]["ethnicity"] for key in keys]
-    )
+    ethnicity = pd.Series([samples[key]["ethnicity"] for key in keys])
 
-    gender = pd.Series(
-        [samples[key]["gender"] for key in keys]
-    )
+    gender = pd.Series([samples[key]["gender"] for key in keys])
 
-    insurance = pd.Series(
-        [samples[key]["insurance"] for key in keys]
-    )
+    insurance = pd.Series([samples[key]["insurance"] for key in keys])
 
     return pd.DataFrame(
         {
             "Black": (
-                ethnicity.fillna("")
-                .str.upper()
-                .str.contains("BLACK", regex=False)
+                ethnicity.fillna("").str.upper().str.contains("BLACK", regex=False)
             ),
-            "Male": (
-                gender.fillna("")
-                .str.upper()
-                .eq("M")
-            ),
-            "Private": (
-                insurance.fillna("")
-                .str.upper()
-                .eq("PRIVATE")
-            ),
+            "Male": (gender.fillna("").str.upper().eq("M")),
+            "Private": (insurance.fillna("").str.upper().eq("PRIVATE")),
         }
     )
 
@@ -212,9 +179,7 @@ def preprocess_features(X, train_indices, feature_mask):
     )
 
     if not np.isfinite(medians).all():
-        raise ValueError(
-            "Selected feature missing entirely in training."
-        )
+        raise ValueError("Selected feature missing entirely in training.")
 
     completed = np.where(
         np.isnan(X),
@@ -224,16 +189,12 @@ def preprocess_features(X, train_indices, feature_mask):
 
     scaler = StandardScaler()
 
-    scaler.fit(
-        completed[train_indices]
-    )
+    scaler.fit(completed[train_indices])
 
     Z = scaler.transform(completed)
 
     if not np.isfinite(Z).all():
-        raise ValueError(
-            "Nonfinite preprocessed feature values."
-        )
+        raise ValueError("Nonfinite preprocessed feature values.")
 
     return Z.astype(np.float32)
 
@@ -273,21 +234,9 @@ def predict_model(model, dataloader):
         for batch in dataloader:
             result = model(**batch)
 
-            probabilities.append(
-                result["y_prob"]
-                .detach()
-                .cpu()
-                .numpy()
-                .reshape(-1)
-            )
+            probabilities.append(result["y_prob"].detach().cpu().numpy().reshape(-1))
 
-            labels.append(
-                result["y_true"]
-                .detach()
-                .cpu()
-                .numpy()
-                .reshape(-1)
-            )
+            labels.append(result["y_true"].detach().cpu().numpy().reshape(-1))
 
     return (
         np.concatenate(probabilities),
@@ -307,14 +256,10 @@ def fit_pyhealth_model(
     set_seed(args.seed)
 
     if np.unique(y[train]).size < 2:
-        raise ValueError(
-            "Training partition must contain both classes."
-        )
+        raise ValueError("Training partition must contain both classes.")
 
     if np.unique(y[validation]).size < 2:
-        raise ValueError(
-            "Validation partition must contain both classes."
-        )
+        raise ValueError("Validation partition must contain both classes.")
 
     train_dataset = build_sample_dataset(
         X,
@@ -386,20 +331,14 @@ def fit_pyhealth_model(
             loss = result["loss"]
 
             if not torch.isfinite(loss):
-                raise FloatingPointError(
-                    "Nonfinite training loss."
-                )
+                raise FloatingPointError("Nonfinite training loss.")
 
             loss.backward()
             optimizer.step()
 
-            batch_size = (
-                result["y_true"].shape[0]
-            )
+            batch_size = result["y_true"].shape[0]
 
-            total_loss += (
-                float(loss.item()) * batch_size
-            )
+            total_loss += float(loss.item()) * batch_size
 
             total_samples += batch_size
 
@@ -422,9 +361,7 @@ def fit_pyhealth_model(
             best_auc = val_auc
             best_epoch = epoch
 
-            best_state = copy.deepcopy(
-                model.state_dict()
-            )
+            best_state = copy.deepcopy(model.state_dict())
 
         print(
             f"  Epoch {epoch:02d}/{args.epochs}: "
@@ -434,9 +371,7 @@ def fit_pyhealth_model(
         )
 
     if best_state is None:
-        raise ValueError(
-            "No valid model checkpoint selected."
-        )
+        raise ValueError("No valid model checkpoint selected.")
 
     model.load_state_dict(best_state)
 
@@ -451,9 +386,7 @@ def fit_pyhealth_model(
     )
 
     if not np.isfinite(probabilities).all():
-        raise ValueError(
-            "Nonfinite model predictions."
-        )
+        raise ValueError("Nonfinite model predictions.")
 
     return probabilities, best_epoch, best_auc
 
@@ -465,7 +398,16 @@ def run_ablation(args):
     set_seed(args.seed)
     torch.set_num_threads(args.threads)
 
-    cohorts, keys, feature_names = load_cohorts(args)
+    if args.synthetic:
+        print("Running with fully synthetic patients. No clinical data required.")
+
+        cohorts, keys, feature_names = load_synthetic_cohorts(
+            n_patients=args.synthetic_patients,
+            seed=args.seed,
+            anchor=args.anchor,
+        )
+    else:
+        cohorts, keys, feature_names = load_cohorts(args)
 
     arrays = {
         hours: extract_arrays(
@@ -483,9 +425,7 @@ def run_ablation(args):
         args.seed,
     )
 
-    test = np.sort(
-        np.concatenate([internal, external])
-    )
+    test = np.sort(np.concatenate([internal, external]))
 
     print("\nMatched patient partitions:")
 
@@ -499,18 +439,11 @@ def run_ablation(args):
     # Each feature must be observed at least once in
     # the training partition of every window.
     feature_mask = np.logical_and.reduce(
-        [
-            np.isfinite(
-                arrays[hours][0][train]
-            ).any(axis=0)
-            for hours in WINDOWS
-        ]
+        [np.isfinite(arrays[hours][0][train]).any(axis=0) for hours in WINDOWS]
     )
 
     if not feature_mask.any():
-        raise ValueError(
-            "No common observed training features."
-        )
+        raise ValueError("No common observed training features.")
 
     print(
         "\nCommon model features:",
@@ -550,9 +483,7 @@ def run_ablation(args):
         strategy = f"window_{hours}h"
 
         print("\n" + "=" * 60)
-        print(
-            f"OBSERVATION WINDOW: {hours} HOURS"
-        )
+        print(f"OBSERVATION WINDOW: {hours} HOURS")
         print("=" * 60)
 
         print("Matched patients:", len(y))
@@ -589,15 +520,13 @@ def run_ablation(args):
             feature_mask,
         )
 
-        probabilities, best_epoch, val_auc = (
-            fit_pyhealth_model(
-                Z,
-                y,
-                train,
-                validation,
-                test,
-                args,
-            )
+        probabilities, best_epoch, val_auc = fit_pyhealth_model(
+            Z,
+            y,
+            train,
+            validation,
+            test,
+            args,
         )
 
         subgroup_metrics = evaluate_groups(
@@ -607,14 +536,10 @@ def run_ablation(args):
             strategy,
         )
 
-        subgroup_rows.extend(
-            subgroup_metrics
-        )
+        subgroup_rows.extend(subgroup_metrics)
 
         overall_metrics = next(
-            row
-            for row in subgroup_metrics
-            if row["attribute"] == "Overall"
+            row for row in subgroup_metrics if row["attribute"] == "Overall"
         )
 
         overall_rows.append(
@@ -633,34 +558,23 @@ def run_ablation(args):
                 "test_deaths": int(y[test].sum()),
                 "candidate_features": X.shape[1],
                 "model_features": int(feature_mask.sum()),
-                "missingness": float(
-                    np.isnan(X).mean()
-                ),
-                "changed_labels_vs_24h": int(
-                    (y != reference_y).sum()
-                ),
+                "missingness": float(np.isnan(X).mean()),
+                "changed_labels_vs_24h": int((y != reference_y).sum()),
                 "best_epoch": best_epoch,
                 "validation_auc": val_auc,
                 "test_auc": overall_metrics["auc"],
                 "test_fnr": overall_metrics["fnr"],
                 "test_fpr": overall_metrics["fpr"],
                 "test_brier": overall_metrics["brier"],
-                "runtime_seconds": (
-                    time.perf_counter()
-                    - window_start
-                ),
+                "runtime_seconds": (time.perf_counter() - window_start),
             }
         )
 
         overall = pd.DataFrame(overall_rows)
 
-        subgroups = pd.DataFrame(
-            subgroup_rows
-        )
+        subgroups = pd.DataFrame(subgroup_rows)
 
-        gaps = calculate_gaps(
-            subgroups
-        )
+        gaps = calculate_gaps(subgroups)
 
         overall.to_csv(
             args.output_dir / "ablation_overall.csv",
@@ -702,11 +616,7 @@ def run_ablation(args):
         "test_brier",
     ]
 
-    print(
-        overall[columns]
-        .round(4)
-        .to_string(index=False)
-    )
+    print(overall[columns].round(4).to_string(index=False))
 
     print("\nResults:", args.output_dir)
 
@@ -720,26 +630,34 @@ def run_ablation(args):
 
 def parse_args():
     """Parse ablation experiment options."""
-    parser = argparse.ArgumentParser(
-        description=__doc__
-    )
+    parser = argparse.ArgumentParser(description=__doc__)
 
     parser.add_argument(
         "--data-dir",
         type=Path,
-        required=True,
     )
 
     parser.add_argument(
         "--mapping-file",
         type=Path,
-        required=True,
     )
 
     parser.add_argument(
         "--cache-dir",
         type=Path,
-        required=True,
+    )
+
+    parser.add_argument(
+        "--synthetic",
+        action="store_true",
+        help="Run without protected clinical data.",
+    )
+
+    parser.add_argument(
+        "--synthetic-patients",
+        type=int,
+        default=200,
+        help="Number of artificial demonstration patients.",
     )
 
     parser.add_argument(
@@ -795,7 +713,24 @@ def parse_args():
         default=4,
     )
 
-    return parser.parse_args()
+    args = parser.parse_args()
+
+    if args.synthetic and args.dev:
+        parser.error("--synthetic and --dev cannot be combined.")
+
+    if not args.synthetic:
+        required = {
+            "--data-dir": args.data_dir,
+            "--mapping-file": args.mapping_file,
+            "--cache-dir": args.cache_dir,
+        }
+
+        missing = [name for name, value in required.items() if value is None]
+
+        if missing:
+            parser.error("Real-data mode requires: " + ", ".join(missing))
+
+    return args
 
 
 if __name__ == "__main__":

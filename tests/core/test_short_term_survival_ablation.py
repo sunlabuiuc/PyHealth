@@ -1,4 +1,3 @@
-
 """Integration tests for the PyHealth survival ablation."""
 
 from types import SimpleNamespace
@@ -6,7 +5,7 @@ from types import SimpleNamespace
 import numpy as np
 import torch
 
-from examples.short_term_survival_ablation import (
+from examples.mimic3_short_term_survival_lr import (
     fit_pyhealth_model,
     preprocess_features,
 )
@@ -42,9 +41,7 @@ def test_pyhealth_logistic_regression_integration():
     """Train the existing PyHealth model on synthetic lab data."""
     rng = np.random.default_rng(42)
     X = rng.normal(size=(200, 10))
-    y = (
-        X[:, 0] + X[:, 1] > 0
-    ).astype(int)
+    y = (X[:, 0] + X[:, 1] > 0).astype(int)
     X[rng.random(X.shape) < 0.3] = np.nan
     train = np.arange(140)
     validation = np.arange(140, 170)
@@ -69,15 +66,13 @@ def test_pyhealth_logistic_regression_integration():
     try:
         torch.set_num_threads(2)
 
-        probabilities, epoch, val_auc = (
-            fit_pyhealth_model(
-                Z,
-                y,
-                train,
-                validation,
-                test,
-                args,
-            )
+        probabilities, epoch, val_auc = fit_pyhealth_model(
+            Z,
+            y,
+            train,
+            validation,
+            test,
+            args,
         )
     finally:
         torch.set_num_threads(previous_threads)
