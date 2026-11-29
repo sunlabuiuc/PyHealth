@@ -2,8 +2,7 @@ import unittest
 import torch
 
 from pyhealth.datasets import create_sample_dataset
-from pyhealth.models.ebcl import EBCL
-from pyhealth.models import BaseModel
+from pyhealth.models import EBCL, BaseModel
 
 
 class TestEBCL(unittest.TestCase):
