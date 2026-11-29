@@ -13,8 +13,8 @@ rolled up to the retained ancestors of an
 :class:`~pyhealth.processors.AncestorRollupProcessor`, each pair of
 conditions that at least two distinct diagnoses establishes counts once per
 patient, and the counts land in one sparse tensor whose axes carry the
-retained hierarchy vocabulary. The matrix, the retained graph, and the
-embeddings trained on them therefore share one concept index.
+retained hierarchy vocabulary. The matrix and trained embeddings share that
+retained concept index; graph entities align to it explicitly by concept ID.
 
 :func:`build_keep_omop_ancestor_rollup` builds a processor over the uncut
 SNOMED Disease subtree using minimum closure depths for target eligibility.
@@ -297,6 +297,60 @@ source value), a synthetic Athena bundle, and the KEEP profile —
 For later held-out evaluation, build the matrix using the histories
 selected for embedding fitting, and keep the returned ``concept_ids``
 order as the embedding vocabulary.
+
+Training with the merged KEEP example
+-------------------------------------
+
+The synthetic MIMIC examples can feed these histories into ``fit_keep`` through
+``examples/keep_synthetic.py``. Run either command from the checkout:
+
+.. code-block:: console
+
+    python -m examples.mimic3_keep_cooccurrence_matrix --train
+    python -m examples.mimic4_keep_cooccurrence_matrix --train
+
+They use ``all_retained``, depth five, root excluded from targets and two
+**distinct diagnoses** per target. Exact diagnosis copies collapse before
+support counting; one-to-many ICD mappings and converging roll-up paths are
+unioned within each diagnosis. These demonstrations use invented data and
+explicit synthetic reference vectors. The MIMIC-IV fixture runs two CPU epochs;
+the MIMIC-III fixture has only prevalence counts and demonstrates skipping
+training when no eligible pairs exist. They establish
+input compatibility and coordinate alignment, without evaluating ontology
+learning, published results or clinical model performance.
+
+The adapter derives a separate training view from the coalesced raw matrix:
+positive off-diagonal entries, including count-one pairs and both mirrored
+triangles, become CPU NumPy arrays. The prevalence diagonal, integer raw
+counts, full retained axes and zero rows remain unchanged. The model vocabulary
+has size ``len(result.concept_ids)``; exported vectors are keyed in that same
+order. If no positive off-diagonal pairs exist, it reports training unavailable
+and skips ``fit_keep`` while retaining the valid raw result.
+
+Graph entity indices and matrix indices are distinct. Map them explicitly:
+
+.. code-block:: python
+
+    matrix_to_graph = [
+        rollup.knowledge_graph.entity2id[code] for code in result.concept_ids
+    ]
+    assert len(set(matrix_to_graph)) == len(result.concept_ids)
+
+The graph may also contain the Disease root and deep traversal intermediates.
+Reference vectors are therefore looked up by concept ID, rather than copied in
+graph row order. Missing reference vectors become zero rows, which the trainer
+initializes randomly and excludes from ontology regularization.
+
+``examples/keep_mimic_preprocessing.py`` keeps the merged trainer contribution's
+separate ICD-10/two-admission profile. That profile and this SNOMED/two-diagnosis
+pipeline implement different preprocessing choices; their matrices are not
+expected to match. The generic patient-pair counter is shared.
+
+The OMOP factory requires the vocabulary reader's rooted-node and direct-edge
+queries plus the generic co-occurrence counter. Entirely edgeless base graphs
+(including root-only and closure-only bases) raise an explicit error because
+the current ``KnowledgeGraph`` requires nonempty triples. Isolated nodes in an
+otherwise nonempty base graph are retained. No synthetic edges are inserted.
 
 API Reference
 -------------

@@ -7,6 +7,7 @@ import gzip
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from examples.keep_synthetic import fit_cooccurrence
 from examples.omop_keep_cooccurrence_matrix import report, write_athena_bundle
 from pyhealth import datasets
 from pyhealth.medcode import OMOPVocabulary
@@ -85,7 +86,7 @@ def _report_histories(histories):
     print()
 
 
-def run_example(version, load_dataset):
+def run_example(version, load_dataset, *, train=False):
     """Build, display, and reuse the synthetic histories for KEEP counting."""
     with TemporaryDirectory(prefix=f"keep_mimic{version}_") as temporary:
         workdir = Path(temporary)
@@ -98,7 +99,7 @@ def run_example(version, load_dataset):
             vocabulary,
             target_policy="all_retained",
             include_root=False,
-            max_depth=2,  # Keep the displayed matrix small.
+            max_depth=5,
             path_source="closure",
             on_unmapped="empty",
         )
@@ -116,4 +117,14 @@ def run_example(version, load_dataset):
             concept_ids=sorted(rollup.retained_codes),
         )
         report(result)
+        if train:
+            # Deliberately different graph/reference order, including graph-only
+            # root and deep nodes. These explicit vectors are synthetic fixtures.
+            references = {
+                code: [(index + 1) / 100.0] * 8
+                for index, code in enumerate(
+                    reversed(tuple(rollup.knowledge_graph.entity2id))
+                )
+            }
+            fit_cooccurrence(result, references)
         return result
