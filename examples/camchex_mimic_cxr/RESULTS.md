@@ -80,6 +80,10 @@ whether the single- vs multi-view difference also appears on a second,
 smaller public dataset with different labels. They are not a reproduction of
 the paper's MIMIC-CXR numbers.
 
+With the default seed-0 split, several findings are rare in the IU test set
+(6 to 10 positive studies each for Consolidation, Pneumothorax, Edema and
+Pneumonia), so their scores, and therefore the macro averages, are noisy.
+
 <!-- results:iu:start -->
 Not yet run. Filled by `summarize.py --section iu` from the IU JSON files;
 no numbers are entered by hand.
