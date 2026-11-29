@@ -402,7 +402,7 @@ class HeterogeneousSurvivalMDN(BaseModel):
     ) -> None:
         super().__init__(dataset)
         if isinstance(component_families, str):
-            raise ValueError(
+            raise TypeError(
                 "component_families must be a sequence of family names, "
                 "not a single string"
             )

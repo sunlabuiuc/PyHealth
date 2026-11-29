@@ -144,7 +144,7 @@ def test_invalid_configuration_raises():
         HeterogeneousSurvivalMDN(dataset, component_families=())
     with pytest.raises(ValueError, match="'gaussian' or 'logistic'"):
         HeterogeneousSurvivalMDN(dataset, component_families=("gaussian", "weibull"))
-    with pytest.raises(ValueError, match="not a single string"):
+    with pytest.raises(TypeError, match="not a single string"):
         HeterogeneousSurvivalMDN(dataset, component_families="logistic")
     with pytest.raises(ValueError, match="min_shape"):
         HeterogeneousSurvivalMDN(dataset, min_shape=0.0)
