@@ -248,6 +248,10 @@ class DROCox(BaseModel):
         feature_key: Batch key of the features.
         duration_key: Batch key of the observed times.
         event_key: Batch key of the event indicators.
+        l2: Strength of a ridge penalty, ``l2 * sum(w ** 2)`` over the weight
+            matrices (not the biases), added to the loss. 0 (default) adds
+            nothing. With ``alpha=None`` this gives L2-penalized Cox, a control
+            for how much of DRO-COX's effect is shrinkage.
 
     Raises:
         ValueError: For invalid arguments or missing dataset keys.
@@ -282,6 +286,7 @@ class DROCox(BaseModel):
         feature_key: str = "features",
         duration_key: str = "duration",
         event_key: str = "event",
+        l2: float = 0.0,
     ) -> None:
         super().__init__(dataset)
         if alpha is not None and not 0 < alpha < 1:
@@ -290,12 +295,15 @@ class DROCox(BaseModel):
             raise ValueError("hidden_dim must be None or positive")
         if d1_ids is not None and alpha is None:
             raise ValueError("The split method needs an alpha")
+        if not 0 <= l2 < math.inf:
+            raise ValueError("l2 must be a non-negative number")
         if feature_key not in self.feature_keys:
             raise ValueError(f"dataset has no input {feature_key!r}")
         for key in (duration_key, event_key):
             if key not in self.label_keys:
                 raise ValueError(f"dataset has no output {key!r}")
         self.alpha = alpha
+        self.l2 = float(l2)
         self.d1_ids = None if d1_ids is None else frozenset(str(i) for i in d1_ids)
         if self.d1_ids is not None and not self.d1_ids:
             raise ValueError("d1_ids must not be empty")
@@ -342,6 +350,10 @@ class DROCox(BaseModel):
         output["loss"] = self._loss(
             logit.reshape(-1), duration, event, kwargs.get("patient_id")
         )
+        if self.l2:
+            output["loss"] = output["loss"] + self.l2 * sum(
+                p.square().sum() for p in self.network.parameters() if p.dim() > 1
+            )
         output["y_true"] = torch.stack([duration, event], dim=1)
         return output
 

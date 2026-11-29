@@ -52,6 +52,40 @@ Group and intersectional fairness use the pseudo-count of the released code
 (``--smoothing 1``). Weibull models report c-index, AUC, integrated Brier
 score and concordance imparity only.
 
+Shrinkage ablation: does DRO-COX look fairer only because its risk scores are
+smaller? ``ablation`` removes the DRO objective and compares DRO-COX with two
+controls: Cox with a ridge penalty (``cox_l2``), and the unpenalized Cox model
+with its scores multiplied down to the spread of DRO-COX (``cox_scaled``).
+Both families get the same learning rate, selection rule and splits. Every
+fairness measure is also computed on risk scores standardized with the training
+mean and standard deviation (``std_`` columns)::
+
+    python examples/flc_survival_drocox.py ablation --dataset flc \
+        --root data/flc --test-split resampled --out flc_shrinkage.csv
+    python examples/flc_survival_drocox.py ablation-summary flc_shrinkage.csv
+
+``resampled`` draws a new test set for each of 20 repeats, so that paired tests
+reflect which patients are held out; the test sets overlap, which makes the
+p-values optimistic. They are not corrected for multiple comparisons.
+
+Shrinkage results (linear models, lr 0.01, 20 resampled test sets, real
+data). Mean test values at ``alpha`` = 0.3, DRO-COX / scaled Cox:
+
+===============  =============  =============  ===========
+data, attribute  c-index        F_I            CI (%)
+===============  =============  =============  ===========
+FLC, age         0.795 / 0.794  0.088 / 0.089  0.85 / 0.81
+FLC, gender      0.795 / 0.794  0.088 / 0.089  1.38 / 1.46
+SUPPORT, age     0.540 / 0.595  0.010 / 0.010  1.20 / 1.89
+SUPPORT, gender  0.540 / 0.595  0.010 / 0.010  0.52 / 0.96
+SUPPORT, race    0.540 / 0.595  0.010 / 0.010  1.10 / 1.05
+===============  =============  =============  ===========
+
+Scaling plain Cox reproduces DRO-COX's individual fairness at this ``alpha``
+without changing its ranking. With each family tuned by the paper's rule,
+DRO-COX had significantly lower concordance imparity than ridge Cox (Holm
+corrected) only for SUPPORT age, at a c-index cost of 0.02.
+
 Ablations: the table printed by ``summarize`` compares loss (average, DRO,
 split DRO) and likelihood (Cox, Weibull) by architecture; ``--alphas`` shows
 the effect of ``alpha``.
@@ -64,6 +98,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from scipy.stats import wilcoxon
 from sklearn.model_selection import train_test_split
 
 from pyhealth.datasets import FLCDataset, Support2Dataset, create_sample_dataset
@@ -72,7 +107,9 @@ from pyhealth.metrics.survival import (
     concordance_index,
     cox_evaluation_fn,
     group_fairness,
+    individual_fairness,
     integrated_ipcw_brier_score,
+    intersectional_fairness,
     mean_cumulative_dynamic_auc,
 )
 from pyhealth.models import (
@@ -676,6 +713,259 @@ def alpha_sweep(args) -> None:
         plot_alpha(rows, group, args.figure)
 
 
+L2_STRENGTHS = tuple(float(f"{10 ** (k / 4):.6g}") for k in range(-16, 13))
+ABLATION_KEY = ("repeat", "method", "alpha", "l2")
+
+
+def shrinkage_scores(
+    model: torch.nn.Module,
+    batches: Mapping,
+    samples: Mapping,
+    factor: float = 1.0,
+) -> dict:
+    """Validation and test scores of a Cox model for the shrinkage ablation.
+
+    Args:
+        model: Trained :class:`DROCox`.
+        batches: ``{"train": ..., "val": ..., "test": ...}``.
+        samples: Samples by patient ID.
+        factor: Multiplies every risk score, to shrink a model after training.
+
+    Returns:
+        ``risk_sd`` (training standard deviation of the scores), validation
+        c-index and concordance imparity, all test metrics, and the fairness
+        measures of the standardized test scores.
+    """
+    with torch.no_grad():
+        risk = {
+            part: factor * model(features=b["features"])["logit"].reshape(-1).numpy()
+            for part, b in batches.items()
+        }
+    test = batches["test"]
+    ids = test["patient_id"]
+    names = sorted(k for k in samples[ids[0]] if k.endswith("_group"))
+    groups = {n.removesuffix("_group"): [samples[i][n] for i in ids] for n in names}
+    time = {p: b["duration"].reshape(-1).numpy() for p, b in batches.items()}
+    event = {p: b["event"].reshape(-1).numpy() for p, b in batches.items()}
+    center, spread = float(risk["train"].mean()), float(risk["train"].std())
+    out = {"risk_sd": spread}
+    out["val_c_index"] = concordance_index(time["val"], event["val"], risk["val"])
+    for name in names:
+        out[f"val_ci_{name.removesuffix('_group')}"] = concordance_imparity(
+            time["val"],
+            event["val"],
+            risk["val"],
+            [samples[i][name] for i in batches["val"]["patient_id"]],
+        )
+    features = test["features"].numpy()
+    full = cox_evaluation_fn(
+        time["train"],
+        event["train"],
+        risk["train"],
+        time["test"],
+        event["test"],
+        risk["test"],
+        features,
+        groups,
+        smoothing=1.0,
+    )
+    out.update(full)
+    standard = (risk["test"] - center) / (spread if spread > 0 else 1.0)
+    length = np.linalg.norm(features, axis=1, keepdims=True)
+    unit = features / np.where(length > 0, length, 1.0)
+    out["std_f_individual"] = individual_fairness(standard, unit)
+    out["std_f_intersectional"] = intersectional_fairness(
+        standard, list(groups.values()), smoothing=1.0
+    )
+    for name, labels in groups.items():
+        out[f"std_f_group_{name}"] = group_fairness(standard, labels, smoothing=1.0)
+    return out
+
+
+def ablation_repeat(args, dataset, samples: Mapping, repeat: int) -> list[dict]:
+    """Train and score every model of one repeat."""
+    seed = args.seed + repeat
+    if args.test_split == "resampled":
+        ids = sorted(samples)
+        events = [float(samples[i]["event"][0]) for i in ids]
+        split = survival_split_ids(ids, events, 0, seed=seed)
+    else:
+        split = make_split(args, samples, repeat)
+    stats = fit_survival_preprocessing(samples.values(), split["train"])
+    batches = {p: make_batch(samples, split[p], stats) for p in split}
+
+    def fit(alpha, l2):
+        torch.manual_seed(seed)
+        model = DROCox(
+            dataset, alpha=alpha, hidden_dim=args.hidden, l2=0.0 if alpha else l2
+        )
+        fit_dro_cox(model, batches["train"], lr=args.lr, iterations=args.iterations)
+        return model
+
+    rows = []
+
+    def add(method, alpha, l2, scores):
+        rows.append(
+            {
+                "dataset": "demo" if args.demo else args.dataset,
+                "test_split": args.test_split,
+                "hidden": args.hidden or 0,
+                "lr": args.lr,
+                "repeat": repeat,
+                "method": method,
+                "alpha": float("nan") if alpha is None else alpha,
+                "l2": float("nan") if l2 is None else l2,
+                **scores,
+            }
+        )
+
+    plain = fit(None, 0.0)
+    base = shrinkage_scores(plain, batches, samples)
+    add("cox", None, 0.0, base)
+    for alpha in args.alphas:
+        scores = shrinkage_scores(fit(alpha, 0.0), batches, samples)
+        add("dro_cox", alpha, None, scores)
+        factor = scores["risk_sd"] / base["risk_sd"]
+        scaled = shrinkage_scores(plain, batches, samples, factor)
+        add("cox_scaled", alpha, None, scaled)
+    for l2 in args.l2s:
+        add("cox_l2", None, l2, shrinkage_scores(fit(None, l2), batches, samples))
+    return rows
+
+
+def pick_setting(
+    candidates: Sequence[dict], baseline: dict, group: str, tolerance: float
+) -> dict:
+    """The paper's rule: lowest validation imparity within the c-index floor."""
+    floor = (1.0 - tolerance) * baseline["val_c_index"]
+    allowed = [r for r in candidates if r["val_c_index"] >= floor]
+    if not allowed:
+        return max(candidates, key=lambda r: r["val_c_index"])
+    return min(allowed, key=lambda r: r[f"val_ci_{group}"])
+
+
+def matched_pairs(rows: Sequence[dict], group: str, tolerance: float = 0.05) -> dict:
+    """Pair DRO-COX with its controls, one pair per repeat.
+
+    Returns:
+        ``{(comparison, alpha): [(dro_row, control_row), ...]}``. The
+        comparisons are ``selected`` (each family tuned by the paper's rule;
+        ``alpha`` is None), ``same spread`` and ``same c-index`` (the ridge
+        model closest in training score spread, or in validation c-index, to
+        DRO-COX at that ``alpha``) and ``scaled`` (unpenalized Cox shrunk to
+        the spread of DRO-COX).
+    """
+    pairs: dict = {}
+    for repeat in sorted({r["repeat"] for r in rows}):
+        here = [r for r in rows if r["repeat"] == repeat]
+        by = {}
+        for row in here:
+            by.setdefault(row["method"], []).append(row)
+        base = by["cox"][0]
+        ridge = by["cox_l2"] + by["cox"]
+        chosen = (
+            pick_setting(by["dro_cox"], base, group, tolerance),
+            pick_setting(ridge, base, group, tolerance),
+        )
+        pairs.setdefault(("selected", None), []).append(chosen)
+        for dro in by["dro_cox"]:
+            alpha = dro["alpha"]
+            spread = min(
+                ridge,
+                key=lambda r: abs(np.log(r["risk_sd"] / dro["risk_sd"])),
+            )
+            accuracy = min(
+                ridge, key=lambda r: abs(r["val_c_index"] - dro["val_c_index"])
+            )
+            scaled = next(r for r in by["cox_scaled"] if r["alpha"] == alpha)
+            for name, control in (
+                ("same spread", spread),
+                ("same c-index", accuracy),
+                ("scaled", scaled),
+            ):
+                pairs.setdefault((name, alpha), []).append((dro, control))
+    return pairs
+
+
+def compare_pairs(pairs: Sequence[tuple], column: str) -> dict:
+    """Means, paired difference (DRO minus control) and Wilcoxon p-value."""
+    dro = np.array([a[column] for a, _ in pairs])
+    control = np.array([b[column] for _, b in pairs])
+    difference = dro - control
+    p_value = float("nan")
+    if len(pairs) > 1 and np.any(np.abs(difference) > 1e-12):
+        p_value = float(wilcoxon(difference).pvalue)
+    return {
+        "dro": float(dro.mean()),
+        "control": float(control.mean()),
+        "difference": float(difference.mean()),
+        "dro_lower": int((difference < 0).sum()),
+        "n": len(pairs),
+        "p": p_value,
+    }
+
+
+def shrinkage_report(rows: Sequence[dict], tolerance: float = 0.05) -> str:
+    """Text tables comparing DRO-COX with the shrinkage controls."""
+    kinds = {(r["dataset"], r["test_split"], r["hidden"], r["lr"]) for r in rows}
+    if len(kinds) != 1:
+        raise SystemExit("summarize one dataset, split, model and lr at a time")
+    groups = sorted(k[len("val_ci_") :] for k in rows[0] if k.startswith("val_ci_"))
+    lines = [
+        (
+            "DRO-COX against shrinkage controls; each cell is DRO / control "
+            "(paired Wilcoxon p, uncorrected). Lower is better except c-index."
+        )
+    ]
+    for group in groups:
+        columns = (
+            ("c-index", "c_index", 1),
+            ("CI(%)", f"ci_{group}", 100),
+            ("F_I", "f_individual", 1),
+            ("F_G", f"f_group_{group}", 1),
+            ("F_cap", "f_intersectional", 1),
+            ("std F_I", "std_f_individual", 1),
+            ("std F_G", f"std_f_group_{group}", 1),
+            ("std F_cap", "std_f_intersectional", 1),
+        )
+        lines.append(f"\nSensitive attribute: {group}")
+        lines.append(f"{'comparison':20s}" + "".join(f"{c[0]:>25s}" for c in columns))
+        for (name, alpha), pairs in matched_pairs(rows, group, tolerance).items():
+            label = name if alpha is None else f"{name} a={alpha:g}"
+            cells = []
+            for _, column, scale in columns:
+                result = compare_pairs(pairs, column)
+                cells.append(
+                    f"{scale * result['dro']:.4f}/{scale * result['control']:.4f}"
+                    f" ({result['p']:.2g})"
+                )
+            lines.append(f"{label:20s}" + "".join(f"{c:>25s}" for c in cells))
+    return "\n".join(lines)
+
+
+def ablation(args) -> None:
+    """Run the shrinkage ablation and print its tables."""
+    torch.set_num_threads(args.threads)
+    if args.repeats is None:
+        args.repeats = list(range(20 if args.test_split == "resampled" else 10))
+    dataset, samples = load_cohort(args)
+    out = Path(args.out)
+    rows = read_rows([out]) if out.exists() else []
+    expected = 1 + 2 * len(args.alphas) + len(args.l2s)
+    for repeat in args.repeats:
+        present = [r for r in rows if r["repeat"] == repeat]
+        if present:
+            if len(present) != expected:
+                raise SystemExit(f"{out} holds a different grid; use a new --out")
+            continue
+        new = ablation_repeat(args, dataset, samples, repeat)
+        for row in new:
+            append_row(out, row)
+        rows += new
+        print(f"finished repeat {repeat}", flush=True)
+    print(shrinkage_report(read_rows([out]), args.tolerance))
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -726,9 +1016,33 @@ def main(argv: Sequence[str] | None = None) -> None:
     sweep.add_argument("--smoothing", type=float, default=1.0)
     sweep.add_argument("--group", help="attribute to plot (default: first)")
     sweep.add_argument("--figure", help="save a plot to this file")
+    shrink = commands.add_parser(
+        "ablation", parents=[shared], help="DRO-COX against shrinkage controls"
+    )
+    shrink.add_argument("--dataset", choices=("flc", "support2"), default="flc")
+    shrink.add_argument("--demo", action="store_true", help="synthetic data")
+    shrink.add_argument(
+        "--test-split",
+        choices=("random", "released", "resampled"),
+        default="resampled",
+    )
+    shrink.add_argument("--repeats", nargs="+", type=int)
+    shrink.add_argument("--out", required=True, help="results CSV (appended)")
+    shrink.add_argument("--alphas", nargs="+", type=float, default=list(ALPHAS))
+    shrink.add_argument("--l2s", nargs="+", type=float, default=list(L2_STRENGTHS))
+    shrink.add_argument("--lr", type=float, default=0.01)
+    shrink.add_argument("--hidden", type=int, help="hidden units (default: linear)")
+    shrink.add_argument("--tolerance", type=float, default=0.05)
+    tables = commands.add_parser("ablation-summary", help="print ablation tables")
+    tables.add_argument("results", nargs="+", help="CSV files of one ablation")
+    tables.add_argument("--tolerance", type=float, default=0.05)
     args = parser.parse_args(argv)
     if args.command == "run":
         run(args)
+    elif args.command == "ablation":
+        ablation(args)
+    elif args.command == "ablation-summary":
+        print(shrinkage_report(read_rows(args.results), args.tolerance))
     elif args.command == "report":
         report(args)
     elif args.command == "alpha":

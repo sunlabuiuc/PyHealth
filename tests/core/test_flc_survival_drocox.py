@@ -11,6 +11,7 @@ import numpy as np
 
 from examples.flc_survival_drocox import (
     main,
+    matched_pairs,
     read_rows,
     released_split_ids,
     select,
@@ -174,6 +175,59 @@ class TestEvaluationCommands(unittest.TestCase):
                         ["report", results, "--iterations", "1", "--out"]
                         + [str(Path(folder) / "metrics.csv")]
                     )
+
+
+class TestShrinkageAblation(unittest.TestCase):
+    def test_ablation_on_demo_data(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out = str(Path(folder) / "shrink.csv")
+            command = ["ablation", "--demo", "--out", out, "--repeats", "0", "1"]
+            command += ["--alphas", "0.3", "--l2s", "0.1", "10", "--iterations", "5"]
+            log = io.StringIO()
+            with contextlib.redirect_stdout(log):
+                main(command)
+                main(command)
+                main(["ablation-summary", out])
+                with self.assertRaisesRegex(SystemExit, "new --out"):
+                    main([*command, "--l2s", "1"])
+            rows = read_rows([out])
+            self.assertEqual(len(rows), 10)
+            self.assertEqual(log.getvalue().count("finished repeat"), 2)
+            self.assertIn("same spread a=0.3", log.getvalue())
+            by = {r["method"]: r for r in rows if r["repeat"] == 0}
+            cox, dro, scaled = by["cox"], by["dro_cox"], by["cox_scaled"]
+            # Scaling keeps the ranking and gives the requested spread.
+            self.assertAlmostEqual(scaled["c_index"], cox["c_index"])
+            self.assertAlmostEqual(scaled["ci_age"], cox["ci_age"])
+            self.assertAlmostEqual(scaled["risk_sd"], dro["risk_sd"], places=5)
+            # Standardizing removes the effect of scaling.
+            self.assertAlmostEqual(
+                scaled["std_f_individual"], cox["std_f_individual"], places=5
+            )
+
+    def test_pairs_use_validation_scores(self):
+        def row(method, sd, c, ci, alpha=float("nan")):
+            return {
+                "repeat": 0,
+                "method": method,
+                "alpha": alpha,
+                "risk_sd": sd,
+                "val_c_index": c,
+                "val_ci_age": ci,
+            }
+
+        rows = [
+            row("cox", 1.0, 0.80, 0.05),
+            row("dro_cox", 0.1, 0.78, 0.01, alpha=0.3),
+            row("cox_scaled", 0.1, 0.80, 0.05, alpha=0.3),
+            row("cox_l2", 0.12, 0.70, 0.001),
+            row("cox_l2", 0.5, 0.779, 0.02),
+        ]
+        pairs = matched_pairs(rows, "age")
+        self.assertEqual(pairs[("same spread", 0.3)][0][1]["risk_sd"], 0.12)
+        self.assertEqual(pairs[("same c-index", 0.3)][0][1]["risk_sd"], 0.5)
+        # The lowest imparity is excluded because its c-index is too low.
+        self.assertEqual(pairs[("selected", None)][0][1]["risk_sd"], 0.5)
 
 
 if __name__ == "__main__":

@@ -193,6 +193,34 @@ class TestModel(unittest.TestCase):
                 for parameter in model.network.parameters():
                     self.assertTrue(torch.isfinite(parameter.grad).all())
 
+    def test_l2_penalizes_weights_only(self):
+        for hidden in (None, 4):
+            torch.manual_seed(0)
+            plain = DROCox(self.dataset, None, hidden)
+            torch.manual_seed(0)
+            ridge = DROCox(self.dataset, None, hidden, l2=0.5)
+            penalty = sum(
+                p.square().sum() for p in ridge.network.parameters() if p.dim() > 1
+            )
+            extra = ridge(**self.batch)["loss"] - plain(**self.batch)["loss"]
+            self.assertAlmostEqual(extra.item(), 0.5 * penalty.item(), places=5)
+
+    def test_l2_shrinks_the_scores(self):
+        spread = []
+        for l2 in (0.0, 1.0, 100.0):
+            torch.manual_seed(0)
+            model = DROCox(self.dataset, None, l2=l2)
+            fit_dro_cox(model, self.batch, iterations=300)
+            with torch.no_grad():
+                spread.append(model(features=self.batch["features"])["logit"].std())
+        self.assertGreater(spread[0], spread[1])
+        self.assertGreater(spread[1], spread[2])
+
+    def test_rejects_bad_l2(self):
+        for value in (-1.0, float("inf"), float("nan")):
+            with self.assertRaises(ValueError):
+                DROCox(self.dataset, None, l2=value)
+
     def test_linear_has_no_intercept(self):
         model = DROCox(self.dataset)
         self.assertEqual(sum(p.numel() for p in model.network.parameters()), 3)
