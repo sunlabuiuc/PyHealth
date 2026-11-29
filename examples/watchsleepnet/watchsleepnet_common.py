@@ -53,6 +53,8 @@ from pyhealth.trainer import Trainer
 CLASS_NAMES = ("Wake", "NREM", "REM")
 QUANTIZATION_MODES = ("fp32", "bf16", "fp16")
 LOSS_MODES = ("ce", "weighted_ce", "focal", "inverse_focal")
+PEAK_BACKENDS = ("scipy", "auto", "neurokit", "biosppy")
+DEFAULT_PEAK_BACKEND = "scipy"
 QUANTIZATION_DTYPES = {
     "fp32": torch.float32,
     "bf16": torch.bfloat16,
@@ -92,6 +94,31 @@ def existing_dir(value: str) -> Path:
             f"{value!r} does not point to an existing dataset directory"
         )
     return path
+
+
+def add_peak_backend_arg(
+    parser: argparse.ArgumentParser,
+) -> argparse.ArgumentParser:
+    """Adds the shared IBI peak-detector flag to an example CLI.
+
+    Args:
+        parser: Parser to extend.
+
+    Returns:
+        The same parser.
+
+    Examples:
+        >>> args = add_peak_backend_arg(argparse.ArgumentParser()).parse_args([])
+        >>> args.peak_backend
+        'scipy'
+    """
+    parser.add_argument(
+        "--peak-backend",
+        choices=PEAK_BACKENDS,
+        default=DEFAULT_PEAK_BACKEND,
+        help="IBI beat detector; the others require optional packages",
+    )
+    return parser
 
 
 def build_dataset(
@@ -140,7 +167,7 @@ def build_task(
     max_epochs: int = 1100,
     signal_source: str = "psg_100hz",
     signal_channel: str | None = None,
-    peak_backend: str = "auto",
+    peak_backend: str = "scipy",
     scorer: str = "expert1",
 ) -> Any:
     """Builds the three-class IBI task for a dataset.
@@ -152,8 +179,10 @@ def build_task(
         max_epochs: Maximum epochs per recording.
         signal_source: ``"psg_100hz"`` or ``"wearable_64hz"`` for DREAMT.
         signal_channel: Waveform column or EDF channel.
-        peak_backend: Beat detector. ``"auto"`` prefers the reference
-            biosppy/neurokit backends with a scipy fallback.
+        peak_backend: Beat detector. Defaults to ``"scipy"`` so samples
+            do not depend on optional packages. ``"auto"`` is an opt-in that
+            prefers the installed biosppy/neurokit backends with a scipy
+            fallback.
         scorer: ``"expert1"`` or ``"expert2"`` hypnogram for ISRUC.
 
     Returns:

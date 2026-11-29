@@ -97,6 +97,8 @@ python examples/watchsleepnet/watchsleepnet_evaluate.py \
 
 Evaluation reuses the task settings stored in the checkpoint (`points_per_epoch`, `max_epochs`, `signal_source`, and `scorer`); the matching CLI flags override them. The output folder saves `results.csv`, `results.json`, and `confusion_matrix.png` with overall metrics (Accuracy, macro/weighted F1, AUROC, Cohen's Kappa) and per-class Wake/NREM/REM F1.
 
+All real-data training and evaluation scripts accept `--peak-backend`; it defaults to `scipy` so IBI extraction is reproducible. Pass `--peak-backend auto`, `neurokit`, or `biosppy` to opt into the reference detectors, which require optional packages that PyHealth does not install.
+
 ## Additional Datasets
 
 Two additional datasets that were not used by the original model were implemented: Sleep-Accel and ISRUC. For ISRUC, IBI signals are extracted from the ECG channel; for Sleep-Accel, they are extracted from heart rate.

@@ -33,6 +33,7 @@ import pandas as pd
 try:
     from .watchsleepnet_common import (
         add_model_args,
+        add_peak_backend_arg,
         add_training_args,
         build_dataset,
         build_model,
@@ -53,6 +54,7 @@ try:
 except ImportError:
     from watchsleepnet_common import (
         add_model_args,
+        add_peak_backend_arg,
         add_training_args,
         build_dataset,
         build_model,
@@ -97,8 +99,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     Examples:
         >>> args = parse_args(["--shhs-root", ".", "--mesa-root", ".",
         ...                    "--epochs", "2"])
-        >>> args.epochs
-        2
+        >>> args.epochs, args.peak_backend
+        (2, 'scipy')
     """
     parser = argparse.ArgumentParser(
         description=__doc__.splitlines()[0],
@@ -112,6 +114,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--points-per-epoch", type=int, default=750)
     parser.add_argument("--task-max-epochs", type=int, default=None)
+    add_peak_backend_arg(parser)
     add_training_args(parser)
     add_model_args(parser)
     return parser.parse_args(argv)
@@ -153,7 +156,7 @@ def main(argv: list[str] | None = None) -> int:
                 if args.task_max_epochs is not None
                 else 1100
             ),
-            peak_backend="auto",
+            peak_backend=args.peak_backend,
         )
         sample_sets.append(
             build_samples(dataset, task, num_workers=args.num_workers)

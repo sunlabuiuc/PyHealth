@@ -38,6 +38,7 @@ from sklearn.metrics import (
 try:
     from .watchsleepnet_common import (
         CLASS_NAMES,
+        add_peak_backend_arg,
         build_dataset,
         build_model_from_checkpoint,
         build_samples,
@@ -55,6 +56,7 @@ try:
 except ImportError:
     from watchsleepnet_common import (
         CLASS_NAMES,
+        add_peak_backend_arg,
         build_dataset,
         build_model_from_checkpoint,
         build_samples,
@@ -265,6 +267,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         ... ])
         >>> args.dataset, args.batch_size
         ('dreamt', 16)
+        >>> args.peak_backend
+        'scipy'
     """
     parser = argparse.ArgumentParser(
         description=__doc__.splitlines()[0],
@@ -301,6 +305,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--points-per-epoch", type=int, default=None)
     parser.add_argument("--task-max-epochs", type=int, default=None)
+    add_peak_backend_arg(parser)
     return parser.parse_args(argv)
 
 
@@ -354,6 +359,7 @@ def main(argv: list[str] | None = None) -> int:
         signal_source=signal_source,
         signal_channel=args.signal_channel,
         scorer=scorer,
+        peak_backend=args.peak_backend,
     )
     samples = build_samples(dataset, task, num_workers=args.num_workers)
     if points != 750:

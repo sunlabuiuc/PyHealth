@@ -38,6 +38,7 @@ try:
     from .watchsleepnet_common import (
         DEFAULT_MODEL_KWARGS,
         add_model_args,
+        add_peak_backend_arg,
         add_training_args,
         build_dataset,
         build_model,
@@ -60,6 +61,7 @@ except ImportError:
     from watchsleepnet_common import (
         DEFAULT_MODEL_KWARGS,
         add_model_args,
+        add_peak_backend_arg,
         add_training_args,
         build_dataset,
         build_model,
@@ -107,6 +109,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         >>> args = parse_args(["--root", "."])
         >>> args.quantization is None, args.loss
         (True, 'ce')
+        >>> args.peak_backend
+        'scipy'
+        >>> parse_args(["--root", ".", "--peak-backend", "auto"]).peak_backend
+        'auto'
     """
     parser = argparse.ArgumentParser(
         description=__doc__.splitlines()[0],
@@ -131,6 +137,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--scorer", choices=("expert1", "expert2"), default="expert1"
     )
+    add_peak_backend_arg(parser)
     add_training_args(parser)
     add_model_args(parser)
     parser.set_defaults(quantization=None)
@@ -166,8 +173,8 @@ def main(argv: list[str] | None = None) -> int:
         points_per_epoch=args.points_per_epoch,
         max_epochs=args.task_max_epochs or 1100,
         signal_source=args.signal_source,
-        peak_backend="auto",
         scorer=args.scorer,
+        peak_backend=args.peak_backend,
     )
     samples = build_samples(dataset, task, num_workers=args.num_workers)
     parts = split_dataset(samples, seed=args.seed)
