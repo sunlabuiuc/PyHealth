@@ -1,9 +1,11 @@
-from pyhealth.tasks import BaseTask
-from typing import Any, Dict, List
-from pyhealth.data import Patient
-import polars as pl
 import re
+from typing import Any, ClassVar
+
+import polars as pl
+
+from pyhealth.data import Patient
 from pyhealth.processors import MultiLabelProcessor
+from pyhealth.tasks import BaseTask
 
 # 19 categories (KeyClass paper)
 # 45 categories (ablation)
@@ -38,6 +40,12 @@ def set_category_scheme(ablation=False):
     Args:
         ablation (bool): If True, use the 45-category ablation scheme. If False,
             use the 19-category scheme from the KeyClass paper.
+
+    Examples:
+        >>> set_category_scheme(ablation=True)
+        >>> get_num_categories()
+        45
+        >>> set_category_scheme(ablation=False)
     """
     global _active
     _active = CATEGORY_SCHEMES[45 if ablation else 19]
@@ -47,6 +55,11 @@ def get_num_categories():
 
     Returns:
         int: 19 for the default scheme, 45 for the ablation scheme.
+
+    Examples:
+        >>> set_category_scheme(ablation=False)
+        >>> get_num_categories()
+        19
     """
     return len(_active["non_letter"]) + len(_active["e"]) + len(_active["v"])
 
@@ -65,6 +78,12 @@ def icd9_to_category(code):
 
     Raises:
         ValueError: If the numeric part of the code cannot be parsed.
+
+    Examples:
+        >>> icd9_to_category("4019") is not None
+        True
+        >>> icd9_to_category("7999") is None
+        True
     """
     base = code.split(".")[0]  
     nl, e, v = _active["non_letter"], _active["e"], _active["v"]
@@ -85,6 +104,13 @@ class FixedMultiLabelProcessor(MultiLabelProcessor):
     PyHealth normally builds the label vocabulary from the training samples. A
     category that never appears there would be dropped and the label vectors
     would come out too narrow, so this processor ignores the samples.
+
+    Examples:
+        >>> set_category_scheme(ablation=False)
+        >>> processor = FixedMultiLabelProcessor()
+        >>> processor.fit([], "labels")
+        >>> len(processor.label_vocab)
+        19
     """
     def fit(self, samples, field):
         """Sets the vocabulary to every category id of the active scheme.
@@ -116,13 +142,9 @@ class ICD9CategoryPrediction(BaseTask):
         >>> task.task_name
         'icd9_category_prediction_45cat'
     """
-    task_name="icd9_category_prediction"
-    input_schema={
-        "text":"raw"
-    }
-    output_schema={
-        "labels": FixedMultiLabelProcessor
-    }
+    task_name = "icd9_category_prediction"
+    input_schema: ClassVar[dict[str, Any]] = {"text": "raw"}
+    output_schema: ClassVar[dict[str, Any]] = {"labels": FixedMultiLabelProcessor}
 
     def __init__(self):
         """Initializes the task.
@@ -130,7 +152,7 @@ class ICD9CategoryPrediction(BaseTask):
         super().__init__()
         ICD9CategoryPrediction.task_name = f"icd9_category_prediction_{get_num_categories()}cat"
 
-    def __call__(self, patient: Patient) -> List[Dict[str, Any]]:
+    def __call__(self, patient: Patient) -> list[dict[str, Any]]:
         """Creates one sample per valid hospital visit of a patient.
 
         A visit is not valid if it has no discharge summary, no ICD-9 codes, or no
@@ -170,7 +192,7 @@ class ICD9CategoryPrediction(BaseTask):
                 "patient_id": patient.patient_id,
                 "visit_id": visit_id,
                 "text": dc_summary_clean,
-                "labels": sorted(list(visit_categories))
+                "labels": sorted(visit_categories),
                 })
    
         return records

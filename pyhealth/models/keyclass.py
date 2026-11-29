@@ -50,15 +50,16 @@ import logging
 import os
 import re
 from collections import Counter
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from collections.abc import Iterable, Sequence
+from typing import Any
 
 import numpy as np
 import torch
 from scipy.sparse import spmatrix
 from sklearn.feature_extraction.text import (
+    ENGLISH_STOP_WORDS,
     CountVectorizer,
     TfidfVectorizer,
-    ENGLISH_STOP_WORDS,
 )
 from snorkel.labeling.model import LabelModel
 from torch import nn
@@ -66,9 +67,10 @@ from torch.nn import functional as F
 from torch.utils.data import DataLoader
 
 from pyhealth.datasets import SampleDataset
-from pyhealth.models import BaseModel, TextEmbedding
 from pyhealth.medcode import InnerMap
+from pyhealth.models import BaseModel, TextEmbedding
 from pyhealth.tasks.icd9_category_prediction import get_num_categories, icd9_to_category
+
 logger = logging.getLogger(__name__)
 
 EMBEDDING_CACHE_PATH = "note_embeddings_cache.pt"
@@ -224,7 +226,7 @@ ICD_FILLER = {
 }
 
 
-def tfidf_trim(texts: Sequence[str], keep: int = 200) -> List[str]:
+def tfidf_trim(texts: Sequence[str], keep: int = 200) -> list[str]:
     """
     Keeps each note's highest TF-IDF words, in original order.
 
@@ -238,6 +240,10 @@ def tfidf_trim(texts: Sequence[str], keep: int = 200) -> List[str]:
 
     Returns:
         List[str]: Trimmed notes.
+
+    Examples:
+        >>> tfidf_trim(["note one", "note two"])
+        ['note one', 'note two']
     """
 
     if len(texts) < 100:
@@ -256,7 +262,7 @@ def tfidf_trim(texts: Sequence[str], keep: int = 200) -> List[str]:
     return trimmed
 
 
-def _get_category_descriptions(k: int = 1000) -> List[str]:
+def _get_category_descriptions(k: int = 1000) -> list[str]:
     """
     Builds one text description per ICD-9 category for the active category
     scheme.
@@ -305,6 +311,12 @@ def mean_pooling(embeddings: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
 
     Returns:
         torch.Tensor: Pooled embeddings of shape [batch, dim].
+
+    Examples:
+        >>> embeddings = torch.ones(2, 3, 4)
+        >>> mask = torch.tensor([[1, 1, 0], [1, 0, 0]])
+        >>> mean_pooling(embeddings, mask).shape
+        torch.Size([2, 4])
     """
 
     expanded_mask = mask.unsqueeze(-1).float()
@@ -364,7 +376,7 @@ def _sharpen_multilabel(p: torch.Tensor, eps: float = 1e-12) -> torch.Tensor:
 
 def _default_classifier(
     dimensions: Sequence[int],
-    activation: Optional[nn.Module] = None,
+    activation: nn.Module | None = None,
     dropout: float = 0.5,
 ) -> nn.Sequential:
     """
@@ -400,6 +412,10 @@ def get_device() -> str:
 
     Returns:
         str: "cuda", "mps" or "cpu".
+
+    Examples:
+        >>> get_device() in ("cuda", "mps", "cpu")
+        True
     """
 
     if torch.cuda.is_available():
@@ -420,6 +436,12 @@ def note_key(text: str) -> str:
 
     Returns:
         str: MD5 hex digest of the text.
+
+    Examples:
+        >>> note_key("same text") == note_key("same text")
+        True
+        >>> len(note_key("same text"))
+        32
     """
 
     return hashlib.md5(text.encode("utf-8")).hexdigest()
@@ -457,17 +479,22 @@ class KeyClassLabeler:
             keyword is in note, then category id, else -1.
         n_votes (np.ndarray): Number of labeling functions that fired per note.
         raw_probs (np.ndarray): Weak probabilities [notes, categories].
+
+    Examples:
+        >>> labeler = KeyClassLabeler(top_k=50)
+        >>> probs = labeler.fit_transform(train_notes)
+        >>> probs.shape  # [notes, categories]
     """
 
     def __init__(
         self,
-        class_descriptions: Optional[List[str]] = None,
-        encoder: Optional[nn.Module] = None,
+        class_descriptions: list[str] | None = None,
+        encoder: nn.Module | None = None,
         embedding_dim: int = 768,
         top_k: int = 300,
         min_df: float = 0.001,
         max_df: float = 0.6,
-        ngram_range: Tuple[int, int] = (1, 3),
+        ngram_range: tuple[int, int] = (1, 3),
         min_lfs: int = 3,
         label_model_epochs: int = 100,
         label_model_lr: float = 0.01,
@@ -518,7 +545,7 @@ class KeyClassLabeler:
         logger.info("KeyClass: Label model trained")
         return probabilities
 
-    def _vectorizer(self, texts: Sequence[str]) -> Tuple[spmatrix, np.ndarray]:
+    def _vectorizer(self, texts: Sequence[str]) -> tuple[spmatrix, np.ndarray]:
         """
         Counts keywords in the training notes.
 
@@ -540,7 +567,7 @@ class KeyClassLabeler:
         counts = vectorizer.fit_transform(texts).tocsc()
         return counts, vectorizer.get_feature_names_out()
 
-    def _embed(self, texts: List[str], batch_size: int) -> torch.Tensor:
+    def _embed(self, texts: list[str], batch_size: int) -> torch.Tensor:
         """
         Embeds short texts with the encoder.
 
@@ -565,7 +592,7 @@ class KeyClassLabeler:
         vocab: np.ndarray,
         keyword_embeddings: torch.Tensor,
         description_embeddings: torch.Tensor,
-    ) -> Dict[str, int]:
+    ) -> dict[str, int]:
         """
         Assigns each keyword to a category using centered embeddings.
 
@@ -667,7 +694,13 @@ class KeyClassLabeler:
                     )
                     probs[:, cls] = lm.predict_proba(Lc)[:, 1]
                     break
-                except Exception:
+                except Exception as error:  # noqa: BLE001
+                    logger.debug(
+                        "Label model failed for class %d at lr=%g: %s",
+                        cls,
+                        lr,
+                        error,
+                    )
                     continue
             else:
                 logger.warning(
@@ -727,14 +760,14 @@ class KeyClass(BaseModel):
     def __init__(
         self,
         dataset: SampleDataset,
-        encoder: Optional[nn.Module] = None,
-        labeler: Optional[KeyClassLabeler] = None,
-        classifier: Optional[nn.Module] = None,
+        encoder: nn.Module | None = None,
+        labeler: KeyClassLabeler | None = None,
+        classifier: nn.Module | None = None,
         embedding_dim: int = 768,
         hidden_dims: Iterable[int] = (256, 64),
-        activation: Optional[nn.Module] = None,
+        activation: nn.Module | None = None,
         dropout: float = 0.5,
-        num_labels: Optional[int] = None,
+        num_labels: int | None = None,
         lr: float = 1e-3,
         warmup_weight_decay: float = 1e-4,
         warmup_epochs: int = 20,
@@ -773,7 +806,7 @@ class KeyClass(BaseModel):
         self.self_train_chunk = self_train_chunk
         self.self_train_batch_size = self_train_batch_size
         self.self_train_weight_decay = self_train_weight_decay
-        self.embedding_cache: Dict[str, torch.Tensor] = {}
+        self.embedding_cache: dict[str, torch.Tensor] = {}
         self.register_buffer("x_mean", torch.zeros(embedding_dim))
         self.register_buffer("x_std", torch.ones(embedding_dim))
 
@@ -796,7 +829,7 @@ class KeyClass(BaseModel):
         return self
 
     def fit(
-        self, train_dataset: SampleDataset, seed: Optional[int] = None
+        self, train_dataset: SampleDataset, seed: int | None = None
     ) -> "KeyClass":
         """
         Weak labeling, warm-up and self-training on the training split.
@@ -836,7 +869,7 @@ class KeyClass(BaseModel):
 
     def _confident_targets(
         self, weak: np.ndarray, frac: float = 0.3
-    ) -> Tuple[np.ndarray, np.ndarray]:
+    ) -> tuple[np.ndarray, np.ndarray]:
         """
         Turns weak scores into binary warm-up targets and a loss mask.
 
@@ -991,7 +1024,7 @@ class KeyClass(BaseModel):
                 nn.utils.clip_grad_norm_(self.classifier.parameters(), 1.0)
                 opt.step()
 
-    def forward(self, **kwargs: Any) -> Dict[str, torch.Tensor]:
+    def forward(self, **kwargs: Any) -> dict[str, torch.Tensor]:
         """
         Predicts category probabilities for a batch of notes.
 
