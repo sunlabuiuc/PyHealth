@@ -3,6 +3,7 @@
 # These constraints do not choose a CUDA toolkit/build or guarantee compatibility.
 numpy>=2.1,<3
 soundfile>=0.12,<1
+scipy>=1.11,<2
 scikit-learn>=1.6,<2
 tqdm>=4.66
 torchaudio>=2.10

@@ -10,8 +10,8 @@ Contributor:
 
 Description:
     Reads the generator's manifest without changing its partitions. Uses the
-    signal/label schemas from Michael's BMDHSBinaryClassification task, which
-    are compatible with Franko's ResNet1D. Only training fits processors.
+    signal/label schemas from the BMDHSBinaryClassification task, which
+    are compatible with ResNet1D. Only training fits processors.
     Reading CSV samples needs no PyHealth installation; creating datasets needs
     the local PyHealth 2.x checkout and its matching audio dependencies.
 """
@@ -20,8 +20,8 @@ import copy
 import csv
 import hashlib
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 
 # Keep these identical to the real-data task. Model-side normalization is separate.
 INPUT_SCHEMA = {"signal": ("audio", {"sample_rate": 8000, "duration": 10.0})}
@@ -193,7 +193,7 @@ def _create_synthetic_datasets(samples, in_memory=False):
         from pyhealth.datasets import create_sample_dataset
     except ImportError as error:
         raise ImportError(
-            "Install the team's PyHealth checkout and its audio dependencies "
+            "Install this PyHealth checkout and its audio dependencies "
             "in this Python environment before creating SampleDatasets."
         ) from error
     train = create_sample_dataset(

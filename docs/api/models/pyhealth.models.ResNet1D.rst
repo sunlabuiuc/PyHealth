@@ -12,8 +12,8 @@ Research context: `Nonaka et al., ML4H 2025 (PMLR 2026)
 Training
 --------
 
-Use Group 1's patient-separated datasets with training-fitted processors reused
-for validation and test. Select ``BMDHSBinaryClassification`` explicitly;
+Use patient-separated datasets, with processors fitted on training patients
+and reused for validation and test. Select ``BMDHSBinaryClassification`` explicitly;
 BMD-HS's default task is multilabel. Its processed ``signal`` is (1,80000),
 with binary ``label``. ResNet1D accepts (B,T) or (B,C,T) and does not resample.
 

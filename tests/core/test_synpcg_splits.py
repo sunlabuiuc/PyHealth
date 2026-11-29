@@ -2,51 +2,72 @@
 
 import hashlib
 import json
-from pathlib import Path
 import shutil
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 # The SynPCG example modules import each other by name, so put their folder
 # on the path, as when running them from examples/synpcg.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "examples" / "synpcg"))
 
-from synthetic_splits import create_split_plan, read_synthetic_run, load_synthetic_run
-from tests.core.test_synpcg_manifest import ManifestFixture, HAS_PYHEALTH
+from synthetic_splits import create_split_plan, load_synthetic_run, read_synthetic_run
+
+from tests.core.test_synpcg_manifest import HAS_PYHEALTH, ManifestFixture
 
 
 class TestSyntheticSplits(ManifestFixture):
     def make_plan(self, **kwargs):
-        return create_split_plan(self.manifest, self.root / "runs" / "plan.json", **kwargs)
+        return create_split_plan(
+            self.manifest, self.root / "runs" / "plan.json", **kwargs
+        )
 
     def test_default_policy_preserves_first_and_reuses_pool(self):
-        before = {p: hashlib.sha256(p.read_bytes()).hexdigest()
-                  for p in self.root.iterdir() if p.is_file()}
+        before = {
+            p: hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in self.root.iterdir()
+            if p.is_file()
+        }
         path = self.make_plan()
         plan = json.loads(path.read_text())
         self.assertEqual(len(plan["runs"]), 5)
         self.assertEqual([r["training_seed"] for r in plan["runs"]], list(range(5)))
-        self.assertEqual([r["split_seed"] for r in plan["runs"]], [None, 42, 43, 44, 45])
+        self.assertEqual(
+            [r["split_seed"] for r in plan["runs"]], [None, 42, 43, 44, 45]
+        )
         for i in range(5):
             samples = read_synthetic_run(path, i, verify_checksums=True)
             self.assertEqual([len(samples[s]) for s in ("train", "validation")], [4, 4])
             ids = {s: {x["record_id"] for x in v} for s, v in samples.items()}
             self.assertFalse(ids["train"] & ids["validation"])
-            self.assertEqual(ids["train"] | ids["validation"],
-                             {row["recording_id"] for row in self.rows})
+            self.assertEqual(
+                ids["train"] | ids["validation"],
+                {row["recording_id"] for row in self.rows},
+            )
             if i == 0:
                 for split in ids:
-                    self.assertEqual(ids[split], {r["recording_id"] for r in self.rows
-                                                if r["split"] == split})
-        self.assertTrue(all(hashlib.sha256(p.read_bytes()).hexdigest() == h
-                            for p, h in before.items()))
+                    self.assertEqual(
+                        ids[split],
+                        {r["recording_id"] for r in self.rows if r["split"] == split},
+                    )
+        self.assertTrue(
+            all(
+                hashlib.sha256(p.read_bytes()).hexdigest() == h
+                for p, h in before.items()
+            )
+        )
         self.assertFalse(list((self.root / "runs").rglob("*.wav")))
 
     def test_explicit_seeds_counts_and_no_preserved_run(self):
-        path = self.make_plan(n_runs=2, preserve_first=False,
-                             split_seeds=[101, 202], training_seeds=[7, 8],
-                             train_per_class=3, validation_per_class=1)
+        path = self.make_plan(
+            n_runs=2,
+            preserve_first=False,
+            split_seeds=[101, 202],
+            training_seeds=[7, 8],
+            train_per_class=3,
+            validation_per_class=1,
+        )
         plan = json.loads(path.read_text())
         self.assertEqual([r["split_seed"] for r in plan["runs"]], [101, 202])
         self.assertEqual([r["training_seed"] for r in plan["runs"]], [7, 8])
@@ -55,16 +76,24 @@ class TestSyntheticSplits(ManifestFixture):
 
     def test_reproducibility_and_single_run(self):
         first = self.make_plan(n_runs=1)
-        second = create_split_plan(self.manifest, first.with_name("second.json"), n_runs=1)
+        second = create_split_plan(
+            self.manifest, first.with_name("second.json"), n_runs=1
+        )
         self.assertEqual(json.loads(first.read_text()), json.loads(second.read_text()))
         with self.assertRaises(FileExistsError):
             create_split_plan(self.manifest, first)
 
     def test_bad_configuration_does_not_write_plan(self):
-        options = [dict(n_runs=0), dict(n_runs=True), dict(split_seed=-1),
-                   dict(split_seeds=[1]), dict(training_seeds=[0]*5),
-                   dict(preserve_first="yes"), dict(train_per_class=3),
-                   dict(preserve_first=False, train_per_class=3, validation_per_class=2)]
+        options = [
+            dict(n_runs=0),
+            dict(n_runs=True),
+            dict(split_seed=-1),
+            dict(split_seeds=[1]),
+            dict(training_seeds=[0] * 5),
+            dict(preserve_first="yes"),
+            dict(train_per_class=3),
+            dict(preserve_first=False, train_per_class=3, validation_per_class=2),
+        ]
         for kwargs in options:
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 self.make_plan(**kwargs)
@@ -111,10 +140,16 @@ class TestSyntheticSplits(ManifestFixture):
         with tempfile.TemporaryDirectory() as other:
             moved = Path(other) / "pool"
             shutil.copytree(self.root, moved)
-            samples = read_synthetic_run(moved / "runs" / "plan.json", 2,
-                                         verify_checksums=True)
-            self.assertTrue(all(Path(s["signal"]).is_relative_to(moved.resolve())
-                                for rows in samples.values() for s in rows))
+            samples = read_synthetic_run(
+                moved / "runs" / "plan.json", 2, verify_checksums=True
+            )
+            self.assertTrue(
+                all(
+                    Path(s["signal"]).is_relative_to(moved.resolve())
+                    for rows in samples.values()
+                    for s in rows
+                )
+            )
 
 
 @unittest.skipUnless(HAS_PYHEALTH, "Requires PyHealth/audio in Python 3.12/3.13")

@@ -219,6 +219,8 @@ class TestBatchGeneration(unittest.TestCase):
             self.assertEqual((waveform.shape, sample_rate), ((80000,), 8000))
             self.assertTrue(np.isfinite(waveform).all())
             self.assertEqual(sf.info(path).channels, 1)
+            # A PEAK chunk stores the write time, which breaks reproducible hashes.
+            self.assertNotIn(b"PEAK", path.read_bytes()[:256])
             self.assertEqual(row["label"], str(int(row["class_name"] == "AS")))
             self.assertEqual(
                 hashlib.sha256(path.read_bytes()).hexdigest(), row["sha256"]

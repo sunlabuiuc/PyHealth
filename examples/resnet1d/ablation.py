@@ -1,4 +1,4 @@
-"""ResNet1D ablations using Group 1's patient-separated PyHealth datasets."""
+"""ResNet1D ablations on patient-separated PyHealth datasets."""
 
 import argparse
 import itertools
@@ -74,7 +74,7 @@ def run_ablation(
 ):
     """Train fresh models and save validation results on fixed patient splits.
 
-    Arguments are processed PyHealth datasets, e.g. supplied by Group 1.
+    Arguments are processed PyHealth datasets, e.g. from BMDHSBinaryClassification.
     Validation and test must reuse the training-fitted processors. The test
     split is inspected only for patient separation. F1 uses threshold 0.5.
     """

@@ -11,7 +11,6 @@ import os
 from pathlib import Path
 
 import numpy as np
-
 from synthetic_manifest import read_synthetic_manifest
 
 
@@ -73,8 +72,12 @@ def create_split_plan(
     partitions = read_synthetic_manifest(manifest_path)
     by_label = {
         label: sorted(
-            [s["record_id"] for samples in partitions.values() for s in samples
-             if s["label"] == label]
+            [
+                s["record_id"]
+                for samples in partitions.values()
+                for s in samples
+                if s["label"] == label
+            ]
         )
         for label in (0, 1)
     }
@@ -108,8 +111,10 @@ def create_split_plan(
         preserved = preserve_first and index == 0
         seed = None if preserved else split_seeds[index - int(preserve_first)]
         if preserved:
-            ids = {split: sorted(s["record_id"] for s in samples)
-                   for split, samples in partitions.items()}
+            ids = {
+                split: sorted(s["record_id"] for s in samples)
+                for split, samples in partitions.items()
+            }
         else:
             rng = np.random.default_rng(seed)
             ids = {"train": [], "validation": []}
@@ -118,14 +123,16 @@ def create_split_plan(
                 ids["train"].extend(shuffled[:train_per_class])
                 ids["validation"].extend(shuffled[train_per_class:])
             ids = {split: sorted(values) for split, values in ids.items()}
-        runs.append({
-            "run_index": index,
-            "run_name": f"run_{index + 1:02d}",
-            "split_seed": seed,
-            "training_seed": training_seeds[index],
-            "preserves_original": preserved,
-            **ids,
-        })
+        runs.append(
+            {
+                "run_index": index,
+                "run_name": f"run_{index + 1:02d}",
+                "split_seed": seed,
+                "training_seed": training_seeds[index],
+                "preserves_original": preserved,
+                **ids,
+            }
+        )
     if hashlib.sha256(manifest_path.read_bytes()).hexdigest() != source_hash:
         raise ValueError("Source manifest changed while building the split plan.")
     plan = {
@@ -133,8 +140,10 @@ def create_split_plan(
         "policy": "fixed_pool_stratified_resplits",
         "source_manifest": os.path.relpath(manifest_path, output_path.parent),
         "source_manifest_sha256": source_hash,
-        "counts_per_class": {"train": train_per_class,
-                             "validation": validation_per_class},
+        "counts_per_class": {
+            "train": train_per_class,
+            "validation": validation_per_class,
+        },
         "pool_per_class": size,
         "numpy_version": np.__version__,
         "runs": runs,
@@ -146,8 +155,9 @@ def create_split_plan(
     return output_path
 
 
-def read_synthetic_run(plan_path, run_index=0, limit_per_class=None,
-                       verify_checksums=False):
+def read_synthetic_run(
+    plan_path, run_index=0, limit_per_class=None, verify_checksums=False
+):
     """Validate all run assignments, then return one run's sample partitions.
 
     The plan's source manifest path is relative to the JSON. Preserve their
@@ -160,10 +170,16 @@ def read_synthetic_run(plan_path, run_index=0, limit_per_class=None,
         _positive_int(limit_per_class, "limit_per_class")
     plan_path = Path(plan_path).resolve()
     plan = json.loads(plan_path.read_text())
-    if plan.get("version") != 1 or plan.get("policy") != "fixed_pool_stratified_resplits":
+    if (
+        plan.get("version") != 1
+        or plan.get("policy") != "fixed_pool_stratified_resplits"
+    ):
         raise ValueError("Unsupported synthetic split plan.")
     source = (plan_path.parent / plan["source_manifest"]).resolve()
-    if hashlib.sha256(source.read_bytes()).hexdigest() != plan["source_manifest_sha256"]:
+    if (
+        hashlib.sha256(source.read_bytes()).hexdigest()
+        != plan["source_manifest_sha256"]
+    ):
         raise ValueError("Source manifest checksum differs from the split plan.")
     original = read_synthetic_manifest(source, verify_checksums=verify_checksums)
     pool = {s["record_id"]: s for samples in original.values() for s in samples}
@@ -179,8 +195,12 @@ def read_synthetic_run(plan_path, run_index=0, limit_per_class=None,
         if run["split_seed"] is not None:
             _positive_int(run["split_seed"], "split_seed", minimum=0)
         train, val = run["train"], run["validation"]
-        if (len(train) != len(set(train)) or len(val) != len(set(val))
-                or set(train) & set(val) or set(train) | set(val) != set(pool)):
+        if (
+            len(train) != len(set(train))
+            or len(val) != len(set(val))
+            or set(train) & set(val)
+            or set(train) | set(val) != set(pool)
+        ):
             raise ValueError("Run IDs must cover the pool exactly without overlap.")
         for split, ids in (("train", train), ("validation", val)):
             for label in (0, 1):
@@ -188,8 +208,10 @@ def read_synthetic_run(plan_path, run_index=0, limit_per_class=None,
                 if count != plan["counts_per_class"][split]:
                     raise ValueError("Run class counts differ from the split plan.")
         if run.get("preserves_original"):
-            if any(set(run[split]) != {s["record_id"] for s in original[split]}
-                   for split in ("train", "validation")):
+            if any(
+                set(run[split]) != {s["record_id"] for s in original[split]}
+                for split in ("train", "validation")
+            ):
                 raise ValueError("Preserved run differs from the original partition.")
     selected = runs[run_index]
     result = {}
@@ -205,8 +227,13 @@ def read_synthetic_run(plan_path, run_index=0, limit_per_class=None,
     return result
 
 
-def load_synthetic_run(plan_path, run_index=0, limit_per_class=None,
-                       in_memory=False, verify_checksums=False):
+def load_synthetic_run(
+    plan_path,
+    run_index=0,
+    limit_per_class=None,
+    in_memory=False,
+    verify_checksums=False,
+):
     """Create PyHealth datasets for a run; fit processors on its training only.
 
     The caller must separately apply the recorded training_seed to its training
@@ -214,8 +241,9 @@ def load_synthetic_run(plan_path, run_index=0, limit_per_class=None,
     """
     from synthetic_manifest import _create_synthetic_datasets
 
-    samples = read_synthetic_run(plan_path, run_index, limit_per_class,
-                                 verify_checksums)
+    samples = read_synthetic_run(
+        plan_path, run_index, limit_per_class, verify_checksums
+    )
     return _create_synthetic_datasets(samples, in_memory)
 
 
@@ -232,8 +260,12 @@ def main():
     parser.add_argument("--validation-per-class", type=int)
     args = parser.parse_args()
     path = create_split_plan(
-        args.manifest, args.output, n_runs=args.runs, split_seed=args.split_seed,
-        split_seeds=args.split_seeds, training_seeds=args.training_seeds,
+        args.manifest,
+        args.output,
+        n_runs=args.runs,
+        split_seed=args.split_seed,
+        split_seeds=args.split_seeds,
+        training_seeds=args.training_seeds,
         preserve_first=not args.reshuffle_first,
         train_per_class=args.train_per_class,
         validation_per_class=args.validation_per_class,

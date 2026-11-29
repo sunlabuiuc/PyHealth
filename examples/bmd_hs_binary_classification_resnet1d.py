@@ -63,11 +63,13 @@ def smoke_datasets():
             label = index % 2
             signal = torch.randn(1, 128, generator=generator)
 
-            samples.append({
-                "patient_id": f"{partition}_{index}",
-                "signal": signal.tolist(),
-                "label": label,
-            })
+            samples.append(
+                {
+                    "patient_id": f"{partition}_{index}",
+                    "signal": signal.tolist(),
+                    "label": label,
+                }
+            )
 
         processors = {}
 
@@ -96,17 +98,11 @@ def real_datasets(root, split_plan, seed, cache_dir=None):
 
     run = plan["runs"][seed]
 
-    subjects = tuple(
-        run[name] for name in ("train", "validation", "test")
-    )
+    subjects = tuple(run[name] for name in ("train", "validation", "test"))
 
     groups = [set(map(str, group)) for group in subjects]
 
-    if any(
-        groups[i] & groups[j]
-        for i in range(3)
-        for j in range(i + 1, 3)
-    ):
+    if any(groups[i] & groups[j] for i in range(3) for j in range(i + 1, 3)):
         raise ValueError("Patient overlap in supplied split plan")
 
     dataset = BMDHSDataset(
@@ -122,9 +118,7 @@ def real_datasets(root, split_plan, seed, cache_dir=None):
         split=SubjectSplit(subjects=subjects),
     )
 
-    for partition, expected in zip(
-        (train, validation, test), groups
-    ):
+    for partition, expected in zip((train, validation, test), groups):
         actual = set(map(str, partition.patient_to_index))
 
         if actual != expected:

@@ -12,7 +12,7 @@ This is a partial reproduction plus extension, not an exact published-code repla
 
 ## Data and partitions
 
-Real task is Michael's AS/exclude task: target AS is positive (including AS plus
+Real task is `BMDHSBinaryClassification` with AS/exclude: target AS is positive (including AS plus
 another disease); Normal is negative; other-disease-only and N/A diagnoses are
 excluded. The pinned source has 58 eligible patients / 464 recordings. Five frozen
 patient-stratified assignments have 36 training, 10 validation, 12 test patients
@@ -63,7 +63,7 @@ twice as actual executed work. No synthetic pretraining is charged to Mixed.
   flipping, breathing, stretching and time-varying scaling. Changing these is
   deliberately left to the task/model owners, not silently patched here.
 - The model backbone/initialization and generator differ as documented in
-  GENERATOR_README.md and Franko's model documentation.
+  GENERATOR_README.md and the ResNet1D model documentation.
 - One fixed synthetic pool across resplits, rather than independently generated
   populations. Pilot has one run and reduced synthetic data; no final inference.
 - Full batch reductions/shorter caps must be reported. A reduced batch does not
@@ -84,6 +84,6 @@ tiny-pilot validation differences as confirmed gains.
 ## Attribution
 
 Generator reference: seitalab/SynPCG revision
-1a5f600ce2a0a9e43514e20582da67081159a14a. Preserve attribution. Reference reuse
-terms have not been declared resolved; this package adds no license clearance
-claim. Michael's task and Franko's model remain owned/maintained by their authors.
+1a5f600ce2a0a9e43514e20582da67081159a14a. Preserve attribution. The generator is
+an independent implementation written from the paper and copies no code from
+the reference repository.

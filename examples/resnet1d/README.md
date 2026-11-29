@@ -17,14 +17,14 @@ software integration, not PCG classification performance.
 
 ## Run ablations
 
-Group 1 supplies processed `train`, `validation`, and `test` datasets using
+Build processed `train`, `validation`, and `test` datasets with
 `BMDHSDataset` and `BMDHSBinaryClassification`. Fit processors only on training
 patients, then reuse them for held-out data. The runner does not create splits.
 
 ```python
 from examples.resnet1d.ablation import run_ablation
 
-run_ablation(train, validation, test, '/local/runs/group2',
+run_ablation(train, validation, test, '/local/runs/resnet1d',
              seeds=(0, 1, 2), epochs=20, batch_size=8, device='cuda:0')
 ```
 
@@ -38,10 +38,10 @@ and F1 at threshold 0.5. Validation must contain both classes.
 
 The runner rejects patient overlap and mismatched validation schemas or fitted
 processor states. Equivalent loaded copies are allowed. These checks cannot
-prove fitting provenance: Group 1 must ensure preprocessing saw only training
+prove fitting provenance: make sure preprocessing saw only training
 patients. Patient metadata is used where available to avoid decoding test
 waveforms. Test scores never enter selection. Select by mean validation AUROC
-across seeds, then freeze the configuration before Group 3's final test run.
+across seeds, then freeze the configuration before the final test run.
 
 Keep the split manifest, disease, processor settings, dataset revision, and
 environment with the output. Use a new directory for each invocation.
@@ -49,10 +49,10 @@ Deterministic Torch algorithms are enabled, but results may differ across
 hardware or library versions. CUDA may require setting
 `CUBLAS_WORKSPACE_CONFIG=:4096:8` before starting Python.
 
-## Compute and handoff
+## Compute
 
 For Colab, select a GPU runtime, install this checkout and matching audio
-packages, mount BMD-HS and Group 1's split manifest, and call `run_ablation` as
+packages, mount BMD-HS and your split manifest, and call `run_ablation` as
 above. No data is downloaded by this example. Use `device='cpu'` without CUDA;
 full-recording training is not launched by the smoke command.
 
@@ -64,9 +64,10 @@ validation. Benchmark a real-data epoch before estimating wall-clock time.
 ResNet-34 costs more; reduce the grid if needed.
 
 Architecture, reference differences, and synthetic-to-real checkpoint examples
-are in `docs/api/models/pyhealth.models.ResNet1D.rst`. Group 3 owns synthetic
-generation and final protocols. Generator arrays must match the channels-first
+are in `docs/api/models/pyhealth.models.ResNet1D.rst`. Synthetic generation
+and the final protocols are in `examples/synpcg`. Generator arrays must match the channels-first
 float tensor contract, or be exported as WAV files for the audio processor.
+
 ## Completed research experiments
 
 The integrated team workflow completed all five runs of

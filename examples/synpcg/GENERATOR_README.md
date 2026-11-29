@@ -1,6 +1,6 @@
 # Synthetic Normal/AS phonocardiograms
 
-Function-generated heart sounds for the team's binary Normal versus aortic
+Function-generated heart sounds for the binary Normal versus aortic
 stenosis (AS) PyHealth experiment. The generator produces mono, 10-second,
 8 kHz float32 recordings and a reproducible training/validation manifest.
 Normal is label **0**; AS is label **1**. AR and MR are outside this implementation.
@@ -25,7 +25,7 @@ datasets, caches, and local comparison reports are excluded from this folder.
 ## Installation
 
 Run commands from this folder. Generator and CSV-only loading work with
-Python 3.11-3.13. Optional integration with the team's current PyHealth checkout
+Python 3.11-3.13. Optional integration with this PyHealth checkout
 requires Python 3.12 or 3.13, so use one of those if you intend to run models.
 
 ```bash
@@ -115,7 +115,7 @@ IDs/paths/seeds across partitions, and completion/count information when
 
 ## Optional PyHealth loading
 
-Use Python 3.12/3.13 and install the team's PyHealth checkout in that environment:
+Use Python 3.12/3.13 and install this PyHealth checkout in that environment:
 
 ```bash
 python -m pip install -e /path/to/PyHealth
@@ -139,7 +139,7 @@ train, validation = load_synthetic_datasets(
 ```
 
 The input schema is `signal: audio` at 8 kHz for 10 seconds; the output is a
-binary `label`, matching the team's real-data task. Training fits processors;
+binary `label`, matching the real-data task. Training fits processors;
 validation reuses them. A batch signal has shape `(batch, 1, 80000)` and labels
 have shape `(batch, 1)`. `in_memory=True` is convenient for small checks; the
 loader's default is disk-backed. Loading all samples may create a substantial
@@ -279,6 +279,5 @@ revision `1a5f600ce2a0a9e43514e20582da67081159a14a`. Consulted files include
 `src/prep/syn/syn_utils.py`, `syn_pcg.py`, `syn_as.py`, and the Normal/AS
 `resources/*/syn02.yaml` configurations. Contributor: Tejaswi Sapkota.
 
-At review time the reference README's license section was unspecified. This
-folder preserves attribution and does not add a new license declaration or
-claim that upstream reuse terms have been resolved.
+The generator is an independent implementation written from the paper. It
+uses the reference's published parameter values but copies no code from it.

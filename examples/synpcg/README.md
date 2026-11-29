@@ -1,12 +1,12 @@
 # Synthetic PCG experiments
 
-Tejaswi Sapkota's Group 3 contribution: generate Normal/AS heart sounds and run
-Real, Syn, Syn-to-Real and Mixed using the team's existing PyHealth interfaces.
+Generate Normal/AS heart sounds and run the Real, Syn, Syn-to-Real and Mixed
+protocols with PyHealth's BMD-HS task and ResNet1D model.
 One implementation has three configuration presets. No training or downloads
 run automatically on import. No generated data or checkpoints belong in Git.
 
-This folder does not replace Michael's BMDHSBinaryClassification or Franko's
-ResNet1D. It requires the integrated team PyHealth checkout containing both.
+This folder builds on `BMDHSBinaryClassification` and `ResNet1D` and needs a
+PyHealth install that includes both.
 Full mode enables a descriptive comparison with the paper; it is NOT an exact
 reproduction. See EXPERIMENT_POLICY.md for consequential differences.
 
@@ -28,10 +28,10 @@ reproduction. See EXPERIMENT_POLICY.md for consequential differences.
 
 The tests live in `tests/core/test_synpcg_*.py` and run from the repository root.
 
-## Teammate CUDA quick-start
+## CUDA quick-start
 
-**Prerequisites:** Git/Conda are installed, NVIDIA drivers work, and the checked-out
-team branch already contains Michael's task, Franko's model and this folder.
+**Prerequisites:** Git/Conda are installed, NVIDIA drivers work, and and the checked-out
+PyHealth includes `BMDHSBinaryClassification`, `ResNet1D` and this folder.
 
 First install a compatible CUDA-enabled PyTorch/torchvision/torchaudio set using
 the [official selector](https://pytorch.org/get-started/locally/) and match
@@ -95,7 +95,7 @@ Python source files, mode, dataset plans, batch size or epoch caps mid-run.
 After all five full runs are complete and settings are frozen, use Section 8's
 explicit held-out evaluation commands. Smoke and pilot never evaluate that set.
 
-## 1. Install and verify the team checkout
+## 1. Install and verify the checkout
 
 Use Python 3.12 or 3.13 in a separate environment. Install your integrated
 PyHealth checkout, NOT an unrelated PyPI release. From that repository root:
@@ -120,9 +120,8 @@ python -c "from pyhealth.models import ResNet1D; from pyhealth.tasks import BMDH
 python -c "import torch; print(torch.__version__); print('CUDA:', torch.cuda.is_available())"
 ```
 
-If ResNet1D cannot be imported, the team checkout does not include Franko's
-model branch. Arrange its integration with the team before proceeding. This
-package never merges branches or modifies those files.
+If ResNet1D cannot be imported, the installed PyHealth is too old; install
+this checkout with `pip install -e .`.
 
 ## 2. Run isolated tests first
 
@@ -137,7 +136,7 @@ need PyHealth/audio integration. New workflow tests do not train a model,
 download real data, or read real patient recordings. They check mode settings,
 cohort leakage guards, Mixed sampling/remainders, checkpoint corruption guards,
 and metrics. Training and CUDA runtime are verified by smoke mode, not these
-unit tests. Also run the team's task/model tests:
+unit tests. Also run the task/model tests:
 
 ```bash
 python -m pytest tests/core/test_bmd_hs_binary_classification.py tests/core/test_resnet1d.py
@@ -322,7 +321,7 @@ of a hard one-hour limit. MPS/CUDA synchronization is used around timed epochs.
 
 ## Verification status
 
-Verified manually on Tejaswi's Mac using the `pyhealth-project` Python 3.12
+Verified manually on an Apple Silicon Mac using the `pyhealth-project` Python 3.12
 environment and MPS:
 
 - All **50 package tests passed with no skips**, including the three original

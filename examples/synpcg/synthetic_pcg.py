@@ -9,7 +9,7 @@ Contributor:
     Tejaswi Sapkota (sapkota3@illinois.edu)
 
 Description:
-    Generates mono 10-second recordings at 8 kHz for the team's binary
+    Generates mono 10-second recordings at 8 kHz for the binary
     Normal-vs-AS task. Returns float32 waveforms and generation metadata.
     Exported WAVs can be read by PyHealth's AudioProcessor; creating the
     SampleDataset is a separate integration step.
@@ -33,6 +33,7 @@ from pathlib import Path
 
 import numpy as np
 import soundfile as sf
+from scipy.io import wavfile
 
 
 def _get_rng(
@@ -41,6 +42,15 @@ def _get_rng(
     if rng is not None and seed is not None:
         raise ValueError("Pass rng or seed, not both.")
     return np.random.default_rng(seed) if rng is None else rng
+
+
+def _write_wav(path: Path, waveform: np.ndarray, sample_rate: int) -> None:
+    """Writes a mono float32 WAV whose bytes depend only on the audio.
+
+    soundfile adds a PEAK chunk with the write time to float WAVs, so the same
+    recording written in a different second would get a different SHA-256.
+    """
+    wavfile.write(path, sample_rate, np.asarray(waveform, dtype=np.float32))
 
 
 def _sample_count(duration: float, sample_rate: int) -> int:
@@ -605,7 +615,7 @@ def save_examples(
         raise FileExistsError("Different manifest exists; use a new output directory.")
     for path, waveform, sr in pending:
         if not path.exists():
-            sf.write(path, waveform, sr, subtype=SYNTHESIS_PROFILE["wav_subtype"])
+            _write_wav(path, waveform, sr)
     manifest_path.write_text(json.dumps(manifest, indent=2))
     return manifest_path
 
@@ -782,12 +792,7 @@ def generate_dataset(
                         ):
                             raise ValueError(f"Invalid waveform: {recording_id}")
                         path = folder / f"{recording_id}.wav"
-                        sf.write(
-                            path,
-                            waveform,
-                            sample_rate,
-                            subtype=SYNTHESIS_PROFILE["wav_subtype"],
-                        )
+                        _write_wav(path, waveform, sample_rate)
                         info = sf.info(path)
                         if (
                             info.frames != samples
@@ -810,7 +815,8 @@ def generate_dataset(
                                 "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
                             }
                         )
-                        # Shared config is in dataset.json; keep per-file metadata small.
+                        # Shared config is in dataset.json; keep per-file
+                        # metadata small.
                         metadata.pop("synthesis_profile")
                         metadata.pop("configuration")
                         metadata_file.write(

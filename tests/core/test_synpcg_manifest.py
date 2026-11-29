@@ -13,10 +13,10 @@ import csv
 import hashlib
 import importlib.util
 import json
-from pathlib import Path
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 import numpy as np
 import soundfile as sf
@@ -25,7 +25,7 @@ import soundfile as sf
 # on the path, as when running them from examples/synpcg.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "examples" / "synpcg"))
 
-from synthetic_manifest import read_synthetic_manifest, load_synthetic_datasets
+from synthetic_manifest import load_synthetic_datasets, read_synthetic_manifest
 
 
 class ManifestFixture(unittest.TestCase):
@@ -117,8 +117,9 @@ class TestManifestReading(ManifestFixture):
         for field in ("recording_id", "patient_id", "signal", "seed"):
             self.rows[-1] = {**original, field: self.rows[0][field]}
             self.write_manifest()
-            with self.subTest(field=field), self.assertRaisesRegex(
-                ValueError, "duplicate"
+            with (
+                self.subTest(field=field),
+                self.assertRaisesRegex(ValueError, "duplicate"),
             ):
                 read_synthetic_manifest(self.manifest)
 
@@ -174,6 +175,7 @@ HAS_PYHEALTH = (
 class TestPyHealthIntegration(ManifestFixture):
     def test_processed_shapes_labels_and_shared_processors(self):
         import torch
+
         from pyhealth.datasets import get_dataloader
 
         train, val = load_synthetic_datasets(

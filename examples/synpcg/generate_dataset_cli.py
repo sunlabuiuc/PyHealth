@@ -8,13 +8,15 @@ from synthetic_pcg import generate_dataset
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, required=True,
-                        help="New or empty dataset directory.")
+    parser.add_argument(
+        "--output", type=Path, required=True, help="New or empty dataset directory."
+    )
     parser.add_argument("--train-per-class", type=int, default=5000)
     parser.add_argument("--validation-per-class", type=int, default=1000)
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--timing", choices=("reference", "positioned_s1"),
-                        default="reference")
+    parser.add_argument(
+        "--timing", choices=("reference", "positioned_s1"), default="reference"
+    )
     args = parser.parse_args()
     manifest = generate_dataset(
         args.output,
