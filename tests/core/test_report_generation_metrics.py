@@ -20,7 +20,10 @@ COL = CHEXPERT_LABELS.index
 class TestBleu(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        import nltk.translate.bleu_score  # noqa: F401  (slow first import)
+        try:
+            import nltk.translate.bleu_score  # noqa: F401  (slow first import)
+        except ImportError:
+            raise unittest.SkipTest("nltk is not installed (pip install pyhealth[nlp])")
 
     def test_identical_reports_score_one(self):
         scores = bleu_scores(["the heart is normal ."], ["the heart is normal ."])

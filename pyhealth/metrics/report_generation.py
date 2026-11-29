@@ -78,13 +78,19 @@ def bleu_scores(
 
     Raises:
         ValueError: If the inputs differ in length or are empty.
+        ImportError: If ``nltk`` is not installed.
 
     Examples:
         >>> scores = bleu_scores(["no acute process ."], ["no acute process ."])
         >>> round(scores["bleu_1"], 3), round(scores["bleu_4"], 3)
         (1.0, 1.0)
     """
-    from nltk.translate.bleu_score import corpus_bleu
+    try:
+        from nltk.translate.bleu_score import corpus_bleu
+    except ImportError as err:
+        raise ImportError(
+            "bleu_scores needs nltk; install it with `pip install pyhealth[nlp]`."
+        ) from err
 
     if len(references) != len(hypotheses) or not references:
         raise ValueError("need the same, non-zero number of references and hypotheses")
