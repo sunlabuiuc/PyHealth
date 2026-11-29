@@ -171,6 +171,7 @@ class _HeterogeneousSurvivalMDNNetwork(_SurvivalMDNNetwork):
             num_hidden_layers=num_hidden_layers,
             min_scale=min_scale,
             time_transform=time_transform,
+            weight_mode="patient",
         )
         self.component_families = families
         self.min_shape = float(min_shape)
