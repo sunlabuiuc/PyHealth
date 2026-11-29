@@ -94,6 +94,11 @@ from .physionet2012_inhospital_mortality import (
     build_mortality_sample as build_mortality_sample,
     physionet2012_normalization as physionet2012_normalization,
 )
+from .physionet2012_stepwise_mortality import (
+    ORGAN_GROUPS as ORGAN_GROUPS,
+    StepWiseMortality as StepWiseMortality,
+    group_indices as group_indices,
+)
 from .deid_ner import DeIDNERTask
 from .dka import DKAPredictionMIMIC4, T1DDKAPredictionMIMIC4
 # New exports must use the redundant `X as X` form: this module has no
