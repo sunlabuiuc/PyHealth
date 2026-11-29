@@ -1,12 +1,13 @@
 """LabTOP causal language model for numeric laboratory test prediction."""
 
 import torch
-from torch import nn
 from torch.nn import functional as F
 from transformers import GPT2Config, GPT2LMHeadModel
 
+from .base_model import BaseModel
 
-class LabTOP(nn.Module):
+
+class LabTOP(BaseModel):
     """GPT-2 decoder with LabTOP's shifted next-token objective.
 
     Instantiate after extending the tokenizer with LabTOPHiRIDProcessor. Forward
@@ -15,7 +16,10 @@ class LabTOP(nn.Module):
 
     def __init__(self, tokenizer, max_seq_len=4096, hidden_dim=512,
                  n_layers=12, n_heads=8, dropout=0.1, lab_only=False):
-        super().__init__()
+        super().__init__(dataset=None)
+        # Track BaseModel.device without adding a weight to LabTOP checkpoints.
+        del self._dummy_param
+        self.register_buffer("_dummy_param", torch.empty(0), persistent=False)
         self.lab_only = lab_only
         self.model = GPT2LMHeadModel(GPT2Config(
             vocab_size=len(tokenizer), n_positions=max_seq_len, n_embd=hidden_dim,
