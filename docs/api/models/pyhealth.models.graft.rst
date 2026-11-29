@@ -36,6 +36,12 @@ Harrell C-index and IPCW IBS on a supplied training-supported time grid.
 IBS measures prediction error, not calibration alone. The censoring convention
 is scikit-survival's reverse KM, evaluated right-continuously at ties.
 
+The C-index intentionally uses lifelines' tied-time convention. PyHealth's
+existing survival C-index excludes equal-time event/censor pairs; lifelines
+can include them. Reversing score direction alone does not make the two
+definitions equivalent. Retaining lifelines preserves validation checkpoint
+selection and the recorded experiment's metric convention.
+
 ``save``/``load`` and ordinary ``state_dict`` preserve preprocessing,
 calibration and censor-survival state. Reload requires no training dataset,
 outcome labels, torchsort, lifelines or local-KM caches for prediction. CPU
@@ -55,9 +61,17 @@ not benchmark reproduction results.
 Usage and verification
 ----------------------
 
-The optional package extra is ``pyhealth[graft]``. Torchsort must be compatible
-with the installed PyTorch build; a matching wheel or a source build may be
-needed. CPU fitting was verified with PyTorch 2.10 and torchsort 0.1.10.
+Install ``torchsort``, ``lifelines`` and ``scikit-survival`` separately for
+fitting. They are not declared as PyHealth dependencies or a package extra.
+Torchsort must match the installed PyTorch build; a matching wheel or a source
+build may be needed. CPU fitting was verified with PyTorch 2.10 and torchsort
+0.1.10. The installation commands and version constraints are in the
+`experiment notes <https://github.com/sunlabuiuc/PyHealth/blob/master/examples/support2_survival_graft_results.md>`_.
+
+Ordinary unit tests exercise GRAFT's own fitting, calibration-state and metric
+logic using small stubs at optional-package boundaries. Integration tests with
+the real packages run when those packages are installed. A stubbed test does
+not verify the external soft-rank or Cox implementations.
 
 Run the complete example from the repository root:
 
@@ -71,27 +85,6 @@ nothing. Its result JSON, checkpoint and reload inputs go in the explicit
 output directory. ``--encoding benchmark14`` selects the separate 14-column
 numeric-coded route; ``onehot22`` is default. ``--root`` explicitly selects
 existing local data. Neither example split is the paper's evaluation protocol.
-
-Study configurations and results
---------------------------------
-
-The example accepts ``--variant full``, ``no_stg`` or ``linear`` and
-``--noise-multiplier 3 --rho 0``, ``0.5`` or ``0.9``. Nuisance arrays share
-seeded Gaussian base draws across correlation levels. All learned transforms
-and local neighborhoods remain confined to training subjects.
-
-``--benchmark-file /path/to/support.feather --fold 0 --seed 42`` explicitly
-selects the verified processed SUPPORT cohort and one fixed CV study cell.
-It checks the cohort/order checksum and uses the study's inner split, batch
-size and stopping rule. This mode defaults to a 1,000-epoch cap and never
-launches the full matrix. The synthetic/raw route defaults to eight epochs.
-
-Installation, study commands, scalar results and limitations are included in
-``examples/support2_survival_graft_results.md`` and its CSV. The study completed
-102 physical fits. Clean full GRAFT had mean C-index 0.5895 versus DeepSurv
-0.6097. Positive mean full/no-STG contrasts under correlated nuisance were
-strongly seed dependent. Splitting, stopping and IBS intervals differ from
-the author executable, so these are controlled partial-reproduction results.
 
 Typical fitting order, after creating disjoint task sample subsets:
 

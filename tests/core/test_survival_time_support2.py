@@ -5,8 +5,8 @@ Paper: GRAFT: Decoupling Ranking and Calibration for Survival Analysis.
 Paper link: https://arxiv.org/abs/2602.07884v2.
 """
 
-from types import SimpleNamespace
 import unittest
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import numpy as np
@@ -15,6 +15,7 @@ import torch
 from pyhealth.data import Event
 from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.tasks import BaseTask, SurvivalTimeSupport2
+from pyhealth.tasks.survival_time_to_event import SurvivalTimeToEventSupport2
 
 
 def _patient(**changes):
@@ -44,6 +45,21 @@ def _patient(**changes):
 
 
 class TestSurvivalTimeSupport2(unittest.TestCase):
+    def test_existing_task_keeps_its_distinct_27_feature_encoding(self):
+        patient = _patient()
+        existing = SurvivalTimeToEventSupport2()(patient)[0]
+        onehot = SurvivalTimeSupport2("onehot22")(patient)[0]
+        benchmark = SurvivalTimeSupport2("benchmark14")(patient)[0]
+        self.assertEqual(len(existing["features"]), 27)
+        self.assertEqual(len(onehot["features"]), 22)
+        self.assertEqual(len(benchmark["features"]), 14)
+        for sample in (onehot, benchmark):
+            for label in ("duration", "event"):
+                np.testing.assert_array_equal(
+                    np.asarray(sample[label]).reshape(-1),
+                    np.asarray(existing[label]).reshape(-1),
+                )
+
     def test_schema_and_distinct_encoding_cache_names(self):
         onehot, benchmark = SurvivalTimeSupport2(), SurvivalTimeSupport2("benchmark14")
         self.assertIsInstance(onehot, BaseTask)

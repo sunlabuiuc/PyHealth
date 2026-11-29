@@ -22,6 +22,11 @@ class SurvivalTimeSupport2(BaseTask):
     uniformly admission-time predictors. No supplied prognosis, outcome-derived
     field, post-event field or patient identifier is used as a predictor.
 
+    The existing SurvivalTimeToEventSupport2 task has a fixed 27-feature
+    drop-first encoding. This task provides the distinct 14-feature benchmark
+    and 22-feature example layouts, without changing that existing task.
+    Both tasks retain censoring and separate duration/event labels.
+
     Args:
         encoding: ``"onehot22"`` (default) or ``"benchmark14"``. The latter
             uses the verified DeepSurv/pycox ordering and numeric category codes.

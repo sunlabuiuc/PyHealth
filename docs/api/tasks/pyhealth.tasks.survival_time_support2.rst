@@ -16,6 +16,13 @@ or use supplied prognostic survival probabilities as targets. The benchmark
 14-column order and category codes match the verified pycox SUPPORT route;
 the default 22-column one-hot example is a different encoding.
 
+The existing :class:`~pyhealth.tasks.SurvivalTimeToEventSupport2` uses a
+fixed 27-feature drop-first encoding and optionally applies supplied training
+scales or a time transform. It cannot directly produce these 14- and
+22-feature layouts. This separate task preserves its API and defaults while
+matching the GRAFT experiment's predictor order. Both tasks already retain
+censored subjects and use the same duration/event output schema.
+
 Feature encodings
 -----------------
 

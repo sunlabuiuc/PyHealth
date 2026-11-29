@@ -4,7 +4,7 @@ Method: Ashhad, Hoehndorf and Henao, arXiv:2602.07884v2 (2026).
 This implementation uses training-only preprocessing, average target ranks,
 explicit L2, step-KM finite-tail sampling and validation checkpoint selection.
 These choices differ from the supplied author's executable experiment.
-Optional torchsort, lifelines and scikit-survival imports occur at fitting time.
+Optional fitting/evaluation packages are imported only by methods needing them.
 
 Architecture adapted from https://github.com/anonymous-785-u/GRAFT,
 revision 49d9d747869fd9410bf329baa57289a6497f9d60. Original notice:
@@ -484,7 +484,10 @@ class GRAFT(BaseModel):
         try:
             import torchsort
         except ImportError as exc:
-            raise ImportError("GRAFT fitting requires optional torchsort.") from exc
+            raise ImportError(
+                "GRAFT ranking loss requires optional torchsort. "
+                "Install a torchsort build compatible with your PyTorch version."
+            ) from exc
         targets = torch.as_tensor(targets, device=self.device, dtype=scores.dtype)
         if targets.ndim == 1:
             targets = targets[:, None]
@@ -639,7 +642,13 @@ class GRAFT(BaseModel):
                 or insufficient local observed events.
             FloatingPointError: If loss, gradients or predictions are nonfinite.
         """
-        from lifelines.utils import concordance_index
+        try:
+            from lifelines.utils import concordance_index
+        except ImportError as exc:
+            raise ImportError(
+                "GRAFT fitting requires optional lifelines. "
+                "Install it with `python -m pip install lifelines`."
+            ) from exc
 
         if self.device.type != "cpu":
             raise ValueError("This GRAFT fitting route is validated for CPU only.")
@@ -829,9 +838,16 @@ class GRAFT(BaseModel):
             ValueError: If the supplied cohort differs from the training data.
         """
         import pandas as pd
-        from lifelines import CoxPHFitter
-        from sksurv.nonparametric import CensoringDistributionEstimator
-        from sksurv.util import Surv
+
+        try:
+            from lifelines import CoxPHFitter
+            from sksurv.nonparametric import CensoringDistributionEstimator
+            from sksurv.util import Surv
+        except ImportError as exc:
+            raise ImportError(
+                "GRAFT calibration requires optional lifelines and scikit-survival. "
+                "Install them with `python -m pip install lifelines scikit-survival`."
+            ) from exc
 
         self.calibration_ = None
         if not self.ranking_fitted_:
@@ -962,7 +978,13 @@ class GRAFT(BaseModel):
                 IBS fails, callers can retain C-index by separately evaluating
                 predict_score against the original outcomes.
         """
-        from lifelines.utils import concordance_index
+        try:
+            from lifelines.utils import concordance_index
+        except ImportError as exc:
+            raise ImportError(
+                "GRAFT evaluation requires optional lifelines. "
+                "Install it with `python -m pip install lifelines`."
+            ) from exc
 
         x, t, e, _ = self._cohort(data)
         c_index = float(concordance_index(t, self.predict_score(x), e))

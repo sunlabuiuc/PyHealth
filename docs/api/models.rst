@@ -1,11 +1,6 @@
 Models
 ===============
 
-.. toctree::
-   :maxdepth: 1
-
-   models/pyhealth.models.graft
-
 PyHealth models sit between the :doc:`processors` (which turn raw patient data
 into tensors) and the :doc:`trainer` (which runs the training loop). Each
 dataset-based prediction model takes a ``SampleDataset`` — the result of ``dataset.set_task()`` — as
@@ -388,6 +383,7 @@ API Reference
     models/pyhealth.models.califorest
     models/pyhealth.models.XGBoostModel
     models/pyhealth.models.survival_mdn
+    models/pyhealth.models.graft
     models/pyhealth.models.personalized_survival_moe
     models/pyhealth.models.MENSA
     models/pyhealth.models.cet

@@ -1,31 +1,21 @@
-"""GRAFT loading, fitting, configuration comparisons and survival evaluation.
+"""Run GRAFT on fabricated SUPPORT2 rows or explicit local data.
 
-The default creates 96 fabricated SUPPORT2 rows and uses the existing dataset
-loader and event/time task. It downloads nothing and runs at most eight epochs.
-Use --variant full/no_stg/linear and --noise-multiplier 3 --rho 0/0.5/0.9 to
-exercise study configurations. Demo metrics do not estimate benchmark accuracy.
+The default uses 96 fabricated rows and at most eight epochs, with no download.
+Its metrics demonstrate execution rather than benchmark accuracy.
 
     python examples/support2_survival_graft.py --output /tmp/graft-demo
-    python examples/support2_survival_graft.py --variant no_stg \
-        --noise-multiplier 3 --rho 0.9 --output /tmp/graft-no-stg
-
 --root selects an existing directory containing support2.csv with an ID column
-named sno. Some UCI copies call it id; rename that column before loading.
-The raw-data route uses a fixed 65/15/20 split and onehot22 by default.
---encoding benchmark14 changes its encoding, not its splitting protocol.
+named sno. The synthetic/raw route uses a fixed 65/15/20 split, with onehot22
+by default. --encoding benchmark14 changes features, not that split.
 
 --benchmark-file explicitly selects the verified processed SUPPORT feather
-file (8,873 rows and 14 predictors) and reproduces one GRAFT study cell using
-the fixed three-fold/inner-validation protocol. It defaults to 1,000 maximum
-epochs with validation stopping, never launches a full matrix and downloads
-no data. --fold and --seed select the cell. An existing result is not replaced.
+file and one fixed study cell, selected by --fold and --seed. It defaults to
+1,000 epochs with validation stopping. Existing results are never replaced.
 
-    python examples/support2_survival_graft.py --benchmark-file support.feather \
-        --fold 0 --seed 42 --variant full --output /tmp/graft-cell
-
-See support2_survival_graft_results.md for installation, data provenance,
-complete study commands, measured results and interpretation limits. Fitting
-requires the optional graft dependencies. CPU fitting uses two torch threads.
+See support2_survival_graft_results.md for installation, all configuration and
+study commands, data provenance, measured results and limitations. Fitting
+requires separately installed torchsort, lifelines and scikit-survival.
+CPU fitting uses two torch threads.
 
 Contributor: Taejun Oh (NetID: taejuno2).
 Paper: GRAFT: Decoupling Ranking and Calibration for Survival Analysis.

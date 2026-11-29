@@ -28,7 +28,8 @@ python -m pip install torch==2.10.0+cpu torchvision==0.25.0+cpu \
   --index-url https://download.pytorch.org/whl/cpu
 python -m pip install setuptools wheel ninja numpy==2.2.6
 MAX_JOBS=2 python -m pip install --no-build-isolation torchsort==0.1.10
-python -m pip install -c examples/support2_survival_graft_constraints.txt '.[graft]'
+python -m pip install -c examples/support2_survival_graft_constraints.txt \
+  . lifelines scikit-survival
 python examples/support2_survival_graft.py --output /tmp/graft-demo
 ```
 
@@ -36,6 +37,9 @@ The clean-install check used a new venv without shared site packages, a built
 contribution wheel and the CPU torchsort wheel previously compiled from source.
 That verifies this combination, not every Python, OS or CUDA build. Inference
 from a checkpoint does not import torchsort, lifelines or scikit-survival.
+These fitting packages are installed separately; this contribution adds no
+PyHealth dependency extra. Ordinary CI tests use controlled stubs at those
+package boundaries, while integration tests use the real packages when present.
 
 The default creates 96 fabricated SUPPORT2 rows, uses the existing loader and
 task, splits 62/14/20 and runs at most eight epochs. It demonstrates train-only
