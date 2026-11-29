@@ -21,3 +21,25 @@ of observed truths among numeric pairs. The correlation uses observations
 before percentile trimming and excludes parse failures, exact matches and
 zero-span items. A constant rank variable or fewer than two usable pairs gives
 `nan`. Positive rho indicates that higher uncertainty ranks with larger errors.
+
+### Run on synthetic HiRID files
+
+From the repository root, run the same example on five invented admissions.
+The fixture has the two HiRID reference/admission CSVs and two Parquet parts
+per event table. It includes a two-hour stay, a stay exactly six hours long,
+overnight stays, same-bin observations, medication history, and a rare lactate
+measurement below the training frequency cutoff.
+
+```bash
+MOCK=test-resources/core/hirid-demo
+python -m examples.labtop.train "$MOCK" --cache-dir "$MOCK" --lab-only \
+  --epochs 1 --batch-size 2 --accumulation-steps 1 --hidden-dim 16 \
+  --layers 1 --heads 2 --max-seq-len 192 --max-new-tokens 3 --print-samples
+```
+
+The seeded split produces two eligible training stays, one validation stay and
+six inference prompts. This small model exercises training and reporting.
+Its generated text can yield zero numeric predictions. PyHealth puts generated
+caches in a UUID subdirectory of the mock directory. For a cold run, copy the
+two CSVs and the two event directories to an empty directory and use that
+directory for both arguments.

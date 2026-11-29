@@ -17,7 +17,7 @@ from itertools import batched
 
 import polars as pl
 import torch
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, Subset
 from tqdm import tqdm
 from transformers import AutoTokenizer, get_linear_schedule_with_warmup
 
@@ -27,7 +27,7 @@ from pyhealth.datasets.hirid import REQUIRED_TABLES
 from pyhealth.metrics.labtop import labtop_metrics, labtop_uncertainty, parse_lab_value, mean_value_token_entropy
 from pyhealth.models import LabTOP
 from pyhealth.tasks.labtop import (
-    END, LabTOPHiRIDProcessor, collate_labtop, collate_labtop_prompts,
+    END, LabTOPHiRIDProcessor, LabTOPHiRIDTask, collate_labtop, collate_labtop_prompts,
 )
 
 
@@ -160,14 +160,18 @@ def main():
         raise ValueError("Three distinct patients are required to form disjoint splits")
     random.Random(42).shuffle(ids)
     k = max(1, len(ids) // 10)
-    test_ids, valid_ids = set(ids[:k]), set(ids[k:2 * k])
+    test_ids, valid_ids = set(ids[:k]), ids[k:2 * k]
     print(f"Selected {len(ids)} patients: {len(ids) - 2*k} train, {k} validation, {k} test", flush=True)
     read_size = args.patient_read_batch_size
     processor.fit(iter_patient_batches(dataset, ids[2 * k:], read_size, "Fitting item frequencies"))
-    train_dataset, valid_dataset = [], []
-    for patient in iter_patient_batches(dataset, sorted(ids[k:]), read_size, "Encoding train/valid stays"):
-        destination = valid_dataset if patient.patient_id in valid_ids else train_dataset
-        destination.extend(processor.preprocess(patient, args.lab_only))
+    samples = dataset.set_task(LabTOPHiRIDTask(processor, ids[k:], args.lab_only))
+
+    def stays_for(patient_ids):
+        indices = [i for pid in patient_ids for i in samples.patient_to_index.get(pid, ())]
+        return Subset(samples, indices)
+
+    train_dataset = stays_for(ids[2 * k:])
+    valid_dataset = stays_for(valid_ids)
     if not train_dataset or not valid_dataset:
         raise ValueError("A split has no eligible stays or held-out lab prompts")
     print(f"{len(train_dataset)} train stays, {len(valid_dataset)} validation stays", flush=True)
