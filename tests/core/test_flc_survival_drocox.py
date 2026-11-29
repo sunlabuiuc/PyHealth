@@ -1,6 +1,7 @@
 """Synthetic tests for the DRO survival tuning example."""
 
 import contextlib
+import importlib.util
 import io
 import tempfile
 import unittest
@@ -125,6 +126,54 @@ class TestExample(unittest.TestCase):
             self.assertEqual(len(read_rows([out])), 10)
             self.assertIn("deep_dro_weibull", log.getvalue())
             self.assertIn("Sensitive attribute: age", log.getvalue())
+
+
+class TestEvaluationCommands(unittest.TestCase):
+    def test_report_and_alpha_on_demo_data(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            results, metrics = str(root / "grid.csv"), str(root / "metrics.csv")
+            sweep, figure = str(root / "alpha.csv"), root / "alpha.png"
+            small = ["--iterations", "3"]
+            log = io.StringIO()
+            with contextlib.redirect_stdout(log):
+                main(
+                    ["run", "--demo", "--out", results, "--repeats", "0", *small]
+                    + ["--lrs", "0.01", "--alphas", "0.5", "--methods"]
+                    + ["cox", "dro_cox", "weibull", "dro_weibull"]
+                )
+                report = ["report", results, "--out", metrics, *small]
+                main(report)
+                main(report)
+                alpha = ["alpha", "--demo", "--out", sweep, "--repeats", "0", "1"]
+                alpha += ["--alphas", "0.3", "0.5", *small]
+                if importlib.util.find_spec("matplotlib"):
+                    alpha += ["--figure", str(figure)]
+                main(alpha)
+                if "--figure" in alpha:
+                    self.assertGreater(figure.stat().st_size, 0)
+            rows = {r["method"]: r for r in read_rows([metrics])}
+            self.assertEqual(len(read_rows([metrics])), 4)
+            self.assertTrue(np.isfinite(rows["cox"]["f_average_age"]))
+            self.assertTrue(np.isfinite(rows["dro_weibull"]["ibs"]))
+            self.assertTrue(np.isnan(rows["dro_weibull"]["lpl"]))
+            self.assertEqual(len(read_rows([sweep])), 4)
+            self.assertIn("F_cap", log.getvalue())
+            self.assertIn("dro_cox alpha=0.3", log.getvalue())
+
+    def test_report_rejects_a_different_setup(self):
+        with tempfile.TemporaryDirectory() as folder:
+            results = str(Path(folder) / "grid.csv")
+            with contextlib.redirect_stdout(io.StringIO()):
+                main(
+                    ["run", "--demo", "--out", results, "--repeats", "0"]
+                    + ["--iterations", "40", "--lrs", "0.01", "--methods", "cox"]
+                )
+                with self.assertRaisesRegex(SystemExit, "same"):
+                    main(
+                        ["report", results, "--iterations", "1", "--out"]
+                        + [str(Path(folder) / "metrics.csv")]
+                    )
 
 
 if __name__ == "__main__":

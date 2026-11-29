@@ -33,3 +33,22 @@ From `Hu and Chen (2022) <https://arxiv.org/abs/2211.10508>`_; 0 is fairest.
 .. autofunction:: concordance_imparity
 
 .. autofunction:: group_fairness
+.. autofunction:: individual_fairness
+
+.. autofunction:: intersectional_fairness
+
+Cox model evaluation
+--------------------
+
+Every metric reported by `Hu and Chen (2022)
+<https://arxiv.org/abs/2211.10508>`_.
+
+.. autofunction:: cox_evaluation_fn
+
+.. autofunction:: breslow_survival
+
+.. autofunction:: log_partial_likelihood
+
+.. autofunction:: integrated_ipcw_brier_score
+
+.. autofunction:: mean_cumulative_dynamic_auc

@@ -38,6 +38,20 @@ can be stopped and resumed, or split across processes with ``--repeats`` and a
 separate ``--out`` for each. The default methods are 1200 models per dataset. ``--demo`` trains on
 a small synthetic cohort instead, to check the installation.
 
+``report`` retrains the selected settings of one or more result files and
+prints every metric of the paper in the layout of its tables. ``alpha`` trains
+one method for every ``alpha`` with a fixed learning rate and can plot the
+accuracy and fairness tradeoff (the paper's Figure 1; needs matplotlib)::
+
+    python examples/flc_survival_drocox.py report flc_results.csv \
+        --root data/flc --out flc_metrics.csv
+    python examples/flc_survival_drocox.py alpha --dataset flc \
+        --root data/flc --out flc_alpha.csv --figure flc_alpha.png
+
+Group and intersectional fairness use the pseudo-count of the released code
+(``--smoothing 1``). Weibull models report c-index, AUC, integrated Brier
+score and concordance imparity only.
+
 Ablations: the table printed by ``summarize`` compares loss (average, DRO,
 split DRO) and likelihood (Cox, Weibull) by architecture; ``--alphas`` shows
 the effect of ``alpha``.
@@ -56,7 +70,10 @@ from pyhealth.datasets import FLCDataset, Support2Dataset, create_sample_dataset
 from pyhealth.metrics.survival import (
     concordance_imparity,
     concordance_index,
+    cox_evaluation_fn,
     group_fairness,
+    integrated_ipcw_brier_score,
+    mean_cumulative_dynamic_auc,
 )
 from pyhealth.models import (
     DROCox,
@@ -94,6 +111,7 @@ DEFAULT_METHODS = tuple(m for m in METHODS if not m.endswith("_aft"))
 ALPHAS = (0.1, 0.15, 0.2, 0.3, 0.4, 0.5)
 LEARNING_RATES = (0.01, 0.001, 0.0001)
 KEY = ("repeat", "method", "alpha", "lr")
+TEXT_COLUMNS = ("dataset", "test_split", "method")
 
 
 def family(method: str) -> str:
@@ -172,7 +190,7 @@ def score(model: torch.nn.Module, batch: dict, samples: Mapping, prefix: str) ->
     return out
 
 
-def train_and_score(
+def train_model(
     dataset,
     samples: Mapping,
     split: Mapping,
@@ -181,11 +199,14 @@ def train_and_score(
     lr: float,
     seed: int,
     iterations: int = 500,
-) -> dict:
-    """Train one model on ``split['train']`` and score validation and test.
+) -> tuple:
+    """Train one model on ``split['train']``.
 
     Statistics are fitted on the training patients. For the split methods the
     scaler is fitted on D1 only, as in the authors' code.
+
+    Returns:
+        The model, the preprocessing statistics and the training batch.
     """
     _, use_split, hidden = METHODS[method]
     kind = family(method)
@@ -210,10 +231,80 @@ def train_and_score(
             time_scale=weibull_time_scale(train["duration"], train["event"]),
         )
     fit_dro_cox(model, train, lr=lr, iterations=iterations)
+    return model, stats, train
+
+
+def train_and_score(
+    dataset,
+    samples: Mapping,
+    split: Mapping,
+    method: str,
+    alpha: float | None,
+    lr: float,
+    seed: int,
+    iterations: int = 500,
+) -> dict:
+    """Train one model and compute the validation and test tuning scores."""
+    model, stats, _ = train_model(
+        dataset, samples, split, method, alpha, lr, seed, iterations
+    )
     row = {}
     for part in ("val", "test"):
         row.update(score(model, make_batch(samples, split[part], stats), samples, part))
     return row
+
+
+def evaluate(
+    model: torch.nn.Module,
+    train: dict,
+    test: dict,
+    samples: Mapping,
+    smoothing: float = 1.0,
+) -> dict:
+    """Every metric of the paper on one test batch.
+
+    Weibull models get NaN for the metrics defined only for Cox hazard ratios.
+    """
+    with torch.no_grad():
+        train_risk = model(features=train["features"])["logit"].reshape(-1).numpy()
+        risk = model(features=test["features"])["logit"].reshape(-1).numpy()
+    train_time = train["duration"].reshape(-1).numpy()
+    train_event = train["event"].reshape(-1).numpy()
+    time = test["duration"].reshape(-1).numpy()
+    event = test["event"].reshape(-1).numpy()
+    first = samples[test["patient_id"][0]]
+    groups = {
+        name.removesuffix("_group"): [samples[i][name] for i in test["patient_id"]]
+        for name in sorted(k for k in first if k.endswith("_group"))
+    }
+    if isinstance(model, DROCox):
+        return cox_evaluation_fn(
+            train_time,
+            train_event,
+            train_risk,
+            time,
+            event,
+            risk,
+            test["features"].numpy(),
+            groups,
+            smoothing=smoothing,
+        )
+    # The same time points as cox_evaluation_fn, with the model's own curves.
+    start = max(train_time.min(), time.min(), model.min_duration)
+    grid = np.linspace(start, time.max(), 50, endpoint=False)
+    with torch.no_grad():
+        curves = model.survival(test["features"], torch.tensor(grid)).numpy()
+    horizons = np.percentile(time, np.linspace(5, 81, 15))
+    out = dict.fromkeys(("lpl", "f_individual", "f_intersectional"), float("nan"))
+    out["c_index"] = concordance_index(time, event, risk)
+    out["auc"] = mean_cumulative_dynamic_auc(time, event, risk, horizons)
+    out["ibs"] = integrated_ipcw_brier_score(
+        time, event, curves, grid, train_time, train_event
+    )
+    for name, labels in groups.items():
+        out[f"ci_{name}"] = concordance_imparity(time, event, risk, labels)
+        out[f"f_group_{name}"] = out[f"f_average_{name}"] = float("nan")
+    return out
 
 
 def read_rows(paths: Sequence[str | Path]) -> list[dict]:
@@ -223,9 +314,7 @@ def read_rows(paths: Sequence[str | Path]) -> list[dict]:
         with open(path, newline="") as stream:
             for raw in csv.DictReader(stream):
                 row = {
-                    k: v
-                    if k in ("dataset", "test_split", "method")
-                    else float(v or "nan")
+                    k: v if k in TEXT_COLUMNS else float(v or "nan")
                     for k, v in raw.items()
                 }
                 row["repeat"] = int(row["repeat"])
@@ -304,6 +393,53 @@ def summarize(rows: Sequence[dict], tolerance: float = 0.05) -> str:
     return "\n".join(lines)
 
 
+def append_row(path: Path, row: Mapping) -> None:
+    """Append one result, writing the header for a new file."""
+    new = not path.exists()
+    with path.open("a", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(row))
+        if new:
+            writer.writeheader()
+        writer.writerow(row)
+
+
+def model_key(row: Mapping) -> tuple:
+    return tuple(str(row[k]) for k in KEY)
+
+
+def metrics_table(rows: Sequence[dict], group: str) -> str:
+    """Mean (std) over repeats of every metric, one line per method."""
+    columns = (
+        ("c-index", "c_index", 1),
+        ("AUC", "auc", 1),
+        ("LPL", "lpl", 1),
+        ("IBS", "ibs", 1),
+        ("F_I", "f_individual", 1),
+        ("F_G", f"f_group_{group}", 1),
+        ("F_cap", "f_intersectional", 1),
+        ("F_A", f"f_average_{group}", 1),
+        ("CI(%)", f"ci_{group}", 100),
+    )
+    lines = [
+        f"\nSensitive attribute: {group}",
+        f"{'method':20s}" + "".join(f"{title:>17s}" for title, _, _ in columns),
+    ]
+    for name in METHODS:
+        picked = [r for r in rows if r["method"] == name]
+        if not picked:
+            continue
+        cells = []
+        for _, key, factor in columns:
+            values = factor * np.array([r[key] for r in picked])
+            cells.append(
+                f"{values.mean():.4f} ({values.std():.4f})"
+                if np.isfinite(values).all()
+                else "-"
+            )
+        lines.append(f"{name:20s}" + "".join(f"{c:>17s}" for c in cells))
+    return "\n".join(lines)
+
+
 def load_cohort(args) -> tuple:
     """Return the sample dataset and ``{patient_id: sample}``."""
     if args.demo:
@@ -337,20 +473,23 @@ def load_cohort(args) -> tuple:
     return dataset, {str(s["patient_id"]): s for s in dataset}
 
 
+def make_split(args, samples: Mapping, repeat: int) -> dict:
+    if args.test_split == "released":
+        return released_split_ids(samples, repeat, args.seed)
+    ids = sorted(samples)
+    events = [float(samples[i]["event"][0]) for i in ids]
+    return survival_split_ids(ids, events, repeat, seed=args.seed)
+
+
 def run(args) -> None:
     torch.set_num_threads(args.threads)
     dataset, samples = load_cohort(args)
-    ids = sorted(samples)
-    events = [float(samples[i]["event"][0]) for i in ids]
     out = Path(args.out)
     done = set()
     if out.exists():
-        done = {tuple(str(r[k]) for k in KEY) for r in read_rows([out])}
+        done = {model_key(r) for r in read_rows([out])}
     for repeat in args.repeats:
-        if args.test_split == "released":
-            split = released_split_ids(samples, repeat, args.seed)
-        else:
-            split = survival_split_ids(ids, events, repeat, seed=args.seed)
+        split = make_split(args, samples, repeat)
         for method in args.methods:
             for alpha in args.alphas if METHODS[method][0] else [None]:
                 for lr in args.lrs:
@@ -377,12 +516,7 @@ def run(args) -> None:
                         "lr": float(lr),
                         **scores,
                     }
-                    new = not out.exists()
-                    with out.open("a", newline="") as stream:
-                        writer = csv.DictWriter(stream, fieldnames=list(row))
-                        if new:
-                            writer.writeheader()
-                        writer.writerow(row)
+                    append_row(out, row)
                     print(
                         f"repeat {repeat} {method} alpha={alpha} lr={lr} "
                         f"val c-index {scores['val_c_index']:.4f}",
@@ -390,35 +524,215 @@ def run(args) -> None:
                     )
 
 
+def full_metrics(args, dataset, samples: Mapping, setting: Mapping) -> dict:
+    """Retrain one setting and compute its test metrics."""
+    split = make_split(args, samples, setting["repeat"])
+    alpha = setting["alpha"] if np.isfinite(setting["alpha"]) else None
+    model, stats, train = train_model(
+        dataset,
+        samples,
+        split,
+        setting["method"],
+        alpha,
+        setting["lr"],
+        args.seed + setting["repeat"],
+        args.iterations,
+    )
+    test = make_batch(samples, split["test"], stats)
+    return evaluate(model, train, test, samples, args.smoothing)
+
+
+def report(args) -> None:
+    """Compute all metrics for the settings selected from tuning results."""
+    torch.set_num_threads(args.threads)
+    rows = read_rows(args.results)
+    # Result files without the column predate --test-split and are random.
+    kinds = {(r["dataset"], r.get("test_split") or "random") for r in rows}
+    if len(kinds) != 1:
+        raise SystemExit("report one dataset and test split at a time")
+    args.dataset, args.test_split = kinds.pop()
+    args.demo = args.dataset == "demo"
+    dataset, samples = load_cohort(args)
+    groups = sorted(k[len("val_ci_") :] for k in rows[0] if k.startswith("val_ci_"))
+    chosen = {g: select(rows, g, args.tolerance) for g in groups}
+    out = Path(args.out)
+    done = {}
+    if out.exists():
+        done = {model_key(r): r for r in read_rows([out])}
+    for setting in (r for g in groups for r in chosen[g]):
+        key = model_key(setting)
+        if key in done:
+            continue
+        scores = full_metrics(args, dataset, samples, setting)
+        if not np.isclose(scores["c_index"], setting["test_c_index"], atol=1e-4):
+            raise SystemExit(
+                f"retraining {key} gave c-index {scores['c_index']:.4f}, the "
+                f"results file has {setting['test_c_index']:.4f}; use the same "
+                "data, --seed and --iterations as in run"
+            )
+        row = {
+            "dataset": args.dataset,
+            "test_split": args.test_split,
+            **{k: setting[k] for k in KEY},
+            **scores,
+        }
+        append_row(out, row)
+        done[key] = row
+        print(f"evaluated {' '.join(key)}", flush=True)
+    for group in groups:
+        print(metrics_table([done[model_key(r)] for r in chosen[group]], group))
+
+
+def plot_alpha(rows: Sequence[dict], group: str, path: str | Path) -> None:
+    """Plot every metric against alpha, one line per method."""
+    try:
+        from matplotlib.figure import Figure
+    except ImportError as error:
+        raise SystemExit("--figure needs matplotlib") from error
+    panels = (
+        ("c-index (higher is better)", "c_index", 1),
+        ("CI % (lower is better)", f"ci_{group}", 100),
+        ("F_G", f"f_group_{group}", 1),
+        ("F_I", "f_individual", 1),
+        ("F_intersectional", "f_intersectional", 1),
+        ("F_A", f"f_average_{group}", 1),
+    )
+    figure = Figure(figsize=(11, 6), layout="constrained")
+    axes = figure.subplots(2, 3).ravel()
+    methods = [m for m in METHODS if any(r["method"] == m for r in rows)]
+    for axis, (title, key, factor) in zip(axes, panels):
+        for name in methods:
+            here = [r for r in rows if r["method"] == name]
+            alphas = sorted({r["alpha"] for r in here})
+            values = [
+                factor * np.array([r[key] for r in here if r["alpha"] == a])
+                for a in alphas
+            ]
+            if all(np.isfinite(v).all() for v in values):
+                axis.errorbar(
+                    alphas,
+                    [v.mean() for v in values],
+                    yerr=[v.std() for v in values],
+                    marker="o",
+                    capsize=3,
+                    label=name,
+                )
+        axis.set_title(title)
+        axis.set_xlabel("alpha")
+    axes[0].legend()
+    figure.suptitle(f"Effect of alpha ({group}); bars are std over repeats")
+    figure.savefig(path, dpi=150)
+
+
+def alpha_sweep(args) -> None:
+    """Evaluate each alpha at one learning rate and show the tradeoff."""
+    torch.set_num_threads(args.threads)
+    dataset, samples = load_cohort(args)
+    name = "demo" if args.demo else args.dataset
+    out = Path(args.out)
+    done = {}
+    if out.exists():
+        done = {model_key(r): r for r in read_rows([out])}
+    wanted = []
+    for method in args.methods:
+        if not METHODS[method][0]:
+            raise SystemExit(f"{method} has no alpha")
+        for alpha in args.alphas:
+            for repeat in args.repeats:
+                setting = {
+                    "repeat": repeat,
+                    "method": method,
+                    "alpha": float(alpha),
+                    "lr": float(args.lr),
+                }
+                key = model_key(setting)
+                wanted.append(key)
+                if key in done:
+                    continue
+                scores = full_metrics(args, dataset, samples, setting)
+                row = {
+                    "dataset": name,
+                    "test_split": args.test_split,
+                    **setting,
+                    **scores,
+                }
+                append_row(out, row)
+                done[key] = row
+                print(f"evaluated {' '.join(key)}", flush=True)
+    rows = [done[k] for k in wanted]
+    groups = sorted(k[len("ci_") :] for k in rows[0] if k.startswith("ci_"))
+    group = args.group or groups[0]
+    if group not in groups:
+        raise SystemExit(f"--group must be one of {', '.join(groups)}")
+    for method in args.methods:
+        for alpha in args.alphas:
+            here = [r for r in rows if r["method"] == method and r["alpha"] == alpha]
+            print(
+                f"{method} alpha={alpha:g}: "
+                f"c-index {np.mean([r['c_index'] for r in here]):.4f}, "
+                f"CI {100 * np.mean([r[f'ci_{group}'] for r in here]):.3f}%"
+            )
+    if args.figure:
+        plot_alpha(rows, group, args.figure)
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
-    runner = commands.add_parser("run", help="train the grid")
-    runner.add_argument("--dataset", choices=("flc", "support2"), default="flc")
-    runner.add_argument("--root", help="folder with the prepared CSV")
-    runner.add_argument("--out", required=True, help="results CSV (appended)")
-    runner.add_argument("--demo", action="store_true", help="synthetic data")
-    runner.add_argument(
-        "--methods", nargs="+", choices=list(METHODS), default=list(DEFAULT_METHODS)
-    )
-    runner.add_argument("--alphas", nargs="+", type=float, default=list(ALPHAS))
-    runner.add_argument("--lrs", nargs="+", type=float, default=list(LEARNING_RATES))
-    runner.add_argument("--repeats", nargs="+", type=int, default=list(range(10)))
-    runner.add_argument("--seed", type=int, default=7)
-    runner.add_argument(
+    shared = argparse.ArgumentParser(add_help=False)
+    shared.add_argument("--root", help="folder with the prepared CSV")
+    shared.add_argument("--seed", type=int, default=7)
+    shared.add_argument("--iterations", type=int, default=500)
+    shared.add_argument("--threads", type=int, default=1)
+    cohort = argparse.ArgumentParser(add_help=False)
+    cohort.add_argument("--dataset", choices=("flc", "support2"), default="flc")
+    cohort.add_argument("--demo", action="store_true", help="synthetic data")
+    cohort.add_argument(
         "--test-split",
         choices=("random", "released"),
         default="random",
         help="released rebuilds the authors' test set",
     )
-    runner.add_argument("--iterations", type=int, default=500)
-    runner.add_argument("--threads", type=int, default=1)
+    cohort.add_argument("--repeats", nargs="+", type=int, default=list(range(10)))
+    runner = commands.add_parser("run", parents=[shared, cohort], help="train the grid")
+    runner.add_argument("--out", required=True, help="results CSV (appended)")
+    runner.add_argument(
+        "--methods",
+        nargs="+",
+        choices=list(METHODS),
+        default=list(DEFAULT_METHODS),
+    )
+    runner.add_argument("--alphas", nargs="+", type=float, default=list(ALPHAS))
+    runner.add_argument("--lrs", nargs="+", type=float, default=list(LEARNING_RATES))
     summary = commands.add_parser("summarize", help="select settings and report")
     summary.add_argument("results", nargs="+", help="CSV files of one dataset")
     summary.add_argument("--tolerance", type=float, default=0.05)
+    full = commands.add_parser(
+        "report", parents=[shared], help="all metrics of the selected settings"
+    )
+    full.add_argument("results", nargs="+", help="CSV files of one dataset")
+    full.add_argument("--out", required=True, help="metrics CSV (appended)")
+    full.add_argument("--tolerance", type=float, default=0.05)
+    full.add_argument("--smoothing", type=float, default=1.0)
+    sweep = commands.add_parser(
+        "alpha", parents=[shared, cohort], help="accuracy and fairness by alpha"
+    )
+    sweep.add_argument("--out", required=True, help="metrics CSV (appended)")
+    sweep.add_argument(
+        "--methods", nargs="+", choices=list(METHODS), default=["dro_cox"]
+    )
+    sweep.add_argument("--alphas", nargs="+", type=float, default=list(ALPHAS))
+    sweep.add_argument("--lr", type=float, default=0.01)
+    sweep.add_argument("--smoothing", type=float, default=1.0)
+    sweep.add_argument("--group", help="attribute to plot (default: first)")
+    sweep.add_argument("--figure", help="save a plot to this file")
     args = parser.parse_args(argv)
     if args.command == "run":
         run(args)
+    elif args.command == "report":
+        report(args)
+    elif args.command == "alpha":
+        alpha_sweep(args)
     else:
         rows = read_rows(args.results)
         if len({(r["dataset"], r.get("test_split")) for r in rows}) != 1:
