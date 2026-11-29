@@ -20,10 +20,9 @@ from sklearn.calibration import CalibratedClassifierCV
 from sklearn.ensemble import GradientBoostingClassifier
 
 from pyhealth.models import BaseModel
-from .base_interpreter import BaseInterpreter
 
 
-class UniACS(BaseInterpreter):
+class UniACS():
     """
     Unified Auto Clinical Scoring for ML Models
 
@@ -53,16 +52,13 @@ class UniACS(BaseInterpreter):
         top_k: int = 10,
         min_unit_threshold: float = 0.05,
         bins: int = 20,
-        model: BaseModel = None,
     ):
-        super().__init__(model)
         if top_k < 1:
             raise ValueError("top_k must be a value greater than 1")
         if min_unit_threshold < 0:
             raise ValueError("min_unit_threshold must be a non-negative value")
         if bins < 2:
             raise ValueError("bins must a value greater than 2")
-        self.model = model
         self.top_k = top_k
         self.threshold = min_unit_threshold
         self.bins = bins
