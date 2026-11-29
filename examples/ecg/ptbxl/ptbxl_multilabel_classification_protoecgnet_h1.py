@@ -1,29 +1,20 @@
-"""Paired H1 ablation with PyHealth Trainer, standard projection and refit.
+"""Matched H1/control Trainer example: joint, standard projection, classifier refit.
 
 Contributor: Chia Yang Tsai (UIUC NetID: ct68).
-Paper: Sethi et al., MLHC 2025.
-ProtoECGNet: Case-Based Interpretable Deep Learning for Multi-Label ECG
-Classification with Contrastive Learning.
+Paper: Sethi et al., ProtoECGNet, MLHC 2025.
 https://proceedings.mlr.press/v298/sethi25a.html
+Data: PTB-XL v1.0.3, https://physionet.org/content/ptb-xl/1.0.3/
+DOI: https://doi.org/10.13026/kfzx-aw45
 
-Default: a short CPU-only synthetic demonstration, with no downloads. The two
-arms use identical initialization, batch order, noise stream and epoch budgets.
-Metrics are synthetic pipeline checks, not research or clinical findings.
-
-Real data: pass --root pointing to PTB-XL v1.0.3. This explicitly starts NEW
-training through Trainer on folds 1-8 and validation on fold 9. Fold 10 waveforms
-are never loaded. This example does not reproduce the historical custom-Colab
-training run, select new held-out models, or overwrite its checkpoints.
-
-Dataset source: Wagner et al., PTB-XL v1.0.3, PhysioNet:
-https://physionet.org/content/ptb-xl/1.0.3/
-Dataset DOI: https://doi.org/10.13026/kfzx-aw45
+Default is CPU synthetic data without downloads. Both arms match initialization,
+batch/noise streams and epoch budgets; toy metrics are pipeline checks.
+--root starts NEW PTB-XL training on folds 1-8, validation fold 9, excluding
+fold-10 waveforms. It neither reproduces the historical schedule nor changes
+historical checkpoints. Use a new output directory.
 
 Examples:
     python examples/ecg/ptbxl/ptbxl_multilabel_classification_protoecgnet_h1.py
-    python examples/ecg/ptbxl/ptbxl_multilabel_classification_protoecgnet_h1.py \
-        --root /data/ptb-xl/1.0.3 --train-limit 128 --validation-limit 64 \
-        --output-dir /tmp/protoecgnet_h1_demo
+    # Real data: add --root /data/ptb-xl/1.0.3 --train-limit 128 --validation-limit 64
 """
 
 import argparse

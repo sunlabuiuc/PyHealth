@@ -42,32 +42,27 @@ def _require(condition: bool, message: str) -> None:
 def convert_reference_checkpoint(
     model: ProtoECGNetH1, checkpoint: Mapping[str, Any]
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Build a complete strict-load state without changing the destination model.
+    """Strictly map the supported epoch-35 refitted morphology checkpoint without mutation.
 
-    Supports the refitted, class-specific morphology research format only.
-    Label order, original objective settings, assignment, statistics, and every
-    active tensor are checked. Unknown source keys fail closed. The only unused
-    author tensors are the legacy ``ones`` bank and dormant ResNet FC weights.
-    Destination pretraining-head tensors are unused in joint/refit and retained.
-
-    Returns:
-        Native state_dict and an explicit mapping/import record. Original source
-        records are copied to that record but NOT asserted as verified native
-        provenance. Call ``bind_reconstructed_reference_sources`` to reconstruct
-        all saved source patches before persisting bank-linked provenance.
+    Checks labels, objective, assignments, statistics and every active tensor;
+    unknown keys fail. Only legacy ones/ResNet FC are unused. Destination
+    pretrain-head state is retained, unused in joint/refit.
 
     Args:
-        model: Destination native H1 model with the same architecture and label order.
-        checkpoint: Trusted, already-loaded epoch-35 research refit checkpoint payload.
+        model: Matching native architecture/label order.
+        checkpoint: Trusted, already-loaded research payload.
+
+    Returns:
+        Native state_dict and mapping record with unverified copied sources.
+        Bind them using bind_reconstructed_reference_sources after reconstruction.
 
     Raises:
-        ValueError: Architecture, labels, statistics, roles or source tensors differ.
-        KeyError: The supported research checkpoint schema is incomplete.
+        ValueError: Invalid tensors, roles, labels or configuration.
+        KeyError: Incomplete schema.
 
     Examples:
-        >>> native, mapping = convert_reference_checkpoint(  # doctest: +SKIP
-        ...     model, trusted_reference_checkpoint)
-        >>> model.load_state_dict(native, strict=True)  # doctest: +SKIP
+        >>> state, record = convert_reference_checkpoint(model, trusted)  # doctest: +SKIP
+        >>> model.load_state_dict(state, strict=True)  # doctest: +SKIP
     """
     _check_math(model)
     spec = checkpoint["run_spec"]
@@ -275,37 +270,31 @@ def bind_reconstructed_reference_sources(
     atol: float = 2e-5,
     rtol: float = 2e-4,
 ) -> dict[str, Any]:
-    """Verify all saved patches and bind their identities without reprojection.
+    """Verify every saved patch before attaching bank-linked provenance, without projection.
 
-    ``source_batches`` must contain exactly the unique saved-source ECGs, with
-    preprocessed float32 signal, binary targets, ecg_id, patient_id, strat_fold.
-    Source batches may be in any order. All records must be from folds 1-8 and
-    carry their assigned label. Input fingerprints cover these source ECGs,
-    not an assertion that the full original projection search was rerun.
-
-    Tolerances must be declared before running an external audit. A failure
-    leaves model weights, BN buffers, mode and existing provenance unchanged.
-    Saved pre-projection similarity is retained as a historical value, not
-    recomputed with the projected bank. No optimizer state is imported.
+    A failure preserves weights, BN, mode and provenance. Predeclare tolerances.
+    Input hashes cover saved-source ECGs, not the full original search; retain
+    historical pre-projection scores without recomputing them. No optimizer import.
 
     Args:
-        model: Eval-mode H1 refit model with the already-imported fixed bank.
-        sources: Saved prototype-ordered historical source records.
-        source_batches: Batches for exactly the unique saved-source training ECGs.
-        source_context: JSON-compatible input/protocol identities to persist.
-        atol: Fixed absolute tolerance for source-patch reconstruction.
-        rtol: Fixed relative tolerance for source-patch reconstruction.
+        model: Eval-mode classifier-stage H1 with imported bank.
+        sources: Prototype-ordered saved records.
+        source_batches: Exactly the unique source ECGs, any order, with float32
+            signals, binary labels, ecg_id/patient_id/strat_fold; folds 1-8 and
+            assigned labels required.
+        source_context: JSON input/protocol identities.
+        atol: Absolute reconstruction tolerance.
+        rtol: Relative reconstruction tolerance.
 
     Returns:
-        Validated bank-linked provenance, attached only after all patches pass.
+        Validated provenance, attached only after all patches pass.
 
     Raises:
-        ValueError: Any source, metadata, feature state or reconstructed patch differs.
+        ValueError: Source, metadata, features or patch mismatch.
 
     Examples:
-        >>> provenance = bind_reconstructed_reference_sources(  # doctest: +SKIP
-        ...     model.eval(), saved_sources, source_batches,
-        ...     source_context={"checkpoint_sha256": checkpoint_sha256})
+        >>> bound = bind_reconstructed_reference_sources(  # doctest: +SKIP
+        ...     model.eval(), sources, batches, source_context={"split": "train"})
     """
     _check_math(model)
     _require(

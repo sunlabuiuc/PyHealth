@@ -69,22 +69,20 @@ def bank_state_digest(
     label_names: list[str],
     architecture: dict[str, Any],
 ) -> str:
-    """Hash prototypes/assignments, feature weights/BN buffers, labels and config.
+    """Hash bank/assignments, features/BN, labels and architecture on CPU.
 
-    Classifier weights are excluded so classifier-only refit keeps the binding.
-    Values, dtypes and shapes are hashed on CPU independently of tensor device.
+    Classifier excluded so refit preserves binding; dtypes/shapes are hashed.
 
     Args:
-        state: Native model tensor state, including the complete feature/bank state.
-        label_names: Ordered classifier vocabulary.
-        architecture: H1 architecture dictionary stored in checkpoint metadata.
+        state: Complete native bank/feature tensors.
+        label_names: Ordered vocabulary.
+        architecture: Saved H1 config.
 
     Returns:
-        SHA256 hexadecimal digest; classifier parameters are excluded.
+        SHA256 hex digest, independent of device.
 
     Examples:
-        >>> digest = bank_state_digest(  # doctest: +SKIP
-        ...     model.state_dict(), labels, architecture)
+        >>> digest = bank_state_digest(model.state_dict(), labels, config)  # doctest: +SKIP
     """
     digest = hashlib.sha256(
         _json_bytes(
@@ -119,24 +117,21 @@ def validate_projection_provenance(
     label_names: list[str],
     architecture: dict[str, Any],
 ) -> None:
-    """Reject stale/mismatched bank bindings and inconsistent source records.
+    """Validate source records and their bank/bundle fingerprints.
 
-    This checks checkpoint integrity. Source input hashes bind the exact
-    preprocessed waveforms seen during native projection; input reconstruction
-    against an external dataset is a separate verification step.
+    Input hashes bind projected waveforms; external reconstruction is separate.
 
     Args:
-        provenance: Saved source bundle, including its bank and bundle fingerprints.
-        state: Native model tensor state to check against the source claims.
-        label_names: Ordered classifier vocabulary.
-        architecture: H1 architecture dictionary to match.
+        provenance: Saved source bundle.
+        state: Native tensors to verify.
+        label_names: Ordered vocabulary.
+        architecture: Matching H1 config.
 
     Raises:
-        ValueError: A fingerprint, source identity, label or coordinate is incompatible.
+        ValueError: Fingerprint, label, source or coordinate mismatch.
 
     Examples:
-        >>> validate_projection_provenance(  # doctest: +SKIP
-        ...     provenance, state, labels, architecture)
+        >>> validate_projection_provenance(binding, state, labels, config)  # doctest: +SKIP
     """
     if not isinstance(provenance, dict) or provenance.get("format_version") != 1:
         raise ValueError("Unsupported projection provenance format.")
@@ -225,16 +220,16 @@ def validate_projection_provenance(
 
 
 def checked_projection_provenance(model: "ProtoECGNetH1") -> dict[str, Any] | None:
-    """Return a validated copy, or None when no sources are bound.
+    """Return an independent checked binding, or None if unbound.
 
     Args:
-        model: H1 model whose current feature/bank state must match its saved sources.
+        model: H1 whose features/bank must match the binding.
 
     Returns:
-        An independent validated source-bundle copy, or None if no sources are bound.
+        Validated source copy, or None.
 
     Examples:
-        >>> provenance = checked_projection_provenance(model)  # doctest: +SKIP
+        >>> binding = checked_projection_provenance(model)  # doctest: +SKIP
     """
     provenance = getattr(model, "_projection_provenance", None)
     if provenance is None:
@@ -357,28 +352,24 @@ def project_with_sources(
     *,
     source_context: dict[str, Any] | None = None,
 ) -> dict[str, list[dict[str, Any] | None]]:
-    """Run standard projection and bind training-only sources to the new bank.
+    """Project with the unchanged base algorithm and bind sources from that same pass.
 
-    Loader order must be unique ECG ID ascending; exact-score ties keep the
-    earliest ECG/window through the unchanged base algorithm. Metadata and
-    source hashes are captured from this same pass, not a second iteration.
-    Context is JSON-compatible declared preprocessing/protocol metadata, not
-    a certificate that an external dataset has been reconstructed.
+    Ascending unique ECG IDs give earliest-ECG/window ties. JSON context records
+    declared preprocessing/protocol, not external reconstruction certification.
 
     Args:
-        model: H1 model to project using the existing standard algorithm.
-        loader: Ascending-ECG-ID training batches with signals, targets and metadata.
-        source_context: JSON-compatible preprocessing/protocol context to retain.
+        model: H1 to project.
+        loader: Ordered training signals/labels/IDs/folds.
+        source_context: Optional JSON descriptors.
 
     Returns:
-        Branch-keyed source records; uncovered prototypes remain None.
+        Branch-keyed records, None where uncovered.
 
     Raises:
-        ValueError: Training order, metadata, inputs or the model configuration differ.
+        ValueError: Invalid order, metadata, input or config.
 
     Examples:
-        >>> sources = project_with_sources(  # doctest: +SKIP
-        ...     model, ascending_training_loader, source_context={"split": "train"})
+        >>> sources = project_with_sources(model, training_loader)  # doctest: +SKIP
     """
     _check_math(model)
     context = json.loads(_json_bytes({} if source_context is None else source_context))

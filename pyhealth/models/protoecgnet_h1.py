@@ -48,29 +48,21 @@ from .protoecgnet import ProtoECGNet, PrototypeBranch
 
 
 class MorphologyPrototypeBranch(PrototypeBranch):
-    """Local morphology branch with the pinned research similarity and losses.
+    """Reference morphology branch reusing PrototypeBranch's 2D backbone/head.
 
-    Reuses the existing 2D ResNet18, add-on layers, prototype assignment and
-    bias-free classifier. Prototypes have three latent steps and use temporal
-    top-5 mean pooling. No pretrained weights are downloaded. The default bank
-    has 18 prototypes per label; 52 labels give 936 prototypes.
-
-    The reference divides both normalized windows and normalized prototypes by
-    ``sqrt(3)`` and scales windows by ``int(sqrt(proto_dim * 3))``. Thus the
-    effective scale is 13 at width 512. Epsilon is inside the square root.
-    Clustering/separation average over samples AND labels, including all-zero
-    targets. These choices differ from the existing general-purpose branch.
+    No pretrained downloads. Three-step prototypes use top-5 mean pooling.
+    Normalized windows/prototypes each divide by sqrt(3); windows scale by
+    int(sqrt(proto_dim*3)), giving effective scale 13 at width 512. Epsilon is
+    inside sqrt; clst/sep average samples and labels, including all-zero targets.
 
     Args:
-        in_channels: Number of ECG leads.
-        num_labels: Number of ordered morphology labels.
-        proto_dim: Prototype feature width; 512 for the research model.
-        prototypes_per_label: Number assigned to each label; 18 in research.
+        in_channels: ECG leads.
+        num_labels: Ordered label count (52 in research).
+        proto_dim: Feature width (512).
+        prototypes_per_label: Bank count per label (18; 936 total).
 
-    Note:
-        Branch inputs use ``(batch, leads, time)``. The containing model must
-        handle data conversion, paired forwards, stages and provenance. This
-        branch alone is not a PyHealth Trainer model or checkpoint converter.
+    Inputs are (batch, leads, time); the containing model handles pairing,
+    stages and provenance. This branch alone is not a Trainer model.
 
     Examples:
         >>> branch = MorphologyPrototypeBranch(12, 52)  # doctest: +SKIP
@@ -107,11 +99,10 @@ class MorphologyPrototypeBranch(PrototypeBranch):
         )
 
     def similarity_windows(self, windows: Tensor) -> Tensor:
-        """Return reference similarities with shape ``(batch, windows, bank)``.
+        """Return (batch, windows, bank) similarities with both input/prototype gradients.
 
-        Mirrors the author's default-dtype activation buffer, including its
-        cast when inputs use float64. Normalization retains both input and
-        prototype gradients. Compare reference and port on the same runtime.
+        Uses the reference default-dtype activation buffer, including float64 casts;
+        compare reference/port on the same runtime.
         """
         if windows.ndim != 3 or windows.shape[-1] != self.proto_dim * self.window:
             raise ValueError("windows must have shape (batch, windows, dim * 3).")
@@ -150,13 +141,11 @@ class MorphologyPrototypeBranch(PrototypeBranch):
         y: Tensor,
         cooccurrence: Tensor | None = None,
     ) -> dict[str, Tensor]:
-        """Return unweighted reference ``clst/sep/spars/div/cnrst`` losses.
+        """Return unweighted clst/sep/spars/div/cnrst losses.
 
-        Co-occurrence is optional; None disables contrastive loss. An explicit
-        all-zero matrix still enables it, as in the reference. It must use the
-        same label order and device, use float32 as in the reference, and come
-        from training data. Class-specific masks multiply similarities before
-        maximization; zero entries participate in the maximum.
+        cooccurrence is training-only float32 in matching label order/device;
+        None disables contrastive loss, an explicit zero matrix enables it.
+        Masks multiply scores before max, including zero entries.
         """
         if similarity.ndim != 2 or similarity.shape[1] != self.num_prototypes:
             raise ValueError("similarity must have shape (batch, num_prototypes).")
@@ -210,16 +199,11 @@ class MorphologyPrototypeBranch(PrototypeBranch):
         lam_div: float = 250.0,
         lam_cnrst: float = 300.0,
     ) -> dict[str, Tensor]:
-        """Return one complete original objective and unweighted components.
+        """Return complete weighted original loss and unweighted components.
 
-        Labels are cast to float32 as in the author loss. ``classification``
-        is BCE with positive-class weights; ``clst/sep/spars/div/cnrst`` are
-        unweighted terms. ``loss`` is their weighted sum, without H1 or refit
-        L1. Pass the two complete ``loss`` tensors to
-        :func:`paired_similarity_objective` during paired joint training.
-
-        Both views must receive identical targets and training-only statistics.
-        This method does not infer a stage or generate noisy inputs.
+        Targets cast to float32; classification is positive-weighted BCE. Excludes
+        H1 and refit L1. Pair both complete losses using identical targets/training
+        statistics; this method neither infers stage nor generates noise.
         """
         if logits.shape != (len(similarity), self.num_labels):
             raise ValueError("logits must have shape (batch, num_labels).")
@@ -246,48 +230,36 @@ def paired_similarity_objective(
     noisy_similarity: Tensor,
     lambda_cons: float = 0.0,
 ) -> dict[str, Tensor]:
-    """Combine complete original losses and a two-sided consistency penalty.
+    """Average complete original objectives and add mean squared similarity change.
 
-    The caller must obtain both views from one combined clean/noisy forward
-    pass, using the same targets and the intended BatchNorm/dropout policy.
-    Each original loss must already include all original regularizers with
-    their original coefficients and reduction. Averaging both complete losses
-    counts prototype-only regularizers once. No input is detached.
-
-    A zero coefficient recovers paired-view training without consistency; it
-    does not recover single-view training. The experimental value 117608 is
-    specific to the locked reference computation, not a portable default.
+    Obtain both views in one combined forward with shared targets and intended
+    BN/dropout policy. Original losses include all regularizers; averaging counts
+    prototype-only terms once. No gradients detach. Zero retains paired training;
+    117608 is research-specific.
 
     Args:
-        clean_original_loss: Scalar complete original objective for clean ECGs.
-        noisy_original_loss: Scalar complete original objective for noisy ECGs.
-        clean_similarity: Pooled similarities of shape ``(batch, prototypes)``.
-        noisy_similarity: Corresponding pooled similarities, same shape, dtype
-            and device as ``clean_similarity``.
-        lambda_cons: Finite, nonnegative consistency coefficient.
+        clean_original_loss: Scalar clean objective.
+        noisy_original_loss: Scalar noisy objective.
+        clean_similarity: Floating (batch, prototypes) scores.
+        noisy_similarity: Same shape/dtype/device as clean scores.
+        lambda_cons: Finite nonnegative coefficient.
 
     Returns:
-        Differentiable scalar tensors under ``loss``, ``base_loss``,
-        ``consistency_loss`` and ``weighted_consistency_loss``. Consistency
-        uses the mean over all batch/prototype elements, not their sum.
+        Scalar loss, base_loss, consistency_loss and weighted_consistency_loss;
+        consistency averages all batch/prototype elements.
 
     Raises:
-        TypeError: A tensor has a non-floating dtype or the coefficient is not
-            a real number.
-        ValueError: A coefficient, shape or device is incompatible.
+        TypeError: Non-floating tensor or non-real coefficient.
+        ValueError: Invalid coefficient, dimensions, shape, dtype or device.
 
     Examples:
-        >>> import torch
-        >>> from pyhealth.models.protoecgnet_h1 import paired_similarity_objective
-        >>> clean = torch.tensor([[1., 2.]], requires_grad=True)
-        >>> noisy = torch.tensor([[2., 4.]], requires_grad=True)
-        >>> result = paired_similarity_objective(
-        ...     torch.tensor(2.), torch.tensor(4.), clean, noisy, lambda_cons=2.
-        ... )
-        >>> result["loss"].item()
-        8.0
-        >>> result["loss"].backward()
-        >>> noisy.grad is not None and clean.grad is not None
+        >>> x = torch.ones(1, 2, requires_grad=True)
+        >>> y = torch.zeros_like(x, requires_grad=True)
+        >>> result = paired_similarity_objective(x.sum(), y.sum(), x, y, 2.)
+        >>> result['loss'].item()
+        3.0
+        >>> result['loss'].backward()
+        >>> x.grad is not None and y.grad is not None
         True
     """
     if not isinstance(lambda_cons, Real) or isinstance(lambda_cons, bool):
@@ -327,47 +299,39 @@ def paired_similarity_objective(
 
 
 class ProtoECGNetH1(ProtoECGNet):
-    """Morphology-only ProtoECGNet with a paired similarity objective.
+    """Morphology ProtoECGNet with two-view consistency and native Trainer stages.
 
-    Uses one combined clean/noisy forward in joint training, averages BOTH
-    complete original objectives, and adds mean squared pooled-similarity
-    consistency. Neither view is detached. A zero coefficient is the paired
-    augmentation control. The research value 117608 must be supplied explicitly;
-    it is not recalibrated here and is not a general-purpose default.
-
-    In joint training, the classifier is frozen, BatchNorm trains and dropout
-    is disabled. The classifier stage uses clean inputs, weighted BCE and
-    off-class L1; feature parameters, prototypes and BN buffers stay fixed.
-    Start a new Trainer.train call after switching stages to reset the optimizer.
+    Joint training combines views, averages full original objectives and adds
+    similarity MSE. Neither view detaches. Classifier is frozen; BN trains,
+    dropout is off. Refit uses clean BCE/off-class L1 with features/prototypes/BN
+    frozen. Restart Trainer after switching stages. See the API page for data,
+    noise, projection and persistence contracts.
 
     Args:
-        dataset: One tensor signal input and one multilabel output. The label
-            processor defines the exact ordered label vocabulary. Metadata
-            such as ECG IDs can remain outside the input/output schemas.
-        lambda_cons: Nonnegative coefficient of mean squared consistency.
-        in_channels: Number of ECG leads; 12 in the research configuration.
-        proto_dim: Prototype width; 512 in the research configuration.
-        prototypes_per_label: Bank size per label; 18 in the research setup.
-        class_weights: Training-only BCE positive weights in label order.
-            If omitted, inherits the dataset processor's weights or ones.
-        label_cooccurrence: Training-only float32 co-occurrence in label order.
-            None disables contrastive loss; an explicit zero matrix enables it.
-        lam_clst: Clustering coefficient.
-        lam_sep: Separation coefficient.
-        lam_spars: Positive-similarity sparsity coefficient, zero in research.
-        lam_div: Diversity coefficient.
-        lam_cnrst: Co-occurrence contrastive coefficient.
-        lam_l1: Off-class classifier L1 coefficient during refit.
+        dataset: One tensor input and multilabel output; processor fixes label
+            order. IDs may remain outside schemas.
+        lambda_cons: Nonnegative MSE weight; zero retains augmentation.
+            Research uses 117608 explicitly, not as a portable default.
+        in_channels: ECG leads (12).
+        proto_dim: Prototype width (512).
+        prototypes_per_label: Count per label (18).
+        class_weights: Ordered training BCE weights; processor weights/ones
+            if omitted.
+        label_cooccurrence: Ordered training float32 matrix; None disables
+            contrastive loss, a zero matrix enables it.
+        lam_clst: Clustering weight.
+        lam_sep: Separation weight.
+        lam_spars: Sparsity weight (research: zero).
+        lam_div: Diversity weight.
+        lam_cnrst: Contrastive weight.
+        lam_l1: Refit off-class L1 weight.
 
-    Note:
-        Clean evaluation requires model.eval(). Its loss follows the current
-        stage and excludes consistency; classification_loss exposes BCE alone.
-        Projection uses the inherited training-loader algorithm and persists
-        ECG-linked sources with a bank/feature fingerprint. Conversion of
-        historical research checkpoints remains a separate operation.
+    Use eval() for clean evaluation; loss follows stage, classification_loss
+    is BCE alone. Projection uses the base algorithm with bound sources;
+    historical checkpoint conversion is separate.
 
     Examples:
-        >>> model = ProtoECGNetH1(dataset, lambda_cons=117608.0)  # doctest: +SKIP
+        >>> model = ProtoECGNetH1(dataset, lambda_cons=117608.)  # doctest: +SKIP
     """
 
     def __init__(
@@ -559,21 +523,17 @@ class ProtoECGNetH1(ProtoECGNet):
     def forward(
         self, noisy_signal: Tensor | None = None, **kwargs: Any
     ) -> dict[str, Tensor]:
-        """Return predictions, similarities and the stage-specific objective.
+        """Return clean predictions and stage-specific losses; paired training adds noise outputs.
 
         Args:
-            noisy_signal: Optional precomputed noisy view in the same order as
-                the clean batch. Required for joint training, also at lambda=0.
-                Noise generation stays outside the model.
-            **kwargs: Clean tensor under the dataset signal key and optional
-                multi-hot targets under its label key. ECG metadata is ignored.
+            noisy_signal: Aligned precomputed noisy tensor, required in joint
+                training even at lambda=0. Noise generation is external.
+            **kwargs: Dataset signal key and optional multi-hot label key; IDs ignored.
 
         Returns:
-            Standard logit/y_prob/similarity and optional loss/y_true, plus
-            best_window and unweighted loss components. Paired output includes
-            noisy_logit/noisy_y_prob/noisy_similarity/noisy_best_window,
-            base_loss/consistency_loss/weighted_consistency_loss and both full
-            original losses. Standard predictions refer to the clean view.
+            Clean logit/y_prob/similarity/best_window, optional y_true/loss and
+            unweighted components. Paired results also contain noisy_* predictions,
+            scores/windows, both original losses and base/consistency/weighted losses.
         """
         if self.training and self.stage == "joint" and noisy_signal is None:
             raise ValueError(
@@ -662,18 +622,17 @@ class ProtoECGNetH1(ProtoECGNet):
         *,
         source_context: dict[str, Any] | None = None,
     ) -> dict[str, list[dict[str, Any] | None]]:
-        """Project using clean training ECGs and bind sources to the exact bank.
+        """Project clean training ECGs and bind their exact bank sources.
 
         Args:
-            dataloader: Deterministic loader with strictly increasing ecg_id,
-                patient_id, strat_fold (1-8), signal and multi-hot labels.
-            source_context: Optional JSON-compatible preprocessing/protocol
-                descriptors. Raw-input fingerprints are captured automatically.
+            dataloader: Ascending unique ecg_id with patient_id, strat_fold (1-8),
+                signals and multi-hot labels.
+            source_context: Optional JSON preprocessing/protocol descriptors;
+                input hashes are automatic.
 
         Returns:
-            Morphology source records with inherited sample/window/similarity
-            fields and stable ECG/patient/fold/latent-coordinate metadata.
-            Uncovered prototypes have None sources.
+            Morphology sample/window/score and ECG/patient/fold/latent records;
+            None for uncovered prototypes.
         """
         from .protoecgnet_h1_checkpoint import project_with_sources
 

@@ -118,32 +118,25 @@ def make_ecg_noisy_view(
     epoch_or_draw: int,
     alpha: float = 0.01,
 ) -> Tensor:
-    """Generate the locked CPU additive-noise rule after ECG preprocessing.
+    """Add reference Gaussian noise after preprocessing without mutating clean or RNGs.
 
-    Matches the research function's float32 centering, float64 AC-RMS
-    reduction, float32 scale/noise and NumPy SeedSequence ordering. The seed
-    sequence is [stream_seed, ECG ID, epoch_or_draw]; batch order and batch
-    size do not affect a record's perturbation. Zero AC RMS gives zero noise.
-    This does not change global NumPy/PyTorch RNG states or mutate clean.
+    Uses float32 centering, float64 AC RMS, float32 scale/noise and SeedSequence
+    [stream_seed, ECG ID, epoch_or_draw], independent of batching. Constant leads
+    get zero noise. NumPy generation detaches inputs; both model views retain gradients.
 
     Args:
-        clean: Finite CPU float32 ECGs, (N, leads, time) or (N, 1, leads, time).
-        ecg_ids: Nonnegative integral ECG IDs, one per row.
-        stream_seed: Explicit stream identifier, shared by training arms.
-            Evaluation must use the separately locked evaluation stream.
-        epoch_or_draw: Training epoch or evaluation draw ID.
-        alpha: Nonnegative finite noise scale; 0.01 in the fixed research setup.
+        clean: Finite CPU float32 (N, leads, time) or (N, 1, leads, time).
+        ecg_ids: One nonnegative integral ID per row.
+        stream_seed: Shared training stream; use a separate evaluation stream.
+        epoch_or_draw: Noise epoch/draw ID.
+        alpha: Finite nonnegative AC-RMS multiplier (research: 0.01).
 
     Returns:
-        A new CPU float32 tensor in the original shape. As in the research
-        data function, clean is detached for NumPy noise generation. H1 model
-        gradients still propagate through both clean/noisy model branches.
+        New CPU float32 tensor with the input shape.
 
     Examples:
-        >>> clean = torch.zeros(1, 12, 1000)
-        >>> noisy = make_ecg_noisy_view(
-        ...     clean, [1], stream_seed=2026111801, epoch_or_draw=1)
-        >>> torch.equal(noisy, clean)
+        >>> x = torch.zeros(1, 12, 1000)
+        >>> torch.equal(x, make_ecg_noisy_view(x, [1], stream_seed=1, epoch_or_draw=1))
         True
     """
     if not isinstance(clean, Tensor) or clean.dtype != torch.float32:
@@ -209,31 +202,25 @@ def create_h1_ptbxl_dataset(
     label_names: Sequence[str] = PTBXL_MORPHOLOGY_LABEL_ORDER,
     in_memory: bool = True,
 ) -> SampleDataset:
-    """Adapt an already-preprocessed PTB-XL split to the native SampleDataset.
-
-    Does not filter/standardize ECGs, drop all-zero targets, infer label order,
-    refit training statistics, or choose splits. Explicit folds must agree
-    with the declared split. Targets are interpreted in the supplied order.
+    """Wrap preprocessed arrays without refiltering, refitting or dropping all-zero targets.
 
     Args:
-        signals: Finite CPU float32 tensors (N, 12, 1000) or (N, 1, 12, 1000).
-        targets: Binary multi-hot CPU tensor (N, len(label_names)).
-        ecg_ids: Unique integral numeric PTB-XL ECG IDs.
-        patient_ids: Integral numeric patient IDs; repeated patients are allowed.
-        folds: Official fold numbers for these records.
-        split: train (folds 1-8), validation (9), or test (10).
-        label_names: Explicit unique label order; defaults to author Category 3.
-            Smaller synthetic label sets are allowed for tests/examples.
-        in_memory: Use native in-memory samples; False uses a temporary native
-            disk-backed SampleDataset. No Drive paths are read or written.
+        signals: Finite CPU float32 (N,12,1000) or (N,1,12,1000).
+        targets: Binary CPU (N,len(label_names)), in supplied order.
+        ecg_ids: Unique integral numeric ECG IDs.
+        patient_ids: Integral numeric IDs; repeats allowed.
+        folds: Official folds matching split.
+        split: train (1-8), validation (9) or test (10).
+        label_names: Unique fixed order; default Category 3, synthetic sets allowed.
+        in_memory: False uses temporary native disk storage; no Drive I/O.
 
     Returns:
-        SampleDataset with one signal feature, a fixed multilabel processor,
-        and raw ecg_id/record_id/patient_id/strat_fold metadata on every row.
+        SampleDataset with fixed signal/multilabel schemas and raw
+        ecg_id/record_id/patient_id/strat_fold metadata.
 
     Examples:
-        >>> dataset = create_h1_ptbxl_dataset(  # doctest: +SKIP
-        ...     signals, targets, ecg_ids=ecg_ids, patient_ids=patient_ids,
+        >>> data = create_h1_ptbxl_dataset(  # doctest: +SKIP
+        ...     signals, targets, ecg_ids=ids, patient_ids=pids,
         ...     folds=folds, split="train")
     """
     allowed = {"train": set(range(1, 9)), "validation": {9}, "test": {10}}
@@ -294,27 +281,23 @@ def create_h1_ptbxl_dataset(
 
 
 class PairedECGLoader:
-    """Wrap a native training loader with reproducible noisy views per full pass.
+    """Pair native training batches with one reproducible noise epoch per full pass.
 
-    One complete loader pass defines one noise epoch. This matches Trainer
-    when steps_per_epoch is omitted or equals len(loader): its next exhausted
-    iterator advances the epoch without resetting the optimizer. Partial passes,
-    overlapping iterators and mid-epoch resume are not supported here. Validation
-    should use a separate clean get_dataloader, never this training wrapper.
+    Omit steps_per_epoch or use len(loader). Partial passes, overlapping iterators
+    and mid-epoch resume are unsupported; validate with a separate clean loader.
 
     Args:
-        dataset: Split built by create_h1_ptbxl_dataset with split='train'.
-        batch_size: Number of ECG pairs per batch.
-        stream_seed: Fixed training noise stream, shared by both arms.
-        initial_epoch: First noise epoch, normally 1; explicit for full-pass resume.
-        alpha: Noise strength, 0.01 in the fixed research setup.
-        shuffle: Shuffle samples using the native PyHealth loader.
-        seed: Native sample-order seed; distinct from the noise stream seed.
-        **loader_kwargs: Options forwarded to get_dataloader, e.g. num_workers.
+        dataset: create_h1_ptbxl_dataset train split.
+        batch_size: ECG pairs per batch.
+        stream_seed: Shared training noise stream.
+        initial_epoch: First full-pass noise epoch (normally 1).
+        alpha: AC-RMS noise multiplier (0.01).
+        shuffle: Native sample shuffle.
+        seed: Sample-order seed, distinct from stream_seed.
+        **loader_kwargs: Forwarded native loader options.
 
     Examples:
-        >>> pairs = PairedECGLoader(  # doctest: +SKIP
-        ...     dataset, batch_size=32, stream_seed=2026111801)
+        >>> pairs = PairedECGLoader(dataset, 32, stream_seed=1)  # doctest: +SKIP
     """
 
     def __init__(
