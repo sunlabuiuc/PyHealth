@@ -923,6 +923,7 @@ def check_weighted_loss(
 # ===========================================================================
 WEIGHTING_COLORS = {"none": "#257de0", "recency": "#f47230"}
 REFERENCE_COLOR = "#191919"
+SUBGROUP_COLORS = ["#1f6fb4", "#d9622b", "#2a9d8f", "#8e6bbf"]
 
 
 def results_table(
@@ -1013,6 +1014,48 @@ def weighting_difference(
     )
     table["ci95"] = 1.96 * table["std"] / np.sqrt(table["runs"])
     return table.round(4).reset_index()
+
+
+def subgroup_summary(results: pd.DataFrame, weighting: str = "none") -> pd.DataFrame:
+    """AUROC by subgroup and years after deployment, with the gap to all patients.
+
+    Uses the all-historical rows with ``years_ahead >= 0`` for one weighting.
+    ``gap`` is the subgroup's AUROC minus the AUROC of all patients for the
+    same model and test year (paired), averaged over those pairs; ``ci95`` is
+    1.96 standard errors of that mean. Subgroup cells without an AUROC (too
+    few deaths or survivors) are left out and not counted in ``runs``.
+    Empty when the results have no subgroups.
+    """
+    if "subgroup" not in results.columns:
+        return pd.DataFrame()
+    rows = results[
+        (results["regime"] == "all_historical")
+        & (results["weighting"] == weighting)
+        & (pd.to_numeric(results["years_ahead"]) >= 0)
+    ]
+    if set(rows["subgroup"].dropna()) <= {"_all"}:
+        return pd.DataFrame()
+    keys = ["deploy_year", "test_year", "years_ahead"]
+    overall = rows[rows["subgroup"] == "_all"].set_index(keys)["auroc"]
+    tables = []
+    for group, part in rows[rows["subgroup"] != "_all"].groupby("subgroup"):
+        auroc = part.set_index(keys)["auroc"].dropna()
+        gap = (auroc - overall).dropna().rename("gap").reset_index()
+        table = auroc.groupby(level="years_ahead").agg(
+            mean="mean", std="std", runs="count"
+        )
+        stats = gap.groupby("years_ahead")["gap"].agg(["mean", "std", "count"])
+        table["gap"] = stats["mean"]
+        table["ci95"] = 1.96 * stats["std"] / np.sqrt(stats["count"])
+        tables.append(table.reset_index().assign(subgroup=group))
+    overall_table = (
+        overall.groupby(level="years_ahead")
+        .agg(mean="mean", std="std", runs="count")
+        .reset_index()
+        .assign(subgroup="_all", gap=0.0)
+    )
+    columns = ["subgroup", "years_ahead", "mean", "std", "runs", "gap", "ci95"]
+    return pd.concat([overall_table, *tables], ignore_index=True)[columns].round(4)
 
 
 def _pyplot() -> ModuleType | None:
@@ -1180,6 +1223,64 @@ def plot_by_test_year(
     return _save(plt, fig, path)
 
 
+def plot_subgroups(plt: ModuleType, summary: pd.DataFrame, path: str) -> str:
+    """AUROC by years after deployment per subgroup (left) and gap (right).
+
+    Left: mean AUROC of all patients (dashed) and of each subgroup. Right:
+    each subgroup's paired gap to all patients, with its 95% CI.
+    """
+    fig, (left, right) = plt.subplots(1, 2, figsize=(12, 4.8))
+    groups = [g for g in summary["subgroup"].unique() if g != "_all"]
+    overall = summary[summary["subgroup"] == "_all"]
+    left.plot(
+        overall["years_ahead"],
+        overall["mean"],
+        "--",
+        color=REFERENCE_COLOR,
+        lw=2.5,
+        marker="o",
+        ms=7,
+        label="All patients",
+    )
+    right.axhline(0, color=REFERENCE_COLOR, lw=1.5, ls="--")
+    for i, group in enumerate(groups):
+        part = summary[summary["subgroup"] == group]
+        color = SUBGROUP_COLORS[i % len(SUBGROUP_COLORS)]
+        left.plot(
+            part["years_ahead"],
+            part["mean"],
+            color=color,
+            lw=2,
+            marker="o",
+            ms=7,
+            label=str(group),
+        )
+        right.errorbar(
+            part["years_ahead"] + 0.12 * (i - (len(groups) - 1) / 2),
+            part["gap"],
+            yerr=part["ci95"].fillna(0),
+            color=color,
+            lw=2,
+            marker="o",
+            ms=7,
+            capsize=4,
+            label=str(group),
+        )
+    left.set(
+        title="AUROC over time by subgroup",
+        xlabel="Years after deployment",
+        ylabel="Mean test AUROC",
+    )
+    right.set(
+        title="Gap to all patients (paired)",
+        xlabel="Years after deployment",
+        ylabel="Subgroup − all AUROC (95% CI)",
+    )
+    left.legend(frameon=False)
+    right.legend(frameon=False)
+    return _save(plt, fig, path)
+
+
 def report(results: pd.DataFrame, out: str, plots_dir: str) -> None:
     """Saves and prints the summary tables, then saves the plots.
 
@@ -1190,12 +1291,15 @@ def report(results: pd.DataFrame, out: str, plots_dir: str) -> None:
         ``<out>_summary.csv``: mean AUROC by weighting and years ahead.
         ``<out>_weighting_difference.csv``: paired recency − none difference
         (when both weightings ran).
+        ``<out>_subgroups.csv``: AUROC and gap to all patients by subgroup,
+        no weighting (when the results have subgroups).
 
     Plots, in ``plots_dir``:
         ``auroc_over_time.png``, ``weighting_difference.png``,
-        ``heatmap_<weighting>.png`` and ``auroc_by_test_year.png`` (when the
-        all-period model ran).
+        ``heatmap_<weighting>.png``, ``auroc_by_test_year.png`` (when the
+        all-period model ran) and ``auroc_by_subgroup.png`` (with subgroups).
     """
+    by_subgroup = subgroup_summary(results)
     if "subgroup" in results.columns:  # tables and plots of all patients
         results = results[results["subgroup"].fillna("_all") == "_all"]
     all_results = results
@@ -1221,6 +1325,14 @@ def report(results: pd.DataFrame, out: str, plots_dir: str) -> None:
             + diff.to_string(index=False)
         )
 
+    if not by_subgroup.empty:
+        by_subgroup.to_csv(base + "_subgroups.csv", index=False)
+        saved.append(base + "_subgroups.csv")
+        print(
+            "\nAUROC by subgroup and years after deployment (all-historical):\n"
+            + by_subgroup.to_string(index=False)
+        )
+
     plt = _pyplot()
     if plt is not None and summary["mean"].notna().any():
         os.makedirs(plots_dir, exist_ok=True)
@@ -1237,6 +1349,8 @@ def report(results: pd.DataFrame, out: str, plots_dir: str) -> None:
             saved.append(
                 plot_by_test_year(plt, all_results, path("auroc_by_test_year"))
             )
+        if not by_subgroup.empty:
+            saved.append(plot_subgroups(plt, by_subgroup, path("auroc_by_subgroup")))
     for item in saved:
         print(f"Saved {item}")
 
