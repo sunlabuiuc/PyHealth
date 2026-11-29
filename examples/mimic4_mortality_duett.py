@@ -144,7 +144,7 @@ def synthetic_split(name: str, patients: int, seed: int) -> list[dict[str, Any]]
 
 @torch.inference_mode()
 def scores(model: DuETT, loader: DataLoader) -> tuple[list[float], list[float]]:
-    """Parse arguments and run all four DuETT variants on the same splits."""
+    """Collect held-out labels and probabilities with dropout disabled."""
     model.eval()
     labels, probabilities = [], []
     for batch in loader:
