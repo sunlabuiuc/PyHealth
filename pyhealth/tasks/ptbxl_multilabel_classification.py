@@ -141,7 +141,7 @@ def compute_multilabel_pos_weight(
         for labels in label_values:
             for label in labels:
                 if not isinstance(label, str):
-                    raise ValueError(
+                    raise TypeError(
                         "mixed label formats; expected label-name lists"
                     )
                 counts[label] = counts.get(label, 0) + 1
