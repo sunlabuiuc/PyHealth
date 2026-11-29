@@ -37,3 +37,4 @@ reference includes the ECE definition and formula used by these helpers.
     metrics/pyhealth.metrics.survival
     metrics/pyhealth.metrics.survival_curve
     metrics/pyhealth.metrics.anomaly_detection
+    metrics/pyhealth.metrics.value_set
