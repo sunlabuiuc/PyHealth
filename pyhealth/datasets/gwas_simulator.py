@@ -18,13 +18,19 @@ Description:
     A reimplementation of the paper's simulation framework. The data-generating
     recipe and the default settings follow the authors' public notebooks and
     ``sim_framework.py`` as closely as possible. It generates genotypes,
-    biomarkers (B) and a target phenotype (P) under four causal
+    biomarkers (B) and a target phenotype (P) under five causal
     architectures:
 
     ``upstream``                  genotype -> B -> P
     ``upstream_direct``           genotype -> B -> P, and genotype -> P
     ``downstream``                genotype -> P -> B
     ``downstream_direct``         genotype -> P -> B, and genotype -> B
+    ``downstream_mixed``          as ``downstream_direct``, but only some
+                                  biomarkers get direct genotype -> B paths
+
+    The first four are the paper's. ``downstream_mixed`` is our extension: it
+    gives a model that weighs biomarkers a mix of clean and contaminated ones
+    to choose between.
 
     Because the data is simulated, we know exactly which variants are causal
     for P. That lets us score a GWAS run on a model-imputed phenotype.
@@ -40,6 +46,7 @@ SCENARIOS: Tuple[str, ...] = (
     "upstream_direct",
     "downstream",
     "downstream_direct",
+    "downstream_mixed",
 )
 
 # Used when a path has no variants (an empty list of variant indices).
@@ -71,7 +78,9 @@ class SimConfig:
             affect the target directly (skipping the biomarkers). In
             ``downstream_direct`` every biomarker gets its own random set of
             ``n_direct`` variants that affect it directly (skipping the
-            target). Ignored in the other two scenarios.
+            target). In ``downstream_mixed`` only the first
+            ``n_bypass_biomarkers`` biomarkers get them. Ignored in
+            ``upstream`` and ``downstream``.
         maf: Allele frequency, the same for every variant.
         effect_variance: Variance of the random effect sizes of the main
             causal variants. Larger values make the trait more heritable.
@@ -85,6 +94,9 @@ class SimConfig:
             from the biomarkers, or each biomarker from the target).
         min_env_variance: Smallest allowed variance for the noise added to
             the second layer.
+        n_bypass_biomarkers: In ``downstream_mixed``, how many biomarkers
+            (the first ones) get direct-effect variants; the rest are clean.
+            Ignored in the other scenarios.
     """
 
     scenario: str = "upstream"
@@ -100,6 +112,7 @@ class SimConfig:
     noise_variance: float = 1.0
     correlation: float = 0.31
     min_env_variance: float = 0.001
+    n_bypass_biomarkers: int = 2
 
     def __post_init__(self) -> None:
         """Checks that the settings make sense."""
@@ -125,6 +138,8 @@ class SimConfig:
             raise ValueError("effect_variance and noise_variance must be > 0")
         if self.direct_variance < 0 or self.min_env_variance < 0:
             raise ValueError("variances cannot be negative")
+        if not 0 <= self.n_bypass_biomarkers <= self.n_biomarkers:
+            raise ValueError("n_bypass_biomarkers must be between 0 and n_biomarkers")
         if not 0.0 < self.correlation < 1.0:
             raise ValueError("correlation must be strictly between 0 and 1")
 
@@ -153,7 +168,8 @@ class SimData:
         mediated: ``(n_variants,)`` bool, True if the variant is causal for
             the target and acts through the biomarkers (upstream only).
         bypass: ``(n_variants,)`` bool, True if the variant changes a
-            biomarker but is NOT causal for the target (downstream_direct).
+            biomarker but is NOT causal for the target (downstream_direct and
+            downstream_mixed).
     """
 
     config: SimConfig
@@ -289,8 +305,8 @@ def simulate(config: SimConfig, seed: int = 0) -> SimData:
     # maf of coming up "alternate allele". The count of heads is 0, 1 or 2.
     genotypes = rng.binomial(2, config.maf, size=(n_people, n_variants))
 
-    # Direct effects only exist in the two "_direct" scenarios.
-    if config.scenario in ("upstream_direct", "downstream_direct"):
+    # Direct effects only exist in the "_direct" and "_mixed" scenarios.
+    if config.scenario in ("upstream_direct", "downstream_direct", "downstream_mixed"):
         n_direct = config.n_direct
     else:
         n_direct = 0
@@ -322,9 +338,14 @@ def simulate(config: SimConfig, seed: int = 0) -> SimData:
         causal_target[causal] = True
         causal_biomarker[causal] = True
         for j in range(config.n_biomarkers):
-            # Every biomarker draws its own random direct-effect variants.
+            # Every biomarker draws its own random direct-effect variants
+            # (in downstream_mixed, only the first n_bypass_biomarkers do).
+            n_direct_j = n_direct
+            mixed = config.scenario == "downstream_mixed"
+            if mixed and j >= config.n_bypass_biomarkers:
+                n_direct_j = 0
             biomarkers[:, j], direct_variants = _second_layer(
-                config, genotypes, phenotype_column, n_direct, causal, rng
+                config, genotypes, phenotype_column, n_direct_j, causal, rng
             )
             causal_biomarker[direct_variants] = True
             bypass[direct_variants] = True  # affects B but not P

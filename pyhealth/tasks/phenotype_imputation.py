@@ -10,11 +10,14 @@ Paper being reproduced:
     Link: https://proceedings.mlr.press/v287/mukherjee25a.html
 
 Description:
-    Predict a target phenotype from biomarkers. The trained model is then used
-    to fill in (impute) the phenotype for people who only have biomarkers.
+    Predict a target phenotype from biomarkers. Train on the labeled cohort
+    (people with a measured phenotype), then use the model to fill in
+    (impute) the phenotype for the unlabeled cohort (people who only have
+    biomarkers). The imputed phenotype can then be used in a GWAS, as
+    studied in the paper above.
 """
 
-from typing import Any, Dict, List
+from typing import Any, ClassVar
 
 from .base_task import BaseTask
 
@@ -35,19 +38,27 @@ class PhenotypeImputation(BaseTask):
 
     Attributes:
         task_name (str): Name of the task.
-        input_schema (Dict[str, str]): ``biomarkers`` is a tensor of numbers.
-        output_schema (Dict[str, str]): ``phenotype`` is a real number.
+        input_schema (dict[str, str]): ``biomarkers`` is a tensor of numbers.
+        output_schema (dict[str, str]): ``phenotype`` is a real number.
 
     Note:
         Unlabeled people have no measured phenotype. Their sample gets the
         placeholder label 0.0 only because PyHealth samples need a label. The
         value is meaningless: use the model's prediction for them, never the
         label. The patient id of each sample identifies the person.
+
+    Examples:
+        >>> from pyhealth.datasets import GWASProxySimDataset
+        >>> from pyhealth.tasks import PhenotypeImputation
+        >>> dataset = GWASProxySimDataset(root="/path/to/empty_folder")
+        >>> samples = dataset.set_task(PhenotypeImputation(cohort="labeled"))
+        >>> samples[0]["biomarkers"].shape
+        torch.Size([5])
     """
 
     task_name: str = "PhenotypeImputation"
-    input_schema: Dict[str, str] = {"biomarkers": "tensor"}
-    output_schema: Dict[str, str] = {"phenotype": "regression"}
+    input_schema: ClassVar[dict[str, str]] = {"biomarkers": "tensor"}
+    output_schema: ClassVar[dict[str, str]] = {"phenotype": "regression"}
 
     def __init__(self, cohort: str = "labeled") -> None:
         super().__init__()
@@ -55,7 +66,7 @@ class PhenotypeImputation(BaseTask):
             raise ValueError(f"cohort must be one of {COHORTS}, got '{cohort}'")
         self.cohort = cohort
 
-    def __call__(self, patient: Any) -> List[Dict[str, Any]]:
+    def __call__(self, patient: Any) -> list[dict[str, Any]]:
         """Turns one person into at most one sample.
 
         Args:
@@ -67,7 +78,7 @@ class PhenotypeImputation(BaseTask):
             other cohort, has no biomarkers, or (labeled cohort) has no
             phenotype.
         """
-        samples: List[Dict[str, Any]] = []
+        samples: list[dict[str, Any]] = []
         for event in patient.get_events(event_type="individuals"):
             if getattr(event, "cohort", None) != self.cohort:
                 continue

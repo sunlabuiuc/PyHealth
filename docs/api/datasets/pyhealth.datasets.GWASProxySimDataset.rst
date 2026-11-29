@@ -22,12 +22,15 @@ truly causal variants are known, so the GWAS can be scored with the true
 positive rate (TPR) and false discovery rate (FDR) from
 :mod:`pyhealth.metrics.gwas_discovery`.
 
-Four causal architectures are supported (``SimConfig.scenario``):
+Five causal architectures are supported (``SimConfig.scenario``):
 
 - ``upstream``: genotype -> biomarkers -> phenotype
 - ``upstream_direct``: as above, plus a direct genotype -> phenotype path
 - ``downstream``: genotype -> phenotype -> biomarkers
 - ``downstream_direct``: as above, plus direct genotype -> biomarker paths
+- ``downstream_mixed``: as ``downstream_direct``, but only the first
+  ``SimConfig.n_bypass_biomarkers`` biomarkers get direct paths (our extension,
+  used to evaluate :class:`pyhealth.models.CausalGatedImputer`)
 
 The default task is :class:`pyhealth.tasks.PhenotypeImputation`. See
 ``examples/gwas_proxy_sim_phenotype_imputation_mlp.py`` for a worked example

@@ -135,6 +135,47 @@ class TestGroundTruth(unittest.TestCase):
         self.assertFalse((data.bypass & data.causal_target).any())
         self.assertTrue(data.causal_biomarker[data.bypass].all())
 
+    def test_downstream_mixed(self):
+        config = SimConfig(
+            scenario="downstream_mixed",
+            n_variants=40,
+            n_causal=6,
+            n_direct=4,
+            n_biomarkers=3,
+            n_bypass_biomarkers=1,
+            n_labeled=300,
+            n_unlabeled=300,
+            direct_variance=1.0,
+        )
+        data = simulate(config, seed=0)
+        self.assertEqual(data.causal_target.sum(), 6)
+        # Only biomarker 0 gets direct variants, so exactly 4 bypass variants.
+        self.assertEqual(data.bypass.sum(), 4)
+        self.assertFalse((data.bypass & data.causal_target).any())
+        # The bypass variants move biomarker 0 much more than the clean ones.
+        bypass = np.flatnonzero(data.bypass)
+        strength = np.abs(
+            [
+                [np.corrcoef(data.genotypes[:, v], data.biomarkers[:, j])[0, 1]
+                 for j in range(3)]
+                for v in bypass
+            ]
+        ).mean(axis=0)
+        self.assertGreater(strength[0], 3 * strength[1])
+        self.assertGreater(strength[0], 3 * strength[2])
+
+    def test_downstream_mixed_with_no_bypass_biomarkers_is_clean(self):
+        config = small_config("downstream_mixed")
+        config.n_bypass_biomarkers = 0
+        data = simulate(config, seed=0)
+        self.assertEqual(data.bypass.sum(), 0)
+
+    def test_invalid_n_bypass_biomarkers_raises(self):
+        with self.assertRaises(ValueError):
+            SimConfig(scenario="downstream_mixed", n_bypass_biomarkers=6)
+        with self.assertRaises(ValueError):
+            SimConfig(scenario="downstream_mixed", n_bypass_biomarkers=-1)
+
 
 class TestSignal(unittest.TestCase):
     """Sanity checks that the causal structure really shows up in the data."""
