@@ -60,7 +60,8 @@ def _make_dataset():
 class _StubTextEmbedding(nn.Module):
     """Stand-in TextEmbedding: returns fixed-size embeddings without HF download."""
 
-    def __init__(self, embedding_dim: int = 768):
+    def __init__(self, model_name: str = "emilyalsentzer/Bio_ClinicalBERT", 
+    embedding_dim: int = 768, return_mask: bool = True, freeze: bool = True):
         super().__init__()
         self.embedding_dim = embedding_dim
         self.transformer = nn.Linear(1, 1)
