@@ -253,6 +253,7 @@ def build_keep_omop_ancestor_rollup(
         },
     )
 
+
 class _MatrixBuilder(Protocol):
     def __call__(
         self, patient_concepts: Iterable[AbstractSet[str]], *,
