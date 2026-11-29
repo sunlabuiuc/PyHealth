@@ -7,6 +7,7 @@ Exercise the actual portable benchmark adapters, CLI paths and saved artifacts.
 
 import argparse
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -15,12 +16,14 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 
 from examples.survival_benchmark import run_baselines, run_records, run_survival_mdn
 from examples.survival_benchmark.baselines import CoxAdapter, DeepSurvAdapter
 from examples.survival_benchmark.calibrate_saved import calibrate
+from examples.survival_mdn_data import load_released_support
 
 HAS_COX = importlib.util.find_spec("sksurv") is not None
 HAS_DEEPSURV = all(
@@ -38,6 +41,31 @@ def sample_arrays(n: int, seed: int) -> tuple[np.ndarray, np.ndarray]:
 
 class TestSurvivalBenchmarkInputs(unittest.TestCase):
     """Check boundaries and source identity without optional backend packages."""
+
+    def test_released_support_hash_matches_parsed_bytes_after_replacement(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            test_archive = root / "test_1.npz"
+            features = np.zeros((2, 27))
+            labels = np.array([[1.0, 1.0], [2.0, 0.0]])
+            for phase in ("train", "valid", "test"):
+                np.savez(root / f"{phase}_1.npz", features, labels)
+            expected = hashlib.sha256(test_archive.read_bytes()).hexdigest()
+            load = np.load
+            opened = 0
+
+            def replace_after_open(source, **kwargs):
+                nonlocal opened
+                archive = load(source, **kwargs)
+                opened += 1
+                if opened == 3:
+                    np.savez(test_archive, features + 1, labels)
+                return archive
+
+            with patch.object(np, "load", side_effect=replace_after_open):
+                bundle, hashes = load_released_support(root)
+            np.testing.assert_array_equal(bundle.test.x, features)
+            self.assertEqual(hashes[test_archive.name], expected)
 
     def test_mdn_configuration_uses_native_constructor_names(self):
         args = argparse.Namespace(
