@@ -68,16 +68,16 @@ class NHANESDataset(BaseDataset):
 
     def __init__(
         self,
-        root: str | Path,
+        root_dir: str | Path,
         dataset_name: str | None = None,
         config_path: str | Path | None = None,
         **kwargs: Any,
     ) -> None:
-        root = Path(root).expanduser().resolve()
+        root_dir = Path(root_dir).expanduser().resolve()
         if config_path is None:
             config_path = Path(__file__).parent / "configs" / "nhanes.yaml"
         super().__init__(
-            root=str(root),
+            root=str(root_dir),
             tables=["participants"],
             dataset_name=dataset_name or "nhanes",
             config_path=str(config_path),
@@ -88,10 +88,10 @@ class NHANESDataset(BaseDataset):
         table = self.config.tables.get("participants")
         if table is None:
             raise ValueError("NHANES config must define a participants table")
-        index = root / table.file_path
-        if not index.exists():
+        participants_path = root_dir / table.file_path
+        if not participants_path.exists():
             raise FileNotFoundError(
-                f"Missing NHANES participant index: {index}. "
+                f"Missing NHANES participant index: {participants_path}. "
                 "Run NHANESDataset.prepare first."
             )
 
@@ -400,7 +400,7 @@ class NHANESDataset(BaseDataset):
         ids = cast(pd.Series, frame["SEQN"])
         if not ids.between(1, 999_999).all() or ids.mod(1).ne(0).any():
             raise ValueError(
-                f"Invalid SEQN in {path}; expected positive integer participant IDs"
+                f"Invalid SEQN in {path}, expected positive integer participant IDs"
             )
 
         frame["SEQN"] = ids.astype("int64")
