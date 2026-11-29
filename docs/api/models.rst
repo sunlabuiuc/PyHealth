@@ -385,6 +385,7 @@ API Reference
     models/pyhealth.models.ECGBranchResNet
     models/pyhealth.models.HeartLang
     models/pyhealth.models.APN
+    models/pyhealth.models.tpc
     models/pyhealth.models.JointSeqImage
     models/pyhealth.models.td_cnn_lstm
     models/pyhealth.models.TRACE
