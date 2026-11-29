@@ -21,6 +21,8 @@ from pyhealth.processors.utils import fit_normalization
 
 from .base_task import BaseTask
 
+_DEFAULT_MIN_AGE = 18
+
 
 class _ActivityEpochs(NamedTuple):
     intensity: npt.NDArray[np.float64]
@@ -99,9 +101,9 @@ class NHANES60MonthMortality(BaseTask):
     Examples:
         >>> from pyhealth.data import Event
         >>> from pyhealth.tasks import NHANES60MonthMortality
-        >>> task = NHANES60MonthMortality()
-        >>> task.label(Event("participants", ridageyr=65, eligstat=1,
-        ...                  mortstat=1, permth_int=60))
+        >>> NHANES60MonthMortality.label(
+        ...     Event("participants", ridageyr=65, eligstat=1, mortstat=1, permth_int=60)
+        ... )
         1
     """
 
@@ -115,7 +117,7 @@ class NHANES60MonthMortality(BaseTask):
         stride: int | None = None,
         window_coverage: float = 0.3,
         epoch_coverage: float = 0.2,
-        min_age: int = 18,
+        min_age: int = _DEFAULT_MIN_AGE,
         require_calibration: bool = True,
         normalize_intensity: bool = False,
         pos_weight: float | Literal["balanced"] | None = None,
@@ -171,11 +173,13 @@ class NHANES60MonthMortality(BaseTask):
         if features == "routine":
             self.input_schema["static_categorical"] = ("tensor", {"dtype": torch.long})
 
-    def label(self, event: Event) -> int | None:
+    @staticmethod
+    def label(event: Event, *, min_age: int = _DEFAULT_MIN_AGE) -> int | None:
         """Assign a 60-month mortality label from the NHANES interview date.
 
         Args:
             event: Participant metadata with age and public mortality fields.
+            min_age: Minimum age at interview.
 
         Returns:
             1 if the participant died within 60 months of the interview,
@@ -188,7 +192,7 @@ class NHANES60MonthMortality(BaseTask):
         if (
             age is None
             or not isfinite(age)
-            or age < self.min_age
+            or age < min_age
             or event.eligstat != 1
             or months is None
             or not isfinite(months)
@@ -283,7 +287,7 @@ class NHANES60MonthMortality(BaseTask):
             )
 
         event = events[0]
-        target = self.label(event)
+        target = self.label(event, min_age=self.min_age)
         if target is None:
             return []
 

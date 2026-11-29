@@ -64,7 +64,7 @@ def test_60_month_label(
         mortstat=mortality_status,
         permth_int=follow_up_months,
     )
-    assert NHANES60MonthMortality().label(event) == expected_label
+    assert NHANES60MonthMortality.label(event) == expected_label
 
 
 @pytest.mark.parametrize(
@@ -227,6 +227,14 @@ def test_window_stride_and_wear_filter(tmp_path: Path) -> None:
     assert task(Patient(participant_id, death_after_horizon)) == [
         dict(sample, mortality_60m=0) for sample in samples
     ]
+
+    younger_participant = Patient(
+        participant_id, frame.with_columns(pl.lit(17).alias("participants/ridageyr"))
+    )
+    lower_min_age = NHANES60MonthMortality(
+        seq_len=3, stride=2, window_coverage=2 / 3, min_age=17
+    )
+    assert lower_min_age(younger_participant) == samples
 
     full_wear = NHANES60MonthMortality(seq_len=3, stride=2, window_coverage=1)
     assert full_wear(patient) == samples[1:]
