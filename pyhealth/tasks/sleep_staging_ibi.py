@@ -492,21 +492,21 @@ def _detect_peaks(
     waveform: Sequence[float],
     fs: float,
     signal_type: str,
-    backend: str = "auto",
+    backend: str = "scipy",
 ) -> np.ndarray:
     """Detects beats in a waveform epoch.
 
-    ``auto`` prefers biosppy for ECG and neurokit for PPG when installed, falls
-    back to :func:`scipy.signal.find_peaks` only when the package is missing,
-    and treats degenerate epochs (including NeuroKit's "too few peaks" warning)
-    as having no beats. An explicit backend is used strictly so validation runs
-    can pin the detector.
+    ``scipy`` is the default so IBI extraction does not depend on optional
+    packages. Opting in to ``"auto"`` prefers biosppy for ECG and neurokit for
+    PPG when installed, falls back to :func:`scipy.signal.find_peaks` when they
+    are missing, and treats degenerate epochs (including NeuroKit's "too few
+    peaks" warning) as having no beats.
 
     Args:
         waveform: One epoch of a PPG or ECG waveform.
         fs: Sampling rate in Hz.
         signal_type: ``"ecg"`` or ``"ppg"``.
-        backend: One of ``"auto"``, ``"scipy"``, ``"neurokit"``, ``"biosppy"``.
+        backend: One of ``"scipy"``, ``"auto"``, ``"neurokit"``, ``"biosppy"``.
 
     Returns:
         Integer array of peak sample indices.
@@ -663,7 +663,7 @@ class _SleepStagingIBIBase(BaseTask):
         max_epochs: int = 1100,
         min_epochs: int = 1,
         max_ibi: float = 2.0,
-        peak_backend: str = "auto",
+        peak_backend: str = "scipy",
     ) -> None:
         if not np.isfinite(epoch_seconds) or epoch_seconds <= 0:
             raise ValueError("epoch_seconds must be positive and finite")
@@ -898,8 +898,9 @@ class SleepStagingIBIDREAMT(_SleepStagingIBIBase):
         max_epochs: Maximum epochs per recording.
         min_epochs: Drop recordings with fewer epochs than this.
         max_ibi: Intervals at or above this many seconds become zero.
-        peak_backend: Peak detector, or ``"auto"`` for the preferred
-            installed backend with a scipy fallback.
+        peak_backend: Peak detector. Defaults to ``"scipy"`` so results do
+            not depend on optional packages. ``"auto"`` is an opt-in that
+            prefers the installed backend with a scipy fallback.
 
     Examples:
         >>> from pyhealth.tasks import SleepStagingIBIDREAMT
@@ -920,7 +921,7 @@ class SleepStagingIBIDREAMT(_SleepStagingIBIBase):
         max_epochs: int = 1100,
         min_epochs: int = 1,
         max_ibi: float = 2.0,
-        peak_backend: str = "auto",
+        peak_backend: str = "scipy",
     ) -> None:
         if signal_source not in ("psg_100hz", "wearable_64hz"):
             raise ValueError(f"unknown DREAMT signal source {signal_source!r}")
@@ -1067,8 +1068,9 @@ class SleepStagingIBISHHS(_SleepStagingIBIBase):
         max_epochs: Maximum epochs per recording.
         min_epochs: Drop recordings with fewer epochs than this.
         max_ibi: Intervals at or above this many seconds become zero.
-        peak_backend: Peak detector, or ``"auto"`` for the preferred
-            installed backend with a scipy fallback.
+        peak_backend: Peak detector. Defaults to ``"scipy"`` so results do
+            not depend on optional packages. ``"auto"`` is an opt-in that
+            prefers the installed backend with a scipy fallback.
 
     Examples:
         >>> from pyhealth.tasks import SleepStagingIBISHHS
@@ -1098,7 +1100,7 @@ class SleepStagingIBISHHS(_SleepStagingIBIBase):
         max_epochs: int = 1100,
         min_epochs: int = 1,
         max_ibi: float = 2.0,
-        peak_backend: str = "auto",
+        peak_backend: str = "scipy",
     ) -> None:
         if source_fs <= 0 or not np.isfinite(source_fs):
             raise ValueError("source_fs must be positive and finite")
@@ -1163,8 +1165,9 @@ class SleepStagingIBIMESA(_SleepStagingIBIBase):
         max_epochs: Maximum epochs per recording.
         min_epochs: Drop recordings with fewer epochs than this.
         max_ibi: Intervals at or above this many seconds become zero.
-        peak_backend: Peak detector, or ``"auto"`` for the preferred
-            installed backend with a scipy fallback.
+        peak_backend: Peak detector. Defaults to ``"scipy"`` so results do
+            not depend on optional packages. ``"auto"`` is an opt-in that
+            prefers the installed backend with a scipy fallback.
 
     Examples:
         >>> from pyhealth.tasks import SleepStagingIBIMESA
@@ -1194,7 +1197,7 @@ class SleepStagingIBIMESA(_SleepStagingIBIBase):
         max_epochs: int = 1100,
         min_epochs: int = 1,
         max_ibi: float = 2.0,
-        peak_backend: str = "auto",
+        peak_backend: str = "scipy",
     ) -> None:
         if source_fs <= 0 or not np.isfinite(source_fs):
             raise ValueError("source_fs must be positive and finite")
@@ -1297,7 +1300,6 @@ class SleepStagingIBISleepAccel(_SleepStagingIBIBase):
             max_epochs=max_epochs,
             min_epochs=min_epochs,
             max_ibi=max_ibi,
-            peak_backend="auto",
         )
         self.source_fs = self.points_per_epoch / self.epoch_seconds
 
@@ -1398,8 +1400,9 @@ class SleepStagingIBIISRUC(_SleepStagingIBIBase):
         max_epochs: Maximum epochs per recording.
         min_epochs: Drop recordings with fewer epochs than this.
         max_ibi: Intervals at or above this many seconds become zero.
-        peak_backend: Peak detector, or ``"auto"`` for the preferred
-            installed backend with a scipy fallback.
+        peak_backend: Peak detector. Defaults to ``"scipy"`` so results do
+            not depend on optional packages. ``"auto"`` is an opt-in that
+            prefers the installed backend with a scipy fallback.
 
     Attributes:
         task_name: ``"SleepStagingIBIISRUC"``.
@@ -1430,7 +1433,7 @@ class SleepStagingIBIISRUC(_SleepStagingIBIBase):
         max_epochs: int = 1100,
         min_epochs: int = 1,
         max_ibi: float = 2.0,
-        peak_backend: str = "auto",
+        peak_backend: str = "scipy",
     ) -> None:
         if scorer not in ("expert1", "expert2"):
             raise ValueError("scorer must be 'expert1' or 'expert2'")

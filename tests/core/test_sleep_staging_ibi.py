@@ -84,6 +84,29 @@ class TestIBIHelpers(unittest.TestCase):
         peaks = _detect_peaks(waveform, 100, "ecg", backend="scipy")
         self.assertEqual(peaks.tolist(), [50, 150, 250])
 
+    def test_detect_peaks_defaults_to_scipy(self):
+        waveform = np.zeros(100)
+        waveform[20] = waveform[60] = 1.0
+        self.assertEqual(_detect_peaks(waveform, 100, "ecg").tolist(), [20, 60])
+
+    def test_task_peak_backend_defaults_to_scipy(self):
+        tasks = (
+            SleepStagingIBIDREAMT(),
+            SleepStagingIBISHHS(),
+            SleepStagingIBIMESA(),
+            SleepStagingIBIISRUC(),
+            SleepStagingIBISleepAccel(),
+        )
+        for task in tasks:
+            with self.subTest(task=task.task_name):
+                self.assertEqual(task.peak_backend, "scipy")
+
+    def test_peak_backend_opt_in(self):
+        for backend in ("auto", "neurokit", "biosppy"):
+            with self.subTest(backend=backend):
+                task = SleepStagingIBIDREAMT(peak_backend=backend)
+                self.assertEqual(task.peak_backend, backend)
+
     def test_heart_rate_grid_zeroes_unobserved_and_outliers(self):
         row = _heart_rate_to_grid([1.0, 2.0], [60.0, 300.0], 4, 4.0)
         self.assertEqual(row.dtype, np.float32)
