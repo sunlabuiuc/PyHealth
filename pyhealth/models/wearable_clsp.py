@@ -342,7 +342,10 @@ class WearableCLSP(BaseModel):
             logits = self.supervised_classifier(fused)
         else:
             logits = self.classifier(self.sensor_projection(fused))
-        result = {"logit": logits, "y_prob": self.prepare_y_prob(logits)}
+        result = {
+            "logit": logits,
+            "y_prob": self.label_processor.activation(logits),
+        }
         label_key = self.label_keys[0]
         if label_key in kwargs:
             y_true = kwargs[label_key].to(self.device).float().reshape(-1, 1)
