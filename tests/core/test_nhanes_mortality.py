@@ -9,11 +9,13 @@ import pandas as pd
 import polars as pl
 import pytest
 import torch
+from torch.nn.functional import binary_cross_entropy_with_logits
 from torch.testing import assert_close
 
 from pyhealth.data import Event, Patient
 from pyhealth.datasets import NHANESDataset, SubjectSplit, get_dataloader
 from pyhealth.datasets.sample_dataset import SampleBuilder
+from pyhealth.models import MotionAgeRiskModel
 from pyhealth.tasks import NHANES60MonthMortality
 from tests.core.dataset_test_utils import threaded_event_loading
 from tests.core.nhanes_test_utils import (
@@ -127,6 +129,21 @@ def test_intensity_normalization_uses_worn_training_epochs() -> None:
     expected = (torch.tensor(held_out["intensity"]) - mean) / std
     actual = builder.input_processors["intensity"].process(held_out["intensity"])
     assert_close(actual, expected)
+
+
+def test_static_numeric_preprocessing_uses_only_training_participants() -> None:
+    task = NHANES60MonthMortality(features="routine")
+    samples = [
+        {"patient_id": "train-a", "static_numeric": [40, 20, 80, 110, 70]},
+        {"patient_id": "train-b", "static_numeric": [60, 30, 100, 130, 90]},
+        {"patient_id": "test", "static_numeric": [70, np.nan, 90, 120, 80]},
+    ]
+    builder = SampleBuilder({"static_numeric": task.input_schema["static_numeric"]}, {})
+    builder.fit(samples, split=SubjectSplit((["train-a", "train-b"], ["test"])))
+    processed = builder.input_processors["static_numeric"].process(
+        samples[2]["static_numeric"]
+    )
+    assert_close(processed, torch.tensor([2.0, 0, 0, 0, 0, 0, 1, 0, 0, 0]))
 
 
 def test_feature_modes_and_missing_routine_values() -> None:
@@ -249,7 +266,8 @@ def test_window_stride_and_wear_filter(tmp_path: Path) -> None:
 
 
 @threaded_event_loading()
-def test_nhanes_to_typed_batches(tmp_path: Path) -> None:
+@pytest.mark.parametrize("normalize", [False, True], ids=["raw", "train-fitted"])
+def test_nhanes_to_typed_batches(tmp_path: Path, normalize: bool) -> None:
     cycle = tmp_path / "raw" / "2003-2004"
     cycle.mkdir(parents=True)
     mortality = tmp_path / "raw" / "mortality"
@@ -259,6 +277,7 @@ def test_nhanes_to_typed_batches(tmp_path: Path) -> None:
     test_survivor = "101"
     short_follow_up = "102"
     train_survivor = "103"
+    test_death = "104"
     age_at_interview = 42
 
     (mortality / "NHANES_2003_2004_MORT_2019_PUBLIC.dat").write_text(
@@ -272,6 +291,7 @@ def test_nhanes_to_typed_batches(tmp_path: Path) -> None:
         + mortality_row(
             int(train_survivor), status=ALIVE_AT_FOLLOW_UP, follow_up_months=70
         )
+        + mortality_row(int(test_death), status=DECEASED, follow_up_months=30)
     )
     pd.DataFrame(
         [
@@ -279,6 +299,7 @@ def test_nhanes_to_typed_batches(tmp_path: Path) -> None:
             {"SEQN": test_survivor, "RIDAGEYR": 65, "RIAGENDR": FEMALE},
             {"SEQN": short_follow_up, "RIDAGEYR": 55, "RIAGENDR": MALE},
             {"SEQN": train_survivor, "RIDAGEYR": 60, "RIAGENDR": FEMALE},
+            {"SEQN": test_death, "RIDAGEYR": 63, "RIAGENDR": MALE},
         ]
     ).to_csv(cycle / "DEMO_C.csv", index=False)
 
@@ -308,6 +329,12 @@ def test_nhanes_to_typed_batches(tmp_path: Path) -> None:
         train_survivor: [
             ActivityMinute.row(minute_number=1, day=7, t=time(23, 55), counts=60),
             ActivityMinute.row(minute_number=11, day=1, t=time(0, 5), counts=80),
+            ActivityMinute.row(minute_number=16, day=1, t=time(0, 10), counts=100),
+            ActivityMinute.row(minute_number=26, day=1, t=time(0, 20), counts=120),
+        ],
+        test_death: [
+            ActivityMinute.row(minute_number=1, day=7, t=time(23, 55), counts=450),
+            ActivityMinute.row(minute_number=11, day=1, t=time(0, 5), counts=550),
         ],
     }
     pd.DataFrame(
@@ -321,7 +348,7 @@ def test_nhanes_to_typed_batches(tmp_path: Path) -> None:
     prepared = NHANESDataset.prepare(
         tmp_path / "raw", tmp_path / "prepared", cycles=["2003-2004"]
     )
-    dataset = NHANESDataset(prepared, cache_dir=tmp_path / "cache")
+    dataset = NHANESDataset(root=prepared, cache_dir=tmp_path / "cache")
     assert set(dataset.unique_patient_ids) == set(recordings)
 
     events = dataset.get_patient(death_at_horizon).get_events("participants")
@@ -338,40 +365,63 @@ def test_nhanes_to_typed_batches(tmp_path: Path) -> None:
 
     window_epochs = 3
     task = NHANES60MonthMortality(
-        seq_len=window_epochs, window_coverage=2 / window_epochs
+        seq_len=window_epochs,
+        window_coverage=2 / window_epochs,
+        normalize_intensity=normalize,
+        pos_weight="balanced" if normalize else None,
     )
     splits = dataset.set_task(
         task,
         split=SubjectSplit(
-            ([death_at_horizon, train_survivor], [test_survivor, short_follow_up])
+            (
+                [death_at_horizon, train_survivor],
+                [test_survivor, short_follow_up, test_death],
+            )
         ),
     )
     assert isinstance(splits, tuple)
     train, test = splits
 
-    try:
-        assert set(train.patient_to_index) == {death_at_horizon, train_survivor}
-        assert set(test.patient_to_index) == {test_survivor}
+    assert set(train.patient_to_index) == {death_at_horizon, train_survivor}
+    assert set(test.patient_to_index) == {test_survivor, test_death}
+    assert (len(train), len(test)) == (3, 2)
 
-        expected_samples = [
-            (train, death_at_horizon, [10, 0, 30], [True, False, True], 1),
-            (test, test_survivor, [0, 50, 50], [False, True, True], 0),
-        ]
-        for subset, participant_id, intensity, wear_mask, label in expected_samples:
-            batch = next(iter(get_dataloader(subset, batch_size=2, shuffle=False)))
-            index = batch["patient_id"].index(participant_id)
-            assert batch["mortality_60m"][index].item() == label
+    train_batch = next(iter(get_dataloader(train, batch_size=3, shuffle=False)))
+    test_batch = next(iter(get_dataloader(test, batch_size=2, shuffle=False)))
+    std, mean = torch.std_mean(
+        torch.tensor([10.0, 30.0, 60.0, 80.0, 100.0, 120.0]), correction=0
+    )
+    expected_samples = [
+        (train_batch, death_at_horizon, [10, 0, 30], [True, False, True], 1),
+        (test_batch, test_survivor, [0, 50, 50], [False, True, True], 0),
+    ]
 
-            expected: dict[str, tuple[Sequence[int | bool], torch.dtype]] = {
-                "intensity": (intensity, torch.float32),
-                "wear_mask": (wear_mask, torch.bool),
-                "hour": ([23, 0, 0], torch.long),
-                "day": ([6, 0, 0], torch.long),
-            }
-            for field, (values, dtype) in expected.items():
-                assert batch[field].shape == (len(subset), window_epochs)
-                assert_close(batch[field][index], torch.tensor(values, dtype=dtype))
+    for batch, participant_id, intensity, wear_mask, label in expected_samples:
+        index = batch["patient_id"].index(participant_id)
+        assert batch["mortality_60m"][index].item() == label
 
-    finally:
-        train.close()
-        test.close()
+        expected: dict[str, tuple[Sequence[int | bool], torch.dtype]] = {
+            "intensity": (intensity, torch.float32),
+            "wear_mask": (wear_mask, torch.bool),
+            "hour": ([23, 0, 0], torch.long),
+            "day": ([6, 0, 0], torch.long),
+        }
+        for field, (values, dtype) in expected.items():
+            assert batch[field].shape == (len(batch["patient_id"]), window_epochs)
+            want = torch.tensor(values, dtype=dtype)
+            if field == "intensity" and normalize:
+                want = (want - mean) / std
+            assert_close(batch[field][index], want)
+
+    model = MotionAgeRiskModel(train, hidden_size=4, dropout=0).eval()
+    with torch.inference_mode():
+        output = model(**test_batch)
+
+    # The training split has two negative windows and one positive. The
+    # balanced held-out split would give weight 1 if it leaked into fitting.
+    expected_loss = binary_cross_entropy_with_logits(
+        output["logit"],
+        test_batch["mortality_60m"].reshape_as(output["logit"]),
+        pos_weight=torch.tensor(2.0 if normalize else 1.0),
+    )
+    assert_close(output["loss"], expected_loss)

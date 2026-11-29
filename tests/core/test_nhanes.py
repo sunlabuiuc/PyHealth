@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 from shutil import copyfile
-from typing import Final, Literal
+from typing import Final, Literal, cast
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import pandas as pd
@@ -115,10 +115,10 @@ def raw_nhanes(tmp_path: Path) -> Path:
 
 
 @pytest.mark.parametrize(
-    ("extension", "chunk_size"), [("xpt", 1), ("zip", 2), ("xpt", 100)]
+    ("extension", "chunk_size"), [("xpt", 1), ("zip", 2), ("xpt.zip", 2), ("xpt", 100)]
 )
 def test_loads_xport_and_preserves_source_values(
-    tmp_path: Path, extension: Literal["xpt", "zip"], chunk_size: int
+    tmp_path: Path, extension: Literal["xpt", "zip", "xpt.zip"], chunk_size: int
 ) -> None:
     xport: Path = (
         Path(__file__).parents[2] / "test-resources/core/nhanes/accelerometer_data.xpt"
@@ -141,9 +141,10 @@ def test_loads_xport_and_preserves_source_values(
     )
 
     dest: Path = raw / "2003-2004" / f"PAXRAW_C.{extension}"
-    if extension == "zip":
+    if extension.endswith("zip"):
         with ZipFile(dest, "w", compression=ZIP_DEFLATED) as archive:
-            archive.write(xport, arcname="PAXRAW_C.XPT")
+            archive.writestr("data/", "")
+            archive.write(xport, arcname="data/PAXRAW_C.XPT")
     else:
         copyfile(xport, dest)
 
@@ -182,12 +183,14 @@ def test_loads_xport_and_preserves_source_values(
 
     demographic_row = participants.loc[demographics_only]
     assert isinstance(demographic_row, pd.Series)
-    assert demographic_row[demographic_columns].to_dict() == expected_demographics
-    assert demographic_row[mortality_columns].isna().all()
+    assert cast(pd.Series, demographic_row[demographic_columns]).to_dict() == (
+        expected_demographics
+    )
+    assert cast(pd.Series, demographic_row[mortality_columns]).isna().all()
 
     mortality_only_row = participants.loc[mortality_only]
     assert isinstance(mortality_only_row, pd.Series)
-    assert mortality_only_row[demographic_columns].isna().all()
+    assert cast(pd.Series, mortality_only_row[demographic_columns]).isna().all()
     assert mortality_only_row[mortality_columns].tolist() == [
         ELIGIBLE,
         ALIVE_AT_FOLLOW_UP,
