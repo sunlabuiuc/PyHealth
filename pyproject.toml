@@ -85,6 +85,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
+dreamt = ["neurokit2>=0.2.10"]
 imaging = [
   "pydicom>=3.0",
   "nibabel>=5.0",
