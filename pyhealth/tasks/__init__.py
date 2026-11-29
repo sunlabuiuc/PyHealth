@@ -293,6 +293,9 @@ from .sleep_staging import (
 from .abide_classification import (
     ABIDEAutismClassification as ABIDEAutismClassification,
 )
+from .icd9_category_prediction import (
+    ICD9CategoryPrediction as ICD9CategoryPrediction,
+)
 from .sleep_staging_v2 import SleepStagingSequenceSleepEDF as SleepStagingSequenceSleepEDF
 from .covid_blues_classification import (
     COVIDBLUESFrameClassification as COVIDBLUESFrameClassification,
