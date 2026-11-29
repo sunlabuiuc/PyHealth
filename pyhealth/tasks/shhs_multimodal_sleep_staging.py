@@ -1,15 +1,14 @@
 """Mask-aware SHHS epoch task for reproducing wav2sleep modality ablations."""
 
 import logging
+import re
+import xml.etree.ElementTree as ET
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
-import re
 
-import xml.etree.ElementTree as ET
-
-import pandas as pd
 import numpy as np
+import pandas as pd
 import torch
 
 from pyhealth.tasks.base_task import BaseTask
@@ -32,11 +31,14 @@ def _read_stage_codes(path: str) -> np.ndarray:
 
     length = root.find(".//EpochLength")
 
-    if length is not None and length.text:
-        if int(length.text) != EPOCH_SECONDS:
-            raise ValueError(
-                f"{path}: expected {EPOCH_SECONDS} s epochs"
-            )
+    if (
+        length is not None
+        and length.text
+        and int(length.text) != EPOCH_SECONDS
+    ):
+        raise ValueError(
+            f"{path}: expected {EPOCH_SECONDS} s epochs"
+        )
 
     stages = [
         int(s.text)
