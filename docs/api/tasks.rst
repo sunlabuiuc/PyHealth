@@ -315,6 +315,7 @@ Available Tasks
     YAIB Tasks (MIMIC-IV) <tasks/pyhealth.tasks.yaib_mimic4>
     YAIB Tasks (MIMIC-III) <tasks/pyhealth.tasks.yaib_mimic3>
     YAIB Tasks (eICU) <tasks/pyhealth.tasks.yaib_eicu>
+    OC-Distill ICU Risk Prediction (MIMIC-III) <tasks/pyhealth.tasks.oc_distill_mimic3>
     Value Set Completion (VSAC) <tasks/pyhealth.tasks.ValueSetCompletion>
     Value Set Pair Classification (VSAC) <tasks/pyhealth.tasks.ValueSetPairClassification>
     Time-to-event survival (GBSG and SUPPORT) <tasks/pyhealth.tasks.survival_time_to_event>

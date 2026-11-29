@@ -187,6 +187,10 @@ from .generate_ehr import (
     decode_dataset,
     to_evaluation_dataframe,
 )
+from .oc_distill_mimic3 import (
+    OCDistillLengthOfStayMIMIC3 as OCDistillLengthOfStayMIMIC3,
+    OCDistillMortalityMIMIC3 as OCDistillMortalityMIMIC3,
+)
 from .pad_ufes_20_classification import (
     PADUFES20Classification as PADUFES20Classification,
 )

@@ -174,3 +174,11 @@ from .game import (
     load_game_embeddings as load_game_embeddings,
     normalize_game_code as normalize_game_code,
 )
+from .oc_distill import (
+    OCDistill as OCDistill,
+    OCDistillTeacher as OCDistillTeacher,
+    code_similarity_matrix as code_similarity_matrix,
+    icd9_code_paths as icd9_code_paths,
+    ontology_weighted_nt_xent as ontology_weighted_nt_xent,
+    patient_similarity as patient_similarity,
+)
