@@ -5,8 +5,12 @@
 
 import csv
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from .base_dataset import BaseDataset
+
+if TYPE_CHECKING:
+    from pyhealth.tasks import SurvivalFairnessFLC
 
 FLC_COLUMNS = (
     "age",
@@ -147,7 +151,7 @@ class FLCDataset(BaseDataset):
         tables: list[str] | None = None,
         dataset_name: str | None = None,
         config_path: str | None = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> None:
         tables = ["flc"] if tables is None else tables
         if tables != ["flc"]:
@@ -173,7 +177,7 @@ class FLCDataset(BaseDataset):
         )
 
     @property
-    def default_task(self):
+    def default_task(self) -> "SurvivalFairnessFLC":
         """Six-feature survival task with unscaled features."""
         from pyhealth.tasks import SurvivalFairnessFLC
 

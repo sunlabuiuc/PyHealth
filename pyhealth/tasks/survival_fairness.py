@@ -25,6 +25,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import ClassVar
 
 import numpy as np
+from numpy.typing import ArrayLike
 from sklearn.model_selection import train_test_split
 
 from pyhealth.data import Patient
@@ -121,7 +122,7 @@ class _SurvivalFairnessTask(BaseTask):
             raise ValueError("feature_scale values must be positive")
 
     @staticmethod
-    def _check(name: str, values, shape: tuple[int, ...]) -> list | None:
+    def _check(name: str, values: ArrayLike | None, shape: tuple[int, ...]) -> list | None:
         if values is None:
             return None
         array = np.asarray(values, dtype=float)

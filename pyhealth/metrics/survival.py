@@ -18,6 +18,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 __all__ = [
     "breslow_survival",
@@ -199,7 +200,7 @@ def _survival_at(survival, time_grid, t: float) -> np.ndarray:
     return (1.0 - weight) * survival[:, left] + weight * survival[:, right]
 
 
-def _as_groups(group, n: int) -> tuple[np.ndarray, int]:
+def _as_groups(group: ArrayLike, n: int) -> tuple[np.ndarray, int]:
     group = np.asarray(group).reshape(-1)
     if group.size != n:
         raise ValueError("group must have one value per record")
@@ -207,7 +208,13 @@ def _as_groups(group, n: int) -> tuple[np.ndarray, int]:
     return index.reshape(-1), len(values)
 
 
-def concordance_imparity(duration, event, risk, group, chunk_size: int = 1024) -> float:
+def concordance_imparity(
+    duration: ArrayLike,
+    event: ArrayLike,
+    risk: ArrayLike,
+    group: ArrayLike,
+    chunk_size: int = 1024,
+) -> float:
     """Largest gap between groups in concordance fraction (CI).
 
     Follows Algorithm B.1 of Hu and Chen (2022). Each record ``i`` is compared
@@ -284,7 +291,9 @@ def concordance_imparity(duration, event, risk, group, chunk_size: int = 1024) -
     return float(fraction.max() - fraction.min())
 
 
-def group_fairness(risk, group, smoothing: float = 0.0) -> float:
+def group_fairness(
+    risk: ArrayLike, group: ArrayLike, smoothing: float = 0.0
+) -> float:
     """Largest gap between a group's mean partial hazard and the overall mean.
 
     The :math:`F_G` measure of Keya et al. (2021) as used by Hu and Chen
@@ -371,7 +380,7 @@ def survival_metrics_fn(
     return out
 
 
-def _as_risk(risk, n: int) -> np.ndarray:
+def _as_risk(risk: ArrayLike, n: int) -> np.ndarray:
     risk = np.asarray(risk, dtype=float).reshape(-1)
     if risk.size != n or not np.isfinite(risk).all():
         raise ValueError("risk must hold one finite score per record")
@@ -385,7 +394,9 @@ def _log_risk_sets(duration: np.ndarray, risk: np.ndarray) -> np.ndarray:
     return tail[np.searchsorted(duration[order], duration, side="left")]
 
 
-def log_partial_likelihood(duration, event, risk) -> float:
+def log_partial_likelihood(
+    duration: ArrayLike, event: ArrayLike, risk: ArrayLike
+) -> float:
     """Cox log partial likelihood per observed event; higher is better.
 
     Risk sets hold every record whose time is at least the event time
@@ -412,7 +423,11 @@ def log_partial_likelihood(duration, event, risk) -> float:
 
 
 def breslow_survival(
-    train_duration, train_event, train_risk, risk, times
+    train_duration: ArrayLike,
+    train_event: ArrayLike,
+    train_risk: ArrayLike,
+    risk: ArrayLike,
+    times: ArrayLike,
 ) -> np.ndarray:
     """Survival curves of a Cox model using the Breslow baseline hazard.
 
@@ -451,12 +466,12 @@ def breslow_survival(
 
 
 def integrated_ipcw_brier_score(
-    duration,
-    event,
-    survival,
-    times,
-    censoring_duration=None,
-    censoring_event=None,
+    duration: ArrayLike,
+    event: ArrayLike,
+    survival: ArrayLike,
+    times: ArrayLike,
+    censoring_duration: ArrayLike | None = None,
+    censoring_event: ArrayLike | None = None,
 ) -> float:
     """IPCW Brier score integrated over time, as ``scikit-survival`` defines it.
 
@@ -520,7 +535,9 @@ def integrated_ipcw_brier_score(
     return float(area / (times[-1] - times[0]))
 
 
-def _reverse_kaplan_meier(duration: np.ndarray, event: np.ndarray):
+def _reverse_kaplan_meier(
+    duration: np.ndarray, event: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
     """Censoring survival ``(times, G)``, where ``G`` starts with ``G(0) = 1``.
 
     At tied times events leave the risk set before censorings.
@@ -536,7 +553,9 @@ def _reverse_kaplan_meier(duration: np.ndarray, event: np.ndarray):
     return times, np.concatenate([[1.0], np.cumprod(factor)])
 
 
-def mean_cumulative_dynamic_auc(duration, event, risk, times) -> float:
+def mean_cumulative_dynamic_auc(
+    duration: ArrayLike, event: ArrayLike, risk: ArrayLike, times: ArrayLike
+) -> float:
     """Time-dependent AUC averaged over several horizons.
 
     Each horizon's :func:`cumulative_dynamic_auc` is weighted by the drop of
@@ -573,7 +592,10 @@ def mean_cumulative_dynamic_auc(duration, event, risk, times) -> float:
 
 
 def individual_fairness(
-    risk, features, scale: float = 0.01, chunk_size: int = 512
+    risk: ArrayLike,
+    features: ArrayLike,
+    scale: float = 0.01,
+    chunk_size: int = 512,
 ) -> float:
     """Individual fairness F_I of Keya et al.: similar patients, similar hazards.
 
@@ -619,7 +641,9 @@ def individual_fairness(
     return total / 2.0 / (n * (n - 1))
 
 
-def intersectional_fairness(risk, groups, smoothing: float = 0.0) -> float:
+def intersectional_fairness(
+    risk: ArrayLike, groups: Sequence[ArrayLike], smoothing: float = 0.0
+) -> float:
     """Intersectional fairness of Keya et al. over combinations of attributes.
 
     The largest ``|log h(s) - log h(s')|`` between the mean hazard ratios
@@ -661,13 +685,13 @@ def intersectional_fairness(risk, groups, smoothing: float = 0.0) -> float:
 
 
 def cox_evaluation_fn(
-    train_duration,
-    train_event,
-    train_risk,
-    duration,
-    event,
-    risk,
-    features,
+    train_duration: ArrayLike,
+    train_event: ArrayLike,
+    train_risk: ArrayLike,
+    duration: ArrayLike,
+    event: ArrayLike,
+    risk: ArrayLike,
+    features: ArrayLike,
     groups: Mapping[str, Sequence],
     smoothing: float = 0.0,
 ) -> dict[str, float]:

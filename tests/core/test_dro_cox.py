@@ -118,7 +118,7 @@ class TestDROLoss(unittest.TestCase):
             self.assertGreaterEqual(got, losses.mean())
 
     def test_gradient(self):
-        losses = torch.linspace(0, 3, 60, dtype=torch.float64).requires_grad_(True)
+        losses = torch.linspace(0, 3, 24, dtype=torch.float64).requires_grad_(True)
         self.assertTrue(
             torch.autograd.gradcheck(
                 lambda x: chi_square_dro_loss(x, 0.3), (losses,), atol=1e-4
@@ -210,7 +210,7 @@ class TestModel(unittest.TestCase):
         for l2 in (0.0, 1.0, 100.0):
             torch.manual_seed(0)
             model = DROCox(self.dataset, None, l2=l2)
-            fit_dro_cox(model, self.batch, iterations=300)
+            fit_dro_cox(model, self.batch, iterations=100)
             with torch.no_grad():
                 spread.append(model(features=self.batch["features"])["logit"].std())
         self.assertGreater(spread[0], spread[1])

@@ -23,6 +23,7 @@ without being told what the groups are (equation numbers follow the paper):
 import math
 import warnings
 from collections.abc import Iterable, Mapping, Sequence
+from typing import Any
 
 import torch
 from sklearn.model_selection import train_test_split
@@ -318,7 +319,7 @@ class DROCox(BaseModel):
                 nn.Linear(width, hidden_dim), nn.ReLU(), nn.Linear(hidden_dim, 1)
             )
 
-    def forward(self, **kwargs) -> dict[str, Tensor]:
+    def forward(self, **kwargs: Any) -> dict[str, Tensor]:
         """Score a batch and, when labels are present, compute the loss.
 
         Args:

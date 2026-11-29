@@ -35,8 +35,16 @@ are held out, so use a separate ``--out`` per split and report both.
 
 ``run`` appends one row per trained model and skips rows already present, so it
 can be stopped and resumed, or split across processes with ``--repeats`` and a
-separate ``--out`` for each. The default methods are 1200 models per dataset. ``--demo`` trains on
-a small synthetic cohort instead, to check the installation.
+separate ``--out`` for each. The default methods are 1200 models per dataset.
+
+``--demo`` needs no data: it writes a synthetic FLC or SUPPORT2 file to a
+temporary directory and runs the whole pipeline on it (preparation, dataset
+class, task, preprocessing, model training and evaluation), also for ``alpha``
+and ``ablation``. For example::
+
+    python examples/flc_survival_drocox.py run --demo --dataset flc \
+        --repeats 0 --iterations 20 --out demo.csv
+    python examples/flc_survival_drocox.py summarize demo.csv
 
 ``report`` retrains the selected settings of one or more result files and
 prints every metric of the paper in the layout of its tables. ``alpha`` trains
@@ -93,15 +101,24 @@ the effect of ``alpha``.
 
 import argparse
 import csv
+import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import numpy as np
 import torch
+import yaml
 from scipy.stats import wilcoxon
 from sklearn.model_selection import train_test_split
 
-from pyhealth.datasets import FLCDataset, Support2Dataset, create_sample_dataset
+import pyhealth.datasets
+from pyhealth.datasets import (
+    FLCDataset,
+    SampleDataset,
+    Support2Dataset,
+    prepare_flc_csv,
+    prepare_support2_csv,
+)
 from pyhealth.metrics.survival import (
     concordance_imparity,
     concordance_index,
@@ -228,7 +245,7 @@ def score(model: torch.nn.Module, batch: dict, samples: Mapping, prefix: str) ->
 
 
 def train_model(
-    dataset,
+    dataset: SampleDataset,
     samples: Mapping,
     split: Mapping,
     method: str,
@@ -272,7 +289,7 @@ def train_model(
 
 
 def train_and_score(
-    dataset,
+    dataset: SampleDataset,
     samples: Mapping,
     split: Mapping,
     method: str,
@@ -477,40 +494,112 @@ def metrics_table(rows: Sequence[dict], group: str) -> str:
     return "\n".join(lines)
 
 
-def load_cohort(args) -> tuple:
-    """Return the sample dataset and ``{patient_id: sample}``."""
+def write_demo_cohort(name: str, folder: Path, n: int = 600) -> None:
+    """Write a synthetic source file and prepare it like the real data.
+
+    The values are random, with follow-up depending on age and one laboratory
+    value, so that models have something to learn. A few laboratory values are
+    left blank to exercise imputation. Results say nothing about real patients.
+
+    Args:
+        name: ``"flc"`` or ``"support2"``.
+        folder: Output directory for the prepared CSV.
+        n: Number of synthetic patients.
+    """
+    rng = np.random.default_rng(0)
+    rows = []
+    for i in range(n):
+        age, lab = float(rng.uniform(50, 90)), float(rng.lognormal(0.0, 0.4))
+        risk = 0.06 * (age - 70) + 0.8 * (lab - 1)
+        days = int(rng.exponential(1000 * np.exp(-risk))) + 1
+        died = rng.random() < 0.7
+        blank = "" if i % 15 == 0 else f"{lab:.3f}"
+        if name == "flc":
+            row = {
+                "age": f"{age:.0f}",
+                "sex": str(rng.choice(["F", "M"])),
+                "sample.yr": "1997",
+                "kappa": f"{lab * 1.3:.3f}",
+                "lambda": f"{rng.lognormal(0.5, 0.3):.3f}",
+                "flc.grp": str(rng.integers(1, 11)),
+                "creatinine": blank,
+                "mgus": "no",
+                "futime": str(days),
+                "death": "dead" if died else "alive",
+                "chapter": "",
+            }
+        else:
+            row = {
+                "age": f"{age:.2f}",
+                "sex": str(rng.choice(["female", "male"])),
+                "race": str(rng.choice(["white", "black", "asian"])),
+                "num.co": str(rng.integers(0, 5)),
+                "diabetes": str(rng.integers(0, 2)),
+                "dementia": str(rng.integers(0, 2)),
+                "ca": str(rng.choice(["no", "yes", "metastatic"])),
+                "meanbp": f"{rng.normal(85, 15):.0f}",
+                "hrt": f"{rng.normal(90, 15):.0f}",
+                "resp": f"{rng.normal(22, 5):.0f}",
+                "temp": f"{rng.normal(37, 0.8):.1f}",
+                "wblc": f"{rng.lognormal(2.3, 0.3):.1f}",
+                "sod": f"{rng.normal(138, 5):.0f}",
+                "crea": blank,
+                "d.time": str(days),
+                "death": str(int(died)),
+            }
+        rows.append(row)
+    if name == "support2":
+        config = Path(pyhealth.datasets.__file__).parent / "configs/support2.yaml"
+        tables = yaml.safe_load(config.read_text())["tables"]
+        columns = tables["support2"]["attributes"]
+        rows = [
+            {"sno": str(i + 1), **{c: row.get(c, "") for c in columns}}
+            for i, row in enumerate(rows)
+        ]
+    source = folder / "source.csv"
+    with source.open("w", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    prepare = prepare_flc_csv if name == "flc" else prepare_support2_csv
+    prepare(source, folder)
+
+
+def cohort_name(args: argparse.Namespace) -> str:
+    """Value of the ``dataset`` column, marking synthetic runs."""
+    return f"demo_{args.dataset}" if args.demo else args.dataset
+
+
+def load_cohort(args: argparse.Namespace) -> tuple:
+    """Return the sample dataset and ``{patient_id: sample}``.
+
+    With ``--demo``, synthetic files go through the same preparation, dataset
+    and task code as real data, inside a temporary directory.
+    """
+    options = {}
+    root = args.root
     if args.demo:
         if getattr(args, "test_split", "random") == "released":
             raise SystemExit("--demo has no released split")
-        rng = np.random.default_rng(0)
-        rows = []
-        for i in range(120):
-            x = rng.normal(size=4)
-            rows.append(
-                {
-                    "patient_id": f"p{i}",
-                    "features": x.tolist(),
-                    "duration": [float(rng.exponential(np.exp(-x[0])) + 0.01)],
-                    "event": [float(rng.random() < 0.7)],
-                    "age_group": int(x[1] > 0),
-                }
-            )
-        dataset = create_sample_dataset(
-            rows,
-            {"features": "tensor"},
-            {"duration": "tensor", "event": "tensor"},
-        )
-    elif args.root is None:
+        # Kept on args so the files live as long as the command.
+        args.demo_folder = tempfile.TemporaryDirectory()
+        root = Path(args.demo_folder.name)
+        write_demo_cohort(args.dataset, root)
+        options = {"cache_dir": root / "cache", "num_workers": 1}
+    elif root is None:
         raise SystemExit("give --root, or --demo for synthetic data")
-    elif args.dataset == "flc":
-        dataset = FLCDataset(args.root).set_task(SurvivalFairnessFLC())
+    if args.dataset == "flc":
+        base = FLCDataset(str(root), **options)
+        task = SurvivalFairnessFLC()
     else:
-        base = Support2Dataset(args.root, tables=["support2"])
-        dataset = base.set_task(SurvivalFairnessSupport2())
+        base = Support2Dataset(str(root), tables=["support2"], **options)
+        task = SurvivalFairnessSupport2()
+    workers = {"num_workers": 1} if args.demo else {}
+    dataset = base.set_task(task, **workers)
     return dataset, {str(s["patient_id"]): s for s in dataset}
 
 
-def make_split(args, samples: Mapping, repeat: int) -> dict:
+def make_split(args: argparse.Namespace, samples: Mapping, repeat: int) -> dict:
     if args.test_split == "released":
         return released_split_ids(samples, repeat, args.seed)
     ids = sorted(samples)
@@ -518,7 +607,7 @@ def make_split(args, samples: Mapping, repeat: int) -> dict:
     return survival_split_ids(ids, events, repeat, seed=args.seed)
 
 
-def run(args) -> None:
+def run(args: argparse.Namespace) -> None:
     torch.set_num_threads(args.threads)
     dataset, samples = load_cohort(args)
     out = Path(args.out)
@@ -545,7 +634,7 @@ def run(args) -> None:
                         args.iterations,
                     )
                     row = {
-                        "dataset": "demo" if args.demo else args.dataset,
+                        "dataset": cohort_name(args),
                         "test_split": args.test_split,
                         "repeat": repeat,
                         "method": method,
@@ -561,7 +650,12 @@ def run(args) -> None:
                     )
 
 
-def full_metrics(args, dataset, samples: Mapping, setting: Mapping) -> dict:
+def full_metrics(
+    args: argparse.Namespace,
+    dataset: SampleDataset,
+    samples: Mapping,
+    setting: Mapping,
+) -> dict:
     """Retrain one setting and compute its test metrics."""
     split = make_split(args, samples, setting["repeat"])
     alpha = setting["alpha"] if np.isfinite(setting["alpha"]) else None
@@ -579,7 +673,7 @@ def full_metrics(args, dataset, samples: Mapping, setting: Mapping) -> dict:
     return evaluate(model, train, test, samples, args.smoothing)
 
 
-def report(args) -> None:
+def report(args: argparse.Namespace) -> None:
     """Compute all metrics for the settings selected from tuning results."""
     torch.set_num_threads(args.threads)
     rows = read_rows(args.results)
@@ -588,7 +682,8 @@ def report(args) -> None:
     if len(kinds) != 1:
         raise SystemExit("report one dataset and test split at a time")
     args.dataset, args.test_split = kinds.pop()
-    args.demo = args.dataset == "demo"
+    args.demo = args.dataset.startswith("demo_")
+    args.dataset = args.dataset.removeprefix("demo_")
     dataset, samples = load_cohort(args)
     groups = sorted(k[len("val_ci_") :] for k in rows[0] if k.startswith("val_ci_"))
     chosen = {g: select(rows, g, args.tolerance) for g in groups}
@@ -608,7 +703,7 @@ def report(args) -> None:
                 "data, --seed and --iterations as in run"
             )
         row = {
-            "dataset": args.dataset,
+            "dataset": cohort_name(args),
             "test_split": args.test_split,
             **{k: setting[k] for k in KEY},
             **scores,
@@ -661,11 +756,11 @@ def plot_alpha(rows: Sequence[dict], group: str, path: str | Path) -> None:
     figure.savefig(path, dpi=150)
 
 
-def alpha_sweep(args) -> None:
+def alpha_sweep(args: argparse.Namespace) -> None:
     """Evaluate each alpha at one learning rate and show the tradeoff."""
     torch.set_num_threads(args.threads)
     dataset, samples = load_cohort(args)
-    name = "demo" if args.demo else args.dataset
+    name = cohort_name(args)
     out = Path(args.out)
     done = {}
     if out.exists():
@@ -782,7 +877,12 @@ def shrinkage_scores(
     return out
 
 
-def ablation_repeat(args, dataset, samples: Mapping, repeat: int) -> list[dict]:
+def ablation_repeat(
+    args: argparse.Namespace,
+    dataset: SampleDataset,
+    samples: Mapping,
+    repeat: int,
+) -> list[dict]:
     """Train and score every model of one repeat."""
     seed = args.seed + repeat
     if args.test_split == "resampled":
@@ -794,7 +894,7 @@ def ablation_repeat(args, dataset, samples: Mapping, repeat: int) -> list[dict]:
     stats = fit_survival_preprocessing(samples.values(), split["train"])
     batches = {p: make_batch(samples, split[p], stats) for p in split}
 
-    def fit(alpha, l2):
+    def fit(alpha: float | None, l2: float) -> DROCox:
         torch.manual_seed(seed)
         model = DROCox(
             dataset, alpha=alpha, hidden_dim=args.hidden, l2=0.0 if alpha else l2
@@ -804,10 +904,12 @@ def ablation_repeat(args, dataset, samples: Mapping, repeat: int) -> list[dict]:
 
     rows = []
 
-    def add(method, alpha, l2, scores):
+    def add(
+        method: str, alpha: float | None, l2: float | None, scores: dict
+    ) -> None:
         rows.append(
             {
-                "dataset": "demo" if args.demo else args.dataset,
+                "dataset": cohort_name(args),
                 "test_split": args.test_split,
                 "hidden": args.hidden or 0,
                 "lr": args.lr,
@@ -943,7 +1045,7 @@ def shrinkage_report(rows: Sequence[dict], tolerance: float = 0.05) -> str:
     return "\n".join(lines)
 
 
-def ablation(args) -> None:
+def ablation(args: argparse.Namespace) -> None:
     """Run the shrinkage ablation and print its tables."""
     torch.set_num_threads(args.threads)
     if args.repeats is None:

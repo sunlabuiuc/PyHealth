@@ -1,14 +1,18 @@
 """Synthetic tests for the DRO survival tuning example."""
 
+import argparse
 import contextlib
+import functools
 import importlib.util
 import io
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 
+import examples.flc_survival_drocox as example
 from examples.flc_survival_drocox import (
     main,
     matched_pairs,
@@ -16,7 +20,42 @@ from examples.flc_survival_drocox import (
     released_split_ids,
     select,
 )
+from pyhealth.datasets import create_sample_dataset
 from pyhealth.tasks import apply_survival_preprocessing
+from tests.core.survival_test_utils import threaded_csv_loading
+
+
+@functools.cache
+def memory_cohort() -> tuple:
+    """A small in-memory cohort, built once, so command tests stay fast."""
+    rng = np.random.default_rng(0)
+    rows = []
+    for i in range(120):
+        x = rng.normal(size=4)
+        rows.append(
+            {
+                "patient_id": f"p{i}",
+                "features": x.tolist(),
+                "duration": [float(rng.exponential(np.exp(-x[0])) + 0.01)],
+                "event": [float(rng.random() < 0.7)],
+                "age_group": int(x[1] > 0),
+            }
+        )
+    dataset = create_sample_dataset(
+        rows,
+        {"features": "tensor"},
+        {"duration": "tensor", "event": "tensor"},
+    )
+    return dataset, {str(s["patient_id"]): s for s in dataset}
+
+
+class CommandTestCase(unittest.TestCase):
+    """Run the commands on the in-memory cohort; loading is tested separately."""
+
+    def setUp(self):
+        loader = patch.object(example, "load_cohort", lambda args: memory_cohort())
+        loader.start()
+        self.addCleanup(loader.stop)
 
 
 def result(method, alpha, val_c, val_ci, repeat=0):
@@ -113,7 +152,7 @@ class TestPreprocessingHelpers(unittest.TestCase):
         self.assertTrue(np.isnan(samples[0]["features"][0]))
 
 
-class TestExample(unittest.TestCase):
+class TestExample(CommandTestCase):
     def test_demo_run_resume_and_summary(self):
         with tempfile.TemporaryDirectory() as folder:
             out = str(Path(folder) / "demo.csv")
@@ -129,7 +168,7 @@ class TestExample(unittest.TestCase):
             self.assertIn("Sensitive attribute: age", log.getvalue())
 
 
-class TestEvaluationCommands(unittest.TestCase):
+class TestEvaluationCommands(CommandTestCase):
     def test_report_and_alpha_on_demo_data(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -177,7 +216,7 @@ class TestEvaluationCommands(unittest.TestCase):
                     )
 
 
-class TestShrinkageAblation(unittest.TestCase):
+class TestShrinkageAblation(CommandTestCase):
     def test_ablation_on_demo_data(self):
         with tempfile.TemporaryDirectory() as folder:
             out = str(Path(folder) / "shrink.csv")
@@ -228,6 +267,42 @@ class TestShrinkageAblation(unittest.TestCase):
         self.assertEqual(pairs[("same c-index", 0.3)][0][1]["risk_sd"], 0.5)
         # The lowest imparity is excluded because its c-index is too low.
         self.assertEqual(pairs[("selected", None)][0][1]["risk_sd"], 0.5)
+
+
+class TestDemoPipeline(unittest.TestCase):
+    """``--demo`` goes from synthetic files through the dataset and task."""
+
+    def load(self, name):
+        args = argparse.Namespace(
+            demo=True, dataset=name, root=None, test_split="random"
+        )
+        small = functools.partial(example.write_demo_cohort, n=10)
+        quick = patch.object(example, "write_demo_cohort", small)
+        with quick, threaded_csv_loading():
+            dataset, samples = example.load_cohort(args)
+        self.addCleanup(args.demo_folder.cleanup)
+        self.addCleanup(dataset.close)
+        return samples
+
+    def check(self, name, width):
+        samples = self.load(name)
+        self.assertEqual(len(samples), 10)
+        first = next(iter(samples.values()))
+        self.assertEqual(len(first["features"]), width)
+        self.assertIn("gender_group", first)
+
+    def test_flc(self):
+        self.check("flc", 6)
+
+    def test_support2(self):
+        self.check("support2", 14)
+
+    def test_demo_has_no_released_split(self):
+        args = argparse.Namespace(
+            demo=True, dataset="flc", root=None, test_split="released"
+        )
+        with self.assertRaisesRegex(SystemExit, "released"):
+            example.load_cohort(args)
 
 
 if __name__ == "__main__":

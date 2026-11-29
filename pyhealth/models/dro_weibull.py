@@ -31,6 +31,7 @@ of time. The form used here gives the same losses in days or years.
 """
 
 import math
+from typing import Any
 
 import torch
 from torch import Tensor, nn
@@ -274,7 +275,7 @@ class DROWeibullAFT(BaseModel):
         z = (times.log()[None, :] - log_scale[:, None]) * torch.exp(-log_sigma)[:, None]
         return torch.exp(-torch.exp(z.clamp(max=_MAX_Z)))
 
-    def forward(self, **kwargs) -> dict[str, Tensor]:
+    def forward(self, **kwargs: Any) -> dict[str, Tensor]:
         """Score a batch and, when labels are present, compute the loss.
 
         Args:
