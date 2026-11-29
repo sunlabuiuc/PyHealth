@@ -37,11 +37,14 @@ patient subset, run one script, and send back a few small JSON files.
 Python 3.12 or 3.13 is required (Colab's default Python works).
 
 ```bash
-git clone https://github.com/dylanrivas505/PyHealth.git PyHealth
+git clone https://github.com/sunlabuiuc/PyHealth.git PyHealth
 cd PyHealth
-git checkout camchex-mimic-cxr
 pip install -e .
 ```
+
+Until this example is merged upstream, clone
+`https://github.com/dylanrivas505/PyHealth.git` instead and run
+`git checkout camchex-mimic-cxr` before installing.
 
 Check that the code works before downloading anything (about a minute, no
 real data):
@@ -158,11 +161,12 @@ python examples/camchex_mimic_cxr/summarize.py camchex_results/*.json \
 Use a GPU runtime (Runtime → Change runtime type → T4 GPU). In a cell:
 
 ```python
-!git clone https://github.com/dylanrivas505/PyHealth.git PyHealth
+!git clone https://github.com/sunlabuiuc/PyHealth.git PyHealth
 %cd PyHealth
-!git checkout camchex-mimic-cxr
 !pip install -q -e .
 ```
+
+(Before the merge, use the fork and branch named in step 1.)
 
 Then run the commands of steps 2–6 in cells, each prefixed with `!` (for
 `wget --ask-password`, use Colab's Terminal, or first run
