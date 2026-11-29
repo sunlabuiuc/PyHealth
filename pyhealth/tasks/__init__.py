@@ -30,6 +30,9 @@ from .isic2019_classification import (
     ISIC2019Classification as ISIC2019Classification,
 )
 from .chestxray14_multilabel_classification import ChestXray14MultilabelClassification
+from .mimic_cxr_study_classification import (
+    MIMICCXRStudyClassification as MIMICCXRStudyClassification,
+)
 from .ham10000_classification import (
     HAM10000Classification as HAM10000Classification,
 )
@@ -46,11 +49,17 @@ from .chaos_segmentation import (
 from .brain_tumor_mri_classification import (
     BrainTumorMRIClassification as BrainTumorMRIClassification,
 )
+from .clinical_presence_mortality_mimic3 import (
+    ClinicalPresenceMortalityMIMIC3 as ClinicalPresenceMortalityMIMIC3,
+)
 from .covid19_cxr_classification import COVID19CXRClassification
 from .covid19_cxr_generation import (
     COVID19CXRImageGeneration as COVID19CXRImageGeneration,
 )
 from .ptbxl_multilabel_classification import PTBXLMultilabelClassification as PTBXLMultilabelClassification
+from .ptbxl_label_group_classification import (
+    PTBXLLabelGroupClassification as PTBXLLabelGroupClassification,
+)
 from .ptbxl_heartlang import PTBXLHeartLangClassification as PTBXLHeartLangClassification
 from .cpsc2018_heartlang import (
     CPSC2018HeartLangClassification as CPSC2018HeartLangClassification,
@@ -73,6 +82,13 @@ from .physionet2012_forecasting import (
     physionet2012_benchmark_split as physionet2012_benchmark_split,
     physionet2012_statistics as physionet2012_statistics,
 )
+from .signal_forecasting import (
+    PTBXL_LEADS as PTBXL_LEADS,
+    SLEEPEDF_CHANNELS as SLEEPEDF_CHANNELS,
+    PTBXLForecasting as PTBXLForecasting,
+    SleepEDFForecasting as SleepEDFForecasting,
+)
+from .polyp_detection import PolypDetection as PolypDetection
 from .physionet2012_inhospital_mortality import (
     PhysioNet2012InHospitalMortality as PhysioNet2012InHospitalMortality,
     build_mortality_sample as build_mortality_sample,
@@ -109,6 +125,9 @@ from .ehr_cxr_mimic4 import (
     EHRCXRMortalityMIMIC4 as EHRCXRMortalityMIMIC4,
     EHRCXRPhenotypingMIMIC4 as EHRCXRPhenotypingMIMIC4,
 )
+from .prior_exam_preference import (
+    PriorExamPreferenceTask as PriorExamPreferenceTask,
+)
 from .maestro_mortality_mimic4 import (
     MAESTROMortalityMIMIC4 as MAESTROMortalityMIMIC4,
 )
@@ -124,6 +143,9 @@ from .ehr_text_serialization import (
 from .in_hospital_mortality_meds import (
     InHospitalMortalityMEDS as InHospitalMortalityMEDS,
 )
+from .in_hospital_mortality_48h_mimic3 import (
+    InHospitalMortality48hMIMIC3 as InHospitalMortality48hMIMIC3,
+)
 from .in_hospital_mortality_mimic4 import InHospitalMortalityMIMIC4
 from .kits23_classification import (
     KiTS23MalignancyClassification as KiTS23MalignancyClassification,
@@ -138,6 +160,7 @@ from .lab_nowcasting import (
     LabNowcastingMIMIC4 as LabNowcastingMIMIC4,
     lab_flag as lab_flag,
 )
+from .lab_event_time_mimic3 import LabEventTimeMIMIC3 as LabEventTimeMIMIC3
 from .lndb_classification import (
     LNDbFindingClassification as LNDbFindingClassification,
 )
@@ -152,8 +175,19 @@ from .length_of_stay_prediction import (
 )
 from .length_of_stay_stagenet_mimic4 import LengthOfStayStageNetMIMIC4
 from .medical_coding import MIMIC3ICD9Coding
+from .mimic3_icd9_category_classification import (
+    ICD9_CATEGORIES as ICD9_CATEGORIES,
+    MIMIC3ICD9CategoryClassification as MIMIC3ICD9CategoryClassification,
+    icd9_to_category as icd9_to_category,
+)
 from .medmod_decompensation_mimic4 import (
     MedModDecompensationMIMIC4 as MedModDecompensationMIMIC4,
+)
+from .patient_summarization_filter import (
+    UnsupportedFactFilter as UnsupportedFactFilter,
+)
+from .patient_summarization_mimic4 import (
+    PatientSummarizationMIMIC4 as PatientSummarizationMIMIC4,
 )
 from .meds_outcome_tasks import (
     HospitalReadmissionMEDS as HospitalReadmissionMEDS,
@@ -197,6 +231,9 @@ from .survival_time_to_event import (
 from .survival_time_to_event import (
     SurvivalTimeToEventSupport2 as SurvivalTimeToEventSupport2,
 )
+from .multi_event_survival_rotterdam import (
+    MultiEventSurvivalRotterdam as MultiEventSurvivalRotterdam,
+)
 from .mortality_prediction_stagenet_mimic4 import (
     MortalityPredictionStageNetMIMIC4,
 )
@@ -217,6 +254,7 @@ from .generate_ehr import (
 from .pad_ufes_20_classification import (
     PADUFES20Classification as PADUFES20Classification,
 )
+from .pmdata_stress_detection import PMDataStressDetection as PMDataStressDetection
 from .patient_linkage import patient_linkage_mimic3_fn
 from .jichi_davis_grading import JichiDavisGrading as JichiDavisGrading
 from .rsna_pneumonia_classification import (
@@ -288,6 +326,9 @@ from .dementia_classification_ahepa import (
 from .soz_localization_hup import (
     SOZLocalizationHUP as SOZLocalizationHUP,
 )
+from .sleep_staging_dreamt import (
+    SleepStagingDREAMT as SleepStagingDREAMT
+)
 from .eegbci import (
     EEGBCIPatternDiscovery as EEGBCIPatternDiscovery,
     EEGMotorImageryEEGBCI as EEGMotorImageryEEGBCI,
@@ -302,6 +343,7 @@ from .iiic_seizure_classification import (
     EEGSeizureIIIC as EEGSeizureIIIC,
     IIICSeizureClassification as IIICSeizureClassification,
 )
+from .wesad import WESADStressClassification as WESADStressClassification
 from .variant_classification import (
     MutationPathogenicityPrediction,
     VariantClassificationClinVar,
@@ -339,17 +381,32 @@ from .yaib_eicu import (
     YAIBMortalityEICU as YAIBMortalityEICU,
     YAIBSepsisEICU as YAIBSepsisEICU,
 )
+
+from .tpc_eicu import TPCLengthOfStayEICU as TPCLengthOfStayEICU
+from .tpc_day_one import TPCDayOne as TPCDayOne
+
 from .tcga_survival_prediction import TCGASurvivalPrediction as TCGASurvivalPrediction
 from .query_focused_ehr import QueryFocusedEHRTask as QueryFocusedEHRTask
+
 from .diagnosis_evidence_retrieval import (
     DiagnosisEvidenceRetrievalMIMIC3 as DiagnosisEvidenceRetrievalMIMIC3,
 )
+from .vasopressor_onset_mimic3 import VasopressorOnsetMIMIC3 as VasopressorOnsetMIMIC3
+from .vasopressor_onset_mimic4 import VasopressorOnsetMIMIC4 as VasopressorOnsetMIMIC4
+from .short_term_survival import (
+    ShortTermSurvivalMIMIC3 as ShortTermSurvivalMIMIC3,
+)
+
 
 def __getattr__(name: str):
     if name == "MPFClinicalPredictionTask":
         from .mpf_clinical_prediction import MPFClinicalPredictionTask
 
         return MPFClinicalPredictionTask
+    if name == "MITBIHAnomalyDetection":
+        from .mitbih import MITBIHAnomalyDetection
+
+        return MITBIHAnomalyDetection
     if name == "PTBXLSuperclassClassification":
         from .ptbxl import PTBXLSuperclassClassification
 
