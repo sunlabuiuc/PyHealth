@@ -9,7 +9,7 @@ import json
 import logging
 from collections import defaultdict
 from pathlib import Path
-from typing import TYPE_CHECKING, Dict, List, Optional, Tuple, Union
+from typing import TYPE_CHECKING
 
 import networkx as nx
 import polars as pl
@@ -114,7 +114,7 @@ class OMOPConditionHierarchy:
         edges: pl.DataFrame,
         ancestors: pl.DataFrame,
         root_concept_id: int,
-        max_depth: Optional[int],
+        max_depth: int | None,
         depth_measure: str,
         connect_orphans: bool = True,
     ):
@@ -128,12 +128,12 @@ class OMOPConditionHierarchy:
         self._info = {
             row["concept_id"]: row for row in nodes.iter_rows(named=True)
         }
-        self._parents: Dict[int, List[int]] = defaultdict(list)
-        self._children: Dict[int, List[int]] = defaultdict(list)
+        self._parents: dict[int, list[int]] = defaultdict(list)
+        self._children: dict[int, list[int]] = defaultdict(list)
         for parent, child in edges.select("parent_id", "child_id").iter_rows():
             self._parents[child].append(parent)
             self._children[parent].append(child)
-        self._ancestor_index: Optional[Dict[int, List[Tuple[int, int]]]] = None
+        self._ancestor_index: dict[int, list[tuple[int, int]]] | None = None
 
     def __repr__(self) -> str:
         return (
@@ -162,17 +162,17 @@ class OMOPConditionHierarchy:
         """Returns a kept concept's depth below the root."""
         return self._require(concept_id)["depth"]
 
-    def parents(self, concept_id: int) -> List[int]:
+    def parents(self, concept_id: int) -> list[int]:
         """Returns a kept concept's parents in the graph, sorted."""
         self._require(concept_id)
         return sorted(self._parents.get(concept_id, []))
 
-    def children(self, concept_id: int) -> List[int]:
+    def children(self, concept_id: int) -> list[int]:
         """Returns a kept concept's children in the graph, sorted."""
         self._require(concept_id)
         return sorted(self._children.get(concept_id, []))
 
-    def retained_ancestors(self, concept_id: int) -> List[Tuple[int, int]]:
+    def retained_ancestors(self, concept_id: int) -> list[tuple[int, int]]:
         """Lists the kept ancestors of any concept under the root.
 
         Works for concepts deeper than ``max_depth`` too, which is what
@@ -193,8 +193,8 @@ class OMOPConditionHierarchy:
         return list(self._ancestor_index.get(concept_id, []))
 
     def restrict(
-        self, max_depth: int, depth_measure: Optional[str] = None
-    ) -> "OMOPConditionHierarchy":
+        self, max_depth: int, depth_measure: str | None = None
+    ) -> OMOPConditionHierarchy:
         """Cuts this hierarchy to a shallower depth without re-reading Athena.
 
         Build once with a generous limit (or ``max_depth=None``), then call
@@ -275,7 +275,7 @@ class OMOPConditionHierarchy:
 
     def to_triples(
         self, direction: str = "child_to_parent"
-    ) -> List[Tuple[str, str, str]]:
+    ) -> list[tuple[str, str, str]]:
         """Returns the edges as ``(head, relation, tail)`` string triples.
 
         This is the input format of :class:`pyhealth.graph.KnowledgeGraph`.
@@ -313,7 +313,7 @@ class OMOPConditionHierarchy:
 
     def to_knowledge_graph(
         self, direction: str = "parent_to_child"
-    ) -> "KnowledgeGraph":
+    ) -> KnowledgeGraph:
         """Returns the hierarchy as a :class:`pyhealth.graph.KnowledgeGraph`.
 
         Every kept concept is an entity (as a string ``concept_id``), including
@@ -350,7 +350,7 @@ class OMOPConditionHierarchy:
             relation2id={name: index for index, name in enumerate(relations)},
         )
 
-    def save(self, folder: Union[str, Path]) -> None:
+    def save(self, folder: str | Path) -> None:
         """Saves the hierarchy as parquet files, so later runs skip Athena.
 
         Args:
@@ -370,7 +370,7 @@ class OMOPConditionHierarchy:
         (folder / "meta.json").write_text(json.dumps(meta, indent=2))
 
     @classmethod
-    def load(cls, folder: Union[str, Path]) -> "OMOPConditionHierarchy":
+    def load(cls, folder: str | Path) -> OMOPConditionHierarchy:
         """Loads a hierarchy written by :meth:`save`.
 
         Args:

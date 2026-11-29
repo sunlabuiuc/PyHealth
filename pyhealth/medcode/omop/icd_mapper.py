@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from pathlib import Path
-from typing import TYPE_CHECKING, Dict, List, Optional, Tuple, Union
+from typing import TYPE_CHECKING
 
 import polars as pl
 
@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from .condition_hierarchy import OMOPConditionHierarchy
 
 #: A polars table, in memory or lazy.
-Frame = Union[pl.DataFrame, pl.LazyFrame]
+Frame = pl.DataFrame | pl.LazyFrame
 
 #: ICD version number (as in MIMIC's ``icd_version`` column) -> OMOP vocabulary.
 ICD_VERSION_TO_VOCABULARY = {9: "ICD9CM", 10: "ICD10CM"}
@@ -44,7 +44,7 @@ def normalize_icd_code(code: str) -> str:
     return str(code).strip().replace(".", "").upper()
 
 
-def _icd_vocabulary(version: Union[int, str]) -> str:
+def _icd_vocabulary(version: int | str) -> str:
     try:
         return ICD_VERSION_TO_VOCABULARY[int(version)]
     except (KeyError, ValueError) as err:
@@ -88,7 +88,7 @@ class ICDToSNOMEDMapper:
 
     def __init__(self, table: pl.DataFrame):
         self.table = table
-        self._lookup: Dict[Tuple[int, str], List[int]] = defaultdict(list)
+        self._lookup: dict[tuple[int, str], list[int]] = defaultdict(list)
         self._known = set()
         for version, code, concept_id in table.select(
             "icd_version", "icd_code", "concept_id"
@@ -100,11 +100,11 @@ class ICDToSNOMEDMapper:
     def __repr__(self) -> str:
         return f"ICDToSNOMEDMapper(codes={len(self._known)})"
 
-    def __contains__(self, key: Tuple[Union[int, str], str]) -> bool:
+    def __contains__(self, key: tuple[int | str, str]) -> bool:
         version, code = key
         return (int(version), normalize_icd_code(code)) in self._known
 
-    def map(self, code: str, version: Union[int, str]) -> List[int]:
+    def map(self, code: str, version: int | str) -> list[int]:
         """Maps one ICD code to standard concept ids.
 
         Args:
@@ -161,10 +161,10 @@ class ICDToSNOMEDMapper:
     def coverage(
         self,
         frame: Frame,
-        hierarchy: Optional[OMOPConditionHierarchy] = None,
+        hierarchy: OMOPConditionHierarchy | None = None,
         code_column: str = "icd_code",
         version_column: str = "icd_version",
-    ) -> Dict[str, int]:
+    ) -> dict[str, int]:
         """Counts how many distinct codes in a table map, without listing any.
 
         Args:
@@ -219,7 +219,7 @@ class ICDToSNOMEDMapper:
             result["outside_hierarchy"] = mapped_codes.height - inside
         return result
 
-    def save(self, path: Union[str, Path]) -> None:
+    def save(self, path: str | Path) -> None:
         """Saves the mapping table as one parquet file.
 
         Args:
@@ -230,7 +230,7 @@ class ICDToSNOMEDMapper:
         self.table.write_parquet(path)
 
     @classmethod
-    def load(cls, path: Union[str, Path]) -> "ICDToSNOMEDMapper":
+    def load(cls, path: str | Path) -> ICDToSNOMEDMapper:
         """Loads a mapper written by :meth:`save`.
 
         Args:

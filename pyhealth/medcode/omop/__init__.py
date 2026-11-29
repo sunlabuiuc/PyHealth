@@ -28,10 +28,10 @@ from .vocabulary import DISEASE_CONCEPT_ID, OMOPVocabulary, OMOPVocabularyFormat
 __all__ = [
     "DISEASE_CONCEPT_ID",
     "ICD_VERSION_TO_VOCABULARY",
+    "RELATIONS",
     "ICDToSNOMEDMapper",
     "OMOPConditionHierarchy",
     "OMOPVocabulary",
     "OMOPVocabularyFormat",
-    "RELATIONS",
     "normalize_icd_code",
 ]

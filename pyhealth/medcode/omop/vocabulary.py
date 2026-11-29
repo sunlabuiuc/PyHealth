@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import csv
 import logging
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, List, Optional, Sequence, Union
 
 import polars as pl
 
@@ -93,7 +93,7 @@ class OMOPVocabularyFormat:
     """
 
     separator: str = "\t"
-    quote_char: Optional[str] = None
+    quote_char: str | None = None
     encoding: str = "utf8-lossy"
     file_name: str = "{table}.csv"
 
@@ -107,7 +107,7 @@ class OMOPVocabularyFormat:
         if "{table}" not in self.file_name:
             raise ValueError("file_name must contain '{table}'.")
 
-    def split_header(self, line: str) -> List[str]:
+    def split_header(self, line: str) -> list[str]:
         """Splits a header line into column names."""
         if self.quote_char is None:
             return line.split(self.separator)
@@ -141,8 +141,8 @@ class OMOPVocabulary:
 
     def __init__(
         self,
-        root: Union[str, Path],
-        file_format: Optional[OMOPVocabularyFormat] = None,
+        root: str | Path,
+        file_format: OMOPVocabularyFormat | None = None,
     ):
         self.root = Path(root).expanduser()
         self.file_format = file_format or OMOPVocabularyFormat()
@@ -209,10 +209,10 @@ class OMOPVocabulary:
     def condition_hierarchy(
         self,
         root_concept_id: int = DISEASE_CONCEPT_ID,
-        max_depth: Optional[int] = 5,
+        max_depth: int | None = 5,
         depth_measure: str = "min",
         connect_orphans: bool = True,
-    ) -> "OMOPConditionHierarchy":
+    ) -> OMOPConditionHierarchy:
         """Builds the depth-limited SNOMED condition graph KEEP uses.
 
         Nodes are valid, standard SNOMED concepts in the Condition domain that
@@ -347,8 +347,8 @@ class OMOPVocabulary:
         ).sort("parent_id", "child_id")
 
     def icd_mapper(
-        self, versions: Iterable[Union[int, str]] = (9, 10)
-    ) -> "ICDToSNOMEDMapper":
+        self, versions: Iterable[int | str] = (9, 10)
+    ) -> ICDToSNOMEDMapper:
         """Builds the ICD -> standard concept lookup from "Maps to" links.
 
         Source ICD concepts are kept even when Athena has deprecated them,
