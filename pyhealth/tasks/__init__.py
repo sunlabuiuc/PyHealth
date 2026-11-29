@@ -389,6 +389,9 @@ from .tcga_survival_prediction import TCGASurvivalPrediction as TCGASurvivalPred
 from .query_focused_ehr import QueryFocusedEHRTask as QueryFocusedEHRTask
 from .vasopressor_onset_mimic3 import VasopressorOnsetMIMIC3 as VasopressorOnsetMIMIC3
 from .vasopressor_onset_mimic4 import VasopressorOnsetMIMIC4 as VasopressorOnsetMIMIC4
+from .short_term_survival import (
+    ShortTermSurvivalMIMIC3 as ShortTermSurvivalMIMIC3,
+)
 
 def __getattr__(name: str):
     if name == "MPFClinicalPredictionTask":
