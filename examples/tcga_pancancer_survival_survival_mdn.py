@@ -94,10 +94,13 @@ Findings (real data)
     0.723) and then plateaus (0.726 at 5,000), so most of the expression
     signal is captured by about 2,000 highly variable genes.
 
-    Ablation 3 (nonlinear model). SurvivalMDN matches or slightly trails
-    ridge Cox on every feature set (by 0.005 to 0.021 C-index), supporting
+    Ablation 3 (nonlinear model). SurvivalMDN does not beat ridge Cox on any
+    informative feature set (it trails by 0.005 to 0.021 C-index), supporting
     the paper's claim that simple linear survival models are sufficient on
-    these features.
+    these features. On cancer type alone both models are at chance.
+
+    All values are means over 5 folds without error bars, so differences
+    under about 0.02 should not be read as definitive.
 """
 
 from __future__ import annotations

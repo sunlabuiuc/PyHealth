@@ -105,19 +105,25 @@ def _clean(series: pd.Series) -> pd.Series:
 
 
 def _first_present(df: pd.DataFrame, candidates: Sequence[str]) -> pd.Series:
-    """Returns the first column from ``candidates`` that exists in ``df``.
+    """Combines the ``candidates`` columns, row by row, in order of preference.
+
+    For each row the value comes from the first listed column that has a
+    non-missing value there. This handles exports that keep an old column
+    (e.g. an empty ``demographic.gender``) next to its replacement
+    (``demographic.sex_at_birth``).
 
     Args:
         df: Raw clinical table.
         candidates: Column names in order of preference.
 
     Returns:
-        The cleaned column, or an all-NaN series if none is present.
+        The cleaned, combined column, or an all-NaN series if none is present.
     """
+    result = pd.Series(pd.NA, index=df.index, dtype="string")
     for name in candidates:
         if name in df.columns:
-            return _clean(df[name])
-    return pd.Series(pd.NA, index=df.index, dtype="string")
+            result = result.fillna(_clean(df[name]))
+    return result
 
 
 def _read_follow_up(path: Path) -> pd.DataFrame:

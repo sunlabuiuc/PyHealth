@@ -371,7 +371,6 @@ class TestDatasetIntegration(unittest.TestCase):
             )
 
 
-
 class TestNewGDCFormats(unittest.TestCase):
     """Column layouts used by newer GDC exports (2026 data releases)."""
 
@@ -405,6 +404,21 @@ class TestNewGDCFormats(unittest.TestCase):
         row = df.set_index("patient_id").loc["Q2"]
         self.assertEqual(row["gender"], "female")
         self.assertEqual(row["survival_days"], 500)
+
+    def test_empty_old_column_falls_back_to_new_one(self) -> None:
+        pd.DataFrame(
+            {
+                "cases.submitter_id": ["Q4"],
+                "project.project_id": ["TCGA-KIRC"],
+                "demographic.gender": ["'--"],
+                "demographic.sex_at_birth": ["male"],
+                "demographic.vital_status": ["Dead"],
+                "demographic.days_to_death": ["100"],
+                "diagnoses.age_at_diagnosis": [str(50 * 365)],
+            }
+        ).to_csv(self.root / "both.tsv", sep="\t", index=False)
+        df = prepare_clinical_table(self.root / "both.tsv")
+        self.assertEqual(df.set_index("patient_id").loc["Q4", "gender"], "male")
 
     def test_follow_up_file_recovers_censored_patients(self) -> None:
         path = self._write_clinical()
