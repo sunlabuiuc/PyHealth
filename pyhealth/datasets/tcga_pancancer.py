@@ -65,7 +65,13 @@ _CLINICAL_ALIASES: Dict[str, List[str]] = {
         "submitter_id",
     ],
     "project_id": ["project.project_id", "project_id"],
-    "gender": ["demographic.gender", "gender"],
+    # Newer GDC releases renamed gender to sex_at_birth.
+    "gender": [
+        "demographic.gender",
+        "gender",
+        "demographic.sex_at_birth",
+        "sex_at_birth",
+    ],
     "race": ["demographic.race", "race"],
     "ethnicity": ["demographic.ethnicity", "ethnicity"],
     "vital_status": ["demographic.vital_status", "vital_status"],
@@ -207,6 +213,10 @@ def prepare_clinical_table(
 
     # Missing race or ethnicity is recoded rather than dropped, as in the
     # paper.
+    # Sex is required, as in the paper: "unknown" or "not reported"
+    # counts as missing so those patients are excluded below.
+    df["gender"] = df["gender"].where(df["gender"].isin(["female", "male"]))
+
     for col in ("race", "ethnicity"):
         df[col] = df[col].fillna("not reported")
 
