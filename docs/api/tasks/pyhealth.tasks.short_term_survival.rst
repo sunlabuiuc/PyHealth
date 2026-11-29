@@ -25,6 +25,24 @@ windows is available in
 The example supports synthetic data and does not require access
 to protected clinical records.
 
+Relationship to Existing Clinical Presence Task
+-----------------------------------------------
+
+Unlike ``ClinicalPresenceMortalityMIMIC3``, which integrates
+study-specific preprocessing into the task, this task separates
+clinical feature extraction from imputation and data partitioning.
+
+It supports configurable observation windows, prediction horizons,
+hospital or ICU admission anchors, admission selection, and
+user-provided laboratory mappings.
+
+The task returns raw laboratory values and missingness masks,
+allowing researchers to independently select preprocessing
+strategies and conduct temporal ablation experiments.
+
+Maintaining a separate interface preserves the behavior and
+output contract of the existing clinical presence task.
+
 API Reference
 -------------
 
