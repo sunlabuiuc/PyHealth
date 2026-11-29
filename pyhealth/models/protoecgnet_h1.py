@@ -433,6 +433,7 @@ class ProtoECGNetH1(ProtoECGNet):
         self.set_label_statistics(class_weights, label_cooccurrence)
         self.set_stage("joint")
         self._projection_provenance: dict[str, Any] | None = None
+        self.register_load_state_dict_pre_hook(self._prevalidate_checkpoint)
         self.register_load_state_dict_post_hook(self._check_loaded_projection)
 
     @staticmethod
@@ -700,16 +701,11 @@ class ProtoECGNetH1(ProtoECGNet):
         strict: bool = True,
         assign: bool = False,
     ) -> Any:
-        """Prevalidate bound source records before copying checkpoint tensors.
+        """Load native H1 state with metadata/source checks before H1 writes.
 
         Bound checkpoints require strict loading. Unbound partial loading keeps
         the normal Module API; clear existing source claims explicitly first.
         """
-        from .protoecgnet_h1_checkpoint import (
-            _check_math,
-            validate_projection_provenance,
-        )
-
         extra = state_dict.get("_extra_state", {})
         provenance = (
             extra.get("projection_provenance") if isinstance(extra, dict) else None
@@ -718,19 +714,59 @@ class ProtoECGNetH1(ProtoECGNet):
             provenance is not None or self._projection_provenance is not None
         ):
             raise ValueError("Bound H1 projection checkpoints require strict loading.")
-        if isinstance(extra, dict) and extra:
-            if extra.get("label_names") != self.label_names:
-                raise ValueError(
-                    "H1 checkpoint label order does not match the dataset."
-                )
-            if extra.get("architecture") != self._architecture():
-                raise ValueError("H1 checkpoint architecture does not match the model.")
+        return super().load_state_dict(state_dict, strict=strict, assign=assign)
+
+    def _prevalidate_checkpoint(
+        self,
+        module: torch.nn.Module,
+        state_dict: dict[str, Any],
+        prefix: str,
+        local_metadata: dict[str, Any],
+        strict: bool,
+        missing_keys: list[str],
+        unexpected_keys: list[str],
+        error_msgs: list[str],
+    ) -> None:
+        # Parent loads bypass load_state_dict overrides, but run this hook before
+        # copying H1 buffers, restoring extra state, or visiting H1 descendants.
+        # This does not roll back parent/sibling modules or arbitrary copy errors.
+        from .protoecgnet_h1_checkpoint import (
+            _bank_tensors,
+            _check_math,
+            validate_projection_provenance,
+        )
+
+        extra_key = prefix + "_extra_state"
+        if extra_key not in state_dict:
+            if self._projection_provenance is not None:
+                raise ValueError("Bound H1 projection checkpoints require H1 metadata.")
+            return  # Preserve ordinary unbound partial loading.
+        extra = state_dict[extra_key]
+        self._validate_extra_state(extra)
+        provenance = extra.get("projection_provenance")
         if provenance is not None:
             _check_math(self)
+            local_state = {
+                name[len(prefix) :]: value
+                for name, value in state_dict.items()
+                if name.startswith(prefix)
+            }
             validate_projection_provenance(
-                provenance, state_dict, self.label_names, self._architecture()
+                provenance, local_state, self.label_names, self._architecture()
             )
-        return super().load_state_dict(state_dict, strict=strict, assign=assign)
+            if not local_metadata.get("assign_to_params_buffers", False):
+                targets = {
+                    **dict(self.named_parameters()),
+                    **dict(self.named_buffers()),
+                }
+                if any(
+                    name in targets and tensor.dtype != targets[name].dtype
+                    for name, tensor in _bank_tensors(local_state).items()
+                ):
+                    raise ValueError(
+                        "Bound H1 bank/feature dtypes must be preserved; "
+                        "use matching model dtypes or assign=True."
+                    )
 
     def _check_loaded_projection(
         self,
@@ -761,14 +797,16 @@ class ProtoECGNetH1(ProtoECGNet):
             "projection_provenance": self.get_projection_provenance(),
         }
 
-    def set_extra_state(self, state: dict[str, Any]) -> None:
-        """Validate labels/architecture and restore the objective and stage."""
+    def _validate_extra_state(self, state: dict[str, Any]) -> dict[str, float]:
+        """Check native metadata without changing objective, stage or sources."""
         if not isinstance(state, dict) or state.get("h1_format_version") != 1:
             raise ValueError("Missing or unsupported H1 checkpoint metadata.")
         if state.get("label_names") != self.label_names:
             raise ValueError("H1 checkpoint label order does not match the dataset.")
         if state.get("architecture") != self._architecture():
             raise ValueError("H1 checkpoint architecture does not match the model.")
+        if state.get("stage") not in ("joint", "classifier"):
+            raise ValueError("ProtoECGNetH1 stage must be 'joint' or 'classifier'.")
         names = (
             "lambda_cons",
             "lam_clst",
@@ -779,13 +817,17 @@ class ProtoECGNetH1(ProtoECGNet):
             "lam_l1",
         )
         objective = state.get("objective", {})
-        if set(objective) != set(names) or not isinstance(
-            state.get("contrastive_enabled"), bool
+        if (
+            not isinstance(objective, dict)
+            or set(objective) != set(names)
+            or not isinstance(state.get("contrastive_enabled"), bool)
         ):
             raise ValueError("Incomplete H1 checkpoint objective metadata.")
-        coefficients = {
-            name: self._coefficient(name, objective[name]) for name in names
-        }
+        return {name: self._coefficient(name, objective[name]) for name in names}
+
+    def set_extra_state(self, state: dict[str, Any]) -> None:
+        """Validate labels/architecture and restore the objective and stage."""
+        coefficients = self._validate_extra_state(state)
         for name, value in coefficients.items():
             setattr(self, name, value)
         self._contrastive_enabled = state["contrastive_enabled"]

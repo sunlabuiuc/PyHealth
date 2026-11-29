@@ -11,6 +11,8 @@ import copy
 
 import pytest
 import torch
+from torch import nn
+
 from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.models import ProtoECGNet, ProtoECGNetH1
 from pyhealth.models.protoecgnet_h1_checkpoint import (
@@ -18,7 +20,6 @@ from pyhealth.models.protoecgnet_h1_checkpoint import (
     validate_projection_provenance,
 )
 from pyhealth.trainer import Trainer
-from torch import nn
 
 
 class TinyBankBackbone(nn.Module):
@@ -295,8 +296,98 @@ def test_recursive_parent_module_load_also_validates_sources(factory):
     state = copy.deepcopy(parent.state_dict())
     state["model.branches.morphology.prototype_vectors"][0, 0, 0] += 0.1
     restored, _ = factory()
+    before = copy.deepcopy(restored.state_dict())
     with pytest.raises(ValueError, match="stale|another bank"):
         nn.ModuleDict({"model": restored}).load_state_dict(state)
+    after = restored.state_dict()
+    assert after["_extra_state"] == before["_extra_state"]
+    for name, value in before.items():
+        if isinstance(value, torch.Tensor):
+            torch.testing.assert_close(after[name], value, rtol=0, atol=0)
+
+
+@pytest.mark.parametrize("assign", [False, True])
+@pytest.mark.parametrize("already_bound", [False, True])
+@pytest.mark.parametrize(
+    "change",
+    ["bank", "source", "labels", "architecture", "format", "objective", "stage"],
+)
+def test_nested_checkpoint_rejection_preserves_h1_state(
+    factory, assign, already_bound, change
+):
+    source, dataset = factory(seed=1)
+    project(source, dataset)
+    source.lambda_cons = 7.0
+    source.set_stage("classifier")
+    source.eval()
+    state = copy.deepcopy(
+        nn.ModuleDict({"inner": nn.ModuleDict({"h1": source})}).state_dict()
+    )
+    extra = state["inner.h1._extra_state"]
+    if change == "bank":
+        state["inner.h1.branches.morphology.prototype_vectors"][0, 0, 0] += 0.1
+    elif change == "source":
+        extra["projection_provenance"]["source_records"][0]["source_ecg_id"] = 999
+    elif change == "labels":
+        extra["label_names"].reverse()
+    elif change == "architecture":
+        extra["architecture"]["topk"] = 1
+    elif change == "format":
+        extra["h1_format_version"] = 999
+    elif change == "objective":
+        extra["objective"]["lambda_cons"] = -1.0
+    else:
+        extra["stage"] = "unsupported"
+    target, target_data = factory(seed=2)
+    if already_bound:
+        project(target, target_data)
+    parent = nn.ModuleDict({"inner": nn.ModuleDict({"h1": target})})
+    before = copy.deepcopy(target.state_dict())
+    parameters = dict(target.named_parameters())
+    flags = {name: p.requires_grad for name, p in parameters.items()}
+    modes = {name: m.training for name, m in target.named_modules()}
+    sources = copy.deepcopy(target.projection_info)
+    with pytest.raises(ValueError):
+        parent.load_state_dict(state, strict=True, assign=assign)
+    after = target.state_dict()
+    assert after["_extra_state"] == before["_extra_state"]
+    assert target.projection_info == sources
+    assert {name: m.training for name, m in target.named_modules()} == modes
+    for name, parameter in target.named_parameters():
+        assert parameter is parameters[name]
+        assert parameter.requires_grad == flags[name]
+    for name, value in before.items():
+        if isinstance(value, torch.Tensor):
+            torch.testing.assert_close(after[name], value, rtol=0, atol=0)
+
+
+@pytest.mark.parametrize("assign", [False, True])
+@pytest.mark.parametrize("bound", [False, True])
+def test_nested_valid_checkpoint_restores_h1_sources_objective_and_stage(
+    factory, assign, bound
+):
+    source, dataset = factory(seed=1)
+    if bound:
+        project(source, dataset)
+    source.lambda_cons = 7.0
+    source.set_stage("classifier")
+    parent = nn.ModuleDict({"inner": nn.ModuleDict({"h1": source})})
+    state = copy.deepcopy(parent.state_dict())
+    target, target_data = factory(seed=2)
+    project(target, target_data)
+    restored = nn.ModuleDict({"inner": nn.ModuleDict({"h1": target})})
+    result = restored.load_state_dict(state, strict=True, assign=assign)
+    assert result.missing_keys == result.unexpected_keys == []
+    assert target.get_extra_state() == source.get_extra_state()
+    assert target.projection_info == source.projection_info
+    for name, value in tensor_state(source).items():
+        torch.testing.assert_close(target.state_dict()[name], value, rtol=0, atol=0)
+    source.eval()
+    target.eval()
+    signal = dataset[0]["signal"].unsqueeze(0)
+    torch.testing.assert_close(
+        target(signal=signal)["logit"], source(signal=signal)["logit"], rtol=0, atol=0
+    )
 
 
 def test_bound_partial_load_requires_explicit_clear(factory):
@@ -312,6 +403,42 @@ def test_bound_partial_load_requires_explicit_clear(factory):
         model.branches["morphology"].prototype_vectors, before, rtol=0, atol=0
     )
     model.load_state_dict(model.state_dict(), strict=False)
+
+
+@pytest.mark.parametrize("assign", [False, True])
+def test_nested_bound_target_rejects_missing_metadata_before_copy(factory, assign):
+    target, dataset = factory()
+    project(target, dataset)
+    parent = nn.ModuleDict({"h1": target})
+    before = copy.deepcopy(target.state_dict())
+    state = copy.deepcopy(parent.state_dict())
+    del state["h1._extra_state"]
+    state["h1.branches.morphology.prototype_vectors"].zero_()
+    with pytest.raises(ValueError, match="metadata"):
+        parent.load_state_dict(state, strict=False, assign=assign)
+    assert target.get_extra_state() == before["_extra_state"]
+    for name, value in tensor_state(target).items():
+        torch.testing.assert_close(value, before[name], rtol=0, atol=0)
+
+
+@pytest.mark.parametrize("assign", [False, True])
+def test_nested_bound_checkpoint_checks_destination_dtype_before_copy(factory, assign):
+    source, dataset = factory()
+    project(source, dataset)
+    state = copy.deepcopy(nn.ModuleDict({"h1": source}).state_dict())
+    target, _ = factory()
+    target.double()
+    parent = nn.ModuleDict({"h1": target})
+    before = copy.deepcopy(target.state_dict())
+    if assign:
+        parent.load_state_dict(state, assign=True)
+        assert target.get_projection_provenance() == source.get_projection_provenance()
+    else:
+        with pytest.raises(ValueError, match="dtypes"):
+            parent.load_state_dict(state)
+        assert target.get_extra_state() == before["_extra_state"]
+        for name, value in tensor_state(target).items():
+            torch.testing.assert_close(value, before[name], rtol=0, atol=0)
 
 
 @pytest.mark.parametrize(

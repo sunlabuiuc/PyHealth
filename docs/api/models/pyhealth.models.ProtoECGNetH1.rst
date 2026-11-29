@@ -149,6 +149,15 @@ hash has already been checked. It maps all active keys explicitly, documents
 unused reference tensors, and never searches or replaces the saved bank. Saved
 sources are attached only after every patch has been reconstructed and checked.
 
+Native loading checks H1 metadata and incoming source bindings before writing
+H1 state, including when a parent module loads H1 recursively. A rejected H1
+metadata or source-binding check leaves that H1 subtree unchanged. This is not
+a transaction for the entire parent: earlier parent/sibling writes and unrelated
+PyTorch tensor-copy errors are not rolled back. Use strict loading for bound
+checkpoints; unbound partial loading requires clearing existing source claims.
+Bound bank/feature tensor dtypes must also match the destination when copying;
+``assign=True`` preserves checkpoint tensor dtypes instead.
+
 Numerical verification and research attribution
 -----------------------------------------------
 
@@ -166,9 +175,9 @@ follow-up retained those failures and separately checked high-precision algebrai
 reconstruction without changing model, prediction or research-metric arithmetic.
 Raw FP32 agreement at the original bound is not claimed.
 
-The `PR numerical record and research attribution
-<https://github.com/sunlabuiuc/PyHealth/pull/1620>`_ retain the historical audit
-counts, residuals, tolerance rules and research results. These are separate from
+The :doc:`validation history and research attribution
+<protoecgnet_h1_validation_history>` retain the historical audit counts,
+residuals, tolerance rules and research results. These are separate from
 the runnable synthetic example; the example does not reproduce the historical
 training schedule or establish research effectiveness. The historical study used
 one fixed training seed and model pair, and its primary confidence interval was
