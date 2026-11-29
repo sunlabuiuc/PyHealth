@@ -12,6 +12,13 @@ class LabTOP(BaseModel):
 
     Instantiate after extending the tokenizer with LabTOPHiRIDProcessor. Forward
     accepts the three [batch, length] tensors returned by collate_labtop.
+
+    >>> from transformers import BertTokenizerFast
+    >>> tokenizer = BertTokenizerFast(vocab={"[PAD]": 0, "[UNK]": 1, "7": 2})
+    >>> model = LabTOP(tokenizer, max_seq_len=8, hidden_dim=8, n_layers=1, n_heads=1)
+    >>> ids = torch.tensor([[1, 2]])
+    >>> model(ids, torch.ones_like(ids), torch.tensor([[0, 1]]))["logits"].shape[:2]
+    torch.Size([1, 2])
     """
 
     def __init__(self, tokenizer, max_seq_len=4096, hidden_dim=512,

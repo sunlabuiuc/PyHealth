@@ -1,13 +1,14 @@
 """LabTOP's numeric HiRID task, operating on PyHealth Patient events."""
 
+import hashlib
+import math
+import pickle
 from collections import Counter, defaultdict, deque
 from dataclasses import dataclass
 from datetime import timedelta
 from functools import cached_property, lru_cache
 from itertools import groupby
-import hashlib
-import math
-import pickle
+from typing import ClassVar
 
 import pandas as pd
 import polars as pl
@@ -16,7 +17,6 @@ from torch.nn.utils.rnn import pad_sequence
 
 from pyhealth.data import Patient
 from pyhealth.tasks.base_task import BaseTask
-
 
 _WEEKDAYS = ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
 END = "|endofevent|"
@@ -47,6 +47,14 @@ class LabTOPHiRIDProcessor:
     numeric observations are eligible prediction targets, including vitals.
     Medication names and dose units provide historical context. Length of stay is measured from
     admission to the latest timestamp in either raw event table.
+
+    >>> from io import StringIO
+    >>> from transformers import BertTokenizerFast
+    >>> tokenizer = BertTokenizerFast(vocab={"[PAD]": 0, "[UNK]": 1})
+    >>> reference = StringIO("Source Table,ID,Variable Name,Unit\\nObservation,1,Glucose,mmol/L")
+    >>> processor = LabTOPHiRIDProcessor(tokenizer, reference)
+    >>> processor.variables["observation", 1]
+    ('glucose', 'mmol/L')
     """
 
     lab_table = "observation_tables"
@@ -178,8 +186,14 @@ class LabTOPHiRIDProcessor:
                 tokens.extend(ids)
                 types.extend(mask)
             if tokens and (not lab_only or any(types)):
-                rows.append(dict(patient_id=patient.patient_id, icu_id=stay,
-                                 tokens=tokens, types=types))
+                rows.append(
+                    {
+                        "patient_id": patient.patient_id,
+                        "icu_id": stay,
+                        "tokens": tokens,
+                        "types": types,
+                    }
+                )
         return rows
 
     def collate_train(self, rows):
@@ -220,11 +234,21 @@ class LabTOPHiRIDProcessor:
                             context.append(past)
                             available -= len(past)
                         if context:
-                            yield dict(patient_id=patient.patient_id, icu_id=stay,
-                                       prompt_tokens=[i for past in reversed(context) for i in past],
-                                       lab_tokens=ids, lab_types=types, value_start=start,
-                                       lab_value=value, item=event.item, unit=event.unit,
-                                       previous_value_tokens=prev, mean_previous_values=mean)
+                            yield {
+                                "patient_id": patient.patient_id,
+                                "icu_id": stay,
+                                "prompt_tokens": [
+                                    i for past in reversed(context) for i in past
+                                ],
+                                "lab_tokens": ids,
+                                "lab_types": types,
+                                "value_start": start,
+                                "lab_value": value,
+                                "item": event.item,
+                                "unit": event.unit,
+                                "previous_value_tokens": prev,
+                                "mean_previous_values": mean,
+                            }
                     current.append((event, ids, value))
                 for event, ids, value in current:
                     history.append(ids)
@@ -239,11 +263,17 @@ class LabTOPHiRIDProcessor:
 
 
 class LabTOPHiRIDTask(BaseTask):
-    """Build training/validation stays using an already fitted LabTOP processor."""
+    """Build training/validation stays using an already fitted LabTOP processor.
+
+    >>> def build_stays(dataset, processor, train_ids, valid_ids):
+    ...     processor.fit(dataset.get_patient(pid) for pid in train_ids)
+    ...     task = LabTOPHiRIDTask(processor, [*train_ids, *valid_ids], lab_only=True)
+    ...     return dataset.set_task(task)
+    """
 
     task_name = "labtop_hirid"
-    input_schema = {"tokens": "raw"}
-    output_schema = {"types": "raw"}
+    input_schema: ClassVar[dict[str, str]] = {"tokens": "raw"}
+    output_schema: ClassVar[dict[str, str]] = {"types": "raw"}
 
     # set_task hashes vars(task). Keep the live processor out of the cache key
     # and identify its sample-producing configuration by content instead.
@@ -269,7 +299,13 @@ class LabTOPHiRIDTask(BaseTask):
 
 
 def collate_labtop(rows):
-    """Right-pad token IDs, lab supervision masks and positions to [B, L]."""
+    """Right-pad token IDs, lab supervision masks and positions to [B, L].
+
+    >>> rows = [{"tokens": [4, 7], "types": [0, 1]}, {"tokens": [5], "types": [0]}]
+    >>> ids, mask, positions = collate_labtop(rows)
+    >>> ids.tolist()
+    [[4, 7], [5, 0]]
+    """
     return tuple(pad_sequence(values, batch_first=True) for values in (
         [torch.tensor(row["tokens"], dtype=torch.long) for row in rows],
         [torch.tensor(row["types"], dtype=torch.long) for row in rows],
@@ -278,7 +314,14 @@ def collate_labtop(rows):
 
 
 def collate_labtop_prompts(rows):
-    """Build right-padded prediction prefixes and keep targets out of model inputs."""
+    """Build right-padded prediction prefixes and keep targets out of model inputs.
+
+    >>> row = {"prompt_tokens": [4], "lab_tokens": [5, 7], "value_start": 1,
+    ...        "previous_value_tokens": [], "mean_previous_values": float("nan")}
+    >>> prompts, labels, _, _ = collate_labtop_prompts([row])
+    >>> prompts.tolist(), labels.tolist()
+    ([[4, 5]], [[7]])
+    """
     prompts = [torch.tensor(row["prompt_tokens"] + row["lab_tokens"][:row["value_start"]])
                for row in rows]
     previous = [torch.tensor(row["previous_value_tokens"], dtype=torch.long) for row in rows]

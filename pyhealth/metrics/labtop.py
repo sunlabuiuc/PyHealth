@@ -1,7 +1,7 @@
 """Item-wise trimmed errors for LabTOP numeric predictions."""
 
-from collections import defaultdict
 import re
+from collections import defaultdict
 
 import numpy as np
 from scipy.stats import spearmanr
@@ -14,7 +14,11 @@ def _value_text(text, unit):
 
 
 def parse_lab_value(text, unit=""):
-    """Parse a generated number or the midpoint of a numeric range."""
+    """Parse a generated number or the midpoint of a numeric range.
+
+    >>> parse_lab_value("4-6 mmol/L", "mmol/L")
+    5.0
+    """
     text = _value_text(text, unit)
     number = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?"
     match = re.fullmatch(rf"({number})(?:-({number}))?", text)
@@ -29,6 +33,10 @@ def labtop_metrics(records):
 
     Percentiles are computed on numeric pairs before trimming. Items with a
     zero percentile span contribute to SMAPE only.
+
+    >>> report = labtop_metrics([("glucose", 5.0, 5.0)])
+    >>> report["weighted_smape"]
+    0.0
     """
     groups = defaultdict(list)
     total = numeric = 0
@@ -60,8 +68,17 @@ def labtop_metrics(records):
                 denominator = (np.abs(truth) + np.abs(pred)) / 2
                 smape = np.divide(100 * error, denominator, out=np.zeros_like(error),
                                   where=denominator != 0).mean()
-        per_item.append(dict(item=item, count=count, min_v=float(low), max_v=float(high),
-                             mae=float(mae), nmae=float(nmae), smape=float(smape)))
+        per_item.append(
+            {
+                "item": item,
+                "count": count,
+                "min_v": float(low),
+                "max_v": float(high),
+                "mae": float(mae),
+                "nmae": float(nmae),
+                "smape": float(smape),
+            }
+        )
     retained = sum(row["count"] for row in per_item)
 
     def weighted(metric):
@@ -76,7 +93,13 @@ def labtop_metrics(records):
             "per_item": per_item}
 
 def mean_value_token_entropy(tokenizer, ids, token_entropies, text, unit):
-    """Mean entropy for the generated tokens overlapping the parsed value text."""
+    """Mean entropy for the generated tokens overlapping the parsed value text.
+
+    >>> from transformers import BertTokenizerFast
+    >>> tokenizer = BertTokenizerFast(vocab={"[PAD]": 0, "[UNK]": 1, "7": 2, "mg": 3})
+    >>> mean_value_token_entropy(tokenizer, [2, 3], [0.25, 0.75], "7 mg", "mg")
+    0.25
+    """
     value = _value_text(text, unit)
     # Decode the original WordPiece prefixes: re-encoding can change segmentation.
     for end in range(1, len(ids) + 1):
@@ -87,7 +110,13 @@ def mean_value_token_entropy(tokenizer, ids, token_entropies, text, unit):
 
 
 def labtop_uncertainty(records, uncertainties, per_item):
-    """Pool non-perfect, parseable predictions before trimming, scaled by item span."""
+    """Pool non-perfect, parseable predictions before trimming, scaled by item span.
+
+    >>> records = [("glucose", 4, 5), ("glucose", 6, 8), ("glucose", 8, 11)]
+    >>> summary = labtop_uncertainty(records, [0.1, 0.2, 0.3], labtop_metrics(records)["per_item"])
+    >>> summary
+    {'spearman_rho': 1.0, 'sample_count': 3}
+    """
     spans = {row["item"]: row["max_v"] - row["min_v"] for row in per_item}
     errors, scores = [], []
     for (item, truth, pred), uncertainty_score in zip(records, uncertainties, strict=True):
