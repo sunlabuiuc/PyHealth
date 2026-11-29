@@ -1,0 +1,11 @@
+version: "1.0"
+tables:
+  sleepqa:
+    file_path: "sleepqa.csv"
+    patient_id: "patient_id"
+    timestamp: null
+    attributes:
+      - "question"
+      - "passage"
+      - "answer"
+      - "split"
