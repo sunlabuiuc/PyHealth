@@ -25,9 +25,12 @@ benchmark's full protocol:
   negatives/positives in the training split
   (``compute_multilabel_pos_weight``), and ``--label-smoothing`` smooths
   the multi-class cross-entropy targets;
-- Adam with a fixed learning rate, model selection on the best validation
-  score (macro ROC-AUC for multi-label, macro F1 for multi-class), early
-  stopping, and up to ``--epochs`` 250 epochs, as in the paper;
+- Adam with a fixed learning rate at the paper's grid-searched setting for
+  each depth (Table 3: batch 64 / lr 1e-3 for ResNet-18 and 34, batch 128
+  / lr 1e-2 for ResNet-50) unless ``--lr`` / ``--batch-size`` override it;
+  model selection on the best validation score (macro ROC-AUC for
+  multi-label, macro F1 for multi-class), early stopping, and up to
+  ``--epochs`` 250 epochs, as in the paper;
 - with more than one ``--depth``, the comparison the paper actually makes:
   every arm gets one run per split, the arms report the mean and standard
   deviation of those per-split scores, and each arm is tested against the
@@ -103,7 +106,8 @@ Note (documented deviations from the released benchmark code):
 - The original ``Monitor`` defines a test-threshold Fmax (CAFA-style)
   but never calls it in its train/evaluate scripts; it is not reproduced.
 
-Deliberately not reproduced here: the lr/batch-size grid search and
+Deliberately not reproduced here: re-running the lr/batch-size grid search
+(the per-depth defaults above are its Table 3 winners on PTB-XL "all") and
 SE-ResNet and other ablation architectures.
 """
 
@@ -139,6 +143,18 @@ from pyhealth.trainer import Trainer
 
 SAMPLING_RATE = 500
 ALL_FOLDS = tuple(range(1, 11))
+
+# Winning cells of the paper's batch-size x learning-rate grid search on
+# the PTB-XL "all" subset (Section 4.2, Table 3): depth -> (batch size,
+# learning rate, test macro ROC-AUC of that grid run). The released driver
+# reads the same winners from its saved grid-search CSV
+# (``_select_hyperparams`` in ``execute_clf_multilabel.py``); the grid
+# itself is not re-run here.
+PAPER_HYPERPARAMS: dict[int, tuple[int, float, float]] = {
+    18: (64, 1e-3, 0.9059),
+    34: (64, 1e-3, 0.9004),
+    50: (128, 1e-2, 0.9057),
+}
 
 # A pseudo PTB-XL corpus for running the pipeline without downloading
 # the ~2 GB public corpus (PTB-XL is CC-BY 4.0 on PhysioNet). Three label patterns mirror the
@@ -294,8 +310,16 @@ def parse_args() -> argparse.Namespace:
         default=18,
         help="Arm the Welch tests compare against (the paper uses ResNet-18)",
     )
-    parser.add_argument("--lr", type=float, default=1e-3)
-    parser.add_argument("--batch-size", type=int, default=64)
+    parser.add_argument(
+        "--lr", type=float, default=None,
+        help="Fixed Adam learning rate; default: the paper's grid-search "
+        "winner for each depth (Table 3, see PAPER_HYPERPARAMS)",
+    )
+    parser.add_argument(
+        "--batch-size", type=int, default=None,
+        help="Batch size; default: the paper's grid-search winner for "
+        "each depth (Table 3, see PAPER_HYPERPARAMS)",
+    )
     parser.add_argument(
         "--epochs", type=int, default=250,
         help="Epoch cap; the paper trains for at most 250 epochs with "
@@ -378,12 +402,39 @@ def run_variant(args: argparse.Namespace) -> str:
     return "".join(f"+{part}" for part in parts)
 
 
+def resolve_hyperparams(
+    args: argparse.Namespace, depth: int
+) -> tuple[int, float, bool]:
+    """Batch size and learning rate for one depth.
+
+    The paper trains each architecture at its own batch-size x learning-
+    rate grid-search winner (Section 4.2, Table 3), so the defaults here
+    are per-depth (``PAPER_HYPERPARAMS``); ``--lr`` and ``--batch-size``
+    override them.
+
+    Args:
+        args: parsed arguments; ``lr`` and ``batch_size`` may be None.
+        depth: ResNet1D depth being trained.
+
+    Returns:
+        ``(batch_size, lr, paper_defaults_used)``, where the flag is True
+        when neither flag overrode the Table 3 winner for this depth.
+    """
+    paper_batch_size, paper_lr, _ = PAPER_HYPERPARAMS[depth]
+    batch_size = args.batch_size or paper_batch_size
+    lr = args.lr if args.lr is not None else paper_lr
+    return batch_size, lr, (
+        batch_size == paper_batch_size and lr == paper_lr
+    )
+
+
 def run_split(args: argparse.Namespace, split_number: int, depth: int) -> dict:
     """Train, select and evaluate one arm (depth) on one official split.
 
     Returns:
         dict with ``split``, ``depth``, ``variant`` (the extension suffix
-        from :func:`run_variant`), ``label``, the test-fold metrics
+        from :func:`run_variant`), ``label``, the training hyperparameters
+        actually used (``batch_size``, ``lr``), the test-fold metrics
         (``test``) and, when ``--boot-samples`` is set, the bootstrap
         intervals for the headline metric (``bootstrap``).
     """
@@ -436,6 +487,14 @@ def run_split(args: argparse.Namespace, split_number: int, depth: int) -> dict:
         len(train_set), len(val_set), len(test_set),
     )
 
+    batch_size, lr, paper_defaults = resolve_hyperparams(args, depth)
+    logger.info(
+        "ResNet-%d hyperparameters: batch size %d, lr %g%s",
+        depth, batch_size, lr,
+        " (grid-search winner, paper Table 3)" if paper_defaults
+        else " (overridden by --batch-size/--lr)",
+    )
+
     class_weight = None
     pos_weight = None
     if args.task == "multiclass":
@@ -478,15 +537,15 @@ def run_split(args: argparse.Namespace, split_number: int, depth: int) -> dict:
     )
 
     train_loader = get_dataloader(
-        train_set, batch_size=args.batch_size, shuffle=True,
+        train_set, batch_size=batch_size, shuffle=True,
         seed=args.seed, num_workers=args.num_workers,
     )
     val_loader = get_dataloader(
-        val_set, batch_size=args.batch_size, shuffle=False,
+        val_set, batch_size=batch_size, shuffle=False,
         num_workers=args.num_workers,
     )
     test_loader = get_dataloader(
-        test_set, batch_size=args.batch_size, shuffle=False,
+        test_set, batch_size=batch_size, shuffle=False,
         num_workers=args.num_workers,
     )
 
@@ -495,7 +554,7 @@ def run_split(args: argparse.Namespace, split_number: int, depth: int) -> dict:
         val_dataloader=val_loader,
         epochs=args.epochs,
         optimizer_class=torch.optim.Adam,
-        optimizer_params={"lr": args.lr},
+        optimizer_params={"lr": lr},
         monitor=monitor,
         monitor_criterion="max",
         patience=args.patience,
@@ -534,6 +593,8 @@ def run_split(args: argparse.Namespace, split_number: int, depth: int) -> dict:
         "depth": depth,
         "variant": variant,
         "label": label,
+        "batch_size": batch_size,
+        "lr": lr,
         "test": test_scores,
         "bootstrap": bootstrap,
     }

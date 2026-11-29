@@ -26,9 +26,11 @@ from .base_task import BaseTask
 PTBXL_MULTICLASS_CLASSES: tuple[str, ...] = ("normal", "target", "other")
 
 # The benchmark's "Normal" is the PTB-XL ``NORM`` statement (normal ECG):
-# 9,528 records (43.63% of v1.0.3), matching the Normal count of the
-# benchmark paper's Table 2. ``SR`` (sinus rhythm) is a rhythm statement
-# and is deliberately not used here.
+# 9,528 records, 43.63% of the paper's 21,837-record PTB-XL release — the
+# Normal count of the benchmark paper's Table 2. This checkout serves the
+# 21,799-record v1.0.3, from which duplicate records were removed, so its
+# NORM count can sit slightly below 9,528. ``SR`` (sinus rhythm) is a
+# rhythm statement and is deliberately not used here.
 PTBXL_MULTICLASS_NORMAL_CODE = "NORM"
 
 # Target-diagnosis name → PTB-XL SCP-ECG statement code. The paper's four

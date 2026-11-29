@@ -1328,6 +1328,29 @@ class TestPTBXLBenchmarkExample(unittest.TestCase):
             "+pos_weight+ls0.05",
         )
 
+    def test_resolve_hyperparams_defaults_to_paper_table3(self):
+        # The paper trains every architecture at its own grid-search winner
+        # (Section 4.2, Table 3): ResNet-18 and 34 at batch 64 / lr 1e-3,
+        # ResNet-50 at batch 128 / lr 1e-2.
+        table3 = {18: (64, 1e-3), 34: (64, 1e-3), 50: (128, 1e-2)}
+        for depth, (batch_size, lr) in table3.items():
+            args = argparse.Namespace(lr=None, batch_size=None)
+            self.assertEqual(
+                self.example.resolve_hyperparams(args, depth),
+                (batch_size, lr, True),
+                msg=f"ResNet-{depth} default hyperparameters",
+            )
+
+    def test_resolve_hyperparams_flags_override_the_paper(self):
+        args = argparse.Namespace(lr=1e-4, batch_size=None)
+        self.assertEqual(
+            self.example.resolve_hyperparams(args, 50), (128, 1e-4, False)
+        )
+        args = argparse.Namespace(lr=None, batch_size=64)
+        self.assertEqual(
+            self.example.resolve_hyperparams(args, 50), (64, 1e-2, False)
+        )
+
     def test_collect_scores_keeps_arms_apart(self):
         scores = self.example.collect_scores(
             [
