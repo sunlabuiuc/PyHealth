@@ -131,17 +131,19 @@ def test_intensity_normalization_uses_worn_training_epochs() -> None:
     assert_close(actual, expected)
 
 
-def test_static_numeric_preprocessing_uses_only_training_participants() -> None:
+def test_baseline_numeric_preprocessing_uses_only_training_participants() -> None:
     task = NHANES60MonthMortality(features="routine")
     samples = [
-        {"patient_id": "train-a", "static_numeric": [40, 20, 80, 110, 70]},
-        {"patient_id": "train-b", "static_numeric": [60, 30, 100, 130, 90]},
-        {"patient_id": "test", "static_numeric": [70, np.nan, 90, 120, 80]},
+        {"patient_id": "train-a", "baseline_numeric": [40, 20, 80, 110, 70]},
+        {"patient_id": "train-b", "baseline_numeric": [60, 30, 100, 130, 90]},
+        {"patient_id": "test", "baseline_numeric": [70, np.nan, 90, 120, 80]},
     ]
-    builder = SampleBuilder({"static_numeric": task.input_schema["static_numeric"]}, {})
+    builder = SampleBuilder(
+        {"baseline_numeric": task.input_schema["baseline_numeric"]}, {}
+    )
     builder.fit(samples, split=SubjectSplit((["train-a", "train-b"], ["test"])))
-    processed = builder.input_processors["static_numeric"].process(
-        samples[2]["static_numeric"]
+    processed = builder.input_processors["baseline_numeric"].process(
+        samples[2]["baseline_numeric"]
     )
     assert_close(processed, torch.tensor([2.0, 0, 0, 0, 0, 0, 1, 0, 0, 0]))
 
@@ -169,16 +171,16 @@ def test_feature_modes_and_missing_routine_values() -> None:
     routine = NHANES60MonthMortality(features="routine")
 
     assert set(wearable.input_schema) == {"intensity", "hour", "day", "wear_mask"}
-    assert wearable.static_features(event) == {}
-    assert set(age.input_schema) == set(wearable.input_schema) | {"static_numeric"}
-    assert age.static_features(event) == {"static_numeric": [participant_age]}
-    assert set(routine.input_schema) == set(age.input_schema) | {"static_categorical"}
+    assert wearable.baseline_features(event) == {}
+    assert set(age.input_schema) == set(wearable.input_schema) | {"baseline_numeric"}
+    assert age.baseline_features(event) == {"baseline_numeric": [participant_age]}
+    assert set(routine.input_schema) == set(age.input_schema) | {"baseline_categorical"}
 
-    features = routine.static_features(event)
+    features = routine.baseline_features(event)
     np.testing.assert_allclose(
-        features["static_numeric"], [participant_age, 23, np.nan, 122, 64]
+        features["baseline_numeric"], [participant_age, 23, np.nan, 122, 64]
     )
-    assert features["static_categorical"] == [MALE, MISSING_CATEGORY]
+    assert features["baseline_categorical"] == [MALE, MISSING_CATEGORY]
 
 
 def test_window_stride_and_wear_filter(tmp_path: Path) -> None:

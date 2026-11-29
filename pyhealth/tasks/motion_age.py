@@ -79,8 +79,10 @@ class NHANES60MonthMortality(BaseTask):
     meet the wear threshold are masked rather than removed, preserving the
     regular five-minute spacing.
 
-    Static numeric covariates are standardized, missing values are filled with
-    the fitted mean, and a missing-value indicator is appended for each field.
+    Baseline covariates come from the participant record and are shared across
+    that participant's windows. Numeric covariates are standardized, missing
+    values are filled with the fitted mean, and a missing-value indicator is
+    appended for each field.
 
     Args:
         features: ``"wearable"`` (F), ``"age"`` (FA), or ``"routine"`` (FRC).
@@ -171,7 +173,7 @@ class NHANES60MonthMortality(BaseTask):
             "wear_mask": ("tensor", {"dtype": torch.bool}),
         }
         if features != "wearable":
-            self.input_schema["static_numeric"] = (
+            self.input_schema["baseline_numeric"] = (
                 "tensor",
                 {
                     "normalization": "zscore",
@@ -180,7 +182,7 @@ class NHANES60MonthMortality(BaseTask):
                 },
             )
         if features == "routine":
-            self.input_schema["static_categorical"] = ("tensor", {"dtype": torch.long})
+            self.input_schema["baseline_categorical"] = ("tensor", {"dtype": torch.long})
 
     @staticmethod
     def label(event: Event, *, min_age: int = _DEFAULT_MIN_AGE) -> int | None:
@@ -319,7 +321,7 @@ class NHANES60MonthMortality(BaseTask):
         metadata = {
             "patient_id": patient.patient_id,
             "mortality_60m": target,
-            **self.static_features(event),
+            **self.baseline_features(event),
         }
         samples = []
         for start in range(0, len(epochs.wear_mask) - self.seq_len + 1, self.stride):
@@ -402,8 +404,8 @@ class NHANES60MonthMortality(BaseTask):
         day = (int(first.PAXDAY) - 1 + epoch_minutes // 1440) % 7
         return _ActivityEpochs(intensity, hour, day, wear_mask)
 
-    def static_features(self, event: Event) -> dict[str, list[float] | list[int]]:
-        """Extract the configured covariates shared across a participant's windows.
+    def baseline_features(self, event: Event) -> dict[str, list[float] | list[int]]:
+        """Extract baseline covariates shared across a participant's windows.
 
         Args:
             event: Participant metadata event. Missing numeric covariates stay NaN.
@@ -437,11 +439,11 @@ class NHANES60MonthMortality(BaseTask):
             sex = event.riagendr if event.riagendr in (1, 2) else 0
             income = event.indhhinc
             return {
-                "static_numeric": numeric,
-                "static_categorical": [
+                "baseline_numeric": numeric,
+                "baseline_categorical": [
                     int(sex),
                     int(income) if income is not None and 1 <= income <= 13 else 0,
                 ],
             }
 
-        return {"static_numeric": numeric}
+        return {"baseline_numeric": numeric}

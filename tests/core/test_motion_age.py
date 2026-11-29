@@ -106,7 +106,7 @@ def test_tensor_contract_and_wear_only_pooling(
 
 
 @pytest.mark.parametrize("features", ["age", "routine"])
-def test_static_covariates_change_predictions(
+def test_baseline_covariates_change_predictions(
     features: Literal["age", "routine"],
 ) -> None:
     task = NHANES60MonthMortality(seq_len=1, features=features)
@@ -128,17 +128,17 @@ def test_static_covariates_change_predictions(
         "hour": [0],
         "day": [0],
         "wear_mask": [True],
-        "static_numeric": [older_age, *routine_covariates],
+        "baseline_numeric": [older_age, *routine_covariates],
         "mortality_60m": 1,
     }
     if features == "routine":
         missing_code = 0
-        reference["static_categorical"] = [missing_code, missing_code]
+        reference["baseline_categorical"] = [missing_code, missing_code]
 
     younger = dict(
         reference,
         patient_id="younger",
-        static_numeric=[younger_age, *routine_covariates],
+        baseline_numeric=[younger_age, *routine_covariates],
         mortality_60m=0,  # Fitting the binary label processor requires both classes
     )
     samples = [reference, younger]
@@ -149,7 +149,7 @@ def test_static_covariates_change_predictions(
             dict(
                 reference,
                 patient_id="reported_categories",
-                static_categorical=[female_code, highest_income_code],
+                baseline_categorical=[female_code, highest_income_code],
             )
         )
 
