@@ -1,0 +1,74 @@
+{
+  "arguments": {
+    "synthetic": false,
+    "epochs": 100,
+    "patience": 10,
+    "seeds": [
+      0,
+      1,
+      2
+    ],
+    "hidden_sizes": [
+      32,
+      64
+    ]
+  },
+  "data": {
+    "source": "released SUPPORT",
+    "split": 1,
+    "sha256": {
+      "train_1.npz": "98ec7c2960e6536ca76ca6957bff19a24285440d4f9749c985e0ec7e5f9b0b54",
+      "valid_1.npz": "01622f42124fc1115d366b058d4acd30e319256061e47426629317900734abab",
+      "test_1.npz": "94cb108095991302113c439c7e92f40584dc8670570624f96357a256be328409"
+    },
+    "duration_offset": 0.001
+  },
+  "model": {
+    "num_components": 5,
+    "num_hidden_layers": 3,
+    "modes": [
+      "uniform",
+      "shared",
+      "patient"
+    ],
+    "time_transform": "softplus",
+    "reference_initialization": true
+  },
+  "training": {
+    "optimizer_params": {
+      "lr": 0.001
+    },
+    "max_grad_norm": 100.0,
+    "monitor": "loss",
+    "monitor_criterion": "min",
+    "load_best_model_at_last": true,
+    "batch_size": 256,
+    "optimizer": "Adam",
+    "device": "cpu",
+    "drop_singleton_batch": true
+  },
+  "evaluation": {
+    "cutoffs": [
+      1e-08,
+      0.2,
+      0.4
+    ],
+    "integration_steps": 1000
+  },
+  "environment": {
+    "git_revision": "80f4c80af31dc9346a0a1db9579ec18ab9d7cd72",
+    "git_dirty": false,
+    "torch": "2.15.0",
+    "python": "3.12.14",
+    "platform": "macOS-27.0.1-arm64-arm-64bit",
+    "numpy": "2.5.5",
+    "pandas": "2.3.3",
+    "threads": 1,
+    "deterministic_algorithms": true
+  },
+  "sha256": {
+    "runs.csv": "1ee1a490b693f8b53ef993b0854a943271dceb8ab8eb996e48f315ed7c1aed1e",
+    "summary.csv": "97ab9c77e5cf9cf1284b7c39a87f67fce4871b89f426201ab8786ad52736481b",
+    "matched_differences.csv": "8414557ab3e690ee416fbb5b893dc149037cd31a8dead0080fffeda0e603e5c9"
+  }
+}
