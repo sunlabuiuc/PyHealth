@@ -1,6 +1,5 @@
 """
-Unit tests for PTBXLDataset, PTBXLBinaryClassification, and
-split_by_strat_fold.
+Unit tests for the PTBXLBinary task.
 
 Uses small synthetic WFDB fixtures under test-resources/core/ptbxl/ (not real
 PhysioNet records). Waveforms are generated at test time. Covers censored
