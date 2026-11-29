@@ -15,6 +15,7 @@ from torch import nn
 
 from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.models import BaseModel, ProtoECGNet, ProtoECGNetH1
+from pyhealth.models.protoecgnet import ResNet2dBackbone
 from pyhealth.models.protoecgnet_h1 import MorphologyPrototypeBranch
 from pyhealth.trainer import Trainer
 
@@ -113,6 +114,31 @@ def test_public_export_inheritance_order_and_all_zero_targets(model_factory, bat
     assert result["similarity"].shape == result["best_window"].shape == (4, 4)
     assert result["y_true"][3].sum().item() == 0
     assert result["y_true"].shape[0] == 4
+
+
+def test_real_resnet2d_forward_backward(dataset):
+    with torch.random.fork_rng():
+        torch.manual_seed(598)
+        model = ProtoECGNetH1(
+            dataset, in_channels=2, proto_dim=8, prototypes_per_label=1, lambda_cons=1.0
+        )
+        branch = model.branches["morphology"]
+        assert isinstance(branch.backbone, ResNet2dBackbone)
+        x = torch.randn(2, 2, 256)
+        result = model(
+            signal=x, noisy_signal=x + 0.01 * torch.randn_like(x), labels=torch.eye(2)
+        )
+        assert result["logit"].shape == result["similarity"].shape == (2, 2)
+        assert torch.isfinite(result["loss"])
+        result["loss"].backward()
+        for p in (
+            branch.backbone.net.conv1.weight,
+            branch.add_on[0].weight,
+            branch.prototype_vectors,
+        ):
+            assert p.grad is not None and torch.isfinite(p.grad).all()
+            assert p.grad.abs().sum() > 0
+        assert branch.classifier.weight.grad is None
 
 
 def test_processor_indices_define_order_not_dict_insertion(model_factory, dataset):

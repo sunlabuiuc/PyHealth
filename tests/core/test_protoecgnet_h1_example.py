@@ -8,13 +8,18 @@ https://proceedings.mlr.press/v298/sethi25a.html
 """
 
 import importlib.util
+import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
 import pytest
 import torch
 from scipy.signal import butter, filtfilt
+
+from pyhealth.models import protoecgnet
+from tests.core.test_protoecgnet_h1_model import TinyBNBackbone
 
 EXAMPLE_PATH = (
     Path(__file__).resolve().parents[2]
@@ -126,3 +131,47 @@ def test_observed_loader_records_actual_matched_two_epoch_streams():
     assert loaders[0].stream_hashes == loaders[1].stream_hashes
     assert loaders[0].consumed_batches == {"1": 2, "2": 2}
     assert loaders[0].stream_hashes["1"] != loaders[0].stream_hashes["2"]
+
+
+def test_synthetic_run_demo_end_to_end(tmp_path, monkeypatch):
+    monkeypatch.setattr(protoecgnet, "ResNet2dBackbone", TinyBNBackbone)
+    threads = torch.get_num_threads()
+    output = tmp_path / "demo"
+    try:
+        with torch.random.fork_rng():
+            report = example.run_demo(
+                SimpleNamespace(
+                    root=None,
+                    output_dir=output,
+                    seed=598,
+                    batch_size=4,
+                    joint_epochs=2,
+                    refit_epochs=1,
+                    learning_rate=1e-4,
+                    lambda_cons=117608.0,
+                )
+            )
+        assert json.loads((output / "comparison.json").read_text()) == report
+        assert report["scope"] == "synthetic_pipeline_demo"
+        assert report["fold10_used"] is False
+        assert report["matched_initialization_and_consumed_batches"]
+        assert set(report["arms"]) == {"paired_lambda0", "paired_consistency"}
+        for arm, result in report["arms"].items():
+            assert all(
+                result[k]
+                for k in (
+                    "joint_classifier_frozen",
+                    "refit_feature_state_frozen",
+                    "strict_reload",
+                )
+            )
+            assert result["noise_epochs_completed"] == 2
+            assert result["projection_covered"] == result["projection_total"] == 4
+            state = torch.load(output / f"{arm}.ckpt", weights_only=True)
+            assert state["_extra_state"]["stage"] == "classifier"
+            assert (
+                len(state["_extra_state"]["projection_provenance"]["source_records"])
+                == 4
+            )
+    finally:
+        torch.set_num_threads(threads)

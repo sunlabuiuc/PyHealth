@@ -6,10 +6,8 @@ ProtoECGNet: Case-Based Interpretable Deep Learning for Multi-Label ECG
 Classification with Contrastive Learning.
 https://proceedings.mlr.press/v298/sethi25a.html
 
-H1 adds pooled-similarity consistency to the average of two complete original
-objectives. The morphology branch preserves the arithmetic of author
-commit fefbe6166a87a961c9c65d220d6344e8d53f2c49, rather than changing the
-existing ProtoECGNet defaults. ProtoECGNetH1 adds the paired model interface.
+Paired objectives and morphology arithmetic follow author commit
+fefbe6166a87a961c9c65d220d6344e8d53f2c49; standard model defaults are unchanged.
 """
 
 # Reference-compatible calculations adapted from bbj-lab/protoecgnet.

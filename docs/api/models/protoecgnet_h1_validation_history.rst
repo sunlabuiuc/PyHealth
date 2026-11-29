@@ -11,13 +11,11 @@ shortening documentation does not change arithmetic or discard failures.
 Integration records
 -------------------
 
-* ``078982d4``: 251 selected tests, 25.92 s.
-* ``b2d690ef``: 255 tests, 69.46 s; user Colab source-matched snapshot.
-* ``c471b647``: 257 tests, 2 warnings, 57.78 s; user Colab CPU, Python 3.13.18/
-  torch 2.14.1+cpu; exact bundle/base ``12fb6598``, clean tree and 15 hashes checked.
-* Nested-checkpoint assistant snapshot ``f754383``: 293 tests, 2 warnings,
-  30.14 s; Python 3.12/torch 2.14.1+cpu. Its documentation successor ``038face``
-  matches the complete tree of Mac ``77d54573``; no new user Colab run is claimed.
+* ``c471b647``: 257 tests, 2 warnings, 57.78 s; user Colab CPU,
+  Python 3.13.18/torch 2.14.1+cpu; exact bundle/tree/base ``12fb6598`` and 15 hashes checked.
+* ``77d54573``: same tree as documentation snapshot ``038face`` over ``f754383``;
+  293 tests, 2 warnings, 30.14 s on assistant CPU, Python 3.12/torch 2.14.1+cpu.
+  This is not a new user Colab run. Earlier 251/255-test records are in the full audit.
 
 The synthetic example checked both stages/projection (12 updates), matching,
 freezing, two noise epochs, four sources/arm and strict reload. The 36 new cases
@@ -29,13 +27,12 @@ repository suite or source audit. Later edits have separate PR records.
 Retained precision failures
 ---------------------------
 
-Colab initially failed collection on an unavailable inline backend; subprocesses
-use ``MPLBACKEND=Agg``. A 254-pass/one-failure run observed identical-view FP32
-consistency ``6.938893903907228e-18``. The corrected integration budget is
-``rtol=0``, ``atol=4*finfo(dtype).eps*max(1,scale)``, MSE ``<=atol**2`` and
-weighted MSE ``<=lambda_cons*atol**2``; not a worst-case theorem. Tensor-only
-identical-view loss/gradient tests remain exact zero; the guard accepted epsilon/8
-and rejected 0.001. No production arithmetic changed.
+After an inline-backend collection failure, verification uses ``MPLBACKEND=Agg``.
+A 254-pass/one-failure run found identical-view FP32 loss ``6.938893903907228e-18``.
+The integration budget is ``rtol=0``, ``atol=4*finfo(dtype).eps*max(1,scale)``,
+MSE ``<=atol**2``, weighted MSE ``<=lambda_cons*atol**2``; not an error theorem.
+Tensor-only identical-view loss/gradient tests remain exact zero. The guard
+accepted epsilon/8, rejected 0.001; production arithmetic was unchanged.
 
 The historical 1,872 saved-patch audit passed ``atol=2e-05, rtol=2e-04``:
 port maxima ``1.2099742889404297e-05`` (control), ``1.043081283569336e-05`` (H1).
