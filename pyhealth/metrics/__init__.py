@@ -50,8 +50,10 @@ from .segmentation import (
     segmentation_metrics_fn,
 )
 from .survival import (
+    concordance_imparity,
     concordance_index,
     cumulative_dynamic_auc,
+    group_fairness,
     ipcw_brier_score,
     survival_metrics_fn,
 )
@@ -93,7 +95,9 @@ __all__ = [
     "compute_discriminator_privacy",
     "compute_mle",
     "compute_prevalence_metrics",
+    "concordance_imparity",
     "concordance_index",
+    "group_fairness",
     "concordance_td",
     "cumulative_dynamic_auc",
     "d_calibration",

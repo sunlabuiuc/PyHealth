@@ -24,3 +24,12 @@ the censoring distribution on the evaluated data.
 .. autofunction:: cumulative_dynamic_auc
 
 .. autofunction:: survival_metrics_fn
+
+Group fairness
+--------------
+
+From `Hu and Chen (2022) <https://arxiv.org/abs/2211.10508>`_; 0 is fairest.
+
+.. autofunction:: concordance_imparity
+
+.. autofunction:: group_fairness

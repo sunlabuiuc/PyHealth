@@ -434,3 +434,38 @@ def fit_survival_preprocessing(
         "feature_mean": x.mean(axis=0).tolist(),
         "feature_scale": scale.tolist(),
     }
+
+
+def apply_survival_preprocessing(
+    samples: Iterable[Mapping], stats: Mapping
+) -> list[dict]:
+    """Impute and scale unscaled samples without rebuilding the dataset.
+
+    Gives the same features as passing ``stats`` to the task constructor, which
+    is convenient when many splits are tried.
+
+    Args:
+        samples: Samples from a survival fairness task built with no arguments.
+        stats: Output of :func:`fit_survival_preprocessing`.
+
+    Returns:
+        New sample dicts with transformed ``features`` (a NumPy array); other
+        fields are passed through.
+
+    Examples:
+        >>> from pyhealth.tasks import apply_survival_preprocessing
+        >>> stats = {"impute_values": [[4.0], [8.0]], "feature_mean": [2.0],
+        ...          "feature_scale": [2.0]}
+        >>> sample = {"features": [float("nan")], "age_group": 1}
+        >>> apply_survival_preprocessing([sample], stats)[0]["features"]
+        array([3.])
+    """
+    medians = np.asarray(stats["impute_values"], dtype=float)
+    mean = np.asarray(stats["feature_mean"], dtype=float)
+    scale = np.asarray(stats["feature_scale"], dtype=float)
+    out = []
+    for sample in samples:
+        x = np.asarray(sample["features"], dtype=float)
+        x = np.where(np.isnan(x), medians[_group_index(sample)], x)
+        out.append({**sample, "features": (x - mean) / scale})
+    return out

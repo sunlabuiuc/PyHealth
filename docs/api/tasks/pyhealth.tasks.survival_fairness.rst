@@ -22,5 +22,7 @@ file without an ``sno`` column, use
 .. autofunction:: pyhealth.tasks.survival_split_ids
 .. autofunction:: pyhealth.tasks.fit_survival_preprocessing
 
+.. autofunction:: pyhealth.tasks.apply_survival_preprocessing
+
 .. _Hu and Chen (2022): https://arxiv.org/abs/2211.10508
 .. _public code: https://github.com/discovershu/DRO_COX

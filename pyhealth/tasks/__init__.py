@@ -398,6 +398,7 @@ from .short_term_survival import (
 from .survival_fairness import (
     SurvivalFairnessFLC as SurvivalFairnessFLC,
     SurvivalFairnessSupport2 as SurvivalFairnessSupport2,
+    apply_survival_preprocessing as apply_survival_preprocessing,
     fit_survival_preprocessing as fit_survival_preprocessing,
     survival_split_ids as survival_split_ids,
 )

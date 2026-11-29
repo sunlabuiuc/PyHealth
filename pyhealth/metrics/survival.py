@@ -5,6 +5,10 @@ censoring weighted (IPCW) Brier score (Graf et al., 1999) and the cumulative /
 dynamic AUC (Uno et al., 2007) evaluate predictions at a time horizon. The
 censoring distribution is estimated with the Kaplan-Meier estimator of the
 censoring times on the evaluated data.
+
+Two group fairness metrics for risk scores follow Hu and Chen (2022),
+https://arxiv.org/abs/2211.10508: concordance imparity (Zhang and Weiss, 2022)
+and the group fairness measure of Keya et al. (2021). For both, 0 is fairest.
 """
 
 from __future__ import annotations
@@ -14,8 +18,10 @@ from collections.abc import Sequence
 import numpy as np
 
 __all__ = [
+    "concordance_imparity",
     "concordance_index",
     "cumulative_dynamic_auc",
+    "group_fairness",
     "ipcw_brier_score",
     "survival_metrics_fn",
 ]
@@ -182,6 +188,131 @@ def _survival_at(survival, time_grid, t: float) -> np.ndarray:
     span = grid[right] - grid[left]
     weight = float(np.clip((t - grid[left]) / span, 0.0, 1.0)) if span > 0 else 1.0
     return (1.0 - weight) * survival[:, left] + weight * survival[:, right]
+
+
+def _as_groups(group, n: int) -> tuple[np.ndarray, int]:
+    group = np.asarray(group).reshape(-1)
+    if group.size != n:
+        raise ValueError("group must have one value per record")
+    values, index = np.unique(group, return_inverse=True)
+    return index.reshape(-1), len(values)
+
+
+def concordance_imparity(duration, event, risk, group, chunk_size: int = 1024) -> float:
+    """Largest gap between groups in concordance fraction (CI).
+
+    Follows Algorithm B.1 of Hu and Chen (2022). Each record ``i`` is compared
+    with every other record ``j``, in any group, and the comparison is credited
+    to the group of ``i``. A pair is skipped when the earlier record is
+    censored, or both times are equal and both censored. Otherwise it scores 1
+    if the risks are ordered like the outcomes and 0 if reversed; tied risks
+    score 0.5. At equal times, two events score 1 for equal risks and 0.5
+    otherwise; one event and one censored record score 1 if the event has the
+    higher risk and 0.5 otherwise. A group's concordance fraction is its total
+    score over its number of pairs.
+
+    This differs from :func:`concordance_index`, which counts each pair once
+    and treats equal times differently.
+
+    Args:
+        duration: Observed times, shape ``[n]``.
+        event: 1 for an observed event, 0 for censoring, shape ``[n]``.
+        risk: Risk scores, shape ``[n]``; higher means earlier events.
+        group: Discrete sensitive attribute, shape ``[n]``.
+        chunk_size: Rows compared at once, to bound memory.
+
+    Returns:
+        The gap as a fraction between 0 and 1 (the paper reports it times
+        100). Groups without comparable pairs are ignored; NaN when fewer than
+        two groups have any.
+
+    Raises:
+        ValueError: For empty or mismatched inputs.
+
+    Examples:
+        >>> gap = concordance_imparity(
+        ...     [1, 2, 3, 4], [1, 1, 1, 1], [4.0, 3.0, 1.0, 2.0], [0, 0, 1, 1])
+        >>> round(gap, 4)
+        0.3333
+    """
+    duration, event = _as_arrays(duration, event)
+    risk = np.asarray(risk, dtype=float).reshape(-1)
+    if risk.shape != duration.shape:
+        raise ValueError("risk must have the same length as duration")
+    group, n_groups = _as_groups(group, duration.size)
+    score = np.zeros(duration.size)
+    pairs = np.zeros(duration.size)
+    for start in range(0, duration.size, chunk_size):
+        rows = np.arange(start, min(start + chunk_size, duration.size))
+        time_i, event_i = duration[rows, None], event[rows, None]
+        earlier = time_i < duration
+        later = time_i > duration
+        equal = time_i == duration
+        use = (earlier & event_i) | (later & event) | (equal & (event_i | event))
+        use[np.arange(rows.size), rows] = False
+        diff = risk[rows, None] - risk
+        higher, lower, same = diff > 0, diff < 0, diff == 0
+        both = equal & event_i & event
+        favored = (equal & event_i & ~event & higher) | (
+            equal & ~event_i & event & lower
+        )
+        value = np.select(
+            [earlier, later, both],
+            [
+                higher + 0.5 * same,
+                lower + 0.5 * same,
+                np.where(same, 1.0, 0.5),
+            ],
+            default=np.where(favored, 1.0, 0.5),
+        )
+        score[rows] = (value * use).sum(axis=1)
+        pairs[rows] = use.sum(axis=1)
+    total = np.bincount(group, weights=score, minlength=n_groups)
+    count = np.bincount(group, weights=pairs, minlength=n_groups)
+    fraction = total[count > 0] / count[count > 0]
+    if fraction.size < 2:
+        return float("nan")
+    return float(fraction.max() - fraction.min())
+
+
+def group_fairness(risk, group, smoothing: float = 0.0) -> float:
+    """Largest gap between a group's mean partial hazard and the overall mean.
+
+    The :math:`F_G` measure of Keya et al. (2021) as used by Hu and Chen
+    (2022), computed on ``exp(risk)``. It ignores outcomes, and it shrinks if
+    all risks are scaled toward zero, so compare it alongside accuracy.
+
+    Args:
+        risk: Log partial hazards, shape ``[n]``.
+        group: Discrete sensitive attribute, shape ``[n]``.
+        smoothing: 0 (default) is the paper's definition. A positive value
+            replaces each group mean with ``(sum + smoothing / 2) / (size +
+            smoothing)``; the authors' released code uses 1.
+
+    Returns:
+        The largest absolute gap.
+
+    Raises:
+        ValueError: For empty, non-finite or mismatched inputs, or negative
+            smoothing.
+
+    Examples:
+        >>> import math
+        >>> risk = [0.0, 0.0, math.log(3), math.log(3)]
+        >>> round(group_fairness(risk, [0, 0, 1, 1]), 4)
+        1.0
+    """
+    risk = np.asarray(risk, dtype=float).reshape(-1)
+    if risk.size == 0 or not np.isfinite(risk).all():
+        raise ValueError("risk must be non-empty and finite")
+    if smoothing < 0:
+        raise ValueError("smoothing must be non-negative")
+    group, n_groups = _as_groups(group, risk.size)
+    hazard = np.exp(risk)
+    total = np.bincount(group, weights=hazard, minlength=n_groups)
+    size = np.bincount(group, minlength=n_groups)
+    means = (total + smoothing / 2) / (size + smoothing)
+    return float(np.abs(means - hazard.mean()).max())
 
 
 def survival_metrics_fn(
