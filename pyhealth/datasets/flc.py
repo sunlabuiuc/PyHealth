@@ -33,7 +33,19 @@ _MISSING = ("", "NA", "?")
 
 
 def _read_arff(path: Path) -> list[dict]:
-    """Read the dense, single-relation ARFF layout used for flchain."""
+    """Read the dense, single-relation ARFF layout used for flchain.
+
+    Args:
+        path: ARFF file to read.
+
+    Returns:
+        One ``{column: value}`` dictionary per data row.
+
+    Example:
+        >>> rows = _read_arff(Path("flchain.arff"))
+        >>> rows[0]["age"]
+        '60'
+    """
     names, rows, in_data = [], [], False
     with path.open(newline="") as stream:
         for line in stream:
@@ -153,7 +165,19 @@ class FLCDataset(BaseDataset):
         config_path: str | None = None,
         **kwargs: Any,
     ) -> None:
-        """Check ``flc.csv`` and build the dataset. See the class docstring."""
+        """Check ``flc.csv`` and build the dataset. See the class docstring.
+
+        Args:
+            root: Folder holding the prepared ``flc.csv``.
+            tables: Must be None or ``["flc"]``.
+            dataset_name: Optional name; defaults to ``"flc"``.
+            config_path: Optional YAML config; defaults to the packaged ``flc.yaml``.
+            **kwargs: Passed to ``BaseDataset``, such as ``cache_dir`` and
+                ``num_workers``.
+
+        Example:
+            >>> dataset = FLCDataset(root="data/flc")
+        """
         tables = ["flc"] if tables is None else tables
         if tables != ["flc"]:
             raise ValueError('FLCDataset supports only tables=["flc"]')
@@ -179,7 +203,15 @@ class FLCDataset(BaseDataset):
 
     @property
     def default_task(self) -> "SurvivalFairnessFLC":
-        """Six-feature survival task with unscaled features."""
+        """Six-feature survival task with unscaled features.
+
+        Returns:
+            An unscaled ``SurvivalFairnessFLC`` task.
+
+        Example:
+            >>> dataset = FLCDataset(root="data/flc")
+            >>> samples = dataset.set_task(dataset.default_task)
+        """
         from pyhealth.tasks import SurvivalFairnessFLC
 
         return SurvivalFairnessFLC()

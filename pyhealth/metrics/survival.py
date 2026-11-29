@@ -201,7 +201,19 @@ def _survival_at(survival, time_grid, t: float) -> np.ndarray:
 
 
 def _as_groups(group: ArrayLike, n: int) -> tuple[np.ndarray, int]:
-    """Return one group label per sample as an array, checking the length."""
+    """Return one group label per sample as an array, checking the length.
+
+    Args:
+        group: One label per record.
+        n: Expected number of records.
+
+    Returns:
+        Group indices ``0..k-1`` per record, and the number of groups ``k``.
+
+    Example:
+        >>> _as_groups(["b", "a", "b"], 3)
+        (array([1, 0, 1]), 2)
+    """
     group = np.asarray(group).reshape(-1)
     if group.size != n:
         raise ValueError("group must have one value per record")
@@ -382,7 +394,19 @@ def survival_metrics_fn(
 
 
 def _as_risk(risk: ArrayLike, n: int) -> np.ndarray:
-    """Return finite risk scores as a flat array with one value per sample."""
+    """Return finite risk scores as a flat array with one value per sample.
+
+    Args:
+        risk: One score per record.
+        n: Expected number of records.
+
+    Returns:
+        The scores as a flat float array.
+
+    Example:
+        >>> _as_risk([[0.5], [1.0]], 2)
+        array([0.5, 1. ])
+    """
     risk = np.asarray(risk, dtype=float).reshape(-1)
     if risk.size != n or not np.isfinite(risk).all():
         raise ValueError("risk must hold one finite score per record")
@@ -390,7 +414,20 @@ def _as_risk(risk: ArrayLike, n: int) -> np.ndarray:
 
 
 def _log_risk_sets(duration: np.ndarray, risk: np.ndarray) -> np.ndarray:
-    """``log sum_{j: Y_j >= Y_i} exp(risk_j)`` for every record ``i``."""
+    """``log sum_{j: Y_j >= Y_i} exp(risk_j)`` for every record ``i``.
+
+    Args:
+        duration: Observed times, shape ``[n]``.
+        risk: Risk scores, shape ``[n]``.
+
+    Returns:
+        Log of each record's risk-set sum, shape ``[n]``.
+
+    Example:
+        >>> value = _log_risk_sets(np.array([1.0, 2.0]), np.zeros(2))
+        >>> np.allclose(value, np.log([2.0, 1.0]))
+        True
+    """
     order = np.argsort(duration, kind="stable")
     tail = np.logaddexp.accumulate(risk[order][::-1])[::-1]
     return tail[np.searchsorted(duration[order], duration, side="left")]
@@ -525,7 +562,17 @@ def integrated_ipcw_brier_score(
     knots, g = _reverse_kaplan_meier(*_as_arrays(censoring_duration, censoring_event))
 
     def inverse(t: np.ndarray) -> np.ndarray:
-        """Inverse censoring probability at the given step indices."""
+        """Inverse censoring probability at the given step indices.
+
+        Args:
+            t: Indices into the censoring survival steps.
+
+        Returns:
+            ``1 / G`` at those steps, and 0 where ``G`` is 0.
+
+        Example:
+            >>> weights = inverse(np.searchsorted(times, duration))  # inside the caller
+        """
         value = g[np.searchsorted(knots, t, side="right")]
         return np.divide(1.0, value, out=np.zeros_like(value), where=value > 0)
 
@@ -544,6 +591,18 @@ def _reverse_kaplan_meier(
     """Censoring survival ``(times, G)``, where ``G`` starts with ``G(0) = 1``.
 
     At tied times events leave the risk set before censorings.
+
+    Args:
+        duration: Observed times, shape ``[n]``.
+        event: 1 for an event and 0 for censoring, shape ``[n]``.
+
+    Returns:
+        The distinct times ``[t]`` and the censoring survival ``[t + 1]``.
+
+    Example:
+        >>> times, g = _reverse_kaplan_meier(np.array([1.0, 2.0]), np.array([0.0, 1.0]))
+        >>> g
+        array([1. , 0.5, 0.5])
     """
     times, index = np.unique(duration, return_inverse=True)
     total = np.bincount(index.reshape(-1), minlength=times.size)

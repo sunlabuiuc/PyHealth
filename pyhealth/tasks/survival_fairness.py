@@ -63,7 +63,18 @@ _MISSING = ("", "na", "nan", "none", "?")
 
 
 def _group_index(sample: Mapping) -> int:
-    """Number the demographic combination of a sample, from 0 to 2**k - 1."""
+    """Number the demographic combination of a sample, from 0 to 2**k - 1.
+
+    Args:
+        sample: Sample holding any of the group fields.
+
+    Returns:
+        Integer index of the combination.
+
+    Example:
+        >>> _group_index({"age_group": 1, "gender_group": 0})
+        2
+    """
     index = 0
     for field in GROUP_FIELDS:
         if field in sample:
@@ -72,7 +83,21 @@ def _group_index(sample: Mapping) -> int:
 
 
 def _encode(record: Mapping, name: str, codes: Mapping, source_id: str) -> float:
-    """Return one numeric feature, or NaN when the source value is missing."""
+    """Return one numeric feature, or NaN when the source value is missing.
+
+    Args:
+        record: One source row.
+        name: Column to read.
+        codes: ``{column: {text: number}}`` for categorical columns.
+        source_id: Row identifier used in error messages.
+
+    Returns:
+        The value as a float.
+
+    Example:
+        >>> _encode({"age": "65"}, "age", {}, "p0")
+        65.0
+    """
     if name not in record:
         raise ValueError(f"Record {source_id}: missing column {name}")
     raw = record[name]
@@ -93,7 +118,11 @@ def _encode(record: Mapping, name: str, codes: Mapping, source_id: str) -> float
 
 
 class _SurvivalFairnessTask(BaseTask):
-    """Shared logic of the two tasks. Subclasses define the source table."""
+    """Shared logic of the two tasks. Subclasses define the source table.
+
+    Example:
+        >>> task = SurvivalFairnessFLC(exclude_features=("age",))  # a subclass
+    """
 
     table: ClassVar[str]
     features: ClassVar[tuple[str, ...]]
@@ -121,6 +150,11 @@ class _SurvivalFairnessTask(BaseTask):
         Raises:
             ValueError: For unknown or excessive exclusions, or statistics of
                 the wrong shape.
+
+        Example:
+            >>> task = SurvivalFairnessFLC(exclude_features=("age", "sex"))
+            >>> len(task.features)
+            4
         """
         super().__init__()
         excluded = set(exclude_features)
@@ -147,7 +181,20 @@ class _SurvivalFairnessTask(BaseTask):
     def _check(
         name: str, values: ArrayLike | None, shape: tuple[int, ...]
     ) -> list | None:
-        """Return finite statistics of the given shape as lists, or None."""
+        """Return finite statistics of the given shape as lists, or None.
+
+        Args:
+            name: Argument name used in error messages.
+            values: Statistics, or None.
+            shape: Required array shape.
+
+        Returns:
+            Nested lists of floats, or None.
+
+        Example:
+            >>> _SurvivalFairnessTask._check("feature_mean", [0, 1], (2,))
+            [0.0, 1.0]
+        """
         if values is None:
             return None
         array = np.asarray(values, dtype=float)
@@ -156,11 +203,37 @@ class _SurvivalFairnessTask(BaseTask):
         return array.tolist()
 
     def _groups(self, record: Mapping, values: dict, source_id: str) -> dict:
-        """Group fields of one record. Subclasses must define them."""
+        """Group fields of one record. Subclasses must define them.
+
+        Args:
+            record: One source row.
+            values: Numeric features of the row.
+            source_id: Row identifier used in error messages.
+
+        Returns:
+            ``{group field: 0 or 1}``.
+
+        Example:
+            >>> task = SurvivalFairnessFLC()  # a subclass
+            >>> task._groups({}, {"age": 70.0, "sex": 1.0}, "p0")
+            {'age_group': 1, 'gender_group': 1}
+        """
         raise NotImplementedError
 
     def _transform(self, values: dict, groups: dict) -> dict:
-        """Replace source values by model inputs. Unchanged by default."""
+        """Replace source values by model inputs. Unchanged by default.
+
+        Args:
+            values: Numeric features of one row.
+            groups: Group fields of the row.
+
+        Returns:
+            The features as they enter the model.
+
+        Example:
+            >>> SurvivalFairnessFLC()._transform({"age": 70.0}, {})
+            {'age': 70.0}
+        """
         return values
 
     def __call__(self, patient: Patient) -> list[dict]:
@@ -234,7 +307,19 @@ class _SurvivalFairnessTask(BaseTask):
 
 
 def _binary_groups(values: dict, source_id: str) -> dict:
-    """Age and gender groups, computed from unscaled source values."""
+    """Age and gender groups, computed from unscaled source values.
+
+    Args:
+        values: Numeric features including ``age`` and ``sex``.
+        source_id: Row identifier used in error messages.
+
+    Returns:
+        ``age_group`` and ``gender_group``.
+
+    Example:
+        >>> _binary_groups({"age": 70.0, "sex": 0.0}, "p0")
+        {'age_group': 1, 'gender_group': 0}
+    """
     if math.isnan(values["age"]) or math.isnan(values["sex"]):
         raise ValueError(f"Record {source_id}: age and sex are needed for groups")
     return {
@@ -279,7 +364,20 @@ class SurvivalFairnessFLC(_SurvivalFairnessTask):
     n_groups = 4
 
     def _groups(self, record: Mapping, values: dict, source_id: str) -> dict:
-        """Age and gender groups."""
+        """Age and gender groups.
+
+        Args:
+            record: One source row.
+            values: Numeric features of the row.
+            source_id: Row identifier used in error messages.
+
+        Returns:
+            ``age_group`` and ``gender_group``.
+
+        Example:
+            >>> SurvivalFairnessFLC()._groups({}, {"age": 60.0, "sex": 0.0}, "p0")
+            {'age_group': 0, 'gender_group': 0}
+        """
         return _binary_groups(values, source_id)
 
 
@@ -340,19 +438,50 @@ class SurvivalFairnessSupport2(_SurvivalFairnessTask):
             feature_scale: Matching positive scales.
             exclude_features: Features to leave out of the model input.
             binarize_age: Whether ``age`` enters as an indicator of > 65.
+
+        Example:
+            >>> task = SurvivalFairnessSupport2(binarize_age=False)
         """
         super().__init__(impute_values, feature_mean, feature_scale, exclude_features)
         self.binarize_age = bool(binarize_age)
 
     def _groups(self, record: Mapping, values: dict, source_id: str) -> dict:
-        """Age, gender and race groups; unrecorded race counts as not white."""
+        """Age, gender and race groups; unrecorded race counts as not white.
+
+        Args:
+            record: One source row.
+            values: Numeric features of the row.
+            source_id: Row identifier used in error messages.
+
+        Returns:
+            ``age_group``, ``gender_group`` and ``race_group``.
+
+        Example:
+            >>> values = {"age": 70.0, "sex": 0.0, "race": 1.0}
+            >>> SurvivalFairnessSupport2()._groups({}, values, "p0")["race_group"]
+            1
+        """
         groups = _binary_groups(values, source_id)
         race = values["race"]
         groups["race_group"] = 0 if math.isnan(race) else int(race)
         return groups
 
     def _transform(self, values: dict, groups: dict) -> dict:
-        """Code race as 0/1 and, unless disabled, age as 0/1."""
+        """Code race as 0/1 and, unless disabled, age as 0/1.
+
+        Args:
+            values: Numeric features of one row.
+            groups: Group fields of the row.
+
+        Returns:
+            A copy with coded ``age`` and ``race``.
+
+        Example:
+            >>> groups = {"age_group": 1, "race_group": 0}
+            >>> task = SurvivalFairnessSupport2()
+            >>> task._transform({"age": 70.0, "race": 0.0}, groups)
+            {'age': 1.0, 'race': 0.0}
+        """
         age = float(groups["age_group"]) if self.binarize_age else values["age"]
         return {**values, "age": age, "race": float(groups["race_group"])}
 

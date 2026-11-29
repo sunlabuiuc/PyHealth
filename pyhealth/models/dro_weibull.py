@@ -50,6 +50,16 @@ def _exp_linearized(z: Tensor) -> Tensor:
 
     A patient with extreme features can reach a very large ``z``. The tangent
     avoids overflow while keeping a gradient that pulls the patient back.
+
+    Args:
+        z: Any tensor.
+
+    Returns:
+        Tensor of the same shape.
+
+    Example:
+        >>> _exp_linearized(torch.zeros(2))
+        tensor([1., 1.])
     """
     return torch.exp(z.clamp(max=_MAX_Z)) * (1.0 + (z - _MAX_Z).clamp_min(0.0))
 
@@ -195,7 +205,23 @@ class DROWeibullAFT(BaseModel):
         duration_key: str = "duration",
         event_key: str = "event",
     ) -> None:
-        """Validate the options and build the network. See the class docstring."""
+        """Validate the options and build the network. See the class docstring.
+
+        Args:
+            dataset: Sample dataset with a feature input and the duration and
+                event outputs.
+            alpha: DRO level in (0, 1), or None for maximum likelihood.
+            hidden_dim: Hidden units of a two-layer network, or None for linear.
+            shared_shape: Whether all patients share one shape parameter.
+            time_scale: Typical time, in the unit of the data.
+            min_duration: Floor applied to observed times.
+            feature_key: Input key of the features.
+            duration_key: Output key of the observed times.
+            event_key: Output key of the event indicators.
+
+        Example:
+            >>> model = DROWeibullAFT(dataset, alpha=0.5, time_scale=3.0)
+        """
         super().__init__(dataset)
         if alpha is not None and not 0 < alpha < 1:
             raise ValueError("alpha must be None or strictly between 0 and 1")
@@ -233,7 +259,7 @@ class DROWeibullAFT(BaseModel):
             self.log_sigma = nn.Parameter(torch.zeros(()))
 
     def weibull_parameters(self, features: Tensor) -> tuple[Tensor, Tensor]:
-        """Return :math:`\\mu` and :math:`\\log \\sigma` for each patient.
+        r"""Return :math:`\mu` and :math:`\log \sigma` for each patient.
 
         Args:
             features: Shape ``[n, d]``.
@@ -244,6 +270,12 @@ class DROWeibullAFT(BaseModel):
 
         Raises:
             ValueError: For non-finite features.
+
+        Example:
+            >>> model = DROWeibullAFT(dataset)
+            >>> mu, log_sigma = model.weibull_parameters(batch["features"])
+            >>> mu.shape
+            torch.Size([5])
         """
         features = features.to(self.device).float()
         if not torch.isfinite(features).all():
@@ -268,6 +300,11 @@ class DROWeibullAFT(BaseModel):
 
         Raises:
             ValueError: If a time is not positive.
+
+        Example:
+            >>> model = DROWeibullAFT(dataset)
+            >>> model.survival(batch["features"], torch.tensor([1.0, 2.0])).shape
+            torch.Size([5, 2])
         """
         times = times.to(self.device).float().reshape(-1)
         if not bool((times > 0).all()):
@@ -291,6 +328,11 @@ class DROWeibullAFT(BaseModel):
         Raises:
             ValueError: For non-finite features, negative durations or only one
                 label.
+
+        Example:
+            >>> output = DROWeibullAFT(dataset, alpha=0.5)(**batch)
+            >>> output["logit"].shape
+            torch.Size([5, 1])
         """
         log_scale, log_sigma = self.weibull_parameters(kwargs[self.feature_key])
         # Log of the median: mu + sigma * log(log 2).

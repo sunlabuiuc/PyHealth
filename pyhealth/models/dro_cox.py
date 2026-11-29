@@ -157,7 +157,20 @@ def chi_square_dro_loss(losses: Tensor, alpha: float) -> Tensor:
 
 
 def _dro_loss(losses: Tensor, alpha: float, training: bool) -> Tensor:
-    """DRO loss that warns when a training batch is too small for ``alpha``."""
+    """DRO loss that warns when a training batch is too small for ``alpha``.
+
+    Args:
+        losses: Per-patient losses, shape ``[n]``.
+        alpha: DRO level in (0, 1).
+        training: Whether to warn about a small batch.
+
+    Returns:
+        Scalar DRO loss.
+
+    Example:
+        >>> _dro_loss(torch.tensor([1.0, 3.0]), 0.5, training=False).item() >= 2.0
+        True
+    """
     c_squared = 2 * (1 / alpha - 1) ** 2 + 1
     if training and losses.numel() <= c_squared:
         warnings.warn(
@@ -289,7 +302,22 @@ class DROCox(BaseModel):
         event_key: str = "event",
         l2: float = 0.0,
     ) -> None:
-        """Validate the options and build the network. See the class docstring."""
+        """Validate the options and build the network. See the class docstring.
+
+        Args:
+            dataset: Sample dataset with a feature input and the duration and
+                event outputs.
+            alpha: DRO level in (0, 1), or None for the average Cox loss.
+            hidden_dim: Hidden units of a two-layer network, or None for linear.
+            d1_ids: Patient IDs of D1, which selects the split method.
+            feature_key: Input key of the features.
+            duration_key: Output key of the observed times.
+            event_key: Output key of the event indicators.
+            l2: Ridge penalty on the weights.
+
+        Example:
+            >>> model = DROCox(dataset, alpha=0.5)
+        """
         super().__init__(dataset)
         if alpha is not None and not 0 < alpha < 1:
             raise ValueError("alpha must be None or strictly between 0 and 1")
@@ -336,6 +364,11 @@ class DROCox(BaseModel):
         Raises:
             ValueError: For non-finite features, only one label, or a split
                 training batch without both D1 and D2 patients.
+
+        Example:
+            >>> output = DROCox(dataset, alpha=0.5)(**batch)
+            >>> sorted(output)
+            ['logit', 'loss', 'y_prob', 'y_true']
         """
         features = kwargs[self.feature_key].to(self.device).float()
         if not torch.isfinite(features).all():
@@ -366,7 +399,24 @@ class DROCox(BaseModel):
         event: Tensor,
         patient_ids: Sequence | None,
     ) -> Tensor:
-        """Average, DRO or split DRO loss of one batch, without the penalty."""
+        """Average, DRO or split DRO loss of one batch, without the penalty.
+
+        Args:
+            risk: Log hazard ratios, shape ``[n]``.
+            duration: Observed times, shape ``[n]``.
+            event: Event indicators, shape ``[n]``.
+            patient_ids: Patient IDs, needed only by the split method.
+
+        Returns:
+            Scalar loss.
+
+        Example:
+            >>> model = DROCox(dataset, alpha=None)
+            >>> risk = model(features=batch["features"])["logit"].reshape(-1)
+            >>> time, event = batch["duration"].reshape(-1), batch["event"].reshape(-1)
+            >>> model._loss(risk, time, event, None).ndim
+            0
+        """
         if self.d1_ids is not None:
             if patient_ids is None:
                 raise ValueError("The split method needs patient_id in the batch")
@@ -397,7 +447,18 @@ class DROCox(BaseModel):
         return self._dro(losses)
 
     def _dro(self, losses: Tensor) -> Tensor:
-        """DRO loss of per-patient losses at this model's ``alpha``."""
+        """DRO loss of per-patient losses at this model's ``alpha``.
+
+        Args:
+            losses: Per-patient losses, shape ``[n]``.
+
+        Returns:
+            Scalar DRO loss.
+
+        Example:
+            >>> DROCox(dataset, alpha=0.5)._dro(torch.ones(5)).item()
+            1.0
+        """
         return _dro_loss(losses, self.alpha, self.training)
 
 
@@ -501,7 +562,19 @@ def fit_dro_cox(
 
 
 def _batch_c_index(model: BaseModel, batch: Mapping) -> float:
-    """C-index of the model's risks on a labeled batch."""
+    """C-index of the model's risks on a labeled batch.
+
+    Args:
+        model: Model with ``feature_key``, ``duration_key`` and ``event_key``.
+        batch: Labeled batch.
+
+    Returns:
+        Concordance index of the predicted risks.
+
+    Example:
+        >>> 0.0 <= _batch_c_index(DROCox(dataset), batch) <= 1.0
+        True
+    """
     model.eval()
     with torch.no_grad():
         risk = model(**{model.feature_key: batch[model.feature_key]})["logit"]

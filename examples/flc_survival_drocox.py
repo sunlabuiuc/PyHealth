@@ -257,7 +257,18 @@ FEATURE_CONFIGS = {
 
 
 def family(method: str) -> str:
-    """Likelihood of a method: ``cox``, ``weibull`` or ``weibull_aft``."""
+    """Likelihood of a method: ``cox``, ``weibull`` or ``weibull_aft``.
+
+    Args:
+        method: Key of ``METHODS``.
+
+    Returns:
+        The likelihood name.
+
+    Example:
+        >>> family("dro_weibull")
+        'weibull'
+    """
     if "weibull" not in method:
         return "cox"
     return "weibull_aft" if method.endswith("_aft") else "weibull"
@@ -272,6 +283,17 @@ def released_split_ids(samples: Mapping, repeat: int, seed: int = 7) -> dict:
     must end in the file row number, as FLC IDs and SUPPORT2 ``sno`` do. With
     ``seed=7`` and ``repeat=0`` the three parts follow their example commands.
     Here later repeats change only the validation set.
+
+    Args:
+        samples: Samples by patient ID.
+        repeat: Changes only the validation set.
+        seed: Random seed of the authors' split.
+
+    Returns:
+        ``{"train": ids, "val": ids, "test": ids}``.
+
+    Example:
+        >>> split = released_split_ids(flc_samples, repeat=0)
     """
     first = next(iter(samples.values()))
     if "race_group" in first:
@@ -296,7 +318,19 @@ def released_split_ids(samples: Mapping, repeat: int, seed: int = 7) -> dict:
 
 
 def make_batch(samples: Mapping, ids: Sequence[str], stats: Mapping) -> dict:
-    """Preprocess the chosen patients into one full model batch."""
+    """Preprocess the chosen patients into one full model batch.
+
+    Args:
+        samples: Samples by patient ID.
+        ids: Patients to include, in order.
+        stats: Preprocessing statistics.
+
+    Returns:
+        Batch with ``patient_id``, ``features``, ``duration`` and ``event``.
+
+    Example:
+        >>> batch = make_batch(samples, split["train"], stats)
+    """
     rows = apply_survival_preprocessing([samples[i] for i in ids], stats)
     return {
         "patient_id": list(ids),
@@ -312,6 +346,18 @@ def score(model: torch.nn.Module, batch: dict, samples: Mapping, prefix: str) ->
     """C-index, concordance imparity and group fairness on one batch.
 
     Group fairness compares hazard ratios, so it is NaN for Weibull models.
+
+    Args:
+        model: Trained model.
+        batch: Labeled batch.
+        samples: Samples by patient ID.
+        prefix: Prefix of the result names.
+
+    Returns:
+        ``{prefix_metric: value}``.
+
+    Example:
+        >>> scores = score(model, batch, samples, "val")
     """
     with torch.no_grad():
         risk = model(features=batch["features"])["logit"].reshape(-1).numpy()
@@ -349,6 +395,21 @@ def train_model(
 
     Returns:
         The model, the preprocessing statistics and the training batch.
+
+    Args:
+        dataset: Sample dataset that defines the model inputs.
+        samples: Samples by patient ID.
+        split: Patient IDs of each part.
+        method: Key of ``METHODS``.
+        alpha: DRO level, or None for an average loss.
+        lr: Adam learning rate.
+        seed: Seed of the initial weights and the D1 split.
+        iterations: Full-batch training steps.
+
+    Example:
+        >>> model, stats, train = train_model(
+        ...     dataset, samples, split, "dro_cox", 0.3, 0.01, seed=7, iterations=2
+        ... )
     """
     _, use_split, hidden = METHODS[method]
     kind = family(method)
@@ -386,7 +447,26 @@ def train_and_score(
     seed: int,
     iterations: int = 500,
 ) -> dict:
-    """Train one model and compute the validation and test tuning scores."""
+    """Train one model and compute the validation and test tuning scores.
+
+    Args:
+        dataset: Sample dataset that defines the model inputs.
+        samples: Samples by patient ID.
+        split: Patient IDs of each part.
+        method: Key of ``METHODS``.
+        alpha: DRO level, or None for an average loss.
+        lr: Adam learning rate.
+        seed: Seed of the initial weights and the D1 split.
+        iterations: Full-batch training steps.
+
+    Returns:
+        ``val_`` and ``test_`` scores.
+
+    Example:
+        >>> row = train_and_score(
+        ...     dataset, samples, split, "cox", None, 0.01, seed=7, iterations=2
+        ... )
+    """
     model, stats, _ = train_model(
         dataset, samples, split, method, alpha, lr, seed, iterations
     )
@@ -406,6 +486,19 @@ def evaluate(
     """Every metric of the paper on one test batch.
 
     Weibull models get NaN for the metrics defined only for Cox hazard ratios.
+
+    Args:
+        model: Trained model.
+        train: Training batch.
+        test: Test batch.
+        samples: Samples by patient ID.
+        smoothing: Pseudo-count of the group fairness measures.
+
+    Returns:
+        ``{metric: value}``.
+
+    Example:
+        >>> metrics = evaluate(model, train, batch, samples)
     """
     with torch.no_grad():
         train_risk = model(features=train["features"])["logit"].reshape(-1).numpy()
@@ -450,7 +543,17 @@ def evaluate(
 
 
 def read_rows(paths: Sequence[str | Path]) -> list[dict]:
-    """Read result files, converting numeric fields."""
+    """Read result files, converting numeric fields.
+
+    Args:
+        paths: CSV files to read.
+
+    Returns:
+        One dictionary per row.
+
+    Example:
+        >>> rows = read_rows(["grid.csv"])
+    """
     rows = []
     for path in paths:
         with open(path, newline="") as stream:
@@ -469,6 +572,17 @@ def select(rows: Sequence[dict], group: str, tolerance: float = 0.05) -> list[di
 
     Only validation scores are used. Returns one row per repeat and method,
     with ``fallback`` true when no setting met the c-index threshold.
+
+    Args:
+        rows: Tuning results of one dataset.
+        group: Sensitive attribute, such as ``"age"``.
+        tolerance: Allowed relative loss of validation c-index.
+
+    Returns:
+        The chosen rows.
+
+    Example:
+        >>> chosen = select(rows, "age")
     """
     chosen = []
     for repeat in sorted({r["repeat"] for r in rows}):
@@ -501,7 +615,18 @@ def select(rows: Sequence[dict], group: str, tolerance: float = 0.05) -> list[di
 
 
 def summarize(rows: Sequence[dict], tolerance: float = 0.05) -> str:
-    """Test-set mean (std) of the selected settings, one table per attribute."""
+    """Test-set mean (std) of the selected settings, one table per attribute.
+
+    Args:
+        rows: Tuning results of one dataset.
+        tolerance: Allowed relative loss of validation c-index.
+
+    Returns:
+        The printable tables.
+
+    Example:
+        >>> print(summarize(rows))
+    """
     groups = sorted(k[len("val_ci_") :] for k in rows[0] if k.startswith("val_ci_"))
     lines = []
     for group in groups:
@@ -540,6 +665,13 @@ def append_row(path: Path, row: Mapping) -> None:
 
     Models build their results in different orders, so values are placed by
     column name. A row with other columns than the file is rejected.
+
+    Args:
+        path: CSV file, created if needed.
+        row: ``{column: value}``.
+
+    Example:
+        >>> append_row(Path("one.csv"), {"repeat": 0, "c_index": 0.7})
     """
     new = not path.exists() or path.stat().st_size == 0
     fields = list(row)
@@ -556,12 +688,34 @@ def append_row(path: Path, row: Mapping) -> None:
 
 
 def model_key(row: Mapping) -> tuple:
-    """Identify a trained setting by repeat, method, alpha and learning rate."""
+    """Identify a trained setting by repeat, method, alpha and learning rate.
+
+    Args:
+        row: Result row holding the columns in ``KEY``.
+
+    Returns:
+        Their values as strings.
+
+    Example:
+        >>> model_key({"repeat": 0, "method": "cox", "alpha": "nan", "lr": 0.01})
+        ('0', 'cox', 'nan', '0.01')
+    """
     return tuple(str(row[k]) for k in KEY)
 
 
 def metrics_table(rows: Sequence[dict], group: str) -> str:
-    """Mean (std) over repeats of every metric, one line per method."""
+    """Mean (std) over repeats of every metric, one line per method.
+
+    Args:
+        rows: Metric rows of the selected settings.
+        group: Sensitive attribute.
+
+    Returns:
+        The printable table.
+
+    Example:
+        >>> print(metrics_table(metric_rows, "age"))
+    """
     columns = (
         ("c-index", "c_index", 1),
         ("AUC", "auc", 1),
@@ -604,6 +758,9 @@ def write_demo_cohort(name: str, folder: Path, n: int = 600) -> None:
         name: ``"flc"`` or ``"support2"``.
         folder: Output directory for the prepared CSV.
         n: Number of synthetic patients.
+
+    Example:
+        >>> write_demo_cohort("flc", Path("."), n=5)
     """
     rng = np.random.default_rng(0)
     rows = []
@@ -665,7 +822,18 @@ def write_demo_cohort(name: str, folder: Path, n: int = 600) -> None:
 
 
 def cohort_name(args: argparse.Namespace) -> str:
-    """Value of the ``dataset`` column, marking synthetic runs."""
+    """Value of the ``dataset`` column, marking synthetic runs.
+
+    Args:
+        args: Parsed arguments with ``dataset`` and ``demo``.
+
+    Returns:
+        The dataset name.
+
+    Example:
+        >>> cohort_name(argparse.Namespace(dataset="flc", demo=True))
+        'demo_flc'
+    """
     return f"demo_{args.dataset}" if args.demo else args.dataset
 
 
@@ -681,6 +849,9 @@ def load_variants(args: argparse.Namespace, variants: Mapping) -> dict:
 
     Returns:
         ``{name: (sample dataset, {patient_id: sample})}``.
+
+    Example:
+        >>> variants = load_variants(args, {"paper": {}})
     """
     options = {}
     root = args.root
@@ -709,12 +880,34 @@ def load_variants(args: argparse.Namespace, variants: Mapping) -> dict:
 
 
 def load_cohort(args: argparse.Namespace) -> tuple:
-    """Return the sample dataset and ``{patient_id: sample}`` of the paper's task."""
+    """Return the sample dataset and ``{patient_id: sample}`` of the paper's task.
+
+    Args:
+        args: Parsed arguments with ``dataset``, ``demo`` and ``root``.
+
+    Returns:
+        The sample dataset and ``{patient_id: sample}``.
+
+    Example:
+        >>> dataset, samples = load_cohort(args)
+    """
     return load_variants(args, {"paper": {}})["paper"]
 
 
 def make_split(args: argparse.Namespace, samples: Mapping, repeat: int) -> dict:
-    """Patient IDs of the training, validation and test sets of one repeat."""
+    """Patient IDs of the training, validation and test sets of one repeat.
+
+    Args:
+        args: Parsed arguments with ``test_split`` and ``seed``.
+        samples: Samples by patient ID.
+        repeat: Repeat number.
+
+    Returns:
+        ``{"train": ids, "val": ids, "test": ids}``.
+
+    Example:
+        >>> split = make_split(args, flc_samples, 0)
+    """
     if args.test_split == "released":
         return released_split_ids(samples, repeat, args.seed)
     ids = sorted(samples)
@@ -723,7 +916,15 @@ def make_split(args: argparse.Namespace, samples: Mapping, repeat: int) -> dict:
 
 
 def run(args: argparse.Namespace) -> None:
-    """Train the tuning grid, appending one row per model to ``args.out``."""
+    """Train the tuning grid, appending one row per model to ``args.out``.
+
+    Args:
+        args: Parsed arguments of the ``run`` command.
+
+    Example:
+        >>> main(["run", "--demo", "--repeats", "0", "--iterations", "2",
+        ...       "--out", "grid.csv"])
+    """
     torch.set_num_threads(args.threads)
     dataset, samples = load_cohort(args)
     out = Path(args.out)
@@ -772,7 +973,20 @@ def full_metrics(
     samples: Mapping,
     setting: Mapping,
 ) -> dict:
-    """Retrain one setting and compute its test metrics."""
+    """Retrain one setting and compute its test metrics.
+
+    Args:
+        args: Parsed arguments of the command.
+        dataset: Sample dataset.
+        samples: Samples by patient ID.
+        setting: ``repeat``, ``method``, ``alpha`` and ``lr``.
+
+    Returns:
+        ``{metric: value}``.
+
+    Example:
+        >>> metrics = full_metrics(args, dataset, samples, setting)
+    """
     split = make_split(args, samples, setting["repeat"])
     alpha = setting["alpha"] if np.isfinite(setting["alpha"]) else None
     model, stats, train = train_model(
@@ -790,7 +1004,14 @@ def full_metrics(
 
 
 def report(args: argparse.Namespace) -> None:
-    """Compute all metrics for the settings selected from tuning results."""
+    """Compute all metrics for the settings selected from tuning results.
+
+    Args:
+        args: Parsed arguments of the ``report`` command.
+
+    Example:
+        >>> main(["report", "grid.csv", "--iterations", "2", "--out", "metrics.csv"])
+    """
     torch.set_num_threads(args.threads)
     rows = read_rows(args.results)
     # Result files without the column predate --test-split and are random.
@@ -832,7 +1053,16 @@ def report(args: argparse.Namespace) -> None:
 
 
 def plot_alpha(rows: Sequence[dict], group: str, path: str | Path) -> None:
-    """Plot every metric against alpha, one line per method."""
+    """Plot every metric against alpha, one line per method.
+
+    Args:
+        rows: Metric rows of several ``alpha`` values.
+        group: Sensitive attribute.
+        path: Image file to write.
+
+    Example:
+        >>> plot_alpha(metric_rows, "age", "alpha.png")  # needs matplotlib
+    """
     try:
         from matplotlib.figure import Figure
     except ImportError as error:
@@ -873,7 +1103,15 @@ def plot_alpha(rows: Sequence[dict], group: str, path: str | Path) -> None:
 
 
 def alpha_sweep(args: argparse.Namespace) -> None:
-    """Evaluate each alpha at one learning rate and show the tradeoff."""
+    """Evaluate each alpha at one learning rate and show the tradeoff.
+
+    Args:
+        args: Parsed arguments of the ``alpha`` command.
+
+    Example:
+        >>> main(["alpha", "--demo", "--repeats", "0", "--iterations", "2",
+        ...       "--out", "a.csv"])
+    """
     torch.set_num_threads(args.threads)
     dataset, samples = load_cohort(args)
     name = cohort_name(args)
@@ -946,6 +1184,9 @@ def shrinkage_scores(
         ``risk_sd`` (training standard deviation of the scores), validation
         c-index and concordance imparity, all test metrics, and the fairness
         measures of the standardized test scores.
+
+    Example:
+        >>> scores = shrinkage_scores(model, batches, samples)
     """
     with torch.no_grad():
         risk = {
@@ -999,7 +1240,20 @@ def ablation_repeat(
     samples: Mapping,
     repeat: int,
 ) -> list[dict]:
-    """Train and score every model of one repeat."""
+    """Train and score every model of one repeat.
+
+    Args:
+        args: Parsed arguments of the ``ablation`` command.
+        dataset: Sample dataset.
+        samples: Samples by patient ID.
+        repeat: Repeat number.
+
+    Returns:
+        One row per model.
+
+    Example:
+        >>> rows = ablation_repeat(args, dataset, samples, 0)
+    """
     seed = args.seed + repeat
     if args.test_split == "resampled":
         ids = sorted(samples)
@@ -1011,7 +1265,18 @@ def ablation_repeat(
     batches = {p: make_batch(samples, split[p], stats) for p in split}
 
     def fit(alpha: float | None, l2: float) -> DROCox:
-        """Train one model of this repeat."""
+        """Train one model of this repeat.
+
+        Args:
+            alpha: DRO level, or None for Cox.
+            l2: Ridge penalty, used when ``alpha`` is None.
+
+        Returns:
+            The trained model.
+
+        Example:
+            >>> plain = fit(None, 0.0)  # inside ablation_repeat
+        """
         torch.manual_seed(seed)
         model = DROCox(
             dataset, alpha=alpha, hidden_dim=args.hidden, l2=0.0 if alpha else l2
@@ -1022,7 +1287,17 @@ def ablation_repeat(
     rows = []
 
     def add(method: str, alpha: float | None, l2: float | None, scores: dict) -> None:
-        """Record the scores of one model."""
+        """Record the scores of one model.
+
+        Args:
+            method: Name stored in the row.
+            alpha: DRO level, or None.
+            l2: Ridge penalty, or None.
+            scores: Result of ``shrinkage_scores``.
+
+        Example:
+            >>> add("cox", None, 0.0, base)  # inside ablation_repeat
+        """
         rows.append(
             {
                 "dataset": cohort_name(args),
@@ -1054,7 +1329,20 @@ def ablation_repeat(
 def pick_setting(
     candidates: Sequence[dict], baseline: dict, group: str, tolerance: float
 ) -> dict:
-    """The paper's rule: lowest validation imparity within the c-index floor."""
+    """The paper's rule: lowest validation imparity within the c-index floor.
+
+    Args:
+        candidates: Rows of one method.
+        baseline: Row of the unregularized model.
+        group: Sensitive attribute.
+        tolerance: Allowed relative loss of validation c-index.
+
+    Returns:
+        The chosen row.
+
+    Example:
+        >>> best = pick_setting(candidates, baseline, "age", 0.05)
+    """
     floor = (1.0 - tolerance) * baseline["val_c_index"]
     allowed = [r for r in candidates if r["val_c_index"] >= floor]
     if not allowed:
@@ -1072,6 +1360,14 @@ def matched_pairs(rows: Sequence[dict], group: str, tolerance: float = 0.05) -> 
         model closest in training score spread, or in validation c-index, to
         DRO-COX at that ``alpha``) and ``scaled`` (unpenalized Cox shrunk to
         the spread of DRO-COX).
+
+    Args:
+        rows: Ablation results.
+        group: Sensitive attribute.
+        tolerance: Allowed relative loss of validation c-index.
+
+    Example:
+        >>> pairs = matched_pairs(ablation_rows, "age")
     """
     pairs: dict = {}
     for repeat in sorted({r["repeat"] for r in rows}):
@@ -1106,7 +1402,19 @@ def matched_pairs(rows: Sequence[dict], group: str, tolerance: float = 0.05) -> 
 
 
 def compare_pairs(pairs: Sequence[tuple], column: str) -> dict:
-    """Means, paired difference (DRO minus control) and Wilcoxon p-value."""
+    """Means, paired difference (DRO minus control) and Wilcoxon p-value.
+
+    Args:
+        pairs: ``(dro_row, control_row)`` tuples.
+        column: Metric to compare.
+
+    Returns:
+        Means, mean difference, count of lower DRO values, ``n`` and ``p``.
+
+    Example:
+        >>> compare_pairs([({"x": 1.0}, {"x": 2.0})], "x")["difference"]
+        -1.0
+    """
     dro = np.array([a[column] for a, _ in pairs])
     control = np.array([b[column] for _, b in pairs])
     difference = dro - control
@@ -1124,7 +1432,18 @@ def compare_pairs(pairs: Sequence[tuple], column: str) -> dict:
 
 
 def shrinkage_report(rows: Sequence[dict], tolerance: float = 0.05) -> str:
-    """Text tables comparing DRO-COX with the shrinkage controls."""
+    """Text tables comparing DRO-COX with the shrinkage controls.
+
+    Args:
+        rows: Ablation results.
+        tolerance: Allowed relative loss of validation c-index.
+
+    Returns:
+        The printable tables.
+
+    Example:
+        >>> print(shrinkage_report(ablation_rows))
+    """
     kinds = {(r["dataset"], r["test_split"], r["hidden"], r["lr"]) for r in rows}
     if len(kinds) != 1:
         raise SystemExit("summarize one dataset, split, model and lr at a time")
@@ -1162,7 +1481,15 @@ def shrinkage_report(rows: Sequence[dict], tolerance: float = 0.05) -> str:
 
 
 def ablation(args: argparse.Namespace) -> None:
-    """Run the shrinkage ablation and print its tables."""
+    """Run the shrinkage ablation and print its tables.
+
+    Args:
+        args: Parsed arguments of the ``ablation`` command.
+
+    Example:
+        >>> main(["ablation", "--demo", "--repeats", "0", "--iterations", "2",
+        ...       "--out", "shrink.csv"])
+    """
     torch.set_num_threads(args.threads)
     if args.repeats is None:
         args.repeats = list(range(20 if args.test_split == "resampled" else 10))
@@ -1190,6 +1517,17 @@ def features_repeat(
     """Train Cox and DRO-COX on every task configuration for one repeat.
 
     All configurations use the same patients in each part of the split.
+
+    Args:
+        args: Parsed arguments of the ``features`` command.
+        variants: Result of ``load_variants``.
+        repeat: Repeat number.
+
+    Returns:
+        One row per configuration and model.
+
+    Example:
+        >>> rows = features_repeat(args, variants, 0)
     """
     seed = args.seed + repeat
     paper = variants["paper"][1]
@@ -1224,7 +1562,18 @@ def features_repeat(
 
 
 def holm(p_values: Sequence[float]) -> list[float]:
-    """Holm step-down adjustment; NaN entries are left out and returned as NaN."""
+    """Holm step-down adjustment; NaN entries are left out and returned as NaN.
+
+    Args:
+        p_values: Unadjusted p-values.
+
+    Returns:
+        Adjusted p-values in the same order.
+
+    Example:
+        >>> holm([0.01, 0.04])
+        [0.02, 0.04]
+    """
     p = np.asarray(p_values, dtype=float)
     out = np.full(p.shape, np.nan)
     order = [i for i in np.argsort(p) if np.isfinite(p[i])]
@@ -1241,6 +1590,16 @@ def features_report(rows: Sequence[dict], tolerance: float = 0.05) -> str:
     DRO-COX is tuned by the paper's rule within each configuration, against
     the Cox model of that configuration. Differences are paired over repeats
     (Wilcoxon), with p-values Holm corrected over all comparisons of a metric.
+
+    Args:
+        rows: Results of the ``features`` command.
+        tolerance: Allowed relative loss of validation c-index.
+
+    Returns:
+        The printable table.
+
+    Example:
+        >>> print(features_report(feature_rows))
     """
     kinds = {(r["dataset"], r["test_split"], r["lr"]) for r in rows}
     if len(kinds) != 1:
@@ -1316,7 +1675,15 @@ def features_report(rows: Sequence[dict], tolerance: float = 0.05) -> str:
 
 
 def feature_comparison(args: argparse.Namespace) -> None:
-    """Run the task-configuration comparison and print its table."""
+    """Run the task-configuration comparison and print its table.
+
+    Args:
+        args: Parsed arguments of the ``features`` command.
+
+    Example:
+        >>> main(["features", "--demo", "--repeats", "0", "--iterations", "2",
+        ...       "--out", "features.csv"])
+    """
     torch.set_num_threads(args.threads)
     if args.repeats is None:
         args.repeats = list(range(20 if args.test_split == "resampled" else 10))
@@ -1340,7 +1707,14 @@ def feature_comparison(args: argparse.Namespace) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> None:
-    """Parse the command line and run one command."""
+    """Parse the command line and run one command.
+
+    Args:
+        argv: Command line arguments; defaults to ``sys.argv``.
+
+    Example:
+        >>> main(["summarize", "grid.csv"])
+    """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
     shared = argparse.ArgumentParser(add_help=False)
