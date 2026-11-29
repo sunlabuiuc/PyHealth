@@ -44,6 +44,7 @@ Older examples that no longer run, or that duplicated a maintained one, are in
 | [`eeg/`](eeg/) | EEG events and abnormality (TUEV, TUAB), sleep staging (Sleep-EDF, ISRUC, HMC), dementia classification (AHEPA), seizure onset zone localization (HUP iEEG), EEGBCI pattern discovery; SparcNet, ContraWR, BIOT, TFM-Tokenizer |
 | [`conformal_eeg/`](conformal_eeg/) | Conformal prediction on TUEV/TUAB: conventional, k-means cluster, neighbourhood (NCP), covariate shift |
 | [`ecg/`](ecg/) | PTB-XL multi-label ECG classification, including ProtoECGNet |
+| [`sleep_apnea/`](sleep_apnea/README.md) | Sleep apnea detection on NCH Sleep DataBank and CHAT (`NCHSleepDataset`, `CHATDataset`, `SleepApneaDetection`): synthetic studies to run without data access, training and modality ablations with `ApneaTransformer`. `nsrr_nch_sleep_apnea_detection_apnea_transformer.py` and `nsrr_chat_sleep_apnea_detection_apnea_transformer.py` there run the feature-set and missing-modality ablations end to end |
 | [`benchmark_perf/`](benchmark_perf/README.md) | Speed and memory benchmarks against PyHealth 1.x, pandas and meds_reader |
 
 ## Top-level notebooks

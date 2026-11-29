@@ -355,6 +355,7 @@ API Reference
     models/pyhealth.models.DeepSleepNet
     models/pyhealth.models.SleepKD
     models/pyhealth.models.SparcNet
+    models/pyhealth.models.ApneaTransformer
     models/pyhealth.models.StageNet
     models/pyhealth.models.StageAttentionNet
     models/pyhealth.models.AdaCare
