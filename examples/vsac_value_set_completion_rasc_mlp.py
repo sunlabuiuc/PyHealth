@@ -430,7 +430,8 @@ def predict(model: torch.nn.Module, dataset: Any, batch_size: int) -> pd.DataFra
     model.eval()
     parts = defaultdict(list)
     for batch in get_dataloader(dataset, batch_size):
-        out = model(**batch)
+        with torch.no_grad():
+            out = model(**batch)
         parts["set_id"] += list(batch["patient_id"])
         parts["code"] += list(batch["code"])
         parts["n_true_codes"] += [int(n) for n in batch["n_true_codes"]]
