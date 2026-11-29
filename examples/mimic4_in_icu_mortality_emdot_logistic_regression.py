@@ -47,6 +47,7 @@ import numpy as np
 import pandas as pd
 import torch
 import torch.nn.functional as F
+from sklearn.metrics import roc_auc_score
 
 from pyhealth.datasets import (
     MIMIC4EHRDataset,
@@ -74,53 +75,59 @@ def flatten_records(
     sample_ds: SampleDataset,
     subgroup_as: str | None,
     subgroup_numeric_threshold: float | None,
-    spec: dict
+    spec: dict[str, Any],
 ) -> dict[str, list[dict[str, Any]]]:
     """Further processes the SampleDataset returned by ``set_task``.
 
     Removes excluded samples, organizes numeric vs binary features, and
-    removes the nesting level of the patient record. Uses the module-level
-    ``spec`` (feature specification from ``select_features``).
+    removes the nesting level of the patient record.
 
     Args:
         sample_ds: SampleDataset produced by setting the task on the base
             MIMIC4EHRDataset with the EMDOT config.
-        subgroup_as: Optional argument for determining subgroup plan. Should match the 
-            name of a feature within the dataset. None (default) will produce just the 
-            one entire set of samples. Otherwise will produce as many sets of samples 
+        subgroup_as: Optional argument for determining subgroup plan. Should match the
+            name of a feature within the dataset. None (default) will produce just the
+            one entire set of samples. Otherwise will produce as many sets of samples
             as there are values for the subgroup.
-        subgroup_numeric_threshold: If subgroup_as feature is numeric, threshold value 
-            to divide patients by. Will raise ValueError if subgroup_as feature is 
+        subgroup_numeric_threshold: If subgroup_as feature is numeric, threshold value
+            to divide patients by. Will raise ValueError if subgroup_as feature is
             numeric and this argument is None.
-        spec: Nested dictionary of feature names; output by ``select_features`` of the 
+        spec: Nested dictionary of feature names; output by ``select_features`` of the
             InICUMortalityEMDOTMIMIC4 task.
 
     Returns:
-        flat_records: Further pre-processed list of samples, as a dictionary. If 
+        flat_records: Further pre-processed list of samples, as a dictionary. If
             subgroup_as = None, the one sample set can be accessed via key ``_all``. If
-            subgroup_as is not None (subgroup evaluation), the dictionary is of the 
+            subgroup_as is not None (subgroup evaluation), the dictionary is of the
             form key = subgroup value, value = list of patients in this subgroup.
     """
     flat_records = {}
     cat_vals = []
 
-    if subgroup_as is None: # no subgrouping
+    if subgroup_as is None:  # no subgrouping
         flat_records["_all"] = []
     else:
         numeric_features_dict = {f: "numeric" for f in spec["numeric"]}
-        cat_features_dict = {f: "categories" for f in spec["categories"].keys()}
+        cat_features_dict = {f: "categories" for f in spec["categories"]}
         feature_type_lookup = {**numeric_features_dict, **cat_features_dict}
-        if subgroup_as not in feature_type_lookup.keys():
-            raise ValueError("Subgroup feature not in dataset. Please select from the " \
-            "following subgroup options: " + str(list(feature_type_lookup.keys())))
+        if subgroup_as not in feature_type_lookup:
+            raise ValueError(
+                "Subgroup feature not in dataset. Please select from the "
+                "following subgroup options: " + str(list(feature_type_lookup.keys()))
+            )
         else:
             if feature_type_lookup[subgroup_as] == "numeric":
-                if (subgroup_numeric_threshold is None) or (not isinstance(
-                    subgroup_numeric_threshold, (int, float))):
-                    raise ValueError("Subgrouping by numeric feature. Threshold should " \
-                    "be provided as numeric value.")
+                if (subgroup_numeric_threshold is None) or (
+                    not isinstance(subgroup_numeric_threshold, (int, float))
+                ):
+                    raise ValueError(
+                        "Subgrouping by numeric feature. Threshold should "
+                        "be provided as numeric value."
+                    )
                 else:
-                    cat_vals.append(subgroup_as + ">=" + str(subgroup_numeric_threshold))
+                    cat_vals.append(
+                        subgroup_as + ">=" + str(subgroup_numeric_threshold)
+                    )
                     cat_vals.append(subgroup_as + "<" + str(subgroup_numeric_threshold))
                     cat_vals.append("_missing")
             elif feature_type_lookup[subgroup_as] == "categories":
@@ -146,29 +153,30 @@ def flatten_records(
 
             pt_rec_dict["mortality"] = pt["mortality"].item()
 
-            if subgroup_as is None: # no subgrouping
+            if subgroup_as is None:  # no subgrouping
                 flat_records["_all"].append(pt_rec_dict)
             else:
                 if feature_type_lookup[subgroup_as] == "numeric":
                     # Patient is missing this value, add to "missing" subgroup
-                    if pt_rec["values"][subgroup_as] is None: 
+                    if pt_rec["values"][subgroup_as] is None:
                         flat_records["_missing"].append(pt_rec_dict)
                     else:
                         if pt_rec["values"][subgroup_as] >= subgroup_numeric_threshold:
-                            flat_records[subgroup_as + ">=" + 
-                                         str(subgroup_numeric_threshold)]
-                            .append(pt_rec_dict)
+                            flat_records[
+                                subgroup_as + ">=" + str(subgroup_numeric_threshold)
+                            ].append(pt_rec_dict)
                         else:
-                            flat_records[subgroup_as + "<" + 
-                                         str(subgroup_numeric_threshold)]
-                            .append(pt_rec_dict)
+                            flat_records[
+                                subgroup_as + "<" + str(subgroup_numeric_threshold)
+                            ].append(pt_rec_dict)
                 elif feature_type_lookup[subgroup_as] == "categories":
                     # Patient is missing this value, add to "missing" subgroup
-                    if pt_rec["categories"][subgroup_as] is None: 
+                    if pt_rec["categories"][subgroup_as] is None:
                         flat_records["_missing"].append(pt_rec_dict)
                     else:
-                        flat_records[pt_rec["categories"][subgroup_as]] \
-                            .append(pt_rec_dict)
+                        flat_records[pt_rec["categories"][subgroup_as]].append(
+                            pt_rec_dict
+                        )
 
     return flat_records
 
@@ -272,7 +280,7 @@ def split_sd_aftertask(
                 # ValueError reflecting detection of 1 class label though 2
                 # class labels expected.
                 print(
-                    "Inferring sliding window evaluation of model drift, window " 
+                    "Inferring sliding window evaluation of model drift, window "
                     + str(window)
                     + " preceding threshold year "
                     + str(threshold_yr)
@@ -393,6 +401,59 @@ def split_sd_aftertask(
     )
 
 
+def auroc_by_subgroup(
+    trainer: Trainer,
+    dataset: SampleDataset,
+    subgroup_of: dict[str, str] | None,
+) -> dict[str, float]:
+    """Test AUROC of all patients (``_all``) and of each subgroup.
+
+    The model predicts once on ``dataset``; the AUROC of each subgroup is
+    computed from those predictions, so subgroups add no training. Uses the
+    module-level ``batch_size`` and ``min_deaths``: a subgroup needs at least
+    ``min_deaths`` deaths and as many survivors, otherwise its AUROC is NaN
+    (all patients need one of each).
+
+    Args:
+        trainer: Trainer holding the trained model.
+        dataset: Test set (processed with the training set's processors).
+        subgroup_of: Subgroup of each ``patient_id``; None for no subgroups.
+
+    Returns:
+        ``{"_all": AUROC, <subgroup>: AUROC, ...}``.
+    """
+    loader = get_dataloader(dataset, batch_size=batch_size, shuffle=False)
+    y_true, y_prob, _, pids = trainer.inference(loader, return_patient_ids=True)
+    df = pd.DataFrame(
+        {
+            "pid": [str(p) for p in pids],
+            "y": np.asarray(y_true).ravel(),
+            "p": np.asarray(y_prob).ravel(),
+        }
+    )
+    groups = [("_all", df)]
+    if subgroup_of:
+        df["group"] = df["pid"].map(subgroup_of)
+        groups += list(df.groupby("group"))
+    aurocs = {}
+    for name, part in groups:
+        need = 1 if name == "_all" else min_deaths  # all patients: both labels
+        deaths = int(part["y"].sum())
+        enough = deaths >= need and len(part) - deaths >= need
+        aurocs[name] = (
+            float(roc_auc_score(part["y"], part["p"])) if enough else float("nan")
+        )
+    return aurocs
+
+
+def subgroup_view(aurocs: dict[str, Any], group: str) -> dict[str, Any]:
+    """The AUROCs of one subgroup, in the format of :func:`emdot_lr_modeling`."""
+    return {
+        part: {k: v.get(group, float("nan")) for k, v in values.items()}
+        for part, values in aurocs.items()
+    }
+
+
 def emdot_lr_modeling(
     inperiod_train: SampleDataset,
     inperiod_valid: SampleDataset,
@@ -401,9 +462,9 @@ def emdot_lr_modeling(
     num_epochs: int = 50,
     patience: int = 10,
     seed: int | None = None,
+    subgroup_of: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Trains a logistic regression model for a given EMDOT configuration and 
-        returns its test AUROCs.
+    """Trains one logistic regression model and returns its test AUROCs.
 
     Uses :class:`WeightedLogisticRegression`, which equals PyHealth's
     LogisticRegression when the samples carry no ``weight``. Uses the
@@ -419,13 +480,16 @@ def emdot_lr_modeling(
         patience: Epochs without validation improvement before stopping.
         seed: Seed of the model's starting coefficients and of the order of
             the training batches; None leaves them random.
+        subgroup_of: Subgroup of each ``patient_id``, to also score each
+            subgroup (see :func:`auroc_by_subgroup`); None for no subgroups.
 
     Returns:
-        AUROC results from EMDOT workflow, in the format ``{"inperiod": {...}, 
-        "outperiod": {...}}``. For all-period evaluation, ``inperiod`` maps 
-        each year of the in-period test set to its AUROC; otherwise ``inperiod`` 
-        is ``{"test_auroc": AUROC}`` and ``outperiod`` maps each later year to 
-        its AUROC.
+        AUROC results from EMDOT workflow, in the format ``{"inperiod": {...},
+        "outperiod": {...}}``. For all-period evaluation, ``inperiod`` maps
+        each year of the in-period test set to its AUROC; otherwise ``inperiod``
+        is ``{"test_auroc": AUROC}`` and ``outperiod`` maps each later year to
+        its AUROC. Each AUROC is a dict ``{"_all": ..., <subgroup>: ...}``
+        from :func:`auroc_by_subgroup`.
     """
 
     num_features = len(inperiod_train[0]["numeric"]) + len(inperiod_train[0]["binary"])
@@ -464,13 +528,11 @@ def emdot_lr_modeling(
             test_set_partitioned[pt["est_year"]].append(pt)
 
         for yr, yr_test_set in test_set_partitioned.items():
-            inperiod_test_dl = get_dataloader(yr_test_set, batch_size=batch_size)
-            yr_scores = allperiod_ph_trainer.evaluate(dataloader=inperiod_test_dl)
-            aurocs["inperiod"][yr] = yr_scores["roc_auc"]
+            aurocs["inperiod"][yr] = auroc_by_subgroup(
+                allperiod_ph_trainer, yr_test_set, subgroup_of
+            )
 
     else:
-        inperiod_test_dl = get_dataloader(inperiod_test, batch_size=batch_size)
-
         phlr_model = WeightedLogisticRegression(
             dataset=inperiod_train, embedding_dim=num_features
         )
@@ -486,14 +548,15 @@ def emdot_lr_modeling(
         )
 
         # In-period test performance
-        inperiod_scores = ph_trainer.evaluate(dataloader=inperiod_test_dl)
-        aurocs["inperiod"]["test_auroc"] = inperiod_scores["roc_auc"]
+        aurocs["inperiod"]["test_auroc"] = auroc_by_subgroup(
+            ph_trainer, inperiod_test, subgroup_of
+        )
 
         # Out-of-period test performance
         for yr, testset in outperiod_test_proc.items():
-            outperiod_test_dl = get_dataloader(testset, batch_size=batch_size)
-            outperiod_scores = ph_trainer.evaluate(dataloader=outperiod_test_dl)
-            aurocs["outperiod"][yr] = outperiod_scores["roc_auc"]
+            aurocs["outperiod"][yr] = auroc_by_subgroup(
+                ph_trainer, testset, subgroup_of
+            )
 
     return aurocs
 
@@ -503,15 +566,18 @@ def compute_results_by_yr(
     window: int | None,
     historical_subsampling: bool,
     seed: int,
+    subgroup_of: dict[str, str] | None = None,
 ) -> dict[int, Any]:
     """Trains and evaluates one model per threshold year.
 
-    Every year in the data is used as the threshold year in turn. Uses the
+    Every year in the data is used as the threshold year in turn. A year
+    whose training set has only deaths or only survivors (possible with small
+    data, e.g. ``--dev``) is skipped and has no results. Uses the
     module-level ``train_frac``, ``valid_frac``, ``inperiod_test_frac``,
     ``epochs`` and ``patience``, and ``weighting`` / ``half_life`` for the
     sample weights of the in-period records.
 
-    This function is not called for all-period evaluation, as there is no concept 
+    This function is not called for all-period evaluation, as there is no concept
     of an ``out-of-period`` year. Instead, the model evaluation results for all-
     period can be obtained directly from the output of :func:`emdot_lr_modeling`.
 
@@ -521,25 +587,32 @@ def compute_results_by_yr(
         historical_subsampling: Whether to subsample all-historical data to
             the size of the sliding window.
         seed: Random seed for splitting the in-period set.
+        subgroup_of: Subgroup of each ``patient_id``; None for no subgroups.
 
     Returns:
-        results_by_yr: A dictionary of key = threshold year, and value = AUROCs, 
+        results_by_yr: A dictionary of key = threshold year, and value = AUROCs,
         organized by in-period vs out-of-period.
     """
     results_by_yr = {}
     yr_list = sorted({rec["est_year"] for rec in flat_records})
 
     for yr in yr_list:
-        train, valid, test, outperiod_test = split_sd_aftertask(
-            allperiod=add_inperiod_weights(flat_records, yr, weighting, half_life),
-            threshold_yr=yr,
-            window=window,
-            historical_subsampling=historical_subsampling,
-            train_frac=train_frac,
-            valid_frac=valid_frac,
-            inperiod_test_frac=inperiod_test_frac,
-            seed=seed,
-        )
+        try:
+            train, valid, test, outperiod_test = split_sd_aftertask(
+                allperiod=add_inperiod_weights(flat_records, yr, weighting, half_life),
+                threshold_yr=yr,
+                window=window,
+                historical_subsampling=historical_subsampling,
+                train_frac=train_frac,
+                valid_frac=valid_frac,
+                inperiod_test_frac=inperiod_test_frac,
+                seed=seed,
+            )
+        except ValueError as err:
+            if "unique labels" not in str(err):
+                raise  # any other problem still stops the run
+            print(f"Threshold year {yr} skipped: only one label in its training set")
+            continue
         yr_aurocs = emdot_lr_modeling(
             inperiod_train=train,
             inperiod_valid=valid,
@@ -548,6 +621,7 @@ def compute_results_by_yr(
             num_epochs=epochs,
             patience=patience,
             seed=seed,
+            subgroup_of=subgroup_of,
         )
         results_by_yr[yr] = yr_aurocs
 
@@ -558,20 +632,20 @@ def get_emdot_results(
     sd_posttask: SampleDataset,
     subgroup_as: str | None,
     subgroup_numeric_threshold: float | None,
-    spec: dict,
-    seed: int
-) -> dict[str, dict]:
+    spec: dict[str, Any],
+    seed: int,
+) -> dict[str, dict[str, Any]]:
     """Runs the four EMDOT regimes.
 
     Args:
         sd_posttask: SampleDataset returned by ``set_task``.
-        subgroup_as: If performing subgroup analysis, the feature name the 
+        subgroup_as: If performing subgroup analysis, the feature name the
             patients are subgrouped into. Supports categorical and numeric
             features, but must be present in the dataset. If numeric feature
             is used, subgroups are formed by having values greater than vs less
             than a given threshold value ``subgroup_numeric_threshold``.
-        subgroup_numeric_threshold: Threshold to define subgroups, if numeric 
-            feature type is selected for subgrouping. Raises ValueError if 
+        subgroup_numeric_threshold: Threshold to define subgroups, if numeric
+            feature type is selected for subgrouping. Raises ValueError if
             numeric feature type selected but this argument is not provided.
         spec: Feature specification produced by :func:`select_features` in the
             InICUMortalityEMDOTMIMIC4 task.
@@ -580,73 +654,101 @@ def get_emdot_results(
     Returns:
         results: A dictionary of key = subgroup value, and value = AUROCs by regime
             type (all-period, all-historical, all-historical with subsampling, sliding
-            window). If there was no subgrouping, the dictionary contains one item, 
-            with key = ``_all``. Patients with the subgroup feature missing would be 
-            analyzed in their own subgroup.
+            window). If there was no subgrouping, the dictionary contains one item,
+            with key = ``_all``. With subgrouping, ``_all`` holds the AUROC of all
+            test patients and each other key one subgroup's AUROC, from the same
+            models. Patients with the subgroup feature missing form their own
+            subgroup.
     """
 
-    flattened_records = flatten_records(sd_posttask, 
-                                        subgroup_as, 
-                                        subgroup_numeric_threshold, 
-                                        spec)
+    flattened_records = flatten_records(
+        sd_posttask, subgroup_as, subgroup_numeric_threshold, spec
+    )
 
-    results = {}
+    # Train on all patients once (same records, same order as without
+    # subgroups); subgroups only split the test predictions
+    if subgroup_as is None:
+        flat_recs = flattened_records["_all"]
+    else:
+        flat_recs = flatten_records(sd_posttask, None, None, spec)["_all"]
+    if subgroup_as is None:
+        subgroup_of = None
+    else:
+        subgroup_of = {
+            str(r["patient_id"]): group
+            for group, recs in flattened_records.items()
+            for r in recs
+        }
 
-    for subgroup, flat_recs in flattened_records.items():
-        # All-period - no need to call compute_results_by_yr; the
-        # emdot_lr_modeling function will output the AUROCs for all-period if
-        # input arguments correct
-        allperiod_train, allperiod_valid, allperiod_test, outperiod_test = (
-            split_sd_aftertask(
-                allperiod=flat_recs,
-                threshold_yr=None,
-                window=None,
-                historical_subsampling=False,
-                train_frac=train_frac,
-                valid_frac=valid_frac,
-                inperiod_test_frac=inperiod_test_frac,
-                seed=run_seed,
-            )
-        )
-        allperiod_res = emdot_lr_modeling(
-            inperiod_train=allperiod_train,
-            inperiod_valid=allperiod_valid,
-            inperiod_test=allperiod_test,
-            outperiod_test_proc=outperiod_test,  # should be {}
-            num_epochs=epochs,
-            patience=patience,
-            seed=seed,
-        )
-
-        # All-historical
-        allhist_res = compute_results_by_yr(
-            flat_records=flat_recs,
+    # All-period - no need to call compute_results_by_yr; the
+    # emdot_lr_modeling function will output the AUROCs for all-period if
+    # input arguments correct
+    allperiod_train, allperiod_valid, allperiod_test, outperiod_test = (
+        split_sd_aftertask(
+            allperiod=flat_recs,
+            threshold_yr=None,
             window=None,
             historical_subsampling=False,
-            seed=seed,
+            train_frac=train_frac,
+            valid_frac=valid_frac,
+            inperiod_test_frac=inperiod_test_frac,
+            seed=run_seed,
         )
+    )
+    allperiod_res = emdot_lr_modeling(
+        inperiod_train=allperiod_train,
+        inperiod_valid=allperiod_valid,
+        inperiod_test=allperiod_test,
+        outperiod_test_proc=outperiod_test,  # should be {}
+        num_epochs=epochs,
+        patience=patience,
+        seed=seed,
+        subgroup_of=subgroup_of,
+    )
 
-        # All-historical, subsampling
-        allhistsub_res = compute_results_by_yr(
-            flat_records=flat_recs,
-            window=window_size,
-            historical_subsampling=True,
-            seed=seed,
-        )
+    # All-historical
+    allhist_res = compute_results_by_yr(
+        flat_records=flat_recs,
+        window=None,
+        historical_subsampling=False,
+        seed=seed,
+        subgroup_of=subgroup_of,
+    )
 
-        # Sliding window
-        sw_res = compute_results_by_yr(
-            flat_records=flat_recs,
-            window=window_size,
-            historical_subsampling=False,
-            seed=seed,
-        )
+    # All-historical, subsampling
+    allhistsub_res = compute_results_by_yr(
+        flat_records=flat_recs,
+        window=window_size,
+        historical_subsampling=True,
+        seed=seed,
+        subgroup_of=subgroup_of,
+    )
 
-        results[subgroup] = {
-            "allperiod_res": allperiod_res, 
-            "allhist_res": allhist_res, 
-            "allhistsub_res": allhistsub_res, 
-            "sw_res": sw_res}
+    # Sliding window
+    sw_res = compute_results_by_yr(
+        flat_records=flat_recs,
+        window=window_size,
+        historical_subsampling=False,
+        seed=seed,
+        subgroup_of=subgroup_of,
+    )
+
+    # One entry per subgroup (plus ``_all``), in the same format as before
+    groups = ["_all"] + [
+        g for g, recs in flattened_records.items() if recs and g != "_all"
+    ]
+    results = {}
+    for group in groups:
+        results[group] = {
+            "allperiod_res": subgroup_view(allperiod_res, group),
+            "allhist_res": {
+                yr: subgroup_view(a, group) for yr, a in allhist_res.items()
+            },
+            "allhistsub_res": {
+                yr: subgroup_view(a, group) for yr, a in allhistsub_res.items()
+            },
+            "sw_res": {yr: subgroup_view(a, group) for yr, a in sw_res.items()},
+        }
 
     return results
 
@@ -1081,7 +1183,8 @@ def plot_by_test_year(
 def report(results: pd.DataFrame, out: str, plots_dir: str) -> None:
     """Saves and prints the summary tables, then saves the plots.
 
-    Uses the all-historical rows with ``years_ahead >= 0``.
+    Uses the all-historical rows with ``years_ahead >= 0`` of all patients
+    (``subgroup == "_all"`` when the results have a ``subgroup`` column).
 
     Tables, next to ``out``:
         ``<out>_summary.csv``: mean AUROC by weighting and years ahead.
@@ -1093,6 +1196,8 @@ def report(results: pd.DataFrame, out: str, plots_dir: str) -> None:
         ``heatmap_<weighting>.png`` and ``auroc_by_test_year.png`` (when the
         all-period model ran).
     """
+    if "subgroup" in results.columns:  # tables and plots of all patients
+        results = results[results["subgroup"].fillna("_all") == "_all"]
     all_results = results
     results = results[results["regime"] == "all_historical"]
     results = results[pd.to_numeric(results["years_ahead"]) >= 0]
@@ -1194,12 +1299,13 @@ if __name__ == "__main__":
 
     # Dataset splitting and modeling config
     window_size = 4
-    subgroup = None
+    subgroup = "gender"
     subgroup_num_threshold = None
     run_seed = 6250
     epochs = 50
     patience = 10
     batch_size = 256  # mini-batches: many model updates per epoch
+    min_deaths = 1 if args.dev else 10  # per group, for a subgroup AUROC
 
     # Sample weighting config: each entry runs the whole pipeline once
     weightings = ["none", "recency"]
@@ -1225,7 +1331,7 @@ if __name__ == "__main__":
 
     # Checks of the sample weighting only
     if args.check_loss or args.show_weights is not None:
-        flat = flatten_records(ds_sd)
+        flat = flatten_records(ds_sd, None, None, spec)["_all"]
         if args.check_loss:
             check_weighted_loss(flat, max(r["est_year"] for r in flat), half_life)
         if args.show_weights is not None:
@@ -1240,28 +1346,31 @@ if __name__ == "__main__":
     for weighting in weightings:
         print(f"\n===== weighting: {weighting} =====")
         res = get_emdot_results(
-            sd_posttask=ds_sd, 
+            sd_posttask=ds_sd,
             subgroup_as=subgroup,
             subgroup_numeric_threshold=subgroup_num_threshold,
             spec=spec,
-            seed=run_seed
+            seed=run_seed,
         )
-        for subgroup in res:
-            # res is a dictionary of key = subgroup, value = AUROC values organized by
-            # regime type. 
-            allperiod_res = res["allperiod_res"]
-            allhist_res = res["allhist_res"]
-            allhistsub_res = res["allhistsub_res"]
-            sw_res = res["sw_res"] 
-            for regime, res in (
-                ("all_historical", allhist_res),
-                ("all_historical_subsampled", allhistsub_res),
-                ("sliding_window", sw_res),
-            ):
-                tables.append(results_table(res, regime, weighting, run_seed))
-            tables.append(
+        for group, group_res in res.items():
+            # res is a dictionary of key = subgroup, value = AUROC values
+            # organized by regime type.
+            allperiod_res = group_res["allperiod_res"]
+            allhist_res = group_res["allhist_res"]
+            allhistsub_res = group_res["allhistsub_res"]
+            sw_res = group_res["sw_res"]
+            group_tables = [
+                results_table(regime_res, regime, weighting, run_seed)
+                for regime, regime_res in (
+                    ("all_historical", allhist_res),
+                    ("all_historical_subsampled", allhistsub_res),
+                    ("sliding_window", sw_res),
+                )
+            ]
+            group_tables.append(
                 results_table({None: allperiod_res}, "all_period", weighting, run_seed)
             )
+            tables += [t.assign(subgroup=group) for t in group_tables]
 
     results = pd.concat(tables, ignore_index=True)
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
