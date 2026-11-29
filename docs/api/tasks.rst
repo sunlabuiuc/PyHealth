@@ -232,6 +232,7 @@ Available Tasks
     MIMIC-III ICD-9 Coding <tasks/pyhealth.tasks.MIMIC3ICD9Coding>
     MIMIC-III ICD-9 Category Classification <tasks/pyhealth.tasks.MIMIC3ICD9CategoryClassification>
     BMD-HS Disease Classification <tasks/pyhealth.tasks.bmd_hs_disease_classification>
+    MDACE Evidence Coding <tasks/pyhealth.tasks.MDACEEvidenceCoding>
     Cardiology Detection <tasks/pyhealth.tasks.cardiology_detect>
     CPSC 2018 HeartLang Classification <tasks/pyhealth.tasks.CPSC2018HeartLangClassification>
     Clinical Presence Mortality (MIMIC-III) <tasks/pyhealth.tasks.ClinicalPresenceMortalityMIMIC3>

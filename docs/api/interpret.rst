@@ -84,6 +84,7 @@ Attribution Methods
     interpret/pyhealth.interpret.methods.attention_rollout
     interpret/pyhealth.interpret.methods.raw_attention
     interpret/pyhealth.interpret.methods.grad_cam
+    interpret/pyhealth.interpret.methods.attingrad
     interpret/pyhealth.interpret.methods.deeplift
     interpret/pyhealth.interpret.methods.integrated_gradients
     interpret/pyhealth.interpret.methods.shap
@@ -104,6 +105,14 @@ into transparent, additive integer clinical scoring tables.
     :maxdepth: 4
 
     interpret/pyhealth.interpret.uni_acs
+
+Explainability Training
+-----------------------
+
+.. toctree::
+    :maxdepth: 4
+
+    interpret/pyhealth.interpret.methods.token_masking
 
 Visualization Utilities
 -----------------------
