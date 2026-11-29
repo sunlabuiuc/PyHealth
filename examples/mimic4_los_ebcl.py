@@ -1,5 +1,13 @@
 """EBCL pretraining context-length ablation for ICU LOS prediction.
 
+Contributors:
+    Benjamin Bachrach (bbachrach3@gatech.edu)
+    Kanzah Jamil (kjamil3@gatech.edu)
+
+Paper:
+    Event-Based Contrastive Learning for Medical Time Series.
+    https://arxiv.org/abs/2312.10308
+
 This example demonstrates contrastive pretraining and supervised
 fine-tuning using synthetic event-centered observations.
 
@@ -20,7 +28,6 @@ from torch.utils.data import DataLoader
 
 from pyhealth.datasets import create_sample_dataset
 from pyhealth.models import EBCL
-
 
 # Experiment configuration
 SEED = 42

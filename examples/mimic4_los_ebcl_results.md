@@ -31,7 +31,7 @@ preprocessing, training scripts, and experimental results,
 is maintained in the
 [Team72 EBCL repository](https://github.com/kaizoku24/CSE6250-EBCL-Team72).
 
-Access to the repository may require permission
+Access to the repository may require permission.
 
 ### Experimental Setup
 

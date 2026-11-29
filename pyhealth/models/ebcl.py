@@ -1,3 +1,14 @@
+"""Implementation of EBCL for event-centered clinical time series.
+
+Contributors:
+    Benjamin Bachrach (bbachrach3@gatech.edu)
+    Kanzah Jamil (kjamil3@gatech.edu)
+
+Paper:
+    Event-Based Contrastive Learning for Medical Time Series.
+    https://arxiv.org/abs/2312.10308
+"""
+
 from typing import Any
 
 import torch

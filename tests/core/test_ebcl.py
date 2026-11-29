@@ -1,3 +1,22 @@
+"""Unit tests for EBCL pretraining and supervised fine-tuning.
+
+Contributors:
+    Benjamin Bachrach (bbachrach3@gatech.edu)
+    Kanzah Jamil (kjamil3@gatech.edu)
+
+Paper:
+    Event-Based Contrastive Learning for Medical Time Series.
+    https://arxiv.org/abs/2312.10308
+
+Tests cover model configurations, embedding and padding,
+supervised and contrastive forward passes, contrastive loss,
+normalization, same-patient masking, gradient computation,
+weight transfer, model serialization, and input validation.
+
+All tests use minimal synthetic clinical observations.
+"""
+
+
 import io
 import unittest
 
@@ -8,6 +27,7 @@ from pyhealth.models import EBCL, BaseModel
 
 
 class TestEBCL(unittest.TestCase):
+
     def setUp(self):
         torch.manual_seed(42)
 
