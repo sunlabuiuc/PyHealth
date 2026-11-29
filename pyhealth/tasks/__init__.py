@@ -183,6 +183,12 @@ from .mimic3_icd9_category_classification import (
 from .medmod_decompensation_mimic4 import (
     MedModDecompensationMIMIC4 as MedModDecompensationMIMIC4,
 )
+from .patient_summarization_filter import (
+    UnsupportedFactFilter as UnsupportedFactFilter,
+)
+from .patient_summarization_mimic4 import (
+    PatientSummarizationMIMIC4 as PatientSummarizationMIMIC4,
+)
 from .meds_outcome_tasks import (
     HospitalReadmissionMEDS as HospitalReadmissionMEDS,
     ICUAdmissionMEDS as ICUAdmissionMEDS,
