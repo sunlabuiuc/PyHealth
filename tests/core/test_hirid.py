@@ -212,3 +212,44 @@ def test_hirid_labtop_stay_and_prompt(tmp_path):
     assert row["tokens"][target_start:] == prompt["lab_tokens"][prompt["value_start"]:]
     stamp = ["[DAY_2]", "[FRI]", "[00h]", "[10m]"]
     assert tokenizer.convert_ids_to_tokens(prompt["lab_tokens"][:4]) == stamp
+
+
+def test_labtop_set_task_matches_direct_stays_and_batches(tmp_path):
+    from pathlib import Path
+
+    import torch
+    from transformers import BertTokenizerFast
+
+    from pyhealth.datasets.hirid import REQUIRED_TABLES
+    from pyhealth.tasks.labtop import LabTOPHiRIDProcessor, LabTOPHiRIDTask, collate_labtop
+
+    root = Path(__file__).resolve().parents[2] / "test-resources/core/hirid-demo"
+    dataset = HIRIDDataset(root, list(REQUIRED_TABLES), cache_dir=tmp_path)
+    vocab = tmp_path / "vocab.txt"
+    vocab.write_text("[PAD]\n[UNK]\n[CLS]\n[SEP]\n[MASK]\nheart\nrate\nglucose\n")
+    tokenizer = BertTokenizerFast.from_pretrained(tmp_path)
+    processor = LabTOPHiRIDProcessor(tokenizer, dataset.variable_reference_path)
+    train_ids, valid_ids = ["1", "3", "5"], ["2"]  # seeded split of the fixture
+    processor.fit(dataset.get_patient(pid) for pid in train_ids)
+    assert ("observation_tables", "glucose") in processor.selected_items
+    assert ("observation_tables", "lactate") not in processor.selected_items
+
+    expected = {
+        pid: processor.preprocess(dataset.get_patient(pid), lab_only=True)
+        for pid in train_ids + valid_ids
+    }
+    assert not expected["5"]  # two-hour stay
+    task = LabTOPHiRIDTask(processor, train_ids + valid_ids)
+    for _ in range(2):  # cold build and warm read
+        samples = dataset.set_task(task)
+        assert set(samples.patient_to_index) == {"1", "2", "3"}
+        for ids, collate in [(train_ids, processor.collate_train), (valid_ids, collate_labtop)]:
+            direct = [row for pid in ids for row in expected[pid]]
+            cached = [samples[i] for pid in ids for i in samples.patient_to_index.get(pid, ())]
+            assert cached == direct
+            with torch.random.fork_rng(devices=[]):
+                torch.manual_seed(42)
+                old_batch = collate(direct)
+                torch.manual_seed(42)
+                new_batch = collate(cached)
+            assert all(torch.equal(a, b) for a, b in zip(old_batch, new_batch, strict=True))

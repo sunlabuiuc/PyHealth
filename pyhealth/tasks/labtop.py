@@ -3,15 +3,19 @@
 from collections import Counter, defaultdict, deque
 from dataclasses import dataclass
 from datetime import timedelta
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from itertools import groupby
+import hashlib
 import math
+import pickle
 
 import pandas as pd
+import polars as pl
 import torch
 from torch.nn.utils.rnn import pad_sequence
 
 from pyhealth.data import Patient
+from pyhealth.tasks.base_task import BaseTask
 
 
 _WEEKDAYS = ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
@@ -64,9 +68,6 @@ class LabTOPHiRIDProcessor:
         special += [f"[{m:02}m]" for m in range(0, 60, 10)]
         tokenizer.add_special_tokens({"additional_special_tokens": special + [END]})
         self.day_ids = set(tokenizer.convert_tokens_to_ids(days))
-        self.encode = lru_cache(maxsize=32768)(
-            lambda field: tokenizer.encode(field, add_special_tokens=False)
-        )
         columns = ["Source Table", "ID", "Variable Name", "Unit"]
         try:
             reference = pd.read_csv(variable_reference_path, usecols=columns, encoding="utf-8-sig")
@@ -78,6 +79,16 @@ class LabTOPHiRIDProcessor:
                 self.variables[str(source).strip().lower(), int(code)] = (
                     str(name).strip().lower(), "" if pd.isna(unit) else str(unit).strip()
                 )
+
+    @cached_property
+    def encode(self):
+        return lru_cache(maxsize=32768)(
+            lambda field: self.tokenizer.encode(field, add_special_tokens=False)
+        )
+
+    def __getstate__(self):
+        # Spawned task workers build their own field-encoding cache.
+        return {k: v for k, v in vars(self).items() if k != "encode"}
 
     def _stays(self, patient):
         admissions = patient.get_events("general_table")
@@ -225,6 +236,36 @@ class LabTOPHiRIDProcessor:
                         previous[event.item] = (
                             ids[:-1], count + 1, round((mean * count + value) / (count + 1), 2)
                         )
+
+
+class LabTOPHiRIDTask(BaseTask):
+    """Build training/validation stays using an already fitted LabTOP processor."""
+
+    task_name = "labtop_hirid"
+    input_schema = {"tokens": "raw"}
+    output_schema = {"types": "raw"}
+
+    # set_task hashes vars(task). Keep the live processor out of the cache key
+    # and identify its sample-producing configuration by content instead.
+    __slots__ = ("processor",)
+
+    def __init__(self, processor, patient_ids, lab_only=True):
+        if processor.selected_items is None:
+            raise ValueError("Fit the LabTOP processor before constructing the task")
+        self.processor = processor
+        self.patient_ids = sorted(patient_ids)
+        self.lab_only = lab_only
+        settings = (
+            processor.tokenizer, processor.max_seq_len, processor.max_days,
+            sorted(processor.variables.items()), sorted(processor.selected_items),
+        )
+        self.processor_digest = hashlib.sha256(pickle.dumps(settings)).hexdigest()
+
+    def pre_filter(self, df):
+        return df.filter(pl.col("patient_id").is_in(self.patient_ids))
+
+    def __call__(self, patient):
+        return self.processor.preprocess(patient, self.lab_only)
 
 
 def collate_labtop(rows):

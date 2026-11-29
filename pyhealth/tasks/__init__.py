@@ -1,4 +1,5 @@
 from .base_task import BaseTask
+from .labtop import LabTOPHiRIDTask
 from .task_card import (
     DIRECTIONS as DIRECTIONS,
     FeatureInfo as FeatureInfo,
