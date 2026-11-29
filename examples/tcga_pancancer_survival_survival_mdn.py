@@ -106,8 +106,10 @@ Findings (real data)
     All values are means over 5 folds without error bars. Before the patient
     order was fixed, reshuffled folds moved individual values by up to about
     0.04, so differences smaller than that should not be read as definitive.
-    The label-definition results (differences of 0.048 to 0.080) are the
-    most robust findings.
+    Across three runs with different folds, the 1-year advantage of
+    continuous Cox (0.075 to 0.090 AUROC) was the most robust finding; the
+    3- and 5-year advantage of horizon labels kept its direction in every
+    run but ranged from 0.022 to 0.051.
 """
 
 from __future__ import annotations
