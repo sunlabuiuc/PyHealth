@@ -208,7 +208,7 @@ class WatchSleepNet(BaseModel):
         self.use_tcn = use_tcn
         self.use_attention = use_attention
         if not isinstance(residual_attention, bool):
-            raise ValueError("residual_attention must be a boolean.")
+            raise TypeError("residual_attention must be a boolean.")
         if residual_attention and not use_attention:
             raise ValueError("residual_attention requires use_attention=True.")
         self.residual_attention = residual_attention

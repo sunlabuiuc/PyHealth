@@ -9,6 +9,7 @@ Reference:
     Advancing Sleep Staging with Smartwatches." CHIL 2025 (PMLR 287).
 """
 
+import logging
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, ClassVar
@@ -19,6 +20,8 @@ from scipy.signal import butter, find_peaks, sosfiltfilt
 
 from pyhealth.tasks import BaseTask
 from pyhealth.tasks._dreamt_ibi import _contextual_epoch_ibi
+
+logger = logging.getLogger(__name__)
 
 IGNORE_INDEX = -100
 STAGE_SCHEMES: dict[str, dict[str, int]] = {
@@ -335,6 +338,9 @@ class SleepStagingDREAMT(BaseTask):
                     raise
                 except Exception:  # noqa: BLE001
                     # Keep the chronological epoch and mark its IBI missing.
+                    logger.debug(
+                        "IBI extraction failed for epoch %d", epoch
+                    )
                     continue
 
                 if extracted.shape == (rows_per_epoch,):

@@ -1,7 +1,7 @@
 import logging
 import os
 from pathlib import Path
-from typing import  Optional, Union
+from typing import Union
 
 import pandas as pd
 from pyhealth.datasets import BaseDataset
@@ -89,8 +89,8 @@ class DREAMTDataset(BaseDataset):
     def __init__(
         self,
         root: str,
-        dataset_name: Optional[str] = None,
-        config_path: Optional[str] = None,
+        dataset_name: str | None = None,
+        config_path: str | None = None,
         cache_dir: str | None = None,
     ) -> None:
         if config_path is None:

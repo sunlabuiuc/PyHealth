@@ -68,7 +68,7 @@ def _contextual_epoch_ibi(
     if timestamps.shape != bvp.shape:
         return baseline
 
-    context_samples = int(round(context_seconds * sampling_rate))
+    context_samples = round(context_seconds * sampling_rate)
     left = max(0, start - context_samples)
     right = min(len(bvp), end + context_samples)
 

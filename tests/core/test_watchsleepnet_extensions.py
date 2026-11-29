@@ -185,7 +185,7 @@ def test_residual_attention_invalid_configuration(dataset):
 @pytest.mark.parametrize("invalid", [1, "true", None])
 def test_residual_attention_invalid_type(dataset, invalid):
     """Reject non-boolean residual attention settings."""
-    with pytest.raises(ValueError, match="residual_attention"):
+    with pytest.raises(TypeError, match="residual_attention"):
         _make_model(
             dataset,
             residual_attention=invalid,
