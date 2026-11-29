@@ -1,5 +1,8 @@
-# Contributors: Siddhi Jhunjhunwala (siddhij2@illinois.edu),
-#               Kaushal Vyas (kpvyas@illinois.edu)
+# Contributors: Siddhi Jhunjhunwala (NetID: siddhij2, siddhij2@illinois.edu),
+#               Kaushal Vyas (NetID: kpvyas, kpvyas@illinois.edu)
+# Paper: Song et al. (2025), "Multimodal Cancer Modeling in the Age of
+#        Foundation Model Embeddings", ML4H, PMLR 297.
+#        https://arxiv.org/abs/2505.07683
 """Pan-cancer TCGA survival: paper reproduction and ablations.
 
 Paper:
