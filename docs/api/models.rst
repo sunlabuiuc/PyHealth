@@ -3,7 +3,7 @@ Models
 
 PyHealth models sit between the :doc:`processors` (which turn raw patient data
 into tensors) and the :doc:`trainer` (which runs the training loop). Each
-model takes a ``SampleDataset`` — the result of ``dataset.set_task()`` — as
+dataset-based prediction model takes a ``SampleDataset`` — the result of ``dataset.set_task()`` — as
 its first constructor argument, and uses it to automatically build the right
 embedding layers and output head for your task.
 
@@ -64,10 +64,13 @@ routes each feature type automatically.
      - You predict ICD codes from clinical notes (e.g. ``MIMIC3ICD9Coding``) and many codes are rare
      - MultiResCNN with label attention, trained level by level down the ICD tree; call ``set_level`` between training stages
 
+For unsupervised code embedding pretraining, see :doc:`models/pyhealth.models.KEEP`.
+KEEP accepts sparse co-occurrence triplets rather than a ``SampleDataset``.
+
 How BaseModel Works
 --------------------
 
-All PyHealth models inherit from ``BaseModel``, which itself inherits from
+PyHealth dataset-based prediction models inherit from ``BaseModel``, which itself inherits from
 PyTorch's ``nn.Module``. When you call ``MyModel(dataset=sample_ds)``, the
 base class reads the dataset's schemas and automatically sets:
 
@@ -320,6 +323,7 @@ API Reference
     models/pyhealth.models.RETAIN
     models/pyhealth.models.GAMENet
     models/pyhealth.models.GraphCare
+    models/pyhealth.models.KEEP
     models/pyhealth.models.MICRON
     models/pyhealth.models.SafeDrug
     models/pyhealth.models.SHy
