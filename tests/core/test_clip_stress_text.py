@@ -20,6 +20,7 @@ import unittest
 import zlib
 from collections.abc import Sequence
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
 import torch
@@ -81,7 +82,7 @@ class TestCLIPStressRawText(unittest.TestCase):
         )
         cls.batch = next(iter(get_dataloader(cls.dataset, batch_size=4)))
 
-    def _model(self, **kwargs) -> CLIPStress:
+    def _model(self, **kwargs: Any) -> CLIPStress:
         torch.manual_seed(0)
         config = {
             "signal_key": "wearable",
@@ -217,7 +218,7 @@ class TestFrozenTextEncoder(unittest.TestCase):
                 super().__init__()
                 self.calls = 0
 
-            def forward(self, **tokens):
+            def forward(self, **tokens: torch.Tensor) -> SimpleNamespace:
                 self.calls += 1
                 self.frozen = not torch.is_grad_enabled() and not self.training
                 hidden = torch.tensor([[[1.0, 3.0], [3.0, 5.0], [999.0, 999.0]]])
@@ -228,10 +229,10 @@ class TestFrozenTextEncoder(unittest.TestCase):
                 )
 
         class Tokens(dict):
-            def to(self, device):
+            def to(self, device: torch.device) -> "Tokens":
                 return self
 
-        def tokenize(texts, **kwargs):
+        def tokenize(texts: Sequence[str], **kwargs: Any) -> Tokens:
             return Tokens(attention_mask=torch.tensor([[1, 1, 0]] * len(texts)))
 
         model = Model()
