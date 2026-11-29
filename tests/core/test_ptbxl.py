@@ -1373,6 +1373,30 @@ class TestPTBXLBenchmarkExample(unittest.TestCase):
         self.assertTrue(ext_row["tested"])
         self.assertGreater(ext_row["mean"], ext_row["baseline_mean"])
 
+    def test_print_comparison_excludes_lower_is_worse_metrics(self):
+        def run(split, auc, loss, variant):
+            return {
+                "split": split, "depth": 18, "variant": variant,
+                "label": "diagnostic",
+                "test": {"roc_auc_macro": auc, "loss": loss},
+            }
+
+        runs = [
+            run(1, 0.900, 0.060, ""), run(2, 0.910, 0.062, ""),
+            run(1, 0.905, 0.900, "+pos_weight"),
+            run(2, 0.915, 0.910, "+pos_weight"),
+        ]
+        rows = self.example.print_comparison(
+            runs, baseline_depth=18, alpha=0.05
+        )
+        self.assertTrue(rows)
+        self.assertFalse([r for r in rows if r["setting"].endswith("/loss")])
+        self.assertTrue(all(r["setting"].endswith("/roc_auc_macro") for r in rows))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.example.print_mean_summary(runs)
+        self.assertIn("diagnostic/loss", buf.getvalue())  # still reported there
+
     def test_print_comparison_without_protocol_arm_says_so(self):
         runs = [_bench_run(s, 18, 0.93, "+pos_weight") for s in (1, 2)]
         buf = io.StringIO()

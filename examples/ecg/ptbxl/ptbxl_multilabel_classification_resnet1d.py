@@ -571,9 +571,19 @@ def print_comparison(runs: list[dict], baseline_depth: int, alpha: float) -> lis
     setting. Arms whose relative improvement is not positive are shown but
     excluded from testing. The baseline arm is the protocol run at
     ``baseline_depth`` (no extension flag), so extension arms are tested
-    against the paper protocol at the same depth.
+    against the paper protocol at the same depth. Lower-is-worse metrics
+    (``loss``) are excluded: the test asks whether a score went *up*, and
+    ``pos_weight`` also rescales the loss itself.
+    :func:`print_mean_summary` still reports them.
     """
-    scores = collect_scores(runs)
+    # ``loss`` rows would invert the improvement test and are not
+    # comparable across loss variants, so they never enter the Welch/BH
+    # family.
+    scores = {
+        setting: arms
+        for setting, arms in collect_scores(runs).items()
+        if not setting.endswith("/loss")
+    }
     rows = welch_relative_improvement_test(
         scores, baseline=f"{baseline_depth}", alpha=alpha
     )
