@@ -236,7 +236,7 @@ class SHHSMultimodalSleepStaging(BaseTask):
         if not selected or len(set(selected)) != len(selected):
             raise ValueError("modalities must be a nonempty subset without duplicates")
         if any(m not in MODALITIES for m in selected):
-            raise ValueError(f"modalities must be drawn from {modalities}")
+            raise ValueError(f"modalities must be drawn from {MODALITIES}")
         if not np.isfinite(min_std) or min_std <= 0:
             raise ValueError("min_std must be positive and finite")
         
