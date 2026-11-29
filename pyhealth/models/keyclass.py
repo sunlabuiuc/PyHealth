@@ -61,7 +61,6 @@ from sklearn.feature_extraction.text import (
     CountVectorizer,
     TfidfVectorizer,
 )
-from snorkel.labeling.model import LabelModel
 from torch import nn
 from torch.nn import functional as F
 from torch.utils.data import DataLoader
@@ -685,6 +684,7 @@ class KeyClassLabeler:
                 continue
             for lr in (self.label_model_lr, self.label_model_lr / 10):
                 try:
+                    from snorkel.labeling.model import LabelModel
                     lm = LabelModel(cardinality=2, device="cpu", verbose=False)
                     lm.fit(
                         L_train=Lc,
