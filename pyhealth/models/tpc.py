@@ -37,7 +37,6 @@ from collections.abc import Sequence
 import torch
 import torch.nn.functional as F
 from torch import nn
-from torch.nn.modules.batchnorm import _BatchNorm
 
 from pyhealth.datasets import SampleDataset
 from pyhealth.models.base_model import BaseModel
@@ -48,7 +47,7 @@ MAX_LOS_DAYS = 100.0
 TensorInput = torch.Tensor | tuple[torch.Tensor, ...] | list[torch.Tensor]
 
 
-class MyBatchNorm1d(_BatchNorm):
+class MyBatchNorm1d(nn.BatchNorm1d):
     """Batch normalization using current batch statistics at evaluation time.
 
     Mirrors ``MyBatchNorm1d`` from the official TPC implementation
@@ -59,11 +58,12 @@ class MyBatchNorm1d(_BatchNorm):
     statistic updates during evaluation.
 
     Note:
-        Because evaluation predictions depend on the current batch and include
-        any padded time steps in its statistics, ``MyBatchNorm1d`` is best used
-        with length-bucketed batches as in Rocheteau et al. For standard
-        unbucketed ``DataLoader`` evaluation, ``batchnorm="default"`` is
-        recommended.
+        For 3D ``(B, C, T)`` sequences, normalizing across both batch and time
+        dimensions in ``eval()`` mode means predictions at hour ``t`` depend
+        on inputs at later hours ``t' > t`` (breaking strict evaluation-mode
+        causality), as well as batch composition and right-padding. Use
+        ``batchnorm="default"`` or ``batchnorm="none"`` when strict causality
+        and batch-independent inference are required.
 
     Args:
         num_features: Number of feature channels ``C``.
@@ -92,10 +92,6 @@ class MyBatchNorm1d(_BatchNorm):
         track_running_stats: bool = True,
     ) -> None:
         super().__init__(num_features, eps, momentum, affine, track_running_stats)
-
-    def _check_input_dim(self, input: torch.Tensor) -> None:
-        if input.dim() not in (2, 3):
-            raise ValueError(f"expected 2D or 3D input (got {input.dim()}D input)")
 
     def forward(self, input: torch.Tensor) -> torch.Tensor:
         """Normalizes a 2D ``(B, C)`` or 3D ``(B, C, T)`` tensor."""
@@ -379,12 +375,11 @@ def _resolve_sequence_mask(
                 f"mask must have shape {(batch, steps)} or {(batch, steps, 1)}."
             )
         valid_mask = resolved
-    if min_time > 0 and steps > min_time:
+    if min_time > 0:
         warmup_mask = torch.zeros_like(valid_mask)
-        warmup_mask[:, min_time:] = True
-        eval_mask = valid_mask & warmup_mask
-        if eval_mask.sum() > 0 or valid_mask.sum() == 0:
-            return eval_mask
+        if steps > min_time:
+            warmup_mask[:, min_time:] = True
+        return valid_mask & warmup_mask
     return valid_mask
 
 
@@ -430,8 +425,11 @@ def per_stay_loss(
             ``"asymmetric_msle"``.
         huber_delta: Huber transition threshold in log units for
             ``"huber_log"``.
-        min_time: Number of initial warmup time steps to exclude when
-            ``time > min_time``.
+        min_time: Number of initial warmup time steps (indices ``< min_time``)
+            excluded from the loss. Stays with no valid steps at or after
+            ``min_time`` receive zero weight and are excluded from the batch
+            mean (returning ``0.0`` if no stay in the batch has valid
+            post-warmup steps).
 
     Returns:
         Scalar loss tensor averaged per stay and then across stays.
@@ -717,8 +715,10 @@ class TPC(BaseModel):
         lab_indices: Lab indices for internal preparation; None means all.
         forward_fill_labs: Whether internal preparation forward-fills labs.
         batchnorm: Batch normalization mode across layers: ``"default"``
-            (``nn.BatchNorm1d``), ``"mybatchnorm"`` (:class:`MyBatchNorm1d`),
-            or ``"none"`` (identity).
+            (``nn.BatchNorm1d``, causal at evaluation), ``"mybatchnorm"``
+            (:class:`MyBatchNorm1d`, pools statistics over batch and time at
+            evaluation, breaking strict causality), or ``"none"`` (identity,
+            causal at evaluation).
         share_weights: If True, share one temporal convolution kernel across
             all features per layer (full-TPC temporal weight sharing; the
             official ``TempWeightShare`` script pairs ``share_weights=True``
@@ -731,8 +731,11 @@ class TPC(BaseModel):
         mask_key: Optional input key holding boolean or 0/1 validity masks of
             shape ``(batch, time)`` or ``(batch, time, 1)`` for
             ``loss_reduction="per_stay"``.
-        min_time: Number of initial warmup hours excluded from
-            ``loss_reduction="per_stay"`` when ``time > min_time``.
+        min_time: Number of initial warmup hours (indices ``< min_time``)
+            excluded per stay from ``loss_reduction="per_stay"``. Stays with no
+            valid steps at or after ``min_time`` receive zero weight and are
+            excluded from the batch mean (returning ``0.0`` if no stay has valid
+            post-warmup steps).
         mortality_key: Optional binary mortality target key in the dataset
             schema enabling the parallel mortality multitask head.
         mortality_loss_weight: Weight applied to the auxiliary mortality BCE
@@ -745,9 +748,16 @@ class TPC(BaseModel):
         Optional extensions beyond the scalar baseline:
 
         * ``batchnorm="mybatchnorm"`` enables the official implementation's
-          :class:`MyBatchNorm1d` (batch statistics in eval mode).
+          :class:`MyBatchNorm1d` (batch statistics in eval mode). Because it
+          pools statistics across batch and time at evaluation, it breaks
+          strict evaluation-mode causality (future hours affect earlier
+          predictions), unlike ``batchnorm="default"`` or ``"none"``.
         * ``loss_reduction="per_stay"`` with ``mask_key`` and ``min_time``
           scores per-hour sequences using Equation (6) of Rocheteau et al.
+          Indices ``< min_time`` are always masked per stay; stays with no
+          valid steps at or after ``min_time`` are excluded from the batch
+          mean (returning ``0.0`` if none remain), independent of batch
+          composition.
         * ``mortality_key`` adds the parallel mortality prediction head and
           weighted multitask loss.
         * ``share_weights=True`` (temporal weight sharing across features in

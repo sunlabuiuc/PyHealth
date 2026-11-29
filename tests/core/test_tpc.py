@@ -758,6 +758,26 @@ class TestTPCPaperOptions(unittest.TestCase):
                 self.assertTrue(torch.isfinite(out["loss"]))
                 out["loss"].backward()
                 self.assertTrue(torch.isfinite(model.final2.weight.grad).all())
+
+                # Verify eval-mode causality: "none" is strictly causal, while
+                # "mybatchnorm" pools across (batch, time) so future steps
+                # influence earlier predictions.
+                model.eval()
+                base_seq = model.forward_sequence(**batch)
+                perturbed = {
+                    k: v.clone() if torch.is_tensor(v) else v
+                    for k, v in batch.items()
+                }
+                perturbed["ts"][:, -1, :] += 100.0
+                changed_seq = model.forward_sequence(**perturbed)
+                if mode == "none":
+                    torch.testing.assert_close(
+                        base_seq[:, :-1], changed_seq[:, :-1]
+                    )
+                else:
+                    self.assertFalse(
+                        torch.allclose(base_seq[:, :-1], changed_seq[:, :-1])
+                    )
         with self.assertRaises(ValueError):
             _small_model(ds, batchnorm="invalid")
 
@@ -772,7 +792,7 @@ class TestTPCPaperOptions(unittest.TestCase):
         loss = per_stay_loss(pred, true, mask=mask, loss="mse")
         torch.testing.assert_close(loss, torch.tensor(5.0))
 
-        # 3D shapes, 3D mask, min_time warmup, and fallback when all valid steps < min_time
+        # 3D shapes, 3D mask, and min_time warmup masking
         loss_3d = per_stay_loss(
             pred.unsqueeze(-1),
             true.unsqueeze(-1),
@@ -782,13 +802,29 @@ class TestTPCPaperOptions(unittest.TestCase):
         )
         torch.testing.assert_close(loss_3d, torch.tensor(5.0))
 
+        # Mixed batch: stay 0 has valid steps only in warmup (< min_time=3)
+        # while stay 1 has post-warmup steps. Stay 0 gets zero weight and is
+        # excluded so stay 1's loss does not depend on batch composition.
+        mixed_loss = per_stay_loss(pred, true, mask=mask, loss="mse", min_time=3)
+        solo_stay1 = per_stay_loss(
+            pred[1:], true[1:], mask=mask[1:], loss="mse", min_time=3
+        )
+        torch.testing.assert_close(mixed_loss, torch.tensor(9.0))
+        torch.testing.assert_close(mixed_loss, solo_stay1)
+
+        # If all stays fall completely inside warmup (or steps <= min_time),
+        # per_stay_loss consistently returns 0.0.
         early_only_mask = torch.tensor(
-            [[1, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0]], dtype=torch.bool
+            [[1, 0, 0, 0, 0, 0], [1, 1, 0, 0, 0, 0]], dtype=torch.bool
         )
-        fallback = per_stay_loss(
-            pred, true, mask=early_only_mask, loss="mse", min_time=3
+        torch.testing.assert_close(
+            per_stay_loss(pred, true, mask=early_only_mask, loss="mse", min_time=3),
+            torch.tensor(0.0),
         )
-        torch.testing.assert_close(fallback, torch.tensor(5.0))
+        torch.testing.assert_close(
+            per_stay_loss(pred[:, :3], true[:, :3], loss="mse", min_time=3),
+            torch.tensor(0.0),
+        )
 
         # All-masked batch still returns finite 0.0
         zero_mask = torch.zeros((2, 6), dtype=torch.bool)

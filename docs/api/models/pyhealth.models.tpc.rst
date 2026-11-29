@@ -39,18 +39,26 @@ Synthetic results do not reproduce the paper's clinical benchmark performance.
 The MIMIC-IV Clinical Database Demo 2.2 sweep is measured and documented in
 ``examples/tpc/README.md``. Full-dataset eICU/MIMIC-IV experiments and results
 remain **pending**; small-demo results do not reproduce the paper's benchmarks.
-Standard BatchNorm uses running statistics at inference, unlike the released
-code's batch-statistics normalization. Only evaluation-mode predictions are
-strictly causal: training BatchNorm pools statistics over the time axis.
-Set ``batchnorm="mybatchnorm"`` to use :class:`~pyhealth.models.tpc.MyBatchNorm1d`
-from the official implementation (or ``batchnorm="none"`` to disable it).
+Standard BatchNorm (``batchnorm="default"``) uses running statistics at
+inference, unlike the released code's batch-statistics normalization. With
+``batchnorm="default"`` or ``batchnorm="none"``, evaluation-mode predictions are
+strictly causal (training BatchNorm still pools statistics over the time axis).
+Setting ``batchnorm="mybatchnorm"`` uses
+:class:`~pyhealth.models.tpc.MyBatchNorm1d` from the official implementation,
+which pools statistics across batch and time in ``eval()`` mode as well;
+predictions at hour ``t`` then depend on later hours and batch composition, so
+strict evaluation-mode causality does not hold.
 
 ``loss_reduction="per_stay"`` (with optional ``mask_key`` and ``min_time``)
 enables Equation (6) two-stage per-stay loss averaging via
-:func:`~pyhealth.models.tpc.per_stay_loss`. Setting ``mortality_key`` (with
-``mortality_loss_weight``) adds the parallel binary mortality multitask head
-from Appendix C. ``share_weights=True`` and ``use_skip=False`` implement the
-paper's temporal weight-sharing and no-skip ablations.
+:func:`~pyhealth.models.tpc.per_stay_loss`. Hours with index ``< min_time`` are
+always masked per stay: stays with no valid steps at or after ``min_time`` are
+excluded from the batch mean (returning ``0.0`` when no stay in the batch has
+post-warmup steps), so a stay's loss contribution never depends on batch
+composition. Setting ``mortality_key`` (with ``mortality_loss_weight``) adds
+the parallel binary mortality multitask head from Appendix C.
+``share_weights=True`` and ``use_skip=False`` implement the temporal
+weight-sharing and no-skip ablations.
 
 API
 ---
