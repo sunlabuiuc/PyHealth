@@ -161,6 +161,14 @@ class EpochMixer(nn.Module):
         n_heads: Attention heads.
         ff_dim: Hidden size of the feed-forward layers.
         dropout: Dropout rate in the transformer.
+
+    Examples:
+        >>> import torch
+        >>> mixer = EpochMixer(feature_dim=32, n_heads=4)
+        >>> z = torch.randn(2, 10, 4, 32)
+        >>> missing = torch.tensor([[False, True, False, False], [False] * 4])
+        >>> mixer(z, missing).shape
+        torch.Size([2, 10, 32])
     """
 
     def __init__(
@@ -241,6 +249,12 @@ class SequenceMixer(nn.Module):
         n_dilations: Convolutions per block, with dilations ``2**0`` to
             ``2**(n_dilations - 1)``.
         dropout: Dropout rate at the end of each block.
+
+    Examples:
+        >>> import torch
+        >>> mixer = SequenceMixer(feature_dim=32)
+        >>> mixer(torch.randn(2, 100, 32)).shape
+        torch.Size([2, 100, 32])
     """
 
     def __init__(

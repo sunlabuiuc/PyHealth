@@ -71,6 +71,10 @@ def read_edf_channels(
 
     Raises:
         ValueError: If the file is shorter than its header says.
+
+    Examples:
+        >>> signals = read_edf_channels("mesa-sleep-0001.edf", ["EKG", "Thor"])
+        >>> ecg, rate = signals["EKG"]
     """
     with open(path, "rb") as f:
         header = f.read(256)
@@ -128,6 +132,11 @@ def read_nsrr_stages(path: str | Path, n_epochs: int) -> np.ndarray:
     Returns:
         An int64 array of ``n_epochs`` AASM codes (see :data:`STAGE_CODES`),
         ``-1`` where an epoch is not scored.
+
+    Examples:
+        >>> stages = read_nsrr_stages("mesa-sleep-0001-nsrr.xml", n_epochs=1200)
+        >>> stages.shape
+        (1200,)
     """
     stages = np.full(n_epochs, -1, dtype=np.int64)
     for event in ET.parse(path).getroot().iter("ScoredEvent"):
