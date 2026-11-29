@@ -1,18 +1,26 @@
-"""Small synthetic check for SHy's patient-isolated hypergraph construction.
+"""Synthetic tests for the SHyRepro model.
 
-Run from this directory with either:
-    python test_shy_repro.py
-    python -m pytest test_shy_repro.py
+Run from the repository root with:
+    python -m pytest tests/core/test_shy_repro.py
 
-These synthetic checks cover incidence construction, message passing,
-augmentation, phenotype extraction and embedding, prediction, and the four
-terms in SHy's paper objective. They do not initialize a full PyHealth dataset
-or test ICD-9 hierarchy lookups.
+The first group of tests checks one method at a time on a hand-built model:
+incidence construction, message passing, augmentation, phenotype extraction
+and embedding, prediction, and the four terms in SHy's paper objective.
+
+The second group builds the full model from a three-patient synthetic dataset
+and checks the constructor, the ICD-9 hierarchy mapping, forward and backward,
+inference without labels, and the ablation switches. A small fake ICD-9 table
+stands in for PyHealth's ICD9CM map, so no file is downloaded.
 """
 
-import torch
-import torch.nn as nn
+import warnings
+from typing import ClassVar
+from unittest.mock import patch
 
+import torch
+from torch import nn
+
+from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.models import SHyRepro
 
 
@@ -673,6 +681,330 @@ def test_hypergraph_decoder_reconstructs_original_shape_and_backpropagates() -> 
     print("SHy hypergraph decoder checks passed.")
 
 
+# ---------------------------------------------------------------------------
+# Full-model tests: constructor, ICD-9 hierarchy mapping and forward().
+#
+# The tests above call single methods on a hand-built model. The tests below
+# build the real model from a three-patient synthetic dataset. A small fake
+# ICD-9 table replaces PyHealth's InnerMap.load("ICD9CM"), so nothing is
+# downloaded and every test runs in milliseconds.
+# ---------------------------------------------------------------------------
+
+
+class FakeICD9:
+    """Minimal stand-in for PyHealth's ICD9CM InnerMap.
+
+    It knows six real ICD-9 codes. Ancestors are listed nearest-first, as
+    InnerMap.get_ancestors returns them.
+    """
+
+    ANCESTORS: ClassVar[dict[str, list[str]]] = {
+        "428.0": ["428", "420-429.99", "390-459.99", "001-999.99"],
+        "427.31": ["427.3", "427", "420-429.99", "390-459.99", "001-999.99"],
+        "401.9": ["401", "401-405.99", "390-459.99", "001-999.99"],
+        "250.00": ["250.0", "250", "249-259.99", "240-279.99", "001-999.99"],
+        "E880.9": ["E880", "E880-E888.99", "E000-E999.99"],
+        "V45.81": ["V45.8", "V45", "V01-V91.99"],
+    }
+
+    @staticmethod
+    def standardize(code: str) -> str:
+        """Insert the ICD-9 dot: "4280" -> "428.0", "E8809" -> "E880.9"."""
+        code = str(code).replace(".", "")
+        width = 4 if code.startswith("E") else 3
+        return code if len(code) <= width else f"{code[:width]}.{code[width:]}"
+
+    def __contains__(self, code: str) -> bool:
+        return code in self.ANCESTORS
+
+    def get_ancestors(self, code: str) -> list[str]:
+        return list(self.ANCESTORS[code])
+
+
+SAMPLES = [
+    {
+        "patient_id": "p0",
+        "conditions": [["4280", "25000"], ["4019", "4280", "42731"]],
+        "next_conditions": ["4280", "42731"],
+    },
+    {
+        "patient_id": "p1",
+        "conditions": [["E8809"], ["25000"], ["4019", "V4581"]],
+        "next_conditions": ["4019"],
+    },
+    {
+        "patient_id": "p2",
+        "conditions": [["42731", "4019"]],
+        "next_conditions": ["25000", "4280"],
+    },
+]
+
+# Small layer sizes keep the full model fast.
+SMALL = {
+    "embedding_dim": 8,
+    "num_similarity_heads": 2,
+    "num_phenotypes": 3,
+    "phenotype_attention_dim": 8,
+    "num_phenotype_attention_heads": 2,
+}
+
+
+def make_dataset(samples: list[dict] | None = None):
+    """Build a tiny next-visit diagnosis dataset in memory."""
+    return create_sample_dataset(
+        samples=SAMPLES if samples is None else samples,
+        input_schema={"conditions": "nested_sequence"},
+        output_schema={"next_conditions": "multilabel"},
+        dataset_name="shy_repro_test",
+    )
+
+
+def make_full_model(dataset=None, **overrides) -> SHyRepro:
+    """Run the real SHyRepro constructor with the fake ICD-9 table."""
+    dataset = make_dataset() if dataset is None else dataset
+    with patch("pyhealth.models.shy_repro.InnerMap.load", return_value=FakeICD9()):
+        return SHyRepro(dataset=dataset, **{**SMALL, **overrides})
+
+
+def first_batch(dataset) -> dict:
+    """Return all three patients as one batch."""
+    return next(iter(get_dataloader(dataset, batch_size=3, shuffle=False)))
+
+
+def assert_raises(error_type, function, *args, **kwargs) -> None:
+    """Check that a call fails with the expected error type."""
+    try:
+        function(*args, **kwargs)
+    except error_type:
+        return
+    raise AssertionError(f"Expected {error_type.__name__}")
+
+
+def test_icd9_level_mapping_shares_parents_and_zeroes_unknown_codes() -> None:
+    tokens = ["<pad>", "<unk>", "4280", "42731", "4019", "25000", "E8809", "V4581"]
+    tokens.append("XYZ")  # not an ICD-9 code
+    ids, level_sizes, unmapped = SHyRepro._make_level_node_ids(tokens, FakeICD9(), 4)
+    row = {token: ids[i].tolist() for i, token in enumerate(tokens)}
+
+    # One row per token, four levels: chapter, section, category, full code.
+    assert ids.shape == (len(tokens), 4)
+    # Padding, unknown and unmapped tokens share the reserved all-zero path.
+    assert row["<pad>"] == row["<unk>"] == row["XYZ"] == [0, 0, 0, 0]
+    assert unmapped == ["XYZ"]
+    # Every real code gets positive IDs at all four levels.
+    for token in tokens[2:8]:
+        assert all(node_id > 0 for node_id in row[token])
+
+    # 428.0 and 427.31 share chapter 390-459 and section 420-429, not category.
+    assert row["4280"][:2] == row["42731"][:2]
+    assert row["4280"][2] != row["42731"][2]
+    # 401.9 shares only the chapter with them.
+    assert row["4019"][0] == row["4280"][0]
+    assert row["4019"][1] != row["4280"][1]
+    # 250.00 is in a different chapter.
+    assert row["25000"][0] != row["4280"][0]
+    # A V code has one range only, so it gets a placeholder section of its own.
+    assert row["V4581"][0] != row["E8809"][0]
+    assert row["V4581"][1] != row["E8809"][1]
+
+    # Sizes count the reserved slot 0: 4 chapters, 5 sections, 6 categories
+    # and 6 full codes.
+    assert level_sizes == [5, 6, 7, 7]
+    # The full-code level gives each code its own ID.
+    assert len({row[token][3] for token in tokens[2:8]}) == 6
+
+    assert_raises(ValueError, SHyRepro._make_level_node_ids, tokens, FakeICD9(), 3)
+    print("SHy ICD-9 hierarchy mapping checks passed.")
+
+
+def test_constructor_aligns_embeddings_with_dataset_vocabulary() -> None:
+    dataset = make_dataset()
+    model = make_full_model(dataset)
+    processor = dataset.input_processors["conditions"]
+
+    # One hypergraph node per input token, in the processor's ID order.
+    assert model.num_nodes == processor.vocab_size()
+    for token, token_id in processor.code_vocab.items():
+        assert model.id_to_code[int(token_id)] == str(token)
+    assert model.code_level_node_ids.shape == (model.num_nodes, 4)
+    # Special tokens use the reserved zero path.
+    assert model.code_level_node_ids[model.pad_idx].tolist() == [0, 0, 0, 0]
+
+    # Four hierarchy tables of embedding_dim / 4 each; M is [codes, embedding_dim].
+    assert len(model.hierarchy_embeddings) == 4
+    assert all(table.embedding_dim == 2 for table in model.hierarchy_embeddings)
+    assert model._initial_code_embeddings().shape == (model.num_nodes, 8)
+    # hidden_dim falls back to embedding_dim.
+    assert model.hidden_dim == 8
+    assert len(model.phenotype_extractors) == 3
+    assert model.diagnosis_classifier.out_features == 4  # four distinct label codes
+
+    # embedding_init_std sets the spread of the starting weights.
+    torch.manual_seed(0)
+    small_init = make_full_model(dataset, embedding_dim=64, embedding_init_std=0.02)
+    weights = torch.cat([t.weight.flatten() for t in small_init.hierarchy_embeddings])
+    assert weights.abs().max() < 0.2
+    print("SHy constructor checks passed.")
+
+
+def test_constructor_warns_about_codes_missing_from_icd9() -> None:
+    samples = [dict(SAMPLES[0], conditions=[["4280", "NOTACODE"]]), SAMPLES[1]]
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        model = make_full_model(make_dataset(samples))
+    assert any("1 input tokens were not found" in str(w.message) for w in caught)
+    unknown_id = model.id_to_code.index("NOTACODE")
+    assert model.code_level_node_ids[unknown_id].tolist() == [0, 0, 0, 0]
+    print("SHy unmapped-code warning check passed.")
+
+
+def test_constructor_rejects_invalid_arguments() -> None:
+    dataset = make_dataset()
+    bad_settings = [
+        {"num_hierarchy_levels": 3},
+        {"embedding_dim": 10},  # not divisible by 4 levels
+        {"num_message_passing_layers": 0},
+        {"augmentation_ratio": -0.1},
+        {"embedding_init_std": 0.0},
+        {"num_similarity_heads": 0},
+        {"num_phenotypes": 0},
+        {"phenotype_temperature": 0.0},
+        {"phenotype_code_chunk_size": 0},
+        {"phenotype_attention_dim": 0},
+        {"num_phenotype_attention_heads": 0},
+        {"phenotype_attention_dim": 9},  # not divisible by 2 heads
+        {"prediction_activation": "relu"},
+        {"fidelity_loss_weight": -1.0},
+    ]
+    for setting in bad_settings:
+        assert_raises(ValueError, make_full_model, dataset, **setting)
+
+    # Exactly one input feature is supported.
+    two_inputs = create_sample_dataset(
+        samples=[dict(s, procedures=s["conditions"]) for s in SAMPLES],
+        input_schema={
+            "conditions": "nested_sequence",
+            "procedures": "nested_sequence",
+        },
+        output_schema={"next_conditions": "multilabel"},
+        dataset_name="shy_repro_two_inputs",
+    )
+    assert_raises(ValueError, make_full_model, two_inputs)
+    print("SHy constructor argument checks passed.")
+
+
+def test_forward_returns_probabilities_and_four_losses_that_backpropagate() -> None:
+    torch.manual_seed(0)
+    dataset = make_dataset()
+    model = make_full_model(dataset)
+    output = model(**first_batch(dataset))
+
+    # 3 patients, 4 possible next-visit codes.
+    assert output["y_prob"].shape == (3, 4)
+    assert output["logit"].shape == (3, 4)
+    assert output["y_true"].shape == (3, 4)
+    assert ((output["y_prob"] >= 0) & (output["y_prob"] <= 1)).all()
+    # Softmax mixture: each patient's probabilities sum to 1.
+    assert torch.allclose(output["y_prob"].sum(dim=1), torch.ones(3), atol=1e-4)
+
+    # The total is the weighted sum of the paper's four terms.
+    for name in ("loss", "loss_pred", "loss_fidelity", "loss_distinct", "loss_alpha"):
+        assert output[name].dim() == 0 and torch.isfinite(output[name])
+    expected_total = (
+        output["loss_pred"]
+        + model.fidelity_loss_weight * output["loss_fidelity"]
+        + model.distinct_loss_weight * output["loss_distinct"]
+        + model.alpha_loss_weight * output["loss_alpha"]
+    )
+    assert torch.allclose(output["loss"], expected_total, atol=1e-6)
+
+    # Gradients reach the first layer (code embeddings) and the classifier.
+    output["loss"].backward()
+    for parameter in (
+        model.hierarchy_embeddings[3].weight,
+        model.message_layers[0].weight,
+        model.diagnosis_classifier.weight,
+    ):
+        assert parameter.grad is not None
+        assert torch.isfinite(parameter.grad).all()
+        assert parameter.grad.abs().sum() > 0
+    print("SHy forward and backward checks passed.")
+
+
+def test_forward_without_labels_and_with_phenotype_outputs() -> None:
+    torch.manual_seed(0)
+    dataset = make_dataset()
+    model = make_full_model(dataset).eval()
+    batch = first_batch(dataset)
+    num_patients, num_visits, num_phenotypes = 3, 3, 3
+
+    # Inference without labels: predictions only, no loss.
+    inputs_only = {k: v for k, v in batch.items() if k != "next_conditions"}
+    with torch.no_grad():
+        output = model(**inputs_only)
+    assert output["y_prob"].shape == (num_patients, 4)
+    assert "loss" not in output and "y_true" not in output
+
+    # return_phenotypes exposes the explanation; embed returns phenotype vectors.
+    with torch.no_grad():
+        output = model(**batch, return_phenotypes=True, embed=True)
+    assert output["phenotype_vectors"].shape == (num_patients, num_phenotypes, 8)
+    assert output["embed"].shape == (num_patients, num_phenotypes, 8)
+    weights = output["phenotype_importance_weights"]
+    assert weights.shape[:2] == (num_patients, num_phenotypes)
+    assert torch.allclose(
+        weights.reshape(num_patients, -1).sum(dim=1), torch.ones(3), atol=1e-5
+    )
+    assert output["phenotype_prediction_probs"].shape == (
+        num_patients,
+        num_phenotypes,
+        4,
+    )
+    assert output["reconstruction_probs"].shape == (
+        num_patients,
+        model.num_nodes,
+        num_visits,
+    )
+    assert output["phenotype_hypergraphs"].is_sparse
+    print("SHy inference and phenotype-output checks passed.")
+
+
+def test_ablation_switches_run_through_forward() -> None:
+    dataset = make_dataset()
+    batch = first_batch(dataset)
+
+    # Thresholded masks at test time give the same answer on every pass.
+    # (Augmentation is off here so that the masks are the only random step.)
+    torch.manual_seed(0)
+    fixed = make_full_model(
+        dataset, sample_phenotypes_at_eval=False, augmentation_ratio=0.0
+    ).eval()
+    with torch.no_grad():
+        first = fixed(**batch)["y_prob"]
+        second = fixed(**batch)["y_prob"]
+    assert torch.equal(first, second)
+
+    # Sigmoid output: probabilities stay in [0, 1] but need not sum to 1.
+    torch.manual_seed(0)
+    sigmoid = make_full_model(dataset, prediction_activation="sigmoid")
+    output = sigmoid(**batch)
+    assert ((output["y_prob"] >= 0) & (output["y_prob"] <= 1)).all()
+    assert torch.isfinite(output["loss"])
+    output["loss"].backward()
+
+    # Alpha regularizer off: the total no longer includes that term.
+    torch.manual_seed(0)
+    no_alpha = make_full_model(dataset, alpha_loss_weight=0.0)
+    output = no_alpha(**batch)
+    expected_total = (
+        output["loss_pred"]
+        + no_alpha.fidelity_loss_weight * output["loss_fidelity"]
+        + no_alpha.distinct_loss_weight * output["loss_distinct"]
+    )
+    assert torch.allclose(output["loss"], expected_total, atol=1e-6)
+    print("SHy ablation-switch checks passed.")
+
+
 if __name__ == "__main__":
     test_patient_blocks_are_separate()
     test_message_passing_updates_codes_without_cross_patient_mixing()
@@ -683,3 +1015,10 @@ if __name__ == "__main__":
     test_phenotype_attention_and_softmax_sigmoid_prediction_switch()
     test_paper_loss_terms_and_weighted_total()
     test_hypergraph_decoder_reconstructs_original_shape_and_backpropagates()
+    test_icd9_level_mapping_shares_parents_and_zeroes_unknown_codes()
+    test_constructor_aligns_embeddings_with_dataset_vocabulary()
+    test_constructor_warns_about_codes_missing_from_icd9()
+    test_constructor_rejects_invalid_arguments()
+    test_forward_returns_probabilities_and_four_losses_that_backpropagate()
+    test_forward_without_labels_and_with_phenotype_outputs()
+    test_ablation_switches_run_through_forward()

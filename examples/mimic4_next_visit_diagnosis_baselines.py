@@ -20,8 +20,9 @@ holds its hosp/ and icu/ subfolders:
 
 The public MIMIC-IV demo is not enough here: its patients are recorded almost
 entirely in ICD-10, so very few remain once the task keeps only ICD-9 codes.
-For a run without credentials, use mimic3_next_visit_diagnosis_baselines.py,
-which defaults to PyHealth's synthetic MIMIC-III data.
+For a run without credentials, use mimic3_next_visit_diagnosis_shy_repro.py
+with ``--models rnn retain transformer``; it defaults to PyHealth's synthetic
+MIMIC-III data.
 
 Use --sample-per-visit to make one sample for every visit after the first
 instead of one sample per patient.
