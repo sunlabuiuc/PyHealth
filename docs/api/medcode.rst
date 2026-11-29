@@ -370,3 +370,6 @@ The example below builds a three-concept hierarchy by hand; it needs
 .. autoclass:: pyhealth.medcode.ICDToSNOMEDMapper
     :members:
     :show-inheritance:
+
+Use :func:`~pyhealth.tasks.keep.build_keep_omop_ancestor_rollup` to build a
+roll-up processor from this vocabulary.

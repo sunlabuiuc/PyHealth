@@ -87,6 +87,7 @@ pixels through the processor's ``collate`` method.
 - ``StageNetTensorProcessor``: Tensor processing for StageNet
 - ``MultiHotProcessor``: For multi-hot encoding
 - ``IgnoreProcessor``: A special feature processor that marks a feature to be ignored.
+- ``AncestorRollupProcessor``: For depth-limited ancestor roll-up over a condition hierarchy.
 - ``GraphProcessor``: For knowledge graph subgraph extraction (e.g., GraphCare, G-BERT)
 
 **Temporal Multimodal Processors (** :class:`~pyhealth.processors.TemporalFeatureProcessor` **subclasses):**
@@ -628,6 +629,7 @@ API Reference
     processors/pyhealth.processors.StageNetProcessor
     processors/pyhealth.processors.StageNetTensorProcessor
     processors/pyhealth.processors.GraphProcessor
+    processors/pyhealth.processors.AncestorRollupProcessor
     processors/pyhealth.processors.utils
     processors/pyhealth.processors.BandPowerProcessor
     processors/pyhealth.processors.ViTEmbeddingProcessor
