@@ -314,6 +314,10 @@ from .temple_university_EEG_tasks import (
     EEGEventsTUEV,
     EEGAbnormalTUAB
 )
+from .tuh_referential_tasks import (
+    EEGAbnormalTUABReferential as EEGAbnormalTUABReferential,
+    EEGEventsTUEVReferential as EEGEventsTUEVReferential,
+)
 from .seizure_detection_helsinki import (
     SeizureDetectionHelsinki as SeizureDetectionHelsinki,
 )
