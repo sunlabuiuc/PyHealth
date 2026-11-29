@@ -1,4 +1,6 @@
+import io
 import unittest
+
 import torch
 
 from pyhealth.datasets import create_sample_dataset
@@ -6,74 +8,72 @@ from pyhealth.models import EBCL, BaseModel
 
 
 class TestEBCL(unittest.TestCase):
-
-
     def setUp(self):
         torch.manual_seed(42)
 
         self.pre = [
             {
-            "cont": {
-                "date": [-3.0, -1.0],
-                "variable": [0, 1],
-                "value": [80.0, 37.2],
+                "cont": {
+                    "date": [-3.0, -1.0],
+                    "variable": [0, 1],
+                    "value": [80.0, 37.2],
+                },
+                "cat": {
+                    "date": [-2.0],
+                    "variable": [2],
+                    "value": [0],
+                },
             },
-            "cat": {
-                "date": [-2.0],
-                "variable": [2],
-                "value": [0],
+            {
+                "cont": {
+                    "date": [-4.0, -1.0],
+                    "variable": [0, 1],
+                    "value": [110.0, 38.5],
+                },
+                "cat": {
+                    "date": [],
+                    "variable": [],
+                    "value": [],
+                },
             },
-         },
-        {
-            "cont": {
-                "date": [-4.0, -1.0],
-                "variable": [0, 1],
-                "value": [110.0, 38.5],
-            },
-            "cat": {
-                "date": [],
-                "variable": [],
-                "value": [],
-            },
-        },
         ]
 
         self.post = [
-    {
-        "cont": {
-            "date": [1.0, 3.0],
-            "variable": [0, 1],
-            "value": [85.0, 37.0],
-        },
-        "cat": {
-            "date": [2.0],
-            "variable": [2],
-            "value": [0],
-        },
-    },
-    {
-        "cont": {
-            "date": [1.0, 4.0],
-            "variable": [0, 1],
-            "value": [105.0, 38.0],
-        },
-        "cat": {
-            "date": [],
-            "variable": [],
-            "value": [],
-        },
-    },
-]
+            {
+                "cont": {
+                    "date": [1.0, 3.0],
+                    "variable": [0, 1],
+                    "value": [85.0, 37.0],
+                },
+                "cat": {
+                    "date": [2.0],
+                    "variable": [2],
+                    "value": [0],
+                },
+            },
+            {
+                "cont": {
+                    "date": [1.0, 4.0],
+                    "variable": [0, 1],
+                    "value": [105.0, 38.0],
+                },
+                "cat": {
+                    "date": [],
+                    "variable": [],
+                    "value": [],
+                },
+            },
+        ]
 
         self.labels = [0, 1]
         self.patient_ids = ["patient_1", "patient_2"]
 
         samples = [
             {
-            "patient_id": self.patient_ids[i],
-            "record_id": str(i),
-            "pre": observations,
-            "label": self.labels[i],
+                "patient_id": self.patient_ids[i],
+                "record_id": str(i),
+                "pre": observations,
+                "label": self.labels[i],
             }
             for i, observations in enumerate(self.pre)
         ]
@@ -96,8 +96,6 @@ class TestEBCL(unittest.TestCase):
             dropout=0.0,
         )
 
-
-
     def test_model_instantiation(self):
         self.assertIsInstance(self.model, EBCL)
         self.assertIsInstance(self.model, BaseModel)
@@ -106,7 +104,99 @@ class TestEBCL(unittest.TestCase):
         self.assertEqual(self.model.variable_embedder.num_embeddings, 3)
         self.assertEqual(self.model.pre_projection.out_features, 8)
         self.assertEqual(self.model.post_projection.out_features, 8)
-    
+
+    def test_multiple_configurations(self):
+        configurations = [
+            (8, 4, 2, 1, 4),
+            (16, 8, 4, 2, 8),
+        ]
+
+        for embed_size, projection_dim, nhead, num_layers, seq_len in configurations:
+            with self.subTest(
+                embed_size=embed_size,
+                projection_dim=projection_dim,
+                nhead=nhead,
+                num_layers=num_layers,
+                seq_len=seq_len,
+            ):
+                model = EBCL(
+                    dataset=self.dataset,
+                    n_variable=3,
+                    n_cat_value=1,
+                    embed_size=embed_size,
+                    projection_dim=projection_dim,
+                    dim_feedforward=32,
+                    nhead=nhead,
+                    num_layers=num_layers,
+                    seq_len=seq_len,
+                    dropout=0.0,
+                )
+
+                model.eval()
+
+                with torch.no_grad():
+                    supervised = model(
+                        pre=self.pre,
+                        label=self.labels,
+                    )
+
+                    contrastive = model.pretrain_forward(
+                        pre=self.pre,
+                        post=self.post,
+                    )
+
+                self.assertEqual(supervised["logit"].shape, (2, 1))
+                self.assertEqual(
+                    contrastive["pre_normalized"].shape,
+                    (2, projection_dim),
+                )
+                self.assertTrue(torch.isfinite(supervised["loss"]).item())
+                self.assertTrue(torch.isfinite(contrastive["loss"]).item())
+
+    def test_save_and_load(self):
+        self.model.eval()
+
+        with torch.no_grad():
+            original = self.model(
+                pre=self.pre,
+                label=self.labels,
+            )
+
+        # Save model state to an in-memory checkpoint
+        checkpoint = io.BytesIO()
+        torch.save(self.model.state_dict(), checkpoint)
+        checkpoint.seek(0)
+
+        # Initialize a fresh model with the same configuration
+        restored_model = EBCL(
+            dataset=self.dataset,
+            n_variable=3,
+            n_cat_value=1,
+            embed_size=8,
+            projection_dim=8,
+            dim_feedforward=16,
+            nhead=2,
+            num_layers=1,
+            dropout=0.0,
+        )
+
+        # Restore the saved model state
+        restored_model.load_state_dict(torch.load(checkpoint, weights_only=True))
+        restored_model.eval()
+
+        with torch.no_grad():
+            restored = restored_model(
+                pre=self.pre,
+                label=self.labels,
+            )
+
+        # Verify predictions are preserved after restoration
+        for key in ["loss", "y_prob", "y_true", "logit"]:
+            torch.testing.assert_close(
+                original[key],
+                restored[key],
+            )
+
     def test_supervised_forward(self):
         self.model.eval()
 
@@ -142,22 +232,19 @@ class TestEBCL(unittest.TestCase):
         self.assertEqual(padding_mask.shape, (2, 3))
         self.assertEqual(padding_mask.dtype, torch.bool)
 
-        expected_mask = torch.tensor([
-            [False, False, False],
-            [False, False, True],
-        ])
-
-        self.assertTrue(
-        torch.equal(padding_mask, expected_mask)
+        expected_mask = torch.tensor(
+            [
+                [False, False, False],
+                [False, False, True],
+            ]
         )
+
+        self.assertTrue(torch.equal(padding_mask, expected_mask))
 
         self.assertTrue(torch.isfinite(src).all().item())
 
-    # Verify padded embeddings are zero
+        # Verify padded embeddings are zero
         self.assertTrue((src[1, 2] == 0).all().item())
-
-
-
 
     def test_contrastive_forward(self):
         self.model.eval()
@@ -166,9 +253,9 @@ class TestEBCL(unittest.TestCase):
             output = self.model.pretrain_forward(
                 pre=self.pre,
                 post=self.post,
-        )
+            )
 
-    # Verify required output keys
+        # Verify required output keys
         for key in [
             "loss",
             "pre_normalized",
@@ -185,13 +272,11 @@ class TestEBCL(unittest.TestCase):
         self.assertEqual(output["logits"].shape, (2, 2))
         self.assertEqual(output["loss"].ndim, 0)
 
-    # Verify numerical stability
+        # Verify numerical stability
         for value in output.values():
             self.assertTrue(torch.isfinite(value).all().item())
 
         self.assertGreaterEqual(output["loss"].item(), 0.0)
-
-
 
     def test_normalization_and_similarity(self):
         self.model.eval()
@@ -233,9 +318,6 @@ class TestEBCL(unittest.TestCase):
             expected_similarity,
         )
 
-
-
-
     def test_contrastive_loss(self):
         self.model.eval()
 
@@ -249,31 +331,18 @@ class TestEBCL(unittest.TestCase):
         logits = output["logits"]
 
         # Verify learnable logit scaling
-        expected_logits = similarity * torch.exp(
-            self.model.t.weight
-        )
+        expected_logits = similarity * torch.exp(self.model.t.weight)
 
-        torch.testing.assert_close(
-            logits, expected_logits
-        )
+        torch.testing.assert_close(logits, expected_logits)
 
         # Calculate loss independently in both directions
-        loss_post = -torch.diagonal(
-            torch.log_softmax(logits, dim=1)
-        ).mean()
+        loss_post = -torch.diagonal(torch.log_softmax(logits, dim=1)).mean()
 
-        loss_pre = -torch.diagonal(
-            torch.log_softmax(logits, dim=0)
-        ).mean()
+        loss_pre = -torch.diagonal(torch.log_softmax(logits, dim=0)).mean()
 
         expected_loss = (loss_post + loss_pre) / 2
 
-        torch.testing.assert_close(
-            output["loss"], expected_loss
-        )
-
-
-
+        torch.testing.assert_close(output["loss"], expected_loss)
 
     def test_same_patient_masking(self):
         self.model.eval()
@@ -297,22 +366,14 @@ class TestEBCL(unittest.TestCase):
             )
 
         # Distinct patients should not change logits or loss
-        torch.testing.assert_close(
-            unmasked["logits"], distinct["logits"]
-        )
+        torch.testing.assert_close(unmasked["logits"], distinct["logits"])
 
-        torch.testing.assert_close(
-            unmasked["loss"], distinct["loss"]
-        )
+        torch.testing.assert_close(unmasked["loss"], distinct["loss"])
 
         # Same-patient negatives should be masked
-        self.assertTrue(
-            torch.isneginf(masked["logits"][0, 1]).item()
-        )
+        self.assertTrue(torch.isneginf(masked["logits"][0, 1]).item())
 
-        self.assertTrue(
-            torch.isneginf(masked["logits"][1, 0]).item()
-        )
+        self.assertTrue(torch.isneginf(masked["logits"][1, 0]).item())
 
         # Positive pairs should remain unchanged
         torch.testing.assert_close(
@@ -321,16 +382,10 @@ class TestEBCL(unittest.TestCase):
         )
 
         # Raw similarity should remain unchanged
-        torch.testing.assert_close(
-            masked["similarity"], unmasked["similarity"]
-        )
+        torch.testing.assert_close(masked["similarity"], unmasked["similarity"])
 
         # No remaining negative pairs means zero loss
-        self.assertAlmostEqual(
-            masked["loss"].item(), 0.0, places=6
-        )
-
-
+        self.assertAlmostEqual(masked["loss"].item(), 0.0, places=6)
 
     def test_gradient_propagation(self):
         self.model.train()
@@ -338,7 +393,7 @@ class TestEBCL(unittest.TestCase):
 
         output = self.model.pretrain_forward(
             pre=self.pre,
-        post=self.post,
+            post=self.post,
         )
 
         output["loss"].backward()
@@ -352,19 +407,15 @@ class TestEBCL(unittest.TestCase):
 
         for name, parameter in parameters.items():
             with self.subTest(parameter=name):
-
                 # Verify gradient exists
                 self.assertIsNotNone(parameter.grad)
 
                 # Verify gradient is finite
-                self.assertTrue(
-                    torch.isfinite(parameter.grad).all().item()
-                )
+                self.assertTrue(torch.isfinite(parameter.grad).all().item())
 
                 # Verify gradient is nonzero
-                self.assertGreater(
-                    parameter.grad.norm().item(), 0.0
-                )
+                self.assertGreater(parameter.grad.norm().item(), 0.0)
+
     def test_invalid_inputs(self):
 
         # Empty observation batch
@@ -416,19 +467,13 @@ class TestEBCL(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.model.embed(self.pre)
 
-
-
     def test_pretraining_to_finetuning(self):
         self.model.train()
 
-        optimizer = torch.optim.Adam(
-            self.model.parameters(), lr=0.001
-        )
+        optimizer = torch.optim.Adam(self.model.parameters(), lr=0.001)
 
         # Save original projection weights
-        original_weights = (
-            self.model.pre_projection.weight.detach().clone()
-        )
+        original_weights = self.model.pre_projection.weight.detach().clone()
 
         # Perform one contrastive training step
         optimizer.zero_grad()
@@ -462,10 +507,8 @@ class TestEBCL(unittest.TestCase):
             dropout=0.0,
         )
 
-    #    Transfer pretrained weights
-        finetune_model.load_state_dict(
-            self.model.state_dict()
-        )
+        #    Transfer pretrained weights
+        finetune_model.load_state_dict(self.model.state_dict())
 
         torch.testing.assert_close(
             finetune_model.pre_projection.weight,
@@ -481,9 +524,7 @@ class TestEBCL(unittest.TestCase):
             label=self.labels,
         )
 
-        self.assertTrue(
-            torch.isfinite(output["loss"]).item()
-        )
+        self.assertTrue(torch.isfinite(output["loss"]).item())
 
         output["loss"].backward()
 
@@ -497,13 +538,9 @@ class TestEBCL(unittest.TestCase):
         for parameter in parameters:
             self.assertIsNotNone(parameter.grad)
 
-            self.assertTrue(
-                torch.isfinite(parameter.grad).all().item()
-            )
+            self.assertTrue(torch.isfinite(parameter.grad).all().item())
 
-            self.assertGreater(
-                parameter.grad.norm().item(), 0.0
-            )
+            self.assertGreater(parameter.grad.norm().item(), 0.0)
 
-    if __name__ == "__main__":
-        unittest.main()
+if __name__ == "__main__":
+    unittest.main()

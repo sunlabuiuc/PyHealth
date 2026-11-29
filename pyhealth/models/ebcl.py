@@ -1,9 +1,11 @@
-import torch
-from torch import nn
-import torch.nn.functional as F
-from pyhealth.models import BaseModel
 from typing import Any
+
+import torch
+import torch.nn.functional as F
+from torch import nn
+
 from pyhealth.datasets import SampleDataset
+from pyhealth.models import BaseModel
 
 
 class EBCL(BaseModel):
@@ -380,16 +382,15 @@ class EBCL(BaseModel):
                 or the number of patient identifiers does not match
                 the batch size.
         """
-        
+
         if len(pre) == 0 or len(post) == 0:
             raise ValueError("Pre and post batches cannot be empty")
 
         if len(pre) != len(post):
             raise ValueError("Pre and post batch sizes must match")
 
-        if patient_id is not None:
-            if len(patient_id) != len(pre):
-                raise ValueError("Expected one patient ID per event")
+        if patient_id is not None and len(patient_id) != len(pre):
+            raise ValueError("Expected one patient ID per event")
        
        
         pre_encoded = self.encode(pre)
