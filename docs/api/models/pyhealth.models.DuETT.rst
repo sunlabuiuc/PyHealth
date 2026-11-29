@@ -41,12 +41,12 @@ Both commands train all four configurations from random initialization:
 References
 ----------
 
-Model architecture:** Labach et al. (2023),
+Model architecture: Labach et al. (2023),
   `DuETT: Dual Event Time Transformer for Electronic Health Records
   <https://proceedings.mlr.press/v219/labach23a.html>`_.
   `DuETT reference implementation <https://github.com/layer6ai-labs/DuETT>`_.
 
-Preprocessing reference:** Harutyunyan et al. (2019),
+Preprocessing reference: Harutyunyan et al. (2019),
   `Multitask learning and benchmarking with clinical time series data
   <https://doi.org/10.1038/s41597-019-0103-9>`_.
   `MIMIC-III benchmark code <https://github.com/YerevaNN/mimic3-benchmarks>`_.
