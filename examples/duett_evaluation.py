@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import hashlib
 from collections import defaultdict
+from collections.abc import Iterable
 from pathlib import Path
 
 import numpy as np
 import torch
+from numpy.typing import ArrayLike
 from sklearn.metrics import (
     average_precision_score,
     precision_recall_curve,
@@ -19,7 +21,8 @@ from sklearn.metrics import (
     roc_curve,
 )
 
-from pyhealth.datasets import create_sample_dataset, get_dataloader
+from pyhealth.datasets import SampleDataset, create_sample_dataset, get_dataloader
+from pyhealth.models import BaseModel
 from pyhealth.tasks import DuETTPreprocessor, build_duett_sample
 
 METRIC_ESTIMATOR = "sklearn.average_precision_score"
@@ -35,7 +38,7 @@ def fingerprint(path: Path) -> str:
     return digest.hexdigest()
 
 
-def binary_scores(y_true, y_prob) -> dict:
+def binary_scores(y_true: ArrayLike, y_prob: ArrayLike) -> dict:
     """Global cohort AP and AUROC; AP is not trapezoidal PR integration.
 
     Accept vectors or single-column arrays. Undefined single-class AUROC is
@@ -48,7 +51,9 @@ def binary_scores(y_true, y_prob) -> dict:
     }
 
 
-def _binary_vectors(y_true, y_prob) -> tuple[np.ndarray, np.ndarray]:
+def _binary_vectors(
+    y_true: ArrayLike, y_prob: ArrayLike
+) -> tuple[np.ndarray, np.ndarray]:
     labels, probabilities = np.asarray(y_true), np.asarray(y_prob)
     for name, array in (("labels", labels), ("probabilities", probabilities)):
         if array.ndim != 1 and not (array.ndim == 2 and array.shape[1] == 1):
@@ -66,7 +71,9 @@ def _binary_vectors(y_true, y_prob) -> tuple[np.ndarray, np.ndarray]:
     return labels.astype(np.int64), probabilities
 
 
-def save_predictions(path: Path, patient_ids, y_true, y_prob) -> dict:
+def save_predictions(
+    path: Path, patient_ids: ArrayLike, y_true: ArrayLike, y_prob: ArrayLike
+) -> dict:
     """Save auditable patient-level probabilities and PR/ROC curve coordinates."""
     labels, probabilities = _binary_vectors(y_true, y_prob)
     ids = np.asarray(patient_ids, dtype=str)
@@ -118,7 +125,9 @@ def validate_arrays(arrays: dict) -> None:
         raise ValueError("Missing normalized values must remain zero-filled")
 
 
-def array_dataset(arrays: dict, reference=None):
+def array_dataset(
+    arrays: dict, reference: SampleDataset | None = None
+) -> SampleDataset:
     """Reuse training-fitted processors when building held-out datasets."""
     samples = [
         {
@@ -142,7 +151,9 @@ def array_dataset(arrays: dict, reference=None):
 
 
 @torch.no_grad()
-def predict_binary(model, dataset, batch_size: int = 32) -> tuple[list, list, list]:
+def predict_binary(
+    model: BaseModel, dataset: SampleDataset, batch_size: int = 32
+) -> tuple[list, list, list]:
     """Evaluate with dropout disabled; metrics are computed after all batches."""
     model.eval()
     ids, labels, probabilities = [], [], []
@@ -179,7 +190,9 @@ def tree_features(arrays: dict, count_mode: str) -> np.ndarray:
     ).astype(np.float32)
 
 
-def tree_dataset(arrays: dict, count_mode: str, reference=None):
+def tree_dataset(
+    arrays: dict, count_mode: str, reference: SampleDataset | None = None
+) -> SampleDataset:
     features = tree_features(arrays, count_mode)
     samples = [
         {
@@ -203,7 +216,11 @@ def tree_dataset(arrays: dict, count_mode: str, reference=None):
 
 
 def rebuild_test(
-    raw_records: dict, prep: DuETTPreprocessor, ids, rate: float, seed: int
+    raw_records: dict,
+    prep: DuETTPreprocessor,
+    ids: Iterable[str],
+    rate: float,
+    seed: int,
 ) -> dict:
     """Drop raw observations before binning, retaining even emptied patients.
 

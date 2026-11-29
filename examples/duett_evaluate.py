@@ -49,8 +49,8 @@ from duett_training import _json, _save_checkpoint
 from physionet2012_duett_preprocessing import _run, _synthetic_root
 
 from pyhealth.data import Patient
-from pyhealth.datasets import PhysioNet2012Dataset
-from pyhealth.models import DuETT, XGBoostModel
+from pyhealth.datasets import PhysioNet2012Dataset, SampleDataset
+from pyhealth.models import BaseModel, DuETT, XGBoostModel
 from pyhealth.tasks import DuETTPreprocessor, PhysioNet2012DuETTMortality
 
 
@@ -58,7 +58,7 @@ def _read(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _synthetic_training(args) -> None:
+def _synthetic_training(args: argparse.Namespace) -> None:
     root = args.output_dir / "synthetic_raw"
     _synthetic_root(root)
     args.root = root
@@ -111,7 +111,7 @@ def _synthetic_training(args) -> None:
             subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, check=True)
 
 
-def _load_runs(args) -> tuple[dict, dict]:
+def _load_runs(args: argparse.Namespace) -> tuple[dict, dict]:
     prepared = {}
     for bins, folder in ((32, args.real32), (16, args.real16)):
         schema, cohort, splits = (
@@ -230,7 +230,7 @@ def _load_runs(args) -> tuple[dict, dict]:
     return runs, prepared
 
 
-def _raw_records(args, data: dict) -> tuple[dict, dict]:
+def _raw_records(args: argparse.Namespace, data: dict) -> tuple[dict, dict]:
     """Load raw held-out observations once and prove clean reconstruction parity."""
     expected = {
         name: sha
@@ -288,7 +288,9 @@ def _raw_records(args, data: dict) -> tuple[dict, dict]:
     }
 
 
-def _evaluate(model, dataset, output: Path, batch_size: int) -> tuple[dict, float]:
+def _evaluate(
+    model: BaseModel, dataset: SampleDataset, output: Path, batch_size: int
+) -> tuple[dict, float]:
     if model.device.type == "cuda":
         torch.cuda.synchronize()
     started = time.perf_counter()
@@ -342,7 +344,9 @@ def _row(
     }
 
 
-def _baseline(data: dict, mode: str, args, revision) -> dict:
+def _baseline(
+    data: dict, mode: str, args: argparse.Namespace, revision: str | None
+) -> dict:
     """Fixed recipe; validation metrics are diagnostic, without parameter search."""
     parts = {"train": tree_dataset(data["arrays"]["train"], mode)}
     for name in ("val", "test"):

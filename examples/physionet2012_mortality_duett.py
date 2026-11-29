@@ -1,4 +1,4 @@
-"""Run DuETT masked pretraining and mortality fine-tuning in PyHealth.
+r"""Run DuETT masked pretraining and mortality fine-tuning in PyHealth.
 
 Author: Orlando Xie (UIUC NetID: ox2).
 Paper: DuETT: Dual Event Time Transformer for Electronic Health Records.
@@ -25,6 +25,67 @@ include model/configuration, preprocessing, optimizer/scheduler and RNG state.
 --resume recovers complete epochs, including optimizer/scheduler, RNG and data
 order. Fine-tuning averages the five best validation checkpoints by default.
 See the DuETT API page for the deliberately reduced training budget.
+
+Ablation study
+--------------
+Each run of this script trains one configuration. The bin count comes from
+``--preprocessed-dir`` (``real32`` or ``real16``), or from ``--bins`` when
+preparing data from ``--synthetic`` or ``--root``. ``--count-mode`` selects
+the observation input. All configurations share the split, the 2,000
+training patients, seed 2020, batch 32 and 20 SSL / 10 fine-tuning epochs:
+
+    Run  Bins  --count-mode  Question
+    A    32    counts        DuETT reference input
+    B    16    counts        Does coarser temporal aggregation lose accuracy?
+    C    32    presence      Does frequency add to observed/missing?
+    D    32    none          Does an explicit observation indicator help?
+
+Two further comparisons use the same records:
+
+- Feature variation with an existing PyHealth model: ``XGBoostModel`` on
+  flattened values plus either counts or binary presence, plus statics.
+- Missingness robustness: trained A, C and D are evaluated after removing
+  10/30/50% of valid raw observations before binning (corruption seeds
+  0/1/2, identical masks across models). Statics, labels and training-fitted
+  normalization stay fixed, and nothing is retrained.
+
+Commands used for the reported results (see ``examples/duett/README.md``)::
+
+    # A, B and C
+    python examples/duett_reproduction.py --device cuda
+    # D: this script with no explicit observation indicator
+    python examples/physionet2012_mortality_duett.py \
+        --preprocessed-dir .artifacts/duett/real32 --count-mode none \
+        --ssl-epochs 20 --finetune-epochs 10 --batch-size 32 \
+        --seed 2020 --top-k 5 --device cuda \
+        --output-dir .artifacts/duett/indicator-ablation/D
+    # Clean A/B/C, both XGBoost baselines, A/C missingness
+    python examples/duett_evaluate.py --device cuda
+    # D on the same corrupted inputs, compared with A/C
+    python examples/duett_indicator_ablation.py --device cuda --plot \
+        --evaluation-dir .artifacts/duett/evaluation \
+        --output-dir .artifacts/duett/indicator-ablation/report
+
+Measured held-out test results (1,799 patients, one training seed)::
+
+    Run                Test AP   Test ROC-AUC
+    A  32 / counts     0.3745    0.7669
+    B  16 / counts     0.4143    0.7954
+    C  32 / presence   0.3710    0.7688
+    D  32 / none       0.4065    0.7860
+    XGBoost counts     0.4998    0.8512
+    XGBoost presence   0.4876    0.8483
+
+Findings: under this reduced budget both XGBoost baselines beat every DuETT
+configuration. Counts and presence differ little: 0.0035 AP between A and C,
+0.0122 between the two XGBoost variants. B scores highest among the neural
+runs, but fewer bins also changes token width and model capacity. Removing
+observations lowers ROC-AUC slightly and monotonically for A, C and D, with
+D losing the most (-0.0062 at 50%); AP changes are small and not monotonic.
+Validation AP was still rising, so these runs are not converged; the paper
+reports AP/ROC-AUC 0.564/0.872 with its full training schedule.
+Per-condition tables, changes from clean and figures are in
+``examples/duett/README.md`` and ``examples/duett/results/``.
 """
 
 from __future__ import annotations
@@ -40,13 +101,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from duett_training import (
-    _evaluate,
-    _json,
-    _lr_scale,  # noqa: F401 - retained for schedule checks of this entry point
-    _stage_warmup,  # noqa: F401
-    _train,
-)
+from duett_training import _evaluate, _json, _train
 from physionet2012_duett_preprocessing import _run, _synthetic_root
 
 from pyhealth.datasets import create_sample_dataset, get_dataloader
@@ -135,7 +190,9 @@ def _datasets(folder: Path) -> tuple[dict, dict, float]:
 
 def main() -> None:
     """Run preprocessing, both learning stages, and one held-out evaluation."""
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--synthetic", action="store_true")
     source.add_argument("--root", type=Path)

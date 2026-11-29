@@ -159,14 +159,34 @@ earlier value in the bin. Normalization is not refitted; statics, labels, bin
 times and patient membership remain unchanged, including emptied patients.
 There is no retraining for corruption conditions.
 
+Test AP, with the change from the uncorrupted (0%) condition in parentheses:
+
 | Raw removal | A counts AP | C presence AP | D no-indicator AP |
 |---|---:|---:|---:|
 | 0% | 0.3745 | 0.3710 | 0.4065 |
-| 10% | 0.3761 | 0.3762 | 0.4066 |
-| 30% | 0.3876 | 0.3797 | 0.4067 |
-| 50% | 0.3767 | 0.3725 | 0.3943 |
+| 10% | 0.3761 (+0.0016) | 0.3762 (+0.0053) | 0.4066 (+0.0001) |
+| 30% | 0.3876 (+0.0131) | 0.3797 (+0.0087) | 0.4067 (+0.0002) |
+| 50% | 0.3767 (+0.0022) | 0.3725 (+0.0015) | 0.3943 (-0.0122) |
 
-Nonzero entries are means across the three **corruption seeds**. Clean results
+Test ROC-AUC, with the change from the uncorrupted (0%) condition in
+parentheses:
+
+| Raw removal | A counts ROC-AUC | C presence ROC-AUC | D no-indicator ROC-AUC |
+|---|---:|---:|---:|
+| 0% | 0.7669 | 0.7688 | 0.7860 |
+| 10% | 0.7664 (-0.0005) | 0.7687 (-0.0002) | 0.7842 (-0.0018) |
+| 30% | 0.7657 (-0.0012) | 0.7682 (-0.0007) | 0.7818 (-0.0042) |
+| 50% | 0.7650 (-0.0019) | 0.7673 (-0.0015) | 0.7798 (-0.0062) |
+
+ROC-AUC declines slightly and monotonically with removal for all three inputs;
+D shows the largest decrease. AP changes are within about one corruption-seed
+SD except A and C at 30% (increases) and D at 50% (decrease). With three
+corruption seeds and one training seed, these are descriptive, not tests of
+significance.
+
+Nonzero entries are means across the three **corruption seeds**; changes are
+computed from unrounded means in
+[missingness_summary.json](results/missingness_summary.json). Clean results
 are evaluated once. Error bars in the figure are sample SD across corruptions,
 not training variability or confidence intervals. D's higher scores are
 exploratory single-training-seed observations. AP need not decline monotonically

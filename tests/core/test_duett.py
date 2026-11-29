@@ -46,10 +46,10 @@ def _data():
     return create_sample_dataset(samples, schema, {"mortality": "binary"})
 
 
-def _example_functions():
+def _example_functions(name="physionet2012_mortality_duett.py"):
     examples = Path(__file__).resolve().parents[2] / "examples"
     with patch.object(sys, "path", [str(examples), *sys.path]):
-        return runpy.run_path(str(examples / "physionet2012_mortality_duett.py"))
+        return runpy.run_path(str(examples / name))
 
 
 class TestDuETT(unittest.TestCase):
@@ -114,7 +114,7 @@ class TestDuETT(unittest.TestCase):
         torch.testing.assert_close(x.grad, torch.ones_like(x), rtol=0, atol=0)
 
     def test_lr_schedule_matches_reference_at_optimizer_update_boundaries(self):
-        scale = _example_functions()["_lr_scale"]
+        scale = _example_functions("duett_training.py")["_lr_scale"]
         parameter = nn.Parameter(torch.ones(1))
         optimizer = torch.optim.SGD([parameter], lr=1)
         scheduler = torch.optim.lr_scheduler.LambdaLR(
@@ -131,7 +131,7 @@ class TestDuETT(unittest.TestCase):
         self.assertEqual([scale(step, 0) for step in (0, 1, 10)], [1.0, 1.0, 1.0])
 
     def test_warmup_is_resolved_separately_for_each_stage(self):
-        resolve = _example_functions()["_stage_warmup"]
+        resolve = _example_functions("duett_training.py")["_stage_warmup"]
         args = Namespace(
             ssl_warmup_steps=None, finetune_warmup_steps=None, warmup_steps=None
         )

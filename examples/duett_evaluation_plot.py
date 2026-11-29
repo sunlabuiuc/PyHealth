@@ -8,11 +8,17 @@ Requires optional matplotlib; never trains, selects or evaluates models.
     python examples/duett_evaluation_plot.py
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from matplotlib.figure import Figure
 
 
 def main() -> None:
@@ -48,7 +54,7 @@ def main() -> None:
         "XGB_presence": "tab:red",
     }
 
-    def export(fig, name):
+    def export(fig: Figure, name: str) -> None:
         for extension in ("png", "svg"):
             fig.savefig(args.results_dir / f"{name}.{extension}", dpi=160)
         plt.close(fig)

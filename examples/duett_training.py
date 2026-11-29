@@ -17,6 +17,7 @@ from pathlib import Path
 import numpy as np
 import torch
 from sklearn.metrics import average_precision_score, roc_auc_score
+from torch.utils.data import DataLoader
 
 from pyhealth.models import DuETT
 
@@ -136,7 +137,10 @@ def _stage_warmup(
 
 @torch.no_grad()
 def _evaluate(
-    model: DuETT, loader, seed: int, predictions_path: Path | None = None
+    model: DuETT,
+    loader: DataLoader,
+    seed: int,
+    predictions_path: Path | None = None,
 ) -> dict:
     model.eval()
     # Reset each validation pass: same corruption task for checkpoint selection.
