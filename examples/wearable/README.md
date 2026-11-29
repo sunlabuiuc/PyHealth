@@ -21,9 +21,9 @@ PyHealth adaptation, not numerical equivalence to every experiment in the paper.
 |---|---|---|
 | Dataset | [LifeSnapsDataset](../../pyhealth/datasets/lifesnaps.py) and [YAML](../../pyhealth/datasets/configs/lifesnaps.yaml) | Raw hourly/daily files to standard PyHealth events; complete-day filtering, deduplication, missing-label handling |
 | Task | [StressDetectionLifeSnaps](../../pyhealth/tasks/stress_detection_lifesnaps.py) | Five sensor channels × 24 hours, 22 context coordinates, binary stress labels or unlabeled pretraining samples |
-| Model | [WearableStressModel](../../pyhealth/models/wearable_stress.py) | Sensor Transformer, residual context encoder, fusion/projections, supervised/pretrain/probe/finetune stages and checkpoint API |
+| Model | [WearableCLSP](../../pyhealth/models/wearable_clsp.py) | Sensor Transformer, residual context encoder, fusion/projections, supervised/pretrain/probe/finetune stages and checkpoint API |
 | MLP example | [lifesnaps_stressdetection_mlp.py](lifesnaps_stressdetection_mlp.py) | Feature and task-configuration comparisons using the existing PyHealth MLP |
-| Full pipeline | [lifesnaps_stressdetection_wearable_stress.py](lifesnaps_stressdetection_wearable_stress.py) | Paired text, frozen BERT, contrastive training, probing, fine-tuning, evaluation and calendar-delay controls |
+| Full pipeline | [lifesnaps_stressdetection_wearable_clsp.py](lifesnaps_stressdetection_wearable_clsp.py) | Paired text, frozen BERT, contrastive training, probing, fine-tuning, evaluation and calendar-delay controls |
 | Analysis | [lifesnaps_stressdetection_analysis.py](lifesnaps_stressdetection_analysis.py) | Matched-run checks, paired participant bootstrap and within-/between-participant AUC |
 
 STAI and label-derived fields are excluded from numerical and textual inputs.
@@ -53,7 +53,7 @@ Run the relevant synthetic tests:
 ```sh
 python -m pytest \
   tests/core/test_lifesnaps.py \
-  tests/core/test_wearable_stress.py \
+  tests/core/test_wearable_clsp.py \
   tests/core/test_lifesnaps_clsp_example.py \
   tests/core/test_lifesnaps_mlp_example.py \
   tests/core/test_lifesnaps_analysis.py \
@@ -62,11 +62,10 @@ python -m pytest \
   -q --tb=short --durations=0
 ```
 
-Latest recorded acceptance run: **47 passed, 3 subtests passed in 14.82 seconds**,
-including imports/collection. Maximum test call was 0.26 seconds; maximum setup
-was 0.68 seconds. One dependency-version notification was reported. Times depend
-on the machine. No real data, BERT download, or pretrained checkpoint is required
-for these tests.
+Latest recorded acceptance run: **47 passed, 3 subtests passed in 16.10 seconds**,
+including imports/collection. Maximum test call was 0.15 seconds; maximum setup
+was 0.37 seconds. No warnings were reported. Times depend on the machine.
+No real data, BERT download, or pretrained checkpoint is required for these tests.
 
 The tests use four artificial participants and small tensors. They check exact
 event/sample values, complete-day filtering, missing/duplicate handling, labels,
@@ -78,7 +77,7 @@ Run the two complete offline examples:
 
 ```sh
 python examples/wearable/lifesnaps_stressdetection_mlp.py --synthetic
-python examples/wearable/lifesnaps_stressdetection_wearable_stress.py \
+python examples/wearable/lifesnaps_stressdetection_wearable_clsp.py \
   --synthetic --device cpu --output /tmp/lifesnaps-smoke
 ```
 
@@ -109,7 +108,7 @@ The measured pretrained runs used revision
 `86b5e0934494bd15c9632b12f734a8a67f723594`.
 
 ```sh
-python examples/wearable/lifesnaps_stressdetection_wearable_stress.py \
+python examples/wearable/lifesnaps_stressdetection_wearable_clsp.py \
   --root /path/to/rais_anonymized --output /tmp/lifesnaps-reference-seed0 \
   --seed 0 --device cpu --max-pretrain-days 256 --text-batch-size 16 \
   --text-encoder pretrained --contrastive-target reference \
@@ -216,7 +215,7 @@ set -e
 LIFESNAPS_ROOT=/path/to/rais_anonymized
 LIFESNAPS_RUNS=/tmp/lifesnaps-controls
 run_control() {
-  python examples/wearable/lifesnaps_stressdetection_wearable_stress.py \
+  python examples/wearable/lifesnaps_stressdetection_wearable_clsp.py \
     --root "$LIFESNAPS_ROOT" --output "$LIFESNAPS_RUNS/${1}_seed${2}" \
     --seed "$2" --device cpu --max-pretrain-days 256 --text-batch-size 16 \
     --text-cache "$LIFESNAPS_RUNS/text_seed${2}" \

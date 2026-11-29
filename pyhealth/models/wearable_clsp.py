@@ -48,7 +48,7 @@ class _Projection(nn.Module):
         return self.norm(skip + self.dropout(self.fc(F.gelu(skip))))
 
 
-class WearableStressModel(BaseModel):
+class WearableCLSP(BaseModel):
     """Transformer/ResNet fusion with optional text contrastive pretraining.
 
     Sensor channels are attention tokens; each token holds 24 hourly values.
@@ -80,7 +80,7 @@ class WearableStressModel(BaseModel):
         ...             "context": [0.] * 22, "stress": 0}]
         >>> data = create_sample_dataset(samples, {"sensors": "tensor",
         ...     "context": "tensor"}, {"stress": "binary"})
-        >>> model = WearableStressModel(data)
+        >>> model = WearableCLSP(data)
         >>> model(sensors=torch.zeros(1, 5, 24),
         ...       context=torch.zeros(1, 22))["y_prob"].shape
         torch.Size([1, 1])
@@ -168,7 +168,7 @@ class WearableStressModel(BaseModel):
             parameter.requires_grad_(stage != "probe" or name.startswith("classifier."))
         self.train(self.training)
 
-    def train(self, mode: bool = True) -> "WearableStressModel":
+    def train(self, mode: bool = True) -> "WearableCLSP":
         """Set training mode while keeping the linear-probe encoder frozen.
 
         Args:
@@ -211,7 +211,7 @@ class WearableStressModel(BaseModel):
     @classmethod
     def load_checkpoint(
         cls, path: str | Path, dataset: SampleDataset
-    ) -> "WearableStressModel":
+    ) -> "WearableCLSP":
         """Restore a checkpoint on CPU in the constructor's training mode.
 
         Args:

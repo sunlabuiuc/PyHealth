@@ -132,6 +132,6 @@ run_config; it does not represent full process wall time or GPU-hours.
 The synthetic all-configuration command succeeded. Four small example tests
 check that validation/test values cannot alter normalization, empty splits are
 rejected, single-class AUC is explicitly undefined, and nonfinite or mismatched
-predictions are rejected. Dataset/Task and WearableStressModel tests are separate
+predictions are rejected. Dataset/Task and WearableCLSP tests are separate
 from these MLP example checks. This script uses no author checkpoint and makes
 no numerical-equivalence claim about the original CLSP architecture.

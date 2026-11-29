@@ -2,9 +2,9 @@
 
 Run date: 2026-11-25. Authors: Xiangwen Wang (xw120@illinois.edu), Qichang Liu (qichang4@illinois.edu).
 
-[Original paper](https://proceedings.mlr.press/v287/yang25a.html) · [Example](lifesnaps_stressdetection_wearable_stress.py) · [Helpers](lifesnaps_clsp_utils.py) · [Per-run metrics CSV](lifesnaps_clsp_results.csv)
+[Original paper](https://proceedings.mlr.press/v287/yang25a.html) · [Example](lifesnaps_stressdetection_wearable_clsp.py) · [Helpers](lifesnaps_clsp_utils.py) · [Per-run metrics CSV](lifesnaps_clsp_results.csv)
 
-These are actual measurements from the contributed PyHealth Dataset, Task, and WearableStressModel. They are distinct from the earlier independent reproduction. This is a limited-compute pilot, not a complete or numerically identical reproduction of the paper.
+These are actual measurements from the contributed PyHealth Dataset, Task, and WearableCLSP. They are distinct from the earlier independent reproduction. This is a limited-compute pilot, not a complete or numerically identical reproduction of the paper.
 
 Historical snapshot: these runs used `contrastive_target=stop_gradient`. The
 current default is `reference` (differentiable soft targets); pass the explicit
@@ -68,7 +68,7 @@ Timings are measured inside the example and exclude interpreter/import startup. 
 From the PyHealth repository root, prepare the public LifeSnaps release and make bert-base-uncased available in the Hugging Face cache (or explicitly add --allow-download). Then run the following command for each seed 0, 1, 2, keeping every other argument fixed. Substitute your local data path and output directory.
 
 ```sh
-python examples/wearable/lifesnaps_stressdetection_wearable_stress.py \
+python examples/wearable/lifesnaps_stressdetection_wearable_clsp.py \
   --root /path/to/rais_anonymized --output /tmp/lifesnaps-clsp-seed0 \
   --seed 0 --device cpu --max-pretrain-days 256 --text-batch-size 16 \
   --pretrain-epochs 30 --probe-epochs 10 --finetune-epochs 20 \

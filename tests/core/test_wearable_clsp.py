@@ -4,7 +4,7 @@ import pytest
 import torch
 
 from pyhealth.datasets import create_sample_dataset, get_dataloader
-from pyhealth.models import WearableStressModel
+from pyhealth.models import WearableCLSP
 from pyhealth.trainer import Trainer
 
 
@@ -27,7 +27,7 @@ def sample_dataset():
 
 
 def test_supervised_forward_and_gradients(sample_dataset):
-    model = WearableStressModel(sample_dataset)
+    model = WearableCLSP(sample_dataset)
     batch = {
         "sensors": torch.randn(3, 5, 24),
         "context": torch.randn(3, 22),
@@ -45,7 +45,7 @@ def test_supervised_forward_and_gradients(sample_dataset):
 
 
 def test_pretrain_then_finetune(sample_dataset):
-    model = WearableStressModel(sample_dataset, stage="pretrain")
+    model = WearableCLSP(sample_dataset, stage="pretrain")
     batch = {
         "sensors": torch.randn(3, 5, 24),
         "context": torch.randn(3, 22),
@@ -62,16 +62,16 @@ def test_pretrain_then_finetune(sample_dataset):
 
 def test_input_validation(sample_dataset):
     with pytest.raises(ValueError, match="stage"):
-        WearableStressModel(sample_dataset, stage="invalid")
+        WearableCLSP(sample_dataset, stage="invalid")
     with pytest.raises(ValueError, match="contrastive_target"):
-        WearableStressModel(sample_dataset, contrastive_target="invalid")
-    model = WearableStressModel(sample_dataset)
+        WearableCLSP(sample_dataset, contrastive_target="invalid")
+    model = WearableCLSP(sample_dataset)
     with pytest.raises(ValueError, match="sensors"):
         model(sensors=torch.randn(3, 24, 5), context=torch.randn(3, 22))
 
 
 def test_pyhealth_trainer_one_step(sample_dataset):
-    model = WearableStressModel(sample_dataset)
+    model = WearableCLSP(sample_dataset)
     loader = get_dataloader(sample_dataset, batch_size=3, shuffle=False)
     trainer = Trainer(model=model, enable_logging=False)
     trainer.train(train_dataloader=loader, epochs=1)
@@ -80,7 +80,7 @@ def test_pyhealth_trainer_one_step(sample_dataset):
 
 
 def test_probe_freezes_weights_and_batchnorm(sample_dataset):
-    model = WearableStressModel(sample_dataset, stage="probe")
+    model = WearableCLSP(sample_dataset, stage="probe")
     model.train()
     before = {key: value.clone() for key, value in model.state_dict().items()}
     optimizer = torch.optim.Adam([p for p in model.parameters() if p.requires_grad])
@@ -105,14 +105,14 @@ def test_probe_freezes_weights_and_batchnorm(sample_dataset):
 
 @pytest.mark.parametrize("target", ["reference", "stop_gradient", "one_hot"])
 def test_checkpoint_roundtrip(sample_dataset, tmp_path, target):
-    model = WearableStressModel(
+    model = WearableCLSP(
         sample_dataset, stage="probe", dropout=0.2, contrastive_target=target
     ).eval()
     batch = {"sensors": torch.randn(3, 5, 24), "context": torch.randn(3, 22)}
     expected = model(**batch)["y_prob"]
     path = tmp_path / "model.pt"
     model.save_checkpoint(path)
-    restored = WearableStressModel.load_checkpoint(path, sample_dataset).eval()
+    restored = WearableCLSP.load_checkpoint(path, sample_dataset).eval()
     torch.testing.assert_close(restored(**batch)["y_prob"], expected)
     assert restored.stage == "probe"
     assert restored.model_config["dropout"] == 0.2
@@ -121,7 +121,7 @@ def test_checkpoint_roundtrip(sample_dataset, tmp_path, target):
 
 
 def test_pretraining_gradients_reach_both_views(sample_dataset):
-    model = WearableStressModel(sample_dataset, stage="pretrain")
+    model = WearableCLSP(sample_dataset, stage="pretrain")
     result = model(
         sensors=torch.randn(3, 5, 24),
         context=torch.randn(3, 22),
@@ -148,7 +148,7 @@ def test_pretraining_gradients_reach_both_views(sample_dataset):
 def test_target_objectives_match_explicit_loss_and_gradients(sample_dataset):
     """Equal soft-target forward losses must retain distinct gradient paths."""
     torch.manual_seed(7)
-    model = WearableStressModel(sample_dataset, stage="pretrain", dropout=0).eval()
+    model = WearableCLSP(sample_dataset, stage="pretrain", dropout=0).eval()
     batch = {
         "sensors": torch.randn(3, 5, 24),
         "context": torch.randn(3, 22),
@@ -194,7 +194,7 @@ def test_target_objectives_match_explicit_loss_and_gradients(sample_dataset):
 
 
 def test_legacy_checkpoint_keeps_detached_objective(sample_dataset, tmp_path):
-    model = WearableStressModel(sample_dataset, contrastive_target="stop_gradient")
+    model = WearableCLSP(sample_dataset, contrastive_target="stop_gradient")
     legacy_config = dict(model.model_config)
     del legacy_config["contrastive_target"]
     path = tmp_path / "legacy.pt"
@@ -206,5 +206,5 @@ def test_legacy_checkpoint_keeps_detached_objective(sample_dataset, tmp_path):
         },
         path,
     )
-    restored = WearableStressModel.load_checkpoint(path, sample_dataset)
+    restored = WearableCLSP.load_checkpoint(path, sample_dataset)
     assert restored.contrastive_target == "stop_gradient"

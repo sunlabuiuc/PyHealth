@@ -1,4 +1,4 @@
-pyhealth.models.WearableStressModel
+pyhealth.models.WearableCLSP
 ===================================
 
 PyHealth implementation of the wearable and context architecture described in
@@ -32,7 +32,7 @@ is ``(batch, 1)``. No BERT download occurs in the model or its unit tests.
 Complete example and temporal extension
 ---------------------------------------
 
-``examples/wearable/lifesnaps_stressdetection_wearable_stress.py`` demonstrates
+``examples/wearable/lifesnaps_stressdetection_wearable_clsp.py`` demonstrates
 Dataset -> Task -> paired frozen-BERT vectors -> pretraining -> frozen probe
 -> fine-tuning -> evaluation and checkpoint restoration. The companion
 ``lifesnaps_clsp_utils.py`` constructs text from an allowlist of raw context
@@ -91,6 +91,6 @@ their original stop-gradient behavior when loaded. Historical pilot results in
 A high or low AUC alone does not validate the pretraining mechanism or establish
 medical utility.
 
-.. autoclass:: pyhealth.models.WearableStressModel
+.. autoclass:: pyhealth.models.WearableCLSP
     :members:
     :show-inheritance:

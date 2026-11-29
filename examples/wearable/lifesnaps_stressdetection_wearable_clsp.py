@@ -11,12 +11,12 @@ BERT is frozen and processes allowed context text plus sensor statistics.
 
 Offline smoke test (random text vectors, NOT a scientific result)::
 
-    python examples/wearable/lifesnaps_stressdetection_wearable_stress.py \
+    python examples/wearable/lifesnaps_stressdetection_wearable_clsp.py \
         --synthetic --output /tmp/lifesnaps-smoke
 
 Real-data calibration before a larger experiment (cached BERT required)::
 
-    python examples/wearable/lifesnaps_stressdetection_wearable_stress.py \
+    python examples/wearable/lifesnaps_stressdetection_wearable_clsp.py \
         --root /path/to/rais_anonymized --output /tmp/lifesnaps-calibration \
         --pretrain-epochs 1 --probe-epochs 1 --finetune-epochs 1 --supervised-epochs 1
 
@@ -53,13 +53,13 @@ from lifesnaps_stressdetection_mlp import make_synthetic_root
 from sklearn.metrics import roc_auc_score
 
 from pyhealth.datasets import LifeSnapsDataset, create_sample_dataset
-from pyhealth.models import WearableStressModel
+from pyhealth.models import WearableCLSP
 from pyhealth.tasks import StressDetectionLifeSnaps
 from pyhealth.utils import set_seed
 
 
 def metrics(
-    model: WearableStressModel,
+    model: WearableCLSP,
     ts: np.ndarray,
     tab: np.ndarray,
     labels: np.ndarray,
@@ -89,7 +89,7 @@ def metrics(
 
 
 def train_stage(
-    model: WearableStressModel,
+    model: WearableCLSP,
     stage: str,
     ts: np.ndarray,
     tab: np.ndarray,
@@ -286,7 +286,7 @@ def run(args: argparse.Namespace, root: str) -> dict[str, Any]:
     fallback = np.median(raw_tab[train_rows], axis=0)
     for name in ["supervised", "clsp"]:
         set_seed(args.seed)
-        model = WearableStressModel(
+        model = WearableCLSP(
             model_dataset,
             dropout=args.dropout,
             contrastive_target=args.contrastive_target,
@@ -346,9 +346,7 @@ def run(args: argparse.Namespace, root: str) -> dict[str, Any]:
         checkpoint = args.output / f"{name}.pt"
         model.save_checkpoint(checkpoint)
         reference = metrics(model, ts[te], tab[te], y[te])
-        restored = WearableStressModel.load_checkpoint(checkpoint, model_dataset).to(
-            device
-        )
+        restored = WearableCLSP.load_checkpoint(checkpoint, model_dataset).to(device)
         restored_metrics = metrics(restored, ts[te], tab[te], y[te])
         np.testing.assert_allclose(
             reference["probabilities"], restored_metrics["probabilities"], atol=1e-6

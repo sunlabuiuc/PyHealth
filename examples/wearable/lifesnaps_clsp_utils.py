@@ -188,7 +188,7 @@ def encode_text(
         print(f"BERT: {min(start + batch_size, len(texts))}/{len(texts)}", flush=True)
     embeddings = np.concatenate(vectors).astype("float32")
     if embeddings.shape != (len(texts), 768):
-        raise ValueError("WearableStressModel expects 768-D BERT embeddings")
+        raise ValueError("WearableCLSP expects 768-D BERT embeddings")
     metadata = {
         "model": model_name,
         "revision": revision,

@@ -2,7 +2,7 @@
 
 Measured 2026-11-25. Authors: Xiangwen Wang (xw120@illinois.edu), Qichang Liu (qichang4@illinois.edu).
 
-[Original paper](https://proceedings.mlr.press/v287/yang25a.html) · [Training example](lifesnaps_stressdetection_wearable_stress.py) · [Analysis CLI](lifesnaps_stressdetection_analysis.py) · [Analysis helpers](lifesnaps_stress_analysis.py)
+[Original paper](https://proceedings.mlr.press/v287/yang25a.html) · [Training example](lifesnaps_stressdetection_wearable_clsp.py) · [Analysis CLI](lifesnaps_stressdetection_analysis.py) · [Analysis helpers](lifesnaps_stress_analysis.py)
 
 All planned LifeSnaps analyses described below were executed. Their results do not establish a consistent CLSP performance or stale-context robustness advantage. Completing an experiment is distinct from confirming its hypothesis. These are participant-held-out, limited-compute PyHealth results; independent random-day reproduction results must be reported separately.
 
@@ -12,7 +12,7 @@ All planned LifeSnaps analyses described below were executed. Their results do n
 |---|---|---|
 | Dataset + Task, documentation and synthetic tests | LifeSnapsDataset, StressDetectionLifeSnaps, API RST/indexes, test_lifesnaps.py | CSV → event → supervised/unlabeled samples verified |
 | MLP feature/configuration ablation | lifesnaps_stressdetection_mlp.py and findings/results JSON | 15 measured runs: five configurations × three seeds |
-| Optional model integration, now implemented | WearableStressModel and complete training example | Real paired text, contrastive pretraining, frozen probing, fine-tuning, save/reload |
+| Optional model integration, now implemented | WearableCLSP and complete training example | Real paired text, contrastive pretraining, frozen probing, fine-tuning, save/reload |
 | Calendar k=0/1/3/7 | calendar context helper; fixed model and test rows | All delays evaluated; zero real-data fallbacks; synthetic fallback behavior tested |
 | Paired participant-cluster bootstrap | lifesnaps_stress_analysis.py and bootstrap CSV | 2,000 paired draws per seed; delay comparisons and intervals below |
 | Within-/between-participant AUC | AUC decomposition CSV | Pair-weighted decomposition; counts reported |
