@@ -91,7 +91,7 @@ class BulkRNABertClassifier(BaseModel):
         self,
         dataset,
         finetune_mode: str = "last_block",
-        revision: str = "main",
+        revision: str = "4ee84d56647299e0b0143a6f1b91d9905209f6df",
         encoder: nn.Module | None = None,
         hidden_dim: int = 128,
     ) -> None:

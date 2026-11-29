@@ -155,7 +155,7 @@ transformers==4.57.6.
 
 Prepare the TCGA inputs from the repository root:
 
-    python tools/prepare_tcga_finetuning.py \
+    python examples/prepare_tcga_finetuning.py \
         --per-cohort 100 --seed 42 \
         --output data/tcga_tokens.npz
 
@@ -241,7 +241,7 @@ def make_dataset(ids: np.ndarray, labels: np.ndarray, patients: np.ndarray,
     return create_sample_dataset(
         samples=samples, input_schema={"input_ids": "tensor"},
         output_schema={"cancer_type": ("multiclass", {"labels": classes})},
-        dataset_name="TCGA", task_name="TCGARawCancerClassification",
+        dataset_name="TCGA", task_name="TCGACancerClassification",
     )
 
 

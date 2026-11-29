@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import requests
-from huggingface_hub import HfApi, hf_hub_download
+from huggingface_hub import hf_hub_download
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 from transformers import AutoTokenizer
@@ -116,7 +116,7 @@ def main() -> None:
     if args.per_cohort < 10:
         parser.error("Use >=10 per cohort to allow stratified train/val/test splits.")
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    revision = HfApi().model_info(MODEL).sha
+    revision = "4ee84d56647299e0b0143a6f1b91d9905209f6df"
     sample_path = hf_hub_download(MODEL, "data/tcga_sample.csv", revision=revision)
     # The official inference CSV is already in the exact checkpoint gene order.
     genes = [g for g in pd.read_csv(sample_path, nrows=0).columns if g != "identifier"]

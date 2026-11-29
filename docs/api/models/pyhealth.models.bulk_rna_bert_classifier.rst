@@ -1,5 +1,5 @@
 pyhealth.models.BulkRNABertClassifier
-====================================
+=====================================
 
 .. autoclass:: pyhealth.models.bulk_rna_bert_classifier.BulkRNABertClassifier
    :members:
