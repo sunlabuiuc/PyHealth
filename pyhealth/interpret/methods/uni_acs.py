@@ -15,16 +15,15 @@ import numpy as np
 import pandas as pd
 from typing import Dict, Tuple
 
-from scipy.speical import expit
+from scipy.special import expit
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.ensemble import GradientBoostingClassifier
 
 from pyhealth.models import BaseModel
-from .base_interpreter import BaseInterpreter
 
 import shap
 
-class UniACS(BaseInterpreter):
+class UniACS():
     """
     Unified Auto Clinical Scoring for ML Models
 
@@ -42,19 +41,18 @@ class UniACS(BaseInterpreter):
     Examples:
         >>> import numpy as np
         >>> import pandas as pd
-        >>> from pyhealth.interpret.methods.uni-acs import UniACS
+        >>> from pyhealth.interpret.methods.uni_acs import UniACS
         >>> X = pd.DataFrame({
         ...     "age": [20, 30, 40, 50, 60],
         ...     "LOS": [18, 13, 17, 9, 19]
         ... })
         >>> shap_values = np.array([
-        ...     [-0.2, -0.1, 0.1, 0.3, 0.4],
-        ...     [0.5, 0.3, 0.4, -0.1, 0.5]
+        ...     [-0.2, 0.5] , [-0.1, 0.3], [0.1, 0.4], [0.3, -0.1], [0.4, 0.5],
         ... ])
         >>> explainer = UniACS(top_k=10,min_unit_threshold=0.05,bins=20)
         >>> range = explainer.shap_to_phi(X, shap_values)
-        >>> table = explainer.phi_to_scores(ranges)
-        >>> probs = explainer.calculate_probabilites(table)
+        >>> table = explainer.phi_to_scores(range)
+        >>> probs = explainer.calculate_probabilites(table, -0.4)
 
     """
 
@@ -63,18 +61,15 @@ class UniACS(BaseInterpreter):
         top_k: int = 10,
         min_unit_threshold: float = 0.05,
         bins: int = 20,
-        model: BaseModel = None,
     ):
-        super().__init__(model)
         if top_k < 1:
             raise ValueError("top_k must be a value greater than 1")
         if min_unit_threshold < 0:
             raise ValueError("min_unit_threshold must be a non-negative value")
         if bins < 2:
             raise ValueError("bins must a value greater than 2")
-        self.model = model
         self.top_k = top_k
-        self.theshold = min_unit_threshold
+        self.threshold = min_unit_threshold
         self.bins = bins
 
     def shap_from_data(
@@ -158,10 +153,10 @@ class UniACS(BaseInterpreter):
             index=X.index,
             columns=X.columns,
         )
+        top_k = phi.abs().mean().nlargest(self.top_k).index
+        X = X[top_k]
+        shap_values = phi[top_k]
         phi = np.asarray(shap_values, dtype=float)
-        top10 = phi.abs().mean().nlargest(10).index
-        X = X[top10]
-        phi = phi[top10]
         values = X.to_numpy(dtype=float)
         if phi.shape != values.shape or not np.isfinite(phi).all() or not np.isfinite(values).all():
             raise ValueError("X and SHAP must be aligned, finite 2-D numeric matrices.")
@@ -230,7 +225,6 @@ class UniACS(BaseInterpreter):
         self.unit = unit
         table["signed_points"] = signed
         minimum = min(signed)
-        print(minimum)
         table["points"] = [value - minimum for value in signed]
         return table.groupby("feature").agg(list)
 
@@ -238,7 +232,7 @@ class UniACS(BaseInterpreter):
         self,
         table: pd.DataFrame,
         expected: float,
-    ) -> Dict[int: float]:
+    ) -> Dict[int, float]:
         """
         Computes the probability of all possible scores
 
@@ -266,5 +260,59 @@ class UniACS(BaseInterpreter):
         prob_dict = {}
         for score in range(min_score, max_score+1):
             prob = expit((score)*self.unit + expected)
-            prob_dict[score] = prob
+            prob_dict[score] = float(prob)
         return prob_dict
+
+    def score_patients(
+            self, 
+            X: pd.DataFrame, 
+            table: pd.DataFrame, 
+            *,
+            feature_names=None, 
+            imputer=None,
+        ):
+        """Score a feature DataFrame or an iterable of PyHealth patient samples.
+
+        Args:
+            X (pd.Dataframe): Named features or samples with patient_id and a 1-D features vector.
+            table (pd.Dataframe): Fitted category points, grouped by feature or one row per range.
+            feature_names (array-like): Full vector order from the task, required for samples.
+            imputer: Optional training-fitted transformer for raw features. Omit
+                for previously imputed inputs.
+
+        Returns:
+            Panda Series of Integer totals indexed in the original patient order.
+        """
+        if not isinstance(X, pd.DataFrame):
+            if feature_names is None:
+                raise ValueError("Supply the task's full feature_names for samples.")
+            names = pd.Index(feature_names)
+            ids, vectors = [], []
+            for sample in X:
+                vector = sample["features"]
+                if hasattr(vector, "detach"):
+                    vector = vector.detach().cpu().numpy()
+                vector = np.asarray(vector, dtype=float)
+                if vector.shape != (len(names),):
+                    raise ValueError("Sample width must match feature_names.")
+                ids.append(sample["patient_id"])
+                vectors.append(vector)
+            X = pd.DataFrame(vectors, columns=names, index=ids)
+        if not X.columns.is_unique:
+            raise ValueError("Feature names must be unique.")
+        if imputer is not None and len(X):
+            columns = getattr(imputer, "feature_names_in_", X.columns)
+            transformed = imputer.transform(X.loc[:, columns])
+            X = pd.DataFrame(np.asarray(transformed), index=X.index,
+                             columns=imputer.get_feature_names_out(columns))
+        totals = pd.Series(0, index=X.index, name="uniacs_score")
+        if "feature" not in table.columns:
+            table = table[["lower", "points"]].explode(["lower", "points"]).reset_index()
+        for feature, rows in table.groupby("feature", sort=False):
+            x = X[feature].to_numpy(dtype=float)
+            if not np.isfinite(x).all():
+                raise ValueError(f"Impute {feature} before scoring.")
+            rows = rows.sort_values("lower")
+            bins = np.searchsorted(rows["lower"].to_numpy()[1:], x, side="right")
+            totals = totals + rows["points"].to_numpy(dtype=int)[bins]
+        return totals
