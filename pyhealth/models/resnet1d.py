@@ -1,9 +1,23 @@
-"""
-ResNet1D backbone + PyHealth BaseModel stencil.
+"""1D ResNet backbone for sequence and signal encoding. For use in
+implementation of models.clip_pretraining.py and models.clip_finetune.py
+NOT A STANDALONE PYHEALTH MODEL. 
+Main model contribution for our project is in clip_pretraining.py and clip_finetune.py
 
-Backbone adapted from Hong et al. (hsd1503/resnet1d):
-  Input:  (batch, in_channels, seq_len)
-  Output: (batch, n_classes)  # or hidden_size when used as an encoder
+High-level overview:
+    :class:`ResNet1D` is a ResNet-18-style encoder over 1D inputs (e.g. ECG
+    leads or tabular features shaped as ``(batch, channels, length)``). It
+    stacks residual :class:`BasicBlock` stages, global-average-pools, and
+    projects to ``n_classes`` (label count, or a hidden size when used as an
+    encoder). Adapted from Hong et al. (hsd1503/resnet1d).
+
+Usage example:
+    >>> import torch
+    >>> from pyhealth.models.resnet1d import ResNet1D
+    >>> # 12-channel signal, length 1000 -> 5-D output
+    >>> model = ResNet1D(in_channels=12, n_classes=5)
+    >>> y = model(torch.randn(2, 12, 1000))
+    >>> y.shape
+    torch.Size([2, 5])
 """
 
 from typing import Dict, Optional
@@ -29,15 +43,33 @@ except ImportError:  # backbone still usable without PyHealth installed
 
 
 class BasicBlock(nn.Module):
-    """ResNet basic residual block for 1D signals."""
+    """ResNet basic residual block for 1D signals.
+
+    Applies two 3x1 convolutions with batch norm and ReLU, then adds a
+    residual (identity or 1x1 projection when downsampling / changing
+    channel count).
+
+    Args:
+        in_channels: Number of input channels.
+        out_channels: Number of output channels.
+        downsample: If True, use stride 2 on the first conv and the
+            shortcut so the temporal length is halved.
+    """
 
     def __init__(
         self,
-        in_channels,
-        out_channels,
-        downsample
-    ):
-    #to do figure out dropout
+        in_channels: int,
+        out_channels: int,
+        downsample: bool,
+    ) -> None:
+        """Initialize the residual block.
+
+        Args:
+            in_channels: Number of input channels.
+            out_channels: Number of output channels.
+            downsample: Whether this block downsamples temporally.
+        """
+        #to do figure out dropout
         super().__init__()
         if downsample:
             self.conv1 = nn.Conv1d(in_channels, out_channels, 3, stride=2, padding=1, bias=False)
@@ -63,7 +95,16 @@ class BasicBlock(nn.Module):
         self.out_channels = out_channels
         self.downsample = downsample
 
-    def forward(self, x):
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Apply the residual block.
+
+        Args:
+            x: Input tensor of shape ``(batch, in_channels, length)``.
+
+        Returns:
+            Output tensor of shape ``(batch, out_channels, length')``,
+            where ``length'`` is ``length // 2`` when downsampling.
+        """
         identity = x
         x = self.conv1(x)
         x = self.bn1(x)
@@ -81,21 +122,27 @@ class BasicBlock(nn.Module):
 class ResNet1D(nn.Module):
     """1D ResNet backbone.
 
+    Stem conv + max-pool, four stages of two :class:`BasicBlock` layers
+    each (channel widths 64 → 128 → 256 → 512), adaptive average pool, and
+    a final linear layer.
+
     Args:
-        in_channels: number of input channels (e.g. ECG leads).
-        base_filters: filters in the first conv; doubles every ``increasefilter_gap`` blocks.
-        kernel_size: conv kernel width.
-        stride: stride used when a block downsamples.
-        groups: 1 = ResNet; >1 ≈ ResNeXt-style grouped conv.
-        n_block: number of residual blocks.
-        n_classes: output dim (num classes, or hidden size if used as encoder).
+        in_channels: Number of input channels (e.g. ECG leads).
+        n_classes: Output dimension (num classes, or hidden size if used
+            as an encoder).
     """
 
     def __init__(
         self,
-        in_channels,
-        n_classes,
-    ):
+        in_channels: int,
+        n_classes: int,
+    ) -> None:
+        """Initialize the 1D ResNet backbone.
+
+        Args:
+            in_channels: Number of input channels.
+            n_classes: Size of the final linear projection.
+        """
         super().__init__()
         self.conv1 = nn.Conv1d(in_channels, 64, 7, stride=2, padding=3, bias=False)
         self.maxpool = nn.MaxPool1d(kernel_size=3, stride=2, padding=1)
@@ -115,7 +162,15 @@ class ResNet1D(nn.Module):
         self.avgpool = nn.AdaptiveAvgPool1d(1)
         self.fc = nn.Linear(512, n_classes)
     
-    def forward(self, x):
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Encode a batch of 1D sequences.
+
+        Args:
+            x: Input tensor of shape ``(batch, in_channels, seq_len)``.
+
+        Returns:
+            Tensor of shape ``(batch, n_classes)``.
+        """
         x = self.conv1(x)
         x = self.maxpool(x)
         x = self.conv2_1(x)
