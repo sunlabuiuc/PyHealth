@@ -233,3 +233,5 @@ from .watchsleepnet import (
     CausalTemporalBlock as CausalTemporalBlock,
 )
 from .cnn2d_lstm import CNN2DLSTM as CNN2DLSTM
+
+from .drl_cox import DRLCox

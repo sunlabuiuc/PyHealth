@@ -1,0 +1,3 @@
+profile,subset,seeds,c_index_quantity,c_index_value,iauc_quantity,iauc_value
+reproduction,DRL selected fit optimal at shift 8,45,DRL minus Regular Cox (pp),7.744063023870071,DRL minus Regular Cox (pp),8.93200188268086
+ablation,all four selected gamma fits optimal at shift 8,45,range of gamma means (pp),0.10842855460181378,range of gamma means (pp),0.09747050239998778

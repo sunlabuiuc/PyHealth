@@ -407,3 +407,5 @@ def __getattr__(name: str):
 
         return PTBXLSuperclassClassification
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+from .whas500_survival import WHAS500SurvivalPrediction
