@@ -17,6 +17,7 @@ Description:
 import csv
 import hashlib
 import json
+import sys
 import tempfile
 import unittest
 from collections import Counter
@@ -25,6 +26,10 @@ from unittest.mock import patch
 
 import numpy as np
 import soundfile as sf
+
+# The SynPCG example modules import each other by name, so put their folder
+# on the path, as when running them from examples/synpcg.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "examples" / "synpcg"))
 
 import synthetic_pcg as generator
 
