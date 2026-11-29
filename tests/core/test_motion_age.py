@@ -1,7 +1,7 @@
 """Tests for MotionAgeRiskModel."""
 
 from pathlib import Path
-from typing import TypedDict, cast
+from typing import Literal, TypedDict, cast
 
 import pytest
 import torch
@@ -21,13 +21,12 @@ class _WearableBatch(TypedDict):
     hour: torch.Tensor
     day: torch.Tensor
     wear_mask: torch.Tensor
-    static_numeric: torch.Tensor
     mortality_60m: torch.Tensor
 
 
 @pytest.fixture
 def wearable_samples() -> SampleDataset:
-    task = NHANES60MonthMortality(seq_len=3, features="age", pos_weight=_POS_WEIGHT)
+    task = NHANES60MonthMortality(seq_len=3, pos_weight=_POS_WEIGHT)
     return create_sample_dataset(
         [
             {
@@ -36,7 +35,6 @@ def wearable_samples() -> SampleDataset:
                 "hour": [1, 2, 3],
                 "day": [0, 1, 1],
                 "wear_mask": [True, False, True],
-                "static_numeric": [65.0],
                 "mortality_60m": 1,
             },
             {
@@ -45,7 +43,6 @@ def wearable_samples() -> SampleDataset:
                 "hour": [2, 3, 4],
                 "day": [2, 2, 2],
                 "wear_mask": [False, False, False],
-                "static_numeric": [40.0],
                 "mortality_60m": 0,
             },
         ],
@@ -106,6 +103,79 @@ def test_tensor_contract_and_wear_only_pooling(
         assert gradient is not None
         assert torch.isfinite(gradient).all()
         assert (gradient != 0).any()
+
+
+@pytest.mark.parametrize("features", ["age", "routine"])
+def test_static_covariates_change_predictions(
+    features: Literal["age", "routine"],
+) -> None:
+    task = NHANES60MonthMortality(seq_len=1, features=features)
+    older_age, younger_age = 65.0, 40.0
+    routine_covariates = []
+    if features == "routine":
+        routine_covariates = [
+            float("nan"),  # missing BMI
+            81.0,  # waist circumference (cm)
+            120.0,  # systolic blood pressure (mmHg)
+            80.0,  # diastolic blood pressure (mmHg)
+        ]
+
+    # All patients share the same wearable window. Each variant changes just one group
+    # of model inputs relative to the reference patient
+    reference: dict[str, object] = {
+        "patient_id": "reference",
+        "intensity": [1.0],
+        "hour": [0],
+        "day": [0],
+        "wear_mask": [True],
+        "static_numeric": [older_age, *routine_covariates],
+        "mortality_60m": 1,
+    }
+    if features == "routine":
+        missing_code = 0
+        reference["static_categorical"] = [missing_code, missing_code]
+
+    younger = dict(
+        reference,
+        patient_id="younger",
+        static_numeric=[younger_age, *routine_covariates],
+        mortality_60m=0,  # Fitting the binary label processor requires both classes
+    )
+    samples = [reference, younger]
+    if features == "routine":
+        female_code = 2
+        highest_income_code = 13
+        samples.append(
+            dict(
+                reference,
+                patient_id="reported_categories",
+                static_categorical=[female_code, highest_income_code],
+            )
+        )
+
+    dataset = create_sample_dataset(samples, task.input_schema, task.output_schema)
+    batch = next(iter(get_dataloader(dataset, batch_size=len(samples))))
+    with torch.random.fork_rng(devices=[]):
+        torch.default_generator.manual_seed(420)
+        model = MotionAgeRiskModel(dataset, hidden_size=4, dropout=0.0).eval()
+
+    unlabeled_batch = {
+        key: value for key, value in batch.items() if key != "mortality_60m"
+    }
+    with torch.inference_mode():
+        output: dict[str, torch.Tensor] = model(**batch)
+        inference_output: dict[str, torch.Tensor] = model(**unlabeled_batch)
+
+    assert torch.isfinite(output["loss"])
+    assert_close(inference_output["y_prob"], output["y_prob"])
+
+    probabilities = inference_output["y_prob"].flatten()
+    assert torch.isfinite(probabilities).all()
+
+    reference_matches = torch.isclose(probabilities, probabilities[0])
+    assert reference_matches.sum().item() == 1, (
+        "Each covariate variant should change the reference prediction"
+    )
 
 
 def test_checkpoint_round_trip_for_unlabeled_inference(

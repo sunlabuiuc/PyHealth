@@ -1,7 +1,8 @@
 """Wear-aware GRU for MotionAge's 60-month mortality model.
 
-Reference: MotionAge: A Deep Learning Framework for Biological Age Prediction
-from Wearable Activity (https://github.com/jackie-jiaqi-yin/MotionAge).
+Paper: MotionAge: A Deep Learning Framework for Biological Age Prediction
+from Wearable Activity (https://openreview.net/pdf?id=xGw1o9acWa).
+Reference code: https://github.com/jackie-jiaqi-yin/MotionAge
 """
 
 from typing import Any
@@ -10,6 +11,7 @@ import torch
 from torch import nn
 
 from pyhealth.datasets import SampleDataset
+from pyhealth.processors import TensorProcessor
 
 from .base_model import BaseModel
 
@@ -19,12 +21,22 @@ class MotionAgeRiskModel(BaseModel):
 
     The GRU sees the full time grid, including non-wear positions. The wear
     mask applies only to temporal pooling, not to sequence length or padding.
+    The dataset schema selects the wearable-only (F), wearable + age (FA),
+    or wearable + routine covariates (FRC) model. When static covariates
+    are present, a multilayer perceptron encodes them separately. The model
+    then combines the encoding with the pooled wearable representation.
 
     Args:
         dataset: Processed activity windows with the required wearable inputs
-            and a single binary ``mortality_60m`` label.
+            and a single binary ``mortality_60m`` label. Use the input schema
+            from ``NHANES60MonthMortality`` to prepare any static covariates.
         hidden_size: Width of each GRU layer.
-        dropout: Dropout probability between GRU layers and before the output.
+        dropout: Dropout probability between GRU layers and in the prediction head
+            and optional static encoder.
+
+    Raises:
+        ValueError: If the dataset lacks the required inputs or binary label,
+            or has an invalid static feature schema.
 
     Examples:
         >>> from pyhealth.datasets import create_sample_dataset, get_dataloader
@@ -81,7 +93,44 @@ class MotionAgeRiskModel(BaseModel):
             batch_first=True,
             dropout=dropout,
         )
-        self.head = nn.Sequential(nn.Dropout(dropout), nn.Linear(hidden_size, 1))
+        self.static_encoder: nn.Sequential | None = None
+        self.static_embeddings = nn.ModuleList()
+
+        numeric = dataset.input_processors.get("static_numeric")
+        categorical = dataset.input_processors.get("static_categorical")
+        if categorical is not None:
+            if not isinstance(categorical, TensorProcessor):
+                raise ValueError("static_categorical requires a TensorProcessor")
+            if numeric is None or categorical.size() != 2:
+                raise ValueError(
+                    "static_categorical requires static_numeric and two codes: sex and income"
+                )
+            # NHANES codes: sex 1–2 and income 1–13, 0 for missing values
+            self.static_embeddings.extend([nn.Embedding(3, 4), nn.Embedding(14, 4)])
+
+        if numeric is None:
+            self.head = nn.Sequential(nn.Dropout(dropout), nn.Linear(hidden_size, 1))
+        else:
+            if not isinstance(numeric, TensorProcessor):
+                raise ValueError("static_numeric requires a TensorProcessor")
+            numeric_width = numeric.size()
+            if numeric_width is None or numeric_width < 1:
+                raise ValueError(
+                    "static_numeric requires a fitted numeric feature width"
+                )
+            static_width = numeric_width + 4 * len(self.static_embeddings)
+            self.static_encoder = nn.Sequential(
+                nn.Linear(static_width, 64),
+                nn.ReLU(),
+                nn.Dropout(dropout),
+                nn.Linear(64, 32),
+            )
+            self.head = nn.Sequential(
+                nn.Linear(hidden_size + 32, 64),
+                nn.ReLU(),
+                nn.Dropout(dropout),
+                nn.Linear(64, 1),
+            )
 
     def forward(self, **batch: Any) -> dict[str, torch.Tensor]:
         """Predict mortality for a dataloader batch of fixed-length windows.
@@ -89,7 +138,9 @@ class MotionAgeRiskModel(BaseModel):
         Args:
             **batch: ``intensity``, ``hour``, ``day`` and boolean ``wear_mask``
                 tensors of shape (batch, time), and optionally ``mortality_60m``.
-                Other fields are ignored.
+                For age or routine mode, include processed ``static_numeric``.
+                Routine feature also requires ``static_categorical`` (sex, income).
+                Metadata fields such as ``patient_id`` are ignored.
 
         Returns:
             ``logit`` and ``y_prob`` of shape (batch, 1), plus scalar ``loss``
@@ -108,6 +159,17 @@ class MotionAgeRiskModel(BaseModel):
         states, _ = self.encoder(features)
         mask = batch["wear_mask"].to(self.device).unsqueeze(-1)
         pooled = states.masked_fill(~mask, 0).sum(dim=1) / mask.sum(dim=1).clamp_min(1)
+
+        if self.static_encoder is not None:
+            static_numeric: torch.Tensor = batch["static_numeric"].to(pooled)
+            static_inputs = [static_numeric]
+            if self.static_embeddings:
+                categories: torch.Tensor = batch["static_categorical"].to(self.device)
+                for index, embedding in enumerate(self.static_embeddings):
+                    static_inputs.append(embedding(categories[:, index]))
+            static_features = self.static_encoder(torch.cat(static_inputs, dim=-1))
+            pooled = torch.cat([pooled, static_features], dim=-1)
+
         logit = self.head(pooled)
         result: dict[str, torch.Tensor] = {
             "logit": logit,
