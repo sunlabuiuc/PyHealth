@@ -84,11 +84,29 @@ def test_missing_channel_and_subset(tmp_path):
         SHHSMultimodalSleepStaging(("abd",)).load_recording(edf, xml)
 
 
-def test_invalid_intervals_and_pair(tmp_path):
+def test_invalid_intervals(tmp_path):
     edf, xml = write_fixture(tmp_path)
     xml.write_text(xml.read_text().replace("<Start>30</Start>", "<Start>60</Start>"))
     with pytest.raises(ValueError, match="misaligned"):
         _read_stage_codes(str(xml))
+
+
+def test_invalid_recording_pair(tmp_path):
+    edf1, xml1 = write_fixture(tmp_path, patient_id=1)
+    edf2, xml2 = write_fixture(tmp_path, patient_id=2)
+
+    task = SHHSMultimodalSleepStaging()
+
+    # Correctly matched recordings should load.
+    assert len(task.load_recording(edf1, xml1)) == 6
+    assert len(task.load_recording(edf2, xml2)) == 6
+
+    # Incorrectly matched recordings should be rejected.
+    with pytest.raises(ValueError, match="identifiers"):
+        task.load_recording(edf1, xml2)
+
+    with pytest.raises(ValueError, match="identifiers"):
+        task.load_recording(edf2, xml1)
 
 
 def test_patient_interface(tmp_path):

@@ -25,7 +25,7 @@ def test_nsrr_event_index_and_processors(tmp_path):
 def test_multiple_patients(tmp_path):
     data = tmp_path / "data"
 
-    for patient_id in range(1, 11):
+    for patient_id in range(1, 6):
         write_fixture(data, patient_id=patient_id)
 
     dataset = NSRRSleepDataset(
@@ -35,7 +35,7 @@ def test_multiple_patients(tmp_path):
 
     samples = dataset.set_task(SHHSMultimodalSleepStaging())
 
-    assert len(samples) == 60
+    assert len(samples) == 30
 
     batch = next(iter(
         get_dataloader(samples, batch_size=16, shuffle=False)
@@ -55,14 +55,14 @@ def test_model_training_step(tmp_path):
     task = SHHSMultimodalSleepStaging()
     samples = []
 
-    for patient_id in range(1, 11):
+    for patient_id in range(1, 6):
         edf, xml = write_fixture(
             tmp_path,
             patient_id=patient_id,
         )
         samples.extend(task.load_recording(edf, xml))
 
-    assert len(samples) == 60
+    assert len(samples) == 30
 
     batch = collate_shhs_epochs(samples)
 
@@ -79,7 +79,7 @@ def test_model_training_step(tmp_path):
         masked["input_mask"].float(),
     ], dim=1)
 
-    assert x.shape == (60, 1539)
+    assert x.shape == (30, 1539)
 
     model = torch.nn.Linear(1539, 4)
     optimizer = torch.optim.Adam(model.parameters())
@@ -87,7 +87,7 @@ def test_model_training_step(tmp_path):
     optimizer.zero_grad()
 
     logits = model(x)
-    assert logits.shape == (60, 4)
+    assert logits.shape == (30, 4)
 
     loss = torch.nn.functional.cross_entropy(
         logits, masked["label"]

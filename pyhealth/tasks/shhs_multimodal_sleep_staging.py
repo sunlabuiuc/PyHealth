@@ -64,7 +64,7 @@ class SHHSMultimodalSleepStaging(BaseTask):
         self.modalities = selected
         self.normalize = normalize
         self.min_std = min_std
-        self.input_schema: dict[str, Any] = {m: "tensor" for m in modalities}
+        self.input_schema: dict[str, Any] = {m: "tensor" for m in MODALITIES}
         self.input_schema["availability_mask"] = ("tensor", {"dtype": torch.bool})
         # A fixed vocabulary preserves class indices even if a tiny cohort
         # does not contain every sleep stage.
@@ -86,6 +86,15 @@ class SHHSMultimodalSleepStaging(BaseTask):
             Signals are float32 arrays; the availability mask is bool[3].
         """
         recording_id = Path(edf_path).stem
+
+        valid_xml_names = (
+            f"{recording_id.lower()}-nsrr.xml",
+            f"{recording_id.lower()}-profusion.xml",
+        )
+
+        if Path(xml_path).name.lower() not in valid_xml_names:
+            raise ValueError("EDF and XML recording identifiers do not match")
+
         stages = _read_stage_codes(str(xml_path))
         aliases = [a for m in MODALITIES for a in CHANNEL_ALIASES[m]]
         channels = _read_edf_channels(str(edf_path), aliases)
