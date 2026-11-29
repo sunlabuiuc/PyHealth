@@ -65,7 +65,9 @@ def _lifelines() -> tuple[type[Any], type[Any]]:
     try:
         from lifelines import CoxPHFitter, KaplanMeierFitter
     except ImportError as exc:
-        raise ImportError("GRAFT preparation/calibration requires lifelines") from exc
+        raise ImportError(
+            "GRAFT fitting requires lifelines; install lifelines separately"
+        ) from exc
     return CoxPHFitter, KaplanMeierFitter
 
 
@@ -501,7 +503,9 @@ class GRAFT(BaseModel):
         try:
             import torchsort
         except ImportError as exc:
-            raise ImportError("GRAFT loss requires torchsort for your PyTorch") from exc
+            raise ImportError(
+                "GRAFT loss requires torchsort built for your PyTorch"
+            ) from exc
         # Soft ranks let gradients flow through the predicted ordering.
         ranks = torchsort.soft_rank(
             scores.reshape(1, -1),

@@ -12,7 +12,8 @@ Contributors — UIUC CS598 Deep Learning for Healthcare:
 The experiments use the GBSG loader and survival task contributed by Aritra
 Saha and Ugochukwu Njoku in [PyHealth PR #1443](https://github.com/sunlabuiuc/PyHealth/pull/1443).
 The [API documentation](../../docs/api/models/pyhealth.models.graft.rst)
-describes the model interface and installation of the optional `graft` extra.
+describes the model interface and manual installation of the optional
+fitting packages.
 The [ablation study](ABLATION.md) compares gate penalties and a linear-only model.
 Full-precision results for all 45 fits are available in [results.json](results.json).
 
@@ -97,8 +98,8 @@ than confirmed patient identities.
 
 ## Reproducing the experiment
 
-Run from the repository root with the `graft` extra installed. Supply a local
-GBSG CSV directory prepared with `pyhealth.datasets.prepare_gbsg_csv`.
+Run from the repository root with lifelines and torchsort installed separately.
+Supply a local GBSG CSV directory prepared with `pyhealth.datasets.prepare_gbsg_csv`.
 
 ```sh
 # Download-free example.

@@ -11,6 +11,8 @@ https://proceedings.mlr.press/v340/ashhad26a.html
 
 import copy
 import sys
+from types import ModuleType
+from unittest.mock import Mock
 
 import numpy as np
 import pandas as pd
@@ -48,10 +50,10 @@ def batch(ds):
 
 def model(ds, **kwargs):
     pytest.importorskip(
-        "lifelines", reason="Install the graft extra for training tests"
+        "lifelines", reason="Install lifelines for fitting integration tests"
     )
     pytest.importorskip(
-        "torchsort", reason="Install the graft extra for training tests"
+        "torchsort", reason="Install torchsort for ranking integration tests"
     )
     torch.manual_seed(13)
     return GRAFT(
@@ -382,3 +384,203 @@ def test_lazy_optional_dependencies(monkeypatch):
     monkeypatch.setitem(sys.modules, "lifelines", None)
     with pytest.raises(ImportError, match="lifelines"):
         net.prepare_training_data(ds)
+
+
+@pytest.fixture
+def fitting_stubs(monkeypatch):
+    """Replace optional package boundaries, not GRAFT's own model methods.
+
+    Fixed KM/Cox outputs make imputation, calibration plumbing and inference
+    independently checkable. The differentiable rank stand-in only exercises
+    loss plumbing; the reference test above checks real torchsort numerics.
+    """
+    fit_calls = []
+
+    class KaplanMeierStub:
+        def fit(self, durations, events):
+            fit_calls.append((np.array(durations), np.array(events)))
+            self.survival_function_ = pd.DataFrame(
+                {"survival": [1.0, 0.8, 0.6, 0.3, 0.0]},
+                index=[0.0, 1.0, 2.0, 4.0, 8.0],
+            )
+            return self
+
+    class CoxStub:
+        def fit(self, frame, duration_col, event_col):
+            assert duration_col == "duration" and event_col == "event"
+            self.params_ = pd.Series({"score": -0.7})
+            self._norm_mean = pd.Series({"score": frame["score"].mean()})
+            self.baseline_cumulative_hazard_ = pd.DataFrame(
+                {"hazard": [0.0, 0.2, 0.8]}, index=[1.0, 2.0, 4.0]
+            )
+            return self
+
+    lifelines = ModuleType("lifelines")
+    lifelines.KaplanMeierFitter = KaplanMeierStub
+    lifelines.CoxPHFitter = CoxStub
+    torchsort = ModuleType("torchsort")
+    torchsort.soft_rank = Mock(
+        side_effect=lambda values, regularization_strength: (
+            values / regularization_strength
+        )
+    )
+    monkeypatch.setitem(sys.modules, "lifelines", lifelines)
+    monkeypatch.setitem(sys.modules, "torchsort", torchsort)
+    return fit_calls, torchsort.soft_rank
+
+
+@pytest.fixture
+def tiny_cohort():
+    """Five fabricated records, including represented and unsupported tails."""
+    rows = [
+        {
+            "patient_id": f"tiny{i}",
+            "features": [float(i), float(i % 2)],
+            "duration": [time],
+            "event": [event],
+        }
+        for i, (time, event) in enumerate(
+            [(0.5, 1.0), (1.5, 0.0), (3.0, 1.0), (9.0, 0.0), (5.0, 1.0)]
+        )
+    ]
+    return create_sample_dataset(
+        rows,
+        {"features": "tensor"},
+        {"duration": "tensor", "event": "tensor"},
+        in_memory=True,
+    )
+
+
+def test_imputation_and_loss_without_optional_packages(fitting_stubs, tiny_cohort):
+    calls, soft_rank = fitting_stubs
+    torch.manual_seed(13)
+    net = GRAFT(
+        tiny_cohort,
+        hidden_dim=3,
+        dropout=0,
+        k_min=2,
+        min_events=1,
+        max_neighbors=5,
+        n_imputations=3,
+    ).prepare_training_data(tiny_cohort)
+    data = batch(tiny_cohort)
+    # Preparation must exclude the censored query's own record.
+    assert calls and all(1.5 not in times for times, _ in calls[:1])
+    x = data["features"]
+    support, p, fallback = net._distribution(x[1].numpy(), 1.5, "tiny1")
+    np.testing.assert_array_equal(support, [2.0, 4.0, 8.0])
+    # S(1.5)=0.7: masses are 1/7, 3/7, 3/7 after conditioning.
+    np.testing.assert_allclose(p, [1 / 7, 3 / 7, 3 / 7])
+    assert not fallback
+    fits_before = len(calls)
+    cached_support, cached_p, _ = net._distribution(x[1].numpy(), 1.5, "tiny1")
+    np.testing.assert_array_equal(cached_support, support)
+    np.testing.assert_array_equal(cached_p, p)
+    assert len(calls) == fits_before
+    tail, p, fallback = net._distribution(x[3].numpy(), 9.0, "tiny3")
+    assert fallback and tail[0] == pytest.approx(9.9) and p[0] == 1
+    net.eval()
+    out = net(**data)
+    soft_rank.assert_called_once()
+    assert soft_rank.call_args.kwargs["regularization_strength"] == 0.1
+    assert out["score"].shape == (5, 1)
+    torch.testing.assert_close(out["risk_score"], -out["score"])
+    torch.testing.assert_close(out["loss"], out["ranking_loss"] + out["sparsity_loss"])
+    out["loss"].backward()
+    for parameter in [net.beta, net.stochastic_gates.mu, net.f_mlp[0].weight]:
+        assert parameter.grad is not None and torch.isfinite(parameter.grad).all()
+        assert parameter.grad.abs().sum() > 0
+    torch.testing.assert_close(
+        net.forward_from_embedding(
+            x, **{k: v for k, v in data.items() if k != "features"}
+        )["loss"],
+        out["loss"],
+    )
+    first = net(**data)["loss"]
+    torch.testing.assert_close(first, net(**data)["loss"], rtol=0, atol=0)
+    net.train()
+    net(**data)
+    assert net.fallback_count == 3
+    with pytest.raises(ValueError, match="differs"):
+        net(**{**data, "features": x + 1})
+    with pytest.raises(ValueError, match="absent"):
+        net(**{**data, "patient_id": [f"heldout{i}" for i in range(5)]})
+    scores = torch.tensor([0.2, 0.1, 0.4], requires_grad=True)
+    loss = net.ranking_loss(scores, torch.ones(2, 3))
+    assert loss.item() == 0 and torch.autograd.grad(loss, scores)[0].abs().sum() == 0
+
+
+def test_calibration_and_reload_without_optional_packages(
+    fitting_stubs, tiny_cohort, tmp_path, monkeypatch
+):
+    net = GRAFT(
+        tiny_cohort, hidden_dim=3, dropout=0, k_min=2, min_events=1
+    ).prepare_training_data(tiny_cohort)
+    data = batch(tiny_cohort)
+    net.fit_calibration(tiny_cohort)
+    assert net.training and net.calibrated
+    grid = torch.tensor([0.0, 0.5, 1.0, 2.0, 3.0, 4.0, 8.0])
+    curves = net.predict_survival(data["features"], grid)
+    hazard = torch.tensor([0, 0, 0, 0.2, 0.5, 0.8, 0.8], dtype=torch.float64)
+    scores = net.predict_score(data["features"]).double()
+    expected = torch.exp(-torch.exp(-0.7 * (scores - scores.mean())) * hazard)
+    torch.testing.assert_close(curves, expected)
+    assert curves.shape == (5, 7) and (torch.diff(curves, dim=1) <= 0).all()
+    assert torch.equal(curves[:, 0], torch.ones(5, dtype=torch.float64))
+    path = tmp_path / "model.pt"
+    torch.save(net.state_dict(), path)
+    saved_state = torch.load(path, weights_only=True)
+    restored = GRAFT(tiny_cohort, hidden_dim=3, dropout=0)
+    restored.load_state_dict(saved_state)
+    assert restored._ids == net._ids
+    assert restored.get_extra_state() == net.get_extra_state()
+    # Restoring fitted state and predicting must not import either fitter.
+    monkeypatch.setitem(sys.modules, "lifelines", None)
+    monkeypatch.setitem(sys.modules, "torchsort", None)
+    torch.testing.assert_close(
+        restored.predict_survival(data["features"], grid), curves, rtol=0, atol=0
+    )
+    torch.testing.assert_close(restored.predict_risk(data["features"]), -scores.float())
+    for invalid in [[1.0, 0.0], [-1.0, 1.0], [float("nan")], []]:
+        with pytest.raises(ValueError, match="times"):
+            restored.predict_survival(data["features"], torch.tensor(invalid))
+
+
+def test_preparation_and_batch_errors_without_optional_packages(
+    fitting_stubs, tiny_cohort
+):
+    net = GRAFT(tiny_cohort, use_residual=False, reg_weight=0)
+    data = batch(tiny_cohort)
+    with pytest.raises(RuntimeError, match="prepare"):
+        net(**data)
+    net.prepare_training_data(tiny_cohort)
+    for key, value, message in [
+        ("features", torch.zeros(5, 3), "shape"),
+        ("features", torch.full((5, 2), float("nan")), "finite"),
+        ("duration", torch.zeros(5, 1), "positive"),
+        ("duration", torch.ones(4), "shape"),
+        ("event", torch.full((5, 1), 2.0), "0/1"),
+        ("event", torch.full((5, 1), float("nan")), "finite"),
+    ]:
+        with pytest.raises(ValueError, match=message):
+            net(**{**data, key: value})
+    with pytest.raises(KeyError, match="features"):
+        net()
+    with pytest.raises(KeyError, match="patient_id"):
+        net(features=data["features"], duration=data["duration"], event=data["event"])
+    with pytest.raises(ValueError, match="both"):
+        net(features=data["features"], duration=data["duration"])
+    with pytest.raises(ValueError, match="unique"):
+        net(**{**data, "patient_id": ["same"] * 5})
+    with pytest.raises(ValueError, match="batch size"):
+        net(features=data["features"][:1], duration=[1.0], event=[1.0])
+    with pytest.raises(RuntimeError, match="calibration"):
+        net.predict_survival(data["features"], torch.tensor([0.0, 1.0]))
+    net.eval()
+    torch.testing.assert_close(net(**data)["sparsity_loss"], torch.tensor(0.0))
+    scores = net.predict_score(data["features"])
+    expected = (data["features"] * net.stochastic_gates.mu.clamp(0, 1) * net.beta).sum(
+        1, keepdim=True
+    ) + net.mu
+    torch.testing.assert_close(scores, expected)
+    assert all(v.shape == (2,) for v in net.get_feature_importance().values())

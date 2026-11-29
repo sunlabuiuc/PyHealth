@@ -33,14 +33,14 @@ The adapted original GRAFT code retains its MIT copyright/permission notice.
 Optional installation
 ---------------------
 
-The ``graft`` extra declares ``lifelines>=0.30,<0.31`` and
-``torchsort==0.1.10``. Importing GRAFT or using feature-only scores does not
+Install ``lifelines>=0.30,<0.31`` and ``torchsort==0.1.10`` separately
+when fitting GRAFT. Importing GRAFT or using feature-only scores does not
 require either optional dependency. Training loss needs torchsort; KM
 preparation and Cox calibration need lifelines.
 
 Torchsort has a compiled extension tied to the installed PyTorch version.
 For Linux/WSL CPU development, use an isolated Python 3.12 environment and
-install PyTorch/build tools before building the extra. With ``uv`` available,
+install PyTorch/build tools before building torchsort. With ``uv`` available,
 from the cloned repository root:
 
 .. code-block:: bash
@@ -49,7 +49,8 @@ from the cloned repository root:
    source .venv/bin/activate
    uv pip install --torch-backend cpu torch torchvision
    uv pip install hatchling editables setuptools wheel ninja
-   MAX_JOBS=1 uv pip install --no-build-isolation --torch-backend cpu -e '.[graft]'
+   uv pip install -e . "lifelines>=0.30,<0.31"
+   MAX_JOBS=1 uv pip install --no-build-isolation --torch-backend cpu torchsort==0.1.10
 
 A system C++ compiler (for example g++) is required when no compatible wheel
 exists. Do not install a wheel built for a different PyTorch version. See
@@ -197,6 +198,24 @@ and limitations are in ``examples/graft_results/README.md`` and
 independent replications, and test scores must not select hyperparameters.
 Linear-only uses the same numeric seeds but different initialization RNG
 consumption. These are documented comparisons, not exact paper reproduction.
+
+Tests
+-----
+
+The core tests use synthetic records. Dependency-free tests substitute only
+the optional KM/Cox fitters and differentiable-rank function; they exercise
+GRAFT's own imputation, loss, gradients, calibration, prediction and checkpoint
+code. These substitutes do not validate third-party numerical algorithms.
+Separate integration tests check real lifelines and torchsort when installed,
+and skip explicitly otherwise.
+
+With pytest and pytest-cov installed, coverage can be checked without either
+optional fitting package, from the repository root:
+
+.. code-block:: bash
+
+   python -m pytest tests/core/test_graft.py --cov=pyhealth --cov-report=
+   python -m coverage report --include='*/models/graft.py' --fail-under=80
 
 API
 ---
