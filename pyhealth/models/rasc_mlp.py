@@ -87,8 +87,9 @@ class RASCMLP(BaseModel):
     Raises:
         ValueError: If ``dataset`` has more than one label, ``feature_keys``
             is empty or names an unknown input, an input is not a 1-D
-            ``"tensor"`` feature, ``hidden_dims`` has a non-positive size,
-            or ``dropout`` is outside ``[0, 1)``.
+            ``"tensor"`` feature of the same length in every sample,
+            ``hidden_dims`` has a non-positive size, or ``dropout`` is
+            outside ``[0, 1)``.
 
     Examples:
         >>> from pyhealth.datasets import create_sample_dataset, get_dataloader
@@ -179,7 +180,8 @@ class RASCMLP(BaseModel):
             The number of values per sample.
 
         Raises:
-            ValueError: If the input is not a fitted 1-D tensor feature.
+            ValueError: If the input is not a fitted 1-D tensor feature, or
+                its length varies between samples.
         """
         processor = self.dataset.input_processors[key]
         shape = getattr(processor, "_shape", None)
@@ -190,6 +192,10 @@ class RASCMLP(BaseModel):
         if len(shape) != 1:
             raise ValueError(
                 f"Input {key!r} must be one vector per sample, got shape {shape}."
+            )
+        if shape[0] is None:
+            raise ValueError(
+                f"Input {key!r} must have the same length in every sample."
             )
         return processor.size()
 

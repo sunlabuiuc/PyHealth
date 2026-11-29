@@ -15,6 +15,9 @@ from sklearn.metrics import roc_auc_score
 
 from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.models import RASCMLP
+
+# Deliberate link to the task module: the last test builds samples shaped
+# exactly like ValueSetCompletion's output, the model's intended input.
 from pyhealth.tasks.value_set_completion import CODE_SYSTEM_VOCAB, FEATURES
 
 SCHEMA = {
@@ -108,8 +111,8 @@ class TestRASCMLP(unittest.TestCase):
         self.assertEqual(model.input_dim, 7)
         self.assertEqual(model(**self.batch())["logit"].shape, (16, 1))
 
-    def test_input_order_matters(self):
-        """The first layer sees features in feature_keys order."""
+    def test_default_order_puts_score_last(self):
+        """By default the inputs are concatenated in the dataset's order."""
         torch.manual_seed(0)
         model = RASCMLP(self.dataset, hidden_dims=(4,)).eval()
         batch = self.batch()
@@ -119,6 +122,28 @@ class TestRASCMLP(unittest.TestCase):
         y = model(**batch)["logit"]
         batch["title_embedding"] = torch.zeros_like(batch["title_embedding"])
         torch.testing.assert_close(model(**batch)["logit"], y)
+
+    def test_feature_keys_order_sets_input_columns(self):
+        """Reordering feature_keys changes which input each column reads."""
+        torch.manual_seed(0)
+        keys = ["score", "title_embedding", "candidate_embedding", "code_system"]
+        default = RASCMLP(self.dataset, hidden_dims=(4,)).eval()
+        reordered = RASCMLP(self.dataset, feature_keys=keys, hidden_dims=(4,)).eval()
+        for model in (default, reordered):
+            with torch.no_grad():
+                model.mlp[0].weight.zero_()
+                model.mlp[0].weight[:, 0] = 1.0  # only column 0 is read
+                model.mlp[0].bias.fill_(10.0)  # keep the ReLU active
+        batch = self.batch()
+        shifted = dict(batch, score=batch["score"] + 1.0)
+        with torch.no_grad():
+            # Default order: column 0 is the title's first value.
+            torch.testing.assert_close(
+                default(**shifted)["logit"], default(**batch)["logit"]
+            )
+            # Reordered: column 0 is the score.
+            moved = reordered(**shifted)["logit"]
+            self.assertFalse(torch.allclose(moved, reordered(**batch)["logit"]))
 
     def test_balanced_pos_weight_loss(self):
         dataset = make_dataset(make_samples(64), pos_weight="balanced")
@@ -182,6 +207,13 @@ class TestRASCMLP(unittest.TestCase):
         ]
         with self.assertRaisesRegex(ValueError, "one vector per sample"):
             RASCMLP(make_dataset(matrices, m="tensor"))
+
+        ragged = [
+            {"patient_id": "p", "v": [1.0] * (2 + i % 2), "label": i % 2}
+            for i in range(4)
+        ]
+        with self.assertRaisesRegex(ValueError, "same length in every sample"):
+            RASCMLP(make_dataset(ragged, v="tensor"))
 
 
 class TestRASCMLPWithValueSetCompletionSamples(unittest.TestCase):
