@@ -1,5 +1,6 @@
 from .adacare import AdaCare, AdaCareLayer, MultimodalAdaCare
 from .agent import Agent, AgentLayer
+from .deephit import DeepHit as DeepHit
 from .apn import (
     APN as APN,
 )
@@ -65,6 +66,10 @@ from .clmbr import (
 from .clmbr import (
     CLMBRTransformer as CLMBRTransformer,
 )
+from .transformer_deid import TransformerDeID
+from .biot import BIOT
+from .camchex import CaMCheXMultiView as CaMCheXMultiView
+from .camchex import CaMCheXSingleView as CaMCheXSingleView
 from .cnn import CNN, CNNLayer
 from .concare import ConCare, ConCareLayer
 from .contrawr import ContraWR, ResBlock2D
@@ -97,6 +102,8 @@ from .descemb import (
 from .dipro import DiPro as DiPro
 from .ecg_jepa import ECGJEPA as ECGJEPA
 from .ecg_jepa import ECGJEPAEncoder as ECGJEPAEncoder
+from .ebcl import EBCL as EBCL
+from .ecg_jepa import ECGJEPA as ECGJEPA, ECGJEPAEncoder as ECGJEPAEncoder
 from .eegnet import EEGNet as EEGNet
 from .ehr_cxr_early_fusion import EHRCXREarlyFusion as EHRCXREarlyFusion
 from .ehr_fm import (
@@ -145,6 +152,26 @@ from .generators.medgan import MedGAN
 from .generators.promptehr import PromptEHR
 from .generators.synthea import Synthea as Synthea
 from .generators.tardiff import TarDiff as TarDiff
+from .armr import ARMR as ARMR
+from .ga2m import GA2M as GA2M
+from .gamenet import GAMENet, GAMENetLayer
+from .jamba_ehr import JambaEHR, JambaLayer
+from .joint_seq_image import (
+    JointSeqImage as JointSeqImage,
+)
+from .logistic_regression import LogisticRegression
+from .concept_bottleneck import (
+    ConceptBottleneckModel as ConceptBottleneckModel,
+    LogisticRegressionWithSummaries as LogisticRegressionWithSummaries,
+    LSTMNextStateBaseline as LSTMNextStateBaseline,
+    SummaryEncoder as SummaryEncoder,
+)
+from .gan import GAN
+from .glip import (
+    GLIP as GLIP,
+    GLIPDetector as GLIPDetector,
+    build_caption as build_caption,
+)
 from .gnn import GAT, GCN
 from .gradient_boosted_trees import GradientBoostedTreeModel as GradientBoostedTreeModel
 from .graph_torchvision_model import Graph_TorchvisionModel
@@ -201,6 +228,7 @@ from .mira import (
     load_mira_checkpoint as load_mira_checkpoint,
 )
 from .mlp import MLP
+from .rasc_mlp import RASCMLP as RASCMLP
 from .molerec import MoleRec, MoleRecLayer
 from .neural_fine_gray import NeuralFineGray as NeuralFineGray
 from .personalized_survival_moe import (
@@ -240,6 +268,10 @@ from .sequence_embedding import (
 )
 from .sequence_embedding import (
     SequenceEmbeddingModel as SequenceEmbeddingModel,
+from .sequence_transformer import (
+    SequenceTransformerLayer as SequenceTransformerLayer,
+    SequenceTransformerNetwork as SequenceTransformerNetwork,
+    temporal_sample as temporal_sample,
 )
 from .shy import SHy as SHy
 from .sleepkd import SleepKD as SleepKD
@@ -250,6 +282,7 @@ from .survival_mdn import SurvivalMDN as SurvivalMDN
 from .tcn import TCN, TCNLayer
 from .td_cnn_lstm import TDCNNLSTM as TDCNNLSTM
 from .text_embedding import TextEmbedding
+from .tpc import TPC as TPC, TPCLayer as TPCLayer
 from .tfm_tokenizer import (
     TFM_TOKEN_Classifier,
     TFM_VQVAE2_deep,
@@ -259,6 +292,59 @@ from .tfm_tokenizer import (
     load_embedding_weights,
 )
 from .torchvision_model import TorchvisionModel
+from .transformer import Transformer, TransformerLayer
+from .transformers_model import TransformersModel
+from .rasc import RASCCrossEncoder as RASCCrossEncoder
+from .llm_ehr_encoder import LLMEHREncoder as LLMEHREncoder
+from .ehr_fm import (
+    EHRFoundationModelBase as EHRFoundationModelBase,
+    HFEHRFoundationModel as HFEHRFoundationModel,
+    HFEHRTokenizer as HFEHRTokenizer,
+)
+from .clmbr import (
+    CLMBR as CLMBR,
+    CLMBRConfig as CLMBRConfig,
+    CLMBRTokenizer as CLMBRTokenizer,
+    CLMBRTransformer as CLMBRTransformer,
+)
+from .medtsllm_anomaly import MedTsLLMAnomaly as MedTsLLMAnomaly
+from .ehrmamba import EHRMamba, MambaBlock
+from .ehrmamba_cehr import EHRMambaCEHR
+from .vae import VAE
+from .vision_embedding import VisionEmbeddingModel
+from .text_embedding import TextEmbedding
+from .sdoh import SdohClassifier
+from .medlink import MedLink
+from .unified_embedding import UnifiedMultimodalEmbeddingModel, SinusoidalTimeEmbedding
+from .califorest import CaliForest
+from .gradient_boosted_trees import GradientBoostedTreeModel as GradientBoostedTreeModel
+from .xgboost_model import XGBoostModel as XGBoostModel
+from .protoecgnet import (
+    PTBXL_BRANCH_KWARGS as PTBXL_BRANCH_KWARGS,
+    PTBXL_BRANCH_LABELS as PTBXL_BRANCH_LABELS,
+    ProtoECGNet as ProtoECGNet,
+    PrototypeBranch as PrototypeBranch,
+    ResNet1dBackbone as ResNet1dBackbone,
+    ResNet2dBackbone as ResNet2dBackbone,
+)
+from .ecg_branch_resnet import (
+    ECGBranchResNet as ECGBranchResNet,
+    ResNetBranch as ResNetBranch,
+)
+from .td_cnn_lstm import TDCNNLSTM as TDCNNLSTM
+from .generators.halo import HALO
+from .generators.gpt2 import GPT2
+from .generators.promptehr import PromptEHR
+from .generators.medgan import MedGAN
+from .generators.synthea import Synthea as Synthea
+from .generators.corgan import CorGAN as CorGAN
+from .generators.tardiff import TarDiff as TarDiff
+from .survival_mdn import SurvivalMDN as SurvivalMDN
+from .mensa import MENSA as MENSA
+from .personalized_survival_moe import PersonalizedSurvivalMoE as PersonalizedSurvivalMoE
+from .cet import CET as CET
+from .trajsurv import TrajSurv as TrajSurv
+from .knowrare import KnowRare as KnowRare
 from .trace import (
     TRACE as TRACE,
 )
@@ -270,6 +356,14 @@ from .trace import (
 )
 from .trace import (
     TRACETimeEmbedding as TRACETimeEmbedding,
+from .meme import MEME as MEME
+from .keep import KEEP as KEEP, KEEPConfig as KEEPConfig, fit_keep as fit_keep
+from .meme import DomainSelfAttention as DomainSelfAttention
+from .mira import (
+    MIRA as MIRA,
+    MIRABackbone as MIRABackbone,
+    MIRAConfig as MIRAConfig,
+    load_mira_checkpoint as load_mira_checkpoint,
 )
 from .trajsurv import TrajSurv as TrajSurv
 from .transformer import Transformer, TransformerLayer
@@ -310,3 +404,13 @@ from .unified_embedding import SinusoidalTimeEmbedding, UnifiedMultimodalEmbeddi
 from .vae import VAE
 from .vision_embedding import VisionEmbeddingModel
 from .xgboost_model import XGBoostModel as XGBoostModel
+from .query_focused_ehr import QueryFocusedEHRModel as QueryFocusedEHRModel
+from .motionage import MotionAge as MotionAge
+from .motionage import MotionAgeMapping as MotionAgeMapping
+from .hicu import HiCu as HiCu
+from .watchsleepnet import (
+    WatchSleepNet as WatchSleepNet,
+    ResidualBlock1d as ResidualBlock1d,
+    CausalTemporalBlock as CausalTemporalBlock,
+)
+from .cnn2d_lstm import CNN2DLSTM as CNN2DLSTM
