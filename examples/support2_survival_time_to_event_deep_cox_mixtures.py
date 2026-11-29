@@ -41,22 +41,42 @@ C-td 0.6753, AUC 0.7256, ECE 0.0256, Brier 0.2118. The paper's consistent
 win is calibration (ECE), not discrimination — it ties DSM/RSF on
 discrimination and loses SUPPORT 25th/50th to RSF.
 
-Results (1 fold, 70/15/15 split, seed 42, local CPU, Nov 21 2026;
-horizons are the training fold's event-time quantiles, 14 / 60 / 257
-days vs the paper's 14 / 58 / 252):
+Results (5-fold CV, seed 42, CPU; fold means; horizons are each training
+fold's 25th / 50th / 75th event-time percentiles, about 14 / 60 / 255 days
+vs the paper's 14 / 58 / 252):
 
-    K=3 (default): C-index 0.6237, C-td 0.6485; at 257 days AUC 0.6629,
-        Brier 0.2303, ECE 0.0404. Early stop at epoch 26 of 50.
-    K=1 (single-Cox control, Ablation 1): C-index 0.6141, C-td 0.6189;
-        at 257 days AUC 0.6607, Brier 0.2302, ECE 0.0406. Early stop
-        at epoch 21 of 50.
+    Run                         C-td    AUC@q75  Brier@q75  ECE q25/q50/q75
+    Paper DCM (Table 6)         0.6753  0.7256   0.2118     - / - / 0.0256
+    K=3, sampled-hard (default) 0.6296  0.6620   0.2313     0.027/0.035/0.041
+    K=1 (Ablation 1)            0.6125  0.6594   0.2321     0.035/0.049/0.043
+    K=3, true-soft (Ablation 2) 0.6240  0.6596   0.2327     0.033/0.043/0.048
+    K=3, argmax hard (Abl. 2)   0.6308  0.6587   0.2312     0.027/0.028/0.036
 
-So the mixture beats the single Cox model on discrimination (C-td
-+0.030, C-index +0.010) while calibration at the 75th percentile is
-essentially tied. Both sit below the paper's 5-fold numbers, as
-expected for one untuned fold on the 27-feature PyHealth task (the
-paper uses 44 features and 5-fold CV); the full comparison runs with
-``--folds 5``.
+Reproduction: about 0.04 below the paper on C-td and slightly worse on
+AUC, Brier and ECE. Likely causes: the 27-feature PyHealth task vs the
+paper's 44 features, a single configuration instead of the paper's
+hyperparameter grid (selected by lowest Brier), fold means instead of
+pooled + bootstrapped predictions, and C-td computed over the full
+follow-up rather than truncated at the 75th percentile.
+
+Ablation 1 (K=3 vs K=1, same encoder): the mixture improves C-td
+(+0.017) and lowers ECE at all three horizons (largest at q50, 0.035 vs
+0.049), consistent with the paper's claim that the latent groups improve
+calibration.
+
+Ablation 2 (assignment in the M-step): true-soft (posterior-weighted
+loss) calibrates worst, the paper's sampled-hard is in between, and
+argmax hard is best. Argmax hard has similar C-td but lower early and
+mid AUC (0.634 / 0.618 vs 0.660 / 0.642), so committing each patient to
+one group traded some early discrimination for better calibration.
+Note that only the M-step loss changes: ``fit_baselines`` samples one
+group per patient in every mode.
+
+Caveat: single seed. ECE varies by about +/-0.01 between folds, so the
+small gaps are directional rather than conclusive.
+
+Reproduce with ``--folds 5`` plus ``--k 1``, ``--assignment true-soft``
+or ``--assignment hard``.
 
 Deliberate deviations from the reference code, all documented where they
 occur: a failed baseline refit logs a warning and reuses the old splines
@@ -99,6 +119,9 @@ N_FEATURES = 27
 # Paper targets on SUPPORT at the 75th event-time percentile (Table 6).
 PAPER_TARGETS = {"c_td": 0.6753, "auc": 0.7256, "ece": 0.0256, "brier": 0.2118}
 ECE_BINS = 20
+# Metrics are keyed by event-time percentile, not by the horizon in days:
+# each fold computes its own horizons, so day-valued keys differ across folds.
+QUANTILE_LABELS = ("q25", "q50", "q75")
 
 logger = logging.getLogger(__name__)
 
@@ -360,15 +383,17 @@ def evaluate(
     """
     out: dict[str, float] = {}
     surv_by_horizon = {}
-    for t in horizons:
+    for label, t in zip(QUANTILE_LABELS, horizons):
         surv = model.predict_survival(x, torch.tensor([float(t)])).cpu().numpy()[:, 0]
         surv_by_horizon[float(t)] = surv
         risk = 1.0 - surv
-        out[f"auc@{t:g}"] = float(
+        out[f"auc@{label}"] = float(
             cumulative_dynamic_auc(durations, events, risk, float(t))
         )
-        out[f"brier@{t:g}"] = float(ipcw_brier_score(durations, events, surv, float(t)))
-        out[f"ece@{t:g}"] = survival_ece(durations, events, surv, float(t))
+        out[f"brier@{label}"] = float(
+            ipcw_brier_score(durations, events, surv, float(t))
+        )
+        out[f"ece@{label}"] = survival_ece(durations, events, surv, float(t))
     median_horizon = horizons[len(horizons) // 2]
     risk = 1.0 - surv_by_horizon[float(median_horizon)]
     out["c_index"] = float(concordance_index(durations, events, risk))
@@ -560,13 +585,14 @@ def main() -> None:
             metrics["c_td"],
             metrics["epochs_run"],
         )
-        for t in result["horizons"]:
+        for label, t in zip(QUANTILE_LABELS, result["horizons"]):
             logger.info(
-                "  t=%g days: auc %.4f, brier %.4f, ece %.4f",
+                "  %s (t=%g days): auc %.4f, brier %.4f, ece %.4f",
+                label,
                 t,
-                metrics[f"auc@{t:g}"],
-                metrics[f"brier@{t:g}"],
-                metrics[f"ece@{t:g}"],
+                metrics[f"auc@{label}"],
+                metrics[f"brier@{label}"],
+                metrics[f"ece@{label}"],
             )
 
     mean_metrics: dict[str, float] = {}
@@ -579,12 +605,13 @@ def main() -> None:
     )
     print(f"  c_index {mean_metrics['c_index']:.4f}")
     print(f"  c_td    {mean_metrics['c_td']:.4f}  [paper 0.6753]")
-    horizons = fold_results[0]["horizons"]
-    for t in horizons:
+    mean_horizons = np.mean([r["horizons"] for r in fold_results], axis=0)
+    for label, t in zip(QUANTILE_LABELS, mean_horizons):
         print(
-            f"  t={t:g} days: auc {mean_metrics[f'auc@{t:g}']:.4f} "
-            f"[0.7256 at 75th], brier {mean_metrics[f'brier@{t:g}']:.4f} "
-            f"[0.2118 at 75th], ece {mean_metrics[f'ece@{t:g}']:.4f} [0.0256 at 75th]"
+            f"  {label} (mean t={t:.0f} days): "
+            f"auc {mean_metrics[f'auc@{label}']:.4f} [0.7256 at q75], "
+            f"brier {mean_metrics[f'brier@{label}']:.4f} [0.2118 at q75], "
+            f"ece {mean_metrics[f'ece@{label}']:.4f} [0.0256 at q75]"
         )
     results = {
         "config": {k: v for k, v in vars(args).items()},
