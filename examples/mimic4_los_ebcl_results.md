@@ -209,6 +209,34 @@ held constant across configurations.
 | EBCL-128 | 24.48 | 116.84 | 141.32 |
 | EBCL-512 | 270.56 | 110.93 | 381.50 |
 
+
+### Comparison with the Original Paper
+
+The original EBCL paper reports improved downstream
+prediction performance following contrastive pretraining
+for the MIMIC-IV mechanical ventilation 3-day LOS task.
+
+| Test Metric | Original Paper | Our Reproduction |
+|---|---:|---:|
+| Supervised AUROC | 0.8055 | 0.8017 |
+| EBCL AUROC | 0.8136 | 0.8050 |
+| AUROC Improvement (pp) | +0.810 | +0.326 |
+| Supervised AUPRC | 0.7962 | 0.8086 |
+| EBCL AUPRC | 0.8096 | 0.8114 |
+| AUPRC Improvement (pp) | +1.340 | +0.280 |
+
+Our EBCL-512 reproduction demonstrates improvements in
+both test AUROC and AUPRC relative to the supervised
+baseline, consistent with the direction of improvement
+reported in the original paper. However, the magnitude
+of improvement is smaller in our reproduction.
+
+Our reproduction uses a single random seed. Therefore,
+this comparison demonstrates directional consistency
+rather than statistical equivalence.
+
+Reference: [Event-Based Contrastive Learning for Medical Time Series](https://arxiv.org/abs/2312.10308).
+
 ### Discussion
 
 All three EBCL configurations improve test AUROC and
