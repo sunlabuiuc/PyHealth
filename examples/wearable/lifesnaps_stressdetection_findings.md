@@ -12,11 +12,11 @@ Multimodal Wearable Sensor Data and Surveys](https://proceedings.mlr.press/v287/
 From the PyHealth repository root, with its dependencies installed:
 
 ```sh
-python examples/wearable/lifesnaps_stressdetection_mlp.py --synthetic
-python examples/wearable/lifesnaps_stressdetection_mlp.py \
+python examples/lifesnaps_stressdetection_mlp.py --synthetic
+python examples/lifesnaps_stressdetection_mlp.py \
   --root /path/to/rais_anonymized --configs both --epochs 1 --seeds 0 \
   --output /tmp/lifesnaps_mlp_calibration.json
-python examples/wearable/lifesnaps_stressdetection_mlp.py \
+python examples/lifesnaps_stressdetection_mlp.py \
   --root /path/to/rais_anonymized --epochs 20 --seeds 0 1 2 \
   --output /tmp/lifesnaps_mlp_results.json
 ```

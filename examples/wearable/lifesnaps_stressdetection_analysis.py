@@ -13,6 +13,9 @@ statistics_seed0 and corresponding seed1/seed2 directories. Each contains
 metrics.json and preprocessing.json from the wearable stress example. The
 random/statistics runs also contain evaluation labels and cluster IDs in their
 local metrics JSON; those identifiers are never written into aggregate CSVs.
+
+Paper: Contrastive Pretraining for Stress Detection with Multimodal Wearable
+Sensor Data and Surveys (Yang, Yu, and Sano, CHIL 2025).
 """
 
 import argparse
@@ -217,7 +220,8 @@ def main() -> None:
     (output_dir / "proposal_summary.json").write_text(json.dumps(summary, indent=2))
     print(json.dumps(summary, indent=2))
     print(
-        "All matched controls, AUC identities, paired participant bootstrap draws checked."
+        "All matched controls, AUC identities, "
+        "paired participant bootstrap draws checked."
     )
     print("CSV rows:", len(performance), len(decomposition), len(uncertainty))
 

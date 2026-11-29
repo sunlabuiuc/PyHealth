@@ -7,6 +7,9 @@ Independent PyHealth implementation based on Yang et al., CHIL 2025, and
 documented reference-code behavior. No author source is imported here.
 The optional contrastive stage accepts externally computed text embeddings;
 this module does not download or train BERT.
+
+Paper: Contrastive Pretraining for Stress Detection with Multimodal Wearable
+Sensor Data and Surveys (Yang, Yu, and Sano, CHIL 2025).
 """
 
 from pathlib import Path
@@ -14,7 +17,7 @@ from typing import Any
 
 import torch
 from torch import nn
-from torch.nn import functional as F
+from torch.nn import functional
 
 from pyhealth.datasets import SampleDataset
 from pyhealth.models.base_model import BaseModel
@@ -32,7 +35,7 @@ class _ResidualConv(nn.Module):
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return F.relu(x + self.layers(x))
+        return functional.relu(x + self.layers(x))
 
 
 class _Projection(nn.Module):
@@ -45,7 +48,7 @@ class _Projection(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         skip = self.skip(x)
-        return self.norm(skip + self.dropout(self.fc(F.gelu(skip))))
+        return self.norm(skip + self.dropout(self.fc(functional.gelu(skip))))
 
 
 class WearableCLSP(BaseModel):
@@ -304,7 +307,7 @@ class WearableCLSP(BaseModel):
                 targets = torch.arange(len(embedding), device=embedding.device)
                 reverse_targets = targets
             else:
-                targets = F.softmax(
+                targets = functional.softmax(
                     (embedding @ embedding.T + text @ text.T) * self.temperature / 2,
                     dim=-1,
                 )
@@ -312,8 +315,8 @@ class WearableCLSP(BaseModel):
                     targets = targets.detach()
                 reverse_targets = targets.T
             loss = (
-                F.cross_entropy(logits, targets)
-                + F.cross_entropy(logits.T, reverse_targets)
+                functional.cross_entropy(logits, targets)
+                + functional.cross_entropy(logits.T, reverse_targets)
             ) / 2
             return {"loss": loss, "embed": embedding}
 
@@ -324,6 +327,6 @@ class WearableCLSP(BaseModel):
         result = {"logit": logits, "y_prob": self.prepare_y_prob(logits)}
         if "stress" in kwargs:
             y_true = kwargs["stress"].to(self.device).float().reshape(-1, 1)
-            result["loss"] = F.binary_cross_entropy_with_logits(logits, y_true)
+            result["loss"] = functional.binary_cross_entropy_with_logits(logits, y_true)
             result["y_true"] = y_true
         return result

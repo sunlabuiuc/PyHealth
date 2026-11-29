@@ -1,4 +1,10 @@
-"""Protect the example's held-out preprocessing and metric edge cases."""
+"""Protect the example's held-out preprocessing and metric edge cases.
+
+Authors: Xiangwen Wang (xw120@illinois.edu), Qichang Liu (qichang4@illinois.edu).
+Paper: Contrastive Pretraining for Stress Detection with Multimodal Wearable
+Sensor Data and Surveys (Yang, Yu, and Sano, CHIL 2025).
+https://proceedings.mlr.press/v287/yang25a.html
+"""
 
 import importlib.util
 from pathlib import Path

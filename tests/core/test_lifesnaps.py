@@ -3,6 +3,9 @@
 Contributors: Xiangwen Wang (xw120@illinois.edu),
 Qichang Liu (qichang4@illinois.edu).
 Paper: https://proceedings.mlr.press/v287/yang25a.html
+
+Paper: Contrastive Pretraining for Stress Detection with Multimodal Wearable
+Sensor Data and Surveys (Yang, Yu, and Sano, CHIL 2025).
 """
 
 import shutil
@@ -378,6 +381,45 @@ def test_metadata_rejects_no_complete_days(metadata_root: Path) -> None:
     dataset = LifeSnapsDataset.__new__(LifeSnapsDataset)
     with pytest.raises(ValueError, match="no complete participant-days"):
         dataset.prepare_metadata(str(metadata_root))
+
+
+@pytest.mark.parametrize(
+    "relative_path, column",
+    [
+        ("csv_rais_anonymized/hourly_fitbit_sema_df_unprocessed.csv", "bpm"),
+        ("scored_surveys/personality.csv", "ipip_intellect_category"),
+        ("scored_surveys/stai.csv", "stai_stress_category"),
+    ],
+)
+@pytest.mark.parametrize("problem", ["absent", "missing_column", "empty"])
+def test_metadata_source_errors(
+    metadata_root: Path, relative_path: str, column: str, problem: str
+) -> None:
+    """Malformed sources identify the file and never publish partial metadata."""
+    path = metadata_root / relative_path
+    if problem == "absent":
+        path.unlink()
+        expected = FileNotFoundError
+    elif problem == "empty":
+        path.write_text("")
+        expected = ValueError
+    else:
+        pd.read_csv(path).drop(columns=column).to_csv(path, index=False)
+        expected = ValueError
+
+    dataset = LifeSnapsDataset.__new__(LifeSnapsDataset)
+    with pytest.raises(expected) as error:
+        dataset.prepare_metadata(str(metadata_root))
+    message = str(error.value)
+    assert str(path) in message
+    if problem == "missing_column":
+        assert column in message and "missing required columns" in message
+    elif problem == "absent":
+        assert "rais_anonymized" in message and "not found" in message
+    else:
+        assert "empty" in message
+    assert not (metadata_root / "lifesnaps-daily.csv").exists()
+    assert not (metadata_root / "lifesnaps-hourly.csv").exists()
 
 
 def test_fixture_cleanup_after_setup_failure(monkeypatch: pytest.MonkeyPatch) -> None:

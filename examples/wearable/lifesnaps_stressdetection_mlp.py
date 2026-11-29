@@ -19,11 +19,11 @@ safe questionnaire frequency or a benefit of the paper's contrastive method.
 
 Run a software demonstration::
 
-    python examples/wearable/lifesnaps_stressdetection_mlp.py --synthetic
+    python examples/lifesnaps_stressdetection_mlp.py --synthetic
 
 Run a real-data pilot (recorded findings use the full labeled set)::
 
-    python examples/wearable/lifesnaps_stressdetection_mlp.py \
+    python examples/lifesnaps_stressdetection_mlp.py \
         --root /path/to/rais_anonymized --epochs 20 --seeds 0 1 2 \
         --output /tmp/lifesnaps_mlp_results.json
 
@@ -31,6 +31,9 @@ Use ``--configs both --epochs 1 --seeds 0`` for a single-run timing calibration.
 Actual settings and findings are in ``lifesnaps_stressdetection_findings.md``.
 Synthetic metrics only test software; real MLP results are not the paper's CLSP
 Table 1 results. A small fixed protocol does not establish statistical superiority.
+
+Paper: Contrastive Pretraining for Stress Detection with Multimodal Wearable
+Sensor Data and Surveys (Yang, Yu, and Sano, CHIL 2025).
 """
 
 import argparse
@@ -379,7 +382,9 @@ def main() -> None:
             "torch": torch.__version__,
             "device": "cpu",
             "threads": 1,
-            "split": "PatientSplit(0.6, 0.2, 0.2); per-seed fixed across configurations",
+            "split": (
+                "PatientSplit(0.6, 0.2, 0.2); per-seed fixed across configurations"
+            ),
             "normalization": "per-coordinate training mean/std; constant scale=1",
             "selection": "minimum validation BCE loss; no test selection",
             "model": "PyHealth MLP; embedding_dim=32, hidden_dim=32, n_layers=2",

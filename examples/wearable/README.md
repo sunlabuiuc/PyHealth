@@ -22,8 +22,8 @@ PyHealth adaptation, not numerical equivalence to every experiment in the paper.
 | Dataset | [LifeSnapsDataset](../../pyhealth/datasets/lifesnaps.py) and [YAML](../../pyhealth/datasets/configs/lifesnaps.yaml) | Raw hourly/daily files to standard PyHealth events; complete-day filtering, deduplication, missing-label handling |
 | Task | [StressDetectionLifeSnaps](../../pyhealth/tasks/stress_detection_lifesnaps.py) | Five sensor channels × 24 hours, 22 context coordinates, binary stress labels or unlabeled pretraining samples |
 | Model | [WearableCLSP](../../pyhealth/models/wearable_clsp.py) | Sensor Transformer, residual context encoder, fusion/projections, supervised/pretrain/probe/finetune stages and checkpoint API |
-| MLP example | [lifesnaps_stressdetection_mlp.py](lifesnaps_stressdetection_mlp.py) | Feature and task-configuration comparisons using the existing PyHealth MLP |
-| Full pipeline | [lifesnaps_stressdetection_wearable_clsp.py](lifesnaps_stressdetection_wearable_clsp.py) | Paired text, frozen BERT, contrastive training, probing, fine-tuning, evaluation and calendar-delay controls |
+| MLP example | [lifesnaps_stressdetection_mlp.py](../lifesnaps_stressdetection_mlp.py) | Feature and task-configuration comparisons using the existing PyHealth MLP |
+| Full pipeline | [lifesnaps_stressdetection_wearable_clsp.py](../lifesnaps_stressdetection_wearable_clsp.py) | Paired text, frozen BERT, contrastive training, probing, fine-tuning, evaluation and calendar-delay controls |
 | Analysis | [lifesnaps_stressdetection_analysis.py](lifesnaps_stressdetection_analysis.py) | Matched-run checks, paired participant bootstrap and within-/between-participant AUC |
 
 STAI and label-derived fields are excluded from numerical and textual inputs.
@@ -34,6 +34,36 @@ pretraining. Downstream classification consumes sensors and context.
 The Dataset also includes a shared-library change: `BaseDataset(num_workers=1)`
 executes the existing Dask event-processing graph synchronously, without starting
 a local server. The multiworker path is retained.
+
+## Example entry points and outputs
+
+The repository-root commands use `examples/{dataset}_{task_name}_{model}.py`:
+
+- [`../lifesnaps_stressdetection_wearable_clsp.py`](../lifesnaps_stressdetection_wearable_clsp.py)
+  runs Dataset → Task → participant split → train-only preprocessing → supervised
+  comparison / paired-text pretraining → probe → fine-tune → evaluation.
+- [`../lifesnaps_stressdetection_mlp.py`](../lifesnaps_stressdetection_mlp.py)
+  trains the existing PyHealth MLP under five feature/task configurations.
+
+These small entry points delegate to the implementations in this directory.
+The existing `examples/wearable/` command paths remain usable. Both expose
+`--help`, explicit data/output options and a `--synthetic` offline mode. Imports
+do not start training; execution is guarded by `if __name__ == "__main__"`.
+Core Dataset/Task/Model classes live under `pyhealth/`, not in these examples.
+
+| Output | Meaning |
+|---|---|
+| CLSP `metrics.json` | Configuration, splits, stage histories, held-out scores, calendar-delay controls, checkpoint consistency and local paired-analysis records |
+| CLSP `preprocessing.json` / `split.json` | Training-fitted transforms and participant split for reuse |
+| CLSP `supervised.pt` / `clsp.pt` | Local model checkpoints |
+| MLP `--output` JSON | Per-seed/configuration scores, settings and source hashes |
+| Analysis output CSVs | Identifier-free performance, paired bootstrap and AUC decomposition summaries |
+
+Measured findings and aggregate tables below accompany the runnable scripts.
+Raw CLSP outputs, source data and caches stay outside the contribution; the
+commands below write outputs under `/tmp`. Synthetic mode verifies software
+behavior with random text vectors; real BERT/statistics comparisons require
+real data and the explicit configurations in the reproduction commands.
 
 ## Install and run the offline checks
 
@@ -62,9 +92,9 @@ python -m pytest \
   -q --tb=short --durations=0
 ```
 
-Latest recorded acceptance run: **47 passed, 3 subtests passed in 16.10 seconds**,
+Latest recorded acceptance run: **56 passed, 3 subtests passed in 6.41 seconds**,
 including imports/collection. Maximum test call was 0.15 seconds; maximum setup
-was 0.37 seconds. No warnings were reported. Times depend on the machine.
+was 0.37 seconds. One litdata update notification was reported. Times depend on the machine.
 No real data, BERT download, or pretrained checkpoint is required for these tests.
 
 The tests use four artificial participants and small tensors. They check exact
@@ -76,9 +106,19 @@ These checks establish software behavior, not predictive performance.
 Run the two complete offline examples:
 
 ```sh
-python examples/wearable/lifesnaps_stressdetection_mlp.py --synthetic
-python examples/wearable/lifesnaps_stressdetection_wearable_clsp.py \
+python examples/lifesnaps_stressdetection_mlp.py --synthetic
+python examples/lifesnaps_stressdetection_wearable_clsp.py \
   --synthetic --device cpu --output /tmp/lifesnaps-smoke
+```
+
+Check the target-loss alternatives through the same complete offline flow:
+
+```sh
+for target in reference stop_gradient one_hot; do
+  python examples/lifesnaps_stressdetection_wearable_clsp.py \
+    --synthetic --device cpu --contrastive-target "$target" \
+    --output "/tmp/lifesnaps-smoke-$target"
+done
 ```
 
 Synthetic text vectors are deterministic random inputs for software validation.
@@ -100,7 +140,9 @@ rais_anonymized/
 Our prepared data contain 71 participants, 5,850 complete participant-days and
 228 labeled days. The task maps `Above average` STAI category to 1 and
 `Average`/`Below average` to 0; missing labels remain unlabeled. The loader writes
-prepared tables, so use a writable data directory.
+prepared tables, so use a writable data directory. Missing source files and
+missing required columns are reported with the offending path; fix the source
+layout rather than substituting empty columns.
 
 The real text example expects `bert-base-uncased` in the local Hugging Face cache.
 Add `--allow-download` to explicitly permit fetching missing model/tokenizer files.
@@ -108,7 +150,7 @@ The measured pretrained runs used revision
 `86b5e0934494bd15c9632b12f734a8a67f723594`.
 
 ```sh
-python examples/wearable/lifesnaps_stressdetection_wearable_clsp.py \
+python examples/lifesnaps_stressdetection_wearable_clsp.py \
   --root /path/to/rais_anonymized --output /tmp/lifesnaps-reference-seed0 \
   --seed 0 --device cpu --max-pretrain-days 256 --text-batch-size 16 \
   --text-encoder pretrained --contrastive-target reference \
@@ -201,7 +243,7 @@ reliable tracking of personal day-to-day stress.
 For MLP feature/task controls:
 
 ```sh
-python examples/wearable/lifesnaps_stressdetection_mlp.py \
+python examples/lifesnaps_stressdetection_mlp.py \
   --root /path/to/rais_anonymized --epochs 20 --seeds 0 1 2 \
   --output /tmp/lifesnaps-mlp-results.json
 ```
@@ -215,7 +257,7 @@ set -e
 LIFESNAPS_ROOT=/path/to/rais_anonymized
 LIFESNAPS_RUNS=/tmp/lifesnaps-controls
 run_control() {
-  python examples/wearable/lifesnaps_stressdetection_wearable_clsp.py \
+  python examples/lifesnaps_stressdetection_wearable_clsp.py \
     --root "$LIFESNAPS_ROOT" --output "$LIFESNAPS_RUNS/${1}_seed${2}" \
     --seed "$2" --device cpu --max-pretrain-days 256 --text-batch-size 16 \
     --text-cache "$LIFESNAPS_RUNS/text_seed${2}" \
@@ -254,8 +296,10 @@ training runs.
 - Review the three component APIs, their tests and example helpers; compare
   findings with the committed aggregates. Raw participant data and checkpoints
   are unnecessary for the synthetic acceptance tests.
-- A full Sphinx build and multiworker execution were not validated in this work.
-  Recorded local checks do not substitute for upstream review or CI.
+- The three contributed API pages passed a scoped Sphinx HTML build with
+  warnings treated as errors. A full upstream documentation-site build and
+  multiworker execution remain unvalidated. Local checks do not substitute
+  for upstream review or CI.
 - The authors' repository informed behavioral comparisons. No author package is
   imported by this contribution; remaining differences and historical corrections
   are disclosed in the linked findings.

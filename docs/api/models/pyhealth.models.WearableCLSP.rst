@@ -32,7 +32,7 @@ is ``(batch, 1)``. No BERT download occurs in the model or its unit tests.
 Complete example and temporal extension
 ---------------------------------------
 
-``examples/wearable/lifesnaps_stressdetection_wearable_clsp.py`` demonstrates
+``examples/lifesnaps_stressdetection_wearable_clsp.py`` demonstrates
 Dataset -> Task -> paired frozen-BERT vectors -> pretraining -> frozen probe
 -> fine-tuning -> evaluation and checkpoint restoration. The companion
 ``lifesnaps_clsp_utils.py`` constructs text from an allowlist of raw context
@@ -70,7 +70,7 @@ bootstrap intervals and within-/between-participant AUC from matched local
 run outputs. Aggregate CSVs exclude participant IDs and per-day predictions.
 
 Differences from the publication
--------------------------------
+--------------------------------
 
 The complete example uses participant-level 60/20/20 splits and an explicit
 limited default epoch budget, rather than the random-day Table 1 protocol.

@@ -35,4 +35,5 @@ before pretraining so that validation/test people do not enter its data.
 .. autoclass:: pyhealth.tasks.StressDetectionLifeSnaps
     :members:
     :undoc-members:
+    :exclude-members: task_name, input_schema, output_schema
     :show-inheritance:

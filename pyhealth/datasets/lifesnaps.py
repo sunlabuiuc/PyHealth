@@ -123,6 +123,37 @@ class LifeSnapsDataset(BaseDataset):
         series = series.dropna()
         return series.mode().iloc[0] if len(series) else np.nan
 
+    @staticmethod
+    def _read_required_csv(path: Path, columns: list[str]) -> pd.DataFrame:
+        """Read required source columns during metadata preparation.
+
+        Args:
+            path: Raw LifeSnaps CSV file.
+            columns: Column names required by the dataset parser.
+
+        Returns:
+            Source records restricted to the required columns.
+
+        Raises:
+            FileNotFoundError: If the expected source file is absent.
+            ValueError: If the file is empty or required columns are absent.
+        """
+        if not path.is_file():
+            raise FileNotFoundError(
+                f"LifeSnaps source file not found: {path}. "
+                "Set root to the extracted rais_anonymized directory."
+            )
+        try:
+            header = pd.read_csv(path, nrows=0)
+        except pd.errors.EmptyDataError as exc:
+            raise ValueError(f"LifeSnaps source CSV is empty: {path}") from exc
+        missing = sorted(set(columns) - set(header.columns))
+        if missing:
+            raise ValueError(
+                f"LifeSnaps source {path} is missing required columns: {missing}"
+            )
+        return pd.read_csv(path, usecols=columns, low_memory=False)
+
     def prepare_metadata(self, root: str) -> None:
         """Builds the two intermediate CSVs from the raw Zenodo layout.
 
@@ -138,7 +169,9 @@ class LifeSnapsDataset(BaseDataset):
             root: path to the unzipped ``rais_anonymized`` directory.
 
         Raises:
-            ValueError: If no complete participant-days remain, or a nonempty
+            FileNotFoundError: If a required raw source CSV is absent.
+            ValueError: If a source CSV is empty or lacks required columns,
+                no complete participant-days remain, or a nonempty
                 STAI category is not Above average, Average, or Below average.
         """
         root_path = Path(root)
@@ -153,7 +186,7 @@ class LifeSnapsDataset(BaseDataset):
             + _STATIC_COLS
             + ["activityType"]
         )
-        hourly = pd.read_csv(hourly_csv, usecols=usecols, low_memory=False)
+        hourly = self._read_required_csv(hourly_csv, usecols)
         hourly["day"] = pd.to_datetime(hourly["date"]).dt.date.astype(str)
 
         hourly_rows: list[pd.DataFrame] = []
@@ -194,17 +227,19 @@ class LifeSnapsDataset(BaseDataset):
             )
         daily = pd.DataFrame(daily_rows)
 
-        personality = pd.read_csv(
-            root_path / "scored_surveys" / "personality.csv"
+        personality = self._read_required_csv(
+            root_path / "scored_surveys" / "personality.csv",
+            ["user_id"] + _PERSONALITY_COLS,
         ).rename(columns={"user_id": "patient_id"})
         personality = personality[["patient_id"] + _PERSONALITY_COLS].drop_duplicates(
             "patient_id"
         )
         daily = daily.merge(personality, on="patient_id", how="left")
 
-        stai = pd.read_csv(root_path / "scored_surveys" / "stai.csv").rename(
-            columns={"user_id": "patient_id"}
-        )
+        stai = self._read_required_csv(
+            root_path / "scored_surveys" / "stai.csv",
+            ["user_id", "submitdate", "stai_stress_category"],
+        ).rename(columns={"user_id": "patient_id"})
         stai["day"] = pd.to_datetime(stai["submitdate"]).dt.date.astype(str)
         category = stai["stai_stress_category"].astype("string").str.strip()
         category = category.replace("", pd.NA)

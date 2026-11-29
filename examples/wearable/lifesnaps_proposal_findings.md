@@ -2,7 +2,7 @@
 
 Measured 2026-11-25. Authors: Xiangwen Wang (xw120@illinois.edu), Qichang Liu (qichang4@illinois.edu).
 
-[Original paper](https://proceedings.mlr.press/v287/yang25a.html) · [Training example](lifesnaps_stressdetection_wearable_clsp.py) · [Analysis CLI](lifesnaps_stressdetection_analysis.py) · [Analysis helpers](lifesnaps_stress_analysis.py)
+[Original paper](https://proceedings.mlr.press/v287/yang25a.html) · [Training example](../lifesnaps_stressdetection_wearable_clsp.py) · [Analysis CLI](lifesnaps_stressdetection_analysis.py) · [Analysis helpers](lifesnaps_stress_analysis.py)
 
 All planned LifeSnaps analyses described below were executed. Their results do not establish a consistent CLSP performance or stale-context robustness advantage. Completing an experiment is distinct from confirming its hypothesis. These are participant-held-out, limited-compute PyHealth results; independent random-day reproduction results must be reported separately.
 

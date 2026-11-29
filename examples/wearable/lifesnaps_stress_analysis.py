@@ -6,6 +6,9 @@ Paper: https://proceedings.mlr.press/v287/yang25a.html
 These helpers analyze fixed held-out predictions. They do not fit models or
 select configurations. Intervals condition on the fitted models and split;
 they do not capture retraining or model-selection uncertainty.
+
+Paper: Contrastive Pretraining for Stress Detection with Multimodal Wearable
+Sensor Data and Surveys (Yang, Yu, and Sano, CHIL 2025).
 """
 
 import numpy as np

@@ -2,7 +2,7 @@
 
 Measured 2026-11-25. Authors: Xiangwen Wang (xw120@illinois.edu), Qichang Liu (qichang4@illinois.edu).
 
-[Original paper](https://proceedings.mlr.press/v287/yang25a.html) · [Example](lifesnaps_stressdetection_wearable_clsp.py) · [Aggregate runs](lifesnaps_objective_ablation.csv) · [All proposal analyses](lifesnaps_proposal_findings.md)
+[Original paper](https://proceedings.mlr.press/v287/yang25a.html) · [Example](../lifesnaps_stressdetection_wearable_clsp.py) · [Aggregate runs](lifesnaps_objective_ablation.csv) · [All proposal analyses](lifesnaps_proposal_findings.md)
 
 The original local implementation detached its soft targets. That was an implementation deviation, not a previously planned ablation. We corrected the default to differentiable soft targets, retained an explicit legacy mode, and then ran this controlled comparison. Historical results remain labeled as stop-gradient results; they were not overwritten or relabeled.
 
@@ -42,7 +42,7 @@ Calendar-day columns evaluate the same trained weights and test rows, changing o
 From the PyHealth repository root, use the public LifeSnaps release and locally cached bert-base-uncased. Substitute your data path. Run for each seed 0, 1, 2 and each mode reference, stop_gradient, one_hot; choose fresh output directories.
 
 ```sh
-python examples/wearable/lifesnaps_stressdetection_wearable_clsp.py \
+python examples/lifesnaps_stressdetection_wearable_clsp.py \
   --root /path/to/rais_anonymized --output /tmp/runs/reference_seed0 \
   --seed 0 --device cpu --max-pretrain-days 256 --text-batch-size 16 \
   --text-encoder pretrained --contrastive-target reference \

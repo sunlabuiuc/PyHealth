@@ -2,6 +2,11 @@
 
 This module is example code, not a dependency of the PyHealth model. BERT is
 loaded only by ``encode_text``; synthetic tests do not download models.
+
+Authors: Xiangwen Wang (xw120@illinois.edu), Qichang Liu (qichang4@illinois.edu).
+Paper: Contrastive Pretraining for Stress Detection with Multimodal Wearable
+Sensor Data and Surveys (Yang, Yu, and Sano, CHIL 2025).
+https://proceedings.mlr.press/v287/yang25a.html
 """
 
 import hashlib

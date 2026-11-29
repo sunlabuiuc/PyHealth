@@ -11,12 +11,12 @@ BERT is frozen and processes allowed context text plus sensor statistics.
 
 Offline smoke test (random text vectors, NOT a scientific result)::
 
-    python examples/wearable/lifesnaps_stressdetection_wearable_clsp.py \
+    python examples/lifesnaps_stressdetection_wearable_clsp.py \
         --synthetic --output /tmp/lifesnaps-smoke
 
 Real-data calibration before a larger experiment (cached BERT required)::
 
-    python examples/wearable/lifesnaps_stressdetection_wearable_clsp.py \
+    python examples/lifesnaps_stressdetection_wearable_clsp.py \
         --root /path/to/rais_anonymized --output /tmp/lifesnaps-calibration \
         --pretrain-epochs 1 --probe-epochs 1 --finetune-epochs 1 --supervised-epochs 1
 
@@ -30,6 +30,9 @@ or one_hot to isolate paired one-hot targets with all other settings fixed.
 Outputs include metrics.json, preprocessing.json, split.json and model
 checkpoints. Findings belong in the accompanying result Markdown after an
 actual run. No clinical conclusion should be drawn from synthetic scores.
+
+Paper: Contrastive Pretraining for Stress Detection with Multimodal Wearable
+Sensor Data and Surveys (Yang, Yu, and Sano, CHIL 2025).
 """
 
 import argparse
@@ -185,7 +188,8 @@ def run(args: argparse.Namespace, root: str) -> dict[str, Any]:
             raise ValueError(f"Fixed participant split has no labeled {name} rows")
         if not args.synthetic and len(np.unique(y[rows])) != 2:
             raise ValueError(
-                f"Fixed {name} split has one class; report and redesign split, do not select on test AUC"
+                f"Fixed {name} split has one class; report and redesign split, "
+                "do not select on test AUC"
             )
     split_record = {
         key: {
@@ -269,8 +273,14 @@ def run(args: argparse.Namespace, root: str) -> dict[str, Any]:
         "device": device,
         "split": split_record,
         "text": text_meta,
-        "protocol": "participant 60/20/20; preprocessing and pretraining fit only train participants",
-        "normalization": "coordinate quantiles of sensor/hour and context, including task category codes",
+        "protocol": (
+            "participant 60/20/20; preprocessing and pretraining "
+            "fit only train participants"
+        ),
+        "normalization": (
+            "coordinate quantiles of sensor/hour and context, "
+            "including task category codes"
+        ),
         "timing_seconds": {
             "preprocessing": preprocessing_seconds,
             "text": text_seconds,
@@ -412,7 +422,10 @@ def main() -> None:
         "--contrastive-target",
         choices=["reference", "stop_gradient", "one_hot"],
         default="reference",
-        help="Reference differentiable soft targets, legacy detached targets, or paired indices",
+        help=(
+            "Reference differentiable soft targets, legacy detached targets, "
+            "or paired indices"
+        ),
     )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
