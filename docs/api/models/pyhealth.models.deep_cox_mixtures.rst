@@ -49,11 +49,15 @@ run both configurations with the same seed and save separate results::
         --k 3 --seed 42 --output support2_dcm_k3.json
     python examples/support2_survival_time_to_event_deep_cox_mixtures.py \
         --k 1 --seed 42 --output support2_dcm_k1.json
+    python examples/support2_survival_time_to_event_deep_cox_mixtures.py \
+        --folds 5 --k 3 --seed 42 --output support2_dcm_k3.json
+    python examples/support2_survival_time_to_event_deep_cox_mixtures.py \
+        --folds 5 --k 1 --seed 42 --output support2_dcm_k1.json    
 
 The script downloads SUPPORT2 as needed and fits feature scaling on the
-training split. Its docstring records the one-split comparison. Time-dependent
-concordance was 0.6485 for three components and 0.6189 for the single-Cox
-control.
+training split. Its docstring records the 5-fold comparison. Time-dependent
+concordance was 0.6296 for three components and 0.6125 for the single-Cox
+control, and the mixture had lower ECE at all three event-time percentiles.
 
 API
 ---
