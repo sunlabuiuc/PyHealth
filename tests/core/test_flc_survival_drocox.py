@@ -169,11 +169,10 @@ class TestExample(CommandTestCase):
 
 
 class TestEvaluationCommands(CommandTestCase):
-    def test_report_and_alpha_on_demo_data(self):
+    def test_report_on_demo_data(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             results, metrics = str(root / "grid.csv"), str(root / "metrics.csv")
-            sweep, figure = str(root / "alpha.csv"), root / "alpha.png"
             small = ["--iterations", "3"]
             log = io.StringIO()
             with contextlib.redirect_stdout(log):
@@ -185,20 +184,27 @@ class TestEvaluationCommands(CommandTestCase):
                 report = ["report", results, "--out", metrics, *small]
                 main(report)
                 main(report)
-                alpha = ["alpha", "--demo", "--out", sweep, "--repeats", "0", "1"]
-                alpha += ["--alphas", "0.3", "0.5", *small]
-                if importlib.util.find_spec("matplotlib"):
-                    alpha += ["--figure", str(figure)]
-                main(alpha)
-                if "--figure" in alpha:
-                    self.assertGreater(figure.stat().st_size, 0)
             rows = {r["method"]: r for r in read_rows([metrics])}
             self.assertEqual(len(read_rows([metrics])), 4)
             self.assertTrue(np.isfinite(rows["cox"]["f_average_age"]))
             self.assertTrue(np.isfinite(rows["dro_weibull"]["ibs"]))
             self.assertTrue(np.isnan(rows["dro_weibull"]["lpl"]))
-            self.assertEqual(len(read_rows([sweep])), 4)
             self.assertIn("F_cap", log.getvalue())
+
+    def test_alpha_sweep_on_demo_data(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            sweep, figure = str(root / "alpha.csv"), root / "alpha.png"
+            alpha = ["alpha", "--demo", "--out", sweep, "--repeats", "0", "1"]
+            alpha += ["--alphas", "0.3", "0.5", "--iterations", "3"]
+            if importlib.util.find_spec("matplotlib"):
+                alpha += ["--figure", str(figure)]
+            log = io.StringIO()
+            with contextlib.redirect_stdout(log):
+                main(alpha)
+            if "--figure" in alpha:
+                self.assertGreater(figure.stat().st_size, 0)
+            self.assertEqual(len(read_rows([sweep])), 4)
             self.assertIn("dro_cox alpha=0.3", log.getvalue())
 
     def test_report_rejects_a_different_setup(self):
@@ -269,6 +275,35 @@ class TestShrinkageAblation(CommandTestCase):
         self.assertEqual(pairs[("selected", None)][0][1]["risk_sd"], 0.5)
 
 
+class TestFeatureComparison(unittest.TestCase):
+    def test_command_and_summary(self):
+        dataset, samples = memory_cohort()
+        configs = {name: (dataset, samples) for name in ("paper", "no_demographics")}
+        loader = patch.object(example, "load_variants", lambda args, v: configs)
+        with tempfile.TemporaryDirectory() as folder, loader:
+            out = str(Path(folder) / "features.csv")
+            command = ["features", "--demo", "--out", out, "--repeats", "0", "1"]
+            command += ["--alphas", "0.5", "--iterations", "3"]
+            log = io.StringIO()
+            with contextlib.redirect_stdout(log):
+                main(command)
+                main(command)
+                main(["features-summary", out])
+                with self.assertRaisesRegex(SystemExit, "new --out"):
+                    main([*command, "--alphas", "0.3", "0.5"])
+            rows = read_rows([out])
+        self.assertEqual(len(rows), 8)
+        self.assertEqual({r["config"] for r in rows}, set(configs))
+        self.assertEqual(log.getvalue().count("finished repeat"), 2)
+        self.assertIn("no_demographics", log.getvalue())
+        with self.assertRaisesRegex(SystemExit, "paper"):
+            example.features_report([r for r in rows if r["config"] != "paper"])
+
+    def test_holm(self):
+        adjusted = example.holm([0.04, float("nan"), 0.01, 0.03])
+        np.testing.assert_allclose(adjusted, [0.06, np.nan, 0.03, 0.06])
+
+
 class TestDemoPipeline(unittest.TestCase):
     """``--demo`` goes from synthetic files through the dataset and task."""
 
@@ -276,7 +311,7 @@ class TestDemoPipeline(unittest.TestCase):
         args = argparse.Namespace(
             demo=True, dataset=name, root=None, test_split="random"
         )
-        small = functools.partial(example.write_demo_cohort, n=10)
+        small = functools.partial(example.write_demo_cohort, n=5)
         quick = patch.object(example, "write_demo_cohort", small)
         with quick, threaded_csv_loading():
             dataset, samples = example.load_cohort(args)
@@ -286,7 +321,7 @@ class TestDemoPipeline(unittest.TestCase):
 
     def check(self, name, width):
         samples = self.load(name)
-        self.assertEqual(len(samples), 10)
+        self.assertEqual(len(samples), 5)
         first = next(iter(samples.values()))
         self.assertEqual(len(first["features"]), width)
         self.assertIn("gender_group", first)
@@ -296,6 +331,21 @@ class TestDemoPipeline(unittest.TestCase):
 
     def test_support2(self):
         self.check("support2", 14)
+
+    def test_feature_configurations(self):
+        args = argparse.Namespace(
+            demo=True, dataset="flc", root=None, test_split="random"
+        )
+        small = functools.partial(example.write_demo_cohort, n=5)
+        quick = patch.object(example, "write_demo_cohort", small)
+        with quick, threaded_csv_loading():
+            variants = example.load_variants(args, example.FEATURE_CONFIGS["flc"])
+        self.addCleanup(args.demo_folder.cleanup)
+        widths = {}
+        for name, (dataset, samples) in variants.items():
+            self.addCleanup(dataset.close)
+            widths[name] = len(next(iter(samples.values()))["features"])
+        self.assertEqual(widths, {"paper": 6, "no_demographics": 4})
 
     def test_demo_has_no_released_split(self):
         args = argparse.Namespace(

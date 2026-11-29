@@ -74,7 +74,8 @@ mean and standard deviation (``std_`` columns)::
 
 ``resampled`` draws a new test set for each of 20 repeats, so that paired tests
 reflect which patients are held out; the test sets overlap, which makes the
-p-values optimistic. They are not corrected for multiple comparisons.
+p-values optimistic. ``ablation`` prints them without correction for multiple
+comparisons.
 
 Shrinkage results (linear models, lr 0.01, 20 resampled test sets, real
 data). Mean test values at ``alpha`` = 0.3, DRO-COX / scaled Cox:
@@ -92,11 +93,86 @@ SUPPORT, race    0.540 / 0.595  0.010 / 0.010  1.10 / 1.05
 Scaling plain Cox reproduces DRO-COX's individual fairness at this ``alpha``
 without changing its ranking. With each family tuned by the paper's rule,
 DRO-COX had significantly lower concordance imparity than ridge Cox (Holm
-corrected) only for SUPPORT age, at a c-index cost of 0.02.
+corrected over the resampled test sets) only for SUPPORT age, at a c-index
+cost of 0.02. On the rebuilt authors' test set it was lower for all three
+SUPPORT attributes and higher for FLC gender.
 
-Ablations: the table printed by ``summarize`` compares loss (average, DRO,
-split DRO) and likelihood (Cox, Weibull) by architecture; ``--alphas`` shows
-the effect of ``alpha``.
+Feature configurations: do the results depend on what the model is given?
+``features`` trains linear Cox and DRO-COX on several task configurations,
+using the same patients in every split, and tunes DRO-COX within each::
+
+    python examples/flc_survival_drocox.py features --dataset support2 \
+        --root data/support2 --out support_features.csv
+    python examples/flc_survival_drocox.py features-summary support_features.csv
+
+``paper`` is the paper's feature set. ``no_demographics`` removes age and sex
+(and race on SUPPORT2) from the model input; group-median imputation still uses
+those groups. ``continuous_age`` (SUPPORT2) gives age in years where the
+authors' code uses an indicator of age over 65.
+
+Feature results (lr 0.01, 20 resampled test sets, real data), mean c-index and
+CI (%) for each configuration; ``*`` marks a Holm corrected p below 0.05
+against ``paper``:
+
+=======================  =================  =================  =================
+data, attribute          paper              no_demographics    continuous_age
+=======================  =================  =================  =================
+FLC age, Cox             0.794 / 0.81       0.673* / 0.92      not run
+FLC age, DRO             0.791 / 0.77       0.669* / 0.98      not run
+FLC gender, Cox          0.794 / 1.46       0.673* / 1.25      not run
+FLC gender, DRO          0.786 / 1.40       0.671* / 1.34      not run
+SUPPORT age, Cox         0.595 / 1.89       0.587* / 2.02*     0.599* / 1.55*
+SUPPORT age, DRO         0.574 / 0.71       0.564* / 0.74      0.575 / 0.61
+SUPPORT gender, Cox      0.595 / 0.96       0.587* / 1.00      0.599* / 1.00
+SUPPORT gender, DRO      0.569 / 0.65       0.560* / 0.65      0.576* / 0.77
+SUPPORT race, Cox        0.595 / 1.05       0.587* / 1.19      0.599* / 0.98
+SUPPORT race, DRO        0.572 / 0.76       0.565* / 0.79      0.577* / 0.84
+=======================  =================  =================  =================
+
+* Without demographic inputs the c-index fell significantly in every row, by
+  about 0.12 on FLC and about 0.01 on SUPPORT, and the integrated Brier score
+  was worse in every row (significantly in all but FLC gender, DRO-COX).
+* Removing them did not make rankings fairer: concordance imparity changed
+  significantly in only one of ten rows, and it rose (SUPPORT age, Cox). Group
+  fairness F_G, the gap in predicted risk between groups, did fall
+  significantly for age on both datasets, so the two measures disagree.
+* Continuous age on SUPPORT raised the Cox c-index by 0.004 and lowered its age
+  imparity from 1.89% to 1.55%. For DRO-COX it raised the c-index when tuned on
+  gender or race, with no significant change in imparity.
+* These p-values are optimistic because the test sets overlap.
+
+Reproduction results (real data, 10 repeats, rebuilt authors' test set),
+c-index / CI (%), ours and the paper's:
+
+==================  ===============  ===============  ===============  ===============
+data, attribute     Cox, ours        Cox, paper       DRO-COX, ours    DRO-COX, paper
+==================  ===============  ===============  ===============  ===============
+FLC age             0.803 / 0.56     0.803 / 0.54     0.796 / 0.48     0.796 / 0.05
+FLC gender          0.803 / 0.85     0.803 / 0.86     0.799 / 0.84     0.760 / 0.30
+SUPPORT age         0.602 / 2.23     0.603 / 2.22     0.571 / 2.00     0.572 / 1.83
+SUPPORT gender      0.602 / 1.44     0.603 / 1.43     0.568 / 0.38     0.573 / 0.43
+SUPPORT race        0.602 / 1.41     0.603 / 1.42     0.573 / 0.48     0.574 / 0.46
+==================  ===============  ===============  ===============  ===============
+
+Counting a result as reproduced when the c-index is within 0.01 and CI within
+0.25 points: 10 of 10 Cox and DeepSurv rows, 5 of 10 linear and 1 of 10 deep
+DRO rows. On a different (random) test set only 1, 0 and 0 rows, so the
+paper's numbers depend strongly on the held-out patients.
+
+Loss and ``alpha``: DRO-COX and DRO-COX (SPLIT) did not differ significantly
+(linear models, 20 test sets). Smaller ``alpha`` lowered individual fairness
+F_I on both datasets, partly because risk scores shrink. On FLC it also lowered
+accuracy at the smallest values and age imparity, while gender imparity rose;
+SUPPORT showed no consistent trend in imparity.
+
+Weibull extension (linear models, shape per patient): over 20 test sets,
+DRO-Weibull and DRO-COX did not differ significantly in c-index or CI. Its
+survival curves were worse calibrated in the 10-repeat evaluation: integrated
+Brier score 0.165 to 0.274 against 0.115 to 0.125 on FLC, and 0.239 to 0.243
+against 0.217 to 0.219 on SUPPORT, over both test sets and all attributes.
+
+The table printed by ``summarize`` compares loss (average, DRO, split DRO) and
+likelihood (Cox, Weibull) by architecture.
 """
 
 import argparse
@@ -165,7 +241,19 @@ DEFAULT_METHODS = tuple(m for m in METHODS if not m.endswith("_aft"))
 ALPHAS = (0.1, 0.15, 0.2, 0.3, 0.4, 0.5)
 LEARNING_RATES = (0.01, 0.001, 0.0001)
 KEY = ("repeat", "method", "alpha", "lr")
-TEXT_COLUMNS = ("dataset", "test_split", "method")
+TEXT_COLUMNS = ("dataset", "test_split", "method", "config")
+# Task arguments of each configuration compared by the ``features`` command.
+FEATURE_CONFIGS = {
+    "flc": {
+        "paper": {},
+        "no_demographics": {"exclude_features": ("age", "sex")},
+    },
+    "support2": {
+        "paper": {},
+        "no_demographics": {"exclude_features": ("age", "sex", "race")},
+        "continuous_age": {"binarize_age": False},
+    },
+}
 
 
 def family(method: str) -> str:
@@ -458,6 +546,7 @@ def append_row(path: Path, row: Mapping) -> None:
 
 
 def model_key(row: Mapping) -> tuple:
+    """Identify a trained setting by repeat, method, alpha and learning rate."""
     return tuple(str(row[k]) for k in KEY)
 
 
@@ -570,11 +659,18 @@ def cohort_name(args: argparse.Namespace) -> str:
     return f"demo_{args.dataset}" if args.demo else args.dataset
 
 
-def load_cohort(args: argparse.Namespace) -> tuple:
-    """Return the sample dataset and ``{patient_id: sample}``.
+def load_variants(args: argparse.Namespace, variants: Mapping) -> dict:
+    """Build one sample dataset per task configuration.
 
     With ``--demo``, synthetic files go through the same preparation, dataset
     and task code as real data, inside a temporary directory.
+
+    Args:
+        args: Parsed arguments with ``dataset``, ``demo`` and ``root``.
+        variants: ``{name: keyword arguments of the task}``.
+
+    Returns:
+        ``{name: (sample dataset, {patient_id: sample})}``.
     """
     options = {}
     root = args.root
@@ -590,16 +686,25 @@ def load_cohort(args: argparse.Namespace) -> tuple:
         raise SystemExit("give --root, or --demo for synthetic data")
     if args.dataset == "flc":
         base = FLCDataset(str(root), **options)
-        task = SurvivalFairnessFLC()
+        task_class = SurvivalFairnessFLC
     else:
         base = Support2Dataset(str(root), tables=["support2"], **options)
-        task = SurvivalFairnessSupport2()
+        task_class = SurvivalFairnessSupport2
     workers = {"num_workers": 1} if args.demo else {}
-    dataset = base.set_task(task, **workers)
-    return dataset, {str(s["patient_id"]): s for s in dataset}
+    out = {}
+    for name, task_options in variants.items():
+        dataset = base.set_task(task_class(**task_options), **workers)
+        out[name] = dataset, {str(s["patient_id"]): s for s in dataset}
+    return out
+
+
+def load_cohort(args: argparse.Namespace) -> tuple:
+    """Return the sample dataset and ``{patient_id: sample}`` of the paper's task."""
+    return load_variants(args, {"paper": {}})["paper"]
 
 
 def make_split(args: argparse.Namespace, samples: Mapping, repeat: int) -> dict:
+    """Patient IDs of the training, validation and test sets of one repeat."""
     if args.test_split == "released":
         return released_split_ids(samples, repeat, args.seed)
     ids = sorted(samples)
@@ -608,6 +713,7 @@ def make_split(args: argparse.Namespace, samples: Mapping, repeat: int) -> dict:
 
 
 def run(args: argparse.Namespace) -> None:
+    """Train the tuning grid, appending one row per model to ``args.out``."""
     torch.set_num_threads(args.threads)
     dataset, samples = load_cohort(args)
     out = Path(args.out)
@@ -895,6 +1001,7 @@ def ablation_repeat(
     batches = {p: make_batch(samples, split[p], stats) for p in split}
 
     def fit(alpha: float | None, l2: float) -> DROCox:
+        """Train one model of this repeat."""
         torch.manual_seed(seed)
         model = DROCox(
             dataset, alpha=alpha, hidden_dim=args.hidden, l2=0.0 if alpha else l2
@@ -904,9 +1011,8 @@ def ablation_repeat(
 
     rows = []
 
-    def add(
-        method: str, alpha: float | None, l2: float | None, scores: dict
-    ) -> None:
+    def add(method: str, alpha: float | None, l2: float | None, scores: dict) -> None:
+        """Record the scores of one model."""
         rows.append(
             {
                 "dataset": cohort_name(args),
@@ -1068,7 +1174,163 @@ def ablation(args: argparse.Namespace) -> None:
     print(shrinkage_report(read_rows([out]), args.tolerance))
 
 
+def features_repeat(
+    args: argparse.Namespace, variants: Mapping, repeat: int
+) -> list[dict]:
+    """Train Cox and DRO-COX on every task configuration for one repeat.
+
+    All configurations use the same patients in each part of the split.
+    """
+    seed = args.seed + repeat
+    paper = variants["paper"][1]
+    if args.test_split == "resampled":
+        ids = sorted(paper)
+        events = [float(paper[i]["event"][0]) for i in ids]
+        split = survival_split_ids(ids, events, 0, seed=seed)
+    else:
+        split = make_split(args, paper, repeat)
+    rows = []
+    for config, (dataset, samples) in variants.items():
+        stats = fit_survival_preprocessing(samples.values(), split["train"])
+        batches = {p: make_batch(samples, split[p], stats) for p in split}
+        for alpha in (None, *args.alphas):
+            torch.manual_seed(seed)
+            model = DROCox(dataset, alpha=alpha)
+            fit_dro_cox(model, batches["train"], lr=args.lr, iterations=args.iterations)
+            rows.append(
+                {
+                    "dataset": cohort_name(args),
+                    "test_split": args.test_split,
+                    "lr": args.lr,
+                    "repeat": repeat,
+                    "config": config,
+                    "n_features": batches["train"]["features"].shape[1],
+                    "method": "cox" if alpha is None else "dro_cox",
+                    "alpha": float("nan") if alpha is None else alpha,
+                    **shrinkage_scores(model, batches, samples),
+                }
+            )
+    return rows
+
+
+def holm(p_values: Sequence[float]) -> list[float]:
+    """Holm step-down adjustment; NaN entries are left out and returned as NaN."""
+    p = np.asarray(p_values, dtype=float)
+    out = np.full(p.shape, np.nan)
+    order = [i for i in np.argsort(p) if np.isfinite(p[i])]
+    running = 0.0
+    for rank, i in enumerate(order):
+        running = max(running, min(1.0, (len(order) - rank) * p[i]))
+        out[i] = running
+    return out.tolist()
+
+
+def features_report(rows: Sequence[dict], tolerance: float = 0.05) -> str:
+    """Compare each task configuration with the paper's, per method.
+
+    DRO-COX is tuned by the paper's rule within each configuration, against
+    the Cox model of that configuration. Differences are paired over repeats
+    (Wilcoxon), with p-values Holm corrected over all comparisons of a metric.
+    """
+    kinds = {(r["dataset"], r["test_split"], r["lr"]) for r in rows}
+    if len(kinds) != 1:
+        raise SystemExit("summarize one dataset, split and lr at a time")
+    configs = list(dict.fromkeys(r["config"] for r in rows))
+    if "paper" not in configs:
+        raise SystemExit("the comparison needs the paper configuration")
+    groups = sorted(k[len("val_ci_") :] for k in rows[0] if k.startswith("val_ci_"))
+    repeats = sorted({r["repeat"] for r in rows})
+    cells = {}
+    for group in groups:
+        for method in ("cox", "dro_cox"):
+            for config in configs:
+                picked = []
+                for repeat in repeats:
+                    here = [
+                        r
+                        for r in rows
+                        if r["repeat"] == repeat and r["config"] == config
+                    ]
+                    base = next(r for r in here if r["method"] == "cox")
+                    if method == "cox":
+                        picked.append(base)
+                    else:
+                        options = [r for r in here if r["method"] == method]
+                        picked.append(pick_setting(options, base, group, tolerance))
+                cells[group, method, config] = picked
+    metrics = (
+        ("c-index", "c_index", 1),
+        ("CI(%)", "ci_{}", 100),
+        ("F_G", "f_group_{}", 1),
+        ("IBS", "ibs", 1),
+    )
+    compared = [k for k in cells if k[2] != "paper"]
+    results = {}
+    for title, column, _ in metrics:
+        found = [
+            compare_pairs(
+                list(zip(cells[g, m, c], cells[g, m, "paper"])), column.format(g)
+            )
+            for g, m, c in compared
+        ]
+        for key, result, adjusted in zip(
+            compared, found, holm([f["p"] for f in found])
+        ):
+            results[(*key, title)] = {**result, "p_holm": adjusted}
+    lines = [
+        (
+            f"Task configurations over {len(repeats)} repeats: mean, and for other "
+            "configurations the Holm-corrected p-value against 'paper'."
+        ),
+        "Lower is better except c-index.",
+    ]
+    for group in groups:
+        lines.append(f"\nSensitive attribute: {group}")
+        lines.append(
+            f"{'method':9s}{'configuration':17s}{'d':>3s}"
+            + "".join(f"{title:>20s}" for title, _, _ in metrics)
+        )
+        for method in ("cox", "dro_cox"):
+            for config in configs:
+                picked = cells[group, method, config]
+                text = f"{method:9s}{config:17s}{int(picked[0]['n_features']):3d}"
+                for title, column, scale in metrics:
+                    mean = scale * np.mean([r[column.format(group)] for r in picked])
+                    cell = f"{mean:.4f}"
+                    if config != "paper":
+                        p = results[group, method, config, title]["p_holm"]
+                        cell += f" ({p:.2g})"
+                    text += f"{cell:>20s}"
+                lines.append(text)
+    return "\n".join(lines)
+
+
+def feature_comparison(args: argparse.Namespace) -> None:
+    """Run the task-configuration comparison and print its table."""
+    torch.set_num_threads(args.threads)
+    if args.repeats is None:
+        args.repeats = list(range(20 if args.test_split == "resampled" else 10))
+    configs = FEATURE_CONFIGS[args.dataset]
+    variants = load_variants(args, configs)
+    out = Path(args.out)
+    rows = read_rows([out]) if out.exists() else []
+    expected = len(configs) * (1 + len(args.alphas))
+    for repeat in args.repeats:
+        present = [r for r in rows if r["repeat"] == repeat]
+        if present:
+            if len(present) != expected:
+                raise SystemExit(f"{out} holds a different grid; use a new --out")
+            continue
+        new = features_repeat(args, variants, repeat)
+        for row in new:
+            append_row(out, row)
+        rows += new
+        print(f"finished repeat {repeat}", flush=True)
+    print(features_report(read_rows([out]), args.tolerance))
+
+
 def main(argv: Sequence[str] | None = None) -> None:
+    """Parse the command line and run one command."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
     shared = argparse.ArgumentParser(add_help=False)
@@ -1138,6 +1400,26 @@ def main(argv: Sequence[str] | None = None) -> None:
     tables = commands.add_parser("ablation-summary", help="print ablation tables")
     tables.add_argument("results", nargs="+", help="CSV files of one ablation")
     tables.add_argument("--tolerance", type=float, default=0.05)
+    features = commands.add_parser(
+        "features", parents=[shared], help="compare task feature configurations"
+    )
+    features.add_argument("--dataset", choices=("flc", "support2"), default="flc")
+    features.add_argument("--demo", action="store_true", help="synthetic data")
+    features.add_argument(
+        "--test-split",
+        choices=("random", "released", "resampled"),
+        default="resampled",
+    )
+    features.add_argument("--repeats", nargs="+", type=int)
+    features.add_argument("--out", required=True, help="results CSV (appended)")
+    features.add_argument("--alphas", nargs="+", type=float, default=list(ALPHAS))
+    features.add_argument("--lr", type=float, default=0.01)
+    features.add_argument("--tolerance", type=float, default=0.05)
+    compared = commands.add_parser(
+        "features-summary", help="print the feature comparison table"
+    )
+    compared.add_argument("results", nargs="+", help="CSV files of one comparison")
+    compared.add_argument("--tolerance", type=float, default=0.05)
     args = parser.parse_args(argv)
     if args.command == "run":
         run(args)
@@ -1145,6 +1427,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         ablation(args)
     elif args.command == "ablation-summary":
         print(shrinkage_report(read_rows(args.results), args.tolerance))
+    elif args.command == "features":
+        feature_comparison(args)
+    elif args.command == "features-summary":
+        print(features_report(read_rows(args.results), args.tolerance))
     elif args.command == "report":
         report(args)
     elif args.command == "alpha":

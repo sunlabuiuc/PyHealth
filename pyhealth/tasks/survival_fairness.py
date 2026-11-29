@@ -108,8 +108,30 @@ class _SurvivalFairnessTask(BaseTask):
         impute_values: Sequence[Sequence[float]] | None = None,
         feature_mean: Sequence[float] | None = None,
         feature_scale: Sequence[float] | None = None,
+        exclude_features: Sequence[str] = (),
     ) -> None:
+        """Store the feature selection and preprocessing statistics.
+
+        Args:
+            impute_values: Optional replacements for missing values.
+            feature_mean: Optional per-feature means.
+            feature_scale: Matching positive scales.
+            exclude_features: Features to leave out of the model input.
+
+        Raises:
+            ValueError: For unknown or excessive exclusions, or statistics of
+                the wrong shape.
+        """
         super().__init__()
+        excluded = set(exclude_features)
+        unknown = sorted(excluded - set(self.features))
+        if unknown:
+            raise ValueError(f"exclude_features: unknown {unknown}")
+        # Every source feature is still read: the group fields need some of them.
+        self.source_features = type(self).features
+        self.features = tuple(f for f in self.source_features if f not in excluded)
+        if not self.features:
+            raise ValueError("exclude_features leaves no feature")
         if (feature_mean is None) != (feature_scale is None):
             raise ValueError("Supply both feature_mean and feature_scale, or neither")
         width = (len(self.features),)
@@ -122,7 +144,10 @@ class _SurvivalFairnessTask(BaseTask):
             raise ValueError("feature_scale values must be positive")
 
     @staticmethod
-    def _check(name: str, values: ArrayLike | None, shape: tuple[int, ...]) -> list | None:
+    def _check(
+        name: str, values: ArrayLike | None, shape: tuple[int, ...]
+    ) -> list | None:
+        """Return finite statistics of the given shape as lists, or None."""
         if values is None:
             return None
         array = np.asarray(values, dtype=float)
@@ -131,9 +156,11 @@ class _SurvivalFairnessTask(BaseTask):
         return array.tolist()
 
     def _groups(self, record: Mapping, values: dict, source_id: str) -> dict:
+        """Group fields of one record. Subclasses must define them."""
         raise NotImplementedError
 
     def _transform(self, values: dict, groups: dict) -> dict:
+        """Replace source values by model inputs. Unchanged by default."""
         return values
 
     def __call__(self, patient: Patient) -> list[dict]:
@@ -173,7 +200,8 @@ class _SurvivalFairnessTask(BaseTask):
             )
         record, source_id = events[0].attr_dict, patient.patient_id
         values = {
-            name: _encode(record, name, self.codes, source_id) for name in self.features
+            name: _encode(record, name, self.codes, source_id)
+            for name in self.source_features
         }
         time = _encode(record, self.time_column, {}, source_id)
         event = _encode(record, "death", {}, source_id)
@@ -231,11 +259,16 @@ class SurvivalFairnessFLC(_SurvivalFairnessTask):
             per group ``2 * age_group + gender_group``.
         feature_mean: Optional per-feature means from the training split.
         feature_scale: Matching positive scales. Give both or neither.
+        exclude_features: Names in ``FLC_FEATURES`` to leave out of
+            ``features``, for example ``("age", "sex")``. Group fields are
+            unaffected. Statistics must match the features that remain.
 
     Examples:
         >>> from pyhealth.tasks import SurvivalFairnessFLC
-        >>> len(SurvivalFairnessFLC.features)
+        >>> len(SurvivalFairnessFLC().features)
         6
+        >>> SurvivalFairnessFLC(exclude_features=("age", "sex")).features
+        ('creatinine', 'flc.grp', 'kappa', 'lambda')
     """
 
     task_name = "SurvivalFairnessFLC"
@@ -246,6 +279,7 @@ class SurvivalFairnessFLC(_SurvivalFairnessTask):
     n_groups = 4
 
     def _groups(self, record: Mapping, values: dict, source_id: str) -> dict:
+        """Age and gender groups."""
         return _binary_groups(values, source_id)
 
 
@@ -271,6 +305,11 @@ class SurvivalFairnessSupport2(_SurvivalFairnessTask):
             per group ``4 * age_group + 2 * gender_group + race_group``.
         feature_mean: Optional per-feature means from the training split.
         feature_scale: Matching positive scales. Give both or neither.
+        exclude_features: Names in ``SUPPORT2_FAIRNESS_FEATURES`` to leave out
+            of ``features``. Group fields are unaffected, and statistics must
+            match the features that remain.
+        binarize_age: If True (default, as in the authors' code) ``age`` enters
+            as 0 or 1; otherwise in years.
 
     Examples:
         >>> from pyhealth.tasks import SurvivalFairnessSupport2
@@ -285,18 +324,37 @@ class SurvivalFairnessSupport2(_SurvivalFairnessTask):
     time_column = "d.time"
     n_groups = 8
 
+    def __init__(
+        self,
+        impute_values: Sequence[Sequence[float]] | None = None,
+        feature_mean: Sequence[float] | None = None,
+        feature_scale: Sequence[float] | None = None,
+        exclude_features: Sequence[str] = (),
+        binarize_age: bool = True,
+    ) -> None:
+        """Store the age encoding and the options shared by both tasks.
+
+        Args:
+            impute_values: Optional replacements for missing values.
+            feature_mean: Optional per-feature means.
+            feature_scale: Matching positive scales.
+            exclude_features: Features to leave out of the model input.
+            binarize_age: Whether ``age`` enters as an indicator of > 65.
+        """
+        super().__init__(impute_values, feature_mean, feature_scale, exclude_features)
+        self.binarize_age = bool(binarize_age)
+
     def _groups(self, record: Mapping, values: dict, source_id: str) -> dict:
+        """Age, gender and race groups; unrecorded race counts as not white."""
         groups = _binary_groups(values, source_id)
         race = values["race"]
         groups["race_group"] = 0 if math.isnan(race) else int(race)
         return groups
 
     def _transform(self, values: dict, groups: dict) -> dict:
-        return {
-            **values,
-            "age": float(groups["age_group"]),
-            "race": float(groups["race_group"]),
-        }
+        """Code race as 0/1 and, unless disabled, age as 0/1."""
+        age = float(groups["age_group"]) if self.binarize_age else values["age"]
+        return {**values, "age": age, "race": float(groups["race_group"])}
 
 
 def survival_split_ids(

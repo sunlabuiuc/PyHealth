@@ -153,6 +153,7 @@ class FLCDataset(BaseDataset):
         config_path: str | None = None,
         **kwargs: Any,
     ) -> None:
+        """Check ``flc.csv`` and build the dataset. See the class docstring."""
         tables = ["flc"] if tables is None else tables
         if tables != ["flc"]:
             raise ValueError('FLCDataset supports only tables=["flc"]')

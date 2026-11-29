@@ -289,6 +289,7 @@ class DROCox(BaseModel):
         event_key: str = "event",
         l2: float = 0.0,
     ) -> None:
+        """Validate the options and build the network. See the class docstring."""
         super().__init__(dataset)
         if alpha is not None and not 0 < alpha < 1:
             raise ValueError("alpha must be None or strictly between 0 and 1")
@@ -365,6 +366,7 @@ class DROCox(BaseModel):
         event: Tensor,
         patient_ids: Sequence | None,
     ) -> Tensor:
+        """Average, DRO or split DRO loss of one batch, without the penalty."""
         if self.d1_ids is not None:
             if patient_ids is None:
                 raise ValueError("The split method needs patient_id in the batch")
@@ -395,6 +397,7 @@ class DROCox(BaseModel):
         return self._dro(losses)
 
     def _dro(self, losses: Tensor) -> Tensor:
+        """DRO loss of per-patient losses at this model's ``alpha``."""
         return _dro_loss(losses, self.alpha, self.training)
 
 

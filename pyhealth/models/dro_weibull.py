@@ -195,6 +195,7 @@ class DROWeibullAFT(BaseModel):
         duration_key: str = "duration",
         event_key: str = "event",
     ) -> None:
+        """Validate the options and build the network. See the class docstring."""
         super().__init__(dataset)
         if alpha is not None and not 0 < alpha < 1:
             raise ValueError("alpha must be None or strictly between 0 and 1")

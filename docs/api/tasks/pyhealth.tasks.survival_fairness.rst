@@ -11,6 +11,11 @@ Features and encodings follow the authors' `public code`_. For a SUPPORT2
 file without an ``sno`` column, use
 :func:`~pyhealth.datasets.prepare_support2_csv` first.
 
+Both tasks accept ``exclude_features`` to leave inputs out of the model while
+keeping the group fields, and ``SurvivalFairnessSupport2`` accepts
+``binarize_age=False`` to use age in years. The ``features`` command of
+``examples/flc_survival_drocox.py`` compares these configurations.
+
 .. autoclass:: pyhealth.tasks.SurvivalFairnessFLC
     :members: __call__
     :show-inheritance:

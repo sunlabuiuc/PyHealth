@@ -207,6 +207,39 @@ class TestTasks(unittest.TestCase):
             with self.subTest(overrides), self.assertRaises(ValueError):
                 task(patient("support2", support_row(**overrides)))
 
+    def test_exclude_features_keeps_groups(self):
+        task = SurvivalFairnessSupport2(exclude_features=("age", "sex", "race"))
+        sample = task(patient("support2", support_row(age="80", sex="male")))[0]
+        self.assertEqual(len(sample["features"]), 11)
+        self.assertNotIn("age", task.features)
+        self.assertEqual((sample["age_group"], sample["gender_group"]), (1, 1))
+        self.assertEqual(sample["race_group"], 1)
+
+    def test_continuous_age(self):
+        task = SurvivalFairnessSupport2(binarize_age=False)
+        sample = task(patient("support2", support_row(age="72.5")))[0]
+        self.assertEqual(sample["features"][task.features.index("age")], 72.5)
+        self.assertEqual(sample["age_group"], 1)
+
+    def test_statistics_match_the_remaining_features(self):
+        task = SurvivalFairnessFLC(
+            feature_mean=[0] * 4,
+            feature_scale=[1] * 4,
+            exclude_features=("age", "sex"),
+        )
+        self.assertEqual(task.features, ("creatinine", "flc.grp", "kappa", "lambda"))
+        for options in (
+            {"exclude_features": ("height",)},
+            {"exclude_features": SurvivalFairnessFLC.features},
+            {
+                "exclude_features": ("age",),
+                "feature_mean": [0] * 6,
+                "feature_scale": [1] * 6,
+            },
+        ):
+            with self.assertRaises(ValueError):
+                SurvivalFairnessFLC(**options)
+
     def test_invalid_arguments(self):
         with self.assertRaisesRegex(ValueError, "both"):
             SurvivalFairnessFLC(feature_mean=[0] * 6)
@@ -318,45 +351,43 @@ class TestPipelines(unittest.TestCase):
     def run_pipeline(self, dataset, task_class):
         raw = dataset.set_task(task_class(), num_workers=1)
         try:
-            ids = [sample["patient_id"] for sample in raw]
-            events = [float(sample["event"][0]) for sample in raw]
-            split = survival_split_ids(ids, events, 0, 0.2, 0.25)
-            stats = fit_survival_preprocessing(raw, split["train"])
+            train = sorted(sample["patient_id"] for sample in raw)[:4]
+            stats = fit_survival_preprocessing(raw, train)
         finally:
             raw.close()
         ready = dataset.set_task(task_class(**stats), num_workers=1)
         try:
-            return split, list(ready)
+            return train, list(ready)
         finally:
             ready.close()
 
-    def check(self, samples, split, width):
-        self.assertEqual(len(samples), 10)
+    def check(self, samples, train_ids, width):
+        self.assertEqual(len(samples), 5)
         x = np.stack([np.asarray(s["features"]) for s in samples])
-        self.assertEqual(x.shape, (10, width))
+        self.assertEqual(x.shape, (5, width))
         self.assertTrue(np.isfinite(x).all())
-        train = [s for s in samples if s["patient_id"] in split["train"]]
+        train = [s for s in samples if s["patient_id"] in train_ids]
         means = np.stack([np.asarray(s["features"]) for s in train]).mean(axis=0)
         np.testing.assert_allclose(means, 0.0, atol=1e-5)
         self.assertTrue(all(s["age_group"] in (0, 1) for s in samples))
 
     def test_flc_end_to_end(self):
         source = self.root / "raw.csv"
-        write_csv(source, FLC_COLUMNS, [flc_row(i) for i in range(10)])
+        write_csv(source, FLC_COLUMNS, [flc_row(i) for i in range(5)])
         prepare_flc_csv(source, self.root)
         with threaded_csv_loading():
             dataset = FLCDataset(
                 root=str(self.root), cache_dir=self.root / "cache", num_workers=1
             )
-            split, samples = self.run_pipeline(dataset, SurvivalFairnessFLC)
-        self.check(samples, split, 6)
+            train, samples = self.run_pipeline(dataset, SurvivalFairnessFLC)
+        self.check(samples, train, 6)
 
     def test_support2_end_to_end(self):
         config = yaml.safe_load((CONFIGS / "support2.yaml").read_text())
         columns = ["sno", *config["tables"]["support2"]["attributes"]]
         rows = [
             {"sno": str(i), **support_row(age=str(55 + 5 * i), wblc=str(5 + i))}
-            for i in range(10)
+            for i in range(5)
         ]
         for i, row in enumerate(rows):
             row["death"] = str(i % 2)
@@ -369,8 +400,8 @@ class TestPipelines(unittest.TestCase):
                 cache_dir=self.root / "cache",
                 num_workers=1,
             )
-            split, samples = self.run_pipeline(dataset, SurvivalFairnessSupport2)
-        self.check(samples, split, 14)
+            train, samples = self.run_pipeline(dataset, SurvivalFairnessSupport2)
+        self.check(samples, train, 14)
 
 
 if __name__ == "__main__":

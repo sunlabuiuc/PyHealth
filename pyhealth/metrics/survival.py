@@ -201,6 +201,7 @@ def _survival_at(survival, time_grid, t: float) -> np.ndarray:
 
 
 def _as_groups(group: ArrayLike, n: int) -> tuple[np.ndarray, int]:
+    """Return one group label per sample as an array, checking the length."""
     group = np.asarray(group).reshape(-1)
     if group.size != n:
         raise ValueError("group must have one value per record")
@@ -381,6 +382,7 @@ def survival_metrics_fn(
 
 
 def _as_risk(risk: ArrayLike, n: int) -> np.ndarray:
+    """Return finite risk scores as a flat array with one value per sample."""
     risk = np.asarray(risk, dtype=float).reshape(-1)
     if risk.size != n or not np.isfinite(risk).all():
         raise ValueError("risk must hold one finite score per record")
@@ -523,6 +525,7 @@ def integrated_ipcw_brier_score(
     knots, g = _reverse_kaplan_meier(*_as_arrays(censoring_duration, censoring_event))
 
     def inverse(t: np.ndarray) -> np.ndarray:
+        """Inverse censoring probability at the given step indices."""
         value = g[np.searchsorted(knots, t, side="right")]
         return np.divide(1.0, value, out=np.zeros_like(value), where=value > 0)
 
