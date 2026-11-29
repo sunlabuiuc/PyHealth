@@ -270,6 +270,7 @@ class CaliForest(BaseModel):
 
     def fit_model(self, **kwargs: Any) -> None:
         """Fit the random forest and optional calibrator.
+
         Args:
             **kwargs: Training features and binary labels, provided
                 as NumPy arrays or a PyHealth batch.
@@ -353,6 +354,7 @@ class CaliForest(BaseModel):
 
     def predict_proba_numpy(self, **kwargs: Any) -> np.ndarray:
         """Predict probabilities with optional calibration.
+
         Args:
             **kwargs: Input features from a PyHealth batch.
 
@@ -382,6 +384,7 @@ class CaliForest(BaseModel):
 
     def forward(self, **kwargs: Any) -> dict[str, torch.Tensor]:
         """Perform a PyHealth inference and evaluation pass.
+
         Args:
             **kwargs: A PyHealth batch containing features and labels.
 

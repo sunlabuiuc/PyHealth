@@ -239,8 +239,8 @@ The benchmark experiments use stratified data splitting.
 The original MIMIC-III clinical experiments have not been
 reproduced.
 
-CaliForest is fitted using "model.fit(train_loader)" rather than
-gradient-based "Trainer.train()".
+CaliForest is fitted using ``model.fit(train_loader)`` rather than
+gradient-based ``Trainer.train()``.
 
 The fitted random forest and calibrator are not saved in the
 default PyTorch "state_dict". Standard Trainer checkpoints
@@ -251,10 +251,14 @@ while the original implementation does not use regularization.
 Sample weights may also change the strength of regularization
 and affect the results.
 
+The default behavior has changed. When ``use_weights=True``,
+CaliForest now uses Bayesian OOB weights instead of the
+previous inverse-variance weights.
+
 
 API Reference
 -------------
 
-.. automodule:: pyhealth.models.califorest.CaliForest
+.. autoclass:: pyhealth.models.califorest.CaliForest
    :members:
    :show-inheritance:
