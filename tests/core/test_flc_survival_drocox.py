@@ -352,14 +352,18 @@ class TestDemoPipeline(unittest.TestCase):
         )
         small = functools.partial(example.write_demo_cohort, n=5)
         quick = patch.object(example, "write_demo_cohort", small)
+        # One configuration keeps this fast; the paper's six features are
+        # covered by the demo pipeline tests.
+        name = "no_demographics"
+        chosen = {name: example.FEATURE_CONFIGS["flc"][name]}
         with quick, threaded_csv_loading():
-            variants = example.load_variants(args, example.FEATURE_CONFIGS["flc"])
+            variants = example.load_variants(args, chosen)
         self.addCleanup(args.demo_folder.cleanup)
         widths = {}
         for name, (dataset, samples) in variants.items():
             self.addCleanup(dataset.close)
             widths[name] = len(next(iter(samples.values()))["features"])
-        self.assertEqual(widths, {"paper": 6, "no_demographics": 4})
+        self.assertEqual(widths, {name: 4})
 
     def test_demo_has_no_released_split(self):
         args = argparse.Namespace(
