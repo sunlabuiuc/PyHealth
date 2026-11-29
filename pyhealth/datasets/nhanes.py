@@ -1,7 +1,8 @@
 """NHANES 2003-2006 accelerometry and public-use mortality linkage.
 
-Reference: MotionAge: A Deep Learning Framework for Biological Age Prediction
-from Wearable Activity (https://github.com/jackie-jiaqi-yin/MotionAge).
+Paper: MotionAge: A Deep Learning Framework for Biological Age Prediction
+from Wearable Activity (https://openreview.net/pdf?id=xGw1o9acWa).
+Reference code: https://github.com/jackie-jiaqi-yin/MotionAge
 """
 
 import json
@@ -60,24 +61,31 @@ class NHANESDataset(BaseDataset):
         **kwargs: Additional arguments forwarded to :class:`BaseDataset`.
 
     Examples:
+        >>> from pathlib import Path
+        >>> from tempfile import TemporaryDirectory
+        >>> import pandas as pd
         >>> from pyhealth.datasets import NHANESDataset
-        >>> prepared = NHANESDataset.prepare("raw", "prepared")
-        >>> dataset = NHANESDataset(root=prepared)
-        >>> dataset.stats()
+        >>> with TemporaryDirectory() as tmp:
+        ...     root = Path(tmp)
+        ...     pd.DataFrame({"seqn": [1], "activity_file": ["activity/1.parquet"]}
+        ...     ).to_parquet(root / "participants.parquet")
+        ...     dataset = NHANESDataset(root=root, cache_dir=root / "cache")
+        ...     Path(dataset.root) == root.resolve()
+        True
     """
 
     def __init__(
         self,
-        root_dir: str | Path,
+        root: str | Path,
         dataset_name: str | None = None,
         config_path: str | Path | None = None,
         **kwargs: Any,
     ) -> None:
-        root_dir = Path(root_dir).expanduser().resolve()
+        root = Path(root).expanduser().resolve()
         if config_path is None:
             config_path = Path(__file__).parent / "configs" / "nhanes.yaml"
         super().__init__(
-            root=str(root_dir),
+            root=str(root),
             tables=["participants"],
             dataset_name=dataset_name or "nhanes",
             config_path=str(config_path),
@@ -88,7 +96,7 @@ class NHANESDataset(BaseDataset):
         table = self.config.tables.get("participants")
         if table is None:
             raise ValueError("NHANES config must define a participants table")
-        participants_path = root_dir / table.file_path
+        participants_path = root / table.file_path
         if not participants_path.exists():
             raise FileNotFoundError(
                 f"Missing NHANES participant index: {participants_path}. "

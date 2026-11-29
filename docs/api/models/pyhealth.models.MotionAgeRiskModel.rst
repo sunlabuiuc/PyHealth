@@ -5,7 +5,11 @@ A GRU that predicts the probability of death within 60 months of the NHANES inte
 from one accelerometer window. It processes the full window but averages only the hidden
 states marked as valid by the wear mask.
 
-Use with :doc:`../tasks/pyhealth.tasks.NHANES60MonthMortality`.
+Set ``features`` on :doc:`../tasks/pyhealth.tasks.NHANES60MonthMortality` to
+``"wearable"`` (the default), ``"age"``, or ``"routine"``. When set to age or routine,
+a separate multilayer perception encodes these features, and the encoding is combined
+with the GRU output. Prepare the dataset with ``include_exams=True`` to
+include body measurements and blood pressure.
 
 .. autoclass:: pyhealth.models.MotionAgeRiskModel
     :members:

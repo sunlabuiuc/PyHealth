@@ -1,7 +1,8 @@
 """NHANES task for predicting 60-month mortality from accelerometer data.
 
-Reference: MotionAge: A Deep Learning Framework for Biological Age Prediction
-from Wearable Activity (https://github.com/jackie-jiaqi-yin/MotionAge).
+Paper: MotionAge: A Deep Learning Framework for Biological Age Prediction
+from Wearable Activity (https://openreview.net/pdf?id=xGw1o9acWa).
+Reference code: https://github.com/jackie-jiaqi-yin/MotionAge
 """
 
 from collections.abc import Iterable
@@ -78,12 +79,13 @@ class NHANES60MonthMortality(BaseTask):
     meet the wear threshold are masked rather than removed, preserving the
     regular five-minute spacing.
 
-    When fitting intensity normalization or balanced loss weights, pass a
-    participant split to ``dataset.set_task`` so they are fitted on training
-    windows only.
+    Static numeric covariates are standardized, missing values are filled with
+    the fitted mean, and a missing-value indicator is appended for each field.
 
     Args:
         features: ``"wearable"`` (F), ``"age"`` (FA), or ``"routine"`` (FRC).
+            Routine features include age, sex, income, BMI, waist circumference,
+            and systolic and diastolic blood pressure.
         seq_len: Window length in five-minute epochs.
         stride: Window step in epochs. Defaults to non-overlapping windows.
         window_coverage: Minimum fraction of valid epochs for a retained window.
@@ -169,7 +171,14 @@ class NHANES60MonthMortality(BaseTask):
             "wear_mask": ("tensor", {"dtype": torch.bool}),
         }
         if features != "wearable":
-            self.input_schema["static_numeric"] = "tensor"
+            self.input_schema["static_numeric"] = (
+                "tensor",
+                {
+                    "normalization": "zscore",
+                    "missing_indicators": True,
+                    "impute_strategy": "zero",
+                },
+            )
         if features == "routine":
             self.input_schema["static_categorical"] = ("tensor", {"dtype": torch.long})
 
@@ -411,7 +420,8 @@ class NHANES60MonthMortality(BaseTask):
             # Missing values stay missing until the training partition fits its
             # processors. Zero is reserved for missing category codes.
             numeric.extend(
-                float("nan") if x is None else x for x in (event.bmxbmi, event.bmxwaist)
+                x if x is not None and isfinite(x) else float("nan")
+                for x in (event.bmxbmi, event.bmxwaist)
             )
 
             for field in ("bpxsy", "bpxdi"):
