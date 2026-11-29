@@ -37,6 +37,23 @@ primary cutoff is 1e-8 and IBS is the primary outcome. Columns `c`, `c2`, and
 IBLL use the same suffix convention. The output includes per-seed results,
 parameter counts, training times, aggregate statistics, and paired differences.
 
+## Recorded results on the upstream model
+
+The [18 per-seed runs](survival_mdn_results/weight_ablation/runs.csv),
+[summary](survival_mdn_results/weight_ablation/summary.csv),
+[matched differences](survival_mdn_results/weight_ablation/matched_differences.csv),
+and [manifest](survival_mdn_results/weight_ablation/run_complete.json) are from
+a clean checkout of `80f4c80a` with PyTorch 2.15.0. A second full run reproduced
+all per-seed values apart from elapsed time.
+
+| Hidden width | Patient minus shared mean IBS | Patient IBS wins vs shared | Patient minus uniform mean IBS | Patient IBS wins vs uniform |
+| --- | ---: | ---: | ---: | ---: |
+| 32 | −0.00038 | 2 of 3 | −0.00031 | 2 of 3 |
+| 64 | −0.00192 | 3 of 3 | −0.00139 | 2 of 3 |
+
+Patient-specific weights lowered mean IBS at both widths. Individual seeds
+varied, and the comparison covers one data split.
+
 The [native SUPPORT2 notebook](survival_mdn_support2.ipynb) demonstrates the
 same comparison through PyHealth's existing `Support2Dataset` and
 `SurvivalTimeToEventSupport2` task. Its synthetic outcomes are independent of

@@ -4,9 +4,9 @@
 This module implements Survival MDN from Han, Goldstein, and Ranganath,
 "Survival Mixture Density Networks" (MLHC 2022). The implementation is
 written from the paper's equations; it is not copied from the authors' repository.
-The native PyHealth model is covered by synthetic unit tests and has undergone
-short SUPPORT integration checks. Recorded SUPPORT reproduction and ablation
-results were generated with a separate standalone core, not this native model.
+The native PyHealth model is covered by synthetic unit tests and a SUPPORT
+mixture-weight ablation. The earlier time-transformation study used a separate
+standalone core.
 
 Paper: https://proceedings.mlr.press/v182/han22a.html
 """
