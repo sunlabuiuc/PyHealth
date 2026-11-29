@@ -550,6 +550,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `PraNet <https://github.com/DengPingFan/PraNet>`__
      - No
      - —
+   * - :doc:`Framingham <datasets/pyhealth.datasets.FraminghamDataset>`
+     - Open
+     - `DeepSurvivalMachines fork <https://github.com/Jeanselme/DeepSurvivalMachines/tree/e4b07b3f497f2266eaa71d0e182195e95663d367/dsm/datasets>`__ / `riskCommunicator <https://cran.r-project.org/package=riskCommunicator>`__
+     - No
+     - —
    * - :doc:`SUPPORT2 <datasets/pyhealth.datasets.Support2Dataset>`
      - Open
      - `UCI <https://archive.ics.uci.edu/dataset/880/support2>`__
@@ -640,6 +645,7 @@ Available Datasets
     datasets/pyhealth.datasets.BaseDataset
     datasets/pyhealth.datasets.CDCCOVIDDataset
     datasets/pyhealth.datasets.PBCDataset
+    datasets/pyhealth.datasets.FraminghamDataset
     datasets/pyhealth.datasets.SampleDataset
     datasets/pyhealth.datasets.PatchDataset
     MSD Base Loader <datasets/pyhealth.datasets.MSDSegmentationDataset>
