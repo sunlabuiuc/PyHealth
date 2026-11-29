@@ -110,6 +110,59 @@ def support2_paper_time_transform() -> dict:
     return {"time_divisor": _DAYS_PER_YEAR, "time_offset": SUPPORT2_PAPER_TIME_OFFSET}
 
 
+def prepare_support2_csv(source: str | Path, output_dir: str | Path) -> Path:
+    """Add the ``sno`` patient column to a row-numbered SUPPORT2 CSV.
+
+    Some SUPPORT2 files, including the copy distributed with the fairness
+    paper's code (Hu and Chen, 2022), have one more field per data row than in
+    the header: an unnamed leading patient number. This writes
+    ``support2.csv`` with that number as ``sno``. Values are not changed. A
+    source that already has an ``sno`` column is copied through.
+
+    Args:
+        source: Path to the source CSV.
+        output_dir: Directory in which to write ``support2.csv``.
+
+    Returns:
+        Path of the written file.
+
+    Raises:
+        ValueError: If the layout is not recognized, there are no rows,
+            patient numbers are blank or repeated, or the output would
+            overwrite the source.
+
+    Examples:
+        >>> from pyhealth.datasets import prepare_support2_csv
+        >>> prepare_support2_csv("raw/support2.csv", "data")  # doctest: +SKIP
+    """
+    source = Path(source).expanduser()
+    path = Path(output_dir).expanduser() / "support2.csv"
+    if path.resolve() == source.resolve():
+        raise ValueError("output_dir would overwrite the source file")
+    with source.open(newline="") as stream:
+        rows = [row for row in csv.reader(stream) if row]
+    if len(rows) < 2:
+        raise ValueError("SUPPORT2 source file has no data rows")
+    header, data = rows[0], rows[1:]
+    if "sno" not in header:
+        if any(len(row) != len(header) + 1 for row in data):
+            raise ValueError(
+                "SUPPORT2 source needs an sno column or an unnamed leading number"
+            )
+        header = ["sno", *header]
+    if any(len(row) != len(header) for row in data):
+        raise ValueError("SUPPORT2 source has rows of unequal length")
+    ids = [row[header.index("sno")].strip() for row in data]
+    if not all(ids) or len(set(ids)) != len(ids):
+        raise ValueError("SUPPORT2 patient numbers must be nonempty and unique")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(header)
+        writer.writerows(data)
+    return path
+
+
 def support2_released_split_ids(
     root: str | Path,
     released_dir: str | Path,

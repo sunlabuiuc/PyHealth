@@ -1,0 +1,18 @@
+version: "1.0"
+tables:
+  flc:
+    file_path: "flc.csv"
+    patient_id: "source_id"
+    timestamp: null
+    attributes:
+      - "age"
+      - "sex"
+      - "sample.yr"
+      - "kappa"
+      - "lambda"
+      - "flc.grp"
+      - "creatinine"
+      - "mgus"
+      - "futime"
+      - "death"
+      - "chapter"

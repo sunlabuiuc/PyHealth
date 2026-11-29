@@ -23,3 +23,7 @@ map local reference arrays to source patient numbers without downloading data.
 .. autofunction:: pyhealth.datasets.support2_paper_time_transform
 .. autofunction:: pyhealth.datasets.support2_released_split_ids
 
+Some copies of the file have no ``sno`` header and carry the patient number as
+an unnamed first field. Convert those with ``prepare_support2_csv``.
+
+.. autofunction:: pyhealth.datasets.prepare_support2_csv
