@@ -39,6 +39,15 @@ def get_mortality_label(
         1 for death within the prediction horizon,
         0 for survival beyond the prediction horizon,
         or None when the outcome cannot be determined.
+
+    Examples:
+        >>> from pyhealth.tasks.nhanes_mortality import get_mortality_label
+        >>> get_mortality_label(eligstat=1, mortstat=1, followup_months=24)
+        1
+        >>> get_mortality_label(eligstat=1, mortstat=0, followup_months=120)
+        0
+        >>> print(get_mortality_label(eligstat=1, mortstat=0, followup_months=36))
+        None
     """
     if prediction_months <= 0:
         raise ValueError("prediction_months must be positive")
@@ -92,6 +101,24 @@ def build_window_inputs(
     Raises:
         ValueError: If configuration parameters or epoch indices
             are invalid.
+
+    Examples:
+        >>> import numpy as np
+        >>> import pandas as pd
+        >>> from pyhealth.tasks.nhanes_mortality import build_window_inputs
+        >>> epochs = pd.DataFrame(
+        ...     {
+        ...         "epoch": np.arange(1, 2017),
+        ...         "intensity": np.full(2016, 100.0),
+        ...         "wear_minutes": np.full(2016, 5),
+        ...         "wear_fraction": np.ones(2016),
+        ...     }
+        ... )
+        >>> activity, info = build_window_inputs(epochs)
+        >>> activity.shape
+        (2, 1008, 2)
+        >>> [window["window_id"] for window in info]
+        [1, 2]
     """
     if window_size <= 0:
         raise ValueError("window_size must be positive")
@@ -209,12 +236,12 @@ class NHANESMortalityPrediction(BaseTask):
     Examples:
         >>> from pyhealth.datasets import NHANESDataset
         >>> from pyhealth.tasks import NHANESMortalityPrediction
-        >>> dataset = NHANESDataset(root="data/nhanes")
-        >>> task = NHANESMortalityPrediction(
+        >>> dataset = NHANESDataset(root="data/nhanes")  # doctest: +SKIP
+        >>> task = NHANESMortalityPrediction(  # doctest: +SKIP
         ...     root="data/nhanes",
         ...     wear_representation="binary",
         ... )
-        >>> samples = dataset.set_task(task)
+        >>> samples = dataset.set_task(task)  # doctest: +SKIP
     """
 
     task_name: str = "NHANESMortalityPrediction"

@@ -55,6 +55,13 @@ def iter_participants(
     Raises:
         FileNotFoundError: If the source file does not exist.
         ValueError: If participant identifiers are not sorted.
+
+    Examples:
+        >>> from pyhealth.datasets.nhanes import iter_participants
+        >>> for person in iter_participants(  # doctest: +SKIP
+        ...     "/path/to/nhanes/2003-2004/paxraw_c.xpt"
+        ... ):
+        ...     print(int(person["SEQN"].iloc[0]), len(person))
     """
     xpt_path = Path(xpt_path)
 
@@ -123,6 +130,16 @@ def detect_nonwear_choi(
 
     Raises:
         ValueError: If activity counts or parameters are invalid.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pyhealth.datasets.nhanes import detect_nonwear_choi
+        >>> counts = np.array([0] * 100 + [5] * 10)
+        >>> nonwear = detect_nonwear_choi(counts)
+        >>> int(nonwear.sum())
+        100
+        >>> bool(nonwear[-1])
+        False
     """
     counts = np.asarray(counts, dtype=float)
 
@@ -192,6 +209,23 @@ def create_5min_epochs(
 
     Raises:
         ValueError: If the participant records are incomplete or invalid.
+
+    Examples:
+        >>> import numpy as np
+        >>> import pandas as pd
+        >>> from pyhealth.datasets.nhanes import create_5min_epochs
+        >>> participant = pd.DataFrame(
+        ...     {
+        ...         "SEQN": 1,
+        ...         "PAXN": np.arange(1, 10081),
+        ...         "PAXINTEN": np.full(10080, 100.0),
+        ...     }
+        ... )
+        >>> epochs = create_5min_epochs(participant)
+        >>> epochs.shape
+        (2016, 7)
+        >>> int(epochs["wear_minutes"].sum())
+        10080
     """
     df = participant.sort_values("PAXN")
 
@@ -266,6 +300,14 @@ def prepare_activity(
     Raises:
         ValueError: If the survey cycle or participant limit is invalid.
         FileNotFoundError: If the raw activity file is missing.
+
+    Examples:
+        >>> from pyhealth.datasets.nhanes import prepare_activity
+        >>> activity = prepare_activity(  # doctest: +SKIP
+        ...     "/path/to/nhanes", "2003-2004", max_participants=10
+        ... )
+        >>> list(activity.columns)  # doctest: +SKIP
+        ['patient_id', 'cycle', 'activity_file', 'num_epochs', 'total_wear_minutes']
     """
     if cycle not in CYCLES:
         raise ValueError(f"Unsupported cycle: {cycle}")
@@ -365,6 +407,13 @@ def prepare_clinical(
     Raises:
         ValueError: If the survey cycle is unsupported.
         FileNotFoundError: If a required source file is missing.
+
+    Examples:
+        >>> from pyhealth.datasets.nhanes import prepare_clinical
+        >>> clinical = prepare_clinical(  # doctest: +SKIP
+        ...     "/path/to/nhanes", "2003-2004"
+        ... )
+        >>> clinical[["patient_id", "age", "bmi"]].head()  # doctest: +SKIP
     """
     if cycle not in CYCLES:
         raise ValueError(f"Unsupported cycle: {cycle}")
@@ -450,6 +499,13 @@ def prepare_mortality(
     Raises:
         ValueError: If the survey cycle is unsupported.
         FileNotFoundError: If the mortality file is missing.
+
+    Examples:
+        >>> from pyhealth.datasets.nhanes import prepare_mortality
+        >>> mortality = prepare_mortality(  # doctest: +SKIP
+        ...     "/path/to/nhanes", "2003-2004"
+        ... )
+        >>> mortality[["patient_id", "mortstat", "permth_int"]].head()  # doctest: +SKIP
     """
     if cycle not in CYCLES:
         raise ValueError(f"Unsupported cycle: {cycle}")
@@ -503,6 +559,17 @@ def merge_metadata(
 
     Returns:
         Combined participant-level metadata.
+
+    Examples:
+        >>> import pandas as pd
+        >>> from pyhealth.datasets.nhanes import merge_metadata
+        >>> keys = {"patient_id": ["1"], "cycle": ["2003-2004"]}
+        >>> activity = pd.DataFrame({**keys, "num_epochs": [2016]})
+        >>> clinical = pd.DataFrame({**keys, "age": [50.0]})
+        >>> mortality = pd.DataFrame({**keys, "mortstat": [0]})
+        >>> merged = merge_metadata(activity, clinical, mortality)
+        >>> list(merged.columns)
+        ['patient_id', 'cycle', 'num_epochs', 'age', 'mortstat']
     """
     keys = ["cycle", "patient_id"]
 
@@ -541,6 +608,11 @@ def prepare_nhanes(
 
     Returns:
         Participant-level NHANES metadata.
+
+    Examples:
+        >>> from pyhealth.datasets.nhanes import prepare_nhanes
+        >>> metadata = prepare_nhanes("/path/to/nhanes")  # doctest: +SKIP
+        >>> metadata[["patient_id", "age", "mortstat"]].head()  # doctest: +SKIP
     """
     root = Path(root)
 
@@ -609,8 +681,8 @@ class NHANESDataset(BaseDataset):
 
     Examples:
         >>> from pyhealth.datasets import NHANESDataset
-        >>> dataset = NHANESDataset(root="data/nhanes")
-        >>> dataset.stats()
+        >>> dataset = NHANESDataset(root="data/nhanes")  # doctest: +SKIP
+        >>> dataset.stats()  # doctest: +SKIP
     """
 
     def __init__(

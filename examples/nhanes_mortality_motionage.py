@@ -3,7 +3,7 @@
 Reference:
     Song et al., MotionAge: A Deep Learning Framework for Biological
     Age Prediction from Wearable Activity, MLHC 2026.
-    https://openreview.net/pdf?id=xGw1o9acWa
+    https://proceedings.mlr.press/v340/song26a.html
     https://github.com/jackie-jiaqi-yin/MotionAge
 
 Contributors:
