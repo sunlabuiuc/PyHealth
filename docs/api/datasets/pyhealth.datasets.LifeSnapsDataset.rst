@@ -25,10 +25,16 @@ empty files and missing required columns raise ``ValueError`` identifying the
 file and, for missing columns, their names. Failed preparation does not write
 partial prepared tables.
 
-``num_workers=1`` (the default) uses synchronous event conversion and the
-existing sequential task/processor paths. It does not start a Dask server.
-The same YAML loading and event transformation are executed; larger worker
-counts retain distributed processing.
+``sequential_events=True`` (the default for this dataset) runs event
+conversion in the calling process under Dask's synchronous scheduler, so no
+local cluster and no listening socket are required. The same YAML loading and
+event transformation are executed. Pass ``sequential_events=False`` for the
+distributed path, which remains the default for every other dataset.
+
+PyHealth already contains :class:`pyhealth.models.CLIPStress`, an independent
+implementation of the same paper. This dataset and its task fill a different
+gap: they bring raw LifeSnaps files through PyHealth's data layer, which the
+existing examples bypass by loading prepared archives.
 
 .. autoclass:: pyhealth.datasets.LifeSnapsDataset
     :members:

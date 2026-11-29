@@ -6,7 +6,7 @@ Sensor Data and Surveys (Yang, Yu, and Sano, CHIL 2025).
 https://proceedings.mlr.press/v287/yang25a.html
 
 This entry point delegates to the shared hyperparameter-study implementation
-in wearable/lifesnaps_stressdetection_hyperparameters.py. Both paths use
+in wearable/lifesnaps_stressdetection_wearable_clsp_grid.py. Both paths use
 one implementation. All command-line options are passed
 through unchanged. Use --help for configuration and --synthetic for an offline
 software check. See examples/wearable/README.md for commands, measured ablations,
@@ -25,7 +25,7 @@ def main() -> None:
     try:
         sys.path.insert(0, str(directory))
         runpy.run_path(
-            str(directory / "lifesnaps_stressdetection_hyperparameters.py"),
+            str(directory / "lifesnaps_stressdetection_wearable_clsp_grid.py"),
             run_name="__main__",
         )
     finally:

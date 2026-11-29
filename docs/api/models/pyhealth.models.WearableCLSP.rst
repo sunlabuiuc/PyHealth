@@ -33,7 +33,7 @@ is ``(batch, 1)``. No BERT download occurs in the model or its unit tests.
 Hyperparameter examples
 -----------------------
 
-``examples/lifesnaps_stressdetection_hyperparameters.py`` compares learning
+``examples/lifesnaps_stressdetection_wearable_clsp_grid.py`` compares learning
 rates and training budgets with fixed participant splits and reference targets.
 Candidate runs use ``--validation-only``; selections are written before test
 evaluation of the selected and prespecified default checkpoints.

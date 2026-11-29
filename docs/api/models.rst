@@ -316,7 +316,6 @@ API Reference
     models/pyhealth.models.LSTMNextStateBaseline
     models/pyhealth.models.MLP
     models/pyhealth.models.RASCMLP
-    models/pyhealth.models.WearableStressModel
     models/pyhealth.models.WearableCLSP
     models/pyhealth.models.CNN
     models/pyhealth.models.camchex

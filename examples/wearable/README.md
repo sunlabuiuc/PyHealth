@@ -25,7 +25,7 @@ PyHealth adaptation, not numerical equivalence to every experiment in the paper.
 | MLP example | [lifesnaps_stressdetection_mlp.py](../lifesnaps_stressdetection_mlp.py) | Feature and task-configuration comparisons using the existing PyHealth MLP |
 | Full pipeline | [lifesnaps_stressdetection_wearable_clsp.py](../lifesnaps_stressdetection_wearable_clsp.py) | Paired text, frozen BERT, contrastive training, probing, fine-tuning, evaluation and calendar-delay controls |
 | Analysis | [lifesnaps_stressdetection_analysis.py](lifesnaps_stressdetection_analysis.py) | Matched-run checks, paired participant bootstrap and within-/between-participant AUC |
-| Hyperparameter study | [lifesnaps_stressdetection_hyperparameters.py](../lifesnaps_stressdetection_hyperparameters.py) | Validation-selected learning-rate and training-budget comparisons for the supervised and CLSP models |
+| Hyperparameter study | [lifesnaps_stressdetection_wearable_clsp_grid.py](../lifesnaps_stressdetection_wearable_clsp_grid.py) | Validation-selected learning-rate and training-budget comparisons for the supervised and CLSP models |
 | Existing-dataset study | [sleepedf_sleepwake_wearable_clsp.py](../sleepedf_sleepwake_wearable_clsp.py) | Learning-rate and dropout comparisons for the supervised encoder on the upstream SleepEDFDataset |
 
 STAI and label-derived fields are excluded from numerical and textual inputs.
@@ -46,7 +46,7 @@ The repository-root commands use `examples/{dataset}_{task_name}_{model}.py`:
   comparison / paired-text pretraining → probe → fine-tune → evaluation.
 - [`../lifesnaps_stressdetection_mlp.py`](../lifesnaps_stressdetection_mlp.py)
   trains the existing PyHealth MLP under five feature/task configurations.
-- [`../lifesnaps_stressdetection_hyperparameters.py`](../lifesnaps_stressdetection_hyperparameters.py)
+- [`../lifesnaps_stressdetection_wearable_clsp_grid.py`](../lifesnaps_stressdetection_wearable_clsp_grid.py)
   compares learning rates and training budgets, selecting on validation AUC only.
 - [`../sleepedf_sleepwake_wearable_clsp.py`](../sleepedf_sleepwake_wearable_clsp.py)
   compares learning rates and dropout for the supervised encoder on the existing
@@ -306,7 +306,7 @@ published as identifier-free CSVs; raw runs and checkpoints stay local.
 ### LifeSnaps: learning rate and training budget
 
 ```sh
-python examples/lifesnaps_stressdetection_hyperparameters.py \
+python examples/lifesnaps_stressdetection_wearable_clsp_grid.py \
   --root /path/to/rais_anonymized --output /tmp/lifesnaps-hyperparameters
 ```
 
@@ -346,7 +346,7 @@ as stress nor claims to test text contrastive pretraining on SleepEDF.
 Both studies have offline checks:
 
 ```sh
-python examples/lifesnaps_stressdetection_hyperparameters.py \
+python examples/lifesnaps_stressdetection_wearable_clsp_grid.py \
   --synthetic --seeds 0 --output /tmp/lifesnaps-hyperparameters-smoke
 python examples/sleepedf_sleepwake_wearable_clsp.py \
   --synthetic --seeds 0 --epochs 1 --output /tmp/sleepedf-hyperparameters-smoke

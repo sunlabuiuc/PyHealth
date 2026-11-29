@@ -15,7 +15,7 @@ import pytest
 def selector():
     path = (
         Path(__file__).parents[2]
-        / "examples/wearable/lifesnaps_stressdetection_hyperparameters.py"
+        / "examples/wearable/lifesnaps_stressdetection_wearable_clsp_grid.py"
     )
     spec = importlib.util.spec_from_file_location("hyperparameters", path)
     module = importlib.util.module_from_spec(spec)

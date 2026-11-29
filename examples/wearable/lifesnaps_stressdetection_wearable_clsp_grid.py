@@ -7,7 +7,7 @@ https://proceedings.mlr.press/v287/yang25a.html
 
 Run from the repository root::
 
-    python examples/lifesnaps_stressdetection_hyperparameters.py \
+    python examples/lifesnaps_stressdetection_wearable_clsp_grid.py \
         --root /path/to/rais_anonymized --output /tmp/lifesnaps-hyperparameters
 
 The default grid has learning rates 0.0003/0.001/0.003 and epoch-budget

@@ -100,11 +100,11 @@ From the repository root, with the LifeSnaps data and BERT files prepared as in
 [README](README.md):
 
 ```sh
-OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python examples/lifesnaps_stressdetection_hyperparameters.py \
+OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python examples/lifesnaps_stressdetection_wearable_clsp_grid.py \
   --root /path/to/rais_anonymized --output /tmp/lifesnaps-hyperparameters
 ```
 
-The root entry point delegates to the [grid implementation](lifesnaps_stressdetection_hyperparameters.py).
+The root entry point delegates to the [grid implementation](lifesnaps_stressdetection_wearable_clsp_grid.py).
 `--text-cache-root` optionally reuses compatible embeddings. `--resume` requires
 an identical saved plan and source hashes. `--synthetic --seeds 0` performs an
 offline software check with random text vectors and one epoch per base stage.
