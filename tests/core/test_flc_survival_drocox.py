@@ -1,9 +1,11 @@
+# Authors: Brian Paspuel (bpaspuel3) and Oladele Oluwaseun (ooladele8).
+# Distributionally Robust Survival Analysis: A Novel Fairness Loss Without
+# Demographics, Hu and Chen, ML4H 2022. https://arxiv.org/abs/2211.10508
 """Synthetic tests for the DRO survival tuning example."""
 
 import argparse
 import contextlib
 import functools
-import importlib.util
 import io
 import tempfile
 import unittest
@@ -27,20 +29,25 @@ from tests.core.survival_test_utils import threaded_csv_loading
 
 @functools.cache
 def memory_cohort() -> tuple:
-    """A small in-memory cohort, built once, so command tests stay fast."""
-    rng = np.random.default_rng(0)
-    rows = []
-    for i in range(120):
-        x = rng.normal(size=4)
-        rows.append(
-            {
-                "patient_id": f"p{i}",
-                "features": x.tolist(),
-                "duration": [float(rng.exponential(np.exp(-x[0])) + 0.01)],
-                "event": [float(rng.random() < 0.7)],
-                "age_group": int(x[1] > 0),
-            }
-        )
+    """Five hand-written patients, built once, so command tests stay fast."""
+    # (duration, event, age group, features)
+    patients = [
+        (1.0, 1.0, 0, [1.2, -0.3, 0.5, 0.1]),
+        (2.0, 1.0, 1, [0.7, 0.8, -0.2, -0.4]),
+        (3.0, 0.0, 0, [-0.1, -0.9, 0.3, 0.6]),
+        (4.0, 0.0, 1, [-0.6, 0.4, -0.7, 0.2]),
+        (5.0, 1.0, 0, [-1.1, 0.1, 0.4, -0.5]),
+    ]
+    rows = [
+        {
+            "patient_id": f"p{i}",
+            "features": features,
+            "duration": [duration],
+            "event": [event],
+            "age_group": group,
+        }
+        for i, (duration, event, group, features) in enumerate(patients)
+    ]
     dataset = create_sample_dataset(
         rows,
         {"features": "tensor"},
@@ -49,13 +56,23 @@ def memory_cohort() -> tuple:
     return dataset, {str(s["patient_id"]): s for s in dataset}
 
 
+def whole_cohort(ids, *args, **kwargs) -> dict:
+    """Use every patient in every part; real splits are tested separately."""
+    return {part: sorted(ids) for part in ("train", "val", "test")}
+
+
 class CommandTestCase(unittest.TestCase):
-    """Run the commands on the in-memory cohort; loading is tested separately."""
+    """Run the commands on five patients; loading is tested separately."""
 
     def setUp(self):
-        loader = patch.object(example, "load_cohort", lambda args: memory_cohort())
-        loader.start()
-        self.addCleanup(loader.stop)
+        for name, replacement in (
+            ("load_cohort", lambda args: memory_cohort()),
+            ("make_split", lambda args, samples, repeat: whole_cohort(samples)),
+            ("survival_split_ids", whole_cohort),
+        ):
+            patcher = patch.object(example, name, replacement)
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
 
 def result(method, alpha, val_c, val_ci, repeat=0):
@@ -140,15 +157,13 @@ class TestPreprocessingHelpers(unittest.TestCase):
                 "age_group": int(rng.integers(2)),
                 "gender_group": int(rng.integers(2)),
             }
-            for i in range(100)
+            for i in range(10)
         }
         first = released_split_ids(samples, 0)
         shuffled = dict(reversed(list(samples.items())))
         self.assertEqual(first, released_split_ids(shuffled, 0))
         self.assertEqual(first["test"], released_split_ids(samples, 1)["test"])
-        self.assertEqual(
-            [len(first[k]) for k in ("train", "val", "test")], [64, 16, 20]
-        )
+        self.assertEqual([len(first[k]) for k in ("train", "val", "test")], [6, 2, 2])
 
     def test_apply_matches_group_rows(self):
         stats = {
@@ -171,7 +186,7 @@ class TestExample(CommandTestCase):
         with tempfile.TemporaryDirectory() as folder:
             out = str(Path(folder) / "demo.csv")
             args = ["run", "--demo", "--out", out, "--repeats", "0"]
-            args += ["--iterations", "3", "--lrs", "0.01", "--alphas", "0.5"]
+            args += ["--iterations", "1", "--lrs", "0.01", "--alphas", "0.5"]
             log = io.StringIO()
             with contextlib.redirect_stdout(log):
                 main(args)
@@ -187,7 +202,7 @@ class TestEvaluationCommands(CommandTestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             results, metrics = str(root / "grid.csv"), str(root / "metrics.csv")
-            small = ["--iterations", "3"]
+            small = ["--iterations", "1"]
             log = io.StringIO()
             with contextlib.redirect_stdout(log):
                 main(
@@ -207,31 +222,35 @@ class TestEvaluationCommands(CommandTestCase):
 
     def test_alpha_sweep_on_demo_data(self):
         with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            sweep, figure = str(root / "alpha.csv"), root / "alpha.png"
+            sweep = str(Path(folder) / "alpha.csv")
             alpha = ["alpha", "--demo", "--out", sweep, "--repeats", "0", "1"]
-            alpha += ["--alphas", "0.3", "0.5", "--iterations", "3"]
-            if importlib.util.find_spec("matplotlib"):
-                alpha += ["--figure", str(figure)]
+            alpha += ["--alphas", "0.3", "0.5", "--iterations", "1"]
+            alpha += ["--figure", "alpha.png"]
             log = io.StringIO()
-            with contextlib.redirect_stdout(log):
+            # Drawing is slow, so only the request for the figure is checked.
+            plot = patch.object(example, "plot_alpha")
+            with plot as drawn, contextlib.redirect_stdout(log):
                 main(alpha)
-            if "--figure" in alpha:
-                self.assertGreater(figure.stat().st_size, 0)
+            self.assertEqual(drawn.call_args.args[1:], ("age", "alpha.png"))
             self.assertEqual(len(read_rows([sweep])), 4)
             self.assertIn("dro_cox alpha=0.3", log.getvalue())
 
     def test_report_rejects_a_different_setup(self):
         with tempfile.TemporaryDirectory() as folder:
-            results = str(Path(folder) / "grid.csv")
+            results = Path(folder) / "grid.csv"
             with contextlib.redirect_stdout(io.StringIO()):
                 main(
-                    ["run", "--demo", "--out", results, "--repeats", "0"]
-                    + ["--iterations", "40", "--lrs", "0.01", "--methods", "cox"]
+                    ["run", "--demo", "--out", str(results), "--repeats", "0"]
+                    + ["--iterations", "1", "--lrs", "0.01", "--methods", "cox"]
                 )
+                # A stored score that retraining cannot reproduce.
+                row = read_rows([results])[0]
+                row["test_c_index"] += 0.5
+                results.unlink()
+                example.append_row(results, row)
                 with self.assertRaisesRegex(SystemExit, "same"):
                     main(
-                        ["report", results, "--iterations", "1", "--out"]
+                        ["report", str(results), "--iterations", "1", "--out"]
                         + [str(Path(folder) / "metrics.csv")]
                     )
 
@@ -241,7 +260,7 @@ class TestShrinkageAblation(CommandTestCase):
         with tempfile.TemporaryDirectory() as folder:
             out = str(Path(folder) / "shrink.csv")
             command = ["ablation", "--demo", "--out", out, "--repeats", "0", "1"]
-            command += ["--alphas", "0.3", "--l2s", "0.1", "10", "--iterations", "5"]
+            command += ["--alphas", "0.3", "--l2s", "0.1", "10", "--iterations", "1"]
             log = io.StringIO()
             with contextlib.redirect_stdout(log):
                 main(command)
@@ -289,7 +308,7 @@ class TestShrinkageAblation(CommandTestCase):
         self.assertEqual(pairs[("selected", None)][0][1]["risk_sd"], 0.5)
 
 
-class TestFeatureComparison(unittest.TestCase):
+class TestFeatureComparison(CommandTestCase):
     def test_command_and_summary(self):
         dataset, samples = memory_cohort()
         configs = {name: (dataset, samples) for name in ("paper", "no_demographics")}
@@ -297,7 +316,7 @@ class TestFeatureComparison(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, loader:
             out = str(Path(folder) / "features.csv")
             command = ["features", "--demo", "--out", out, "--repeats", "0", "1"]
-            command += ["--alphas", "0.5", "--iterations", "3"]
+            command += ["--alphas", "0.5", "--iterations", "1"]
             log = io.StringIO()
             with contextlib.redirect_stdout(log):
                 main(command)

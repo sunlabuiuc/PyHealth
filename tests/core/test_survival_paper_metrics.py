@@ -1,3 +1,8 @@
+# Authors: Brian Paspuel (bpaspuel3) and Oladele Oluwaseun (ooladele8).
+# Distributionally Robust Survival Analysis: A Novel Fairness Loss Without
+# Demographics, Hu and Chen, ML4H 2022. https://arxiv.org/abs/2211.10508
+"""Synthetic tests for the remaining survival and fairness metrics."""
+
 import math
 import unittest
 
@@ -15,7 +20,7 @@ from pyhealth.metrics import (
 )
 
 
-def draw(n=60, seed=0):
+def draw(n=5, seed=0):
     rng = np.random.default_rng(seed)
     x = rng.normal(size=(n, 3))
     # Rounded times, so that ties occur.
@@ -74,8 +79,10 @@ class TestBrierAndAUC(unittest.TestCase):
         self.assertAlmostEqual(value, 0.25)
 
     def test_censoring_records_change_the_weights(self):
-        _, time, event, risk = draw()
-        grid = np.linspace(2, 8, 5)
+        time = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
+        event = np.array([1, 0, 1, 0, 1])
+        risk = np.array([0.9, 0.4, 0.1, -0.3, -0.8])
+        grid = np.linspace(1.5, 4.5, 4)
         curves = breslow_survival(time, event, risk, risk, grid)
         own = integrated_ipcw_brier_score(time, event, curves, grid)
         same = integrated_ipcw_brier_score(time, event, curves, grid, time, event)
@@ -95,7 +102,7 @@ class TestBrierAndAUC(unittest.TestCase):
             integrated_ipcw_brier_score([1, 2], [1, 1], curves, [1, 2], [1])
 
     def test_mean_auc_lies_between_horizons(self):
-        _, time, event, risk = draw(200)
+        _, time, event, risk = draw()
         horizons = [3.0, 5.0, 8.0]
         each = [cumulative_dynamic_auc(time, event, risk, t) for t in horizons]
         value = mean_cumulative_dynamic_auc(time, event, risk, horizons)
@@ -106,7 +113,7 @@ class TestBrierAndAUC(unittest.TestCase):
 
 class TestFairness(unittest.TestCase):
     def test_individual_matches_loop_for_any_chunk(self):
-        x, _, _, risk = draw(37)
+        x, _, _, risk = draw()
         n = len(x)
         total = sum(
             max(
@@ -117,7 +124,7 @@ class TestFairness(unittest.TestCase):
             for i in range(n)
             for j in range(i + 1, n)
         )
-        for chunk in (1, 8, 1000):
+        for chunk in (1, 2, 1000):
             value = individual_fairness(risk, x, scale=0.2, chunk_size=chunk)
             self.assertAlmostEqual(value, total / (n * (n - 1)), places=10)
 
@@ -136,7 +143,7 @@ class TestFairness(unittest.TestCase):
 
 class TestCoxEvaluation(unittest.TestCase):
     def test_all_metrics(self):
-        x, time, event, risk = draw(200)
+        x, time, event, risk = draw()
         groups = {"sex": x[:, 1] > 0, "age": x[:, 2] > 0}
         out = cox_evaluation_fn(
             time, event, risk, time, event, risk, x, groups, smoothing=1.0

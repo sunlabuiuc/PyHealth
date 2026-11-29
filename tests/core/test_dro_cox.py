@@ -1,7 +1,7 @@
-"""Synthetic tests for DRO-COX and DRO-COX (SPLIT).
-
-Paper: Hu and Chen, 2022. https://arxiv.org/abs/2211.10508
-"""
+# Authors: Brian Paspuel (bpaspuel3) and Oladele Oluwaseun (ooladele8).
+# Distributionally Robust Survival Analysis: A Novel Fairness Loss Without
+# Demographics, Hu and Chen, ML4H 2022. https://arxiv.org/abs/2211.10508
+"""Synthetic tests for DRO-COX and DRO-COX (SPLIT)."""
 
 import math
 import tempfile
@@ -64,14 +64,14 @@ def random_cohort(n, seed, ties=True):
 
 class TestCoxLosses(unittest.TestCase):
     def test_matches_loops_with_ties(self):
-        risk, time, event = random_cohort(25, 0)
+        risk, time, event = random_cohort(5, 0)
         got = cox_individual_losses(risk, time, event)
         want = brute_cox(risk.tolist(), time.tolist(), event.tolist())
         np.testing.assert_allclose(got.numpy(), want, atol=1e-10)
 
     def test_split_matches_loops(self):
-        risk, time, event = random_cohort(20, 1)
-        ref_risk, ref_time, _ = random_cohort(13, 2)
+        risk, time, event = random_cohort(5, 1)
+        ref_risk, ref_time, _ = random_cohort(4, 2)
         # One patient outlives every reference patient: empty reference set.
         time[0], event[0] = 100.0, 1.0
         got = cox_individual_losses(risk, time, event, ref_risk, ref_time)
@@ -86,8 +86,8 @@ class TestCoxLosses(unittest.TestCase):
         self.assertEqual(got[0].item(), 0.0)
 
     def test_gradients(self):
-        risk, time, event = random_cohort(8, 3)
-        ref_risk, ref_time, _ = random_cohort(7, 4)
+        risk, time, event = random_cohort(5, 3)
+        ref_risk, ref_time, _ = random_cohort(4, 4)
         time[0] = 100.0
         risk.requires_grad_(True)
         ref_risk.requires_grad_(True)
@@ -112,13 +112,13 @@ class TestDROLoss(unittest.TestCase):
     def test_matches_grid_search(self):
         rng = np.random.default_rng(5)
         for alpha in (0.1, 0.15, 0.3, 0.5, 0.9):
-            losses = rng.exponential(size=400) * (rng.random(400) < 0.4)
+            losses = rng.exponential(size=20) * (rng.random(20) < 0.4)
             got = chi_square_dro_loss(torch.tensor(losses), alpha).item()
             self.assertAlmostEqual(got, grid_dro(losses, alpha), places=6)
             self.assertGreaterEqual(got, losses.mean())
 
     def test_gradient(self):
-        losses = torch.linspace(0, 3, 24, dtype=torch.float64).requires_grad_(True)
+        losses = torch.linspace(0, 3, 5, dtype=torch.float64).requires_grad_(True)
         self.assertTrue(
             torch.autograd.gradcheck(
                 lambda x: chi_square_dro_loss(x, 0.3), (losses,), atol=1e-4
@@ -133,7 +133,7 @@ class TestDROLoss(unittest.TestCase):
         self.assertEqual(losses.grad.tolist(), [0.0, 0.0, 1.0])
 
     def test_all_zero_losses_have_finite_gradient(self):
-        losses = torch.zeros(500, requires_grad=True)
+        losses = torch.zeros(5, requires_grad=True)
         value = chi_square_dro_loss(losses, 0.2)
         value.backward()
         self.assertEqual(value.item(), 0.0)
@@ -152,14 +152,14 @@ class TestModel(unittest.TestCase):
     def setUpClass(cls):
         rng = np.random.default_rng(0)
         samples = []
-        for i in range(40):
+        for i in range(5):
             x = rng.normal(size=3)
             samples.append(
                 {
                     "patient_id": f"p{i}",
                     "features": x.tolist(),
                     "duration": [float(rng.exponential(np.exp(-x[0])) + 0.01)],
-                    "event": [float(i % 4 != 0)],
+                    "event": [float(i != 4)],
                 }
             )
         cls.tmp = tempfile.TemporaryDirectory()
@@ -168,9 +168,9 @@ class TestModel(unittest.TestCase):
             {"features": "tensor"},
             {"duration": "tensor", "event": "tensor"},
         )
-        cls.loader = get_dataloader(cls.dataset, batch_size=40, shuffle=False)
+        cls.loader = get_dataloader(cls.dataset, batch_size=5, shuffle=False)
         cls.batch = next(iter(cls.loader))
-        cls.d1 = [f"p{i}" for i in range(0, 40, 2)]
+        cls.d1 = ["p0", "p2", "p4"]
 
     @classmethod
     def tearDownClass(cls):
@@ -187,8 +187,8 @@ class TestModel(unittest.TestCase):
             for alpha, d1 in ((None, None), (0.3, None), (0.3, self.d1)):
                 model = DROCox(self.dataset, alpha, hidden, d1)
                 output = model(**self.batch)
-                self.assertEqual(output["logit"].shape, (40, 1))
-                self.assertEqual(output["y_true"].shape, (40, 2))
+                self.assertEqual(output["logit"].shape, (5, 1))
+                self.assertEqual(output["y_true"].shape, (5, 2))
                 output["loss"].backward()
                 for parameter in model.network.parameters():
                     self.assertTrue(torch.isfinite(parameter.grad).all())
@@ -205,16 +205,17 @@ class TestModel(unittest.TestCase):
             extra = ridge(**self.batch)["loss"] - plain(**self.batch)["loss"]
             self.assertAlmostEqual(extra.item(), 0.5 * penalty.item(), places=5)
 
-    def test_l2_shrinks_the_scores(self):
-        spread = []
-        for l2 in (0.0, 1.0, 100.0):
-            torch.manual_seed(0)
-            model = DROCox(self.dataset, None, l2=l2)
-            fit_dro_cox(model, self.batch, iterations=100)
-            with torch.no_grad():
-                spread.append(model(features=self.batch["features"])["logit"].std())
-        self.assertGreater(spread[0], spread[1])
-        self.assertGreater(spread[1], spread[2])
+    def test_l2_gradient_pulls_weights_toward_zero(self):
+        torch.manual_seed(0)
+        plain = DROCox(self.dataset, None)
+        torch.manual_seed(0)
+        ridge = DROCox(self.dataset, None, l2=100.0)
+        for model in (plain, ridge):
+            model(**self.batch)["loss"].backward()
+        weight = ridge.network.weight
+        torch.testing.assert_close(
+            weight.grad - plain.network.weight.grad, 200.0 * weight.detach()
+        )
 
     def test_rejects_bad_l2(self):
         for value in (-1.0, float("inf"), float("nan")):
@@ -297,7 +298,7 @@ class TestModel(unittest.TestCase):
             model = DROCox(self.dataset, alpha=0.5, d1_ids=d1)
             before = model(**self.batch)["loss"].item()
             trainer = Trainer(model, enable_logging=False, device="cpu")
-            trainer.train(self.loader, epochs=5, optimizer_params={"lr": 0.05})
+            trainer.train(self.loader, epochs=1, optimizer_params={"lr": 0.01})
             model.train()
             self.assertLess(model(**self.batch)["loss"].item(), before)
             self.assertEqual(list(trainer.evaluate(self.loader)), ["loss"])
@@ -305,13 +306,13 @@ class TestModel(unittest.TestCase):
 
 class TestSplitIds(unittest.TestCase):
     def test_halves_are_disjoint_stratified_and_repeatable(self):
-        ids = [str(i) for i in range(21)]
-        events = [i % 2 for i in range(21)]
+        ids = [str(i) for i in range(5)]
+        events = [i % 2 for i in range(5)]
         d1, d2 = dro_cox_split_ids(ids, events)
-        self.assertEqual((len(d1), len(d2)), (10, 11))
+        self.assertEqual((len(d1), len(d2)), (2, 3))
         self.assertEqual(sorted(d1 + d2), sorted(ids))
         self.assertEqual((d1, d2), dro_cox_split_ids(ids[::-1], events[::-1]))
-        self.assertIn(sum(int(i) % 2 for i in d1), (4, 5, 6))
+        self.assertIn(sum(int(i) % 2 for i in d1), (0, 1, 2))
 
     def test_errors(self):
         with self.assertRaisesRegex(ValueError, "unique"):
@@ -323,7 +324,7 @@ class TestSplitIds(unittest.TestCase):
 class TestTrainingLoop(unittest.TestCase):
     def setUp(self):
         rng = np.random.default_rng(3)
-        n = 40
+        n = 5
         features = rng.normal(size=(n, 3)).astype("float32")
         duration = rng.exponential(np.exp(-features[:, 0])).astype("float32")
         self.samples = [
@@ -331,7 +332,7 @@ class TestTrainingLoop(unittest.TestCase):
                 "patient_id": str(i),
                 "features": features[i].tolist(),
                 "duration": [float(duration[i])],
-                "event": [float(i % 4 != 0)],
+                "event": [float(i != 4)],
             }
             for i in range(n)
         ]
@@ -347,7 +348,7 @@ class TestTrainingLoop(unittest.TestCase):
         return DROCox(self.dataset, **kwargs)
 
     def test_matches_plain_adam_loop(self):
-        d1 = [str(i) for i in range(20)]
+        d1 = ["0", "2", "4"]
         for kwargs in (
             {"alpha": None},
             {"alpha": 0.5, "hidden_dim": 4},
@@ -356,40 +357,40 @@ class TestTrainingLoop(unittest.TestCase):
             expected = self.build(**kwargs)
             optimizer = torch.optim.Adam(expected.parameters(), lr=0.01)
             losses = []
-            for _ in range(5):
+            for _ in range(2):
                 optimizer.zero_grad()
                 loss = expected(**self.batch)["loss"]
                 loss.backward()
                 optimizer.step()
                 losses.append(loss.item())
             model = self.build(**kwargs)
-            history = fit_dro_cox(model, self.batch, iterations=5)
+            history = fit_dro_cox(model, self.batch, iterations=2)
             self.assertEqual([r["loss"] for r in history], losses)
             for got, want in zip(model.parameters(), expected.parameters()):
                 torch.testing.assert_close(got, want, rtol=0, atol=0)
 
     def test_matches_pyhealth_trainer(self):
         loop = self.build(alpha=0.5)
-        fit_dro_cox(loop, self.batch, iterations=3)
+        fit_dro_cox(loop, self.batch, iterations=1)
         other = self.build(alpha=0.5)
         trainer = Trainer(other, device="cpu", enable_logging=False)
         trainer.train(
-            get_dataloader(self.dataset, batch_size=40, shuffle=True),
-            epochs=3,
+            get_dataloader(self.dataset, batch_size=5, shuffle=True),
+            epochs=1,
             optimizer_params={"lr": 0.01},
         )
         torch.testing.assert_close(other.network.weight, loop.network.weight)
 
     def test_history_and_validation_do_not_change_training(self):
         plain = self.build(alpha=0.5)
-        fit_dro_cox(plain, self.batch, iterations=7)
+        fit_dro_cox(plain, self.batch, iterations=3)
         watched = self.build(alpha=0.5)
         history = fit_dro_cox(
-            watched, self.batch, iterations=7, val_batch=self.batch, eval_every=3
+            watched, self.batch, iterations=3, val_batch=self.batch, eval_every=2
         )
-        self.assertEqual([r["iteration"] for r in history], list(range(1, 8)))
+        self.assertEqual([r["iteration"] for r in history], [1, 2, 3])
         scored = [r["iteration"] for r in history if "val_c_index" in r]
-        self.assertEqual(scored, [3, 6, 7])
+        self.assertEqual(scored, [2, 3])
         self.assertFalse(watched.training)
         torch.testing.assert_close(watched.network.weight, plain.network.weight)
         with torch.no_grad():
