@@ -4,11 +4,16 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+import sys
 import tempfile
 import unittest
 
+# The SynPCG example modules import each other by name, so put their folder
+# on the path, as when running them from examples/synpcg.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "examples" / "synpcg"))
+
 from synthetic_splits import create_split_plan, read_synthetic_run, load_synthetic_run
-from test_synthetic_manifest import ManifestFixture, HAS_PYHEALTH
+from tests.core.test_synpcg_manifest import ManifestFixture, HAS_PYHEALTH
 
 
 class TestSyntheticSplits(ManifestFixture):

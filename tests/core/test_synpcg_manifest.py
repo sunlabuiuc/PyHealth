@@ -21,6 +21,10 @@ import unittest
 import numpy as np
 import soundfile as sf
 
+# The SynPCG example modules import each other by name, so put their folder
+# on the path, as when running them from examples/synpcg.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "examples" / "synpcg"))
+
 from synthetic_manifest import read_synthetic_manifest, load_synthetic_datasets
 
 

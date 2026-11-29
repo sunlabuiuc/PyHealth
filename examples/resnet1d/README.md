@@ -85,8 +85,8 @@ The eight-configuration grid described above is an available
 general-purpose ablation utility, not the grid used for
 the reported six-run experiment. That experiment used
 the separate integrated research workflow, with minimum
-validation loss checkpoint selection. That workflow is not
-included in this pull request.
+validation loss checkpoint selection. That workflow is in
+[examples/synpcg](../synpcg/README.md).
 
 ## Standalone example
 
@@ -130,12 +130,12 @@ Project contributors:
   and integrated experimental workflow.
 
 This pull request contributes the classification task,
-ResNet1D model, documentation, tests, and standalone
-examples. Aggregate research results are included for
+ResNet1D model, synthetic PCG generator and experiment
+workflow (examples/synpcg), documentation, tests, and
+standalone examples. Aggregate research results are included for
 comparison with the original paper.
 
-The complete synthetic generation workflow, historical
-patient split manifests, raw recordings, and trained
+Raw recordings, generated synthetic audio, and trained
 checkpoints are not included in this pull request.
 
 The standalone examples demonstrate the contributed

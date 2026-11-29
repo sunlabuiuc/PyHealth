@@ -13,15 +13,13 @@ Normal is label **0**; AS is label **1**. AR and MR are outside this implementat
 | `synthetic_manifest.py` | Manifest validation and optional PyHealth dataset creation |
 | `generate_dataset_cli.py` | Command-line entry point for batch generation |
 | `synthetic_splits.py` | Configurable fixed-pool run plans and per-run loading |
-| `test_synthetic_splits.py` | Split reproducibility, isolation and run-loader tests |
 | `EXPERIMENT_POLICY.md` | Agreed data-use policy and comparison rules |
-| `test_synthetic_pcg.py` | Generator and export tests using temporary data |
-| `test_synthetic_manifest.py` | Manifest tests and optional PyHealth integration tests |
-| `synthetic_pcg_examples.ipynb` | Executed examples with plotting code and embedded figures |
-| `requirements.txt` | Generator, visualization and notebook dependencies |
+| `requirements.txt` | Generator and experiment dependencies |
+| `tests/core/test_synpcg_generator.py` | Generator and export tests using temporary data |
+| `tests/core/test_synpcg_manifest.py` | Manifest tests and optional PyHealth integration tests |
+| `tests/core/test_synpcg_splits.py` | Split reproducibility, isolation and run-loader tests |
 
-All synthesis and loading logic lives in Python modules. The notebook imports
-these modules; it does not contain a second implementation. Generated WAVs,
+All synthesis and loading logic lives in Python modules. Generated WAVs,
 datasets, caches, and local comparison reports are excluded from this folder.
 
 ## Installation
@@ -37,23 +35,8 @@ python -m pip install -r requirements.txt
 ```
 
 If using an existing environment, activate it and install the requirements there.
-For generator-only use, `numpy` and `soundfile` are sufficient; plotting also
-needs `matplotlib`. Requirements specify supported ranges, not a locked runtime.
-The visualization notebook was executed with Python 3.11, NumPy 2.4.6,
-SoundFile 0.14.0 and Matplotlib 3.11.2; integration was checked separately in
-Python 3.12. Keep dependency versions fixed when comparing regenerated datasets.
-
-## Visual examples
-
-```bash
-jupyter lab synthetic_pcg_examples.ipynb
-```
-
-Select the environment containing the requirements and run all cells. The
-committed notebook includes rendered figures: raw beat components with and
-without a murmur, four complete recordings, and three-second detail views.
-It creates no audio files and does not run full dataset generation.
-These plots demonstrate synthesis behavior, not clinical disease fidelity.
+For generator-only use, `numpy` and `soundfile` are sufficient. Requirements specify supported ranges, not a locked runtime.
+Keep dependency versions fixed when comparing regenerated datasets.
 
 ## Generate data
 
@@ -164,8 +147,10 @@ additional processed cache. Model-side normalization and training are separate.
 
 ## Tests
 
+From the repository root:
+
 ```bash
-python -m unittest -v test_synthetic_pcg test_synthetic_manifest test_synthetic_splits
+python -m pytest tests/core/test_synpcg_generator.py tests/core/test_synpcg_manifest.py tests/core/test_synpcg_splits.py
 ```
 
 There are 21 generator tests, 11 manifest/loader tests, and 8 split-policy tests.

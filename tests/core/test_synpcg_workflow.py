@@ -6,12 +6,17 @@ Paper: https://proceedings.mlr.press/v297/nonaka26a.html
 
 import copy
 import csv
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 import numpy as np
 import torch
+
+# The SynPCG example modules import each other by name, so put their folder
+# on the path, as when running them from examples/synpcg.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "examples" / "synpcg"))
 
 from experiment_data import loader, shuffled_cycles
 from prepare_data import audit_real
