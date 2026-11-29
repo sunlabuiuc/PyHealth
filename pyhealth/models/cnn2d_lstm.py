@@ -1,17 +1,23 @@
 
 """CNN2D-LSTM model for EEG seizure detection."""
 
-from typing import Dict
-
 import torch
-import torch.nn as nn
+from torch import nn
 
 from pyhealth.datasets import SampleDataset
 from pyhealth.models.base_model import BaseModel
 
 
 class CNN2DEncoder(nn.Module):
-    """CNN encoder for multichannel EEG signals."""
+    """CNN encoder for multichannel EEG signals.
+
+    Examples:
+        >>> encoder = CNN2DEncoder(dropout=0.1)
+        >>> x = torch.randn(2, 18, 800)
+        >>> output = encoder(x)
+        >>> output.shape[0]
+        2
+    """
 
     def __init__(self, dropout: float = 0.1):
         super().__init__()
@@ -89,6 +95,14 @@ class CNN2DLSTM(BaseModel):
         hidden_dim: LSTM hidden dimension.
         num_layers: Number of LSTM layers.
         dropout: Dropout probability.
+
+    Examples:
+        >>> model = CNN2DLSTM(
+        ...     dataset=dataset,
+        ...     hidden_dim=512,
+        ...     num_layers=2,
+        ...     dropout=0.1,
+        ... )
     """
 
     def __init__(
@@ -151,7 +165,7 @@ class CNN2DLSTM(BaseModel):
     def forward(
         self,
         **kwargs,
-    ) -> Dict[str, torch.Tensor]:
+    ) -> dict[str, torch.Tensor]:
         """Forward propagation."""
 
         x = kwargs[self.feature_key]
