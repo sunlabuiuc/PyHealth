@@ -30,6 +30,8 @@ import argparse
 import json
 import re
 import time
+import tempfile
+from pathlib import Path
 from collections.abc import Sequence
 
 from pyhealth.datasets import SleepQADataset
@@ -168,7 +170,9 @@ def run_config(dataset, reader, task: SleepQAExtractiveQA) -> dict[str, float]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser = argparse.ArgumentParser(
+        description=(__doc__ or "SleepQA extractive QA experiment").split("\n")[0]
+    )
     parser.add_argument("--root", required=True, help="SleepQA 'data' folder")
     parser.add_argument("--split", default="test", choices=["train", "dev", "test"])
     parser.add_argument(
@@ -197,7 +201,11 @@ def main() -> None:
     )
     parser.add_argument("--batch_size", type=int, default=16)
     parser.add_argument("--cache_dir", default=None)
-    parser.add_argument("--output", default="sleepqa_ablation_results.json")
+    parser.add_argument(
+        "--output",
+        default=str(Path(tempfile.gettempdir()) / "sleepqa_ablation_results.json"),
+        help="path for experiment results (default: system temporary directory)",
+    )
     args = parser.parse_args()
 
     dataset = SleepQADataset(root=args.root, cache_dir=args.cache_dir)
