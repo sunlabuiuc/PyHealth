@@ -117,6 +117,20 @@ class TestSelection(unittest.TestCase):
             select([result("dro_cox", 0.1, 0.7, 0.1)], "age")
 
 
+class TestResultFiles(unittest.TestCase):
+    def test_append_row_places_values_by_column_name(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = Path(folder.name) / "rows.csv"
+        example.append_row(path, {"repeat": 0, "c_index": 0.7, "ibs": 0.1})
+        example.append_row(path, {"repeat": 1, "ibs": 0.2, "c_index": 0.6})
+        rows = read_rows([path])
+        self.assertEqual([r["c_index"] for r in rows], [0.7, 0.6])
+        self.assertEqual([r["ibs"] for r in rows], [0.1, 0.2])
+        with self.assertRaisesRegex(ValueError, "different columns"):
+            example.append_row(path, {"repeat": 2, "c_index": 0.5})
+
+
 class TestPreprocessingHelpers(unittest.TestCase):
     def test_released_split_orders_by_group_then_row(self):
         rng = np.random.default_rng(0)

@@ -536,10 +536,20 @@ def summarize(rows: Sequence[dict], tolerance: float = 0.05) -> str:
 
 
 def append_row(path: Path, row: Mapping) -> None:
-    """Append one result, writing the header for a new file."""
-    new = not path.exists()
+    """Append one result, keeping the column order of an existing file.
+
+    Models build their results in different orders, so values are placed by
+    column name. A row with other columns than the file is rejected.
+    """
+    new = not path.exists() or path.stat().st_size == 0
+    fields = list(row)
+    if not new:
+        with path.open(newline="") as stream:
+            fields = next(csv.reader(stream))
+        if set(fields) != set(row):
+            raise ValueError(f"{path} has different columns; use a new output file")
     with path.open("a", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=list(row))
+        writer = csv.DictWriter(stream, fieldnames=fields)
         if new:
             writer.writeheader()
         writer.writerow(row)
