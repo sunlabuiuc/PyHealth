@@ -288,6 +288,7 @@ Available Tasks
     BCI Competition IV 2a Left vs Right Hand <tasks/pyhealth.tasks.BCIIV2aLeftRightImagery>
     MIT-BIH ECG Anomaly Detection <tasks/pyhealth.tasks.mitbih>
     PTB-XL Tasks <tasks/pyhealth.tasks.ptbxl>
+    PTB-XL Multiclass Classification <tasks/pyhealth.tasks.ptbxl_multiclass_classification>
     WESAD Stress Classification <tasks/pyhealth.tasks.wesad>
     Sleep Staging v2 <tasks/pyhealth.tasks.sleep_staging_v2>
     Benchmark EHRShot <tasks/pyhealth.tasks.benchmark_ehrshot>
