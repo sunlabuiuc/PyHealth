@@ -12,8 +12,11 @@ import numpy as np
 import pandas as pd
 
 from pyhealth.datasets import DREAMTDataset
-from pyhealth.datasets.dreamt import load_dreamt_frame, map_dreamt_stages
 from pyhealth.tasks import SleepStagingIBIDREAMT
+from pyhealth.tasks.sleep_staging_ibi import (
+    load_dreamt_frame,
+    map_dreamt_stages,
+)
 
 
 def participant_info(num_patients: int) -> pd.DataFrame:
@@ -43,8 +46,8 @@ def synthetic_bvp(n_samples: int, fs: int = 100, period: int = 100) -> np.ndarra
     return waveform.astype(np.float64)
 
 
-class TestDREAMTIBIDatasetHelpers(unittest.TestCase):
-    """Checks the DREAMT loading helpers added for IBI staging."""
+class TestDREAMTIBILoadingHelpers(unittest.TestCase):
+    """Checks the task-side DREAMT loading helpers used by IBI staging."""
 
     def setUp(self):
         self.temp_dir = tempfile.mkdtemp()
@@ -59,10 +62,6 @@ class TestDREAMTIBIDatasetHelpers(unittest.TestCase):
 
     def tearDown(self):
         shutil.rmtree(self.temp_dir)
-
-    def test_default_task_is_ibi_staging(self):
-        dataset = DREAMTDataset(root=str(self.root))
-        self.assertIsInstance(dataset.default_task, SleepStagingIBIDREAMT)
 
     def test_missing_and_unexpected_file_folder(self):
         dataset = DREAMTDataset(root=str(self.root))

@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import numpy as np
+import pandas as pd
 import torch
 from scipy.signal import detrend, find_peaks, resample, resample_poly
 
@@ -102,6 +103,98 @@ _ISRUC_ECG_CHANNELS = (
 
 #: ISRUC score codes -> canonical five-class stages.
 _ISRUC_SCORE_MAP = {0: 0, 1: 1, 2: 2, 3: 3, 5: 4, -1: -1}
+
+#: DREAMT sleep-stage strings mapped to canonical five-class integers.
+# Original stage map:
+# https://github.com/WillKeWang/WatchSleepNet_public/blob/main/dataset_preparation
+# /dreamt/dreamt_extract_ibi_se.py#L42
+DREAMT_STAGE_MAPPING: dict[str, int] = {
+    "W": 0,
+    "N1": 1,
+    "N2": 2,
+    "N3": 3,
+    "R": 4,
+    "Missing": -1,
+}
+
+
+def map_dreamt_stages(values: Any) -> np.ndarray:
+    """Maps DREAMT sleep stages to canonical integers.
+
+    Args:
+        values: Iterable of stage strings or already-numeric stages.
+
+    Returns:
+        ``int64`` array. ``"Missing"``, unrecognized tokens such as ``"P"``,
+        and out-of-range numbers become ``-1``.
+
+    Examples:
+        >>> map_dreamt_stages(["W", "N3", "Missing", "P"]).tolist()
+        [0, 3, -1, -1]
+    """
+    values = list(values)
+    if values and isinstance(values[0], str):
+        # Original unknown-stage fallback:
+        # https://github.com/WillKeWang/WatchSleepNet_public/blob/main
+        # /dataset_preparation/dreamt/dreamt_extract_ibi_se.py#L43
+        return np.asarray(
+            [DREAMT_STAGE_MAPPING.get(str(v).strip(), -1) for v in values],
+            dtype=np.int64,
+        )
+    return np.asarray(values, dtype=np.int64)
+
+
+def load_dreamt_frame(
+    file_path: str,
+    # Original wearable channel:
+    # https://github.com/WillKeWang/WatchSleepNet_public/blob/main
+    # /dataset_preparation/dreamt/dreamt_extract_ibi_se.py#L183
+    signal_cols: tuple[str, ...] = ("BVP",),
+    epoch_duration: float = 30.0,
+) -> pd.DataFrame:
+    """Reads the signal and stage columns of one DREAMT recording.
+
+    The frame is returned at its native sampling rate; epoch construction and
+    IBI extraction belong to the task layer. Non-finite signal samples are
+    preserved so the task can interpolate them consistently.
+
+    Args:
+        file_path: Path to ``*_whole_df.csv`` or ``*_PSG_df.csv``.
+        signal_cols: Waveform columns to read. Defaults to ``BVP``, the
+            reference DREAMT wearable channel.
+        epoch_duration: Epoch length in seconds, used only for validation.
+
+    Returns:
+        DataFrame containing the requested signal columns and a canonical
+        integer ``Sleep_Stage`` column.
+
+    Raises:
+        FileNotFoundError: If ``file_path`` does not exist.
+        ValueError: If no signal column or no stage column is present, or if
+            ``epoch_duration`` is not positive.
+
+    Examples:
+        >>> frame = load_dreamt_frame("S001_PSG_df.csv", ("BVP",))  # doctest: +SKIP
+    """
+    if epoch_duration <= 0:
+        raise ValueError("epoch_duration must be positive")
+    path = Path(file_path)
+    if not path.is_file():
+        raise FileNotFoundError(str(path))
+    header = pd.read_csv(path, nrows=0)
+    wanted = [col for col in signal_cols if col in header.columns]
+    if not wanted:
+        raise ValueError(f"none of {signal_cols} found in {path}")
+    if "Sleep_Stage" not in header.columns:
+        raise ValueError(f"Sleep_Stage not found in {path}")
+    frame = pd.read_csv(path, usecols=[*wanted, "Sleep_Stage"])
+    for col in wanted:
+        frame[col] = pd.to_numeric(frame[col], errors="coerce").astype(np.float64)
+    # Original Sleep_Stage column:
+    # https://github.com/WillKeWang/WatchSleepNet_public/blob/main
+    # /dataset_preparation/dreamt/dreamt_extract_ibi_se.py#L35
+    frame["Sleep_Stage"] = map_dreamt_stages(frame["Sleep_Stage"].values)
+    return frame
 
 
 def _edf_transducer_labels(path: str | Path) -> list[str]:
@@ -965,8 +1058,6 @@ class SleepStagingIBIDREAMT(_SleepStagingIBIBase):
             >>> task.points_per_epoch
             750
         """
-        from pyhealth.datasets.dreamt import load_dreamt_frame
-
         events = patient.get_events(event_type="dreamt_sleep")
         if not events:
             events = patient.get_events()
