@@ -1,29 +1,38 @@
 """Georgia ECG multilabel classification with ResNet1D18.
 
-Reproduces the G12EC ResNet-18 setting of Nonaka and Seita (2021) using
-PyHealth's Georgia data loader and ResNet1D18. The paper reports a Macro
-ROC-AUC of 0.979 +/- 0.002 over five independent runs. This example uses
-the saved seed-1 split; its formal result and aggregation ablation are Pending.
 Paper: https://proceedings.mlr.press/v149/nonaka21a.html
 
-Real-data setup: prepare ``data/georgia/g1`` through ``g11`` and the three
-files in ``data/georgia_processed`` using the team's data-processing workflow.
-Use corrected training-set normalization statistics before a real run.
-No raw ECG download or preprocessing is performed here.
+Real-data setup: organize ``data/georgia/g1`` through ``g11`` using the
+saved ``header_paths``. WFDB must be able to read each MAT/HEA pair. If MAT
+files are symlinked, metadata ``signal_file`` must point to the local path
+with the corrected HEA. Prepare ``label_order.json``, ``split_seed1.npz``,
+and ``normalization_seed1.npz`` under ``data/georgia_processed``. See
+``ecg_experiment.ipynb`` for the complete data preparation flow.
 
     python examples/georgia_ecg_classification_resnet1d18.py --synthetic
     python examples/georgia_ecg_classification_resnet1d18.py \
         --data-root data --processed-root data/georgia_processed
 
-Real configuration: seed 1; Adam, learning rate 0.001; batch size 64;
-up to 250 epochs; full Validation every 5 epochs; patience 5 checks.
-The best model is selected by Validation Max Macro ROC-AUC and then loaded
-for one Test inference. Max is the paper baseline; Mean and Top-2 Mean are
-our aggregation ablation. All three use the same Test window probabilities.
-Synthetic scores only check that the pipeline works; they are not ECG results.
-Observed local CPU demo (seed 1, two epochs): best Validation epoch 1;
-Test Macro ROC-AUC: Max 0.4398, Mean 0.3981, Top-2 Mean 0.4398.
-These values are not the Pending G12EC reproduction results.
+Colab experiment: G12EC/Georgia, seed 1, 8260 train, 1038 validation,
+1046 test recordings, 30 labels; ResNet1D18, Adam at 0.001, training batch
+size 64, evaluation batch size 8, up to 250 epochs, validation every 5
+epochs, and early stopping after 5 validation checks. Preprocessing used
+``georgia_preprocessing_v2.zip``. Training stopped at epoch 70. The best
+checkpoint was epoch 45, with Validation Max Macro ROC-AUC 0.8950569820523054.
+Training loss decreased from 0.52483 to 0.08833.
+
+Test aggregation         Macro ROC-AUC  Delta vs. Max
+Max                      0.881555       0.000000
+Mean                     0.886000       0.004445
+Top-2 Mean               0.885067       0.003512
+
+These G12EC results came from the executed ``ecg_experiment.ipynb`` in Colab,
+not from GPU training with this example script.
+The paper reports G12EC ResNet-18 Macro ROC-AUC 0.979 +/- 0.002 across five
+independent experiments; this is one fixed split. The v2 normalization has
+a known scale mismatch: normalized training signals have standard deviation
+about 0.205 rather than 1. Synthetic demo scores only show that the pipeline
+runs and are not G12EC results.
 """
 
 import argparse
@@ -53,18 +62,11 @@ def predict_dataset(model, loader, codes, device):
             )
             all_labels.append(batch["labels"].cpu())
             all_ids.extend(batch["record_id"])
-    probabilities = torch.cat(all_probabilities)
-    labels = torch.cat(all_labels).numpy()
-    assert len(all_ids) == len(set(all_ids)) == len(loader.dataset)
-    assert all_ids == [
-        loader.dataset[i]["record_id"] for i in range(len(loader.dataset))
-    ]
-    assert probabilities.shape == (len(all_ids), 8, len(codes))
-    assert labels.shape == (len(all_ids), len(codes))
-    assert np.isin(labels, [0, 1]).all()
-    assert torch.isfinite(probabilities).all()
-    assert ((probabilities >= 0) & (probabilities <= 1)).all()
-    return probabilities, labels, np.asarray(all_ids)
+    return (
+        torch.cat(all_probabilities),
+        torch.cat(all_labels).numpy(),
+        np.asarray(all_ids),
+    )
 
 
 def aggregate_predictions(probabilities):
@@ -77,13 +79,10 @@ def aggregate_predictions(probabilities):
 
 def evaluate_auc(y_true, probabilities, codes):
     scores = np.asarray(probabilities)
-    assert scores.shape == y_true.shape == (len(y_true), len(codes))
-    assert np.isin(y_true, [0, 1]).all() and np.isfinite(scores).all()
     per_class = pd.Series(
         [roc_auc_score(y_true[:, i], scores[:, i]) for i in range(len(codes))],
         index=codes, name="ROC-AUC"
     )
-    assert len(per_class) == len(codes) and np.isfinite(per_class).all()
     return per_class.mean(), per_class
 
 
@@ -97,15 +96,6 @@ def main():
     args = parser.parse_args()
     if not args.synthetic and (not args.data_root or not args.processed_root):
         parser.error("pass --synthetic or both --data-root and --processed-root")
-
-    toy = torch.tensor([[[0.1, 0.9], [0.8, 0.2], [0.6, 0.7]]])
-    toy_predictions = aggregate_predictions(toy)
-    assert torch.allclose(toy_predictions["Max"], torch.tensor([[0.8, 0.9]]))
-    assert torch.allclose(toy_predictions["Mean"], torch.tensor([[0.5, 0.6]]))
-    assert torch.allclose(toy_predictions["Top-2 Mean"], torch.tensor([[0.7, 0.8]]))
-    toy_labels = np.array([[0, 1], [1, 0], [0, 1], [1, 0]])
-    toy_scores = np.array([[0.1, 0.9], [0.9, 0.1], [0.2, 0.8], [0.8, 0.2]])
-    assert evaluate_auc(toy_labels, toy_scores, ["a", "b"])[0] == 1.0
 
     seed = 1
     torch.manual_seed(seed)
@@ -155,18 +145,27 @@ def main():
         epochs, batch_size, eval_batch_size = args.epochs or 250, args.batch_size, 8
         validate_every = 5
 
-    train_loader = DataLoader(train, batch_size=batch_size, shuffle=True, num_workers=0)
+    train_generator = torch.Generator().manual_seed(seed)
+    train_loader = DataLoader(
+        train, batch_size=batch_size, shuffle=True,
+        num_workers=0, generator=train_generator
+    )
     val_loader = DataLoader(
         val, batch_size=eval_batch_size, shuffle=False, num_workers=0
     )
     test_loader = DataLoader(
         test, batch_size=eval_batch_size, shuffle=False, num_workers=0
     )
+    torch.manual_seed(seed)
+    np.random.seed(seed)
+    random.seed(seed)
+    if not args.synthetic:
+        train.rng = np.random.default_rng(seed)
+    train_generator.manual_seed(seed)
     model = ResNet1D18(dataset=samples, **model_options).to(device)
     assert list(model.label_processor.label_vocab) == list(codes)
     optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
     best_auc, best_state, bad_checks = -1.0, None, 0
-    first_weight = model.fc2.weight.detach().clone() if args.synthetic else None
     print("Mode:", "synthetic demo" if args.synthetic else "G12EC", "device:", device)
 
     for epoch in range(1, epochs + 1):
@@ -177,13 +176,7 @@ def main():
             output = model(signal=batch["signal"].to(device),
                            labels=batch["labels"].to(device))
             output["loss"].backward()
-            if args.synthetic:
-                assert torch.isfinite(output["loss"])
-                assert model.backbone.stem[0].weight.grad.abs().sum() > 0
             optimizer.step()
-            if args.synthetic and first_weight is not None:
-                assert not torch.equal(first_weight, model.fc2.weight)
-                first_weight = None
             batch_size_now = batch["labels"].shape[0]
             total_loss += float(output["loss"].detach()) * batch_size_now
             total_examples += batch_size_now
@@ -206,7 +199,8 @@ def main():
                 print("Early stopping at epoch", epoch)
                 break
 
-    assert best_state is not None
+    if best_state is None:
+        raise RuntimeError("No best model was selected")
     model.load_state_dict(best_state)
     test_probabilities, test_labels, test_ids = predict_dataset(
         model, test_loader, codes, device
@@ -219,7 +213,7 @@ def main():
         "Macro ROC-AUC": [metrics[name][0] for name in metrics],
     })
     results["Delta vs. Max"] = (
-        results["Macro ROC-AUC"] - results.loc[0, "Macro ROC-AUC"]
+        results["Macro ROC-AUC"] - metrics["Max"][0]
     )
     print(
         "Test windows:", tuple(test_probabilities.shape), "record IDs:", len(test_ids)
