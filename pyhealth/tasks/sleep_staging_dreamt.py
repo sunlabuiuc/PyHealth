@@ -18,6 +18,7 @@ import pandas as pd
 from scipy.signal import butter, find_peaks, sosfiltfilt
 
 from pyhealth.tasks import BaseTask
+from pyhealth.tasks._dreamt_ibi import _contextual_epoch_ibi
 
 IGNORE_INDEX = -100
 STAGE_SCHEMES: dict[str, dict[str, int]] = {
@@ -189,6 +190,15 @@ class SleepStagingDREAMT(BaseTask):
         grid_hz: IBI grid rate (25 Hz gives 750 points per epoch).
         max_ibi: Maximum plausible IBI in seconds.
         patient_ids: If given, only these participants produce samples.
+        bvp_backend: BVP extraction backend, ``"scipy"`` (default) or
+            ``"neurokit2"`` for optional epochwise NeuroKit2 extraction.
+        context_seconds: Additional BVP seconds on each side of an epoch
+            for NeuroKit2 extraction. Defaults to zero. Positive values
+            require continuous timestamps and use future samples, so this
+            option is intended for retrospective sleep staging.
+        recording_rate: Select the 64 Hz wearable recording (default) or
+            the 100 Hz synchronized recording. Selecting 100 Hz sets the
+            sampling rate to 100 Hz.
 
     Examples:
         >>> from pyhealth.datasets import DREAMTDataset
@@ -216,6 +226,9 @@ class SleepStagingDREAMT(BaseTask):
         grid_hz: int = 25,
         max_ibi: float = 2.0,
         patient_ids: Sequence[str] | None = None,
+        bvp_backend: str = "scipy",
+        context_seconds: int = 0,
+        recording_rate: int = 64,
     ) -> None:
         if ibi_source not in ("bvp", "e4"):
             raise ValueError("ibi_source must be 'bvp' or 'e4'.")
@@ -225,6 +238,34 @@ class SleepStagingDREAMT(BaseTask):
             raise ValueError("normalize must be 'none', 'night' or 'epoch'.")
         if label_scheme not in STAGE_SCHEMES:
             raise ValueError("label_scheme must be '3class', '4class' or '5class'.")
+        if bvp_backend not in ("scipy", "neurokit2"):
+            raise ValueError("bvp_backend must be 'scipy' or 'neurokit2'.")
+        if (
+            isinstance(context_seconds, bool)
+            or not isinstance(context_seconds, int)
+            or context_seconds < 0
+        ):
+            raise ValueError("context_seconds must be a nonnegative integer.")
+        if (
+            isinstance(recording_rate, bool)
+            or not isinstance(recording_rate, int)
+            or recording_rate not in (64, 100)
+        ):
+            raise ValueError("recording_rate must be 64 or 100.")
+        if context_seconds and (ibi_source != "bvp" or bvp_backend != "neurokit2"):
+            raise ValueError(
+                "Positive context_seconds requires NeuroKit2 BVP processing."
+            )
+        if ibi_source == "e4" and bvp_backend != "scipy":
+            raise ValueError("bvp_backend applies only to BVP processing.")
+        if recording_rate == 100:
+            if sampling_rate not in (64.0, 100.0):
+                raise ValueError("100 Hz recordings require sampling_rate=100.")
+            sampling_rate = 100.0
+
+        self.bvp_backend = bvp_backend
+        self.context_seconds = context_seconds
+        self.recording_rate = recording_rate
         self.label_scheme = label_scheme
         self.num_classes = NUM_CLASSES[label_scheme]
         self.ibi_source = ibi_source
@@ -242,7 +283,11 @@ class SleepStagingDREAMT(BaseTask):
         super().__init__()
 
     def build_night(
-        self, bvp: np.ndarray, ibi: np.ndarray, stages: pd.Series
+        self,
+        bvp: np.ndarray,
+        ibi: np.ndarray,
+        stages: pd.Series,
+        timestamps: np.ndarray | None = None,
     ) -> tuple[np.ndarray, np.ndarray]:
         """Converts one night of raw columns into epoch arrays.
 
@@ -250,6 +295,8 @@ class SleepStagingDREAMT(BaseTask):
             bvp: Per-row BVP samples.
             ibi: Per-row device IBI values (NaN where absent).
             stages: Per-row ``Sleep_Stage`` strings.
+            timestamps: Optional per-row timestamps in seconds, used to
+                validate continuity before context-aware extraction.
 
         Returns:
             ``(x, labels)`` where ``x`` has shape ``(N, 750)`` (or
@@ -263,13 +310,48 @@ class SleepStagingDREAMT(BaseTask):
             shape = (0, 2, points) if self.add_mask else (0, points)
             return np.zeros(shape, dtype=np.float32), np.zeros(0, dtype=np.int64)
 
-        if self.ibi_source == "bvp":
-            times, intervals = _beats_from_bvp(bvp, self.sampling_rate)
+        if self.ibi_source == "bvp" and self.bvp_backend == "neurokit2":
+            # Map sample-level IBI to the existing fixed-rate epoch grid.
+            indices = np.floor(
+                np.arange(points) * self.sampling_rate / self.grid_hz
+            ).astype(int)
+            indices = np.clip(indices, 0, rows_per_epoch - 1)
+            series = np.full(n_epochs * points, np.nan)
+
+            for epoch in range(n_epochs):
+                start = epoch * rows_per_epoch
+                end = start + rows_per_epoch
+                try:
+                    extracted = _contextual_epoch_ibi(
+                        bvp,
+                        timestamps,
+                        start,
+                        end,
+                        self.sampling_rate,
+                        self.max_ibi,
+                        self.context_seconds,
+                    )
+                except ImportError:
+                    raise
+                except Exception:  # noqa: BLE001
+                    # Keep the chronological epoch and mark its IBI missing.
+                    continue
+
+                if extracted.shape == (rows_per_epoch,):
+                    series[epoch * points : (epoch + 1) * points] = extracted[indices]
         else:
-            times, intervals = _beats_from_ibi_column(ibi, self.sampling_rate)
-        series = _ibi_to_grid(
-            times, intervals, n_epochs, self.epoch_seconds, self.grid_hz, self.max_ibi
-        )
+            if self.ibi_source == "bvp":
+                times, intervals = _beats_from_bvp(bvp, self.sampling_rate)
+            else:
+                times, intervals = _beats_from_ibi_column(ibi, self.sampling_rate)
+            series = _ibi_to_grid(
+                times,
+                intervals,
+                n_epochs,
+                self.epoch_seconds,
+                self.grid_hz,
+                self.max_ibi,
+            )
         valid = ~np.isnan(series)
         epochs = series.reshape(n_epochs, points)
 
@@ -311,20 +393,38 @@ class SleepStagingDREAMT(BaseTask):
 
         Returns:
             A list of samples with keys ``patient_id``, ``window_idx``,
-            ``ibi`` and ``label``. Empty if the 64 Hz file is missing.
+            ``ibi`` and ``label``. Empty if the selected recording is
+            missing.
         """
         if self.patient_ids is not None and patient.patient_id not in self.patient_ids:
             return []
         events = patient.get_events(event_type="dreamt_sleep")
         if not events:
             return []
-        path = getattr(events[0], "file_64hz", None)
+        path = getattr(events[0], f"file_{self.recording_rate}hz", None)
         if path is None or pd.isna(path) or not Path(str(path)).exists():
             return []
-        df = pd.read_csv(path, usecols=["BVP", "IBI", "Sleep_Stage"])
-        x, labels = self.build_night(
-            df["BVP"].to_numpy(), df["IBI"].to_numpy(dtype=float), df["Sleep_Stage"]
-        )
+        if self.context_seconds:
+            columns = {"BVP", "IBI", "Sleep_Stage", "TIMESTAMP"}
+            df = pd.read_csv(path, usecols=lambda column: column in columns)
+            timestamps = (
+                pd.to_numeric(df["TIMESTAMP"], errors="coerce").to_numpy(dtype=float)
+                if "TIMESTAMP" in df
+                else None
+            )
+            x, labels = self.build_night(
+                df["BVP"].to_numpy(),
+                df["IBI"].to_numpy(dtype=float),
+                df["Sleep_Stage"],
+                timestamps=timestamps,
+            )
+        else:
+            df = pd.read_csv(path, usecols=["BVP", "IBI", "Sleep_Stage"])
+            x, labels = self.build_night(
+                df["BVP"].to_numpy(),
+                df["IBI"].to_numpy(dtype=float),
+                df["Sleep_Stage"],
+            )
 
         samples: list[dict[str, Any]] = []
         step = self.window_epochs

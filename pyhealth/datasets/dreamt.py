@@ -53,11 +53,13 @@ class DREAMTDataset(BaseDataset):
         root: root directory containing the dataset files
         dataset_name: optional name of dataset, defaults to "dreamt_sleep"
         config_path: optional configuration file, defaults to "dreamt.yaml"
+        cache_dir: optional directory for cached dataset files.
     
     Attributes:
         root: root directory containing the dataset files
         dataset_name: name of dataset
         config_path: path to configuration file
+        cache_dir: directory used to store cached dataset files
 
     Examples:
         >>> from pyhealth.datasets import DREAMTDataset
@@ -85,10 +87,11 @@ class DREAMTDataset(BaseDataset):
     """
 
     def __init__(
-            self,
-            root: str,
-            dataset_name: Optional[str] = None,
-            config_path: Optional[str] = None,
+        self,
+        root: str,
+        dataset_name: Optional[str] = None,
+        config_path: Optional[str] = None,
+        cache_dir: str | None = None,
     ) -> None:
         if config_path is None:
             logger.info("No config provided, using default config")
@@ -106,7 +109,8 @@ class DREAMTDataset(BaseDataset):
             root=root,
             tables=default_tables,
             dataset_name=dataset_name or "dreamt_sleep",
-            config_path=config_path
+            config_path=config_path,
+            cache_dir=cache_dir,
         )
     
     def get_patient_file(self, patient_id: str, root: str, file_path: str) -> Union[str | None]:

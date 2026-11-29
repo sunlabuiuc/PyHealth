@@ -122,6 +122,14 @@ class WatchSleepNet(BaseModel):
     Since labels are per epoch rather than per sample, the model computes its
     own loss and the dataset should use ``"tensor"`` for both schemas.
 
+    Use equal-length sequences within each batch, as produced by
+    SleepStagingDREAMT. Variable-length padded batches are not
+    supported: padded epochs can affect CNN BatchNorm statistics
+    during training and bidirectional LSTM or attention outputs.
+    The ignore_index excludes labels from the loss only; it is
+    not a sequence padding mask. Real unscored epochs remain part
+    of the temporal input.
+
     Args:
         dataset: The :class:`~pyhealth.datasets.SampleDataset`.
         feature_key: Input key. Defaults to the dataset's only input key.
@@ -147,6 +155,9 @@ class WatchSleepNet(BaseModel):
         class_weights: Optional per-class loss weights.
         focal_gamma: Focal-loss gamma; 0 gives plain cross-entropy.
         ignore_index: Label value to ignore in the loss. Default -100.
+        residual_attention: Add the LSTM output to the attention output.
+            Defaults to False, preserving the original attention behavior.
+            Requires use_attention=True and adds no trainable parameters.
 
     Examples:
         >>> from pyhealth.datasets import create_sample_dataset
@@ -185,6 +196,7 @@ class WatchSleepNet(BaseModel):
         class_weights: Sequence[float] | None = None,
         focal_gamma: float = 0.0,
         ignore_index: int = -100,
+        residual_attention: bool = False,
     ) -> None:
         super().__init__(dataset=dataset)
         if len(res_channels) != len(res_strides):
@@ -195,6 +207,11 @@ class WatchSleepNet(BaseModel):
         self.num_input_channels = num_input_channels
         self.use_tcn = use_tcn
         self.use_attention = use_attention
+        if not isinstance(residual_attention, bool):
+            raise ValueError("residual_attention must be a boolean.")
+        if residual_attention and not use_attention:
+            raise ValueError("residual_attention requires use_attention=True.")
+        self.residual_attention = residual_attention
         self.bidirectional = bidirectional
         self.focal_gamma = focal_gamma
         self.ignore_index = ignore_index
@@ -275,7 +292,8 @@ class WatchSleepNet(BaseModel):
                 mask = torch.triu(
                     torch.ones(steps, steps, dtype=torch.bool, device=x.device), 1
                 )
-            feats, _ = self.attention(feats, feats, feats, attn_mask=mask)
+            attended, _ = self.attention(feats, feats, feats, attn_mask=mask)
+            feats = feats + attended if self.residual_attention else attended
         return self.fc(feats)
 
     def compute_loss(self, logits: torch.Tensor, y_true: torch.Tensor) -> torch.Tensor:
