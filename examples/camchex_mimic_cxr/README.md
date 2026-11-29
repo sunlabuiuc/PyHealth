@@ -42,6 +42,11 @@ cd PyHealth
 pip install -e .
 ```
 
+On Windows, run everything inside WSL. If `run_all.sh` fails with
+`$'\r': command not found`, the checkout has Windows line endings: run
+`sed -i 's/\r$//' examples/camchex_mimic_cxr/run_all.sh` once. New checkouts
+get LF endings automatically from this folder's `.gitattributes`.
+
 Until this example is merged upstream, clone
 `https://github.com/dylanrivas505/PyHealth.git` instead and run
 `git checkout camchex-mimic-cxr` before installing.

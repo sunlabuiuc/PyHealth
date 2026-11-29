@@ -54,8 +54,17 @@ Commands: see `README.md` in this folder. Each run writes one JSON file;
 ## Results
 
 <!-- results:start -->
-Not yet run on real data. These tables are filled by `summarize.py` from the
-real-data JSON files; no numbers are entered by hand.
+Mean ± sample SD over seeds. Scores are macro averages over the labels with both classes in the paired test set. Δ is frontal-only minus all views on the same studies.
+
+**mimic-cxr-jpg; U-Zeros labels; convnext_tiny (ImageNet); 224px; 5 epochs; batch 16; lr 0.0001; max 4 images; view dropout 0.3 (dropout model only)**
+
+Seeds: 0. Train studies used: 6432 (1965 patients). Paired test studies (frontal + lateral): 1199 (237 patients).
+
+| Model | mAP (all views) | AUROC (all views) | mAP (frontal only) | AUROC (frontal only) | Δ mAP | Δ AUROC | Labels |
+|---|---|---|---|---|---|---|---|
+| single_view | 0.241 | 0.666 | 0.241 | 0.666 | 0.000 | 0.000 | 14/14 |
+| multi_view | 0.212 | 0.637 | 0.204 | 0.624 | -0.008 | -0.013 | 14/14 |
+| multi_view_dropout | 0.211 | 0.626 | 0.207 | 0.612 | -0.004 | -0.014 | 14/14 |
 <!-- results:end -->
 
 ## Supplementary experiment: public Indiana University chest X-rays
@@ -104,6 +113,12 @@ Seeds: 0, 1, 2. Train studies used: 2631 (2631 patients). Paired test studies (f
   seed for all three models (including about 4 minutes of image preprocessing),
   so about 80 minutes for seeds 0, 1 and 2. Default settings, no `EXTRA` flags,
   converted with `convert_iu_xray.py --seed 0`.
-- **MIMIC-CXR-JPG:** to be filled in from the run report: GPU, run time, number
-  of train patients, and any changed settings (image size, batch size, training
-  cap).
+- **MIMIC-CXR-JPG:** run by Zihan Li, the team member with credentialed access,
+  on one NVIDIA RTX 5090 (32 GB) under WSL2, Python 3.12. Subset from
+  `make_subset.py --train-patients 2000 --seed 0` (2000 train, 500 validate and
+  293 test patients). The table counts fewer patients (1965 train, 488 validate,
+  289 test) because the task drops patients with no labelled study that has a
+  usable view. Default settings, no `EXTRA` flags. Only `SEEDS=0 TIERS=main` was
+  run before the deadline, so these MIMIC numbers are from a single seed and the
+  U-Ones ablation was not run. About 15 minutes for the run (about 7 minutes of
+  image preprocessing, 8 minutes for the three models).
