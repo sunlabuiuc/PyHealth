@@ -25,6 +25,8 @@ PyHealth adaptation, not numerical equivalence to every experiment in the paper.
 | MLP example | [lifesnaps_stressdetection_mlp.py](../lifesnaps_stressdetection_mlp.py) | Feature and task-configuration comparisons using the existing PyHealth MLP |
 | Full pipeline | [lifesnaps_stressdetection_wearable_clsp.py](../lifesnaps_stressdetection_wearable_clsp.py) | Paired text, frozen BERT, contrastive training, probing, fine-tuning, evaluation and calendar-delay controls |
 | Analysis | [lifesnaps_stressdetection_analysis.py](lifesnaps_stressdetection_analysis.py) | Matched-run checks, paired participant bootstrap and within-/between-participant AUC |
+| Hyperparameter study | [lifesnaps_stressdetection_hyperparameters.py](../lifesnaps_stressdetection_hyperparameters.py) | Validation-selected learning-rate and training-budget comparisons for the supervised and CLSP models |
+| Existing-dataset study | [sleepedf_sleepwake_wearable_clsp.py](../sleepedf_sleepwake_wearable_clsp.py) | Learning-rate and dropout comparisons for the supervised encoder on the upstream SleepEDFDataset |
 
 STAI and label-derived fields are excluded from numerical and textual inputs.
 Text is constructed from allowed context and sensor statistics from the same
@@ -44,6 +46,11 @@ The repository-root commands use `examples/{dataset}_{task_name}_{model}.py`:
   comparison / paired-text pretraining → probe → fine-tune → evaluation.
 - [`../lifesnaps_stressdetection_mlp.py`](../lifesnaps_stressdetection_mlp.py)
   trains the existing PyHealth MLP under five feature/task configurations.
+- [`../lifesnaps_stressdetection_hyperparameters.py`](../lifesnaps_stressdetection_hyperparameters.py)
+  compares learning rates and training budgets, selecting on validation AUC only.
+- [`../sleepedf_sleepwake_wearable_clsp.py`](../sleepedf_sleepwake_wearable_clsp.py)
+  compares learning rates and dropout for the supervised encoder on the existing
+  upstream `SleepEDFDataset`, not on LifeSnaps stress labels.
 
 These small entry points delegate to the implementations in this directory.
 The existing `examples/wearable/` command paths remain usable. Both expose
@@ -87,14 +94,16 @@ python -m pytest \
   tests/core/test_lifesnaps_clsp_example.py \
   tests/core/test_lifesnaps_mlp_example.py \
   tests/core/test_lifesnaps_analysis.py \
+  tests/core/test_lifesnaps_hyperparameters.py \
+  tests/core/test_sleepedf_wearable_example.py \
   tests/core/test_base_dataset.py \
   tests/core/test_dataset_cache_key.py \
   -q --tb=short --durations=0
 ```
 
-Latest recorded acceptance run: **56 passed, 3 subtests passed in 6.41 seconds**,
-including imports/collection. Maximum test call was 0.15 seconds; maximum setup
-was 0.37 seconds. One litdata update notification was reported. Times depend on the machine.
+Latest recorded acceptance run: **66 passed, 3 subtests passed in 5.57 seconds**,
+including imports/collection. One litdata update notification was reported.
+Times depend on the machine.
 No real data, BERT download, or pretrained checkpoint is required for these tests.
 
 The tests use four artificial participants and small tensors. They check exact
@@ -284,6 +293,68 @@ and reproduces aggregate CSVs from local run outputs. The contributed analysis
 CLI was separately executed and reproduced the saved aggregates within 1e-12.
 Four calendar conditions are evaluations of each trained model, not four new
 training runs.
+
+## Learning-rate, budget and dropout comparisons
+
+Two additional studies separate training sensitivity from the earlier
+input/target/text controls. Candidate configurations are compared on validation
+AUC. The selected configurations are saved before evaluating their checkpoints
+and a prespecified default on the test set. No test-score-based reselection is
+performed. Validation curves, configuration tables and selected-test tables are
+published as identifier-free CSVs; raw runs and checkpoints stay local.
+
+### LifeSnaps: learning rate and training budget
+
+```sh
+python examples/lifesnaps_stressdetection_hyperparameters.py \
+  --root /path/to/rais_anonymized --output /tmp/lifesnaps-hyperparameters
+```
+
+Learning rates are 0.0003/0.001/0.003; budgets are 1x/3x the original
+supervised30/pretrain30/probe10/fine-tune20 epochs. Each of seeds 0/1/2 runs six
+configurations, each training a supervised comparator and CLSP. Dropout0.1,
+256 pretraining days, pretrained frozen BERT, reference targets, batch512 and
+within-seed participant splits are fixed. The same learning rate applies to
+all stages; the budget scales all stages jointly. This does not isolate the
+effect of pretraining duration alone or compare equal total compute.
+
+[LifeSnaps settings and measured findings](lifesnaps_hyperparameters.md).
+The test participants were already examined in earlier project experiments;
+this is not a fresh independent confirmation set.
+
+### Existing SleepEDF dataset: learning rate and dropout
+
+```sh
+python -m pip install xlrd
+python examples/sleepedf_sleepwake_wearable_clsp.py \
+  --root /path/to/sleep-edfx --output /tmp/sleepedf-hyperparameters \
+  --epochs 20 --seeds 0 1 2
+```
+
+Use the upstream `SleepEDFDataset` and its native metadata parser. The root
+contains `SC-subjects.xls` and `sleep-cassette/` PSG/hypnogram files from the
+[open PhysioNet release](https://physionet.org/content/sleep-edfx/1.0.0/).
+Only downloaded recordings are retained in the generated metadata table.
+The recorded pilot prespecifies first-night recordings for subjects 0 through9.
+
+This study compares lr0.0003/0.001/0.003 and dropout0/0.1 at 20 epochs, batch128,
+with seeds0/1/2. It adapts WearableCLSP's supervised mode to awake versus sleep,
+using three EEG/EOG RMS channels and age/sex context. It neither relabels sleep
+as stress nor claims to test text contrastive pretraining on SleepEDF.
+[SleepEDF adaptation, settings and measured findings](sleepedf_hyperparameters.md).
+
+Both studies have offline checks:
+
+```sh
+python examples/lifesnaps_stressdetection_hyperparameters.py \
+  --synthetic --seeds 0 --output /tmp/lifesnaps-hyperparameters-smoke
+python examples/sleepedf_sleepwake_wearable_clsp.py \
+  --synthetic --seeds 0 --epochs 1 --output /tmp/sleepedf-hyperparameters-smoke
+```
+
+Synthetic mode checks code paths only; the reported scientific comparisons use
+real data. SleepEDF's normal loader writes its standard PyHealth cache; those
+caches, downloaded recordings and generated source metadata are not PR files.
 
 ## Scope and review notes
 

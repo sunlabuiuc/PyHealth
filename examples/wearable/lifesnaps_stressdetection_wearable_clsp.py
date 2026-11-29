@@ -30,6 +30,8 @@ or one_hot to isolate paired one-hot targets with all other settings fixed.
 Outputs include metrics.json, preprocessing.json, split.json and model
 checkpoints. Findings belong in the accompanying result Markdown after an
 actual run. No clinical conclusion should be drawn from synthetic scores.
+Use --validation-only during a hyperparameter search: test predictions and
+calendar evaluations are omitted until configurations have been selected.
 
 Paper: Contrastive Pretraining for Stress Detection with Multimodal Wearable
 Sensor Data and Surveys (Yang, Yu, and Sano, CHIL 2025).
@@ -123,8 +125,8 @@ def train_stage(
             batch = {
                 "sensors": torch.as_tensor(ts[rows]),
                 "context": torch.as_tensor(tab[rows]),
-                "text_emb" if stage == "pretrain" else "stress": torch.as_tensor(
-                    target[rows]
+                "text_emb" if stage == "pretrain" else model.label_keys[0]: (
+                    torch.as_tensor(target[rows])
                 ),
             }
             optimizer.zero_grad()
@@ -255,6 +257,7 @@ def run(args: argparse.Namespace, root: str) -> dict[str, Any]:
     tr = supervised_rows["train"]
     va = supervised_rows["validation"]
     te = supervised_rows["test"]
+    evaluation_rows = va if args.validation_only else te
     schema_samples = [
         {
             "patient_id": ids[row],
@@ -287,10 +290,11 @@ def run(args: argparse.Namespace, root: str) -> dict[str, Any]:
         },
         "models": {},
         "pretraining_days": len(pretrain_rows),
+        "evaluation_partition": "validation" if args.validation_only else "test",
         "evaluation": {
-            "patient_ids": ids[te].tolist(),
-            "dates": dates[te].tolist(),
-            "labels": y[te].tolist(),
+            "patient_ids": ids[evaluation_rows].tolist(),
+            "dates": dates[evaluation_rows].tolist(),
+            "labels": y[evaluation_rows].tolist(),
         },
     }
     fallback = np.median(raw_tab[train_rows], axis=0)
@@ -355,11 +359,31 @@ def run(args: argparse.Namespace, root: str) -> dict[str, Any]:
         training_seconds = time.perf_counter() - training_started
         checkpoint = args.output / f"{name}.pt"
         model.save_checkpoint(checkpoint)
-        reference = metrics(model, ts[te], tab[te], y[te])
+        reference = metrics(model, ts[va], tab[va], y[va])
         restored = WearableCLSP.load_checkpoint(checkpoint, model_dataset).to(device)
-        restored_metrics = metrics(restored, ts[te], tab[te], y[te])
+        restored_metrics = metrics(restored, ts[va], tab[va], y[va])
         np.testing.assert_allclose(
             reference["probabilities"], restored_metrics["probabilities"], atol=1e-6
+        )
+        model_result = {
+            "training_seconds": training_seconds,
+            "history": history,
+            "validation": restored_metrics,
+            "checkpoint_roundtrip": (
+                "predictions agree within absolute tolerance 1e-6"
+            ),
+        }
+        result["models"][name] = model_result
+        if args.validation_only:
+            print(
+                f"{name}: validation probability AUC={restored_metrics['roc_auc']}",
+                flush=True,
+            )
+            continue
+        test_metrics = metrics(model, ts[te], tab[te], y[te])
+        restored_test = metrics(restored, ts[te], tab[te], y[te])
+        np.testing.assert_allclose(
+            test_metrics["probabilities"], restored_test["probabilities"], atol=1e-6
         )
         ablations = []
         for delay in args.delays:
@@ -370,14 +394,8 @@ def run(args: argparse.Namespace, root: str) -> dict[str, Any]:
             score = metrics(restored, ts[te], transformed, y[te])
             score.update({"calendar_days": delay, "fallback_count": fallback_count})
             ablations.append(score)
-        result["models"][name] = {
-            "training_seconds": training_seconds,
-            "history": history,
-            "test": reference,
-            "calendar_context_ablation": ablations,
-            "checkpoint_roundtrip": "predictions agree within absolute tolerance 1e-6",
-        }
-        print(f"{name}: test probability AUC={reference['roc_auc']}", flush=True)
+        model_result.update(test=restored_test, calendar_context_ablation=ablations)
+        print(f"{name}: test probability AUC={restored_test['roc_auc']}", flush=True)
     result["timing_seconds"]["total"] = time.perf_counter() - started
     result["configuration"] = {
         key: str(value) if isinstance(value, Path) else value
@@ -394,6 +412,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root")
     parser.add_argument("--synthetic", action="store_true")
+    parser.add_argument(
+        "--validation-only",
+        action="store_true",
+        help="Save validation scores/checkpoints without evaluating the test set",
+    )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--text-cache", type=Path)
     parser.add_argument("--text-model", default="bert-base-uncased")

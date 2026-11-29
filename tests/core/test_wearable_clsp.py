@@ -50,6 +50,35 @@ def test_supervised_forward_and_gradients(sample_dataset):
     assert model.supervised_classifier[1].weight.grad is not None
 
 
+def test_binary_task_label_is_inferred_and_checkpoint_restored(tmp_path):
+    """An existing-dataset adaptation must not rename sleep labels to stress."""
+    samples = [
+        {
+            "patient_id": f"p{i}",
+            "sensors": [[float(i)] * 24] * 3,
+            "context": [float(i), 1.0],
+            "awake": i % 2,
+        }
+        for i in range(3)
+    ]
+    dataset = create_sample_dataset(
+        samples, {"sensors": "tensor", "context": "tensor"}, {"awake": "binary"}
+    )
+    model = WearableCLSP(dataset, channels=3, context_dim=2).eval()
+    batch = {
+        "sensors": torch.randn(3, 3, 24),
+        "context": torch.randn(3, 2),
+        "awake": torch.tensor([0, 1, 0]),
+    }
+    result = model(**batch)
+    torch.testing.assert_close(result["y_true"].flatten(), batch["awake"].float())
+    result["loss"].backward()
+    assert model.supervised_classifier[1].weight.grad is not None
+    model.save_checkpoint(tmp_path / "sleep.pt")
+    restored = WearableCLSP.load_checkpoint(tmp_path / "sleep.pt", dataset).eval()
+    torch.testing.assert_close(restored(**batch)["y_prob"], result["y_prob"])
+
+
 def test_pretrain_then_finetune(sample_dataset):
     model = WearableCLSP(sample_dataset, stage="pretrain")
     batch = {

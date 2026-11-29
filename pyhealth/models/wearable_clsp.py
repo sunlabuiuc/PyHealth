@@ -24,6 +24,12 @@ from pyhealth.models.base_model import BaseModel
 
 
 class _ResidualConv(nn.Module):
+    """Two width-three convolutions added back onto their input.
+
+    Args:
+        width: Channel count, kept constant so the shortcut needs no projection.
+    """
+
     def __init__(self, width: int) -> None:
         super().__init__()
         self.layers = nn.Sequential(
@@ -39,6 +45,14 @@ class _ResidualConv(nn.Module):
 
 
 class _Projection(nn.Module):
+    """Linear projection with a residual GELU layer and layer normalization.
+
+    Args:
+        input_dim: Size of the incoming representation.
+        dim: Size of the shared embedding space the branches are mapped into.
+        dropout: Dropout applied to the residual branch only.
+    """
+
     def __init__(self, input_dim: int, dim: int = 128, dropout: float = 0.1) -> None:
         super().__init__()
         self.skip = nn.Linear(input_dim, dim)
@@ -54,7 +68,8 @@ class _Projection(nn.Module):
 class WearableCLSP(BaseModel):
     """Transformer/ResNet fusion with optional text contrastive pretraining.
 
-    Sensor channels are attention tokens; each token holds 24 hourly values.
+    Sensor channels are attention tokens; each token holds temporal-bin values
+    (24 hourly values in LifeSnaps).
     ``stage='supervised'`` trains the fused encoder from scratch.
     ``stage='pretrain'`` aligns it with externally supplied 768-D BERT vectors.
     ``stage='probe'`` freezes the representation, including BatchNorm statistics.
@@ -65,10 +80,12 @@ class WearableCLSP(BaseModel):
     Matching the objective does not establish equivalence of the full pipeline.
 
     Args:
-        dataset: SampleDataset with ``sensors``, ``context``, and ``stress``.
+        dataset: SampleDataset with ``sensors``, ``context``, and one binary
+            target (``stress`` for LifeSnaps). The target key is inferred from
+            the dataset so the same architecture supports other binary tasks.
         stage: ``supervised``, ``pretrain``, ``probe``, or ``finetune``.
         channels: number of sensor channels, five for LifeSnaps.
-        hours: number of hourly values per channel.
+        hours: Number of temporal bins per channel (hourly values in LifeSnaps).
         context_dim: number of context fields, 22 for the current task.
         temperature: contrastive logit scale denominator.
         dropout: Transformer and projection dropout probability.
@@ -106,8 +123,8 @@ class WearableCLSP(BaseModel):
             raise ValueError(f"Unknown stage: {stage}")
         if self.mode != "binary" or self.feature_keys != ["sensors", "context"]:
             raise ValueError("Expected sensors/context inputs and one binary label")
-        if self.label_keys != ["stress"]:
-            raise ValueError("Expected the stress label")
+        if len(self.label_keys) != 1:
+            raise ValueError("Expected one binary target label")
         if channels < 1 or hours < 1 or context_dim < 1:
             raise ValueError("Input dimensions must be positive")
         if hours % 4 or temperature <= 0:
@@ -280,11 +297,12 @@ class WearableCLSP(BaseModel):
         Args:
             **kwargs: sensors and context tensors; pretrain also requires
                 text_emb shaped (batch, 768). Classification may include
-                binary stress labels shaped (batch,) or (batch, 1).
+                binary labels under the dataset's target key, shaped (batch,)
+                or (batch, 1). LifeSnaps uses the ``stress`` key.
 
         Returns:
             Pretrain: scalar loss and (batch, 128) embed. Classification:
-            (batch, 1) logit/y_prob, plus loss/y_true when stress is supplied.
+            (batch, 1) logit/y_prob, plus loss/y_true when the target is supplied.
 
         Raises:
             ValueError: If feature/text shapes or contrastive batch size fail
@@ -325,8 +343,9 @@ class WearableCLSP(BaseModel):
         else:
             logits = self.classifier(self.sensor_projection(fused))
         result = {"logit": logits, "y_prob": self.prepare_y_prob(logits)}
-        if "stress" in kwargs:
-            y_true = kwargs["stress"].to(self.device).float().reshape(-1, 1)
+        label_key = self.label_keys[0]
+        if label_key in kwargs:
+            y_true = kwargs[label_key].to(self.device).float().reshape(-1, 1)
             result["loss"] = functional.binary_cross_entropy_with_logits(logits, y_true)
             result["y_true"] = y_true
         return result

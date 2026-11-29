@@ -25,9 +25,24 @@ Training stages
 
 ``set_stage`` preserves existing weights. ``save_checkpoint`` and
 ``load_checkpoint`` preserve the model configuration, active stage and weights.
-For classification, forward returns ``logit`` and ``y_prob``; when ``stress``
-is supplied it also returns ``loss`` and ``y_true``. The binary output shape
+For classification, forward returns ``logit`` and ``y_prob``; when the dataset's
+binary target is supplied it also returns ``loss`` and ``y_true``. LifeSnaps
+uses ``stress``; the SleepEDF adaptation uses ``awake``. The binary output shape
 is ``(batch, 1)``. No BERT download occurs in the model or its unit tests.
+
+Hyperparameter examples
+-----------------------
+
+``examples/lifesnaps_stressdetection_hyperparameters.py`` compares learning
+rates and training budgets with fixed participant splits and reference targets.
+Candidate runs use ``--validation-only``; selections are written before test
+evaluation of the selected and prespecified default checkpoints.
+
+``examples/sleepedf_sleepwake_wearable_clsp.py`` uses the existing upstream
+``SleepEDFDataset`` for learning-rate/dropout comparisons. It applies the same
+supervised architecture to three EEG/EOG RMS channels and age/sex context,
+with an explicitly named ``awake`` target. This is an additional supervised
+portability experiment, not stress prediction or a text-pretraining result.
 
 Complete example and temporal extension
 ---------------------------------------
