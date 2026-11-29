@@ -22,7 +22,6 @@ Description:
     imputed-label pipeline, not only GWAS.
 """
 
-from typing import Dict, Optional, Tuple
 
 import numpy as np
 from scipy import stats
@@ -40,6 +39,15 @@ def marginal_association_pvalues(features: np.ndarray, y: np.ndarray) -> np.ndar
     Returns:
         Two-sided p-values, shape ``(n_features,)``. A feature that never
         changes gets p-value 1.0.
+
+    Examples:
+        >>> import numpy as np
+        >>> rng = np.random.default_rng(0)
+        >>> genotypes = rng.binomial(2, 0.3, size=(200, 3))
+        >>> y = genotypes[:, 0] + rng.normal(size=200)
+        >>> pvalues = marginal_association_pvalues(genotypes, y)
+        >>> bool(pvalues[0] < 0.001)
+        True
     """
     features = np.asarray(features, dtype=float)
     y = np.asarray(y, dtype=float)
@@ -65,8 +73,8 @@ def marginal_association_pvalues(features: np.ndarray, y: np.ndarray) -> np.ndar
 def discovery_metrics(
     pvalues: np.ndarray,
     is_causal: np.ndarray,
-    alpha: Optional[float] = None,
-) -> Dict[str, float]:
+    alpha: float | None = None,
+) -> dict[str, float]:
     """Scores a set of tests against the known truth.
 
     Args:
@@ -80,6 +88,14 @@ def discovery_metrics(
         Dict with ``tpr``, ``fdr``, ``tp`` (true positives), ``fp`` (false
         positives) and ``n_discoveries``. ``fdr`` is 0.0 when nothing is
         discovered, and ``tpr`` is 0.0 when nothing is causal.
+
+    Examples:
+        >>> import numpy as np
+        >>> pvalues = np.array([0.001, 0.2, 0.0001, 0.5])
+        >>> is_causal = np.array([True, True, False, False])
+        >>> result = discovery_metrics(pvalues, is_causal)
+        >>> result["tpr"], result["fdr"]
+        (0.5, 0.5)
     """
     pvalues = np.asarray(pvalues, dtype=float)
     is_causal = np.asarray(is_causal, dtype=bool)
@@ -112,7 +128,7 @@ def discovery_metrics(
 
 def correlation_decomposition(
     features: np.ndarray, true_y: np.ndarray, proxy_y: np.ndarray
-) -> Dict[str, float]:
+) -> dict[str, float]:
     """Splits the true-vs-proxy correlation into what transfers and what not.
 
     Each of the two phenotypes is split into a part explained by the features
@@ -127,6 +143,16 @@ def correlation_decomposition(
 
     Returns:
         Dict with ``corr_total``, ``corr_genetic`` and ``corr_residual``.
+
+    Examples:
+        >>> import numpy as np
+        >>> rng = np.random.default_rng(0)
+        >>> genotypes = rng.binomial(2, 0.3, size=(300, 5))
+        >>> true_y = genotypes.sum(axis=1) + rng.normal(size=300)
+        >>> proxy_y = true_y + rng.normal(size=300)
+        >>> result = correlation_decomposition(genotypes, true_y, proxy_y)
+        >>> sorted(result)
+        ['corr_genetic', 'corr_residual', 'corr_total']
     """
     true_y = np.asarray(true_y, dtype=float)
     proxy_y = np.asarray(proxy_y, dtype=float)
@@ -144,7 +170,7 @@ def correlation_decomposition(
 
 def _explained_and_leftover(
     design: np.ndarray, y: np.ndarray
-) -> Tuple[np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray]:
     """Splits ``y`` into the part the design matrix explains and the rest.
 
     Fits a least-squares line (``y`` is approximately ``design @ coef``).
@@ -161,7 +187,7 @@ def expected_discovery_bounds(
     mediated: np.ndarray,
     bypass: np.ndarray,
     biomarkers_upstream: bool,
-) -> Dict[str, float]:
+) -> dict[str, float]:
     """The paper's two quantitative predictions about a proxy GWAS.
 
     * ``tpr_upper``: if only some target-causal variants act through the
@@ -183,6 +209,18 @@ def expected_discovery_bounds(
     Returns:
         Dict with ``tpr_upper`` (1.0 when no cap applies) and ``fdr_lower``
         (0.0 when no floor applies).
+
+    Examples:
+        >>> import numpy as np
+        >>> causal_target = np.array([True, True, False, False])
+        >>> causal_biomarker = np.array([True, True, True, False])
+        >>> mediated = np.zeros(4, dtype=bool)
+        >>> bypass = np.array([False, False, True, False])
+        >>> expected_discovery_bounds(
+        ...     causal_target, causal_biomarker, mediated, bypass,
+        ...     biomarkers_upstream=False,
+        ... )
+        {'tpr_upper': 1.0, 'fdr_lower': 0.3333333333333333}
     """
     n_target = int(np.sum(causal_target))
     n_biomarker = int(np.sum(causal_biomarker))

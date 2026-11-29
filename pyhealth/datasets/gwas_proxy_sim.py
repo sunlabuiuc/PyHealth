@@ -20,7 +20,6 @@ import json
 import logging
 import os
 from pathlib import Path
-from typing import Dict, List, Optional
 
 import numpy as np
 import pandas as pd
@@ -76,15 +75,29 @@ class GWASProxySimDataset(BaseDataset):
     Raises:
         ValueError: If ``root`` already holds a simulation made with
             different settings than ``config`` (to avoid mixing them up).
+
+    Examples:
+        >>> import tempfile
+        >>> from pyhealth.datasets import GWASProxySimDataset
+        >>> from pyhealth.datasets.gwas_simulator import SimConfig
+        >>> config = SimConfig(
+        ...     scenario="downstream", n_variants=20, n_labeled=50,
+        ...     n_unlabeled=50, n_causal=5, n_direct=0,
+        ... )
+        >>> dataset = GWASProxySimDataset(
+        ...     root=tempfile.mkdtemp(), config=config, seed=0
+        ... )
+        >>> dataset.sim_config.scenario
+        'downstream'
     """
 
     def __init__(
         self,
         root: str,
-        config: Optional[SimConfig] = None,
+        config: SimConfig | None = None,
         seed: int = 0,
-        dataset_name: Optional[str] = None,
-        config_path: Optional[str] = None,
+        dataset_name: str | None = None,
+        config_path: str | None = None,
         **kwargs,
     ) -> None:
         if config_path is None:
@@ -105,7 +118,7 @@ class GWASProxySimDataset(BaseDataset):
     # ------------------------------------------------------------------
     @staticmethod
     def prepare_data(
-        root: str, config: Optional[SimConfig] = None, seed: int = 0
+        root: str, config: SimConfig | None = None, seed: int = 0
     ) -> SimConfig:
         """Simulates a cohort into ``root`` unless one is already there.
 
@@ -197,7 +210,7 @@ class GWASProxySimDataset(BaseDataset):
     # ------------------------------------------------------------------
     # Reading the arrays back (used for GWAS and scoring)
     # ------------------------------------------------------------------
-    def load_cohort(self, cohort: str) -> Dict[str, np.ndarray]:
+    def load_cohort(self, cohort: str) -> dict[str, np.ndarray]:
         """Returns the arrays of one cohort, in a fixed order.
 
         Args:

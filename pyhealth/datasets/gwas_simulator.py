@@ -37,11 +37,10 @@ Description:
 """
 
 from dataclasses import asdict, dataclass
-from typing import Dict, Tuple
 
 import numpy as np
 
-SCENARIOS: Tuple[str, ...] = (
+SCENARIOS: tuple[str, ...] = (
     "upstream",
     "upstream_direct",
     "downstream",
@@ -97,6 +96,14 @@ class SimConfig:
         n_bypass_biomarkers: In ``downstream_mixed``, how many biomarkers
             (the first ones) get direct-effect variants; the rest are clean.
             Ignored in the other scenarios.
+
+    Examples:
+        >>> config = SimConfig(
+        ...     scenario="downstream_mixed", n_variants=40, n_labeled=500,
+        ...     n_causal=10, n_direct=5, n_bypass_biomarkers=2,
+        ... )
+        >>> config.n_biomarkers
+        5
     """
 
     scenario: str = "upstream"
@@ -143,7 +150,7 @@ class SimConfig:
         if not 0.0 < self.correlation < 1.0:
             raise ValueError("correlation must be strictly between 0 and 1")
 
-    def to_dict(self) -> Dict[str, object]:
+    def to_dict(self) -> dict[str, object]:
         """Returns the settings as a plain dict (for saving as JSON)."""
         return asdict(self)
 
@@ -170,6 +177,15 @@ class SimData:
         bypass: ``(n_variants,)`` bool, True if the variant changes a
             biomarker but is NOT causal for the target (downstream_direct and
             downstream_mixed).
+
+    Examples:
+        >>> config = SimConfig(
+        ...     scenario="downstream_direct", n_variants=20, n_labeled=500,
+        ...     n_causal=5, n_direct=3,
+        ... )
+        >>> data = simulate(config, seed=0)
+        >>> data.genotypes.shape, data.biomarkers.shape
+        ((500, 20), (500, 5))
     """
 
     config: SimConfig
@@ -192,7 +208,7 @@ def _first_layer(
     genotypes: np.ndarray,
     n_outputs: int,
     rng: np.random.Generator,
-) -> Tuple[np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray]:
     """Makes the first layer: variables driven directly by genes plus noise.
 
     This is the biomarkers in upstream scenarios (``n_outputs`` = number of
@@ -236,7 +252,7 @@ def _second_layer(
     n_direct: int,
     exclude: np.ndarray,
     rng: np.random.Generator,
-) -> Tuple[np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray]:
     """Builds one variable from the first layer.
 
     The output is ``inputs * correlation`` (added up over the inputs), plus
@@ -296,6 +312,15 @@ def simulate(config: SimConfig, seed: int = 0) -> SimData:
     Returns:
         A :class:`SimData` with genotypes, biomarkers, phenotype and the
         ground-truth causal labels.
+
+    Examples:
+        >>> config = SimConfig(
+        ...     scenario="downstream_direct", n_variants=20, n_labeled=500,
+        ...     n_causal=5, n_direct=3,
+        ... )
+        >>> data = simulate(config, seed=0)
+        >>> int(data.causal_target.sum()), int(data.bypass.sum())
+        (5, 8)
     """
     rng = np.random.default_rng(seed)
     n_people = config.n_labeled + config.n_unlabeled
