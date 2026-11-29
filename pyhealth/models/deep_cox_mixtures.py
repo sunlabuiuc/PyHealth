@@ -567,7 +567,7 @@ class DeepCoxMixtures(BaseModel):
         density = np.zeros((n, self.k))
         for i in range(self.k):
             spline = self.breslow_splines[i]
-            base = spline(durations_np)
+            base = np.clip(spline(durations_np), 1e-10, 1.0)
             survival[:, i] = base ** risks[:, i]
             derivative = spline.derivative()(durations_np)
             density[:, i] = (-risks[:, i]) * (base ** (risks[:, i] - 1)) * derivative
@@ -729,7 +729,7 @@ class DeepCoxMixtures(BaseModel):
         risks = np.exp(hazards_np)
         survival = np.zeros((features.shape[0], times_np.shape[0], self.k))
         for i in range(self.k):
-            base = self.breslow_splines[i](times_np)
+            base = np.clip(self.breslow_splines[i](times_np), 1e-10, 1.0)
             survival[:, :, i] = base[None, :] ** risks[:, i][:, None]
         mixture = (gate_probs[:, None, :] * survival).sum(axis=2)
         # A survival function must be non-increasing, but the baseline
