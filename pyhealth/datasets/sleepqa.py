@@ -4,7 +4,6 @@ import csv
 import json
 import logging
 from pathlib import Path
-from typing import Optional
 
 from ..tasks import SleepQAExtractiveQA
 from .base_dataset import BaseDataset
@@ -17,9 +16,9 @@ COLUMNS = ["patient_id", "question", "passage", "answer", "split"]
 def write_sleepqa_csv(
     oracle_dir: str,
     csv_path: str,
-    train_limit: Optional[int] = None,
-    dev_limit: Optional[int] = None,
-    test_limit: Optional[int] = None,
+    train_limit: int | None = None,
+    dev_limit: int | None = None,
+    test_limit: int | None = None,
 ) -> int:
     """Build sleepqa.csv from the released oracle JSON files.
 
@@ -116,8 +115,8 @@ class SleepQADataset(BaseDataset):
     def __init__(
         self,
         root: str,
-        dataset_name: Optional[str] = None,
-        config_path: Optional[str] = None,
+        dataset_name: str | None = None,
+        config_path: str | None = None,
         cache_dir=None,
         num_workers: int = 1,
         dev: bool = False,

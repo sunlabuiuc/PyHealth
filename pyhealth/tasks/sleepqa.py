@@ -1,12 +1,12 @@
 """Turn one SleepQA row into a question, a passage, and an answer span."""
 
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, ClassVar
 
 from ..data import Patient
 from .base_task import BaseTask
 
 
-def answer_word_span(passage: str, answer: str) -> Optional[Tuple[int, int]]:
+def answer_word_span(passage: str, answer: str) -> tuple[int, int] | None:
     """Word indexes of the answer inside the passage, or None if it is missing.
 
     >>> from pyhealth.tasks.sleepqa import answer_word_span
@@ -35,7 +35,7 @@ def answer_word_span(passage: str, answer: str) -> Optional[Tuple[int, int]]:
     return start_word, end_word
 
 
-def _word_char_spans(passage: str) -> List[Tuple[int, int]]:
+def _word_char_spans(passage: str) -> list[tuple[int, int]]:
     """Character start and end of each word."""
     spans = []
     pos = 0
@@ -48,7 +48,7 @@ def _word_char_spans(passage: str) -> List[Tuple[int, int]]:
 
 def shorten_passage(
     passage: str, answer: str, max_words: int
-) -> Tuple[Optional[str], bool]:
+) -> tuple[str | None, bool]:
     """Keep a window that still contains the answer.
 
     A plain prefix sometimes drops the answer, so the window slides to keep
@@ -94,10 +94,13 @@ class SleepQAExtractiveQA(BaseTask):
     """
 
     task_name: str = "SleepQAExtractiveQA"
-    input_schema: Dict[str, str] = {"question": "text", "passage": "text"}
-    output_schema: Dict[str, str] = {"answer": "text"}
+    input_schema: ClassVar[dict[str, str]] = {
+        "question": "text",
+        "passage": "text",
+    }
+    output_schema: ClassVar[dict[str, str]] = {"answer": "text"}
 
-    def __call__(self, patient: Patient) -> List[Dict[str, Any]]:
+    def __call__(self, patient: Patient) -> list[dict[str, Any]]:
         """Read one SleepQA row. Return one sample, or nothing if unusable."""
         events = patient.get_events(event_type="sleepqa")
         if len(events) != 1:
