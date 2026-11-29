@@ -61,7 +61,7 @@ Run on NIH ChestX-ray14 (``root`` holds ``Data_Entry_2017_v2020.csv`` and an
 
 Each run writes a JSON file to ``--out_dir`` and is skipped if that file
 exists, so an interrupted session can be resumed with the same command. After
-every experiment the script writes ``summary.md`` and ``summary.csv`` with
+every experiment the script writes ``summary_<experiment>.md`` and ``.csv`` with
 mean AUROC (overall, shared, unique), 95% bootstrap intervals, and paired
 t-tests across classes against surgical aggregation.
 """
@@ -812,7 +812,7 @@ def parse_args() -> argparse.Namespace:
     """Command-line options."""
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument(
-        "--synthetic", action="store_true", help="Tiny random data; CPU, seconds."
+        "--synthetic", action="store_true", help="Small random data; ~2 min on CPU."
     )
     p.add_argument(
         "--root", default="./chestxray14", help="NIH folder with CSV + images/."
@@ -863,6 +863,8 @@ def main() -> None:
     np.random.seed(cfg.seed)
     torch.manual_seed(cfg.seed)
 
+    if cfg.device == "cpu" and not cfg.synthetic:
+        logger.warning("No GPU: each training round takes ~30+ min on CPU.")
     if cfg.synthetic:
         data = make_synthetic(600, cfg.image_size, cfg.seed)
     else:
