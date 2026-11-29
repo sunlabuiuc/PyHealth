@@ -64,6 +64,82 @@ def test_configured_builder_places_counts_and_passes_cohort_size(device, patient
     assert matrix.device == torch.device(device)
     assert matrix.layout == torch.sparse_coo
     torch.testing.assert_close(
-        matrix.to_dense().cpu(), expected.to_dense() / max(len(patients), 1),
+        matrix.to_dense().cpu(),
+        expected.to_dense() / max(len(patients), 1),
         check_dtype=False,
     )
+
+
+@pytest.mark.parametrize("include_diagonal", [True, False])
+def test_diagonal_selection_precedes_transform_and_consumes_generator_once(
+    include_diagonal,
+):
+    visits = []
+    calls = []
+
+    def patients():
+        for concepts in ({"A", "B"}, {"A"}, set()):
+            visits.append(concepts)
+            yield concepts
+
+    def transform(counts, patient_count):
+        calls.append(patient_count)
+        expected = (
+            [[1, 0, 1], [0, 0, 0], [1, 0, 2]]
+            if include_diagonal
+            else [[0, 0, 1], [0, 0, 0], [1, 0, 0]]
+        )
+        assert counts.to_dense().tolist() == expected
+        assert counts.is_coalesced()
+        assert counts.dtype == torch.int64
+        return counts.to(torch.float64)
+
+    matrix = build_cooccurrence(
+        patients(),
+        concept_ids=["B", "Z", "A"],
+        include_diagonal=include_diagonal,
+        transform=transform,
+    )
+    assert calls == [3]
+    assert len(visits) == 3
+    assert matrix.dtype == torch.float64
+
+
+@pytest.mark.parametrize("include_diagonal", [True, False])
+@pytest.mark.parametrize("axes, patients", [((), []), ((), [set()]), (("A",), [])])
+def test_empty_counts_with_either_diagonal_policy(include_diagonal, axes, patients):
+    matrix = build_cooccurrence(
+        iter(patients),
+        concept_ids=axes,
+        include_diagonal=include_diagonal,
+    )
+    assert matrix.shape == (len(axes), len(axes))
+    assert matrix._nnz() == 0
+    assert matrix.is_coalesced()
+
+
+def test_singleton_keeps_zero_row_without_diagonal():
+    matrix = build_cooccurrence([{"A"}], concept_ids=["A"], include_diagonal=False)
+    assert matrix.shape == (1, 1)
+    assert matrix._nnz() == 0
+
+
+@pytest.mark.parametrize("value", [None, 0, 1, "False"])
+def test_rejects_non_boolean_diagonal(value):
+    with pytest.raises(TypeError, match="include_diagonal must be a bool"):
+        build_cooccurrence([], concept_ids=[], include_diagonal=value)
+
+
+@pytest.mark.parametrize(
+    "axes, error",
+    [
+        ("A", TypeError),
+        (b"A", TypeError),
+        ([1], TypeError),
+        ([""], ValueError),
+        (["A", "A"], ValueError),
+    ],
+)
+def test_rejects_invalid_axes(axes, error):
+    with pytest.raises(error, match="concept_ids"):
+        build_cooccurrence([], concept_ids=axes)

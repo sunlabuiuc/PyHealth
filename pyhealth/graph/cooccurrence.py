@@ -6,7 +6,7 @@
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from collections.abc import Set as AbstractSet
-from itertools import combinations_with_replacement
+from itertools import combinations, combinations_with_replacement
 
 import torch
 
@@ -15,13 +15,15 @@ def build_cooccurrence(
     patient_concepts: Iterable[AbstractSet[str]],
     *,
     concept_ids: Sequence[str],
+    include_diagonal: bool = True,
     device: str | torch.device = "cpu",
     transform: Callable[[torch.Tensor, int], torch.Tensor] | None = None,
 ) -> torch.Tensor:
     """Count each patient's concept pairs in the supplied axis order.
 
     Each input set represents one patient and may be empty. The diagonal
-    counts patient prevalence, and off-diagonal counts are symmetric.
+    counts patient prevalence by default; off-diagonal counts are symmetric.
+    Set ``include_diagonal=False`` to count only distinct-concept pairs.
     The default output is a coalesced int64 COO tensor with both axes of
     length ``len(concept_ids)``. All axis IDs must be unique and nonempty.
     Every supplied patient concept must be present on the axes.
@@ -29,6 +31,8 @@ def build_cooccurrence(
     Args:
         patient_concepts: Single-pass iterable with one concept set per patient.
         concept_ids: Ordered labels shared by the matrix rows and columns.
+        include_diagonal: Whether to retain patient prevalence on the diagonal.
+            Defaults to True. False keeps the same axes with a zero diagonal.
         device: PyTorch device for the sparse tensor, such as ``"cuda:0"``.
             Defaults to CPU. Pair counting runs on the CPU.
         transform: Optional callable invoked once with the count tensor and
@@ -43,6 +47,8 @@ def build_cooccurrence(
         >>> matrix.to_dense().tolist()
         [[1, 0, 1], [0, 0, 0], [1, 0, 2]]
     """
+    if not isinstance(include_diagonal, bool):
+        raise TypeError("include_diagonal must be a bool")
     if isinstance(concept_ids, (str, bytes)):
         raise TypeError("concept_ids must be a sequence of strings")
     axis_index: dict[str, int] = {}
@@ -53,6 +59,7 @@ def build_cooccurrence(
             raise ValueError("concept_ids must contain unique, nonempty IDs")
         axis_index[code] = position
 
+    pair_iterator = combinations_with_replacement if include_diagonal else combinations
     entries: Counter[tuple[int, int]] = Counter()
     patient_count = 0
     for patient_count, concepts in enumerate(patient_concepts, start=1):
@@ -62,7 +69,7 @@ def build_cooccurrence(
             raise ValueError(
                 f"patient concept {error.args[0]!r} is not part of concept_ids"
             ) from None
-        for row, column in combinations_with_replacement(positions, 2):
+        for row, column in pair_iterator(positions, 2):
             entries[row, column] += 1
             if row != column:
                 entries[column, row] += 1

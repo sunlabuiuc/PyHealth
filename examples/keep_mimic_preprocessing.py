@@ -1,13 +1,13 @@
 
-from pathlib import Path
-from collections import Counter
-from itertools import combinations
-import pandas as pd
-from scipy.sparse import coo_matrix
-import json
 import argparse
+import json
+from pathlib import Path
+
 import numpy as np
-from scipy.sparse import save_npz
+import pandas as pd
+from scipy.sparse import coo_matrix, save_npz
+
+from pyhealth.graph.cooccurrence import build_cooccurrence as count_patient_pairs
 
 
 def load_diagnoses(mimic_root, root):
@@ -90,32 +90,15 @@ def build_cooccurrence(patient_codes):
         )
     )
 
-    code_to_idx = {
-        code: i for i, code in enumerate(vocabulary)
-    }
-
-    pair_counts = Counter()
-
-    for codes in patient_codes:
-        indices = sorted({
-            code_to_idx[code] for code in codes
-        })
-
-        for i, j in combinations(indices, 2):
-            pair_counts[(i, j)] += 1
-
-    rows, cols, values = [], [], []
-
-    for (i, j), count in pair_counts.items():
-        rows.extend([i, j])
-        cols.extend([j, i])
-        values.extend([count, count])
-
-    n = len(vocabulary)
-
+    counts = count_patient_pairs(
+        (set(codes) for codes in patient_codes),
+        concept_ids=vocabulary,
+        include_diagonal=False,
+    )
+    rows, cols = counts.indices().numpy()
     matrix = coo_matrix(
-        (values, (rows, cols)),
-        shape=(n, n),
+        (counts.values().numpy(), (rows, cols)),
+        shape=tuple(counts.shape),
         dtype="float32",
     ).tocsr()
 

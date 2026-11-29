@@ -93,6 +93,33 @@ concepts keep zero rows and columns. A different similarity, such as
 cosine similarity between rows of the co-occurrence matrix, would use
 those rows and their norms as its inputs.
 
+Selecting the diagonal
+----------------------
+
+The default ``include_diagonal=True`` retains patient prevalence. Set it to
+``False`` for a symmetric matrix containing only distinct-concept pairs:
+
+.. code-block:: python
+
+    counts = build_cooccurrence(
+        [{"A", "B"}, {"A"}, set()],
+        concept_ids=["B", "Z", "A"],
+        include_diagonal=False,
+    )
+    counts.to_dense().tolist()
+    # [[0, 0, 1], [0, 0, 0], [1, 0, 0]]
+
+The transform receives counts after diagonal selection. Prevalence-based
+transforms such as the PPMI example above require the default diagonal.
+With the diagonal excluded, each patient contributes ``k * (k - 1) / 2``
+unordered pairs, mirrored in the output.
+
+``examples/keep_mimic_preprocessing.py`` uses this option and converts the
+CPU sparse COO result to SciPy CSR float32. It keeps its sorted observed
+ICD-10 vocabulary and admission-based presence rule: a code must occur in
+at least two distinct admissions for a patient. That filtering belongs to
+the example; the generic counter accepts already selected patient sets.
+
 API Reference
 -------------
 
