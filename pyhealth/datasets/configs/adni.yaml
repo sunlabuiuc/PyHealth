@@ -1,0 +1,10 @@
+version: "1.0"
+tables:
+  scans:
+    file_path: "adni-metadata-pyhealth.csv"
+    patient_id: "participant_id"
+    timestamp: null
+    attributes:
+      - "session_id"
+      - "diagnosis"
+      - "image_path"
