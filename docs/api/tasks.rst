@@ -348,4 +348,4 @@ Available Tasks
     Multi-event survival (Rotterdam) <tasks/pyhealth.tasks.multi_event_survival_rotterdam>
     Vasopressor Onset (MIMIC-III) <tasks/pyhealth.tasks.VasopressorOnsetMIMIC3>
     Vasopressor Onset (MIMIC-IV) <tasks/pyhealth.tasks.VasopressorOnsetMIMIC4>
-    PTBXLBinaryClassification <tasks/pyhealth.tasks.ptbxl_binary> 
+    PTBXLBinary <tasks/pyhealth.tasks.ptbxl_binary> 
