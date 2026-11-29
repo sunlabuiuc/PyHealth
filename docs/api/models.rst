@@ -383,6 +383,7 @@ API Reference
     models/pyhealth.models.califorest
     models/pyhealth.models.XGBoostModel
     models/pyhealth.models.survival_mdn
+    models/pyhealth.models.graft
     models/pyhealth.models.personalized_survival_moe
     models/pyhealth.models.MENSA
     models/pyhealth.models.cet
