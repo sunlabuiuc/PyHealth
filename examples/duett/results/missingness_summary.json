@@ -1,0 +1,212 @@
+[
+  {
+    "run_id": "A",
+    "missingness_rate": 0.0,
+    "corruption_seeds": [
+      null
+    ],
+    "n": 1,
+    "pr_auc_mean": 0.3745329380525435,
+    "pr_auc_std": null,
+    "pr_auc_min": 0.3745329380525435,
+    "pr_auc_max": 0.3745329380525435,
+    "roc_auc_mean": 0.7669021893227479,
+    "roc_auc_std": null,
+    "roc_auc_min": 0.7669021893227479,
+    "roc_auc_max": 0.7669021893227479
+  },
+  {
+    "run_id": "A",
+    "missingness_rate": 0.1,
+    "corruption_seeds": [
+      0,
+      1,
+      2
+    ],
+    "n": 3,
+    "pr_auc_mean": 0.376101684444804,
+    "pr_auc_std": 0.005359965576064065,
+    "pr_auc_min": 0.37060502729642103,
+    "pr_auc_max": 0.3813136081808351,
+    "roc_auc_mean": 0.7664435488226399,
+    "roc_auc_std": 0.0009317654241050706,
+    "roc_auc_min": 0.7653693089760208,
+    "roc_auc_max": 0.7670325664290344
+  },
+  {
+    "run_id": "A",
+    "missingness_rate": 0.3,
+    "corruption_seeds": [
+      0,
+      1,
+      2
+    ],
+    "n": 3,
+    "pr_auc_mean": 0.3876101332050233,
+    "pr_auc_std": 0.004649248450507346,
+    "pr_auc_min": 0.3841527998335748,
+    "pr_auc_max": 0.3928955745003548,
+    "roc_auc_mean": 0.7657279515014043,
+    "roc_auc_std": 0.0020143002461470196,
+    "roc_auc_min": 0.7642756602397927,
+    "roc_auc_max": 0.7680274829876863
+  },
+  {
+    "run_id": "A",
+    "missingness_rate": 0.5,
+    "corruption_seeds": [
+      0,
+      1,
+      2
+    ],
+    "n": 3,
+    "pr_auc_mean": 0.3767391162302364,
+    "pr_auc_std": 0.006735548374412007,
+    "pr_auc_min": 0.3710859049076164,
+    "pr_auc_max": 0.3841915745924433,
+    "roc_auc_mean": 0.76503513852884,
+    "roc_auc_std": 0.003040759866002845,
+    "roc_auc_min": 0.7620731732015554,
+    "roc_auc_max": 0.7681489995139339
+  },
+  {
+    "run_id": "C",
+    "missingness_rate": 0.0,
+    "corruption_seeds": [
+      null
+    ],
+    "n": 1,
+    "pr_auc_mean": 0.3709822984367235,
+    "pr_auc_std": null,
+    "pr_auc_min": 0.3709822984367235,
+    "pr_auc_max": 0.3709822984367235,
+    "roc_auc_mean": 0.7688426563512638,
+    "roc_auc_std": null,
+    "roc_auc_min": 0.7688426563512638,
+    "roc_auc_max": 0.7688426563512638
+  },
+  {
+    "run_id": "C",
+    "missingness_rate": 0.1,
+    "corruption_seeds": [
+      0,
+      1,
+      2
+    ],
+    "n": 3,
+    "pr_auc_mean": 0.37623649037919377,
+    "pr_auc_std": 0.00506783173332249,
+    "pr_auc_min": 0.3714986451634464,
+    "pr_auc_max": 0.38157989369989537,
+    "roc_auc_mean": 0.7686747272629079,
+    "roc_auc_std": 0.000774611319341488,
+    "roc_auc_min": 0.7677844499351911,
+    "roc_auc_max": 0.7691945479585225
+  },
+  {
+    "run_id": "C",
+    "missingness_rate": 0.3,
+    "corruption_seeds": [
+      0,
+      1,
+      2
+    ],
+    "n": 3,
+    "pr_auc_mean": 0.3797206670257555,
+    "pr_auc_std": 0.004359706532646964,
+    "pr_auc_min": 0.37485104928744545,
+    "pr_auc_max": 0.3832609886098337,
+    "roc_auc_mean": 0.7681831760369411,
+    "roc_auc_std": 0.0015972268602637506,
+    "roc_auc_min": 0.766976871354504,
+    "roc_auc_max": 0.7699945317563189
+  },
+  {
+    "run_id": "C",
+    "missingness_rate": 0.5,
+    "corruption_seeds": [
+      0,
+      1,
+      2
+    ],
+    "n": 3,
+    "pr_auc_mean": 0.37245336898391596,
+    "pr_auc_std": 0.0019965254734401637,
+    "pr_auc_min": 0.37123472233258636,
+    "pr_auc_max": 0.3747574752515818,
+    "roc_auc_mean": 0.7673051347483257,
+    "roc_auc_std": 0.0021068467593789676,
+    "roc_auc_min": 0.7648959008425147,
+    "roc_auc_max": 0.7688021508425147
+  },
+  {
+    "run_id": "D",
+    "missingness_rate": 0.0,
+    "corruption_seeds": [
+      null
+    ],
+    "n": 1,
+    "pr_auc_mean": 0.40648504510056055,
+    "pr_auc_std": null,
+    "pr_auc_min": 0.40648504510056055,
+    "pr_auc_max": 0.40648504510056055,
+    "roc_auc_mean": 0.7859688917692806,
+    "roc_auc_std": null,
+    "roc_auc_min": 0.7859688917692806,
+    "roc_auc_max": 0.7859688917692806
+  },
+  {
+    "run_id": "D",
+    "missingness_rate": 0.1,
+    "corruption_seeds": [
+      0,
+      1,
+      2
+    ],
+    "n": 3,
+    "pr_auc_mean": 0.406585844677521,
+    "pr_auc_std": 0.002307440143291425,
+    "pr_auc_min": 0.40432186180170554,
+    "pr_auc_max": 0.40893441581622253,
+    "roc_auc_mean": 0.7842153407863469,
+    "roc_auc_std": 0.0007779714630848966,
+    "roc_auc_min": 0.7834069183408944,
+    "roc_auc_max": 0.7849587856448478
+  },
+  {
+    "run_id": "D",
+    "missingness_rate": 0.3,
+    "corruption_seeds": [
+      0,
+      1,
+      2
+    ],
+    "n": 3,
+    "pr_auc_mean": 0.4067030571145526,
+    "pr_auc_std": 0.0031306189476604743,
+    "pr_auc_min": 0.4034605590963771,
+    "pr_auc_max": 0.4097082967114143,
+    "roc_auc_mean": 0.7818187648520198,
+    "roc_auc_std": 0.002018292549030873,
+    "roc_auc_min": 0.7800804034348671,
+    "roc_auc_max": 0.7840322221322099
+  },
+  {
+    "run_id": "D",
+    "missingness_rate": 0.5,
+    "corruption_seeds": [
+      0,
+      1,
+      2
+    ],
+    "n": 3,
+    "pr_auc_mean": 0.39433087622553703,
+    "pr_auc_std": 0.003594711129106631,
+    "pr_auc_min": 0.3917001965146518,
+    "pr_auc_max": 0.39842678999579934,
+    "roc_auc_mean": 0.7797732366601858,
+    "roc_auc_std": 0.0038331149504374894,
+    "roc_auc_min": 0.7755868235580038,
+    "roc_auc_max": 0.783110721808166
+  }
+]

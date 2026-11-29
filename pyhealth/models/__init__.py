@@ -8,6 +8,11 @@ from .apn import (
     masked_mse as masked_mse,
 )
 from .base_model import BaseModel
+from .duett import (
+    DuETT as DuETT,
+    DuETTEncoder as DuETTEncoder,
+    DuETTLayer as DuETTLayer,
+)
 from .behrt import (
     BEHRT as BEHRT,
     BEHRTEmbedding as BEHRTEmbedding,

@@ -18,7 +18,10 @@ Description:
 
 from __future__ import annotations
 
+import csv
+import json
 import logging
+import math
 import os
 import shutil
 import tarfile
@@ -43,6 +46,8 @@ GENERAL_DESCRIPTORS = ("Age", "Gender", "Height", "ICUType", "Weight")
 
 EVENTS_CSV = "physionet2012-pyhealth-events.csv"
 PATIENTS_CSV = "physionet2012-pyhealth-patients.csv"
+_PREPARATION_MANIFEST = "physionet2012-pyhealth-sources.json"
+_PREPARATION_VERSION = 1  # Bump when table parsing semantics change.
 
 # Records have elapsed times, not dates; they are placed after this origin.
 TIME_ORIGIN = datetime.fromisoformat("2012-01-01")  # naive, like PyHealth timestamps
@@ -162,7 +167,9 @@ def prepare_physionet2012(
 
     Reads every ``set-*/*.txt`` record (and ``Outcomes-*.txt`` when present)
     in ``root`` and writes :data:`EVENTS_CSV` (one row per observation) and
-    :data:`PATIENTS_CSV` (descriptors and outcomes) next to them.
+    :data:`PATIENTS_CSV` (descriptors and outcomes) next to them. An atomic
+    source manifest records the selected sets and file sizes/modification times
+    so strict dataset loading can reuse unchanged tables.
 
     Args:
         root: Directory with the extracted ``set-a/``, ``set-b/``, ``set-c/``.
@@ -172,6 +179,8 @@ def prepare_physionet2012(
         >>> prepare_physionet2012("data/physionet2012")  # doctest: +SKIP
     """
     root = Path(root)
+    sets = tuple(sets)
+    sources = _preparation_sources(root, sets)
     events, patients = [], []
     for name in sets:
         folder = root / f"set-{name}"
@@ -206,6 +215,56 @@ def prepare_physionet2012(
             patients_df[column] = float("nan")
     _write_csv(events_df, root / EVENTS_CSV)
     _write_csv(patients_df, root / PATIENTS_CSV)
+    manifest = root / _PREPARATION_MANIFEST
+    tmp = manifest.with_name(manifest.name + ".tmp")
+    tmp.write_text(
+        json.dumps({"sources": sources, "tables": _table_fingerprints(root)}),
+        encoding="utf-8",
+    )
+    os.replace(tmp, manifest)
+
+
+def _file_fingerprints(root: Path, paths: Iterable[Path]) -> dict:
+    """Cheap local file signatures; deletions/additions change the path list."""
+    fingerprints = {}
+    for path in sorted(paths):
+        stat = path.stat()
+        fingerprints[path.relative_to(root).as_posix()] = [
+            stat.st_size, stat.st_mtime_ns,
+        ]
+    return fingerprints
+
+
+def _preparation_sources(root: Path, sets: Sequence[str]) -> dict:
+    """Include source membership and selected-set ordering, not only newest time."""
+    paths = []
+    for name in sets:
+        paths.extend((root / f"set-{name}").glob("*.txt"))
+        outcome = root / f"Outcomes-{name}.txt"
+        if outcome.is_file():
+            paths.append(outcome)
+    return {
+        "version": _PREPARATION_VERSION,
+        "sets": list(sets),
+        "files": _file_fingerprints(root, paths),
+    }
+
+
+def _table_fingerprints(root: Path) -> dict:
+    paths = (root / name for name in (EVENTS_CSV, PATIENTS_CSV))
+    return _file_fingerprints(root, paths)
+
+
+def _tables_current(root: Path, sets: Sequence[str]) -> bool:
+    """A missing/invalid manifest or modified input/output requires preparation."""
+    try:
+        saved = json.loads((root / _PREPARATION_MANIFEST).read_text(encoding="utf-8"))
+        return saved == {
+            "sources": _preparation_sources(root, sets),
+            "tables": _table_fingerprints(root),
+        }
+    except (OSError, ValueError):
+        return False
 
 
 def _read_outcomes(path: Path) -> dict[str, dict[str, float]]:
@@ -220,6 +279,143 @@ def _write_csv(df: pd.DataFrame, dest: Path) -> None:
     tmp = dest.with_name(dest.name + ".tmp")
     df.to_csv(tmp, index=False)
     os.replace(tmp, dest)
+
+
+def validate_physionet2012(
+    root: str | Path, sets: Sequence[str] = PHYSIONET2012_SETS
+) -> dict:
+    """Validate extracted source records and their mortality-label joins.
+
+    This optional strict check runs before table generation. It rejects missing
+    record sets/outcomes, malformed rows/times, nonfinite values, duplicate or
+    filename-mismatched RecordIDs, and missing/extra/nonbinary mortality labels.
+    Blank parameter rows and negative measurements occur in the public data;
+    they are counted in the report, not treated as structural failures. Tasks
+    decide which observations and empty records belong to their cohort.
+    ``negative_dynamic_rows`` counts negative nonblank measurement rows,
+    excluding RecordID and descriptors at minute zero (including admission
+    Weight). It does not count missing admission descriptors; a full raw-row
+    audit that includes those descriptors will report a larger total.
+
+    Args:
+        root: Directory containing extracted set-*/ and Outcomes-*.txt files.
+        sets: Nonempty unique selection of a, b and c.
+
+    Returns:
+        JSON-safe report with record counts, positive labels, and cleanup counts.
+
+    Examples:
+        >>> report = validate_physionet2012("data/physionet2012")  # doctest: +SKIP
+        >>> report["records"]  # doctest: +SKIP
+        12000
+    """
+    root = Path(root)
+    if (
+        not sets
+        or len(set(sets)) != len(sets)
+        or not set(sets) <= set(PHYSIONET2012_SETS)
+    ):
+        raise ValueError("sets must be a nonempty unique selection of a, b, c")
+    seen: set[str] = set()
+    report = {
+        "records": 0,
+        "sets": {},
+        "negative_dynamic_rows_definition": (
+            "Negative nonblank measurement rows, excluding RecordID and "
+            "admission descriptors at minute zero (including Weight); "
+            "missing admission descriptors are not included"
+        ),
+    }
+    for name in sets:
+        folder, outcomes_path = root / f"set-{name}", root / f"Outcomes-{name}.txt"
+        paths = sorted(folder.glob("*.txt"))
+        if not paths or not outcomes_path.is_file():
+            raise FileNotFoundError(
+                f"Missing records or outcomes for set {name} in {root}"
+            )
+        labels = {}
+        with outcomes_path.open(newline="", encoding="utf-8") as handle:
+            reader = csv.DictReader(handle)
+            if not {"RecordID", "In-hospital_death"} <= set(reader.fieldnames or []):
+                raise ValueError(f"Missing outcome columns in {outcomes_path}")
+            for row in reader:
+                try:
+                    raw_id, label = (
+                        float(row["RecordID"]),
+                        float(row["In-hospital_death"]),
+                    )
+                    if (
+                        not math.isfinite(raw_id)
+                        or raw_id <= 0
+                        or not raw_id.is_integer()
+                    ):
+                        raise ValueError("Invalid RecordID")
+                    record_id = str(int(raw_id))
+                except (TypeError, ValueError) as exc:
+                    raise ValueError(f"Invalid outcome row in {outcomes_path}") from exc
+                if label not in (0.0, 1.0) or record_id in labels:
+                    raise ValueError(
+                        f"Duplicate ID or nonbinary label in {outcomes_path}"
+                    )
+                labels[record_id] = int(label)
+        records: set[str] = set()
+        blank, negative = 0, 0
+        for path in paths:
+            record_id = None
+            with path.open(newline="", encoding="utf-8") as handle:
+                reader = csv.reader(handle)
+                if next(reader, None) != ["Time", "Parameter", "Value"]:
+                    raise ValueError(f"Invalid record header: {path}")
+                for line_number, row in enumerate(reader, start=2):
+                    try:
+                        if len(row) != 3:
+                            raise ValueError("Expected three columns")
+                        stamp, parameter, raw = row
+                        hours, minutes = (int(part) for part in stamp.split(":"))
+                        elapsed, value = hours * 60 + minutes, float(raw)
+                        if (
+                            hours < 0
+                            or not 0 <= minutes < 60
+                            or not 0 <= elapsed <= 2880
+                        ):
+                            raise ValueError("Time outside first 48 hours")
+                        if not math.isfinite(value):
+                            raise ValueError("Nonfinite source value")
+                        if parameter == "RecordID":
+                            if (
+                                record_id is not None
+                                or elapsed != 0
+                                or value <= 0
+                                or not value.is_integer()
+                            ):
+                                raise ValueError("Invalid or repeated RecordID")
+                            record_id = str(int(value))
+                        elif not parameter:
+                            blank += 1
+                        elif not (parameter in GENERAL_DESCRIPTORS and elapsed == 0):
+                            negative += int(value < 0)
+                    except (TypeError, ValueError) as exc:
+                        raise ValueError(f"{path}:{line_number}: {exc}") from exc
+            if record_id != path.stem or record_id in seen:
+                raise ValueError(
+                    f"Missing, duplicate or filename-mismatched RecordID: {path}"
+                )
+            seen.add(record_id)
+            records.add(record_id)
+        if records != set(labels):
+            raise ValueError(
+                f"Incomplete record/label join for set {name}: "
+                f"{len(records - labels.keys())} missing labels, "
+                f"{len(labels.keys() - records)} extra labels"
+            )
+        report["sets"][name] = {
+            "records": len(records),
+            "positive_labels": sum(labels.values()),
+            "blank_parameter_rows": blank,
+            "negative_dynamic_rows": negative,
+        }
+        report["records"] += len(records)
+    return report
 
 
 class PhysioNet2012Dataset(BaseDataset):
@@ -250,8 +446,14 @@ class PhysioNet2012Dataset(BaseDataset):
         tables: Tables to load. Defaults to ``["events", "patients"]``.
         download: Download the open-access files from PhysioNet into
             ``root`` if they are missing.
-        sets: Record sets to include. Changing it after the tables were
-            written requires deleting them so they are rebuilt.
+        sets: Record sets to include. With validate=True, changes rebuild the
+            tables automatically. Otherwise existing tables are reused.
+        validate: Strictly validate extracted source records and mortality-label
+            joins before loading. False allows partially labelled data as before.
+            A source manifest rebuilds stale/missing tables while preserving
+            unchanged table timestamps and dataset caches. Files are identified
+            by their names, sizes and modification times. The optional report
+            is available as validation_report.
         dataset_name: Name of the dataset. Defaults to ``"physionet2012"``.
         config_path: Path to a YAML config. Defaults to the bundled one.
         **kwargs: Passed to :class:`~pyhealth.datasets.BaseDataset`
@@ -273,14 +475,19 @@ class PhysioNet2012Dataset(BaseDataset):
         sets: Sequence[str] = PHYSIONET2012_SETS,
         dataset_name: str | None = None,
         config_path: str | None = None,
+        validate: bool = False,
         **kwargs,
     ) -> None:
         root_path = Path(root)
         if download:
             download_physionet2012(root_path, sets)
-        if not (root_path / EVENTS_CSV).exists() or not (
-            root_path / PATIENTS_CSV
-        ).exists():
+        self.validation_report = (
+            validate_physionet2012(root_path, sets) if validate else None
+        )
+        tables_missing = any(
+            not (root_path / name).is_file() for name in (EVENTS_CSV, PATIENTS_CSV)
+        )
+        if tables_missing or (validate and not _tables_current(root_path, sets)):
             logger.info("Building the PhysioNet 2012 tables in %s", root_path)
             prepare_physionet2012(root_path, sets)
         if config_path is None:

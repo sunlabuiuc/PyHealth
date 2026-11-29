@@ -77,6 +77,12 @@ from .physionet2012_mortality import (
     physionet2012_mortality_statistics as physionet2012_mortality_statistics,
     split_by_record_ids as split_by_record_ids,
 )
+from .physionet2012_duett import (
+    DuETTPreprocessor as DuETTPreprocessor,
+    PhysioNet2012DuETTMortality as PhysioNet2012DuETTMortality,
+    build_duett_sample as build_duett_sample,
+    duett_patient_split as duett_patient_split,
+)
 from .physionet2012_forecasting import (
     PhysioNet2012Forecasting as PhysioNet2012Forecasting,
     physionet2012_benchmark_split as physionet2012_benchmark_split,

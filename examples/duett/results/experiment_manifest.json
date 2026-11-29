@@ -1,0 +1,75 @@
+{
+  "description": "Aggregate-only measured reduced-budget reproduction; original uncommitted experiment provenance retained",
+  "source_revision_base": "5213360c89061b2b570b6b4f1e6d7d200f24ca2b",
+  "source_dirty_at_training": true,
+  "authors_reference": "a99282ce1bd6bae289905d6dfad3c40b1a9256a5",
+  "architecture_version": "duett-reference-1.5.3-v1",
+  "environment": {
+    "python": "3.13.18 (main, Nov 24 2026, 17:01:48) [MSC v.1944 64 bit (AMD64)]",
+    "platform": "Windows-10-10.0.19045-SP0",
+    "packages": {
+      "torch": "2.10.0+cu128",
+      "numpy": "2.5.5",
+      "scikit-learn": "1.9.1",
+      "pyhealth": "2.1.0"
+    }
+  },
+  "gpu": "NVIDIA GeForce RTX 5070 Ti",
+  "training_source_fingerprints": {
+    "A": {
+      "pyhealth/models/duett.py": "ae7723613918d9f4ba00c70a9e931db70f3898a1d9250152be006c9fd4e4d121",
+      "examples/duett_training.py": "721d48f8b2ffa13e532abe1a60a6c67fa647ef76be7b91df1eecae883564fc74",
+      "examples/physionet2012_mortality_duett.py": "169620be4b043de815384968aa4b3b9f3a6af7a79b83c000d9422caf08644688"
+    },
+    "B": {
+      "pyhealth/models/duett.py": "ae7723613918d9f4ba00c70a9e931db70f3898a1d9250152be006c9fd4e4d121",
+      "examples/duett_training.py": "721d48f8b2ffa13e532abe1a60a6c67fa647ef76be7b91df1eecae883564fc74",
+      "examples/physionet2012_mortality_duett.py": "169620be4b043de815384968aa4b3b9f3a6af7a79b83c000d9422caf08644688"
+    },
+    "C": {
+      "pyhealth/models/duett.py": "ae7723613918d9f4ba00c70a9e931db70f3898a1d9250152be006c9fd4e4d121",
+      "examples/duett_training.py": "721d48f8b2ffa13e532abe1a60a6c67fa647ef76be7b91df1eecae883564fc74",
+      "examples/physionet2012_mortality_duett.py": "169620be4b043de815384968aa4b3b9f3a6af7a79b83c000d9422caf08644688"
+    },
+    "D": {
+      "pyhealth/models/duett.py": "a733b65d1745d5e57fdb2d8c61e3b2af6d64815fb3ccc0d1039a47bbc0904a3a",
+      "examples/duett_training.py": "4a249f62589f915cda682f299b262809da5b168973109ca2f6a9acf996b7a993",
+      "examples/physionet2012_mortality_duett.py": "41d6240a2ab7ced245ab3a26cba58b43376fabbb3c0a30b97b0a0edc37588bbb"
+    }
+  },
+  "budget": {
+    "train": 2000,
+    "validation": 1799,
+    "test": 1799,
+    "ssl_epochs": 20,
+    "finetune_epochs": 10,
+    "batch_size": 32,
+    "training_seed": 2020,
+    "ssl_warmup_updates": 126,
+    "finetune_warmup_updates": 63,
+    "top_k": 5
+  },
+  "corruption": {
+    "rates": [
+      0,
+      0.1,
+      0.3,
+      0.5
+    ],
+    "seeds": [
+      0,
+      1,
+      2
+    ],
+    "clean_evaluated_once": true,
+    "before_aggregation": true,
+    "retraining": false
+  },
+  "scope_notes": [
+    "one training seed; convergence not established",
+    "SD across corruption seeds is not training variability",
+    "batch-only neural training time; CPU fit time for XGBoost",
+    "GPU memory is peak torch-allocated, excluding context/reserved allocations",
+    "No patient-level arrays or identifiers are included in this directory"
+  ]
+}
