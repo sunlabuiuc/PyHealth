@@ -11,7 +11,7 @@ import pytest
 import yaml
 
 from pyhealth.datasets import NHANESDataset
-from tests.core.nhanes_test_utils import (
+from pyhealth.datasets.nhanes import (
     ALIVE_AT_FOLLOW_UP,
     DECEASED,
     ELIGIBLE,
@@ -19,7 +19,6 @@ from tests.core.nhanes_test_utils import (
     INCOME_REFUSED,
     MALE,
     ActivityMinute,
-    mortality_row,
 )
 
 _CSV_PARTICIPANT_WITH_EXAMS: Final[int] = 1
@@ -70,15 +69,15 @@ def _write_nhanes_metadata(
     mortality_dir.mkdir()
 
     (mortality_dir / "NHANES_2003_2004_MORT_2019_PUBLIC.dat").write_text(
-        mortality_row(
+        NHANESDataset.mortality_row(
             with_exams, status=DECEASED, follow_up_months=_FIRST_FOLLOW_UP_MONTHS
         )
-        + mortality_row(
+        + NHANESDataset.mortality_row(
             mortality_only,
             status=ALIVE_AT_FOLLOW_UP,
             follow_up_months=_MORTALITY_ONLY_FOLLOW_UP_MONTHS,
         )
-        + mortality_row(
+        + NHANESDataset.mortality_row(
             without_recording, status=ALIVE_AT_FOLLOW_UP, follow_up_months=60
         )
     )
@@ -261,7 +260,7 @@ def test_combines_two_cycles(raw_nhanes: Path, tmp_path: Path) -> None:
     pd.DataFrame([activity2]).to_csv(cycle_d_dir / "PAXRAW_D.csv", index=False)
 
     (raw_nhanes / "mortality" / "NHANES_2005_2006_MORT_2019_PUBLIC.dat").write_text(
-        mortality_row(
+        NHANESDataset.mortality_row(
             participant_id2,
             status=ALIVE_AT_FOLLOW_UP,
             follow_up_months=follow_up_months2,

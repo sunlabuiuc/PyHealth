@@ -14,11 +14,7 @@ from torch.testing import assert_close
 
 from pyhealth.data import Event, Patient
 from pyhealth.datasets import NHANESDataset, SubjectSplit, get_dataloader
-from pyhealth.datasets.sample_dataset import SampleBuilder
-from pyhealth.models import MotionAgeRiskModel
-from pyhealth.tasks import NHANES60MonthMortality
-from tests.core.dataset_test_utils import threaded_event_loading
-from tests.core.nhanes_test_utils import (
+from pyhealth.datasets.nhanes import (
     ALIVE_AT_FOLLOW_UP,
     DECEASED,
     ELIGIBLE,
@@ -30,8 +26,11 @@ from tests.core.nhanes_test_utils import (
     MISSING_CATEGORY,
     UNCALIBRATED,
     ActivityMinute,
-    mortality_row,
 )
+from pyhealth.datasets.sample_dataset import SampleBuilder
+from pyhealth.models import MotionAgeRiskModel
+from pyhealth.tasks import NHANES60MonthMortality
+from tests.core.dataset_test_utils import threaded_event_loading
 
 
 @pytest.mark.parametrize(
@@ -283,17 +282,21 @@ def test_nhanes_to_typed_batches(tmp_path: Path, normalize: bool) -> None:
     age_at_interview = 42
 
     (mortality / "NHANES_2003_2004_MORT_2019_PUBLIC.dat").write_text(
-        mortality_row(int(death_at_horizon), status=DECEASED, follow_up_months=60)
-        + mortality_row(
+        NHANESDataset.mortality_row(
+            int(death_at_horizon), status=DECEASED, follow_up_months=60
+        )
+        + NHANESDataset.mortality_row(
             int(test_survivor), status=ALIVE_AT_FOLLOW_UP, follow_up_months=70
         )
-        + mortality_row(
+        + NHANESDataset.mortality_row(
             int(short_follow_up), status=ALIVE_AT_FOLLOW_UP, follow_up_months=59
         )
-        + mortality_row(
+        + NHANESDataset.mortality_row(
             int(train_survivor), status=ALIVE_AT_FOLLOW_UP, follow_up_months=70
         )
-        + mortality_row(int(test_death), status=DECEASED, follow_up_months=30)
+        + NHANESDataset.mortality_row(
+            int(test_death), status=DECEASED, follow_up_months=30
+        )
     )
     pd.DataFrame(
         [
