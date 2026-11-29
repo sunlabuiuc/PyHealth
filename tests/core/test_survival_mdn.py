@@ -62,6 +62,40 @@ def test_instantiation_and_configuration():
     assert model.time_grid.shape == (11,)
 
 
+def test_matched_mixture_weight_modes():
+    dataset = _make_dataset()
+    batch = _batch(dataset)
+    models = {}
+    for mode in ("patient", "shared", "uniform"):
+        torch.manual_seed(42)
+        models[mode] = SurvivalMDN(
+            dataset,
+            hidden_dim=8,
+            num_components=3,
+            weight_mode=mode,
+            reference_initialization=False,
+        ).eval()
+    patient, shared, uniform = (
+        models[mode] for mode in ("patient", "shared", "uniform")
+    )
+    output = patient(**batch)
+    assert not torch.allclose(
+        output["mixture_weights"][0], output["mixture_weights"][1]
+    )
+    for model in (shared, uniform):
+        other = model(**batch)
+        for name in ("mixture_means", "mixture_scales"):
+            torch.testing.assert_close(output[name], other[name], rtol=0, atol=0)
+        torch.testing.assert_close(
+            other["mixture_weights"], torch.full_like(other["mixture_weights"], 1 / 3)
+        )
+    shared(**batch)["loss"].backward()
+    assert torch.count_nonzero(shared.network.shared_weight_logits.grad) > 0
+    assert all("weight_head" not in name for name, _ in shared.named_parameters())
+    assert all("weight_head" not in name and "weight_logits" not in name
+               for name, _ in uniform.named_parameters())
+
+
 def test_forward_shapes_and_distribution_constraints():
     dataset = _make_dataset()
     model = SurvivalMDN(
@@ -189,6 +223,11 @@ def test_nonfinite_input(field):
 def test_invalid_configuration(config):
     with pytest.raises(ValueError):
         SurvivalMDN(_make_dataset(), **config)
+
+
+def test_invalid_weight_mode_is_rejected():
+    with pytest.raises(ValueError, match="weight_mode"):
+        SurvivalMDN(_make_dataset(), weight_mode="unknown")
 
 
 def test_state_roundtrip_and_embedding(tmp_path):
