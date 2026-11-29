@@ -170,7 +170,7 @@ class SleepStagingDREAMT(BaseTask):
             (3 class: 0 Wake, 1 NREM, 2 REM).
 
     Args:
-       ibi_source: ``"bvp"`` detects beats in the BVP waveform, using a
+        ibi_source: ``"bvp"`` detects beats in the BVP waveform, using a
             lightweight SciPy stand-in for the paper's NeuroKit pipeline;
             ``"e4"`` uses the device's own ``IBI`` column.
         fill: How missing IBI is filled: ``"zero"`` (paper), ``"interpolate"``
