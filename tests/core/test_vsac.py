@@ -331,6 +331,20 @@ class TestVSACDataset(VSACFixture):
         self.assertIn("1.2-20240101", oids)
         self.assertNotIn("event-timing", oids)
 
+    def test_manifest_rejects_malformed_oids(self):
+        # Ids that start with a digit must be valid OIDs; they are not skipped.
+        for number, oid in enumerate(["1.2.x", "1..2", "1.2-2024"]):
+            root = self.tmp / f"malformed_{number}"
+            write_fixture(root)
+            (root / MANIFEST_FILE).write_text(
+                f'{{"oid": "{oid}", "split": "train"}}\n'
+            )
+            with (
+                self.subTest(oid=oid),
+                self.assertRaisesRegex(ValueError, "invalid manifest row"),
+            ):
+                VSACDataset.prepare_metadata(str(root))
+
     def test_download_rejects_path_like_oids(self):
         session = FakeSession()
         with self.assertRaisesRegex(ValueError, "Not VSAC OIDs"):

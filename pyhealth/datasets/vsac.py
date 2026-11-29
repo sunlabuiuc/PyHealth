@@ -50,9 +50,11 @@ VALUESET_COLUMNS = [
 CODE_COLUMNS = ["oid", "code", "system", "display", "rank"]
 # Dotted digits with an optional -<yyyymmdd> version. OIDs become file names.
 _OID_PATTERN = re.compile(r"\d+(?:\.\d+)+(?:-\d{8})?")
-# A FHIR resource id that is not an OID, e.g. "event-timing" in the released
-# manifest: VSAC cannot serve it, so such manifest rows are skipped.
-_FHIR_ID_PATTERN = re.compile(r"[A-Za-z0-9.-]{1,64}")
+# A FHIR resource id that starts with a letter, so it cannot be an OID, e.g.
+# "event-timing" in the released manifest. VSAC cannot serve it, so such
+# manifest rows are skipped. Ids that start with a digit but are not valid
+# OIDs, such as "1.2.x", are malformed and raise.
+_FHIR_ID_PATTERN = re.compile(r"[A-Za-z][A-Za-z0-9.-]{0,63}")
 
 # From create_dataset/build_dataset.py in the RASC repository.
 _SYSTEM_TYPES = {
@@ -160,16 +162,17 @@ def _read_manifest(path: Path) -> dict[str, dict[str, Any]]:
     Args:
         path: Manifest path.
 
-    Rows whose ``oid`` is a FHIR id but not an OID (the released manifest has
-    one, ``event-timing``, an HL7 value set that VSAC does not serve) are
-    skipped with a warning.
+    Rows whose ``oid`` is a FHIR id starting with a letter (the released
+    manifest has one, ``event-timing``, an HL7 value set that VSAC does not
+    serve) are skipped with a warning. Malformed OIDs such as ``1.2.x`` and
+    path-like ids raise.
 
     Returns:
         One row per OID with ``split`` and optionally ``type`` and ``publisher``.
 
     Raises:
-        ValueError: If a line is not JSON or its ``oid`` is missing or not a
-            valid id.
+        ValueError: If a line is not JSON or its ``oid`` is missing, a
+            malformed OID or not a valid id.
     """
     if not path.exists():
         return {}
