@@ -157,6 +157,7 @@ from .lab_nowcasting import (
     LabNowcastingMIMIC4 as LabNowcastingMIMIC4,
     lab_flag as lab_flag,
 )
+from .lab_event_time_mimic3 import LabEventTimeMIMIC3 as LabEventTimeMIMIC3
 from .lndb_classification import (
     LNDbFindingClassification as LNDbFindingClassification,
 )
