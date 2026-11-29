@@ -334,6 +334,8 @@ from .yaib_eicu import (
     YAIBMortalityEICU as YAIBMortalityEICU,
     YAIBSepsisEICU as YAIBSepsisEICU,
 )
+
+from .tpc_eicu import TPCLengthOfStayEICU as TPCLengthOfStayEICU
 from .tcga_survival_prediction import TCGASurvivalPrediction as TCGASurvivalPrediction
 from .query_focused_ehr import QueryFocusedEHRTask as QueryFocusedEHRTask
 
@@ -347,5 +349,3 @@ def __getattr__(name: str):
 
         return PTBXLSuperclassClassification
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
-from .tpc_eicu import TPCLengthOfStayEICU as TPCLengthOfStayEICU

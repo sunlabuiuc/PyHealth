@@ -11,9 +11,9 @@ Emma Rocheteau, Pietro Liò, and Stephanie Hyland (2021)
 
 Paper URL:
 https://arxiv.org/abs/2007.09483
-"""
 
-"""Synthetic CSV-to-task checkpoint for cohort, static features and labels."""
+Synthetic CSV-to-task checkpoint for cohort, static features and labels.
+"""
 
 import json
 import tempfile

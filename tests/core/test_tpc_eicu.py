@@ -11,9 +11,8 @@ Emma Rocheteau, Pietro Liò, and Stephanie Hyland (2021)
 
 Paper URL:
 https://arxiv.org/abs/2007.09483
-"""
 
-"""Synthetic cohort, hourly-label, and preprocessing regression tests.
+Synthetic cohort, hourly-label, and preprocessing regression tests.
 
 Tests for the TPCLengthOfStayEICU task using synthetic patient data.
 No real clinical records are used.
@@ -546,11 +545,11 @@ def test_compute_constant_baselines():
 
 
 def test_train_and_evaluate_synthetic_smoke():
-    """Verify train_and_evaluate runs end-to-end on synthetic patients."""
+    """Verify synthetic training and baselines without a zero test rate."""
     rows = train_and_evaluate(
         synthetic=True,
         epochs=1,
-        test_rates=(0.0, 0.1),
+        test_rates=(0.1, 0.2),
         batch_size=2,
         embedding_dim=8,
         hidden_dim=16,
@@ -560,10 +559,15 @@ def test_train_and_evaluate_synthetic_smoke():
 
     assert len(rows) == 6
     labels = [row["label"] for row in rows]
-    assert "Mean Baseline" in labels
-    assert "Median Baseline" in labels
+    assert labels.count("Mean Baseline") == 1
+    assert labels.count("Median Baseline") == 1
     assert labels.count("LSTM (Train 0% drop)") == 2
     assert labels.count("LSTM (Train 10% drop)") == 2
+
+    for row in rows:
+        if row["label"] in ("Mean Baseline", "Median Baseline"):
+            assert row["train_missing_rate"] == 0.0
+            assert row["test_missing_rate"] == 0.1
 
     metric_names = ("mad", "mape", "mse", "msle", "r2", "kappa")
     for row in rows:

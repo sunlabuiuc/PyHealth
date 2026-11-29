@@ -49,22 +49,6 @@ and normalization are handled by the configured YAIB preprocessing
 pipeline.
 
 
-Implementation summary
-----------------------
-
-* ``pyhealth/tasks/tpc_eicu.py`` implements hourly remaining-LOS
-  preprocessing, deterministic observation removal, and optional
-  decay features.
-* ``tests/core/test_tpc_eicu.py`` covers cohort selection, static
-  features, LOS labels, observation removal, decay, forward-fill
-  integration, and temporal consistency using synthetic patients.
-* ``examples/eicu_hourly_los_lstm.py`` implements end-to-end
-  ``RNN_V2(rnn_type="LSTM")`` training, all six paper metrics
-  (MAD, MAPE, MSE, MSLE, R^2, and Cohen's linear weighted Kappa),
-  and the 2x3 missingness robustness ablation study.
-* ``tests/core/test_tpc_checkpoint.py`` provides a synthetic
-  CSV-to-task loader check that runs as part of the core test suite.
-
 Usage and validation
 --------------------
 

@@ -33,11 +33,12 @@ Metric conventions (Section 5.3.1 & Appendix A/D of Rocheteau et al.):
       (divided by 24.0) before scoring.
     * MAPE clamps the true denominator below at 4/24 days (4 hours) to
       prevent explosion near discharge.
-    * Zero-target policy & MSLE: exact-discharge labels from
-      ``TPCLengthOfStayEICU`` can equal 0.0 hours. Following Appendix A
-      of the paper (HardTanh bounds ``[1/48, 100]`` days), both targets
-      and predictions are clipped to ``[1/48, 100.0]`` days before taking
-      the natural logarithm for MSLE.
+    * Minimum-target policy & MSLE: raw remaining-LOS labels from
+      ``TPCLengthOfStayEICU`` are clamped to a minimum of 0.5 hours.
+      Following Appendix A of the paper (HardTanh bounds
+      ``[1/48, 100]`` days), both targets and predictions are clipped
+      to ``[1/48, 100.0]`` days before taking the natural logarithm
+      for MSLE.
     * Cohen's linear weighted Kappa discretizes days into 10 ordered bins:
       ``[0-1, 1-2, 2-3, 3-4, 4-5, 5-6, 6-7, 7-8, 8-14, 14+]``.
 
@@ -112,13 +113,14 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
+if __name__ == "__main__":
+    REPO_ROOT = Path(__file__).resolve().parents[1]
+    if str(REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT))
 
-# Bound native thread pools on Windows before importing torch/polars.
-for _var in ("POLARS_MAX_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
-    os.environ.setdefault(_var, "4")
+    # Bound native thread pools before importing numerical libraries.
+    for _var in ("POLARS_MAX_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+        os.environ.setdefault(_var, "4")
 
 import numpy as np
 from sklearn.metrics import cohen_kappa_score, r2_score
@@ -468,7 +470,7 @@ def train_and_evaluate(
                 test_pred_hours = np.concatenate(y_pred_stays, axis=0)
                 metrics = compute_los_metrics(test_true_hours, test_pred_hours)
 
-                if not baselines_recorded and np.isclose(test_rate, 0.0):
+                if not baselines_recorded:
                     baselines = compute_constant_baselines(
                         train_true_hours, test_true_hours
                     )
@@ -479,8 +481,8 @@ def train_and_evaluate(
                         results.append(
                             {
                                 "label": base_label,
-                                "train_missing_rate": 0.0,
-                                "test_missing_rate": test_rate,
+                                "train_missing_rate": float(train_rate),
+                                "test_missing_rate": float(test_rate),
                                 "include_decay": include_decay,
                                 "splits": sizes,
                                 "n_test_hours": len(test_true_hours),

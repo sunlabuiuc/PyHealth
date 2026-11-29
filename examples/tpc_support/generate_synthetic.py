@@ -11,10 +11,9 @@ Emma Rocheteau, Pietro Liò, and Stephanie Hyland (2021)
 
 Paper URL:
 https://arxiv.org/abs/2007.09483
+
+Write five invented patients in the shipped eICU CSV schema.
 """
-
-
-"""Write five invented patients in the shipped eICU CSV schema."""
 
 import csv
 from pathlib import Path

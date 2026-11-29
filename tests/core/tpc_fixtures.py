@@ -1,6 +1,6 @@
 """
 Contributors: Manling Tan, Yining Jin, Xiao Luo
-NetID: manling4, yining34, xiaoluo6
+NetIDs: manling4, yining34, xiaoluo6
 
 Paper Title:
 Temporal Pointwise Convolutional Networks for
@@ -11,10 +11,9 @@ Emma Rocheteau, Pietro Liò, and Stephanie Hyland (2021)
 
 Paper URL:
 https://arxiv.org/abs/2007.09483
+
+Small synthetic eICU records; adapted from YAIB regression fixtures.
 """
-
-
-"""Small synthetic eICU records; adapted from YAIB regression fixtures."""
 
 from pathlib import Path
 
