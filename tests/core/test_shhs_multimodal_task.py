@@ -6,7 +6,13 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 import torch
+import pandas as pd
 
+from pyhealth.tasks.shhs_multimodal_sleep_staging import (
+    SHHSMultimodalSleepStaging,
+    _read_stage_codes,
+    prepare_shhs_metadata,
+)
 from pyhealth.tasks.shhs_multimodal_sleep_staging import SHHSMultimodalSleepStaging, _read_stage_codes
 from pyhealth.tasks.shhs_multimodal_masking import apply_modality_mask, collate_shhs_epochs, sample_input_mask
 
@@ -70,6 +76,112 @@ def test_xml_and_alignment(tmp_path):
         assert all(a < b for a, b in zip(means, means[1:]))
     second = SHHSMultimodalSleepStaging().load_recording(edf, xml)
     assert np.array_equal(second[0]["ecg"], samples[0]["ecg"])
+
+
+def test_metadata_overwrite(tmp_path):
+    (tmp_path / "shhs1-000001.edf").touch()
+    (tmp_path / "shhs1-000001-nsrr.xml").touch()
+
+    metadata = prepare_shhs_metadata(tmp_path)
+
+    assert metadata.exists()
+
+    original = metadata.read_bytes()
+
+    with pytest.raises(FileExistsError, match="Metadata already exists"):
+        prepare_shhs_metadata(tmp_path)
+
+    assert metadata.read_bytes() == original
+
+    # Add another recording and regenerate metadata.
+    (tmp_path / "shhs1-000002.edf").touch()
+    (tmp_path / "shhs1-000002-nsrr.xml").touch()
+
+    prepare_shhs_metadata(tmp_path, overwrite=True)
+
+    rows = pd.read_csv(metadata, dtype={"patient_id": str})
+
+    assert len(rows) == 2
+    assert set(rows["patient_id"]) == {"000001", "000002"}
+
+
+def test_metadata_shhs1_filter(tmp_path):
+    (tmp_path / "shhs1-000001.edf").touch()
+    (tmp_path / "shhs1-000001-nsrr.xml").touch()
+
+    (tmp_path / "shhs2-000002.edf").touch()
+    (tmp_path / "shhs2-000002-nsrr.xml").touch()
+
+    metadata = prepare_shhs_metadata(tmp_path)
+    rows = pd.read_csv(metadata, dtype={"patient_id": str})
+
+    assert len(rows) == 1
+    assert rows.iloc[0]["patient_id"] == "000001"
+    assert rows.iloc[0]["visit"] == "shhs1"
+
+
+def test_metadata_duplicate_annotation(tmp_path):
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+
+    first.mkdir()
+    second.mkdir()
+
+    (tmp_path / "shhs1-000001.edf").touch()
+
+    (first / "shhs1-000001-nsrr.xml").touch()
+    (second / "shhs1-000001-nsrr.xml").touch()
+
+    with pytest.raises(
+        ValueError,
+        match="Duplicate annotation filename",
+    ):
+        prepare_shhs_metadata(tmp_path)
+
+
+def test_metadata_missing_annotation(tmp_path, caplog):
+    (tmp_path / "shhs1-000001.edf").touch()
+    (tmp_path / "shhs1-000001-nsrr.xml").touch()
+
+    # This recording intentionally has no XML annotation.
+    (tmp_path / "shhs1-000002.edf").touch()
+
+    with caplog.at_level("WARNING"):
+        metadata = prepare_shhs_metadata(tmp_path)
+
+    rows = pd.read_csv(metadata, dtype={"patient_id": str})
+
+    assert len(rows) == 1
+    assert rows.iloc[0]["patient_id"] == "000001"
+
+    assert "No annotation found" in caplog.text
+    assert "shhs1-000002.edf" in caplog.text
+
+
+def test_metadata_no_matching_recordings(tmp_path):
+    (tmp_path / "shhs1-000001.edf").touch()
+
+    with pytest.raises(
+        ValueError,
+        match="No matching SHHS1 recordings",
+    ):
+        prepare_shhs_metadata(tmp_path)
+
+
+def test_metadata_profusion_preference(tmp_path):
+    (tmp_path / "shhs1-000001.edf").touch()
+
+    nsrr = tmp_path / "shhs1-000001-nsrr.xml"
+    profusion = tmp_path / "shhs1-000001-profusion.xml"
+
+    nsrr.touch()
+    profusion.touch()
+
+    metadata = prepare_shhs_metadata(tmp_path)
+    rows = pd.read_csv(metadata)
+
+    assert len(rows) == 1
+    assert rows.iloc[0]["label_file"] == str(profusion.resolve())
 
 
 def test_missing_channel_and_subset(tmp_path):
@@ -194,3 +306,71 @@ def test_invalid_masks():
         sample_input_mask([True, False, True], "paper")
     with pytest.raises(ValueError, match="eval requires"):
         sample_input_mask([True, False, True], "eval", requested_subset=("ppg",))
+
+
+@pytest.mark.parametrize(
+    "failure",
+    ["invalid_pair", "missing_xml", "malformed_xml"],
+)
+def test_skip_invalid_recording(tmp_path, caplog, failure):
+    bad_edf, bad_xml = write_fixture(tmp_path, patient_id=1)
+    good_edf, good_xml = write_fixture(tmp_path, patient_id=2)
+
+    if failure == "invalid_pair":
+        bad_xml = good_xml
+    elif failure == "missing_xml":
+        bad_xml.unlink()
+    elif failure == "malformed_xml":
+        bad_xml.write_text("<InvalidXML>")
+
+    events = [
+        SimpleNamespace(
+            signal_file=str(bad_edf),
+            label_file=str(bad_xml),
+        ),
+        SimpleNamespace(
+            signal_file=str(good_edf),
+            label_file=str(good_xml),
+        ),
+    ]
+
+    patient = SimpleNamespace(
+        patient_id="000001",
+        get_events=lambda: events,
+    )
+
+    task = SHHSMultimodalSleepStaging()
+
+    with caplog.at_level("WARNING"):
+        samples = task(patient)
+
+    assert len(samples) == 6
+
+    assert all(
+        s["recording_id"] == good_edf.stem
+        for s in samples
+    )
+
+    assert "Skipping SHHS recording" in caplog.text
+    assert bad_edf.name in caplog.text
+
+
+def test_all_recordings_invalid(tmp_path, caplog):
+    edf, xml = write_fixture(tmp_path)
+    xml.unlink()
+
+    event = SimpleNamespace(
+        signal_file=str(edf),
+        label_file=str(xml),
+    )
+
+    patient = SimpleNamespace(
+        patient_id="000001",
+        get_events=lambda: [event],
+    )
+
+    with caplog.at_level("WARNING"):
+        samples = SHHSMultimodalSleepStaging()(patient)
+
+    assert samples == []
+    assert "Skipping SHHS recording" in caplog.text

@@ -107,6 +107,13 @@ def prepare_shhs_metadata(
 ) -> Path:
     """Prepare metadata for SHHS1 EDF/XML recording pairs.
 
+    Extends the discovery conventions of NSRRSleepDataset.prepare_metadata
+    to support NSRR scored-event XML annotations and SHHS1-only discovery.
+    The generated CSV follows the existing NSRRSleepDataset metadata schema.
+
+    This implementation should remain consistent with the upstream
+    dataset metadata schema if that schema changes in the future.
+
     Args:
         root: Directory containing EDF and XML files.
         overwrite: Whether to replace existing metadata.
@@ -193,8 +200,10 @@ class SHHSMultimodalSleepStaging(BaseTask):
     resampling. The task adds fixed-shape placeholders, natural availability,
     fixed four-class labels, and metadata for participant-level splitting.
     Missing, non-finite, or near-constant channels are marked unavailable.
-    Normalization uses the aligned recording (offline, not causal). Unknown
-    labels are skipped, as well as recordings with no usable selected channel are skipped.
+    Normalization uses the aligned recording (offline, not causal). Unknown 
+    labels are skipped. During dataset processing, unreadable recordings and 
+    recordings with no usable selected channels are logged and skipped. Direct
+    calls to load_recording raise errors for invalid recordings.
 
     Args:
         modalities: Non-empty subset of ECG, ABD and THX. All three output 
@@ -347,12 +356,25 @@ class SHHSMultimodalSleepStaging(BaseTask):
             patient: PyHealth patient exposing EDF/XML events.
 
         Returns:
-            Deterministic samples, with unreadable recordings logged and skipped.
+            Deterministic samples, with unreadable recordings logged
+            and skipped.
         """
         samples = []
+
         for event in patient.get_events():
-            samples.extend(self.load_recording(
-                event.signal_file, event.label_file, patient.patient_id
-            ))
+            try:
+                samples.extend(
+                    self.load_recording(
+                        event.signal_file,
+                        event.label_file,
+                        patient.patient_id,
+                    )
+                )
+            except (ValueError, OSError, ET.ParseError) as err:
+                logger.warning(
+                    "Skipping SHHS recording %s: %s",
+                    event.signal_file,
+                    err,
+                )
 
         return samples
