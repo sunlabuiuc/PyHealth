@@ -460,6 +460,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `PhysioNet <https://physionet.org/content/sleep-edfx/1.0.0/>`__
      - No
      - —
+   * - :doc:`SleepQA <datasets/pyhealth.datasets.SleepQADataset>`
+     - Open (MIT)
+     - `GitHub <https://github.com/IvaBojic/SleepQA>`__
+     - No
+     - —
    * - :doc:`CHB-MIT <datasets/pyhealth.datasets.CHBMITDataset>`
      - Open
      - `PhysioNet <https://physionet.org/content/chbmit/1.0.0/>`__
@@ -681,6 +686,7 @@ Available Datasets
     datasets/pyhealth.datasets.PMDataDataset
     datasets/pyhealth.datasets.SHHSDataset
     datasets/pyhealth.datasets.SleepEDFDataset
+    datasets/pyhealth.datasets.SleepQADataset
     datasets/pyhealth.datasets.NSRRSleepDataset
     datasets/pyhealth.datasets.WESADDataset
     datasets/pyhealth.datasets.EHRShotDataset

@@ -86,6 +86,7 @@ from .eicu import eICUDataset
 from .isruc import ISRUCDataset
 from .hmc import HMCDataset as HMCDataset
 from .medical_transcriptions import MedicalTranscriptionsDataset
+from .sleepqa import SleepQADataset as SleepQADataset
 from .msd import (
     MSDHippocampusDataset as MSDHippocampusDataset,
     MSDProstateDataset as MSDProstateDataset,

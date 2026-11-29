@@ -159,3 +159,7 @@ test-resources/meds_demo/
 # Generated Synthea outputs and dataset caches
 .artifacts/
 examples/.artifacts/
+
+# SleepQA experiment outputs
+bert_squad2_test.json
+sleepqa_smoke_test.json
