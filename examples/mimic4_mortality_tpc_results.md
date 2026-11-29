@@ -86,7 +86,7 @@ TPC beat every baseline in all 3 seeds on both AUROC and AUPRC (paired AUROC gap
    took about 70 minutes versus about 42-44 minutes for the baselines while sharing
    the machine.
 
-## 5. Caveats
+## 5. Considerations
 
 - Only one hyperparameter was changed at a time, so interactions (for example
   dropout x learning rate) were not tested.
