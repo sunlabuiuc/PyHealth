@@ -46,13 +46,9 @@ To compare three mixture components with the single-Cox control on SUPPORT2,
 run both configurations with the same seed and save separate results::
 
     python examples/support2_survival_time_to_event_deep_cox_mixtures.py \
-        --k 3 --seed 42 --output support2_dcm_k3.json
-    python examples/support2_survival_time_to_event_deep_cox_mixtures.py \
-        --k 1 --seed 42 --output support2_dcm_k1.json
-    python examples/support2_survival_time_to_event_deep_cox_mixtures.py \
         --folds 5 --k 3 --seed 42 --output support2_dcm_k3.json
     python examples/support2_survival_time_to_event_deep_cox_mixtures.py \
-        --folds 5 --k 1 --seed 42 --output support2_dcm_k1.json    
+        --folds 5 --k 1 --seed 42 --output support2_dcm_k1.json
 
 The script downloads SUPPORT2 as needed and fits feature scaling on the
 training split. Its docstring records the 5-fold comparison. Time-dependent
