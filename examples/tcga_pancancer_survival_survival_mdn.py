@@ -94,9 +94,9 @@ Findings (real data)
     0.738), so the best label definition depends on the horizon of interest.
 
     Ablation 2 (genes). Performance rises from 500 to 2,000 genes (0.686 to
-    0.731) and falls at 5,000 (0.712): beyond about 2,000 highly variable
-    genes, the extra genes add more noise than signal to the fixed 256-
-    component PCA.
+    0.731) and shows no further gain at 5,000 (0.712, a difference within
+    fold-to-fold noise), so most of the expression signal is captured by
+    about 2,000 highly variable genes.
 
     Ablation 3 (nonlinear model). SurvivalMDN does not beat ridge Cox on any
     informative feature set (it trails by 0.001 to 0.022 C-index), supporting
@@ -105,7 +105,9 @@ Findings (real data)
 
     All values are means over 5 folds without error bars. Before the patient
     order was fixed, reshuffled folds moved individual values by up to about
-    0.04, so differences under about 0.02 should not be read as definitive.
+    0.04, so differences smaller than that should not be read as definitive.
+    The label-definition results (differences of 0.048 to 0.080) are the
+    most robust findings.
 """
 
 from __future__ import annotations
