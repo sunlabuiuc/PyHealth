@@ -47,60 +47,65 @@ Run on real data (see ``TCGAPanCancerDataset`` for the folder layout)::
 Findings (real data)
     Cohort: TCGA-KIRC and TCGA-LGG, open-access GDC data release 46
     (August 2026); 1,040 patients with clinical and RNA-seq data, 298 deaths;
-    5-fold cross-validation stratified by event. Run on a MacBook Air CPU in
+    5-fold cross-validation stratified by event, with patients in sorted ID
+    order so every run uses the same folds. Runs on a MacBook Air CPU in
     about 10 minutes.
 
     ========================  ==================  =======  =====
     Experiment                Configuration       Metric   Value
     ========================  ==================  =======  =====
-    Reproduction (ridge Cox)  demographics        C-index  0.641
-    Reproduction (ridge Cox)  cancer_type         C-index  0.494
-    Reproduction (ridge Cox)  demo+cancer         C-index  0.627
-    Reproduction (ridge Cox)  expression          C-index  0.723
-    Reproduction (ridge Cox)  demo+cancer+expr    C-index  0.724
-    Ablation 3 (SurvivalMDN)  demographics        C-index  0.630
-    Ablation 3 (SurvivalMDN)  cancer_type         C-index  0.506
-    Ablation 3 (SurvivalMDN)  demo+cancer         C-index  0.622
-    Ablation 3 (SurvivalMDN)  expression          C-index  0.706
-    Ablation 3 (SurvivalMDN)  demo+cancer+expr    C-index  0.703
-    Ablation 2 (genes, Cox)   top 500             C-index  0.648
-    Ablation 2 (genes, Cox)   top 2000            C-index  0.723
-    Ablation 2 (genes, Cox)   top 5000            C-index  0.726
-    Ablation 1 (labels)       1y, Cox continuous  AUROC    0.821
-    Ablation 1 (labels)       1y, LR horizon      AUROC    0.731
-    Ablation 1 (labels)       3y, Cox continuous  AUROC    0.756
-    Ablation 1 (labels)       3y, LR horizon      AUROC    0.783
-    Ablation 1 (labels)       5y, Cox continuous  AUROC    0.735
-    Ablation 1 (labels)       5y, LR horizon      AUROC    0.771
+    Reproduction (ridge Cox)  demographics        C-index  0.638
+    Reproduction (ridge Cox)  cancer_type         C-index  0.484
+    Reproduction (ridge Cox)  demo+cancer         C-index  0.636
+    Reproduction (ridge Cox)  expression          C-index  0.731
+    Reproduction (ridge Cox)  demo+cancer+expr    C-index  0.720
+    Ablation 3 (SurvivalMDN)  demographics        C-index  0.616
+    Ablation 3 (SurvivalMDN)  cancer_type         C-index  0.508
+    Ablation 3 (SurvivalMDN)  demo+cancer         C-index  0.635
+    Ablation 3 (SurvivalMDN)  expression          C-index  0.715
+    Ablation 3 (SurvivalMDN)  demo+cancer+expr    C-index  0.717
+    Ablation 2 (genes, Cox)   top 500             C-index  0.686
+    Ablation 2 (genes, Cox)   top 2000            C-index  0.731
+    Ablation 2 (genes, Cox)   top 5000            C-index  0.712
+    Ablation 1 (labels)       1y, Cox continuous  AUROC    0.812
+    Ablation 1 (labels)       1y, LR horizon      AUROC    0.732
+    Ablation 1 (labels)       3y, Cox continuous  AUROC    0.741
+    Ablation 1 (labels)       3y, LR horizon      AUROC    0.792
+    Ablation 1 (labels)       5y, Cox continuous  AUROC    0.738
+    Ablation 1 (labels)       5y, LR horizon      AUROC    0.786
     ========================  ==================  =======  =====
 
-    Reproduction. Demographics alone reach a C-index of 0.641, in line with
-    the paper's 0.630. Raw expression with PCA reaches 0.723 against the
-    paper's 0.753 for BulkRNABert, without any foundation model. Cancer type
-    is uninformative here (0.494, versus 0.737 in the paper) because with two
-    cohorts it is a single binary feature and KIRC and LGG have similar
-    survival; the paper's cancer-type signal comes from contrasting 32
-    cancer types. The cohort is also smaller and different from the paper's
-    7,982 pan-cancer patients, so these numbers are not a like-for-like
-    comparison.
+    Reproduction. Demographics alone reach a C-index of 0.638, matching the
+    paper's 0.630. Raw expression with PCA reaches 0.731 against the paper's
+    0.753 for BulkRNABert, without any foundation model. Cancer type is at
+    chance here (0.484, versus 0.737 in the paper) because with two cohorts
+    it is a single binary feature and KIRC and LGG have similar survival;
+    the paper's cancer-type signal comes from contrasting 32 cancer types.
+    Concatenating all features (0.720) does not improve on expression alone.
+    Note that this is early fusion, not the paper's late fusion of
+    per-modality risk scores. The cohort is also smaller and different from
+    the paper's 7,982 pan-cancer patients, so these numbers are not a
+    like-for-like comparison.
 
     Ablation 1 (labels). Cox trained on continuous time-to-event ranks
-    1-year deaths best (AUROC 0.821 vs 0.731), when few horizon positives
+    1-year deaths best (AUROC 0.812 vs 0.732), when few horizon positives
     are available to a binary model. At 3 and 5 years, a model trained
-    directly on the horizon label is better (0.783 vs 0.756 and 0.771 vs
-    0.735), so the best label definition depends on the horizon of interest.
+    directly on the horizon label is better (0.792 vs 0.741 and 0.786 vs
+    0.738), so the best label definition depends on the horizon of interest.
 
-    Ablation 2 (genes). Performance rises from 500 to 2,000 genes (0.648 to
-    0.723) and then plateaus (0.726 at 5,000), so most of the expression
-    signal is captured by about 2,000 highly variable genes.
+    Ablation 2 (genes). Performance rises from 500 to 2,000 genes (0.686 to
+    0.731) and falls at 5,000 (0.712): beyond about 2,000 highly variable
+    genes, the extra genes add more noise than signal to the fixed 256-
+    component PCA.
 
     Ablation 3 (nonlinear model). SurvivalMDN does not beat ridge Cox on any
-    informative feature set (it trails by 0.005 to 0.021 C-index), supporting
+    informative feature set (it trails by 0.001 to 0.022 C-index), supporting
     the paper's claim that simple linear survival models are sufficient on
     these features. On cancer type alone both models are at chance.
 
-    All values are means over 5 folds without error bars, so differences
-    under about 0.02 should not be read as definitive.
+    All values are means over 5 folds without error bars. Before the patient
+    order was fixed, reshuffled folds moved individual values by up to about
+    0.04, so differences under about 0.02 should not be read as definitive.
 """
 
 from __future__ import annotations
