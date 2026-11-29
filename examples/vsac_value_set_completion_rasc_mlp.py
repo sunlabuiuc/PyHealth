@@ -78,17 +78,14 @@ Findings on synthetic data (mean +/- SD over 3 seeds):
     rasc_lr_1e-4       0.376 +/- 0.022  0.656 +/- 0.038
     rasc_lr_1e-3       0.406 +/- 0.079  0.734 +/- 0.073
 
-- One concatenated MLP beats per-input towers: rasc_mlp exceeds
-  pyhealth_mlp in pair AUROC by 0.14-0.18 in every seed (paired 95% CIs
-  exclude 0) and in value-set F1 by 0.02-0.13 (CI excludes 0 in 2 of 3
-  seeds). pyhealth_mlp falls below retrieval only; rasc_mlp rises above it.
-  This matches the direction of the real-data gap reported by the sibling
-  example (PyHealth MLP 0.730 / 0.187 vs paper MLP 0.799 / 0.250).
-- BatchNorm explains part of the gain: removing it costs 0.03 F1 and 0.05
-  AUROC on average, but the paired CI excludes 0 for AUROC in only 2 of 3
-  seeds. Most of the gap over pyhealth_mlp comes from the rest of the
-  design (one MLP over the concatenated inputs, dropout, layer widths),
-  which this script does not separate further.
+- On this corpus one concatenated MLP beats per-input towers: rasc_mlp
+  exceeds pyhealth_mlp in pair AUROC by 0.14-0.18 in every seed (paired 95%
+  CIs exclude 0) and in value-set F1 by 0.02-0.13 (CI excludes 0 in 2 of 3
+  seeds). The real-data run below does not reproduce this gap: the
+  synthetic labels depend directly on title-candidate agreement, which
+  favours a model that sees both inputs in one layer.
+- Removing BatchNorm costs 0.03 F1 and 0.05 AUROC on average; the paired
+  CI excludes 0 for AUROC in 2 of 3 seeds.
 - Capacity: one hidden layer of 256 (rasc_shallow) is clearly worse (F1
   0.310); a deeper MLP adds nothing over the paper's 512-256-64.
 - Dropout 0 and 0.3 are close; 0.5 hurts. lr 1e-4 underfits within 15
@@ -96,7 +93,52 @@ Findings on synthetic data (mean +/- SD over 3 seeds):
 
 Caveats: 36 synthetic test sets, a stub encoder and a 15-epoch cap, so
 these numbers are not comparable with the paper's and the intervals are
-wide. Real VSAC results are pending UMLS access.
+wide.
+
+Real VSAC setup: 11,800 of the 11,803 value sets in the authors' released
+manifest (``event-timing`` is not a VSAC OID and two pinned versions are no
+longer served), downloaded in November 2026 with ``download_expansions``;
+SapBERT index over all 11,800 titles, K=10; ``--sample-frac 0.3``, about
+1,100 test sets; defaults otherwise (30 epochs at most, patience 5, batch
+2,048); one Colab GPU, about 10 minutes per epoch. On a 73-set test
+sample, mean retrieval recall at K was 0.488 vs 0.471 in the manifest, and
+81% of sets were within 0.01 of the authors' value.
+
+Findings on real VSAC data, test split (706,108 pairs; mean +/- SD over 3
+seeds; retrieval only is deterministic):
+
+    Model              VS F1            Pair AUROC       Paper VS F1 / AUROC
+    retrieval_only     0.111            n/a              0.136 / n/a
+    pyhealth_mlp       0.186 +/- 0.001  0.772 +/- 0.007  n/a
+    rasc_mlp           0.188 +/- 0.007  0.756 +/- 0.013  0.250 / 0.799
+    rasc_no_bn         0.167 +/- 0.007  0.718 +/- 0.021  n/a
+
+- Pair AUROC is close to the paper's MLP: pyhealth_mlp is within 0.03
+  (0.772 vs 0.799) and rasc_mlp just outside (0.756).
+- Concatenating the inputs does not beat PyHealth's per-input towers here.
+  rasc_mlp - pyhealth_mlp per seed (paired 95% CIs): VS F1 -0.005
+  [-0.015, 0.004], -0.000 [-0.012, 0.011], +0.012 [0.002, 0.022]; AUROC
+  -0.008 [-0.023, 0.009], -0.027 [-0.063, 0.004], -0.014 [-0.029, 0.003].
+  The sibling example's lower MLP numbers (0.730 / 0.187) are therefore
+  unlikely to come from the architecture; one difference is that its index
+  searched 17,933 sets rather than the manifest's 11,803.
+- BatchNorm helps in every seed: rasc_mlp - rasc_no_bn is +0.010, +0.015,
+  +0.037 in VS F1 and +0.076, +0.010, +0.028 in AUROC; the CI excludes 0 in
+  2 of 3 seeds for each.
+- VS F1 is below the paper for every method: by about 0.06 for the MLPs
+  and 0.025 for retrieval only, whose recall matches (0.564 vs 0.553) but
+  whose precision is lower, so the candidate pools are larger. A likely
+  cause is that current VSAC versions hold more codes than the versions
+  the authors downloaded.
+- Threshold (post hoc, seed 0, using test labels): the best value-set-F1
+  threshold on test adds only 0.014-0.018 VS F1 over the validation
+  pair-F1 threshold, and is always lower than the pair-F1-optimal one
+  (e.g. 0.49 vs 0.76 for rasc_mlp): mean per-set F1 rewards recall more
+  than pooled pair F1 does.
+- Pooled pair AUROC is fragile when value sets differ in size. On the
+  73-set sample the retrieval score alone had pooled AUROC 0.48 but a mean
+  within-set AUROC of 0.76; five sets held 25% of the pairs, with positive
+  rates from 0% to 45%. Report per-set metrics alongside it.
 """
 
 import argparse
