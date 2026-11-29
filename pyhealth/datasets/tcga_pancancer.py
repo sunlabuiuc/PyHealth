@@ -1,5 +1,5 @@
 # Contributors: Siddhi Jhunjhunwala (NetID: siddhij2, siddhij2@illinois.edu),
-#               Kaushal Vyas (NetID: kpvyas, kpvyas@illinois.edu)
+#               Kaushal Vyas (NetID: kpvyas2, kpvyas2@illinois.edu)
 # Paper: Song et al. (2025), "Multimodal Cancer Modeling in the Age of
 #        Foundation Model Embeddings", ML4H, PMLR 297.
 #        https://arxiv.org/abs/2505.07683
