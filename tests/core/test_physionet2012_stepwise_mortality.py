@@ -157,6 +157,10 @@ class TestStepWiseMortality(unittest.TestCase):
     def test_only_negative_stay_yields_no_sample(self):
         self.assertNotIn("100002", self.samples())
 
+    def test_icu_type_filter(self):
+        samples = self.samples(icu_types=(3,))
+        self.assertEqual(set(samples), {"100001"})
+
     def test_set_task_end_to_end(self):
         samples = self.dataset.set_task(StepWiseMortality())
         self.assertEqual(len(samples), 2)
