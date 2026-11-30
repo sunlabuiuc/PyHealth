@@ -47,7 +47,11 @@ MIMIC-III v1.4 (or the MIMIC-III demo, whose ~100 patients only show that
 the pipeline runs)::
 
     python examples/mimic3_length_of_stay_dkaft.py --root /path/to/mimic-iii \
-        --seeds 0 1 2 --output-dir dkaft_results
+        --cache-dir /path/to/private/cache --seeds 0 1 2 \
+        --output-dir dkaft_results
+
+On the MIMIC-III demo (51 patients in the cohort), lower ``--num-inducing``
+below the number of training patients, e.g. ``--num-inducing 16``.
 
 Seeds can run as parallel processes (after a first run has cached the
 processed MIMIC-III samples) and be combined afterwards::
@@ -150,14 +154,21 @@ class LengthOfStayMIMIC3(_YAIBMIMIC3Task):
 
 
 # --------------------------------------------------------------------- data
-def load_mimic3(root: str, observation_hours: int, dev: bool):
-    """Train/validation/test datasets from MIMIC-III, split by patient."""
+def load_mimic3(
+    root: str, observation_hours: int, dev: bool, cache_dir: str | None = None
+):
+    """Train/validation/test datasets from MIMIC-III, split by patient.
+
+    ``cache_dir`` is where PyHealth stores processed copies of the data; keep
+    it inside storage allowed by the MIMIC-III data use agreement.
+    """
     from pyhealth.datasets import MIMIC3Dataset, PatientSplit
 
     dataset = MIMIC3Dataset(
         root=root,
         tables=["labevents", "chartevents", "outputevents", "admissions"],
         dev=dev,
+        cache_dir=cache_dir,
     )
     return dataset.set_task(
         LengthOfStayMIMIC3(observation_hours),
@@ -528,6 +539,7 @@ def main() -> None:
         "--merge", nargs="+", metavar="DIR", help="combine results of earlier runs"
     )
     parser.add_argument("--dev", action="store_true", help="1000 MIMIC patients")
+    parser.add_argument("--cache-dir", help="where PyHealth caches processed data")
     parser.add_argument("--synthetic-patients", type=int, default=2000)
     parser.add_argument("--observation-hours", type=int, default=48)
     parser.add_argument(
@@ -560,7 +572,9 @@ def main() -> None:
     if args.synthetic:
         data = load_synthetic(args.synthetic_patients, args.observation_hours)
     else:
-        data = load_mimic3(args.root, args.observation_hours, args.dev)
+        data = load_mimic3(
+            args.root, args.observation_hours, args.dev, args.cache_dir
+        )
     print("patients (train/val/test):", [len(part) for part in data])
 
     cache: dict[tuple, dict] = {}
