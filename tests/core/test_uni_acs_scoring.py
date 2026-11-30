@@ -90,3 +90,13 @@ class TestUniACSScoring(unittest.TestCase):
         )
         self.assertTrue(np.isfinite(ranges["mean_shap"]).all())
         self.assertEqual(ranges["n_train"].sum(), len(train))
+
+    def test_calculate_odds_ratio(self):
+        table = pd.DataFrame({
+            "lower": [[-10, 10],[-100, 100]],
+            "upper": [[15, 20],[150, 200]],
+            "mean_shap": [[0.3,-0.1],[0.2,-0.2]]
+        })
+        table = table.set_index(pd.Index(["LOS", "age"]))
+        expected_list = [('LOS<=20', 1.492), ('LOS>10', 1.0), ('age<=200', 1.492), ('age>100', 1.0)]
+        assert self.explainer.calculate_odds_ratio(table) == expected_list
