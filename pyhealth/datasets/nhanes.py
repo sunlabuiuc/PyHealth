@@ -56,7 +56,14 @@ UNCALIBRATED: Final[int] = 2
 
 
 class ActivityMinute:
-    """Build the activity fields shared by raw and prepared minute records."""
+    """Build the activity fields shared by raw and prepared minute records.
+
+    Examples:
+        >>> from pyhealth.datasets.nhanes import ActivityMinute
+        >>> row = ActivityMinute.row(minute_number=3, counts=42)
+        >>> row["PAXN"], row["PAXINTEN"]
+        (3, 42)
+    """
 
     @staticmethod
     def row(
