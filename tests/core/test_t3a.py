@@ -91,6 +91,22 @@ class TestT3A(unittest.TestCase):
         counts = torch.bincount(self.model._pseudo_labels, minlength=3)
         self.assertTrue((counts <= 2).all())
 
+    def test_select_keeps_lowest_entropy_supports(self):
+        # Six supports with known pseudo-labels and entropies; row i has id i.
+        self.model._supports = torch.arange(6.0).unsqueeze(1).repeat(1, 16)
+        self.model._pseudo_labels = torch.tensor([0, 0, 0, 1, 1, 2])
+        self.model._entropies = torch.tensor([0.9, 0.1, 0.5, 0.3, 0.2, 0.7])
+        self.model._select()  # filter_k = 2
+        kept = self.model._supports[:, 0].long()
+        labels = self.model._pseudo_labels
+        # Class 0 drops row 0 (highest entropy); classes 1 and 2 keep all.
+        self.assertEqual(set(kept[labels == 0].tolist()), {1, 2})
+        self.assertEqual(set(kept[labels == 1].tolist()), {3, 4})
+        self.assertEqual(set(kept[labels == 2].tolist()), {5})
+        self.assertTrue(
+            torch.equal(self.model._entropies, torch.tensor([0.1, 0.5, 0.2, 0.3, 0.7]))
+        )
+
     def test_keep_all_supports(self):
         model = T3A(dataset=self.dataset, hidden_dim=16, filter_k=-1).eval()
         model.enable_adaptation()
