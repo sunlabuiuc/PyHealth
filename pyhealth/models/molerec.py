@@ -21,8 +21,14 @@ from pyhealth import BASE_CACHE_PATH as CACHE_PATH
 from pyhealth.models.utils import save_ddi_adj
 
 
+smiles2graph = None
+AtomEncoder = None
+BondEncoder = None
+
+
 def _import_ogb(min_version: str = "1.3.5") -> None:
     """Import ogb components and validate version."""
+    global smiles2graph, AtomEncoder, BondEncoder
     try:
         installed = importlib_metadata.version("ogb")
     except importlib_metadata.PackageNotFoundError as exc:
@@ -33,16 +39,15 @@ def _import_ogb(min_version: str = "1.3.5") -> None:
             f"ogb>={min_version} required, but found {installed}."
         )
 
-    from ogb.utils import smiles2graph
-    from ogb.graphproppred.mol_encoder import AtomEncoder, BondEncoder
-
-    globals().update(
-        {
-            "smiles2graph": smiles2graph,
-            "AtomEncoder": AtomEncoder,
-            "BondEncoder": BondEncoder,
-        }
+    from ogb.utils import smiles2graph as _smiles2graph
+    from ogb.graphproppred.mol_encoder import (
+        AtomEncoder as _AtomEncoder,
+        BondEncoder as _BondEncoder,
     )
+
+    smiles2graph = _smiles2graph
+    AtomEncoder = _AtomEncoder
+    BondEncoder = _BondEncoder
 
 
 def graph_batch_from_smiles(smiles_list, device=torch.device("cpu")):
@@ -59,18 +64,21 @@ def graph_batch_from_smiles(smiles_list, device=torch.device("cpu")):
         }
         return result
     
-    try:
-        graphs = [smiles2graph(x) for x in smiles_list]
-    except NameError:
-        result = {
-            "edge_index": torch.zeros((2, 0), dtype=torch.long, device=device),
-            "edge_attr": torch.zeros((0, 3), dtype=torch.long, device=device),
-            "batch": torch.zeros((1,), dtype=torch.long, device=device),
-            "x": torch.zeros((1, 9), dtype=torch.long, device=device),
-            "num_nodes": 1,
-            "num_edges": 0,
-        }
-        return result
+    if smiles2graph is None:
+        try:
+            _import_ogb()
+        except ImportError:
+            result = {
+                "edge_index": torch.zeros((2, 0), dtype=torch.long, device=device),
+                "edge_attr": torch.zeros((0, 3), dtype=torch.long, device=device),
+                "batch": torch.zeros((1,), dtype=torch.long, device=device),
+                "x": torch.zeros((1, 9), dtype=torch.long, device=device),
+                "num_nodes": 1,
+                "num_edges": 0,
+            }
+            return result
+
+    graphs = [smiles2graph(x) for x in smiles_list]
 
     for idx, graph in enumerate(graphs):
         edge_idxes.append(graph["edge_index"] + lstnode)
@@ -127,6 +135,8 @@ class GINConv(torch.nn.Module):
             torch.nn.Linear(2 * embedding_dim, embedding_dim),
         )
         self.eps = torch.nn.Parameter(torch.Tensor([0]))
+        if BondEncoder is None:
+            _import_ogb()
         self.bond_encoder = BondEncoder(emb_dim=embedding_dim)
 
     def forward(
@@ -157,6 +167,8 @@ class GINGraph(torch.nn.Module):
         if num_layers < 2:
             raise ValueError("Number of GNN layers must be greater than 1.")
 
+        if AtomEncoder is None:
+            _import_ogb()
         self.atom_encoder = AtomEncoder(emb_dim=embedding_dim)
         self.convs = torch.nn.ModuleList()
         self.batch_norms = torch.nn.ModuleList()

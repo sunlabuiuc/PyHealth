@@ -14,6 +14,17 @@ class EdgeIndex(NamedTuple):
         edge_index = self.edge_index.to(*args, **kwargs)
         e_id = self.e_id.to(*args, **kwargs) if self.e_id is not None else None
         return EdgeIndex(edge_index, e_id, self.size)
+
+
+class Adj(NamedTuple):
+    adj_t: object
+    e_id: Optional[Tensor]
+    size: Tuple[int, int]
+
+    def to(self, *args, **kwargs):
+        adj_t = self.adj_t.to(*args, **kwargs)
+        e_id = self.e_id.to(*args, **kwargs) if self.e_id is not None else None
+        return Adj(adj_t, e_id, self.size)
     
 
 class NeighborSampler(torch.utils.data.DataLoader):

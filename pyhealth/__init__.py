@@ -5,11 +5,17 @@ import sys
 
 __version__ = "2.1.0"
 
-# package-level cache path
-BASE_CACHE_PATH = os.path.join(str(Path.home()), ".cache/pyhealth/")
-# BASE_CACHE_PATH = "/srv/local/data/pyhealth-cache"
-if not os.path.exists(BASE_CACHE_PATH):
-    os.makedirs(BASE_CACHE_PATH)
+# package-level cache path (created lazily on first write)
+BASE_CACHE_PATH = os.environ.get(
+    "PYHEALTH_CACHE_DIR",
+    os.path.join(str(Path.home()), ".cache/pyhealth/"),
+)
+
+
+def ensure_cache_dir(path: str = BASE_CACHE_PATH) -> str:
+    """Create and return a cache directory lazily and race-safely."""
+    os.makedirs(path, exist_ok=True)
+    return path
 
 # logging
 logger = logging.getLogger(__name__)

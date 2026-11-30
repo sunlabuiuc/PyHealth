@@ -16,7 +16,6 @@ from pyhealth import BASE_CACHE_PATH
 from pyhealth.utils import create_directory
 
 MODULE_CACHE_PATH = os.path.join(BASE_CACHE_PATH, "datasets")
-create_directory(MODULE_CACHE_PATH)
 #PyG import for graph-based models
 try:
     from torch_geometric.data import Data as PyGData, Batch as PyGBatch

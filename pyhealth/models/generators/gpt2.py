@@ -232,7 +232,9 @@ class GPT2(BaseModel):
 
         checkpoint_path = os.path.join(self.save_dir, "gpt2_model")
         if os.path.exists(checkpoint_path):
-            checkpoint = torch.load(checkpoint_path, map_location=self.device)
+            checkpoint = torch.load(
+                checkpoint_path, map_location=self.device, weights_only=True
+            )
             self.gpt2.load_state_dict(checkpoint["model"])
             optimizer.load_state_dict(checkpoint["optimizer"])
 
