@@ -43,7 +43,7 @@ Keep ``--root``, ``--cache-dir`` and ``--out`` on local, access-controlled
 storage; the results file holds only aggregate scores. Without ``--root``,
 the script writes small synthetic nights (signals whose frequencies depend
 on the sleep stage) to a temporary folder and runs the same pipeline on them
-in a few minutes on a CPU.
+in about two minutes on a CPU.
 
 Setup: 70/10/20 split by participant (``--seed``), AdamW (learning rate
 1e-3, weight decay 1e-2), gradient clipping at 1.0, batch size 2 (the
@@ -405,7 +405,7 @@ def evaluate(model, dataset, args, use_signals, corruption=None, signal="ecg"):
     return {
         "kappa": round(float(cohen_kappa_score(y_true, y_pred)), 3),
         "accuracy": round(float(accuracy_score(y_true, y_pred)), 3),
-        "n_epochs": int(len(y_true)),
+        "n_epochs": len(y_true),
     }
 
 
@@ -425,17 +425,41 @@ def masking_experiment(args, train_ds, val_ds, test_ds, results):
             model = train(args, train_ds, val_ds, masking=name)
         results["masking"][name] = score_all_sets(model, test_ds, args)
         if name == "fixed":
-            torch.save(model.state_dict(), args.out / "wav2sleep_fixed.pt")
+            torch.save(
+                {"config": _run_config(args), "state_dict": model.state_dict()},
+                args.out / "wav2sleep_fixed.pt",
+            )
         _save(args, results)
+
+
+def _run_config(args) -> dict:
+    """The settings a saved model depends on, to check before reusing it."""
+    return {
+        "root": str(args.root),
+        "max_nights": args.max_nights,
+        "seed": args.seed,
+        "samples_per_epoch": args.samples_per_epoch,
+        "max_epochs": args.max_epochs,
+        "epochs": args.epochs,
+        "batch_size": args.batch_size,
+        "lr": args.lr,
+    }
 
 
 def corruption_experiment(args, train_ds, val_ds, test_ds, results):
     model = Wav2Sleep(dataset=train_ds)
     checkpoint = args.out / "wav2sleep_fixed.pt"
-    if checkpoint.exists():
-        model.load_state_dict(torch.load(checkpoint, map_location="cpu"))
+    saved = torch.load(checkpoint, map_location="cpu") if checkpoint.exists() else None
+    if saved is not None and saved.get("config") == _run_config(args):
+        logger.info("corruption: reusing the model saved in %s", checkpoint)
+        model.load_state_dict(saved["state_dict"])
         model.to(args.device)
     else:
+        if saved is not None:
+            logger.warning(
+                "%s was trained with other settings; training a new model.",
+                checkpoint,
+            )
         model = train(args, train_ds, val_ds)
     for kind in (None, "noise_0.5", "noise_1.0", "flatline", "dropout_second_half"):
         logger.info("corruption: %s", kind)
@@ -450,7 +474,7 @@ def fraction_experiment(args, train_ds, val_ds, test_ds, results):
     rng = np.random.default_rng(args.seed)
     order = rng.permutation(len(train_ds))
     for fraction in (0.1, 0.25, 0.5, 1.0):
-        n = max(2, int(round(fraction * len(train_ds))))
+        n = max(2, round(fraction * len(train_ds)))
         subset = train_ds.subset(sorted(order[:n].tolist()))
         logger.info("fraction %.2f: %d nights", fraction, n)
         joint = train(args, subset, val_ds)

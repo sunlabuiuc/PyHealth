@@ -223,6 +223,27 @@ class TestMultiSignalSleepStaging(unittest.TestCase):
             samples = self._task(min_scored_epochs=4)(self._patient())
         self.assertEqual(samples, [])
 
+    def test_unreadable_nights_are_skipped_with_a_warning(self):
+        truncated = self.root / "truncated_night.edf"
+        truncated.write_bytes(self.edf.read_bytes()[:-1000])
+        malformed = self.root / "malformed.xml"
+        malformed.write_text("<CMPStudyConfig><SleepStages>")
+        good = SimpleNamespace(signal_file=str(self.edf), label_file=str(self.xml))
+        bad = [
+            SimpleNamespace(signal_file=str(truncated), label_file=str(self.xml)),
+            SimpleNamespace(signal_file=str(self.edf), label_file=str(malformed)),
+            SimpleNamespace(
+                signal_file=str(self.root / "absent.edf"), label_file=str(self.xml)
+            ),
+        ]
+        patient = SimpleNamespace(patient_id="0001", get_events=lambda: [*bad, good])
+        with self.assertLogs(
+            "pyhealth.tasks.multi_signal_sleep_staging", "WARNING"
+        ) as logs:
+            samples = self._task()(patient)
+        self.assertEqual(len(samples), 1)
+        self.assertEqual(sum("Skipping" in m for m in logs.output), 3)
+
     def test_schema_follows_signals(self):
         task = self._task(signals=("ecg", "thx"))
         self.assertEqual(task.input_schema, {"ecg": "tensor", "thx": "tensor"})

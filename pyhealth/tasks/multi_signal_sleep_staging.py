@@ -101,12 +101,13 @@ def read_edf_channels(
     samples = np.array(field(216, 8), dtype=int)
 
     record_len = int(samples.sum())
-    data = np.memmap(path, dtype="<i2", mode="r", offset=header_bytes)
-    if data.size < n_records * record_len:
+    n_samples = (Path(path).stat().st_size - header_bytes) // 2
+    if n_samples < n_records * record_len:
         raise ValueError(
-            f"{path} has {data.size} samples, but its header announces "
+            f"{path} has {n_samples} samples, but its header announces "
             f"{n_records * record_len}."
         )
+    data = np.memmap(path, dtype="<i2", mode="r", offset=header_bytes)
     records = data[: n_records * record_len].reshape(n_records, record_len)
     starts = np.concatenate([[0], np.cumsum(samples)])
 
@@ -310,6 +311,9 @@ class MultiSignalSleepStaging(BaseTask):
             patient: A patient whose events have ``signal_file`` and
                 ``label_file`` attributes.
 
+        Nights whose EDF or XML file is missing, truncated or malformed are
+        skipped with a warning, so one bad download doesn't stop the others.
+
         Returns:
             One sample per kept night, with ``patient_id``, ``record_id``, one
             ``(max_epochs, samples_per_epoch)`` float32 array per signal and
@@ -318,14 +322,18 @@ class MultiSignalSleepStaging(BaseTask):
         samples = []
         for event in patient.get_events():
             wanted = [self.channels[s] for s in self.signals]
-            channels = read_edf_channels(event.signal_file, wanted)
-            if not channels:
-                logger.warning("%s has none of %s.", event.signal_file, wanted)
+            try:
+                channels = read_edf_channels(event.signal_file, wanted)
+                if not channels:
+                    logger.warning("%s has none of %s.", event.signal_file, wanted)
+                    continue
+                n_epochs = min(
+                    int(len(x) / rate // EPOCH_SECONDS) for x, rate in channels.values()
+                )
+                stages = read_nsrr_stages(event.label_file, n_epochs)
+            except (ValueError, OSError, ET.ParseError) as err:
+                logger.warning("Skipping %s: %s", event.signal_file, err)
                 continue
-            n_epochs = min(
-                int(len(x) / rate // EPOCH_SECONDS) for x, rate in channels.values()
-            )
-            stages = read_nsrr_stages(event.label_file, n_epochs)
             if (stages >= 0).sum() < self.min_scored_epochs:
                 logger.warning("%s has no scored epochs.", event.label_file)
                 continue
