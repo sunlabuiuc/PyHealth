@@ -1,7 +1,4 @@
 .idea
-# Local GRAFT experiment outputs; curated findings live in examples/graft_ablation.md.
-graft_runs/
-.graft-local/
 Dockerfile
 Dockerfile.local
 *DS_Store*
