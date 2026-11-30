@@ -1,7 +1,7 @@
 """EMDOT backtesting of logistic regression for in-ICU mortality on MIMIC-IV.
 
 Replicates the MIMIC-IV experiment of Zhou, Chen & Lipton, "Evaluating Model
-Performance in Medical Datasets Over Time" (CHIL 2023) with PyHealth:
+Performance in Medical Datasets Over Time" (CHIL 2023, PMLR 209) with PyHealth:
 
 * Task: :class:`~pyhealth.tasks.InICUMortalityEMDOTMIMIC4` (first ICU stay,
   prediction 24 h after ICU admission, one sample per patient, with an
@@ -54,13 +54,14 @@ Results (MIMIC-IV v3.1, settings in ``__main__``, one seed):
     AUROC by under 0.003. By gender there is no AUROC gap at deployment, but
     AUROC for the women subgroup fall about 0.03 below all patients 9-11 years
     out. However, there are few models informing these further test years, so
-    this remains a trend to confirm).>
+    this remains a trend to confirm.
 """
 
 import argparse
 import os
 import random
 import tempfile
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from types import ModuleType
 from typing import Any
@@ -92,6 +93,40 @@ from pyhealth.tasks.in_icu_mortality_emdot_mimic4 import (
     vectorize,
 )
 from pyhealth.trainer import Trainer
+
+
+@dataclass
+class EMDOTConfig:
+    """Settings of one EMDOT run, passed to the experiment functions.
+
+    Attributes:
+        train_frac: Share of the in-period patients used for training.
+        valid_frac: Share used for validation (early stopping).
+        inperiod_test_frac: Share used for the in-period test set.
+        window_size: Width in years of the sliding window (and of the
+            subsampled all-historical regime).
+        epochs: Maximum number of training epochs.
+        patience: Epochs without validation improvement before stopping.
+        batch_size: Mini-batch size for training and evaluation.
+        weighting: ``"none"`` or ``"recency"`` (sample weights in the loss).
+        half_life: Half-life in years of the recency weights.
+        min_deaths: Deaths and survivors a subgroup needs for an AUROC.
+
+    Examples:
+        >>> EMDOTConfig(weighting="recency").half_life
+        4.0
+    """
+
+    train_frac: float = 0.5
+    valid_frac: float = 0.25
+    inperiod_test_frac: float = 0.25
+    window_size: int = 4
+    epochs: int = 50
+    patience: int = 10
+    batch_size: int = 256
+    weighting: str = "none"
+    half_life: float = 4.0
+    min_deaths: int = 10
 
 
 # ===========================================================================
@@ -431,12 +466,13 @@ def auroc_by_subgroup(
     trainer: Trainer,
     dataset: SampleDataset,
     subgroup_of: dict[str, str] | None,
+    config: EMDOTConfig | None = None,
 ) -> dict[str, float]:
     """Test AUROC of all patients (``_all``) and of each subgroup.
 
     The model predicts once on ``dataset``; the AUROC of each subgroup is
-    computed from those predictions, so subgroups add no training. Uses the
-    module-level ``batch_size`` and ``min_deaths``: a subgroup needs at least
+    computed from those predictions, so subgroups add no training. Uses
+    ``config.batch_size`` and ``config.min_deaths``: a subgroup needs at least
     ``min_deaths`` deaths and as many survivors, otherwise its AUROC is NaN
     (all patients need one of each).
 
@@ -445,10 +481,13 @@ def auroc_by_subgroup(
         dataset: Test set (processed with the training set's processors).
         subgroup_of: Subgroup of each ``patient_id``; None for no subgroups.
 
+        config: Experiment settings (defaults if None).
+
     Returns:
         ``{"_all": AUROC, <subgroup>: AUROC, ...}``.
     """
-    loader = get_dataloader(dataset, batch_size=batch_size, shuffle=False)
+    config = config or EMDOTConfig()
+    loader = get_dataloader(dataset, batch_size=config.batch_size, shuffle=False)
     y_true, y_prob, _, pids = trainer.inference(loader, return_patient_ids=True)
     df = pd.DataFrame(
         {
@@ -463,7 +502,7 @@ def auroc_by_subgroup(
         groups += list(df.groupby("group"))
     aurocs = {}
     for name, part in groups:
-        need = 1 if name == "_all" else min_deaths  # all patients: both labels
+        need = 1 if name == "_all" else config.min_deaths  # all patients: both labels
         deaths = int(part["y"].sum())
         enough = deaths >= need and len(part) - deaths >= need
         aurocs[name] = (
@@ -489,12 +528,13 @@ def emdot_lr_modeling(
     patience: int = 10,
     seed: int | None = None,
     subgroup_of: dict[str, str] | None = None,
+    config: EMDOTConfig | None = None,
 ) -> dict[str, Any]:
     """Trains one logistic regression model and returns its test AUROCs.
 
     Uses :class:`WeightedLogisticRegression`, which equals PyHealth's
-    LogisticRegression when the samples carry no ``weight``. Uses the
-    module-level ``batch_size``; the training batches are shuffled.
+    LogisticRegression when the samples carry no ``weight``. Uses
+    ``config.batch_size``; the training batches are shuffled.
 
     Args:
         inperiod_train: Training set from :func:`split_sd_aftertask`.
@@ -509,6 +549,8 @@ def emdot_lr_modeling(
         subgroup_of: Subgroup of each ``patient_id``, to also score each
             subgroup (see :func:`auroc_by_subgroup`); None for no subgroups.
 
+        config: Experiment settings (defaults if None).
+
     Returns:
         AUROC results from EMDOT workflow, in the format ``{"inperiod": {...},
         "outperiod": {...}}``. For all-period evaluation, ``inperiod`` maps
@@ -517,15 +559,16 @@ def emdot_lr_modeling(
         its AUROC. Each AUROC is a dict ``{"_all": ..., <subgroup>: ...}``
         from :func:`auroc_by_subgroup`.
     """
+    config = config or EMDOTConfig()
 
     num_features = len(inperiod_train[0]["numeric"]) + len(inperiod_train[0]["binary"])
     aurocs = {"inperiod": {}, "outperiod": {}}
     if seed is not None:
         torch.manual_seed(seed)  # same starting coefficients for the same seed
     inperiod_train_dl = get_dataloader(
-        inperiod_train, batch_size=batch_size, shuffle=True, seed=seed
+        inperiod_train, batch_size=config.batch_size, shuffle=True, seed=seed
     )
-    inperiod_valid_dl = get_dataloader(inperiod_valid, batch_size=batch_size)
+    inperiod_valid_dl = get_dataloader(inperiod_valid, batch_size=config.batch_size)
 
     # All-period would not have any out-of-period test sets
     if not outperiod_test_proc:
@@ -555,7 +598,7 @@ def emdot_lr_modeling(
 
         for yr, yr_test_set in test_set_partitioned.items():
             aurocs["inperiod"][yr] = auroc_by_subgroup(
-                allperiod_ph_trainer, yr_test_set, subgroup_of
+                allperiod_ph_trainer, yr_test_set, subgroup_of, config
             )
 
     else:
@@ -575,13 +618,13 @@ def emdot_lr_modeling(
 
         # In-period test performance
         aurocs["inperiod"]["test_auroc"] = auroc_by_subgroup(
-            ph_trainer, inperiod_test, subgroup_of
+            ph_trainer, inperiod_test, subgroup_of, config
         )
 
         # Out-of-period test performance
         for yr, testset in outperiod_test_proc.items():
             aurocs["outperiod"][yr] = auroc_by_subgroup(
-                ph_trainer, testset, subgroup_of
+                ph_trainer, testset, subgroup_of, config
             )
 
     return aurocs
@@ -593,15 +636,16 @@ def compute_results_by_yr(
     historical_subsampling: bool,
     seed: int,
     subgroup_of: dict[str, str] | None = None,
+    config: EMDOTConfig | None = None,
 ) -> dict[int, Any]:
     """Trains and evaluates one model per threshold year.
 
     Every year in the data is used as the threshold year in turn. A year
     whose training set has only deaths or only survivors (possible with small
-    data, e.g. ``--dev``) is skipped and has no results. Uses the
-    module-level ``train_frac``, ``valid_frac``, ``inperiod_test_frac``,
-    ``epochs`` and ``patience``, and ``weighting`` / ``half_life`` for the
-    sample weights of the in-period records.
+    data, e.g. ``--dev``) is skipped and has no results. Uses the split
+    fractions, ``epochs`` and ``patience`` of ``config``, and its
+    ``weighting`` / ``half_life`` for the sample weights of the in-period
+    records.
 
     This function is not called for all-period evaluation, as there is no concept
     of an ``out-of-period`` year. Instead, the model evaluation results for all-
@@ -615,23 +659,28 @@ def compute_results_by_yr(
         seed: Random seed for splitting the in-period set.
         subgroup_of: Subgroup of each ``patient_id``; None for no subgroups.
 
+        config: Experiment settings (defaults if None).
+
     Returns:
         results_by_yr: A dictionary of key = threshold year, and value = AUROCs,
         organized by in-period vs out-of-period.
     """
+    config = config or EMDOTConfig()
     results_by_yr = {}
     yr_list = sorted({rec["est_year"] for rec in flat_records})
 
     for yr in yr_list:
         try:
             train, valid, test, outperiod_test = split_sd_aftertask(
-                allperiod=add_inperiod_weights(flat_records, yr, weighting, half_life),
+                allperiod=add_inperiod_weights(
+                    flat_records, yr, config.weighting, config.half_life
+                ),
                 threshold_yr=yr,
                 window=window,
                 historical_subsampling=historical_subsampling,
-                train_frac=train_frac,
-                valid_frac=valid_frac,
-                inperiod_test_frac=inperiod_test_frac,
+                train_frac=config.train_frac,
+                valid_frac=config.valid_frac,
+                inperiod_test_frac=config.inperiod_test_frac,
                 seed=seed,
             )
         except ValueError as err:
@@ -644,10 +693,11 @@ def compute_results_by_yr(
             inperiod_valid=valid,
             inperiod_test=test,
             outperiod_test_proc=outperiod_test,
-            num_epochs=epochs,
-            patience=patience,
+            num_epochs=config.epochs,
+            patience=config.patience,
             seed=seed,
             subgroup_of=subgroup_of,
+            config=config,
         )
         results_by_yr[yr] = yr_aurocs
 
@@ -660,8 +710,14 @@ def get_emdot_results(
     subgroup_numeric_threshold: float | None,
     spec: dict[str, Any],
     seed: int,
+    config: EMDOTConfig | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Runs the four EMDOT regimes.
+
+    Uses the settings in ``config``. The all-period model has no
+    threshold year, so it gets no recency weight; it is only trained when
+    ``weighting == "none"`` and is left empty otherwise, so no weighted pass
+    reports unweighted all-period AUROCs.
 
     Args:
         sd_posttask: SampleDataset returned by ``set_task``.
@@ -677,6 +733,8 @@ def get_emdot_results(
             InICUMortalityEMDOTMIMIC4 task.
         seed: Random seed for splitting the in-period sets.
 
+        config: Experiment settings (defaults if None).
+
     Returns:
         results: A dictionary of key = subgroup value, and value = AUROCs by regime
             type (all-period, all-historical, all-historical with subsampling, sliding
@@ -686,6 +744,7 @@ def get_emdot_results(
             models. Patients with the subgroup feature missing form their own
             subgroup.
     """
+    config = config or EMDOTConfig()
 
     flattened_records = flatten_records(
         sd_posttask, subgroup_as, subgroup_numeric_threshold, spec
@@ -708,29 +767,33 @@ def get_emdot_results(
 
     # All-period - no need to call compute_results_by_yr; the
     # emdot_lr_modeling function will output the AUROCs for all-period if
-    # input arguments correct
-    allperiod_train, allperiod_valid, allperiod_test, outperiod_test = (
-        split_sd_aftertask(
-            allperiod=flat_recs,
-            threshold_yr=None,
-            window=None,
-            historical_subsampling=False,
-            train_frac=train_frac,
-            valid_frac=valid_frac,
-            inperiod_test_frac=inperiod_test_frac,
-            seed=run_seed,
+    # input arguments correct. It has no threshold year, so its patients get
+    # no recency weight: it is only run in the pass without weighting.
+    allperiod_res = {"inperiod": {}, "outperiod": {}}
+    if config.weighting == "none":
+        allperiod_train, allperiod_valid, allperiod_test, outperiod_test = (
+            split_sd_aftertask(
+                allperiod=flat_recs,
+                threshold_yr=None,
+                window=None,
+                historical_subsampling=False,
+                train_frac=config.train_frac,
+                valid_frac=config.valid_frac,
+                inperiod_test_frac=config.inperiod_test_frac,
+                seed=seed,
+            )
         )
-    )
-    allperiod_res = emdot_lr_modeling(
-        inperiod_train=allperiod_train,
-        inperiod_valid=allperiod_valid,
-        inperiod_test=allperiod_test,
-        outperiod_test_proc=outperiod_test,  # should be {}
-        num_epochs=epochs,
-        patience=patience,
-        seed=seed,
-        subgroup_of=subgroup_of,
-    )
+        allperiod_res = emdot_lr_modeling(
+            inperiod_train=allperiod_train,
+            inperiod_valid=allperiod_valid,
+            inperiod_test=allperiod_test,
+            outperiod_test_proc=outperiod_test,  # should be {}
+            num_epochs=config.epochs,
+            patience=config.patience,
+            seed=seed,
+            subgroup_of=subgroup_of,
+            config=config,
+        )
 
     # All-historical
     allhist_res = compute_results_by_yr(
@@ -739,24 +802,27 @@ def get_emdot_results(
         historical_subsampling=False,
         seed=seed,
         subgroup_of=subgroup_of,
+        config=config,
     )
 
     # All-historical, subsampling
     allhistsub_res = compute_results_by_yr(
         flat_records=flat_recs,
-        window=window_size,
+        window=config.window_size,
         historical_subsampling=True,
         seed=seed,
         subgroup_of=subgroup_of,
+        config=config,
     )
 
     # Sliding window
     sw_res = compute_results_by_yr(
         flat_records=flat_recs,
-        window=window_size,
+        window=config.window_size,
         historical_subsampling=False,
         seed=seed,
         subgroup_of=subgroup_of,
+        config=config,
     )
 
     # One entry per subgroup (plus ``_all``), in the same format as before
@@ -1655,26 +1721,24 @@ if __name__ == "__main__":
         args.cache_dir = os.path.join(synthetic_dir.name, "cache")
         print(f"Synthetic MIMIC-IV data written to {args.root}")
 
-    # For train/valid/test splits
-    train_frac = 0.5
-    valid_frac = 0.25
-    inperiod_test_frac = 0.25
-
-    # Dataset splitting and modeling config
-    window_size = 4
-    subgroup = "gender"
+    # Experiment settings, passed to the experiment functions (EMDOTConfig)
+    config = EMDOTConfig(
+        train_frac=0.5,  # in-period split: training / validation / test
+        valid_frac=0.25,
+        inperiod_test_frac=0.25,
+        window_size=4,  # years in the sliding window
+        epochs=50,
+        patience=10,
+        batch_size=256,  # mini-batches: many model updates per epoch
+        half_life=4.0,  # recency weights halve every 4 years
+        min_deaths=1 if args.dev else 10,  # per group, for a subgroup AUROC
+    )
+    if args.synthetic:  # small data: fewer epochs, smaller groups allowed
+        config = replace(config, epochs=10, patience=3, min_deaths=1)
+    weightings = ["none", "recency"]  # each one runs the whole pipeline once
+    subgroup = "gender"  # e.g. "gender" to also score the models per subgroup
     subgroup_num_threshold = None
     run_seed = 6250
-    epochs = 50
-    patience = 10
-    batch_size = 256  # mini-batches: many model updates per epoch
-    min_deaths = 1 if args.dev else 10  # per group, for a subgroup AUROC
-    if args.synthetic:  # small data: fewer epochs, smaller groups allowed
-        epochs, patience, min_deaths = 10, 3, 1
-
-    # Sample weighting config: each entry runs the whole pipeline once
-    weightings = ["none", "recency"]
-    half_life = 4.0
 
     dataset = MIMIC4EHRDataset(
         root=args.root,
@@ -1698,10 +1762,12 @@ if __name__ == "__main__":
     if args.check_loss or args.show_weights is not None:
         flat = flatten_records(ds_sd, None, None, spec)["_all"]
         if args.check_loss:
-            check_weighted_loss(flat, max(r["est_year"] for r in flat), half_life)
+            check_weighted_loss(
+                flat, max(r["est_year"] for r in flat), config.half_life
+            )
         if args.show_weights is not None:
             year = args.show_weights
-            weighted = add_inperiod_weights(flat, year, "recency", half_life)
+            weighted = add_inperiod_weights(flat, year, "recency", config.half_life)
             print(f"\nRecency weights of in-period patients, threshold year {year}:")
             print(weight_report([r for r in weighted if r["est_year"] <= year]))
         raise SystemExit(0)
@@ -1716,6 +1782,7 @@ if __name__ == "__main__":
             subgroup_numeric_threshold=subgroup_num_threshold,
             spec=spec,
             seed=run_seed,
+            config=replace(config, weighting=weighting),
         )
         for group, group_res in res.items():
             # res is a dictionary of key = subgroup, value = AUROC values

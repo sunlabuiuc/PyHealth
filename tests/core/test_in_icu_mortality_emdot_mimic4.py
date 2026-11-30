@@ -404,6 +404,65 @@ class TestCohortLevel(unittest.TestCase):
         out["loss"].backward()
 
 
+class TestEdgeCases(unittest.TestCase):
+    """Patients with missing or unusual data."""
+
+    def test_no_icu_stay_gives_no_sample(self) -> None:
+        """No ICU stay: no record and no sample."""
+        p = patient(admission(), vitals(heart_rate_min=80))
+        self.assertIsNone(TASK().build_record(p))
+        self.assertEqual(TASK()(p), [])
+
+    def test_no_demographics_row_gives_no_sample(self) -> None:
+        """No patients row: no record and no sample."""
+        df = basic().data_source.filter(pl.col("event_type") != "patients")
+        p = Patient(patient_id="p1", data_source=df)
+        self.assertIsNone(TASK().build_record(p))
+        self.assertEqual(TASK()(p), [])
+
+    def test_stay_without_matching_admission(self) -> None:
+        """A stay with no matching admission is excluded."""
+        p = patient(stay(hadm_id=10), admission(hadm_id=99), vitals(heart_rate_min=80))
+        record = TASK().build_record(p)
+        self.assertEqual(
+            record["excluded_at"], "Admitted to the hospital (hadm_id not null)"
+        )
+        self.assertEqual(record["died_in_icu_deathtime"], 0)
+
+    def test_no_discharge_time_gives_label_zero(self) -> None:
+        """Without a discharge time the labels are 0."""
+        no_out = stay()
+        no_out["icustays/outtime"] = None
+        p = patient(no_out, admission(deathtime=h(20)), vitals(), dod=h(20))
+        record = TASK().build_record(p)
+        labels = [record[k] for k in ("died_icu_outtime_dod", "died_in_icu")]
+        self.assertEqual(labels, [0, 0])
+
+    def test_clinical_data_rule_can_be_turned_off(self) -> None:
+        """A patient with no first-day data is kept if the rule is off."""
+        p = patient(stay(), admission(), vitals())
+        record = TASK(require_clinical_data=False).build_record(p)
+        self.assertIsNone(record["excluded_at"])
+        self.assertIsNone(record["values"]["vit_heart_rate_min"])
+
+    def test_excluded_patient_in_each_pass(self) -> None:
+        """Excluded patients are kept on the first pass, dropped on the second."""
+        short = patient(stay(hours=12), admission(), vitals(heart_rate_min=80))
+        first = TASK()(short)  # first pass keeps it, to count the cohort
+        self.assertEqual(len(first), 1)
+        self.assertEqual(
+            first[0]["record"]["excluded_at"], "First ICU stay of 24 h or more"
+        )
+        self.assertIn("mortality", first[0])
+        records = TestCohortLevel().records()
+        spec, _ = select_features(records, top_n=1)
+        self.assertEqual(TASK(feature_spec=spec)(short), [])  # second pass drops it
+        kept = TASK(feature_spec=spec)(basic())
+        self.assertEqual(len(kept), 1)
+        self.assertEqual(len(kept[0]["numeric"]), len(spec["numeric"]))
+        self.assertEqual(len(kept[0]["binary"]), len(spec["binary"]))
+
+
 class TestPreFilter(unittest.TestCase):
     """The eMAR pre-filter."""
 

@@ -1,8 +1,8 @@
 """In-ICU mortality 24 hours after ICU admission, for EMDOT on MIMIC-IV.
 
 Paper: Evaluating Model Performance in Medical Datasets Over Time
-    (Zhou, Chen & Lipton, CHIL 2023)
-Paper link: https://proceedings.mlr.press/v219/zhou23a.html
+    (Zhou, Chen & Lipton, CHIL 2023, PMLR 209)
+Paper link: https://proceedings.mlr.press/v209/zhou23a.html
 Description: predicts death in the ICU from data known 24 h after ICU
 admission, with an estimated calendar year per sample (``est_year``), so
 models can be trained on past years and tested on later ones.
@@ -284,8 +284,9 @@ class InICUMortalityEMDOTMIMIC4(BaseTask):
         feature_spec: Output of :func:`select_features`; None for step 1.
         min_anchor_start: Keep anchor year groups starting in this year or
             later, e.g. 2014; None keeps all. Default None.
-        max_year: Last estimated year kept; None keeps all. Default 2022
-            (2020 = the paper's range).
+        max_year: Last estimated year kept; None keeps all. Default 2022,
+            the last estimated year in MIMIC-IV v3.1 (a lower value limits
+            the analysis to the years of an earlier MIMIC-IV release).
         min_icu_hours: Minimum ICU stay length; 0 keeps all. Default 24.
         require_clinical_data: Require a first-day vital sign or lab value.
             Default True.
