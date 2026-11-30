@@ -179,12 +179,20 @@ class UniACS():
                 else:
                     cut = (nodes[left + 1, 0] + nodes[right - 1, 0]) / 2
                 cuts.append(cut)
-            bounds = [-np.inf, *cuts, np.inf]
             bins = np.searchsorted(cuts, x, side="right")
-            for k, (lower, upper) in enumerate(zip(bounds, bounds[1:])):
-                # TODO: implement what to do when member is empty
+            occupied = np.unique(bins)
+
+            # Extend the preceding occupied range across any empty bins.
+            lower = -np.inf
+            for i, k in enumerate(occupied):
+                if i + 1 < len(occupied):
+                    upper = cuts[occupied[i + 1] - 1]
+                else:
+                    upper = np.inf
+
                 members = y[bins == k]
                 records.append((feature, lower, upper, len(members), members.mean()))
+                lower = upper
         return pd.DataFrame(records, columns=["feature", "lower", "upper", "n_train", "mean_shap"])
 
     def phi_to_scores(
