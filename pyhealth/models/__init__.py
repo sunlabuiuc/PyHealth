@@ -40,6 +40,7 @@ from .contrawr import ContraWR, ResBlock2D
 from .deepsleepnet import DeepSleepNet as DeepSleepNet
 from .deepr import Deepr, DeeprLayer
 from .delphi import Delphi as Delphi
+from .ebcl import EBCL as EBCL
 from .ecg_jepa import ECGJEPA as ECGJEPA, ECGJEPAEncoder as ECGJEPAEncoder
 from .eegnet import EEGNet as EEGNet
 from .embedding import EmbeddingModel
@@ -81,6 +82,7 @@ from .convirt import ConVIRT as ConVIRT, ConVIRTLinearProbe as ConVIRTLinearProb
 from .medlink import MedLink
 from .micron import MICRON, MICRONLayer
 from .mlp import MLP
+from .rasc_mlp import RASCMLP as RASCMLP
 from .molerec import MoleRec, MoleRecLayer
 from .retain import MultimodalRETAIN, RETAIN, RETAINLayer
 from .rnn import MultimodalRNN, RNN, RNNLayer
@@ -226,6 +228,8 @@ from .medtok import (
     medtok_keys as medtok_keys,
 )
 from .query_focused_ehr import QueryFocusedEHRModel as QueryFocusedEHRModel
+from .motionage import MotionAge as MotionAge
+from .motionage import MotionAgeMapping as MotionAgeMapping
 from .hicu import HiCu as HiCu
 from .watchsleepnet import (
     WatchSleepNet as WatchSleepNet,

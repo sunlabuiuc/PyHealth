@@ -219,6 +219,7 @@ Available Tasks
     In-Hospital Mortality (MIMIC-IV) <tasks/pyhealth.tasks.InHospitalMortalityMIMIC4>
     In-Hospital Mortality (MEDS) <tasks/pyhealth.tasks.InHospitalMortalityMEDS>
     In-Hospital Mortality 48h (MIMIC-III) <tasks/pyhealth.tasks.InHospitalMortality48hMIMIC3>
+    Short-Term Survival (MIMIC-III) <tasks/pyhealth.tasks.short_term_survival>
     DearLLM Mortality (MIMIC-III/IV) <tasks/pyhealth.tasks.dearllm_mortality>
     ICU Admission (MEDS) <tasks/pyhealth.tasks.ICUAdmissionMEDS>
     Hospital Readmission (MEDS) <tasks/pyhealth.tasks.HospitalReadmissionMEDS>
@@ -231,6 +232,8 @@ Available Tasks
     Delphi Trajectory (UK Biobank) <tasks/pyhealth.tasks.DelphiTrajectoryUKB>
     MIMIC-III ICD-9 Coding <tasks/pyhealth.tasks.MIMIC3ICD9Coding>
     MIMIC-III ICD-9 Category Classification <tasks/pyhealth.tasks.MIMIC3ICD9CategoryClassification>
+    Patient Summarization (MIMIC-IV-Note) <tasks/pyhealth.tasks.PatientSummarizationMIMIC4>
+    Unsupported-Fact Filter <tasks/pyhealth.tasks.patient_summarization_filter>
     BMD-HS Disease Classification <tasks/pyhealth.tasks.bmd_hs_disease_classification>
     Cardiology Detection <tasks/pyhealth.tasks.cardiology_detect>
     CPSC 2018 HeartLang Classification <tasks/pyhealth.tasks.CPSC2018HeartLangClassification>
@@ -281,6 +284,7 @@ Available Tasks
     CHB-MIT Seizure Detection <tasks/pyhealth.tasks.SeizureDetectionCHBMIT>
     Helsinki Neonatal Seizure Detection <tasks/pyhealth.tasks.SeizureDetectionHelsinki>
     Ear-EEG Sleep Staging (EESM23) <tasks/pyhealth.tasks.SleepStagingEarEEG>
+    NHANES 5-Year Mortality Prediction <tasks/pyhealth.tasks.NHANESMortalityPrediction>
     IIIC Seizure Classification <tasks/pyhealth.tasks.iiic_seizure_classification>
     EEGBCI Tasks <tasks/pyhealth.tasks.eegbci>
     AHEPA Dementia Classification <tasks/pyhealth.tasks.DementiaClassificationAHEPA>
@@ -290,6 +294,7 @@ Available Tasks
     PTB-XL Tasks <tasks/pyhealth.tasks.ptbxl>
     WESAD Stress Classification <tasks/pyhealth.tasks.wesad>
     Sleep Staging v2 <tasks/pyhealth.tasks.sleep_staging_v2>
+    SHHS Multimodal Sleep Staging <tasks/pyhealth.tasks.shhs_multimodal_sleep_staging>
     Benchmark EHRShot <tasks/pyhealth.tasks.benchmark_ehrshot>
     EHR Text Serialization (LLM encoders) <tasks/pyhealth.tasks.ehr_text_serialization>
     EHR Foundation Model Timelines <tasks/pyhealth.tasks.ehr_foundation_model>

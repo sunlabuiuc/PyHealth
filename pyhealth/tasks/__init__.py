@@ -183,6 +183,12 @@ from .mimic3_icd9_category_classification import (
 from .medmod_decompensation_mimic4 import (
     MedModDecompensationMIMIC4 as MedModDecompensationMIMIC4,
 )
+from .patient_summarization_filter import (
+    UnsupportedFactFilter as UnsupportedFactFilter,
+)
+from .patient_summarization_mimic4 import (
+    PatientSummarizationMIMIC4 as PatientSummarizationMIMIC4,
+)
 from .meds_outcome_tasks import (
     HospitalReadmissionMEDS as HospitalReadmissionMEDS,
     ICUAdmissionMEDS as ICUAdmissionMEDS,
@@ -300,6 +306,9 @@ from .sleep_staging_isruc import SleepStagingISRUC as SleepStagingISRUC
 from .sleep_staging_isruc import (
     SleepStagingSequenceISRUC as SleepStagingSequenceISRUC,
 )
+from .shhs_multimodal_sleep_staging import (
+    SHHSMultimodalSleepStaging as SHHSMultimodalSleepStaging,
+)
 from .sleep_staging_hmc import SleepStagingHMC as SleepStagingHMC
 from .temple_university_EEG_tasks import (
     EEGEventsTUEV,
@@ -322,6 +331,9 @@ from .soz_localization_hup import (
 )
 from .sleep_staging_dreamt import (
     SleepStagingDREAMT as SleepStagingDREAMT
+)
+from .nhanes_mortality_prediction import (
+    NHANESMortalityPrediction as NHANESMortalityPrediction,
 )
 from .eegbci import (
     EEGBCIPatternDiscovery as EEGBCIPatternDiscovery,
@@ -383,6 +395,9 @@ from .tcga_survival_prediction import TCGASurvivalPrediction as TCGASurvivalPred
 from .query_focused_ehr import QueryFocusedEHRTask as QueryFocusedEHRTask
 from .vasopressor_onset_mimic3 import VasopressorOnsetMIMIC3 as VasopressorOnsetMIMIC3
 from .vasopressor_onset_mimic4 import VasopressorOnsetMIMIC4 as VasopressorOnsetMIMIC4
+from .short_term_survival import (
+    ShortTermSurvivalMIMIC3 as ShortTermSurvivalMIMIC3,
+)
 
 def __getattr__(name: str):
     if name == "MPFClinicalPredictionTask":

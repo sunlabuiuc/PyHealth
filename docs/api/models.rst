@@ -36,6 +36,9 @@ routes each feature type automatically.
    * - :doc:`models/pyhealth.models.MLP`
      - Features are static numeric vectors (aggregated lab values, demographics)
      - Fully connected; no notion of sequence order
+   * - :doc:`models/pyhealth.models.RASCMLP`
+     - Features are fixed-length vectors to score jointly (e.g. ``ValueSetCompletion`` pairs)
+     - One MLP over the concatenated inputs, with BatchNorm and dropout
    * - ``MultimodalRNN``
      - Features mix sequential codes with static tensors or multi-hot encodings
      - Auto-routes sequential features to RNN layers and non-sequential features to linear layers; good default for EHR
@@ -312,6 +315,7 @@ API Reference
     models/pyhealth.models.LogisticRegressionWithSummaries
     models/pyhealth.models.LSTMNextStateBaseline
     models/pyhealth.models.MLP
+    models/pyhealth.models.RASCMLP
     models/pyhealth.models.CNN
     models/pyhealth.models.camchex
     models/pyhealth.models.UNet
@@ -326,6 +330,7 @@ API Reference
     models/pyhealth.models.HFEHRFoundationModel
     models/pyhealth.models.CLMBR
     models/pyhealth.models.MEME
+    models/pyhealth.models.MotionAge
     models/pyhealth.models.TransformerDeID
     models/pyhealth.models.RETAIN
     models/pyhealth.models.GAMENet
@@ -341,6 +346,7 @@ API Reference
     models/pyhealth.models.EHRMambaCEHR
     models/pyhealth.models.ETHOS
     models/pyhealth.models.Delphi
+    models/pyhealth.models.EBCL
     models/pyhealth.models.ECGJEPA
     models/pyhealth.models.JambaEHR
     models/pyhealth.models.ContraWR
