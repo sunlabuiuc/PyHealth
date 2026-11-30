@@ -330,7 +330,6 @@ API Reference
     models/pyhealth.models.HFEHRFoundationModel
     models/pyhealth.models.CLMBR
     models/pyhealth.models.MEME
-    models/pyhealth.models.MotionAge
     models/pyhealth.models.TransformerDeID
     models/pyhealth.models.RETAIN
     models/pyhealth.models.GAMENet
@@ -420,4 +419,4 @@ API Reference
     models/pyhealth.models.QueryFocusedEHRModel
     models/pyhealth.models.HiCu
     models/pyhealth.models.WatchSleepNet
-
+    models/pyhealth.models.MotionAgeRiskModel

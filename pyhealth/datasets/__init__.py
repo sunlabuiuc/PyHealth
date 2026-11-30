@@ -28,8 +28,7 @@ def _removed_1x_class(name: str, replacement: str) -> type:
                 f"{replacement}; see {docs}"
             )
         raise NotImplementedError(
-            f"{name} was removed in PyHealth 2.0. Use {replacement} instead; "
-            f"see {docs}"
+            f"{name} was removed in PyHealth 2.0. Use {replacement} instead; see {docs}"
         )
 
     return type(
@@ -114,6 +113,7 @@ from .sample_dataset import SampleBuilder, SampleDataset, create_sample_dataset
 from .abide import ABIDEDataset as ABIDEDataset
 from .shhs import SHHSDataset
 from .sleepedf import SleepEDFDataset
+from .nhanes import NHANESDataset as NHANESDataset
 from .nsrr_sleep import NSRRSleepDataset as NSRRSleepDataset
 from .wesad import WESADDataset as WESADDataset
 from .bmd_hs import BMDHSDataset
@@ -154,7 +154,6 @@ from .chbmit import CHBMITDataset as CHBMITDataset
 from .helsinki_neonatal import HelsinkiNeonatalDataset as HelsinkiNeonatalDataset
 from .eesm23 import EESM23Dataset as EESM23Dataset
 from .tcga_rna_seq import TCGARNASeqDataset as TCGARNASeqDataset
-from .nhanes import NHANESDataset as NHANESDataset
 from .utils import (
     collate_fn_dict,
     collate_fn_dict_with_padding,

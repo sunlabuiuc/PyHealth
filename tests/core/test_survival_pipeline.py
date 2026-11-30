@@ -14,7 +14,7 @@ import torch
 from examples.survival_benchmark.run_survival_mdn import Support2Benchmark
 from examples.survival_pipeline import PARTITIONS, load_split, restore_pilot, run_pilot
 from pyhealth.datasets import create_sample_dataset, get_dataloader
-from tests.core.survival_test_utils import threaded_csv_loading
+from tests.core.dataset_test_utils import threaded_event_loading
 from tests.core.test_support2_survival import encode, row, write_csv, write_released
 
 
@@ -91,7 +91,7 @@ def test_invalid_released_partition_is_rejected_before_loading(split, tmp_path):
         load_split("gbsg", tmp_path, tmp_path, split, tmp_path / "cache")
 
 
-@threaded_csv_loading()
+@threaded_event_loading()
 def test_support2_paths_fit_training_features_and_preserve_released_order(tmp_path):
     rows = [
         row(1, age="50", meanbp="90"),

@@ -230,8 +230,6 @@ from .medtok import (
     medtok_keys as medtok_keys,
 )
 from .query_focused_ehr import QueryFocusedEHRModel as QueryFocusedEHRModel
-from .motionage import MotionAge as MotionAge
-from .motionage import MotionAgeMapping as MotionAgeMapping
 from .hicu import HiCu as HiCu
 from .watchsleepnet import (
     WatchSleepNet as WatchSleepNet,
@@ -239,3 +237,4 @@ from .watchsleepnet import (
     CausalTemporalBlock as CausalTemporalBlock,
 )
 from .cnn2d_lstm import CNN2DLSTM as CNN2DLSTM
+from .motion_age import MotionAgeRiskModel as MotionAgeRiskModel

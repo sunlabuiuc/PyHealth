@@ -220,6 +220,7 @@ from .mortality_prediction import (
     MultimodalMortalityPredictionMIMIC3,
     MultimodalMortalityPredictionMIMIC4,
 )
+from .motion_age import NHANES60MonthMortality as NHANES60MonthMortality
 from .survival_metabric import (
     MetabricSurvivalPrediction as MetabricSurvivalPrediction,
 )
@@ -336,9 +337,6 @@ from .soz_localization_hup import (
 )
 from .sleep_staging_dreamt import (
     SleepStagingDREAMT as SleepStagingDREAMT
-)
-from .nhanes_mortality_prediction import (
-    NHANESMortalityPrediction as NHANESMortalityPrediction,
 )
 from .eegbci import (
     EEGBCIPatternDiscovery as EEGBCIPatternDiscovery,

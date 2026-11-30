@@ -11,7 +11,7 @@ from typing import Any
 
 from pyhealth.datasets import RotterdamDataset
 from pyhealth.datasets.rotterdam import ROTTERDAM_COLUMNS, parse_rotterdam_record
-from tests.core.survival_test_utils import threaded_csv_loading
+from tests.core.dataset_test_utils import threaded_event_loading
 
 
 def write_csv(root: Path, rows: list[dict[str, Any]], name: str = "rotterdam.csv"):
@@ -132,7 +132,7 @@ class TestRotterdamDatasetLoading(unittest.TestCase):
         root = Path(cls.tmp.name)
         cls.rows = rows_fixture()
         write_csv(root, cls.rows)
-        with threaded_csv_loading():
+        with threaded_event_loading():
             cls.dataset = RotterdamDataset(
                 str(root), cache_dir=root / "cache", num_workers=1
             )

@@ -15,7 +15,7 @@ import torch
 
 from examples import survival_pipeline
 from examples.survival_benchmark.run_survival_mdn import GBSGBenchmark, main
-from tests.core.survival_test_utils import threaded_csv_loading
+from tests.core.dataset_test_utils import threaded_event_loading
 
 
 def write_inputs(root, heldout_shift=0):
@@ -58,7 +58,7 @@ def by_id(samples):
     return {sample["patient_id"]: sample for sample in samples}
 
 
-@threaded_csv_loading()
+@threaded_event_loading()
 def test_gbsg_standardization_uses_training_rows_and_preserves_labels(tmp_path):
     root = tmp_path / "original"
     released, expected = write_inputs(root)
@@ -98,7 +98,7 @@ def test_gbsg_standardization_uses_training_rows_and_preserves_labels(tmp_path):
     assert scaled.split(1)[2] == metadata
 
 
-@threaded_csv_loading()
+@threaded_event_loading()
 def test_gbsg_cli_versions_preprocessing_and_reuses_saved_fits(tmp_path, capsys):
     root = tmp_path / "inputs"
     released, _ = write_inputs(root)
@@ -144,7 +144,7 @@ def test_gbsg_cli_versions_preprocessing_and_reuses_saved_fits(tmp_path, capsys)
     capsys.readouterr()
 
 
-@threaded_csv_loading()
+@threaded_event_loading()
 def test_gbsg_pilot_cli_uses_released_rows_and_reloads_checkpoint(
     tmp_path, monkeypatch, capsys
 ):
