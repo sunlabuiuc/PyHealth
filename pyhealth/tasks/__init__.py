@@ -336,6 +336,9 @@ from .sleep_staging_ear_eeg import (
 from .dementia_classification_ahepa import (
     DementiaClassificationAHEPA as DementiaClassificationAHEPA,
 )
+from .hbn_psychopathology import (
+    HBNPsychopathologyRegression as HBNPsychopathologyRegression,
+)
 from .soz_localization_hup import (
     SOZLocalizationHUP as SOZLocalizationHUP,
 )
