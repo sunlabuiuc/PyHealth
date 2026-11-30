@@ -9,8 +9,10 @@ https://github.com/layer6ai-labs/DuETT
 import torch
 from torch import Tensor, nn
 from torch.nn import functional as F
+
 from pyhealth.datasets import SampleDataset
 from pyhealth.models.base_model import BaseModel
+
 
 class _DuETTLayer(nn.Module):
     """Single pre-norm transformer layer (replaces x_transformers.Encoder).
