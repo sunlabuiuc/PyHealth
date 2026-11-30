@@ -816,13 +816,10 @@ class TestFHIRSharedWorkflow(unittest.TestCase):
 
 class TestFHIRNullPatientIdUniqueAcrossPartitions(unittest.TestCase):
     """Regression test: FHIRDataset.load_table must give every row a globally
-    unique patient_id for a ``patient_id: null`` table across multiple Dask
-    partitions (same per-partition reset_index bug as BaseDataset)."""
+    unique patient_id for a ``patient_id: null`` table."""
 
     def test_patient_ids_unique_across_partitions(self):
         import tempfile
-        import pandas as pd
-        import dask.dataframe as dd
         from unittest.mock import patch
         from pyhealth.datasets.fhir.base import FHIRDataset
         from pyhealth.datasets.configs.config import DatasetConfig
@@ -844,12 +841,12 @@ class TestFHIRNullPatientIdUniqueAcrossPartitions(unittest.TestCase):
                 tables={"t": {"file_path": "t.csv", "attributes": ["value"]}},
             )
             ds = _NullPatientFHIR(config, d)
-            frame = dd.from_pandas(pd.DataFrame({"value": list(range(6))}), npartitions=3)
+            frame = pl.LazyFrame({"value": list(range(6))})
             with patch.object(ds, "_read_flat_table", return_value=frame):
-                out = ds.load_table("t").compute()
+                out = ds.load_table("t").collect()
             self.assertEqual(len(out), 6)
-            self.assertEqual(out["patient_id"].nunique(), 6)
-            self.assertEqual(sorted(out["patient_id"].tolist()), [str(i) for i in range(6)])
+            self.assertEqual(out["patient_id"].n_unique(), 6)
+            self.assertEqual(sorted(out["patient_id"].to_list()), [str(i) for i in range(6)])
 
 
 

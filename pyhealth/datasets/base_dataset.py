@@ -5,8 +5,6 @@ import posixpath
 from abc import ABC
 from pathlib import Path
 from typing import Dict, Iterator, Iterable, List, Optional, Any, Callable
-import functools
-import operator
 from urllib.parse import urlparse, urlunparse
 import json
 import glob
@@ -17,26 +15,15 @@ import multiprocessing
 import multiprocessing.queues
 from queue import Empty
 import shutil
-import time
 
 from filelock import FileLock
 import litdata
 from litdata.streaming.item_loader import ParquetLoader
 from litdata.processing.data_processor import in_notebook
 from litdata.streaming.writer import BinaryWriter
-import pyarrow as pa
-import pyarrow.csv as pv
-import pyarrow.parquet as pq
-import pandas as pd
 import polars as pl
 import requests
 from tqdm import tqdm
-import dask.dataframe as dd
-from dask.distributed import (
-    Client as DaskClient,
-    LocalCluster as DaskCluster,
-    progress as dask_progress,
-)
 import narwhals as nw
 import itertools
 import numpy as np
@@ -56,8 +43,6 @@ from .sample_dataset import (
 from .splitter import Split
 from ..utils import download_file, preserve_rng_state, set_env
 
-# Set logging level for distributed to ERROR to reduce verbosity
-logging.getLogger("distributed").setLevel(logging.ERROR)
 logger = logging.getLogger(__name__)
 
 # Set to 1/true/yes to make datasets refuse to fall back to the default cache.
@@ -152,75 +137,71 @@ def path_exists(path: str) -> bool:
 
 
 # Column holding each event's row number in its source table (see load_table),
-# stored as delta-encoded int32 to keep the cache small.
+# stored as int32 to keep the cache small.
 SOURCE_ROW = "_source_row"
 # Layout of the cached event table; part of the dataset cache key, so caches
 # written with an older layout are rebuilt. 2: adds SOURCE_ROW.
 EVENT_FORMAT = 2
-_INT32_MAX = int(np.iinfo(np.int32).max)
+_NATIVE_INT32_MAX = int(np.iinfo(np.int32).max)
+_INT32_MAX = _NATIVE_INT32_MAX
+
+_JOIN_HOW_MAP = {
+    "left": "left",
+    "right": "right",
+    "inner": "inner",
+    "outer": "full",
+    "full": "full",
+}
 
 
-def _with_row_number(df: dd.DataFrame, column: str) -> dd.DataFrame:
-    """Adds ``column``: 0, 1, 2, ... in the frame's current row order.
-
-    A cumulative sum runs across partitions in order, unlike a per-partition
-    ``reset_index``, which restarts at 0 in every partition.
-    """
-    df = df.assign(**{column: 1})
-    return df.assign(**{column: df[column].cumsum() - 1})
+def _with_row_number(df: pl.LazyFrame, column: str) -> pl.LazyFrame:
+    """Adds ``column``: 0, 1, 2, ... in the frame's current row order."""
+    if column in df.collect_schema().names():
+        df = df.drop(column)
+    return df.with_row_index(name=column)
 
 
-def _with_source_row(df: dd.DataFrame) -> dd.DataFrame:
+def _with_source_row(df: pl.LazyFrame) -> pl.LazyFrame:
     """Adds ``SOURCE_ROW``: each row's position in the frame's current order."""
     return _with_row_number(df, SOURCE_ROW)
 
 
-def _source_row_as_int32(df: dd.DataFrame) -> dd.DataFrame:
-    """Stores ``SOURCE_ROW`` as int32, which the cache writes delta-encoded.
-
-    The cast is the last step of loading a table, as an explicit partition map:
-    dask can change the column's declared type to float64 when other columns
-    are assigned, and the parquet writer follows the declared type.
+def _source_row_as_int32(df: pl.LazyFrame) -> pl.LazyFrame:
+    """Stores ``SOURCE_ROW`` as int32.
 
     Rows that a right or outer join adds without a match have no source row
     and get -1.
 
     Raises:
-        OverflowError: When the frame is computed (for example when the
-            cache is written), if a table has more than 2**31 - 1 rows,
-            rather than letting the numbers wrap around.
+        OverflowError / pl.exceptions.InvalidOperationError: When the frame is
+            collected (for example when the cache is written), if a table has
+            more than 2**31 - 1 rows, rather than letting the numbers wrap around.
     """
+    dtype = df.collect_schema()[SOURCE_ROW]
+    if _INT32_MAX == _NATIVE_INT32_MAX:
+        expr = pl.col(SOURCE_ROW)
+        if dtype.is_float():
+            expr = expr.fill_nan(None)
+        return df.with_columns(
+            expr.fill_null(-1).cast(pl.Int32, strict=True).alias(SOURCE_ROW)
+        )
 
-    def cast(part: pd.DataFrame) -> pd.DataFrame:
-        rows = part[SOURCE_ROW].fillna(-1)
-        if len(part) and rows.max() > _INT32_MAX:
+    def _cast_batch(series: pl.Series) -> pl.Series:
+        if series.dtype.is_float():
+            series = series.fill_nan(None)
+        rows = series.fill_null(-1)
+        if len(rows) and rows.max() > _INT32_MAX:
             raise OverflowError(
                 f"A table has more than {_INT32_MAX:,} rows, more than the int32 "
                 f"{SOURCE_ROW} column can number."
             )
-        return part.assign(**{SOURCE_ROW: rows.astype("int32")})
+        return rows.cast(pl.Int32)
 
-    meta = {**df.dtypes.to_dict(), SOURCE_ROW: "int32"}
-    return df.map_partitions(cast, meta=meta)
-
-
-def _event_parquet_options(dtypes: pd.Series) -> dict[str, Any]:
-    """Parquet writer options for the cached event table, from its dtypes.
-
-    ``SOURCE_ROW`` has about one distinct value per row, so the default
-    dictionary encoding does not shrink it and int32 alone saves nothing.
-    Delta encoding stores the small differences between neighbouring rows
-    (a patient's rows of one table are close together in the source) and
-    takes about 1.8 bytes per event instead of about 4.5. It applies to
-    integer columns only, so a frame whose column is not an integer (e.g. a
-    subclass's own ``load_table`` without it) is written with the defaults.
-    """
-    if SOURCE_ROW not in dtypes or not pd.api.types.is_integer_dtype(dtypes[SOURCE_ROW]):
-        return {}
-    return {
-        "use_dictionary": [c for c in dtypes.index if c != SOURCE_ROW],
-        "column_encoding": {SOURCE_ROW: "DELTA_BINARY_PACKED"},
-    }
+    return df.with_columns(
+        pl.col(SOURCE_ROW)
+        .map_batches(_cast_batch, return_dtype=pl.Int32)
+        .alias(SOURCE_ROW)
+    )
 
 
 def _source_fingerprint(path: str) -> list:
@@ -291,28 +272,6 @@ def _csv_tsv_gz_path(path: str) -> str:
         return alt_path
 
     raise FileNotFoundError(f"Neither path exists: {path} or {alt_path}")
-
-
-# Seconds between the progress updates dask's scheduler sends (dask's default).
-_DASK_PROGRESS_INTERVAL = 0.1
-
-
-def _dask_progress_notebook() -> bool | None:
-    """
-    Chooses the ``notebook`` argument for dask's ``progress()``.
-
-    In a Jupyter kernel dask draws an ipywidgets progress bar, but ipywidgets is
-    not a PyHealth dependency. Without it, fall back to dask's text bar.
-
-    Returns:
-        bool | None: None to let dask detect the environment, or False to force
-            the text progress bar when ipywidgets is not installed.
-    """
-    try:
-        import ipywidgets  # noqa: F401
-    except ImportError:
-        return False
-    return None
 
 
 class _ProgressContext:
@@ -724,7 +683,7 @@ class BaseDataset(ABC):
         except OSError:
             pass  # missing, or still holds another job's directories
 
-    def _scan_table(self, source_path: str) -> dd.DataFrame:
+    def _scan_table(self, source_path: str) -> pl.LazyFrame:
         """Routes a table source to the appropriate scanner based on its format.
 
         Parquet sources (``.parquet``/``.pq`` files, glob patterns targeting
@@ -736,7 +695,7 @@ class BaseDataset(ABC):
             source_path (str): Path to the table source.
 
         Returns:
-            dd.DataFrame: The Dask DataFrame for the table source.
+            pl.LazyFrame: The Polars LazyFrame for the table source.
         """
         stripped = source_path.rstrip("/")
         if stripped.endswith((".parquet", ".pq")) or (
@@ -745,8 +704,8 @@ class BaseDataset(ABC):
             return self._scan_parquet(source_path)
         return self._scan_csv_tsv_gz(source_path)
 
-    def _scan_parquet(self, source_path: str) -> dd.DataFrame:
-        """Scans a Parquet source and returns a Dask DataFrame.
+    def _scan_parquet(self, source_path: str) -> pl.LazyFrame:
+        """Scans a Parquet source and returns a Polars LazyFrame.
 
         The source may be a single ``.parquet``/``.pq`` file, a glob pattern,
         or a directory that is scanned recursively — which supports sharded
@@ -761,7 +720,7 @@ class BaseDataset(ABC):
             source_path (str): Path to a Parquet file, directory, or glob.
 
         Returns:
-            dd.DataFrame: The Dask DataFrame backed by the Parquet source.
+            pl.LazyFrame: The Polars LazyFrame backed by the Parquet source.
 
         Raises:
             FileNotFoundError: If the source path does not exist, or if a
@@ -774,150 +733,84 @@ class BaseDataset(ABC):
                 raise FileNotFoundError(
                     f"Parquet source does not exist: {source_path}"
                 )
-            if path.is_dir() and not any(
-                itertools.chain(path.rglob("*.parquet"), path.rglob("*.pq"))
-            ):
-                raise FileNotFoundError(
-                    f"Directory contains no Parquet files: {source_path}"
+            if path.is_dir():
+                files = sorted(
+                    str(f)
+                    for f in itertools.chain(
+                        path.rglob("*.parquet"), path.rglob("*.pq")
+                    )
                 )
-        return dd.read_parquet(
-            source_path,
-            split_row_groups=True,  # type: ignore
-            blocksize="64MB",
-        )
+                if not files:
+                    raise FileNotFoundError(
+                        f"Directory contains no Parquet files: {source_path}"
+                    )
+                return pl.scan_parquet(files, hive_partitioning=False)
+        return pl.scan_parquet(source_path, hive_partitioning=False)
 
-    def _scan_csv_tsv_gz(self, source_path: str) -> dd.DataFrame:
-        """Scans a CSV/TSV file (possibly gzipped) and returns a Dask DataFrame.
+    def _scan_csv_tsv_gz(self, source_path: str) -> pl.LazyFrame:
+        """Scans a CSV/TSV file (possibly gzipped) and returns a Polars LazyFrame.
 
-        If the cached Parquet file does not exist, it converts the source CSV/TSV file
-        to Parquet and saves it to the cache.
+        Remote URLs are downloaded into a temporary directory before scanning.
+        All columns are read as strings with empty strings treated as null.
 
         Args:
             source_path (str): The source CSV/TSV file path.
 
         Returns:
-            dd.DataFrame: The Dask DataFrame loaded from the cached Parquet file.
+            pl.LazyFrame: The Polars LazyFrame backed by the CSV/TSV file.
 
         Raises:
-            FileNotFoundError: If source_path is None and the cached Parquet file does not exist;
-                or if neither the original nor the alternative path of source_path exists.
+            FileNotFoundError: If neither the original nor the alternative path
+                of source_path exists.
             ValueError: If the path does not have an expected extension.
         """
-        # Ensure the tables cache directory exists
-        ret_path = self.create_tmpdir() / "table.parquet"
+        source_path = _csv_tsv_gz_path(source_path)
 
-        if not ret_path.exists():
-            source_path = _csv_tsv_gz_path(source_path)
+        if is_url(source_path):
+            local_filename = os.path.basename(source_path)
+            local_path = self.create_tmpdir() / local_filename
+            if not local_path.exists():
+                logger.info(f"Downloading {source_path} to {local_path}")
+                download_file(source_path, local_path)
+            source_path = str(local_path)
 
-            if is_url(source_path):
-                local_filename = os.path.basename(source_path)
-                local_path = self.create_tmpdir() / local_filename
-                if not local_path.exists():
-                    logger.info(f"Downloading {source_path} to {local_path}")
-                    download_file(source_path, local_path)
-                source_path = str(local_path)
+        # Determine delimiter based on file extension
+        delimiter = "\t" if source_path.endswith((".tsv", ".tsv.gz")) else ","
 
-            # Determine delimiter based on file extension
-            delimiter = (
-                "\t"
-                if source_path.endswith(".tsv") or source_path.endswith(".tsv.gz")
-                else ","
-            )
-
-            # Always infer schema as string to avoid incorrect type inference
-            # Enable newlines_in_values for clinical notes with multi-line text
-            schema_reader = pv.open_csv(
-                source_path,
-                read_options=pv.ReadOptions(block_size=1 << 26),  # 64 MB
-                parse_options=pv.ParseOptions(
-                    delimiter=delimiter, newlines_in_values=True
-                ),
-            )
-            schema = pa.schema(
-                [pa.field(name, pa.string()) for name in schema_reader.schema.names]
-            )
-
-            # Convert CSV/TSV to Parquet
-            csv_reader = pv.open_csv(
-                source_path,
-                read_options=pv.ReadOptions(block_size=1 << 26),  # 64 MB
-                parse_options=pv.ParseOptions(
-                    delimiter=delimiter, newlines_in_values=True
-                ),
-                convert_options=pv.ConvertOptions(column_types=schema),
-            )
-            with pq.ParquetWriter(ret_path, csv_reader.schema) as writer:
-                for batch in csv_reader:
-                    writer.write_batch(batch)
-
-        df: dd.DataFrame = dd.read_parquet(
-            ret_path,
-            split_row_groups=True,  # type: ignore
-            blocksize="64MB",
+        # Always read columns as string to avoid incorrect type inference
+        return pl.scan_csv(
+            source_path,
+            separator=delimiter,
+            infer_schema=False,
+            null_values=[""],
+            empty_string_is_null=True,
+            encoding="utf8-lossy",
         )
-        return df.replace("", pd.NA)  # Replace empty strings with NaN
 
     def _event_transform(self, output_dir: Path) -> None:
-        compute_ok = False
         try:
             df = self.load_data()
-            with DaskCluster(
-                n_workers=self.num_workers,
-                threads_per_worker=1,
-                processes=not in_notebook(),
-                # Use cache_dir for Dask's scratch space to avoid filling up /tmp or home directory
-                local_directory=str(self.create_tmpdir()),
-                # No dashboard: its bokeh server fails to stop on cluster close and
-                # leaks sockets, hitting "Too many open files" after repeated builds.
-                dashboard_address=None,
-            ) as cluster:
-                with DaskClient(cluster) as client:
-                    if self.dev:
-                        logger.info("Dev mode enabled: limiting to 1000 patients")
-                        # head() reads only the first partition unless told
-                        # otherwise, which gave far fewer than 1000 patients.
-                        unique = df["patient_id"].unique()
-                        patients = unique.head(1000, npartitions=-1).tolist()
-                        filter = df["patient_id"].isin(patients)
-                        df = df[filter]
-
-                    logger.info(f"Caching event dataframe to {output_dir}...")
-                    collection = df.sort_values("patient_id").to_parquet(
-                        output_dir,
-                        write_index=False,
-                        compute=False,
-                        **_event_parquet_options(df.dtypes),
-                    )
-                    handle = client.compute(collection)
-                    dask_progress(
-                        handle,
-                        notebook=_dask_progress_notebook(),
-                        interval=_DASK_PROGRESS_INTERVAL,
-                    )
-                    handle.result()  # type: ignore
-                    compute_ok = True  # Data is fully written to disk
-                    if in_notebook():
-                        # The scheduler's progress feed (Scheduler.feed in
-                        # distributed 2026.8) sleeps one interval between updates
-                        # and stops only when its next update finds the bar's
-                        # connection closed. Closing the threaded cluster during
-                        # that sleep cancels it, and distributed logs the
-                        # CancelledError as an error. distributed has no public
-                        # way to wait for the feed, so wait a few intervals.
-                        time.sleep(3 * _DASK_PROGRESS_INTERVAL)
-        except TimeoutError:
-            if compute_ok:
-                # Cluster shutdown timed out after successful compute — data is intact
-                logger.warning(
-                    "Dask cluster shutdown timed out, but data was written successfully. Continuing."
+            if self.dev:
+                logger.info("Dev mode enabled: limiting to 1000 patients")
+                patients = (
+                    df.select("patient_id")
+                    .unique(maintain_order=True)
+                    .head(1000)
+                    .collect(engine="streaming")
+                    .to_series()
+                    .to_list()
                 )
-            else:
-                if output_dir.exists():
-                    logger.error(
-                        f"Error during caching, removing incomplete file {output_dir}"
-                    )
-                    shutil.rmtree(output_dir)
-                raise
+                df = df.filter(pl.col("patient_id").is_in(patients))
+
+            logger.info(f"Caching event dataframe to {output_dir}...")
+            df.sort("patient_id").sink_parquet(
+                pl.PartitionBy(
+                    output_dir,
+                    approximate_bytes_per_file=64 * 1024 * 1024,
+                ),
+                mkdir=True,
+                engine="streaming",
+            )
         except Exception as e:
             if output_dir.exists():
                 logger.error(
@@ -993,23 +886,25 @@ class BaseDataset(ABC):
             low_memory=True,
         )
 
-    def load_data(self) -> dd.DataFrame:
+    def load_data(self) -> pl.LazyFrame:
         """Loads data from the specified tables.
 
         Returns:
-            dd.DataFrame: A concatenated lazy frame of all tables.
+            pl.LazyFrame: A concatenated lazy frame of all tables.
         """
         frames = [self.load_table(table.lower()) for table in self.tables]
-        return dd.concat(frames, axis=0, join="outer")
+        if len(frames) == 1:
+            return frames[0]
+        return pl.concat(frames, how="diagonal_relaxed")
 
-    def load_table(self, table_name: str) -> dd.DataFrame:
+    def load_table(self, table_name: str) -> pl.LazyFrame:
         """Loads a table and processes joins if specified.
 
         Args:
             table_name (str): The name of the table to load.
 
         Returns:
-            dd.DataFrame: The processed Dask dataframe for the table.
+            pl.LazyFrame: The processed Polars LazyFrame for the table.
 
         Raises:
             ValueError: If the table is not found in the config.
@@ -1029,10 +924,9 @@ class BaseDataset(ABC):
         df = self._scan_table(csv_path)
 
         # Convert column names to lowercase before calling preprocess_func
-        df = df.rename(columns=str.lower)
+        df = df.rename(str.lower)
         # Number rows in source-file order. Patient uses this to order events
-        # that share a timestamp, so the order is the same on every cache build
-        # (the parallel build below does not preserve row order).
+        # that share a timestamp, so the order is the same on every cache build.
         df = _with_source_row(df)
 
         # Check if there is a preprocessing function for this table
@@ -1048,7 +942,7 @@ class BaseDataset(ABC):
             # every build only if the hook keeps (or deterministically sets)
             # the row order; a hook that reorders or aggregates rows should
             # carry SOURCE_ROW through.
-            if SOURCE_ROW not in df.columns:
+            if SOURCE_ROW not in df.collect_schema().names():
                 df = _with_source_row(df)
 
         # Handle joins
@@ -1057,17 +951,21 @@ class BaseDataset(ABC):
             other_csv_path = clean_path(other_csv_path)
             logger.info(f"Joining with table: {other_csv_path}")
             join_df = self._scan_table(other_csv_path)
-            join_df = join_df.rename(columns=str.lower)
-            join_key = join_cfg.on
-            columns = join_cfg.columns
-            how = join_cfg.how
+            join_df = join_df.rename(str.lower)
+            join_key = join_cfg.on.lower()
+            columns = [c.lower() for c in join_cfg.columns]
+            select_cols = [join_key] + [c for c in columns if c != join_key]
+            how = _JOIN_HOW_MAP.get(join_cfg.how, join_cfg.how)
 
             # A one-to-many join copies a row's SOURCE_ROW to every match;
             # Patient orders the copies by their other columns. Rows a right
             # or outer join adds without a match get -1 when the column is
             # cast.
-            df: dd.DataFrame = df.merge(
-                join_df[[join_key] + columns], on=join_key, how=how
+            df = df.join(
+                join_df.select(select_cols),
+                on=join_key,
+                how=how,
+                coalesce=True,
             )
 
         patient_id_col = table_cfg.patient_id
@@ -1076,57 +974,67 @@ class BaseDataset(ABC):
         attribute_cols = table_cfg.attributes
 
         # Timestamp expression
-        # .astype(str) will convert `pd.NA` to "<NA>", which will raise error in to_datetime
-        #   use .astype("string") instead, which keeps `pd.NA` as is.
+        schema = df.collect_schema()
         if timestamp_col:
             if isinstance(timestamp_col, list):
                 # Concatenate all timestamp parts in order with no separator
-                timestamp_series: dd.Series = functools.reduce(
-                    operator.add, (df[col].astype("string") for col in timestamp_col)
-                )
-                timestamp_series = dd.to_datetime(
-                    timestamp_series,
+                ts_expr = pl.concat_str(
+                    [pl.col(col.lower()).cast(pl.String) for col in timestamp_col],
+                    ignore_nulls=False,
+                ).str.to_datetime(
                     format=timestamp_format,
-                    errors="raise",
+                    time_unit="ms",
+                    strict=True,
                 )
-            elif pd.api.types.is_datetime64_any_dtype(df[timestamp_col].dtype):
-                # Typed sources (e.g. Parquet) already carry native timestamps:
-                # skip the string round-trip and only normalize the unit below.
-                timestamp_series: dd.Series = df[timestamp_col]
             else:
-                timestamp_series = dd.to_datetime(
-                    df[timestamp_col].astype("string"),
-                    format=timestamp_format,
-                    errors="raise",
-                )
-            df: dd.DataFrame = df.assign(
-                timestamp=timestamp_series.astype("datetime64[ms]")
-            )
+                ts_col_lower = timestamp_col.lower()
+                ts_dtype = schema[ts_col_lower]
+                if isinstance(ts_dtype, pl.Datetime):
+                    # Typed sources (e.g. Parquet) already carry native timestamps:
+                    # skip the string round-trip and only normalize the unit.
+                    ts_expr = pl.col(ts_col_lower)
+                    if ts_dtype.time_zone is not None:
+                        ts_expr = ts_expr.dt.convert_time_zone(
+                            "UTC"
+                        ).dt.replace_time_zone(None)
+                    ts_expr = ts_expr.cast(pl.Datetime("ms"))
+                elif ts_dtype == pl.Date:
+                    ts_expr = pl.col(ts_col_lower).cast(pl.Datetime("ms"))
+                else:
+                    ts_expr = (
+                        pl.col(ts_col_lower)
+                        .cast(pl.String)
+                        .str.to_datetime(
+                            format=timestamp_format,
+                            time_unit="ms",
+                            strict=True,
+                        )
+                    )
         else:
-            df: dd.DataFrame = df.assign(timestamp=pd.NaT)
+            ts_expr = pl.lit(None, dtype=pl.Datetime("ms"))
 
         # If patient_id_col is None, use row index as patient_id
         if patient_id_col:
-            df: dd.DataFrame = df.assign(patient_id=df[patient_id_col].astype("string"))
+            patient_id_expr = pl.col(patient_id_col.lower()).cast(pl.String)
         else:
-            df: dd.DataFrame = df.reset_index(drop=True)
+            df = _with_row_number(df, "_pyhealth_row_patient_id")
+            patient_id_expr = pl.col("_pyhealth_row_patient_id").cast(pl.String)
 
-            # Dask applies reset_index independently across frames,
-            # meaning partitions share indexes, and therefore merge patients.
-            # Number rows with a cumsum instead, which runs across partitions.
-            df: dd.DataFrame = _with_row_number(df, "patient_id")
-            df: dd.DataFrame = df.assign(patient_id=df["patient_id"].astype("string"))
+        attr_exprs = [
+            pl.col(attr.lower()).alias(f"{table_name}/{attr}")
+            for attr in attribute_cols
+        ]
 
-        df: dd.DataFrame = df.assign(event_type=table_name)
-
-        rename_attr = {attr.lower(): f"{table_name}/{attr}" for attr in attribute_cols}
-        df: dd.DataFrame = df.rename(columns=rename_attr)
-
-        attr_cols = [rename_attr[attr.lower()] for attr in attribute_cols]
-        final_cols = ["patient_id", "event_type", "timestamp", SOURCE_ROW] + attr_cols
-        event_frame = _source_row_as_int32(df[final_cols])
-
-        return event_frame
+        event_frame = df.select(
+            [
+                patient_id_expr.alias("patient_id"),
+                pl.lit(table_name).alias("event_type"),
+                ts_expr.alias("timestamp"),
+                pl.col(SOURCE_ROW),
+                *attr_exprs,
+            ]
+        )
+        return _source_row_as_int32(event_frame)
 
     @property
     def unique_patient_ids(self) -> List[str]:

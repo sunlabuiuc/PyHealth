@@ -3,7 +3,7 @@ import tempfile
 import shutil
 from pathlib import Path
 from unittest.mock import patch
-import dask.dataframe as dd
+import polars as pl
 import torch
 import json
 import uuid
@@ -78,25 +78,20 @@ class MockDataset(BaseDataset):
             dev=dev,
         )
 
-    def load_data(self) -> dd.DataFrame:
-        import pandas as pd
-
-        return dd.from_pandas(
-            pd.DataFrame(
-                {
-                    "patient_id": ["1", "2", "1", "2"],
-                    "event_type": ["test", "test", "test", "test"],
-                    "timestamp": [None, None, None, None],
-                    "test/test_attribute": [
-                        "pat_1_attr_1",
-                        "pat_2_attr_1",
-                        "pat_1_attr_2",
-                        "pat_2_attr_2",
-                    ],
-                    "test/test_label": [0, 1, 1, 0],
-                }
-            ),
-            npartitions=1,
+    def load_data(self) -> pl.LazyFrame:
+        return pl.LazyFrame(
+            {
+                "patient_id": ["1", "2", "1", "2"],
+                "event_type": ["test", "test", "test", "test"],
+                "timestamp": pl.Series([None, None, None, None], dtype=pl.Datetime("ms")),
+                "test/test_attribute": [
+                    "pat_1_attr_1",
+                    "pat_2_attr_1",
+                    "pat_1_attr_2",
+                    "pat_2_attr_2",
+                ],
+                "test/test_label": [0, 1, 1, 0],
+            }
         )
 
 

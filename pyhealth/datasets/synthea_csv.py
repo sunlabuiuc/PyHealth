@@ -93,7 +93,7 @@ class SyntheaCSVDataset(BaseDataset):
         treated as an error.
 
         Returns:
-            dd.DataFrame: Concatenated lazy Dask DataFrame for the selected
+            pl.LazyFrame: Concatenated Polars LazyFrame for the selected
             tables.
 
         Raises:

@@ -29,8 +29,7 @@ import logging
 from pathlib import Path
 from typing import Literal
 
-import dask.dataframe as dd
-import pandas as pd
+import polars as pl
 import pyarrow as pa
 import pyarrow.dataset as pa_ds
 
@@ -226,8 +225,17 @@ class MEDSDataset(BaseDataset):
                         "derive the split from the data/<split>/ layout, or "
                         "use subset='all'."
                     )
-                splits = pd.read_parquet(path).rename(columns=str.lower)
-                ids = splits.loc[splits["split"] == self.subset, "subject_id"]
+                splits = pl.scan_parquet(path, hive_partitioning=False).rename(
+                    str.lower
+                )
+                ids = (
+                    splits.filter(pl.col("split") == self.subset)
+                    .select(pl.col("subject_id").cast(pl.String))
+                    .drop_nulls()
+                    .collect(engine="streaming")
+                    .to_series()
+                    .to_list()
+                )
             else:  # "directory"
                 split_dir = Path(
                     clean_path(f"{self.root}/{DATA_RELPATH}/{self.subset}")
@@ -239,9 +247,15 @@ class MEDSDataset(BaseDataset):
                         f"{DATA_RELPATH}/{self.subset} under {self.root!r}."
                     )
                 ids = (
-                    self._scan_parquet(str(split_dir))["subject_id"].unique().compute()
+                    self._scan_parquet(str(split_dir))
+                    .select(pl.col("subject_id").cast(pl.String))
+                    .unique()
+                    .drop_nulls()
+                    .collect(engine="streaming")
+                    .to_series()
+                    .to_list()
                 )
-            self._subset_patient_ids_cache = ids.astype("string").dropna().tolist()
+            self._subset_patient_ids_cache = ids
             logger.info(
                 f"MEDS subset={self.subset!r} via split_source="
                 f"{self.split_source!r}: "
@@ -249,23 +263,23 @@ class MEDSDataset(BaseDataset):
             )
         return self._subset_patient_ids_cache
 
-    def load_data(self) -> dd.DataFrame:
+    def load_data(self) -> pl.LazyFrame:
         """Load all configured tables, restricted to the subset if any.
 
         Returns:
-            dd.DataFrame: The concatenated event frame, filtered to the
+            pl.LazyFrame: The concatenated event frame, filtered to the
             subjects of ``self.subset`` when a split was requested.
         """
         df = super().load_data()
         subset_ids = self._subset_patient_ids()
         if subset_ids is not None:
-            df = df[df["patient_id"].isin(subset_ids)]
+            df = df.filter(pl.col("patient_id").is_in(subset_ids))
         return df
 
     def _validate_event_schema(self) -> None:
         """Fails fast when a Parquet event table violates the MEDS contract.
 
-        Only Parquet footers are read (no data, no Dask). For every selected
+        Only Parquet footers are read (no data scan). For every selected
         table whose source is Parquet and whose timestamp is a single column,
         that column must exist and be a timezone-naive timestamp type: the
         MEDS reference ``DataSchema`` defines ``time`` as ``timestamp[us]``
@@ -274,7 +288,7 @@ class MEDSDataset(BaseDataset):
         This closes, at construction time, the silent-parse hazard of
         date-like integers: an ``int64`` column holding ``20240101`` is
         rejected here by dtype instead of being parsed as a date deep
-        inside the Dask graph.
+        inside the Polars query plan.
 
         Raises:
             TypeError: If the timestamp column is missing from the Parquet

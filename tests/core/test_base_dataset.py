@@ -3,12 +3,11 @@ import sys
 import tempfile
 import threading
 import unittest
+from datetime import datetime
 from unittest.mock import patch
 
 import polars as pl
 import psutil
-import pandas as pd
-import dask.dataframe as dd
 
 from pyhealth.datasets.base_dataset import BaseDataset
 
@@ -16,26 +15,23 @@ from pyhealth.datasets.base_dataset import BaseDataset
 class MockDataset(BaseDataset):
     """Dataset that bypasses file loading for tests."""
 
-    def __init__(self, data: dd.DataFrame, **kwargs):
+    def __init__(self, data: pl.LazyFrame, **kwargs):
         self._data = data
         super().__init__(**kwargs)
 
-    def load_data(self) -> dd.DataFrame:
+    def load_data(self) -> pl.LazyFrame:
         return self._data
 
 
 class TestBaseDataset(unittest.TestCase):
-    def _single_row_data(self) -> dd.DataFrame:
-        return dd.from_pandas(
-            pd.DataFrame(
-                {
-                    "patient_id": ["1"],
-                    "event_type": ["test"],
-                    "timestamp": [None],
-                    "test/value": [0],
-                }
-            ),
-            npartitions=1,
+    def _single_row_data(self) -> pl.LazyFrame:
+        return pl.LazyFrame(
+            {
+                "patient_id": ["1"],
+                "event_type": ["test"],
+                "timestamp": pl.Series([None], dtype=pl.Datetime("ms")),
+                "test/value": [0],
+            }
         )
 
     def test_cache_dir_varies_with_core_identifiers(self):
@@ -91,18 +87,17 @@ class TestBaseDataset(unittest.TestCase):
             )
 
     def test_event_df_cache_is_physically_sorted(self):
-        unsorted_data = dd.from_pandas(
-            pd.DataFrame(
-                {
-                    "patient_id": ["3", "1", "2", "1"],
-                    "event_type": ["test"] * 4,
-                    "timestamp": [None] * 4,
-                    "test/value": [10, 20, 30, 40],
-                }
-            ),
-            npartitions=1,
+        unsorted_data = pl.LazyFrame(
+            {
+                "patient_id": ["3", "1", "2", "1"],
+                "event_type": ["test"] * 4,
+                "timestamp": pl.Series([None] * 4, dtype=pl.Datetime("ms")),
+                "test/value": [10, 20, 30, 40],
+            }
         )
-        original_order = unsorted_data["patient_id"].compute().tolist()
+        original_order = (
+            unsorted_data.select("patient_id").collect().to_series().to_list()
+        )
 
         with tempfile.TemporaryDirectory() as cache_root, patch(
             "pyhealth.datasets.base_dataset.platformdirs.user_cache_dir",
@@ -134,18 +129,14 @@ class TestBaseDataset(unittest.TestCase):
             )
 
     def test_dev_mode_keeps_1000_patients_across_partitions(self):
-        # The patients are spread over many partitions. Dev mode must keep
-        # 1000 of them, not only those in the first partition.
-        data = dd.from_pandas(
-            pd.DataFrame(
-                {
-                    "patient_id": [str(i) for i in range(1500)],
-                    "event_type": ["test"] * 1500,
-                    "timestamp": [None] * 1500,
-                    "test/value": list(range(1500)),
-                }
-            ),
-            npartitions=10,
+        # Dev mode must keep 1000 unique patients across the whole dataset.
+        data = pl.LazyFrame(
+            {
+                "patient_id": [str(i) for i in range(1500)],
+                "event_type": ["test"] * 1500,
+                "timestamp": pl.Series([None] * 1500, dtype=pl.Datetime("ms")),
+                "test/value": list(range(1500)),
+            }
         )
         with tempfile.TemporaryDirectory() as cache_root, patch(
             "pyhealth.datasets.base_dataset.platformdirs.user_cache_dir",
@@ -193,16 +184,13 @@ class TestBaseDataset(unittest.TestCase):
     def test_interrupted_event_df_build_is_not_reused(self):
         # A build interrupted (Ctrl-C) after writing part of the table must not
         # leave that part at the cache path, where the next run would reuse it.
-        data = dd.from_pandas(
-            pd.DataFrame(
-                {
-                    "patient_id": ["1", "2", "3"],
-                    "event_type": ["test"] * 3,
-                    "timestamp": [None] * 3,
-                    "test/value": [1, 2, 3],
-                }
-            ),
-            npartitions=1,
+        data = pl.LazyFrame(
+            {
+                "patient_id": ["1", "2", "3"],
+                "event_type": ["test"] * 3,
+                "timestamp": pl.Series([None] * 3, dtype=pl.Datetime("ms")),
+                "test/value": [1, 2, 3],
+            }
         )
 
         with tempfile.TemporaryDirectory() as cache_root, patch(
@@ -224,7 +212,7 @@ class TestBaseDataset(unittest.TestCase):
             def interrupted(output_dir):
                 # one part file is on disk when Ctrl-C arrives
                 output_dir.mkdir(parents=True)
-                data.head(1).to_parquet(output_dir / "part.0.parquet", index=False)
+                data.head(1).collect().write_parquet(output_dir / "part.0.parquet")
                 self.assertFalse(cache_path.exists())  # nothing published yet
                 raise KeyboardInterrupt
 
@@ -243,16 +231,13 @@ class TestBaseDataset(unittest.TestCase):
         # Two datasets on the same cache: while the first builds (holding the
         # lock), the second waits, then finds the published table and does not
         # build it again.
-        data = dd.from_pandas(
-            pd.DataFrame(
-                {
-                    "patient_id": ["1", "2", "3"],
-                    "event_type": ["test"] * 3,
-                    "timestamp": [None] * 3,
-                    "test/value": [1, 2, 3],
-                }
-            ),
-            npartitions=1,
+        data = pl.LazyFrame(
+            {
+                "patient_id": ["1", "2", "3"],
+                "event_type": ["test"] * 3,
+                "timestamp": pl.Series([None] * 3, dtype=pl.Datetime("ms")),
+                "test/value": [1, 2, 3],
+            }
         )
 
         with tempfile.TemporaryDirectory() as cache_root, patch(
@@ -279,9 +264,7 @@ class TestBaseDataset(unittest.TestCase):
                     building.set()
                     self.assertTrue(release.wait(30))
                     output_dir.mkdir(parents=True)
-                    data.compute().to_parquet(
-                        output_dir / "part.0.parquet", index=False
-                    )
+                    data.collect().write_parquet(output_dir / "part.0.parquet")
 
                 return build
 
@@ -311,22 +294,12 @@ class TestBaseDataset(unittest.TestCase):
             self.assertEqual(list(second.cache_dir.glob("*.building")), [])
 
     def test_event_df_builds_in_notebook_without_ipywidgets(self):
-        # In a Jupyter kernel dask's progress() draws an ipywidgets bar, but
-        # ipywidgets is not a PyHealth dependency. Simulate a kernel without it;
-        # in_notebook() also switches dask to threaded workers, as in Jupyter.
-        # distributed.scheduler is where a progress feed cancelled by closing
-        # the cluster too early logs its CancelledError traceback, so this also
-        # fails without the wait after the build.
         with tempfile.TemporaryDirectory() as cache_root, patch(
             "pyhealth.datasets.base_dataset.platformdirs.user_cache_dir",
             return_value=cache_root,
         ), patch(
             "pyhealth.datasets.base_dataset.in_notebook", return_value=True
-        ), patch(
-            "distributed.diagnostics.progressbar.is_kernel", return_value=True
-        ), patch.dict(sys.modules, {"ipywidgets": None}), self.assertNoLogs(
-            "distributed.scheduler", level="ERROR"
-        ):
+        ), patch.dict(sys.modules, {"ipywidgets": None}):
             dataset = MockDataset(
                 data=self._single_row_data(),
                 root="/data/root_no_ipywidgets",
@@ -401,31 +374,30 @@ class TestBaseDataset(unittest.TestCase):
             dataset.config = config
 
             # Load data
-            # load_table returns a dask dataframe
+            # load_table returns a Polars LazyFrame
             df = dataset.load_table("table1")
-            # Compute to get pandas dataframe
-            pdf = df.compute()
+            out = df.collect()
 
             # Verify
             # Row 0: p1, 2020-01-01, v1
-            self.assertEqual(pdf.iloc[0]["patient_id"], "p1")
-            self.assertEqual(pdf.iloc[0]["timestamp"], pd.Timestamp("2020-01-01"))
-            self.assertEqual(pdf.iloc[0]["table1/val"], "v1")
+            self.assertEqual(out["patient_id"][0], "p1")
+            self.assertEqual(out["timestamp"][0], datetime(2020, 1, 1))
+            self.assertEqual(out["table1/val"][0], "v1")
 
-            # Row 1: p2, NaT, v2
-            self.assertEqual(pdf.iloc[1]["patient_id"], "p2")
-            self.assertTrue(pd.isna(pdf.iloc[1]["timestamp"]))
-            self.assertEqual(pdf.iloc[1]["table1/val"], "v2")
+            # Row 1: p2, None, v2
+            self.assertEqual(out["patient_id"][1], "p2")
+            self.assertIsNone(out["timestamp"][1])
+            self.assertEqual(out["table1/val"][1], "v2")
 
-            # Row 2: <NA>, 2020-01-02, v3
-            self.assertTrue(pd.isna(pdf.iloc[2]["patient_id"]))
-            self.assertEqual(pdf.iloc[2]["timestamp"], pd.Timestamp("2020-01-02"))
-            self.assertEqual(pdf.iloc[2]["table1/val"], "v3")
+            # Row 2: None, 2020-01-02, v3
+            self.assertIsNone(out["patient_id"][2])
+            self.assertEqual(out["timestamp"][2], datetime(2020, 1, 2))
+            self.assertEqual(out["table1/val"][2], "v3")
 
-            # Row 3: p3, 2020-01-03, <NA>
-            self.assertEqual(pdf.iloc[3]["patient_id"], "p3")
-            self.assertEqual(pdf.iloc[3]["timestamp"], pd.Timestamp("2020-01-03"))
-            self.assertTrue(pd.isna(pdf.iloc[3]["table1/val"]))
+            # Row 3: p3, 2020-01-03, None
+            self.assertEqual(out["patient_id"][3], "p3")
+            self.assertEqual(out["timestamp"][3], datetime(2020, 1, 3))
+            self.assertIsNone(out["table1/val"][3])
 
     def test_empty_string_handling_composite_timestamp(self):
         import os
@@ -488,33 +460,27 @@ class TestBaseDataset(unittest.TestCase):
 
             # Load data
             df = dataset.load_table("table1")
-            pdf = df.compute()
+            out = df.collect()
 
             # Verify
             # Row 0: p1, 2020-01-01
-            self.assertEqual(pdf.iloc[0]["patient_id"], "p1")
-            self.assertEqual(pdf.iloc[0]["timestamp"], pd.Timestamp("2020-01-01"))
-            self.assertEqual(pdf.iloc[0]["table1/val"], "v1")
+            self.assertEqual(out["patient_id"][0], "p1")
+            self.assertEqual(out["timestamp"][0], datetime(2020, 1, 1))
+            self.assertEqual(out["table1/val"][0], "v1")
 
-            # Row 1: p2, NaT
-            self.assertEqual(pdf.iloc[1]["patient_id"], "p2")
-            self.assertTrue(pd.isna(pdf.iloc[1]["timestamp"]))
-            self.assertEqual(pdf.iloc[1]["table1/val"], "v2")
+            # Row 1: p2, None
+            self.assertEqual(out["patient_id"][1], "p2")
+            self.assertIsNone(out["timestamp"][1])
+            self.assertEqual(out["table1/val"][1], "v2")
 
-            # Row 2: p3, NaT
-            self.assertEqual(pdf.iloc[2]["patient_id"], "p3")
-            self.assertTrue(pd.isna(pdf.iloc[2]["timestamp"]))
-            self.assertEqual(pdf.iloc[2]["table1/val"], "v3")
+            # Row 2: p3, None
+            self.assertEqual(out["patient_id"][2], "p3")
+            self.assertIsNone(out["timestamp"][2])
+            self.assertEqual(out["table1/val"][2], "v3")
 
     def test_null_patient_id_unique_across_partitions(self):
-        """Regression test for the Dask per-partition reset_index bug.
-
-        A table config with ``patient_id: null`` must give every row a
-        globally unique ``patient_id``, even when the frame spans multiple
-        Dask partitions. The old code used ``df.reset_index(drop=True)`` +
-        ``df.index``, which Dask resets per partition, so rows from different
-        partitions collided onto the same id and were silently merged into
-        one "patient".
+        """A table config with ``patient_id: null`` must give every row a
+        globally unique ``patient_id``.
         """
         from pyhealth.datasets.configs.config import DatasetConfig
 
@@ -529,13 +495,12 @@ class TestBaseDataset(unittest.TestCase):
                 tables={"t": {"file_path": "t.csv", "attributes": ["value"]}},
             )
         )
-        # 6 rows across 3 partitions; the buggy code produced ids [0,1,0,1,0,1].
-        frame = dd.from_pandas(pd.DataFrame({"value": list(range(6))}), npartitions=3)
+        frame = pl.LazyFrame({"value": list(range(6))})
         with patch.object(ds, "_scan_table", return_value=frame):
-            out = ds.load_table("t").compute()
+            out = ds.load_table("t").collect()
         self.assertEqual(len(out), 6)
-        self.assertEqual(out["patient_id"].nunique(), 6)
-        self.assertEqual(sorted(out["patient_id"].tolist()), [str(i) for i in range(6)])
+        self.assertEqual(out["patient_id"].n_unique(), 6)
+        self.assertEqual(sorted(out["patient_id"].to_list()), [str(i) for i in range(6)])
 
 
 if __name__ == "__main__":

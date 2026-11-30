@@ -135,17 +135,10 @@ the shell before running:
 
 **Jupyter notebooks (including VS Code and Cursor)**
 
-When a dataset builds its event cache inside a notebook, PyHealth shows a Dask
-progress bar. With ``ipywidgets`` installed it is an interactive widget; without
-it, PyHealth falls back to a plain text bar. ``ipywidgets`` is optional:
-
-.. code-block:: bash
-
-    pip install ipywidgets
-
 In PyHealth 2.0.0 to 2.1.0, building a dataset in a notebook without
-``ipywidgets`` failed with ``ModuleNotFoundError: No module named 'ipywidgets'``.
-Installing ``ipywidgets`` works around it on those versions.
+``ipywidgets`` failed with ``ModuleNotFoundError: No module named 'ipywidgets'``
+due to the Dask progress bar. Installing ``ipywidgets`` works around it on those
+versions; newer versions use Polars and do not require ``ipywidgets``.
 
 **Other Platforms**
 
