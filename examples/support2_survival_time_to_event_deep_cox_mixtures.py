@@ -19,9 +19,9 @@ pandas 1.5 and will clash with PyHealth; the code is ported, not imported.
 What it shows: the full pipeline — load SUPPORT2 through
 ``Support2Dataset`` + ``SurvivalTimeToEventSupport2`` (27 features, 8,873
 complete-case patients), standardise features with a scaler fitted on the
-training split only, run the EM loop, and report time-dependent C-index,
-cumulative/dynamic AUC, IPCW Brier score and survival ECE at the 25th /
-50th / 75th event-time percentiles.
+training split only and run the EM loop. Report time-dependent concordance
+across follow-up and cumulative/dynamic AUC, IPCW Brier score, and survival
+ECE at the 25th, 50th, and 75th event-time percentiles.
 
 Dataset: SUPPORT2 is public, no registration. The script downloads it from
 UCI (https://archive.ics.uci.edu/static/public/880/data.csv) into ``--root``
@@ -29,37 +29,41 @@ when the CSV is missing. ``--synthetic`` skips the download entirely and
 trains on random tensors, to check that the code path runs.
 
 Defaults run one 70/15/15 train/val/test split (``--folds 1``) so a first
-run is quick. Pass ``--folds 5`` for the paper's 5-fold cross-validation;
-each fold trains on 4/5 of the patients (with a 90/10 train/val split
+run is quick. Pass ``--folds 5`` to run five-fold cross-validation.
+Each fold trains on 4/5 of the patients (with a 90/10 train/val split
 inside for early stopping) and tests on the remaining 1/5. Metrics are
 averaged over folds. ``--k 1`` is the single-Cox control arm for
 Ablation 1; ``--assignment true-soft`` switches the M-step to the new
 posterior-weighted loss for Ablation 2 (auton-survival's ``typ='soft'``
 is sampled-hard assignment, not true soft).
 
-Paper targets on SUPPORT at the 75th event-time percentile (252 days),
-5-fold CV pooled + 100 bootstraps (Table 6 of the paper):
-C-td 0.6753, AUC 0.7256, ECE 0.0256, Brier 0.2118. The paper's consistent
-win is calibration (ECE), not discrimination — it ties DSM/RSF on
-discrimination and loses SUPPORT 25th/50th to RSF.
+Table 8 of the paper reports SUPPORT results at the 75th event-time
+percentile (252 days) using pooled five-fold predictions and 100 bootstrap
+samples. The DCM values are C-td 0.6753, AUC 0.7256, ECE 0.0256, and
+Brier 0.2118. The paper reports strong calibration and higher discrimination
+for RSF at the 25th and 50th percentiles on SUPPORT.
 
 Results (5-fold CV, seed 42, CPU; fold means; horizons are each training
 fold's 25th / 50th / 75th event-time percentiles, about 14 / 60 / 255 days
 vs the paper's 14 / 58 / 252):
 
-    Run                         C-td    AUC@q75  Brier@q75  ECE q25/q50/q75
-    Paper DCM (Table 6)         0.6753  0.7256   0.2118     - / - / 0.0256
+    Run                         C-td*   AUC@q75  Brier@q75  ECE q25/q50/q75
+    Paper DCM (Table 8)         0.6753  0.7256   0.2118     - / - / 0.0256
     K=3, sampled-hard (default) 0.6296  0.6620   0.2313     0.027/0.035/0.041
     K=1 (Ablation 1)            0.6125  0.6594   0.2321     0.035/0.049/0.043
     K=3, true-soft (Ablation 2) 0.6240  0.6596   0.2327     0.033/0.043/0.048
     K=3, argmax hard (Abl. 2)   0.6308  0.6587   0.2312     0.027/0.028/0.036
 
-Reproduction: about 0.04 below the paper on C-td and slightly worse on
-AUC, Brier and ECE. Likely causes: the 27-feature PyHealth task vs the
-paper's 44 features, a single configuration instead of the paper's
-hyperparameter grid (selected by lowest Brier), fold means instead of
-pooled + bootstrapped predictions, and C-td computed over the full
-follow-up rather than truncated at the 75th percentile.
+C-td* is PyHealth time-dependent concordance across follow-up for the local
+runs. The paper's value is its fixed-horizon C-td at q75. Local ECE uses
+equal-width bins. Appendix B of the paper uses quantiles of predicted
+scores to define ECE bins.
+
+The paper row provides context for the matched comparisons among the local
+runs. The local setup uses 27 features, a fixed default configuration, fold
+means, and linear baseline splines. The paper uses 44 features, selects
+hyperparameters by Brier score, pools and bootstraps predictions, and
+specifies cubic baseline splines in Section 4.4.
 
 Ablation 1 (K=3 vs K=1, same encoder): the mixture improves C-td
 (+0.017) and lowers ECE at all three horizons (largest at q50, 0.035 vs
@@ -118,7 +122,7 @@ from pyhealth.tasks import SurvivalTimeToEventSupport2
 
 SUPPORT_URL = "https://archive.ics.uci.edu/static/public/880/data.csv"
 N_FEATURES = 27
-# Paper targets on SUPPORT at the 75th event-time percentile (Table 6).
+# Paper results on SUPPORT at the 75th event-time percentile (Table 8).
 PAPER_TARGETS = {"c_td": 0.6753, "auc": 0.7256, "ece": 0.0256, "brier": 0.2118}
 ECE_BINS = 20
 # Metrics are keyed by event-time percentile, not by the horizon in days:
@@ -225,8 +229,8 @@ def survival_ece(
     equal-width bins over [0, 1]. Within each bin the observed survival
     is the Kaplan-Meier estimate at ``time``; the ECE is the
     size-weighted mean absolute gap between mean prediction and
-    observation. This follows the paper's 20-bin ECE and is new code:
-    neither PyHealth nor auton-survival implements a survival ECE.
+    observation. The default is 20 equal-width bins. The paper's Appendix B
+    defines bins using quantiles of the predicted scores.
 
     >>> round(survival_ece(
     ...     np.array([10.0, 10.0, 2.0, 2.0]), np.array([0, 0, 1, 1]),
@@ -379,9 +383,9 @@ def evaluate(
     """Score a fitted model: C-index, C-td, and per-horizon AUC/Brier/ECE.
 
     Risk scores are ``1 - S(t)`` (higher means an earlier event). The
-    time-dependent concordance needs survival curves on a grid holding
-    every event time, so curves are predicted at the unique observed
-    times.
+    PyHealth time-dependent concordance uses the predicted survival
+    probabilities at each observed event time across follow-up. Curves are
+    evaluated at the unique observed times.
     """
     out: dict[str, float] = {}
     surv_by_horizon = {}
@@ -601,20 +605,24 @@ def main() -> None:
     for key in fold_results[0]["metrics"]:
         values = [r["metrics"][key] for r in fold_results]
         mean_metrics[key] = float(np.mean(values))
-    print(
-        f"\nMean over {len(splits)} fold(s) "
-        "(paper targets at 75th percentile in brackets):"
-    )
+    print(f"\nMean over {len(splits)} fold(s)")
     print(f"  c_index {mean_metrics['c_index']:.4f}")
-    print(f"  c_td    {mean_metrics['c_td']:.4f}  [paper 0.6753]")
+    print(f"  c_td (across follow-up) {mean_metrics['c_td']:.4f}")
     mean_horizons = np.mean([r["horizons"] for r in fold_results], axis=0)
     for label, t in zip(QUANTILE_LABELS, mean_horizons):
         print(
             f"  {label} (mean t={t:.0f} days): "
-            f"auc {mean_metrics[f'auc@{label}']:.4f} [0.7256 at q75], "
-            f"brier {mean_metrics[f'brier@{label}']:.4f} [0.2118 at q75], "
-            f"ece {mean_metrics[f'ece@{label}']:.4f} [0.0256 at q75]"
+            f"auc {mean_metrics[f'auc@{label}']:.4f}, "
+            f"brier {mean_metrics[f'brier@{label}']:.4f}, "
+            f"ece {mean_metrics[f'ece@{label}']:.4f}"
         )
+    print(
+        "  Paper SUPPORT at q75 (Table 8, for reference) "
+        f"C-td(q75) {PAPER_TARGETS['c_td']:.4f}, "
+        f"auc {PAPER_TARGETS['auc']:.4f}, "
+        f"brier {PAPER_TARGETS['brier']:.4f}, "
+        f"ece {PAPER_TARGETS['ece']:.4f}"
+    )
     results = {
         "config": {k: v for k, v in vars(args).items()},
         "paper_targets_75th": PAPER_TARGETS,
