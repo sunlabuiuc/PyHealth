@@ -178,7 +178,6 @@ nibabel = ">=5.0"
 
 [tool.pixi.feature.test.pypi-dependencies]
 monai = ">=1.6.1,<2"
-nltk = "~=3.9.1"  # BLEU in pyhealth.metrics.report_generation
 pyhealth = { path = ".", editable = true, extras = ["ptbxl"] }
 
 [tool.pixi.feature.nlp.pypi-dependencies]
