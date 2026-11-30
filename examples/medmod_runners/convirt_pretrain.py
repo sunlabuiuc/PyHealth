@@ -158,8 +158,9 @@ def main() -> None:
     ap.add_argument("--results-dir",
                     help="where logs and checkpoints go (default "
                          "<data-root>/medmod_ihm_results; on Colab: a Drive folder)")
-    ap.add_argument("--tag", default="convirt_pretrain",
-                    help="name of the outputs in <data-root>/medmod_ihm_results")
+    ap.add_argument("--tag", default=None,
+                    help="name of the outputs in <data-root>/medmod_ihm_results "
+                         "(default convirt_pretrain_seed<seed>)")
     ap.add_argument("--epochs", type=int, default=300)
     ap.add_argument("--batch-size", type=int, default=256)
     ap.add_argument("--lr", type=float, default=0.6044)
@@ -198,6 +199,7 @@ def main() -> None:
 
     from .pretrain_samples import VERIFIED, build_sample_dataset, load_raw
 
+    args.tag = args.tag or f"convirt_pretrain_seed{args.seed}"
     results = Path(args.results_dir or Path(args.data_root) / "medmod_ihm_results")
     ckpt_dir = results / args.tag
     ckpt_dir.mkdir(parents=True, exist_ok=True)
