@@ -23,12 +23,13 @@ import os
 import shutil
 import tarfile
 import time
-import urllib.request
 from collections.abc import Iterable, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
+
+from pyhealth.utils import download_file
 
 from .base_dataset import BaseDataset
 
@@ -98,18 +99,15 @@ def _extract(archive_path: Path, dest: Path) -> None:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def _fetch(url: str, dest: Path, retries: int) -> None:
+def _fetch(url: str, dest: Path, retries: int, timeout: float = 60.0) -> None:
     if dest.exists():
         return
-    tmp = dest.with_name(dest.name + ".part")
     for attempt in range(1, retries + 1):
         try:
             logger.info("Downloading %s", url)
-            urllib.request.urlretrieve(url, tmp)
-            os.replace(tmp, dest)
+            download_file(url, str(dest), timeout=timeout)
             return
         except OSError:
-            tmp.unlink(missing_ok=True)
             if attempt == retries:
                 raise
             time.sleep(2 * attempt)
