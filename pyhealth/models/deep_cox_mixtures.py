@@ -224,7 +224,15 @@ class _DeepCoxMixturesNetwork(nn.Module):
         self.tanh = nn.Tanh()
 
     def forward(self, x: Tensor) -> tuple[Tensor, Tensor]:
-        """Return ``(log_gate_prob, log_hazard_ratios)``, both ``(n, k)``."""
+        """Compute per-group log mixture probabilities and log hazard ratios.
+
+        Args:
+            x: Dense feature tensor of shape ``(n, input_dim)``.
+
+        Returns:
+            A pair of tensors of shape ``(n, k)``: log mixture probabilities
+            and log hazard ratios, in that order.
+        """
         hidden = self.embedding(x)
         if self.use_activation:
             log_hazards = self.gamma * self.tanh(self.expert(hidden))
@@ -237,8 +245,7 @@ class _DeepCoxMixturesNetwork(nn.Module):
 
 
 class DeepCoxMixtures(BaseModel):
-    """Deep Cox Mixtures model for PyHealth (see module
-    docstring).
+    """Estimate survival with a mixture of Cox models.
 
     A mixture of ``k`` Cox models with a shared encoder: conditioned on
     latent group ``Z = k`` the proportional-hazards assumption holds,
@@ -317,8 +324,7 @@ class DeepCoxMixtures(BaseModel):
 
     @property
     def label_processors(self) -> dict[str, LabelProcessor]:
-        """None: the survival outputs are scored by the model, not as a
-        label, so the Trainer reports only the loss."""
+        """Return an empty mapping because the model scores its survival outputs."""
         return {}
 
     def __init__(
@@ -335,6 +341,15 @@ class DeepCoxMixtures(BaseModel):
         smoothing_factor: float = 1e-4,
         time_grid: Tensor | None = None,
     ) -> None:
+        """Initialize the encoder and register the prediction time grid.
+
+        Constructor arguments are documented on the class.
+
+        Raises:
+            ValueError: If the dataset lacks a configured field, the input
+                width cannot be inferred, or the input width, mixture count,
+                hazard bound, or time grid is invalid.
+        """
         super().__init__(dataset)
         self.feature_key = feature_key
         self.duration_key = duration_key
@@ -380,17 +395,28 @@ class DeepCoxMixtures(BaseModel):
     def encode(self, features: Tensor) -> tuple[Tensor, Tensor]:
         """Return ``(log_gate_prob, log_hazard_ratios)``, both ``(n, k)``.
 
-        >>> from pyhealth.datasets import create_sample_dataset
-        >>> dataset = create_sample_dataset(
-        ...     samples=[{"patient_id": "p0", "features": [0.0, 1.0],
-        ...               "duration": [1.0], "event": [1.0]}],
-        ...     input_schema={"features": "tensor"},
-        ...     output_schema={"duration": "tensor", "event": "tensor"},
-        ... )
-        >>> model = DeepCoxMixtures(dataset, k=2, layers=[4])
-        >>> log_gate, log_hazards = model.encode(torch.randn(3, 2))
-        >>> log_gate.shape
-        torch.Size([3, 2])
+        Args:
+            features: Dense feature tensor of shape ``(n, input_dim)``.
+
+        Returns:
+            A pair of tensors of shape ``(n, k)``: log mixture probabilities
+            and log hazard ratios, in that order.
+
+        Raises:
+            ValueError: If ``features`` is not a matrix with ``input_dim`` columns.
+
+        Examples:
+            >>> from pyhealth.datasets import create_sample_dataset
+            >>> dataset = create_sample_dataset(
+            ...     samples=[{"patient_id": "p0", "features": [0.0, 1.0],
+            ...               "duration": [1.0], "event": [1.0]}],
+            ...     input_schema={"features": "tensor"},
+            ...     output_schema={"duration": "tensor", "event": "tensor"},
+            ... )
+            >>> model = DeepCoxMixtures(dataset, k=2, layers=[4])
+            >>> log_gate, log_hazards = model.encode(torch.randn(3, 2))
+            >>> log_gate.shape
+            torch.Size([3, 2])
         """
         features = torch.as_tensor(features, dtype=torch.float32, device=self.device)
         if features.ndim != 2 or features.shape[1] != self.input_dim:
@@ -404,17 +430,28 @@ class DeepCoxMixtures(BaseModel):
     def predict_latent_z(self, features: Tensor) -> Tensor:
         """Return gate probabilities ``P(Z = k | x)`` with shape ``(n, k)``.
 
-        >>> from pyhealth.datasets import create_sample_dataset
-        >>> dataset = create_sample_dataset(
-        ...     samples=[{"patient_id": "p0", "features": [0.0, 1.0],
-        ...               "duration": [1.0], "event": [1.0]}],
-        ...     input_schema={"features": "tensor"},
-        ...     output_schema={"duration": "tensor", "event": "tensor"},
-        ... )
-        >>> model = DeepCoxMixtures(dataset, k=2, layers=[4])
-        >>> probs = model.predict_latent_z(torch.randn(3, 2))
-        >>> probs.shape
-        torch.Size([3, 2])
+        Args:
+            features: Dense feature tensor of shape ``(n, input_dim)``.
+
+        Returns:
+            Tensor of shape ``(n, k)`` with one probability per group and
+            rows that sum to one.
+
+        Raises:
+            ValueError: If ``features`` is not a matrix with ``input_dim`` columns.
+
+        Examples:
+            >>> from pyhealth.datasets import create_sample_dataset
+            >>> dataset = create_sample_dataset(
+            ...     samples=[{"patient_id": "p0", "features": [0.0, 1.0],
+            ...               "duration": [1.0], "event": [1.0]}],
+            ...     input_schema={"features": "tensor"},
+            ...     output_schema={"duration": "tensor", "event": "tensor"},
+            ... )
+            >>> model = DeepCoxMixtures(dataset, k=2, layers=[4])
+            >>> probs = model.predict_latent_z(torch.randn(3, 2))
+            >>> probs.shape
+            torch.Size([3, 2])
         """
         log_gate, _ = self.encode(features)
         return log_gate.exp()
@@ -436,7 +473,7 @@ class DeepCoxMixtures(BaseModel):
         ``typ='soft'`` (auton-survival's default, which is a *sampled
         hard* assignment, not a true soft one) or by argmax when
         ``typ='hard'`` — and each group's baseline is a
-        a Breslow estimator fit on that group's patients, smoothed
+        Breslow estimator fit on that group's patients, smoothed
         with a linear ``UnivariateSpline``. A group with no assigned
         patients gets a degenerate spline that is identically 1.0
         (certain survival), so a later prediction cannot crash on an
@@ -457,6 +494,11 @@ class DeepCoxMixtures(BaseModel):
             The fitted ``{group: UnivariateSpline}`` dict, also stored
             on ``self.breslow_splines`` for :meth:`forward` and
             :meth:`predict_survival`.
+
+        Raises:
+            ImportError: If the optional scikit-survival package is unavailable.
+            ValueError: If the assignment mode or input shapes are invalid, or
+                a group's baseline has too few distinct times to fit a spline.
         """
         if smoothing_factor is None:
             smoothing_factor = self.smoothing_factor
@@ -521,6 +563,13 @@ class DeepCoxMixtures(BaseModel):
 
         Use this to restore baselines after loading a checkpoint,
         since they are not in ``state_dict()``.
+
+        Args:
+            splines: Fitted baseline survival splines keyed by group index.
+
+        Raises:
+            ValueError: If the keys are not exactly the group indices
+                ``0`` through ``k - 1``.
         """
         if set(splines) != set(range(self.k)):
             raise ValueError(f"splines must have exactly the keys 0..{self.k - 1}")
@@ -534,15 +583,23 @@ class DeepCoxMixtures(BaseModel):
         durations: Tensor,
         events: Tensor,
     ) -> Tensor:
-        """E-step: log posterior group probabilities, shape ``(n, k)``.
+        """Compute per-group log weights for the EM E-step.
 
-        Ported from auton-survival's ``get_likelihood`` /
-        ``get_posteriors``. With no fitted baselines (first EM
-        iteration) the posteriors are random, exactly as in the
-        reference code. Otherwise, for each patient the per-group
-        likelihood is the event density if the event was observed and
-        the survival probability if censored, times the gate prior.
-        This is numpy/spline work and runs on CPU under ``no_grad``.
+        Ported from auton-survival's ``get_likelihood`` and ``get_posteriors``.
+        Multiply the gate prior by the observed event density or censored
+        survival probability, then normalize across groups. The spline
+        calculations run on CPU without gradient tracking.
+
+        Args:
+            features: Dense feature tensor of shape ``(n, input_dim)``.
+            durations: Positive event or censoring times of shape ``(n,)``.
+            events: Event indicators of shape ``(n,)``, with 1 for an
+                observed event and 0 for right censoring.
+
+        Returns:
+            Tensor of shape ``(n, k)`` containing log posterior probabilities
+            once baselines are fitted. Before the first fit it contains
+            unnormalized random log weights, following auton-survival.
         """
         features = torch.as_tensor(features, dtype=torch.float32, device=self.device)
         durations = torch.as_tensor(
@@ -596,20 +653,36 @@ class DeepCoxMixtures(BaseModel):
         partial log-likelihood is summed, plus a gate term
         ``-sum(posteriors.exp() * log_gate_prob)``.
 
-        >>> from pyhealth.datasets import create_sample_dataset
-        >>> dataset = create_sample_dataset(
-        ...     samples=[{"patient_id": "p0", "features": [0.0, 1.0],
-        ...               "duration": [1.0], "event": [1.0]}],
-        ...     input_schema={"features": "tensor"},
-        ...     output_schema={"duration": "tensor", "event": "tensor"},
-        ... )
-        >>> model = DeepCoxMixtures(dataset, k=2, layers=[4])
-        >>> feats = torch.randn(4, 2)
-        >>> post = torch.log(torch.full((4, 2), 0.5))
-        >>> loss = model.q_loss(feats, torch.tensor([1.0, 2.0, 3.0, 4.0]),
-        ...                     torch.tensor([1.0, 0.0, 1.0, 0.0]), post)
-        >>> isinstance(loss, torch.Tensor)
-        True
+        Args:
+            features: Dense feature tensor of shape ``(n, input_dim)``.
+            durations: Positive event or censoring times of shape ``(n,)``.
+            events: Event indicators of shape ``(n,)``, with 1 for an
+                observed event and 0 for right censoring.
+            posteriors: Log group weights of shape ``(n, k)``.
+            typ: ``"soft"`` samples one group per patient from the weights.
+                ``"hard"`` selects the group with the highest weight.
+
+        Returns:
+            Scalar tensor containing the negative Q-function for the batch.
+
+        Raises:
+            ValueError: If ``typ`` is neither ``"soft"`` nor ``"hard"``.
+
+        Examples:
+            >>> from pyhealth.datasets import create_sample_dataset
+            >>> dataset = create_sample_dataset(
+            ...     samples=[{"patient_id": "p0", "features": [0.0, 1.0],
+            ...               "duration": [1.0], "event": [1.0]}],
+            ...     input_schema={"features": "tensor"},
+            ...     output_schema={"duration": "tensor", "event": "tensor"},
+            ... )
+            >>> model = DeepCoxMixtures(dataset, k=2, layers=[4])
+            >>> feats = torch.randn(4, 2)
+            >>> post = torch.log(torch.full((4, 2), 0.5))
+            >>> loss = model.q_loss(feats, torch.tensor([1.0, 2.0, 3.0, 4.0]),
+            ...                     torch.tensor([1.0, 0.0, 1.0, 0.0]), post)
+            >>> isinstance(loss, torch.Tensor)
+            True
         """
         if typ not in ("soft", "hard"):
             raise ValueError("typ must be 'soft' or 'hard'")
@@ -659,6 +732,17 @@ class DeepCoxMixtures(BaseModel):
         :meth:`q_loss`. This is the proposal's "soft assignment";
         auton-survival's ``typ='soft'`` is sampled-hard instead, so
         this loss does not exist in the reference code.
+
+        Args:
+            features: Dense feature tensor of shape ``(n, input_dim)``.
+            durations: Positive event or censoring times of shape ``(n,)``.
+            events: Event indicators of shape ``(n,)``, with 1 for an
+                observed event and 0 for right censoring.
+            posteriors: Log group weights of shape ``(n, k)``.
+
+        Returns:
+            Scalar tensor containing the posterior-weighted Cox loss and
+            the gate loss for the batch.
         """
         features = torch.as_tensor(features, dtype=torch.float32, device=self.device)
         durations = torch.as_tensor(
@@ -702,10 +786,17 @@ class DeepCoxMixtures(BaseModel):
 
         Args:
             features: Dense input tensor with shape ``(n, input_dim)``.
-            times: Strictly positive time points.
+            times: Nonempty tensor of finite, strictly positive time points.
+                Supply them in nondecreasing order for the monotonicity step.
 
         Returns:
-            Survival probabilities, clamped to ``[0, 1]``.
+            Survival probabilities of shape ``(n, len(times))``, clamped
+            to ``[0, 1]``.
+
+        Raises:
+            RuntimeError: If the model has no fitted baseline splines.
+            ValueError: If ``times`` is empty or contains nonfinite or
+                nonpositive values.
         """
         if self.breslow_splines is None:
             raise RuntimeError(
@@ -763,6 +854,12 @@ class DeepCoxMixtures(BaseModel):
         Returns:
             Dictionary containing ``loss``, ``logit``, ``y_prob``,
             ``y_true``, ``log_gate_prob`` and ``log_hazard_ratios``.
+
+        Raises:
+            KeyError: If a required batch field is missing.
+            RuntimeError: If the model has no fitted baseline splines.
+            ValueError: For empty or nonfinite features, an invalid feature
+                shape, or event indicators other than 0 and 1.
         """
         missing = [
             key
@@ -816,6 +913,15 @@ class DeepCoxMixtures(BaseModel):
         embeddings: Tensor,
         **kwargs: Tensor | tuple[Tensor, ...],
     ) -> dict[str, Tensor]:
-        """Run ``forward`` with dense features supplied directly."""
+        """Run :meth:`forward` with dense features supplied directly.
+
+        Args:
+            embeddings: Dense feature tensor of shape ``(n, input_dim)``.
+            **kwargs: Remaining batch fields, including observed durations
+                and event indicators under their configured keys.
+
+        Returns:
+            The same loss, predictions, and labels as :meth:`forward`.
+        """
         kwargs[self.feature_key] = embeddings
         return self.forward(**kwargs)
