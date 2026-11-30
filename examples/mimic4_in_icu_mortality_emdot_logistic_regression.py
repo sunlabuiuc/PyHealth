@@ -35,6 +35,21 @@ Usage:
 ``root`` must hold ``hosp/``, ``icu/`` and ``derived/`` (see
 ``pyhealth/datasets/configs/mimic4_emdot.yaml``). The output CSV holds AUROCs
 only, no patient-level data.
+
+Results (MIMIC-IV v3.1, settings in ``__main__``, one seed):
+    Cohort of 51,581 first ICU stays (2009-2022, 6.4% died in the ICU).
+    Averaged over all threshold years, all-historical AUROC falls from 0.87 at
+    deployment to 0.72 after 8 years; the sliding window and subsampled regimes
+    are lower (0.706 at 8 years), so more data helps, not older data. The
+    all-period model (all years mixed) scores 0.79-0.93 per year, hiding this
+    decline. Test year 2020 is the weakest for most models. This is noted to be
+    coincident with the start of the COVID-19 pandemic which could have altered
+    ICU mortality risk factors and patient case mix, but causality is unable to
+    be established in this evaluation. Recency weighting (half-life 4) changes
+    AUROC by under 0.003. By gender there is no AUROC gap at deployment, but
+    AUROC for the women subgroup fall about 0.03 below all patients 9-11 years
+    out. However, there are few models informing these further test years, so
+    this remains a trend to confirm).>
 """
 
 import argparse
@@ -1129,12 +1144,21 @@ def plot_difference(plt: ModuleType, diff: pd.DataFrame, path: str) -> str:
 
 
 def plot_heatmap(
-    plt: ModuleType, results: pd.DataFrame, weighting: str, path: str
+    plt: ModuleType,
+    results: pd.DataFrame,
+    weighting: str,
+    path: str,
+    regime: str = "all-historical",
 ) -> str:
-    """Mean AUROC for each threshold year (rows) and test year (columns)."""
+    """Mean AUROC for each threshold year (rows) and test year (columns).
+
+    ``results`` holds the rows of one regime; ``regime`` names it in the title.
+    """
     grid = results[results["weighting"] == weighting].pivot_table(
         index="deploy_year", columns="test_year", values="auroc", aggfunc="mean"
     )
+    grid.index = grid.index.astype(int)
+    grid.columns = grid.columns.astype(int)
     fig, ax = plt.subplots(
         figsize=(1.2 + 0.6 * grid.shape[1], 1.2 + 0.5 * grid.shape[0])
     )
@@ -1157,7 +1181,7 @@ def plot_heatmap(
                     color="white" if dark else REFERENCE_COLOR,
                 )
     ax.set(
-        title=f"Mean AUROC, {weighting} weighting (all-historical)",
+        title=f"Mean AUROC, {weighting} weighting ({regime})",
         xlabel="Test year",
         ylabel="Threshold (deployment) year",
     )
@@ -1296,7 +1320,9 @@ def report(results: pd.DataFrame, out: str, plots_dir: str) -> None:
 
     Plots, in ``plots_dir``:
         ``auroc_over_time.png``, ``weighting_difference.png``,
-        ``heatmap_<weighting>.png``, ``auroc_by_test_year.png`` (when the
+        ``heatmap_<weighting>.png`` (all-historical), ``heatmap_sliding_window.png``
+        and ``heatmap_all_historical_subsampled.png`` (no weighting, when those
+        regimes ran), ``auroc_by_test_year.png`` (when the
         all-period model ran) and ``auroc_by_subgroup.png`` (with subgroups).
     """
     by_subgroup = subgroup_summary(results)
@@ -1344,6 +1370,20 @@ def report(results: pd.DataFrame, out: str, plots_dir: str) -> None:
             saved.append(
                 plot_heatmap(plt, results, weighting, path(f"heatmap_{weighting}"))
             )
+        for regime, name in (
+            ("sliding_window", "sliding window"),
+            ("all_historical_subsampled", "subsampled"),
+        ):
+            rows = all_results[
+                (all_results["regime"] == regime)
+                & (pd.to_numeric(all_results["years_ahead"]) >= 0)
+            ]
+            if (rows["weighting"] == "none").any():
+                saved.append(
+                    plot_heatmap(
+                        plt, rows, "none", path(f"heatmap_{regime}"), regime=name
+                    )
+                )
         no_weighting = all_results[all_results["weighting"] == "none"]
         if (no_weighting["regime"] == "all_period").any():
             saved.append(
