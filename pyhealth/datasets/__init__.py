@@ -115,7 +115,6 @@ from .shhs import SHHSDataset
 from .sleepedf import SleepEDFDataset
 from .nsrr_sleep import NSRRSleepDataset as NSRRSleepDataset
 from .wesad import WESADDataset as WESADDataset
-from .mesa import MESADataset as MESADataset
 from .bmd_hs import BMDHSDataset
 from .support2 import Support2Dataset
 from .synthea_csv import SyntheaCSVDataset as SyntheaCSVDataset

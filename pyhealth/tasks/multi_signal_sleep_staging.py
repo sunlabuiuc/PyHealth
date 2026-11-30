@@ -4,7 +4,7 @@ Authors: Tejaswi Tripathi (tejaswi7), Jason Fu (jfu35) and Harshil
     Koyyalamudy (hk57), University of Illinois Urbana-Champaign
 Paper: wav2sleep (Carter and Tarassenko, ML4H 2024), see References.
 Description: Turns one night of an NSRR study (EDF signals plus the
-    NSRR-harmonized XML annotations) into the inputs of
+    profusion or NSRR-harmonized XML annotations) into the inputs of
     :class:`~pyhealth.models.Wav2Sleep`: one ``(n_epochs, samples_per_epoch)``
     array per cardio-respiratory signal and one sleep stage per 30 s epoch.
 
@@ -125,8 +125,13 @@ def read_edf_channels(
 def read_nsrr_stages(path: str | Path, n_epochs: int) -> np.ndarray:
     """Reads the sleep stage of every epoch from an NSRR XML annotation file.
 
+    Both NSRR formats are supported: the profusion files
+    (``*-profusion.xml``, one ``<SleepStage>`` per epoch), which
+    :class:`~pyhealth.datasets.NSRRSleepDataset` indexes, and the
+    NSRR-harmonized files (``*-nsrr.xml``, one ``<ScoredEvent>`` per stage).
+
     Args:
-        path: Path to the ``*-nsrr.xml`` file.
+        path: Path to the ``.xml`` file.
         n_epochs: Number of 30 s epochs in the recording.
 
     Returns:
@@ -134,12 +139,20 @@ def read_nsrr_stages(path: str | Path, n_epochs: int) -> np.ndarray:
         ``-1`` where an epoch is not scored.
 
     Examples:
-        >>> stages = read_nsrr_stages("mesa-sleep-0001-nsrr.xml", n_epochs=1200)
+        >>> stages = read_nsrr_stages("mesa-sleep-0001-profusion.xml", 1200)
         >>> stages.shape
         (1200,)
     """
+    root = ET.parse(path).getroot()
     stages = np.full(n_epochs, -1, dtype=np.int64)
-    for event in ET.parse(path).getroot().iter("ScoredEvent"):
+    profusion = [s.text for s in root.iter("SleepStage")]
+    if profusion:
+        codes = np.array([int(c) if c else -1 for c in profusion[:n_epochs]])
+        mapping = np.array([0, 1, 2, 3, 3, 4])
+        valid = (codes >= 0) & (codes < len(mapping))
+        stages[: len(codes)] = np.where(valid, mapping[np.where(valid, codes, 0)], -1)
+        return stages
+    for event in root.iter("ScoredEvent"):
         concept = (event.findtext("EventConcept") or "").strip()
         if concept not in STAGE_CODES:
             continue
@@ -163,10 +176,10 @@ def _resample(signal: np.ndarray, rate: float, samples_per_epoch: int) -> np.nda
 class MultiSignalSleepStaging(BaseTask):
     """Sleep staging of whole nights from cardio-respiratory signals.
 
-    Works with :class:`~pyhealth.datasets.MESADataset` (and any dataset whose
-    events have ``signal_file`` and ``label_file`` attributes pointing to an
-    EDF and an NSRR XML file). Each night becomes one sample, prepared as in
-    the wav2sleep paper:
+    Works with :class:`~pyhealth.datasets.NSRRSleepDataset` (and any dataset
+    whose events have ``signal_file`` and ``label_file`` attributes pointing
+    to an EDF and an NSRR XML file). Each night becomes one sample, prepared
+    as in the wav2sleep paper:
 
     - Each signal in ``signals`` is read from the EDF channel it maps to,
       resampled to ``samples_per_epoch[signal]`` samples per 30 s epoch
@@ -191,9 +204,9 @@ class MultiSignalSleepStaging(BaseTask):
             (``torch.long``), the ``(max_epochs,)`` stage of each epoch.
 
     Examples:
-        >>> from pyhealth.datasets import MESADataset
+        >>> from pyhealth.datasets import NSRRSleepDataset
         >>> from pyhealth.tasks import MultiSignalSleepStaging
-        >>> dataset = MESADataset(root="/path/to/nsrr/mesa")
+        >>> dataset = NSRRSleepDataset(root="/path/to/nsrr/mesa", cohort="mesa")
         >>> task = MultiSignalSleepStaging(signals=("ecg", "ppg"))
         >>> samples = dataset.set_task(task)
     """
@@ -322,7 +335,7 @@ class MultiSignalSleepStaging(BaseTask):
 
             sample = {
                 "patient_id": patient.patient_id,
-                "record_id": getattr(event, "record_id", None),
+                "record_id": Path(event.signal_file).stem,
                 "label": label,
             }
             any_signal = False

@@ -1,24 +1,20 @@
-"""Tests for MESADataset and MultiSignalSleepStaging.
+"""Tests for MultiSignalSleepStaging on NSRRSleepDataset.
 
 Authors: Tejaswi Tripathi (tejaswi7), Jason Fu (jfu35) and Harshil
     Koyyalamudy (hk57), University of Illinois Urbana-Champaign
 
-All data is synthetic: tiny EDF and NSRR XML files written to a temporary
-directory.
+All data is synthetic: tiny EDF and NSRR XML files, in the MESA layout,
+written to a temporary directory.
 """
 
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
 
 import numpy as np
-import pandas as pd
 
-from pyhealth.datasets import MESADataset, mesa
-from pyhealth.datasets.base_dataset import BaseDataset
-from pyhealth.datasets.configs.config import load_yaml_config
+from pyhealth.datasets import NSRRSleepDataset
 from pyhealth.tasks import MultiSignalSleepStaging
 from pyhealth.tasks.multi_signal_sleep_staging import (
     read_edf_channels,
@@ -73,7 +69,17 @@ def _write_edf(path: Path, signals: dict[str, np.ndarray], rates: dict[str, int]
         f.write(np.concatenate(records).tobytes())
 
 
-def _write_xml(path: Path, stages: list[tuple[str, float, float]]):
+def _write_profusion(path: Path, codes: list[int]):
+    """Writes a profusion XML file with one stage code per epoch."""
+    stages = "".join(f"<SleepStage>{c}</SleepStage>" for c in codes)
+    path.write_text(
+        '<?xml version="1.0" encoding="UTF-8"?><CMPStudyConfig>'
+        "<EpochLength>30</EpochLength><ScoredEvents></ScoredEvents>"
+        f"<SleepStages>{stages}</SleepStages></CMPStudyConfig>"
+    )
+
+
+def _write_nsrr(path: Path, stages: list[tuple[str, float, float]]):
     """Writes an NSRR XML file with (concept, start, duration) stage events."""
     events = "".join(
         "<ScoredEvent><EventType>Stages|Stages</EventType>"
@@ -93,6 +99,8 @@ def _write_xml(path: Path, stages: list[tuple[str, float, float]]):
     )
 
 
+CODES = [0, 2, 4, 9]
+
 STAGES = [
     ("Wake|0", 0.0, 30.0),
     ("Stage 2 sleep|2", 30.0, 30.0),
@@ -109,76 +117,12 @@ def _night(rng, channels=("EKG", "Pleth", "Thor", "Abdo", "EEG1")):
 def _write_root(root: Path, n_nights: int = 3) -> None:
     rng = np.random.default_rng(0)
     edf_dir = root / "polysomnography" / "edfs"
-    xml_dir = root / "polysomnography" / "annotations-events-nsrr"
+    xml_dir = root / "polysomnography" / "annotations-events-profusion"
     edf_dir.mkdir(parents=True)
     xml_dir.mkdir(parents=True)
     for i in range(1, n_nights + 1):
         _write_edf(edf_dir / f"mesa-sleep-{i:04d}.edf", _night(rng), RATES)
-        _write_xml(xml_dir / f"mesa-sleep-{i:04d}-nsrr.xml", STAGES)
-
-
-class TestMESADataset(unittest.TestCase):
-    def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self._tmp.name)
-
-    def tearDown(self):
-        self._tmp.cleanup()
-
-    def _metadata(self):
-        dataset = MESADataset.__new__(MESADataset)
-        dataset.root = str(self.root)
-        dataset.prepare_metadata()
-        return pd.read_csv(self.root / "mesa-pyhealth.csv", dtype=str)
-
-    def test_metadata_pairs_edf_and_xml(self):
-        _write_root(self.root, n_nights=2)
-        df = self._metadata()
-        self.assertEqual(df["patient_id"].tolist(), ["0001", "0002"])
-        self.assertEqual(
-            df["record_id"].tolist(), ["mesa-sleep-0001", "mesa-sleep-0002"]
-        )
-        self.assertTrue(df["signal_file"].iloc[0].endswith("mesa-sleep-0001.edf"))
-        self.assertTrue(df["label_file"].iloc[0].endswith("mesa-sleep-0001-nsrr.xml"))
-
-    def test_nights_missing_a_file_are_left_out_with_a_warning(self):
-        _write_root(self.root, n_nights=2)
-        xml_dir = self.root / "polysomnography" / "annotations-events-nsrr"
-        (xml_dir / "mesa-sleep-0002-nsrr.xml").unlink()
-        with self.assertLogs("pyhealth.datasets.mesa", "WARNING"):
-            df = self._metadata()
-        self.assertEqual(df["record_id"].tolist(), ["mesa-sleep-0001"])
-
-    def test_missing_folders_and_empty_download_raise(self):
-        with self.assertRaises(FileNotFoundError):
-            self._metadata()
-        (self.root / "polysomnography" / "edfs").mkdir(parents=True)
-        (self.root / "polysomnography" / "annotations-events-nsrr").mkdir()
-        with self.assertRaises(ValueError):
-            self._metadata()
-
-    def test_init_hands_the_metadata_to_base_dataset(self):
-        _write_root(self.root, n_nights=2)
-        with patch.object(BaseDataset, "__init__", return_value=None) as base:
-            dataset = MESADataset(root=str(self.root), dev=True)
-        kwargs = base.call_args.kwargs
-        self.assertEqual(kwargs["root"], str(self.root))
-        self.assertEqual(kwargs["tables"], ["polysomnography"])
-        self.assertEqual(kwargs["dataset_name"], "mesa")
-        self.assertTrue(kwargs["dev"])
-        self.assertTrue((self.root / "mesa-pyhealth.csv").exists())
-        self.assertIsInstance(dataset.default_task, MultiSignalSleepStaging)
-
-    def test_config_describes_the_metadata_columns(self):
-        _write_root(self.root, n_nights=1)
-        df = self._metadata()
-        config = load_yaml_config(
-            str(Path(mesa.__file__).parent / "configs" / "mesa.yaml")
-        )
-        table = config.tables["polysomnography"]
-        self.assertEqual(table.file_path, "mesa-pyhealth.csv")
-        self.assertEqual(table.patient_id, "patient_id")
-        self.assertTrue(set(table.attributes) <= set(df.columns))
+        _write_profusion(xml_dir / f"mesa-sleep-{i:04d}-profusion.xml", CODES)
 
 
 class TestMultiSignalSleepStaging(unittest.TestCase):
@@ -191,8 +135,8 @@ class TestMultiSignalSleepStaging(unittest.TestCase):
         cls.xml = (
             cls.root
             / "polysomnography"
-            / "annotations-events-nsrr"
-            / "mesa-sleep-0001-nsrr.xml"
+            / "annotations-events-profusion"
+            / "mesa-sleep-0001-profusion.xml"
         )
 
     @classmethod
@@ -201,7 +145,6 @@ class TestMultiSignalSleepStaging(unittest.TestCase):
 
     def _patient(self, edf=None):
         event = SimpleNamespace(
-            record_id="mesa-sleep-0001",
             signal_file=str(edf or self.edf),
             label_file=str(self.xml),
         )
@@ -225,14 +168,21 @@ class TestMultiSignalSleepStaging(unittest.TestCase):
         with self.assertRaises(ValueError):
             read_edf_channels(truncated, ["EKG"])
 
-    def test_read_nsrr_stages_merges_n3_and_n4_and_skips_other_events(self):
+    def test_read_profusion_stages_merges_n3_and_n4_and_skips_unscored(self):
         stages = read_nsrr_stages(self.xml, N_EPOCHS + 1)
+        self.assertEqual(stages.tolist(), [0, 2, 3, -1, -1])
+
+    def test_read_nsrr_stages_merges_n3_and_n4_and_skips_other_events(self):
+        xml = self.root / "mesa-sleep-0001-nsrr.xml"
+        _write_nsrr(xml, STAGES)
+        stages = read_nsrr_stages(xml, N_EPOCHS + 1)
         self.assertEqual(stages.tolist(), [0, 2, 3, -1, -1])
 
     def test_sample_shapes_and_padding(self):
         samples = self._task()(self._patient())
         self.assertEqual(len(samples), 1)
         sample = samples[0]
+        self.assertEqual(sample["record_id"], "mesa-sleep-0001")
         self.assertEqual(sample["ecg"].shape, (6, 64))
         self.assertEqual(sample["thx"].shape, (6, 16))
         self.assertEqual(sample["ecg"].dtype, np.float32)
@@ -286,6 +236,30 @@ class TestMultiSignalSleepStaging(unittest.TestCase):
             MultiSignalSleepStaging(n_classes=3)
         with self.assertRaises(ValueError):
             MultiSignalSleepStaging(signals=("eog",))
+
+
+class TestOnNSRRSleepDataset(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.root = Path(self._tmp.name)
+        _write_root(self.root, n_nights=2)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_task_runs_on_nsrr_sleep_dataset(self):
+        dataset = NSRRSleepDataset(
+            root=str(self.root),
+            cohort="mesa",
+            cache_dir=str(self.root / "cache"),
+        )
+        task = MultiSignalSleepStaging(
+            samples_per_epoch=SAMPLES_PER_EPOCH, max_epochs=6
+        )
+        samples = dataset.set_task(task)
+        self.assertEqual(len(samples), 2)
+        self.assertEqual(tuple(samples[0]["ecg"].shape), (6, 64))
+        self.assertEqual(samples[0]["label"].tolist(), [0, 1, 2, -1, -1, -1])
 
 
 if __name__ == "__main__":

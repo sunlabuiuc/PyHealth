@@ -460,11 +460,6 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `PhysioNet <https://physionet.org/content/sleep-edfx/1.0.0/>`__
      - No
      - —
-   * - :doc:`MESA Sleep <datasets/pyhealth.datasets.MESADataset>`
-     - Restricted (DUA)
-     - `NSRR <https://sleepdata.org/datasets/mesa>`__
-     - No
-     - —
    * - :doc:`CHB-MIT <datasets/pyhealth.datasets.CHBMITDataset>`
      - Open
      - `PhysioNet <https://physionet.org/content/chbmit/1.0.0/>`__
@@ -688,7 +683,6 @@ Available Datasets
     datasets/pyhealth.datasets.SleepEDFDataset
     datasets/pyhealth.datasets.NSRRSleepDataset
     datasets/pyhealth.datasets.WESADDataset
-    datasets/pyhealth.datasets.MESADataset
     datasets/pyhealth.datasets.EHRShotDataset
     datasets/pyhealth.datasets.Support2Dataset
     datasets/pyhealth.datasets.MetabricDataset

@@ -5,7 +5,7 @@ Authors: Tejaswi Tripathi (tejaswi7), Jason Fu (jfu35) and Harshil
 
 Reproduces part of wav2sleep (Carter and Tarassenko, ML4H 2024,
 https://proceedings.mlr.press/v259/carter25a.html) with PyHealth:
-:class:`~pyhealth.datasets.MESADataset` loads the NSRR MESA Sleep nights,
+:class:`~pyhealth.datasets.NSRRSleepDataset` loads the NSRR MESA Sleep nights,
 :class:`~pyhealth.tasks.MultiSignalSleepStaging` turns each night into ECG,
 PPG, ABD and THX inputs and four-class labels (wake, light, deep, REM), and
 :class:`~pyhealth.models.Wav2Sleep` is trained with PyHealth's
@@ -37,7 +37,8 @@ Experiments (``--experiment``), none of which are in the paper:
 Data: MESA Sleep from the National Sleep Research Resource
 (https://sleepdata.org/datasets/mesa), which needs an approved NSRR data
 use agreement. ``--root`` is the ``mesa`` folder holding
-``polysomnography/edfs/`` and ``polysomnography/annotations-events-nsrr/``.
+``polysomnography/edfs/`` and
+``polysomnography/annotations-events-profusion/``.
 Keep ``--root``, ``--cache-dir`` and ``--out`` on local, access-controlled
 storage; the results file holds only aggregate scores. Without ``--root``,
 the script writes small synthetic nights (signals whose frequencies depend
@@ -143,7 +144,7 @@ import pandas as pd
 import torch
 from sklearn.metrics import accuracy_score, cohen_kappa_score
 
-from pyhealth.datasets import MESADataset, PatientSplit, get_dataloader
+from pyhealth.datasets import NSRRSleepDataset, PatientSplit, get_dataloader
 from pyhealth.models import Wav2Sleep
 from pyhealth.tasks import MultiSignalSleepStaging
 from pyhealth.trainer import Trainer
@@ -162,13 +163,7 @@ EVAL_SETS = {
 
 _HEART = {0: 1.30, 1: 1.15, 2: 1.05, 3: 0.95, 4: 1.20}
 _BREATH = {0: 0.30, 1: 0.27, 2: 0.25, 3: 0.22, 4: 0.33}
-_CONCEPTS = {
-    0: "Wake|0",
-    1: "Stage 1 sleep|1",
-    2: "Stage 2 sleep|2",
-    3: "Stage 3 sleep|3",
-    4: "REM sleep|5",
-}
+_PROFUSION = {0: 0, 1: 1, 2: 2, 3: 3, 4: 5}
 _RATES = {"EKG": 256, "Pleth": 256, "Thor": 32, "Abdo": 32}
 
 
@@ -223,7 +218,7 @@ def write_synthetic_mesa(root: Path, n_nights: int, n_epochs: int, seed: int) ->
     """
     rng = np.random.default_rng(seed)
     edf_dir = root / "polysomnography" / "edfs"
-    xml_dir = root / "polysomnography" / "annotations-events-nsrr"
+    xml_dir = root / "polysomnography" / "annotations-events-profusion"
     edf_dir.mkdir(parents=True, exist_ok=True)
     xml_dir.mkdir(parents=True, exist_ok=True)
     for night in range(1, n_nights + 1):
@@ -242,39 +237,29 @@ def write_synthetic_mesa(root: Path, n_nights: int, n_epochs: int, seed: int) ->
             del signals["Pleth"]
         name = f"mesa-sleep-{night:04d}"
         _write_edf(edf_dir / f"{name}.edf", signals)
-        events = "".join(
-            "<ScoredEvent><EventType>Stages|Stages</EventType>"
-            f"<EventConcept>{_CONCEPTS[s]}</EventConcept>"
-            f"<Start>{30.0 * i}</Start><Duration>30.0</Duration></ScoredEvent>"
-            for i, s in enumerate(stages)
-        )
-        (xml_dir / f"{name}-nsrr.xml").write_text(
-            '<?xml version="1.0" encoding="UTF-8"?><PSGAnnotation>'
-            f"<EpochLength>30</EpochLength><ScoredEvents>{events}"
-            "</ScoredEvents></PSGAnnotation>"
+        codes = "".join(f"<SleepStage>{_PROFUSION[s]}</SleepStage>" for s in stages)
+        (xml_dir / f"{name}-profusion.xml").write_text(
+            '<?xml version="1.0" encoding="UTF-8"?><CMPStudyConfig>'
+            f"<EpochLength>30</EpochLength><SleepStages>{codes}</SleepStages>"
+            "</CMPStudyConfig>"
         )
 
 
 def build_index(root: Path, index_dir: Path, max_nights: int | None, seed: int) -> Path:
     """Writes a MESA metadata CSV for at most ``max_nights`` nights.
 
-    ``MESADataset`` reads ``mesa-pyhealth.csv`` from its root and the files
-    it names by absolute path, so a folder holding a CSV with fewer rows
+    ``NSRRSleepDataset`` reads ``nsrr-mesa-pyhealth.csv`` from its root and the
+    files it names by absolute path, so a folder holding a CSV with fewer rows
     loads a subset of the nights without copying any data.
     """
-    full = MESADataset.__new__(MESADataset)
-    full.root = str(root)
-    full.prepare_metadata()
-    csv = root / "mesa-pyhealth.csv"
+    csv = root / "nsrr-mesa-pyhealth.csv"
     if not csv.exists():
-        from pyhealth.datasets.metadata_csv import metadata_cache_dir
-
-        csv = metadata_cache_dir(root, "mesa") / "mesa-pyhealth.csv"
+        NSRRSleepDataset.prepare_metadata(str(root), "mesa")
     df = pd.read_csv(csv, dtype=str)
     if max_nights is not None and max_nights < len(df):
-        df = df.sample(n=max_nights, random_state=seed).sort_values("record_id")
+        df = df.sample(n=max_nights, random_state=seed).sort_values("signal_file")
     index_dir.mkdir(parents=True, exist_ok=True)
-    index_csv = index_dir / "mesa-pyhealth.csv"
+    index_csv = index_dir / "nsrr-mesa-pyhealth.csv"
     if not index_csv.exists() or not pd.read_csv(index_csv, dtype=str).equals(
         df.reset_index(drop=True)
     ):
@@ -285,8 +270,11 @@ def build_index(root: Path, index_dir: Path, max_nights: int | None, seed: int) 
 def load_samples(args, root: Path):
     """Runs the dataset and task, returning train, validation and test sets."""
     index = build_index(root, args.out / "index", args.max_nights, args.seed)
-    dataset = MESADataset(
-        root=str(index), cache_dir=args.cache_dir, num_workers=args.num_workers
+    dataset = NSRRSleepDataset(
+        root=str(index),
+        cohort="mesa",
+        cache_dir=args.cache_dir,
+        num_workers=args.num_workers,
     )
     task = MultiSignalSleepStaging(
         signals=SIGNALS,
