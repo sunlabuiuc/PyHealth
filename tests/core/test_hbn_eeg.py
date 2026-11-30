@@ -159,6 +159,18 @@ class TestDownloadRebuildsMetadata(_Tree):
         self.assertEqual(len(df), 5)
 
 
+class TestDownloadIntoReleaseFolder(_Tree):
+    def test_download_into_a_release_folder_raises(self):
+        # The download would land in a subfolder that a single-release root
+        # does not index.
+        with (
+            patch.object(hbn_eeg, "download_hbn_mini_release") as download,
+            self.assertRaisesRegex(ValueError, "is a release folder"),
+        ):
+            HBNEEGDataset(root=str(self.r1), download=True)
+        download.assert_not_called()
+
+
 class _Patient:
     """Stands in for a patient of the dataset: one event per CSV row."""
 

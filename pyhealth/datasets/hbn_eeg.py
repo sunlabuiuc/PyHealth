@@ -16,8 +16,10 @@ challenge data page states that no subject is repeated across releases.
 This loader targets the releases prepared for the EEG Foundation Challenge
 2025: filtered to 0.5-50 Hz, downsampled to 100 Hz and stored in BDF
 (``R<n>_L100_bdf``, and ``R<n>_mini_L100_bdf`` with 20 participants per
-release). Any BIDS folder with the same layout and BDF or EDF recordings
-works.
+release). Other BIDS folders with the same layout and BDF or EDF
+recordings can be indexed too. The task cuts windows of ``window_sec`` at
+the rate of each recording, so recordings at different rates give windows
+of different lengths; the example assumes the 100 Hz releases.
 
 References:
     - Shirazi, S. Y., Franco, A., Scopel Hoffmann, M. et al. HBN-EEG: The
@@ -329,8 +331,10 @@ class HBNEEGDataset(BaseDataset):
         root: One release folder, or a folder of release folders.
         dataset_name: Name stored on the dataset. Defaults to ``"hbn_eeg"``.
         config_path: YAML config. Defaults to ``configs/hbn_eeg.yaml``.
-        download: Download mini releases into ``root`` first. The metadata
-            CSV is then rebuilt, so that it lists the new recordings.
+        download: Download mini releases into ``root`` first, each into its
+            own ``R<n>_mini_L100_bdf`` subfolder, so ``root`` must be a
+            folder of releases, not a release folder. The metadata CSV is
+            then rebuilt, so that it lists the new recordings.
         releases: Releases to download with ``download=True``. Default is
             ``("R1",)``.
         download_tasks: BIDS tasks to download, or None for all. Default is
@@ -339,7 +343,8 @@ class HBNEEGDataset(BaseDataset):
             (``dev``, ``num_workers``, ``cache_dir``).
 
     Raises:
-        ValueError: If ``root`` holds no release folder.
+        ValueError: If ``root`` holds no release folder, or if ``download`` is
+            True and ``root`` is itself a release folder.
 
     Examples:
         >>> from pyhealth.datasets import HBNEEGDataset
@@ -364,6 +369,14 @@ class HBNEEGDataset(BaseDataset):
         if config_path is None:
             config_path = Path(__file__).parent / "configs" / f"{_NAME}.yaml"
         if download:
+            if (Path(root) / "participants.tsv").is_file():
+                # The download lands in a subfolder, which a single-release
+                # root would not index: refuse instead of missing it silently.
+                raise ValueError(
+                    f"{root} is a release folder (it holds participants.tsv); "
+                    "with download=True, pass the folder that should hold the "
+                    "release folders, for example its parent."
+                )
             for release in releases:
                 download_hbn_mini_release(root, release, download_tasks)
             # A metadata CSV written before this download would not list the
