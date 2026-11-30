@@ -93,6 +93,7 @@ Attribution Methods
     interpret/pyhealth.interpret.methods.ensemble
     interpret/pyhealth.interpret.methods.baseline
     interpret/pyhealth.interpret.methods.base_interpreter
+    interpret/pyhealth.interpret.methods.uni_acs
 
 Clinical Scoring
 ----------------
