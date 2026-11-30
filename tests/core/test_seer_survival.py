@@ -9,6 +9,8 @@ Paper:
     https://proceedings.mlr.press/v85/hegselmann18a.html
 """
 
+from pathlib import Path
+
 import pytest
 import torch
 
@@ -16,6 +18,16 @@ from pyhealth.datasets import SEERDataset, SubjectSplit
 from pyhealth.processors.seer_processor import SEERFeatureProcessor
 from pyhealth.tasks import SEERSurvivalPrediction
 from pyhealth.tasks.seer_survival import SEER_EXTENT_FEATURES, SEER_FEATURES
+
+FIXTURE = Path(__file__).resolve().parents[2] / "test-resources" / "core" / "seer"
+
+
+@pytest.fixture
+def seer_dataset(tmp_path: Path) -> SEERDataset:
+    """Load the synthetic export and build its event cache."""
+    dataset = SEERDataset(FIXTURE, cache_dir=tmp_path, num_workers=1)
+    dataset.global_event_df  # noqa: B018 - builds the event cache
+    return dataset
 
 
 def test_labels_and_patient_split(seer_dataset: SEERDataset) -> None:

@@ -15,7 +15,15 @@ import pytest
 
 from pyhealth.datasets import SEERDataset
 
-FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "seer"
+FIXTURE = Path(__file__).resolve().parents[2] / "test-resources" / "core" / "seer"
+
+
+@pytest.fixture
+def seer_dataset(tmp_path: Path) -> SEERDataset:
+    """Load the synthetic export and build its event cache."""
+    dataset = SEERDataset(FIXTURE, cache_dir=tmp_path, num_workers=1)
+    dataset.global_event_df  # noqa: B018 - builds the event cache
+    return dataset
 
 
 def test_loads_tumor_events_by_patient(seer_dataset: SEERDataset) -> None:

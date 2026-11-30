@@ -22,10 +22,12 @@ column. A missing or special size has zero in its standardized measurement
 column.
 
 Use ``encoding="numeric"`` for the standardized numeric baseline. The
-processor uses the numeric diagnosis year, size, and verified exported codes
-for primary site, histology, extension, lymph nodes, and metastases. It
-assigns zero-based ordinal codes in sorted order to formatted categories
-observed in training. Blank values use -1 and unseen formatted categories are
+processor uses the numeric diagnosis year and size, and uses primary site,
+histology, extension, lymph nodes, and metastases as numbers when their
+exported values are all digits (for example primary site ``341``). Any other
+value, such as a formatted primary site ``C341``, and every other field get
+zero-based ordinal codes in sorted order of the categories observed in
+training. Blank values use -1 and unseen formatted categories are
 imputed to the training mean. These ordinal codes approximate the paper's
 numeric input representation on a newer formatted export. Exported codes are
 used as numbers, so a special code such as tumor size 999 (unknown) is

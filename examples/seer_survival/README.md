@@ -59,8 +59,11 @@ cutoff shown in the session's survival settings.
 The patient-level 80/10/10 split used seed 42 and contained 163,565 training,
 20,446 validation, and 20,446 test patients. All configurations used these
 partitions. Training rows alone determined the category dictionaries and
-scaling parameters. The numeric baseline uses verified native codes and assigns
-training-derived ordinal codes to formatted categories. One-hot encoding uses
+scaling parameters. The numeric baseline uses native numeric codes for
+diagnosis year, tumor size, primary site, histology, extension, lymph nodes,
+and metastases; in this export all of these were plain digits (primary site
+as `341`, not `C341`). It assigns training-derived ordinal codes to the other,
+formatted categories. One-hot encoding uses
 indicators for categories and special size values alongside scaled continuous
 values.
 

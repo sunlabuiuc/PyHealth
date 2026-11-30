@@ -32,7 +32,7 @@ Save and run this Python script from a PyHealth checkout:
 
     if __name__ == "__main__":
         with TemporaryDirectory() as cache:
-            dataset = SEERDataset("tests/fixtures/seer", cache_dir=cache)
+            dataset = SEERDataset("test-resources/core/seer", cache_dir=cache)
             print(len(dataset.unique_patient_ids))
 
 .. autoclass:: pyhealth.datasets.SEERDataset
