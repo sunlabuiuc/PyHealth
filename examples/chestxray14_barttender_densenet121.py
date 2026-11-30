@@ -73,7 +73,6 @@ from PIL import Image
 from sklearn.metrics import roc_auc_score
 
 from pyhealth.datasets import ChestXray14Dataset, PatientSplit, get_dataloader
-from pyhealth.interpret.methods.basic_gradient import BasicGradientSaliencyMaps
 from pyhealth.models import TorchvisionModel
 from pyhealth.tasks import BarttenderChestXray14Classification
 from pyhealth.tasks.barttender_giou import giou, summarize
@@ -205,42 +204,26 @@ def train_one(dataset, mode: str, bar_fraction: float, args):
 """Attention maps."""
 
 
-class ModelScore(torch.nn.Module):
-    """Lets ``BasicGradientSaliencyMaps`` talk to our model.
-
-    That tool calls ``model(image=..., disease=...)`` and explains ``y_prob``.
-    Our model uses other names, so this wrapper translates them. It also hands
-    over the model's raw score (the logit) instead of the probability: a very
-    confident model has a probability stuck near 0 or 1, where gradients
-    vanish and the maps turn to noise.
-    """
-
-    def __init__(self, model):
-        super().__init__()
-        self.model = model
-        self.image_key = model.feature_keys[0]
-        self.label_key = model.label_keys[0]
-
-    def forward(self, image, disease=None):
-        output = self.model(**{self.image_key: image, self.label_key: disease})
-        return {"y_prob": output["logit"]}
-
-
 def attention_maps(model, test_set, batch_size: int):
     """An attention map for every test picture, and the picture's label.
 
     Each map is, for every pixel, how strongly the model's score reacts when
     that pixel changes (the largest absolute gradient over the color channels).
+    We differentiate the logits because confident probabilities can saturate
+    and yield nearly zero gradients.
     """
     image_key, label_key = model.feature_keys[0], model.label_keys[0]
-    saliency = BasicGradientSaliencyMaps(
-        ModelScore(model), image_key=image_key, label_key=label_key
-    )
+    model.eval()
     maps, labels = [], []
     for batch in get_dataloader(test_set, batch_size=batch_size):
-        result = saliency.attribute(**batch)
-        maps.append(result[image_key].detach().cpu().numpy())
-        labels.append(batch[label_key].numpy().ravel())
+        label = batch[label_key]
+        with torch.enable_grad():
+            images = batch[image_key].detach().requires_grad_()
+            logits = model(**{image_key: images, label_key: label})["logit"]
+            scores = logits.max(dim=1).values
+            (pixel_gradients,) = torch.autograd.grad(scores.sum(), images)
+        maps.append(pixel_gradients.abs().amax(dim=1).cpu().numpy())
+        labels.append(label.numpy().ravel())
     return np.concatenate(maps), np.concatenate(labels)
 
 
