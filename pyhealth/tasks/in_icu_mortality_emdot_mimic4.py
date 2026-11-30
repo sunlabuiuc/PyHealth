@@ -1,6 +1,5 @@
 """In-ICU mortality 24 hours after ICU admission, for EMDOT on MIMIC-IV.
 
-Contributors:
 Paper: Evaluating Model Performance in Medical Datasets Over Time
     (Zhou, Chen & Lipton, CHIL 2023)
 Paper link: https://proceedings.mlr.press/v219/zhou23a.html
