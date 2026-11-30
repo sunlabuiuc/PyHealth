@@ -76,7 +76,9 @@ def nearest_neighbor_pairs(
         features: Raw input features with shape ``(num_points, num_features)``.
         labels: One class label per point, with shape ``(num_points,)`` or
             ``(num_points, 1)``.
-        generator: Optional PyTorch generator controlling anchor sampling.
+        generator: Optional PyTorch generator controlling anchor sampling. It
+            may live on any device; anchors are drawn on the generator's
+            device, so a CPU generator works with CUDA or MPS features.
 
     Returns:
         Long tensor with shape ``(num_pairs, 2)``. The first column contains
@@ -105,11 +107,15 @@ def nearest_neighbor_pairs(
     for label in torch.unique(labels, sorted=True):
         remaining = torch.nonzero(labels == label, as_tuple=False).flatten()
         while remaining.numel() >= 2:
-            anchor_position = torch.randint(
-                remaining.numel(),
-                (),
-                generator=generator,
-                device=remaining.device,
+            # Draw on the generator's own device: a CPU generator cannot sample
+            # on CUDA or MPS, so features on an accelerator would otherwise fail.
+            anchor_position = int(
+                torch.randint(
+                    remaining.numel(),
+                    (),
+                    generator=generator,
+                    device=generator.device if generator is not None else None,
+                )
             )
             anchor = remaining[anchor_position]
             keep = torch.arange(remaining.numel(), device=remaining.device)

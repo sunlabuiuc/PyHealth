@@ -86,6 +86,25 @@ class TestTemporalSCLUtilities(unittest.TestCase):
         self.assertLess(aligned.item(), crossed.item())
         self.assertTrue(torch.isfinite(aligned).item())
 
+    def test_cpu_generator_pairs_features_on_an_accelerator(self):
+        if torch.cuda.is_available():
+            device = torch.device("cuda")
+        elif torch.backends.mps.is_available():
+            device = torch.device("mps")
+        else:
+            self.skipTest("No CUDA or MPS device available.")
+        features = torch.tensor([[0.0], [0.1], [4.0], [4.1]])
+        labels = torch.tensor([0, 0, 1, 1])
+        expected = nearest_neighbor_pairs(
+            features, labels, generator=torch.Generator().manual_seed(3)
+        )
+        pairs = nearest_neighbor_pairs(
+            features.to(device),
+            labels.to(device),
+            generator=torch.Generator().manual_seed(3),
+        )
+        self.assertTrue(torch.equal(pairs.cpu(), expected))
+
     def test_simple_scl_requires_a_positive(self):
         with self.assertRaisesRegex(ValueError, "occur twice"):
             supervised_contrastive_loss(
