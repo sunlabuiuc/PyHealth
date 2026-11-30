@@ -249,6 +249,21 @@ class TestBrainNetworkTransformer(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "divisible"):
             BrainNetworkTransformer(self.dataset, num_heads=3, **SMALL)
 
+    def test_too_many_default_clusters_for_a_small_graph(self):
+        # 16 nodes give 16 features per node: the default 100 orthogonal
+        # clusters do not fit, and the error names the fix.
+        with self.assertRaisesRegex(ValueError, r"at most 16 clusters"):
+            BrainNetworkTransformer(self.dataset)
+        # An identity embedding widens the node features, so more fit.
+        model = BrainNetworkTransformer(
+            self.dataset,
+            layer_sizes=(NODES, 20),
+            pos_encoding="identity",
+            pos_embed_dim=8,
+            hidden_size=32,
+        )
+        self.assertEqual(model.layer_sizes, [NODES, 20])
+
     def test_several_keys_raise(self):
         dataset = _dataset(extra="second")
         with self.assertRaisesRegex(ValueError, "one feature key"):

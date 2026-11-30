@@ -18,8 +18,9 @@ Description: Trains ``BrainNetworkTransformer`` on the cc200 connectivity
     mixup of the inputs and labels during training. Known differences with
     the official run: the learning rate stays constant (the official run
     decays it from 1e-4 to 1e-5 with a cosine schedule), PyHealth's
-    ``Trainer`` exempts biases and layer norms from weight decay (the
-    official run decays every parameter), the split is
+    ``Trainer`` exempts the biases from weight decay (the official run
+    decays every parameter; the layer norm weights are decayed in both), the
+    split is
     stratified by neither site nor label, and the cohort is PyHealth's
     (1,035 C-PAC scans) rather than the authors' preprocessed file (1,009
     subjects). The baselines keep the settings of their own examples

@@ -363,7 +363,12 @@ class BrainNetworkTransformer(BaseModel):
     The defaults are the authors' configuration: two layers, the first
     keeping the nodes and the second pooling them into 100 clusters, 4 heads,
     a feed-forward size of 1024, no positional encoding. The number of nodes
-    is read from the dataset, so any atlas works. With
+    is read from the dataset. The orthonormal centres of a pooling layer
+    live in the node feature space, so a layer can pool into at most as many
+    clusters as each node has features (the node count, plus
+    ``pos_embed_dim`` with ``pos_encoding="identity"``): the default 100
+    clusters suit cc200 and larger atlases, and a graph of fewer than 100
+    nodes needs a smaller ``layer_sizes``, for example ``(nodes, 16)``. With
     ``pos_encoding="identity"``, a learned embedding of size
     ``pos_embed_dim`` is appended to each node.
 
@@ -402,8 +407,9 @@ class BrainNetworkTransformer(BaseModel):
 
     Raises:
         ValueError: If the dataset does not have exactly one label key and
-            one feature key, if the feature is not a square matrix, or if the
-            layer settings are inconsistent.
+            one feature key, if the feature is not a square matrix, if the
+            layer settings are inconsistent, or if a pooling layer asks for
+            more orthogonal clusters than the node feature size.
 
     Examples:
         >>> import numpy as np
@@ -490,6 +496,16 @@ class BrainNetworkTransformer(BaseModel):
             nn.init.kaiming_normal_(self.node_identity)
             forward_dim += embed_dim
 
+        if orthogonal:
+            for size, pools in zip(sizes, pooling):
+                if pools and size > forward_dim:
+                    raise ValueError(
+                        f"A pooling layer asks for {size} orthogonal clusters, "
+                        f"but each node has {forward_dim} features; pass "
+                        f"layer_sizes with at most {forward_dim} clusters, for "
+                        f"example layer_sizes=({self.node_num}, "
+                        f"{min(16, forward_dim)})."
+                    )
         in_sizes = [self.node_num] + sizes[:-1]
         self.attention_list = nn.ModuleList(
             TransPoolingEncoder(
