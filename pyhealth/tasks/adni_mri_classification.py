@@ -9,7 +9,7 @@ from pyhealth.tasks import BaseTask
 from pyhealth.data import Patient
 from typing import Any, ClassVar, Dict, List
 
-class AdniDiagnosisClassification(BaseTask):
+class AdniMRIClassification(BaseTask):
     """Classify a T1-weighted brain MRI as Cognitive Normal (CN), mild cognitive impairment (MCI) or Alzheimer's Disease (AD).
 
     Label mapping:
@@ -24,14 +24,14 @@ class AdniDiagnosisClassification(BaseTask):
         label_map: Mapping of raw ADNI diagnoses to target classes.
 
     Examples:
-        >>> from pyhealth.tasks.adni_diagnosis_classification import AdniDiagnosisClassification
-        >>> task = AdniDiagnosisClassification()
+        >>> from pyhealth.tasks.adni_mri_classification import AdniMRIClassification
+        >>> task = AdniMRIClassification()
         >>> task.label_map["EMCI"]
         'MCI'
         >>> samples = dataset.set_task(task)  # doctest: +SKIP
     """
 
-    task_name: str = "AdniDiagnosisClassification"
+    task_name: str = "AdniMRIClassification"
     input_schema: ClassVar[Dict[str, Any]] = {"nifti": ("nifti",{"canonical": False, "normalize": "mri"})}
     output_schema: ClassVar[Dict[str, Any]] = {"label": ("multiclass", {"labels": ["CN","MCI","AD"]},)}
     label_map = {"CN": "CN", "SMC":"CN", "MCI": "MCI", "EMCI": "MCI", "LMCI": "MCI", "AD": "AD", "DEMENTIA": "AD"}

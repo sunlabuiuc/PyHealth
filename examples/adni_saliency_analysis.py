@@ -474,8 +474,8 @@ def analyze_dataset(
     """Run saliency and ROI analysis across the dataset."""
 
     from pyhealth.datasets.adni import ADNIDataset
-    from pyhealth.tasks.adni_diagnosis_classification import (
-        AdniDiagnosisClassification
+    from pyhealth.tasks.adni_mri_classification import (
+        AdniMRIClassification
     )
 
     output_dir = Path(output_dir)
@@ -495,7 +495,7 @@ def analyze_dataset(
         processed_data_path=str(Path(caps_dir).resolve())
     )
 
-    task = AdniDiagnosisClassification()
+    task = AdniMRIClassification()
 
     records = []
 
@@ -822,8 +822,8 @@ def main():
 
     from pyhealth.models.adni_cnn import ADNICNN
     from pyhealth.datasets.adni import ADNIDataset
-    from pyhealth.tasks.adni_diagnosis_classification import (
-        AdniDiagnosisClassification
+    from pyhealth.tasks.adni_mri_classification import (
+        AdniMRIClassification
     )
 
     parser = argparse.ArgumentParser(
@@ -911,7 +911,7 @@ def main():
     )
 
     samples = dataset.set_task(
-        AdniDiagnosisClassification()
+        AdniMRIClassification()
     )
 
     model = ADNICNN(

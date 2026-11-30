@@ -1,4 +1,4 @@
-from pyhealth.tasks.adni_diagnosis_classification import AdniDiagnosisClassification
+from pyhealth.tasks.adni_mri_classification import AdniMRIClassification
 from pyhealth.data import Patient
 import unittest
 import polars as pl
@@ -32,9 +32,9 @@ def make_patient(patient_id, scans, event_type="scans"):
     patient = Patient(patient_id=patient_id, data_source=events_df)
     return patient
 
-class TestAdniDiagnosisClassificationTask(unittest.TestCase):
+class TestAdniMRIClassificationTask(unittest.TestCase):
     def setUp(self):
-        self.task = AdniDiagnosisClassification()
+        self.task = AdniMRIClassification()
 
     # Test running task on samples
     def test_sample_processing(self):

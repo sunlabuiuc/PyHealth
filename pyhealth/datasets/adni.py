@@ -54,7 +54,7 @@ class ADNIDataset(BaseDataset):
 
     Args:
         root: Directory to contain adni-metadata-pyhealth.csv
-        tsv_filepath: Directory to contain the tsv file
+        tsv_filepath: Directory containing the tsv file
         tsv_filename: tsv filename
         processed_data_path: Directory containing the preprocessed data (output from clinica preprocessing)
         config_path: Directory containing dataset yaml

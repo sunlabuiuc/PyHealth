@@ -635,6 +635,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `CDC Socrata <https://data.cdc.gov/d/n8mc-b4w4>`__
      - CSV export
      - Bounded API samples supported
+   * - :doc:`ADNI <datasets/pyhealth.datasets.ADNIDataset>`
+     - Restricted / request (ADNI Data Use Agreement via LONI IDA)
+     - `ADNI <https://adni.loni.usc.edu/>`__
+     - No (Clinica conversion and t1-volume processing)
+     - —
    * - :doc:`FHIR (format) <datasets/pyhealth.datasets.FHIRDataset>`
      - Depends on source
      - `HL7 <https://www.hl7.org/fhir/>`__
@@ -733,3 +738,4 @@ Available Datasets
     datasets/pyhealth.datasets.GoldTestSplit
     datasets/pyhealth.datasets.utils
     datasets/pyhealth.datasets.TCGARNASeqDataset
+    datasets/pyhealth.datasets.ADNIDataset
