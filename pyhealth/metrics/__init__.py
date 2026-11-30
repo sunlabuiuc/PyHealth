@@ -21,6 +21,11 @@ from .competing_risks import (
 from .detection import box_iou, detection_metrics_fn
 from .drug_recommendation import ddi_rate_score
 from .fairness import fairness_metrics_fn
+from .medfair import (
+    medfair_metrics_fn,
+    medfair_model_selection_score,
+    select_best_checkpoint,
+)
 from .generative import (
     calc_membership_inference,
     calc_nnaar,
@@ -98,6 +103,9 @@ __all__ = [
     "cumulative_dynamic_auc",
     "d_calibration",
     "ddi_rate_score",
+    "medfair_metrics_fn",
+    "medfair_model_selection_score",
+    "select_best_checkpoint",
     "detection_metrics_fn",
     "dice_score",
     "evaluate_attribution",

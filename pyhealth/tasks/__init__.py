@@ -28,6 +28,9 @@ from .climb_ecg import (
     read_climb_ecg_splits as read_climb_ecg_splits,
 )
 from .chestxray14_binary_classification import ChestXray14BinaryClassification
+from .medfair_chestxray14 import (
+    ChestXray14FairnessClassification as ChestXray14FairnessClassification,
+)
 from .isic2019_classification import (
     ISIC2019Classification as ISIC2019Classification,
 )
