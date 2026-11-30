@@ -18,7 +18,7 @@ Reference:
 """
 import math
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, ClassVar
 
 import pandas as pd
 
@@ -68,14 +68,14 @@ class TemporalClinicalOutcomePredictionMIMIC4(BaseTask):
 
     task_name: str = "TemporalClinicalOutcomePredictionMIMIC4"
 
-    FEATURE_SETS = {
+    FEATURE_SETS: ClassVar[dict[str, list[str]]] = {
         "cond_proc": ["conditions", "procedures"],
         "labs": ["labs"],
         "drugs": ["drugs"],
         "all": ["conditions", "procedures", "labs", "drugs"],
     }
 
-    output_schema: Dict[str, str] = {"label": "binary"}
+    output_schema: ClassVar[dict[str, str]] = {"label": "binary"}
 
     def __init__(
         self,
@@ -86,7 +86,7 @@ class TemporalClinicalOutcomePredictionMIMIC4(BaseTask):
         feature_set: str = "cond_proc",
         exclude_prior_outcome: bool = True,
         require_followup: bool = True,
-        min_recorded_history_days: Optional[int] = None,
+        min_recorded_history_days: int | None = None,
         exclude_death_during_followup: bool = True,
         **kwargs,
     ) -> None:
@@ -135,7 +135,7 @@ class TemporalClinicalOutcomePredictionMIMIC4(BaseTask):
             if name == "min_recorded_history_days" and value is None:
                 continue
             if isinstance(value, bool) or not isinstance(value, int):
-                raise ValueError(f"{name} must be an integer.")
+                raise TypeError(f"{name} must be an integer.")
 
         self.lookback_days = int(lookback_days)
         self.prediction_days = int(prediction_days)
@@ -165,7 +165,7 @@ class TemporalClinicalOutcomePredictionMIMIC4(BaseTask):
                 "min_recorded_history_days cannot be negative."
             )
 
-        self.input_schema: Dict[str, str] = {
+        self.input_schema: dict[str, str] = {
             feature: "sequence"
             for feature in self.FEATURE_SETS[self.feature_set]
         }
@@ -199,7 +199,7 @@ class TemporalClinicalOutcomePredictionMIMIC4(BaseTask):
         """Convert a value to a pandas timestamp."""
         return pd.to_datetime(value, errors="coerce", utc=True)
 
-    def _clean_tokens(self, values: List[Any]) -> List[str]:
+    def _clean_tokens(self, values: list[Any]) -> list[str]:
         """Remove missing and duplicate tokens while preserving order."""
         result = []
         seen = set()
@@ -224,8 +224,8 @@ class TemporalClinicalOutcomePredictionMIMIC4(BaseTask):
 
     def _add_empty_sequence_tokens(
         self,
-        sample: Dict[str, Any],
-        feature_names: List[str],
+        sample: dict[str, Any],
+        feature_names: list[str],
     ) -> None:
         """Replace empty feature sequences with explicit sentinel tokens."""
         for feature in feature_names:
@@ -269,7 +269,7 @@ class TemporalClinicalOutcomePredictionMIMIC4(BaseTask):
         self,
         patient: Patient,
         admission_ids: set[str],
-    ) -> List[str]:
+    ) -> list[str]:
         """Get diagnosis codes from admissions in the lookback window."""
         features = []
 
@@ -301,7 +301,7 @@ class TemporalClinicalOutcomePredictionMIMIC4(BaseTask):
         self,
         patient: Patient,
         admission_ids: set[str],
-    ) -> List[str]:
+    ) -> list[str]:
         """Get procedure codes from admissions in the lookback window."""
         features = []
 
@@ -334,7 +334,7 @@ class TemporalClinicalOutcomePredictionMIMIC4(BaseTask):
         patient: Patient,
         lookback_start: pd.Timestamp,
         anchor_time: pd.Timestamp,
-    ) -> List[str]:
+    ) -> list[str]:
         """Create categorical tokens from lab measurements in the window."""
         features = []
 
@@ -414,7 +414,7 @@ class TemporalClinicalOutcomePredictionMIMIC4(BaseTask):
         patient: Patient,
         lookback_start: pd.Timestamp,
         anchor_time: pd.Timestamp,
-    ) -> List[str]:
+    ) -> list[str]:
         """Get prescriptions active during the lookback window."""
         features = []
 
@@ -464,7 +464,7 @@ class TemporalClinicalOutcomePredictionMIMIC4(BaseTask):
 
         return self._clean_tokens(features)
 
-    def __call__(self, patient: Patient) -> List[Dict[str, Any]]:
+    def __call__(self, patient: Patient) -> list[dict[str, Any]]:
         """Generate temporal prediction samples for one PyHealth patient.
 
         Each eligible admission discharge creates one sample. Features are
