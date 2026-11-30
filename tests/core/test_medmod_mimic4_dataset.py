@@ -3,6 +3,7 @@ MIMIC-CXR folders -> MedModMIMIC4Dataset -> set_task(split=MedModSplit())."""
 
 from __future__ import annotations
 
+import narwhals as nw
 import numpy as np
 import polars as pl
 import pytest
@@ -16,6 +17,7 @@ from tests.core.medmod_test_utils import (
     TEST_ITEMID_MAP,
     load_test_resources,
     make_dataset,
+    synchronous_dask,
     write_fake_mimic,
 )
 
@@ -24,13 +26,13 @@ from tests.core.medmod_test_utils import (
 def roots(tmp_path_factory):
     """One fake MIMIC folder and PyHealth cache for the whole module.
 
-    Building the event table starts PyHealth's Dask worker processes. That
-    takes about 3 s, whatever the data size, so the table is built once here.
-    Each test then makes its own dataset object and task on this cache, which
-    takes milliseconds.
+    The event table is built once here, without a Dask cluster (see
+    ``synchronous_dask``). Each test then makes its own dataset object and
+    task on this cache, which takes milliseconds.
     """
     roots = write_fake_mimic(tmp_path_factory.mktemp("fake_mimic"))
-    make_dataset(roots).global_event_df.collect()
+    with synchronous_dask():
+        make_dataset(roots).global_event_df.collect()
     return roots
 
 
@@ -66,9 +68,15 @@ def test_custom_item_map_gets_its_own_cache(roots, tmp_path):
         ehr_root=ehr, cxr_root=cxr, cache_dir=cache, num_workers=1, itemid_map=smaller
     )
     assert other.cache_dir != make_dataset(roots).cache_dir
-    df = other.global_event_df.collect()
-    items = df.filter(pl.col("event_type") == "chartevents")["chartevents/itemid"]
-    assert set(items.unique().to_list()) == {"220045"}
+    # Its own row filter drops 220739 (checked on a small frame, so no second
+    # event table is built).
+    rows = nw.from_native(pl.LazyFrame({
+        "itemid": ["220045", "220739", "999999"],
+        "hadm_id": ["1", "1", "1"],
+        "value": ["80", "4", "1"],
+    }))
+    kept = other.sub_datasets["ehr"].preprocess_chartevents(rows).collect()
+    assert kept["itemid"].to_list() == ["220045"]
     default = MedModMIMIC4Dataset(ehr_root=ehr, cxr_root=cxr, cache_dir=cache)
     assert default.dataset_name == "medmod_mimic4"  # pinned map, no digest
 
