@@ -72,6 +72,9 @@ routes each feature type automatically.
    * - :doc:`models/pyhealth.models.td_cnn_lstm`
      - You want real-time ICU mortality risk for each measurement-time state of irregular event streams
      - Temporal-difference training needs paired ``next_*`` successor states and a custom loop that calls ``model.update_target()`` after each optimizer step
+   * - :doc:`models/pyhealth.models.SACGRU`
+     - You want closed-loop blood glucose control using reinforcement learning
+     - GRU-based Soft Actor-Critic with continuous actions, experience replay and a custom training loop
    * - :doc:`models/pyhealth.models.HiCu`
      - You predict ICD codes from clinical notes (e.g. ``MIMIC3ICD9Coding``) and many codes are rare
      - MultiResCNN with label attention, trained level by level down the ICD tree; call ``set_level`` between training stages
@@ -107,6 +110,13 @@ key.
 
 The ``forward()`` method is expected to return a dictionary with four keys:
 ``loss``, ``y_prob``, ``y_true``, and ``logit``. The Trainer reads all four.
+
+Reinforcement learning models such as
+:doc:`models/pyhealth.models.SACGRU` use a custom training loop.
+SACGRU exposes policy parameters through ``forward()``,
+selects actions through ``select_action()``, and performs
+optimization through ``training_step()`` rather than using
+the standard supervised ``Trainer``.
 
 EmbeddingModel
 --------------
@@ -425,6 +435,7 @@ API Reference
     models/pyhealth.models.MedTsLLMAnomaly
     models/pyhealth.models.CHET
     models/pyhealth.models.GAME
+    models/pyhealth.models.SACGRU
     models/pyhealth.models.MedTok
     models/pyhealth.models.EviCare
     models/pyhealth.models.QueryFocusedEHRModel
