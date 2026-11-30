@@ -62,6 +62,12 @@ CHESTXRAY14_BARS = {
     "sex": {"name": "sex", "type": "categorical", "labels": ["F", "M"]},
 }
 EVENT_COLUMNS = {"age": "patient_age", "sex": "patient_sex"}
+# Disease columns in the NIH ChestX-ray14 event schema.
+_CHESTXRAY14_DISEASES = (
+    "atelectasis", "cardiomegaly", "consolidation", "edema", "effusion",
+    "emphysema", "fibrosis", "hernia", "infiltration", "mass", "nodule",
+    "pleural_thickening", "pneumonia", "pneumothorax",
+)
 
 
 def _read(event, column: str):
@@ -229,7 +235,8 @@ class BarttenderChestXray14Classification(BaseTask):
     patient has the disease, else 0).
 
     Args:
-        disease: One of ``ChestXray14Dataset.classes``, e.g. "cardiomegaly".
+        disease: One of the 14 NIH ChestX-ray14 disease columns, e.g.
+            "cardiomegaly" or "hernia".
         features: The bars, left to right: "age" and/or "sex". Swap the order
             to test whether bar order matters, as the paper does.
         mode: "image", "blank" or "image_only".
@@ -261,13 +268,11 @@ class BarttenderChestXray14Classification(BaseTask):
         bar_fraction: float = BAR_FRACTION,
         view_positions=None,
     ) -> None:
-        from pyhealth.datasets import ChestXray14Dataset  # avoid circular import
-
         super().__init__()
-        if disease not in ChestXray14Dataset.classes:
+        if disease not in _CHESTXRAY14_DISEASES:
             raise ValueError(
                 f"Invalid disease '{disease}'. "
-                f"Use one of {ChestXray14Dataset.classes}."
+                f"Use one of {_CHESTXRAY14_DISEASES}."
             )
         unknown = [f for f in features if f not in CHESTXRAY14_BARS]
         if unknown:

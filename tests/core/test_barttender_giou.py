@@ -5,7 +5,7 @@ way to compare medical imaging and non-imaging data." ML4H 2025.
 https://proceedings.mlr.press/v259/singla25a.html
 
 Authors:
-    <Your Name> (<gt-username>), <Partner Name> (<gt-username>)
+    Joshua Widjanarko (jwidjanarko3), Ashir Imran (aimran41)
 
 Every expected number below can be worked out by hand. The picture is 10 x 10
 (100 pixels), so the top 10% is 10 pixels. The layout has the image (80

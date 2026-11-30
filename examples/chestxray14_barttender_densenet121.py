@@ -60,12 +60,10 @@ Differences from the paper
 ChestX-ray14 has age and sex but no race, and the paper uses CheXpert and
 MIMIC. Compare the PATTERN of the results with the paper, not the numbers.
 
-RESULTS (fabricated data, seed 0)
----------------------------------
-TODO: run the script and paste the printed tables here.
 """
 
 import argparse
+import os
 import tempfile
 from pathlib import Path
 
@@ -337,7 +335,9 @@ def run_experiment(dataset, args, scenario) -> None:
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", help="real ChestX-ray14 folder; default: fabricated")
-    parser.add_argument("--disease", default="cardiomegaly")
+    parser.add_argument(
+        "--disease", default="cardiomegaly", help="fabricated data uses cardiomegaly"
+    )
     parser.add_argument("--model", default="densenet121")
     parser.add_argument("--image-size", type=int, help="default 64 (fake) or 224")
     parser.add_argument("--weights", help="'none' or 'DEFAULT'; default none (fake)")
@@ -352,14 +352,15 @@ def parse_args():
         args.image_size = 224 if args.root else 64
     if args.weights is None:
         args.weights = "DEFAULT" if args.root else "none"
-    if not args.root:
-        args.disease = "cardiomegaly"  # the fabricated labels use this name
+    if not args.root and args.disease != "cardiomegaly":
+        parser.error("Fabricated data uses cardiomegaly. Use --root for another disease.")
     return args
 
 
 def main() -> None:
     args = parse_args()
-    with tempfile.TemporaryDirectory() as tmp:
+    # Windows may hold memory-mapped PyHealth cache chunks until process exit.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=os.name == "nt") as tmp:
         if args.root:
             print(f"Real data: {args.root}")
             dataset = ChestXray14Dataset(

@@ -5,10 +5,10 @@ way to compare medical imaging and non-imaging data." ML4H 2025.
 https://proceedings.mlr.press/v259/singla25a.html
 
 Authors:
-    <Your Name> (<gt-username>), <Partner Name> (<gt-username>)
+    Joshua Widjanarko (jwidjanarko3), Ashir Imran (aimran41)
 
-Uses fake patients and tiny 8 x 6 pixel images in a temporary folder (no real
-data). Pictures are 32 x 32 to keep the tests fast.
+Uses fake patients and tiny synthetic images in temporary folders. Pictures
+are 32 x 32 to keep the tests fast.
 """
 
 import shutil
@@ -20,6 +20,7 @@ from types import SimpleNamespace
 import torch
 from PIL import Image
 
+from pyhealth.datasets import ChestXray14Dataset, PatientSplit, get_dataloader
 from pyhealth.tasks import BarttenderChestXray14Classification
 from pyhealth.tasks.barttender_chestxray14 import BarttenderProcessor
 from pyhealth.tasks.barttender_encoding import get_layout
@@ -250,6 +251,71 @@ class TestBarttenderChestXray14Classification(unittest.TestCase):
             self.assertEqual(tuple(picture.shape), (3, SIZE, SIZE))
         finally:
             shutil.rmtree(folder, ignore_errors=True)
+
+
+class TestBarttenderDatasetPipeline(unittest.TestCase):
+    def test_set_task_fits_on_training_patients_and_loads_cached_batches(self):
+        temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        images = root / "images"
+        images.mkdir()
+        ages = {str(patient): 20 + 10 * patient for patient in range(1, 7)}
+        header = (
+            "Image Index,Finding Labels,Follow-up #,Patient ID,Patient Age,Patient Sex,"
+            "View Position,OriginalImage[Width,Height],OriginalImagePixelSpacing[x,y],"
+        )
+        lines = [header]
+        for patient_id, age in ages.items():
+            patient = int(patient_id)
+            name = f"{patient:08d}_000.png"
+            Image.new("L", (8, 6), color=120).save(images / name)
+            finding = "Cardiomegaly" if patient % 2 else "No Finding"
+            lines.append(f"{name},{finding},0,{patient_id},{age},F,PA,8,6,1.0,1.0,")
+        (root / "Data_Entry_2017_v2020.csv").write_text(
+            "\n".join(lines) + "\n", encoding="utf-8"
+        )
+
+        dataset = ChestXray14Dataset(root, cache_dir=root / "cache")
+        task = BarttenderChestXray14Classification(
+            "cardiomegaly", features=("age",), image_size=SIZE
+        )
+        processor, settings = task.input_schema["barttender"]
+        # Use a quantile bar so its fitted state tells us which patients were used.
+        task.input_schema["barttender"] = (
+            processor,
+            {**settings, "bars": [{"name": "age", "type": "numeric"}]},
+        )
+        split = PatientSplit(ratios=(0.5, 0.5), seed=0)
+        train, test = dataset.set_task(task, split=split)
+        self.addCleanup(train.close)
+        self.addCleanup(test.close)
+        train_ids = set(train.patient_to_index)
+        test_ids = set(test.patient_to_index)
+        self.assertEqual(len(train_ids), 3)
+        self.assertEqual(len(test_ids), 3)
+        self.assertFalse(train_ids & test_ids)
+        self.assertEqual(train_ids | test_ids, set(ages))
+        held_out = test[0]["barttender"].clone()
+        self.assertEqual(held_out.shape, (3, SIZE, SIZE))
+        self.assertEqual(held_out.dtype, torch.float32)
+
+        cached_train, cached_test = dataset.set_task(task, split=split)
+        self.addCleanup(cached_train.close)
+        self.addCleanup(cached_test.close)
+        fitted = cached_test.input_processors["barttender"]
+        self.assertEqual(
+            fitted._training_values["age"].tolist(),
+            sorted(ages[patient_id] for patient_id in train_ids),
+        )
+        self.assertTrue(torch.equal(cached_test[0]["barttender"], held_out))
+        batch = next(iter(get_dataloader(cached_test, batch_size=3)))
+        self.assertEqual(batch["barttender"].shape, (3, 3, SIZE, SIZE))
+        self.assertEqual(batch["label"].shape, (3, 1))
+        self.assertEqual(
+            batch["label"].flatten().tolist(),
+            [int(patient_id) % 2 for patient_id in batch["patient_id"]],
+        )
 
 
 if __name__ == "__main__":

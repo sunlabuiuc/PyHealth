@@ -6,7 +6,7 @@ way to compare medical imaging and non-imaging data." ML4H 2025.
 https://proceedings.mlr.press/v259/singla25a.html
 
 Authors:
-    <Your Name> (<gt-username>), <Partner Name> (<gt-username>)
+    Joshua Widjanarko (jwidjanarko3), Ashir Imran (aimran41)
 
 Everything is tiny and synthetic, so the file runs in milliseconds.
 """
