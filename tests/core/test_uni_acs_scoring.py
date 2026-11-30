@@ -1,5 +1,6 @@
 import unittest
 
+import numpy as np
 import pandas as pd
 
 from pyhealth.interpret.methods.uni_acs import UniACS
@@ -72,3 +73,20 @@ class TestUniACSScoring(unittest.TestCase):
         table = pd.DataFrame({"feature": ["age"], "lower": [float("-inf")], "points": [2]})
         with self.assertRaisesRegex(ValueError, "Impute age"):
             self.explainer.score_patients(pd.DataFrame({"age": [float("nan")]}), table)
+
+    def test_shap_to_phi_covers_gap_between_training_values(self):
+        self.explainer.bins = 3
+        train = pd.DataFrame({"feature_a": [0, 1, 2, 10, 20, 21]})
+        effects = np.array([[-10], [-10], [1], [1], [-10], [-10]])
+
+        ranges = self.explainer.shap_to_phi(train, effects)
+
+        # A future value of 6 falls between the training values 2 and 10.
+        matches = ranges.loc[(ranges["lower"] <= 6) & (6 < ranges["upper"])]
+        self.assertEqual(len(matches), 1)
+        self.assertTrue(
+            np.isfinite(matches["mean_shap"].iloc[0]),
+            "The range containing 6 must have a finite mean SHAP value.",
+        )
+        self.assertTrue(np.isfinite(ranges["mean_shap"]).all())
+        self.assertEqual(ranges["n_train"].sum(), len(train))
