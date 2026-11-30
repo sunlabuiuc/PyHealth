@@ -353,6 +353,7 @@ API Reference
     models/pyhealth.models.CLIPStress
     models/pyhealth.models.EEGNet
     models/pyhealth.models.DeepSleepNet
+    models/pyhealth.models.SalientSleepNet
     models/pyhealth.models.SleepKD
     models/pyhealth.models.SparcNet
     models/pyhealth.models.StageNet
@@ -371,6 +372,7 @@ API Reference
     models/pyhealth.models.TCN
     models/pyhealth.models.SequenceTransformerNetwork
     models/pyhealth.models.TFMTokenizer
+    models/pyhealth.models.labtop
     models/pyhealth.models.GAN
     models/pyhealth.models.VAE
     models/pyhealth.models.HALO
@@ -385,6 +387,7 @@ API Reference
     models/pyhealth.models.VisionEmbeddingModel
     models/pyhealth.models.TextEmbedding
     models/pyhealth.models.BIOT
+    models/pyhealth.models.LaBraM
     models/pyhealth.models.unified_multimodal_embedding_docs
     models/pyhealth.models.califorest
     models/pyhealth.models.XGBoostModel

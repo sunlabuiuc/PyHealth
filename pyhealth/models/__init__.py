@@ -56,6 +56,7 @@ from .jamba_ehr import JambaEHR, JambaLayer
 from .joint_seq_image import (
     JointSeqImage as JointSeqImage,
 )
+from .labram import LaBraM as LaBraM
 from .logistic_regression import LogisticRegression
 from .concept_bottleneck import (
     ConceptBottleneckModel as ConceptBottleneckModel,
@@ -88,6 +89,7 @@ from .retain import MultimodalRETAIN, RETAIN, RETAINLayer
 from .rnn import MultimodalRNN, RNN, RNNLayer
 from .rnn import RNN_V2 as RNN_V2
 from .safedrug import SafeDrug, SafeDrugLayer
+from .salientsleepnet import SalientSleepNet as SalientSleepNet
 from .sequence_transformer import (
     SequenceTransformerLayer as SequenceTransformerLayer,
     SequenceTransformerNetwork as SequenceTransformerNetwork,
@@ -186,6 +188,7 @@ from .mira import (
     MIRAConfig as MIRAConfig,
     load_mira_checkpoint as load_mira_checkpoint,
 )
+from .labtop import LabTOP as LabTOP
 from .udc import (
     UDC as UDC,
     DiscreteClueEncoder as DiscreteClueEncoder,

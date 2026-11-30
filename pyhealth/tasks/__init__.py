@@ -1,4 +1,5 @@
 from .base_task import BaseTask
+from .labtop import LabTOPHiRIDTask as LabTOPHiRIDTask
 from .cdc_covid_mortality import (
     CDCCOVIDMortalityPrediction as CDCCOVIDMortalityPrediction,
 )
@@ -313,6 +314,10 @@ from .sleep_staging_hmc import SleepStagingHMC as SleepStagingHMC
 from .temple_university_EEG_tasks import (
     EEGEventsTUEV,
     EEGAbnormalTUAB
+)
+from .tuh_referential_tasks import (
+    EEGAbnormalTUABReferential as EEGAbnormalTUABReferential,
+    EEGEventsTUEVReferential as EEGEventsTUEVReferential,
 )
 from .seizure_detection_helsinki import (
     SeizureDetectionHelsinki as SeizureDetectionHelsinki,
