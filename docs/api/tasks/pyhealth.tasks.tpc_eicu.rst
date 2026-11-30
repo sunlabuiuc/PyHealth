@@ -81,9 +81,21 @@ One sample is produced per eligible stay:
 
 * Adults have known age >=18 and total ICU stay >=5 hours; ``> 89`` maps to 90.
   Unknown age excludes the stay. Unknown sex or invalid height/weight is NaN.
-* Static features are age, sex (male=1, female=0), admission height and weight.
-* Dynamic uses 48 YAIB features. For H=min(floor(total LOS hours),336), its
-  values have shape (H,48), with missing values retained as NaN.
+* Static features default to age, sex (male=1, female=0), admission height,
+  and weight. Setting ``include_physical_exam_statics=True`` appends the three
+  admission-window Glasgow Coma Scale components (``gcs_eyes``, ``gcs_motor``,
+  ``gcs_verbal``) from the ``physicalexam`` table within ``[-1440, 300)``
+  minutes of ICU admission (closest observation to admission per component,
+  strictly before hour 5 to avoid the 24-hour APACHE future leakage dropped by
+  Rocheteau et al.); ``eICUDataset`` must include ``"physicalexam"`` in
+  ``tables``.
+* Dynamic features default to the 48 YAIB features. Passing ``selected_labs``
+  (for example from :func:`~pyhealth.tasks.tpc_eicu.select_tpc_eicu_labs`,
+  fitted on training ``patient_id`` values to prevent split leakage) replaces
+  YAIB's lab features (including lab items in mixed features) with the
+  selected eICU ``labname`` series while retaining the 9 non-lab bedside
+  features. For H=min(floor(total LOS hours),336), values have shape
+  (H, len(DYNAMIC_FEATURES)), with missing values retained as NaN.
 * Bin [b,b+1) becomes available at timestamp b+1. At hour 5 the model may
   consume bins 0–4 only.
 * Labels at hours 5..H have shape (H-4,1) and equal
