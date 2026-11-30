@@ -83,6 +83,8 @@ from .pmdata import PMDataDataset as PMDataDataset
 from .dreamt import DREAMTDataset
 from .ehrshot import EHRShotDataset
 from .eicu import eICUDataset
+from .seer import SEERDataset as SEERDataset
+from .hirid import HIRIDDataset as HIRIDDataset
 from .isruc import ISRUCDataset
 from .hmc import HMCDataset as HMCDataset
 from .medical_transcriptions import MedicalTranscriptionsDataset

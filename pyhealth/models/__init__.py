@@ -56,6 +56,7 @@ from .jamba_ehr import JambaEHR, JambaLayer
 from .joint_seq_image import (
     JointSeqImage as JointSeqImage,
 )
+from .labram import LaBraM as LaBraM
 from .logistic_regression import LogisticRegression
 from .concept_bottleneck import (
     ConceptBottleneckModel as ConceptBottleneckModel,
@@ -88,12 +89,14 @@ from .retain import MultimodalRETAIN, RETAIN, RETAINLayer
 from .rnn import MultimodalRNN, RNN, RNNLayer
 from .rnn import RNN_V2 as RNN_V2
 from .safedrug import SafeDrug, SafeDrugLayer
+from .salientsleepnet import SalientSleepNet as SalientSleepNet
 from .sequence_transformer import (
     SequenceTransformerLayer as SequenceTransformerLayer,
     SequenceTransformerNetwork as SequenceTransformerNetwork,
     temporal_sample as temporal_sample,
 )
 from .shy import SHy as SHy
+from .robust_shy import RobustSHy as RobustSHy
 from .sleepkd import SleepKD as SleepKD
 from .sparcnet import DenseBlock, DenseLayer, SparcNet, TransitionLayer
 from .stagenet import StageNet, StageNetLayer
@@ -185,6 +188,7 @@ from .mira import (
     MIRAConfig as MIRAConfig,
     load_mira_checkpoint as load_mira_checkpoint,
 )
+from .labtop import LabTOP as LabTOP
 from .udc import (
     UDC as UDC,
     DiscreteClueEncoder as DiscreteClueEncoder,
@@ -237,3 +241,11 @@ from .watchsleepnet import (
 )
 from .cnn2d_lstm import CNN2DLSTM as CNN2DLSTM
 from .uncertainty_rnn import UncertaintyRNN as UncertaintyRNN
+from .llm_code_transfer import (
+    LLMCodeEmbedding as LLMCodeEmbedding,
+    LLMCodeTransfer as LLMCodeTransfer,
+    PositionalEncoding1D as PositionalEncoding1D,
+    PositionalEncoding2D as PositionalEncoding2D,
+    build_llm_code_embeddings as build_llm_code_embeddings,
+    load_llm_code_embeddings as load_llm_code_embeddings,
+)
