@@ -27,8 +27,8 @@ pip install -e ".[xgboost,lint]"
 pip install matplotlib  # optional figures
 
 # Offline, tiny single-run integration check:
-python examples/my_replication.py --synthetic --tiny --device cpu \
-    --output-dir .artifacts/duett/smoke
+python examples/physionet2012_duett_replication.py --synthetic --tiny \
+    --device cpu --output-dir .artifacts/duett/smoke
 
 # Offline matrix integration check; smoke preset uses one epoch per stage:
 python examples/duett_full_budget.py --smoke --device cpu --configs A D \
@@ -213,7 +213,8 @@ shared SSL counted once per configuration.
 - `pyhealth/datasets/physionet2012.py`: opt-in strict source/cache validation.
 - `examples/duett_full_budget.py`: portable full experiment and recovery.
 - `examples/duett_full_budget_report.py`: aggregate tables and figures.
-- `examples/physionet2012_mortality_duett.py`, `my_replication.py`: single workflow.
+- `examples/physionet2012_mortality_duett.py`: single workflow and ablation options.
+- `examples/physionet2012_duett_replication.py`: end-to-end replication entry point.
 - Training/evaluation helpers, API pages and package exports integrate the pipeline.
 
 ```bash

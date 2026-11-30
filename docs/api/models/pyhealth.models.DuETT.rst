@@ -158,9 +158,10 @@ portable and uses the unmodified model/loss/optimizer implementation:
 
 ``--download`` enables open-access source download. Use a short ``--cache-dir``
 on Windows. A separate ``--smoke --device cpu`` preset exercises the matrix
-without source downloads or long unit tests. ``examples/my_replication.py``
-remains the thin single-workflow entry point; its raw-source preparation now
-uses all training patients unless an explicit ``--train-limit`` is supplied.
+without source downloads or long unit tests.
+``examples/physionet2012_duett_replication.py`` is the thin end-to-end
+replication entry point; its raw-source preparation uses all training patients
+unless an explicit ``--train-limit`` is supplied.
 
 A/B/C/D are 32-bin counts, 16-bin counts, 32-bin presence and 32-bin no indicator.
 Each has one 300-epoch SSL run (seed 2020), whose selected encoder is shared

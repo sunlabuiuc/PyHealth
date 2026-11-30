@@ -6,8 +6,8 @@ https://proceedings.mlr.press/v219/labach23a.html
 
 Offline source-to-evaluation smoke test::
 
-    python examples/my_replication.py --synthetic --tiny --device cpu \
-        --output-dir .artifacts/duett/smoke
+    python examples/physionet2012_duett_replication.py --synthetic --tiny \
+        --device cpu --output-dir .artifacts/duett/smoke
 
 Primary full-budget matrix with all training patients and three fine-tune seeds::
 
