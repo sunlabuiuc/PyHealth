@@ -32,6 +32,7 @@ from .unet import (
 from .clip_stress import CLIPStress as CLIPStress
 from .transformer_deid import TransformerDeID
 from .biot import BIOT
+from .brain_network_transformer import BrainNetworkTransformer as BrainNetworkTransformer
 from .camchex import CaMCheXMultiView as CaMCheXMultiView
 from .camchex import CaMCheXSingleView as CaMCheXSingleView
 from .cnn import CNN, CNNLayer
