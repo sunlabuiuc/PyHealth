@@ -140,7 +140,8 @@ class Tokenizer:
                 the batch (smart padding).
             truncation: whether to truncate the tokens to max_length.
             max_length: maximum length of the tokens. This argument is ignored
-                if truncation is False.
+                if truncation is False. A max_length of 0 keeps no tokens, and
+                a negative max_length also gives empty sequences.
         
         Examples:
             >>> tokens = [
@@ -221,7 +222,8 @@ class Tokenizer:
                 tokens to the corresponding element in max_length
             max_length: a tuple of two integers indicating the maximum length of the
                 tokens along the first and second dimension. This argument is ignored
-                if truncation is False.
+                if truncation is False. An element of 0 keeps nothing along that
+                dimension, and a negative element also gives empty sequences.
         
         Examples:
                 >>> tokens = [
