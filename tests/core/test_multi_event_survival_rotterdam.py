@@ -15,7 +15,7 @@ from pyhealth.data import Patient
 from pyhealth.datasets import RotterdamDataset, get_dataloader
 from pyhealth.datasets.rotterdam import ROTTERDAM_COLUMNS
 from pyhealth.tasks import MultiEventSurvivalRotterdam
-from tests.core.survival_test_utils import threaded_csv_loading
+from tests.core.dataset_test_utils import threaded_event_loading
 
 FEATURES = (
     "year",
@@ -216,7 +216,7 @@ class TestMultiEventSurvivalRotterdamDataset(unittest.TestCase):
             writer = csv.DictWriter(f, fieldnames=list(ROTTERDAM_COLUMNS))
             writer.writeheader()
             writer.writerows(rows_fixture())
-        with threaded_csv_loading():
+        with threaded_event_loading():
             cls.dataset = RotterdamDataset(
                 str(root), cache_dir=root / "cache", num_workers=1
             )
