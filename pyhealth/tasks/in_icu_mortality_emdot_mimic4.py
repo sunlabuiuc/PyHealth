@@ -297,7 +297,8 @@ class InICUMortalityEMDOTMIMIC4(BaseTask):
             They leak the outcome: drift analysis only. Default False.
         use_medications: Also collect the medications given in the first
             24 h (``med_`` by eMAR name, ``rx_`` by prescription drug name).
-            Default False. ``has_emar`` (any eMAR record, for the coverage by
+            Default False. ``has_emar`` (any eMAR record present for medications
+            given within the first ``prediction_hours``, for the coverage by
             year) is kept either way.
 
     Examples:
@@ -697,7 +698,8 @@ def cohort_summary(
         * ``by_year``: one row per estimated year (``est_year``) of the final
           cohort, with columns ``stays``, ``deaths_<label>`` for each of the
           three labels, ``death_rate`` (for ``label``) and ``emar_coverage``
-          (share of stays with an eMAR record). Empty if no patient is left.
+          (share of stays with an eMAR record for medications administered within
+          the first ``prediction_hours``). Empty if no patient is left.
 
     Examples:
         >>> task = InICUMortalityEMDOTMIMIC4()
@@ -841,6 +843,8 @@ def vectorize(
     record: dict[str, Any], spec: dict[str, Any]
 ) -> tuple[list[float], list[float]]:
     """The ``numeric`` and ``binary`` inputs of one record, in ``spec`` order.
+    Ensure that only kept records (``excluded_at`` is None) are passed to this
+    function.
 
     Examples:
         >>> numeric, binary = vectorize(record, spec)  # doctest: +SKIP

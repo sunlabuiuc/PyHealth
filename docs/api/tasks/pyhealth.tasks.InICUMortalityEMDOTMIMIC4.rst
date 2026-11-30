@@ -17,9 +17,11 @@ counts) and :func:`~pyhealth.tasks.in_icu_mortality_emdot_mimic4.select_features
 (feature selection). The model inputs can then be built in one of two ways: run
 the task a second time with the resulting ``feature_spec``, or call
 :func:`~pyhealth.tasks.in_icu_mortality_emdot_mimic4.vectorize` on the records
-from the first pass, which avoids reading the data again. Either way the inputs
-are raw and unscaled, so scaling can be fitted after the patients are split by
-year. ``examples/mimic4_in_icu_mortality_emdot_logistic_regression.py`` runs the
+from the first pass, which avoids reading the data again. If :func:`vectorize` is 
+called, ensure that only kept records (``excluded_at`` is None) are passed to it. 
+Either way, the inputs are raw and unscaled, so scaling can be fitted after the 
+patients are split by year. 
+``examples/mimic4_in_icu_mortality_emdot_logistic_regression.py`` runs the
 full experiment with :class:`~pyhealth.models.LogisticRegression`, using the
 single-pass approach.
 
