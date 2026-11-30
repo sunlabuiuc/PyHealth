@@ -10,13 +10,13 @@ milliseconds.
 """
 
 import os
-import runpy
 import tempfile
 import unittest
-from pathlib import Path
+from unittest.mock import patch
 
 import torch
 
+from pyhealth.benchmarks.robustness import masked_history_batches
 from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.models import SHy
 from pyhealth.models.shy import (
@@ -227,15 +227,8 @@ class TestSHy(unittest.TestCase):
         self.assertTrue(model.training)
 
     def test_masked_history_batches(self):
-        example_path = (
-            Path(__file__).resolve().parents[2]
-            / "examples"
-            / "mimic3_next_visit_diagnosis_prediction_shy.py"
-        )
-        module = runpy.run_path(str(example_path))
-        mask_batches = module["masked_history_batches"]
-
         batch = {
+            "patient_id": ["p0", "p1"],
             "conditions": torch.tensor(
                 [[[2, 3, 0], [4, 5, 6]], [[7, 8, 0], [9, 0, 0]]]
             ),
@@ -244,30 +237,69 @@ class TestSHy(unittest.TestCase):
             ),
         }
 
-        # Same seed must produce exactly the same corruption.
-        first = next(mask_batches([batch], mask_rate=0.25, seed=0))
-        second = next(mask_batches([batch], mask_rate=0.25, seed=0))
+        # Same seed should produce exactly the same corruption
+        first = next(
+            masked_history_batches([batch], mask_rate=0.25, seed=0)
+        )
+        second = next(
+            masked_history_batches([batch], mask_rate=0.25, seed=0)
+        )
 
         torch.testing.assert_close(
             first["conditions"],
             second["conditions"],
         )
 
-        # Targets must never be modified.
+        # Masking should be stable across batch order and batch size
+        single_batches = [
+            {
+                "patient_id": ["p1"],
+                "conditions": batch["conditions"][1:2],
+                "next_conditions": batch["next_conditions"][1:2],
+            },
+            {
+                "patient_id": ["p0"],
+                "conditions": batch["conditions"][0:1],
+                "next_conditions": batch["next_conditions"][0:1],
+            },
+        ]
+
+        masked_single = list(
+            masked_history_batches(
+                single_batches,
+                mask_rate=0.25,
+                seed=0,
+            )
+        )
+
+        torch.testing.assert_close(
+            first["conditions"][0],
+            masked_single[1]["conditions"][0],
+        )
+        torch.testing.assert_close(
+            first["conditions"][1],
+            masked_single[0]["conditions"][0],
+        )
+
+        # Targets should never be modified
         torch.testing.assert_close(
             first["next_conditions"],
             batch["next_conditions"],
         )
 
-        # Existing padding must remain padding.
+        # Existing padding must remain padding
         padding = batch["conditions"] == 0
         self.assertTrue(
             bool((first["conditions"][padding] == 0).all())
         )
 
-        # 0% keeps everything; 100% removes every real diagnosis.
-        unmasked = next(mask_batches([batch], mask_rate=0.0, seed=0))
-        fully_masked = next(mask_batches([batch], mask_rate=1.0, seed=0))
+        # 0% keeps everything, 100% removes every real diagnosis
+        unmasked = next(
+            masked_history_batches([batch], mask_rate=0.0, seed=0)
+        )
+        fully_masked = next(
+            masked_history_batches([batch], mask_rate=1.0, seed=0)
+        )
 
         torch.testing.assert_close(
             unmasked["conditions"],
@@ -278,37 +310,47 @@ class TestSHy(unittest.TestCase):
             0,
         )
 
+    def test_forward_with_fully_masked_history(self):
+        model = self.make_model(stochastic_eval=False, add_ratio=0.0)
+
+        batch = dict(self.batch)
+        batch["conditions"] = torch.zeros_like(self.batch["conditions"])
+
+        out = model(**batch)
+
+        self.assertTrue(torch.isfinite(out["loss"]))
+        self.assertTrue(bool(torch.isfinite(out["y_prob"]).all()))
+        self.assertEqual(out["y_prob"].shape, (3, self.num_labels))
+
     def test_explanation_metrics(self):
         model = self.make_model(stochastic_eval=False)
 
-        explanations = model.explain(**self.batch)
-        metrics = model.explanation_metrics(**self.batch)
+        explanations = [
+            {
+                "phenotypes": [
+                    [
+                        (0, "4280", False),
+                        (1, "4019", False),
+                    ],
+                    [
+                        (0, "4280", True),
+                    ],
+                ]
+            },
+            {
+                "phenotypes": [],
+            },
+        ]
 
-        complexities = []
-        distinctness = []
+        with patch.object(
+            model,
+            "explain",
+            return_value=explanations,
+        ):
+            metrics = model.explanation_metrics()
 
-        for explanation in explanations:
-            pairs = [
-                (visit, code)
-                for phenotype in explanation["phenotypes"]
-                for visit, code, _ in phenotype
-            ]
-            complexities.append(float(len(pairs)))
-            distinctness.append(
-                len(set(pairs)) / len(pairs) if pairs else 0.0
-            )
-
-        expected_complexity = sum(complexities) / len(complexities)
-        expected_distinctness = sum(distinctness) / len(distinctness)
-
-        self.assertAlmostEqual(
-            metrics["complexity"], expected_complexity
-        )
-        self.assertAlmostEqual(
-            metrics["distinctness"], expected_distinctness
-        )
-        self.assertGreaterEqual(metrics["distinctness"], 0.0)
-        self.assertLessEqual(metrics["distinctness"], 1.0)
+        self.assertAlmostEqual(metrics["complexity"], 1.5)
+        self.assertAlmostEqual(metrics["distinctness"], 1.0 / 3.0)
 
     def test_loss_weights_zero_gives_prediction_loss(self):
         model = self.make_model(loss_weights=(0.0, 0.0, 0.0))

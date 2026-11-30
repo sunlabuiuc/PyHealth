@@ -15,8 +15,11 @@ Explanation metrics
 -------------------
 After training, :meth:`SHy.explain` returns the temporal phenotype explanations and their weights. :meth:`SHy.explanation_metrics` provides summary measures for these explanations:
 
-* ``complexity`` is the average number of retained diagnosis-visit pairs across a patient's temporal phenotypes.
-* ``distinctness`` is the fraction of unique retained diagnosis-visit pairs among all retained pairs. Higher values indicate less overlap between phenotypes.
+* ``complexity`` is the number of retained diagnosis-visit pairs across all
+  temporal phenotypes for each patient, averaged across patients.
+* ``distinctness`` is the fraction of unique retained diagnosis-visit pairs
+  among all retained pairs. Higher values indicate less overlap between
+  phenotypes.
 
 For example:
 

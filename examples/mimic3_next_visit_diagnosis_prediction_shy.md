@@ -176,3 +176,22 @@ To verify that the robustness evaluation is reproducible without access to prote
 Increasing `add_ratio` generally increased explanation Complexity, from 25.67 retained visit-diagnosis pairs at `add_ratio=0.0` to 35.00 at `add_ratio=0.4`. Distinctness remained in a relatively narrow range of approximately 0.43-0.48.
 
 Prediction performance under masking was not monotonic on the small synthetic evaluation set. In several configurations a masked score exceeded its corresponding unmasked score. Therefore, these synthetic results are used to demonstrate deterministic execution of the masking and explanation-evaluation pipeline rather than to claim improved robustness from heavier masking. The MIMIC-III results above remain the more meaningful comparison with the paper.
+
+## RobustSHy incomplete-history extension
+
+As an additional robustness extension, `RobustSHy` applies 25% diagnosis-history
+dropout during training and is evaluated using the same controlled 25% and 75%
+test-history masking as SHy.
+
+A two-epoch quick run on PyHealth's public synthetic MIMIC-III data produced:
+
+| Model | Recall@20 | Masked 25% Recall@20 | Masked 75% Recall@20 | Masked 25% nDCG@20 | Masked 75% nDCG@20 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| SHy (`add_ratio=0.2`) | 0.5179 | 0.0923 | 0.1846 | 0.0537 | 0.0889 |
+| RobustSHy (`history_dropout=0.25`) | 0.5179 | 0.0923 | 0.1846 | 0.0523 | 0.0889 |
+
+In this small synthetic smoke test, training-time history dropout did not improve
+masked-history performance over the comparable SHy configuration. Because this
+run uses synthetic data and only two training epochs, these results validate
+the implementation and reproducibility of the extension rather than clinical
+performance.

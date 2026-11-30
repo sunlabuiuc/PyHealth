@@ -1011,13 +1011,14 @@ class SHy(BaseModel):
     def explanation_metrics(self, **kwargs) -> dict[str, float]:
         """Computes complexity and distinctness of SHy explanations.
 
-        Complexity is the average number of diagnosis-visit pairs retained
-        across all temporal phenotypes for a patient.
+        Complexity is the number of retained diagnosis-visit pairs across all
+        temporal phenotypes for each patient, averaged across patients.
 
         Distinctness measures overlap across temporal phenotypes. For each
         patient, it is the number of unique retained diagnosis-visit pairs
         divided by the total number of retained pairs. A higher value means
-        less overlap between phenotypes.
+        less overlap between phenotypes. Patients with empty explanations
+        contribute a distinctness of 0.0.
 
         Args:
             **kwargs: A batch accepted by :meth:`explain`.
@@ -1044,15 +1045,8 @@ class SHy(BaseModel):
             ]
 
             complexities.append(float(len(pairs)))
-
-            if pairs:
-                distinctness_scores.append(len(set(pairs)) / len(pairs))
-            else:
-                distinctness_scores.append(0.0)
-
+            distinctness_scores.append(len(set(pairs)) / len(pairs) if pairs else 0.0)
         return {
             "complexity": sum(complexities) / len(complexities),
-            "distinctness": (
-                sum(distinctness_scores) / len(distinctness_scores)
-            ),
+            "distinctness": sum(distinctness_scores) / len(distinctness_scores),
         }
