@@ -1,0 +1,29 @@
+# Contributors: Ojan Salemi (osalemi3), Zixuan Chai (zchai36)
+# Paper: Distributionally Robust Learning in Survival Analysis (CHIL 2025)
+# Paper URL: https://arxiv.org/abs/2506.01348
+
+version: '1.0'
+tables:
+  whas500:
+    file_path: whas500.csv
+    patient_id: patient_id
+    timestamp: index_date
+    timestamp_format: "%Y-%m-%d %H:%M:%S"
+    attributes:
+      - age
+      - bmi
+      - diasbp
+      - hr
+      - los
+      - sysbp
+      - afb
+      - av3
+      - chf
+      - cvd
+      - gender
+      - miord
+      - mitype
+      - sho
+      - duration
+      - event
+    join: []
