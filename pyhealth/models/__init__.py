@@ -1,5 +1,6 @@
 from .adacare import AdaCare, AdaCareLayer, MultimodalAdaCare
 from .agent import Agent, AgentLayer
+from .deephit import DeepHit as DeepHit
 from .apn import (
     APN as APN,
     LearnableTimeEncoding as LearnableTimeEncoding,
@@ -31,12 +32,15 @@ from .unet import (
 from .clip_stress import CLIPStress as CLIPStress
 from .transformer_deid import TransformerDeID
 from .biot import BIOT
+from .camchex import CaMCheXMultiView as CaMCheXMultiView
+from .camchex import CaMCheXSingleView as CaMCheXSingleView
 from .cnn import CNN, CNNLayer
 from .concare import ConCare, ConCareLayer
 from .contrawr import ContraWR, ResBlock2D
 from .deepsleepnet import DeepSleepNet as DeepSleepNet
 from .deepr import Deepr, DeeprLayer
 from .delphi import Delphi as Delphi
+from .ebcl import EBCL as EBCL
 from .ecg_jepa import ECGJEPA as ECGJEPA, ECGJEPAEncoder as ECGJEPAEncoder
 from .eegnet import EEGNet as EEGNet
 from .embedding import EmbeddingModel
@@ -53,6 +57,12 @@ from .joint_seq_image import (
     JointSeqImage as JointSeqImage,
 )
 from .logistic_regression import LogisticRegression
+from .concept_bottleneck import (
+    ConceptBottleneckModel as ConceptBottleneckModel,
+    LogisticRegressionWithSummaries as LogisticRegressionWithSummaries,
+    LSTMNextStateBaseline as LSTMNextStateBaseline,
+    SummaryEncoder as SummaryEncoder,
+)
 from .gan import GAN
 from .glip import (
     GLIP as GLIP,
@@ -72,18 +82,25 @@ from .convirt import ConVIRT as ConVIRT, ConVIRTLinearProbe as ConVIRTLinearProb
 from .medlink import MedLink
 from .micron import MICRON, MICRONLayer
 from .mlp import MLP
+from .rasc_mlp import RASCMLP as RASCMLP
 from .molerec import MoleRec, MoleRecLayer
 from .retain import MultimodalRETAIN, RETAIN, RETAINLayer
 from .rnn import MultimodalRNN, RNN, RNNLayer
 from .rnn import RNN_V2 as RNN_V2
 from .safedrug import SafeDrug, SafeDrugLayer
 from .salientsleepnet import SalientSleepNet as SalientSleepNet
+from .sequence_transformer import (
+    SequenceTransformerLayer as SequenceTransformerLayer,
+    SequenceTransformerNetwork as SequenceTransformerNetwork,
+    temporal_sample as temporal_sample,
+)
 from .shy import SHy as SHy
 from .sleepkd import SleepKD as SleepKD
 from .sparcnet import DenseBlock, DenseLayer, SparcNet, TransitionLayer
 from .stagenet import StageNet, StageNetLayer
 from .stagenet_mha import StageAttentionNet, StageNetAttentionLayer
 from .tcn import TCN, TCNLayer
+from .tpc import TPC as TPC, TPCLayer as TPCLayer
 from .tfm_tokenizer import (
     TFMTokenizer,
     TFM_VQVAE2_deep,
@@ -108,6 +125,7 @@ from .clmbr import (
     CLMBRTokenizer as CLMBRTokenizer,
     CLMBRTransformer as CLMBRTransformer,
 )
+from .medtsllm_anomaly import MedTsLLMAnomaly as MedTsLLMAnomaly
 from .ehrmamba import EHRMamba, MambaBlock
 from .ehrmamba_cehr import EHRMambaCEHR
 from .vae import VAE
@@ -126,6 +144,10 @@ from .protoecgnet import (
     PrototypeBranch as PrototypeBranch,
     ResNet1dBackbone as ResNet1dBackbone,
     ResNet2dBackbone as ResNet2dBackbone,
+)
+from .ecg_branch_resnet import (
+    ECGBranchResNet as ECGBranchResNet,
+    ResNetBranch as ResNetBranch,
 )
 from .td_cnn_lstm import TDCNNLSTM as TDCNNLSTM
 from .generators.halo import HALO
@@ -156,6 +178,7 @@ from .heartlang import (
     ecg_to_heartbeat_sentence as ecg_to_heartbeat_sentence,
 )
 from .meme import MEME as MEME
+from .keep import KEEP as KEEP, KEEPConfig as KEEPConfig, fit_keep as fit_keep
 from .meme import DomainSelfAttention as DomainSelfAttention
 from .mira import (
     MIRA as MIRA,
@@ -205,3 +228,12 @@ from .medtok import (
     medtok_keys as medtok_keys,
 )
 from .query_focused_ehr import QueryFocusedEHRModel as QueryFocusedEHRModel
+from .motionage import MotionAge as MotionAge
+from .motionage import MotionAgeMapping as MotionAgeMapping
+from .hicu import HiCu as HiCu
+from .watchsleepnet import (
+    WatchSleepNet as WatchSleepNet,
+    ResidualBlock1d as ResidualBlock1d,
+    CausalTemporalBlock as CausalTemporalBlock,
+)
+from .cnn2d_lstm import CNN2DLSTM as CNN2DLSTM
