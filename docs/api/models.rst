@@ -309,6 +309,7 @@ API Reference
     models/pyhealth.models.NeuralFineGray
     models/pyhealth.models.DeepHit
     models/pyhealth.models.LogisticRegression
+    models/pyhealth.models.SleepQAReader
     models/pyhealth.models.GA2M
     models/pyhealth.models.ConceptBottleneckModel
     models/pyhealth.models.SummaryEncoder

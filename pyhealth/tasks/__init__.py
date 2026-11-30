@@ -213,6 +213,7 @@ from .next_visit_diagnosis_prediction import (
     NextVisitDiagnosisPredictionMIMIC4 as NextVisitDiagnosisPredictionMIMIC4,
 )
 from .medical_transcriptions_classification import MedicalTranscriptionsClassification
+from .sleepqa import SleepQAExtractiveQA as SleepQAExtractiveQA
 from .mortality_prediction import (
     MortalityPredictionEICU,
     MortalityPredictionEICU2,

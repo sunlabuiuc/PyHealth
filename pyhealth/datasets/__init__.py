@@ -88,6 +88,8 @@ from .hirid import HIRIDDataset as HIRIDDataset
 from .isruc import ISRUCDataset
 from .hmc import HMCDataset as HMCDataset
 from .medical_transcriptions import MedicalTranscriptionsDataset
+from .sleepqa import SleepQADataset as SleepQADataset
+from .sleepqa import write_sleepqa_csv as write_sleepqa_csv
 from .msd import (
     MSDHippocampusDataset as MSDHippocampusDataset,
     MSDProstateDataset as MSDProstateDataset,
