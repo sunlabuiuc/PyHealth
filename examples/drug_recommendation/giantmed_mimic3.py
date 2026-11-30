@@ -312,8 +312,8 @@ def main(mimic_version=3):
             if mimic_version == 3
             else Path(args.root) / "hosp/prescriptions.csv.gz"
         )
-        if mimic_version == 4 and not prescriptions.exists():
-            # The dataset loader also accepts the uncompressed CSV twin.
+        if not prescriptions.exists():
+            # Both dataset loaders also accept the uncompressed CSV twin.
             prescriptions = prescriptions.with_suffix("")
         mapped_rows, usable_rows = ndc_coverage(prescriptions, ndc_map)
         print(

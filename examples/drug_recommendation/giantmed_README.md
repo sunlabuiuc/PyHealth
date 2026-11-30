@@ -6,6 +6,8 @@
 python examples/drug_recommendation/giantmed_mimic3.py --ndc-rxcui /path/to/ndc2rxnorm_mapping.txt --ndc-atc /path/to/ndc2atc_level4.csv --model Qwen/Qwen3-8B
 ```
 
+The MIMIC-III example accepts `PRESCRIPTIONS.csv.gz` or `PRESCRIPTIONS.csv`; when both exist, it uses the compressed file.
+
 This is a pipeline smoke test, not a meaningful performance comparison or a reproduction of the paper. SafeDrug is trained for only one epoch on a tiny demo. Access to cached or downloadable PyHealth medical-code resources is needed. An LLM is needed only for model-generated refinement. Omitting `--model` uses a no-op response for a smoke test, so the two sets of metrics must match. `--demo-refinement` uses a deterministic fake responder to exercise score updates; its predictions have no clinical meaning. The example prints no patient prompts, but the LLM receives clinical information; use a backend appropriate for the dataset's access terms.
 
 ## Using the postprocessor

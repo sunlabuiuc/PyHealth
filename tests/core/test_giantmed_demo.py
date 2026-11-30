@@ -13,7 +13,7 @@ from examples.drug_recommendation import giantmed_mimic3 as example
 
 
 @pytest.mark.parametrize(
-    ("mimic_version", "compressed"), [(3, True), (4, True), (4, False)]
+    ("mimic_version", "compressed"), [(3, True), (3, False), (4, True), (4, False)]
 )
 def test_demo_refinement_runs_example_pipeline_offline(
     monkeypatch, capsys, tmp_path, mimic_version, compressed
@@ -115,9 +115,9 @@ def test_demo_refinement_runs_example_pipeline_offline(
     monkeypatch.setattr(example, "ICD9PROC", Terminology)
     monkeypatch.setattr("urllib.request.urlopen", forbid_network)
     path = tmp_path / (
-        "PRESCRIPTIONS.csv.gz" if mimic_version == 3 else "hosp/prescriptions.csv"
+        "PRESCRIPTIONS.csv" if mimic_version == 3 else "hosp/prescriptions.csv"
     )
-    if mimic_version == 4 and compressed:
+    if compressed:
         path = path.with_suffix(".csv.gz")
     path.parent.mkdir(parents=True, exist_ok=True)
     opener = gzip.open if compressed else open
