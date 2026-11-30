@@ -372,6 +372,7 @@ API Reference
     models/pyhealth.models.TCN
     models/pyhealth.models.SequenceTransformerNetwork
     models/pyhealth.models.TFMTokenizer
+    models/pyhealth.models.labtop
     models/pyhealth.models.GAN
     models/pyhealth.models.VAE
     models/pyhealth.models.HALO
