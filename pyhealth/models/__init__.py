@@ -79,6 +79,11 @@ from .grasp import GRASP, GRASPLayer
 from .dipro import DiPro as DiPro
 from .daft import DAFT as DAFT, DAFTBlock as DAFTBlock, DAFTLayer as DAFTLayer
 from .maestro import MAESTRO as MAESTRO
+from .medfair import (
+    GroupDROLoss as GroupDROLoss,
+    MEDFAIRModel as MEDFAIRModel,
+    make_group_balanced_sampler as make_group_balanced_sampler,
+)
 from .medfuse import MedFuse, MedFuseLayer
 from .ehr_cxr_early_fusion import EHRCXREarlyFusion as EHRCXREarlyFusion
 from .convirt import ConVIRT as ConVIRT, ConVIRTLinearProbe as ConVIRTLinearProbe
