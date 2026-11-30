@@ -96,10 +96,12 @@ from .sequence_transformer import (
     temporal_sample as temporal_sample,
 )
 from .shy import SHy as SHy
+from .robust_shy import RobustSHy as RobustSHy
 from .sleepkd import SleepKD as SleepKD
 from .sparcnet import DenseBlock, DenseLayer, SparcNet, TransitionLayer
 from .stagenet import StageNet, StageNetLayer
 from .stagenet_mha import StageAttentionNet, StageNetAttentionLayer
+from .t3a import T3A as T3A
 from .tcn import TCN, TCNLayer
 from .tpc import TPC as TPC, TPCLayer as TPCLayer
 from .tfm_tokenizer import (
@@ -111,6 +113,9 @@ from .tfm_tokenizer import (
     load_embedding_weights,
 )
 from .torchvision_model import TorchvisionModel
+from .surgical_aggregation import (
+    SurgicalAggregationModel as SurgicalAggregationModel,
+)
 from .transformer import Transformer, TransformerLayer
 from .transformers_model import TransformersModel
 from .rasc import RASCCrossEncoder as RASCCrossEncoder
@@ -163,6 +168,12 @@ from .mensa import MENSA as MENSA
 from .personalized_survival_moe import PersonalizedSurvivalMoE as PersonalizedSurvivalMoE
 from .cet import CET as CET
 from .trajsurv import TrajSurv as TrajSurv
+from .temporalscl import (
+    TemporalSCL as TemporalSCL,
+    nearest_neighbor_groups as nearest_neighbor_groups,
+    nearest_neighbor_pairs as nearest_neighbor_pairs,
+    supervised_contrastive_loss as supervised_contrastive_loss,
+)
 from .knowrare import KnowRare as KnowRare
 from .trace import (
     TRACE as TRACE,
@@ -239,3 +250,11 @@ from .watchsleepnet import (
     CausalTemporalBlock as CausalTemporalBlock,
 )
 from .cnn2d_lstm import CNN2DLSTM as CNN2DLSTM
+from .llm_code_transfer import (
+    LLMCodeEmbedding as LLMCodeEmbedding,
+    LLMCodeTransfer as LLMCodeTransfer,
+    PositionalEncoding1D as PositionalEncoding1D,
+    PositionalEncoding2D as PositionalEncoding2D,
+    build_llm_code_embeddings as build_llm_code_embeddings,
+    load_llm_code_embeddings as load_llm_code_embeddings,
+)

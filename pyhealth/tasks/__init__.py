@@ -10,6 +10,7 @@ from .task_card import (
 )
 from .competing_risks import CompetingRisksPreprocessor as CompetingRisksPreprocessor
 from .competing_risks_pbc import CompetingRisksPBC as CompetingRisksPBC
+from .seer_survival import SEERSurvivalPrediction as SEERSurvivalPrediction
 from .benchmark_ehrshot import BenchmarkEHRShot
 from .cancer_survival import CancerMutationBurden, CancerSurvivalPrediction
 from .bmd_hs_disease_classification import BMDHSDiseaseClassification
@@ -33,6 +34,9 @@ from .isic2019_classification import (
 from .chestxray14_multilabel_classification import ChestXray14MultilabelClassification
 from .mimic_cxr_study_classification import (
     MIMICCXRStudyClassification as MIMICCXRStudyClassification,
+)
+from .barttender_chestxray14 import (
+    BarttenderChestXray14Classification as BarttenderChestXray14Classification,
 )
 from .ham10000_classification import (
     HAM10000Classification as HAM10000Classification,
@@ -61,6 +65,7 @@ from .ptbxl_multilabel_classification import PTBXLMultilabelClassification as PT
 from .ptbxl_label_group_classification import (
     PTBXLLabelGroupClassification as PTBXLLabelGroupClassification,
 )
+from .ptbxl_reduced_lead_rhythm import PTBXLReducedLeadRhythm as PTBXLReducedLeadRhythm
 from .ptbxl_heartlang import PTBXLHeartLangClassification as PTBXLHeartLangClassification
 from .cpsc2018_heartlang import (
     CPSC2018HeartLangClassification as CPSC2018HeartLangClassification,

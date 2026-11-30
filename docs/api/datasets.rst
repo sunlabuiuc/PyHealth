@@ -672,6 +672,7 @@ Available Datasets
     datasets/pyhealth.datasets.HIRIDDataset
     datasets/pyhealth.datasets.ChapmanShaoxingDataset
     datasets/pyhealth.datasets.eICUDataset
+    datasets/pyhealth.datasets.SEERDataset
     datasets/pyhealth.datasets.ISRUCDataset
     datasets/pyhealth.datasets.HMCDataset
     datasets/pyhealth.datasets.HUPiEEGDataset

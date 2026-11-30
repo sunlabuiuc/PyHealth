@@ -684,7 +684,7 @@ class CorGAN(BaseModel):
 
     def load_model(self, path: str) -> None:
         """Load weights and vocabulary from a checkpoint."""
-        ckpt = torch.load(path, map_location=self.device)
+        ckpt = torch.load(path, map_location=self.device, weights_only=True)
         self.autoencoder.load_state_dict(ckpt["autoencoder"])
         self.generator.load_state_dict(ckpt["generator"])
         self.critic.load_state_dict(ckpt["critic"])

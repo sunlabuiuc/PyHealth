@@ -339,6 +339,7 @@ API Reference
     models/pyhealth.models.MICRON
     models/pyhealth.models.SafeDrug
     models/pyhealth.models.SHy
+    models/pyhealth.models.RobustSHy
     models/pyhealth.models.MoleRec
     models/pyhealth.models.ARMR
     models/pyhealth.models.Deepr
@@ -347,6 +348,7 @@ API Reference
     models/pyhealth.models.ETHOS
     models/pyhealth.models.Delphi
     models/pyhealth.models.EBCL
+    models/pyhealth.models.TemporalSCL
     models/pyhealth.models.ECGJEPA
     models/pyhealth.models.JambaEHR
     models/pyhealth.models.ContraWR
@@ -372,6 +374,7 @@ API Reference
     models/pyhealth.models.TCN
     models/pyhealth.models.SequenceTransformerNetwork
     models/pyhealth.models.TFMTokenizer
+    models/pyhealth.models.T3A
     models/pyhealth.models.labtop
     models/pyhealth.models.GAN
     models/pyhealth.models.VAE
@@ -383,6 +386,7 @@ API Reference
     models/pyhealth.models.TarDiff
     models/pyhealth.models.Synthea
     models/pyhealth.models.SDOH
+    models/pyhealth.models.SurgicalAggregation
     models/pyhealth.models.SequenceEmbeddingModel
     models/pyhealth.models.VisionEmbeddingModel
     models/pyhealth.models.TextEmbedding
@@ -420,4 +424,6 @@ API Reference
     models/pyhealth.models.QueryFocusedEHRModel
     models/pyhealth.models.HiCu
     models/pyhealth.models.WatchSleepNet
+    models/pyhealth.models.DuETT
+    models/pyhealth.models.LLMCodeTransfer
 
