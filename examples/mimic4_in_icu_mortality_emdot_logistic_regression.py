@@ -1,7 +1,7 @@
 """EMDOT backtesting of logistic regression for in-ICU mortality on MIMIC-IV.
 
 Replicates the MIMIC-IV experiment of Zhou, Chen & Lipton, "Evaluating Model
-Performance in Medical Datasets Over Time" (MLHC 2023) with PyHealth:
+Performance in Medical Datasets Over Time" (CHIL 2023) with PyHealth:
 
 * Task: :class:`~pyhealth.tasks.InICUMortalityEMDOTMIMIC4` (first ICU stay,
   prediction 24 h after ICU admission, one sample per patient, with an
@@ -27,6 +27,11 @@ Usage:
     python examples/mimic4_in_icu_mortality_emdot_logistic_regression.py \\
         --root /path/to/mimiciv/3.1 --cache-dir /path/to/private/cache \\
         --out results/emdot_results.csv --plots-dir results/plots
+
+    # synthetic data, no MIMIC access needed (about a minute; files are
+    # written to a temporary folder and deleted at the end)
+    python examples/mimic4_in_icu_mortality_emdot_logistic_regression.py \\
+        --synthetic --out synthetic/emdot_results.csv --plots-dir synthetic/plots
 
     # rebuild the tables and plots from a saved results CSV (no training)
     python examples/mimic4_in_icu_mortality_emdot_logistic_regression.py \\
@@ -55,6 +60,8 @@ Results (MIMIC-IV v3.1, settings in ``__main__``, one seed):
 import argparse
 import os
 import random
+import tempfile
+from datetime import datetime, timedelta
 from types import ModuleType
 from typing import Any
 
@@ -75,6 +82,10 @@ from pyhealth.models import LogisticRegression
 from pyhealth.tasks.in_icu_mortality_emdot_mimic4 import (
     EMDOT_CONFIG,
     EMDOT_TABLES,
+    LAB_COLUMNS,
+    RRT_COLUMNS,
+    SOFA_COLUMNS,
+    VITAL_COLUMNS,
     InICUMortalityEMDOTMIMIC4,
     cohort_summary,
     select_features,
@@ -1396,6 +1407,190 @@ def report(results: pd.DataFrame, out: str, plots_dir: str) -> None:
 
 
 # ===========================================================================
+# Synthetic data
+# ===========================================================================
+def write_synthetic_mimic(root: str, n_patients: int = 1500, seed: int = 0) -> str:
+    """Writes a small fake MIMIC-IV folder with the tables of ``EMDOT_CONFIG``.
+
+    For running the example without MIMIC access; no real patient data. Each
+    patient has one admission and one ICU stay. Stays are spread over the
+    anchor year groups 2008-2010 to 2020-2022, so ``est_year`` covers ten
+    years. Death depends on the SOFA score and the lactate level, and the
+    effect of the heart rate changes sign over the years, so models get
+    worse as they age, as in the real data.
+
+    Args:
+        root: Folder to write ``hosp/``, ``icu/`` and ``derived/`` into.
+        n_patients: Number of fake patients.
+        seed: Random seed.
+
+    Returns:
+        ``root``.
+    """
+    rng = np.random.default_rng(seed)
+    fmt = "%Y-%m-%d %H:%M:%S"
+    groups = [f"{y} - {y + 2}" for y in (2008, 2011, 2014, 2017, 2020)]
+    tables: dict[str, list[dict[str, Any]]] = {
+        name: []
+        for name in (
+            "patients",
+            "admissions",
+            "icustays",
+            "services",
+            "diagnoses_icd",
+            "procedures_icd",
+            "prescriptions",
+            "emar",
+            "first_day_vitalsign",
+            "first_day_lab",
+            "first_day_sofa",
+            "first_day_rrt",
+        )
+    }
+    for i in range(n_patients):
+        sid, hadm, stay = 10000 + i, 20000 + i, 30000 + i
+        group = groups[i % len(groups)]
+        anchor_year = 2150 + int(rng.integers(0, 30))
+        offset = int(rng.integers(0, 2))  # est_year = group start + 1 + offset
+        drift = (i % len(groups) + offset / 2) / (len(groups) - 0.5)  # 0 -> 1
+        intime = datetime(anchor_year + offset, int(rng.integers(1, 13)), 5, 10)
+        hours = float(rng.uniform(12, 150))
+        outtime = intime + timedelta(hours=hours)
+        sofa = int(rng.integers(0, 15))
+        lactate = float(rng.lognormal(0.5, 0.5))
+        heart_rate = float(rng.normal(90, 15))
+        logit = (
+            -3.2
+            + 0.25 * (sofa - 6)
+            + 0.8 * (lactate - 1.8)
+            + 0.06 * (1 - 2 * drift) * (heart_rate - 90)
+        )
+        died = rng.random() < 1 / (1 + np.exp(-logit))
+        deathtime = outtime - timedelta(minutes=30) if died else None
+        admittime = intime - timedelta(hours=4)
+        tables["patients"].append(
+            {
+                "subject_id": sid,
+                "gender": rng.choice(["F", "M"]),
+                "anchor_age": int(rng.integers(20, 90)),
+                "anchor_year": anchor_year,
+                "anchor_year_group": group,
+                "dod": deathtime.strftime("%Y-%m-%d") if died else None,
+            }
+        )
+        tables["admissions"].append(
+            {
+                "subject_id": sid,
+                "hadm_id": hadm,
+                "admittime": admittime.strftime(fmt),
+                "dischtime": (deathtime or outtime + timedelta(days=3)).strftime(fmt),
+                "deathtime": deathtime.strftime(fmt) if died else None,
+                "admission_type": rng.choice(["EW EMER.", "URGENT", "ELECTIVE"]),
+                "admission_location": "EMERGENCY ROOM",
+                "discharge_location": None if died else "HOME",
+                "insurance": rng.choice(["Medicare", "Medicaid", "Other"]),
+                "language": "English",
+                "marital_status": rng.choice(["MARRIED", "SINGLE"]),
+                "race": rng.choice(["WHITE", "BLACK", "OTHER"]),
+                "edregtime": admittime.strftime(fmt),
+                "edouttime": (admittime + timedelta(hours=3)).strftime(fmt),
+                "hospital_expire_flag": int(died),
+            }
+        )
+        tables["icustays"].append(
+            {
+                "subject_id": sid,
+                "hadm_id": hadm,
+                "stay_id": stay,
+                "first_careunit": rng.choice(["MICU", "SICU", "CVICU"]),
+                "last_careunit": "MICU",
+                "intime": intime.strftime(fmt),
+                "outtime": outtime.strftime(fmt),
+                "los": hours / 24,
+            }
+        )
+        tables["services"].append(
+            {
+                "subject_id": sid,
+                "hadm_id": hadm,
+                "transfertime": (intime - timedelta(hours=2)).strftime(fmt),
+                "prev_service": None,
+                "curr_service": rng.choice(["MED", "SURG", "CSURG"]),
+            }
+        )
+        tables["diagnoses_icd"].append(
+            {
+                "subject_id": sid,
+                "hadm_id": hadm,
+                "seq_num": 1,
+                "icd_code": rng.choice(["4280", "I509", "5849"]),
+                "icd_version": 9,
+            }
+        )
+        tables["procedures_icd"].append(
+            {
+                "subject_id": sid,
+                "hadm_id": hadm,
+                "seq_num": 1,
+                "chartdate": intime.strftime("%Y-%m-%d"),
+                "icd_code": rng.choice(["5491", "3893", "9604"]),
+                "icd_version": 9,
+            }
+        )
+        drug = rng.choice(["Heparin", "Insulin", "Propofol"])
+        tables["prescriptions"].append(
+            {
+                "subject_id": sid,
+                "hadm_id": hadm,
+                "pharmacy_id": 900000 + i,
+                "drug": drug,
+                "gsn": "006522",
+                "ndc": 0,
+                "starttime": intime.strftime(fmt),
+            }
+        )
+        tables["emar"].append(
+            {
+                "subject_id": sid,
+                "hadm_id": hadm,
+                "emar_id": f"e{i}",
+                "pharmacy_id": 900000 + i,
+                "charttime": (intime + timedelta(hours=2)).strftime(fmt),
+                "medication": drug,
+                "event_txt": "Administered",
+            }
+        )
+        ids = {"subject_id": sid, "stay_id": stay}
+        vitals = {c: heart_rate + rng.normal(0, 5) for c in VITAL_COLUMNS}
+        labs = {
+            c: float(rng.lognormal(0.3, 0.4)) if rng.random() < 0.6 else None
+            for c in LAB_COLUMNS
+        }
+        labs.update({"bun_min": 10 + 3 * lactate, "bun_max": 12 + 4 * lactate})
+        sofa_parts = {c: int(rng.integers(0, 4)) for c in SOFA_COLUMNS}
+        sofa_parts["sofa"] = sofa
+        tables["first_day_vitalsign"].append({**ids, **vitals})
+        tables["first_day_lab"].append({**ids, **labs})
+        tables["first_day_sofa"].append({**ids, **sofa_parts})
+        tables["first_day_rrt"].append(
+            {**ids, **{c: int(rng.random() < 0.05) for c in RRT_COLUMNS}}
+        )
+    folders = {"icustays": "icu", "first_day_": "derived"}
+    for name, rows in tables.items():
+        folder = next((f for k, f in folders.items() if name.startswith(k)), "hosp")
+        os.makedirs(os.path.join(root, folder), exist_ok=True)
+        if folder == "derived":
+            pd.DataFrame(rows).to_parquet(
+                os.path.join(root, folder, f"{name}.parquet"), index=False
+            )
+        else:
+            pd.DataFrame(rows).to_csv(
+                os.path.join(root, folder, f"{name}.csv.gz"), index=False
+            )
+    return root
+
+
+# ===========================================================================
 # Main
 # ===========================================================================
 def parse_args() -> argparse.Namespace:
@@ -1411,6 +1606,11 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--dev", action="store_true", help="small sample first; remove for the full run"
+    )
+    parser.add_argument(
+        "--synthetic",
+        action="store_true",
+        help="run on fake data in a temporary folder (no MIMIC access needed)",
     )
     parser.add_argument("--out", default="emdot_results.csv")
     parser.add_argument("--plots-dir", default="emdot_plots")
@@ -1433,8 +1633,8 @@ def parse_args() -> argparse.Namespace:
         help="print patients and weight per year up to YEAR, then stop",
     )
     args = parser.parse_args()
-    if args.root is None and args.report_from is None:
-        parser.error("--root is required (or use --report-from)")
+    if args.root is None and args.report_from is None and not args.synthetic:
+        parser.error("--root is required (or use --synthetic or --report-from)")
     return args
 
 
@@ -1445,6 +1645,15 @@ if __name__ == "__main__":
     if args.report_from is not None:
         report(pd.read_csv(args.report_from), args.report_from, args.plots_dir)
         raise SystemExit(0)
+
+    # Synthetic data: write fake MIMIC-IV tables and the PyHealth cache to a
+    # temporary folder, deleted when the script ends
+    synthetic_dir = None
+    if args.synthetic:
+        synthetic_dir = tempfile.TemporaryDirectory(prefix="emdot_synthetic_")
+        args.root = write_synthetic_mimic(os.path.join(synthetic_dir.name, "mimic"))
+        args.cache_dir = os.path.join(synthetic_dir.name, "cache")
+        print(f"Synthetic MIMIC-IV data written to {args.root}")
 
     # For train/valid/test splits
     train_frac = 0.5
@@ -1460,6 +1669,8 @@ if __name__ == "__main__":
     patience = 10
     batch_size = 256  # mini-batches: many model updates per epoch
     min_deaths = 1 if args.dev else 10  # per group, for a subgroup AUROC
+    if args.synthetic:  # small data: fewer epochs, smaller groups allowed
+        epochs, patience, min_deaths = 10, 3, 1
 
     # Sample weighting config: each entry runs the whole pipeline once
     weightings = ["none", "recency"]
@@ -1531,3 +1742,6 @@ if __name__ == "__main__":
     results.to_csv(args.out, index=False)
     print(f"\nSaved {len(results)} rows to {args.out}")
     report(results, args.out, args.plots_dir)
+
+    if synthetic_dir is not None:
+        synthetic_dir.cleanup()  # remove the fake data and its cache

@@ -2,7 +2,7 @@
 
 Contributors:
 Paper: Evaluating Model Performance in Medical Datasets Over Time
-    (Zhou, Chen & Lipton, MLHC 2023)
+    (Zhou, Chen & Lipton, CHIL 2023)
 Paper link: https://proceedings.mlr.press/v219/zhou23a.html
 Description: predicts death in the ICU from data known 24 h after ICU
 admission, with an estimated calendar year per sample (``est_year``), so
