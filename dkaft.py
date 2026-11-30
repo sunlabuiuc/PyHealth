@@ -97,8 +97,8 @@ def dkaft_loss(
     else:
         raise ValueError("gp_head must be 'svgp' or 'ppgp'")
 
-    s2 = noise.reshape(-1)[0]
-    z = (y - mu) / var_f.clamp_min(1e-12).sqrt() + s2.sqrt()
+    # Paper Sec. 3.2: S(z|h) = 1 - Phi((log z - mu) / (sigma_f + sigma_obs)).
+    z = (y - mu) / (var_f.clamp_min(1e-12).sqrt() + s2.sqrt())
     log_surv = torch.special.log_ndtr(-z)
     ll = torch.where(event > 0.5, ll_obs, log_surv)
     return -ll.mean() + beta * kl / num_data
@@ -240,7 +240,19 @@ class DKAFT(BaseModel):
             return torch.ones_like(self.get_time(batch))
         return batch[self.event_key].to(self.device).float().view(-1)
 
-    
+    def observed_mask(self, batch: Dict) -> torch.Tensor:
+        """Boolean mask of samples whose event was observed, shape ``(B,)``."""
+        return self.get_event(batch) > 0.5
+
+    def feature_parameters(self) -> List[nn.Parameter]:
+        """Parameters of the feature extractor (embedding, RNN, static projection)."""
+        modules = [self.embedding_model, self.rnn, self.static_proj]
+        return [p for m in modules for p in m.parameters()]
+
+    def gp_parameters(self) -> List[nn.Parameter]:
+        """Parameters of the GP layer and the Gaussian likelihood."""
+        return list(self.gp.parameters()) + list(self.likelihood.parameters())
+
     def encode(self, **kwargs) -> torch.Tensor:
         """Map a batch to the GP input representation ``(B, repr_dim)``."""
         inputs = {k: self._to_device(kwargs[k]) for k in self.feature_keys}
