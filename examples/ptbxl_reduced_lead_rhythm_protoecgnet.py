@@ -17,6 +17,26 @@ selected using all leads (first index breaks ties). Only the input changes.
 The CPU defaults use a narrower ResNet1D-18, two prototypes per observed label,
 and a short training schedule. Repeat with --no-contrastive to measure the
 effect of the Jaccard-based loss under the same lead masks and training budget.
+
+PTB-XL 1.0.3 results (CPU, seed 17, --train-fraction 0.1, all other defaults).
+The 1,676 training ECGs yielded a training match for 28 of 32 prototypes.
+Fold 9 contained 2,111 eligible ECGs and fold 10 contained 2,108. All 16
+rhythm labels had positives and negatives on fold 10.
+
+================  ========================  ========================
+Input at test     AUROC (loss on / off)     Top-1 agreement (on/off)
+================  ========================  ========================
+All 12 leads      0.5615 / 0.5656           1.0000 / 1.0000
+Six limb leads    0.6846 / 0.6519           0.0550 / 0.0996
+Lead II           0.4772 / 0.4662           0.0119 / 0.0176
+================  ========================  ========================
+
+The limb-only mask increased AUROC in both runs, even though it frequently
+changed the top prototype. Agreement measures the model's selected prototype
+index, including the four prototypes without a projection match. Table 1 of
+Sethi et al. reports full-lead rhythm AUROCs of 0.9064 / 0.8903. This smaller,
+single-seed experiment did not reproduce that accuracy or the full-lead gain
+from contrastive training. Masked inputs simulate lead loss on these recordings.
 """
 
 import argparse
@@ -77,13 +97,7 @@ def evaluate(model, loader, tasks):
 def run(args, root):
     """Fit the full-lead model once and evaluate paired test conditions."""
     torch.manual_seed(args.seed)
-    cache = {}
-    if args.synthetic:
-        cache = {
-            "cache_dir": Path(root) / "cache",
-            "metadata_cache_dir": Path(root) / "meta",
-        }
-    dataset = PTBXLDataset(root=str(root), sampling_rate=100, **cache)
+    dataset = PTBXLDataset(root=str(root), sampling_rate=100)
     tasks = {
         name: PTBXLReducedLeadRhythm(dataset.scp_statements_path, name)
         for name in ("all", "limb", "II")
