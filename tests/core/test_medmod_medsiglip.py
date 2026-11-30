@@ -84,3 +84,9 @@ def test_resume_and_list_file(checkpoint, images, tmp_path, capsys):
         compute_embeddings(images, out, processor, model, {**meta, "dim": 1})
     listed = [p.name for p in list_images(listing)]
     assert listed == ["img0.jpg", "img1.jpg", "img2.jpg"]
+
+
+def test_list_images_skips_resize_temp_files(tmp_path):
+    for name in ["b.jpg", "a.png", ".tmp_x1.jpg", "notes.txt"]:
+        (tmp_path / name).write_bytes(b"")
+    assert [p.name for p in list_images(tmp_path)] == ["a.png", "b.jpg"]
