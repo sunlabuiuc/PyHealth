@@ -673,6 +673,13 @@ class KeyClassLabeler:
         self.vocab_index = index
         lf_class_arr = np.array(lf_class)
         probs = np.zeros((fired.shape[0], self.num_classes))
+        try:
+            from snorkel.labeling.model import LabelModel
+        except ImportError as error:
+            raise ImportError(
+                "KeyClass needs the snorkel package. Install it with "
+                "`pip install snorkel`."
+            ) from error
         for cls in range(self.num_classes):
             cols = np.where(lf_class_arr == cls)[0]
             Lc = np.where(fired[:, cols], 1, -1)
@@ -684,7 +691,6 @@ class KeyClassLabeler:
                 continue
             for lr in (self.label_model_lr, self.label_model_lr / 10):
                 try:
-                    from snorkel.labeling.model import LabelModel
                     lm = LabelModel(cardinality=2, device="cpu", verbose=False)
                     lm.fit(
                         L_train=Lc,
