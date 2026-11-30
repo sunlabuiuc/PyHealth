@@ -213,7 +213,9 @@ def image_key(path: str | Path) -> str:
 
 def list_images(images: str | Path) -> list[Path]:
     """Image files in a folder (not recursive), or listed one per line in a
-    text file (so paths may contain spaces).
+    text file (so paths may contain spaces). In a folder, ``.tmp_*`` files
+    are skipped: ``resize_cxr`` leaves one behind if it is killed while
+    saving an image.
 
     Args:
         images: A folder, or a list file.
@@ -231,7 +233,10 @@ def list_images(images: str | Path) -> list[Path]:
     """
     images = Path(images)
     if images.is_dir():
-        return sorted(p for p in images.iterdir() if p.suffix.lower() in IMAGE_SUFFIXES)
+        return sorted(
+            p for p in images.iterdir()
+            if p.suffix.lower() in IMAGE_SUFFIXES and not p.name.startswith(".tmp_")
+        )
     with open(images) as f:
         return sorted(Path(line.rstrip("\r\n")) for line in f if line.strip())
 
