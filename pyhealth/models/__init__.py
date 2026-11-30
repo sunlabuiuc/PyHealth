@@ -56,6 +56,7 @@ from .jamba_ehr import JambaEHR, JambaLayer
 from .joint_seq_image import (
     JointSeqImage as JointSeqImage,
 )
+from .labram import LaBraM as LaBraM
 from .logistic_regression import LogisticRegression
 from .concept_bottleneck import (
     ConceptBottleneckModel as ConceptBottleneckModel,
