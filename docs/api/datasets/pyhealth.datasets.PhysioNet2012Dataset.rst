@@ -21,6 +21,19 @@ and ``minutes`` since ICU admission) and ``patients`` (descriptors and
 outcomes). Use it with :class:`~pyhealth.tasks.PhysioNet2012Forecasting` for
 irregular time-series forecasting.
 
+Pass ``validate=True`` for strict source checks before loading. Missing records
+or outcomes, duplicate or mismatched RecordIDs, malformed rows or times, and
+nonfinite values raise errors; blank parameters and negative measurements are
+only counted, in the JSON-safe ``validation_report``. With validation on, a
+source manifest (selected sets plus file names, sizes and modification times)
+rebuilds the tables when sources, sets or tables change or the manifest is
+missing, and otherwise reuses them, so the dataset cache stays valid. Edits that
+keep a file's size and modification time are not detected; call
+``prepare_physionet2012`` to rebuild. The default, ``validate=False``, keeps the
+previous permissive behavior for releases without outcomes. Use
+:class:`~pyhealth.tasks.PhysioNet2012DuETTMortality` for binned last values and
+observation counts.
+
 API Reference
 -------------
 
@@ -34,3 +47,5 @@ API Reference
 .. autofunction:: pyhealth.datasets.physionet2012.prepare_physionet2012
 
 .. autofunction:: pyhealth.datasets.physionet2012.read_record
+
+.. autofunction:: pyhealth.datasets.physionet2012.validate_physionet2012

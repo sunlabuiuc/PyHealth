@@ -1,0 +1,25 @@
+run_id,model,bins,count_mode,training_seed,selection,pr_auc,roc_auc
+A,DuETT,32,counts,2020,top-five validation checkpoint weight average,0.5855621702724428,0.8779113334413481
+A,DuETT,32,counts,2021,top-five validation checkpoint weight average,0.5594763220497454,0.8765138933895009
+A,DuETT,32,counts,2022,top-five validation checkpoint weight average,0.5837481661129343,0.8790657404406998
+B,DuETT,16,counts,2020,top-five validation checkpoint weight average,0.5876305477770682,0.8777442482177576
+B,DuETT,16,counts,2021,top-five validation checkpoint weight average,0.5750518888658529,0.8761164330848996
+B,DuETT,16,counts,2022,top-five validation checkpoint weight average,0.5807858290008538,0.8763088342514582
+C,DuETT,32,presence,2020,top-five validation checkpoint weight average,0.5763811135106102,0.874739245787427
+C,DuETT,32,presence,2021,top-five validation checkpoint weight average,0.5553864241925219,0.8761569385936486
+C,DuETT,32,presence,2022,top-five validation checkpoint weight average,0.5814088113855119,0.8784986633182114
+D,DuETT,32,none,2020,top-five validation checkpoint weight average,0.5651488306607979,0.8729747245625404
+D,DuETT,32,none,2021,top-five validation checkpoint weight average,0.5670671006021972,0.8734405379131562
+D,DuETT,32,none,2022,top-five validation checkpoint weight average,0.5614275237580001,0.8717443697342838
+XGB_counts_fixed,XGBoostModel,32,counts,2020,fixed PR recipe,0.5270088931297169,0.8583167935839275
+XGB_counts_selected,XGBoostModel,32,counts,2020,validation search,0.5121967537466012,0.8608509194750485
+XGB_counts_fixed,XGBoostModel,32,counts,2021,fixed PR recipe,0.5251588530307895,0.85974967595593
+XGB_counts_selected,XGBoostModel,32,counts,2021,validation search,0.552878201949957,0.8649672918016851
+XGB_counts_fixed,XGBoostModel,32,counts,2022,fixed PR recipe,0.5272725481138396,0.8614483757290992
+XGB_counts_selected,XGBoostModel,32,counts,2022,validation search,0.5377332508086893,0.8607319345430977
+XGB_presence_fixed,XGBoostModel,32,presence,2020,fixed PR recipe,0.5208565366401058,0.8615698922553467
+XGB_presence_selected,XGBoostModel,32,presence,2020,validation search,0.5275984950156263,0.8666457388204797
+XGB_presence_fixed,XGBoostModel,32,presence,2021,fixed PR recipe,0.5296491884165475,0.860501559462087
+XGB_presence_selected,XGBoostModel,32,presence,2021,validation search,0.5458343494717233,0.8582433773493194
+XGB_presence_fixed,XGBoostModel,32,presence,2022,fixed PR recipe,0.529935109215796,0.8622306383668179
+XGB_presence_selected,XGBoostModel,32,presence,2022,validation search,0.5191591252526344,0.8539928305249513

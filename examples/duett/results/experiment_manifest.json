@@ -1,0 +1,120 @@
+{
+  "training_source_commit": "7e37a86054b7e85a75903e9319a0239020b765f8",
+  "full_budget": true,
+  "smoke": false,
+  "cohort": {
+    "eligible_records": 11988,
+    "excluded_record_count": 12,
+    "partitions": {
+      "train": {
+        "records": 8390,
+        "positive_labels": 1195,
+        "observations": 3378877,
+        "values_shape": [
+          8390,
+          32,
+          36
+        ]
+      },
+      "val": {
+        "records": 1799,
+        "positive_labels": 256,
+        "observations": 728960,
+        "values_shape": [
+          1799,
+          32,
+          36
+        ]
+      },
+      "test": {
+        "records": 1799,
+        "positive_labels": 256,
+        "observations": 728353,
+        "values_shape": [
+          1799,
+          32,
+          36
+        ]
+      }
+    }
+  },
+  "seeds": [
+    2020,
+    2021,
+    2022
+  ],
+  "configs": [
+    [
+      "A",
+      32,
+      "counts"
+    ],
+    [
+      "B",
+      16,
+      "counts"
+    ],
+    [
+      "C",
+      32,
+      "presence"
+    ],
+    [
+      "D",
+      32,
+      "none"
+    ]
+  ],
+  "budget": {
+    "ssl_epochs": 300,
+    "finetune_epochs": 50,
+    "batch_size": 512,
+    "ssl_warmup_steps": 2000,
+    "finetune_warmup_steps": 1000,
+    "xgb_random_trials_per_seed": 100
+  },
+  "source_fingerprints": {
+    "duett_pr_full_budget\\run.py": "06a0d9963db8723f7e5c338cfc41102fb039e6ec5c54bfc2e21f2c2fae8f8bd4",
+    "PyHealth-pr-full-budget\\examples\\duett_evaluate.py": "411fb76ae6b5555bc7d82558bda73b27ff2a199f2b4ad0105752f949d9c106ab",
+    "PyHealth-pr-full-budget\\examples\\duett_evaluation.py": "ba2e4458dbc8bdc746a8b44e7e1b06e12d5ac31566885f08476346301fc23843",
+    "PyHealth-pr-full-budget\\examples\\duett_evaluation_plot.py": "44585015b69a9f30e43feefef4e5964daf0e436a347a992d428a3ce0478832f6",
+    "PyHealth-pr-full-budget\\examples\\duett_indicator_ablation.py": "687266b2e2e7ab7b7768238ac044218396efb65de03fe3f39f81b031073c2a24",
+    "PyHealth-pr-full-budget\\examples\\duett_reproduction.py": "0c72b25caeb5952725d4682901dec1f2d6efbbb72c5c5173a02357799c39970c",
+    "PyHealth-pr-full-budget\\examples\\duett_reproduction_plot.py": "b79201cad2e47913e340e952b454823a863436b15f1a69f9b1bf55c1f1d5fbea",
+    "PyHealth-pr-full-budget\\examples\\duett_training.py": "98bafa5e3acab43f5b67d8091e99af577e322b976aba3eac838dee1e0cd5abc9",
+    "PyHealth-pr-full-budget\\examples\\physionet2012_duett_preprocessing.py": "ca221e7f62cf22b74de8cb84f3d062ce235c818c67c124b5a7e3575e3b7fd360",
+    "PyHealth-pr-full-budget\\examples\\physionet2012_mortality_duett.py": "a5ed8c24a763868f32466cb75700096bc0a8141d0ae31d891f08ed7a5fc57eee",
+    "PyHealth-pr-full-budget\\pyhealth\\models\\duett.py": "9eb90e30779448f3e8ecd6947e1f2d1844551f5b818ec8e28e49afb2a593c4ab",
+    "PyHealth-pr-full-budget\\pyhealth\\models\\xgboost_model.py": "05d9c8bb01840ad8e82664e8ee62674f5631aefbbe58ef873753c5fe89dc4e91",
+    "PyHealth-pr-full-budget\\pyhealth\\models\\gradient_boosted_trees.py": "f8e356b69f0deb21be93ee434fa3caed769db68f75d999af5702a860cb7ab82a",
+    "PyHealth-pr-full-budget\\pyhealth\\tasks\\physionet2012_duett.py": "2d9530406ccbfbb9b0a0cf7844fc05f26f77946ed25b23d81e61a898245f2955"
+  },
+  "data_fingerprints": {
+    "duett_pr_full_budget\\data32\\cohort.json": "affd4b016bec4a7e7a6d953cba2c63e8d3435a6e9ff14d56665390e9b023eaa0",
+    "duett_pr_full_budget\\data32\\preprocessing.json": "79dc0ee767d12783bf1068201520ccbbacdeadd08365fbbe1383791a4a89273b",
+    "duett_pr_full_budget\\data32\\splits.json": "17c6da53520fe6e306f53d12a8cba067f8a8b4c5d60af2da53925e9bf04035ba",
+    "duett_pr_full_budget\\data32\\test.npz": "ace52f0e63fbc057009a0abd23b456532ed00ccbaf2fb5ede4f3e3ca85ebd4b6",
+    "duett_pr_full_budget\\data32\\train.npz": "4812276c44aefdeb9a8c7e99edf4c64b77d56e585c00ef5cce0e90864bf7c605",
+    "duett_pr_full_budget\\data32\\val.npz": "d939fea3d2d31d9cd41b284fe1b530587b710cc4f09123b7ba0acc9ac1624853",
+    "duett_pr_full_budget\\data16\\cohort.json": "69682c4b1633d6c28bc3ce236086136cc918dc1638a056b19f2ece73a869049b",
+    "duett_pr_full_budget\\data16\\preprocessing.json": "eac973c349bbb5ecab167b9e1418524523dfaa981b21a32b595abdfd7b670122",
+    "duett_pr_full_budget\\data16\\splits.json": "17c6da53520fe6e306f53d12a8cba067f8a8b4c5d60af2da53925e9bf04035ba",
+    "duett_pr_full_budget\\data16\\test.npz": "b302dcbfe5be8f6add025012960ffd023c53e607fadaf02adbdf8ee918204a36",
+    "duett_pr_full_budget\\data16\\train.npz": "4ebe90d355a90c8753bd3c3c23b51c68bdebeeef905702c448230376a70cdaa5",
+    "duett_pr_full_budget\\data16\\val.npz": "704a2b6b1963acdd559cd48c5b3e211934e2c84ad458ad854205abb8493fcc44"
+  },
+  "torch": "2.10.0+cu128",
+  "normalization": "fit only on all selected training patients; original PR clip=5",
+  "methodology": "PR model, unique AdamW parameters, four-head SSL validation, fresh fine-tune classifier, PR top-five averaging",
+  "test_policy": "original PR held-out IDs; checkpoint/tuning choices use validation only; no test-driven budget changes",
+  "uncertainty": "Sample SD over training seeds; corruption means computed within seed first",
+  "baseline_fits": 606,
+  "corrupted_evaluations": 81,
+  "notes": [
+    "Original training hashes retained; public runner is a portable packaging adaptation",
+    "Three supervised seeds share one SSL encoder per configuration",
+    "No confidence interval or significance claim",
+    "Validation/test patients are internal splits, not an external cohort",
+    "Peak GPU memory was not captured for these full matrix runs"
+  ]
+}
