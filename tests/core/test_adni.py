@@ -3,10 +3,14 @@ import shutil
 import tempfile
 import numpy as np
 import pandas as pd
-import nibabel as nib
+try:
+    import nibabel as nib
+except ImportError:  # pragma: no cover - test env installs the extra
+    nib = None
 import unittest
-from datasets.adni import ADNIDataset
+from pyhealth.datasets.adni import ADNIDataset
 
+@unittest.skipUnless(nib is not None, "nibabel is not installed")
 class TestADNIDataset(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

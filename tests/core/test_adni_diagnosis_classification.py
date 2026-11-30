@@ -1,4 +1,4 @@
-from tasks.adni_diagnosis_classification import AdniDiagnosisClassification
+from pyhealth.tasks.adni_diagnosis_classification import AdniDiagnosisClassification
 from pyhealth.data import Patient
 import unittest
 import polars as pl

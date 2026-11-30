@@ -1,23 +1,30 @@
+"""
+    Authors: Anna Clark (GTID: aclark339) and Ananya Kulkarni (GTID: akulkarni351)
+    Paper: On the design of convolutional neural networks for automatic detection of Alzheimer's disease (Liu et al., 2019)
+    Paper Link: https://arxiv.org/abs/1911.03740
+    Description: 3-D CNN for multiclass classification from T-1 weighted brain MRI, implementing the Liu et al. (2019) architecture.
+"""
+
 import torch
 import torch.nn as nn
 import numpy as np
-from pyhealth.models import BaseModel
-from monai.transforms import GaussianSmooth
+from .base_model import BaseModel
+from typing import Dict, List
 
 class ADNICNN(BaseModel):
     """3D CNN for CN, MCI, and AD classification from T1-weighted brain MRI. Implements backbone architecture of Liu et al. (2019) without optional age encoding.
 
-    Paper: Sheng Liu, Chhavi Yadav, Carlos Fernandez-Granda, Narges Razavian. "On the design of convolutional neural networks for automatic detection of Alzheimer's disease." Machine Learning for Health Workshop, NeurIPS 2019, PMLR 116:184–201. arXiv:1911.03740.
-
     Architecture (k=kernel size, c=channels, p=padding, d=dilation, f=widening factor, s=stride):
         Block 1: Conv3D (k=1,c=4*f,p=0,s=1,d=1) -> InstanceNorm3D -> ReLU -> MaxPool3D (k=3,s=2)
-        Block 2: Conv3D (k=3,c=32*f,p=0,s=1,d=1) -> InstanceNorm3D -> ReLU -> MaxPool3D (k=3,s=2)
+        Block 2: Conv3D (k=3,c=32*f,p=0,s=1,d=2) -> InstanceNorm3D -> ReLU -> MaxPool3D (k=3,s=2)
         Block 3: Conv3D (k=5,c=64*f,p=2,s=1,d=2) -> InstanceNorm3D -> ReLU -> MaxPool3D (k=3,s=2)
         Block 4: Conv3D (k=3,c=64*f,p=1,s=1,d=2) -> InstanceNorm3D -> ReLU -> MaxPool3D (k=5,s=2)
         FC1: Linear (64*f -> 1024)
         FC2: Linear (1024 -> num_classes)
         softmax
 
+    Implements the 3D CNN architecture proposed by Liu et al., "On the design of convolutional neural networks for
+        automatic detection of Alzheimer's disease" (2019), https://arxiv.org/abs/1911.03740
 
     This model works with PyTorch DataLoader whose batches are dicts containing 'feature_key' (a B x C x D x H x W
     tensor) and 'label_key' (B integer labels).
@@ -26,41 +33,41 @@ class ADNICNN(BaseModel):
         dataset: the dataset to train the model
         in_channels: number of input channels of the MRI volume.
         widening_factor: channel multiplier f.
-        crop: model input image dimensions after cropping. The scans will be cropped to shape crop x crop x crop.
+        crop: spatial crop size. Must be 96 for this architecture.
         num_classes: number of output classes
         feature_key: batch key holding the image tensor
         label_key: batch key holding the integer label
 
     Examples:
         >>> import torch
-        >>> from pyhealth.models import ADNICNN
+        >>> from pyhealth.models.adni_cnn import ADNICNN
         >>> model = ADNICNN(widening_factor=1, feature_key="nifti").eval()
-        >>> batch = {key: torch.rand(2, 1, 96, 96, 96),'label': torch.tensor([0,2])}
+        >>> batch = {"nifti": torch.rand(2, 1, 96, 96, 96), "label": torch.tensor([0, 2])}
         >>> model(**batch)["y_prob"].shape
-        torch.Size([2, 3]
+        torch.Size([2, 3])
     """
 
     def __init__(self,
-                 dataset=None,
+                 dataset = None,
                  in_channels:int = 1,
                  widening_factor:int = 8,
                  crop:int = 96,
                  num_classes:int = 3,
                  feature_key:str = "image",
-                 label_key:str = "label",):
+                 label_key:str = "label",) -> None:
         super().__init__(dataset=dataset)
 
         if not self.feature_keys:
             self.feature_keys = [feature_key]
         if not self.label_keys:
             self.label_keys = [label_key]
-        # self.mode = "multiclass"
+
         self.crop = crop
 
         f = widening_factor
         output_size = self.label_processor.output_size() if dataset is not None else num_classes
 
-        def block(k, k_pool, p, d, c_in, c_out):
+        def block(k: int, k_pool: int, p: int, d: int, c_in: int, c_out: int) -> List[nn.Module]:
             block_layer = [nn.Conv3d(c_in, c_out, k, stride=1, padding=p, dilation=d),
                            nn.InstanceNorm3d(c_out, affine=True),
                            nn.ReLU(inplace=True),
@@ -84,7 +91,7 @@ class ADNICNN(BaseModel):
     def mode(self) -> str:
         return 'multiclass'
 
-    def preprocess(self, x):
+    def preprocess(self, x: torch.Tensor) -> torch.Tensor:
         """Clean, augment and crop a batch of MRI data. If training, applies Gaussian Blur and random crop."""
         x = torch.nan_to_num(x.float(), nan=0.0, posinf=0.0, neginf=0.0)
 
@@ -94,9 +101,20 @@ class ADNICNN(BaseModel):
             if self.training:
                 sigma = np.random.uniform(0.0, 1.5)
                 if sigma > 1e-3:
+                    try:
+                        from monai.transforms import GaussianSmooth
+                    except ImportError as err:
+                        raise ImportError(
+                            "ADNICNN training requires MONAI. Install it with 'pip install monai>=1.6.1,<2'"
+                        ) from err
                     scan = GaussianSmooth(sigma=sigma, approx='sampled')(scan)
 
             _, input_x, input_y, input_z = scan.shape
+            if min(input_x, input_y, input_z) < self.crop:
+                raise ValueError(
+                    f"MRI dimensions must be at least {self.crop} "
+                    f"along each spatial axis."
+                )
 
             if self.training:  # random crop
                 x = np.random.randint(0, input_x - self.crop + 1)
@@ -110,7 +128,7 @@ class ADNICNN(BaseModel):
             scan_list.append(scan[:, x:x + self.crop, y:y + self.crop, z:z + self.crop])
         return torch.stack(scan_list)
 
-    def forward(self, **kwargs) -> dict:
+    def forward(self, **kwargs) -> Dict[str, torch.Tensor]:
         """PyHealth forward pass"""
         x = kwargs[self.feature_keys[0]].to(self.device,non_blocking=True)
         x = self.preprocess(x)
@@ -123,3 +141,4 @@ class ADNICNN(BaseModel):
         loss = self.loss_fn(logits, y_true)
         y_prob = torch.softmax(logits, dim=1)
         return {"loss": loss, "y_prob": y_prob, "y_true": y_true, "logit": logits}
+

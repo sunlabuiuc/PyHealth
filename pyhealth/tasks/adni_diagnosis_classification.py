@@ -1,18 +1,34 @@
+"""
+    Authors: Anna Clark (GTID: aclark339) and Ananya Kulkarni (GTID: akulkarni351)
+    Paper: On the design of convolutional neural networks for automatic detection of Alzheimer's disease (Liu et al., 2019)
+    Paper Link: https://arxiv.org/abs/1911.03740
+    Description: Multiclass (CN/MCI/AD) diagnosis task from a single T1-weighted brain MRI
+"""
+
 from pyhealth.tasks import BaseTask
+from pyhealth.data import Patient
 from typing import Any, ClassVar, Dict, List
 
 class AdniDiagnosisClassification(BaseTask):
     """Classify a T1-weighted brain MRI as Cognitive Normal (CN), mild cognitive impairment (MCI) or Alzheimer's Disease (AD).
 
-    The task is from Liu et al (2019), "On the design of convolutional neural networks for automatic detection of Alzheimer's disease."
-
-    Label mapping: Raw ADNI diagnoses were mapped with 'label_map' as CN / SMC = CN, MCI/EMCI/LMCI = MCI, and AD/DEMENTIA = AD.
+    Label mapping:
+        CN / SMC = CN
+        MCI / EMCI / LMCI = MCI
+        AD / DEMENTIA = AD
 
     Attributes:
-        task_name (str): The name of the task.
-        input_schema (Dict[str, str]): The schema for the task input.
-        output_schema (Dict[str, str]): The schema for the task output.
-        disease (str): The disease label to classify.
+        task_name: The name of the task.
+        input_schema: The schema for the task input.
+        output_schema: The schema for the task output.
+        label_map: Mapping of raw ADNI diagnoses to target classes.
+
+    Examples:
+        >>> from pyhealth.tasks.adni_diagnosis_classification import AdniDiagnosisClassification
+        >>> task = AdniDiagnosisClassification()
+        >>> task.label_map["EMCI"]
+        'MCI'
+        >>> samples = dataset.set_task(task)  # doctest: +SKIP
     """
 
     task_name: str = "AdniDiagnosisClassification"
@@ -20,19 +36,19 @@ class AdniDiagnosisClassification(BaseTask):
     output_schema: ClassVar[Dict[str, Any]] = {"label": ("multiclass", {"labels": ["CN","MCI","AD"]},)}
     label_map = {"CN": "CN", "SMC":"CN", "MCI": "MCI", "EMCI": "MCI", "LMCI": "MCI", "AD": "AD", "DEMENTIA": "AD"}
 
-    def __call__(self, patient) -> List[Dict[str, Any]]:
-        """Build one sample per image event.
+    def __call__(self, patient: Patient) -> List[Dict[str, Any]]:
+        """Build one sample per MRI scan event.
 
         Args:
-            patient: A PyHealth 'Patient' with 'images' events (one
-                group of identical images).
+            patient: A PyHealth Patient with 'scans' events.
 
         Returns:
-            Sample dicts with 'image', 'label'
+            Sample dictionaries containing patient_id,
+            visit_id, nifti, and label.
         """
+
         samples = []
 
-        # Need to add a dataset YAML config;
         for event in patient.get_events(event_type="scans"):
             patient_id = patient.patient_id
             diagnosis = event.diagnosis
@@ -42,7 +58,7 @@ class AdniDiagnosisClassification(BaseTask):
             if diagnosis is None:
                 continue
 
-            label = self.label_map.get(str(diagnosis).upper())
+            label = self.label_map.get(str(diagnosis).strip().upper())
             if label is None:
                 continue
 
@@ -52,4 +68,5 @@ class AdniDiagnosisClassification(BaseTask):
                 "nifti": image,
                 "label": label,
             })
+
         return samples

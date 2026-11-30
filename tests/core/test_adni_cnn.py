@@ -1,4 +1,4 @@
-from models.adni_cnn import ADNICNN
+from pyhealth.models.adni_cnn import ADNICNN
 from pyhealth.models import BaseModel
 import torch
 import unittest
