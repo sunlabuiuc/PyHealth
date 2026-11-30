@@ -157,6 +157,9 @@ from .kits23_classification import (
     KiTS23MalignancyClassification as KiTS23MalignancyClassification,
     KiTS23MalignancySliceClassification as KiTS23MalignancySliceClassification,
 )
+from .in_icu_mortality_emdot_mimic4 import (
+    InICUMortalityEMDOTMIMIC4 as InICUMortalityEMDOTMIMIC4,
+)
 from .kits23_segmentation import (
     KiTS23Segmentation as KiTS23Segmentation,
 )
