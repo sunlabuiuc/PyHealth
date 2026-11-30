@@ -17,7 +17,7 @@ from pyhealth.models.dkaft import (
     semihard_triplets,
     snr_distance,
 )
-from pyhealth.tasks import InHospitalSurvivalMIMIC4
+from pyhealth.tasks import InHospitalSurvivalMIMIC4, YAIBMortalityMIMIC3
 
 SMALL = {"embedding_dim": 8, "n_seq_repr": 8, "n_sta_repr": 2}
 HEAD_CONFIGS = [
@@ -187,6 +187,38 @@ def test_yaib_short_stay_does_not_depend_on_batch(yaib_dataset):
         in_batch = model(**_batch(yaib_dataset, batch_size=4))["mean"][1]
         alone = list(get_dataloader(yaib_dataset, batch_size=1))[1]
         torch.testing.assert_close(in_batch, model(**alone)["mean"][0])
+
+
+def test_yaib_mimic3_single_record_static():
+    features = len(YAIBMortalityMIMIC3.DYNAMIC_FEATURES)
+    rng = np.random.default_rng(0)
+    samples = [
+        {
+            "patient_id": f"p{i}",
+            "dynamic": {
+                "time": [0.0, 1.0, 2.0],
+                "values": rng.normal(size=(3, features)),
+            },
+            "static": {"values": [[60.0 + i, 1.0, float("nan"), 70.0]]},
+            "duration": [1.0 + i],
+            "event": [1.0],
+        }
+        for i in range(4)
+    ]
+    dataset = create_sample_dataset(
+        samples=samples,
+        input_schema=YAIBMortalityMIMIC3.input_schema,
+        output_schema={"duration": "tensor", "event": "tensor"},
+        dataset_name="dkaft_yaib_mimic3",
+    )
+    model = DKAFT(dataset, ["dynamic"], ["static"], head="linear", **SMALL)
+    # four values plus their missing-value mask
+    assert model.static_proj["static"].in_features == 8
+    batch = _batch(dataset, batch_size=4)
+    static = model._static("static", batch["static"])
+    assert static.shape == (4, 8)
+    assert torch.all(static[:, 6] == 1)  # height is missing for everyone
+    model(**batch)["loss"].backward()
 
 
 def test_without_missing_indicators(yaib_dataset):

@@ -339,9 +339,11 @@ class DKAFT(BaseModel):
 
     Inputs can be dense tensors (``"tensor"`` processor, ``[T, F]`` per sample)
     or single-level jagged series such as the ``dynamic`` field of PyHealth's
-    YAIB MIMIC tasks (``"sequence_v2"``). For the latter, the per-step
-    missing-value mask is appended to the values when
-    ``use_missing_indicators`` is set, and padded steps are masked in the RNN.
+    YAIB MIMIC tasks (``"sequence_v2"``); padded steps are masked in the RNN.
+    Static inputs can be vectors or a ``"sequence_v2"`` field with one record
+    per sample (YAIB MIMIC-III ``static``). When a processor provides a
+    missing-value mask and ``use_missing_indicators`` is set, the mask is
+    appended to the values.
 
     GP heads need their inducing points set from the encoder before training
     (the paper reports that random inducing points make training fail): call
@@ -368,8 +370,8 @@ class DKAFT(BaseModel):
             (``sqrt(sigma_f^2 + sigma_obs^2)``).
         mc_dropout: Dropout rate before every weight layer of the linear head
             (MC Dropout baseline, paper uses 0.2). ``0`` disables it.
-        use_missing_indicators: Append the series' missing-value mask, when
-            the processor provides one, to the values.
+        use_missing_indicators: Append a field's missing-value mask, when its
+            processor provides one, to the values.
         log_target: Model ``log`` of the time. Set ``False`` if the stored
             time is already on the log scale.
         num_train: Training-set size for the KL scaling. Defaults to
@@ -448,10 +450,10 @@ class DKAFT(BaseModel):
         self.num_inducing = num_inducing
 
         sample = dataset[0]
-        self._roles = {k: _series_roles(dataset, k) for k in seq_keys}
+        self._roles = {k: _series_roles(dataset, k) for k in seq_keys + static_keys}
         self.static_proj = nn.ModuleDict(
             {
-                k: nn.Linear(_value_tensor(sample[k]).numel(), n_sta_repr)
+                k: nn.Linear(self._static_input_dim(k, sample[k]), n_sta_repr)
                 for k in static_keys
             }
         )
@@ -497,9 +499,35 @@ class DKAFT(BaseModel):
         roles = self._roles[key]
         if roles:
             n_features = torch.as_tensor(value[roles["values"]]).shape[-1]
-            has_mask = "mask" in roles and self.use_missing_indicators
-            return int(n_features) * (2 if has_mask else 1)
+            return int(n_features) * (2 if self._has_mask(key) else 1)
         return int(torch.as_tensor(_value_tensor(value)).shape[-1])
+
+    def _has_mask(self, key: str) -> bool:
+        return "mask" in self._roles[key] and self.use_missing_indicators
+
+    def _static_input_dim(self, key: str, value: Feature) -> int:
+        """Width of a static input (values and optional mask)."""
+        roles = self._roles[key]
+        if not roles:
+            return _value_tensor(value).numel()
+        n_values = torch.as_tensor(value[roles["values"]]).numel()
+        return n_values * (2 if self._has_mask(key) else 1)
+
+    def _static(self, key: str, value: Feature) -> torch.Tensor:
+        """Batch field to a ``[B, F]`` static matrix (with the mask, if any)."""
+        roles = self._roles[key]
+        if not roles:
+            x = _value_tensor(value).to(self.device, torch.float32)
+            return x.reshape(x.shape[0], -1)
+        offsets = value[roles["offsets"]]
+        if bool(((offsets[1:] - offsets[:-1]) != 1).any()):
+            raise ValueError(f"{key!r}: DKAFT needs one static record per sample")
+        x = value[roles["values"]].to(self.device, torch.float32)
+        x = x.reshape(x.shape[0], -1)
+        if self._has_mask(key):
+            mask = value[roles["mask"]].to(self.device, torch.float32)
+            x = torch.cat([x, mask.reshape(mask.shape[0], -1)], dim=-1)
+        return x
 
     def _dense(
         self, key: str, value: Feature
@@ -547,8 +575,7 @@ class DKAFT(BaseModel):
         """
         parts = []
         for k in self.static_keys:
-            x = _value_tensor(kwargs[k]).to(self.device, torch.float32)
-            x = self.dropout(x.reshape(x.shape[0], -1))
+            x = self.dropout(self._static(k, kwargs[k]))
             parts.append(torch.tanh(self.static_proj[k](x)))
         for k in self.seq_keys:
             values, missing, lengths = self._dense(k, kwargs[k])
