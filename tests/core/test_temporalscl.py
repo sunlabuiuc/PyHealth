@@ -17,6 +17,7 @@ from examples.synthetic_risk_progression_temporalscl import (
 from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.models import (
     TemporalSCL,
+    nearest_neighbor_groups,
     nearest_neighbor_pairs,
     supervised_contrastive_loss,
 )
@@ -108,6 +109,21 @@ class TestTemporalSCLUtilities(unittest.TestCase):
             generator=torch.Generator().manual_seed(3),
         )
         self.assertTrue(torch.equal(pairs.cpu(), expected))
+
+    def test_nearest_neighbor_groups_follow_dataset_wide_order(self):
+        features = torch.tensor([[0.0], [4.0], [0.1], [4.3], [0.25], [9.0]])
+        labels = torch.tensor([0, 1, 0, 1, 0, 2])
+        groups = nearest_neighbor_groups(features, labels)
+
+        # Point 4 is visited after 0 and 2 are grouped, so it reuses 2, its
+        # nearest same-label point. Point 5 has no same-label partner.
+        self.assertEqual(groups.tolist(), [[0, 2], [1, 3], [4, 2]])
+        self.assertTrue(torch.equal(labels[groups[:, 0]], labels[groups[:, 1]]))
+        self.assertNotIn(5, groups.flatten().tolist())
+
+    def test_nearest_neighbor_groups_require_a_repeated_label(self):
+        with self.assertRaisesRegex(ValueError, "occur twice"):
+            nearest_neighbor_groups(torch.eye(3), torch.tensor([0, 1, 2]))
 
     def test_simple_scl_requires_a_positive(self):
         with self.assertRaisesRegex(ValueError, "occur twice"):
@@ -321,6 +337,19 @@ class TestTemporalSCLModel(unittest.TestCase):
         torch.testing.assert_close(changed[1:], original[1:])
         self.assertNotEqual(changed_loss.item(), original_loss.item())
 
+    def test_temporal_loss_averages_squared_error_over_embedding_dims(self):
+        # The authors' code uses torch.nn.MSELoss, a mean over every element.
+        # Summing over embedding dimensions would silently scale
+        # temporal_weight by embedding_dim.
+        embeddings = self.model.encode(self.batch["trajectory"]).detach()
+        times = torch.arange(3, dtype=torch.float32).expand(4, -1)
+        lengths = torch.full((4,), 3)
+        with torch.no_grad():
+            loss, predictions = self.model.temporal_loss(embeddings, times, lengths)
+
+        expected = torch.nn.functional.mse_loss(predictions, embeddings[:, 1:])
+        torch.testing.assert_close(loss, expected)
+
     def test_simple_scl_paths_use_labels_without_pairs(self):
         snapshots = self.batch["trajectory"][:, 0]
         pretrain = self.model.pretrain_forward(
@@ -384,6 +413,33 @@ class TestTemporalSCLModel(unittest.TestCase):
             with self.subTest(overrides=overrides):
                 with self.assertRaisesRegex(ValueError, message):
                     TemporalSCL(**kwargs)
+
+    def test_detached_target_blocks_gradient_only_through_targets(self):
+        # The last step of a full-length trajectory is only ever a target, so
+        # its embedding gets temporal-loss gradient only when not detached.
+        times = torch.arange(3, dtype=torch.float32).expand(4, -1)
+        lengths = torch.full((4,), 3)
+        gradients = {}
+        for detach in (False, True):
+            model = TemporalSCL(
+                self.dataset,
+                "trajectory",
+                time_key="times",
+                length_key="length",
+                detach_temporal_target=detach,
+            )
+            embeddings = model.encode(self.batch["trajectory"]).detach()
+            embeddings.requires_grad_(True)
+            loss, _ = model.temporal_loss(embeddings, times, lengths)
+            loss.backward()
+            gradients[detach] = embeddings.grad
+
+        self.assertGreater(gradients[False][:, 2].abs().sum().item(), 0.0)
+        torch.testing.assert_close(
+            gradients[True][:, 2], torch.zeros_like(gradients[True][:, 2])
+        )
+        # Inputs to the LSTM still receive gradient when the target is detached.
+        self.assertGreater(gradients[True][:, 0].abs().sum().item(), 0.0)
 
 
 class TestTemporalSCLMulticlass(unittest.TestCase):

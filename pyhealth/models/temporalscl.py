@@ -139,6 +139,72 @@ def nearest_neighbor_pairs(
     return torch.stack(pairs).long()
 
 
+def nearest_neighbor_groups(
+    features: torch.Tensor,
+    labels: torch.Tensor,
+) -> torch.Tensor:
+    """Group every point with its nearest same-label point over a dataset.
+
+    This mirrors the exact nearest-neighbor grouping in the authors' released
+    code, which is computed once over all training snapshots rather than
+    within a mini-batch. Points are visited in order; each point not yet
+    placed in a group forms a group with its nearest other point of the same
+    label. That neighbor may already belong to an earlier group, so groups can
+    share points. Points whose label occurs only once are left ungrouped.
+
+    Batches of whole groups can then be scored with
+    :func:`supervised_contrastive_loss` by passing each group in both
+    directions as ``pair_indices``.
+
+    Args:
+        features: Raw input features with shape ``(num_points, num_features)``.
+        labels: One class label per point, with shape ``(num_points,)`` or
+            ``(num_points, 1)``.
+
+    Returns:
+        Long tensor with shape ``(num_groups, 2)`` holding each group's first
+        point and its nearest same-label neighbor.
+
+    Raises:
+        ValueError: If inputs have invalid shapes, contain non-finite values,
+            or no label occurs twice.
+
+    Examples:
+        >>> features = torch.tensor([[0.0], [0.1], [1.0], [1.2], [0.3]])
+        >>> labels = torch.tensor([0, 0, 1, 1, 0])
+        >>> nearest_neighbor_groups(features, labels).tolist()
+        [[0, 1], [2, 3], [4, 1]]
+    """
+
+    if features.ndim != 2 or features.shape[0] < 2:
+        raise ValueError("features must have shape (num_points, num_features).")
+    labels = labels.reshape(-1)
+    if labels.shape[0] != features.shape[0]:
+        raise ValueError("features and labels must contain the same points.")
+    if not torch.isfinite(features).all():
+        raise ValueError("features must contain only finite values.")
+
+    distances = torch.cdist(features.double(), features.double())
+    same_label = labels[:, None] == labels[None, :]
+    distances = distances.masked_fill(~same_label, float("inf"))
+    distances.fill_diagonal_(float("inf"))
+    nearest = torch.argmin(distances, dim=1)
+    has_neighbor = torch.isfinite(distances.min(dim=1).values)
+
+    grouped = torch.zeros(features.shape[0], dtype=torch.bool)
+    groups: list[tuple[int, int]] = []
+    for index in range(features.shape[0]):
+        if grouped[index] or not has_neighbor[index]:
+            continue
+        neighbor = int(nearest[index])
+        groups.append((index, neighbor))
+        grouped[index] = True
+        grouped[neighbor] = True
+    if not groups:
+        raise ValueError("At least one label must occur twice to form a group.")
+    return torch.tensor(groups, dtype=torch.long, device=features.device)
+
+
 def supervised_contrastive_loss(
     embeddings: torch.Tensor,
     temperature: float = 0.1,
@@ -257,10 +323,18 @@ class TemporalSCL(BaseModel):
             ``embedding_dim``.
         temporal_layers: Number of LSTM layers. Defaults to 1.
         temperature: Contrastive softmax temperature. Defaults to 0.1.
-        temporal_weight: Weight multiplying temporal MSE in joint training.
+        temporal_weight: Weight multiplying temporal MSE (mean over
+            embedding dimensions) in joint training.
             Defaults to 10.0.
         activation: Encoder and predictor hidden activation. Defaults to
             ``"relu"``.
+        detach_temporal_target: Stop gradients through the next-step target
+            embedding in the temporal loss, so the encoder is trained only
+            through the LSTM's inputs. Defaults to False, which matches the
+            paper and the authors' released code. In the synthetic example,
+            the default lets the temporal loss pull the two outcomes' states
+            together at the step after their shared start; detaching removes
+            that effect.
 
     Examples:
         >>> from pyhealth.datasets import create_sample_dataset, get_dataloader
@@ -298,6 +372,7 @@ class TemporalSCL(BaseModel):
         temperature: float = 0.1,
         temporal_weight: float = 10.0,
         activation: str = "relu",
+        detach_temporal_target: bool = False,
     ) -> None:
         super().__init__(dataset)
         if feature_key not in dataset.input_processors:
@@ -347,6 +422,7 @@ class TemporalSCL(BaseModel):
         self.embedding_dim = embedding_dim
         self.temperature = float(temperature)
         self.temporal_weight = float(temporal_weight)
+        self.detach_temporal_target = bool(detach_temporal_target)
         self.label_key = next(iter(self.label_processors))
 
         self.encoder = _mlp(input_dim, hidden_dims, embedding_dim, activation)
@@ -449,6 +525,12 @@ class TemporalSCL(BaseModel):
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Predict each next embedding and compute length-normalized MSE.
 
+        The squared error is averaged over embedding dimensions, matching
+        ``torch.nn.MSELoss`` in the authors' released code, then over each
+        trajectory's valid transitions and over trajectories. Summing over
+        dimensions instead would scale ``temporal_weight`` by
+        ``embedding_dim``.
+
         Args:
             embeddings: Encoded trajectories shaped
                 ``(batch, time, embedding_dim)``.
@@ -478,7 +560,10 @@ class TemporalSCL(BaseModel):
         temporal_input = torch.cat((embeddings[:, :-1], deltas), dim=-1)
         hidden, _ = self.temporal_network(temporal_input)
         predictions = self.temporal_output(hidden)
-        squared_error = torch.sum((predictions - embeddings[:, 1:]) ** 2, dim=-1)
+        targets = embeddings[:, 1:]
+        if self.detach_temporal_target:
+            targets = targets.detach()
+        squared_error = torch.mean((predictions - targets) ** 2, dim=-1)
         per_trajectory = (squared_error * mask).sum(dim=1) / (lengths - 1).clamp_min(1)
         valid = lengths > 1
         return per_trajectory[valid].mean(), predictions

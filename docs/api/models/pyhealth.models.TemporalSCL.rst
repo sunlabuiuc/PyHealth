@@ -33,6 +33,15 @@ Training retains the paper's three distinct phases:
 3. Freeze the encoder and train the predictor through the normal
    :meth:`~pyhealth.models.TemporalSCL.forward` method.
 
+``joint_forward`` pairs nearest neighbors inside the current batch. The
+authors' released code instead groups every training snapshot with its
+nearest same-label snapshot once, over the whole training set;
+:func:`~pyhealth.models.nearest_neighbor_groups` computes those groups, and the
+example shows how to batch them. The temporal loss is the mean squared error
+over embedding dimensions, as in the authors' code. Setting
+``detach_temporal_target=True`` stops gradients through the next-step target
+embedding; the default ``False`` matches the paper.
+
 PyHealth's ``Trainer`` calls only ``forward``, so it trains every module on the
 supervised loss and skips phases one and two. Run those phases with explicit
 loops, as the example does, and use the ``Trainer`` or a loop for phase three.
@@ -76,5 +85,7 @@ API
    :show-inheritance:
 
 .. autofunction:: pyhealth.models.nearest_neighbor_pairs
+
+.. autofunction:: pyhealth.models.nearest_neighbor_groups
 
 .. autofunction:: pyhealth.models.supervised_contrastive_loss
