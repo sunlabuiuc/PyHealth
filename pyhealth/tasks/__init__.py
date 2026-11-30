@@ -332,9 +332,6 @@ from .soz_localization_hup import (
 from .sleep_staging_dreamt import (
     SleepStagingDREAMT as SleepStagingDREAMT
 )
-from .nhanes_mortality_prediction import (
-    NHANESMortalityPrediction as NHANESMortalityPrediction,
-)
 from .eegbci import (
     EEGBCIPatternDiscovery as EEGBCIPatternDiscovery,
     EEGMotorImageryEEGBCI as EEGMotorImageryEEGBCI,
