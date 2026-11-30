@@ -219,7 +219,9 @@ class HistogramBinning(PostHocCalibrator):
         :return:  A dictionary with all results from the base model, with the following modified:
 
             ``y_prob``: calibrated predicted probabilities.
-            ``loss``: Cross entropy loss  with the new y_prob.
+            ``loss``: Cross entropy loss with the new ``y_prob`` (only computed
+            when ``y_true`` is present in the base model's output).
+            ``logit`` is removed if present.
         :rtype: Dict[str, torch.Tensor]
         """
         assert normalization is None or normalization == "sum"
