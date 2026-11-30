@@ -114,6 +114,10 @@ from .tfm_tokenizer import (
     get_tfm_token_classifier_64x4,
     load_embedding_weights,
 )
+from .stepwise_embedding import (
+    StepWiseEncoder as StepWiseEncoder,
+    StepWiseTransformer as StepWiseTransformer,
+)
 from .torchvision_model import TorchvisionModel
 from .surgical_aggregation import (
     SurgicalAggregationModel as SurgicalAggregationModel,
