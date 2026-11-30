@@ -1,0 +1,61 @@
+# SEER*Stat case-listing export, one row per tumor record.
+# SEERDataset rewrites `attributes` from each export's header.
+version: "1.0"
+tables:
+  seer:
+    file_path: "seer_cases.csv"
+    patient_id: "patient_id"
+    timestamp: "year_of_diagnosis"
+    timestamp_format: "%Y"
+    attributes:
+      # Required: cohort year and outcome fields.
+      - "year_of_diagnosis"
+      - "survival_months"
+      - "seer_cause_specific_death_classification"
+      # For the all-cause label.
+      - "vital_status_recode_study_cutoff_used"
+      # Cohort selection.
+      - "site_recode_icd_o_3_who_2008"
+      # Demographics.
+      - "age_recode_with_single_ages_and_85"
+      - "sex"
+      - "race_recode_w_b_ai_api"
+      - "origin_recode_nhia_hispanic_non_hisp"
+      - "marital_status_at_diagnosis"
+      # Site and morphology.
+      - "primary_site"
+      - "histologic_type_icd_o_3"
+      - "behavior_code_icd_o_3"
+      - "grade_recode_thru_2017"
+      - "laterality"
+      - "diagnostic_confirmation"
+      - "type_of_reporting_source"
+      # Stage.
+      - "derived_ajcc_stage_group_6th_ed_2004_2015"
+      - "derived_ajcc_t_6th_ed_2004_2015"
+      - "derived_ajcc_n_6th_ed_2004_2015"
+      - "derived_ajcc_m_6th_ed_2004_2015"
+      - "summary_stage_2000_1998_2017"
+      # Extent of disease.
+      - "cs_tumor_size_2004_2015"
+      - "cs_extension_2004_2015"
+      - "cs_lymph_nodes_2004_2015"
+      - "cs_mets_at_dx_2004_2015"
+      - "cs_tumor_size_ext_eval_2004_2015"
+      - "cs_reg_node_eval_2004_2015"
+      - "cs_mets_eval_2004_2015"
+      - "regional_nodes_examined_1988"
+      - "regional_nodes_positive_1988"
+      - "cs_site_specific_factor_1_2004_2017_varying_by_schema"
+      - "cs_site_specific_factor_2_2004_2017_varying_by_schema"
+      - "cs_site_specific_factor_3_2004_2017_varying_by_schema"
+      - "cs_site_specific_factor_4_2004_2017_varying_by_schema"
+      - "cs_site_specific_factor_5_2004_2017_varying_by_schema"
+      - "cs_site_specific_factor_6_2004_2017_varying_by_schema"
+      # Breast only.
+      - "er_status_recode_breast_cancer_1990"
+      - "pr_status_recode_breast_cancer_1990"
+      - "breast_adjusted_ajcc_6th_stage_1988_2015"
+      - "breast_adjusted_ajcc_6th_t_1988_2015"
+      - "breast_adjusted_ajcc_6th_n_1988_2015"
+      - "breast_adjusted_ajcc_6th_m_1988_2015"

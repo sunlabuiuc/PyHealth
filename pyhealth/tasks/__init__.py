@@ -219,6 +219,9 @@ from .mortality_prediction import (
     MultimodalMortalityPredictionMIMIC3,
     MultimodalMortalityPredictionMIMIC4,
 )
+from .seer_survival_prediction import (
+    SEERSurvivalPrediction as SEERSurvivalPrediction,
+)
 from .survival_metabric import (
     MetabricSurvivalPrediction as MetabricSurvivalPrediction,
 )
