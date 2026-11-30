@@ -112,6 +112,9 @@ from .tfm_tokenizer import (
     load_embedding_weights,
 )
 from .torchvision_model import TorchvisionModel
+from .surgical_aggregation import (
+    SurgicalAggregationModel as SurgicalAggregationModel,
+)
 from .transformer import Transformer, TransformerLayer
 from .transformers_model import TransformersModel
 from .rasc import RASCCrossEncoder as RASCCrossEncoder
