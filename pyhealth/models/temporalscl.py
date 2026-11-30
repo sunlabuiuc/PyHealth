@@ -1,14 +1,20 @@
 """Temporal supervised contrastive learning for patient trajectories.
 
-This module implements the model proposed in:
+Contributors: Cindy Du Xiao (GT username cxiao71) and Haifeng Yang
+(GT username hyang752).
 
-    Noroozizadeh, Weiss, and Chen. Temporal Supervised Contrastive Learning
-    for Modeling Patient Risk Progression. ML4H, 2023.
-    https://proceedings.mlr.press/v225/noroozizadeh23a.html
+Paper: Noroozizadeh, Weiss, and Chen. Temporal Supervised Contrastive
+Learning for Modeling Patient Risk Progression. ML4H, 2023.
+https://proceedings.mlr.press/v225/noroozizadeh23a.html
 
-The implementation is native to PyHealth and exposes the paper's three
-training phases separately: encoder pretraining, joint encoder/temporal
-training, and predictor training with a frozen encoder.
+The model learns unit-sphere embeddings of patient observations that keep
+clinically different states apart even when they share an outcome. The
+implementation is native to PyHealth and exposes the paper's three training
+phases separately: encoder pretraining, joint encoder/temporal training, and
+predictor training with a frozen encoder. PyHealth's ``Trainer`` calls only
+``forward``, so it trains the predictor end to end on the supervised loss; run
+the contrastive and temporal phases with your own loops, as in
+``examples/synthetic_risk_progression_temporalscl.py``.
 """
 
 from __future__ import annotations
@@ -222,6 +228,11 @@ class TemporalSCL(BaseModel):
     2. Call :meth:`joint_forward` and optimize ``encoder`` and
        ``temporal_network``.
     3. Freeze ``encoder`` and optimize ``predictor`` through :meth:`forward`.
+
+    PyHealth's ``Trainer`` calls only :meth:`forward`, so on its own it trains
+    every module on the supervised loss and skips phases one and two. Write
+    those two phases as explicit loops, as the synthetic example does, then
+    use the ``Trainer`` or a loop for phase three.
 
     The normal :meth:`forward` method predicts from the final valid observation
     of each trajectory. Passing a two-dimensional feature tensor treats every
@@ -542,7 +553,10 @@ class TemporalSCL(BaseModel):
             use_nn_pairing: Use raw-space nearest-neighbor pairing. If False,
                 use the Simple-SCL same-label objective.
             static_outcome: Mark non-final snapshots as the paper's unknown
-                class. Set False for time-varying outcomes.
+                class. Set False for time-varying outcomes. All unknown
+                snapshots share one label, so nearest-neighbor pairs can join
+                unknown snapshots from different trajectories. The authors'
+                released code does the same with its extra "external" class.
             generator: Optional generator for deterministic pair sampling.
 
         Returns:

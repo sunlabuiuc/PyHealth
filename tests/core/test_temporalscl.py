@@ -1,4 +1,8 @@
-"""Fast, deterministic tests for Temporal-SCL on synthetic trajectories."""
+"""Fast, deterministic tests for Temporal-SCL on synthetic trajectories.
+
+Contributors: Cindy Du Xiao (cxiao71) and Haifeng Yang (hyang752).
+Paper: https://proceedings.mlr.press/v225/noroozizadeh23a.html
+"""
 
 import unittest
 from io import BytesIO
@@ -316,6 +320,70 @@ class TestTemporalSCLModel(unittest.TestCase):
         self.assertFalse(torch.allclose(changed[0, 1], original[0, 1]))
         torch.testing.assert_close(changed[1:], original[1:])
         self.assertNotEqual(changed_loss.item(), original_loss.item())
+
+    def test_simple_scl_paths_use_labels_without_pairs(self):
+        snapshots = self.batch["trajectory"][:, 0]
+        pretrain = self.model.pretrain_forward(
+            snapshots, self.batch["label"], use_nn_pairing=False
+        )
+        joint = self.model.joint_forward(
+            features=self.batch["trajectory"],
+            labels=self.batch["label"],
+            times=self.batch["times"],
+            lengths=self.batch["length"],
+            use_nn_pairing=False,
+        )
+
+        for output in (pretrain, joint):
+            self.assertNotIn("pair_indices", output)
+            self.assertTrue(torch.isfinite(output["loss"]).item())
+        expected = supervised_contrastive_loss(
+            self.model.encode(snapshots),
+            temperature=self.model.temperature,
+            labels=self.batch["label"],
+        )
+        torch.testing.assert_close(pretrain["loss"], expected)
+        joint["loss"].backward()
+        self.assertIsNotNone(self.model.encoder[0].weight.grad)
+
+    def test_joint_forward_accepts_per_step_labels(self):
+        per_step = self.batch["label"].long().reshape(-1, 1).expand(-1, 3)
+        output = self.model.joint_forward(
+            features=self.batch["trajectory"],
+            labels=per_step,
+            times=self.batch["times"],
+            lengths=self.batch["length"],
+            static_outcome=False,
+            generator=torch.Generator().manual_seed(0),
+        )
+        self.assertTrue(torch.isfinite(output["loss"]).item())
+        pair_labels = per_step[
+            torch.arange(3)[None, :] < self.batch["length"].long()[:, None]
+        ]
+        pairs = output["pair_indices"]
+        self.assertTrue(torch.equal(pair_labels[pairs[:, 0]], pair_labels[pairs[:, 1]]))
+
+        with self.assertRaisesRegex(ValueError, "Dynamic labels"):
+            self.model.joint_forward(
+                features=self.batch["trajectory"],
+                labels=self.batch["label"],
+                static_outcome=False,
+            )
+
+    def test_invalid_configuration_is_rejected(self):
+        cases = [
+            ({"feature_key": "missing"}, "Unknown feature_key"),
+            ({"time_key": "missing"}, "Unknown time_key"),
+            ({"temporal_weight": -1.0}, "temporal_weight must be nonnegative"),
+            ({"temperature": 0.0}, "temperature must be positive"),
+            ({"input_dim": 5}, "does not match"),
+            ({"activation": "gelu"}, "Unsupported activation"),
+        ]
+        for overrides, message in cases:
+            kwargs = {"dataset": self.dataset, "feature_key": "trajectory", **overrides}
+            with self.subTest(overrides=overrides):
+                with self.assertRaisesRegex(ValueError, message):
+                    TemporalSCL(**kwargs)
 
 
 class TestTemporalSCLMulticlass(unittest.TestCase):

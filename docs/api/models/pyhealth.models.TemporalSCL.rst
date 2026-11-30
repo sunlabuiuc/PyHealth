@@ -33,6 +33,10 @@ Training retains the paper's three distinct phases:
 3. Freeze the encoder and train the predictor through the normal
    :meth:`~pyhealth.models.TemporalSCL.forward` method.
 
+PyHealth's ``Trainer`` calls only ``forward``, so it trains every module on the
+supervised loss and skips phases one and two. Run those phases with explicit
+loops, as the example does, and use the ``Trainer`` or a loop for phase three.
+
 At inference, ``forward`` predicts from the final valid observation in each
 trajectory. Passing a two-dimensional ``[batch, features]`` tensor treats the
 rows as independent snapshots, matching the paper's single-observation
