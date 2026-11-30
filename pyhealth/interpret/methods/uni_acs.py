@@ -182,6 +182,7 @@ class UniACS():
             bounds = [-np.inf, *cuts, np.inf]
             bins = np.searchsorted(cuts, x, side="right")
             for k, (lower, upper) in enumerate(zip(bounds, bounds[1:])):
+                # TODO: implement what to do when member is empty
                 members = y[bins == k]
                 records.append((feature, lower, upper, len(members), members.mean()))
         return pd.DataFrame(records, columns=["feature", "lower", "upper", "n_train", "mean_shap"])
@@ -215,6 +216,8 @@ class UniACS():
         table = ranges.copy()
         means = table["mean_shap"].to_numpy(dtype=float)
         if not means.size or not np.isfinite(means).all():
+            print(means.size)
+            print(table["mean_shap"])
             raise ValueError("Expected finite category means.")
         magnitudes = np.abs(means[means != 0])
         # Exact zeros cannot be denominators. All-zero inputs yield zero points.

@@ -52,6 +52,12 @@ from scipy.special import logit
 from pyhealth.datasets import MIMIC3Dataset
 from pyhealth.tasks.sepsis_mortality_mimic3 import SepsisMortalityMIMIC3
 from pyhealth.interpret.methods.uni_acs import UniACS
+from pyhealth.models.xgboost_model import XGBoostModel
+from pyhealth.datasets import get_dataloader, PatientSplit
+from pyhealth.interpret.methods import TreeSHAP
+from pyhealth.datasets.sample_dataset import SampleDataset
+from pyhealth.datasets import create_sample_dataset
+import torch
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
@@ -155,10 +161,106 @@ def generate_synth_data(n:int = 3000, seed:int=36):
     logit_val = logit(np.clip(pre_log,1e-3, 1-1e-3))
     synth_y = np.random.binomial(1, 1/(1+np.exp(-logit_val)),n)
     return pd.DataFrame(total_synth, columns=feature_names), synth_y
+
+
+def extract_data(dataset: SampleDataset, feature_key="features", label_key="mortality"):
+    # extract samples
+    X, y, meta = [], [], []
+    for sample in dataset:
+        # Convert tensor or list to 1D numpy array
+        feat = sample[feature_key]
+        if isinstance(feat, torch.Tensor):
+            feat = feat.detach().cpu().numpy()
+        X.append(np.asarray(feat, dtype=float))
+        
+        lbl = sample[label_key]
+        if isinstance(lbl, torch.Tensor):
+            lbl = lbl.item()  # Converts tensor([1.]) -> 1.0 (or int)
+        elif isinstance(lbl, np.generic):
+            lbl = lbl.item()
+        y.append(int(lbl))  
+        meta.append({
+            "patient_id": sample.get("patient_id"),
+            "hadm_id": sample.get("hadm_id"),
+        })
+    return np.vstack(X), y, meta
+
+
+def rebuild_sample_dataset(X_imp, y, meta, template_ds, feature_key="features", label_key="mortality"):
+    rebuilt_samples = []
+    for i in range(len(X_imp)):
+        sample_dict = {
+            "patient_id": meta[i]["patient_id"],
+            "hadm_id": meta[i]["hadm_id"],
+            feature_key: torch.tensor(X_imp[i], dtype=torch.float32),
+            label_key: y[i],
+        }
+        rebuilt_samples.append(sample_dict)
+
+    return create_sample_dataset(
+        samples=rebuilt_samples,
+        input_schema=template_ds.input_schema,
+        output_schema=template_ds.output_schema,
+        dataset_name=getattr(template_ds, "dataset_name", "imputed_dataset"),
+        task_name=getattr(template_ds, "task_name", "custom_task"),
+    )
+
+
+def run_full_pipeline(dataset: SampleDataset, task, name:str, imputer=None, top_k: int=10, bins: int=20, label_key:str="mortality"):
+    train_size = 0.7
+    train_ds, val_ds, test_ds = dataset.set_task(task, split=PatientSplit((train_size, 0.1, 0.2)))
+    if not imputer:
+        imputer = SimpleImputer(strategy="median")
+    # extract, impute, and rebuild for imputed dataset for XGBoost
+    X_train, y_train, meta_train = extract_data(train_ds, label_key=label_key)
+    X_val, y_val, meta_val = extract_data(val_ds, label_key=label_key)
+    X_test, y_test, meta_test = extract_data(test_ds, label_key=label_key)
+
+    X_train_imp = imputer.fit_transform(X_train)
+    X_val_imp = imputer.transform(X_val)
+    X_test_imp = imputer.transform(X_test)
+
+    train_ds_imp = rebuild_sample_dataset(X_train_imp, y_train, meta_train, train_ds, label_key=label_key)
+    val_ds_imp = rebuild_sample_dataset(X_val_imp, y_val, meta_val, val_ds, label_key=label_key)
+    test_ds_imp = rebuild_sample_dataset(X_test_imp, y_test, meta_test, test_ds, label_key=label_key)
     
 
+    explainer = UniACS(top_k=top_k, bins=bins)
+    train_loader = get_dataloader(train_ds_imp, batch_size=len(train_ds_imp),shuffle=False)
+    # val_loader = get_dataloader(val_ds, batch_size=batch_size, shuffle=False)
+    model = XGBoostModel(
+        dataset=train_ds,
+        label_key=label_key,
+        mode="binary",
+    )
+    model.fit(train_ds_imp, val_ds_imp)
+    test_loader = get_dataloader(test_ds_imp, batch_size=len(test_ds_imp), shuffle=False)
+    batch = next(iter(train_loader))
+    out = model.explain(**batch)
+    shap_val = out["attributions"]["features"].detach().cpu().numpy()#.astype(np.float64)
+    expected_val = out["bias"][0]
 
-def run(root: str = None, cache_dir: Optional[str] = None) -> pd.DataFrame:
+    X_train, y_train = samples_to_dataframe(train_ds_imp, task.feature_names())
+    X_test, y_test = samples_to_dataframe(test_ds_imp, task.feature_names())
+    y_test = np.vstack(y_test.to_numpy()).squeeze()
+    ranges = explainer.shap_to_phi(X_train, shap_val)
+    table = explainer.phi_to_scores(ranges)
+    totals = explainer.score_patients(X_test, table)
+    risks = totals.map(explainer.calculate_probabilites(table, expected_val))
+    return evaluate(name, y_test, np.vstack(risks.to_numpy()).squeeze())
+    
+
+def run_normal(X_train_imp, X_test_imp, y_train, y_test, name, top_k: int=10, cv:int=5, bins:int=20):
+    base_explainer = UniACS(top_k=top_k, bins=bins)
+    effects, baseline = base_explainer.shap_from_data(X_train_imp, y_train, {}, cv=cv)
+    ranges = base_explainer.shap_to_phi(X_train_imp, effects)
+    table = base_explainer.phi_to_scores(ranges)
+    totals = base_explainer.score_patients(X_test_imp, table)
+    risks = totals.map(base_explainer.calculate_probabilites(table, baseline))
+    return evaluate(name, y_test, np.vstack(risks.to_numpy()).squeeze())
+
+
+def run(root: str = None, cache_dir: Optional[str] = None, full_pipeline:bool=False) -> pd.DataFrame:
 
     """Run the full example and return the comparison DataFrame.
 
@@ -303,88 +405,56 @@ def run(root: str = None, cache_dir: Optional[str] = None) -> pd.DataFrame:
 
     del other_gb_explainer
 
-    low_cv_explainer = UniACS()
-    effects, baseline = low_cv_explainer.shap_from_data(X_train_imp, y_train, {}, cv=2)
-    ranges = low_cv_explainer.shap_to_phi(X_train_imp, effects)
-    table = low_cv_explainer.phi_to_scores(ranges)
-    totals = low_cv_explainer.score_patients(X_test_imp, table)
-    risks = totals.map(low_cv_explainer.calculate_probabilites(table, baseline))
-    results.append(
-        evaluate("Uni-ACS integer score low cv", y_test,np.vstack(risks.to_numpy()).squeeze())
-    )
+    if root and full_pipeline:
+        results.append(
+            run_full_pipeline(dataset, task, "Uni-ACS integer score low top_k", top_k=5)
+        )
 
-    del low_cv_explainer
+        results.append(
+            run_full_pipeline(dataset, task, "Uni-ACS integer score high top_k", top_k=20)
+        )
 
-    high_cv_explainer = UniACS()
-    effects, baseline = high_cv_explainer.shap_from_data(X_train_imp, y_train, {}, cv=10)
-    ranges = high_cv_explainer.shap_to_phi(X_train_imp, effects)
-    table = high_cv_explainer.phi_to_scores(ranges)
-    totals = high_cv_explainer.score_patients(X_test_imp, table)
-    risks = totals.map(high_cv_explainer.calculate_probabilites(table, baseline))
-    results.append(
-        evaluate("Uni-ACS integer score high cv", y_test,np.vstack(risks.to_numpy()).squeeze())
-    )
+        results.append(
+            run_full_pipeline(dataset, task, "Uni-ACS integer score low bins", bins=5)
+        )
 
-    del high_cv_explainer
+        results.append(
+            run_full_pipeline(dataset, task, "Uni-ACS integer score high bins", bins=40)
+        )
 
-    low_top_k_explainer = UniACS(top_k=5)
-    effects, baseline = low_top_k_explainer.shap_from_data(X_train_imp, y_train, {})
-    ranges = low_top_k_explainer.shap_to_phi(X_train_imp, effects)
-    table = low_top_k_explainer.phi_to_scores(ranges)
-    totals = low_top_k_explainer.score_patients(X_test_imp, table)
-    risks = totals.map(low_top_k_explainer.calculate_probabilites(table, baseline))
-    results.append(
-        evaluate("Uni-ACS integer score low top k", y_test,np.vstack(risks.to_numpy()).squeeze())
-    )
+        results.append(
+            run_full_pipeline(dataset, task, "Uni-ACS integer score baseline")
+        )
+    else:
+        if full_pipeline:
+            print("Full Pipeline Requires Mimic-IV data, continuing with synthetic data")
+        results.append(
+            run_normal(X_train_imp, X_test_imp, y_train, y_test, "Uni-ACS integer score low top_k", top_k=5)
+        )
 
-    del low_top_k_explainer
+        results.append(
+            run_normal(X_train_imp, X_test_imp, y_train, y_test, "Uni-ACS integer score high top_k", top_k=20)
+        )
 
-    high_top_k_explainer = UniACS(top_k=10)
-    effects, baseline = high_top_k_explainer.shap_from_data(X_train_imp, y_train, {})
-    ranges = high_top_k_explainer.shap_to_phi(X_train_imp, effects)
-    table = high_top_k_explainer.phi_to_scores(ranges)
-    totals = high_top_k_explainer.score_patients(X_test_imp, table)
-    risks = totals.map(high_top_k_explainer.calculate_probabilites(table, baseline))
-    results.append(
-        evaluate("Uni-ACS integer score high top k", y_test,np.vstack(risks.to_numpy()).squeeze())
-    )
+        results.append(
+            run_normal(X_train_imp, X_test_imp, y_train, y_test, "Uni-ACS integer score low bins", bins=5)
+        )
 
-    del high_top_k_explainer
+        results.append(
+            run_normal(X_train_imp, X_test_imp, y_train, y_test, "Uni-ACS integer score high bins", bins=40)
+        )
 
-    low_bins_explainer = UniACS(bins=5)
-    effects, baseline = low_bins_explainer.shap_from_data(X_train_imp, y_train, {})
-    ranges = low_bins_explainer.shap_to_phi(X_train_imp, effects)
-    table = low_bins_explainer.phi_to_scores(ranges)
-    totals = low_bins_explainer.score_patients(X_test_imp, table)
-    risks = totals.map(low_bins_explainer.calculate_probabilites(table, baseline))
-    results.append(
-        evaluate("Uni-ACS integer score low bins", y_test,np.vstack(risks.to_numpy()).squeeze())
-    )
+        results.append(
+            run_normal(X_train_imp, X_test_imp, y_train, y_test, "Uni-ACS integer score low cv", cv=2)
+        )
 
-    del low_bins_explainer
+        results.append(
+            run_normal(X_train_imp, X_test_imp, y_train, y_test, "Uni-ACS integer score high cv", cv=10)
+        )
 
-    high_bins_explainer = UniACS(bins=40)
-    effects, baseline = high_bins_explainer.shap_from_data(X_train_imp, y_train, {})
-    ranges = high_bins_explainer.shap_to_phi(X_train_imp, effects)
-    table = high_bins_explainer.phi_to_scores(ranges)
-    totals = high_bins_explainer.score_patients(X_test_imp, table)
-    risks = totals.map(high_bins_explainer.calculate_probabilites(table, baseline))
-    results.append(
-        evaluate("Uni-ACS integer score high bins", y_test,np.vstack(risks.to_numpy()).squeeze())
-    )
-
-    del high_bins_explainer
-
-
-    base_explainer = UniACS()
-    effects, baseline = base_explainer.shap_from_data(X_train_imp, y_train, {})
-    ranges = base_explainer.shap_to_phi(X_train_imp, effects)
-    table = base_explainer.phi_to_scores(ranges)
-    totals = base_explainer.score_patients(X_test_imp, table)
-    risks = totals.map(base_explainer.calculate_probabilites(table, baseline))
-    results.append(
-        evaluate("Uni-ACS integer score baseline", y_test,np.vstack(risks.to_numpy()).squeeze())
-    )
+        results.append(
+            run_normal(X_train_imp, X_test_imp, y_train, y_test, "Uni-ACS integer score baseline")
+        )
 
     comparison = pd.DataFrame(results)
     logger.info("\n=== Ablation: GB model vs. Uni-ACS integer score ===")
@@ -397,15 +467,20 @@ def main() -> None:
     parser.add_argument(
         "--root",
         default=None,
-        help="Path to MIMIC-III 1.4 root folder (with PATIENTS.csv.gz etc.).",
+        help="Optional Path to MIMIC-III 1.4 root folder (with PATIENTS.csv.gz etc.), synethic data will be utilized if left empty.",
     )
     parser.add_argument(
         "--cache-dir",
         default=None,
         help="Optional PyHealth cache directory.",
     )
+    parser.add_argument(
+        "--full-pipeline",
+        default=False,
+        help="Optional Usage of only pyhealth modules, must have root or synthetic data with sklearn modules will be utilized",
+    )
     args = parser.parse_args()
-    run(root=args.root, cache_dir=args.cache_dir)
+    run(root=args.root, cache_dir=args.cache_dir, full_pipeline=args.full_pipeline)
 
 
 if __name__ == "__main__":
