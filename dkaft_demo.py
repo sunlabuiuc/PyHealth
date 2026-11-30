@@ -9,7 +9,7 @@ import argparse
 import numpy as np
 
 from pyhealth.datasets import create_sample_dataset, get_dataloader  # VERIFY
-from dkaft import DKAFT
+from pyhealth.models import DKAFT
 from dkaft_train import (
     concordance_index,
     evaluate,
@@ -18,11 +18,13 @@ from dkaft_train import (
 )
 
 parser = argparse.ArgumentParser()
-parser.add_argument("--head", choices=["svgp", "ppgp"], default="svgp")
+parser.add_argument("--head", choices=["svgp", "ppgp", "linear"], default="svgp")
 parser.add_argument("--dml", action=argparse.BooleanOptionalAction, default=True,
                     help="metric-learning pre-training (--no-dml to skip)")
 parser.add_argument("--censoring", action=argparse.BooleanOptionalAction,
                     default=True, help="right-censor part of the samples")
+parser.add_argument("--mc-dropout", type=float, default=0.0,
+                    help="MC Dropout rate for --head linear (paper: 0.2)")
 args = parser.parse_args()
 
 rng = np.random.default_rng(0)
@@ -56,17 +58,16 @@ for i in range(N):
         {
             "patient_id": f"p{i}", "visit_id": f"v{i}",
             "seq": seq.tolist(), "static": sta.tolist(),
-            "time": time, "event": event,
+            "duration": time, "event": event,
         }
     )
 print(f"censoring rate: {1 - np.mean(event_all):.2f}")
 
 # Processor aliases ("tensor", "regression", "binary") may need adjusting.
-# "time" must come first: BaseModel may take the first output key as the label.
 dataset = create_sample_dataset(
     samples=samples,
     input_schema={"seq": "tensor", "static": "tensor"},
-    output_schema={"time": "regression", "event": "binary"},
+    output_schema={"duration": "tensor", "event": "tensor"},
     dataset_name="synthetic_tte",
 )
 
@@ -86,13 +87,13 @@ test_dl = get_dataloader(test_ds, batch_size=32, shuffle=False)
 # num_inducing = 4 batches x 32 = 128, like the original's num_batches x batch_size.
 model = DKAFT(
     dataset, seq_keys=["seq"], static_keys=["static"], event_key="event",
-    num_inducing=128, gp_head=args.head, mask_mode="none",
+    num_inducing=128, head=args.head, mc_dropout=args.mc_dropout,
 )
 
 train_dkaft(
     model, train_dl, val_dl,
     use_dml=args.dml, num_train=len(splits[0]),
-    dml_kwargs=dict(epochs=20, patience=5),
+    dml_kwargs=dict(epochs=20, patience=5, verbose=True),
     epochs=60, patience=15,
 )
 print(f"head={args.head} DML={args.dml} censoring={args.censoring} test:",

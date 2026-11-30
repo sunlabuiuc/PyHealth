@@ -1,8 +1,6 @@
 """Training helpers mirroring the original pml_los.py / run_exp_gp_los_metric.py,
 extended for right-censored data. GP training runs through
 ``pyhealth.trainer.Trainer``; ``evaluate`` adds the censoring-aware C-index."""
-import inspect
-
 import numpy as np
 import torch
 
@@ -35,13 +33,13 @@ def evaluate(model, dl) -> dict:
     mu, y, z, ev, loss_sum, n = [], [], [], [], 0.0, 0
     for batch in dl:
         out = model(**batch)
-        b = out["logit"].size(0)
+        b = out["mean"].size(0)
         loss_sum += out["loss"].item() * b
         n += b
-        mu.append(out["logit"])
+        mu.append(out["mean"])
         y.append(model.get_target(batch))
-        z.append(out["y_true"])
-        ev.append(out["event"])
+        z.append(out["y_true"][:, 0])
+        ev.append(out["y_true"][:, 1])
     mu, y, z, ev = (torch.cat(a).cpu().numpy() for a in (mu, y, z, ev))
 
     obs = ev == 1
@@ -57,116 +55,6 @@ def evaluate(model, dl) -> dict:
         "mad": float(np.median(np.abs(zz - pred_time))),
         "frac_observed": float(obs.mean()),
     }
-
-
-# --------------------------------------------------------------------------- #
-# Stage 1 (optional): deep metric learning pre-training (pml_los.run_metric_learning)
-# --------------------------------------------------------------------------- #
-def make_bins(model, train_dl, n_bins: int = 10) -> torch.Tensor:
-    """Histogram-bin the (log) target of OBSERVED samples to get pseudo class labels.
-
-    NOTE: the original labels are precomputed in its ``*_c.data`` files, whose
-    binning I have not seen; equal-width bins and ``n_bins`` are a guess. Pass
-    ``label_key`` to :func:`dml_pretrain` to use your own labels instead.
-    """
-    ys = []
-    for b in train_dl:
-        ys.append(model.get_target(b)[model.observed_mask(b)].cpu())
-    edges = np.histogram_bin_edges(torch.cat(ys).numpy(), bins=n_bins)
-    return torch.tensor(edges[1:-1], dtype=torch.float32)
-
-
-def _map_at_r(calc, embs, labs) -> float:
-    """MAP@R on (embs, labs), called by keyword because pytorch-metric-learning
-    >= 2.0 changed get_accuracy's positional order."""
-    params = inspect.signature(calc.get_accuracy).parameters
-    same_src = (
-        "ref_includes_query"
-        if "ref_includes_query" in params
-        else "embeddings_come_from_same_source"
-    )
-    acc = calc.get_accuracy(
-        query=embs,
-        reference=embs,
-        query_labels=labs,
-        reference_labels=labs,
-        **{same_src: True},
-    )
-    return float(acc["mean_average_precision_at_r"])
-
-
-def dml_pretrain(
-    model,
-    train_dl,
-    val_dl,
-    n_bins=10,
-    lr=3e-4,
-    weight_decay=1e-3,
-    epochs=200,
-    patience=15,
-    k="max_bin_count",
-    label_key=None,
-):
-    """SNR-distance triplet-margin loss + semihard miner; early stop on val MAP@R.
-
-    Only samples with an observed event take part: a censored time is just a lower
-    bound, so its bin label would be unreliable. Like the original (Ignite
-    EarlyStopping), the LAST epoch's weights are kept, not the best.
-    """
-    from pytorch_metric_learning import distances, losses, miners, reducers
-    from pytorch_metric_learning.evaluation import AccuracyCalculator
-
-    dist = distances.SNRDistance()
-    loss_fn = losses.TripletMarginLoss(
-        margin=0.2, distance=dist, reducer=reducers.MeanReducer()
-    )
-    miner = miners.TripletMarginMiner(
-        margin=0.2, distance=dist, type_of_triplets="semihard"
-    )
-    calc = AccuracyCalculator(include=("mean_average_precision_at_r",), k=k)
-
-    if label_key is not None:  # precomputed class labels
-        get_labels = lambda b: b[label_key].to(model.device).long().view(-1)
-    else:  # fallback: histogram-bin the target
-        edges = make_bins(model, train_dl, n_bins).to(model.device)
-        get_labels = lambda b: torch.bucketize(model.get_target(b), edges)
-
-    opt = torch.optim.Adam(
-        model.feature_parameters(), lr=lr, weight_decay=weight_decay
-    )
-    best, bad = -float("inf"), 0
-    for epoch in range(epochs):
-        model.train()
-        loss = torch.tensor(float("nan"))
-        for batch in train_dl:
-            keep = model.observed_mask(batch)
-            if keep.sum() < 2:
-                continue
-            labels = get_labels(batch)[keep]
-            emb = model.encode(**batch)[keep]
-            loss = loss_fn(emb, labels, miner(emb, labels))
-            opt.zero_grad()
-            loss.backward()
-            opt.step()
-
-        model.eval()
-        with torch.no_grad():
-            embs, labs = [], []
-            for b in val_dl:
-                keep = model.observed_mask(b)
-                embs.append(model.encode(**b)[keep])
-                labs.append(get_labels(b)[keep])
-            embs = torch.nn.functional.normalize(torch.cat(embs), dim=1)
-            embs, labs = embs.cpu().numpy(), torch.cat(labs).cpu().numpy()
-        score = _map_at_r(calc, embs, labs)
-        print(f"[DML] epoch {epoch} loss={loss.item():.4f} val MAP@R={score:.4f}")
-        if score > best:
-            best, bad = score, 0
-        else:
-            bad += 1
-            if bad >= patience:
-                break
-    return model
 
 
 # --------------------------------------------------------------------------- #
@@ -190,7 +78,7 @@ def make_optimizer_factory(model, lr=3e-4, weight_decay=1e-2, gp_lr=1e-2):
                     "lr": lr,
                     "weight_decay": weight_decay,
                 },
-                {"params": model.gp_parameters(), "lr": gp_lr},
+                {"params": model.head_parameters(), "lr": gp_lr},
             ]
         )
 
@@ -247,8 +135,8 @@ def train_dkaft(
         :func:`evaluate` for C-index / MSE / R2 / MAD.
     """
     if use_dml:
-        dml_pretrain(model, train_dl, val_dl, **(dml_kwargs or {}))
-    model.init_gp(train_dl, num_train=num_train)
+        model.pretrain_encoder(train_dl, val_dl, **(dml_kwargs or {}))
+    model.initialize_inducing_points(train_dl, num_train=num_train)
 
     t_kwargs = dict(metrics=[], enable_logging=False)
     t_kwargs.update(trainer_kwargs or {})
