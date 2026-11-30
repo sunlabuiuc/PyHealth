@@ -5,8 +5,10 @@
     get_preset("convirt")                   # ConVIRT + linear eval, val/test
     get_preset("convirt", train=True)       # ConVIRT + linear eval, train
 
-Early Fusion uses MedFuse's loaders and ConVIRT MedMod's ``simclrv2`` ones
-(see the MedModInHospitalMortality docs, "Per-model settings").
+Early Fusion uses the loaders of MedFuse's released code
+(github.com/nyuad-cai/MedFuse, not PyHealth's ``MedFuse`` model) and ConVIRT
+MedMod's ``simclrv2`` ones (see the MedModInHospitalMortality docs,
+"Per-model settings").
 Training transforms:
 
 ``early_fusion``, train (``medfuse_train``): MedFuse
@@ -168,7 +170,8 @@ class RandomColorDistortion:
 
 def medmod_simclrv2_train(resize: int = 256) -> transforms.Compose:
     """MedMod's simclrv2 train transform (pixels in [0, 1],
-    no normalization).
+    no normalization). As in MedMod, the random crop's side is drawn from
+    U(0.6 * 256, 256) whatever ``resize`` is.
 
     Examples:
         >>> from PIL import Image

@@ -254,7 +254,8 @@ def create_pretraining_dataset(
         samples: from ``load_pretraining_samples`` (or
             ``make_synthetic_pretraining_samples``).
         normalizer: a MedMod normalizer file (default: the phenotyping one
-            MedMod's code loads), or None to fit on the samples.
+            MedMod's code loads), or None to fit on the samples whose
+            ``split`` is ``"train"``.
 
     Examples:
         >>> import tempfile
@@ -268,14 +269,19 @@ def create_pretraining_dataset(
         >>> len(create_pretraining_dataset(raw))  # doctest: +SKIP
         4
     """
+    normalizer = None if normalizer is None else str(normalizer)
+    # create_sample_dataset has no split= (set_task does), so with
+    # normalizer=None the statistics are fitted on the train split here.
+    ehr = MedModEHRSequenceProcessor(normalizer)
+    ehr.fit([s for s in samples if s["split"] == "train"], "ehr")
     return create_sample_dataset(
         samples,
         input_schema={
-            "ehr": (MedModEHRSequenceProcessor,
-                    {"normalizer": None if normalizer is None else str(normalizer)}),
+            "ehr": (MedModEHRSequenceProcessor, {"normalizer": normalizer}),
             "image_path": "raw",
         },
         output_schema={},
+        input_processors={"ehr": ehr},
         dataset_name="medmod_pretraining",
         task_name="MedModConVIRTPretraining",
         in_memory=False,

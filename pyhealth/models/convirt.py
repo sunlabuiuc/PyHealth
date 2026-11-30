@@ -185,6 +185,15 @@ class ConVIRT(BaseModel):
     on the loss alone and reports the validation loss. Follow it with
     :class:`ConVIRTLinearProbe`.
 
+    The loss compares each pair with the other pairs of its batch, so a batch
+    of one sample has no negatives: its loss is zero and gives no gradient.
+    It is not a full no-op: in train mode the ResNet's BatchNorm still updates
+    its running statistics (and raises an error for very small images), and
+    an optimizer with momentum or weight decay still moves the weights. Use
+    ``get_dataloader(..., drop_last=True)`` for pretraining, as MedMod does,
+    so every batch has the full set of negatives. In validation, a last batch
+    of one sample would also lower the mean loss.
+
     Paper:
         Zhang et al. (2022). Contrastive Learning of Medical Visual
         Representations from Paired Images and Text. MLHC 2022. Setup as in
@@ -193,6 +202,10 @@ class ConVIRT(BaseModel):
     Args:
         dataset: Sample dataset used for model configuration.
         ehr_feature_key: Input key of the EHR tensor ``[batch, time, dim]``.
+            Stays of different lengths may come zero-padded with their
+            lengths, when the key's processor schema is
+            ``("value", "lengths")``; the LSTM then packs them and stops at
+            each stay's last step.
         cxr_feature_key: Key of the image input in the batch: an image tensor
             ``[batch, 3, H, W]`` for a ResNet, or ``[batch, cxr_feature_dim]``
             embeddings with ``cxr_backbone=nn.Identity()``. It need not be a
@@ -211,7 +224,9 @@ class ConVIRT(BaseModel):
         cxr_feature_dim: Output size of ``cxr_backbone`` when it is a module.
             Leave it unset for a ResNet name, which sets its own size.
         augment_cxr: Whether to augment images in training mode, with the
-            SimCLRv2-style transforms of MedMod.
+            SimCLRv2-style transforms of MedMod. They expect pixels in
+            ``[0, 1]`` (the colour jitter clamps to that range), so for
+            ImageNet-normalized images also pass ``cxr_mean`` and ``cxr_std``.
         cxr_mean: Mean the images were normalized with, to undo before
             encoding, as MedMod feeds ConVIRT pixel values in ``[0, 1]``.
             Default None for images that are not normalized. For
@@ -325,7 +340,12 @@ class ConVIRT(BaseModel):
             ehr.to(self.device).float(), cxr.to(self.device).float(), lengths
         )
         z_ehr, z_cxr = self.ehr_head(v_ehr), self.cxr_head(v_cxr)
-        loss = info_nce_loss(z_ehr, z_cxr, self.temperature)
+        if z_ehr.size(0) < 2:
+            # A single pair has no negatives. A zero loss that keeps the graph
+            # lets backward() run, so a last batch of one sample is a no-op.
+            loss = (z_ehr.sum() + z_cxr.sum()) * 0.0
+        else:
+            loss = info_nce_loss(z_ehr, z_cxr, self.temperature)
         return {"loss": loss, "z_ehr": z_ehr, "z_cxr": z_cxr}
 
 
@@ -350,12 +370,13 @@ def _infer_ehr_dim(dataset: SampleDataset, key: str) -> int:
 class ConVIRTLinearProbe(BaseModel):
     """Linear probe on the frozen encoders of a pretrained :class:`ConVIRT`.
 
-    The encoders are copied from ``convirt``, frozen and kept in eval mode,
-    and the projection heads are dropped. A single linear layer reads the
-    concatenated encoder outputs (``ehr_hidden_dim + cxr_dim`` features) and
-    is the only trained part. ``cxr_dim`` is 512 for a ResNet-34, giving
-    ``641`` parameters with the default sizes, or ``cxr_feature_dim`` for
-    precomputed embeddings (1,152 for MedSigLIP, giving 1,281 parameters).
+    The encoders are copied from ``convirt``, frozen and kept in eval mode
+    from construction on, and the projection heads are dropped. A single
+    linear layer reads the concatenated encoder outputs
+    (``ehr_hidden_dim + cxr_dim`` features) and is the only trained part.
+    ``cxr_dim`` is 512 for a ResNet-34, giving ``641`` parameters with the
+    default sizes, or ``cxr_feature_dim`` for precomputed embeddings (1,152
+    for MedSigLIP, giving 1,281 parameters).
 
     As the encoders are frozen and images are not augmented, the features can
     be computed once with :meth:`extract_features`, and the layer
@@ -387,6 +408,9 @@ class ConVIRTLinearProbe(BaseModel):
             self.encoders.ehr_dim + self.encoders.cxr_dim,
             self.label_processor.output_size(),
         )
+        # The copied encoders keep ConVIRT's train mode; put them in eval mode
+        # now, not only on the first train() or eval() call.
+        self.train(self.training)
 
     def train(self, mode: bool = True) -> ConVIRTLinearProbe:
         """Sets the training mode, keeping the frozen encoders in eval mode.

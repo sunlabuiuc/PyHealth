@@ -3,6 +3,7 @@
 import numpy as np
 import pandas as pd
 import pytest
+import torch
 
 from pyhealth.datasets import get_dataloader
 from pyhealth.datasets.medmod.discretizer import Discretizer
@@ -11,7 +12,13 @@ from pyhealth.datasets.medmod.pretraining import (
     load_pretraining_samples,
     pretraining_cohort,
 )
-from pyhealth.datasets.medmod.synthetic import write_dummy_jpg
+from pyhealth.datasets.medmod.synthetic import (
+    create_synthetic_pretraining_samples,
+    make_synthetic_pretraining_samples,
+    write_dummy_jpg,
+)
+from pyhealth.models import ConVIRT
+from pyhealth.processors.medmod_ehr_processor import MedModEHRSequenceProcessor
 
 INTIME = pd.Timestamp("2150-01-01 00:00")
 
@@ -104,3 +111,25 @@ def test_dataset_batches_carry_lengths(fake):
     ehr, lengths = batch["ehr"]
     assert sorted(lengths.tolist()) == [10, 30]
     assert ehr.shape == (2, 30, 76)
+
+
+def test_fitted_normalizer_uses_the_train_split_only(tmp_path):
+    raw = make_synthetic_pretraining_samples(tmp_path, n_stays=30, seed=0)
+    assert {s["split"] for s in raw} == {"train", "val"}
+    dataset = create_pretraining_dataset(raw, normalizer=None)
+    expected = MedModEHRSequenceProcessor(None)
+    expected.fit([s for s in raw if s["split"] == "train"], "ehr")
+    got = dataset.input_processors["ehr"].normalizer
+    np.testing.assert_allclose(got._means, expected.normalizer._means)
+    np.testing.assert_allclose(got._stds, expected.normalizer._stds)
+
+def test_convirt_on_pretraining_batches_of_varying_length():
+    dataset = create_synthetic_pretraining_samples(n_stays=6, seed=0)
+    batch = next(iter(get_dataloader(dataset, batch_size=6)))
+    _, lengths = batch["ehr"]
+    assert len(set(lengths.tolist())) > 1
+    batch["cxr"] = torch.rand(6, 3, 32, 32)
+    model = ConVIRT(
+        dataset, ehr_hidden_dim=8, projection_dim=8, cxr_backbone="resnet18"
+    )
+    assert torch.isfinite(model(**batch)["loss"])

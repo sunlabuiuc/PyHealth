@@ -29,14 +29,13 @@ page. It holds our real-data runs, with the output each run printed. Both
 scripts also run end to end on synthetic data, which needs no MIMIC access
 (see Reproduce).
 
-The five-seed results come from the runner scripts in `medmod_runners/`.
-These runners are part of this pull request. They train the same models with
-the same settings as the example scripts. They also compute bootstrap
-confidence intervals and write a report for every run. Each runner saves
-checkpoints and continues from the last one after a disconnect. The Early
-Fusion and probe runners save every 10 epochs, and the ConVIRT pretraining
-runner saves after every epoch. Each example script was also run once on real
-data, to check that it gives the same scores as its runner.
+The five-seed results come from the runner scripts in `medmod_runners/`. They
+train the same models with the same settings as the example scripts. They also
+compute bootstrap confidence intervals and write a report for every run. Each
+runner saves checkpoints and continues from the last one after a disconnect.
+The Early Fusion and probe runners save every 10 epochs, and the ConVIRT
+pretraining runner saves after every epoch. Each example script was also run
+once on real data, to check that it gives the same scores as its runner.
 
 The Colab notebook `mimic4_medmod_ihm_colab_runs.ipynb` shows all runs. Its
 cell "Summary of the runner reports" prints the score of every seed, the means

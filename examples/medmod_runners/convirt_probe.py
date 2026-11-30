@@ -39,12 +39,12 @@ MedSigLIP extension (--embeddings <.npz>, for a checkpoint pretrained with
 --embeddings): the image encoder reads the stored frozen MedSigLIP
 embeddings (``nn.Identity()``); no augmentation is possible, so the features
 are computed once (as --no-augment); default tag
-probe_medsiglip_<commit>_<checkpoint name>; the file's SHA-256 and settings go
-in the report.
+probe_medsiglip_<commit>_<checkpoint name>_seed<seed>; the file's SHA-256
+and settings go in the report.
 
 Aggregates only. Report: <data-root>/medmod_ihm_results/<tag>.json (default
-probe_<commit>_<checkpoint name>; ``bundle`` instead of the commit when run
-from the Colab code zip), with the code version (``provenance.py``).
+probe_<commit>_<checkpoint name>_seed<seed>; ``bundle`` instead of the commit
+when run from the Colab code zip), with the code version (``provenance.py``).
 
 Checkpoints: every --checkpoint-every epochs (default 10) the linear layer,
 optimizer, best epoch and early-stopping counters go to <tag>_checkpoint.pt.
@@ -134,7 +134,7 @@ def main() -> None:
     report_code(code)
     ckpt_path = Path(args.checkpoint)
     kind = "probe_medsiglip" if args.embeddings else "probe"
-    tag = args.tag or f"{kind}_{code_label(code)}_{ckpt_path.stem}"
+    tag = args.tag or f"{kind}_{code_label(code)}_{ckpt_path.stem}_seed{args.seed}"
     results = Path(args.results_dir or Path(args.data_root) / "medmod_ihm_results")
     results.mkdir(parents=True, exist_ok=True)
     out_path = results / f"{tag}.json"

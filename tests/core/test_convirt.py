@@ -5,7 +5,7 @@ from torch import nn
 
 from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.models import ConVIRT, ConVIRTLinearProbe
-from pyhealth.models.convirt import info_nce_loss
+from pyhealth.models.convirt import IMAGENET_MEAN, IMAGENET_STD, info_nce_loss
 from pyhealth.trainer import Trainer
 
 HIDDEN = 8
@@ -167,6 +167,20 @@ class TestConVIRT(unittest.TestCase):
     def test_images_are_used_as_given_by_default(self) -> None:
         self.assertIsNone(_convirt(self.dataset).encoders.cxr_mean)
 
+    def test_cxr_mean_and_std_undo_the_normalization(self) -> None:
+        model = _convirt(self.dataset, cxr_mean=IMAGENET_MEAN, cxr_std=IMAGENET_STD)
+        model.eval()
+        raw = torch.rand(2, 3, 32, 32, generator=torch.Generator().manual_seed(0))
+        mean = torch.tensor(IMAGENET_MEAN).view(1, -1, 1, 1)
+        std = torch.tensor(IMAGENET_STD).view(1, -1, 1, 1)
+        ehr = torch.randn(2, 5, EHR_DIM, generator=torch.Generator().manual_seed(1))
+        with torch.no_grad():
+            _, from_normalized = model.encoders(ehr, (raw - mean) / std)
+            model.encoders.cxr_mean = None
+            model.encoders.cxr_std = None
+            _, from_raw = model.encoders(ehr, raw)
+        torch.testing.assert_close(from_normalized, from_raw)
+
     def test_images_added_to_the_batch_by_the_training_loop(self) -> None:
         dataset = create_sample_dataset(
             samples=[
@@ -199,18 +213,55 @@ class TestConVIRTPacking(unittest.TestCase):
             alone, _ = encoders(short, images[:1])
         self.assertTrue(torch.allclose(batched[0], alone[0], atol=1e-6))
 
-    def test_pretraining_batches_of_varying_length(self) -> None:
-        from pyhealth.datasets.medmod.synthetic import (
-            create_synthetic_pretraining_samples,
+
+class TestConVIRTSingleSampleBatch(unittest.TestCase):
+    """A last batch of one sample (dataset size mod batch size == 1)."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        # 64 x 64 images: in train mode, the ResNet's last BatchNorm needs more
+        # than one value per channel, which a 32 x 32 image of one sample lacks.
+        generator = torch.Generator().manual_seed(5)
+        cls.dataset = create_sample_dataset(
+            samples=[
+                {
+                    "patient_id": f"p{i}",
+                    "visit_id": f"v{i}",
+                    "ehr": torch.randn(5, EHR_DIM, generator=generator).tolist(),
+                    "cxr": torch.randn(3, 64, 64, generator=generator).tolist(),
+                    "label": i % 2,
+                }
+                for i in range(9)
+            ],
+            input_schema={"ehr": "tensor", "cxr": "tensor"},
+            output_schema={"label": "binary"},
+            dataset_name="convirt_single_sample_test",
         )
 
-        dataset = create_synthetic_pretraining_samples(n_stays=6, seed=0)
-        batch = next(iter(get_dataloader(dataset, batch_size=6)))
-        _, lengths = batch["ehr"]
-        self.assertGreater(len(set(lengths.tolist())), 1)
-        batch["cxr"] = torch.rand(6, 3, 32, 32)
-        model = _convirt(dataset)
-        self.assertTrue(torch.isfinite(model(**batch)["loss"]))
+    def test_one_sample_batch_has_zero_loss_that_backpropagates(self) -> None:
+        model = _convirt(self.dataset)
+        model.train()
+        batch = next(iter(get_dataloader(self.dataset, batch_size=1)))
+        loss = model(**batch)["loss"]
+        self.assertEqual(loss.item(), 0.0)
+        loss.backward()
+        grads = [p.grad for n, p in model.named_parameters() if n != "_dummy_param"]
+        self.assertTrue(all(g is not None and not g.any() for g in grads))
+
+    def test_trainer_epoch_ending_in_one_sample_batch(self) -> None:
+        # 9 samples, batch 4: batches of 4, 4 and 1, in training and validation.
+        loader = get_dataloader(self.dataset, batch_size=4)
+        trainer = Trainer(
+            model=_convirt(self.dataset), device="cpu", enable_logging=False
+        )
+        trainer.train(
+            train_dataloader=loader,
+            val_dataloader=loader,
+            epochs=1,
+            monitor="loss",
+            monitor_criterion="min",
+        )
+        self.assertTrue(torch.isfinite(torch.tensor(trainer.evaluate(loader)["loss"])))
 
 
 class TestConVIRTLinearProbe(unittest.TestCase):
@@ -237,6 +288,16 @@ class TestConVIRTLinearProbe(unittest.TestCase):
         output = self._probe()(**self.batch)
         self.assertEqual(set(output), {"logit", "y_prob", "loss", "y_true"})
         self.assertEqual(output["logit"].shape, (8, 1))
+
+    def test_fresh_probe_keeps_encoders_in_eval_mode(self) -> None:
+        # No train() or eval() call before the forward pass.
+        probe = self._probe()
+        self.assertFalse(probe.encoders.training)
+        before = probe.encoders.cxr_encoder.bn1.running_mean.clone()
+        probe(**self.batch)
+        self.assertTrue(
+            torch.equal(before, probe.encoders.cxr_encoder.bn1.running_mean)
+        )
 
     def test_encoders_are_frozen_and_stay_in_eval_mode(self) -> None:
         probe = self._probe()
