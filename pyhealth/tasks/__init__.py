@@ -227,6 +227,9 @@ from .survival_metabric import (
 from .survival_mimic4 import InHospitalSurvivalMIMIC4 as InHospitalSurvivalMIMIC4
 from .acuity_mimic4 import ICUAcuityMIMIC4 as ICUAcuityMIMIC4
 from .survival_preprocess_support2 import SurvivalPreprocessSupport2
+from .tcga_multimodal_survival import (
+    MultimodalSurvivalPrediction as MultimodalSurvivalPrediction,
+)
 from .survival_time_to_event import (
     SurvivalTimeToEventGBSG as SurvivalTimeToEventGBSG,
 )
