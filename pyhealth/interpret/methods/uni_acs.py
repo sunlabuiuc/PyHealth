@@ -8,7 +8,7 @@ of the Y data
 Paper:
     A. Li, M. L. Ong, C. W. Oei, W. Lian, H. P. Phua, L. H. Htet, W. Y. Lim, and M. Motani
     "Unified Auto Clinical Scoring (Uni-ACS) with InterpretableML models"
-    PMLR Vol. 182:26–53, 2022
+    PMLR Vol. 182:26-53, 2022
     https://proceedings.mlr.press/v182/li22a/li22a.pdf
 """
 import numpy as np
@@ -31,6 +31,12 @@ class UniACS():
     together to create an over all score, and then input into the scoring table to produce
     the approximate probabilty of the classification to be true.
 
+    shap_from_data refers to Steps 1-2 in the paper
+    shap_to_phi refers to Steps 3-4i in the paper
+    phi_to_scores refers to Step 4ii in the paper
+    score_patients and calculate_probabilites refers to step 5 in the paper
+
+
     Args:
         top_k (int): The number of features to be selected by the mean SHAP
         min_unit_threshold (float): The minimum the phi_unit can be for scaling the SHAP
@@ -38,11 +44,12 @@ class UniACS():
         bins (int): The number of bins to be utilized by shap_to_phi
 
     Examples:
+        >>> from pyhealth.interpret.methods.uni_acs import UniACS
         >>> explainer = UniACS()
         >>> effects, baseline = explainer.shap_from_data(X_train, y_train, params)
         >>> ranges = explainer.shap_to_phi(X_train, effects)
         >>> table = explainer.phi_to_scores(ranges)
-        >>> totals = explainer.score_patients(X_test_imputed, table)
+        >>> totals = explainer.score_patients(X_test, table)
         >>> risks = totals.map(explainer.calculate_probabilites(table, baseline))
 
     """
@@ -219,18 +226,26 @@ class UniACS():
         table["points"] = [value - minimum for value in signed]
         return table.groupby("feature").agg(list)
 
-    def score_patients(self, X, table, *, feature_names=None, imputer=None):
-        """Score a feature DataFrame or an iterable of PyHealth patient samples.
+    def score_patients(
+        self, 
+        X: pd.DataFrame, 
+        table: pd.DataFrame, 
+        *, 
+        feature_names=None, 
+        imputer=None
+    ) -> pd.Series:
+        """
+        Score a feature DataFrame or an iterable of PyHealth patient samples.
 
         Args:
-            X: Named features or samples with patient_id and a 1-D features vector.
-            table: Fitted category points, grouped by feature or one row per range.
-            feature_names: Full vector order from the task, required for samples.
+            X (pd.DataFrame): Named features or samples with patient_id and a 1-D features vector.
+            table (pd.DataFrame): Fitted category points, grouped by feature or one row per range.
+            feature_names (array-like): Full vector order from the task, required for samples.
             imputer: Optional training-fitted transformer for raw features. Omit
                 for previously imputed inputs.
 
         Returns:
-            Integer totals indexed in the original patient order.
+            Panda Series of integer totals indexed in the original patient order.
         """
         if not isinstance(X, pd.DataFrame):
             if feature_names is None:
@@ -272,7 +287,7 @@ class UniACS():
         expected: float,
     ) -> Dict[int, float]:
         """
-        Computes the probability of all possible scores
+        Computes the probability of scores in table
 
         Map each total to an approximate raw-model probability using the
         signed point total and SHAP baseline. Fold calibration is not applied.
@@ -282,13 +297,15 @@ class UniACS():
             expected (float): The expected value from SHAP explainer
 
         Returns:
-            Dict[int, float]: Dictionary with the key being score and the value being 
-                the probability from said score
+            Dict[int, float]: Dictionary with the key being score and the 
+                value being the probability from said score
         """
         min_score = sum(min(points) for points in table["points"])
         max_score = sum(max(points) for points in table["points"])
         # Undo the global offset once for every scored feature.
         shift = sum(points[0] - signed[0] for points, signed in
                     zip(table["points"], table["signed_points"]))
-        return {total: expit(expected + (total - shift) * self.unit)
+        risks = {total: expit(expected + (total - shift) * self.unit)
                 for total in range(min_score, max_score + 1)}
+        
+        return risks
