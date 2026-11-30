@@ -14,9 +14,13 @@ Pipeline:
        Pz-Oz at 100 Hz, labels W, N1, N2, N3 (stages 3 and 4 merged) and REM,
        wake kept within 30 minutes of sleep, each channel of each epoch
        divided by its 95th percentile of absolute amplitude.
-    2. Features. The authors' pretrained TFM-Tokenizer (Hugging Face
-       ``Jathurshan/TFM-Tokenizer``), frozen. Each epoch becomes 64 numbers:
-       the token embeddings averaged over both channels and all time frames.
+    2. Features. The authors' pretrained TFM-Tokenizer, frozen, built with
+       PyHealth's own ``get_tfm_tokenizer_2x2x8`` (see ``load_tokenizer``).
+       The weights come from the authors' Hugging Face repo
+       ``Jathurshan/TFM-Tokenizer``, which the README of
+       https://github.com/Jathurshan0330/TFM-Tokenizer links to. Each epoch
+       becomes 64 numbers: the token embeddings averaged over both channels
+       and all time frames.
     3. Split by subject, seed 0: 16 test, 8 validation, 54 training subjects.
     4. No-TTA. ``pyhealth.models.T3A`` trained with adaptation off (AdamW,
        learning rate 1e-3, weight decay 1e-4, batch 512, 10 passes, best
@@ -188,7 +192,21 @@ class SleepStagingSleepEDF5(BaseTask):
 
 
 def load_tokenizer(device: str) -> torch.nn.Module:
-    """The authors' pretrained TFM-Tokenizer, frozen, in eval mode."""
+    """The authors' pretrained TFM-Tokenizer, frozen, in eval mode.
+
+    The example reuses the library's TFM-Tokenizer factory on purpose. The
+    paper's No-TTA baseline is a classifier on TFM-Tokenizer features, and
+    the authors' checkpoint loads into PyHealth's implementation with no
+    missing or unexpected keys (checked below). Reusing it keeps the
+    features identical to those of ``pyhealth.models.TFMTokenizer``
+    instead of copying the architecture into this script. The example only
+    calls the factory and never changes the TFM-Tokenizer code.
+
+    Weights: ``pretrained/tfm_tokenizer_last.pth`` in the authors' Hugging
+    Face repo ``Jathurshan/TFM-Tokenizer``, linked from the README of
+    https://github.com/Jathurshan0330/TFM-Tokenizer (the source the rest of
+    the repository cites).
+    """
     from huggingface_hub import hf_hub_download
 
     from pyhealth.models.tfm_tokenizer import get_tfm_tokenizer_2x2x8
