@@ -1,0 +1,284 @@
+"""Fast, deterministic tests for Temporal-SCL on synthetic trajectories."""
+
+import unittest
+from io import BytesIO
+
+import numpy as np
+import torch
+
+from examples.synthetic_risk_progression_temporalscl import (
+    synthetic_trajectories,
+    trajectory_split,
+)
+from pyhealth.datasets import create_sample_dataset, get_dataloader
+from pyhealth.models import (
+    TemporalSCL,
+    nearest_neighbor_pairs,
+    supervised_contrastive_loss,
+)
+
+
+def _samples() -> list[dict]:
+    """Return four tiny variable-length binary trajectories."""
+
+    return [
+        {
+            "patient_id": "p0",
+            "trajectory": [[1.0, 0.0], [0.8, 0.2], [0.6, 0.4]],
+            "times": [0.0, 1.0, 2.0],
+            "length": 3.0,
+            "label": 0,
+        },
+        {
+            "patient_id": "p1",
+            "trajectory": [[0.9, 0.1], [0.7, 0.3]],
+            "times": [0.0, 2.0],
+            "length": 2.0,
+            "label": 0,
+        },
+        {
+            "patient_id": "p2",
+            "trajectory": [[-1.0, 0.0], [-0.8, -0.2], [-0.6, -0.4]],
+            "times": [0.0, 1.5, 3.0],
+            "length": 3.0,
+            "label": 1,
+        },
+        {
+            "patient_id": "p3",
+            "trajectory": [[-0.9, -0.1], [-0.7, -0.3]],
+            "times": [0.0, 1.0],
+            "length": 2.0,
+            "label": 1,
+        },
+    ]
+
+
+class TestTemporalSCLUtilities(unittest.TestCase):
+    """Test pairing and contrastive objectives independently."""
+
+    def test_nearest_neighbor_pairs_obey_constraints(self):
+        features = torch.tensor([[0.0], [0.1], [4.0], [4.1], [0.2], [4.2]])
+        labels = torch.tensor([0, 0, 0, 0, 1, 1])
+        pairs = nearest_neighbor_pairs(
+            features,
+            labels,
+            generator=torch.Generator().manual_seed(7),
+        )
+
+        self.assertEqual(pairs.shape, (3, 2))
+        self.assertEqual(torch.unique(pairs).numel(), 6)
+        self.assertTrue(torch.equal(labels[pairs[:, 0]], labels[pairs[:, 1]]))
+        self.assertEqual(
+            {frozenset(pair.tolist()) for pair in pairs},
+            {frozenset((0, 1)), frozenset((2, 3)), frozenset((4, 5))},
+        )
+
+    def test_paired_contrastive_loss_rewards_aligned_pairs(self):
+        embeddings = torch.tensor([[1.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0, 1.0]])
+        aligned = supervised_contrastive_loss(
+            embeddings,
+            pair_indices=torch.tensor([[0, 1], [2, 3]]),
+        )
+        crossed = supervised_contrastive_loss(
+            embeddings,
+            pair_indices=torch.tensor([[0, 2], [1, 3]]),
+        )
+        self.assertLess(aligned.item(), crossed.item())
+        self.assertTrue(torch.isfinite(aligned).item())
+
+    def test_simple_scl_requires_a_positive(self):
+        with self.assertRaisesRegex(ValueError, "occur twice"):
+            supervised_contrastive_loss(
+                torch.eye(3),
+                labels=torch.tensor([0, 1, 2]),
+            )
+
+
+class TestTemporalSCLSyntheticExample(unittest.TestCase):
+    """Check the promised data design and patient-level split."""
+
+    def test_generator_has_four_patterns_and_ten_states(self):
+        features, outcomes, states = synthetic_trajectories(3, 0.05, 5)
+        self.assertEqual(features.shape, (20, 3, 2))
+        self.assertEqual(set(outcomes.tolist()), {0, 1})
+        self.assertEqual(set(states.reshape(-1).tolist()), set(range(10)))
+        torch.testing.assert_close(
+            torch.from_numpy(np.linalg.norm(features, axis=-1)),
+            torch.ones(20, 3),
+            atol=1e-6,
+            rtol=1e-6,
+        )
+
+    def test_split_is_disjoint_complete_and_sixty_twenty_twenty(self):
+        train, validation, test = trajectory_split(4, 20)
+        self.assertEqual((len(train), len(validation), len(test)), (48, 16, 16))
+        self.assertEqual(
+            len(set(train) | set(validation) | set(test)),
+            80,
+        )
+        self.assertFalse(set(train) & set(validation))
+        self.assertFalse(set(train) & set(test))
+        self.assertFalse(set(validation) & set(test))
+
+
+class TestTemporalSCLModel(unittest.TestCase):
+    """Test PyHealth integration, model outputs, and gradients."""
+
+    def setUp(self):
+        torch.manual_seed(11)
+        self.dataset = create_sample_dataset(
+            samples=_samples(),
+            input_schema={
+                "trajectory": "tensor",
+                "times": "tensor",
+                "length": "tensor",
+            },
+            output_schema={"label": "binary"},
+            dataset_name="temporalscl_test",
+        )
+        self.addCleanup(self.dataset.close)
+        self.model = TemporalSCL(
+            dataset=self.dataset,
+            feature_key="trajectory",
+            time_key="times",
+            length_key="length",
+            hidden_dims=(8,),
+            embedding_dim=3,
+            temporal_hidden_dim=5,
+        )
+        self.batch = next(iter(get_dataloader(self.dataset, batch_size=4)))
+
+    def test_standard_forward_shapes_and_gradients(self):
+        output = self.model(**self.batch)
+
+        self.assertEqual(output["logit"].shape, (4, 1))
+        self.assertEqual(output["y_prob"].shape, (4, 1))
+        self.assertEqual(output["y_true"].shape, (4, 1))
+        self.assertEqual(output["embedding"].shape, (4, 3))
+        self.assertEqual(output["loss"].ndim, 0)
+        self.assertTrue(torch.isfinite(output["loss"]).item())
+        output["loss"].backward()
+        self.assertIsNotNone(self.model.encoder[0].weight.grad)
+        self.assertIsNotNone(self.model.predictor[0].weight.grad)
+
+    def test_encoder_outputs_unit_norm_embeddings(self):
+        embeddings = self.model.encode(self.batch["trajectory"])
+        norms = embeddings.norm(p=2, dim=-1)
+        torch.testing.assert_close(norms, torch.ones_like(norms))
+
+    def test_pretrain_forward_returns_pairs_and_gradients(self):
+        features = self.batch["trajectory"][:, -1]
+        output = self.model.pretrain_forward(
+            features,
+            self.batch["label"],
+            generator=torch.Generator().manual_seed(2),
+        )
+
+        self.assertEqual(output["pair_indices"].shape, (2, 2))
+        self.assertEqual(output["embedding"].shape, (4, 3))
+        output["loss"].backward()
+        self.assertIsNotNone(self.model.encoder[0].weight.grad)
+
+    def test_temporal_loss_ignores_padding(self):
+        features = self.batch["trajectory"].clone()
+        times = self.batch["times"].clone()
+        lengths = self.batch["length"]
+        embeddings = self.model.encode(features)
+        original, _ = self.model.temporal_loss(embeddings, times, lengths)
+
+        padded = torch.arange(features.shape[1])[None, :] >= lengths.long()[:, None]
+        features[padded] = 99.0
+        times[padded] = 99.0
+        changed_embeddings = self.model.encode(features)
+        changed, _ = self.model.temporal_loss(
+            changed_embeddings,
+            times,
+            lengths,
+        )
+        torch.testing.assert_close(original, changed)
+
+    def test_joint_forward_has_finite_components_and_gradients(self):
+        output = self.model.joint_forward(
+            features=self.batch["trajectory"],
+            times=self.batch["times"],
+            lengths=self.batch["length"],
+            labels=self.batch["label"],
+            generator=torch.Generator().manual_seed(3),
+        )
+
+        for key in ["loss", "contrastive_loss", "temporal_loss"]:
+            self.assertEqual(output[key].ndim, 0)
+            self.assertTrue(torch.isfinite(output[key]).item())
+        self.assertEqual(output["embedding"].shape, (4, 3, 3))
+        self.assertEqual(output["temporal_prediction"].shape, (4, 2, 3))
+        output["loss"].backward()
+        self.assertIsNotNone(self.model.encoder[0].weight.grad)
+        self.assertIsNotNone(self.model.temporal_network.weight_ih_l0.grad)
+
+    def test_invalid_observation_times_raise(self):
+        embeddings = self.model.encode(self.batch["trajectory"])
+        bad_times = self.batch["times"].clone()
+        bad_times[0, 1] = bad_times[0, 0]
+        with self.assertRaisesRegex(ValueError, "strictly increasing"):
+            self.model.temporal_loss(
+                embeddings,
+                bad_times,
+                self.batch["length"],
+            )
+
+    def test_state_dict_round_trip_restores_predictor_and_temporal_module(self):
+        restored = TemporalSCL(
+            dataset=self.dataset,
+            feature_key="trajectory",
+            time_key="times",
+            length_key="length",
+            hidden_dims=(8,),
+            embedding_dim=3,
+            temporal_hidden_dim=5,
+        ).eval()
+        self.model.eval()
+        with BytesIO() as checkpoint:
+            torch.save(self.model.state_dict(), checkpoint)
+            checkpoint.seek(0)
+            restored.load_state_dict(torch.load(checkpoint, weights_only=True))
+
+        with torch.no_grad():
+            expected = self.model(**self.batch)
+            actual = restored(**self.batch)
+            torch.testing.assert_close(actual["y_prob"], expected["y_prob"])
+            temporal_args = (self.batch["times"], self.batch["length"])
+            expected_embeddings = self.model.encode(self.batch["trajectory"])
+            actual_embeddings = restored.encode(self.batch["trajectory"])
+            torch.testing.assert_close(
+                restored.temporal_loss(actual_embeddings, *temporal_args),
+                self.model.temporal_loss(expected_embeddings, *temporal_args),
+            )
+
+    def test_zero_temporal_weight_removes_the_temporal_gradient(self):
+        model = TemporalSCL(self.dataset, "trajectory", temporal_weight=0.0)
+        output = model.joint_forward(
+            features=self.batch["trajectory"],
+            labels=self.batch["label"],
+            lengths=self.batch["length"],
+            generator=torch.Generator().manual_seed(3),
+        )
+        torch.testing.assert_close(output["loss"], output["contrastive_loss"])
+        self.assertGreater(output["temporal_loss"].item(), 0.0)
+        output["loss"].backward()
+        gradient = model.temporal_network.weight_ih_l0.grad
+        torch.testing.assert_close(gradient, torch.zeros_like(gradient))
+
+    def test_temporal_loss_preserves_shape_for_padded_singletons(self):
+        embeddings = self.model.encode(self.batch["trajectory"])
+        lengths = torch.ones(embeddings.shape[0], dtype=torch.long)
+        loss, predictions = self.model.temporal_loss(embeddings, lengths=lengths)
+        self.assertEqual(predictions.shape, (4, 2, 3))
+        self.assertEqual(loss.item(), 0.0)
+
+    def test_explicit_zero_temporal_hidden_dimension_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "temporal_hidden_dim must be positive"):
+            TemporalSCL(self.dataset, "trajectory", temporal_hidden_dim=0)
+
+
+if __name__ == "__main__":
+    unittest.main()

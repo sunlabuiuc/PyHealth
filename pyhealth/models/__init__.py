@@ -163,6 +163,11 @@ from .mensa import MENSA as MENSA
 from .personalized_survival_moe import PersonalizedSurvivalMoE as PersonalizedSurvivalMoE
 from .cet import CET as CET
 from .trajsurv import TrajSurv as TrajSurv
+from .temporalscl import (
+    TemporalSCL as TemporalSCL,
+    nearest_neighbor_pairs as nearest_neighbor_pairs,
+    supervised_contrastive_loss as supervised_contrastive_loss,
+)
 from .knowrare import KnowRare as KnowRare
 from .trace import (
     TRACE as TRACE,

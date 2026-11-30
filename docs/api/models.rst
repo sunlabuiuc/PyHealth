@@ -347,6 +347,7 @@ API Reference
     models/pyhealth.models.ETHOS
     models/pyhealth.models.Delphi
     models/pyhealth.models.EBCL
+    models/pyhealth.models.TemporalSCL
     models/pyhealth.models.ECGJEPA
     models/pyhealth.models.JambaEHR
     models/pyhealth.models.ContraWR
