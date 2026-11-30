@@ -309,6 +309,7 @@ from .covid_blues_severity import (
 from .sleep_staging_v2 import SleepStagingSleepEDF
 from .sleep_staging_nsrr import SleepStagingCardioRespiratory  # noqa: F401
 from .sleep_staging_isruc import SleepStagingISRUC as SleepStagingISRUC
+from .sleep_wake_dreamt import SleepWakeDREAMT as SleepWakeDREAMT
 from .sleep_staging_isruc import (
     SleepStagingSequenceISRUC as SleepStagingSequenceISRUC,
 )
