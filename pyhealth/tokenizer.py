@@ -162,9 +162,11 @@ class Tokenizer:
         """
 
         if truncation:
-            batch = [tokens[-max_length:] for tokens in batch]
+            # max_length=0 keeps zero tokens: tokens[-0:] is tokens[0:],
+            # i.e. the whole list, because -0 == 0.
+            batch = [tokens[-max_length:] if max_length > 0 else [] for tokens in batch]
         if padding:
-            batch_max_length = max([len(tokens) for tokens in batch])
+            batch_max_length = max([len(tokens) for tokens in batch], default=0)
             batch = [
                 tokens + ["<pad>"] * (batch_max_length - len(tokens))
                 for tokens in batch
@@ -253,20 +255,33 @@ class Tokenizer:
                 case 5: [[[10, 11], [24, 25]], [[1, 1], [0, 0]]]
         """
         if truncation[0]:
-            batch = [tokens[-max_length[0] :] for tokens in batch]
+            # max_length[0]=0 keeps zero visits: tokens[-0:] is tokens[0:],
+            # i.e. the whole list, because -0 == 0.
+            batch = [
+                tokens[-max_length[0] :] if max_length[0] > 0 else []
+                for tokens in batch
+            ]
         if truncation[1]:
             batch = [
-                [tokens[-max_length[1] :] for tokens in visits] for visits in batch
+                [
+                    tokens[-max_length[1] :] if max_length[1] > 0 else []
+                    for tokens in visits
+                ]
+                for visits in batch
             ]
         if padding[0]:
-            batch_max_length = max([len(tokens) for tokens in batch])
+            batch_max_length = max([len(tokens) for tokens in batch], default=0)
             batch = [
                 tokens + [["<pad>"]] * (batch_max_length - len(tokens))
                 for tokens in batch
             ]
         if padding[1]:
             batch_max_length = max(
-                [max([len(tokens) for tokens in visits]) for visits in batch]
+                [
+                    max([len(tokens) for tokens in visits], default=0)
+                    for visits in batch
+                ],
+                default=0,
             )
             batch = [
                 [
