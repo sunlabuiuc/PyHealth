@@ -144,6 +144,32 @@ class TestT3A(unittest.TestCase):
         torch.testing.assert_close(plain, expected)
         self.assertEqual(self.model.num_supports, 0)
 
+    def test_enable_without_reset_keeps_memory(self):
+        self.model.eval()
+        self.model.enable_adaptation()
+        with torch.no_grad():
+            self.model(**self.batch)
+        kept = self.model.num_supports
+        self.model.disable_adaptation()
+        self.model.enable_adaptation(reset=False)
+        self.assertTrue(self.model.is_adapting)
+        self.assertEqual(self.model.num_supports, kept)
+        self.model.enable_adaptation()
+        self.assertEqual(self.model.num_supports, 0)
+
+    def test_non_float_feature_raises(self):
+        codes = create_sample_dataset(
+            samples=[
+                {"patient_id": "p0", "codes": ["a", "b"], "label": 0},
+                {"patient_id": "p1", "codes": ["b", "c"], "label": 1},
+                {"patient_id": "p2", "codes": ["c", "a"], "label": 2},
+            ],
+            input_schema={"codes": "sequence"},
+            output_schema={"label": "multiclass"},
+        )
+        with self.assertRaises(ValueError):
+            T3A(dataset=codes)
+
     def test_invalid_arguments(self):
         with self.assertRaises(ValueError):
             T3A(dataset=self.dataset, filter_k=0)
