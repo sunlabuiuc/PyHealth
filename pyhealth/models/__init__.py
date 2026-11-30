@@ -96,6 +96,7 @@ from .sequence_transformer import (
     temporal_sample as temporal_sample,
 )
 from .shy import SHy as SHy
+from .robust_shy import RobustSHy as RobustSHy
 from .sleepkd import SleepKD as SleepKD
 from .sparcnet import DenseBlock, DenseLayer, SparcNet, TransitionLayer
 from .stagenet import StageNet, StageNetLayer
