@@ -41,14 +41,33 @@ def is_best(best_score: float, score: float, monitor_criterion: str) -> bool:
         raise ValueError(f"Monitor criterion {monitor_criterion} is not supported")
 
 
-def set_logger(log_path: str) -> None:
+def set_logger(log_path: str) -> logging.FileHandler:
+    """Attach a ``FileHandler`` for ``log.txt`` inside ``log_path``.
+
+    Any existing ``FileHandler`` on the trainer logger is detached and closed
+    first to prevent file descriptor leaks and duplicate log writes.
+
+    Examples:
+        >>> import tempfile
+        >>> from pyhealth.trainer import set_logger
+        >>> with tempfile.TemporaryDirectory() as tmp:
+        ...     handler = set_logger(tmp)
+        ...     handler.close()
+    """
     create_directory(log_path)
+    # Remove and close any previously attached Trainer FileHandlers without
+    # disturbing external handlers attached by callers.
+    for existing in list(logger.handlers):
+        if getattr(existing, "_pyhealth_trainer_handler", False):
+            logger.removeHandler(existing)
+            existing.close()
     log_filename = os.path.join(log_path, "log.txt")
     handler = logging.FileHandler(log_filename)
+    handler._pyhealth_trainer_handler = True
     formatter = logging.Formatter("%(asctime)s %(message)s", "%Y-%m-%d %H:%M:%S")
     handler.setFormatter(formatter)
     logger.addHandler(handler)
-    return
+    return handler
 
 
 def get_metrics_fn(mode: str) -> Callable:
@@ -168,13 +187,14 @@ class Trainer:
         self.device = device
 
         # set logger
+        self._log_handler: logging.FileHandler | None = None
         if enable_logging:
             if output_path is None:
                 output_path = os.path.join(os.getcwd(), "output")
             if exp_name is None:
                 exp_name = datetime.now().strftime("%Y%m%d-%H%M%S")
             self.exp_path = os.path.join(output_path, exp_name)
-            set_logger(self.exp_path)
+            self._log_handler = set_logger(self.exp_path)
         else:
             self.exp_path = None
 
@@ -336,7 +356,12 @@ class Trainer:
                 global_step += 1
             # log and save
             logger.info(f"--- Train epoch-{epoch}, step-{global_step} ---")
-            logger.info(f"loss: {sum(training_loss) / len(training_loss):.4f}")
+            avg_train_loss = (
+                sum(training_loss) / len(training_loss)
+                if training_loss
+                else float("nan")
+            )
+            logger.info(f"loss: {avg_train_loss:.4f}")
             if self.exp_path is not None:
                 self.save_ckpt(os.path.join(self.exp_path, "last.ckpt"))
 
@@ -388,7 +413,7 @@ class Trainer:
         return
 
     def inference(self, dataloader, additional_outputs=None,
-                  return_patient_ids=False) -> Dict[str, float]:
+                  return_patient_ids=False) -> list:
         """Model inference.
 
         Args:
@@ -431,6 +456,8 @@ class Trainer:
                         additional_outputs[key].append(output[key].cpu().numpy())
             if return_patient_ids:
                 patient_ids.extend(data["patient_id"])
+        if not loss_all:
+            raise ValueError("Dataloader is empty; cannot run inference.")
         loss_mean = sum(loss_all) / len(loss_all)
         if label is not None:
             y_true_all, y_prob_all = label.gather(y_true_all, y_prob_all)
@@ -473,9 +500,16 @@ class Trainer:
                     output = self.model(**data)
                     loss = output["loss"]
                     loss_all.append(loss.item())
-            loss_mean = sum(loss_all) / len(loss_all)
+            loss_mean = sum(loss_all) / len(loss_all) if loss_all else float("nan")
             scores = {"loss": loss_mean}
         return scores
+
+    def close(self) -> None:
+        """Close and detach this trainer's file log handler, if any."""
+        if self._log_handler is not None:
+            logger.removeHandler(self._log_handler)
+            self._log_handler.close()
+            self._log_handler = None
 
     def save_ckpt(self, ckpt_path: str) -> None:
         """Saves the model checkpoint."""
@@ -484,7 +518,7 @@ class Trainer:
         return
 
     def load_ckpt(self, ckpt_path: str) -> None:
-        """Saves the model checkpoint."""
+        """Loads the model checkpoint."""
         state_dict = torch.load(ckpt_path, map_location=self.device, weights_only=True)
         self.model.load_state_dict(state_dict)
         return
