@@ -485,6 +485,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `BNCI Horizon <https://bnci-horizon-2020.eu/database/data-sets>`__
      - Yes
      - —
+   * - :doc:`HBN-EEG (100 Hz releases) <datasets/pyhealth.datasets.HBNEEGDataset>`
+     - Open (CC-BY-SA 4.0)
+     - `EEG Challenge 2025 <https://eeg2025.github.io/data/>`__
+     - Yes (mini releases)
+     - Mini releases, 20 participants each
    * - :doc:`HUP iEEG (epilepsy surgery) <datasets/pyhealth.datasets.HUPiEEGDataset>`
      - Open
      - `OpenNeuro <https://openneuro.org/datasets/ds004100>`__
@@ -675,6 +680,7 @@ Available Datasets
     datasets/pyhealth.datasets.SEERDataset
     datasets/pyhealth.datasets.ISRUCDataset
     datasets/pyhealth.datasets.HMCDataset
+    datasets/pyhealth.datasets.HBNEEGDataset
     datasets/pyhealth.datasets.HUPiEEGDataset
     datasets/pyhealth.datasets.MIMICExtractDataset
     datasets/pyhealth.datasets.OMOPDataset
