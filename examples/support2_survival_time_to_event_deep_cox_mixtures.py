@@ -1,7 +1,9 @@
-"""Train and evaluate Deep Cox Mixtures (DCM) on SUPPORT2.
+r"""Train and evaluate Deep Cox Mixtures (DCM) on SUPPORT2.
 
-    python examples/support2_survival_time_to_event_deep_cox_mixtures.py --root data/support2
-    python examples/support2_survival_time_to_event_deep_cox_mixtures.py --synthetic --epochs 2
+    python examples/support2_survival_time_to_event_deep_cox_mixtures.py \
+        --root data/support2
+    python examples/support2_survival_time_to_event_deep_cox_mixtures.py \
+        --synthetic --epochs 2
     python examples/support2_survival_time_to_event_deep_cox_mixtures.py --folds 5 --k 3
 
 DCM (Nagpal et al., MLHC 2021) is a mixture of K Cox models with a shared

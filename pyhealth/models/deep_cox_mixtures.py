@@ -536,7 +536,7 @@ class DeepCoxMixtures(BaseModel):
         durations_np = durations.detach().cpu().numpy()
         events_np = events.detach().cpu().numpy()
         group_np = group.detach().cpu().numpy()
-        BreslowEstimator = _import_breslow_estimator()
+        breslow_estimator = _import_breslow_estimator()
         splines: dict[int, UnivariateSpline] = {}
         max_time = float(durations_np.max()) if n else 1.0
         for i in range(self.k):
@@ -548,7 +548,7 @@ class DeepCoxMixtures(BaseModel):
                     s=smoothing_factor,
                 )
                 continue
-            breslow = BreslowEstimator().fit(
+            breslow = breslow_estimator().fit(
                 hazards_np[:, i][mask],
                 events_np[mask],
                 durations_np[mask],
