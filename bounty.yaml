@@ -383,7 +383,7 @@ bounty:
     category: model
     title: SleepKD Sleep EEG Distillation (IJCAI 2023)
     description: "Add SleepKD teacher-assistant knowledge distillation for single-channel sleep EEG staging on PyHealth's Sleep-EDF and ISRUC sleep-staging tasks. [code](https://github.com/HychaoWang/SleepKD)"
-    complete: "@irvifa (#1518), @samehaisaa (#1503)"
+    complete: "@irvifa (#1518, #1739), @samehaisaa (#1503)"
   - id: 65
     priority: 3
     category: model
