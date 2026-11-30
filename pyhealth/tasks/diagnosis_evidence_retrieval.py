@@ -1,4 +1,11 @@
-"""Diagnosis-focused evidence retrieval from longitudinal MIMIC-III notes."""
+"""Diagnosis-focused evidence retrieval from longitudinal MIMIC-III notes.
+
+Contributors: Roland Langer (rlanger3), Ripan Nandi (rnandi30)
+
+Paper: Ahsan et al., "Retrieving Evidence from EHRs with LLMs:
+Possibilities and Challenges", CHIL 2024.
+https://arxiv.org/abs/2309.04550
+"""
 
 from datetime import timedelta
 from typing import Any, ClassVar
@@ -24,8 +31,28 @@ class DiagnosisEvidenceRetrievalMIMIC3(BaseTask):
     reproducing "Retrieving Evidence from EHRs with LLMs:
     Possibilities and Challenges".
 
-    The task prepares retrieval inputs without inventing evidence
-    relevance labels.
+    The original paper investigates zero-shot evidence retrieval.
+    This task prepares inputs for downstream retrieval models rather
+    than supervised prediction. Therefore, output_schema is
+    intentionally empty, and no ground-truth evidence relevance
+    labels are generated.
+
+
+    Each sample contains the following fields:
+
+    - ``patient_id``: Patient identifier.
+    - ``record_id``: Patient, report, diagnosis and evidence-type key.
+    - ``diagnosis``: Normalized diagnosis query.
+    - ``evidence_type``: Downstream retrieval label, "risk" or "sign".
+    - ``index_note_id``: Reviewed radiology report identifier.
+    - ``index_time``: Index report chart timestamp.
+    - ``historical_notes``: Selected clinical notes in chronological order.
+    - ``note_ids``: Corresponding source note identifiers.
+    - ``note_metadata``: Note records with temporal provenance.
+    - ``prior_note_count``: Eligible note count after deduplication
+      and before applying the maximum history limit.
+    - ``history_audit``: Deduplication and availability audit statistics.
+
 
 
     Args:

@@ -371,6 +371,10 @@ class TestDiagnosisEvidenceRetrievalIntegration(unittest.TestCase):
             num_workers=1,
         )
 
+        # Build both event caches during class setup.
+        cls.standard.get_patient("100")
+        cls.longitudinal.get_patient("100")
+
     @classmethod
     def tearDownClass(cls):
         """Release dataset references before temporary cache cleanup."""

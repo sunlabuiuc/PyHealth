@@ -3,6 +3,16 @@
 This example demonstrates how historical note deduplication affects
 diagnosis-specific evidence retrieval.
 
+Relation to the paper (Ahsan et al., 2024):
+    The task reproduces the historical note preparation component
+    of the paper's MIMIC-III experiments. The ranking approach is
+    inspired by the paper's ClinicalBERT retrieval baseline.
+
+    Our extension investigates whether exact-text and radiology
+    report-version deduplication can improve distinct evidence
+    coverage within a fixed retrieval budget. The experiment
+    evaluates this behavior using synthetic patient records.
+
 This example evaluates risk-factor retrieval using evidence_type="risk".
 The evidence_type parameter is a label for downstream retrieval and
 does not change historical note selection or deduplication.
