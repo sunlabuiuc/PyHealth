@@ -44,8 +44,9 @@ Examples:
         --joint-epochs 1 --predictor-epochs 1 --temporal-burnin-epochs 0 \
         --output-dir /tmp/temporalscl_smoke
 
-Outputs are written as per-run CSV, machine-readable JSON, a Markdown summary,
-and a PNG figure. Reported metrics use held-out test trajectories only. AUROC
+Outputs are a per-run CSV, a Markdown summary, a PNG figure, and a small JSON
+file with the command, configuration, seeds, and software versions. Reported
+metrics use held-out test trajectories only. AUROC
 pools all snapshots, as in the paper; because the first snapshot is shared by
 both outcomes, its ceiling is about 0.944, so AUROC at the second step is also
 reported. Silhouette is reported with euclidean and cosine (authors') distance.
@@ -939,9 +940,13 @@ def save_outputs(
     metadata: dict[str, Any],
     report: str,
     sweep_key: str,
-    method_comparisons: list[dict[str, Any]] | None = None,
 ) -> None:
-    """Save per-run, summary, and environment evidence."""
+    """Save per-run results, the summary report, the figure, and run metadata.
+
+    Per-run results go to ``runs.csv`` and the summary and paired comparisons to
+    ``results.md``. ``results.json`` keeps only what those files lack: the
+    command, configuration, seeds, and software versions.
+    """
 
     output_dir.mkdir(parents=True, exist_ok=True)
     with (output_dir / "runs.csv").open("w", newline="", encoding="utf-8") as file:
@@ -949,16 +954,7 @@ def save_outputs(
         writer.writeheader()
         writer.writerows(rows)
     (output_dir / "results.json").write_text(
-        json.dumps(
-            {
-                "metadata": metadata,
-                "runs": rows,
-                "summary": summaries,
-                "method_comparisons": method_comparisons or [],
-            },
-            indent=2,
-        )
-        + "\n",
+        json.dumps({"metadata": metadata}, indent=2) + "\n",
         encoding="utf-8",
     )
     (output_dir / "results.md").write_text(report, encoding="utf-8")
@@ -1136,15 +1132,7 @@ def main() -> None:
     report = markdown_report(
         summaries, command, config, sweep_key, args.noise_stds, method_comparisons
     )
-    save_outputs(
-        args.output_dir,
-        rows,
-        summaries,
-        metadata,
-        report,
-        sweep_key,
-        method_comparisons,
-    )
+    save_outputs(args.output_dir, rows, summaries, metadata, report, sweep_key)
     print(report)
     print(f"Saved results to {args.output_dir.resolve()}")
 
