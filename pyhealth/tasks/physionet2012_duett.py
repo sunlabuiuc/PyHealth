@@ -206,7 +206,19 @@ class PhysioNet2012DuETTMortality(BaseTask):
         self.keep_empty = keep_empty
 
     def __call__(self, patient: Any) -> list[dict[str, Any]]:
-        """Return one raw sample, or none for an ineligible patient."""
+        """Return one raw sample, or none for an ineligible patient.
+
+        Args:
+            patient: A :class:`~pyhealth.data.Patient` from
+                :class:`~pyhealth.datasets.PhysioNet2012Dataset`, with
+                ``patients`` and ``events`` tables.
+
+        Returns:
+            A list holding one sample with ``patient_id``, ``values``,
+            ``counts``, ``bin_times``, ``static`` and ``mortality``. The list is
+            empty if the patient has no descriptor row, no binary label, or
+            (unless ``keep_empty``) no valid observation.
+        """
         info = patient.get_events(event_type="patients")
         if not info:
             return []
@@ -328,7 +340,20 @@ class DuETTPreprocessor:
         return values, counts, static, times
 
     def fit(self, samples: Iterable[Mapping[str, Any]]) -> DuETTPreprocessor:
-        """Fit from raw training samples, recording their sorted patient IDs."""
+        """Fit from raw training samples, recording their sorted patient IDs.
+
+        Args:
+            samples: Raw task samples from the training partition only, each
+                with ``patient_id``, ``values``, ``counts``, ``bin_times`` and
+                ``static``.
+
+        Returns:
+            This preprocessor, now fitted.
+
+        Raises:
+            ValueError: If there are no samples, a patient ID repeats, or a
+                sample does not match the preprocessing schema.
+        """
         dynamic: list[list[np.ndarray]] = [[] for _ in self.variables]
         statics: list[np.ndarray] = []
         ids: set[str] = set()
@@ -365,7 +390,20 @@ class DuETTPreprocessor:
         return self
 
     def transform(self, sample: Mapping[str, Any]) -> dict[str, Any]:
-        """Normalize a sample without mutating its values, counts or descriptors."""
+        """Normalize a sample without mutating its values, counts or descriptors.
+
+        Args:
+            sample: A raw task sample matching the fitted schema.
+
+        Returns:
+            A new sample with float32 normalized ``values`` and ``static``
+            (missing entries zero, clipped when ``clip`` is set) and unchanged
+            ``counts`` and ``bin_times``. Other keys are copied.
+
+        Raises:
+            RuntimeError: If the preprocessor has not been fitted or restored.
+            ValueError: If the sample does not match the preprocessing schema.
+        """
         if self._state is None:
             raise RuntimeError("Fit or restore preprocessing before transform")
         values, counts, static, times = self._arrays(sample)
@@ -388,7 +426,16 @@ class DuETTPreprocessor:
         }
 
     def to_dict(self) -> dict[str, Any]:
-        """Return a JSON-safe schema, fitted statistics, and training record IDs."""
+        """Return a JSON-safe schema, fitted statistics, and training record IDs.
+
+        Returns:
+            A dict accepted by :meth:`from_dict`, with the schema version,
+            configuration, per-feature centers and scales, and the sorted
+            training patient IDs.
+
+        Raises:
+            RuntimeError: If the preprocessor has not been fitted.
+        """
         if self._state is None:
             raise RuntimeError("Cannot export unfitted preprocessing")
         return {
@@ -405,7 +452,19 @@ class DuETTPreprocessor:
 
     @classmethod
     def from_dict(cls, state: Mapping[str, Any]) -> DuETTPreprocessor:
-        """Restore and validate a saved preprocessing schema and fitted state."""
+        """Restore and validate a saved preprocessing schema and fitted state.
+
+        Args:
+            state: A dict produced by :meth:`to_dict`, for example loaded from
+                JSON.
+
+        Returns:
+            A fitted preprocessor equivalent to the saved one.
+
+        Raises:
+            ValueError: If the schema version, feature order, statistics or
+                training patient IDs are invalid.
+        """
         if state.get("schema_version") != DUETT_SCHEMA_VERSION:
             raise ValueError("Unsupported DuETT preprocessing schema version")
         if state.get("static_features") != list(DUETT_STATIC_FEATURES):

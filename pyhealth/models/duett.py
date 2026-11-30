@@ -193,7 +193,21 @@ class DuETTLayer(nn.Module):
         event_embeddings: torch.Tensor,
         time_embeddings: torch.Tensor,
     ) -> torch.Tensor:
-        """Process event tokens and time tokens, restoring the cell axes."""
+        """Process event tokens and time tokens, restoring the cell axes.
+
+        Args:
+            x: Cell tensor of shape ``(B, n_bins + 1, num_variables + 1, D)``.
+            event_embeddings: Event positions added to each event token,
+                broadcastable to ``(B, num_variables + 1, (n_bins + 1) * D)``.
+            time_embeddings: Time positions added to each time token,
+                broadcastable to ``(B, n_bins + 1, (num_variables + 1) * D)``.
+
+        Returns:
+            Updated cell tensor with the same shape as ``x``.
+
+        Raises:
+            ValueError: If ``x`` does not match the configured cell shape.
+        """
         if x.ndim != 4 or tuple(x.shape[1:]) != self.shape:
             raise ValueError("Input must have shape (B, n_bins+1, variables+1, D)")
         batch, times, events, dim = x.shape
@@ -365,7 +379,31 @@ class DuETTEncoder(nn.Module):
         event_mask: torch.Tensor | None = None,
         drop_mask: torch.Tensor | None = None,
     ) -> torch.Tensor:
-        """Return (B, T+1, E+1, D), including static and REP axes."""
+        """Embed a batch and apply the DuETT layers.
+
+        Args:
+            values: Normalized values of shape ``(B, n_bins, num_variables)``.
+                Cells with a zero count are treated as missing.
+            counts: Raw nonnegative integer observation counts, with the same
+                shape as ``values``.
+            bin_times: Bin end times in days, of shape ``(B, n_bins)``.
+            static: Static descriptors, of shape ``(B, num_static)``.
+            time_mask: Optional boolean ``(B, n_bins)`` mask. Masked time bins,
+                including their static cells, are replaced by the MASK token.
+            event_mask: Optional boolean ``(B, num_variables)`` mask. Masked
+                events, including their REP cells, are replaced by the MASK
+                token.
+            drop_mask: Optional boolean ``(B, num_variables)`` mask of events
+                whose inputs are hidden as unobserved, without a MASK token.
+
+        Returns:
+            Cell states of shape ``(B, n_bins + 1, num_variables + 1, D)``. The
+            last time row is the REP row; the last event column holds static
+            descriptors.
+
+        Raises:
+            ValueError: If input shapes, counts, values or masks are invalid.
+        """
         values, counts, bin_times, static = self._inputs(
             values, counts, bin_times, static
         )
@@ -593,6 +631,36 @@ class DuETT(BaseModel):
         Otherwise each patient gets mask_time_bins distinct times and one event.
         A supplied generator must use the model's device; its state can be saved
         with torch.Generator.get_state for checkpointed or fixed-mask evaluation.
+
+        Args:
+            values: Normalized values of shape ``(B, T, E)``.
+            counts: Raw observation counts of shape ``(B, T, E)``.
+            bin_times: Bin end times in days, of shape ``(B, T)``.
+            static: Normalized static descriptors, of shape ``(B, S)``.
+            mortality: Optional binary labels of shape ``(B,)`` or ``(B, 1)``.
+                Supervised mode then adds ``loss`` and ``y_true``; SSL mode
+                ignores labels.
+            time_mask: Optional boolean ``(B, T)`` mask: the time bins to
+                reconstruct in SSL mode, or time bins to hide in supervised
+                mode.
+            event_mask: Optional boolean ``(B, E)`` mask: the events to
+                reconstruct in SSL mode, or events to hide in supervised mode.
+            generator: Optional random generator for SSL masks, feature drop
+                and supervised time dropout.
+            **kwargs: Other batch fields, such as ``patient_id``; ignored.
+
+        Returns:
+            In SSL mode (``pretrain=True``): ``loss``; the component losses
+            ``time_value_loss``, ``time_presence_loss``, ``event_value_loss``
+            and ``event_presence_loss``; the head outputs ``time_values``,
+            ``time_presence_logits``, ``event_values`` and
+            ``event_presence_logits``; and the ``time_mask``/``event_mask``
+            used. In supervised mode: ``logit`` and ``y_prob`` of shape
+            ``(B, 1)``, the ``representation`` of shape ``(B, (E + 1) * D)``,
+            and ``loss``/``y_true`` when ``mortality`` is given.
+
+        Raises:
+            ValueError: If inputs, masks or labels are invalid.
         """
         values, counts, bin_times, static = self.encoder._inputs(
             values, counts, bin_times, static

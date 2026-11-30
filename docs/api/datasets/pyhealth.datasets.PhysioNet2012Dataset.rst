@@ -21,30 +21,18 @@ and ``minutes`` since ICU admission) and ``patients`` (descriptors and
 outcomes). Use it with :class:`~pyhealth.tasks.PhysioNet2012Forecasting` for
 irregular time-series forecasting.
 
-For strict mortality-label joins and source integrity checks, pass
-``validate=True``. This validates extracted source files and exposes a JSON-safe
-``validation_report``. A source manifest tracks selected sets and the names,
-sizes and modification times of raw records/outcomes and generated tables.
-Unchanged sources reuse existing tables without changing their timestamps,
-preserving the dataset cache. Changed, added or deleted sources, selected-set
-changes, missing/modified tables or a missing/invalid manifest trigger a rebuild.
-Pre-existing tables without a manifest are rebuilt once. A source edit preserving
-both size and modification time requires explicit ``prepare_physionet2012``.
-Missing labels, duplicate/mismatched RecordIDs, malformed times and nonfinite
-source values raise errors. Blank parameters and negative dynamic values are
-reported for task-level cleanup. The default remains permissive for datasets
-with unavailable outcomes. Use :class:`~pyhealth.tasks.PhysioNet2012DuETTMortality`
-for binned last values/counts and explicit training-fitted preprocessing.
-
-On Windows, keep ``cache_dir`` short when long-path support is unavailable:
-Dask's nested temporary shuffle paths can exceed the platform's path limit.
-
-``negative_dynamic_rows`` excludes RecordID, blank parameters, and descriptors
-recorded at minute zero (including admission Weight). Missing descriptor codes
-are not counted. On the audited public A/B/C files these counts are 24/17/242;
-the full raw-row audit's 2,247/2,299/2,476 includes negative admission descriptor
-values as well. These are different counting definitions, not conflicting
-validation results. The definition is also included in ``validation_report``.
+Pass ``validate=True`` for strict source checks before loading. Missing records
+or outcomes, duplicate or mismatched RecordIDs, malformed rows or times, and
+nonfinite values raise errors; blank parameters and negative measurements are
+only counted, in the JSON-safe ``validation_report``. With validation on, a
+source manifest (selected sets plus file names, sizes and modification times)
+rebuilds the tables when sources, sets or tables change or the manifest is
+missing, and otherwise reuses them, so the dataset cache stays valid. Edits that
+keep a file's size and modification time are not detected; call
+``prepare_physionet2012`` to rebuild. The default, ``validate=False``, keeps the
+previous permissive behavior for releases without outcomes. Use
+:class:`~pyhealth.tasks.PhysioNet2012DuETTMortality` for binned last values and
+observation counts.
 
 API Reference
 -------------
