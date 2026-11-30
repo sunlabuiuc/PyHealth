@@ -224,18 +224,25 @@ class HistogramBinning(PostHocCalibrator):
         """
         assert normalization is None or normalization == "sum"
         ret = self.model(**kwargs)
-        y_prob = ret["y_prob"].cpu().numpy()
+        y_prob = ret["y_prob"].detach().cpu().numpy().copy()
         for k in range(self.num_classes):
             y_prob[:, k] = self.calib[k].predict_proba(y_prob[:, k])
         if normalization == "sum" and self.mode == "multiclass":
-            y_prob = y_prob / y_prob.sum(1)[:, np.newaxis]
+            row_sums = y_prob.sum(axis=1, keepdims=True)
+            y_prob = np.divide(
+                y_prob,
+                row_sums,
+                out=np.full_like(y_prob, 1.0 / self.num_classes),
+                where=row_sums > 0,
+            )
         ret["y_prob"] = torch.tensor(y_prob, dtype=torch.float, device=self.device)
-        if self.mode == "multiclass":
-            criterion = LogLoss()
-        else:
-            criterion = torch.nn.functional.binary_cross_entropy
-        ret["loss"] = criterion(ret["y_prob"], ret["y_true"])
-        ret.pop("logit")
+        if "y_true" in ret:
+            if self.mode == "multiclass":
+                criterion = LogLoss()
+            else:
+                criterion = torch.nn.functional.binary_cross_entropy
+            ret["loss"] = criterion(ret["y_prob"], ret["y_true"])
+        ret.pop("logit", None)
         return ret
 
 
