@@ -216,8 +216,6 @@ class UniACS():
         table = ranges.copy()
         means = table["mean_shap"].to_numpy(dtype=float)
         if not means.size or not np.isfinite(means).all():
-            print(means.size)
-            print(table["mean_shap"])
             raise ValueError("Expected finite category means.")
         magnitudes = np.abs(means[means != 0])
         # Exact zeros cannot be denominators. All-zero inputs yield zero points.
