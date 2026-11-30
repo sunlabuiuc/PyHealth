@@ -35,8 +35,10 @@ Inside PyHealth, give ``BarttenderProcessor`` the same list of bars.
 Choices the paper leaves open (compare with the authors' code):
     - which label of a two-label variable is 0.2 and which is 1.0 (the
       first label is 0.2)
-    - the bars sit side by side in a strip along the bottom, whatever the
-      shape of the image (it is resized to a square)
+    - in "image" mode, the bars sit side by side along the bottom of the square
+      canvas. The X-ray is resized to the full-width rectangle above the bars,
+      which can change its aspect ratio. In "image_only" mode, the X-ray is
+      resized to fill the square canvas.
     - the "blank" image is white
 """
 
