@@ -35,7 +35,7 @@ import re
 import urllib.parse
 import urllib.request
 from collections.abc import Sequence
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pandas as pd
 
@@ -183,6 +183,26 @@ def _list_s3_keys(prefix: str, timeout: float = 60.0) -> list[str]:
         token = match.group(1)
 
 
+def _is_safe_relative_key(relative: str) -> bool:
+    """Check that a bucket key stays inside the release folder.
+
+    Args:
+        relative: Key relative to the release prefix.
+
+    Returns:
+        False for an empty, absolute or backslashed path, a drive letter or a
+        ``..`` segment; True otherwise.
+    """
+    path = PurePosixPath(relative)
+    return (
+        bool(relative)
+        and not path.is_absolute()
+        and "\\" not in relative
+        and ":" not in relative
+        and ".." not in path.parts
+    )
+
+
 def download_hbn_mini_release(
     root: str | Path,
     release: str = "R1",
@@ -193,7 +213,9 @@ def download_hbn_mini_release(
     Fetches ``participants.tsv``, the other top-level BIDS files and the
     recordings of ``tasks`` of ``R<n>_mini_L100_bdf`` from the public bucket
     of the EEG Foundation Challenge 2025, over HTTPS, without credentials.
-    Files already on disk are skipped.
+    Files already on disk are skipped, and so are keys that would land
+    outside the release folder (absolute paths, ``..`` segments), with a
+    warning.
 
     Args:
         root: Folder that receives ``R<n>_mini_L100_bdf``.
@@ -228,6 +250,9 @@ def download_hbn_mini_release(
     fetched = 0
     for key in keys:
         relative = key[len(prefix) :]
+        if not _is_safe_relative_key(relative):
+            logger.warning("Skipping bucket key %r: unsafe path.", key)
+            continue
         name = relative.rsplit("/", 1)[-1]
         if relative.startswith("sub-") and wanted is not None:
             match = re.search(r"_task-([^_]+)", name)
@@ -323,7 +348,7 @@ class HBNEEGDataset(BaseDataset):
         ... )
         >>> samples = dataset.set_task()  # doctest: +SKIP
         >>> samples[0]["signal"].shape  # doctest: +SKIP
-        torch.Size([129, 400])
+        torch.Size([129, 200])
     """
 
     def __init__(

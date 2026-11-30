@@ -9,7 +9,7 @@ from unittest.mock import patch
 import pandas as pd
 import yaml
 
-from pyhealth.datasets import HBNEEGDataset, hbn_eeg
+from pyhealth.datasets import HBNEEGDataset, PatientSplit, hbn_eeg
 from pyhealth.datasets.hbn_eeg import (
     download_hbn_mini_release,
     hbn_release_folders,
@@ -268,6 +268,105 @@ class TestDownload(unittest.TestCase):
             self.assertRaisesRegex(ValueError, "No file found"),
         ):
             download_hbn_mini_release(self.root, release="R99")
+
+    def test_keys_outside_the_release_folder_are_skipped(self):
+        prefix = self.PREFIX
+        self.KEYS = (
+            prefix + "participants.tsv",
+            prefix + "../escape.tsv",
+            prefix + "sub-X/../../escape.tsv",
+            prefix + "/abs.tsv",
+            prefix + "C:/drive.tsv",
+            prefix + r"sub-X\eeg.tsv",
+        )
+        with self.assertLogs(hbn_eeg.logger, "WARNING") as logs:
+            self._run(tasks=None)
+        self.assertEqual(
+            [url.rsplit("/", 1)[-1] for url in self.fetched], ["participants.tsv"]
+        )
+        self.assertEqual(len(logs.output), 5)
+        self.assertEqual(
+            sorted(p.name for p in self.root.rglob("*") if p.is_file()),
+            ["participants.tsv"],
+        )
+
+
+class TestS3Listing(unittest.TestCase):
+    """_list_s3_keys follows the continuation token across pages."""
+
+    PAGES = (
+        (
+            "<ListBucketResult><Contents><Key>p/a</Key></Contents>"
+            "<Contents><Key>p/b</Key></Contents>"
+            "<NextContinuationToken>tok+1/=</NextContinuationToken></ListBucketResult>"
+        ),
+        "<ListBucketResult><Contents><Key>p/c</Key></Contents></ListBucketResult>",
+    )
+
+    def test_pages_are_joined(self):
+        urls = []
+
+        class _Response:
+            def __init__(self, body):
+                self.body = body.encode()
+
+            def read(self):
+                return self.body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def fake_urlopen(url, timeout):
+            urls.append(url)
+            return _Response(self.PAGES[len(urls) - 1])
+
+        with patch.object(hbn_eeg.urllib.request, "urlopen", fake_urlopen):
+            keys = hbn_eeg._list_s3_keys("p/")
+        self.assertEqual(keys, ["p/a", "p/b", "p/c"])
+        self.assertEqual(len(urls), 2)
+        self.assertNotIn("continuation-token", urls[0])
+        self.assertIn("continuation-token=tok%2B1%2F%3D", urls[1])
+        self.assertTrue(all(u.startswith("https://nmdatasets.s3") for u in urls))
+
+
+class TestSetTask(_Tree):
+    """The full path through BaseDataset.set_task, processors included."""
+
+    def test_set_task_with_patient_split(self):
+        write_release(
+            self.root,
+            "R2",
+            [
+                {"participant_id": f"sub-NDARX{i}", "p_factor": str(i / 10)}
+                for i in range(4)
+            ],
+            [(f"sub-NDARX{i}", "RestingState", None, 4) for i in range(4)],
+        )
+        # On Windows the sample chunks stay mapped until the datasets are
+        # garbage collected, so the cache gets its own lenient directory.
+        cache = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(cache.cleanup)
+        dataset = HBNEEGDataset(
+            root=str(self.root), cache_dir=cache.name, num_workers=1
+        )
+        task = HBNPsychopathologyRegression()
+        samples = dataset.set_task(task)
+        self.addCleanup(samples.close)
+        # A: 5 s, 2 windows; B: no p_factor; four 4 s recordings, 2 windows each.
+        self.assertEqual(len(samples), 10)
+        first = samples[0]
+        self.assertEqual(tuple(first["signal"].shape), (3, 200))
+        self.assertEqual(tuple(first["score"].shape), (1,))
+        self.assertEqual(samples.output_schema, {"score": "regression"})
+        parts = dataset.set_task(task, split=PatientSplit(ratios=(0.5, 0.5), seed=0))
+        for part in parts:
+            self.addCleanup(part.close)
+        ids = [{s["patient_id"] for s in part} for part in parts]
+        self.assertFalse(ids[0] & ids[1])
+        self.assertEqual(sum(len(part) for part in parts), 10)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 pyhealth.tasks.HBNPsychopathologyRegression
-==========================================
+===========================================
 
 Regression of a psychopathology factor (p-factor, attention, internalizing or
 externalizing) from fixed-length windows of one HBN-EEG paradigm, as in
