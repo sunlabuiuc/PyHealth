@@ -193,14 +193,11 @@ def expected_discovery_bounds(
     * ``tpr_upper``: if only some target-causal variants act through the
       biomarkers (partial mediation), TPR cannot exceed that fraction.
     * ``fdr_lower``: if biomarkers are downstream and some genetic effects
-      bypass the target, FDR cannot fall below the fraction of
-      biomarker-causal variants that bypass the target. This is the FDR
-      reached once every biomarker-causal variant is detected, so it is only
-      a floor with enough power. With fewer people, the weak bypass
-      variants are the first to be missed, so the observed FDR sits below
-      this value and climbs towards it as the cohort grows. With the
-      default settings (25,000 people) it lands clearly below it (about
-      0.40 against 0.49).
+      bypass the target, this is the fraction of biomarker-causal variants
+      that bypass the target. It is the FDR reached once every
+      biomarker-causal variant is detected, so the observed FDR approaches
+      it as power grows. With less power, weak bypass variants are missed
+      first, and the observed FDR can sit below it.
 
     Args:
         causal_target: Bool array, causal for the target.

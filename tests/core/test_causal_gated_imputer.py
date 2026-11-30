@@ -119,6 +119,8 @@ class TestCausalGatedImputer(unittest.TestCase):
             CausalGatedImputer(self.dataset, penalty_weight=-1)
         with self.assertRaises(ValueError):
             CausalGatedImputer(self.dataset, load=np.eye(2), cov=np.eye(2))
+        with self.assertRaises(ValueError):
+            CausalGatedImputer(self.dataset, load=LOAD)
 
     def test_rejects_non_regression_output(self):
         dataset = create_sample_dataset(

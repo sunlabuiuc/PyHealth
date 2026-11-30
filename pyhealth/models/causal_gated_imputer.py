@@ -26,12 +26,27 @@ import warnings
 
 import numpy as np
 import torch
+from scipy import stats
 from torch import nn
 
 from pyhealth.datasets import SampleDataset
-from pyhealth.metrics.gwas_discovery import marginal_association_pvalues
 
 from .base_model import BaseModel
+
+
+def _association_pvalues(genotypes: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """P-value of a simple regression of ``y`` on each genotype column.
+
+    Kept inside the model so it does not depend on the metrics module. A
+    column (or ``y``) that never changes gets p-value 1.0.
+    """
+    pvalues = np.ones(genotypes.shape[1])
+    if np.std(y) == 0:
+        return pvalues
+    for j in range(genotypes.shape[1]):
+        if np.std(genotypes[:, j]) > 0:
+            pvalues[j] = stats.linregress(genotypes[:, j], y).pvalue
+    return pvalues
 
 
 class CausalGatedImputer(BaseModel):
@@ -54,7 +69,8 @@ class CausalGatedImputer(BaseModel):
 
     Raises:
         ValueError: If the output is not regression, ``penalty_weight`` is
-            negative, or the tables do not match the number of biomarkers.
+            negative, only one of ``load`` and ``cov`` is given, or the
+            tables do not match the number of biomarkers.
 
     Examples:
         >>> from pyhealth.datasets import create_sample_dataset
@@ -97,6 +113,8 @@ class CausalGatedImputer(BaseModel):
         self.gate_logits = nn.Parameter(torch.zeros(n))
         self.predictor = nn.Linear(n, 1)
 
+        if (load is None) != (cov is None):
+            raise ValueError("pass both load and cov, or neither")
         self.use_penalty = load is not None
         self.all_contaminated = False
         if load is not None and cov is not None:
@@ -162,12 +180,10 @@ class CausalGatedImputer(BaseModel):
         # Test 1 (everyone): smallest p-value of each variant vs any biomarker.
         biomarker_p = np.ones(n_variants)
         for j in range(biomarkers.shape[1]):
-            p_j = marginal_association_pvalues(genotypes, biomarkers[:, j])
+            p_j = _association_pvalues(genotypes, biomarkers[:, j])
             biomarker_p = np.minimum(biomarker_p, p_j)
         # Test 2 (labeled people): p-value of each variant vs the phenotype.
-        phenotype_p = marginal_association_pvalues(
-            genotypes[labeled], phenotype[labeled]
-        )
+        phenotype_p = _association_pvalues(genotypes[labeled], phenotype[labeled])
         suspects = np.where(
             (biomarker_p < 0.05 / n_variants) & (phenotype_p > 0.05)
         )[0]

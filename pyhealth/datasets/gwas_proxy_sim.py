@@ -242,7 +242,11 @@ class GWASProxySimDataset(BaseDataset):
         """
         if cohort not in COHORTS:
             raise ValueError(f"cohort must be one of {COHORTS}, got '{cohort}'")
-        table = pd.read_csv(os.path.join(self.root, EVENTS_FILE))
+        # Read biomarkers as text: with one biomarker the cell has no ";" and
+        # pandas would otherwise turn it into a float.
+        table = pd.read_csv(
+            os.path.join(self.root, EVENTS_FILE), dtype={"biomarkers": str}
+        )
         genotypes = np.load(os.path.join(self.root, GENOTYPES_FILE))
         rows = (table["cohort"] == cohort).to_numpy()
         # Turn each "0.1;-1.2;0.5" text cell back into a row of numbers.

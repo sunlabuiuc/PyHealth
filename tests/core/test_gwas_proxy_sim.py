@@ -128,6 +128,27 @@ class TestPrepareData(unittest.TestCase):
                 GWASProxySimDataset.prepare_data(root, tiny_config(), seed=2)
 
 
+class TestSingleBiomarker(unittest.TestCase):
+    def test_load_cohort_with_one_biomarker(self):
+        config = SimConfig(
+            scenario="downstream",
+            n_variants=12,
+            n_causal=4,
+            n_direct=0,
+            n_biomarkers=1,
+            n_bypass_biomarkers=1,
+            n_labeled=3,
+            n_unlabeled=2,
+        )
+        with tempfile.TemporaryDirectory() as root:
+            dataset = GWASProxySimDataset(
+                root=root, config=config, seed=1, cache_dir=root + "/cache"
+            )
+            labeled = dataset.load_cohort("labeled")
+            self.assertEqual(labeled["biomarkers"].shape, (3, 1))
+            self.assertTrue(np.isfinite(labeled["biomarkers"]).all())
+
+
 class TestGWASProxySimDataset(unittest.TestCase):
     """The dataset loaded through PyHealth (built once for the whole class)."""
 
