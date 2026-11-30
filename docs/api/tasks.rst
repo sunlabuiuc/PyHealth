@@ -350,3 +350,5 @@ Available Tasks
     Multi-event survival (Rotterdam) <tasks/pyhealth.tasks.multi_event_survival_rotterdam>
     Vasopressor Onset (MIMIC-III) <tasks/pyhealth.tasks.VasopressorOnsetMIMIC3>
     Vasopressor Onset (MIMIC-IV) <tasks/pyhealth.tasks.VasopressorOnsetMIMIC4>
+    Sepsis 28-day Mortality (MIMIC-III) <tasks/pyhealth.tasks.SepsisMortalityMIMIC3>
+
