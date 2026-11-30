@@ -179,7 +179,7 @@ bounty:
     category: model
     title: LLM Code-Embedding Transfer (npj Digital Medicine 2026)
     description: "Add LLM-embedding transfer of EHR predictors across coding systems (such as OMOP/ICD to other vocabularies) for cross-coding-system clinical prediction. [code](https://github.com/mkirchler/grasp), [paper](https://doi.org/10.1038/s41746-026-02363-5)"
-    complete: ~
+    complete: "@tkumar007 (#1754)"
   - id: 31
     priority: 1
     category: model
