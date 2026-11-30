@@ -8,7 +8,7 @@ import torch.nn.functional as F
 
 from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.models import SalientSleepNet, SleepKD
-from pyhealth.models.salientsleepnet import _MSE, _per_epoch_mean, _UUnit
+from pyhealth.models.salientsleepnet import _MMA, _MSE, _per_epoch_mean, _UUnit
 from pyhealth.processors import MultiClassLabelProcessor
 from pyhealth.trainer import Trainer
 
@@ -51,6 +51,8 @@ class TestSalientSleepNet(unittest.TestCase):
         cls.batch = next(iter(get_dataloader(cls.dataset, batch_size=2)))
         # The paper's 20-epoch input, deep enough for 5 units.
         cls.long_dataset = _dataset(n_samples=2, shape=(20, 1, EPOCH_LEN))
+        # EEG and EOG, for the two-stream model.
+        cls.two_channel_dataset = _dataset(n_samples=2, shape=(20, 2, EPOCH_LEN))
 
     def _model(self, **kwargs):
         kwargs.setdefault("n_units", 2)
@@ -116,7 +118,7 @@ class TestSalientSleepNet(unittest.TestCase):
         self.assertEqual(out["embed"].shape, (2 * SEQ_LEN, model.sequence_dim))
         torch.testing.assert_close(out["y_prob"].sum(1), torch.ones(2 * SEQ_LEN))
         out["loss"].backward()
-        self.assertIsNotNone(model.encoder[0].first.conv.weight.grad)
+        self.assertIsNotNone(model.streams[0].encoder[0].first.conv.weight.grad)
 
     def test_later_epochs_inform_earlier_predictions(self):
         # The encoder spans the sequence: the first epoch's output sees the last.
@@ -167,8 +169,54 @@ class TestSalientSleepNet(unittest.TestCase):
             ["loss_epoch", "loss_hard", "loss_seq", "loss_soft"],
         )
         out["loss"].backward()
-        self.assertIsNotNone(student.encoder[0].first.conv.weight.grad)
-        self.assertIsNone(teacher.encoder[0].first.conv.weight.grad)
+        self.assertIsNotNone(student.streams[0].encoder[0].first.conv.weight.grad)
+        self.assertIsNone(teacher.streams[0].encoder[0].first.conv.weight.grad)
+
+    def test_two_stream_model_size(self):
+        # Paper: 948,795 parameters; each stream is the 5-unit model's body.
+        model = SalientSleepNet(dataset=self.two_channel_dataset, two_stream=True)
+        self.assertEqual(_keras_parameter_count(model), 967_785)
+        self.assertEqual((model.epoch_dim, model.sequence_dim), (2 * 248, 2 * 80))
+
+    def test_two_stream_reads_each_channel_with_its_own_stream(self):
+        model = SalientSleepNet(
+            dataset=self.two_channel_dataset, n_units=2, two_stream=True
+        ).eval()
+        x = next(iter(get_dataloader(self.two_channel_dataset, batch_size=2)))["signal"]
+        with torch.no_grad():
+            out = model.encode(x)
+            self.assertEqual(out["logit"].shape, (2, 20, 5))
+            self.assertEqual(out["epoch_feature"].shape, (2, 20, model.epoch_dim))
+            # The EOG half of the features comes from channel 1 only.
+            eog = x.clone()
+            eog[:, :, 0] += 1.0
+            half = model.epoch_dim // 2
+            torch.testing.assert_close(
+                model.encode(eog)["epoch_feature"][..., half:],
+                out["epoch_feature"][..., half:],
+            )
+
+    def test_mma_fuses_then_reweights_channels(self):
+        mma = _MMA(8)
+        a, b = torch.randn(2, 8, 30), torch.randn(2, 8, 30)
+        fused = a + b + a * b
+        weights = torch.sigmoid(
+            mma.excite(torch.relu(mma.squeeze(fused.mean(dim=-1))))
+        )
+        torch.testing.assert_close(mma(a, b), fused * weights[..., None])
+
+    def test_two_stream_needs_two_channels(self):
+        with self.assertRaises(ValueError):
+            self._model(two_stream=True)
+
+    def test_loads_checkpoints_from_before_the_streams(self):
+        # Single-stream checkpoints had the stream modules at the top level.
+        model = self._model()
+        old = {k.replace("streams.0.", ""): v for k, v in model.state_dict().items()}
+        loaded = self._model()
+        loaded.load_state_dict(old)
+        for key, value in model.state_dict().items():
+            torch.testing.assert_close(loaded.state_dict()[key], value)
 
     def test_rejects_inputs_too_short_for_the_units(self):
         # 4 epochs pool down to nothing inside the fifth U-unit.

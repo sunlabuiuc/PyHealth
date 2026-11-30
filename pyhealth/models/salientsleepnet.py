@@ -108,6 +108,106 @@ class _MSE(nn.Module):
         return self.bn(F.relu(self.down2(F.relu(self.down1(h)))))
 
 
+class _Stream(nn.Module):
+    """One stream: the U-unit encoder, its MSE modules and the U-unit decoder."""
+
+    def __init__(
+        self,
+        in_channels: int,
+        filters: Sequence[int],
+        inner_filters: int,
+        mse_filters: Sequence[int],
+        kernel_size: int,
+        pools: Sequence[int],
+        dilations: Sequence[int],
+        depth: int,
+    ):
+        super().__init__()
+        n_units = len(pools)
+        self.pools = pools
+        reduced = [f // 2 for f in filters[:n_units]]
+        self.encoder = nn.ModuleList()
+        self.reduce = nn.ModuleList()
+        channels = in_channels
+        for i in range(n_units):
+            self.encoder.append(
+                _UUnit(channels, filters[i], inner_filters, depth, kernel_size, pools[i])
+            )
+            self.reduce.append(nn.Conv1d(filters[i], reduced[i], 1))
+            channels = reduced[i]
+        self.mse = nn.ModuleList(
+            _MSE(reduced[i], mse_filters[i], kernel_size, dilations) for i in range(n_units)
+        )
+        self.decoder = nn.ModuleList()
+        self.decoder_reduce = nn.ModuleList()
+        channels = mse_filters[n_units - 1]
+        for i in range(n_units - 2, -1, -1):
+            self.decoder.append(
+                _UUnit(
+                    channels + mse_filters[i],
+                    filters[i],
+                    inner_filters,
+                    depth,
+                    kernel_size,
+                    pools[i],
+                )
+            )
+            if i > 0:
+                self.decoder_reduce.append(nn.Conv1d(filters[i], reduced[i], 1))
+                channels = reduced[i]
+
+    def forward(
+        self, h: torch.Tensor
+    ) -> tuple[torch.Tensor, list[torch.Tensor], list[torch.Tensor]]:
+        """Returns the decoder output and the encoder and MSE outputs of each level."""
+        levels = []
+        for i, (unit, reduce) in enumerate(zip(self.encoder, self.reduce)):
+            if i > 0:
+                h = F.max_pool1d(h, self.pools[i - 1])
+            h = F.relu(reduce(unit(h)))
+            levels.append(h)
+        multi_scale = [mse(level) for mse, level in zip(self.mse, levels)]
+
+        h = multi_scale[-1]
+        reduces = iter(self.decoder_reduce)
+        for unit, i in zip(self.decoder, range(len(self.pools) - 2, -1, -1)):
+            skip = multi_scale[i]
+            h = unit(torch.cat([_upsample(h, skip.shape[-1]), skip], dim=1))
+            if i > 0:
+                h = F.relu(next(reduces)(h))
+        return h, levels, multi_scale
+
+
+class _MMA(nn.Module):
+    """Multimodal attention: fuses two streams, then reweights the channels.
+
+    ``a + b + a * b`` (paper, Eq. 7), then squeeze-and-excitation channel
+    attention: the time average through two linear layers, with ReLU and
+    sigmoid (Eqs. 8-9).
+    """
+
+    def __init__(self, channels: int):
+        super().__init__()
+        self.squeeze = nn.Linear(channels, channels // 4)
+        self.excite = nn.Linear(channels // 4, channels)
+
+    def forward(self, a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+        fused = a + b + a * b
+        weights = torch.sigmoid(self.excite(F.relu(self.squeeze(fused.mean(dim=-1)))))
+        return fused * weights.unsqueeze(-1)
+
+
+_STREAM_MODULES = ("encoder.", "reduce.", "mse.", "decoder.", "decoder_reduce.")
+
+
+def _load_single_stream_keys(state_dict, prefix, *args):
+    """Loads checkpoints saved before the stream modules moved into ``streams.0``."""
+    for key in list(state_dict):
+        name = key[len(prefix) :]
+        if key.startswith(prefix) and name.startswith(_STREAM_MODULES):
+            state_dict[f"{prefix}streams.0.{name}"] = state_dict.pop(key)
+
+
 class SalientSleepNet(BaseModel):
     """SalientSleepNet: a nested U-structure for sequence-to-sequence sleep staging.
 
@@ -116,11 +216,12 @@ class SalientSleepNet(BaseModel):
     Network for Sleep Staging." IJCAI 2021, pp. 2614-2620.
     https://arxiv.org/abs/2105.13864
 
-    The single-stream (one EEG channel) model, rebuilt in PyTorch from the
-    paper and the layout of the authors' Keras code
-    (https://github.com/ziyujia/SalientSleepNet), as used by SleepKD (Liang
-    et al., IJCAI 2023). The epochs of a sequence are joined into one signal
-    of ``seq_len * epoch_len`` points, which goes through:
+    Rebuilt in PyTorch from the paper and the layout of the authors' Keras
+    code (https://github.com/ziyujia/SalientSleepNet). By default it is the
+    single-stream model of one EEG channel, as used by SleepKD (Liang et al.,
+    IJCAI 2023); with ``two_stream=True`` it is the paper's two-stream model
+    of an EEG and an EOG channel. The epochs of a sequence are joined into
+    one signal of ``seq_len * epoch_len`` points. Each stream goes through:
 
     - an encoder of ``n_units`` U-units, each a small U-Net of depth
       ``depth`` with a residual connection, followed by a 1x1 convolution
@@ -129,21 +230,26 @@ class SalientSleepNet(BaseModel):
       convolutions (rates ``dilations``) concatenated and narrowed by two
       convolutions;
     - a decoder of ``n_units - 1`` U-units, each reading the upsampled
-      output of the level below and the MSE output of its own level;
-    - a 1x1 convolution with tanh, an average over the points of each epoch
-      and a convolution over the epochs to ``n_classes`` scores.
+      output of the level below and the MSE output of its own level.
+
+    With two streams, the multimodal attention module (MMA) fuses their
+    decoder outputs ``a`` and ``b`` into ``a + b + a * b`` and reweights its
+    channels with squeeze-and-excitation attention (paper, Eqs. 7-9). Then a
+    1x1 convolution with tanh, an average over the points of each epoch and
+    a convolution over the epochs give ``n_classes`` scores.
 
     As in the authors' code, convolutions have "same" padding. Those of the
     U-units and the dilated MSE branches are followed by ReLU and then
     BatchNorm; the two that narrow each MSE module's output are followed by
     ReLU, with BatchNorm after the second; the 1x1 convolutions that halve
-    the U-unit outputs have ReLU only. Upsampling is linear. The defaults are the paper's hyperparameters (filters 16 to 256, kernel 5, max-pool
+    the U-unit outputs have ReLU only. Upsampling is linear. The defaults
+    are the paper's hyperparameters (filters 16 to 256, kernel 5, max-pool
     sizes 10, 8, 6 and 4, dilation rates 1 to 4, U-unit depth 4). Neither
     paper gives the U-units' inner filters or the MSE filters: with 8 and 16,
     the 5-unit model has 484,157 parameters counted as Keras does (with
     BatchNorm's running statistics), near the 474,662 of the SleepKD
-    teacher (Table 4). The two-stream model with EOG and the multimodal
-    attention module of the paper are not included.
+    teacher (Table 4), and the two-stream model 967,785, near the paper's
+    948,795.
 
     ``n_units`` sizes the model for SleepKD, which counts U-units and MSE
     modules: its teacher has 5, its teacher assistant 3 and its student 2.
@@ -156,12 +262,15 @@ class SalientSleepNet(BaseModel):
     ``epoch_feature`` the outputs of the encoder's U-units (after the 1x1
     convolution), and as ``sequence_feature`` the outputs of the MSE
     modules, each averaged over every epoch's span of its level and
-    concatenated over the levels.
+    concatenated over the levels (and over the two streams, EEG first).
 
     The dataset needs one input, a ``(seq_len, n_channels, epoch_len)`` float
     tensor per sample, and one label, a ``(seq_len,)`` long tensor of class
     indices, as produced by
-    :class:`~pyhealth.tasks.SleepStagingSequenceSleepEDF`. The per-epoch
+    :class:`~pyhealth.tasks.SleepStagingSequenceSleepEDF`. A single stream
+    reads all ``n_channels`` channels together; two streams need channel 0
+    to be the EEG and channel 1 the EOG, as given by that task with
+    ``channel=["EEG Fpz-Cz", "EOG horizontal"]``. The per-epoch
     predictions are flattened, so ``y_prob`` is ``(batch * seq_len,
     n_classes)`` and ``y_true`` is ``(batch * seq_len,)``, and
     :class:`~pyhealth.trainer.Trainer` scores every epoch as a multiclass
@@ -186,6 +295,9 @@ class SalientSleepNet(BaseModel):
         class_weights: Optional weights of the stages in the cross-entropy;
             the paper uses ``(1.0, 1.8, 1.0, 1.2, 1.25)``. Default is None
             (unweighted).
+        two_stream: Whether to run the EEG (channel 0) and the EOG (channel 1)
+            through separate streams fused by the multimodal attention
+            module. Default is False (one stream).
 
     Examples:
         >>> import numpy as np
@@ -225,6 +337,7 @@ class SalientSleepNet(BaseModel):
         dilations: Sequence[int] = (1, 2, 3, 4),
         depth: int = 4,
         class_weights: Sequence[float] | None = None,
+        two_stream: bool = False,
     ):
         super().__init__(dataset=dataset)
         if len(self.feature_keys) != 1 or len(self.label_keys) != 1:
@@ -282,40 +395,31 @@ class SalientSleepNet(BaseModel):
             length //= pools[i]
         self.pools = pools
 
-        reduced = [f // 2 for f in filters[:n_units]]
-        self.encoder = nn.ModuleList()
-        self.reduce = nn.ModuleList()
-        channels = in_channels
-        for i in range(n_units):
-            self.encoder.append(
-                _UUnit(channels, filters[i], inner_filters, depth, kernel_size, pools[i])
+        if two_stream and in_channels != 2:
+            raise ValueError(
+                f"two_stream needs 2 channels (EEG, EOG) per epoch, got {in_channels}."
             )
-            self.reduce.append(nn.Conv1d(filters[i], reduced[i], 1))
-            channels = reduced[i]
-        self.mse = nn.ModuleList(
-            _MSE(reduced[i], mse_filters[i], kernel_size, dilations) for i in range(n_units)
+        self.two_stream = two_stream
+        self.streams = nn.ModuleList(
+            _Stream(
+                1 if two_stream else in_channels,
+                filters,
+                inner_filters,
+                mse_filters,
+                kernel_size,
+                pools,
+                dilations,
+                depth,
+            )
+            for _ in range(2 if two_stream else 1)
         )
-        self.decoder = nn.ModuleList()
-        self.decoder_reduce = nn.ModuleList()
-        channels = mse_filters[n_units - 1]
-        for i in range(n_units - 2, -1, -1):
-            self.decoder.append(
-                _UUnit(
-                    channels + mse_filters[i],
-                    filters[i],
-                    inner_filters,
-                    depth,
-                    kernel_size,
-                    pools[i],
-                )
-            )
-            if i > 0:
-                self.decoder_reduce.append(nn.Conv1d(filters[i], reduced[i], 1))
-                channels = reduced[i]
+        self.mma = _MMA(filters[0]) if two_stream else None
         self.head = nn.Conv1d(filters[0], filters[0], 1)
         self.classifier = nn.Conv1d(filters[0], n_classes, kernel_size, padding="same")
-        self.epoch_dim = sum(reduced)
-        self.sequence_dim = sum(mse_filters[:n_units])
+        n_streams = len(self.streams)
+        self.epoch_dim = n_streams * sum(f // 2 for f in filters[:n_units])
+        self.sequence_dim = n_streams * sum(mse_filters[:n_units])
+        self._register_load_state_dict_pre_hook(_load_single_stream_keys)
 
     @property
     def label_processors(self) -> dict[str, LabelProcessor]:
@@ -343,21 +447,14 @@ class SalientSleepNet(BaseModel):
         """
         batch, seq_len, n_channels, epoch_len = x.shape
         h = x.permute(0, 2, 1, 3).reshape(batch, n_channels, seq_len * epoch_len)
-        levels = []
-        for i, (unit, reduce) in enumerate(zip(self.encoder, self.reduce)):
-            if i > 0:
-                h = F.max_pool1d(h, self.pools[i - 1])
-            h = F.relu(reduce(unit(h)))
-            levels.append(h)
-        multi_scale = [mse(level) for mse, level in zip(self.mse, levels)]
-
-        h = multi_scale[-1]
-        reduces = iter(self.decoder_reduce)
-        for unit, i in zip(self.decoder, range(self.n_units - 2, -1, -1)):
-            skip = multi_scale[i]
-            h = unit(torch.cat([_upsample(h, skip.shape[-1]), skip], dim=1))
-            if i > 0:
-                h = F.relu(next(reduces)(h))
+        inputs = h.split(1, dim=1) if self.two_stream else [h]
+        outputs, levels, multi_scale = [], [], []
+        for stream, stream_input in zip(self.streams, inputs):
+            out, stream_levels, stream_multi_scale = stream(stream_input)
+            outputs.append(out)
+            levels += stream_levels
+            multi_scale += stream_multi_scale
+        h = self.mma(*outputs) if self.two_stream else outputs[0]
 
         h = torch.tanh(self.head(h))
         h = h.view(batch, -1, seq_len, epoch_len).mean(dim=-1)
