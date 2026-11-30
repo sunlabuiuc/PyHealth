@@ -230,7 +230,9 @@ python -m pytest tests/core/test_duett.py tests/core/test_duett_training.py \
     tests/core/test_duett_full_budget.py -q
 ```
 
-Committed CSV/JSON/PNG/SVG files are aggregate evidence only. Patient IDs,
-probabilities, preprocessing arrays and checkpoints stay in local run folders.
+Committed CSV/JSON tables and PNG figures are aggregate evidence only. The
+report command also generates SVG copies locally for optional vector export;
+those duplicates are ignored by Git. Patient IDs, probabilities, preprocessing
+arrays and checkpoints stay in local run folders.
 All metrics and patient alignment were checked against saved predictions; full
 histories have 5,100 SSL / 850 fine-tuning optimizer calls per run.

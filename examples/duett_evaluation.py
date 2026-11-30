@@ -1,7 +1,8 @@
 """Metrics and held-out evaluation helpers for the DuETT reproduction.
 
 Author: Orlando Xie (UIUC NetID: ox2).
-Paper: https://proceedings.mlr.press/v219/labach23a.html
+Paper: DuETT: Dual Event Time Transformer for Electronic Health Records.
+https://proceedings.mlr.press/v219/labach23a.html
 """
 
 from __future__ import annotations

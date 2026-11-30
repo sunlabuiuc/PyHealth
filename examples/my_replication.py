@@ -1,6 +1,7 @@
 """Run Orlando Xie's (ox2) DuETT reproduction example.
 
-Paper: https://proceedings.mlr.press/v219/labach23a.html
+Paper: DuETT: Dual Event Time Transformer for Electronic Health Records.
+https://proceedings.mlr.press/v219/labach23a.html
 Usage: python examples/my_replication.py --synthetic --tiny --device cpu
 """
 
