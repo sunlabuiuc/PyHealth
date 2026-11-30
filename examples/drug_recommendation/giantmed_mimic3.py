@@ -185,9 +185,8 @@ def load_reference_ndc_atc3(ndc_rxcui_path, ndc_atc_path):
 def ndc_coverage(prescriptions_path, ndc_map):
     """Count usable prescription NDC rows mapped by the selected vocabulary."""
     total = mapped = 0
-    with gzip.open(
-        prescriptions_path, "rt", encoding="utf-8-sig", newline=""
-    ) as stream:
+    opener = gzip.open if Path(prescriptions_path).suffix == ".gz" else open
+    with opener(prescriptions_path, "rt", encoding="utf-8-sig", newline="") as stream:
         for row in csv.DictReader(stream):
             ndc = str(row.get("ndc", row.get("NDC", ""))).strip()
             if not ndc or ndc == "0" or ndc.lower() in {"nan", "none", "<na>"}:
@@ -313,6 +312,9 @@ def main(mimic_version=3):
             if mimic_version == 3
             else Path(args.root) / "hosp/prescriptions.csv.gz"
         )
+        if mimic_version == 4 and not prescriptions.exists():
+            # The dataset loader also accepts the uncompressed CSV twin.
+            prescriptions = prescriptions.with_suffix("")
         mapped_rows, usable_rows = ndc_coverage(prescriptions, ndc_map)
         print(
             f"Reference label coverage: {mapped_rows}/{usable_rows} usable prescription rows; unmapped rows excluded."
@@ -461,7 +463,7 @@ def main(mimic_version=3):
 
         refiner = GiantMed(
             codes,
-            model.safedrug.ddi_adj.detach().cpu().numpy(),
+            np.asarray(model.ddi_adj_matrix),
             generate,
             list(raw_train.values()),
             code_names=names,
