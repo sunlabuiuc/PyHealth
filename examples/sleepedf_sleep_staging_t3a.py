@@ -9,7 +9,8 @@ Result reproduced: Table 11, T3A on the TFM-Tokenizer for sleep staging on
 
 Pipeline:
     1. Data. ``SleepEDFDataset`` (cassette, 78 subjects, 153 nights) and a
-       five-class task defined below: 30-second epochs of EEG Fpz-Cz and
+       five-class task defined below (see its docstring for why it is not
+       pyhealth.tasks.SleepStagingSleepEDF): 30-second epochs of EEG Fpz-Cz and
        Pz-Oz at 100 Hz, labels W, N1, N2, N3 (stages 3 and 4 merged) and REM,
        wake kept within 30 minutes of sleep, each channel of each epoch
        divided by its 95th percentile of absolute amplitude.
@@ -75,7 +76,6 @@ import time
 from typing import ClassVar
 
 import numpy as np
-import polars as pl
 import torch
 from sklearn.metrics import balanced_accuracy_score, cohen_kappa_score, f1_score
 
@@ -100,8 +100,15 @@ class SleepStagingSleepEDF5(BaseTask):
     last sleep epoch of each night. Each channel of each epoch is divided by
     its 95th percentile of absolute amplitude.
 
+    Why not ``pyhealth.tasks.SleepStagingSleepEDF``: that task covers the same
+    dataset and 30-second epochs, but this reproduction needs four things it
+    does not do: two named EEG channels (Fpz-Cz, Pz-Oz), stages 3 and 4 merged
+    into N3 (five AASM classes), wake trimmed to 30 minutes around sleep, and
+    per-channel, per-epoch percentile scaling of the TFM-Tokenizer input. The
+    first three are the common Sleep-EDF-78 staging protocol. The task stays
+    in this example because only this reproduction uses it.
+
     Args:
-        subjects: subject numbers to keep; None keeps all.
         wake_margin_min: minutes of wake kept before and after sleep.
         epoch_sec: epoch length in seconds.
     """
@@ -120,17 +127,10 @@ class SleepStagingSleepEDF5(BaseTask):
         "Sleep stage R": 4,
     }
 
-    def __init__(self, subjects=None, wake_margin_min=30.0, epoch_sec=30.0):
-        self.subjects = None if subjects is None else sorted(str(s) for s in subjects)
+    def __init__(self, wake_margin_min: float = 30.0, epoch_sec: float = 30.0):
         self.wake_margin_min = wake_margin_min
         self.epoch_sec = epoch_sec
         super().__init__()
-
-    def pre_filter(self, df: pl.LazyFrame) -> pl.LazyFrame:
-        """Keeps only the chosen subjects, if any."""
-        if self.subjects is None:
-            return df
-        return df.filter(pl.col("patient_id").is_in(self.subjects))
 
     def __call__(self, patient) -> list[dict]:
         """Turns every night of a patient into labeled 30-second epochs."""
