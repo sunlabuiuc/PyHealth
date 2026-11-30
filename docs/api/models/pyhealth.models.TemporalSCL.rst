@@ -55,20 +55,29 @@ Reproducible example
 --------------------
 
 ``examples/synthetic_risk_progression_temporalscl.py`` implements the paper's
-four synthetic trajectory patterns and ten latent states. It compares full
-Temporal-SCL with Simple-SCL across ten seeds and runs the proposal's matched
-angular-noise extension at standard deviations 0.05, 0.10, and 0.20 radians.
-To isolate the contribution of the temporal loss, run this additional
-ten-seed sweep at fixed 8-degree noise:
+four synthetic trajectory patterns and ten latent states. With seed-paired
+comparisons over ten seeds, it trains Temporal-SCL as published, Temporal-SCL
+with ``detach_temporal_target=True``, and Simple-SCL, following the authors'
+training procedure. It also runs the proposal's matched angular-noise
+extension at standard deviations 0.05, 0.10, and 0.20 radians. To isolate the
+temporal loss, run this additional ten-seed sweep at fixed 8-degree noise:
 
 .. code-block:: bash
 
    python examples/synthetic_risk_progression_temporalscl.py --temporal-weights 0 10
 
-Only the temporal loss weight varies within each seed. Nearest-neighbor
-pairing, data and splits, initialization, and training schedules are shared.
-The run records lower outcome and latent-state scores at weight 10 than at
-weight 0 under this fixed configuration.
+In the saved runs, both Temporal-SCL variants separate the ten latent states
+more clearly than Simple-SCL at every noise level (linear state accuracy
++0.12 to +0.19, cosine silhouette +0.09 to +0.19, seed-paired 95% intervals
+above zero). As published, the temporal loss lowers outcome prediction
+(pooled AUROC -0.08 to -0.09 relative to Simple-SCL) because it pulls the two
+outcomes' second-step states together. With the detached target, AUROC at the
+second step matches Simple-SCL (1.000), and pooled AUROC is 0.014 to 0.015
+lower. In the weight sweep, a temporal weight of 10 rather than 0 does not
+improve state structure for either variant, so the structural gain comes from
+nearest-neighbor grouping. Encoder update counts are comparable (about 1,195
+Adam steps for Temporal-SCL and 1,125 for Simple-SCL), but Simple-SCL sees the
+outcome label on every snapshot and Temporal-SCL only on final snapshots.
 
 The script saves every held-out run, software versions, summary tables,
 seed-paired bootstrap intervals, and a figure. The outputs are in
