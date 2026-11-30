@@ -279,6 +279,95 @@ class TestTemporalSCLModel(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "temporal_hidden_dim must be positive"):
             TemporalSCL(self.dataset, "trajectory", temporal_hidden_dim=0)
 
+    def test_elapsed_time_changes_only_later_temporal_predictions(self):
+        embeddings = self.model.encode(self.batch["trajectory"]).detach()
+        times = self.batch["times"].clone()
+        lengths = self.batch["length"]
+        with torch.no_grad():
+            original_loss, original = self.model.temporal_loss(
+                embeddings, times, lengths
+            )
+            # Trajectory p0 has times [0, 1, 2]. Stretch only its second
+            # interval: the first prediction sees delta 1 either way, while the
+            # second prediction now sees delta 4 instead of 1.
+            times[0, 2] = 5.0
+            changed_loss, changed = self.model.temporal_loss(embeddings, times, lengths)
+
+        torch.testing.assert_close(changed[0, 0], original[0, 0])
+        self.assertFalse(torch.allclose(changed[0, 1], original[0, 1]))
+        torch.testing.assert_close(changed[1:], original[1:])
+        self.assertNotEqual(changed_loss.item(), original_loss.item())
+
+
+class TestTemporalSCLMulticlass(unittest.TestCase):
+    """Test the multiclass output path end to end."""
+
+    def setUp(self):
+        torch.manual_seed(5)
+        samples = []
+        centers = {0: (1.0, 0.0), 1: (-1.0, 0.0), 2: (0.0, 1.0)}
+        for label, (x, y) in centers.items():
+            for offset in (0.0, 0.1):
+                samples.append(
+                    {
+                        "patient_id": f"p{label}_{offset}",
+                        "trajectory": [[0.0, 0.0], [x + offset, y - offset]],
+                        "times": [0.0, 1.0],
+                        "length": 2.0,
+                        "label": label,
+                    }
+                )
+        self.dataset = create_sample_dataset(
+            samples=samples,
+            input_schema={
+                "trajectory": "tensor",
+                "times": "tensor",
+                "length": "tensor",
+            },
+            output_schema={"label": "multiclass"},
+            dataset_name="temporalscl_multiclass_test",
+        )
+        self.addCleanup(self.dataset.close)
+        self.model = TemporalSCL(
+            dataset=self.dataset,
+            feature_key="trajectory",
+            time_key="times",
+            length_key="length",
+            hidden_dims=(8,),
+        )
+        self.batch = next(iter(get_dataloader(self.dataset, batch_size=6)))
+
+    def test_forward_returns_one_probability_per_class(self):
+        output = self.model(**self.batch)
+
+        self.assertEqual(self.model.mode, "multiclass")
+        self.assertEqual(output["logit"].shape, (6, 3))
+        self.assertEqual(output["y_prob"].shape, (6, 3))
+        torch.testing.assert_close(output["y_prob"].sum(dim=1), torch.ones(6))
+        self.assertEqual(output["y_true"].shape, (6,))
+        self.assertTrue(torch.isfinite(output["loss"]).item())
+        output["loss"].backward()
+        self.assertIsNotNone(self.model.predictor[0].weight.grad)
+
+    def test_joint_forward_pairs_within_each_class(self):
+        output = self.model.joint_forward(
+            features=self.batch["trajectory"],
+            labels=self.batch["label"],
+            times=self.batch["times"],
+            lengths=self.batch["length"],
+            generator=torch.Generator().manual_seed(0),
+        )
+
+        # Six initial snapshots share the unknown class; each outcome class
+        # contributes one final-snapshot pair.
+        self.assertEqual(output["pair_indices"].shape, (6, 2))
+        snapshot_labels = torch.full((6, 2), -1, dtype=torch.long)
+        snapshot_labels[:, 1] = self.batch["label"].reshape(-1)
+        flat_labels = snapshot_labels.reshape(-1)
+        pairs = output["pair_indices"]
+        self.assertTrue(torch.equal(flat_labels[pairs[:, 0]], flat_labels[pairs[:, 1]]))
+        self.assertTrue(torch.isfinite(output["loss"]).item())
+
 
 if __name__ == "__main__":
     unittest.main()
