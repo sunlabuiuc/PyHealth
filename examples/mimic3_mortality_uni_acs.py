@@ -214,7 +214,6 @@ def run(root: str = None, cache_dir: Optional[str] = None) -> pd.DataFrame:
     # ---- Ablation 1: feature-set ablation ------------------------------
     # Train GB on three nested subsets of the task's features and compare
     # test-set AUROC. Shows how each feature family contributes.
-    print(list(X.columns))
     demographics = ["age", "gender"]
     history = demographics + ["wbc", "hemoglobin", "diabetes"]
     full = list(X.columns)
