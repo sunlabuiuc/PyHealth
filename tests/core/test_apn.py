@@ -189,7 +189,7 @@ class TestPhysioNet2012Download(unittest.TestCase):
         self.sleep = sleep.start()
         self.addCleanup(sleep.stop)
 
-    def _download_file(self, url, filename, timeout=60.0):
+    def _download_file(self, url, filename, *, timeout):
         name = url.removeprefix(PHYSIONET2012_URL)
         self.calls.append(name)
         self.timeouts.append(timeout)
@@ -207,9 +207,9 @@ class TestPhysioNet2012Download(unittest.TestCase):
             download_physionet2012(self.root, sets=["a"], **kwargs)
 
     def test_download_and_extract(self):
-        self._download()
+        self._download(timeout=30.0)
         self.assertEqual(self.calls, ["set-a.tar.gz", "Outcomes-a.txt"])
-        self.assertTrue(all(t > 0 for t in self.timeouts))
+        self.assertEqual(self.timeouts, [30.0, 30.0])
         self.assertEqual((self.root / "Outcomes-a.txt").read_text(), self.OUTCOMES)
         record_id, _, events = read_record(self.root / "set-a/132539.txt")
         self.assertEqual((record_id, events), ("132539", [(10, "HR", 70.0),
