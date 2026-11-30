@@ -39,11 +39,9 @@ def _import_ogb(min_version: str = "1.3.5") -> None:
             f"ogb>={min_version} required, but found {installed}."
         )
 
+    from ogb.graphproppred.mol_encoder import AtomEncoder as _AtomEncoder
+    from ogb.graphproppred.mol_encoder import BondEncoder as _BondEncoder
     from ogb.utils import smiles2graph as _smiles2graph
-    from ogb.graphproppred.mol_encoder import (
-        AtomEncoder as _AtomEncoder,
-        BondEncoder as _BondEncoder,
-    )
 
     smiles2graph = _smiles2graph
     AtomEncoder = _AtomEncoder
@@ -51,6 +49,14 @@ def _import_ogb(min_version: str = "1.3.5") -> None:
 
 
 def graph_batch_from_smiles(smiles_list, device=torch.device("cpu")):
+    """Build a batched molecular graph dictionary from SMILES strings.
+
+    Examples:
+        >>> from pyhealth.models.molerec import graph_batch_from_smiles
+        >>> batch = graph_batch_from_smiles([])
+        >>> batch["num_edges"]
+        0
+    """
     edge_idxes, edge_feats, node_feats, lstnode, batch = [], [], [], 0, []
     
     if not smiles_list:
@@ -126,6 +132,13 @@ class StaticParaDict(torch.nn.Module):
 
 
 class GINConv(torch.nn.Module):
+    """Graph Isomorphism Network convolution layer with bond embeddings.
+
+    Examples:
+        >>> from pyhealth.models.molerec import GINConv
+        >>> conv = GINConv(embedding_dim=16)  # doctest: +SKIP
+    """
+
     def __init__(self, embedding_dim: int = 64):
         super(GINConv, self).__init__()
         self.mlp = torch.nn.Sequential(
@@ -160,6 +173,13 @@ class GINConv(torch.nn.Module):
 
 
 class GINGraph(torch.nn.Module):
+    """Multi-layer GIN encoder for molecular graphs.
+
+    Examples:
+        >>> from pyhealth.models.molerec import GINGraph
+        >>> encoder = GINGraph(num_layers=2, embedding_dim=16)  # doctest: +SKIP
+    """
+
     def __init__(
         self, num_layers: int = 4, embedding_dim: int = 64, dropout: float = 0.7
     ):

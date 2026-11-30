@@ -182,6 +182,12 @@ class MIMIC3ICD9Coding(BaseTask):
 
 
 def main():
+    """Run a quick local smoke test of :class:`MIMIC3ICD9Coding`.
+
+    Examples:
+        >>> from pyhealth.tasks.medical_coding import main
+        >>> main()  # doctest: +SKIP
+    """
     # Test case for MIMIC3ICD9Coding
     from pyhealth.datasets import MIMIC3Dataset
 

@@ -42,6 +42,18 @@ def is_best(best_score: float, score: float, monitor_criterion: str) -> bool:
 
 
 def set_logger(log_path: str) -> logging.FileHandler:
+    """Attach a ``FileHandler`` for ``log.txt`` inside ``log_path``.
+
+    Any existing ``FileHandler`` on the trainer logger is detached and closed
+    first to prevent file descriptor leaks and duplicate log writes.
+
+    Examples:
+        >>> import tempfile
+        >>> from pyhealth.trainer import set_logger
+        >>> with tempfile.TemporaryDirectory() as tmp:
+        ...     handler = set_logger(tmp)
+        ...     handler.close()
+    """
     create_directory(log_path)
     # Remove and close any previously attached FileHandlers to prevent
     # file descriptor leaks and duplicate log writes across Trainer instances.
@@ -174,7 +186,7 @@ class Trainer:
         self.device = device
 
         # set logger
-        self._log_handler: Optional[logging.FileHandler] = None
+        self._log_handler: logging.FileHandler | None = None
         if enable_logging:
             if output_path is None:
                 output_path = os.path.join(os.getcwd(), "output")

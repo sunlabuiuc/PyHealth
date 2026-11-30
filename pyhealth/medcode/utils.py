@@ -5,7 +5,7 @@ from urllib.parse import urljoin
 import pandas as pd
 
 from pyhealth import BASE_CACHE_PATH
-from pyhealth.utils import create_directory, download_file, load_pickle, load_json
+from pyhealth.utils import download_file, load_json, load_pickle
 
 BASE_URL = "https://storage.googleapis.com/pyhealth/resource/"
 MODULE_CACHE_PATH = os.path.join(BASE_CACHE_PATH, "medcode")

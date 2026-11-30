@@ -429,6 +429,10 @@ class Scorer(object):
     """A class that scores sentences using a set of registered methods
     (:obj:`methods`).
 
+    Examples:
+        >>> from pyhealth.nlp.metrics import ScoreContext, Scorer
+        >>> scorer = Scorer()  # doctest: +SKIP
+        >>> scorer.score(ScoreContext([("a b", "a b")]))  # doctest: +SKIP
     """
     methods: Dict[str, ScoreMethod] = field(
         default_factory=lambda: {
@@ -454,13 +458,13 @@ class Scorer(object):
     :obj:`.ScoreContext.meth` in the call to :meth:`score`.
 
     """
-    def _get_missing_modules(self) -> Tuple[str, ...]:
-        all_missing: List[str] = []
-        not_avail: List[str] = []
+    def _get_missing_modules(self) -> tuple[str, ...]:
+        all_missing: list[str] = []
+        not_avail: list[str] = []
         name: str
         meth: ScoreMethod
         for name, meth in self.methods.items():
-            meth_missing: Tuple[str, ...] = meth.missing_modules()
+            meth_missing: tuple[str, ...] = meth.missing_modules()
             if len(meth_missing) > 0:
                 logger.warning(
                     f"method {meth} is not available: missing {meth_missing}. "

@@ -17,9 +17,19 @@ class EdgeIndex(NamedTuple):
 
 
 class Adj(NamedTuple):
+    """Sampled sparse adjacency tuple returned by :class:`NeighborSampler`.
+
+    Examples:
+        >>> import torch
+        >>> from pyhealth.sampler.sage_sampler import Adj
+        >>> adj = Adj(torch.tensor([1]), None, (1, 1))
+        >>> adj.to("cpu").size
+        (1, 1)
+    """
+
     adj_t: object
-    e_id: Optional[Tensor]
-    size: Tuple[int, int]
+    e_id: Tensor | None
+    size: tuple[int, int]
 
     def to(self, *args, **kwargs):
         adj_t = self.adj_t.to(*args, **kwargs)
@@ -135,16 +145,6 @@ class NeighborSampler(torch.utils.data.DataLoader):
         self.transform = transform
         self.is_sparse_tensor = isinstance(edge_index, SparseTensor)
         self.__val__ = None
-        
-        class Adj(NamedTuple):
-            adj_t: SparseTensor
-            e_id: Optional[Tensor]
-            size: Tuple[int, int]
-
-            def to(self, *args, **kwargs):
-                adj_t = self.adj_t.to(*args, **kwargs)
-                e_id = self.e_id.to(*args, **kwargs) if self.e_id is not None else None
-                return Adj(adj_t, e_id, self.size)
 
         # Obtain a *transposed* `SparseTensor` instance.
         if not self.is_sparse_tensor:

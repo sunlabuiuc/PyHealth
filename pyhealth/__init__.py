@@ -6,14 +6,21 @@ import sys
 __version__ = "2.1.0"
 
 # package-level cache path (created lazily on first write)
-BASE_CACHE_PATH = os.environ.get(
-    "PYHEALTH_CACHE_DIR",
-    os.path.join(str(Path.home()), ".cache/pyhealth/"),
+BASE_CACHE_PATH = os.environ.get("PYHEALTH_CACHE_DIR") or os.path.join(
+    str(Path.home()), ".cache/pyhealth/"
 )
 
 
 def ensure_cache_dir(path: str = BASE_CACHE_PATH) -> str:
-    """Create and return a cache directory lazily and race-safely."""
+    """Create and return a cache directory lazily and race-safely.
+
+    Examples:
+        >>> import tempfile
+        >>> from pyhealth import ensure_cache_dir
+        >>> with tempfile.TemporaryDirectory() as tmp:
+        ...     ensure_cache_dir(tmp) == tmp
+        True
+    """
     os.makedirs(path, exist_ok=True)
     return path
 
