@@ -2,6 +2,8 @@
 
 Contributors: Amey Deotale (ameysd2), Anushka Shinde (ashinde4),
 Abid Hossain (ahossa5).
+Extensions (cause-specific training, positive-weight parameterizations,
+log-time input and the DeepHit ranking penalty): Yang Chen (yangc9).
 Paper: Neural Fine-Gray: Monotonic neural networks for competing risks.
 https://proceedings.mlr.press/v209/jeanselme23a.html
 Architecture adapted from the official MIT-licensed Paper release.
@@ -37,35 +39,68 @@ from ..processors import LabelProcessor
 from .base_model import BaseModel
 
 MaskMode = Literal["original", "constant", "observed", "augmented"]
+WeightTransform = Literal["square", "exp", "softplus"]
+WEIGHT_TRANSFORMS: tuple[str, ...] = ("square", "exp", "softplus")
+"""Maps from unconstrained parameters to the nonnegative monotonic-head weights."""
 
 
 class PositiveLinear(nn.Module):
-    """Affine layer with nonnegative squared weights for monotonic time heads.
+    """Affine layer with nonnegative weights for monotonic time heads.
+
+    The stored ``raw_weight`` is unconstrained; the effective weight is
+    ``raw_weight ** 2`` (the paper's choice), ``exp(raw_weight)`` or
+    ``softplus(raw_weight)``. All three start from the same effective weights,
+    the absolute value of a Xavier draw, so the parameterizations differ only
+    in their optimization geometry.
 
     Args:
         in_features: Positive input width.
         out_features: Positive output width.
+        transform: ``"square"`` (default), ``"exp"`` or ``"softplus"``.
 
     Examples:
         >>> layer = PositiveLinear(3, 2)
         >>> tuple(layer(torch.zeros(4, 3)).shape)
         (4, 2)
+        >>> bool((PositiveLinear(3, 2, "exp").weight > 0).all())
+        True
     """
 
-    def __init__(self, in_features: int, out_features: int) -> None:
+    def __init__(
+        self, in_features: int, out_features: int, transform: WeightTransform = "square"
+    ) -> None:
         super().__init__()
         if min(in_features, out_features) < 1:
             raise ValueError("Layer dimensions must be positive")
+        if transform not in WEIGHT_TRANSFORMS:
+            raise ValueError(f"transform must be one of {WEIGHT_TRANSFORMS}")
+        self.transform = transform
         self.raw_weight = nn.Parameter(torch.empty(out_features, in_features))
         self.bias = nn.Parameter(torch.empty(out_features))
         nn.init.xavier_uniform_(self.raw_weight)
         with torch.no_grad():
-            self.raw_weight.abs_().sqrt_()
+            effective = self.raw_weight.abs()
+            if transform == "square":
+                self.raw_weight.copy_(effective.sqrt())
+            elif transform == "exp":
+                self.raw_weight.copy_(effective.clamp_min(1e-6).log())
+            else:
+                # Inverse softplus: log(exp(w) - 1).
+                self.raw_weight.copy_(effective.clamp_min(1e-6).expm1().log())
         bound = in_features**-0.25
         nn.init.uniform_(self.bias, -bound, bound)
 
+    @property
+    def weight(self) -> Tensor:
+        """The nonnegative effective weight matrix [out_features, in_features]."""
+        if self.transform == "square":
+            return self.raw_weight.square()
+        if self.transform == "exp":
+            return self.raw_weight.exp()
+        return nn.functional.softplus(self.raw_weight)
+
     def forward(self, features: Tensor) -> Tensor:
-        """Transform features using squared weights.
+        """Transform features using the nonnegative effective weights.
 
         Args:
             features: Tensor with final dimension in_features.
@@ -73,7 +108,7 @@ class PositiveLinear(nn.Module):
         Returns:
             Tensor with final dimension out_features.
         """
-        return nn.functional.linear(features, self.raw_weight.square(), self.bias)
+        return nn.functional.linear(features, self.weight, self.bias)
 
 
 def _mlp(dimensions: Sequence[int], dropout: float = 0.0) -> nn.Sequential:
@@ -95,21 +130,24 @@ def _mlp(dimensions: Sequence[int], dropout: float = 0.0) -> nn.Sequential:
     return nn.Sequential(*modules)
 
 
-def _positive_head(dimensions: Sequence[int]) -> nn.Sequential:
+def _positive_head(
+    dimensions: Sequence[int], transform: WeightTransform = "square"
+) -> nn.Sequential:
     """Build a time-monotonic head for the model's conditional survival.
 
     Args:
         dimensions: Input width followed by hidden widths and the final width.
+        transform: Positive-weight parameterization of every layer.
 
     Returns:
-        Squared-weight layers with Tanh hidden activations and a positive
+        Nonnegative-weight layers with Tanh hidden activations and a positive
         Softplus output. No dropout is applied to these time-derivative heads.
     """
     modules: list[nn.Module] = []
     for position, (before, after) in enumerate(pairwise(dimensions)):
         modules.extend(
             [
-                PositiveLinear(before, after),
+                PositiveLinear(before, after, transform),
                 nn.Softplus() if position == len(dimensions) - 2 else nn.Tanh(),
             ]
         )
@@ -127,6 +165,25 @@ class NeuralFineGray(BaseModel):
     inference_mode is unsupported. Density derivatives use the reference
     1e-10 floor for log-domain numerical safety.
 
+    Four optional variants support ablations of the paper's design choices:
+
+    * ``cause_specific=True`` is the paper's "Non-Competing" model: the same
+      heads trained by the sum of the cause-specific log-likelihoods, each
+      cause treating the other causes as censoring. There is no balancing
+      network; ``cif`` holds 1-exp(-t*m_r), the cause-specific risk ignoring
+      competing events, which can sum above one. Every observed event
+      contributes its density log(h_r) - t*m_r and its event-free terms for
+      the other causes. (The reference ``total_loss_cs`` leaves out the
+      event cause's own cumulative hazard for observed events.)
+    * ``weight_transform`` chooses how the monotonic heads keep their weights
+      nonnegative: squared (paper), exponential or softplus parameters.
+    * ``log_time=True`` feeds log(1+t) instead of t to the heads; the CIF
+      stays monotonic because the head is still multiplied by t.
+    * ``ranking_weight>0`` adds DeepHit's pairwise ranking penalty
+      exp(-(F_r(t_i|x_i)-F_r(t_i|x_j))/sigma) over pairs with an event of
+      cause r at t_i and a later observation t_j, averaged over pairs. The
+      returned ``nll`` is always the plain negative log-likelihood.
+
     Args:
         dataset: PyHealth SampleDataset, or None for direct array/tensor use.
         input_dim: Positive clinical width, excluding mask channels.
@@ -139,6 +196,11 @@ class NeuralFineGray(BaseModel):
         augmentation_rate: MCAR training masking probability in [0, 1].
         mask_indices: Eligible clinical indices; None selects every feature.
         dtype: Floating parameter/likelihood precision; float64 matches reference.
+        cause_specific: Train the Non-Competing (cause-specific) variant.
+        weight_transform: ``"square"``, ``"exp"`` or ``"softplus"`` head weights.
+        log_time: Feed log(1+t) to the monotonic heads instead of t.
+        ranking_weight: Nonnegative weight of the DeepHit ranking penalty.
+        ranking_sigma: Positive temperature of the ranking penalty.
 
     Examples:
         >>> model = NeuralFineGray(None, 3, hidden_dims=(4,), survival_dims=(4,))
@@ -146,6 +208,9 @@ class NeuralFineGray(BaseModel):
         NeuralFineGray(...)
         >>> tuple(model.predict_cif(torch.zeros(2, 3), [0., 1.]).shape)
         (2, 2, 2)
+        >>> variant = NeuralFineGray(None, 3, cause_specific=True, log_time=True)
+        >>> variant.balance is None
+        True
     """
 
     def __init__(
@@ -160,6 +225,11 @@ class NeuralFineGray(BaseModel):
         augmentation_rate: float = 0.1,
         mask_indices: Sequence[int] | None = None,
         dtype: torch.dtype = torch.float64,
+        cause_specific: bool = False,
+        weight_transform: WeightTransform = "square",
+        log_time: bool = False,
+        ranking_weight: float = 0.0,
+        ranking_sigma: float = 0.1,
     ) -> None:
         super().__init__(dataset)
         if any(
@@ -173,6 +243,15 @@ class NeuralFineGray(BaseModel):
             raise ValueError("Invalid dropout or augmentation probability")
         if dtype not in (torch.float32, torch.float64):
             raise ValueError("dtype must be float32 or float64")
+        if weight_transform not in WEIGHT_TRANSFORMS:
+            raise ValueError(f"weight_transform must be one of {WEIGHT_TRANSFORMS}")
+        if (
+            not isinstance(ranking_weight, (int, float))
+            or isinstance(ranking_weight, bool)
+            or not 0 <= ranking_weight < float("inf")
+            or not 0 < ranking_sigma < float("inf")
+        ):
+            raise ValueError("ranking_weight must be >= 0 and ranking_sigma > 0")
         indices = list(range(input_dim)) if mask_indices is None else list(mask_indices)
         if len(set(indices)) != len(indices) or any(
             not isinstance(index, int) or not 0 <= index < input_dim
@@ -181,12 +260,19 @@ class NeuralFineGray(BaseModel):
             raise ValueError("mask_indices must be unique clinical indices")
         self.input_dim, self.num_risks = input_dim, num_risks
         self.mask_mode, self.augmentation_rate = mask_mode, augmentation_rate
+        self.cause_specific = bool(cause_specific)
+        self.weight_transform = weight_transform
+        self.log_time = bool(log_time)
+        self.ranking_weight, self.ranking_sigma = float(ranking_weight), ranking_sigma
         self.register_buffer("mask_indices", torch.tensor(indices, dtype=torch.long))
         embedding_input = input_dim if mask_mode == "original" else 2 * input_dim
         self.embed = _mlp([embedding_input, *hidden_dims, input_dim], dropout)
-        self.balance = _mlp([input_dim, *hidden_dims, num_risks])
+        self.balance = (
+            None if cause_specific else _mlp([input_dim, *hidden_dims, num_risks])
+        )
         self.outcome = nn.ModuleList(
-            _positive_head([input_dim + 1, *survival_dims, 1]) for _ in range(num_risks)
+            _positive_head([input_dim + 1, *survival_dims, 1], weight_transform)
+            for _ in range(num_risks)
         )
         self.to(dtype=dtype)
 
@@ -233,6 +319,59 @@ class NeuralFineGray(BaseModel):
             mask = torch.maximum(mask, injected.to(mask.dtype))
         return self.embed(torch.cat((features, mask), dim=1))
 
+    def _time_input(self, tau: Tensor) -> Tensor:
+        """Time as seen by the monotonic heads: t, or log(1+t) with log_time."""
+        return torch.log1p(tau) if self.log_time else tau
+
+    def _log_balance(self, representation: Tensor) -> Tensor:
+        """Log event-allocation weights; zeros in the cause-specific variant."""
+        if self.balance is None:
+            return representation.new_zeros((len(representation), self.num_risks))
+        return torch.log_softmax(self.balance(representation), dim=1)
+
+    def _ranking_penalty(
+        self, representation: Tensor, times: Tensor, events: Tensor
+    ) -> Tensor:
+        """DeepHit ranking penalty over acceptable pairs in the batch.
+
+        For every subject i with event cause r and every subject j observed
+        later (t_j > t_i), the penalty is exp(-(F_r(t_i|x_i)-F_r(t_i|x_j))/sigma).
+        The mean over acceptable pairs is returned; zero when there are none.
+
+        Args:
+            representation: Embeddings [batch, input_dim].
+            times: Event/censoring times [batch].
+            events: Integer labels [batch].
+
+        Returns:
+            Scalar penalty in the model dtype.
+        """
+        batch = len(times)
+        later = times[None, :] > times[:, None]
+        log_beta = self._log_balance(representation)
+        time_input = self._time_input(times)
+        total = times.new_zeros(())
+        pairs = times.new_zeros(())
+        for risk, head in enumerate(self.outcome, start=1):
+            acceptable = later & (events == risk)[:, None]
+            if not acceptable.any():
+                continue
+            # Row i: cause-r CIF of every subject j evaluated at subject i's time.
+            inputs = torch.cat(
+                (
+                    representation[None, :, :].expand(batch, batch, -1),
+                    time_input[:, None, None].expand(batch, batch, 1),
+                ),
+                dim=2,
+            )
+            cumulative = times[:, None] * head(inputs).squeeze(2)
+            incidence = log_beta[None, :, risk - 1].exp() * (-torch.expm1(-cumulative))
+            own = incidence.diagonal()[:, None]
+            penalty = torch.exp(-(own - incidence) / self.ranking_sigma)
+            total = total + penalty[acceptable].sum()
+            pairs = pairs + acceptable.sum()
+        return total / pairs.clamp_min(1)
+
     def forward(
         self,
         features: Any,
@@ -252,7 +391,8 @@ class NeuralFineGray(BaseModel):
 
         Returns:
             cif and y_prob [batch, risks], survival [batch]; labeled batches also
-            return scalar loss and y_true [batch, 2] containing time/event.
+            return scalar loss, scalar nll (the loss without the ranking
+            penalty) and y_true [batch, 2] containing time/event.
 
         Raises:
             ValueError: Features, times, events, or masks are invalid.
@@ -283,7 +423,7 @@ class NeuralFineGray(BaseModel):
                 or (raw_events > self.num_risks).any()
             ):
                 raise ValueError("event must match batch and contain integers 0..risks")
-            log_beta = torch.log_softmax(self.balance(representation), dim=1)
+            log_beta = self._log_balance(representation)
             hazards, derivatives = [], []
             for head in self.outcome:
                 # A separate time leaf keeps one head's derivative graph independent.
@@ -291,7 +431,7 @@ class NeuralFineGray(BaseModel):
                 if event is not None:
                     tau.requires_grad_(True)
                 hazard = tau * head(
-                    torch.cat((representation, tau[:, None]), dim=1)
+                    torch.cat((representation, self._time_input(tau)[:, None]), dim=1)
                 ).squeeze(1)
                 hazards.append(hazard)
                 if event is not None:
@@ -308,18 +448,37 @@ class NeuralFineGray(BaseModel):
             if not torch.isfinite(cumulative).all():
                 raise FloatingPointError("Nonfinite cumulative hazard")
             cif = log_beta.exp() * (-torch.expm1(-cumulative))
-            log_survival = torch.logsumexp(log_beta - cumulative, dim=1)
+            if self.cause_specific:
+                # Independent cause-specific hazards: event-free means no cause fired.
+                log_survival = -cumulative.sum(dim=1)
+            else:
+                log_survival = torch.logsumexp(log_beta - cumulative, dim=1)
             result = {"cif": cif, "y_prob": cif, "survival": log_survival.exp()}
             if raw_events is not None:
-                log_density = log_beta - cumulative + torch.stack(derivatives, dim=1)
-                selected = log_density.gather(
-                    1,
-                    (raw_events.long() - 1).clamp_min(0)[:, None],
-                ).squeeze(1)
-                likelihood = torch.where(raw_events == 0, log_survival, selected)
+                log_hazard = torch.stack(derivatives, dim=1)
+                selection = (raw_events.long() - 1).clamp_min(0)[:, None]
+                if self.cause_specific:
+                    # Sum of cause-specific log-likelihoods: every cause's
+                    # survival term plus the observed cause's log hazard.
+                    event_term = log_hazard.gather(1, selection).squeeze(1)
+                    likelihood = log_survival + torch.where(
+                        raw_events == 0, torch.zeros_like(event_term), event_term
+                    )
+                else:
+                    log_density = log_beta - cumulative + log_hazard
+                    selected = log_density.gather(1, selection).squeeze(1)
+                    likelihood = torch.where(raw_events == 0, log_survival, selected)
                 if not torch.isfinite(likelihood).all():
                     raise FloatingPointError("Nonfinite competing-risk likelihood")
-                result["loss"] = -likelihood.mean()
+                nll = -likelihood.mean()
+                result["nll"] = nll
+                result["loss"] = nll
+                if self.ranking_weight > 0:
+                    penalty = self._ranking_penalty(
+                        representation, times, raw_events.long()
+                    )
+                    result["ranking_penalty"] = penalty
+                    result["loss"] = nll + self.ranking_weight * penalty
                 result["y_true"] = torch.stack((times, raw_events), dim=1)
         return (
             result
@@ -337,6 +496,8 @@ class NeuralFineGray(BaseModel):
 
         Call eval() to disable dropout and training augmentation. Gradients
         follow the caller's context; use no_grad() for numerical inference.
+        In the cause-specific variant the curves are cause-specific risks
+        1-exp(-t*m_r) that ignore competing events.
 
         Args:
             features: Imputed/scaled clinical [batch, input_dim].
