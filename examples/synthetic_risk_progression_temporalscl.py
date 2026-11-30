@@ -797,13 +797,23 @@ def markdown_report(
             "hyperparameters are selected on these runs.",
         ]
     )
-    if not weight_sweep and config.training_procedure == "grouped":
+    default_schedule = replace(config, temporal_weight=10.0) == ExperimentConfig()
+    if not weight_sweep and config.training_procedure == "grouped" and default_schedule:
         lines.extend(
             [
-                "Encoder updates are comparable: with these settings, grouped",
-                "Temporal-SCL takes about 1,195 Adam steps (75 pretraining plus",
-                "about 56 group batches per joint epoch) and Simple-SCL takes",
+                "Encoder updates are comparable: with these default settings,",
+                "grouped Temporal-SCL takes about 1,195 Adam steps (75 pretraining",
+                "plus about 56 group batches per joint epoch) and Simple-SCL takes",
                 "1,125 (45 batches over 25 epochs). Label exposure differs:",
+                "Simple-SCL sees the outcome on every snapshot, while",
+                "Temporal-SCL sees it only on final snapshots.",
+            ]
+        )
+    elif not weight_sweep and config.training_procedure == "grouped":
+        lines.extend(
+            [
+                "With the default settings, encoder update counts are comparable",
+                "(about 1,195 vs 1,125 Adam steps); other settings change them.",
                 "Simple-SCL sees the outcome on every snapshot, while",
                 "Temporal-SCL sees it only on final snapshots.",
             ]

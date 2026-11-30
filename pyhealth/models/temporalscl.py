@@ -142,6 +142,7 @@ def nearest_neighbor_pairs(
 def nearest_neighbor_groups(
     features: torch.Tensor,
     labels: torch.Tensor,
+    chunk_size: int = 1024,
 ) -> torch.Tensor:
     """Group every point with its nearest same-label point over a dataset.
 
@@ -160,6 +161,8 @@ def nearest_neighbor_groups(
         features: Raw input features with shape ``(num_points, num_features)``.
         labels: One class label per point, with shape ``(num_points,)`` or
             ``(num_points, 1)``.
+        chunk_size: Number of points whose distances to all points are
+            computed at once. Memory grows with ``chunk_size * num_points``.
 
     Returns:
         Long tensor with shape ``(num_groups, 2)`` holding each group's first
@@ -167,7 +170,7 @@ def nearest_neighbor_groups(
 
     Raises:
         ValueError: If inputs have invalid shapes, contain non-finite values,
-            or no label occurs twice.
+            ``chunk_size`` is not positive, or no label occurs twice.
 
     Examples:
         >>> features = torch.tensor([[0.0], [0.1], [1.0], [1.2], [0.3]])
@@ -183,17 +186,30 @@ def nearest_neighbor_groups(
         raise ValueError("features and labels must contain the same points.")
     if not torch.isfinite(features).all():
         raise ValueError("features must contain only finite values.")
+    if chunk_size <= 0:
+        raise ValueError("chunk_size must be positive.")
 
-    distances = torch.cdist(features.double(), features.double())
-    same_label = labels[:, None] == labels[None, :]
-    distances = distances.masked_fill(~same_label, float("inf"))
-    distances.fill_diagonal_(float("inf"))
-    nearest = torch.argmin(distances, dim=1)
-    has_neighbor = torch.isfinite(distances.min(dim=1).values)
+    # Rows are processed in chunks so memory grows with chunk_size * num_points
+    # rather than num_points ** 2.
+    num_points = features.shape[0]
+    # Double precision keeps near-ties stable; MPS has no float64 support.
+    dtype = torch.float32 if features.device.type == "mps" else torch.float64
+    points = features.to(dtype)
+    nearest = torch.empty(num_points, dtype=torch.long)
+    has_neighbor = torch.empty(num_points, dtype=torch.bool)
+    for start in range(0, num_points, chunk_size):
+        stop = min(start + chunk_size, num_points)
+        distances = torch.cdist(points[start:stop], points)
+        same_label = labels[start:stop, None] == labels[None, :]
+        distances = distances.masked_fill(~same_label, float("inf"))
+        rows = torch.arange(stop - start, device=distances.device)
+        distances[rows, rows + start] = float("inf")
+        nearest[start:stop] = torch.argmin(distances, dim=1).cpu()
+        has_neighbor[start:stop] = torch.isfinite(distances.min(dim=1).values).cpu()
 
-    grouped = torch.zeros(features.shape[0], dtype=torch.bool)
+    grouped = torch.zeros(num_points, dtype=torch.bool)
     groups: list[tuple[int, int]] = []
-    for index in range(features.shape[0]):
+    for index in range(num_points):
         if grouped[index] or not has_neighbor[index]:
             continue
         neighbor = int(nearest[index])

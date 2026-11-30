@@ -109,6 +109,10 @@ class TestTemporalSCLUtilities(unittest.TestCase):
             generator=torch.Generator().manual_seed(3),
         )
         self.assertTrue(torch.equal(pairs.cpu(), expected))
+        groups = nearest_neighbor_groups(features.to(device), labels.to(device))
+        self.assertTrue(
+            torch.equal(groups.cpu(), nearest_neighbor_groups(features, labels))
+        )
 
     def test_nearest_neighbor_groups_follow_dataset_wide_order(self):
         features = torch.tensor([[0.0], [4.0], [0.1], [4.3], [0.25], [9.0]])
@@ -120,6 +124,20 @@ class TestTemporalSCLUtilities(unittest.TestCase):
         self.assertEqual(groups.tolist(), [[0, 2], [1, 3], [4, 2]])
         self.assertTrue(torch.equal(labels[groups[:, 0]], labels[groups[:, 1]]))
         self.assertNotIn(5, groups.flatten().tolist())
+
+    def test_nearest_neighbor_groups_do_not_depend_on_chunk_size(self):
+        generator = torch.Generator().manual_seed(1)
+        features = torch.randn(23, 3, generator=generator)
+        labels = torch.randint(0, 3, (23,), generator=generator)
+        expected = nearest_neighbor_groups(features, labels)
+        for chunk_size in (1, 4, 23, 100):
+            with self.subTest(chunk_size=chunk_size):
+                torch.testing.assert_close(
+                    nearest_neighbor_groups(features, labels, chunk_size=chunk_size),
+                    expected,
+                )
+        with self.assertRaisesRegex(ValueError, "chunk_size must be positive"):
+            nearest_neighbor_groups(features, labels, chunk_size=0)
 
     def test_nearest_neighbor_groups_require_a_repeated_label(self):
         with self.assertRaisesRegex(ValueError, "occur twice"):

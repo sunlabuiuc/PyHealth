@@ -31,9 +31,9 @@ mean squared error over embedding dimensions, as in the authors' code.
 Temporal-SCL (detached target) differs only by stopping gradients through
 the next-step target embedding. The validation split is reserved, and no
 hyperparameters are selected on these runs.
-Encoder updates are comparable: with these settings, grouped
-Temporal-SCL takes about 1,195 Adam steps (75 pretraining plus
-about 56 group batches per joint epoch) and Simple-SCL takes
+Encoder updates are comparable: with these default settings,
+grouped Temporal-SCL takes about 1,195 Adam steps (75 pretraining
+plus about 56 group batches per joint epoch) and Simple-SCL takes
 1,125 (45 batches over 25 epochs). Label exposure differs:
 Simple-SCL sees the outcome on every snapshot, while
 Temporal-SCL sees it only on final snapshots.
