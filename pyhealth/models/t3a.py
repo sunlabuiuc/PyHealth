@@ -72,7 +72,10 @@ class T3A(BaseModel):
         dropout: dropout rate in the featurizer. Default is 0.1.
         filter_k: number of lowest-entropy supports kept per class during
             adaptation; -1 keeps all supports. Default is 20, the value used
-            by Lee et al. (2026).
+            by Lee et al. (2026). With -1 the memory grows by one batch
+            (``torch.cat``) on every adapted batch, which is correct but
+            slow on long test streams; call :meth:`reset_adaptation` to
+            clear it.
 
     Examples:
         >>> import torch
