@@ -318,3 +318,36 @@ class UniACS():
                 for total in range(min_score, max_score + 1)}
         
         return risks
+
+    def calculate_odds_ratio(
+        self,
+        table: pd.DataFrame
+    ):
+        """
+        Computes the odds ratio for each of the features
+
+        For each features find the min SHAP value, and subract all of the
+        SHAP values by their respective min SHAP. Then raise e to the
+        power of that value
+
+        Args:
+            table (pd.Dataframe): The output from phi_to_scores
+
+        Returns:
+            List[Tuple(str, int): The interval and the odds ratio of the threshold
+        """
+        output_list = []
+        for variable in table.index.tolist():
+            shap_list = table.loc[variable]["mean_shap"]
+            min_shap = np.min(shap_list)
+            ind = 0
+            for shap in shap_list:
+                if ind == 0:
+                    output = f"{variable}<={round(table.loc[variable]["upper"][ind+1],3)}"
+                elif ind+1 < len(shap_list):
+                    output = f"{round(table.loc[variable]["lower"][ind],3)}<{variable}<={round(table.loc[variable]["upper"][ind+1],3)}"
+                else:
+                    output = f"{variable}>{round(table.loc[variable]["lower"][ind],3)}"
+                output_list.append((output, float(round(np.exp(shap-min_shap),3))))
+                ind+=1
+        return output_list
