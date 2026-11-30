@@ -8,10 +8,11 @@ PMData patient's events into samples for supervised stress classification
 
 from __future__ import annotations
 
-from collections import defaultdict
-from typing import Any, ClassVar, Sequence
-
 import math
+from collections import defaultdict
+from collections.abc import Sequence
+from typing import Any, ClassVar
+
 import numpy as np
 
 from .base_task import BaseTask

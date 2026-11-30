@@ -29,6 +29,12 @@ from .unet import (
     evaluate_segmentation as evaluate_segmentation,
     sliding_window_inference as sliding_window_inference,
 )
+from .clip_finetune import (
+    ClipFinetuneStressPrediction as ClipFinetuneStressPrediction,
+)
+from .clip_pretraining import (
+    ClipMultimodalEncoderPretraining as ClipMultimodalEncoderPretraining,
+)
 from .clip_stress import CLIPStress as CLIPStress
 from .transformer_deid import TransformerDeID
 from .biot import BIOT
@@ -236,5 +242,3 @@ from .watchsleepnet import (
     CausalTemporalBlock as CausalTemporalBlock,
 )
 from .cnn2d_lstm import CNN2DLSTM as CNN2DLSTM
-from .clip_pretraining import ClipMultimodalEncoderPretraining
-from .clip_finetune import ClipFinetuneStressPrediction
