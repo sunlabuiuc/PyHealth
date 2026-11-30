@@ -224,6 +224,11 @@ class Tokenizer:
                 tokens along the first and second dimension. This argument is ignored
                 if truncation is False. An element of 0 keeps nothing along that
                 dimension, and a negative element also gives empty sequences.
+                Note: with padding on, a 0 in the second element can still leave
+                `<pad>` tokens in the output: truncation empties every visit, but
+                visit-count padding then adds `["<pad>"]` visits, which token
+                padding pads to length 1. Use padding=(False, False) for truly
+                empty output.
         
         Examples:
                 >>> tokens = [
