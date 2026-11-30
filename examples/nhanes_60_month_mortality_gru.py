@@ -344,7 +344,7 @@ class Experiment:
         """Train one model variant on a fold and return predictions per test participant.
 
         Saves the checkpoint, fitted processors, split, fitted risk-to-age mapping,
-        predictions, and report to ``output_dir``.
+        train and test predictions, and report to ``output_dir``.
 
         Raises:
             ``ValueError`` if any split lacks either outcome after wear filtering.
@@ -405,9 +405,10 @@ class Experiment:
         train_predictions, _ = trainer.predict_participants(
             get_dataloader(train, batch_size=self.batch_size)
         )
-        mapping = MotionAgeMapping.fit(
-            train_predictions.join(self.demographics, validate="one_to_one")
+        train_predictions = train_predictions.join(
+            self.demographics, validate="one_to_one"
         )
+        mapping = MotionAgeMapping.fit(train_predictions)
 
         predictions, _ = trainer.predict_participants(test_loader)
         predictions = mapping.transform(
@@ -417,6 +418,9 @@ class Experiment:
         trainer.save_ckpt(str(output_dir / "model.ckpt"))
         save_processors(train, str(output_dir / "processors"))
 
+        mapping.transform(train_predictions).to_csv(
+            output_dir / "train_predictions.csv"
+        )
         predictions.to_csv(output_dir / "test_predictions.csv")
         (output_dir / "age_mapping.json").write_text(
             json.dumps(
