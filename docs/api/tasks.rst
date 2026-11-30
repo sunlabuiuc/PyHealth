@@ -215,6 +215,7 @@ Available Tasks
     Task Card <tasks/pyhealth.tasks.TaskCard>
     CDC COVID-19 Mortality <tasks/pyhealth.tasks.CDCCOVIDMortalityPrediction>
     PBC Competing Risks <tasks/pyhealth.tasks.competing_risks_pbc>
+    SEER Survival Prediction <tasks/pyhealth.tasks.SEERSurvivalPrediction>
     Competing-Risk Preprocessing <tasks/pyhealth.tasks.competing_risks>
     In-Hospital Mortality (MIMIC-IV) <tasks/pyhealth.tasks.InHospitalMortalityMIMIC4>
     In-Hospital Mortality (MEDS) <tasks/pyhealth.tasks.InHospitalMortalityMEDS>
@@ -242,6 +243,7 @@ Available Tasks
     COVID-19 CXR Image Generation <tasks/pyhealth.tasks.COVID19CXRImageGeneration>
     PTB-XL Multilabel Classification <tasks/pyhealth.tasks.PTBXLMultilabelClassification>
     PTB-XL Label-Group Classification <tasks/pyhealth.tasks.PTBXLLabelGroupClassification>
+    PTB-XL Reduced-Lead Rhythm Classification <tasks/pyhealth.tasks.PTBXLReducedLeadRhythm>
     PTB-XL HeartLang Classification <tasks/pyhealth.tasks.PTBXLHeartLangClassification>
     PTB-XL Heartbeat MI <tasks/pyhealth.tasks.PTBXLHeartbeatMI>
     PTB-XL Forecasting <tasks/pyhealth.tasks.PTBXLForecasting>

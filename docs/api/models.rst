@@ -421,4 +421,5 @@ API Reference
     models/pyhealth.models.QueryFocusedEHRModel
     models/pyhealth.models.HiCu
     models/pyhealth.models.WatchSleepNet
+    models/pyhealth.models.DuETT
 
