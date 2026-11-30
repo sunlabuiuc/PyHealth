@@ -8,11 +8,11 @@ https://proceedings.mlr.press/v219/labach23a.html
 from __future__ import annotations
 
 import hashlib
-from collections import defaultdict
 from collections.abc import Iterable
 from pathlib import Path
 
 import numpy as np
+import polars as pl
 import torch
 from numpy.typing import ArrayLike
 from sklearn.metrics import (
@@ -22,11 +22,20 @@ from sklearn.metrics import (
     roc_curve,
 )
 
-from pyhealth.datasets import SampleDataset, create_sample_dataset, get_dataloader
+from pyhealth.data import Patient
+from pyhealth.datasets import (
+    PhysioNet2012Dataset,
+    SampleDataset,
+    create_sample_dataset,
+    get_dataloader,
+)
 from pyhealth.models import BaseModel
-from pyhealth.tasks import DuETTPreprocessor, build_duett_sample
+from pyhealth.tasks import (
+    DuETTPreprocessor,
+    PhysioNet2012DuETTMortality,
+    build_duett_sample,
+)
 
-METRIC_ESTIMATOR = "sklearn.average_precision_score"
 INPUTS = ("values", "counts", "bin_times", "static")
 
 
@@ -94,13 +103,6 @@ def save_predictions(
         roc_thresholds=roc_thresholds,
     )
     return binary_scores(labels, probabilities)
-
-
-def load_arrays(path: Path) -> dict[str, np.ndarray]:
-    with np.load(path, allow_pickle=False) as archive:
-        arrays = {name: archive[name] for name in archive.files}
-    validate_arrays(arrays)
-    return arrays
 
 
 def validate_arrays(arrays: dict) -> None:
@@ -227,7 +229,7 @@ def rebuild_test(
 
     Each record supplies minutes/parameters/raw_values, raw static descriptors
     and mortality. The existing pure builder keys its RNG by patient/seed,
-    so a condition is generated once and passed unchanged to both A and C.
+    so a condition is generated once and passed unchanged to every model.
     No preprocessing fit is performed here.
     """
     samples = []
@@ -266,69 +268,68 @@ def rebuild_test(
     return arrays
 
 
-def summarize_conditions(rows: list[dict]) -> list[dict]:
-    """Spread across corruption seeds only; clean evaluation appears once."""
-    groups = defaultdict(list)
-    for row in rows:
-        groups[(row["run_id"], row["missingness_rate"])].append(row)
-    summaries = []
-    for (run_id, rate), entries in sorted(groups.items()):
-        seeds = [entry["corruption_seed"] for entry in entries]
-        if len(set(seeds)) != len(seeds) or (rate == 0 and seeds != [None]):
-            raise ValueError("Duplicate conditions or repeated clean seeds")
-        if rate > 0 and (
-            None in seeds or any(not isinstance(seed, int) for seed in seeds)
-        ):
-            raise ValueError("Corrupted evaluations require integer corruption seeds")
-        summary = {
-            "run_id": run_id,
-            "missingness_rate": rate,
-            "corruption_seeds": seeds,
-            "n": len(entries),
+def raw_test_records(root: Path, cache_dir: Path, data: dict) -> tuple[dict, dict]:
+    """Load raw held-out observations once and prove clean reconstruction parity.
+
+    Args:
+        root: Directory with the extracted PhysioNet 2012 sources used for training.
+        cache_dir: PyHealth dataset cache directory.
+        data: Prepared export with ``cohort``, ``prep`` and ``arrays["test"]``.
+
+    Returns:
+        Raw test records keyed by patient ID, and an audit of the source check.
+    """
+    expected = {
+        name: sha
+        for name, sha in data["cohort"]["source_sha256"].items()
+        if name.startswith(("set-", "Outcomes-"))
+    }
+    for name, sha in expected.items():
+        if fingerprint(root / name) != sha:
+            raise ValueError(f"Raw source differs from training cohort: {name}")
+    sets = tuple(s for s in "abc" if f"Outcomes-{s}.txt" in expected)
+    dataset = PhysioNet2012Dataset(
+        str(root.resolve()),
+        sets=sets,
+        validate=True,
+        download=False,
+        cache_dir=cache_dir,
+        num_workers=1,
+    )
+    ids = data["arrays"]["test"]["patient_ids"].tolist()
+    frame = dataset.global_event_df.filter(pl.col("patient_id").is_in(ids)).collect(
+        engine="streaming"
+    )
+    records = {}
+    task = PhysioNet2012DuETTMortality(
+        n_bins=data["prep"].n_bins, variables=data["prep"].variables
+    )
+    for part in frame.partition_by("patient_id", maintain_order=True):
+        pid = str(part["patient_id"][0])
+        patient = Patient(pid, part)
+        clean = task(patient)
+        if not clean:
+            raise ValueError(f"Held-out clean patient became ineligible: {pid}")
+        events = patient.get_events(event_type="events", return_df=True)
+        records[pid] = {
+            "minutes": events["events/minutes"].cast(pl.Float64).to_numpy(),
+            "parameters": events["events/parameter"].to_list(),
+            "raw_values": events["events/value"].cast(pl.Float64).to_numpy(),
+            "static": clean[0]["static"],
+            "mortality": clean[0]["mortality"],
         }
-        for metric in ("pr_auc", "roc_auc"):
-            values = np.array([entry[metric] for entry in entries])
-            if not np.isfinite(values).all():
-                raise ValueError("Nonfinite evaluation metrics")
-            summary.update(
-                {
-                    f"{metric}_mean": float(values.mean()),
-                    f"{metric}_std": float(values.std(ddof=1))
-                    if len(values) > 1
-                    else None,
-                    f"{metric}_min": float(values.min()),
-                    f"{metric}_max": float(values.max()),
-                }
-            )
-        summaries.append(summary)
-    return summaries
-
-
-def paired_differences(rows: list[dict]) -> list[dict]:
-    """A minus C on identical corrupted inputs; no significance claim."""
-    paired = defaultdict(dict)
-    for row in rows:
-        if row["run_id"] in ("A", "C"):
-            key = (row["missingness_rate"], row["corruption_seed"])
-            if row["run_id"] in paired[key]:
-                raise ValueError("Duplicate paired condition")
-            paired[key][row["run_id"]] = row
-    differences = []
-    for (rate, seed), pair in paired.items():
-        if (
-            set(pair) != {"A", "C"}
-            or pair["A"]["test_data_sha256"] != pair["C"]["test_data_sha256"]
-        ):
-            raise ValueError("A/C must share the same evaluated test inputs")
-        differences.append(
-            {
-                "run_id": "A_minus_C",
-                "missingness_rate": rate,
-                "corruption_seed": seed,
-                **{
-                    metric: pair["A"][metric] - pair["C"][metric]
-                    for metric in ("pr_auc", "roc_auc")
-                },
-            }
+    if set(records) != set(ids):
+        raise ValueError("Raw records do not cover the fixed held-out cohort")
+    rebuilt = rebuild_test(records, data["prep"], ids, 0.0, 0)
+    for key in (*INPUTS, "patient_ids", "mortality"):
+        np.testing.assert_array_equal(
+            rebuilt[key],
+            data["arrays"]["test"][key],
+            err_msg=f"Clean raw reconstruction differs: {key}",
         )
-    return summarize_conditions(differences)
+    return records, {
+        "source_sha256": expected,
+        "source_validation": dataset.validation_report,
+        "clean_reconstruction_identical": True,
+        "records": len(ids),
+    }

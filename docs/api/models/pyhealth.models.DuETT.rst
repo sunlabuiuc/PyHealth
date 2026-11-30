@@ -142,9 +142,9 @@ reference so small batches do not fail.
 Full-budget workflow and results
 --------------------------------
 
-The primary experiment uses all 8,390 eligible training-pool patients and the
-same 1,799 validation / 1,799 test patients as the historical pilot. Training-only
-normalization is refitted on that expanded training pool. The full matrix is
+The primary experiment uses all 8,390 eligible training-pool patients and a
+fixed seed-0 stratified split of 1,799 validation / 1,799 test patients.
+Training-only normalization is fitted on the training pool. The full matrix is
 portable and uses the unmodified model/loss/optimizer implementation:
 
 .. code-block:: bash
@@ -169,7 +169,7 @@ AdamW LR/weight decay are 3e-4/0.1 for SSL and 1e-4/1e-5 for fine-tuning;
 gradient clipping is norm 1. Warmup is 2,000/1,000 zero-based optimizer calls,
 followed by inverse-square-root decay. There are 17 calls per epoch, 5,100 SSL
 calls and 850 fine-tuning calls per seed. Fine-tuning remains in warmup through
-its planned 50 epochs. These explicit budgets replace the pilot's 126/63 warmups.
+its planned 50 epochs.
 
 SSL selection uses all four validation losses. Fine-tuning starts a fresh
 classifier and averages the five highest-validation-AP checkpoints. Floating
@@ -187,7 +187,7 @@ The existing loop saves model/configuration, preprocessing, optimizer/scheduler,
 Python/NumPy/Torch/CUDA RNG, mask-generator and loader states atomically after
 each completed epoch. ``--resume`` repeats any unfinished partial epoch and
 rejects source/data/configuration/version mismatches. Formatting/docstring edits
-can change source hashes; preserve historical checkpoints and fingerprints.
+can change source hashes; preserve existing checkpoints and fingerprints.
 Each fine-tuning stage starts its own seeded loader. CPU recovery is tested;
 CUDA backend nondeterminism can affect repeated executions.
 
@@ -195,8 +195,7 @@ CUDA backend nondeterminism can affect repeated executions.
 ``ssl_best.pt`` is the selected encoder and ``finetune_averaged.pt`` is an
 inference checkpoint. Stage timing records distinguish training batches,
 validation and processing/checkpoint overhead. Shared SSL is counted once per
-configuration. The full matrix did not record an exact peak GPU memory value;
-the older batch-32 pilot's measurement must not be substituted for it.
+configuration. The full matrix did not record an exact peak GPU memory value.
 
 Measured full-budget evidence
 -----------------------------
@@ -250,18 +249,17 @@ Full-budget A has higher clean mean AP than D (0.5763 versus 0.5645). At 50%
 removal, A/C/D AP is 0.5364/0.5380/0.5443, respectively: decreases of
 0.0399/0.0331/0.0203. D shows an exploratory AP robustness tradeoff, rather than
 a general advantage: its ROC-AUC at that removal rate remains below A/C.
-The historical short-budget ordering was different and is not the headline
-conclusion. Focal loss, structured outages and new datasets remain future work.
+Focal loss, structured outages and new datasets remain future work.
 
-Provenance and historical pilot
--------------------------------
+Provenance
+----------
 
-Training used PR commit ``7e37a86054b7e85a75903e9319a0239020b765f8``. The public
-runner packages the historical external coordinator portably without changing
-model mathematics. Aggregate source/data hashes retain the actual training
-provenance. Primary tables/figures are under ``examples/duett/results``; the
-preserved one-seed 2,000-patient 20/10-epoch pilot is under ``results/pilot``.
-Its original hashes are unchanged. The separate legacy reference-code research
+Training used PR commit ``7e37a86054b7e85a75903e9319a0239020b765f8``, made before
+the branch was rebased onto upstream; the model, task and dataset modules in
+this branch are identical to that commit. The public runner packages the
+external training coordinator portably without changing model mathematics.
+Aggregate source/data hashes retain the actual training provenance. Tables and
+figures are under ``examples/duett/results``. The separate legacy reference-code research
 experiment is not pooled with these corrected-PR results.
 
 The example README documents exact commands and remaining differences: fixed

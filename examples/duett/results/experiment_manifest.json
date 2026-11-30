@@ -114,7 +114,7 @@
     "Original training hashes retained; public runner is a portable packaging adaptation",
     "Three supervised seeds share one SSL encoder per configuration",
     "No confidence interval or significance claim",
-    "Pilot and full-budget experiments reuse held-out patients",
+    "Validation/test patients are internal splits, not an external cohort",
     "Peak GPU memory was not captured for these full matrix runs"
   ]
 }

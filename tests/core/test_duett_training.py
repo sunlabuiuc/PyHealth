@@ -7,7 +7,6 @@ https://proceedings.mlr.press/v219/labach23a.html
 
 import contextlib
 import io
-import json
 import random
 import runpy
 import sys
@@ -201,83 +200,6 @@ class TestDuETTTraining(unittest.TestCase):
             ):
                 save(path, {"epoch": 2})
             self.assertEqual(torch.load(path, weights_only=True)["epoch"], 1)
-
-
-class TestDuETTMatrix(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        examples = Path(__file__).resolve().parents[2] / "examples"
-        with patch.object(sys, "path", [str(examples), *sys.path]):
-            cls.functions = runpy.run_path(str(examples / "duett_reproduction.py"))
-
-    def prepare(self, root):
-        folders = [Path(root) / str(bins) for bins in (32, 16)]
-        ids = {
-            "train": [f"p{i:04}" for i in range(2000)],
-            "val": ["v0", "v1"],
-            "test": ["t0", "t1"],
-        }
-        for bins, folder in zip((32, 16), folders):
-            folder.mkdir()
-            schema = {
-                "n_bins": bins,
-                "training_patient_ids": ids["train"],
-                "variables": ["variable"],
-                "static_features": ["static"],
-                "schema_version": "test",
-                "observation_hours": 48.0,
-            }
-            cohort = {
-                "synthetic": False,
-                "missingness_rate": 0.0,
-                "dataset_version": "test",
-                "source_validation": {},
-                "eligible_records": 2004,
-                "excluded_records": [],
-                "source_sha256": {
-                    **{f"Outcomes-{s}.txt": "hash" for s in "abc"},
-                    **{f"set-{s}.tar.gz": "hash" for s in "abc"},
-                },
-                # A reused split intentionally has no newly generated seed.
-                "split_seed": 0 if bins == 32 else None,
-            }
-            for name, content in (
-                ("preprocessing", schema),
-                ("cohort", cohort),
-                ("splits", ids),
-            ):
-                (folder / f"{name}.json").write_text(json.dumps(content))
-            for part, patient_ids in ids.items():
-                np.savez(
-                    folder / f"{part}.npz",
-                    patient_ids=patient_ids,
-                    mortality=np.arange(len(patient_ids)) % 2,
-                )
-        return folders
-
-    def test_reused_split_inherits_original_seed(self):
-        with tempfile.TemporaryDirectory() as root:
-            folders = self.prepare(root)
-            metadata = self.functions["_validate_inputs"](*folders)
-            self.assertEqual(metadata[16]["split_seed"], 0)
-
-    def test_different_labels_or_raw_sources_are_rejected(self):
-        for change in ("labels", "source"):
-            with self.subTest(change=change), tempfile.TemporaryDirectory() as root:
-                folders = self.prepare(root)
-                if change == "labels":
-                    np.savez(
-                        folders[1] / "val.npz",
-                        patient_ids=["v0", "v1"],
-                        mortality=[1, 0],
-                    )
-                else:
-                    path = folders[1] / "cohort.json"
-                    cohort = json.loads(path.read_text())
-                    cohort["source_sha256"]["Outcomes-a.txt"] = "different"
-                    path.write_text(json.dumps(cohort))
-                with self.assertRaises(ValueError):
-                    self.functions["_validate_inputs"](*folders)
 
 
 if __name__ == "__main__":

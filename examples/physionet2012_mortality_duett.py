@@ -16,8 +16,8 @@ Primary full-budget matrix with all training patients and three fine-tune seeds:
 
 This single-run entry point supports --preprocessed-dir or --root. Raw-source
 preparation uses the full training pool by default; --train-limit explicitly
-selects a smaller pilot subset. Its default one epoch per stage is an engineering
-smoke budget. Use the matrix above for the measured 300/50-epoch experiment.
+selects a smaller training subset. Its default one epoch per stage is an
+engineering smoke budget. Use the matrix above for the measured 300/50-epoch experiment.
 
 Ablation study
 --------------
@@ -48,8 +48,7 @@ clean AP but has a smaller observed AP decrease at 50% removal. B's higher
 mean AP also changes model capacity, so A remains the primary configuration.
 These observations do not establish significance, full convergence or exact
 paper replication. Full results, deltas, departures and figures are in
-examples/duett/README.md and examples/duett/results/. Historical reduced-budget
-results are preserved under examples/duett/results/pilot/.
+examples/duett/README.md and examples/duett/results/.
 
 Checkpoint selection uses validation only. --resume restores matching complete
 epochs with model, optimizer, scheduler, RNG and data order. The matrix shares
@@ -171,7 +170,7 @@ def main() -> None:
         "--train-limit",
         type=int,
         default=None,
-        help="Optional raw-source pilot cap; default uses all training patients",
+        help="Optional training-patient cap; default uses all training patients",
     )
     parser.add_argument(
         "--output-dir", type=Path, default=Path(".artifacts/duett/model-smoke")

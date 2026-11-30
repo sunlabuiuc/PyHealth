@@ -38,13 +38,13 @@ class TestDuETTFullBudget(unittest.TestCase):
         self.assertEqual(args.seeds, [2020, 2021, 2022])
         self.assertEqual(args.trials, 100)
 
-    def test_imported_pilot_splits_restore_all_training_ids(self) -> None:
+    def test_imported_splits_restore_all_training_ids(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             old = dict(
                 train=["t0", "t1"], unused_train=["t2", "t3"], val=["v"], test=["s"]
             )
-            path = root / "pilot.json"
+            path = root / "prior_splits.json"
             path.write_text(json.dumps(old))
             args = self.arguments(
                 "--output-dir",

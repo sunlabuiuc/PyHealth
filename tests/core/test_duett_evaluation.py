@@ -26,54 +26,6 @@ class TestDuETTEvaluation(unittest.TestCase):
         examples = Path(__file__).resolve().parents[2] / "examples"
         with patch.object(sys, "path", [str(examples), *sys.path]):
             cls.functions = runpy.run_path(str(examples / "duett_evaluation.py"))
-            cls.indicator_functions = runpy.run_path(
-                str(examples / "duett_indicator_ablation.py")
-            )
-
-    def test_indicator_comparison_requires_a_matched_training_recipe(self):
-        reference = dict.fromkeys(
-            (
-                "bins",
-                "seed",
-                "training_records",
-                "validation_records",
-                "test_records",
-                "ssl_epochs",
-                "finetune_epochs",
-                "batch_size",
-                "warmup_steps",
-                "data_fingerprints",
-                "optimizer_updates",
-                "architecture_version",
-                "synthetic",
-                "tiny_model",
-                "torch",
-            ),
-            "unchanged",
-        )
-        reference["model_config"] = {"count_mode": "counts", "dropout": 0.5}
-        for stage in ("ssl", "finetune"):
-            reference[stage] = {
-                "training_config": {"source_fingerprints": {"source": "old"}, "lr": 0.1}
-            }
-        ablation = copy.deepcopy(reference)
-        ablation["model_config"]["count_mode"] = "none"
-        ablation["ssl"]["training_config"]["source_fingerprints"] = {"source": "new"}
-        check = self.indicator_functions["_check_recipe"]
-        check(reference, ablation)
-        for field in ("seed", "data_fingerprints"):
-            changed = copy.deepcopy(ablation)
-            changed[field] = "different"
-            with self.subTest(field=field), self.assertRaises(ValueError):
-                check(reference, changed)
-        changed = copy.deepcopy(ablation)
-        changed["model_config"]["dropout"] = 0.0
-        with self.assertRaises(ValueError):
-            check(reference, changed)
-        changed = copy.deepcopy(ablation)
-        changed["ssl"]["training_config"]["lr"] = 0.2
-        with self.assertRaises(ValueError):
-            check(reference, changed)
 
     def raw_fixture(self):
         records = {
@@ -235,44 +187,6 @@ class TestDuETTEvaluation(unittest.TestCase):
         self.assertTrue((light["counts"] <= clean["counts"]).all())
         for key in heavy:
             np.testing.assert_array_equal(heavy[key], repeated[key])
-
-    def paired_rows(self):
-        rows = []
-        for seed in (None, 0, 1, 2):
-            for model in ("A", "C"):
-                score = 0.4 if model == "C" else 0.5 + (seed or 0) / 10
-                rows.append(
-                    {
-                        "run_id": model,
-                        "missingness_rate": 0.0 if seed is None else 0.1,
-                        "corruption_seed": seed,
-                        "pr_auc": score,
-                        "roc_auc": score,
-                        "test_data_sha256": str(seed),
-                    }
-                )
-        return rows
-
-    def test_corruption_summary_uses_sample_spread_and_one_clean_condition(self):
-        summary = self.functions["summarize_conditions"](self.paired_rows())
-        a_clean, a_corrupted = summary[:2]
-        self.assertEqual(a_clean["n"], 1)
-        self.assertIsNone(a_clean["pr_auc_std"])
-        self.assertEqual(a_corrupted["n"], 3)
-        self.assertAlmostEqual(a_corrupted["pr_auc_mean"], 0.6)
-        self.assertAlmostEqual(a_corrupted["pr_auc_std"], 0.1)
-        paired = self.functions["paired_differences"](self.paired_rows())
-        self.assertAlmostEqual(paired[1]["pr_auc_mean"], 0.2)
-
-    def test_duplicate_clean_conditions_and_unpaired_data_are_rejected(self):
-        rows = self.paired_rows()
-        with self.assertRaises(ValueError):
-            self.functions["summarize_conditions"]([*rows, rows[0]])
-        rows[1]["test_data_sha256"] = "different"
-        with self.assertRaises(ValueError):
-            self.functions["paired_differences"](rows)
-        with self.assertRaises(ValueError):
-            self.functions["paired_differences"](rows[:-1])
 
 
 if __name__ == "__main__":

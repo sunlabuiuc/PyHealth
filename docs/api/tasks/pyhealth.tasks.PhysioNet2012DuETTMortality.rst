@@ -55,9 +55,10 @@ Training-only preprocessing
 ---------------------------
 
 First select the clean eligible cohort and save its stratified 70/15/15 patient
-split with :func:`~pyhealth.tasks.duett_patient_split`. A training cap (default
-2,000 records) selects a stratified subset of the training partition, keeping
-the complete validation/test partitions fixed. The other training IDs are
+split with :func:`~pyhealth.tasks.duett_patient_split`. An optional training cap
+(the function default is 2,000 records; the examples pass ``None`` and use the
+whole training partition) selects a stratified subset of the training partition,
+keeping the complete validation/test partitions fixed. The other training IDs are
 retained as ``unused_train``. Input ordering does not affect the seeded split.
 
 Fit :class:`~pyhealth.tasks.DuETTPreprocessor` only on that selected training
@@ -151,7 +152,7 @@ For outliers, Section 5 of the paper specifies a threshold of three median
 absolute deviations from the median. The released ``physionet.py`` applies
 z-scoring without a clipping operation. This project's configurable clipping
 at +/-5 training-fitted standard deviations follows neither of those rules
-exactly; it is the explicit preprocessing choice for this reduced-budget study.
+exactly; it is the explicit preprocessing choice for this study.
 The selected bound and this discrepancy are recorded in preprocessing/cohort
 metadata. Changing that policy requires regenerating inputs and rerunning
 experiments with the same saved patient splits.

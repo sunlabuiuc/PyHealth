@@ -202,21 +202,10 @@ def _export(folder: Path, output: Path, data32: Path | None = None) -> dict:
         for r in results["missingness"]
     )
     _csv(output / "condition_metrics.csv", conditions)
-    search = []
-    for path in sorted(folder.glob("xgb_*/trials.json")):
-        for row in _read(path):
-            search.append(
-                dict(
-                    group=path.parent.name,
-                    trial=row["trial"],
-                    kind=row["kind"],
-                    validation_ap=row["validation"]["pr_auc"],
-                    validation_roc_auc=row["validation"]["roc_auc"],
-                    training_seconds=row["seconds"],
-                    parameters=json.dumps(row["config"], sort_keys=True),
-                )
-            )
-    _csv(output / "baseline_search.csv", search)
+    # Per-trial search logs stay in the local run folder; only the count is exported.
+    baseline_fits = sum(
+        len(_read(path)) for path in sorted(folder.glob("xgb_*/trials.json"))
+    )
     timings = []
     for model in sorted({r["run_id"] for r in results["neural"]}):
         files = [folder / model / "ssl/ssl_summary.json"]
@@ -267,14 +256,14 @@ def _export(folder: Path, output: Path, data32: Path | None = None) -> dict:
         uncertainty=(
             "Sample SD over training seeds; corruption means computed within seed first"
         ),
-        baseline_fits=len(search),
+        baseline_fits=baseline_fits,
         corrupted_evaluations=len(results["missingness"]),
         notes=[
             "Original training hashes retained; "
             "public runner is a portable packaging adaptation",
             "Three supervised seeds share one SSL encoder per configuration",
             "No confidence interval or significance claim",
-            "Pilot and full-budget experiments reuse held-out patients",
+            "Validation/test patients are internal splits, not an external cohort",
             "Peak GPU memory was not captured for these full matrix runs",
         ],
     )

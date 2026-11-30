@@ -270,7 +270,12 @@ def main() -> None:
     parser.add_argument("--sets", nargs="+", choices=list("abc"), default=list("abc"))
     parser.add_argument("--bins", type=int, choices=(16, 32), default=32)
     parser.add_argument("--split-seed", type=int, default=0)
-    parser.add_argument("--train-limit", type=int, default=2000)
+    parser.add_argument(
+        "--train-limit",
+        type=int,
+        default=None,
+        help="Optional training-patient cap; default uses all training patients",
+    )
     parser.add_argument("--clip", type=float, default=5.0)
     parser.add_argument("--splits", type=Path)
     parser.add_argument("--preprocessing", type=Path)

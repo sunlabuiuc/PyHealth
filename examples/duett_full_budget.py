@@ -15,7 +15,7 @@ For an offline integration smoke run (not a scientific result)::
         --output-dir .artifacts/duett/full-smoke
 
 Add --resume to recover matching completed epochs/trials. Existing experiment
-files require identical source, data and settings; historical hashes are never
+files require identical source, data and settings; existing hashes are never
 rewritten. See examples/duett/README.md for measured results and limitations.
 """
 
@@ -33,11 +33,11 @@ from typing import Any
 
 import numpy as np
 import torch
-from duett_evaluate import _raw_records
 from duett_evaluation import (
     array_dataset,
     binary_scores,
     predict_binary,
+    raw_test_records,
     rebuild_test,
     save_predictions,
     tree_dataset,
@@ -156,7 +156,6 @@ def _manifest(args: argparse.Namespace, folders: dict[int, Path]) -> dict[str, A
         "examples/physionet2012_mortality_duett.py",
         "examples/physionet2012_duett_preprocessing.py",
         "examples/duett_evaluation.py",
-        "examples/duett_evaluate.py",
         "pyhealth/models/duett.py",
         "pyhealth/models/xgboost_model.py",
         "pyhealth/models/gradient_boosted_trees.py",
@@ -483,9 +482,7 @@ def _missingness(args: argparse.Namespace, data_folder: Path) -> list[dict]:
     )
     prepared["schema"] = prepared["prep"].to_dict()
     root = args.output / "synthetic_source" if args.smoke else args.root
-    raw, audit = _raw_records(
-        argparse.Namespace(root=root, cache_dir=args.cache_dir), prepared
-    )
+    raw, audit = raw_test_records(root, args.cache_dir, prepared)
     _json(args.output / "raw_evaluation_audit.json", audit)
     train = array_dataset(prepared["arrays"]["train"])
     conditions = args.output / "corruptions"

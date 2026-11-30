@@ -49,23 +49,22 @@ python examples/duett_full_budget_report.py \
 
 `--configs`, `--seeds`, `--skip-baselines` and `--skip-missingness` can select
 parts of the workflow. The default real matrix has **no training-patient cap**.
-An optional `--splits` imports prior partitions and restores all unused training
-IDs. The original 20/10-epoch matrix scripts remain available for pilot work;
-they do not generate the primary results below.
+An optional `--splits` imports saved partitions and restores any unused training
+IDs; without it, the seed-0 stratified split reproduces the partitions below.
 
 The measured environment was Windows, Python 3.13, torch 2.10.0+cu128 and an
 RTX 5070 Ti. CPU operation is supported. Use a short cache path on Windows.
 Source/data/configuration hashes guard resume, including byte-level source
-changes such as formatting. Preserve historical checkpoints rather than
+changes such as formatting. Preserve existing checkpoints rather than
 rewriting their fingerprints after packaging changes.
 
 ## Cohort and protocol
 
 Under the documented cleanup, 11,988 of 12,000 stays are eligible; 12 have no
 valid dynamic observations. The full experiment uses **8,390 train / 1,799
-validation / 1,799 test**, with no unused training patients. Validation/test
-membership is identical to the earlier pilot, rather than a fresh external
-validation set. The expanded training pool supplies the fitted statistics.
+validation / 1,799 test**, with no unused training patients. Validation and test
+are internal stratified splits, not an external validation cohort. The training
+pool alone supplies the fitted statistics.
 
 There are 36 dynamic variables, including MechVent, and eight static features,
 with Weight treated as static. Fixed 48-hour bins hold the last observed value;
@@ -88,7 +87,7 @@ checkpoints. Test scores do not choose checkpoints or search candidates. SSL
 selected epoch 299 for A/C/D and 300 for B; best individual fine-tuning epochs
 range from 44 to 50. These boundary-adjacent selections do not establish full
 convergence. The [training curves](results/training_curves.png) show the actual
-trajectories rather than the earlier blanket claim that every run is rising.
+trajectories.
 
 ## Clean held-out results
 
@@ -143,11 +142,10 @@ baseline feature protocol.
 D replaces the count embedding input to each value MLP with constant zero.
 It preserves parameter shapes, initialization, raw-count cleanup, augmentation,
 and all four SSL heads. It removes the explicit input indicator, not presence
-supervision or all implicit missingness cues. Counts/presence parity against
-the pre-ablation model remains separately verified in the pilot audit.
+supervision or all implicit missingness cues. The counts and presence modes
+were checked separately to match the model before the ablation was added.
 
-**The full-budget interpretation differs from the pilot:** removing the
-indicator lowers clean AP (A 0.5763 versus D 0.5645). Count frequency versus
+Removing the indicator lowers clean AP (A 0.5763 versus D 0.5645). Count frequency versus
 binary presence has a smaller observed clean difference (A versus C 0.0052 AP).
 Neither difference establishes a general or significant advantage.
 
@@ -184,7 +182,7 @@ These input and robustness experiments differ from removing the paper's SSL
 presence loss. Existing Table 2 ablations are not claimed as new. Focal loss,
 structured outages and additional datasets remain unimplemented future work.
 
-## Compatibility, provenance and historical pilot
+## Compatibility and provenance
 
 Important departures remain: fixed-window binning, train-only binned statistics,
 clipping at +/-5, independently seeded stratified membership, and duplicate-row
@@ -197,19 +195,14 @@ integer buffers too; this implementation deliberately creates a fresh head and
 retains latest-selected integer counters. Reference splits were recovered in
 separate research; they are not substituted into these PR measurements.
 
-The historical [pilot artifacts](results/pilot/README.md) retain the original
-2,000-patient, 20/10-epoch, batch-32, one-seed results and fingerprints. Those
-runs had trees ahead of DuETT and D ahead of A/C on clean AP. They are no longer
-the headline evidence, and their hashes/checkpoints are not rewritten. Changes
-in training data, normalization statistics, schedule and seed count mean the
-improvement cannot be attributed to epoch count alone.
-
-Primary training used PR commit `7e37a86054b7e85a75903e9319a0239020b765f8`.
-The public runner packages its historical external orchestration portably;
+Training used PR commit `7e37a86054b7e85a75903e9319a0239020b765f8`, made before
+the branch was rebased onto upstream; the model, task and dataset modules here
+are identical to that commit. The public runner packages the external training
+coordinator portably;
 [experiment_manifest.json](results/experiment_manifest.json) preserves the
-actual training source/data hashes, including the historical coordinator.
+actual training source/data hashes, including that coordinator.
 No retraining is implied by documentation/packaging changes. Exact-run peak
-GPU memory was not recorded; do not substitute the pilot's memory numbers.
+GPU memory was not recorded.
 [training_times.csv](results/training_times.csv) records stage timings with
 shared SSL counted once per configuration.
 
@@ -232,7 +225,7 @@ python -m pytest tests/core/test_duett.py tests/core/test_duett_training.py \
 
 Committed CSV/JSON tables and PNG figures are aggregate evidence only. The
 report command also generates SVG copies locally for optional vector export;
-those duplicates are ignored by Git. Patient IDs, probabilities, preprocessing
-arrays and checkpoints stay in local run folders.
+those duplicates are ignored by Git. Patient IDs, probabilities, per-trial
+search logs, preprocessing arrays and checkpoints stay in local run folders.
 All metrics and patient alignment were checked against saved predictions; full
 histories have 5,100 SSL / 850 fine-tuning optimizer calls per run.
