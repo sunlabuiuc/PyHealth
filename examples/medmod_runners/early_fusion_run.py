@@ -21,7 +21,7 @@ MedSigLIP extension (--embeddings <.npz from pyhealth.datasets.medmod.medsiglip>
 the CXR ResNet-34 is replaced by the stored frozen MedSigLIP embeddings
 (``cxr_backbone=nn.Identity()``, ``cxr_feature_dim`` = their size), looked up
 per batch; no image augmentation; --cxr-weights not used; default tag
-early_fusion_medsiglip_<commit> (``bundle`` instead of the commit when run
+early_fusion_medsiglip_<commit>_seed<seed> (``bundle`` instead of the commit when run
 from the Colab code zip); the file's SHA-256 and settings go in the
 report.
 
@@ -30,8 +30,8 @@ calls model.train() on everything (fusion_trainer.py:300), so its frozen
 ResNet updates BatchNorm statistics and dropout hits the EHR features.
 
 Aggregates only: metrics, counts, timings. Report saved after every epoch to
-<data-root>/medmod_ihm_results/<tag>.json (default tag early_fusion_<commit>),
-with the code version (``provenance.py``).
+<data-root>/medmod_ihm_results/<tag>.json (default tag
+early_fusion_<commit>_seed<seed>), with the code version (``provenance.py``).
 
 Checkpoints: every --checkpoint-every epochs (default 10) the trained layers,
 optimizer, scheduler, best epoch, early-stopping counter and random states go
@@ -134,7 +134,8 @@ def main() -> None:
     ap.add_argument("--results-dir", default=None,
                     help="default <data-root>/medmod_ihm_results (Colab: Drive)")
     ap.add_argument("--tag", default=None,
-                    help="default early_fusion_<commit>, or early_fusion_bundle")
+                    help="default early_fusion_<commit>_seed<seed>, or "
+                         "early_fusion_bundle_seed<seed>")
     ap.add_argument("--checkpoint-every", type=int, default=10,
                     help="save a checkpoint every N epochs")
     args = ap.parse_args()
@@ -161,7 +162,7 @@ def main() -> None:
     code = code_version("early_fusion_run.py", "samples.py")
     report_code(code)
     kind = "early_fusion_medsiglip" if args.embeddings else "early_fusion"
-    tag = args.tag or f"{kind}_{code_label(code)}"
+    tag = args.tag or f"{kind}_{code_label(code)}_seed{args.seed}"
     results = Path(args.results_dir or Path(args.data_root) / "medmod_ihm_results")
     out_path = results / f"{tag}.json"
     ckpt_path = results / f"{tag}_checkpoint.pt"
