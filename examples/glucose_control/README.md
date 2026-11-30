@@ -5,7 +5,6 @@ Team G1: Sushmit Mallik (smallik3@gatech.edu), Joyeeta Sharma
 
 Reproduction and extension of [Fox et al. (2020), Deep Reinforcement Learning
 for Closed-Loop Blood Glucose Control](https://proceedings.mlr.press/v126/fox20a.html).
-This is simulation research, not a clinically validated insulin controller.
 
 ## Setup
 

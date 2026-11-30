@@ -49,26 +49,23 @@ We do not compare patient-specific means against the paper's 30-patient medians.
 | Child RL-Scratch | 11.7 | 10.56 |
 
 We reproduce the core training/evaluation workflow and the much poorer BB
-performance for this child patient. The adult scratch model underperforms its
-approximate published result; child scratch is broadly comparable. Differences
-may reflect the limited training restarts, numerical implementation, software
-versions and BB protocol. This is a partial reproduction, not exact numerical
-replication.
+performance for this child patient. The adult RL-scratch model underperforms its
+approximate published result; child RL-scratch model is broadly comparable. Differences
+may be due to difference in seeds (3 for paper vs 1 for us)
 
 ## Ablation design and results
 
-Our extension varies initial expert replay occupancy while retaining the same
-online training and gradient-update budgets. Scratch has no expert transitions;
-Expert uses 5,760 BB transitions (20 days); Full Buffer uses 1,000,000 BB
-transitions generated in 35 bounded trajectories (adult only). This is replay
-prefill, not imitation learning or network weight pretraining. We selected this
-experiment to investigate whether expert experience improves learning and
-whether increasing its quantity helps further.
+Our extension varies initial expert replay buffer pre-filling while retaining the same
+online training and gradient-update budgets. RL-Scratch has no expert transitions;
+RL-Expert uses 5,760 BB transitions (20 days); Full Buffer uses 1,000,000 BB
+transitions generated in 35 bounded trajectories (adult#001-only). This is replay
+prefill. We selected this experiment to investigate whether expert experience improves 
+learning and whether increasing its quantity helps further.
 
 The following table uses arithmetic means across the 100 held-out rollouts per
 configuration, except for the explicitly labeled median and eligibility rate.
-TIR is BG 70–180 mg/dL, TBR is BG below 70, TAR is BG above 180. Risk is lower
-better. All seven configurations completed 100 rollouts and recorded no
+TIR is BG 70–180 mg/dL, TBR is BG below 70, TAR is BG above 180. 
+All seven configurations completed 100 rollouts and recorded no
 catastrophic failures (minimum BG below 5 mg/dL).
 
 | Patient | Policy | Mean risk | Median risk | Risk SD | TIR % | TBR % | TAR % | Eligible % |
@@ -98,10 +95,9 @@ catastrophic failures (minimum BG below 5 mg/dL).
   risk than Scratch on all 100 matched test seeds.
 - Child: Expert increased mean test risk by 8.9% and reduced TIR by 6.42
   percentage points versus Scratch, although TBR decreased by 37.7%.
-  The results suggest a patient-specific trade-off; poorer BB expert
-  performance for child#001 motivates a hypothesis about expert quality,
-  but does not establish its causal effect.
-- Adult quantity ablation: Full Buffer first achieved eligible validation risk
+  The results suggest a patient-specific trade-off.
+- Experience Replay Buffer pre-fill quantity ablation for Adult: 
+  Full Buffer first achieved eligible validation risk
   <= 6.5 at epoch 69 (397,440 online steps), versus epoch 164 (944,640 steps)
   for Expert; Scratch never reached this threshold. Full Buffer required
   1,000,000 additional expert transitions, so early online efficiency does
@@ -122,11 +118,7 @@ See [README.md](README.md) for commands.
 
 ## Limitations
 
-Only two virtual patients and one independently trained model per configuration
-were evaluated. Repeated test rollouts characterize those policies, not
-training-seed variability. Earlier runs may differ in random seed initialization
-order; the full-buffer experiment is not a perfectly controlled single-variable
-causal comparison. Paper figure values are approximate, and the constrained BB
-baseline differs from the paper's meal-announcement protocol. Neither the
-absence of catastrophic failures nor checkpoint eligibility establishes clinical
-safety. No clinical validation was performed.
+Only two virtual patients were used for training instead of 30 patients and 
+with only 1 seed to build policies.
+Repeated test rollouts characterize those policies, but don't cover
+training-seed variability. 
