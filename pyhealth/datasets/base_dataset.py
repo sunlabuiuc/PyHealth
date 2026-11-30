@@ -516,6 +516,7 @@ class BaseDataset(ABC):
         cache_dir: str | Path | None = None,
         num_workers: int = 1,
         dev: bool = False,
+        sequential_events: bool = False,
     ):
         """Initializes the BaseDataset.
 
@@ -533,6 +534,10 @@ class BaseDataset(ABC):
                   is appended to the provided path to capture dataset configuration.
             num_workers (int): Number of worker processes for parallel operations.
             dev (bool): Whether to run in dev mode (limits to 1000 patients).
+            sequential_events (bool): When True, event conversion runs in this
+                process using Dask's synchronous scheduler instead of starting a
+                local cluster, which needs a listening socket. Defaults to False,
+                leaving the existing distributed behavior unchanged.
         """
         if len(set(tables)) != len(tables):
             logger.warning("Duplicate table names in tables list. Removing duplicates.")
@@ -542,6 +547,7 @@ class BaseDataset(ABC):
         self.dataset_name = dataset_name or self.__class__.__name__
         self.num_workers = num_workers
         self.dev = dev
+        self.sequential_events = sequential_events
         self.config = load_yaml_config(config_path) if config_path else None
 
         logger.info(
@@ -861,6 +867,27 @@ class BaseDataset(ABC):
         compute_ok = False
         try:
             df = self.load_data()
+            if self.sequential_events:
+                # Opt-in: run the same event graph in this process, so no local
+                # cluster and no listening socket are needed. Off by default,
+                # which leaves the distributed path below unchanged.
+                if self.dev:
+                    logger.info("Dev mode enabled: limiting to 1000 patients")
+                    # head() reads only the first partition unless told
+                    # otherwise, which gave far fewer than 1000 patients.
+                    unique = df["patient_id"].unique()
+                    patients = unique.head(1000, npartitions=-1).tolist()
+                    df = df[df["patient_id"].isin(patients)]
+                logger.info(f"Caching event dataframe sequentially to {output_dir}...")
+                collection = df.sort_values("patient_id").to_parquet(
+                    output_dir,
+                    write_index=False,
+                    compute=False,
+                    **_event_parquet_options(df.dtypes),
+                )
+                collection.compute(scheduler="synchronous")
+                compute_ok = True
+                return
             with DaskCluster(
                 n_workers=self.num_workers,
                 threads_per_worker=1,

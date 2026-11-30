@@ -316,6 +316,7 @@ from .shhs_multimodal_sleep_staging import (
     SHHSMultimodalSleepStaging as SHHSMultimodalSleepStaging,
 )
 from .sleep_staging_hmc import SleepStagingHMC as SleepStagingHMC
+from .stress_detection_lifesnaps import StressDetectionLifeSnaps as StressDetectionLifeSnaps
 from .temple_university_EEG_tasks import (
     EEGEventsTUEV,
     EEGAbnormalTUAB
