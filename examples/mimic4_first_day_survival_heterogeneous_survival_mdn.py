@@ -37,7 +37,9 @@ Run on MIMIC-IV (``--mimic-root`` is the folder that holds ``hosp/`` and
         --mimic-root /path/to/mimiciv/3.1 --cache-dir /path/to/cache \\
         --ablation family --seeds 0 1 2 3 4 --output results.json
 
-``--output`` holds only settings, cohort counts and aggregate metrics.
+``--output`` holds the settings, cohort counts, one row of metrics for each
+run (arm and split seed), their summary and timings. It holds no patient-level
+data.
 
 The "Findings" section below reports results on the real data. Synthetic
 numbers carry no meaning.
@@ -652,7 +654,9 @@ def main() -> None:
     parser.add_argument("--lr", type=float, default=2e-3)
     parser.add_argument("--weight-decay", type=float, default=1e-6)
     parser.add_argument(
-        "--output", type=Path, help="Optional JSON of settings and aggregate metrics"
+        "--output",
+        type=Path,
+        help="Optional JSON of settings, cohort counts, per-run and summary metrics",
     )
     args = parser.parse_args()
     if args.synthetic and args.mimic_root is not None:
