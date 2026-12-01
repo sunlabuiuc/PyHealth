@@ -121,6 +121,8 @@ class TestCausalGatedImputer(unittest.TestCase):
             CausalGatedImputer(self.dataset, load=np.eye(2), cov=np.eye(2))
         with self.assertRaises(ValueError):
             CausalGatedImputer(self.dataset, load=LOAD)
+        with self.assertRaises(ValueError):
+            CausalGatedImputer(self.dataset, load=LOAD, cov=np.eye(4))
 
     def test_rejects_non_regression_output(self):
         dataset = create_sample_dataset(
@@ -151,6 +153,22 @@ class TestBypassTable(unittest.TestCase):
         self.assertEqual(cov.shape, (3, 3))
         # the load sits on biomarker 2, the contaminated one
         self.assertEqual(int(np.argmax(np.diag(load))), 2)
+
+    def test_one_biomarker(self):
+        genotypes, biomarkers, phenotype = planted_bypass_world(n_people=1000)
+        one = biomarkers[:, 2:3]  # keep only the contaminated biomarker
+        load, cov, _ = CausalGatedImputer.bypass_table(genotypes, one, phenotype)
+        self.assertEqual(load.shape, (1, 1))
+        self.assertEqual(cov.shape, (1, 1))
+        model = CausalGatedImputer(make_dataset(n_biomarkers=1), load=load, cov=cov)
+        self.assertEqual(model.gate_logits.shape, (1,))
+
+    def test_too_few_labeled_people_raises(self):
+        genotypes, biomarkers, phenotype = planted_bypass_world(n_people=100)
+        phenotype = phenotype.copy()
+        phenotype[2:] = np.nan
+        with self.assertRaises(ValueError):
+            CausalGatedImputer.bypass_table(genotypes, biomarkers, phenotype)
 
     def test_penalty_matches_direct_correlation(self):
         """The table formula equals the summed squared correlation between

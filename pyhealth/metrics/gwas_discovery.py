@@ -40,6 +40,11 @@ def marginal_association_pvalues(features: np.ndarray, y: np.ndarray) -> np.ndar
         Two-sided p-values, shape ``(n_features,)``. A feature that never
         changes gets p-value 1.0.
 
+    Raises:
+        ValueError: If the shapes do not match, there are fewer than 3
+            samples, or any value is NaN or infinite (for example the
+            missing phenotypes of an unlabeled cohort).
+
     Examples:
         >>> import numpy as np
         >>> rng = np.random.default_rng(0)
@@ -55,6 +60,8 @@ def marginal_association_pvalues(features: np.ndarray, y: np.ndarray) -> np.ndar
         raise ValueError("features must be (n, p) and y must be (n,)")
     if len(y) < 3:
         raise ValueError("need at least 3 samples")
+    if not np.isfinite(y).all() or not np.isfinite(features).all():
+        raise ValueError("features and y must not contain NaN or infinity")
 
     # Start with p = 1.0 ("no evidence") for every feature.
     pvalues = np.ones(features.shape[1])
@@ -89,6 +96,10 @@ def discovery_metrics(
         positives) and ``n_discoveries``. ``fdr`` is 0.0 when nothing is
         discovered, and ``tpr`` is 0.0 when nothing is causal.
 
+    Raises:
+        ValueError: If the shapes differ, ``pvalues`` is empty, or any
+            p-value is NaN.
+
     Examples:
         >>> import numpy as np
         >>> pvalues = np.array([0.001, 0.2, 0.0001, 0.5])
@@ -101,6 +112,10 @@ def discovery_metrics(
     is_causal = np.asarray(is_causal, dtype=bool)
     if pvalues.shape != is_causal.shape:
         raise ValueError("pvalues and is_causal must have the same shape")
+    if len(pvalues) == 0:
+        raise ValueError("pvalues is empty")
+    if np.isnan(pvalues).any():
+        raise ValueError("pvalues contains NaN")
     if alpha is None:
         alpha = 0.05 / len(pvalues)
 

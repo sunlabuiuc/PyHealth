@@ -19,7 +19,10 @@ Description:
 
     Safeguard: the penalty can only move weight between biomarkers, so it
     needs at least one clean biomarker. If none looks clean, the model turns
-    the penalty off and warns.
+    the penalty off and warns. "Clean" is judged relative to the most
+    contaminated biomarker, so in a world with no real bypass genes a few
+    chance suspects can also switch the penalty off. That is harmless there,
+    since there is nothing to remove.
 """
 
 import warnings
@@ -70,7 +73,7 @@ class CausalGatedImputer(BaseModel):
     Raises:
         ValueError: If the output is not regression, ``penalty_weight`` is
             negative, only one of ``load`` and ``cov`` is given, or the
-            tables do not match the number of biomarkers.
+            tables are not (biomarkers, biomarkers).
 
     Examples:
         >>> from pyhealth.datasets import create_sample_dataset
@@ -119,7 +122,9 @@ class CausalGatedImputer(BaseModel):
         self.all_contaminated = False
         if load is not None and cov is not None:
             if load.shape != (n, n):
-                raise ValueError(f"tables are {load.shape}, need ({n}, {n})")
+                raise ValueError(f"load is {load.shape}, need ({n}, {n})")
+            if cov.shape != (n, n):
+                raise ValueError(f"cov is {cov.shape}, need ({n}, {n})")
             # Buffers: saved with the model and moved to the GPU, not trained.
             self.register_buffer("load", torch.tensor(load, dtype=torch.float32))
             self.register_buffer("cov", torch.tensor(cov, dtype=torch.float32))
@@ -151,6 +156,11 @@ class CausalGatedImputer(BaseModel):
         0.05 / n_variants, tested on everyone) but shows no link to the
         phenotype (p above 0.05, tested on people with a phenotype).
 
+        The 0.05 / n_variants bar corrects for the number of variants only.
+        Each variant is tested against every biomarker and its smallest
+        p-value is kept, so with many biomarkers a few chance suspects are
+        more likely than the bar alone suggests.
+
         Args:
             genotypes: (people, variants) allele counts.
             biomarkers: (people, biomarkers) values.
@@ -159,6 +169,9 @@ class CausalGatedImputer(BaseModel):
         Returns:
             ``(load, cov, suspects)``: two (biomarkers, biomarkers) tables for
             the model, and the indices of the suspect variants.
+
+        Raises:
+            ValueError: If fewer than 3 people have a phenotype.
 
         Examples:
             >>> import numpy as np
@@ -176,6 +189,8 @@ class CausalGatedImputer(BaseModel):
         """
         n_variants = genotypes.shape[1]
         labeled = ~np.isnan(phenotype)
+        if labeled.sum() < 3:
+            raise ValueError("need at least 3 people with a phenotype")
 
         # Test 1 (everyone): smallest p-value of each variant vs any biomarker.
         biomarker_p = np.ones(n_variants)
@@ -195,7 +210,8 @@ class CausalGatedImputer(BaseModel):
         c = g.T @ b / len(b)
 
         load = c.T @ c
-        cov = np.cov(biomarkers, rowvar=False)
+        # atleast_2d: with one biomarker np.cov returns a single number.
+        cov = np.atleast_2d(np.cov(biomarkers, rowvar=False))
         return load, cov, suspects
 
     def forward(self, **kwargs: torch.Tensor) -> dict[str, torch.Tensor]:

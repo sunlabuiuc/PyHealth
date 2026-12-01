@@ -39,7 +39,18 @@ class TestSimConfig(unittest.TestCase):
 
     def test_too_many_causal_variants_raises(self):
         with self.assertRaises(ValueError):
-            SimConfig(n_variants=10, n_causal=8, n_direct=5)
+            SimConfig(
+                scenario="downstream_direct", n_variants=10, n_causal=8, n_direct=5
+            )
+        with self.assertRaises(ValueError):
+            SimConfig(scenario="upstream", n_variants=10, n_causal=11)
+
+    def test_one_biomarker_allowed_outside_mixed(self):
+        for scenario in SCENARIOS:
+            if scenario == "downstream_mixed":
+                continue
+            config = SimConfig(scenario=scenario, n_biomarkers=1)
+            self.assertEqual(config.n_biomarkers, 1)
 
     def test_bad_maf_raises(self):
         with self.assertRaises(ValueError):

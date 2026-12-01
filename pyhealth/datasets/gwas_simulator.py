@@ -137,15 +137,23 @@ class SimConfig:
             raise ValueError("n_causal must be >= 1")
         if self.n_direct < 0:
             raise ValueError("n_direct cannot be negative")
-        if self.n_causal + self.n_direct > self.n_variants:
+        # n_direct is only used in the "_direct" and "_mixed" scenarios.
+        uses_direct = self.scenario in (
+            "upstream_direct", "downstream_direct", "downstream_mixed"
+        )
+        if uses_direct and self.n_causal + self.n_direct > self.n_variants:
             raise ValueError("n_causal + n_direct cannot exceed n_variants")
+        if not uses_direct and self.n_causal > self.n_variants:
+            raise ValueError("n_causal cannot exceed n_variants")
         if not 0.0 < self.maf < 1.0:
             raise ValueError("maf must be strictly between 0 and 1")
         if self.effect_variance <= 0 or self.noise_variance <= 0:
             raise ValueError("effect_variance and noise_variance must be > 0")
         if self.direct_variance < 0 or self.min_env_variance < 0:
             raise ValueError("variances cannot be negative")
-        if not 0 <= self.n_bypass_biomarkers <= self.n_biomarkers:
+        # n_bypass_biomarkers is only used in "downstream_mixed".
+        mixed = self.scenario == "downstream_mixed"
+        if mixed and not 0 <= self.n_bypass_biomarkers <= self.n_biomarkers:
             raise ValueError("n_bypass_biomarkers must be between 0 and n_biomarkers")
         if not 0.0 < self.correlation < 1.0:
             raise ValueError("correlation must be strictly between 0 and 1")

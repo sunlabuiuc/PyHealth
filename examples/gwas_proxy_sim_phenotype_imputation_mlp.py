@@ -98,7 +98,7 @@ def run_one_setup(
     """Runs the three proxies for one scenario and one setup.
 
     Args:
-        scenario: One of the four scenario names.
+        scenario: One of the names in ``SCENARIOS``.
         setup: ``"in_sample"`` or ``"out_of_sample"``.
         n_people: Total number of simulated people.
         epochs: Training epochs for the MLP.

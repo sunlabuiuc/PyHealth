@@ -56,7 +56,11 @@ class GWASProxySimDataset(BaseDataset):
       This is the table PyHealth loads.
     * ``genotypes.npy``: allele counts (0/1/2), one row per person, in the
       same order as the csv.
-    * ``truth.csv``: per variant, whether it is causal for the target and so on.
+    * ``truth.csv``: one row per variant, with columns ``variant`` (name),
+      ``causal_target`` (affects the phenotype), ``causal_biomarker``
+      (affects at least one biomarker), ``mediated`` (affects the phenotype
+      through the biomarkers) and ``bypass`` (affects a biomarker but not
+      the phenotype). All but ``variant`` are True/False.
     * ``sim_config.json``: the settings and seed used.
 
     Args:
@@ -65,17 +69,23 @@ class GWASProxySimDataset(BaseDataset):
         config: Simulation settings. Leave as None to reuse the settings
             already saved in ``root``, or to use the defaults if ``root`` is
             empty.
-        seed: Random seed used when simulating.
+        seed: Random seed used when simulating. Ignored when ``config`` is
+            None and ``root`` already holds a simulation: the saved one is
+            reused as is.
         dataset_name: Optional name. Defaults to ``"gwas_proxy_sim"``.
         config_path: Optional path to a table-config yaml. Defaults to the
             one shipped in ``pyhealth/datasets/configs``.
-        **kwargs: Passed on to :class:`BaseDataset` (``dev``, ``cache_dir``,
-            ``num_workers``).
+        **kwargs: Passed on to :class:`BaseDataset` (``cache_dir``,
+            ``num_workers``). ``dev=True`` is not supported: use a smaller
+            ``config`` instead.
 
     Raises:
-        ValueError: If ``root`` already holds a simulation made with
-            different settings or a different seed than requested (to avoid
-            mixing them up).
+        ValueError: If ``config`` is given and ``root`` already holds a
+            simulation made with different settings or a different seed (to
+            avoid mixing them up), or if ``dev=True`` is passed (dev mode
+            would keep only some people in the samples while
+            :meth:`load_cohort` returns everyone, so the two would not line
+            up).
 
     Examples:
         >>> import tempfile
@@ -103,6 +113,8 @@ class GWASProxySimDataset(BaseDataset):
     ) -> None:
         if config_path is None:
             config_path = Path(__file__).parent / "configs" / "gwas_proxy_sim.yaml"
+        if kwargs.get("dev"):
+            raise ValueError("dev=True is not supported; use a smaller config")
 
         self.sim_config = self.prepare_data(root, config, seed)
 
@@ -126,14 +138,15 @@ class GWASProxySimDataset(BaseDataset):
         Args:
             root: Folder to write into (created if missing).
             config: Settings to simulate with, or None (see class docs).
-            seed: Random seed.
+            seed: Random seed. Ignored when ``config`` is None and ``root``
+                already holds a simulation.
 
         Returns:
             The settings that the data in ``root`` was simulated with.
 
         Raises:
-            ValueError: If ``root`` holds a simulation with other settings
-                or another seed.
+            ValueError: If ``config`` is given and ``root`` holds a
+                simulation with other settings or another seed.
         """
         os.makedirs(root, exist_ok=True)
         events_path = os.path.join(root, EVENTS_FILE)

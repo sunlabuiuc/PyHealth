@@ -45,6 +45,11 @@ class TestMarginalAssociation(unittest.TestCase):
         with self.assertRaises(ValueError):
             marginal_association_pvalues(np.zeros((2, 2)), np.zeros(2))
 
+    def test_nan_outcome_raises(self):
+        y = np.array([1.0, 2.0, np.nan, 4.0])
+        with self.assertRaises(ValueError):
+            marginal_association_pvalues(np.ones((4, 2)), y)
+
 
 class TestDiscoveryMetrics(unittest.TestCase):
     def test_counts_and_rates(self):
@@ -81,6 +86,12 @@ class TestDiscoveryMetrics(unittest.TestCase):
     def test_shape_mismatch_raises(self):
         with self.assertRaises(ValueError):
             discovery_metrics(np.zeros(3), np.zeros(2, dtype=bool))
+
+    def test_empty_or_nan_pvalues_raise(self):
+        with self.assertRaises(ValueError):
+            discovery_metrics(np.array([]), np.array([], dtype=bool))
+        with self.assertRaises(ValueError):
+            discovery_metrics(np.array([np.nan, 0.5]), np.array([True, False]))
 
 
 class TestCorrelationDecomposition(unittest.TestCase):

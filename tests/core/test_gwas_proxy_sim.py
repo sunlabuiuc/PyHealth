@@ -121,6 +121,10 @@ class TestPrepareData(unittest.TestCase):
             with self.assertRaises(ValueError):
                 GWASProxySimDataset.prepare_data(root, tiny_config("downstream"))
 
+    def test_dev_mode_raises(self):
+        with tempfile.TemporaryDirectory() as root, self.assertRaises(ValueError):
+            GWASProxySimDataset(root=root, config=tiny_config(), dev=True)
+
     def test_reusing_folder_with_other_seed_raises(self):
         with tempfile.TemporaryDirectory() as root:
             GWASProxySimDataset.prepare_data(root, tiny_config(), seed=1)
