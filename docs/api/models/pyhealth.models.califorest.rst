@@ -230,6 +230,7 @@ The cohort was selected using the following criteria:
 * ICU length of stay of at least 30 hours
 * Laboratory measurements from the first 24 hours
 * Hospital mortality as the binary prediction target
+* Hospital discharge must occur at least 24 hours after ICU admission.
 
 The processed cohort contained 27,853 samples, with
 19,497 training samples and 8,356 test samples per split.
@@ -255,6 +256,9 @@ maximum, and measurement count are calculated.
 
 Age and gender are included as demographic features.
 The pipeline produces up to 50 input features.
+The maximum of 50 input features consists of 48 laboratory features
+(12 laboratory measurements multiplied by 4 summary statistics)
+and 2 demographic features (age and gender).
 
 Missing values are handled using median imputation.
 The imputer is fitted on the training data only and
