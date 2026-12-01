@@ -59,6 +59,7 @@ from .imaging.patches import PatchDataset as PatchDataset
 from .imaging.stats import (
     compute_foreground_intensity_stats as compute_foreground_intensity_stats,
 )
+from .adni import ADNIDataset as ADNIDataset
 from .bcss import BCSSDataset as BCSSDataset
 from .cardiology import CardiologyDataset
 from .brain_tumor_mri import BrainTumorMRIDataset as BrainTumorMRIDataset

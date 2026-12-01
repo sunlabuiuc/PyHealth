@@ -51,6 +51,9 @@ from .chaos_segmentation import (
     CHAOSLiverSegmentationCTonly as CHAOSLiverSegmentationCTonly,
     CHAOSLiverSegmentationMRIonly as CHAOSLiverSegmentationMRIonly,
 )
+from .adni_mri_classification import (
+    AdniMRIClassification as AdniMRIClassification,
+)
 from .brain_tumor_mri_classification import (
     BrainTumorMRIClassification as BrainTumorMRIClassification,
 )

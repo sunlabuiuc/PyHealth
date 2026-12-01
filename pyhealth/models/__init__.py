@@ -1,4 +1,5 @@
 from .adacare import AdaCare, AdaCareLayer, MultimodalAdaCare
+from .adni_cnn import ADNICNN as ADNICNN
 from .agent import Agent, AgentLayer
 from .deephit import DeepHit as DeepHit
 from .deepcoxph import DeepCoxPH as DeepCoxPH
