@@ -79,7 +79,7 @@ API reference
     :undoc-members:
     :show-inheritance:
 
-.. autoclass:: pyhealth.models.ResNet1D
+.. autoclass:: pyhealth.models.taskaug.ResNet1D
     :members:
     :undoc-members:
     :show-inheritance:

@@ -29,8 +29,9 @@ Setup
 -----
 - Data: 12-lead ECGs at 250 Hz (2496 samples), with a binary label for one
   diagnostic superclass (``--target``, default MI). Fold 10 is the test set.
-  For each seed, 1000 ECGs (``--n-dev``) are drawn by patient from folds 1 to
-  9 and split 80/20 by patient into training and validation. Signals are
+  For each seed, up to 1000 ECGs (``--n-dev``) are drawn by patient from
+  folds 1 to 9 and split 80/20 by patient into training and validation;
+  patients are kept whole, so a split can hold slightly fewer ECGs. Signals are
   standardized with training-set statistics.
 - Training: ``train_taskaug`` for every arm. Adam at 1e-3, batch 128, 100
   epochs, keeping the epoch with the lowest unaugmented validation loss.
@@ -45,7 +46,8 @@ Experiments (``--experiment``):
 - ``hparam``: TaskAug with 1 to 3 stages and a policy learning rate of 1e-3,
   1e-2 or 1e-1. The paper fixes both.
 - ``transfer`` (our extension): SparcNet trained with no augmentation, the
-  initial policy, or the policy the ResNet learned on the same split.
+  initial policy, or the policy the ResNet learned on the same split. It
+  trains the ResNet ``taskaug`` arm first if ``main`` has not.
 
 Results
 -------
@@ -84,6 +86,10 @@ Findings:
 - Protocol differences from the reference code: patient-level splits (it
   splits records at random), training-set normalization only, a 10% time
   mask (its policy uses 5%), and the policy step reuses the training batch.
+- These runs predate one change: ``hyper_step`` now restores batch norm
+  statistics after its train-mode passes. In the runs above, as in the
+  reference code, the validation batches of the policy steps also updated
+  them. This affects the runs that learn a policy and the transferred one.
 """
 
 from __future__ import annotations
@@ -97,7 +103,8 @@ import numpy as np
 import torch
 
 from pyhealth.datasets import create_sample_dataset, get_dataloader
-from pyhealth.models import ResNet1D, SparcNet, TaskAug, TaskAugPolicy, train_taskaug
+from pyhealth.models import SparcNet, TaskAug, TaskAugPolicy, train_taskaug
+from pyhealth.models.taskaug import ResNet1D
 from pyhealth.trainer import Trainer
 
 # The arms that train under a policy that is never updated.
@@ -332,7 +339,9 @@ def main() -> None:
         learned = TaskAugPolicy()
         policy_path = args.output_dir / f"policy_seed{seed}.pt"
         if ("main", "taskaug", seed) in done and policy_path.exists():
-            learned.load_state_dict(torch.load(policy_path, map_location="cpu"))
+            learned.load_state_dict(
+                torch.load(policy_path, map_location="cpu", weights_only=True)
+            )
         else:
             done.pop(("main", "taskaug", seed), None)
         record("main", "taskaug", seed, datasets, learned)
