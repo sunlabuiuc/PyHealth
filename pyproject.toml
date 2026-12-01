@@ -101,6 +101,9 @@ nlp = [
 ptbxl = [
   "wfdb>=4.1.0",
 ]
+lightgbm = [
+  "lightgbm>=4.3,<5",
+]
 xgboost = [
   "xgboost>=2.0",
 ]
@@ -178,7 +181,7 @@ nibabel = ">=5.0"
 
 [tool.pixi.feature.test.pypi-dependencies]
 monai = ">=1.6.1,<2"
-pyhealth = { path = ".", editable = true, extras = ["ptbxl"] }
+pyhealth = { path = ".", editable = true, extras = ["ptbxl", "lightgbm"] }
 
 [tool.pixi.feature.nlp.pypi-dependencies]
 pyhealth = { path = ".", editable = true, extras = ["nlp"] }

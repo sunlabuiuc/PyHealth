@@ -156,3 +156,7 @@ PyHealth should work without additional configuration on:
 - Windows (with proper Python installation)
 
 ----
+
+LightGBM trees are optional. From a checkout containing LightGBMModel, install
+``pip install -e ".[lightgbm]"``. See
+:doc:`api/models/pyhealth.models.LightGBMModel` for usage and the ICU LOS example.
