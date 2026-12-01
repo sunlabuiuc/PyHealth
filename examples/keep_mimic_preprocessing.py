@@ -1,3 +1,8 @@
+"""Build KEEP inputs from MIMIC diagnoses.
+
+Imports PyHealth at module load time. Install this checkout with
+``pip install -e .`` before running or importing this example.
+"""
 
 import argparse
 import json

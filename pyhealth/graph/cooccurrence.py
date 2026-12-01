@@ -21,8 +21,12 @@ def build_cooccurrence(
 ) -> torch.Tensor:
     """Count each patient's concept pairs in the supplied axis order.
 
-    Each input set represents one patient and may be empty. The diagonal
-    counts patient prevalence by default; off-diagonal counts are symmetric.
+    Each input must be a set of unique concepts for one patient and may be
+    empty. Convert code lists with ``set(codes)`` before calling; repeated
+    concepts in a list are not deduplicated by this function and can overcount
+    pairs, including diagonal entries when ``include_diagonal=False``.
+    The diagonal counts patient prevalence by default; off-diagonal counts
+    are symmetric.
     Set ``include_diagonal=False`` to count only distinct-concept pairs.
     The default output is a coalesced int64 COO tensor with both axes of
     length ``len(concept_ids)``. All axis IDs must be unique and nonempty.

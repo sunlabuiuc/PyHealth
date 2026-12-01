@@ -38,14 +38,10 @@ second contributes one count to A. The third has no present concepts.
     counts.to_dense().tolist()
     # [[1, 0, 1], [0, 0, 0], [1, 0, 2]]
 
-An ETL pipeline can also yield patient sets from successive input batches.
-Combine a patient's events into one set before yielding it, including when
-its events span multiple batches. The builder consumes the iterable once
-and keeps a counter for the distinct observed pairs. A patient with
-``k`` present concepts contributes ``k * (k + 1) / 2`` unordered
-pairs including the diagonal. Pair counting runs on the CPU and uses no
-files. Set ``device="cuda:0"`` to construct the sparse tensor on CUDA
-when supported by the PyTorch installation.
+Yield one complete set per patient; convert code lists with ``set(codes)``
+to remove duplicates. The builder consumes the iterable once. Pair counting
+runs on CPU and requires no CUDA; ``device`` selects the output tensor's
+device only.
 
 Transforming the counts
 -----------------------
@@ -87,12 +83,6 @@ is the cohort size. This example drops weights that clip to zero.
         transform=ppmi,
     )
 
-Cosine similarity between the concepts' binary patient incidence vectors
-uses ``C[i, j] / sqrt(C[i, i] * C[j, j])`` on observed pairs. Absent
-concepts keep zero rows and columns. A different similarity, such as
-cosine similarity between rows of the co-occurrence matrix, would use
-those rows and their norms as its inputs.
-
 Selecting the diagonal
 ----------------------
 
@@ -119,6 +109,8 @@ CPU sparse COO result to SciPy CSR float32. It keeps its sorted observed
 ICD-10 vocabulary and admission-based presence rule: a code must occur in
 at least two distinct admissions for a patient. That filtering belongs to
 the example; the generic counter accepts already selected patient sets.
+The example imports PyHealth at module load time, so install this checkout
+with ``pip install -e .`` before running or importing it.
 
 API Reference
 -------------
