@@ -6,9 +6,11 @@ Paper Link: https://arxiv.org/abs/1911.03740
 Description: Multiclass (CN/MCI/AD) diagnosis task from a single T1-weighted brain MRI
 """
 
-from pyhealth.tasks import BaseTask
+from typing import Any, ClassVar
+
 from pyhealth.data import Patient
-from typing import Any, ClassVar, Dict, List
+from pyhealth.tasks import BaseTask
+
 
 class AdniMRIClassification(BaseTask):
     """Classify a T1-weighted brain MRI as CN, MCI or AD.
@@ -33,15 +35,15 @@ class AdniMRIClassification(BaseTask):
     """
 
     task_name: str = "AdniMRIClassification"
-    input_schema: ClassVar[Dict[str, Any]] = \
+    input_schema: ClassVar[dict[str, Any]] = \
         {"nifti": ("nifti",{"canonical": False, "normalize": "mri"})}
-    output_schema: ClassVar[Dict[str, Any]] = \
+    output_schema: ClassVar[dict[str, Any]] = \
         {"label": ("multiclass", {"labels": ["CN","MCI","AD"]},)}
-    label_map = {"CN": "CN", "SMC":"CN",
+    label_map: ClassVar[dict[str, str]] = {"CN": "CN", "SMC":"CN",
                  "MCI": "MCI", "EMCI": "MCI", "LMCI": "MCI",
                  "AD": "AD", "DEMENTIA": "AD"}
 
-    def __call__(self, patient: Patient) -> List[Dict[str, Any]]:
+    def __call__(self, patient: Patient) -> list[dict[str, Any]]:
         """Build one sample per MRI scan event.
 
         Args:

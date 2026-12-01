@@ -7,9 +7,12 @@ Description: ADNI T1-weighted brain MRI dataset
 """
 
 import os
-import pandas as pd
-from pyhealth.datasets.base_dataset import BaseDataset
 from typing import Optional
+
+import pandas as pd
+
+from pyhealth.datasets.base_dataset import BaseDataset
+
 
 def build_records(tsv_path: str, caps_dir: str ="ADNI_PROCESSED",
                   records_csv: str = "adni-metadata-pyhealth.csv") -> pd.DataFrame:
@@ -98,7 +101,7 @@ class ADNIDataset(BaseDataset):
                  tsv_filepath: str,
                  tsv_filename: str = "ADNI_dx.tsv",
                  processed_data_path: str = "ADNI_PROCESSED",
-                 config_path: Optional[str] = None,
+                 config_path: str | None = None,
                  num_workers: int = 1,
                  ):
         if config_path is None:

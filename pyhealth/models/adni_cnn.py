@@ -7,11 +7,12 @@ Description: 3D CNN for multiclass classification from T-1 weighted brain MRI,
     implementing the Liu et al. (2019) architecture.
 """
 
-import torch
-import torch.nn as nn
 import numpy as np
+import torch
+from torch import nn
+
 from .base_model import BaseModel
-from typing import Dict, List
+
 
 class ADNICNN(BaseModel):
     """3D CNN for CN, MCI, and AD classification from T1-weighted brain MRI.
@@ -76,7 +77,7 @@ class ADNICNN(BaseModel):
         else:
             output_size = num_classes
 
-        def block(k:int,k_pool:int,p:int,d:int,c_in:int,c_out:int) -> List[nn.Module]:
+        def block(k:int,k_pool:int,p:int,d:int,c_in:int,c_out:int) -> list[nn.Module]:
             block_layer = [nn.Conv3d(c_in, c_out, k, stride=1, padding=p, dilation=d),
                            nn.InstanceNorm3d(c_out, affine=True),
                            nn.ReLU(inplace=True),
@@ -148,7 +149,7 @@ class ADNICNN(BaseModel):
             scan_list.append(scan[:, x:x + self.crop, y:y + self.crop, z:z + self.crop])
         return torch.stack(scan_list)
 
-    def forward(self, **kwargs) -> Dict[str, torch.Tensor]:
+    def forward(self, **kwargs) -> dict[str, torch.Tensor]:
         """PyHealth forward pass"""
         x = kwargs[self.feature_keys[0]].to(self.device,non_blocking=True)
         x = self.preprocess(x)

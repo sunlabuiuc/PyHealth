@@ -54,7 +54,7 @@ class TestAdniMRIClassificationTask(unittest.TestCase):
 
     # Test label generation
     def test_label_mapping(self):
-        label_map = {"CN": "CN", "SMC": "CN",
+        label_map: ClassVar[dict[str, str]] = {"CN": "CN", "SMC": "CN",
                      "MCI": "MCI", "EMCI": "MCI", "LMCI": "MCI",
                      "AD": "AD", "DEMENTIA": "AD"}
         for key, value in label_map.items():
