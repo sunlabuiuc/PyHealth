@@ -410,6 +410,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `Kaggle <https://www.kaggle.com/datasets/tawsifurrahman/covid19-radiography-database>`__
      - No
      - —
+   * - :doc:`PMData <datasets/pyhealth.datasets.PMDataDataset>`
+     - Open (CC BY-NC 4.0)
+     - `Simula <https://datasets.simula.no/pmdata/>`__
+     - No
+     - —
    * - :doc:`ISIC 2019 <datasets/pyhealth.datasets.ISIC2019Dataset>`
      - Open (CC BY-NC 4.0)
      - `ISIC <https://challenge.isic-archive.com/data/#2019>`__
@@ -434,6 +439,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - Open
      - `PhysioNet <https://physionet.org/content/challenge-2012/1.0.0/>`__
      - Yes
+     - —
+   * - :doc:`MIT-BIH Arrhythmia <datasets/pyhealth.datasets.MITBIHDataset>`
+     - Open
+     - `PhysioNet <https://physionet.org/content/mitdb/1.0.0/>`__
+     - No
      - —
    * - :doc:`PTB-XL <datasets/pyhealth.datasets.PTBXLDataset>`
      - Open
@@ -465,11 +475,21 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `PhysioNet <https://physionet.org/content/eegmmidb/1.0.0/>`__
      - Yes
      - —
+   * - :doc:`HMC Sleep Staging <datasets/pyhealth.datasets.HMCDataset>`
+     - Open
+     - `PhysioNet <https://physionet.org/content/hmc-sleep-staging/1.1/>`__
+     - No
+     - —
    * - :doc:`BCI Competition IV 2a <datasets/pyhealth.datasets.BCICompetitionIV2aDataset>`
      - Open (CC BY-ND)
      - `BNCI Horizon <https://bnci-horizon-2020.eu/database/data-sets>`__
      - Yes
      - —
+   * - :doc:`HBN-EEG (100 Hz releases) <datasets/pyhealth.datasets.HBNEEGDataset>`
+     - Open (CC-BY-SA 4.0)
+     - `EEG Challenge 2025 <https://eeg2025.github.io/data/>`__
+     - Yes (mini releases)
+     - Mini releases, 20 participants each
    * - :doc:`HUP iEEG (epilepsy surgery) <datasets/pyhealth.datasets.HUPiEEGDataset>`
      - Open
      - `OpenNeuro <https://openneuro.org/datasets/ds004100>`__
@@ -525,6 +545,16 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `ISIC <https://challenge.isic-archive.com/data/#2018>`__
      - Yes
      - —
+   * - :doc:`PH2 <datasets/pyhealth.datasets.PH2Dataset>`
+     - Restricted / request (form)
+     - `PH2 <https://www.fc.up.pt/addi/ph2%20database.html>`__
+     - No
+     - —
+   * - :doc:`Polyp detection (PraNet benchmark) <datasets/pyhealth.datasets.PolypDataset>`
+     - Open (research use)
+     - `PraNet <https://github.com/DengPingFan/PraNet>`__
+     - No
+     - —
    * - :doc:`SUPPORT2 <datasets/pyhealth.datasets.Support2Dataset>`
      - Open
      - `UCI <https://archive.ics.uci.edu/dataset/880/support2>`__
@@ -545,6 +575,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `GitHub <https://github.com/neheller/kits23>`__ + `Hugging Face <https://huggingface.co/datasets/neheller/KiTS-Challenge-Imaging>`__
      - No (``kits23_download_data``)
      - Single CTs by URL (``wget``)
+   * - :doc:`Rotterdam <datasets/pyhealth.datasets.RotterdamDataset>`
+     - Open
+     - `R survival <https://stat.ethz.ch/R-manual/R-devel/library/survival/html/rotterdam.html>`__
+     - No
+     - —
    * - :doc:`TCGA-PRAD <datasets/pyhealth.datasets.TCGAPRADDataset>`
      - Open
      - `GDC <https://portal.gdc.cancer.gov/projects/TCGA-PRAD>`__
@@ -590,6 +625,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `GitHub <https://github.com/NinaWie/COVID-BLUES>`__
      - No (``git clone``)
      - —
+   * - :doc:`CDC COVID-19 Case Surveillance <datasets/pyhealth.datasets.CDCCOVIDDataset>`
+     - Open public-use data
+     - `CDC Socrata <https://data.cdc.gov/d/n8mc-b4w4>`__
+     - CSV export
+     - Bounded API samples supported
    * - :doc:`FHIR (format) <datasets/pyhealth.datasets.FHIRDataset>`
      - Depends on source
      - `HL7 <https://www.hl7.org/fhir/>`__
@@ -603,6 +643,7 @@ Available Datasets
     :maxdepth: 3
 
     datasets/pyhealth.datasets.BaseDataset
+    datasets/pyhealth.datasets.CDCCOVIDDataset
     datasets/pyhealth.datasets.PBCDataset
     datasets/pyhealth.datasets.SampleDataset
     datasets/pyhealth.datasets.PatchDataset
@@ -633,20 +674,28 @@ Available Datasets
     datasets/pyhealth.datasets.MIMIC4FHIR
     datasets/pyhealth.datasets.MedicalTranscriptionsDataset
     datasets/pyhealth.datasets.CardiologyDataset
+    datasets/pyhealth.datasets.HIRIDDataset
     datasets/pyhealth.datasets.ChapmanShaoxingDataset
     datasets/pyhealth.datasets.eICUDataset
+    datasets/pyhealth.datasets.SEERDataset
     datasets/pyhealth.datasets.ISRUCDataset
+    datasets/pyhealth.datasets.HMCDataset
+    datasets/pyhealth.datasets.HBNEEGDataset
     datasets/pyhealth.datasets.HUPiEEGDataset
     datasets/pyhealth.datasets.MIMICExtractDataset
     datasets/pyhealth.datasets.OMOPDataset
     datasets/pyhealth.datasets.SyntheaCSVDataset
     datasets/pyhealth.datasets.DREAMTDataset
+    datasets/pyhealth.datasets.PMDataDataset
     datasets/pyhealth.datasets.SHHSDataset
     datasets/pyhealth.datasets.SleepEDFDataset
+    datasets/pyhealth.datasets.NSRRSleepDataset
+    datasets/pyhealth.datasets.WESADDataset
     datasets/pyhealth.datasets.EHRShotDataset
     datasets/pyhealth.datasets.Support2Dataset
     datasets/pyhealth.datasets.MetabricDataset
     datasets/pyhealth.datasets.GBSGDataset
+    datasets/pyhealth.datasets.RotterdamDataset
     datasets/pyhealth.datasets.BMDHSDataset
     datasets/pyhealth.datasets.COVID19CXRDataset
     datasets/pyhealth.datasets.ISIC2019Dataset
@@ -654,10 +703,13 @@ Available Datasets
     datasets/pyhealth.datasets.COVIDBLUESDataset
     datasets/pyhealth.datasets.ChestImaGenomeDataset
     datasets/pyhealth.datasets.HAM10000Dataset
+    datasets/pyhealth.datasets.PH2Dataset
+    datasets/pyhealth.datasets.PolypDataset
     datasets/pyhealth.datasets.PhysioNetDeIDDataset
     datasets/pyhealth.datasets.EEGBCIDataset
     datasets/pyhealth.datasets.AHEPADementiaDataset
     datasets/pyhealth.datasets.BCICompetitionIV2aDataset
+    MIT-BIH Arrhythmia Dataset <datasets/pyhealth.datasets.MITBIHDataset>
     PTB-XL Dataset <datasets/pyhealth.datasets.PTBXLDataset>
     PhysioNet 2012 Dataset <datasets/pyhealth.datasets.PhysioNet2012Dataset>
     datasets/pyhealth.datasets.TUABDataset
@@ -665,6 +717,7 @@ Available Datasets
     datasets/pyhealth.datasets.CHBMITDataset
     datasets/pyhealth.datasets.HelsinkiNeonatalDataset
     datasets/pyhealth.datasets.EESM23Dataset
+    datasets/pyhealth.datasets.NHANESDataset
     datasets/pyhealth.datasets.IIICDataset
     datasets/pyhealth.datasets.ClinVarDataset
     datasets/pyhealth.datasets.COSMICDataset

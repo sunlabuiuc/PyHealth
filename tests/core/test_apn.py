@@ -183,30 +183,33 @@ class TestPhysioNet2012Download(unittest.TestCase):
             "Outcomes-a.txt": self.OUTCOMES.encode(),
         }
         self.calls = []
+        self.timeouts = []
         self.failures = {}  # filename -> attempts that fail before success
         sleep = mock.patch("pyhealth.datasets.physionet2012.time.sleep")
         self.sleep = sleep.start()
         self.addCleanup(sleep.stop)
 
-    def _urlretrieve(self, url, filename):
+    def _download_file(self, url, filename, *, timeout):
         name = url.removeprefix(PHYSIONET2012_URL)
         self.calls.append(name)
+        self.timeouts.append(timeout)
         if self.failures.get(name, 0) > 0:
             self.failures[name] -= 1
-            Path(filename).write_bytes(b"partial")  # a half-written file
             raise OSError("connection reset")
         Path(filename).write_bytes(self.files[name])
-        return filename, None
+        return filename
 
     def _download(self, **kwargs):
         with mock.patch(
-            "urllib.request.urlretrieve", side_effect=self._urlretrieve
+            "pyhealth.datasets.physionet2012.download_file",
+            side_effect=self._download_file,
         ):
             download_physionet2012(self.root, sets=["a"], **kwargs)
 
     def test_download_and_extract(self):
-        self._download()
+        self._download(timeout=30.0)
         self.assertEqual(self.calls, ["set-a.tar.gz", "Outcomes-a.txt"])
+        self.assertEqual(self.timeouts, [30.0, 30.0])
         self.assertEqual((self.root / "Outcomes-a.txt").read_text(), self.OUTCOMES)
         record_id, _, events = read_record(self.root / "set-a/132539.txt")
         self.assertEqual((record_id, events), ("132539", [(10, "HR", 70.0),
@@ -223,7 +226,8 @@ class TestPhysioNet2012Download(unittest.TestCase):
 
     def test_dataset_download(self):
         with mock.patch(
-            "urllib.request.urlretrieve", side_effect=self._urlretrieve
+            "pyhealth.datasets.physionet2012.download_file",
+            side_effect=self._download_file,
         ):
             dataset = PhysioNet2012Dataset(
                 root=str(self.root),
