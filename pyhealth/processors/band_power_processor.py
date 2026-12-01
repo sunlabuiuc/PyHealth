@@ -122,7 +122,7 @@ def log_band_power(
     validate_bands(bands, fs)
 
     n_times = x.shape[1]
-    seg = nperseg if nperseg is not None else min(n_times, int(round(fs)))
+    seg = nperseg if nperseg is not None else min(n_times, round(fs))
     freqs, psd = welch(x, fs=fs, nperseg=seg, axis=-1)  # psd: (n_ch, n_freqs)
 
     powers = np.empty((x.shape[0], len(bands)), dtype=np.float64)

@@ -157,8 +157,9 @@ class TestViTEmbeddingProcessor(unittest.TestCase):
             self.processor().validate_input(path)
 
     def test_bad_arguments(self):
+        with self.assertRaises(TypeError):
+            ViTEmbeddingProcessor(grayscale="yes")
         for kwargs in (
-            {"grayscale": "yes"},
             {"color_tolerance": -1},
             {"device": "gpu0"},
         ):

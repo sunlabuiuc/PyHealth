@@ -126,6 +126,7 @@ class ViTEmbeddingProcessor(LegacyFeatureProcessor):
 
     Raises:
         ValueError: If an argument is invalid.
+        TypeError: If ``grayscale`` is not a bool.
         FileNotFoundError: If ``checkpoint_path`` does not exist.
 
     Examples:
@@ -145,7 +146,7 @@ class ViTEmbeddingProcessor(LegacyFeatureProcessor):
         device: str = "auto",
     ) -> None:
         if not isinstance(grayscale, bool):
-            raise ValueError(f"grayscale must be a bool; got {grayscale!r}.")
+            raise TypeError(f"grayscale must be a bool; got {grayscale!r}.")
         if color_tolerance is not None and (
             not isinstance(color_tolerance, int) or not 0 <= color_tolerance <= 255
         ):

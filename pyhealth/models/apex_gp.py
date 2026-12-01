@@ -30,6 +30,7 @@ The module has three layers, each usable on its own:
 
 from __future__ import annotations
 
+import itertools
 import logging
 import math
 from collections.abc import Callable, Sequence
@@ -38,7 +39,6 @@ from typing import Any, Literal
 
 import numpy as np
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
 from scipy import stats
 from scipy.optimize import brentq, least_squares
@@ -47,6 +47,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import roc_auc_score
 from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import StandardScaler
+from torch import nn
 
 from ..datasets import SampleDataset
 from .base_model import BaseModel
@@ -1471,8 +1472,8 @@ def split_by_group(
     groups = np.asarray(groups)
     unique = np.unique(groups)
     n = len(unique)
-    n_val = max(1, int(round(fractions[1] * n)))
-    n_test = max(1, int(round(fractions[2] * n)))
+    n_val = max(1, round(fractions[1] * n))
+    n_test = max(1, round(fractions[2] * n))
     if n - n_val - n_test < 1:
         raise ValueError(f"{n} groups are too few for a train/val/test split.")
     order = np.random.default_rng(seed).permutation(unique)
@@ -1517,7 +1518,7 @@ def draw_nested_subsets(
         [4, 8]
     """
     sizes = [int(s) for s in sizes]
-    if any(b <= a for a, b in zip(sizes, sizes[1:], strict=False)) or sizes[0] < 2:
+    if any(b <= a for a, b in itertools.pairwise(sizes)) or sizes[0] < 2:
         raise ValueError(f"sizes must be strictly increasing and >= 2; got {sizes}.")
     if sizes[-1] > len(train_indices):
         raise ValueError(
@@ -1796,7 +1797,7 @@ class APExGP(BaseModel):
                     "subject/patient ID field."
                 )
             features.append(_to_numpy(sample[self.feature_key]).reshape(-1))
-            labels.append(int(round(float(_to_numpy(sample[self.label_key]).flat[0]))))
+            labels.append(round(float(_to_numpy(sample[self.label_key]).flat[0])))
             groups.append(str(sample[self.group_key]))
         return (
             np.vstack(features).astype(np.float64),
