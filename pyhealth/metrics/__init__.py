@@ -27,6 +27,7 @@ from .gwas_discovery import (
     expected_discovery_bounds,
     marginal_association_pvalues,
 )
+from .group_fairness import group_fairness_metrics_fn
 from .generative import (
     calc_membership_inference,
     calc_nnaar,
@@ -109,6 +110,7 @@ __all__ = [
     "evaluate_attribution",
     "evaluate_synthetic_ehr",
     "fairness_metrics_fn",
+    "group_fairness_metrics_fn",
     "integrated_binomial_loglik_td",
     "integrated_brier_score_td",
     "iou_score",
