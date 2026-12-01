@@ -14,6 +14,7 @@ Description: Implements ``HBNResponseTimeRegression``: one EEG window per
 import csv
 import logging
 import math
+from itertools import pairwise
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -122,7 +123,7 @@ def read_ccd_trials(events_file: str | Path) -> list[dict[str, Any]]:
 
     starts = [onset for onset, value, _ in events if value == _TRIAL_START]
     ends = [onset for onset, value, _ in events if value == _END]
-    bounds = list(zip(starts, starts[1:]))
+    bounds = list(pairwise(starts))
     if starts and ends and ends[-1] > starts[-1]:
         bounds.append((starts[-1], ends[-1]))
 
