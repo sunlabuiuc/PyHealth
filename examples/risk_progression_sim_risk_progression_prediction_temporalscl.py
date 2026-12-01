@@ -14,7 +14,7 @@ This script runs the full pipeline on simulated data, so it needs no download:
 
 It reproduces part of the paper's synthetic experiment (Table 4.1) and then
 varies the dataset and the task. Results are written to ``--output-dir`` as
-``runs.csv`` (one row per run) and ``results.md`` (summary tables).
+``runs.csv`` (one row per run) and ``results.md`` (one table per setting).
 
 Experimental setup
 ------------------
@@ -26,12 +26,15 @@ Models, all from PyHealth:
 
 * ``LogisticRegression`` on single visits.
 * ``RNN`` (LSTM), ``Transformer`` and ``RETAIN`` on the first k visits. One
-  model is trained per k (k = 1, 2, 3) so that sequences need no padding.
-* ``TemporalSCL`` in three forms: Simple-SCL (labels only), Temporal-SCL
-  without nearest-neighbour pairing (the paper's main ablation), and the full
-  Temporal-SCL. The encoder is 2-16-3 and is trained with the paper's settings
-  (Adam, learning rate 1e-4, batch 32, 5 + 20 epochs); the linear predictor is
-  then trained with PyHealth's ``Trainer`` on a frozen encoder.
+  model is trained on the prefixes of every length (k = 1, 2, 3).
+* ``TemporalSCL`` in four forms: Simple-SCL (labels only), Temporal-SCL
+  without nearest-neighbour pairing (the paper's main ablation), the full
+  Temporal-SCL, and the full model with ``detach_temporal_target=True``. The
+  encoder is 2-16-3 and is trained with the paper's settings (Adam, learning
+  rate 1e-4, batch 32, 5 + 20 epochs). The linear predictor is then trained
+  with PyHealth's ``Trainer`` on the frozen encoder until it converges (50
+  epochs, learning rate 1e-2); with the 20 epochs at 1e-3 of the authors'
+  configuration it is not yet converged and the AUROC depends on the seed.
 
 Metrics, all on held-out patients:
 
@@ -48,46 +51,76 @@ What is varied
 Dataset features:
 
 * ``noise_std_deg``: 8 degrees (the paper's text) and 2.9 degrees (0.05
-  radians, the authors' code and released data file).
-* ``n_nuisance``: 0, 2, 8 or 32 extra features that are pure noise.
-* ``missing_rate``: 0, 0.2 or 0.4 of the feature values removed.
+  radians, the authors' code). Experiment ``reproduction``.
+* ``n_nuisance``: 0, 2, 8 or 32 extra features that are pure noise, with the
+  paper's encoder learning rate and with 10 and 100 times that rate.
+  Experiment ``nuisance``.
+* ``missing_rate``: 0, 0.2 or 0.4 of the feature values removed. Experiment
+  ``missing``.
 
 Task configurations:
 
 * Prediction window: AUROC when only the first 1, 2 or 3 visits are observed
   (``observed_steps`` for sequence models, ``sample_level="snapshot"`` for
-  single-visit models).
-* Label definition: ``label="outcome"`` against ``label="state"``.
-* Feature set: ``missing_indicators`` off and on.
+  single-visit models). Columns "AUROC visit k" of every table.
+* Label definition: ``label="outcome"`` against ``label="state"``. Last row
+  of the ``reproduction`` tables.
+* Feature set: ``missing_indicators`` off and on. Experiment ``missing``.
 
-Findings (ten seeds, command below; full tables in the results folder)
-----------------------------------------------------------------------
-See ``examples/risk_progression_sim_results/results.md`` for the numbers this
-script produced. In short:
+One model setting is varied as well: the encoder learning rate (experiment
+``learning_rate``), because the paper's value leaves the encoder close to its
+initialisation.
 
-* Outcome AUROC is at its ceiling for every model. The two classes share
-  their first visit, so the pooled AUROC cannot exceed about 0.944, and the
-  paper's 0.95 for most methods is that ceiling. The per-visit AUROC shows it:
-  0.5 at visit 1 and 1.0 afterwards.
-* The paper's silhouette (0.98) and cluster accuracy (1.00) are reachable only
-  at the code's noise level, not at the 8 degrees stated in the text: with 8
-  degrees the true states at 80 and 100 degrees overlap in the raw features.
-* Nearest-neighbour pairing is what keeps the states apart, as the paper
-  says, but it works in raw feature space, so it degrades when noise-only
-  features are added.
+Findings
+--------
+Ten seeds; the numbers are in ``examples/risk_progression_sim_results``
+(``results.md`` and ``runs.csv``), written by the first command below.
+
+* Reproduction. At 2.9 degrees of noise the full Temporal-SCL reaches a
+  silhouette index of 0.958 and a state accuracy of 0.971 (paper: 0.98 and
+  1.00); without nearest-neighbour pairing it reaches 0.821 and 0.639 (paper:
+  0.55 and 0.56). At the 8 degrees stated in the paper the raw features
+  themselves only reach 0.775 and 0.945, because the states at 80 and 100
+  degrees overlap, so the paper's numbers belong to the lower noise level.
+* Prediction window. AUROC is 0.53 at visit 1 (both outcomes start from the
+  same states) and 1.00 from visit 2 on. Pooled over visits this gives about
+  0.95 for every model: the 0.95 in the paper's Table 4.1 is the ceiling of
+  the dataset, not a difference between methods.
+* Label definition. Logistic regression on ``label="state"`` reaches 0.999
+  (0.946 at 8 degrees), the upper bound for any embedding's state accuracy.
+* Encoder learning rate. With 10 times the paper's rate, Simple-SCL loses the
+  states (state accuracy 0.809 to 0.703) while Temporal-SCL keeps them (0.971
+  to 0.995). The AUROC of Temporal-SCL drops from 0.937 to 0.824 unless
+  ``detach_temporal_target=True`` (0.948): the smoothness term draws the
+  second-visit states of the two outcomes together.
+* Noise-only features. With the paper's learning rate, two noise-only
+  features break every embedding model (Temporal-SCL: state accuracy 0.971 to
+  0.390, AUROC 0.937 to 0.743) while logistic regression and the LSTM stay at
+  0.95. With 100 times the rate and a detached target, Temporal-SCL recovers
+  (0.975 and 0.947 with 8 noise-only features); Simple-SCL does not (0.415).
+* Missing values. AUROC falls at a similar rate for all models (logistic
+  regression: 0.948, 0.918, 0.867 for missing rates 0, 0.2, 0.4). Indicators
+  do not help when values are missing at random, and they hurt Temporal-SCL
+  (AUROC 0.906 to 0.770 at rate 0.2), like other features that carry no
+  information about the state.
 
 Examples:
-    # Everything, ten seeds, as 30 processes side by side:
+    # Everything, ten seeds, as 46 processes side by side (about 20 minutes
+    # on a 96-core server; one process takes several hours):
     python examples/risk_progression_sim_risk_progression_prediction_temporalscl.py \
-        --workers 30
+        --workers 46 --output-dir examples/risk_progression_sim_results
 
     # One experiment only:
     python examples/risk_progression_sim_risk_progression_prediction_temporalscl.py \
         --experiments nuisance
 
-    # Fast end-to-end check (about a minute):
+    # Fast end-to-end check (small cohort, one seed, few epochs):
     python examples/risk_progression_sim_risk_progression_prediction_temporalscl.py \
-        --quick
+        --quick --workers 8
+
+    # Rebuild results.md from an existing runs.csv:
+    python examples/risk_progression_sim_risk_progression_prediction_temporalscl.py \
+        --report-only --output-dir examples/risk_progression_sim_results
 """
 
 from __future__ import annotations
@@ -642,14 +675,21 @@ def build_settings(experiments: list[str], config: TrainConfig) -> list[Setting]
             )
     if "nuisance" in experiments:
         for count in (0, 2, 8, 32):
-            settings.append(
-                Setting(
-                    "nuisance",
-                    f"{count} noise-only features",
-                    replace(code, n_nuisance=count),
-                    ("Logistic Regression", "LSTM", *SCL_MODELS),
+            sim = replace(code, n_nuisance=count)
+            name = f"{count} noise-only features"
+            models = ("Logistic Regression", "LSTM", *SCL_MODELS)
+            settings.append(Setting("nuisance", name, sim, models))
+            # The same cohorts with a better-trained encoder.
+            for rate in (1e-3, 1e-2):
+                settings.append(
+                    Setting(
+                        "nuisance",
+                        f"{name}, encoder learning rate {rate:g}",
+                        sim,
+                        SCL_MODELS,
+                        encoder_lr=rate,
+                    )
                 )
-            )
     if "learning_rate" in experiments:
         for rate in (1e-4, 1e-3, 1e-2):
             settings.append(
@@ -812,6 +852,11 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Small cohort, one seed, few epochs: checks that everything runs.",
     )
+    parser.add_argument(
+        "--report-only",
+        action="store_true",
+        help="Rebuild results.md from the runs.csv in --output-dir; train nothing.",
+    )
     # Set by the script itself when --workers is above 1: "index/count".
     parser.add_argument("--shard", default=None, help=argparse.SUPPRESS)
     return parser.parse_args()
@@ -837,6 +882,11 @@ def main() -> None:
     jobs = [(setting, seed) for seed in seeds for setting in settings]
     logging.getLogger("pyhealth").setLevel(logging.WARNING)
 
+    if args.report_only:
+        rows = read_rows(output_dir / "runs.csv")
+        seeds = sorted({row["seed"] for row in rows})
+        write_report(rows, settings, config, seeds, output_dir)
+        return
     if args.shard is None and args.workers > 1:
         # Simulate each cohort once, then let copies of this script share the
         # jobs. (PyHealth's set_task must run in a main process, so the copies
