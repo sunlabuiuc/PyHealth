@@ -5,10 +5,11 @@ target site is split in half: its validation half picks the stopping round, and
 the test half scores the model. FedWeight differs from FedAvg only in weighting
 each source patient by how typical they are of the target site.
 
-The target is halved by patient, and its density estimator sees only the
-validation half, so nothing about the test patients reaches training. The
-feature vocabulary and lab scaling are fitted on all the sites' samples, as one
-shared feature definition, which the paper gets from its harmonised drug panel.
+The target is halved by patient, and its density estimator and early stopping
+see only the validation half. One thing does use the test patients: the drug
+vocabulary and the lab means and standard deviations are fitted on every
+site's samples, test half included, to give all sites one feature definition
+(the paper gets that from its harmonised drug panel). Labels never are.
 
 The paper (Zhu et al., npj Digital Medicine 2025) uses the ten largest eICU
 hospitals as sites. On the open eICU demo (about 2,500 stays, no
