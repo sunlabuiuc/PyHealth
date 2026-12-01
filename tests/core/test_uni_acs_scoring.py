@@ -19,14 +19,16 @@ class TestUniACSScoring(unittest.TestCase):
         assert table.loc["age", "points"] == [0, 2]
 
         patients = pd.DataFrame({"age": [49, 50, 60]}, index=[8, 3, 4])
-        expected = pd.Series([0, 2, 2], index=patients.index, name="uniacs_score")
-        pd.testing.assert_series_equal(self.explainer.score_patients(patients, table), expected)
-
+        expected = pd.Series(
+            [0, 2, 2], index=patients.index, name="uniacs_score")
+        pd.testing.assert_series_equal(
+            self.explainer.score_patients(patients, table), expected)
 
     def test_sum_points_from_two_features(self):
         train = pd.DataFrame({"age": [40, 60], "lab": [1, 3]})
         effects = pd.DataFrame({"age": [-1, 1], "lab": [2, -2]})
-        table = self.explainer.phi_to_scores(self.explainer.shap_to_phi(train, effects))
+        table = self.explainer.phi_to_scores(
+            self.explainer.shap_to_phi(train, effects))
         # Global shift gives age points [1, 3] and lab points [4, 0].
         assert self.explainer.score_patients(train, table).tolist() == [5, 3]
 
@@ -37,8 +39,10 @@ class TestUniACSScoring(unittest.TestCase):
             index=pd.Index(["age"], name="feature"),
         )
         patients = pd.DataFrame({"age": [49, 50, 51]}, index=[8, 3, 4])
-        expected = pd.Series([0, 2, 2], index=patients.index, name="uniacs_score")
-        pd.testing.assert_series_equal(self.explainer.score_patients(patients, table), expected)
+        expected = pd.Series(
+            [0, 2, 2], index=patients.index, name="uniacs_score")
+        pd.testing.assert_series_equal(
+            self.explainer.score_patients(patients, table), expected)
 
     def test_pyhealth_samples_use_training_imputer(self):
         from sklearn.impute import SimpleImputer
@@ -50,7 +54,7 @@ class TestUniACSScoring(unittest.TestCase):
         samples = [{"patient_id": "B", "features": [8, float("nan")]},
                    {"patient_id": "A", "features": [2, 49]}]
         actual = self.explainer.score_patients(samples, table, feature_names=train.columns,
-                                imputer=imputer)
+                                               imputer=imputer)
         expected = pd.Series([2, 0], index=["B", "A"], name="uniacs_score")
         pd.testing.assert_series_equal(actual, expected)
 
@@ -63,16 +67,19 @@ class TestUniACSScoring(unittest.TestCase):
             "mean_shap": [-1., 1., 0., 2.],
         })
         table = self.explainer.phi_to_scores(ranges)
-        totals = self.explainer.score_patients(pd.DataFrame({"age": [60], "lab": [3]}), table)
+        totals = self.explainer.score_patients(
+            pd.DataFrame({"age": [60], "lab": [3]}), table)
         lookup = self.explainer.calculate_probabilites(table, expected=-0.5)
         self.assertEqual(totals.iloc[0], 3)
         self.assertEqual(min(lookup), 1)
         self.assertAlmostEqual(lookup[3], expit(-0.5 + 1.0))
 
     def test_missing_value_requires_imputation(self):
-        table = pd.DataFrame({"feature": ["age"], "lower": [float("-inf")], "points": [2]})
+        table = pd.DataFrame({"feature": ["age"], "lower": [
+                             float("-inf")], "points": [2]})
         with self.assertRaisesRegex(ValueError, "Impute age"):
-            self.explainer.score_patients(pd.DataFrame({"age": [float("nan")]}), table)
+            self.explainer.score_patients(
+                pd.DataFrame({"age": [float("nan")]}), table)
 
     def test_shap_to_phi_covers_gap_between_training_values(self):
         self.explainer.bins = 3
@@ -93,10 +100,11 @@ class TestUniACSScoring(unittest.TestCase):
 
     def test_calculate_odds_ratio(self):
         table = pd.DataFrame({
-            "lower": [[-10, 10],[-100, 100]],
-            "upper": [[15, 20],[150, 200]],
-            "mean_shap": [[0.3,-0.1],[0.2,-0.2]]
+            "lower": [[-10, 10], [-100, 100]],
+            "upper": [[15, 20], [150, 200]],
+            "mean_shap": [[0.3, -0.1], [0.2, -0.2]]
         })
         table = table.set_index(pd.Index(["LOS", "age"]))
-        expected_list = [('LOS<=20', 1.492), ('LOS>10', 1.0), ('age<=200', 1.492), ('age>100', 1.0)]
+        expected_list = [('LOS<=20', 1.492), ('LOS>10', 1.0),
+                         ('age<=200', 1.492), ('age>100', 1.0)]
         assert self.explainer.calculate_odds_ratio(table) == expected_list

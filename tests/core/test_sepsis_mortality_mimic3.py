@@ -10,6 +10,13 @@ cover the task's cohort rules:
     - p5: adult non-sepsis admission -> excluded.
 """
 
+from pyhealth.tasks.sepsis_mortality_mimic3 import (
+    FEATURE_NAMES,
+    HORIZON_DAYS,
+    LAB_ITEMIDS,
+    SEPSIS_ICD9,
+    _build_cohort,
+)
 import unittest
 from datetime import datetime, timedelta
 
@@ -29,13 +36,6 @@ class _FakePatient:
 
     def __init__(self, patient_id: str, **_: object) -> None:
         self.patient_id = patient_id
-from pyhealth.tasks.sepsis_mortality_mimic3 import (
-    FEATURE_NAMES,
-    HORIZON_DAYS,
-    LAB_ITEMIDS,
-    SEPSIS_ICD9,
-    _build_cohort,
-)
 
 
 # Reference admission time for the fixtures.
@@ -176,7 +176,8 @@ def _build_fixture() -> pl.LazyFrame:
     )  # hyperlipidemia prefix 2720
     rows.append(_lab_row("2", "200", T0 + timedelta(hours=4), SODIUM_ID, 135.0))
     rows.append(_lab_row("2", "200", T0 + timedelta(hours=4), WBC_ID, 12.5))
-    rows.append(_lab_row("2", "200", T0 + timedelta(hours=4), HEMOGLOBIN_ID, 10.1))
+    rows.append(_lab_row("2", "200", T0 +
+                timedelta(hours=4), HEMOGLOBIN_ID, 10.1))
     rows.append(_lab_row("2", "200", T0 + timedelta(hours=4), BUN_ID, 18.0))
 
     # p3: adult sepsis admission, died on day 40 -> included, label 0
@@ -188,7 +189,8 @@ def _build_fixture() -> pl.LazyFrame:
     )
     rows.append(_admission_row("3", "300", T0, T0 + timedelta(days=15)))
     rows.append(_diagnosis_row("3", "300", "99591"))
-    rows.append(_lab_row("3", "300", T0 + timedelta(hours=1), CREATININE_ID, 1.2))
+    rows.append(_lab_row("3", "300", T0 +
+                timedelta(hours=1), CREATININE_ID, 1.2))
 
     # p4: 10-year-old sepsis patient -> excluded (below MIN_AGE).
     rows.append(_patient_row("4", age_years=10, gender="F", dod=None))

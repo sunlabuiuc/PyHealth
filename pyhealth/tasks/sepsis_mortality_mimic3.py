@@ -458,14 +458,16 @@ class SepsisMortalityMIMIC3(BaseTask):
 
         if cohort.is_empty():
             self._row_by_patient = {}
-            self._features = np.zeros((0, len(FEATURE_NAMES)), dtype=np.float32)
+            self._features = np.zeros(
+                (0, len(FEATURE_NAMES)), dtype=np.float32)
             self._labels = np.zeros(0, dtype=np.int64)
             self._hadm_ids = []
             # Return something that yields no patients.
             return df.filter(pl.lit(False))
 
         patient_ids = cohort["patient_id"].to_list()
-        self._row_by_patient = {pid: row for row, pid in enumerate(patient_ids)}
+        self._row_by_patient = {pid: row for row,
+                                pid in enumerate(patient_ids)}
         self._features = (
             cohort.select(FEATURE_NAMES).to_numpy().astype(np.float32)
         )

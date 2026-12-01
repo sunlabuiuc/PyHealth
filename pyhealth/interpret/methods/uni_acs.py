@@ -103,7 +103,8 @@ class UniACS():
         shap_list = []
         expected_val_list = []
         for calibrated_clf in clf.calibrated_classifiers_:
-            explainer = shap.TreeExplainer(calibrated_clf.estimator, model_output="raw")
+            explainer = shap.TreeExplainer(
+                calibrated_clf.estimator, model_output="raw")
             shap_val = explainer.shap_values(X_train)
             expected_val = explainer.expected_value
             shap_list.append(shap_val)
@@ -116,8 +117,8 @@ class UniACS():
 
     def shap_to_phi(
         self,
-        X: pd.DataFrame, 
-        shap_values: np.ndarray, 
+        X: pd.DataFrame,
+        shap_values: np.ndarray,
     ) -> pd.DataFrame:
         """
         Convert Shap Values to Phi values according to the paper
@@ -126,7 +127,7 @@ class UniACS():
 
         This smoother is an implementation choice. Average original signed SHAP
         values within each resulting interval. Intervals include their lower edge.
-        
+
         Args:
             X (pd.Dataframe):  of the input data
             shap_values (np.ndarray): SHAP values from SHAP python library
@@ -139,7 +140,7 @@ class UniACS():
                 n_train: int,
                 mean_shap: float
             ]
-        
+
         Raises:
             ValueError: if X and shap values do not have the same dimension
         """
@@ -157,13 +158,15 @@ class UniACS():
         phi = phi.loc[:, selected].to_numpy(dtype=float)
         values = X.to_numpy(dtype=float)
         if phi.shape != values.shape or not np.isfinite(phi).all() or not np.isfinite(values).all():
-            raise ValueError("X and SHAP must be aligned, finite 2-D numeric matrices.")
+            raise ValueError(
+                "X and SHAP must be aligned, finite 2-D numeric matrices.")
 
         records = []
         for j, feature in enumerate(X.columns):
             x, y = values[:, j], phi[:, j]
             unique = np.unique(x)
-            groups = x if len(unique) <= self.bins else pd.qcut(x, self.bins, labels=False, duplicates="drop")
+            groups = x if len(unique) <= self.bins else pd.qcut(
+                x, self.bins, labels=False, duplicates="drop")
             centers = pd.DataFrame({"x": x, "y": y}).groupby(groups).mean()
             # Opposite signs bracketing an exact-zero plateau use its midpoint.
             nodes = centers.to_numpy()
@@ -191,7 +194,8 @@ class UniACS():
                     upper = np.inf
 
                 members = y[bins == k]
-                records.append((feature, lower, upper, len(members), members.mean()))
+                records.append(
+                    (feature, lower, upper, len(members), members.mean()))
                 lower = upper
         return pd.DataFrame(records, columns=["feature", "lower", "upper", "n_train", "mean_shap"])
 
@@ -209,7 +213,7 @@ class UniACS():
 
         Args:
             ranges (pd.Dataframe): The output from shap_to_phi
-        
+
         Returns: 
             pd.DataFrame[
                 feature: [str],
@@ -227,7 +231,8 @@ class UniACS():
             raise ValueError("Expected finite category means.")
         magnitudes = np.abs(means[means != 0])
         # Exact zeros cannot be denominators. All-zero inputs yield zero points.
-        unit = max(magnitudes.min(), self.threshold) if magnitudes.size else 1.0
+        unit = max(magnitudes.min(),
+                   self.threshold) if magnitudes.size else 1.0
         signed = [int(round(float(value / unit))) for value in means]
         self.unit = unit
         table["signed_points"] = signed
@@ -236,11 +241,11 @@ class UniACS():
         return table.groupby("feature").agg(list)
 
     def score_patients(
-        self, 
-        X: pd.DataFrame, 
-        table: pd.DataFrame, 
-        *, 
-        feature_names=None, 
+        self,
+        X: pd.DataFrame,
+        table: pd.DataFrame,
+        *,
+        feature_names=None,
         imputer=None
     ) -> pd.Series:
         """
@@ -258,7 +263,8 @@ class UniACS():
         """
         if not isinstance(X, pd.DataFrame):
             if feature_names is None:
-                raise ValueError("Supply the task's full feature_names for samples.")
+                raise ValueError(
+                    "Supply the task's full feature_names for samples.")
             names = pd.Index(feature_names)
             ids, vectors = [], []
             for sample in X:
@@ -280,13 +286,15 @@ class UniACS():
                              columns=imputer.get_feature_names_out(columns))
         totals = pd.Series(0, index=X.index, name="uniacs_score")
         if "feature" not in table.columns:
-            table = table[["lower", "points"]].explode(["lower", "points"]).reset_index()
+            table = table[["lower", "points"]].explode(
+                ["lower", "points"]).reset_index()
         for feature, rows in table.groupby("feature", sort=False):
             x = X[feature].to_numpy(dtype=float)
             if not np.isfinite(x).all():
                 raise ValueError(f"Impute {feature} before scoring.")
             rows = rows.sort_values("lower")
-            bins = np.searchsorted(rows["lower"].to_numpy()[1:], x, side="right")
+            bins = np.searchsorted(rows["lower"].to_numpy()[
+                                   1:], x, side="right")
             totals = totals + rows["points"].to_numpy(dtype=int)[bins]
         return totals
 
@@ -315,8 +323,8 @@ class UniACS():
         shift = sum(points[0] - signed[0] for points, signed in
                     zip(table["points"], table["signed_points"]))
         risks = {total: expit(expected + (total - shift) * self.unit)
-                for total in range(min_score, max_score + 1)}
-        
+                 for total in range(min_score, max_score + 1)}
+
         return risks
 
     def calculate_odds_ratio(
@@ -343,11 +351,12 @@ class UniACS():
             ind = 0
             for shap in shap_list:
                 if ind == 0:
-                    output = f"{variable}<={round(table.loc[variable]["upper"][ind+1],3)}"
+                    output = f"{variable}<={round(table.loc[variable]["upper"][ind+1], 3)}"
                 elif ind+1 < len(shap_list):
-                    output = f"{round(table.loc[variable]["lower"][ind],3)}<{variable}<={round(table.loc[variable]["upper"][ind+1],3)}"
+                    output = f"{round(table.loc[variable]["lower"][ind], 3)}<{variable}<={round(table.loc[variable]["upper"][ind+1], 3)}"
                 else:
-                    output = f"{variable}>{round(table.loc[variable]["lower"][ind],3)}"
-                output_list.append((output, float(round(np.exp(shap-min_shap),3))))
-                ind+=1
+                    output = f"{variable}>{round(table.loc[variable]["lower"][ind], 3)}"
+                output_list.append(
+                    (output, float(round(np.exp(shap-min_shap), 3))))
+                ind += 1
         return output_list
