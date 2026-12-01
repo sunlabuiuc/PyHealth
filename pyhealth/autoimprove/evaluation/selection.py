@@ -350,29 +350,59 @@ def confirm(state) -> dict[str, Any]:
         chosen.append(result.best)
     state._confirm_folds = patient_folds(state.train_dataset, n, state.seed + 1)
     for t in [reference, *chosen] if reference is not None else chosen:
-        state.confirmed[t.trial_id] = confirm_scores(state, t.config, t.features)
-    out = {"seeds": [state.seed + k for k in range(state.confirm_seeds)],
-           "fold_seed": state.seed + 1,
-           "scores": {str(k): v for k, v in state.confirmed.items()}}
+        scores = confirm_scores(state, t.config, t.features, trial_id=t.trial_id)
+        if scores is not None:
+            state.confirmed[t.trial_id] = scores
+    out = {
+        "seeds": [state.seed + k for k in range(state.confirm_seeds)],
+        "fold_seed": state.seed + 1,
+        "scores": {str(k): v for k, v in state.confirmed.items()},
+    }
     state.store.write_json("confirm.json", out)
+    state._check_signal()
     return out
 
 
-def confirm_scores(state, config, specs) -> list[float]:
+def confirm_scores(
+    state, config, specs, trial_id: int | None = None
+) -> list[float] | None:
     """Fold scores of a config, refitted with each confirmation seed on new folds.
 
     Examples:
         >>> confirm_scores(improver.state, best.config, best.features)  # doctest: +SKIP
     """
     train, val = state._datasets(specs)
-    runs = [
-        run_config_cv(config, state.space, train, val, state.metric,
-                      state._confirm_folds, (), state.seed + k, state.device,
-                      timeout=state.code_timeout, log_dir=state.store.log_dir(),
-                      label=f"confirm_seed{k}")["fold_scores"]
-        for k in range(state.confirm_seeds)
-    ]
+    prefix = f"confirm_t{trial_id}" if trial_id is not None else "confirm"
+    runs = []
+    for k in range(state.confirm_seeds):
+        try:
+            res = run_config_cv(
+                config, state.space, train, val, state.metric,
+                state._confirm_folds, (), state.seed + k, state.device,
+                timeout=state.code_timeout if config.code else None,
+                log_dir=state.store.log_dir(), label=f"{prefix}_seed{k}",
+                require_network_isolation=state.require_network_isolation,
+            )
+        except Exception as err:  # noqa: BLE001 - code or training failure
+            import logging
+
+            logging.getLogger(__name__).warning(
+                "Confirmation failed for %s seed %d: %s", prefix, k, err
+            )
+            return None
+        fold_scores = res["fold_scores"]
+        if not fold_scores or not all(np.isfinite(fold_scores)):
+            return None
+        runs.append(fold_scores)
     return [float(v) for v in np.mean(np.array(runs), axis=0)]
+
+
+def _ensure_confirm_folds(state, n_folds: int) -> None:
+    if getattr(state, "_confirm_folds", None) is not None:
+        return
+    saved = state.store.read_json("confirm.json") or {}
+    fold_seed = int(saved.get("fold_seed", state.seed + 1))
+    state._confirm_folds = patient_folds(state.train_dataset, n_folds, fold_seed)
 
 
 def prune(state) -> dict[str, Any]:
@@ -387,6 +417,7 @@ def prune(state) -> dict[str, Any]:
     best = state.result().best
     if best is None or not best.features or best.trial_id not in state.confirmed:
         return {}
+    _ensure_confirm_folds(state, len(state.confirmed[best.trial_id]))
     groups = _feature_groups(best, state.trials)
     current = list(best.features)
     scores = state.confirmed[best.trial_id]
@@ -395,12 +426,18 @@ def prune(state) -> dict[str, Any]:
         rows = []
         for trial_id, names in groups:
             without = [s for s in current if s["name"] not in names]
-            lost = confirm_scores(state, best.config, without)
+            lost = confirm_scores(state, best.config, without, trial_id=trial_id)
+            if lost is None:
+                continue
             gain, se = paired_gain(scores, lost, state.maximize)
             rows.append((gain - se, gain, se, trial_id, names, without, lost))
+        if not rows:
+            break
         if not ablation:
-            ablation = [{"features": r[4], "trial_id": r[3], "contribution": r[1],
-                         "se": r[2]} for r in rows]
+            ablation = [
+                {"features": r[4], "trial_id": r[3], "contribution": r[1], "se": r[2]}
+                for r in rows
+            ]
         rows.sort(key=lambda r: r[0])
         margin, _, _, trial_id, names, without, lost = rows[0]
         if margin > 0:
@@ -408,16 +445,18 @@ def prune(state) -> dict[str, Any]:
         dropped.append(names)
         groups = [g for g in groups if g[0] != trial_id]
         current, scores = without, lost
-    out = {"selected": best.trial_id, "ablation": ablation, "dropped": dropped,
-           "final": [s["name"] for s in current]}
+    out = {
+        "selected": best.trial_id, "ablation": ablation, "dropped": dropped,
+        "final": [s["name"] for s in current],
+    }
     if dropped:
         pruned = state._evaluate(
-            _derived(best.config,
-                     "the selection without features it does not need"),
+            _derived(best.config, "the selection without features it does not need"),
             max((t.cycle for t in state.trials), default=0), "pruned", "prune",
             features=current, early_stop=False,
         )
-        if pruned.error is None:
+        fails = state._guardrail_fails()
+        if pruned.error is None and not fails(pruned):
             state.confirmed[pruned.trial_id] = scores
             state.pruned_id = pruned.trial_id
             out["pruned_trial"] = pruned.trial_id

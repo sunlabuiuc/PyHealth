@@ -40,6 +40,40 @@ class ProposerExhausted(ValueError):
     """
 
 
+class RejectedCodeError(ValueError):
+    """Raised when generated code parsed but failed spec or static validation.
+
+    Examples:
+        >>> err = RejectedCodeError("bad import", code="import os", meta={"name": "x"})
+        >>> err.code
+        'import os'
+    """
+
+    def __init__(
+        self,
+        message: str,
+        code: str = "",
+        meta: dict[str, Any] | None = None,
+        reason: str = "",
+    ):
+        super().__init__(message)
+        self.code = code
+        self.meta = dict(meta or {})
+        self.reason = reason or message
+
+
+_REFLECT_SYSTEM_PROMPT = (
+    "You summarize empirical findings from healthcare machine learning "
+    "experiments. Reply only with the requested JSON block."
+)
+
+_FINDINGS_SYSTEM_PROMPT = (
+    "You summarize aggregate clinical data analysis results. Quote only "
+    "numbers present in the provided output and reply only with the requested "
+    "JSON block."
+)
+
+
 class Proposer(ABC):
     """Proposes the next configuration to try.
 
@@ -239,40 +273,65 @@ class LLMProposer(Proposer):
     def _code_reply(self, system: str, prompt: str, build: Any) -> Any:
         """Asks for a module and its JSON, retrying on replies that don't parse."""
         error = ""
+        last_code = ""
+        last_meta: dict[str, Any] = {}
+        last_reason = ""
         for _ in range(self.max_attempts):
             reply = self.llm(system, prompt + error)
             try:
                 code, meta = parse_code(reply)
-                return build(code, meta)
             except (TypeError, ValueError) as e:
                 error = f"\n\nYour last reply could not be used: {e}. Reply again."
-        raise ValueError(f"No usable module after {self.max_attempts} replies")
+                last_reason = str(e)
+                continue
+            try:
+                return build(code, meta)
+            except (TypeError, ValueError) as e:
+                last_code, last_meta, last_reason = code, meta, str(e)
+                error = f"\n\nYour last reply could not be used: {e}. Reply again."
+        msg = f"No usable module after {self.max_attempts} replies"
+        if last_code:
+            raise RejectedCodeError(
+                f"{msg}: {last_reason}", code=last_code,
+                meta=last_meta, reason=last_reason,
+            )
+        raise ValueError(msg)
 
     def propose_code(self, context: ProposalContext) -> PipelineConfig:
         def build(code, meta):
-            config = PipelineConfig.from_dict({**meta, "model": CODE_MODEL,
-                                               "code": code})
+            config = PipelineConfig.from_dict(
+                {**meta, "model": CODE_MODEL, "code": code}
+            )
             config.model_params, config.train_params = {}, {}
             return config
 
-        return self._code_reply(CODE_SYSTEM_PROMPT, build_code_prompt(context), build)
+        return self._code_reply(
+            CODE_SYSTEM_PROMPT, build_code_prompt(context), build
+        )
 
     def propose_evaluation(self, context: ProposalContext) -> Any:
-        return self._code_reply(EVALUATION_SYSTEM_PROMPT,
-                                build_evaluation_prompt(context),
-                                lambda code, meta: EvaluationSpec.from_dict(meta, code))
+        return self._code_reply(
+            EVALUATION_SYSTEM_PROMPT,
+            build_evaluation_prompt(context),
+            lambda code, meta: EvaluationSpec.from_dict(meta, code),
+        )
 
     def propose_analysis(self, context: ProposalContext) -> Any:
-        return self._code_reply(ANALYSIS_SYSTEM_PROMPT, build_analysis_prompt(context),
-                                lambda code, meta: AnalysisSpec.from_dict(meta, code))
+        return self._code_reply(
+            ANALYSIS_SYSTEM_PROMPT,
+            build_analysis_prompt(context),
+            lambda code, meta: AnalysisSpec.from_dict(meta, code),
+        )
 
     def summarize_analysis(
         self, spec: Any, results: str, context: ProposalContext
     ) -> list[str]:
-        prompt = FINDINGS_PROMPT.format(question=spec.question or spec.name,
-                                        results=results or "(no results)")
+        prompt = FINDINGS_PROMPT.format(
+            question=spec.question or spec.name,
+            results=results or "(no results)",
+        )
         try:
-            data = parse_json(self.llm(ANALYSIS_SYSTEM_PROMPT, prompt))
+            data = parse_json(self.llm(_FINDINGS_SYSTEM_PROMPT, prompt))
         except ValueError:
             return []
         found = data.get("findings")
@@ -286,14 +345,30 @@ class LLMProposer(Proposer):
         lessons: Sequence[str],
         metric: str,
         space: SearchSpace | None = None,
+        maximize: bool | None = None,
     ) -> list[str]:
-        available = (
-            f"Models available in this search: {', '.join(sorted(space.models))}. "
-            "Only state lessons about these models and their settings."
-            if space is not None else ""
-        )
+        has_code = any(getattr(t.config, "code", "") for t in trials)
+        has_features = any(getattr(t, "added", None) for t in trials)
+        extra = []
+        if has_code:
+            extra.append("generated code models")
+        if has_features:
+            extra.append("engineered features")
+        available = ""
+        if space is not None:
+            scope = ", ".join(sorted(space.models))
+            if extra:
+                scope += f" (plus {', '.join(extra)})"
+            available = (
+                f"Models available in this search: {scope}. "
+                "Only state lessons grounded in these trials."
+            )
+        metric_line = f"Validation metric: {metric}"
+        if maximize is not None:
+            metric_line += " (higher is better)" if maximize else " (lower is better)"
+        metric_line += "."
         prompt = "\n\n".join(filter(None, [
-            f"Validation metric: {metric}.",
+            metric_line,
             available,
             "All trials so far:\n" + format_trials(trials),
             "Current lessons:\n" + (_bullets(lessons) or "(none)"),
@@ -305,7 +380,7 @@ class LLMProposer(Proposer):
             ),
         ]))
         try:
-            data = parse_json(self.llm(SYSTEM_PROMPT, prompt))
+            data = parse_json(self.llm(_REFLECT_SYSTEM_PROMPT, prompt))
         except ValueError:
             return list(lessons)
         if not isinstance(data.get("lessons"), list):

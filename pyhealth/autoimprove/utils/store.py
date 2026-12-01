@@ -24,16 +24,67 @@ Without a ``run_dir`` nothing is written, and results are only kept in memory.
 
 from __future__ import annotations
 
+import contextlib
+import copy
 import hashlib
 import json
 import logging
 import os
+import tempfile
+import threading
 import time
+from collections.abc import Iterator
 from typing import Any
 
 import numpy as np
 
 logger = logging.getLogger(__name__)
+
+_RESERVED_CODE_KEYS = frozenset({"number", "kind", "file", "time", "code_sha"})
+
+
+def _atomic_write_text(path: str, text: str) -> None:
+    """Writes UTF-8 text atomically via a temporary file in the same dir."""
+    parent = os.path.dirname(os.path.abspath(path))
+    os.makedirs(parent, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=parent, prefix=".tmp_", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(tmp)
+        raise
+
+
+@contextlib.contextmanager
+def _file_lock(lock_path: str) -> Iterator[None]:
+    """Cross-process advisory file lock (POSIX flock / Windows msvcrt)."""
+    parent = os.path.dirname(os.path.abspath(lock_path))
+    os.makedirs(parent, exist_ok=True)
+    with open(lock_path, "a+", encoding="utf-8") as f:
+        if os.name == "posix":
+            import fcntl
+
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+        else:
+            try:
+                import msvcrt
+
+                msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)
+                try:
+                    yield
+                finally:
+                    f.seek(0)
+                    msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+            except ImportError:
+                yield
 
 
 class RunStore:
@@ -52,15 +103,28 @@ class RunStore:
     """
 
     def __init__(self, run_dir: str | None, lessons_path: str | None = None):
-        self.run_dir = run_dir
-        self.lessons_path = lessons_path
+        self.run_dir = run_dir or None
+        self.lessons_path = lessons_path or None
         self._results: dict[str, Any] = {}
         self._code: list[dict[str, Any]] | None = None
+        self._lock = threading.RLock()
 
     # ------------------------------------------------------------- paths
     def path(self, relative: str) -> str | None:
-        """The absolute path of a run file, or ``None`` without a run_dir."""
-        return os.path.join(self.run_dir, relative) if self.run_dir else None
+        """The absolute path of a run file, or ``None`` without a run_dir.
+
+        Raises:
+            ValueError: If ``relative`` escapes ``run_dir``.
+        """
+        if not self.run_dir:
+            return None
+        root = os.path.abspath(self.run_dir)
+        if os.path.isabs(relative):
+            raise ValueError(f"run file path must be relative, not {relative!r}")
+        target = os.path.abspath(os.path.join(root, relative))
+        if os.path.commonpath([root, target]) != root:
+            raise ValueError(f"run file path {relative!r} escapes run_dir")
+        return target
 
     def exists(self, relative: str) -> bool:
         path = self.path(relative)
@@ -75,34 +139,39 @@ class RunStore:
 
     # ------------------------------------------------------ text and JSON
     def write_text(self, relative: str, text: str) -> None:
-        path = self.path(relative)
-        if path is None:
-            return
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w") as f:
-            f.write(text)
+        with self._lock:
+            self._results.pop(relative, None)
+            path = self.path(relative)
+            if path is None:
+                return
+            _atomic_write_text(path, text)
 
     def read_text(self, relative: str) -> str | None:
-        if not self.exists(relative):
-            return None
-        with open(self.path(relative)) as f:
-            return f.read()
+        with self._lock:
+            path = self.path(relative)
+            if path is None or not os.path.exists(path):
+                return None
+            with open(path, encoding="utf-8") as f:
+                return f.read()
 
     def write_json(self, relative: str, data: Any, default=None) -> None:
         self.write_text(relative, json.dumps(data, indent=1, default=default))
 
     def read_json(self, relative: str) -> Any:
         """A result kept in memory, else the file, else ``None``."""
-        if relative in self._results:
-            return self._results[relative]
-        text = self.read_text(relative)
-        return None if text is None else json.loads(text)
+        with self._lock:
+            if relative in self._results:
+                return copy.deepcopy(self._results[relative])
+            text = self.read_text(relative)
+            return None if text is None else json.loads(text)
 
     def remove(self, relative: str) -> None:
         """Forgets a result, in memory and on disk."""
-        self._results.pop(relative, None)
-        if self.exists(relative):
-            os.remove(self.path(relative))
+        with self._lock:
+            self._results.pop(relative, None)
+            path = self.path(relative)
+            if path is not None and os.path.exists(path):
+                os.remove(path)
 
     def save_result(self, name: str, out: dict[str, Any], default) -> None:
         """Keeps a result in memory and, with a run_dir, writes it there.
@@ -110,36 +179,69 @@ class RunStore:
         The in-memory copy is what flags and reports read, so they work
         without a run_dir; it is the same JSON as the file.
         """
-        text = json.dumps(out, indent=1, default=default)
-        self._results[name] = json.loads(text)
-        self.write_text(name, text)
+        with self._lock:
+            text = json.dumps(out, indent=1, default=default)
+            parsed = json.loads(text)
+            path = self.path(name)
+            if path is not None:
+                _atomic_write_text(path, text)
+            self._results[name] = parsed
 
     # ------------------------------------------------------------ trials
     def append_trial(self, record: dict[str, Any]) -> None:
-        path = self.path("trials.jsonl")
-        if path is None:
-            return
-        os.makedirs(self.run_dir, exist_ok=True)
-        with open(path, "a") as f:
-            f.write(json.dumps(record, default=str) + "\n")
+        with self._lock:
+            path = self.path("trials.jsonl")
+            if path is None:
+                return
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(record, default=str) + "\n")
+                f.flush()
 
     def read_trials(self) -> list[dict[str, Any]]:
         text = self.read_text("trials.jsonl")
-        return [json.loads(line) for line in (text or "").splitlines() if line.strip()]
+        if not text:
+            return []
+        lines = [line for line in text.splitlines() if line.strip()]
+        trials: list[dict[str, Any]] = []
+        for idx, line in enumerate(lines):
+            try:
+                trials.append(json.loads(line))
+            except json.JSONDecodeError:
+                if idx == len(lines) - 1:
+                    logger.warning(
+                        "Skipping truncated trailing line in %s",
+                        self.path("trials.jsonl"),
+                    )
+                    break
+                raise
+        return trials
 
     # -------------------------------------------------------- predictions
     def save_arrays(self, relative: str, **arrays: Any) -> None:
-        path = self.path(relative)
-        if path is None:
-            return
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        np.savez_compressed(path, **arrays)
+        with self._lock:
+            path = self.path(relative)
+            if path is None:
+                return
+            parent = os.path.dirname(path)
+            os.makedirs(parent, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(dir=parent, prefix=".tmp_", suffix=".npz")
+            os.close(fd)
+            try:
+                np.savez_compressed(tmp, **arrays)
+                os.replace(tmp, path)
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    os.remove(tmp)
+                raise
 
     def load_arrays(self, relative: str) -> dict[str, np.ndarray] | None:
-        if not self.exists(relative):
-            return None
-        with np.load(self.path(relative), allow_pickle=False) as data:
-            return {k: data[k] for k in data.files}
+        with self._lock:
+            path = self.path(relative)
+            if path is None or not os.path.exists(path):
+                return None
+            with np.load(path, allow_pickle=False) as data:
+                return {k: data[k] for k in data.files}
 
     # ----------------------------------------------------------- settings
     def check_settings(self, settings: dict[str, Any]) -> None:
@@ -150,38 +252,41 @@ class RunStore:
         Raises:
             ValueError: If the run_dir holds a run with different settings.
         """
-        stored = self.read_json("meta.json")
-        if stored is not None:
-            changed = [k for k, v in settings.items() if k in stored and stored[k] != v]
-            if changed == ["space"]:
-                logger.warning(
-                    "%s was started with a different search space; its trials "
-                    "are kept and new proposals use the current space",
-                    self.run_dir,
-                )
-                self.write_json("meta.json", settings)
+        with self._lock:
+            stored = self.read_json("meta.json")
+            if stored is not None:
+                changed = [
+                    k for k, v in settings.items() if k in stored and stored[k] != v
+                ]
+                if changed == ["space"]:
+                    logger.warning(
+                        "%s was started with a different search space; its trials "
+                        "are kept and new proposals use the current space",
+                        self.run_dir,
+                    )
+                    self.write_json("meta.json", settings)
+                    return
+                if changed:
+                    raise ValueError(
+                        f"{self.run_dir} holds a run with a different "
+                        f"{', '.join(changed)}; resuming would mix its trials with "
+                        "this run's. Use a new run_dir, or delete this one to start "
+                        "over."
+                    )
                 return
-            if changed:
-                raise ValueError(
-                    f"{self.run_dir} holds a run with a different "
-                    f"{', '.join(changed)}; resuming would mix its trials with "
-                    "this run's. Use a new run_dir, or delete this one to start "
-                    "over."
+            if self.exists("trials.jsonl"):
+                logger.warning(
+                    "%s has no meta.json, so its settings cannot be checked; the "
+                    "current ones are recorded", self.run_dir,
                 )
-            return
-        if self.exists("trials.jsonl"):
-            logger.warning(
-                "%s has no meta.json, so its settings cannot be checked; the "
-                "current ones are recorded", self.run_dir,
-            )
-        self.write_json("meta.json", settings)
+            self.write_json("meta.json", settings)
 
     # ------------------------------------------------------------ lessons
     def read_shared_lessons(self) -> dict[str, Any]:
         """Lessons per search fingerprint; an older plain list is set aside."""
         if not self.lessons_path or not os.path.exists(self.lessons_path):
             return {}
-        with open(self.lessons_path) as f:
+        with open(self.lessons_path, encoding="utf-8") as f:
             data = json.load(f)
         if isinstance(data, dict):
             return data
@@ -194,22 +299,29 @@ class RunStore:
 
     def save_lessons(self, lessons: list[str], fingerprint: str, search: str) -> None:
         """Writes the run's lessons, and the shared lessons file if any."""
-        self.write_json("lessons.json", lessons)
-        if self.lessons_path:
-            stored = self.read_shared_lessons()
-            stored[fingerprint] = {"search": search, "lessons": lessons}
-            with open(self.lessons_path, "w") as f:
-                json.dump(stored, f, indent=1)
+        with self._lock:
+            self.write_json("lessons.json", lessons)
+            if self.lessons_path:
+                lock_path = f"{os.path.abspath(self.lessons_path)}.lock"
+                with _file_lock(lock_path):
+                    stored = self.read_shared_lessons()
+                    stored[fingerprint] = {"search": search, "lessons": lessons}
+                    _atomic_write_text(
+                        self.lessons_path, json.dumps(stored, indent=1)
+                    )
 
     # ---------------------------------------------------- generated code
     def generated(self) -> list[dict[str, Any]]:
         """Every logged piece of generated code, oldest first (resumed runs
         included)."""
-        if self._code is None:
-            index = self.read_json("generated/index.json") or []
-            self._code = [self.read_json(f"generated/{row['file']}") or row
-                          for row in index]
-        return self._code
+        with self._lock:
+            if self._code is None:
+                index = self.read_json("generated/index.json") or []
+                self._code = [
+                    self.read_json(f"generated/{row['file']}") or dict(row)
+                    for row in index
+                ]
+            return self._code
 
     def log_code(self, kind: str, code: str, **fields: Any) -> int:
         """Records one piece of generated code, whatever happened to it.
@@ -238,31 +350,50 @@ class RunStore:
             >>> store.generated()[0]["status"], store.generated()[0]["score"]
             ('scored', 0.41)
         """
-        records = self.generated()
-        number = len(records)
-        record = {"number": number, "kind": kind,
-                  "file": f"{number:04d}_{kind}.json",
-                  "time": time.strftime("%Y-%m-%d %H:%M:%S"),
-                  "code_sha": hashlib.sha256(code.encode()).hexdigest()[:12],
-                  **fields, "code": code}
-        records.append(record)
-        self._write_code(record)
-        return number
+        with self._lock:
+            records = self.generated()
+            number = len(records)
+            clean_fields = {
+                k: v for k, v in fields.items()
+                if k not in _RESERVED_CODE_KEYS and k != "code"
+            }
+            record = {
+                "number": number,
+                "kind": kind,
+                "file": f"{number:04d}_{kind}.json",
+                "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "code_sha": hashlib.sha256(code.encode("utf-8")).hexdigest()[:12],
+                **clean_fields,
+                "code": code,
+            }
+            records.append(record)
+            self._write_code(record)
+            return number
 
     def update_code(self, number: int, **fields: Any) -> None:
         """Adds what happened next to a logged piece of code."""
-        record = self.generated()[number]
-        code = record.pop("code")
-        record.update(fields)
-        record["code"] = code  # keep the source last, after the summary
-        self._write_code(record)
+        with self._lock:
+            record = self.generated()[number]
+            clean_fields = {
+                k: v for k, v in fields.items()
+                if k not in _RESERVED_CODE_KEYS and k != "code"
+            }
+            code = record.pop("code", None)
+            record.update(clean_fields)
+            if code is not None:
+                record["code"] = code  # keep the source last, after the summary
+            self._write_code(record)
 
     def _write_code(self, record: dict[str, Any]) -> None:
-        if self.run_dir is None:
+        if not self.run_dir:
             return
         self.write_json(f"generated/{record['file']}", record, default=str)
-        summary = ("number", "kind", "cycle", "agent", "name", "status", "trial_id",
-                   "score", "file")
-        self.write_json("generated/index.json",
-                        [{k: r.get(k) for k in summary} for r in self.generated()],
-                        default=str)
+        summary = (
+            "number", "kind", "cycle", "agent", "name", "status",
+            "trial_id", "score", "file",
+        )
+        self.write_json(
+            "generated/index.json",
+            [{k: r.get(k) for k in summary} for r in self.generated()],
+            default=str,
+        )

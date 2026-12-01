@@ -176,14 +176,17 @@ def build_prompt(context: ProposalContext) -> str:
 
     Examples:
         >>> from pyhealth.autoimprove import SearchSpace
+        >>> from pyhealth.autoimprove.search.proposers import ProposalContext
         >>> context = ProposalContext("a0", "explore", SearchSpace(), "binary task",
         ...                           "pr_auc", True)
         >>> "Strategy for this turn" in build_prompt(context)
         True
     """
     direction = "higher" if context.maximize else "lower"
-    parts = [
-        f"Task:\n{context.task}",
+    parts = [f"Task:\n{context.task}"]
+    if context.card:
+        parts.append(f"Task card:\n{context.card}")
+    parts += [
         context.space.describe(),
         f"Validation metric: {context.metric} ({direction} is better).",
     ]
@@ -239,6 +242,7 @@ def build_feature_prompt(context: ProposalContext) -> str:
                      + ", ".join(sorted(context.tried_features)))
     if context.lessons:
         parts.append("Lessons from earlier cycles:\n" + _bullets(context.lessons))
+    parts += _shared_parts(context)
     parts.append(f"Strategy for this turn: {FEATURE_STRATEGIES[context.strategy]}")
     parts.append(f"Propose at most {context.features.max_features} features.")
     if context.feedback:
@@ -286,22 +290,28 @@ def build_code_prompt(context: ProposalContext) -> str:
 
     Examples:
         >>> from pyhealth.autoimprove import SearchSpace
+        >>> from pyhealth.autoimprove.search.proposers import ProposalContext
         >>> context = ProposalContext("a0", "explore", SearchSpace(), "binary task",
         ...                           "pr_auc", True)
         >>> "build_and_train" in build_code_prompt(context)
         True
     """
     parts = _common_parts(context, "Best attempts so far (configs and code)")
+    if context.worst:
+        parts.append("Worst attempts so far:\n" + format_trials(context.worst))
     parts.append(CODE_CONTRACT)
     if context.code_examples:
         for line, code in context.code_examples:
             parts.append(f"A code attempt {line}:\n```python\n{code}\n```")
     else:
-        parts.append(f"A minimal module that meets the contract:\n```python\n"
-                     f"{TEMPLATE}```")
+        parts.append(
+            f"A minimal module that meets the contract:\n```python\n{TEMPLATE}```"
+        )
     if context.own_trials:
-        parts.append(f"Your own trials ({context.agent}):\n"
-                     + format_trials(context.own_trials))
+        parts.append(
+            f"Your own trials ({context.agent}):\n"
+            + format_trials(context.own_trials)
+        )
     parts.append(f"Strategy for this turn: {CODE_STRATEGIES[context.strategy]}")
     if context.feedback:
         parts.append(f"Note: {context.feedback}")
@@ -313,6 +323,7 @@ def build_evaluation_prompt(context: ProposalContext) -> str:
 
     Examples:
         >>> from pyhealth.autoimprove import SearchSpace
+        >>> from pyhealth.autoimprove.search.proposers import ProposalContext
         >>> context = ProposalContext("a0", "explore", SearchSpace(), "binary task",
         ...                           "pr_auc", True, columns=["age"])
         >>> "evaluate(y_true, y_prob, info)" in build_evaluation_prompt(context)
@@ -322,10 +333,14 @@ def build_evaluation_prompt(context: ProposalContext) -> str:
     parts.append(EVALUATION_CONTRACT)
     if context.metrics_menu:
         parts.append(context.metrics_menu)
-    parts.append("Columns you can list in \"needs\": "
-                 + (", ".join(context.columns) or "(none)"))
-    parts.append("Propose an evaluation that is not already listed above, for a "
-                 "failure the main metric would miss.")
+    parts.append(
+        'Columns you can list in "needs": '
+        + (", ".join(context.columns) or "(none)")
+    )
+    parts.append(
+        "Propose an evaluation that is not already listed above, for a "
+        "failure the main metric would miss."
+    )
     if context.feedback:
         parts.append(f"Note: {context.feedback}")
     return "\n\n".join(parts)
@@ -336,6 +351,7 @@ def build_analysis_prompt(context: ProposalContext) -> str:
 
     Examples:
         >>> from pyhealth.autoimprove import SearchSpace
+        >>> from pyhealth.autoimprove.search.proposers import ProposalContext
         >>> context = ProposalContext("a0", "explore", SearchSpace(), "binary task",
         ...                           "pr_auc", True, columns=["age", "label"])
         >>> "analyze(data, out)" in build_analysis_prompt(context)
@@ -344,7 +360,9 @@ def build_analysis_prompt(context: ProposalContext) -> str:
     parts = _common_parts(context, "Best attempts so far")
     parts.append(ANALYSIS_CONTRACT)
     parts.append("Columns in data: " + (", ".join(context.columns) or "(none)"))
-    parts.append("Ask a question whose answer is not already in the findings above.")
+    parts.append(
+        "Ask a question whose answer is not already in the findings above."
+    )
     if context.feedback:
         parts.append(f"Note: {context.feedback}")
     return "\n\n".join(parts)
@@ -359,16 +377,20 @@ def parse_code(text: str) -> tuple[str, dict[str, Any]]:
         ('x = 1\\n', {'a': 1})
 
     Raises:
-        ValueError: If the reply holds no python block.
+        ValueError: If the reply holds no python block, or has a malformed
+            JSON block.
     """
     blocks = re.findall(r"```(?:python|py)\s*\n(.*?)```", text, flags=re.DOTALL)
     if not blocks:
         raise ValueError("no ```python block found")
     code = blocks[-1]
     rest = re.sub(r"```(?:python|py)\s*\n.*?```", "", text, flags=re.DOTALL)
+    has_json_hint = bool(re.search(r"```json|\{", rest))
     try:
         meta = parse_json(rest)
     except ValueError:
+        if has_json_hint:
+            raise ValueError("malformed JSON metadata block") from None
         meta = {}
     return code, meta
 
@@ -420,10 +442,18 @@ def parse_json(text: str) -> dict[str, Any]:
         ValueError: If the reply holds no JSON object.
     """
     blocks = re.findall(r"```(?:json)?\s*(\{.*?\})\s*```", text, flags=re.DOTALL)
-    candidates = blocks or re.findall(r"\{.*\}", text, flags=re.DOTALL)
-    for raw in reversed(candidates):
+    for raw in reversed(blocks):
         try:
             data = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(data, dict):
+            return data
+    decoder = json.JSONDecoder()
+    starts = [i for i, ch in enumerate(text) if ch == "{"]
+    for pos in reversed(starts):
+        try:
+            data, _ = decoder.raw_decode(text, pos)
         except json.JSONDecodeError:
             continue
         if isinstance(data, dict):

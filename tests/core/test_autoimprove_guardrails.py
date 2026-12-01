@@ -102,9 +102,28 @@ class TestSpecAndRules(unittest.TestCase):
         self.assertTrue(clearly_worse([0.6, 0.62, 0.61], [0.7, 0.71, 0.72], "higher"))
         self.assertFalse(clearly_worse([0.7, 0.62, 0.75], [0.7, 0.71, 0.72], "higher"))
         self.assertFalse(clearly_worse([0.9], [0.1], "lower"))  # one fold: unclear
-        self.assertFalse(clearly_worse([float("nan")] * 3, [0.1] * 3, "lower"))
-        self.assertEqual(perfect_predictions(np.array([1, 0]), (2,)).tolist(),
-                         [1.0, 0.0])
+        # Degenerate all-NaN or adverse ±inf trial against finite baseline fails!
+        self.assertTrue(clearly_worse([float("nan")] * 3, [0.1] * 3, "lower"))
+        self.assertFalse(clearly_worse([float("nan")] * 3, [float("nan")] * 3, "lower"))
+        self.assertTrue(clearly_worse([float("inf"), float("inf")], [0.1, 0.2], "lower"))
+        self.assertTrue(
+            clearly_worse([float("-inf"), float("-inf")], [0.8, 0.9], "higher")
+        )
+        # Float32 rounding noise on identical scores does not falsely fail
+        self.assertFalse(
+            clearly_worse([0.1 + 1e-16, 0.2 + 1e-16], [0.1, 0.2], "lower")
+        )
+        with self.assertRaises(ValueError):
+            clearly_worse([0.1, 0.2], [0.1, 0.2], "sideways")
+        with self.assertRaises(ValueError):
+            clearly_worse([0.1], [0.1, 0.2], "lower")
+        self.assertEqual(
+            perfect_predictions(np.array([1, 0]), (2,)).tolist(), [1.0, 0.0]
+        )
+        self.assertEqual(
+            perfect_predictions(np.array([[0], [2]]), (2, 3)).tolist(),
+            [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
+        )
 
     def test_decide(self):
         spec = _spec("g", {"m": "lower"})
@@ -302,6 +321,99 @@ class TestGuardrailsInARun(unittest.TestCase):
         self.assertIn("unknown columns ['age']", proposer.contexts[1].feedback)
         self.assertEqual([e["spec"].name for e in improver.evaluations],
                          ["calibration"])
+
+    def test_multi_round_scores_new_trials_and_report_verdict(self):
+        shift = _spec("calibration", {"abs_shift": "lower"})
+
+        class TwoRoundProposer(Proposer):
+            def __init__(self):
+                self.configs = [32, 64, 16]
+                self.evals = [shift]
+
+            def propose(self, context):
+                if not self.configs:
+                    raise ValueError("done")
+                h = self.configs.pop(0)
+                return PipelineConfig("MLP", {"embedding_dim": 16, "hidden_dim": h})
+
+            def propose_evaluation(self, context):
+                if not self.evals:
+                    raise ValueError("done")
+                return self.evals.pop(0)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            improver = AutoImprover(
+                self.train, self.val, RunConfig(
+                    search={"proposals_per_round": 2},
+                    budget={"rounds": 2, "patience": 5},
+                    evaluation={"cv_folds": 3, "check": False},
+                    guardrails={"enabled": True, "turns": 1},
+                    output={"run_dir": tmp},
+                    baseline=PipelineConfig(
+                        "MLP", {"embedding_dim": 16, "hidden_dim": 16}
+                    ),
+                ),
+                proposer=TwoRoundProposer(), space=SPACE,
+            )
+            with mock.patch("pyhealth.autoimprove.state.run_config_cv", self.fake_cv):
+                improver.run()
+            # Trial from round 1 was scored by score_with_evaluations
+            self.assertGreaterEqual(len(improver.evaluations[0]["scores"]), 3)
+            report = improver.report()
+            md = report.to_markdown()
+            self.assertIn("excluded by active guardrail", md)
+
+    def test_run_evaluation_contract_and_load_static_check(self):
+        from pyhealth.autoimprove.evaluation.guardrails import (
+            failing,
+            load_evaluations,
+            run_evaluation,
+        )
+        from pyhealth.autoimprove.utils.sandbox import ContractError
+
+        y = np.array([0, 1, 0, 1])
+        p = np.array([0.2, 0.8, 0.3, 0.7])
+        f = np.array([0, 0, 1, 1])
+        info = {"patient": np.array(["a", "b", "c", "d"])}
+        base_payload = {
+            "y_true": y, "fold": f, "info": info,
+            "y_probs": [p], "metrics": ["m"], "checks": True,
+        }
+        with self.assertRaisesRegex(ContractError, "define evaluate"):
+            run_evaluation({}, base_payload)
+        with self.assertRaisesRegex(ContractError, "dict"):
+            run_evaluation({"evaluate": lambda yt, yp, inf: 1.0}, base_payload)
+        with self.assertRaisesRegex(ContractError, "did not return"):
+            run_evaluation({"evaluate": lambda yt, yp, inf: {}}, base_payload)
+        with self.assertRaisesRegex(ContractError, "number"):
+            run_evaluation({"evaluate": lambda yt, yp, inf: {"m": "x"}}, base_payload)
+
+        # Raising on constant predictions does not crash checks (stored as NaN)
+        def slope_like(yt, yp, inf):
+            if np.ptp(yp) == 0:
+                raise ZeroDivisionError("constant")
+            return {"m": float(np.mean(np.abs(yt - yp)))}
+
+        res = run_evaluation({"evaluate": slope_like}, base_payload)
+        self.assertTrue(np.isnan(res["constant"]["m"]))
+
+        # failing() fails missing trial_id
+        spec = _spec("g", {"m": "lower"})
+        self.assertEqual(failing(spec, {}, 0, 1), ["g.m"])
+
+        # load_evaluations skips tampered saved code failing static_check
+        with tempfile.TemporaryDirectory() as tmp:
+            improver = self.improver(tmp, GuardrailProposer([]))
+            improver.state.store.write_json(
+                "evaluations.json",
+                [{"name": "evil", "metrics": {"m": "lower"}, "status": "active"}],
+            )
+            improver.state.store.write_text(
+                "evaluations/evil.py",
+                "import os\ndef evaluate(y, p, i):\n    return {'m': 0.0}\n",
+            )
+            load_evaluations(improver.state)
+            self.assertEqual(improver.state.evaluations, [])
 
 
 if __name__ == "__main__":

@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .search.space import (
     DEFAULT_MODELS,
@@ -84,6 +84,25 @@ class SearchConfig(_Section):
     seed: int = 0
     device: str | None = None
 
+    @field_validator("plan")
+    @classmethod
+    def _known_plan(cls, plan):
+        if plan is None:
+            return plan
+        tools = [k for k in plan if k in ("evaluation", "analysis")]
+        if tools:
+            raise ValueError(
+                f"{tools} are not kinds of round: enable them with "
+                "guardrails.enabled / analysis.enabled instead"
+            )
+        allowed = ("model", "features", "code")
+        unknown = [k for k in plan if k not in allowed]
+        if unknown or not plan:
+            raise ValueError(
+                f"search.plan needs kinds from {list(allowed)}; got {list(plan)}"
+            )
+        return plan
+
     @field_validator("strategies")
     @classmethod
     def _known_strategies(cls, names):
@@ -91,8 +110,9 @@ class SearchConfig(_Section):
 
         unknown = [n for n in names or [] if n not in STRATEGIES]
         if unknown or names == []:
-            raise ValueError(f"strategies must be some of {list(STRATEGIES)}; "
-                             f"got {names}")
+            raise ValueError(
+                f"strategies must be some of {list(STRATEGIES)}; got {names}"
+            )
         return names
 
 
@@ -104,8 +124,8 @@ class BudgetConfig(_Section):
         patience: Rounds without a better selection before stopping.
         max_trials: Most trials to score, baseline included.
         time_budget: Most seconds to search.
-        early_stop: Stop a trial's folds early once it is this many standard
-            errors behind the incumbent.
+        early_stop: Stop a trial's folds after 2 folds when every fold so far
+            is behind the baseline by more than this raw score margin.
 
     Examples:
         >>> BudgetConfig(rounds=8, time_budget=3600).patience
@@ -114,8 +134,8 @@ class BudgetConfig(_Section):
 
     rounds: int = Field(5, ge=0)
     patience: int = Field(2, ge=1)
-    max_trials: int | None = None
-    time_budget: float | None = None
+    max_trials: int | None = Field(None, ge=1)
+    time_budget: float | None = Field(None, gt=0)
     early_stop: float | None = None
 
 
@@ -155,9 +175,24 @@ class ParamConfig(_Section):
     default: Any = None
     meaning: str = ""
 
+    @model_validator(mode="after")
+    def _check_bounds(self) -> ParamConfig:
+        if self.kind in ("int", "float"):
+            if self.low is None or self.high is None:
+                raise ValueError(f"{self.kind} param requires both low and high")
+            if self.low > self.high:
+                raise ValueError(f"low ({self.low}) must be <= high ({self.high})")
+            if self.log and self.low <= 0:
+                raise ValueError("log-scaled param requires low > 0")
+        elif not self.choices:
+            raise ValueError("choice param requires a non-empty choices list")
+        return self
+
     def to_param(self) -> Param:
-        return Param(self.kind, self.low, self.high, choices=tuple(self.choices or ()),
-                     log=self.log, default=self.default, meaning=self.meaning)
+        return Param(
+            self.kind, self.low, self.high, choices=tuple(self.choices or ()),
+            log=self.log, default=self.default, meaning=self.meaning,
+        )
 
 
 class SpaceConfig(_Section):
@@ -179,8 +214,12 @@ class SpaceConfig(_Section):
     @field_validator("models")
     @classmethod
     def _known(cls, models):
+        if models is None:
+            return models
+        if not models:
+            raise ValueError("space.models must not be empty")
         known = {**DEFAULT_MODELS, "XGBoost": XGBOOST}
-        unknown = [m for m in models or [] if m not in known]
+        unknown = [m for m in models if m not in known]
         if unknown:
             raise ValueError(f"unknown models {unknown}; known: {sorted(known)}")
         return models
@@ -211,10 +250,21 @@ class ProposerConfig(_Section):
     """
 
     type: Literal["random", "llm"] = "random"
-    backend: Literal["claude", "openai", "gemini"] = "claude"
+    backend: Literal["claude", "openai", "gemini"] | None = None
     model: str | None = None
     seed: int = 0
     options: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _check_backend(self) -> ProposerConfig:
+        if self.type == "random":
+            if self.backend is not None or self.model is not None or self.options:
+                raise ValueError(
+                    "proposer.backend, model and options require type='llm'"
+                )
+        elif self.backend is None:
+            self.backend = "claude"
+        return self
 
     def build(self):
         from .search.proposers import LLMProposer, RandomProposer
@@ -224,7 +274,7 @@ class ProposerConfig(_Section):
         from .utils.llm import ClaudeLLM, GeminiLLM, OpenAILLM
 
         clients = {"claude": ClaudeLLM, "openai": OpenAILLM, "gemini": GeminiLLM}
-        client = clients[self.backend]
+        client = clients[self.backend or "claude"]
         kwargs = dict(self.options)
         if self.model:
             kwargs["model"] = self.model
@@ -253,11 +303,11 @@ class EvaluationConfig(_Section):
         1.0
     """
 
-    cv_folds: int | None = None
-    promote_se: float | None = 1.0
+    cv_folds: int | None = Field(None, ge=2)
+    promote_se: float | None = Field(1.0, ge=0)
     one_se: bool = True
     check: bool = True
-    suspicion_auc: float = 0.95
+    suspicion_auc: float = Field(0.95, ge=0.5, le=1.0)
     min_events_per_fold: int = Field(10, ge=1)
 
 
@@ -270,21 +320,28 @@ class ConfirmConfig(_Section):
     """
 
     enabled: bool = False
-    top: int = 3
-    seeds: int = 3
-    se: float = 2.0
+    top: int = Field(3, ge=1)
+    seeds: int = Field(3, ge=1)
+    se: float = Field(2.0, ge=0)
     prune: bool = True
 
 
 class CodeConfig(_Section):
     """Code rounds: models the proposer writes.
 
+    Attributes:
+        timeout: Seconds a generated-code trial may take.
+        require_network_isolation: If ``True``, fail closed when Linux kernel
+            network namespaces are unavailable instead of falling back to
+            Python-level network blocking.
+
     Examples:
         >>> CodeConfig(timeout=900).timeout
         900.0
     """
 
-    timeout: float = 1800.0
+    timeout: float = Field(1800.0, gt=0)
+    require_network_isolation: bool = False
 
 
 class GuardrailConfig(_Section):
@@ -310,9 +367,9 @@ class GuardrailConfig(_Section):
     enabled: bool = False
     every: int = Field(1, ge=1)
     turns: int = Field(1, ge=1)
-    max: int = 3
-    se: float = 1.0
-    timeout: float = 300.0
+    max: int = Field(3, ge=1)
+    se: float = Field(1.0, ge=0)
+    timeout: float = Field(300.0, gt=0)
 
 
 class AnalysisConfig(_Section):
@@ -335,7 +392,7 @@ class AnalysisConfig(_Section):
     enabled: bool = False
     every: int = Field(1, ge=1)
     turns: int = Field(1, ge=1)
-    max_findings: int = 12
+    max_findings: int = Field(12, ge=1)
 
 
 class OutputConfig(_Section):
@@ -352,6 +409,11 @@ class OutputConfig(_Section):
 
     run_dir: str | None = None
     lessons_path: str | None = None
+
+    @field_validator("run_dir", "lessons_path", mode="before")
+    @classmethod
+    def _coerce_path(cls, value):
+        return str(value) if isinstance(value, Path) else value
 
 
 class RunConfig(_Section):
@@ -389,7 +451,7 @@ class RunConfig(_Section):
     @classmethod
     def from_yaml(cls, path: str | Path) -> RunConfig:
         """Reads a config from a YAML file."""
-        return cls.from_yaml_text(Path(path).read_text())
+        return cls.from_yaml_text(Path(path).read_text(encoding="utf-8"))
 
     @classmethod
     def from_yaml_text(cls, text: str) -> RunConfig:

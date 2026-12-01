@@ -10,13 +10,18 @@ finish.
 
 from __future__ import annotations
 
+import inspect
 import json
 import logging
 import math
+import os
+import re
+import threading
 import time
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -97,7 +102,7 @@ class RunState:
         self,
         train_dataset: SampleDataset,
         val_dataset: SampleDataset,
-        config: RunConfig | str | dict | None = None,
+        config: RunConfig | str | Path | dict | None = None,
         proposer: Proposer | None = None,
         space: SearchSpace | None = None,
         features: FeatureSpace | None = None,
@@ -166,6 +171,7 @@ class RunState:
         self.pruned_id: int | None = None
         self._raw_cache: dict[tuple[str, str], np.ndarray] = {}
         self._samples_cache: dict[str, list] = {}
+        self._cache_lock = threading.RLock()
         self._exhausted = False
         self.dropped_models: dict[str, str] = {}
         self._checked = False
@@ -186,10 +192,18 @@ class RunState:
         self.analysis_every = cfg.analysis.every
         self.analysis_turns = cfg.analysis.turns
         if self.guardrails_enabled and not cv_folds:
-            raise ValueError("guardrails need evaluation.cv_folds: they compare "
-                             "trials fold by fold")
+            raise ValueError(
+                "guardrails need evaluation.cv_folds: they compare "
+                "trials fold by fold"
+            )
         self.cycle_plan = self._plan(search.plan)
+        if "code" in self.cycle_plan and not cv_folds:
+            raise ValueError(
+                'a "code" round needs evaluation.cv_folds so generated code '
+                "is not scored on the validation set it receives"
+            )
         self.code_timeout = cfg.code.timeout
+        self.require_network_isolation = cfg.code.require_network_isolation
         self.eval_timeout = cfg.guardrails.timeout
         self.max_guardrails = cfg.guardrails.max
         self.guardrail_se = cfg.guardrails.se
@@ -200,17 +214,23 @@ class RunState:
         self._oof: dict[int, dict[str, Any] | None] = {}
         self._columns_cache: dict[str, np.ndarray] | None = None
         self._task_source: str | None = None
-        self._fingerprint = space_fingerprint(self.space, train_dataset)
-        if features is not None:
-            self._fingerprint += "-features"
-        generated = sorted({"code"} & set(self.cycle_plan)
-                           | ({"evaluation"} if self.guardrails_enabled else set())
-                           | ({"analysis"} if self.analysis_enabled else set()))
-        if generated:
-            self._fingerprint += "-" + "-".join(generated)
+        self._fingerprint = self._compute_fingerprint()
         self._settings = self._run_settings()
         self._proposer_failures = 0
         self._pending_code: dict[tuple, int] = {}
+
+    def _compute_fingerprint(self) -> str:
+        fp = space_fingerprint(self.space, self.train_dataset)
+        if self.features is not None:
+            fp += "-features"
+        generated = sorted(
+            ({"code"} & set(self.cycle_plan))
+            | ({"evaluation"} if self.guardrails_enabled else set())
+            | ({"analysis"} if self.analysis_enabled else set())
+        )
+        if generated:
+            fp += "-" + "-".join(generated)
+        return fp
 
     def _plan(self, plan: Sequence[str] | None) -> tuple[str, ...]:
         """The plan, checked: two feature rounds then a model round by default."""
@@ -267,7 +287,7 @@ class RunState:
             {k: v for k, v in self.space.models.items() if k not in failed},
             self.space.train_params,
         )
-        self._fingerprint = space_fingerprint(self.space, self.train_dataset)
+        self._fingerprint = self._compute_fingerprint()
 
     def _warn_if_small_validation(self, min_positives: int = 30) -> None:
         if self.mode != "binary":
@@ -329,7 +349,11 @@ class RunState:
             by_id = {t.trial_id: t for t in self.trials}
             best = by_id.get(best.trial_id) if best is not None else None
             top = by_id.get(top.trial_id) if top is not None else None
-            if self.pruned_id is not None and self.pruned_id in by_id:
+            if (
+                self.pruned_id is not None
+                and self.pruned_id in by_id
+                and not fails(by_id[self.pruned_id])
+            ):
                 best = by_id[self.pruned_id]  # parsimony: the pruned selection
         baseline = next((t for t in self.trials if t.agent == "baseline"), None)
         return ImproveResult(
@@ -383,11 +407,11 @@ class RunState:
         """The columns an analysis sees: sample columns, fold, the selection's
         out-of-fold prediction."""
         columns = dict(self._columns())
+        fold = np.zeros(len(self.train_dataset), dtype=np.int16)
         if self.folds is not None:
-            fold = np.zeros(len(self.train_dataset), dtype=np.int16)
             for k, held in enumerate(self.folds):
                 fold[held] = k
-            columns["fold"] = fold
+        columns["fold"] = fold
         best = self.result().best
         oof = self.oof_predictions(best.trial_id) if best is not None else None
         if oof is not None and oof["split"] == "train":
@@ -466,19 +490,24 @@ class RunState:
         return self._samples_cache["labels"]
 
     def _samples(self, split: str) -> list:
-        if split not in self._samples_cache:
-            dataset = self.train_dataset if split == "train" else self.val_dataset
-            self._samples_cache[split] = [dataset[i] for i in range(len(dataset))]
-        return self._samples_cache[split]
-
-    def _raw(self, spec: FeatureSpec, split: str,
-             dataset: SampleDataset | None = None) -> np.ndarray:
-        key = (spec.key(), split)
-        if key not in self._raw_cache:
-            if dataset is None:
+        with self._cache_lock:
+            if split not in self._samples_cache:
                 dataset = self.train_dataset if split == "train" else self.val_dataset
-            self._raw_cache[key] = self.features.compute([spec], dataset)[:, 0]
-        return self._raw_cache[key]
+                self._samples_cache[split] = [dataset[i] for i in range(len(dataset))]
+            return self._samples_cache[split]
+
+    def _raw(
+        self, spec: FeatureSpec, split: str, dataset: SampleDataset | None = None
+    ) -> np.ndarray:
+        key = (spec.key(), split)
+        with self._cache_lock:
+            if key not in self._raw_cache:
+                if dataset is None:
+                    dataset = (
+                        self.train_dataset if split == "train" else self.val_dataset
+                    )
+                self._raw_cache[key] = self.features.compute([spec], dataset)[:, 0]
+            return self._raw_cache[key]
 
     def _datasets(self, specs: Sequence[dict[str, Any]]) -> tuple[Any, Any]:
         """Training and validation sets with a trial's features added."""
@@ -522,17 +551,41 @@ class RunState:
         """
         trials = []
         for k, (agent, strategy, config, notes) in enumerate(proposals):
-            trial = self._new_trial(config, cycle, agent, strategy, notes, features,
-                                    trial_id=len(self.trials) + k)
+            trial = self._new_trial(
+                config, cycle, agent, strategy, notes, features,
+                trial_id=len(self.trials) + k,
+            )
             trials.append(trial)
         workers = min(self.workers, len(trials)) or 1
         stop_if = self._early_stop_rule()
         if workers == 1:
-            outcomes = [self._score(t, stop_if=stop_if) for t in trials]
-        else:
-            with ThreadPoolExecutor(workers) as pool:
-                outcomes = list(pool.map(
-                    lambda t: self._score(t, stop_if=stop_if, isolate=True), trials))
+            recorded = []
+            for t in trials:
+                if self.stopped():
+                    break
+                recorded.append(self._record(t, self._score(t, stop_if=stop_if)))
+            return recorded
+        # Materialize feature caches on the main thread before spawning workers.
+        if features:
+            self._datasets(list(features))
+        worker_threads = max(1, (os.cpu_count() or 1) // workers)
+        if self.device is None or str(self.device).startswith("cuda"):
+            import torch
+
+            if torch.cuda.is_available():
+                logger.warning(
+                    "search.workers=%d shares a single CUDA device (%s); "
+                    "reduce workers or set search.device='cpu' if GPU OOM occurs",
+                    workers, self.device or "cuda:0",
+                )
+        with ThreadPoolExecutor(workers) as pool:
+            outcomes = list(pool.map(
+                lambda t: self._score(
+                    t, stop_if=stop_if, isolate=True,
+                    worker_threads=worker_threads,
+                ),
+                trials,
+            ))
         return [self._record(t, out) for t, out in zip(trials, outcomes)]
 
     def _new_trial(self, config, cycle, agent, strategy, notes=None, features=None,
@@ -552,7 +605,10 @@ class RunState:
             self.store.write_text(f"code/trial_{trial.trial_id}.py", config.code)
         return trial
 
-    def _score(self, trial, early_stop=True, stop_if=None, isolate=False):
+    def _score(
+        self, trial, early_stop=True, stop_if=None, isolate=False,
+        worker_threads: int | None = None,
+    ):
         """Trains and scores a trial's config: the result, or the exception."""
         if stop_if is None and early_stop:
             stop_if = self._early_stop_rule()
@@ -562,6 +618,7 @@ class RunState:
                 # references (incumbent, pruned) always run every fold
                 stop_if=stop_if if early_stop else None,
                 label=f"trial_{trial.trial_id}", isolate=isolate,
+                worker_threads=worker_threads,
             )
         except Exception as e:  # noqa: BLE001 - a failed trial is feedback
             return e
@@ -655,19 +712,31 @@ class RunState:
         """Checks the models, resumes from run_dir, and scores the baseline."""
         if self.check and not self._checked:
             self._check_models()
+        validated_baseline = None
+        if self.baseline is not None:
+            validated_baseline = self.space.validate(
+                self.baseline, allow_code=bool(self.baseline.code)
+            )
         self._load()
         self._save_settings()
         self._warn_if_small_validation()
         self._started = time.perf_counter()
         self._progress = (self._selected_id(), self._top_score())
-        if self.baseline is not None and not any(
+        if validated_baseline is not None and not any(
             t.agent == "baseline" for t in self.trials
         ):
-            config, notes = self.space.validate(self.baseline)
+            config, notes = validated_baseline
             self._evaluate(config, -1, "baseline", "baseline", notes)
             # the selection rule depends on whether the baseline ran
             self._save_settings()
             self._progress = (self._selected_id(), self._top_score())
+        # Extending a previously confirmed run with more rounds clears stale
+        # confirmation/pruning so new trials can compete and be re-confirmed.
+        if self.confirmed and len(self.rounds()) > 0 and not self.stopped():
+            self.confirmed = {}
+            self.pruned_id = None
+            self.store.remove("confirm.json")
+            self.store.remove("prune.json")
 
     def rounds(self) -> range:
         """The rounds still to run: a resumed run continues after its last."""
@@ -678,12 +747,15 @@ class RunState:
         return self.cycle_plan[cycle % len(self.cycle_plan)]
 
     def agents(self, cycle: int) -> list[tuple[str, str]]:
-        """Each agent's name and strategy this round: all explore at first,
-        then they rotate through the strategies."""
+        """Each agent's name and strategy this round: all explore at first
+        (when explore is in strategies), then rotate through strategies."""
         strategies = self.strategies
-        return [(f"agent{i}", "explore" if cycle == 0
-                 else strategies[(cycle + i) % len(strategies)])
-                for i in range(self.n_agents)]
+        first = "explore" if "explore" in strategies else strategies[0]
+        return [
+            (f"agent{i}", first if cycle == 0
+             else strategies[(cycle + i) % len(strategies)])
+            for i in range(self.n_agents)
+        ]
 
     def stopped(self) -> bool:
         """The trial or time budget is spent, or the proposer has run out."""
@@ -693,12 +765,17 @@ class RunState:
         """Updates the lessons after a round; returns whether it made progress:
         a new selection, or a better best score."""
         try:
+            sig = inspect.signature(self.proposer.reflect)
+            kwargs: dict[str, Any] = {"space": self.space}
+            if "maximize" in sig.parameters:
+                kwargs["maximize"] = self.maximize
             self.lessons = self.proposer.reflect(
-                self.trials, self.lessons, self.metric, space=self.space
+                self.trials, self.lessons, self.metric, **kwargs
             )
         except Exception as e:  # noqa: BLE001 - keep the lessons we have
-            logger.warning("lessons not updated in cycle %d: %s", cycle,
-                           describe_error(e))
+            logger.warning(
+                "lessons not updated in cycle %d: %s", cycle, describe_error(e)
+            )
         self._save_lessons()
         best, top = self._progress
         new_best, new_top = self._selected_id(), self._top_score()
@@ -735,8 +812,11 @@ class RunState:
             logger.info("Skipped the chance check: more than %d training samples.",
                         data.MAX_LABEL_SCAN)
             return
-        base = next((t for t in self.trials
-                     if t.agent == "baseline" and t.fold_scores), None)
+        base = next(
+            (t for t in self.trials
+             if t.agent == "baseline" and t.error is None and t.fold_scores),
+            None,
+        )
         folds, selected = self.folds, best.fold_scores
         base_scores = base.fold_scores if base else None
         if best.trial_id in self.confirmed and (
@@ -760,26 +840,28 @@ class RunState:
     def _run_config(
         self, config: PipelineConfig, report_metrics, features=(), stop_if=None,
         label: str = "trial", isolate: bool = False,
+        worker_threads: int | None = None,
     ) -> dict[str, Any]:
         """Scores a config, with these engineered features, on this run's
         folds or on the validation split. ``stop_if`` applies to folds only."""
         train, val = self._datasets(list(features))
+        timeout = self.code_timeout if config.code else None
         if self.folds is not None:
             return run_config_cv(
                 config, self.space, train, val, self.metric, self.folds,
                 report_metrics, self.seed, self.device, stop_if=stop_if,
-                timeout=self.code_timeout, log_dir=self.store.log_dir(), label=label,
+                timeout=timeout, log_dir=self.store.log_dir(), label=label,
                 isolate=isolate,
+                require_network_isolation=self.require_network_isolation,
+                worker_threads=worker_threads,
             )
         return run_config(
             config, self.space, train, val, self.metric, report_metrics,
-            self.seed, self.device, timeout=self.code_timeout,
+            self.seed, self.device, timeout=timeout,
             log_dir=self.store.log_dir(), label=label, isolate=isolate,
+            require_network_isolation=self.require_network_isolation,
+            worker_threads=worker_threads,
         )
-
-
-
-
 
     # ---------------------------------------------------------- persistence
     def _load(self) -> None:
@@ -804,6 +886,18 @@ class RunState:
             guardrails.load_evaluations(self)
         if not self.findings:
             self.findings = list(self.store.read_json("findings.json") or [])
+        if not self.analyses:
+            analysis_dir = self.store.path("analysis")
+            if analysis_dir and os.path.isdir(analysis_dir):
+                files = [f for f in os.listdir(analysis_dir) if f.endswith(".json")]
+                files.sort(key=lambda fn: (
+                    int(m.group(1)) if (m := re.match(r"(\d+)_", fn)) else 10**9,
+                    fn,
+                ))
+                for fn in files:
+                    rec = self.store.read_json(os.path.join("analysis", fn))
+                    if isinstance(rec, dict):
+                        self.analyses.append(rec)
 
     def _run_settings(self) -> dict[str, Any]:
         """The settings a resumed run must share with the trials it continues."""

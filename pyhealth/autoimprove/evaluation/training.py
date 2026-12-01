@@ -20,7 +20,14 @@ from ..search.prompts import ENTRY
 from ..search.space import PipelineConfig, SearchSpace
 from ..utils import data
 from ..utils.data import _label_mode, _probe_indices, _quiet_trainer, describe_error
-from ..utils.sandbox import ContractError, run_sandboxed
+from ..utils.sandbox import (
+    ContractError,
+    check_or_raise,
+    register_preload,
+    run_sandboxed,
+)
+
+register_preload(__name__)
 
 logger = logging.getLogger(__name__)
 
@@ -64,9 +71,24 @@ def train_pipeline(
         raise ValueError("a code config is trained in its own process: use fit_predict")
     spec = space.models[config.model]
     model_cls = spec.load()
-    with torch.random.fork_rng(devices=[]), _quiet_trainer():
+    use_cuda = torch.cuda.is_available() and (
+        device is None or str(device).startswith("cuda")
+    )
+    fork_devices = [torch.cuda.current_device()] if use_cuda else []
+    with torch.random.fork_rng(devices=fork_devices), _quiet_trainer():
         torch.manual_seed(seed)
-        model = model_cls(train_dataset, **config.model_params)
+        if use_cuda:
+            torch.cuda.manual_seed(seed)
+        model_kwargs = dict(config.model_params)
+        if spec.trainer == "fit":
+            import inspect
+
+            sig = inspect.signature(model_cls.__init__)
+            if "random_state" in sig.parameters and "random_state" not in model_kwargs:
+                model_kwargs["random_state"] = seed
+            elif "seed" in sig.parameters and "seed" not in model_kwargs:
+                model_kwargs["seed"] = seed
+        model = model_cls(train_dataset, **model_kwargs)
         if spec.trainer == "fit":
             return model.fit(train_dataset, val_dataset)
         tp = config.train_params
@@ -134,6 +156,8 @@ def fit_predict(
     log_dir: str | None = None,
     label: str = "trial",
     isolate: bool = False,
+    require_network_isolation: bool = False,
+    worker_threads: int | None = None,
 ) -> dict[str, Any]:
     """Trains a config and returns its predictions on other datasets.
 
@@ -162,20 +186,25 @@ def fit_predict(
     """
     log_path = os.path.join(log_dir, f"{label}.log") if log_dir else None
     if isolate and not config.code:
-        # its own process, so several trials can train at once; generated
-        # code below already runs in its own process
-        payload = {"config": config, "space": space.for_training(),
-                   "train": train_dataset, "val": val_dataset,
-                   "predict_on": list(predict_on), "metric": metric, "seed": seed,
-                   "device": device, "label": label}
-        return run_sandboxed("", f"{__name__}:run_fit_predict_job", payload,
-                             timeout=ISOLATED_TIMEOUT if timeout is None else timeout,
-                             log_path=log_path, label=label)
+        # Trusted search-space config in its own worker process: no sandbox
+        # network/fs/env restrictions, and uses ISOLATED_TIMEOUT by default.
+        payload = {
+            "config": config, "space": space.for_training(),
+            "train": train_dataset, "val": val_dataset,
+            "predict_on": list(predict_on), "metric": metric, "seed": seed,
+            "device": device, "label": label, "worker_threads": worker_threads,
+        }
+        return run_sandboxed(
+            "", f"{__name__}:run_fit_predict_job", payload,
+            timeout=ISOLATED_TIMEOUT if timeout is None else timeout,
+            log_path=log_path, label=label, isolate_sandbox=False,
+        )
     if config.code:
         return fit_predict_code(
             config.code, train_dataset, val_dataset, predict_on, metric, seed,
             device, timeout=600.0 if timeout is None else timeout,
             log_path=log_path, label=label,
+            require_network_isolation=require_network_isolation,
         )
     model = train_pipeline(config, space, train_dataset, val_dataset, metric, seed,
                            device)
@@ -331,9 +360,14 @@ def run_fit_predict_job(namespace: dict[str, Any], payload: dict[str, Any]) -> d
         >>> fit_predict(config, space, train_ds, val_ds, [val_ds], "pr_auc",
         ...             isolate=True)  # runs this in a child process  # doctest: +SKIP
     """
-    return fit_predict(payload["config"], payload["space"], payload["train"],
-                       payload["val"], payload["predict_on"], payload["metric"],
-                       payload["seed"], payload["device"], label=payload["label"])
+    threads = payload.get("worker_threads")
+    if threads:
+        torch.set_num_threads(max(1, int(threads)))
+    return fit_predict(
+        payload["config"], payload["space"], payload["train"],
+        payload["val"], payload["predict_on"], payload["metric"],
+        payload["seed"], payload["device"], label=payload["label"],
+    )
 
 
 # ---- patient-grouped cross-validation ---------------------------------------
@@ -379,6 +413,8 @@ def run_config(
     log_dir: str | None = None,
     label: str = "trial",
     isolate: bool = False,
+    require_network_isolation: bool = False,
+    worker_threads: int | None = None,
 ) -> dict[str, Any]:
     """Trains a config on the training set and scores it on validation.
 
@@ -391,8 +427,12 @@ def run_config(
         {'metrics': {'pr_auc': 0.41}, 'seconds': 12.3, 'n_params': 51521, ...}
     """
     start = time.perf_counter()
-    out = fit_predict(config, space, train_dataset, val_dataset, [val_dataset],
-                      metric, seed, device, timeout, log_dir, label, isolate=isolate)
+    out = fit_predict(
+        config, space, train_dataset, val_dataset, [val_dataset],
+        metric, seed, device, timeout, log_dir, label, isolate=isolate,
+        require_network_isolation=require_network_isolation,
+        worker_threads=worker_threads,
+    )
     names = list(dict.fromkeys([metric, *report_metrics]))
     y_true, y_prob, _ = out["predictions"][0]
     return {
@@ -541,6 +581,8 @@ def run_config_cv(
     log_dir: str | None = None,
     label: str = "trial",
     isolate: bool = False,
+    require_network_isolation: bool = False,
+    worker_threads: int | None = None,
 ) -> dict[str, Any]:
     """Scores a config by patient-grouped cross-validation on the training set.
 
@@ -587,9 +629,13 @@ def run_config_cv(
         fit_part, held_part, val_part = fold_parts(
             train_dataset, val_dataset, fit_idx, held_out.tolist()
         )
-        out = fit_predict(config, space, fit_part, val_part, [held_part], metric,
-                          seed, device, timeout, log_dir, f"{label}_fold{k}",
-                          isolate=isolate)
+        out = fit_predict(
+            config, space, fit_part, val_part, [held_part], metric,
+            seed, device, timeout, log_dir, f"{label}_fold{k}",
+            isolate=isolate,
+            require_network_isolation=require_network_isolation,
+            worker_threads=worker_threads,
+        )
         y_true, y_prob, _ = out["predictions"][0]
         per_fold.append(score_predictions(y_true, y_prob, out["mode"], names,
                                           **out["metric_kwargs"]))
@@ -653,6 +699,7 @@ def fit_predict_code(
     timeout: float = 600.0,
     log_path: str | None = None,
     label: str = "trial",
+    require_network_isolation: bool = False,
 ) -> dict[str, Any]:
     """Trains generated code in its own process and predicts ``predict_on``.
 
@@ -665,13 +712,81 @@ def fit_predict_code(
     Examples:
         >>> fit_predict_code(TEMPLATE, train_ds, val_ds, [val_ds], "pr_auc")  # doctest: +SKIP
     """
+    import pickle
+
+    check_or_raise(code, ENTRY)
+    # Serialize predict_on independently so build_and_train(train, val) can
+    # never share mutable object identity with predict_on targets.
     payload = {
-        "train": train_dataset, "val": val_dataset, "predict_on": list(predict_on),
-        "metric": metric, "seed": seed, "device": device,
+        "train": train_dataset,
+        "val": val_dataset,
+        "predict_on_blob": pickle.dumps(
+            list(predict_on), protocol=pickle.HIGHEST_PROTOCOL
+        ),
+        "metric": metric,
+        "seed": seed,
+        "device": device,
         "time_limit": max(timeout * 0.9, 1.0),
     }
-    return run_sandboxed(code, f"{__name__}:run_code_trial",
-                         payload, timeout=timeout, log_path=log_path, label=label)
+    return run_sandboxed(
+        code, f"{__name__}:run_code_trial", payload,
+        timeout=timeout, log_path=log_path, label=label,
+        require_network_isolation=require_network_isolation,
+    )
+
+
+def _mask_labels(batch: dict[str, Any], keys: Sequence[str]) -> dict[str, Any]:
+    """Replaces label tensors/lists with zero dummies so inference cannot read them."""
+    out = dict(batch)
+    for key in keys:
+        value = batch.get(key)
+        if value is None:
+            continue
+        if hasattr(value, "zeros_like") or isinstance(value, torch.Tensor):
+            out[key] = torch.zeros_like(value)
+        elif isinstance(value, list):
+            out[key] = [
+                torch.zeros_like(v) if isinstance(v, torch.Tensor) else 0
+                for v in value
+            ]
+    return out
+
+
+def _predict_code(
+    model: Any, dataset: SampleDataset, batch_size: int = 256
+) -> tuple[np.ndarray, np.ndarray, list]:
+    """Scores a generated model without exposing labels or trusting its y_true."""
+    label_keys = list(dataset.output_schema)
+    label_key = label_keys[0]
+    label_proc = dataset.output_processors.get(label_key)
+    loader = get_dataloader(dataset, batch_size)
+    y_true_all: list[Any] = []
+    y_prob_all: list[Any] = []
+    patient_ids: list[Any] = []
+    model.eval()
+    for batch in loader:
+        real_true = batch[label_key]
+        masked = _mask_labels(batch, label_keys)
+        with torch.no_grad():
+            output = model(**masked)
+        if not isinstance(output, dict) or "y_prob" not in output:
+            raise ContractError("model(**batch) must return a dict with 'y_prob'")
+        y_prob = output["y_prob"]
+        if label_proc is not None and hasattr(label_proc, "to_numpy"):
+            yt_np, yp_np = label_proc.to_numpy(real_true, y_prob)
+            y_true_all.extend(yt_np)
+            y_prob_all.extend(yp_np)
+        else:
+            y_true_all.append(real_true.detach().cpu().numpy())
+            y_prob_all.append(y_prob.detach().cpu().numpy())
+        if "patient_id" in batch:
+            patient_ids.extend(batch["patient_id"])
+    if label_proc is not None and hasattr(label_proc, "gather"):
+        y_true_out, y_prob_out = label_proc.gather(y_true_all, y_prob_all)
+    else:
+        y_true_out = np.concatenate(y_true_all, axis=0)
+        y_prob_out = np.concatenate(y_prob_all, axis=0)
+    return y_true_out, y_prob_out, patient_ids
 
 
 def run_code_trial(
@@ -682,7 +797,7 @@ def run_code_trial(
     Examples:
         >>> fit_predict_code(code, train_ds, val_ds, [val_ds], "pr_auc")  # runs this in a child  # doctest: +SKIP
     """
-    import torch
+    import pickle
 
     from pyhealth.models import BaseModel
 
@@ -690,6 +805,8 @@ def run_code_trial(
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
     device = payload["device"] or ("cuda" if torch.cuda.is_available() else "cpu")
     train = payload["train"]
     build = namespace.get(ENTRY)
@@ -697,19 +814,27 @@ def run_code_trial(
         raise ContractError(f"the module does not define {ENTRY}()")
     start = time.perf_counter()
     with _quiet_trainer():
-        model = build(train, payload["val"], metric=payload["metric"], seed=seed,
-                      device=device, time_limit=payload["time_limit"])
+        model = build(
+            train, payload["val"], metric=payload["metric"], seed=seed,
+            device=device, time_limit=payload["time_limit"],
+        )
     if not isinstance(model, BaseModel):
-        raise ContractError(f"{ENTRY} must return a pyhealth BaseModel, not "
-                            f"{type(model).__name__}")
+        raise ContractError(f"{ENTRY} must return a pyhealth BaseModel")
     mode = _label_mode(train)
-    targets = payload["predict_on"]
+    targets = (
+        pickle.loads(payload["predict_on_blob"])
+        if "predict_on_blob" in payload
+        else payload["predict_on"]
+    )
     check_model(model, targets[0] if targets else train, mode)
-    predictions = [predict(model, d) for d in targets]
+    predictions = [_predict_code(model, d) for d in targets]
     for y_true, y_prob, _ in predictions:
-        _check_probabilities(np.asarray(y_prob, dtype=float), mode, len(y_true))
+        _check_probabilities(y_prob, mode, len(y_true))
+    metrics_fn = get_metrics_fn(mode)
     return {
-        "predictions": predictions, "mode": mode, "metric_kwargs": {},
+        "predictions": predictions,
+        "mode": mode,
+        "metric_kwargs": model_metrics_kwargs(model, metrics_fn),
         "n_params": int(sum(p.numel() for p in model.parameters())),
         "train_seconds": time.perf_counter() - start,
     }
@@ -719,45 +844,54 @@ def check_model(model: Any, dataset: Any, mode: str, n: int = 32) -> None:
     """Checks a trained model's outputs on one batch of ``dataset``.
 
     Raises:
-        ContractError: If an output is missing or malformed, the predictions
-            are not repeatable, every sample gets the same prediction, or the
-            predictions change when the labels in the batch are shuffled.
+        ContractError: If an output is missing or malformed, ``y_true`` does
+            not match the batch labels, the predictions are not repeatable,
+            every sample gets the same prediction, or the predictions change
+            when the labels in the batch are shuffled or masked.
 
     Examples:
         >>> check_model(model, held_out_fold, "binary")  # doctest: +SKIP
     """
-    import torch
-
-    from pyhealth.datasets import get_dataloader
-
     probe = dataset.subset(_probe_indices(dataset, n))
     batch = next(iter(get_dataloader(probe, len(probe))))
     label_keys = list(dataset.output_schema)
+    label_key = label_keys[0]
+    expected_true = batch[label_key]
     model.eval()
     with torch.no_grad():
         first = model(**batch)
         again = model(**batch)
         shuffled = model(**_rolled(batch, label_keys))
+        masked = model(**_mask_labels(batch, label_keys))
     if not isinstance(first, dict):
-        raise ContractError(f"model(**batch) must return a dict, not "
-                            f"{type(first).__name__}")
+        raise ContractError("model(**batch) must return a dict")
     missing = [k for k in ("loss", "y_prob", "y_true") if k not in first]
     if missing:
         raise ContractError(f"model(**batch) is missing {', '.join(missing)}")
+    if not _tensors_match(first["y_true"], expected_true):
+        raise ContractError("model(**batch)['y_true'] does not match the batch labels")
     y_prob = _as_array(first["y_prob"])
     if y_prob.shape[0] != len(probe):
-        raise ContractError(f"y_prob has {y_prob.shape[0]} rows for a batch of "
-                            f"{len(probe)} samples")
+        raise ContractError(
+            f"y_prob has {y_prob.shape[0]} rows for a batch of {len(probe)} samples"
+        )
     _check_probabilities(y_prob, mode, len(probe))
-    if not np.allclose(y_prob, _as_array(again["y_prob"]), atol=1e-6):
-        raise ContractError("predictions differ between two identical calls in "
-                            "eval mode")
-    if len(probe) > 1 and float(np.ptp(y_prob, axis=0).max()) < 1e-9:
+    if not _arrays_close(y_prob, _as_array(again["y_prob"]), atol=1e-6):
+        raise ContractError(
+            "predictions differ between two identical calls in eval mode"
+        )
+    if y_prob.dtype != object and len(probe) > 1 and (
+        float(np.ptp(y_prob, axis=0).max()) < 1e-9
+    ):
         raise ContractError("the model gives every sample the same prediction")
-    if len(probe) > 1 and not np.allclose(y_prob, _as_array(shuffled["y_prob"]),
-                                          atol=1e-5):
-        raise ContractError("predictions change when the labels in the batch are "
-                            "shuffled: the model reads the label")
+    if len(probe) > 1 and (
+        not _arrays_close(y_prob, _as_array(shuffled["y_prob"]), atol=1e-5)
+        or not _arrays_close(y_prob, _as_array(masked["y_prob"]), atol=1e-5)
+    ):
+        raise ContractError(
+            "predictions change when the labels in the batch are "
+            "shuffled or masked: the model reads the label"
+        )
 
 
 def _rolled(batch: dict[str, Any], keys: Sequence[str]) -> dict[str, Any]:
@@ -774,19 +908,73 @@ def _rolled(batch: dict[str, Any], keys: Sequence[str]) -> dict[str, Any]:
     return out
 
 
+def _tensors_match(got: Any, expected: Any) -> bool:
+    try:
+        a = _as_array(got)
+        b = _as_array(expected)
+        if a.dtype == object or b.dtype == object:
+            return len(a) == len(b) and all(
+                np.allclose(np.asarray(x, dtype=float), np.asarray(y, dtype=float),
+                            atol=1e-5, equal_nan=True)
+                for x, y in zip(a, b)
+            )
+        return a.shape == b.shape and bool(
+            np.allclose(a, b, atol=1e-5, equal_nan=True)
+        )
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _arrays_close(a: np.ndarray, b: np.ndarray, atol: float) -> bool:
+    if a.dtype == object or b.dtype == object:
+        return len(a) == len(b) and all(
+            np.allclose(np.asarray(x, dtype=float), np.asarray(y, dtype=float),
+                        atol=atol)
+            for x, y in zip(a, b)
+        )
+    return a.shape == b.shape and bool(np.allclose(a, b, atol=atol))
+
+
 def _as_array(value: Any) -> np.ndarray:
     if hasattr(value, "detach"):
         value = value.detach().float().cpu().numpy()
-    return np.asarray(value, dtype=float)
+    if isinstance(value, list) and value and any(
+        hasattr(x, "shape") or isinstance(x, (list, tuple)) for x in value
+    ):
+        items = [
+            x.detach().float().cpu().numpy() if hasattr(x, "detach")
+            else np.asarray(x, dtype=float)
+            for x in value
+        ]
+        if len({x.shape for x in items}) > 1:
+            out = np.empty(len(items), dtype=object)
+            out[:] = items
+            return out
+        return np.asarray(items, dtype=float)
+    arr = np.asarray(value)
+    if arr.dtype == object:
+        return arr
+    return np.asarray(arr, dtype=float)
 
 
-def _check_probabilities(y_prob: np.ndarray, mode: str, n: int) -> None:
-    if y_prob.dtype == object:
+def _check_probabilities(y_prob: Any, mode: str, n: int) -> None:
+    arr = _as_array(y_prob)
+    if len(arr) != n:
+        raise ContractError(f"y_prob has {len(arr)} rows; expected {n}")
+    if arr.dtype == object:
+        for item in arr:
+            part = np.asarray(item, dtype=float)
+            if part.size and not np.isfinite(part).all():
+                raise ContractError("y_prob holds NaN or infinite values")
         return
-    if not np.isfinite(y_prob).all():
+    if arr.size == 0:
+        return
+    if not np.isfinite(arr).all():
         raise ContractError("y_prob holds NaN or infinite values")
     if mode in ("binary", "multiclass", "multilabel") and (
-        y_prob.min() < -1e-6 or y_prob.max() > 1 + 1e-6
+        arr.min() < -1e-6 or arr.max() > 1 + 1e-6
     ):
-        raise ContractError(f"y_prob must be probabilities in [0, 1] for {mode} "
-                            "labels; apply label_processor.activation")
+        raise ContractError(
+            f"y_prob must be probabilities in [0, 1] for {mode} "
+            "labels; apply label_processor.activation"
+        )

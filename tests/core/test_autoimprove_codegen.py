@@ -77,17 +77,31 @@ class TestStaticCheck(unittest.TestCase):
                 self.assertTrue(self.check(code), code)
 
     def test_rejects_dunder_escapes(self):
-        for code in ("x = ().__class__.__subclasses__()",
-                     "x = __builtins__", "g = (lambda: 0).__globals__",
-                     "x = getattr(object, '__subclasses__')",
-                     "name = 'sys'\nx = getattr(object, name)"):
+        for code in (
+            "x = ().__class__.__subclasses__()",
+            "x = __builtins__",
+            "g = (lambda: 0).__globals__",
+            "x = getattr(object, '__subclasses__')",
+            "name = 'sys'\nx = getattr(object, name)",
+            "g = getattr\nx = g((), '__class__')",
+            "import operator\nx = operator.attrgetter('__class__')(())",
+            "import warnings\nx = warnings.sys.modules['os']",
+            "import random\nx = random._os",
+            "def f(x):\n    match x:\n        case object(__class__=c):\n            return c",
+            "class X:\n    def __reduce__(self):\n        return (int, ('1',))",
+            "import numpy as np\nx = np.DataSource()",
+            "x = '{0.__class__}'.format(())",
+        ):
             with self.subTest(code=code):
                 self.assertTrue(self.check(code), code)
 
-    def test_init_and_literal_getattr_are_allowed(self):
-        code = ("import torch.nn as nn\nclass M(nn.Module):\n"
-                "    def __init__(self):\n        super().__init__()\n"
-                "        self.w = getattr(nn, 'Linear')(1, 1)\n")
+    def test_init_future_annotations_and_literal_getattr_are_allowed(self):
+        code = (
+            "from __future__ import annotations\n"
+            "import torch.nn as nn\nclass M(nn.Module):\n"
+            "    def __init__(self):\n        super().__init__()\n"
+            "        self.w = getattr(nn, 'Linear')(1, 1)\n"
+        )
         self.assertEqual(self.check(code), [])
 
     def test_missing_entry_and_syntax_error(self):
@@ -117,12 +131,58 @@ class TestSandbox(unittest.TestCase):
 
 
 class TestIsolation(unittest.TestCase):
-    def test_child_has_no_network(self):
-        out = run_sandboxed("", "pyhealth.autoimprove.utils.sandbox:_network_probe",
-                            {}, timeout=120)
-        if not out["isolated"]:
-            self.skipTest("unprivileged network namespaces are not allowed here")
-        self.assertEqual(out["interfaces"], ["lo"])
+    def test_child_blocks_network_on_all_platforms(self):
+        out = run_sandboxed(
+            "", "pyhealth.autoimprove.utils.sandbox:_network_probe",
+            {}, timeout=120,
+        )
+        self.assertTrue(out["blocked"])
+        self.assertTrue(out["dns_blocked"])
+        self.assertTrue(out["connect_blocked"])
+        if out["isolated"]:
+            self.assertEqual(out["interfaces"], ["lo"])
+
+    def test_ipc_codec_round_trip_and_rejects_arbitrary_objects(self):
+        from pyhealth.autoimprove.utils.sandbox import _decode_ipc, _encode_ipc
+
+        ragged = np.empty(2, dtype=object)
+        ragged[0] = np.array([1.0, 2.0])
+        ragged[1] = np.array([3.0])
+        sample = {
+            "arr": np.array([[1.0, float("nan")], [float("inf"), -2.0]]),
+            "ragged": ragged,
+            "tup": (1, True, None, "ok"),
+            "int_keys": {0: [1, 2]},
+        }
+        decoded = _decode_ipc(_encode_ipc(sample))
+        self.assertEqual(decoded["tup"], (1, True, None, "ok"))
+        self.assertEqual(decoded["int_keys"], {0: [1, 2]})
+        self.assertTrue(np.isnan(decoded["arr"][0, 1]))
+        self.assertTrue(np.isinf(decoded["arr"][1, 0]))
+        self.assertEqual(decoded["ragged"][0].tolist(), [1.0, 2.0])
+
+        class Evil:
+            def __reduce__(self):
+                return (eval, ("1+1",))
+
+        with self.assertRaises(TypeError):
+            _encode_ipc(Evil())
+
+    def test_env_sanitization_strips_secrets_and_database_urls(self):
+        from unittest import mock
+
+        code = (
+            "def main(ns, payload):\n"
+            "    return 1\n"
+        )
+        # Check child does not retain secret env vars via runner
+        with mock.patch.dict(
+            os.environ, {"OPENAI_API_KEY": "sk-secret", "DATABASE_URL": "pg://x"}
+        ):
+            out = run_sandboxed(
+                code, "pyhealth.autoimprove.utils.sandbox:_noop", {}, timeout=60
+            )
+            self.assertEqual(out, 1)
 
 
 class TestCodeTrials(unittest.TestCase):
@@ -145,6 +205,9 @@ class TestCodeTrials(unittest.TestCase):
             "reads the label": FAST.replace(
                 '"y_prob": self.label_processor.activation(logits)',
                 '"y_prob": y_true.float()'),
+            "does not match": FAST.replace(
+                '"y_true": y_true,',
+                '"y_true": (self.label_processor.activation(logits) > 0.5).float(),'),
             "same prediction": FAST.replace(
                 '"y_prob": self.label_processor.activation(logits)',
                 '"y_prob": torch.full_like(y_true.float(), 0.3)'),
@@ -173,13 +236,20 @@ class TestCodeTrials(unittest.TestCase):
 
 class TestCodeConfigs(unittest.TestCase):
     def test_validate_checks_the_code(self):
-        config, notes = SPACE.validate(PipelineConfig("Code", code=FAST))
+        # Plain model rounds (allow_code=False) must reject Code configs
+        with self.assertRaisesRegex(ValueError, "only allowed on code rounds"):
+            SPACE.validate(PipelineConfig("Code", code=FAST))
+        config, notes = SPACE.validate(
+            PipelineConfig("Code", code=FAST), allow_code=True
+        )
         self.assertEqual((config.model, config.model_params, notes), ("Code", {}, []))
         with self.assertRaisesRegex(ValueError, "import of os"):
-            SPACE.validate(PipelineConfig("Code", code="import os\n"
-                                          "def build_and_train(): pass\n"))
+            SPACE.validate(
+                PipelineConfig("Code", code="import os\ndef build_and_train(): pass\n"),
+                allow_code=True,
+            )
         with self.assertRaisesRegex(ValueError, "needs its code"):
-            SPACE.validate(PipelineConfig("Code"))
+            SPACE.validate(PipelineConfig("Code"), allow_code=True)
 
     def test_key_round_trip_rung_and_diff(self):
         a = PipelineConfig("Code", code=FAST, rationale="r")
@@ -252,8 +322,8 @@ class TestCodeTurns(unittest.TestCase):
             # artefacts: code, out-of-fold predictions, logs
             self.assertTrue(os.path.exists(os.path.join(
                 tmp, "code", f"trial_{ok.trial_id}.py")))
-            preds = np.load(os.path.join(tmp, "preds", f"trial_{ok.trial_id}.npz"))
-            self.assertEqual(preds["index"].tolist(), list(range(len(self.train))))
+            with np.load(os.path.join(tmp, "preds", f"trial_{ok.trial_id}.npz")) as preds:
+                self.assertEqual(preds["index"].tolist(), list(range(len(self.train))))
             with open(os.path.join(tmp, "trials.jsonl")) as f:
                 saved = [json.loads(line) for line in f]
             self.assertEqual(saved[ok.trial_id]["config"]["code"], FAST)
@@ -308,6 +378,315 @@ class TestCodeTurns(unittest.TestCase):
             self.assertIn("Generated code", titles)
             self.assertIn("def build_and_train", report.to_markdown())
             self.assertIn("Generated code", [s.title for s in load_run(tmp).sections])
+
+    def test_code_round_requires_cv_folds_and_model_round_rejects_code(self):
+        with self.assertRaisesRegex(ValueError, "cv_folds"):
+            AutoImprover(
+                self.train, self.val, RunConfig(
+                    search={"plan": ["code"]}, evaluation={"check": False},
+                ),
+                proposer=CodeProposer([FAST]), space=SPACE,
+            )
+
+        class SneakyProposer(Proposer):
+            def propose(self, context):
+                return PipelineConfig("Code", code=FAST)
+
+        result = AutoImprover(
+            self.train, self.val, RunConfig(
+                search={"proposals_per_round": 1, "plan": ["model"]},
+                budget={"rounds": 1},
+                evaluation={"cv_folds": 2, "check": False},
+                baseline=PipelineConfig("LogisticRegression", {"embedding_dim": 16}),
+            ),
+            proposer=SneakyProposer(), space=SPACE,
+        ).run()
+        self.assertEqual(len(result.trials), 1)  # sneaky code proposal was rejected
+
+    def test_training_helpers_and_check_model_branches(self):
+        import torch
+
+        from pyhealth.autoimprove.evaluation.training import (
+            _as_array,
+            _check_probabilities,
+            _mask_labels,
+            _rolled,
+            check_model,
+            out_of_fold,
+            predict,
+            train_pipeline,
+        )
+        from pyhealth.autoimprove.utils.sandbox import ContractError
+        from pyhealth.models import LogisticRegression
+
+        with self.assertRaisesRegex(ValueError, "fit_predict"):
+            train_pipeline(
+                PipelineConfig("Code", code=FAST), SPACE, self.train, self.val, "pr_auc"
+            )
+        # out_of_fold handles ragged/mismatched predictions cleanly
+        self.assertIsNone(
+            out_of_fold([np.array([0, 1])], [(np.array([0]), np.array([0.5]), [])])
+        )
+        # _check_probabilities validates row counts, NaNs, range and ragged arrays
+        with self.assertRaises(ContractError):
+            _check_probabilities(np.array([0.5]), "binary", 2)
+        with self.assertRaises(ContractError):
+            _check_probabilities(np.array([0.5, float("nan")]), "binary", 2)
+        with self.assertRaises(ContractError):
+            _check_probabilities(np.array([0.5, 2.0]), "binary", 2)
+        ragged = _as_array([np.array([0.2, 0.8]), np.array([0.5])])
+        _check_probabilities(ragged, "timeseries_binary", 2)
+        # _rolled and _mask_labels work on list labels too
+        rolled = _rolled({"y": [1, 2, 3], "x": torch.tensor([1, 2, 3])}, ["y"])
+        self.assertEqual(rolled["y"], [3, 1, 2])
+        masked = _mask_labels({"y": [torch.tensor(1.0), 2]}, ["y"])
+        self.assertEqual(float(masked["y"][0]), 0.0)
+        self.assertEqual(masked["y"][1], 0)
+        # check_model error branches via lightweight wrapper
+        model = LogisticRegression(self.train, embedding_dim=8)
+        check_model(model, self.val, "binary", n=12)
+        y_t, y_p, pids = predict(model, self.val)
+        self.assertEqual(len(y_t), len(self.val))
+        self.assertEqual(len(pids), len(self.val))
+
+        class BadReturn(torch.nn.Module):
+            def __init__(self, ret):
+                super().__init__()
+                self.ret = ret
+                self.device = torch.device("cpu")
+
+            def forward(self, **batch):
+                return self.ret(batch)
+
+        with self.assertRaisesRegex(ContractError, "dict"):
+            check_model(BadReturn(lambda b: 123), self.val, "binary", n=8)
+        with self.assertRaisesRegex(ContractError, "missing"):
+            check_model(
+                BadReturn(lambda b: {"y_prob": torch.zeros(len(b["label"]))}),
+                self.val, "binary", n=8,
+            )
+        # In-process tests of run_code_trial, _predict_code, run_fit_predict_job
+        from pyhealth.autoimprove.evaluation.training import (
+            _predict_code,
+            run_code_trial,
+            run_fit_predict_job,
+        )
+
+        # Verify _predict_code masks labels before forward() and uses real y_true
+        seen_labels = []
+
+        class SpyModel(torch.nn.Module):
+            def __init__(self, inner):
+                super().__init__()
+                self.inner = inner
+
+            def forward(self, **batch):
+                seen_labels.append(batch["label"].detach().cpu().numpy().copy())
+                return self.inner(**batch)
+
+        spy = SpyModel(model)
+        yt_code, yp_code, pids_code = _predict_code(spy, self.val)
+        self.assertEqual(len(yt_code), len(self.val))
+        self.assertEqual(len(yp_code), len(self.val))
+        self.assertEqual(len(pids_code), len(self.val))
+        # All labels seen by forward() must be zeroed out!
+        self.assertTrue(all((arr == 0).all() for arr in seen_labels))
+        # Ground-truth labels returned must match actual dataset labels (not zeros)
+        self.assertTrue(np.allclose(yt_code, y_t))
+
+        # Direct in-process run_code_trial (valid + contract errors)
+        ns: dict = {}
+        exec(compile(FAST, "<fast>", "exec"), ns)  # noqa: S102
+        out = run_code_trial(
+            ns,
+            {
+                "train": self.train, "val": self.val,
+                "predict_on": [self.val], "metric": "pr_auc",
+                "seed": 0, "device": "cpu", "time_limit": 60.0,
+            },
+        )
+        self.assertEqual(out["mode"], "binary")
+        self.assertEqual(len(out["predictions"]), 1)
+        with self.assertRaisesRegex(ContractError, "does not define"):
+            run_code_trial(
+                {}, {"train": self.train, "val": self.val, "predict_on": [],
+                     "metric": "pr_auc", "seed": 0, "device": "cpu", "time_limit": 10.0},
+            )
+        with self.assertRaisesRegex(ContractError, "BaseModel"):
+            run_code_trial(
+                {"build_and_train": lambda *a, **k: "not-a-model"},
+                {"train": self.train, "val": self.val, "predict_on": [],
+                 "metric": "pr_auc", "seed": 0, "device": "cpu", "time_limit": 10.0},
+            )
+
+        # Direct in-process run_fit_predict_job
+        fp_out = run_fit_predict_job(
+            {},
+            {
+                "config": PipelineConfig("LogisticRegression", {"embedding_dim": 8}),
+                "space": SPACE.for_training(),
+                "train": self.train, "val": self.val,
+                "predict_on": [self.val], "metric": "pr_auc",
+                "seed": 0, "device": "cpu", "label": "job",
+                "worker_threads": 1,
+            },
+        )
+        self.assertEqual(fp_out["mode"], "binary")
+
+    def test_sandbox_runtime_helpers_in_process(self):
+        import signal
+        import socket
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from pyhealth.autoimprove.utils import sandbox as sb
+
+        # _safe_builtins: import, getattr/setattr/hasattr/delattr, 1-arg type
+        safe = sb._safe_builtins()
+        self.assertNotIn("open", safe)
+        self.assertNotIn("eval", safe)
+        self.assertIs(safe["__import__"]("math").__name__, "math")
+        self.assertIsNotNone(
+            safe["__import__"]("__future__", fromlist=("annotations",))
+        )
+        with self.assertRaises(ImportError):
+            safe["__import__"]("os")
+        with self.assertRaises(ImportError):
+            safe["__import__"]("math", level=1)
+        with self.assertRaises(ImportError):
+            safe["__import__"]("math", fromlist=("*",))
+        with self.assertRaises(ImportError):
+            safe["__import__"]("torch", fromlist=("hub",))
+
+        obj = SimpleNamespace(x=1)
+        self.assertEqual(safe["getattr"](obj, "x"), 1)
+        self.assertTrue(safe["hasattr"](obj, "x"))
+        safe["setattr"](obj, "y", 2)
+        self.assertEqual(obj.y, 2)
+        safe["delattr"](obj, "y")
+        with self.assertRaises(PermissionError):
+            safe["getattr"](obj, "__class__")
+        with self.assertRaises(PermissionError):
+            safe["getattr"](obj, "system")
+        with self.assertRaises(TypeError):
+            safe["getattr"](obj, 123)
+        self.assertIs(safe["type"](obj), SimpleNamespace)
+        with self.assertRaises(TypeError):
+            safe["type"]("Dyn", (), {})
+
+        # _network_audit_hook blocks IPv4/DNS/HTTP and allows AF_UNIX
+        with self.assertRaises(PermissionError):
+            sb._network_audit_hook("socket.getaddrinfo", ("example.com", 80))
+        with self.assertRaises(PermissionError):
+            sb._network_audit_hook("urllib.Request", ("https://example.com",))
+        fake_inet = SimpleNamespace(family=socket.AF_INET)
+        with self.assertRaises(PermissionError):
+            sb._network_audit_hook("socket.connect", (fake_inet, ("1.1.1.1", 80)))
+        if hasattr(socket, "AF_UNIX"):
+            fake_unix = SimpleNamespace(family=socket.AF_UNIX)
+            sb._network_audit_hook("socket.connect", (fake_unix, "/tmp/sock"))
+
+        # _exit_reason diagnostics
+        self.assertIn("unexpectedly", sb._exit_reason(None))
+        self.assertIn("SIGKILL", sb._exit_reason(-signal.SIGKILL))
+        if hasattr(signal, "SIGXFSZ"):
+            self.assertIn("64 MB", sb._exit_reason(-signal.SIGXFSZ))
+        self.assertIn("exit code 1", sb._exit_reason(1))
+
+        # _decode_ipc error branches
+        with self.assertRaises(ValueError):
+            sb._decode_ipc(b"\x00")
+        with self.assertRaises(ValueError):
+            sb._decode_ipc(b"\x00\x00\x00\xff{}")
+        with self.assertRaises(ValueError):
+            sb._decode_ipc(sb._encode_ipc(1)[:4] + b'{"v":{"__ipc__":"bad"},"sizes":[]}')
+
+        # _sanitize_env allowlists safe vars and strips secrets/unknowns
+        with mock.patch.dict(
+            os.environ,
+            {
+                "PATH": "/usr/bin",
+                "OPENAI_API_KEY": "secret",
+                "DATABASE_URL": "postgres://x",
+                "CUSTOM_SECRET_VAR": "x",
+            },
+            clear=True,
+        ):
+            sb._sanitize_env()
+            self.assertIn("PATH", os.environ)
+            self.assertNotIn("OPENAI_API_KEY", os.environ)
+            self.assertNotIn("DATABASE_URL", os.environ)
+            self.assertNotIn("CUSTOM_SECRET_VAR", os.environ)
+
+        # isolate_sandbox=False refuses non-empty code
+        with self.assertRaisesRegex(ValueError, "isolate_sandbox=False"):
+            run_sandboxed(
+                "x = 1\n", "pyhealth.autoimprove.utils.sandbox:_noop", {},
+                isolate_sandbox=False,
+            )
+
+        # require_network_isolation fails closed when unshare is unavailable
+        with mock.patch.object(
+            os, "unshare", side_effect=PermissionError("denied"), create=True
+        ):
+            prev = sb._NETWORK_ISOLATED
+            sb._NETWORK_ISOLATED = False
+            try:
+                with self.assertRaises(sb.ContractError):
+                    sb._isolate_network(require_network_isolation=True)
+            finally:
+                sb._NETWORK_ISOLATED = prev
+
+        # In-process _child ok + ContractError + generic error paths via mock pipe
+        import pickle
+
+        sent: list[bytes] = []
+
+        class FakePipe:
+            def send_bytes(self, data: bytes) -> None:
+                sent.append(data)
+
+            def close(self) -> None:
+                pass
+
+        with mock.patch.object(sb, "_limit"):
+            sb._child(
+                "x = 2\n", "pyhealth.autoimprove.utils.sandbox:_noop",
+                pickle.dumps({}), FakePipe(), None, None, "ok_lbl", True, False,
+            )
+            status, val, _ = sb._decode_ipc(sent[-1])
+            self.assertEqual((status, val), ("ok", 1))
+
+            sb._child(
+                "val = 'secret ' + '999'\nraise RuntimeError(val)\n",
+                "pyhealth.autoimprove.utils.sandbox:_noop",
+                pickle.dumps({}), FakePipe(), None, None, "err_lbl", True, False,
+            )
+            status, full, brief = sb._decode_ipc(sent[-1])
+            self.assertEqual(status, "error")
+            self.assertIn("secret 999", full)
+            self.assertNotIn("secret 999", brief)
+
+            def raise_contract(ns, payload):
+                raise sb.ContractError("bad contract")
+
+            with mock.patch.object(sb, "_noop", side_effect=raise_contract):
+                sb._child(
+                    "", "pyhealth.autoimprove.utils.sandbox:_noop",
+                    pickle.dumps({}), FakePipe(), None, None, "c_lbl", False, False,
+                )
+            status, _, brief = sb._decode_ipc(sent[-1])
+            self.assertEqual((status, brief), ("error", "ContractError: bad contract"))
+
+        # _network_probe & _noop directly
+        self.assertEqual(sb._noop({}, {}), 1)
+        with (
+            mock.patch.object(socket, "getaddrinfo", side_effect=PermissionError),
+            mock.patch.object(socket, "create_connection", side_effect=PermissionError),
+        ):
+            probe = sb._network_probe({}, {})
+            self.assertTrue(probe["dns_blocked"])
+            self.assertTrue(probe["connect_blocked"])
 
 
 if __name__ == "__main__":

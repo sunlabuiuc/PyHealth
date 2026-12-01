@@ -30,7 +30,7 @@ def module_name(path: Path) -> str:
 
 def imports(path: Path, top_level_only: bool) -> set[str]:
     """Modules of this package that ``path`` imports, as names relative to it."""
-    tree = ast.parse(path.read_text())
+    tree = ast.parse(path.read_text(encoding="utf-8"))
     nodes = tree.body if top_level_only else list(ast.walk(tree))
     here = module_name(path).split(".") if module_name(path) else []
     package = here if path.name == "__init__.py" else here[:-1]
@@ -38,6 +38,8 @@ def imports(path: Path, top_level_only: bool) -> set[str]:
     for node in nodes:
         if isinstance(node, ast.ImportFrom):
             if node.level:
+                if node.level - 1 > len(package):
+                    continue
                 base = package[: len(package) - (node.level - 1)]
                 target = base + (node.module.split(".") if node.module else [])
             elif node.module and node.module.startswith(PREFIX):
@@ -46,8 +48,13 @@ def imports(path: Path, top_level_only: bool) -> set[str]:
                 continue
             for alias in node.names:
                 full = ".".join(target + [alias.name])
-                out.add(full if (PKG / (full.replace(".", "/") + ".py")).exists()
-                        else ".".join(target))
+                rel = full.replace(".", "/")
+                if (PKG / (rel + ".py")).exists() or (
+                    PKG / rel / "__init__.py"
+                ).exists():
+                    out.add(full)
+                else:
+                    out.add(".".join(target))
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 if alias.name.startswith(PREFIX + "."):

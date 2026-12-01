@@ -326,15 +326,28 @@ def build_report(
     # gains are shown against the baseline, or the first trial without one
     reference = baseline or done[0]
     cv = bool(reference.fold_scores) and promote_se is not None
-    excluded = {int(t) for g in guardrails if g.get("status") == "active"
-                for t, keys in (g.get("fails") or {}).items() if keys}
-    pool = [t for t in done if t.accepted is not False and t.trial_id not in excluded]
+    excluded_reasons: dict[int, list[str]] = {}
+    for g in guardrails:
+        if g.get("status") != "active":
+            continue
+        for t_id, keys in (g.get("fails") or {}).items():
+            if keys:
+                excluded_reasons.setdefault(int(t_id), []).extend(keys)
+    excluded = set(excluded_reasons)
+    admissible = [
+        t for t in done if t.accepted is not False and t.trial_id not in excluded
+    ]
+    pool = admissible or done
     bound = promote_se
     if confirmed:
         by_id = {t.trial_id: t for t in pool}
-        pool = [replace(by_id[i], fold_scores=list(v), score=float(sum(v) / len(v)))
-                for i, v in confirmed.items() if i in by_id]
-        bound = max(promote_se or 0.0, confirm_se)
+        confirmed_pool = [
+            replace(by_id[i], fold_scores=list(v), score=float(sum(v) / len(v)))
+            for i, v in confirmed.items() if i in by_id and v
+        ]
+        if confirmed_pool:
+            pool = confirmed_pool
+            bound = max(promote_se or 0.0, confirm_se)
     if cv and one_se:
         selected, top = select_simplest(pool, maximize, bound, space.rung)
     elif cv:
@@ -347,7 +360,7 @@ def build_report(
         selected, top = by_id[selected.trial_id], by_id[top.trial_id]
         chosen = selected
         pruned = (pruning or {}).get("pruned_trial")
-        if pruned in by_id:
+        if pruned in by_id and pruned not in excluded:
             selected = by_id[pruned]
 
     def paired(a_scores, b_scores, a_score, b_score):
@@ -391,7 +404,7 @@ def build_report(
         near = {t.trial_id for t in close}
     elif cv:
         candidates = {reference.trial_id} | {
-            t.trial_id for t in done
+            t.trial_id for t in admissible
             if t is not reference and gains[t.trial_id][1] is not None
             and (baseline is None
                  or gains[t.trial_id][0] - promote_se * gains[t.trial_id][1] > 0)
@@ -404,10 +417,18 @@ def build_report(
             gap, se = vs_rule(top, t)[:2]
             return se is not None and gap <= se
 
-        near = {t.trial_id for t in done if t.trial_id in candidates
+        near = {t.trial_id for t in admissible if t.trial_id in candidates
                 and t.trial_id in confirmed and within(t)}
     else:
         candidates, near = {reference.trial_id}, {top.trial_id} & {reference.trial_id}
+    if explanation and explanation.get("trial_id") not in (None, selected.trial_id):
+        notes.append(
+            f"The saved explanation (explain.json) is for trial "
+            f"#{explanation.get('trial_id')}, not the selected trial "
+            f"#{selected.trial_id}, so it is left out. Run explain again "
+            "for the current selection."
+        )
+        explanation = None
     ctx = {
         "metric": metric, "sign": sign, "reference": reference, "selected": selected,
         "top": top, "gains": gains, "candidates": candidates, "near": near,
@@ -420,10 +441,17 @@ def build_report(
         "start": "start" if baseline else "first trial",
         "bound": bound,
         "by_id": {t.trial_id: t for t in done},
+        "excluded_reasons": excluded_reasons,
     }
-    flags = [{**f, "review": review.get(f["id"])}
-             for f in flags_for(card, explanation, test, fold_events=fold_events,
-                                min_events=min_events, signal=signal)]
+    suspicious = sorted({n for t in trials for n in getattr(t, "suspicious", ())})
+    flags = [
+        {**f, "review": review.get(f["id"])}
+        for f in flags_for(
+            card, explanation, test, suspicious=suspicious,
+            features=selected.features, fold_events=fold_events,
+            min_events=min_events, signal=signal,
+        )
+    ]
     sections = [
         _summary(ctx, test, flags, notes),
         _task_section(task, dropped_models or {}, card),
@@ -503,13 +531,25 @@ def _guardrails_section(guardrails: Sequence[dict[str, Any]], test) -> Section:
     ]
     on_test = (test or {}).get("guardrails")
     if on_test:
-        names = [k for k in ("best", "baseline", "top") if any(
-            k in v for v in on_test.values() if isinstance(v, dict))]
-        table = [[key] + [_fmt(v.get(n)) for n in names]
-                 for key, v in on_test.items()
-                 if isinstance(v, dict) and "error" not in v]
-        blocks.append(("p", "On the test split:"))
-        blocks.append(("table", ["guardrail", *names], table))
+        names = [
+            k for k in ("best", "baseline", "top", "without_flagged")
+            if any(k in v for v in on_test.values() if isinstance(v, dict))
+        ]
+        table = [
+            [key] + [_fmt(v.get(n)) for n in names]
+            for key, v in on_test.items()
+            if isinstance(v, dict) and "error" not in v
+        ]
+        errors = [
+            f"{key}: {v['error']}" for key, v in on_test.items()
+            if isinstance(v, dict) and "error" in v
+        ]
+        if table:
+            blocks.append(("p", "On the test split:"))
+            blocks.append(("table", ["guardrail", *names], table))
+        if errors:
+            blocks.append(("p", "Guardrail errors on test:"))
+            blocks.append(("list", errors))
     return Section("Guardrails", blocks)
 
 
@@ -643,9 +683,16 @@ def _model_section(ctx, rule, attribution, test) -> Section:
         blocks.append(("p", ("Contributions need not add up to the total gain: "
                              "settings can interact.")))
     elif attribution is not None:
-        blocks.append(("p", (f"No setting differs from "
-                             f"{attribution.get('reference')}, so there is nothing "
-                             "to attribute.")))
+        if sel.config.code:
+            blocks.append(("p", (
+                "Generated code has no discrete settings to revert, so there "
+                "is no per-setting attribution."
+            )))
+        else:
+            blocks.append(("p", (
+                f"No setting differs from {attribution.get('reference')}, so "
+                "there is nothing to attribute."
+            )))
     return Section("The model and why", blocks)
 
 
@@ -1057,7 +1104,9 @@ def _checklist_section(ctx, card, explanation, test, attribution) -> Section:
             subgroups, "Performance in clinical terms: subgroups",
             "pass subgroups to evaluate_on_test")),
         ("Interpretability: what drives predictions", where(
-            bool(explanation), "How it decides", "run explain")),
+            bool(explanation), "How it decides",
+            "not supported for generated code"
+            if ctx["selected"].config.code else "run explain")),
         ("Limitations, ethics, open science, patient and public involvement",
          f"{missing}: for the authors"),
     ]
@@ -1327,6 +1376,11 @@ def _verdict(t, ctx) -> str:
         return f"chosen by the selection rule, then pruned to #{sel.trial_id}"
     if t.trial_id == ctx["pruned_from"]:
         return f"pruned to #{sel.trial_id}, the selection"
+    if t.trial_id in ctx.get("excluded_reasons", {}):
+        keys = ", ".join(sorted(set(ctx["excluded_reasons"][t.trial_id])))
+        return f"excluded by active guardrail(s): {keys}"
+    if t.accepted is False:
+        return "feature trial not accepted"
     if t.trial_id in ctx["candidates"]:
         if t is top:
             return (f"highest score, but #{chosen.trial_id} is within one SE and "
@@ -1347,7 +1401,9 @@ def _single_setting_effects(ctx, done) -> list[dict[str, Any]]:
     """Effects of single-setting changes between pairs of trials, clearest first."""
     out = []
     for a, b in combinations(sorted(done, key=lambda t: t.trial_id), 2):
-        if a.config.model != b.config.model:
+        if a.config.code or b.config.code:
+            continue
+        if a.config.model != b.config.model or a.features != b.features:
             continue
         diff = config_diff(a.config, b.config)
         if len(diff) != 1:

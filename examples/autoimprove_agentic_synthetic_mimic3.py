@@ -93,10 +93,13 @@ def main():
                   f"[{s['lower']:.3f}, {s['upper']:.3f}] ({kind})")
     for key, values in test_scores.get("guardrails", {}).items():
         print(f"test guardrail {key}: {values}")
-    if args.run_dir:
+    run_dir = config.output.run_dir
+    if run_dir:
         improver.report()
-        print(f"\nreport: {args.run_dir}/report.html; generated code in "
-              f"{args.run_dir}/code/")
+        print(
+            f"\nreport: {run_dir}/report.html; generated code in "
+            f"{run_dir}/code/ and {run_dir}/generated/"
+        )
 
 
 if __name__ == "__main__":  # needed: generated code runs in child processes

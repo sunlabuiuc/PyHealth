@@ -52,6 +52,22 @@ class TestRunConfig(unittest.TestCase):
             RunConfig(search={"proposals_per_round": 0})
         with self.assertRaisesRegex(ValidationError, "unknown models"):
             RunConfig(space={"models": ["NotAModel"]})
+        with self.assertRaisesRegex(ValidationError, "empty"):
+            RunConfig(space={"models": []})
+        with self.assertRaises(ValidationError):
+            RunConfig(evaluation={"cv_folds": 1})
+        with self.assertRaises(ValidationError):
+            RunConfig(analysis={"max_findings": 0})
+        with self.assertRaises(ValidationError):
+            RunConfig(confirm={"seeds": 0})
+        with self.assertRaisesRegex(ValidationError, "type='llm'"):
+            RunConfig(proposer={"backend": "claude"})
+        with self.assertRaises(ValidationError):
+            RunConfig(space={"train_params": {"lr": {"kind": "float", "low": 1.0, "high": 0.1}}})
+        with self.assertRaises(ValidationError):
+            RunConfig(space={"train_params": {"lr": {"kind": "float", "low": 0.0, "high": 1.0, "log": True}}})
+        with self.assertRaises(ValidationError):
+            RunConfig(space={"train_params": {"bs": {"kind": "choice", "choices": []}}})
 
     def test_baseline_from_a_pipeline_config(self):
         baseline = PipelineConfig("MLP", {"hidden_dim": 16}, {"epochs": 2})
@@ -112,6 +128,25 @@ class TestRunFromYaml(unittest.TestCase):
         self.assertEqual(improver.state.cycle_plan, ("model",))
         with self.assertRaisesRegex(ValueError, "search.plan needs kinds"):
             AutoImprover(self.train, self.val, RunConfig(search={"plan": ["modle"]}))
+
+    def test_legacy_init_signature_deprecation_shim(self):
+        import warnings
+
+        baseline = PipelineConfig("LogisticRegression", {"embedding_dim": 8})
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            improver = AutoImprover(
+                self.train, self.val, RandomProposer(seed=0),
+                baseline=baseline, n_agents=2, n_cycles=1, cv_folds=2,
+                check=False, seed=0,
+            )
+        self.assertTrue(any(issubclass(w.category, DeprecationWarning) for w in caught))
+        self.assertEqual(improver.config.search.proposals_per_round, 2)
+        self.assertEqual(improver.config.budget.rounds, 1)
+        self.assertEqual(improver.config.evaluation.cv_folds, 2)
+        self.assertEqual(improver.baseline.model, "LogisticRegression")
+        with self.assertRaises(TypeError):
+            AutoImprover(self.train, self.val, bogus_arg=123)
 
 
 if __name__ == "__main__":

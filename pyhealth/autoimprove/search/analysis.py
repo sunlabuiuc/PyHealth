@@ -12,22 +12,30 @@ one. The code never runs on validation or test data.
 Results leave only through ``out`` (:class:`Out`):
 
 - ``out.table(name, by, values, stats)``: the harness groups the samples,
-  counts distinct patients per group, and withholds every group with fewer
-  than :data:`~pyhealth.metrics.clinical.MIN_CELL` patients. When exactly one
+  counts distinct patients per group (and distinct finite patients per
+  ``(group, value)`` cell), and withholds every cell/group with fewer than
+  :data:`~pyhealth.metrics.clinical.MIN_CELL` patients. When exactly one
   group would be withheld, the next smallest is withheld too, so its count
   cannot be worked out from the total (the rule
-  :func:`~pyhealth.metrics.subgroup_metrics` follows).
-- ``out.value(name, x, n_patients)``: one number over at least ``MIN_CELL``
-  patients.
-- ``out.note(text)``: up to 300 characters.
+  :func:`~pyhealth.metrics.subgroup_metrics` follows). Group labels on
+  withheld rows are redacted.
+- ``out.value(name, values, stat="mean", mask=None)``: one summary statistic
+  computed by the harness over a 1D column (and optional boolean mask),
+  reported only when at least ``MIN_CELL`` distinct patients have finite
+  values.
 
 Anything else the code computes stays in its process, and the whole output
 is capped at :data:`MAX_OUTPUT` characters. The proposer turns the results
 into short findings, which later prompts of every kind include.
+
+Note that ``Out`` is a defense-in-depth guardrail against accidental LLM
+disclosure and simple evasion; true confidentiality against adversarial code
+requires OS-level isolation.
 """
 
 from __future__ import annotations
 
+import copy
 import json
 import math
 import re
@@ -40,9 +48,12 @@ import numpy as np
 from ..utils.sandbox import (
     ContractError,
     check_or_raise,
+    register_preload,
     run_sandboxed,
     sample_patient_ids,
 )
+
+register_preload(__name__)
 
 ENTRY = "analyze"
 
@@ -55,6 +66,9 @@ MAX_GROUPS = 40
 STATS = ("mean", "median", "std", "rate", "sum")
 """Statistics a table may report per group; no minimum or maximum, which
 would quote one patient's value."""
+
+VALUE_STATS = (*STATS, "count")
+"""Statistics :meth:`Out.value` may compute over a masked 1D array."""
 
 ANALYSIS_CONTRACT = """\
 Write one Python module that defines
@@ -70,11 +84,14 @@ Write one Python module that defines
 - Return results ONLY through `out`; nothing else leaves the process:
   - out.table(name, by={"col": array}, values={"col": array},
               stats=("mean", "rate", "median", "std", "sum"))
-    The harness groups the samples by `by` (at most 2 columns, at most 40
+    The harness groups the samples by `by` (at most 2 1D columns, at most 40
     groups: bin continuous columns first), counts distinct patients per
-    group, and withholds groups under 11 patients.
-  - out.value(name, number, n_patients) for one number over >= 11 patients.
-  - out.note(text) for up to 300 characters.
+    group and finite distinct patients per value column, and withholds any
+    cell or group under 11 patients.
+  - out.value(name, values, stat="mean", mask=None) computes one allowed
+    statistic ("mean", "median", "std", "rate", "sum", "count") over a 1D
+    array (optionally restricted to boolean `mask`) and reports it only when
+    at least 11 distinct patients have finite values.
 - Allowed imports: numpy, scipy, sklearn, pandas, pyhealth, math,
   statistics, collections, itertools, functools. No file, network or shell
   access."""
@@ -107,24 +124,31 @@ class AnalysisSpec:
         if not re.fullmatch(r"[a-z][a-z0-9_]{0,39}", name):
             raise ValueError('"name" must be a short identifier, e.g. "error_by_age"')
         check_or_raise(code, ENTRY)
-        return cls(name, code, str(data.get("question", "")),
-                   str(data.get("rationale", "")))
+        return cls(
+            name, code, str(data.get("question", "")),
+            str(data.get("rationale", "")),
+        )
 
     def to_dict(self) -> dict[str, Any]:
-        return {"name": self.name, "question": self.question,
-                "rationale": self.rationale}
+        return {
+            "name": self.name, "question": self.question,
+            "rationale": self.rationale,
+        }
 
 
-def sample_columns(dataset: Any, samples: Sequence[Mapping[str, Any]] | None = None,
-                   max_width: int = 16) -> dict[str, np.ndarray]:
+def sample_columns(
+    dataset: Any,
+    samples: Sequence[Mapping[str, Any]] | None = None,
+    max_width: int = 16,
+) -> dict[str, np.ndarray]:
     """The dataset's samples as numeric columns, for evaluations and analyses.
 
     - A field whose value is one number becomes a column of that name.
     - A fixed-width vector of at most ``max_width`` floating-point numbers
       becomes columns ``<field>_0``, ``<field>_1``, ...
     - A sequence (e.g. codes or visits) becomes ``n_<field>``, its length.
-      Integer tensors are token ids, so they count as sequences even when
-      every sample has the same number of them.
+      Multi-element integer tensors are token ids, so they count as sequences
+      even when every sample has the same number of them.
     - The label becomes ``label`` (one value per sample, or the first of a
       multi-label row), and the patient becomes ``patient``, an opaque hash.
 
@@ -141,9 +165,12 @@ def sample_columns(dataset: Any, samples: Sequence[Mapping[str, Any]] | None = N
         values = [None if tokens else _numeric(s.get(key)) for s in samples]
         if all(v is not None and v.size == 1 for v in values):
             columns[key] = np.array([float(v.ravel()[0]) for v in values])
-        elif all(v is not None and v.ndim == 1 for v in values) and len(
-            {v.size for v in values}
-        ) == 1 and values and values[0].size <= max_width:
+        elif (
+            all(v is not None and v.ndim == 1 for v in values)
+            and len({v.size for v in values}) == 1
+            and values
+            and values[0].size <= max_width
+        ):
             for j in range(values[0].size):
                 columns[f"{key}_{j}"] = np.array([float(v[j]) for v in values])
         else:
@@ -155,14 +182,20 @@ def sample_columns(dataset: Any, samples: Sequence[Mapping[str, Any]] | None = N
         labels = [_numeric(s.get(label_key)) for s in samples]
         if all(v is not None and v.size >= 1 for v in labels):
             columns["label"] = np.array([float(v.ravel()[0]) for v in labels])
-    columns["patient"] = np.array(sample_patient_ids(
-        [s.get("patient_id", i) for i, s in enumerate(samples)]))
+    columns["patient"] = np.array(
+        sample_patient_ids([s.get("patient_id", i) for i, s in enumerate(samples)])
+    )
     return columns
 
 
 def _is_integer_tensor(value: Any) -> bool:
     dtype = getattr(value, "dtype", None)
     if dtype is None or not hasattr(value, "shape") or len(value.shape) == 0:
+        return False
+    size = 1
+    for dim in value.shape:
+        size *= int(dim)
+    if size <= 1:
         return False
     return "int" in str(dtype) and "uint8" not in str(dtype)
 
@@ -190,6 +223,11 @@ def _length(value: Any) -> int | None:
         return None
 
 
+def _safe_ident(value: Any) -> str:
+    text = re.sub(r"[^A-Za-z0-9_.\-]", "_", str(value))
+    return text[:40] or "col"
+
+
 class Data:
     """Columns of the training split, by attribute or by key.
 
@@ -208,7 +246,9 @@ class Data:
 
     def __getitem__(self, name: str) -> np.ndarray:
         if name not in self._columns:
-            raise ContractError(f"no column {name!r}; columns: {self.columns}")
+            raise ContractError(
+                f"unknown column {_safe_ident(name)!r}; columns: {self.columns}"
+            )
         return self._columns[name].copy()
 
     def __getattr__(self, name: str) -> np.ndarray:
@@ -228,8 +268,9 @@ class Out:
         min_count: Smallest group reported, in patients.
 
     Examples:
-        >>> out = Out(np.array(["a"] * 20 + ["b"] * 3), min_count=11)
-        >>> out.value("mean age", 61.5, n_patients=23)
+        >>> patients = np.array([f"p{i}" for i in range(15)])
+        >>> out = Out(patients, min_count=11)
+        >>> out.value("mean age", np.full(15, 61.5), stat="mean")
         >>> out.results[0]["value"]
         61.5
     """
@@ -237,78 +278,153 @@ class Out:
     def __init__(self, patients: np.ndarray, min_count: int | None = None):
         from pyhealth.metrics.clinical import MIN_CELL
 
-        self.patients = np.asarray(patients)
-        self.min_count = MIN_CELL if min_count is None else min_count
-        self.results: list[dict[str, Any]] = []
+        self._patients = np.asarray(patients).copy()
+        self._min_count = int(MIN_CELL if min_count is None else min_count)
+        self._results: list[dict[str, Any]] = []
 
-    def table(self, name: str, by: Mapping[str, Any], values: Mapping[str, Any] = (),
-              stats: Sequence[str] = ("mean",)) -> None:
+    @property
+    def min_count(self) -> int:
+        return self._min_count
+
+    @property
+    def results(self) -> list[dict[str, Any]]:
+        return copy.deepcopy(self._results)
+
+    def table(
+        self,
+        name: str,
+        by: Mapping[str, Any],
+        values: Mapping[str, Any] = (),
+        stats: Sequence[str] = ("mean",),
+    ) -> None:
         """Groups samples by ``by`` and reports ``stats`` of ``values`` per group."""
-        n = len(self.patients)
+        n = len(self._patients)
         if not isinstance(by, Mapping) or not 1 <= len(by) <= 2:
             raise ContractError("out.table needs by= a dict of 1 or 2 columns")
         values = dict(values or {})
         bad = [s for s in stats if s not in STATS]
         if bad:
-            raise ContractError(f"stats {bad} are not allowed; use {list(STATS)}")
-        keys = {}
+            raise ContractError(
+                f"disallowed stats requested; use {list(STATS)}"
+            )
+        keys: dict[str, np.ndarray] = {}
         for col, arr in {**by, **values}.items():
             arr = np.asarray(arr)
-            if arr.shape[:1] != (n,):
-                raise ContractError(f"column {col!r} has {arr.shape[:1]} values; "
-                                    f"expected one per sample ({n})")
+            if arr.ndim != 1 or arr.shape[0] != n:
+                raise ContractError(
+                    f"column {_safe_ident(col)!r} must be 1D with {n} entries; "
+                    f"got shape {arr.shape}"
+                )
             keys[col] = arr
         labels = [tuple(_label(keys[c][i]) for c in by) for i in range(n)]
-        groups = sorted(set(labels))
+        groups = sorted(set(labels), key=_group_sort_key)
         if len(groups) > MAX_GROUPS:
-            raise ContractError(f"{len(groups)} groups; at most {MAX_GROUPS} (bin the "
-                                "column first)")
+            raise ContractError(
+                f"{len(groups)} groups; at most {MAX_GROUPS} (bin the column first)"
+            )
         rows, sizes = [], {}
         for g in groups:
-            mask = np.array([lab == g for lab in labels])
-            sizes[g] = len(set(self.patients[mask].tolist()))
+            mask = np.array([lab == g for lab in labels], dtype=bool)
+            sizes[g] = len(set(self._patients[mask].tolist()))
             row: dict[str, Any] = {c: v for c, v in zip(by, g)}
             row["patients"] = sizes[g]
             for col in values:
-                x = keys[col][mask].astype(float)
-                x = x[np.isfinite(x)]
-                for s in stats:
-                    row[f"{col}_{s}"] = _stat(x, s)
+                try:
+                    raw = keys[col][mask].astype(float)
+                except (TypeError, ValueError):
+                    raise ContractError(
+                        f"value column {_safe_ident(col)!r} must be numeric"
+                    ) from None
+                finite = np.isfinite(raw)
+                cell_patients = len(set(self._patients[mask][finite].tolist()))
+                if cell_patients < self._min_count:
+                    for s in stats:
+                        row[f"{col}_{s}"] = None
+                else:
+                    x = raw[finite]
+                    for s in stats:
+                        row[f"{col}_{s}"] = _stat(x, s)
             rows.append(row)
-        small = [g for g in groups if sizes[g] < self.min_count]
+        small = [g for g in groups if sizes[g] < self._min_count]
         if len(small) == 1 and len(groups) > 1:
-            rest = sorted((g for g in groups if g not in small), key=lambda g: sizes[g])
+            rest = sorted(
+                (g for g in groups if g not in small), key=lambda g: sizes[g]
+            )
             small.append(rest[0])
         for row, g in zip(rows, groups):
             if g in small:
                 for k in list(row):
-                    if k not in by:
-                        row[k] = None
+                    row[k] = "(withheld)" if k in by else None
                 row["withheld"] = True
-        self.results.append({"type": "table", "name": str(name)[:80],
-                             "by": list(by), "rows": rows,
-                             "min_patients": self.min_count})
+        self._results.append({
+            "type": "table",
+            "name": str(name)[:80],
+            "by": list(by),
+            "rows": rows,
+            "min_patients": self._min_count,
+        })
 
-    def value(self, name: str, x: float, n_patients: int) -> None:
-        """One number, reported only when it covers ``min_count`` patients."""
+    def value(
+        self,
+        name: str,
+        values: Any,
+        stat: str = "mean",
+        mask: Any = None,
+    ) -> None:
+        """One summary number computed by the harness over >= ``min_count`` patients."""
+        n = len(self._patients)
+        if stat not in VALUE_STATS:
+            raise ContractError(
+                f"disallowed stat; use one of {list(VALUE_STATS)}"
+            )
+        arr = np.asarray(values)
+        if arr.ndim != 1 or arr.shape[0] != n:
+            raise ContractError(
+                f"out.value needs a 1D array of length {n}; got shape {arr.shape}"
+            )
         try:
-            value = float(x)
+            raw = arr.astype(float)
         except (TypeError, ValueError):
-            raise ContractError("out.value needs a number") from None
-        withheld = int(n_patients) < self.min_count or not math.isfinite(value)
-        self.results.append({"type": "value", "name": str(name)[:80],
-                             "value": None if withheld else round(value, 6),
-                             "patients": None if withheld else int(n_patients),
-                             "withheld": withheld})
-
-    def note(self, text: str) -> None:
-        """A short note, cut at 300 characters."""
-        self.results.append({"type": "note", "text": str(text)[:300]})
+            raise ContractError("out.value needs numeric values") from None
+        if mask is None:
+            sel = np.ones(n, dtype=bool)
+        else:
+            sel = np.asarray(mask)
+            if sel.ndim != 1 or sel.shape[0] != n:
+                raise ContractError(
+                    f"out.value mask must be 1D with {n} entries; got {sel.shape}"
+                )
+            sel = sel.astype(bool)
+        valid = sel & np.isfinite(raw)
+        n_patients = len(set(self._patients[valid].tolist()))
+        if n_patients < self._min_count:
+            self._results.append({
+                "type": "value",
+                "name": str(name)[:80],
+                "stat": stat,
+                "value": None,
+                "patients": None,
+                "withheld": True,
+                "min_patients": self._min_count,
+            })
+            return
+        x = raw[valid]
+        computed = float(len(x)) if stat == "count" else _stat(x, stat)
+        withheld = computed is None or not math.isfinite(computed)
+        self._results.append({
+            "type": "value",
+            "name": str(name)[:80],
+            "stat": stat,
+            "value": None if withheld else round(float(computed), 6),
+            "patients": None if withheld else n_patients,
+            "withheld": withheld,
+            "min_patients": self._min_count,
+        })
 
     def serialized(self) -> dict[str, Any]:
         """The results, cut to :data:`MAX_OUTPUT` characters of JSON."""
         kept, size = [], 0
-        for item in self.results:
+        for item in self._results:
             text = json.dumps(item, default=str)
             if size + len(text) > MAX_OUTPUT:
                 return {"results": kept, "truncated": True}
@@ -318,20 +434,32 @@ class Out:
 
 
 def _label(value: Any) -> Any:
+    if value is None:
+        return "missing"
     if isinstance(value, (np.floating, float)):
         f = float(value)
+        if not math.isfinite(f):
+            return "missing"
         return int(f) if f.is_integer() else round(f, 4)
     if isinstance(value, (np.integer, int, np.bool_, bool)):
         return int(value)
-    return str(value)[:40]
+    text = str(value)[:40]
+    return "missing" if text.lower() in ("nan", "none", "") else text
+
+
+def _group_sort_key(group: tuple[Any, ...]) -> tuple[tuple[int, Any], ...]:
+    return tuple((0, v) if isinstance(v, (int, float)) else (1, str(v)) for v in group)
 
 
 def _stat(x: np.ndarray, s: str) -> float | None:
     if not len(x):
         return None
-    value = {"mean": np.mean, "rate": np.mean, "median": np.median,
-             "std": np.std, "sum": np.sum}[s](x)
-    return round(float(value), 6)
+    value = {
+        "mean": np.mean, "rate": np.mean, "median": np.median,
+        "std": np.std, "sum": np.sum,
+    }[s](x)
+    result = float(value)
+    return round(result, 6) if math.isfinite(result) else None
 
 
 def run_analysis_job(
@@ -340,6 +468,7 @@ def run_analysis_job(
     timeout: float = 300.0,
     log_path: str | None = None,
     min_count: int | None = None,
+    require_network_isolation: bool = False,
 ) -> dict[str, Any]:
     """Runs an analysis in its own process and returns its suppressed results.
 
@@ -350,10 +479,14 @@ def run_analysis_job(
         >>> results = run_analysis_job(spec, columns, timeout=120)  # doctest: +SKIP
         >>> print(format_results(results))  # doctest: +SKIP
     """
+    check_or_raise(spec.code, ENTRY)
     payload = {"columns": dict(columns), "min_count": min_count}
-    return run_sandboxed(spec.code, f"{__name__}:run_analysis",
-                         payload, timeout=timeout, log_path=log_path,
-                         label=f"analysis_{spec.name}")
+    return run_sandboxed(
+        spec.code, f"{__name__}:run_analysis", payload,
+        timeout=timeout, log_path=log_path, memory_gb=4.0,
+        label=f"analysis_{spec.name}",
+        require_network_isolation=require_network_isolation,
+    )
 
 
 def run_analysis(namespace: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
@@ -376,24 +509,32 @@ def format_results(results: dict[str, Any]) -> str:
     """Analysis results as compact text for a prompt.
 
     Examples:
-        >>> format_results({"results": [{"type": "note", "text": "hi"}]})
-        '- note: hi'
+        >>> format_results({"results": [{"type": "value", "name": "age",
+        ...                              "value": 61.5, "patients": 20,
+        ...                              "withheld": False}]})
+        '- age: 61.5 (20 patients)'
     """
+    from pyhealth.metrics.clinical import MIN_CELL
+
     lines = []
     for item in results.get("results", []):
-        if item["type"] == "note":
-            lines.append(f"- note: {item['text']}")
-        elif item["type"] == "value":
-            shown = "withheld (<11 patients)" if item["withheld"] else (
-                f"{item['value']} ({item['patients']} patients)")
+        if item["type"] == "value":
+            mc = item.get("min_patients", MIN_CELL)
+            shown = (
+                f"withheld (<{mc} patients)"
+                if item["withheld"]
+                else f"{item['value']} ({item['patients']} patients)"
+            )
             lines.append(f"- {item['name']}: {shown}")
         elif item["type"] == "table":
             lines.append(f"- table {item['name']} by {', '.join(item['by'])}:")
             for row in item["rows"]:
-                cells = ", ".join(f"{k}={v}" for k, v in row.items()
-                                  if k != "withheld")
-                lines.append(f"    {cells}" + (" (withheld)" if row.get("withheld")
-                                                else ""))
+                cells = ", ".join(
+                    f"{k}={v}" for k, v in row.items() if k != "withheld"
+                )
+                lines.append(
+                    f"    {cells}" + (" (withheld)" if row.get("withheld") else "")
+                )
     if results.get("truncated"):
         lines.append("- (output cut at the size limit)")
     return "\n".join(lines)

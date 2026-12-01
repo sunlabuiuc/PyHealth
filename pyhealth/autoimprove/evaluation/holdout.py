@@ -47,24 +47,33 @@ def evaluate_on_test(
     probs, out = {}, {"metric": state.metric}
     if held:
         out["held_back"] = sorted(held)
+    ref_y_true = None
+    ref_groups = None
+    ref_patient_ids = None
     for name, trial in configs.items():
         config = trial.config
         train, val = state._datasets(trial.features)
         test_ds = state._test_dataset(trial.features, test_dataset, train)
         fitted = fit_predict(
             config, state.space, train, val, [test_ds], state.metric, state.seed,
-            state.device, state.code_timeout, state.store.log_dir(), f"test_{name}",
+            state.device, state.code_timeout if config.code else None,
+            state.store.log_dir(), f"test_{name}",
+            require_network_isolation=state.require_network_isolation,
         )
         y_true, y_prob, patient_ids = fitted["predictions"][0]
         probs[name] = y_prob
         groups = np.asarray(patient_ids) if patient_ids else None
+        if name == "best":
+            ref_y_true, ref_groups, ref_patient_ids = y_true, groups, patient_ids
         if state.mode == "binary":
             out[name] = bootstrap_ci(
                 y_true, y_prob, state.metric, groups=groups,
                 n_boot=n_boot, seed=state.seed,
             )
         else:
-            value = get_metrics_fn(state.mode)(y_true, y_prob, metrics=[state.metric])
+            value = get_metrics_fn(state.mode)(
+                y_true, y_prob, metrics=[state.metric], **fitted["metric_kwargs"]
+            )
             out[name] = {"estimate": float(value[state.metric])}
         out[name]["config"] = config.to_dict()
         out[name]["trial_id"] = trial.trial_id
@@ -77,13 +86,15 @@ def evaluate_on_test(
     for key, (a, b) in pairs.items():
         if a in probs and b in probs and state.mode == "binary":
             out[key] = paired_bootstrap_diff(
-                y_true, probs[a], probs[b], state.metric,
-                groups=groups, n_boot=n_boot, seed=state.seed,
+                ref_y_true, probs[a], probs[b], state.metric,
+                groups=ref_groups, n_boot=n_boot, seed=state.seed,
             )
-    on_test = guardrails.test_guardrails(state, test_dataset, y_true, probs)
+    on_test = guardrails.test_guardrails(state, test_dataset, ref_y_true, probs)
     if on_test:
         out["guardrails"] = on_test
     state.store.save_result("test.json", out, default=float)
     if return_predictions:
-        out["predictions"] = {"y_true": y_true, "patient_ids": patient_ids, **probs}
+        out["predictions"] = {
+            "y_true": ref_y_true, "patient_ids": ref_patient_ids, **probs
+        }
     return out

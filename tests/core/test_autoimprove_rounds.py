@@ -128,6 +128,103 @@ class TestRounds(unittest.TestCase):
             self.assertAlmostEqual(a.score, b.score, places=6)
             self.assertEqual(len(a.fold_scores), len(b.fold_scores))
 
+    def test_llm_proposer_code_eval_analysis_reflect_and_exhausted(self):
+        from pyhealth.autoimprove import LLMProposer, ProposerExhausted
+        from pyhealth.autoimprove.search.analysis import AnalysisSpec
+        from pyhealth.autoimprove.search.prompts import (
+            build_code_prompt,
+            build_feature_prompt,
+            parse_json,
+        )
+        from pyhealth.autoimprove.search.proposers import (
+            ProposalContext,
+            RejectedCodeError,
+        )
+
+        # Unfenced prose with extra braces before JSON
+        self.assertEqual(
+            parse_json('Notes about {a, b} here. {"model": "MLP"}'),
+            {"model": "MLP"},
+        )
+
+        replies = [
+            "not json",
+            '```json\n{"model": "MLP", "model_params": {"hidden_dim": 16}}\n```',
+            '```python\nimport os\ndef evaluate(y, p, i):\n    return {"m": 0.0}\n```\n'
+            '```json\n{"name": "bad", "metrics": {"m": "lower"}}\n```',
+            '```python\ndef evaluate(y, p, i):\n    return {"m": 0.0}\n```\n'
+            '```json\n{"name": "ok_eval", "metrics": {"m": "lower"}}\n```',
+            '```python\nimport os\ndef analyze(data, out):\n    pass\n```\n'
+            '```json\n{"name": "bad_a"}\n```',
+            '```json\n{"findings": ["Finding 1", "Finding 2"]}\n```',
+            '```json\n{"lessons": ["Lesson A"]}\n```',
+        ]
+        calls = []
+
+        def fake_llm(system, prompt):
+            calls.append((system, prompt))
+            return replies.pop(0)
+
+        prop = LLMProposer(fake_llm, max_attempts=2)
+        ctx = ProposalContext(
+            "agent0", "contrastive", SPACE, "task", "pr_auc", True,
+            instructions="Keep models simple.", findings=["Age matters."],
+            evaluations=["cal [active]: shift"],
+        )
+        cfg = prop.propose(ctx)
+        self.assertEqual(cfg.model, "MLP")
+
+        ev = prop.propose_evaluation(ctx)
+        self.assertEqual(ev.name, "ok_eval")
+
+        # Repeated static-check failure raises RejectedCodeError carrying code
+        prop_one = LLMProposer(lambda s, p: (
+            '```python\nimport os\ndef analyze(data, out):\n    pass\n```\n'
+            '```json\n{"name": "bad_a"}\n```'
+        ), max_attempts=1)
+        with self.assertRaises(RejectedCodeError) as err_ctx:
+            prop_one.propose_analysis(ctx)
+        self.assertIn("import os", err_ctx.exception.code)
+
+        # summarize_analysis & reflect use dedicated system prompts
+        replies_sr = [
+            '```json\n{"findings": ["Finding 1"]}\n```',
+            '```json\n{"lessons": ["Lesson A"]}\n```',
+        ]
+        sr_calls = []
+        prop_sr = LLMProposer(
+            lambda s, p: (sr_calls.append((s, p)) or replies_sr.pop(0))
+        )
+        spec = AnalysisSpec("a", "def analyze(d, o):\n    pass\n", question="q")
+        self.assertEqual(prop_sr.summarize_analysis(spec, "- x: 1", ctx), ["Finding 1"])
+        self.assertEqual(
+            prop_sr.reflect([], [], "pr_auc", space=SPACE, maximize=True),
+            ["Lesson A"],
+        )
+        self.assertIn("higher is better", sr_calls[1][1])
+        self.assertNotIn('"model_params"', sr_calls[1][0])
+
+        # build_code_prompt includes worst trials; build_feature_prompt includes shared parts
+        self.assertIn("Instructions from the person running this search", build_code_prompt(ctx))
+        from types import SimpleNamespace
+
+        fctx = ProposalContext(
+            "agent0", "explore", SPACE, "task", "pr_auc", True,
+            features=SimpleNamespace(describe=lambda: "ops", max_features=3),
+            instructions="Stay clinically grounded.", findings=["Age matters."],
+        )
+        fp = build_feature_prompt(fctx)
+        self.assertIn("Stay clinically grounded.", fp)
+        self.assertIn("Age matters.", fp)
+
+        # ProposerExhausted stops model rounds cleanly
+        class ExhaustingProposer(Proposer):
+            def propose(self, context):
+                raise ProposerExhausted("done")
+
+        _, res = self._run(ExhaustingProposer(), rounds=3, agents=2)
+        self.assertEqual(len(res.trials), 1)  # only baseline ran
+
 
 if __name__ == "__main__":
     unittest.main()

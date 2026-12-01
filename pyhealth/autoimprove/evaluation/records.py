@@ -104,7 +104,11 @@ class ImproveResult:
 
     def leaderboard(self, k: int = 10) -> list[Trial]:
         """The ``k`` best finished trials, best first."""
-        done = [t for t in self.trials if t.error is None and not t.stopped_early]
+        done = [
+            t for t in self.trials
+            if t.error is None and not t.stopped_early
+            and t.score is not None and t.accepted is not False
+        ]
         return sorted(done, key=lambda t: t.score, reverse=self.maximize)[:k]
 
     def summary(self, k: int = 10) -> str:
@@ -117,10 +121,17 @@ class ImproveResult:
                 "|---|---|---|---|---|---|"]
         for t in self.leaderboard(k):
             mark = " (selected)" if self.best is not None and t is self.best else ""
+            if t.config.code:
+                cfg_str = f"`code:{t.config.code_sha}`"
+            else:
+                d = t.config.to_dict()
+                cfg_str = (
+                    f"`{json.dumps(d['model_params'])}` "
+                    f"`{json.dumps(d['train_params'])}`"
+                )
             rows.append(
-                f"| {t.trial_id}{mark} | {t.agent} | {t.config.model} | {t.score:.4f} | "
-                f"{t.seconds:.0f} | `{json.dumps(t.config.to_dict()['model_params'])}`"
-                f" `{json.dumps(t.config.to_dict()['train_params'])}` |"
+                f"| {t.trial_id}{mark} | {t.agent} | {t.config.model} | "
+                f"{t.score:.4f} | {t.seconds:.0f} | {cfg_str} |"
             )
         for name, error in self.dropped_models.items():
             rows.append(f"\nNot searched: {name} does not run on this data ({error})")
@@ -137,7 +148,11 @@ def _parent_of(config: PipelineConfig, trials: Sequence[Trial]) -> Trial | None:
     by_id = {t.trial_id: t for t in trials}
     based_on = config.hypothesis.get("based_on")
     try:
-        if based_on is not None and int(based_on) in by_id:
+        if (
+            based_on is not None
+            and not isinstance(based_on, bool)
+            and int(based_on) in by_id
+        ):
             return by_id[int(based_on)]
     except (TypeError, ValueError):
         pass

@@ -8,7 +8,9 @@ does lives in :mod:`~pyhealth.autoimprove.search` (what to try next) and
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 from pyhealth.datasets import SampleDataset
@@ -23,6 +25,77 @@ from .search.space import SearchSpace
 from .state import DEFAULT_METRIC, RunState
 
 __all__ = ["DEFAULT_METRIC", "AutoImprover"]
+
+_LEGACY_KWARGS = frozenset({
+    "baseline", "metric", "report_metrics", "n_agents", "n_cycles", "patience",
+    "max_trials", "time_budget", "seed", "device", "run_dir", "lessons_path",
+    "cv_folds", "promote_se", "one_se", "check", "task_card", "feature_cycles",
+    "confirm", "confirm_top", "confirm_seeds", "confirm_se", "prune",
+    "early_stop", "suspicion_auc", "min_events_per_fold",
+})
+
+
+def _apply_legacy_kwargs(
+    config: RunConfig | str | Path | dict | None,
+    legacy_kwargs: dict[str, Any],
+    features: FeatureSpace | None,
+    task: Any,
+) -> tuple[RunConfig, Any]:
+    """Translates pre-RunConfig AutoImprover keyword arguments into RunConfig."""
+    unknown = sorted(set(legacy_kwargs) - _LEGACY_KWARGS)
+    if unknown:
+        joined = ", ".join(repr(k) for k in unknown)
+        raise TypeError(
+            f"AutoImprover() got unexpected keyword argument(s): {joined}"
+        )
+    cfg = RunConfig.load(config)
+    overrides: dict[str, Any] = {}
+
+    def put(section: str, key: str, value: Any) -> None:
+        overrides.setdefault(section, {})[key] = value
+
+    mapping = {
+        "metric": ("search", "metric"),
+        "report_metrics": ("search", "report_metrics"),
+        "n_agents": ("search", "proposals_per_round"),
+        "seed": ("search", "seed"),
+        "device": ("search", "device"),
+        "n_cycles": ("budget", "rounds"),
+        "patience": ("budget", "patience"),
+        "max_trials": ("budget", "max_trials"),
+        "time_budget": ("budget", "time_budget"),
+        "early_stop": ("budget", "early_stop"),
+        "run_dir": ("output", "run_dir"),
+        "lessons_path": ("output", "lessons_path"),
+        "cv_folds": ("evaluation", "cv_folds"),
+        "promote_se": ("evaluation", "promote_se"),
+        "one_se": ("evaluation", "one_se"),
+        "check": ("evaluation", "check"),
+        "suspicion_auc": ("evaluation", "suspicion_auc"),
+        "min_events_per_fold": ("evaluation", "min_events_per_fold"),
+        "confirm": ("confirm", "enabled"),
+        "confirm_top": ("confirm", "top"),
+        "confirm_seeds": ("confirm", "seeds"),
+        "confirm_se": ("confirm", "se"),
+        "prune": ("confirm", "prune"),
+    }
+    for k, v in legacy_kwargs.items():
+        if k == "baseline":
+            overrides["baseline"] = v
+        elif k == "task_card":
+            if task is None:
+                task = v
+        elif k == "feature_cycles":
+            if features is not None:
+                fc_feat, fc_mod = v
+                put("search", "plan", ["features"] * int(fc_feat)
+                    + ["model"] * int(fc_mod))
+        elif k in mapping:
+            sec, field = mapping[k]
+            if k == "report_metrics":
+                v = list(v)
+            put(sec, field, v)
+    return (cfg.with_overrides(**overrides) if overrides else cfg), task
 
 
 class AutoImprover:
@@ -80,14 +153,36 @@ class AutoImprover:
         self,
         train_dataset: SampleDataset,
         val_dataset: SampleDataset,
-        config: RunConfig | str | dict | None = None,
+        config: RunConfig | str | Path | dict | Proposer | None = None,
         proposer: Proposer | None = None,
         space: SearchSpace | None = None,
         features: FeatureSpace | None = None,
         task: Any = None,
+        **legacy_kwargs: Any,
     ):
-        self.state = RunState(train_dataset, val_dataset, config, proposer=proposer,
-                              space=space, features=features, task=task)
+        used_legacy = bool(legacy_kwargs)
+        if isinstance(config, Proposer):
+            if proposer is not None:
+                raise TypeError("proposer passed both positionally and by keyword")
+            proposer = config
+            config = None
+            used_legacy = True
+        if used_legacy:
+            warnings.warn(
+                "Passing proposer positionally or individual keyword arguments "
+                "to AutoImprover is deprecated and will be removed in a future "
+                "release; pass a RunConfig (or YAML path/dict) as config= "
+                "instead.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+            config, task = _apply_legacy_kwargs(
+                config, legacy_kwargs, features, task
+            )
+        self.state = RunState(
+            train_dataset, val_dataset, config, proposer=proposer,
+            space=space, features=features, task=task,
+        )
         self.config = self.state.config
 
     # ------------------------------------------------------------- the loop
@@ -105,6 +200,8 @@ class AutoImprover:
         s.start()  # check models, resume, score the baseline
         stale = 0
         for cycle in s.rounds():
+            if s.stopped():
+                break
             kind = s.round_kind(cycle)
             turns.before_round(s, cycle)  # analyses of the data, if enabled
             turns.play_round(s, cycle, kind)  # every agent proposes; trials scored
@@ -120,6 +217,14 @@ class AutoImprover:
         return self.state.result()
 
     # ------------------------------------------------------ what a run holds
+    @property
+    def run_dir(self) -> str | None:
+        return self.state.run_dir
+
+    @property
+    def baseline(self):
+        return self.state.baseline
+
     @property
     def trials(self) -> list[Trial]:
         return self.state.trials
@@ -183,10 +288,10 @@ class AutoImprover:
     def confirm(self) -> dict[str, Any]:
         """Re-scores the leading candidates on new folds and several seeds.
 
-        The baseline (if any), the selection and the top ``confirm_top`` candidates
+        The baseline (if any), the selection and the top ``confirm.top`` candidates
         by mean are scored again on folds drawn with a new seed, each
-        averaged over ``confirm_seeds`` training seeds. The selection is then
-        made on these scores, with the stricter bound ``confirm_se``; after
+        averaged over ``confirm.seeds`` training seeds. The selection is then
+        made on these scores, with the stricter bound ``confirm.se``; after
         :meth:`prune`, the pruned selection is the result.
         Candidates chosen among many on the same folds are partly lucky (the
         winner's curse); new folds and seeds remove part of that luck before
@@ -341,9 +446,10 @@ class AutoImprover:
         :meth:`evaluate_on_test` results (kept in memory, or read from
         ``run_dir`` when resuming a saved run): a missing task card, a top feature with no
         entry in the card's dictionary, a learned effect opposite to the
-        expected direction, poor calibration, and a large gap between
-        subgroups. Each flag carries the decision recorded with
-        :meth:`approve`, if any.
+        expected direction, poor calibration, a large gap between subgroups,
+        too few events per CV fold (``few_events``), and runs whose baseline
+        and selection do not beat chance (``no_signal``). Each flag carries
+        the decision recorded with :meth:`approve`, if any.
 
         Examples:
             >>> for flag in improver.flags():  # doctest: +SKIP

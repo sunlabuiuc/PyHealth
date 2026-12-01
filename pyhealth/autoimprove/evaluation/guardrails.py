@@ -26,6 +26,7 @@ It never changes the main metric, and the baseline always passes.
 from __future__ import annotations
 
 import inspect
+import logging
 import math
 import os
 import re
@@ -36,8 +37,17 @@ from typing import Any
 import numpy as np
 
 from ..search.analysis import sample_columns
-from ..utils.sandbox import ContractError, SandboxError, check_or_raise, run_sandboxed
+from ..utils.sandbox import (
+    ContractError,
+    SandboxError,
+    check_or_raise,
+    register_preload,
+    run_sandboxed,
+)
 from .records import Trial
+
+logger = logging.getLogger(__name__)
+register_preload(__name__)
 
 ENTRY = "evaluate"
 
@@ -189,6 +199,7 @@ def run_evaluations(
     checks: bool = True,
     timeout: float = 300.0,
     log_path: str | None = None,
+    require_network_isolation: bool = False,
 ) -> dict[str, Any]:
     """Runs an evaluation on several trials' predictions, fold by fold.
 
@@ -211,11 +222,17 @@ def run_evaluations(
         >>> result = run_evaluations(spec, y_true, fold, info, [probs_a, probs_b])  # doctest: +SKIP
         >>> result["values"][0][0]  # doctest: +SKIP
     """
-    payload = {"y_true": y_true, "fold": fold, "info": info, "y_probs": list(y_probs),
-               "metrics": list(spec.metrics), "checks": checks}
-    return run_sandboxed(spec.code, f"{__name__}:run_evaluation",
-                         payload, timeout=timeout, log_path=log_path,
-                         label=f"evaluation_{spec.name}")
+    check_or_raise(spec.code, ENTRY)
+    payload = {
+        "y_true": y_true, "fold": fold, "info": info, "y_probs": list(y_probs),
+        "metrics": list(spec.metrics), "checks": checks,
+    }
+    return run_sandboxed(
+        spec.code, f"{__name__}:run_evaluation", payload,
+        timeout=timeout, log_path=log_path, memory_gb=4.0,
+        label=f"evaluation_{spec.name}",
+        require_network_isolation=require_network_isolation,
+    )
 
 
 def run_evaluation(
@@ -260,8 +277,11 @@ def run_evaluation(
         result["deterministic"] = _same(call(first, folds[0]), values[0][0])
         perfect = perfect_predictions(np.asarray(y_true), first.shape)
         constant = np.broadcast_to(perfect.mean(axis=0), perfect.shape).copy()
-        result["perfect"] = call(perfect, folds[0])
-        result["constant"] = call(constant, folds[0])
+        for key, arr in (("perfect", perfect), ("constant", constant)):
+            try:
+                result[key] = call(arr, folds[0])
+            except Exception:  # noqa: BLE001 - e.g. slope undefined on constant
+                result[key] = {n: float("nan") for n in names}
     return result
 
 
@@ -279,9 +299,11 @@ def perfect_predictions(y_true: np.ndarray, shape: tuple[int, ...]) -> np.ndarra
         [[1.0], [0.0]]
     """
     y = np.asarray(y_true)
-    if len(shape) == 2 and y.ndim == 1 and shape[1] > 1:  # class indices
+    if len(shape) == 2 and shape[1] > 1 and (
+        y.ndim == 1 or (y.ndim == 2 and y.shape[1] == 1)
+    ):  # class indices
         out = np.zeros(shape)
-        out[np.arange(len(y)), y.astype(int)] = 1.0
+        out[np.arange(len(y)), y.reshape(-1).astype(int)] = 1.0
         return out
     return y.astype(float).reshape(shape)
 
@@ -293,8 +315,9 @@ def clearly_worse(
 
     The fold-by-fold loss (baseline minus trial, in the guardrail's
     direction) has a lower bound, mean minus ``se`` standard errors, above 0.
-    A fold where either value is undefined is left out; with fewer than two
-    folds left nothing is clear.
+    Adverse infinities (``+inf`` for ``"lower"``, ``-inf`` for ``"higher"``)
+    or degenerate non-finite trial folds against a finite baseline fail the
+    guardrail.
 
     Examples:
         >>> clearly_worse([0.10, 0.12, 0.11], [0.05, 0.06, 0.05], "lower")
@@ -302,12 +325,30 @@ def clearly_worse(
         >>> clearly_worse([0.06, 0.04, 0.05], [0.05, 0.06, 0.05], "lower")
         False
     """
-    pairs = [(t, b) for t, b in zip(trial, baseline)
-             if not (math.isnan(t) or math.isnan(b))]
+    if direction not in ("higher", "lower"):
+        raise ValueError(f"direction must be 'higher' or 'lower', got {direction!r}")
+    if len(trial) != len(baseline):
+        raise ValueError(
+            f"trial ({len(trial)}) and baseline ({len(baseline)}) fold counts differ"
+        )
+    adverse_inf = float("-inf") if direction == "higher" else float("inf")
+    favorable_inf = float("inf") if direction == "higher" else float("-inf")
+    finite_base = sum(math.isfinite(b) for b in baseline)
+    pairs = []
+    for t, b in zip(trial, baseline):
+        if t == adverse_inf and b != adverse_inf:
+            return True
+        if t == favorable_inf:
+            continue
+        if math.isfinite(t) and math.isfinite(b):
+            pairs.append((t, b))
     if len(pairs) < 2:
-        return False
+        # Degenerate all-NaN trial against a well-defined baseline fails.
+        return finite_base >= 2 and sum(math.isfinite(t) for t in trial) < 2
     loss = np.array([b - t if direction == "higher" else t - b for t, b in pairs])
-    bound = loss.mean() - se * loss.std(ddof=1) / math.sqrt(len(loss))
+    mean = round(float(loss.mean()), 12)
+    sd = round(float(loss.std(ddof=1)), 12)
+    bound = round(mean - se * sd / math.sqrt(len(loss)), 12)
     return bool(bound > 0)
 
 
@@ -377,8 +418,23 @@ def decide(
         clearly_worse([v[n] for v in values[index[t]]], [v[n] for v in base],
                       spec.metrics[n], se) for n in names)]
     if candidates and len(removed) > len(candidates) / 2:
-        return "report_only", (f"it would remove {len(removed)} of {len(candidates)} "
-                               "candidates, too sweeping to adopt automatically")
+        return "report_only", (
+            f"it would remove {len(removed)} of {len(candidates)} "
+            "candidates, too sweeping to adopt automatically"
+        )
+    if not candidates:
+        other = [t for t in trial_ids if t != baseline_id]
+        other_removed = [
+            t for t in other if any(
+                clearly_worse([v[n] for v in values[index[t]]], [v[n] for v in base],
+                              spec.metrics[n], se) for n in names
+            )
+        ]
+        if other and len(other_removed) > len(other) / 2:
+            return "report_only", (
+                f"it would remove {len(other_removed)} of {len(other)} "
+                "trials, too sweeping to adopt automatically"
+            )
     if n_active >= max_guardrails:
         return "report_only", f"{max_guardrails} guardrails are already active"
     return "active", "passed every check"
@@ -463,7 +519,9 @@ def score_with_evaluations(state, trial: Trial) -> None:
             result = run_evaluations(
                 spec, *evaluation_inputs(state, spec, [trial]), checks=False,
                 timeout=state.eval_timeout,
-                log_path=state.store.log_path(f"evaluation_{spec.name}"))
+                log_path=state.store.log_path(f"evaluation_{spec.name}"),
+                require_network_isolation=state.require_network_isolation,
+            )
         except SandboxError as err:
             trial.notes.append(f"evaluation {spec.name} failed on this trial: "
                                f"{err.brief}")
@@ -506,9 +564,19 @@ def load_evaluations(state) -> None:
         code = state.store.read_text(f"evaluations/{r['name']}.py")
         if code is None:
             continue
-        spec = EvaluationSpec(r["name"], code, dict(r["metrics"]),
-                              list(r.get("needs", [])), r.get("rationale", ""),
-                              r.get("kind", ""))
+        try:
+            check_or_raise(code, ENTRY)
+        except ValueError as err:
+            logger.warning(
+                "Skipping saved evaluation %r that failed static check: %s",
+                r["name"], err,
+            )
+            continue
+        spec = EvaluationSpec(
+            r["name"], code, dict(r["metrics"]),
+            list(r.get("needs", [])), r.get("rationale", ""),
+            r.get("kind", ""),
+        )
         state.evaluations.append({
             "spec": spec, "status": r["status"], "reason": r.get("reason", ""),
             "cycle": r.get("cycle", -1), "agent": r.get("agent", ""),
@@ -532,11 +600,14 @@ def test_guardrails(state, test_dataset, y_true, probs) -> dict[str, Any]:
         spec = e["spec"]
         info = {c: columns[c] for c in ["patient", *spec.needs] if c in columns}
         try:
-            res = run_evaluations(spec, np.asarray(y_true),
-                                  np.zeros(len(y_true), dtype=np.int16), info,
-                                  [np.asarray(probs[n]) for n in names],
-                                  checks=False, timeout=state.eval_timeout,
-                                  log_path=state.store.log_path(f"test_{spec.name}"))
+            res = run_evaluations(
+                spec, np.asarray(y_true),
+                np.zeros(len(y_true), dtype=np.int16), info,
+                [np.asarray(probs[n]) for n in names],
+                checks=False, timeout=state.eval_timeout,
+                log_path=state.store.log_path(f"test_{spec.name}"),
+                require_network_isolation=state.require_network_isolation,
+            )
         except SandboxError as err:
             out[spec.name] = {"error": err.brief}
             continue

@@ -1,8 +1,8 @@
 """The kinds of turn: what one agent does when it is its turn to propose.
 
-Each function takes the :class:`~pyhealth.autoimprove.AutoImprover` running the
-search as its first argument, asks its proposer for one attempt, checks it,
-and hands it to the improver to score (or, for evaluation and analysis turns,
+Each function takes the :class:`~pyhealth.autoimprove.state.RunState` running
+the search as its first argument, asks its proposer for one attempt, checks it,
+and hands it to the state to score (or, for evaluation and analysis turns,
 runs it).
 """
 
@@ -26,7 +26,7 @@ from ..utils.sandbox import SandboxError
 from .analysis import format_results, run_analysis_job
 from .features import FeatureSpec
 from .prompts import task_context
-from .proposers import ProposalContext, ProposerExhausted
+from .proposers import ProposalContext, ProposerExhausted, RejectedCodeError
 from .space import _derived, _key
 
 logger = logging.getLogger(__name__)
@@ -76,6 +76,19 @@ def propose_config(state, cycle: int, agent: str, strategy: str, kind: str = "mo
         context = build_context(state, agent, strategy, feedback, kind=kind)
         try:
             proposal = propose(context)
+        except ProposerExhausted:
+            state._exhausted = True
+            return None
+        except RejectedCodeError as e:
+            feedback = f"your last proposal was rejected: {e}"
+            if kind == "code":
+                state.store.log_code(
+                    "code", e.code, cycle=cycle, agent=agent, strategy=strategy,
+                    name=f"{agent} round {cycle}",
+                    rationale=str(e.meta.get("rationale", "")),
+                    status="rejected", reason=e.reason,
+                )
+            continue
         except ValueError as e:
             feedback = f"your last proposal was rejected: {e}"
             continue
@@ -84,7 +97,9 @@ def propose_config(state, cycle: int, agent: str, strategy: str, kind: str = "mo
             return None
         state._proposer_failures = 0
         try:
-            config, notes = state.space.validate(proposal)
+            config, notes = state.space.validate(
+                proposal, allow_code=(kind == "code")
+            )
         except ValueError as e:
             feedback = f"your last proposal was rejected: {e}"
             _log_code(state, kind, cycle, agent, strategy, proposal, "rejected", str(e))
@@ -171,8 +186,11 @@ def feature_turn(state, cycle: int, agent: str, strategy: str) -> None:
             return
         state._proposer_failures = 0
         try:
-            specs = state.features.validate_many(list(proposal.get("features") or []))
-        except ValueError as e:
+            raw_features = proposal.get("features")
+            if not isinstance(raw_features, list):
+                raise TypeError('the reply needs a "features" list')
+            specs = state.features.validate_many(list(raw_features))
+        except (ValueError, TypeError, AttributeError) as e:
             feedback = f"your last proposal was rejected: {e}"
             continue
         new = [s for s in specs if s.name not in have and s.name not in tried]
@@ -211,19 +229,23 @@ def judge(state, trial: Trial, base: Trial, new: Sequence[FeatureSpec]) -> None:
     if trial.error is not None or trial.stopped_early:
         trial.accepted = False
         return
-    labels = state._labels()
-    for spec in new:
-        column = state._raw(spec, "train")
-        filled = np.where(np.isnan(column), np.nanmedian(column)
-                          if np.isfinite(column).any() else 0.0, column)
-        if len(np.unique(labels)) > 1 and np.ptp(filled) > 0:
-            auc = roc_auc_score(labels, filled)
-            if max(auc, 1 - auc) > state.suspicion_auc:
-                trial.suspicious.append(spec.name)
-                trial.notes.append(
-                    f"{spec.name} alone has ROC-AUC {max(auc, 1 - auc):.3f}: "
-                    "possible leakage; held for review"
-                )
+    if state.mode == "binary":
+        labels = state._labels()
+        for spec in new:
+            column = state._raw(spec, "train")
+            filled = np.where(
+                np.isnan(column),
+                np.nanmedian(column) if np.isfinite(column).any() else 0.0,
+                column,
+            )
+            if len(np.unique(labels)) == 2 and np.ptp(filled) > 0:
+                auc = roc_auc_score(labels, filled)
+                if max(auc, 1 - auc) > state.suspicion_auc:
+                    trial.suspicious.append(spec.name)
+                    trial.notes.append(
+                        f"{spec.name} alone has ROC-AUC {max(auc, 1 - auc):.3f}: "
+                        "possible leakage; held for review"
+                    )
     gain, se = paired_gain(trial.fold_scores, base.fold_scores, state.maximize)
     bound = gain - (state.promote_se or 1.0) * se
     trial.accepted = bound > 0 and not trial.suspicious
@@ -244,6 +266,18 @@ def evaluation_turn(state, cycle: int, agent: str) -> None:
         context = build_context(state, agent, "explore", feedback, kind="evaluation")
         try:
             spec = state.proposer.propose_evaluation(context)
+        except ProposerExhausted:
+            state._exhausted = True
+            return
+        except RejectedCodeError as e:
+            feedback = f"your last proposal was rejected: {e}"
+            state.store.log_code(
+                "evaluation", e.code, cycle=cycle, agent=agent,
+                name=str(e.meta.get("name", f"{agent}_round_{cycle}")),
+                rationale=str(e.meta.get("rationale", "")),
+                status="rejected", reason=e.reason,
+            )
+            continue
         except ValueError as e:
             feedback = f"your last proposal was rejected: {e}"
             continue
@@ -270,9 +304,11 @@ def evaluation_turn(state, cycle: int, agent: str) -> None:
         else:
             try:
                 result = run_evaluations(
-                    spec, *guardrails.evaluation_inputs(state, spec, trials), checks=True,
-                    timeout=state.eval_timeout,
-                    log_path=state.store.log_path(f"evaluation_{spec.name}"))
+                    spec, *guardrails.evaluation_inputs(state, spec, trials),
+                    checks=True, timeout=state.eval_timeout,
+                    log_path=state.store.log_path(f"evaluation_{spec.name}"),
+                    require_network_isolation=state.require_network_isolation,
+                )
             except SandboxError as e:
                 record["reason"] = e.brief
             else:
@@ -317,6 +353,19 @@ def analysis_turn(state, cycle: int, agent: str) -> None:
         context = build_context(state, agent, "explore", feedback, kind="analysis")
         try:
             spec = state.proposer.propose_analysis(context)
+        except ProposerExhausted:
+            state._exhausted = True
+            return
+        except RejectedCodeError as e:
+            feedback = f"your last proposal was rejected: {e}"
+            state.store.log_code(
+                "analysis", e.code, cycle=cycle, agent=agent,
+                name=str(e.meta.get("name", f"{agent}_round_{cycle}")),
+                question=str(e.meta.get("question", "")),
+                rationale=str(e.meta.get("rationale", "")),
+                status="rejected", reason=e.reason,
+            )
+            continue
         except ValueError as e:
             feedback = f"your last proposal was rejected: {e}"
             continue
@@ -326,18 +375,23 @@ def analysis_turn(state, cycle: int, agent: str) -> None:
         state._proposer_failures = 0
         number = len(state.analyses)
         if state.run_dir:
-            state.store.write_text(os.path.join("analysis", f"{number}_{spec.name}.py"),
-                        spec.code)
+            state.store.write_text(
+                os.path.join("analysis", f"{number}_{spec.name}.py"), spec.code
+            )
         try:
             results = run_analysis_job(
                 spec, state._analysis_columns(), timeout=state.eval_timeout,
-                log_path=state.store.log_path(f"analysis_{number}_{spec.name}"))
+                log_path=state.store.log_path(f"analysis_{number}_{spec.name}"),
+                require_network_isolation=state.require_network_isolation,
+            )
         except SandboxError as e:
             feedback = f"your last analysis failed: {e.brief}"
             state.store.log_code(
                 "analysis", spec.code, cycle=cycle, agent=agent, name=spec.name,
-                question=spec.question, rationale=spec.rationale, status="failed", reason=e.brief,
-                error=e.full, log=f"logs/analysis_{number}_{spec.name}.log")
+                question=spec.question, rationale=spec.rationale,
+                status="failed", reason=e.brief, error=e.full,
+                log=f"logs/analysis_{number}_{spec.name}.log",
+            )
             continue
         text = format_results(results)
         try:
@@ -352,11 +406,19 @@ def analysis_turn(state, cycle: int, agent: str) -> None:
         record = {**spec.to_dict(), "cycle": cycle, "agent": agent,
                   "results": results, "findings": list(found)}
         state.analyses.append(record)
+        table_names = (
+            [
+                r["name"] for r in results.get("results", [])
+                if isinstance(r, dict) and r.get("type") == "table"
+            ]
+            if isinstance(results, dict) else None
+        )
         state.store.log_code(
             "analysis", spec.code, cycle=cycle, agent=agent, name=spec.name,
-            question=spec.question, rationale=spec.rationale, status="ok", findings=list(found),
-            tables=sorted(results) if isinstance(results, dict) else None,
-            log=f"logs/analysis_{number}_{spec.name}.log")
+            question=spec.question, rationale=spec.rationale, status="ok",
+            findings=list(found), tables=table_names,
+            log=f"logs/analysis_{number}_{spec.name}.log",
+        )
         if state.run_dir:
             state.store.write_text(os.path.join("analysis", f"{number}_{spec.name}.json"),
                         json.dumps(record, indent=1, default=str))
@@ -415,12 +477,13 @@ def generated_context(state, kind: str, done: Sequence[Trial]) -> dict[str, Any]
     """
     if state._task_source is None:
         state._task_source = task_context(state.task, state.train_dataset)
-    out: dict[str, Any] = {"task_source": state._task_source,
-                           "columns": sorted(state._analysis_columns())}
-    if kind == "evaluation":
+    out: dict[str, Any] = {"task_source": state._task_source}
+    if kind == "analysis":
+        out["columns"] = sorted(state._analysis_columns())
+    elif kind == "evaluation":
         out["metrics_menu"] = metrics_menu(state.mode)
         out["columns"] = sorted(c for c in state._columns() if c != "patient")
-    if kind == "code":
+    elif kind == "code":
         best_code = [t for t in done if t.config.code][:2]
         out["code_examples"] = [
             (f"#{t.trial_id} [{state.metric}={t.score:.4f}]", t.config.code)
@@ -512,9 +575,11 @@ def before_round(state, cycle: int) -> None:
         >>> before_round(improver.state, cycle=0)  # runs analyses if enabled  # doctest: +SKIP
     """
     if state.analysis_enabled and cycle % state.analysis_every == 0:
-        for agent, _ in state.agents(cycle)[:state.analysis_turns]:
+        agents = state.agents(cycle)
+        for i in range(state.analysis_turns):
             if state.stopped():
                 return
+            agent, _ = agents[i % len(agents)]
             analysis_turn(state, cycle, agent)
 
 
@@ -527,7 +592,9 @@ def after_round(state, cycle: int) -> None:
         >>> after_round(improver.state, cycle=1)  # proposes evaluations if enabled  # doctest: +SKIP
     """
     if state.guardrails_enabled and (cycle + 1) % state.guardrail_every == 0:
-        for agent, _ in state.agents(cycle)[:state.guardrail_turns]:
+        agents = state.agents(cycle)
+        for i in range(state.guardrail_turns):
             if state.stopped():
                 return
+            agent, _ = agents[i % len(agents)]
             evaluation_turn(state, cycle, agent)

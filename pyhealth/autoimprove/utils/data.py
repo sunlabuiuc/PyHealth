@@ -126,7 +126,17 @@ def describe_error(error: BaseException, message: bool = True) -> str:
     """
     text = type(error).__name__
     if message:
-        text += f": {str(error)[:300] or '(no message)'}"
+        try:
+            err_msg = str(error)[:300]
+        except Exception:  # noqa: BLE001 - broken custom __str__
+            err_msg = "<unprintable>"
+        text += f": {err_msg or '(no message)'}"
+    if isinstance(error, SyntaxError) and error.lineno is not None:
+        fname = os.path.basename(error.filename or "<string>")
+        text += f" at {fname}:{error.lineno}"
+        if error.text:
+            text += f": {error.text.strip()[:200]}"
+        return text
     frames = traceback.extract_tb(error.__traceback__)
     if frames:
         last = frames[-1]

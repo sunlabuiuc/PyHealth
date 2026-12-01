@@ -582,13 +582,16 @@ def attribute(state, trial_id: int | None = None) -> dict[str, Any]:
         >>> attribute(improver.state)["rows"][0]["setting"]  # doctest: +SKIP
     """
     result = state.result()
-    target = result.best if trial_id is None else state.trials[trial_id]
+    by_id = {t.trial_id: t for t in state.trials}
+    target = result.best if trial_id is None else by_id.get(trial_id)
     if target is None or target.error is not None:
         raise ValueError("no successful trial to attribute")
     if target.config.code:
-        out = {"trial_id": target.trial_id, "metric": state.metric,
-               "reference": "none: generated code has no settings to revert",
-               "score": target.score, "rows": []}
+        out = {
+            "trial_id": target.trial_id, "metric": state.metric,
+            "reference": "none: generated code has no settings to revert",
+            "score": target.score, "rows": [],
+        }
         state.store.save_result("attribution.json", out, default=str)
         return out
     base = result.baseline
@@ -597,8 +600,11 @@ def attribute(state, trial_id: int | None = None) -> dict[str, Any]:
     ):
         reference = base.config
         label = f"the starting pipeline (#{base.trial_id})"
-    else:
+    elif target.config.model in state.space.models:
         reference, _ = state.space.validate(PipelineConfig(target.config.model))
+        label = f"the default settings of {target.config.model}"
+    else:
+        reference = PipelineConfig(target.config.model)
         label = f"the default settings of {target.config.model}"
     out: dict[str, Any] = {
         "trial_id": target.trial_id, "reference": label, "metric": state.metric,

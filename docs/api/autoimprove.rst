@@ -76,7 +76,7 @@ best on validation and does worse on test. Three settings guard against it.
   lower bound above 0: the mean minus one standard error of the per-fold
   differences. A config with a higher mean but an inconsistent gain is not
   a candidate, and the baseline stays selected unless some trial qualifies.
-- ``one_se=True`` (the default) picks among the candidates by the one-SE
+- ``evaluation.one_se: true`` (the default) picks among the candidates by the one-SE
   rule (:func:`~pyhealth.autoimprove.select_simplest`). The selection is the
   most interpretable candidate whose score is within one paired standard
   error of the best candidate's. Interpretability is a rung on a ladder
@@ -85,8 +85,9 @@ best on validation and does worse on test. Three settings guard against it.
   an additive model with one effect curve per input; 3 for shallow trees and
   MLPs; 4 for deeper trees and sequence models. When two models are within
   noise of each other, the one a clinician can check wins, and the report
-  states what that choice cost. ``one_se=False`` selects the candidate with
-  the highest lower bound instead (:func:`~pyhealth.autoimprove.select_trial`).
+  states what that choice cost. ``evaluation.one_se: false`` selects the
+  candidate with the highest lower bound instead
+  (:func:`~pyhealth.autoimprove.select_trial`).
 
 The run's report
 ----------------
@@ -202,8 +203,8 @@ improver gives each model in the space one training step on a few training
 samples (:func:`~pyhealth.autoimprove.check_models`). Models that fail are
 removed from the space, logged with the error, and listed in
 ``ImproveResult.dropped_models``, so no trial is spent on them. If the
-baseline's model fails, ``run()`` stops with the error instead. Pass
-``check=False`` to skip the check.
+baseline's model fails, ``run()`` stops with the error instead. Set
+``evaluation.check: false`` to skip the check.
 
 Features as data
 ----------------
@@ -307,7 +308,7 @@ Give the improver a FeatureSpace to search inputs as well as settings:
 - **Confirmation** (``confirm.enabled: true``). After the search, the leading
   candidates are scored again on new folds with several training seeds
   (:meth:`~pyhealth.autoimprove.AutoImprover.confirm`), and the selection must
-  clear a stricter bound (``confirm_se=2``). Candidates picked as the best of
+  clear a stricter bound (``confirm.se: 2.0``). Candidates picked as the best of
   many on the same folds are partly lucky; this removes part of that luck
   before the test. The new folds reuse the training patients, so only the
   test split is untouched by the search.
@@ -316,13 +317,15 @@ Give the improver a FeatureSpace to search inputs as well as settings:
   clinician reviews the shortest list. The ablation shows what each group
   added.
 - **Leakage and review.** A new feature that alone predicts the outcome
-  almost perfectly (``suspicion_auc``) is held as possible leakage. Features
-  with no rationale, or whose learned effect is opposite to their stated
-  direction, are held back until :meth:`~pyhealth.autoimprove.AutoImprover.approve`.
+  almost perfectly (``evaluation.suspicion_auc``) is held as possible leakage.
+  Features with no rationale, or whose learned effect is opposite to their
+  stated direction, are held back until
+  :meth:`~pyhealth.autoimprove.AutoImprover.approve`.
   The test then also scores the model without them.
-- ``early_stop`` ends a trial after two folds when it is clearly worse than
-  the starting pipeline. A trial stopped early is never accepted or
-  selected, and the incumbent and pruned references always run every fold.
+- ``budget.early_stop`` ends a trial after two folds when every fold so far
+  trails the starting pipeline by more than that raw score margin. A trial
+  stopped early is never accepted or selected, and the incumbent and pruned
+  references always run every fold.
 
 Literature knowledge
 --------------------
@@ -427,10 +430,10 @@ Guardrails (``guardrails.enabled``)
     it runs, is deterministic, is defined on every fold, points the way it
     says (perfect predictions beat a constant guess), varies between trials,
     would not remove more than half of the candidates, and fewer than
-    ``max_guardrails`` are active. Otherwise it is kept for the report only,
+    ``guardrails.max`` are active. Otherwise it is kept for the report only,
     or rejected. An active guardrail removes from the candidates every trial
     clearly worse than the baseline on it, by the same fold-by-fold
-    comparison the main metric uses (``guardrail_se`` paired standard
+    comparison the main metric uses (``guardrails.se`` paired standard
     errors). It never replaces the main metric, and the baseline always
     passes. ``evaluate_on_test`` reports each active guardrail on test.
     Guardrails need ``evaluation.cv_folds``.
@@ -438,11 +441,12 @@ Guardrails (``guardrails.enabled``)
 Analyses (``analysis.enabled``)
     The LLM writes ``analyze(data, out)`` over the training split: sample
     columns, the label, the fold and the selection's out-of-fold prediction.
-    Results leave only through ``out.table``, ``out.value`` and ``out.note``:
-    the harness groups and counts patients itself and withholds every group
-    under 11 patients, plus the next smallest when only one would be
-    withheld. The proposer turns the results into short findings, which every
-    later prompt includes.
+    Results leave only through ``out.table`` and ``out.value``: the harness
+    computes statistics and counts distinct finite patients itself,
+    withholding every cell or group under 11 patients (plus the next smallest
+    when only one group would be withheld) and redacting group labels on
+    withheld rows. The proposer turns the results into short findings, which
+    every later prompt includes.
 
 How generated code runs
 ~~~~~~~~~~~~~~~~~~~~~~~
@@ -453,14 +457,20 @@ child process (:mod:`~pyhealth.autoimprove.utils.sandbox`):
 - a static check rejects imports outside an allowlist (torch, numpy, scipy,
   sklearn, pandas, polars, pyhealth and the standard library's maths and
   collections modules), file and shell access (``open``, ``os``,
-  ``torch.save``...), ``exec``-like builtins and dunder attributes;
-- the child has no network (a new user and network namespace, where Linux
-  allows it), no credentials in its environment, a wall-clock limit
-  (``code.timeout``, ``guardrails.timeout``), a 64 MB cap on files it writes and
-  optionally a memory cap;
-- its output goes to ``run_dir/logs/``, never to the LLM; only predictions,
-  numbers and suppressed tables come back, and errors reach the LLM without
-  their messages (which can quote raw values).
+  ``torch.save``...), ``exec``-like builtins, private/dunder attributes and
+  disallowed dunder method definitions; runtime ``__builtins__`` in the
+  module namespace is restricted to the same safe subset;
+- the child has no network (a new Linux user and network namespace where
+  available, plus an unremovable ``sys.addaudithook`` and socket guard
+  blocking IPv4/IPv6/DNS/HTTP on every platform including macOS, Windows and
+  containers; set ``code.require_network_isolation: true`` to fail closed
+  when kernel namespaces are unavailable), a minimal credential-free
+  environment allowlist, a wall-clock limit (``code.timeout``,
+  ``guardrails.timeout``) that terminates the whole process group, a 64 MB
+  cap on files it writes and optionally a memory cap;
+- its output goes to ``run_dir/logs/``, never to the LLM; only plain data and
+  NumPy arrays come back over a pickle-free IPC channel, and errors reach the
+  LLM without their messages (which can quote raw values).
 
 Every piece of generated code is logged for inspection, also attempts
 rejected before they ran (a failed static check, a repeat, an unknown
@@ -480,19 +490,22 @@ This keeps a buggy proposal from crashing or stalling the search and stops
 accidental file, network or credential use. It runs as your user, though,
 so it is not a security boundary against deliberately hostile code: with an
 LLM you don't trust, run the whole improver in a container or a job with no
-access to data you would not expose. Scripts that use these turns need an
-``if __name__ == "__main__":`` guard. :meth:`~AutoImprover.explain` is not
-available when the selected trial is generated code.
+access to data you would not expose. Scripts that use generated-code turns or
+``search.workers > 1`` need an ``if __name__ == "__main__":`` guard.
+:meth:`~pyhealth.autoimprove.AutoImprover.explain` is not available when the
+selected trial is generated code.
 
 See ``examples/autoimprove_agentic_synthetic_mimic3.py``.
 
 Safety and data
 ---------------
 
-- **Proposals are data, never code.** Every proposal is a JSON config,
-  checked against a :class:`~pyhealth.autoimprove.SearchSpace` before
+- **By default, proposals are data, never code.** Every proposal is a JSON
+  config, checked against a :class:`~pyhealth.autoimprove.SearchSpace` before
   anything runs. Unknown models are rejected, unknown arguments are dropped,
-  and out-of-range numbers are clipped. Nothing the LLM writes is executed.
+  and out-of-range numbers are clipped. Nothing the LLM writes is executed
+  unless you explicitly opt in via ``search.plan: [..., code]``,
+  ``guardrails.enabled: true`` or ``analysis.enabled: true``.
 - **Prompts hold aggregates only.** They contain the search space, the input
   and label schema, split sizes, the training positive count and validation
   scores. They never contain patient records. Your data use agreement still

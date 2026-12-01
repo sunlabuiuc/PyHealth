@@ -61,8 +61,12 @@ class Param:
     def check(self, value: Any) -> tuple[Any, str | None]:
         """Returns the value made valid, and a note if it had to change."""
         if self.kind == "choice":
-            if value in self.choices:
-                return value, None
+            for choice in self.choices:
+                if type(choice) is bool or type(value) is bool:
+                    if type(choice) is type(value) and choice == value:
+                        return choice, None
+                elif choice == value:
+                    return choice, None
             return self.default, (
                 f"{value!r} is not one of {list(self.choices)}; used {self.default!r}"
             )
@@ -417,29 +421,39 @@ class SearchSpace:
                   for name, spec in self.models.items()}
         return SearchSpace(models, plain(self.train_params))
 
-    def validate(self, config: PipelineConfig) -> tuple[PipelineConfig, list[str]]:
+    def validate(
+        self, config: PipelineConfig, allow_code: bool = False
+    ) -> tuple[PipelineConfig, list[str]]:
         """Makes a proposal valid, listing every change that was needed.
 
         Unknown arguments are dropped, numbers outside their range are
         clipped, and invalid choices fall back to the default.
 
-        A code config (``config.code``) is checked by
-        :func:`~pyhealth.autoimprove.utils.sandbox.static_check` instead: it owns
-        its model and training, so it has no parameters to clip.
+        A code config (``config.code``) is only accepted when ``allow_code`` is
+        ``True`` (on explicit ``code`` rounds) and is checked by
+        :func:`~pyhealth.autoimprove.utils.sandbox.static_check`: it owns its
+        model and training, so it has no parameters to clip.
 
         Raises:
-            ValueError: If the model is not in the space, or generated code
-                fails the static check.
+            ValueError: If the model is not in the space, generated code is
+                proposed on a non-code round, or generated code fails the
+                static check.
         """
         if config.code or config.model == CODE_MODEL:
+            if not allow_code:
+                raise ValueError(
+                    f"generated code ({CODE_MODEL}) is only allowed on code rounds"
+                )
             from ..utils.sandbox import check_or_raise
             from .prompts import ENTRY
 
             if not config.code:
                 raise ValueError(f"a {CODE_MODEL} config needs its code")
             check_or_raise(config.code, ENTRY)
-            return PipelineConfig(CODE_MODEL, {}, {}, config.rationale,
-                                  dict(config.hypothesis), config.code), []
+            return PipelineConfig(
+                CODE_MODEL, {}, {}, config.rationale,
+                dict(config.hypothesis), config.code,
+            ), []
         if config.model not in self.models:
             raise ValueError(
                 f"Unknown model {config.model!r}; choose one of {sorted(self.models)}"
@@ -550,7 +564,13 @@ class SearchSpace:
             label = f"{name} [{rung}]" if rungs else name
             lines.append(f"- {label}: {args or 'no tunable arguments'}")
         if self.train_params:
-            lines.append("Training settings (all models above):")
+            has_fit = any(spec.trainer != "torch" for spec in self.models.values())
+            header = (
+                "Training settings (neural models above):"
+                if has_fit and rungs
+                else "Training settings (all models above):"
+            )
+            lines.append(header)
             for k, p in self.train_params.items():
                 lines.append(f"- {k} ({p.describe()})")
         return "\n".join(lines)

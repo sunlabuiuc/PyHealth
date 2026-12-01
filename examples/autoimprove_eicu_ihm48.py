@@ -551,7 +551,8 @@ def main():
     parser.add_argument("--root", required=True, help="eICU demo folder")
     parser.add_argument("--view", choices=list(SPACES), default="tabular")
     parser.add_argument(
-        "--llm", choices=["none", "claude", "openai", "gemini"], default="none"
+        "--llm", choices=["none", "claude", "openai", "gemini"], default=None,
+        help="proposer backend override (default: use the config's proposer)",
     )
     parser.add_argument("--config", default=str(CONFIG),
                         help="the run's YAML settings (rounds, agents, folds...)")
@@ -563,7 +564,11 @@ def main():
     logging.basicConfig(level=logging.WARNING)
     logging.getLogger("pyhealth.autoimprove").setLevel(logging.INFO)
 
-    run_dir = Path(args.run_dir) / f"{args.llm}_{args.view}"
+    config = RunConfig.from_yaml(args.config)
+    llm_label = args.llm or (
+        config.proposer.backend if config.proposer.type == "llm" else "none"
+    )
+    run_dir = Path(args.run_dir) / f"{llm_label}_{args.view}"
     config_path = write_config(Path(args.run_dir) / "eicu_t1.yaml")
     dataset = eICUDataset(root=args.root, tables=TABLES, config_path=str(config_path),
                           cache_dir=args.cache_dir)
@@ -585,13 +590,17 @@ def main():
         return
 
     llms = {"claude": ClaudeLLM, "openai": OpenAILLM, "gemini": GeminiLLM}
-    proposer = (
-        LLMProposer(llms[args.llm]()) if args.llm != "none" else RandomProposer(0)
-    )
-    config = RunConfig.from_yaml(args.config).with_overrides(
+    proposer = None
+    if args.llm == "none":
+        proposer = RandomProposer(0)
+    elif args.llm is not None:
+        proposer = LLMProposer(llms[args.llm]())
+    config = config.with_overrides(
         baseline=BASELINES[args.view],
-        output={"run_dir": str(run_dir),
-                "lessons_path": str(run_dir / "lessons_shared.json")},
+        output={
+            "run_dir": str(run_dir),
+            "lessons_path": str(run_dir / "lessons_shared.json"),
+        },
     )
     improver = AutoImprover(train, val, config, proposer=proposer, space=space,
                             task=task_card(args.view))
