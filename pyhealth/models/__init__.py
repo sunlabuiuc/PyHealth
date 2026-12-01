@@ -180,6 +180,7 @@ from .temporalscl import (
     nearest_neighbor_pairs as nearest_neighbor_pairs,
     supervised_contrastive_loss as supervised_contrastive_loss,
 )
+from .dkaft import DKAFT as DKAFT
 from .knowrare import KnowRare as KnowRare
 from .trace import (
     TRACE as TRACE,
