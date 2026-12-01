@@ -39,3 +39,4 @@ reference includes the ECE definition and formula used by these helpers.
     metrics/pyhealth.metrics.anomaly_detection
     metrics/pyhealth.metrics.value_set
     metrics/pyhealth.metrics.motionage
+    metrics/pyhealth.metrics.gwas_discovery

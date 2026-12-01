@@ -42,6 +42,9 @@ routes each feature type automatically.
    * - :doc:`models/pyhealth.models.RASCMLP`
      - Features are fixed-length vectors to score jointly (e.g. ``ValueSetCompletion`` pairs)
      - One MLP over the concatenated inputs, with BatchNorm and dropout
+   * - :doc:`models/pyhealth.models.CausalGatedImputer`
+     - You impute a phenotype from biomarkers for a GWAS and want to avoid false discoveries from bypass variants
+     - Gated linear regressor with a genetic leakage penalty; needs genotypes once, before training
    * - ``MultimodalRNN``
      - Features mix sequential codes with static tensors or multi-hot encodings
      - Auto-routes sequential features to RNN layers and non-sequential features to linear layers; good default for EHR
@@ -320,6 +323,7 @@ API Reference
     models/pyhealth.models.LSTMNextStateBaseline
     models/pyhealth.models.MLP
     models/pyhealth.models.RASCMLP
+    models/pyhealth.models.CausalGatedImputer
     models/pyhealth.models.CNN
     models/pyhealth.models.camchex
     models/pyhealth.models.UNet
