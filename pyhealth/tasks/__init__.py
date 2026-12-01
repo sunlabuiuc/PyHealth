@@ -383,6 +383,9 @@ from .iiic_seizure_classification import (
 )
 from .wesad import WESADStressClassification as WESADStressClassification
 from .phenotype_imputation import PhenotypeImputation as PhenotypeImputation
+from .risk_progression_prediction import (
+    RiskProgressionPrediction as RiskProgressionPrediction,
+)
 from .variant_classification import (
     MutationPathogenicityPrediction,
     VariantClassificationClinVar,
