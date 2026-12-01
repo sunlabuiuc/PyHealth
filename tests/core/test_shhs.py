@@ -107,3 +107,117 @@ class TestSHHSDataset(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSHHSDatasetAdditional(unittest.TestCase):
+    """Additional tests to improve coverage."""
+
+    def _touch(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"")
+
+    def test_prepare_metadata_skips_existing_csvs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shhs1_dir = root / "edfs" / "shhs1"
+            self._touch(shhs1_dir / "shhs1-200001.edf")
+
+            ds = SHHSDataset.__new__(SHHSDataset)
+            ds.root = str(root)
+            ds.dev = False
+            ds.prepare_metadata()
+
+            csv_path = root / "shhs-shhs1-pyhealth.csv"
+            self.assertTrue(csv_path.exists())
+
+            original_content = csv_path.read_text()
+            csv_path.write_text("modified\n")
+
+            ds.prepare_metadata()
+            content = csv_path.read_text()
+            self.assertEqual(content, "modified\n")
+
+    def test_prepare_metadata_shhs2_label_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shhs2_dir = root / "edfs" / "shhs2"
+            self._touch(shhs2_dir / "shhs2-300001.edf")
+
+            ds = SHHSDataset.__new__(SHHSDataset)
+            ds.root = str(root)
+            ds.dev = False
+            ds.prepare_metadata()
+
+            csv_path = root / "shhs-shhs2-pyhealth.csv"
+            self.assertTrue(csv_path.exists())
+            df = pd.read_csv(csv_path)
+            label_file = str(df.loc[0, "label_file"])
+            self.assertIn("annotations-events-profusion/label", label_file)
+            self.assertIn("shhs2-300001-profusion.xml", label_file)
+
+    def test_prepare_metadata_shhs1_label_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shhs1_dir = root / "edfs" / "shhs1"
+            self._touch(shhs1_dir / "shhs1-200001.edf")
+
+            ds = SHHSDataset.__new__(SHHSDataset)
+            ds.root = str(root)
+            ds.dev = False
+            ds.prepare_metadata()
+
+            csv_path = root / "shhs-shhs1-pyhealth.csv"
+            self.assertTrue(csv_path.exists())
+            df = pd.read_csv(csv_path)
+            label_file = str(df.loc[0, "label_file"])
+            self.assertIn("annotations-events-profusion/shhs1", label_file)
+            self.assertIn("shhs1-200001-profusion.xml", label_file)
+
+    def test_multiple_patients_sorted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shhs1_dir = root / "edfs" / "shhs1"
+            self._touch(shhs1_dir / "shhs1-300003.edf")
+            self._touch(shhs1_dir / "shhs1-100001.edf")
+            self._touch(shhs1_dir / "shhs1-200002.edf")
+
+            ds = SHHSDataset.__new__(SHHSDataset)
+            ds.root = str(root)
+            ds.dev = False
+            ds.prepare_metadata()
+
+            csv_path = root / "shhs-shhs1-pyhealth.csv"
+            df = pd.read_csv(csv_path)
+            self.assertEqual(len(df), 3)
+            pids = [str(x) for x in df["patient_id"].tolist()]
+            self.assertEqual(pids, sorted(pids))
+
+    def test_dev_mode_with_fewer_than_5(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shhs1_dir = root / "edfs" / "shhs1"
+            self._touch(shhs1_dir / "shhs1-100001.edf")
+            self._touch(shhs1_dir / "shhs1-100002.edf")
+
+            ds = SHHSDataset.__new__(SHHSDataset)
+            ds.root = str(root)
+            ds.dev = True
+            ds.prepare_metadata()
+
+            csv_path = root / "shhs-shhs1-pyhealth.csv"
+            df = pd.read_csv(csv_path)
+            self.assertEqual(len(df), 2)
+
+    def test_empty_edf_dir(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shhs1_dir = root / "edfs" / "shhs1"
+            shhs1_dir.mkdir(parents=True)
+
+            ds = SHHSDataset.__new__(SHHSDataset)
+            ds.root = str(root)
+            ds.dev = False
+            ds.prepare_metadata()
+
+            csv_path = root / "shhs-shhs1-pyhealth.csv"
+            self.assertFalse(csv_path.exists())
