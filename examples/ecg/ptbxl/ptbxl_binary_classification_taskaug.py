@@ -46,8 +46,11 @@ Experiments (``--experiment``):
 - ``hparam``: TaskAug with 1 to 3 stages and a policy learning rate of 1e-3,
   1e-2 or 1e-1. The paper fixes both.
 - ``transfer`` (our extension): SparcNet trained with no augmentation, the
-  initial policy, or the policy the ResNet learned on the same split. It
-  trains the ResNet ``taskaug`` arm first if ``main`` has not.
+  initial policy, or the policy the ResNet learned on the same split.
+
+Every experiment also trains main's ``taskaug`` arm, unless it is already in
+``results.jsonl``: it is the K = 2, lr 1e-2 cell of ``hparam`` and the policy
+that ``transfer`` reuses.
 
 Results
 -------

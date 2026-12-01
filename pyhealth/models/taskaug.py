@@ -251,7 +251,9 @@ class TaskAugPolicy(nn.Module):
         num_stages: Operations applied in sequence (K in the paper).
         temperature: Temperature of the Gumbel-softmax sample.
         mask_width: Fraction of the signal the time mask zeroes; not learned.
-            The default is the paper's (the reference code uses 0.05).
+            The default, 0.1, is a PyHealth choice: the smallest width the
+            paper searches for its time-mask baseline. The reference code's
+            policy uses 0.05.
 
     Attributes:
         logits: Selection logits, ``(num_stages, len(operations))``.
@@ -707,7 +709,7 @@ def train_taskaug(
         if policy_optimizer is not None:
             policy_optimizer.load_state_dict(state["policy_optimizer"])
         history, best_state, step = state["history"], state["best_state"], state["step"]
-        torch.set_rng_state(state["rng"])
+        torch.set_rng_state(state["rng"].cpu())  # map_location moved it
     best_loss = min(history["val_loss"], default=float("inf"))
     for epoch in range(len(history["val_loss"]), epochs):
         started = time.perf_counter()

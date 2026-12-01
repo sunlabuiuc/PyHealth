@@ -31,6 +31,13 @@ from pyhealth.models import taskaug as ops
 from pyhealth.models.taskaug import ResNet1D
 
 N_LEADS, LENGTH = 3, 128
+ACCELERATOR = (
+    "cuda"
+    if torch.cuda.is_available()
+    else "mps"
+    if torch.backends.mps.is_available()
+    else None
+)
 
 
 def _dataset(output_schema=None, n_samples=8):
@@ -510,6 +517,20 @@ class TestTrainTaskAug(unittest.TestCase):
         self.assertAlmostEqual(
             total / len(self.dataset), min(history["val_loss"]), places=5
         )
+
+    @unittest.skipUnless(ACCELERATOR, "needs a CUDA or MPS device")
+    def test_resumes_on_an_accelerator(self):
+        loader = get_dataloader(self.dataset, batch_size=4)
+        model = _small_model(self.dataset).to(ACCELERATOR)
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "run.pt")
+            train_taskaug(
+                model, loader, loader, 1, warmup_epochs=0, checkpoint_path=path
+            )
+            history = train_taskaug(
+                model, loader, loader, 2, warmup_epochs=0, checkpoint_path=path
+            )
+        self.assertEqual(len(history["val_loss"]), 2)
 
     def test_resumes_from_checkpoint(self):
         # Unshuffled loaders on a CPU: a resumed run must equal a whole one.
