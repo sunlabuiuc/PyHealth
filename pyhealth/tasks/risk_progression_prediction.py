@@ -2,6 +2,7 @@
 
 Contributors:
     Xuejun Zhang (NetID: xuejunz2)
+    Shujin Wu (NetID: shujinwu)
 
 Paper being reproduced:
     Noroozizadeh, Weiss and Chen (2023), "Temporal Supervised Contrastive
