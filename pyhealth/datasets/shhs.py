@@ -9,7 +9,6 @@ to BaseDataset for sample construction.
 import logging
 import os
 from pathlib import Path
-from typing import Optional
 
 import pandas as pd
 
@@ -71,8 +70,8 @@ class SHHSDataset(BaseDataset):
     def __init__(
         self,
         root: str,
-        dataset_name: Optional[str] = None,
-        config_path: Optional[str] = None,
+        dataset_name: str | None = None,
+        config_path: str | None = None,
         dev: bool = False,
         **kwargs,
     ) -> None:
