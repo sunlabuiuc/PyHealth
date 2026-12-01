@@ -1,4 +1,9 @@
-"""Log band-power features for multichannel signals (EEG, ECG, EMG, ...)."""
+"""Log band-power features for multichannel signals (EEG, ECG, EMG, ...).
+
+Contributors: Aimee Gundersen (agundersen3), TsudeauxNhymm (jsellers40)
+Organization: Georgia Institute of Technology
+
+"""
 
 from __future__ import annotations
 

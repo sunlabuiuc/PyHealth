@@ -19,6 +19,7 @@ def get_processor(name: str):
 
 # Import all processors so they register themselves
 from .image_processor import ImageProcessor
+from .vit_embedding_processor import ViTEmbeddingProcessor
 from .dicom_processor import DicomProcessor
 from .dicom_series_processor import DicomSeriesProcessor
 from .nifti_processor import NiftiProcessor
@@ -152,4 +153,5 @@ __all__ = [
     "EthosProcessor",
     "EthosContextProcessor",
     "BandPowerProcessor",
+    "ViTEmbeddingProcessor",
 ]

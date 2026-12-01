@@ -1,8 +1,13 @@
 """APEx-GP: extrapolating classifier AUROC from small pilot datasets.
 
+Contributors: Aimee Gundersen (agundersen3), TsudeauxNhymm (jsellers40)
+Organization: Georgia Institute of Technology
+
 Implements the method of Harvey, Chen, Kent & Hughes, "A Probabilistic Method to
 Predict Classifier Accuracy on Larger Datasets given Small Pilot Data" (ML4H 2023,
 PMLR 225; arXiv:2311.18025).
+
+Link: https://arxiv.org/abs/2311.18025
 
 A classifier is trained on nested pilot subsets of increasing size and its test
 AUROC is recorded at each size. A Gaussian process with a learning-curve mean
@@ -1506,19 +1511,26 @@ class APExGP(BaseModel):
         seed: Base random seed.
 
     Examples:
-        >>> from pyhealth.datasets import create_sample_dataset
-        >>> samples = [
-        ...     {"patient_id": f"S{i // 60:03d}", "features": x.tolist(),
-        ...      "label": int(t)}
-        ...     for i, (x, t) in enumerate(zip(X, y))
-        ... ]
-        >>> dataset = create_sample_dataset(
-        ...     samples=samples,
-        ...     input_schema={"features": "tensor"},
-        ...     output_schema={"label": "binary"},
-        ... )
-        >>> model = APExGP(dataset).fit()
-        >>> mean, lower, upper = model.predict_interval([720, 1440, 5000])
+    >>> import numpy as np
+            >>> from pyhealth.datasets import create_sample_dataset
+            >>> from pyhealth.models.apex_gp import APExGP
+            >>> rng = np.random.default_rng(0)
+            >>> samples = []
+            >>> for i in range(800):  # synthetic data: 20 patients, 40 samples each
+            ...     label = int(rng.integers(2))
+            ...     samples.append({
+            ...         "patient_id": f"p{i // 40}",
+            ...         "features": (rng.normal(size=8) + 0.3 * label).tolist(),
+            ...         "label": label,
+            ...     })
+            >>> dataset = create_sample_dataset(
+            ...     samples=samples,
+            ...     input_schema={"features": "tensor"},
+            ...     output_schema={"label": "binary"},
+            ... )
+            >>> model = APExGP(dataset).fit()
+            >>> mean, lower, upper = model.predict_interval([1000, 5000])
+            >>> mean.shape
     """
 
     def __init__(
