@@ -57,11 +57,11 @@ class TestSHHSDataset(unittest.TestCase):
             self.assertIn("signal_file", shhs1_df.columns)
             self.assertIn("label_file", shhs1_df.columns)
 
-            self.assertEqual(shhs1_df.loc[0, "patient_id"], "200001")
+            self.assertEqual(str(shhs1_df.loc[0, "patient_id"]), "200001")
             self.assertTrue(str(shhs1_df.loc[0, "signal_file"]).endswith("shhs1-200001.edf"))
             self.assertIn("shhs1-200001-profusion.xml", str(shhs1_df.loc[0, "label_file"]))
 
-            self.assertEqual(shhs2_df.loc[0, "patient_id"], "200001")
+            self.assertEqual(str(shhs2_df.loc[0, "patient_id"]), "200001")
             self.assertTrue(str(shhs2_df.loc[0, "signal_file"]).endswith("shhs2-200001.edf"))
             self.assertIn("shhs2-200001-profusion.xml", str(shhs2_df.loc[0, "label_file"]))
 
