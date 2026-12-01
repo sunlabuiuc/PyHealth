@@ -19,7 +19,7 @@ it, so if the task rescales the signal, the powers are of the rescaled signal.
         input_processors={"signal": BandPowerProcessor(sample_rate=200.0)},
     )
 
-Example: ``examples/eegbci_band_power_apex_gp.py``.
+Example: ``examples/eegbci_motor_imagery_apex_gp.py``.
 
 .. autoclass:: pyhealth.processors.BandPowerProcessor
     :members:
