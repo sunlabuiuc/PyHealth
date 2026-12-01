@@ -7,7 +7,6 @@ Description: ADNI T1-weighted brain MRI dataset
 """
 
 import os
-from typing import Optional
 
 import pandas as pd
 
