@@ -378,8 +378,8 @@ class HeterogeneousSurvivalMDN(BaseModel):
 
     @property
     def label_processors(self) -> dict[str, LabelProcessor]:
-        """None: the survival outputs are scored by the model, not as a label,
-        so the Trainer reports only the loss."""
+        """An empty dict: the survival outputs are scored by the model, not as
+        a label, so the Trainer reports only the loss."""
         return {}
 
     def __init__(
