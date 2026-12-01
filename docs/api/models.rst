@@ -356,6 +356,7 @@ API Reference
     models/pyhealth.models.EHRMamba
     models/pyhealth.models.EHRMambaCEHR
     models/pyhealth.models.ETHOS
+    models/pyhealth.models.CEHRGPT
     models/pyhealth.models.Delphi
     models/pyhealth.models.EBCL
     models/pyhealth.models.TemporalSCL
