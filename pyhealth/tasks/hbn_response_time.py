@@ -21,7 +21,10 @@ from typing import Any, ClassVar
 import numpy as np
 
 from .base_task import BaseTask
-from .hbn_psychopathology import _parse_factor, read_hbn_recording
+
+# The public HBN-EEG reader, documented with HBNPsychopathologyRegression, is
+# reused so that both HBN tasks read recordings the same way (microvolts).
+from .hbn_psychopathology import read_hbn_recording
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +35,22 @@ _TRIAL_START = "contrastTrial_start"
 _TARGETS = ("left_target", "right_target")
 _PRESSES = ("left_buttonPress", "right_buttonPress")
 _END = "end_experiment"
+
+
+def _parse_number(value: Any) -> float | None:
+    """Read a number as written in ``participants.tsv``.
+
+    Returns:
+        The value as a float, or None when it is missing (``n/a``, empty)
+        or not finite.
+    """
+    if value is None:
+        return None
+    try:
+        number = float(str(value).strip())
+    except ValueError:
+        return None
+    return number if math.isfinite(number) else None
 
 
 def events_file_for(signal_file: str | Path) -> Path:
@@ -188,8 +207,8 @@ class HBNResponseTimeRegression(BaseTask):
       when it is given;
     - recordings without an events file, or whose events file or signal
       cannot be read (with a warning naming the file);
-    - trials without a stimulus, without a response, with a wrong-hand
-      response when ``correct_only`` is True, faster than
+    - trials without a stimulus, without a response, without
+      ``smiley_face`` feedback when ``correct_only`` is True, faster than
       ``min_response_time``, or whose window does not fit in the recording.
 
     Each sample contains:
@@ -214,8 +233,10 @@ class HBNResponseTimeRegression(BaseTask):
         window_sec: Window length in seconds. Default is 2.
         min_response_time: Drop trials whose response time is below this
             many seconds. Default is None (keep all, as the challenge).
-        correct_only: Keep only trials answered with the correct hand.
-            Default is False (keep both, as the challenge).
+        correct_only: Keep only trials whose feedback is ``smiley_face``
+            (answered with the correct hand). Trials with ``sad_face`` and
+            trials whose feedback is neither of the two are dropped. Default
+            is False (keep all, as the challenge).
         allowed_availability: Keep only recordings whose ``availability``
             in ``participants.tsv`` is in this collection, for example
             ``("available",)``. Default is None (every recording on disk).
@@ -352,7 +373,7 @@ class HBNResponseTimeRegression(BaseTask):
                 continue
             # At least one sample, so that a very short window is never empty.
             length = max(1, round(self.window_sec * sfreq))
-            age = _parse_factor(getattr(event, "age", None))
+            age = _parse_number(getattr(event, "age", None))
             record_id = signal_file.replace("\\", "/").rsplit("/", 1)[-1]
             for index, trial in kept:
                 start = round(

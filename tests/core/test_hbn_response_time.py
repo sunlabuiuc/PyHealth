@@ -283,6 +283,28 @@ class TestHBNResponseTimeRegression(unittest.TestCase):
             any("badevents_run-1_events.tsv" in line for line in logs.output)
         )
 
+    def test_recording_without_eeg_suffix_is_skipped_with_a_warning(self):
+        odd = self.dir / "odd_run-1.bdf"
+        write_bdf(odd, signal(10))
+        events = [_Event(str(odd)), _Event(self._recording("ok_run-1", 10))]
+        task = HBNResponseTimeRegression()
+        with self.assertLogs("pyhealth.tasks.hbn_response_time", "INFO") as logs:
+            samples = task(_Patient("p1", events))
+        self.assertEqual({s["record_id"] for s in samples}, {"ok_run-1_eeg.bdf"})
+        self.assertTrue(any("odd_run-1.bdf" in line for line in logs.output))
+        self.assertIn("'unreadable': 1", logs.output[-1])
+
+    def test_correct_only_drops_unknown_feedback(self):
+        rows = [
+            r if r[1] != "right_buttonPress" else (r[0], r[1], "n/a")
+            for r in TWO_TRIALS
+        ]
+        events = [_Event(self._recording("ccd_run-1", 10, rows))]
+        task = HBNResponseTimeRegression(correct_only=True)
+        with self.assertLogs("pyhealth.tasks.hbn_response_time", "INFO") as logs:
+            self.assertEqual(task(_Patient("p1", events)), [])
+        self.assertIn("'not correct': 2", logs.output[-1])
+
     def test_unknown_feedback_and_age_are_nan(self):
         rows = [
             r if r[1] != "right_buttonPress" else (r[0], r[1], "n/a")
@@ -292,6 +314,11 @@ class TestHBNResponseTimeRegression(unittest.TestCase):
         sample = HBNResponseTimeRegression()(_Patient("p1", events))[0]
         self.assertTrue(math.isnan(sample["correct"]))
         self.assertTrue(math.isnan(sample["age"]))
+        # An empty or missing age is unknown too.
+        for age in ("", None):
+            events = [_Event(self._recording("ccd_run-2", 10), age=age)]
+            sample = HBNResponseTimeRegression()(_Patient("p1", events))[0]
+            self.assertTrue(math.isnan(sample["age"]))
 
 
 class TestSetTask(unittest.TestCase):
