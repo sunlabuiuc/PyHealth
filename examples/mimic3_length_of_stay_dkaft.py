@@ -63,8 +63,13 @@ processed MIMIC-III samples) and be combined afterwards::
 
 Results
 -------
-See ``examples/mimic3_length_of_stay_dkaft.md`` for the results, the
-comparison with the paper and the differences from its setup.
+On the MIMIC-III demo (51 patients, 6 for testing, 3 seeds; full MIMIC-III
+was not run), DKAFT (SVGP/PPGP) reaches a log-RMSE of 0.42/0.44 against 0.84
+for RNN+AFT, a CRPS of 0.30/0.28 against 0.52 for MC Dropout, and predicts
+about 8x faster than MC Dropout. QP curves, DML and the censoring strategies
+cannot be told apart on 6 test patients. See
+``examples/mimic3_length_of_stay_dkaft.md`` for all tables, the comparison
+with the paper and the differences from its setup.
 """
 
 import argparse
