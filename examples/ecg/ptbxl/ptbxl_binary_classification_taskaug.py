@@ -86,10 +86,14 @@ Findings:
 - Protocol differences from the reference code: patient-level splits (it
   splits records at random), training-set normalization only, a 10% time
   mask (its policy uses 5%), and the policy step reuses the training batch.
-- These runs predate one change: ``hyper_step`` now restores batch norm
-  statistics after its train-mode passes. In the runs above, as in the
-  reference code, the validation batches of the policy steps also updated
-  them. This affects the runs that learn a policy and the transferred one.
+- The ``taskaug`` row, the whole ablation and the transferred SparcNet
+  policy come from code before one change: ``hyper_step`` now restores batch
+  norm statistics after its train-mode passes. In those runs, as in the
+  reference code, each policy step also added the training batch (a second
+  time) and one validation batch to the running statistics, which are used
+  for checkpoint selection and testing. Those numbers, and so the finding
+  above, may shift slightly under the current code; the size of the shift
+  has not been measured. The other rows never call ``hyper_step``.
 """
 
 from __future__ import annotations
