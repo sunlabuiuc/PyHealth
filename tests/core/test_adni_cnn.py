@@ -4,14 +4,19 @@ import torch
 import unittest
 
 def mock_batch(n=2, size=96, key='image'):
-    batch = {key: torch.rand(n, 1, size, size, size),'label': torch.tensor([0,2,1,0][:n])}
+    batch = {
+        key: torch.rand(n, 1, size, size, size),
+        'label': torch.tensor([0,2,1,0][:n])
+    }
     return batch
 
 class TestAdniCNN(unittest.TestCase):
 
     # Test model instantiation
     def test_model_instantiation(self):
-        model = ADNICNN(in_channels=1, widening_factor=2, num_classes=3, feature_key="nifti")
+        model = ADNICNN(
+            in_channels=1, widening_factor=2, num_classes=3, feature_key="nifti"
+        )
         linear_layers = [m for m in model.modules() if isinstance(m, torch.nn.Linear)]
         self.assertIsInstance(model, BaseModel)
         self.assertEqual(model.feature_keys, ['nifti'])
@@ -41,7 +46,7 @@ class TestAdniCNN(unittest.TestCase):
     def test_gradient_computation(self):
         model = ADNICNN(in_channels=1, widening_factor=1).train()
         model.zero_grad()
-        model(**mock_batch())['loss'].backward()
+        model(**mock_batch(n=1))['loss'].backward()
 
         for name, param in model.named_parameters():
             if name == '_dummy_param':

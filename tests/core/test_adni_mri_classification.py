@@ -38,18 +38,30 @@ class TestAdniMRIClassificationTask(unittest.TestCase):
 
     # Test running task on samples
     def test_sample_processing(self):
-        patient = make_patient("sub-ADNI001S0001", [('ses-M000', 'CN'), ('ses-M001', 'MCI'), ('ses-M002', 'AD')])
+        patient = make_patient(
+            "sub-ADNI001S0001",
+            [('ses-M000', 'CN'),
+            ('ses-M001', 'MCI'),
+            ('ses-M002', 'AD')]
+        )
         samples = self.task(patient)
         self.assertEqual(len(samples),3)
-        self.assertEqual(sorted(s['visit_id'] for s in samples), ['ses-M000','ses-M001','ses-M002'])
+        self.assertEqual(
+            sorted(s['visit_id'] for s in samples),
+            ['ses-M000','ses-M001','ses-M002']
+        )
         self.assertEqual({s['patient_id'] for s in samples}, {"sub-ADNI001S0001"})
 
     # Test label generation
     def test_label_mapping(self):
-        label_map = {"CN": "CN", "SMC":"CN", "MCI": "MCI", "EMCI": "MCI", "LMCI": "MCI", "AD": "AD", "DEMENTIA": "AD"}
+        label_map = {"CN": "CN", "SMC": "CN",
+                     "MCI": "MCI", "EMCI": "MCI", "LMCI": "MCI",
+                     "AD": "AD", "DEMENTIA": "AD"}
         for key, value in label_map.items():
             with self.subTest(diagnosis=key):
-                samples = self.task(make_patient("sub-ADNI004S0004",[('ses-M003', key)]))
+                samples = self.task(
+                    make_patient("sub-ADNI004S0004",[('ses-M003', key)])
+                )
                 self.assertEqual(samples[0]["label"], value)
 
     # Test feature format
@@ -62,7 +74,9 @@ class TestAdniMRIClassificationTask(unittest.TestCase):
 
     # Test missing data, edge cases
     def test_missing_diagnosis(self):
-        samples = self.task(make_patient("sub-ADNI006S0006", [("ses-M005", None),("ses-M006", "CN")]))
+        samples = self.task(
+            make_patient("sub-ADNI006S0006", [("ses-M005", None),("ses-M006", "CN")])
+        )
         self.assertEqual([s['visit_id'] for s in samples], ['ses-M006'])
 
     def test_missing_scans(self):

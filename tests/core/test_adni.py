@@ -15,8 +15,17 @@ class TestADNIDataset(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.test_dir = tempfile.mkdtemp()
-        pids = ['sub-ADNI001S0001','sub-ADNI001S0001','sub-ADNI002S0002', 'sub-ADNI003S0003', 'sub-ADNI003S0004']
-        sess_ids = ['ses-M000', 'ses-M001', 'ses-M002', 'ses-M003', 'ses-M004']
+        pids = [
+            'sub-ADNI001S0001',
+            'sub-ADNI001S0001',
+            'sub-ADNI002S0002',
+            'sub-ADNI003S0003',
+            'sub-ADNI003S0004']
+        sess_ids = ['ses-M000',
+                    'ses-M001',
+                    'ses-M002',
+                    'ses-M003',
+                    'ses-M004']
 
         # Create synthetic tsv of patients
         syn_tsv_df = pd.DataFrame({
@@ -27,8 +36,20 @@ class TestADNIDataset(unittest.TestCase):
             "cdr": [0.0, 0.5, 0.5, 1.0, 1.0],
             "cdr_sb": [0.0, 2.5, 0.5, 0.75, 10.0],
             "age": [69.9, 74.9, 79.9, 84.9, 89.9],
-            "examination_date": ['2006-06-06', '2007-07-07', '2008-08-08', '2009-09-09', '2010-10-10'],
-            "earliest_time": ['2006-01-01', '2007-02-02', '2008-03-03', '2009-04-04', '2010-05-05'],
+            "examination_date": [
+                '2006-06-06',
+                '2007-07-07',
+                '2008-08-08',
+                '2009-09-09',
+                '2010-10-10'
+            ],
+            "earliest_time": [
+                '2006-01-01',
+                '2007-02-02',
+                '2008-03-03',
+                '2009-04-04',
+                '2010-05-05'
+            ],
             "age_rounded": [70.0, 75.0, 80.0, 85.0, 90.0]
         }).to_csv(os.path.join(cls.test_dir,'ADNI_dx.tsv'), sep="\t", index=False)
 
@@ -36,15 +57,30 @@ class TestADNIDataset(unittest.TestCase):
         for i in range(len(pids)):
             pid = pids[i]
             session_id = sess_ids[i]
-            filepath = os.path.join(cls.test_dir, 'subjects', pid, session_id, 't1', 'spm', 'segmentation', 'normalized_space')
+            filepath=os.path.join(
+                cls.test_dir,
+                'subjects',
+                pid,session_id,
+                't1',
+                'spm',
+                'segmentation',
+                'normalized_space'
+            )
             os.makedirs(filepath, exist_ok=True)
 
             syn_array = np.random.rand(16, 16, 16).astype(np.float32)
             img = nib.Nifti1Image(syn_array, np.eye(4))
-            nib.save(img, os.path.join(filepath,f"{pid}_{session_id}_space-Ixi549Space_T1w.nii.gz"))
+            filename = f"{pid}_{session_id}_space-Ixi549Space_T1w.nii.gz"
+            nib.save(
+                img, os.path.join(filepath,filename)
+            )
 
-        cls.dataset = ADNIDataset(root=cls.test_dir, tsv_filepath=cls.test_dir, processed_data_path=cls.test_dir)
-        cls.metadata = pd.read_csv(os.path.join(cls.test_dir, "adni-metadata-pyhealth.csv"))
+        cls.dataset = ADNIDataset(
+            root=cls.test_dir, tsv_filepath=cls.test_dir, processed_data_path=cls.test_dir
+        )
+        cls.metadata = pd.read_csv(
+            os.path.join(cls.test_dir, "adni-metadata-pyhealth.csv")
+        )
 
     @classmethod
     def tearDownClass(cls):
@@ -56,20 +92,31 @@ class TestADNIDataset(unittest.TestCase):
 
     # Test loading synth data
     def test_metadata_written(self):
-        self.assertTrue(os.path.isfile(os.path.join(self.test_dir, "adni-metadata-pyhealth.csv")))
+        self.assertTrue(os.path.isfile(
+            os.path.join(self.test_dir, "adni-metadata-pyhealth.csv")
+        ))
 
     def test_patients_loaded(self):
-        self.assertEqual(set(self.dataset.unique_patient_ids), {'sub-ADNI001S0001','sub-ADNI002S0002', 'sub-ADNI003S0003'})
+        self.assertEqual(set(self.dataset.unique_patient_ids),
+                         {'sub-ADNI001S0001','sub-ADNI002S0002','sub-ADNI003S0003'})
 
     # Test parsing
     def test_metadata_columns(self):
-        self.assertEqual(list(self.metadata.columns),['participant_id','session_id','diagnosis','image_path'])
+        self.assertEqual(
+            list(self.metadata.columns),
+            ['participant_id','session_id','diagnosis','image_path']
+        )
 
     def test_num_events_per_patient(self):
         patient_event_counts = {}
         for patient in self.dataset.unique_patient_ids:
-            patient_event_counts[patient] = len(self.dataset.get_patient(patient).get_events(event_type='scans'))
-        self.assertEqual(patient_event_counts, {'sub-ADNI001S0001': 2,'sub-ADNI002S0002':1, 'sub-ADNI003S0003':1})
+            patient_event_counts[patient] = (
+                len(self.dataset.get_patient(patient).get_events(event_type='scans'))
+            )
+        self.assertEqual(
+            patient_event_counts,
+            {'sub-ADNI001S0001':2,'sub-ADNI002S0002':1,'sub-ADNI003S0003':1}
+        )
 
     # Test output shapes
     def test_metadata_shape(self):

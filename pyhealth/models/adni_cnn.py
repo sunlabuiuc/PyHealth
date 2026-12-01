@@ -1,8 +1,10 @@
 """
-    Authors: Anna Clark (GTID: aclark339) and Ananya Kulkarni (GTID: akulkarni351)
-    Paper: On the design of convolutional neural networks for automatic detection of Alzheimer's disease (Liu et al., 2019)
-    Paper Link: https://arxiv.org/abs/1911.03740
-    Description: 3-D CNN for multiclass classification from T-1 weighted brain MRI, implementing the Liu et al. (2019) architecture.
+Authors: Anna Clark (GTID: aclark339) and Ananya Kulkarni (GTID: akulkarni351)
+Paper: On the design of convolutional neural networks for automatic detection of
+    Alzheimer's disease (Liu et al., 2019)
+Paper Link: https://arxiv.org/abs/1911.03740
+Description: 3D CNN for multiclass classification from T-1 weighted brain MRI,
+    implementing the Liu et al. (2019) architecture.
 """
 
 import torch
@@ -12,22 +14,23 @@ from .base_model import BaseModel
 from typing import Dict, List
 
 class ADNICNN(BaseModel):
-    """3D CNN for CN, MCI, and AD classification from T1-weighted brain MRI. Implements backbone architecture of Liu et al. (2019) without optional age encoding.
+    """3D CNN for CN, MCI, and AD classification from T1-weighted brain MRI.
 
-    Architecture (k=kernel size, c=channels, p=padding, d=dilation, f=widening factor, s=stride):
-        Block 1: Conv3D (k=1,c=4*f,p=0,s=1,d=1) -> InstanceNorm3D -> ReLU -> MaxPool3D (k=3,s=2)
-        Block 2: Conv3D (k=3,c=32*f,p=0,s=1,d=2) -> InstanceNorm3D -> ReLU -> MaxPool3D (k=3,s=2)
-        Block 3: Conv3D (k=5,c=64*f,p=2,s=1,d=2) -> InstanceNorm3D -> ReLU -> MaxPool3D (k=3,s=2)
-        Block 4: Conv3D (k=3,c=64*f,p=1,s=1,d=2) -> InstanceNorm3D -> ReLU -> MaxPool3D (k=5,s=2)
+    Implements backbone architecture of Liu et al., "On the design of convolutional
+        neural networks for automatic detection of Alzheimer's disease" (2019)
+        without the optional age encoding.
+
+    Architecture (k=kernel size,c=channels,p=padding,d=dilation,f=widening, s=stride):
+        B1: Conv3D(k=1,c=4*f,p=0,s=1,d=1)-> InstanceNorm3D-> ReLU-> MaxPool3D(k=3,s=2)
+        B2: Conv3D(k=3,c=32*f,p=0,s=1,d=2)-> InstanceNorm3D-> ReLU-> MaxPool3D(k=3,s=2)
+        B3: Conv3D(k=5,c=64*f,p=2,s=1,d=2)-> InstanceNorm3D-> ReLU-> MaxPool3D(k=3,s=2)
+        B4: Conv3D(k=3,c=64*f,p=1,s=1,d=2)-> InstanceNorm3D-> ReLU-> MaxPool3D(k=5,s=2)
         FC1: Linear (64*f -> 1024)
         FC2: Linear (1024 -> num_classes)
         softmax
 
-    Implements the 3D CNN architecture proposed by Liu et al., "On the design of convolutional neural networks for
-        automatic detection of Alzheimer's disease" (2019), https://arxiv.org/abs/1911.03740
-
-    This model works with PyTorch DataLoader whose batches are dicts containing 'feature_key' (a B x C x D x H x W
-    tensor) and 'label_key' (B integer labels).
+    This model works with PyTorch DataLoader whose batches are dicts containing
+        'feature_key' (a B x C x D x H x W tensor) and 'label_key' (B integer labels).
 
     Args:
         dataset: the dataset to train the model
@@ -42,7 +45,10 @@ class ADNICNN(BaseModel):
         >>> import torch
         >>> from pyhealth.models.adni_cnn import ADNICNN
         >>> model = ADNICNN(widening_factor=1, feature_key="nifti").eval()
-        >>> batch = {"nifti": torch.rand(2, 1, 96, 96, 96), "label": torch.tensor([0, 2])}
+        >>> batch = {
+        ...     "nifti": torch.rand(2, 1, 96, 96, 96),
+        ...     "label": torch.tensor([0, 2])
+        ...     }
         >>> model(**batch)["y_prob"].shape
         torch.Size([2, 3])
     """
@@ -65,9 +71,12 @@ class ADNICNN(BaseModel):
         self.crop = crop
 
         f = widening_factor
-        output_size = self.label_processor.output_size() if dataset is not None else num_classes
+        if dataset is not None:
+            output_size = self.label_processor.output_size()
+        else:
+            output_size = num_classes
 
-        def block(k: int, k_pool: int, p: int, d: int, c_in: int, c_out: int) -> List[nn.Module]:
+        def block(k:int,k_pool:int,p:int,d:int,c_in:int,c_out:int) -> List[nn.Module]:
             block_layer = [nn.Conv3d(c_in, c_out, k, stride=1, padding=p, dilation=d),
                            nn.InstanceNorm3d(c_out, affine=True),
                            nn.ReLU(inplace=True),
@@ -92,7 +101,17 @@ class ADNICNN(BaseModel):
         return 'multiclass'
 
     def preprocess(self, x: torch.Tensor) -> torch.Tensor:
-        """Clean, augment and crop a batch of MRI data. If training, applies Gaussian Blur and random crop."""
+        """Clean, augment and crop a batch of MRI data.
+
+        NaN and  infinite voxels set to 0. If training, applies Gaussian Blur
+        and random crop; if in evaluation mode applies center crop.
+
+        Args:
+            x: Batch of volumes of shape (B, C, D, H, W)
+
+        Returns:
+            Tensor of shape (B, C, crop, crop, crop)
+        """
         x = torch.nan_to_num(x.float(), nan=0.0, posinf=0.0, neginf=0.0)
 
         scan_list = []
@@ -105,7 +124,8 @@ class ADNICNN(BaseModel):
                         from monai.transforms import GaussianSmooth
                     except ImportError as err:
                         raise ImportError(
-                            "ADNICNN training requires MONAI. Install it with 'pip install monai>=1.6.1,<2'"
+                            "ADNICNN training requires MONAI. Install it with "
+                            "'pip install monai>=1.6.1,<2'"
                         ) from err
                     scan = GaussianSmooth(sigma=sigma, approx='sampled')(scan)
 
@@ -133,7 +153,9 @@ class ADNICNN(BaseModel):
         x = kwargs[self.feature_keys[0]].to(self.device,non_blocking=True)
         x = self.preprocess(x)
 
-        with torch.autocast(device_type="cuda", dtype=torch.bfloat16, enabled=x.is_cuda):
+        with torch.autocast(
+            device_type="cuda", dtype=torch.bfloat16, enabled=x.is_cuda
+        ):
             logits = self.model(x)
         logits = logits.float()
 

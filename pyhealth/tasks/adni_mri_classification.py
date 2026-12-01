@@ -1,8 +1,9 @@
 """
-    Authors: Anna Clark (GTID: aclark339) and Ananya Kulkarni (GTID: akulkarni351)
-    Paper: On the design of convolutional neural networks for automatic detection of Alzheimer's disease (Liu et al., 2019)
-    Paper Link: https://arxiv.org/abs/1911.03740
-    Description: Multiclass (CN/MCI/AD) diagnosis task from a single T1-weighted brain MRI
+Authors: Anna Clark (GTID: aclark339) and Ananya Kulkarni (GTID: akulkarni351)
+Paper: On the design of convolutional neural networks for automatic detection of
+    Alzheimer's disease (Liu et al., 2019)
+Paper Link: https://arxiv.org/abs/1911.03740
+Description: Multiclass (CN/MCI/AD) diagnosis task from a single T1-weighted brain MRI
 """
 
 from pyhealth.tasks import BaseTask
@@ -10,7 +11,7 @@ from pyhealth.data import Patient
 from typing import Any, ClassVar, Dict, List
 
 class AdniMRIClassification(BaseTask):
-    """Classify a T1-weighted brain MRI as Cognitive Normal (CN), mild cognitive impairment (MCI) or Alzheimer's Disease (AD).
+    """Classify a T1-weighted brain MRI as CN, MCI or AD.
 
     Label mapping:
         CN / SMC = CN
@@ -32,9 +33,13 @@ class AdniMRIClassification(BaseTask):
     """
 
     task_name: str = "AdniMRIClassification"
-    input_schema: ClassVar[Dict[str, Any]] = {"nifti": ("nifti",{"canonical": False, "normalize": "mri"})}
-    output_schema: ClassVar[Dict[str, Any]] = {"label": ("multiclass", {"labels": ["CN","MCI","AD"]},)}
-    label_map = {"CN": "CN", "SMC":"CN", "MCI": "MCI", "EMCI": "MCI", "LMCI": "MCI", "AD": "AD", "DEMENTIA": "AD"}
+    input_schema: ClassVar[Dict[str, Any]] = \
+        {"nifti": ("nifti",{"canonical": False, "normalize": "mri"})}
+    output_schema: ClassVar[Dict[str, Any]] = \
+        {"label": ("multiclass", {"labels": ["CN","MCI","AD"]},)}
+    label_map = {"CN": "CN", "SMC":"CN",
+                 "MCI": "MCI", "EMCI": "MCI", "LMCI": "MCI",
+                 "AD": "AD", "DEMENTIA": "AD"}
 
     def __call__(self, patient: Patient) -> List[Dict[str, Any]]:
         """Build one sample per MRI scan event.
