@@ -146,7 +146,9 @@ def _ptbxl_splits(
             if int(event.sampling_rate) != 100:
                 raise ValueError("Expected 100 Hz.")
             signal, fields = wfdb.rdsamp(event.signal_file)
-            if signal.shape != (1000, 12) or fields["sig_name"] != LEADS:
+            if signal.shape != (1000, 12) or [
+                name.casefold() for name in fields["sig_name"]
+            ] != [name.casefold() for name in LEADS]:
                 raise ValueError(
                     "Expected 1000 samples and the canonical 12-lead order."
                 )

@@ -48,8 +48,19 @@ def test_macro_metrics_with_no_eligible_label_are_explicit():
     assert metrics["macro_auroc"] is None and metrics["macro_ap"] is None
 
 
+@pytest.mark.parametrize(
+    "leads,valid",
+    [
+        ("I II III AVR AVL AVF V1 V2 V3 V4 V5 V6", True),
+        ("I II III aVR aVL aVF V1 V2 V3 V4 V5 V6", True),
+        ("II I III AVR AVL AVF V1 V2 V3 V4 V5 V6", False),
+        ("I II III AVR AVL AVF V1 V2 V3 V4 V5 V7", False),
+    ],
+)
 def test_real_dataset_adapter_preserves_zero_targets_and_skips_heldout_waveforms(
     tmp_path,
+    leads,
+    valid,
 ):
     wfdb = pytest.importorskip("wfdb")
     root = tmp_path / "ptbxl"
@@ -88,7 +99,7 @@ def test_real_dataset_adapter_preserves_zero_targets_and_skips_heldout_waveforms
             record_name=f"{eid:05d}_lr",
             fs=100,
             units=["mV"] * 12,
-            sig_name=example.LEADS,
+            sig_name=leads.split(),
             p_signal=rng.normal(size=(1000, 12)) * 0.1,
             fmt=["16"] * 12,
             write_dir=str(folder),
@@ -99,6 +110,10 @@ def test_real_dataset_adapter_preserves_zero_targets_and_skips_heldout_waveforms
     ).to_csv(root / "scp_statements.csv")
     output = tmp_path / "cache"
     output.mkdir()
+    if not valid:
+        with pytest.raises(ValueError, match="canonical 12-lead order"):
+            example._ptbxl_splits(root, output, 0, 0)
+        return
     train, validation, y = example._ptbxl_splits(root, output, 0, 0)
     assert len(train) == 3 and len(validation) == 2
     assert [train[i]["ecg_id"] for i in range(3)] == [1, 2, 3]

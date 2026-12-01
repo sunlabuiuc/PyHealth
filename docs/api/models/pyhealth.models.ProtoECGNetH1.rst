@@ -19,6 +19,9 @@ Use a new directory. Real mode adds ``--root /data/ptb-xl/1.0.3`` with optional
 ``--train-limit 128 --validation-limit 64`` (zero means full split). Fold-10 is excluded;
 these toy/short-budget runs are not historical research reproduction.
 
+``--root`` contains ``ptbxl_database.csv``, ``scp_statements.csv`` and
+``records100/`` with its original subfolders and WFDB ``.hea``/``.dat`` pairs.
+
 Contracts
 ---------
 
