@@ -1731,6 +1731,7 @@ class APExGP(BaseModel):
             >>> model = APExGP(dataset).fit()
             >>> mean, lower, upper = model.predict_interval([1000, 5000])
             >>> mean.shape
+            (2,)
     """
 
     def __init__(

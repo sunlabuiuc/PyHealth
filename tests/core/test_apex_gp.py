@@ -1,3 +1,5 @@
+"""Tests for the APEx-GP metrics, baselines, regressor and model."""
+
 import math
 import unittest
 
@@ -5,8 +7,13 @@ import numpy as np
 import torch
 from scipy import stats
 
+from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.models.apex_gp import (
+    APExGP,
+    APExGPPriors,
+    APExGPRegressor,
     arctan_mean,
+    draw_nested_subsets,
     epsilon_at_bound,
     fit_learning_curve_least_squares,
     interval_coverage,
@@ -14,10 +21,16 @@ from pyhealth.models.apex_gp import (
     power_law_mean,
     quantized_likelihood,
     rmse,
+    run_pilot_experiment,
+    split_by_group,
     truncated_normal_hdi,
 )
 
 PAPER_SIZES = np.array([60.0, 94.0, 147.0, 230.0, 360.0])
+SIZES = [60, 94, 147, 230, 360]
+AUROCS = [0.62, 0.66, 0.69, 0.71, 0.73]
+# A fixed sigma prior skips the Monte Carlo calibration, which keeps tests fast.
+PRIORS = APExGPPriors(sigma_loc=0.01, sigma_scale=0.01)
 
 
 def _truncnorm_01(loc: float, scale: float):
@@ -166,6 +179,201 @@ class TestEpsilonAtBound(unittest.TestCase):
 
     def test_respects_epsilon_min(self):
         self.assertEqual(epsilon_at_bound(0.1, 0.62, epsilon_min=0.1), "lower")
+
+
+def synthetic_data(n_patients=10, per_patient=8, n_features=3):
+    """Returns separable-with-noise features, balanced labels and patient IDs."""
+    n = n_patients * per_patient
+    labels = np.arange(n) % 2
+    features = np.random.default_rng(0).normal(size=(n, n_features))
+    features[:, 0] += labels
+    groups = np.repeat(np.arange(n_patients), per_patient)
+    return features, labels, groups
+
+
+def regressor(**kwargs):
+    config = {"priors": PRIORS, "n_iterations": 20, **kwargs}
+    return APExGPRegressor(**config)
+
+
+class TestAPExGPRegressor(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.gp = regressor().fit(SIZES, AUROCS)
+
+    def test_fit(self):
+        params = self.gp.hyperparameters_
+        self.assertTrue(0.0 <= params.epsilon <= 1.0 - max(AUROCS))
+        self.assertTrue(-1.0 <= params.theta2 <= 0.0)
+        self.assertGreaterEqual(params.tau, 0.01)
+        self.assertTrue(np.isfinite(self.gp.log_posterior_))
+        self.assertEqual(len(self.gp.n_iterations_run_), 2)
+
+    def test_fit_improves_with_iterations(self):
+        short = regressor(n_iterations=1, n_restarts=1).fit(SIZES, AUROCS)
+        longer = regressor(n_restarts=1).fit(SIZES, AUROCS)
+        self.assertGreater(longer.log_posterior_, short.log_posterior_)
+
+    def test_arctan_extra_restart_and_calibrated_prior(self):
+        gp = APExGPRegressor(
+            mean_function="arctan",
+            priors=APExGPPriors(sigma_calibration_samples=10),
+            n_iterations=5,
+            n_restarts=3,
+        ).fit(SIZES, AUROCS)
+        self.assertEqual(len(gp.n_iterations_run_), 3)
+        self.assertGreater(gp.sigma_prior_loc_, 0.0)
+        self.assertGreaterEqual(gp.hyperparameters_.theta2, 0.0)
+
+    def test_predict(self):
+        mean, cov = self.gp.predict([500, 1000, 5000])
+        self.assertEqual(mean.shape, (3,))
+        self.assertEqual(cov.shape, (3, 3))
+        torch.testing.assert_close(cov, cov.T)
+        self.assertTrue((torch.diagonal(cov) > 0).all())
+
+    def test_predict_interval(self):
+        mean, lower, upper = self.gp.predict_interval([500, 5000])
+        self.assertEqual(mean.shape, (2,))
+        self.assertTrue(np.all((0 <= lower) & (lower < mean)))
+        self.assertTrue(np.all((mean < upper) & (upper <= 1)))
+        _, narrow_low, narrow_high = self.gp.predict_interval([500, 5000], level=0.5)
+        self.assertTrue(np.all(narrow_high - narrow_low < upper - lower))
+
+    def test_evaluate(self):
+        metrics = self.gp.evaluate([500, 1000], [0.74, 0.75])
+        self.assertEqual(set(metrics), {"rmse", "quantized_likelihood", "coverage"})
+        self.assertTrue(all(np.isfinite(v) for v in metrics.values()))
+
+    def test_errors(self):
+        with self.assertRaises(RuntimeError):
+            regressor().predict([100])
+        with self.assertRaises(ValueError):
+            APExGPRegressor(mean_function="linear")
+        with self.assertRaises(ValueError):
+            APExGPRegressor(n_restarts=0)
+        for sizes, aurocs in (([60], [0.6]), ([0, 60], [0.6, 0.7]), (SIZES, [0.6])):
+            with self.assertRaises(ValueError):
+                regressor().fit(sizes, aurocs)
+
+
+class TestPilotExperiment(unittest.TestCase):
+    def test_split_by_group(self):
+        _, _, groups = synthetic_data()
+        parts = split_by_group(groups, seed=1)
+        self.assertEqual([len(p) for p in parts], [48, 16, 16])
+        patients = [set(groups[p]) for p in parts]
+        self.assertEqual(sum(len(p) for p in patients), len(set(groups)))
+        self.assertEqual(set().union(*patients), set(groups))
+        for first, second in zip(parts, split_by_group(groups, seed=1)):
+            np.testing.assert_array_equal(first, second)
+
+    def test_split_by_group_errors(self):
+        with self.assertRaises(ValueError):
+            split_by_group(np.arange(10), (0.5, 0.2, 0.2))
+        with self.assertRaises(ValueError):
+            split_by_group(np.array([0, 1]))
+
+    def test_draw_nested_subsets(self):
+        _, labels, _ = synthetic_data()
+        train = np.arange(10, 60)
+        subsets = draw_nested_subsets(labels, train, [4, 10, 20])
+        self.assertEqual([len(s) for s in subsets], [4, 10, 20])
+        self.assertTrue(set(subsets[0]) < set(subsets[1]) < set(subsets[2]))
+        self.assertTrue(set(subsets[2]) <= set(train))
+        self.assertEqual(set(labels[subsets[0]]), {0, 1})
+
+    def test_draw_nested_subsets_errors(self):
+        _, labels, _ = synthetic_data()
+        train = np.arange(20)
+        for sizes in ([10, 4], [1, 4], [4, 40]):
+            with self.assertRaises(ValueError):
+                draw_nested_subsets(labels, train, sizes)
+        with self.assertRaises(ValueError):
+            draw_nested_subsets(np.zeros(20), train, [4])
+
+    def test_run_pilot_experiment(self):
+        features, labels, groups = synthetic_data()
+        results = run_pilot_experiment(
+            features, labels, groups, sizes=[10, 30], n_seeds=2, c_grid=[0.1, 1.0]
+        )
+        self.assertEqual(results.sizes.tolist(), [10, 30])
+        self.assertEqual(results.auroc_per_seed.shape, (2, 2))
+        np.testing.assert_allclose(
+            results.auroc_mean, results.auroc_per_seed.mean(axis=0)
+        )
+        self.assertTrue(np.isin(results.best_c_per_seed, [0.1, 1.0]).all())
+        self.assertIsNotNone(results.classifier)
+
+
+class TestAPExGPModel(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        features, labels, groups = synthetic_data()
+        samples = [
+            {"patient_id": f"p{g}", "features": x.tolist(), "label": int(y)}
+            for x, y, g in zip(features, labels, groups)
+        ]
+        cls.dataset = create_sample_dataset(
+            samples,
+            input_schema={"features": "tensor"},
+            output_schema={"label": "binary"},
+        )
+        cls.model = cls.build().fit()
+
+    @classmethod
+    def build(cls, **kwargs):
+        return APExGP(
+            cls.dataset,
+            subset_sizes=(10, 20, 40),
+            n_seeds=2,
+            c_grid=(0.1, 1.0),
+            priors=PRIORS,
+            n_iterations=10,
+            **kwargs,
+        )
+
+    def batch(self):
+        return next(iter(get_dataloader(self.dataset, batch_size=4)))
+
+    def test_fit(self):
+        self.assertTrue(bool(self.model.is_fitted))
+        self.assertEqual(self.model.pilot_results_.sizes.tolist(), [10, 20, 40])
+        mean, lower, upper = self.model.predict_interval([100, 1000])
+        self.assertEqual(mean.shape, (2,))
+        self.assertTrue(np.all((lower <= mean) & (mean <= upper)))
+
+    def test_forward(self):
+        batch = self.batch()
+        output = self.model(**batch)
+        for key in ("logit", "y_prob", "y_true"):
+            self.assertEqual(output[key].shape, (4, 1))
+        self.assertTrue(torch.isfinite(output["loss"]))
+        # The stored weights reproduce the fitted scikit-learn classifier.
+        expected = self.model.pilot_results_.classifier.predict_proba(
+            batch["features"].numpy()
+        )[:, 1]
+        np.testing.assert_allclose(
+            output["y_prob"].squeeze(-1).numpy(), expected, rtol=1e-4
+        )
+
+    def test_forward_without_label(self):
+        output = self.model(features=self.batch()["features"])
+        self.assertEqual(set(output), {"logit", "y_prob"})
+
+    def test_state_dict(self):
+        restored = self.build()
+        restored.load_state_dict(self.model.state_dict())
+        batch = self.batch()
+        torch.testing.assert_close(
+            restored(**batch)["y_prob"], self.model(**batch)["y_prob"]
+        )
+
+    def test_errors(self):
+        with self.assertRaises(RuntimeError):
+            self.build()(**self.batch())
+        with self.assertRaises(KeyError):
+            self.build(group_key="subject").fit()
 
 
 if __name__ == "__main__":

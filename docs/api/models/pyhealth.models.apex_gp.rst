@@ -46,7 +46,7 @@ If you already have AUROCs measured at several training-set sizes,
     )
     mean, lower, upper = gp.predict_interval([1000, 5000])
 
-Full examples: ``examples/cxr/chestxray14_vit_apex_gp.py`` and
+Full examples: ``examples/chestxray14_vit_apex_gp.py`` and
 ``examples/eeg/eegbci/eegbci_band_power_apex_gp.py``.
 
 Paper: E. Harvey, W. Chen, D. M. Kent and M. C. Hughes,
