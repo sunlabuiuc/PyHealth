@@ -97,6 +97,13 @@ def power_law_mean(
 
     Returns:
         Mean AUROC at each size, shape (n,).
+
+    Examples:
+        >>> from pyhealth.models.apex_gp import power_law_mean
+        >>> import torch
+        >>> y = power_law_mean(torch.tensor([100.0]), 0.1, 0.5, -0.5)
+        >>> round(y.item(), 4)
+        0.85
     """
     return (1.0 - epsilon) - theta1 * torch.pow(x, theta2)
 
@@ -117,6 +124,12 @@ def arctan_mean(
 
     Returns:
         Mean AUROC at each size, shape (n,).
+
+    Examples:
+        >>> from pyhealth.models.apex_gp import arctan_mean
+        >>> import torch
+        >>> arctan_mean(torch.tensor([60.0, 360.0]), 0.1, 0.05, 0.0).shape
+        torch.Size([2])
     """
     inner = theta1 * (math.pi / 2.0) * x + theta2
     return (2.0 / math.pi) * torch.atan(inner) - epsilon
@@ -147,6 +160,13 @@ def log_rbf_kernel(
 
     Returns:
         Kernel matrix, shape (n, m).
+
+    Examples:
+        >>> from pyhealth.models.apex_gp import log_rbf_kernel
+        >>> import torch
+        >>> x = torch.tensor([60.0, 360.0])
+        >>> log_rbf_kernel(x, x, 0.1, 1.0).shape
+        torch.Size([2, 2])
     """
     diff = torch.log10(x1).unsqueeze(-1) - torch.log10(x2).unsqueeze(-2)
     return sigma**2 * torch.exp(-0.5 * (diff / lengthscale) ** 2)
@@ -167,6 +187,12 @@ def stable_cholesky(
 
     Raises:
         RuntimeError: If no attempt yields a valid factorization.
+
+    Examples:
+        >>> from pyhealth.models.apex_gp import stable_cholesky
+        >>> import torch
+        >>> stable_cholesky(torch.eye(3)).shape
+        torch.Size([3, 3])
     """
     eye = torch.eye(matrix.shape[-1], dtype=matrix.dtype, device=matrix.device)
     for attempt in range(max_tries):
@@ -200,6 +226,13 @@ def gp_log_marginal_likelihood(
 
     Returns:
         Scalar log marginal likelihood.
+
+    Examples:
+        >>> from pyhealth.models.apex_gp import gp_log_marginal_likelihood
+        >>> import torch
+        >>> y = torch.tensor([0.6, 0.7])
+        >>> gp_log_marginal_likelihood(y, y, 0.01 * torch.eye(2), 0.01).ndim
+        0
     """
     n = y.shape[-1]
     eye = torch.eye(n, dtype=y.dtype, device=y.device)
@@ -237,6 +270,17 @@ def gp_posterior_predictive(
 
     Returns:
         A tuple ``(mean, cov)`` of shapes (Q,) and (Q, Q), untruncated.
+
+    Examples:
+        >>> from pyhealth.models.apex_gp import gp_posterior_predictive
+        >>> import torch
+        >>> mean, cov = gp_posterior_predictive(
+        ...     torch.tensor([60.0, 360.0]), torch.tensor([0.6, 0.7]),
+        ...     torch.tensor([1000.0]), lambda x: torch.full_like(x, 0.65),
+        ...     0.05, 1.0, 0.01,
+        ... )
+        >>> mean.shape, cov.shape
+        (torch.Size([1]), torch.Size([1, 1]))
     """
     k_tt = log_rbf_kernel(x_train, x_train, sigma, lengthscale)
     k_ts = log_rbf_kernel(x_train, x_test, sigma, lengthscale)
@@ -265,6 +309,12 @@ def truncated_normal_log_prob(
 
     Returns:
         Log density with the same shape as ``value``.
+
+    Examples:
+        >>> from pyhealth.models.apex_gp import truncated_normal_log_prob
+        >>> import torch
+        >>> truncated_normal_log_prob(torch.tensor([0.01, 0.02]), 0.01, 0.01).shape
+        torch.Size([2])
     """
     z = (value - loc) / scale
     log_mass = torch.special.log_ndtr(
@@ -333,6 +383,16 @@ def calibrate_sigma_prior(
 
     Returns:
         The chosen ``(loc, scale)`` of the sigma prior.
+
+    Examples:
+        >>> from pyhealth.models.apex_gp import calibrate_sigma_prior
+        >>> import numpy as np
+        >>> grid = np.linspace(0.001, 0.05, 5)
+        >>> loc, scale = calibrate_sigma_prior(
+        ...     0.01, 0.01, 0.1, 0.2, num_samples=50, grid=grid
+        ... )
+        >>> loc in grid and scale in grid
+        True
     """
     grid = SIGMA_PRIOR_GRID if grid is None else np.asarray(grid, np.float64)
     rng = np.random.default_rng(seed)
@@ -380,6 +440,12 @@ class APExGPPriors:
         sigma_high_fraction: Headroom fraction targeted by the 80th percentile.
         sigma_calibration_samples: Monte Carlo samples per grid cell.
         sigma_calibration_seed: Seed making the calibration deterministic.
+
+    Examples:
+        >>> from pyhealth.models.apex_gp import APExGPPriors
+        >>> priors = APExGPPriors(sigma_loc=0.01, sigma_scale=0.01)
+        >>> priors.sigma_loc
+        0.01
     """
 
     lengthscale_loc: float = -1.23
@@ -411,6 +477,15 @@ class APExGPHyperparameters:
         sigma: Kernel output scale (sqrt of gpytorch's outputscale).
         lengthscale: Kernel lengthscale (log10-size units).
         tau: Observation noise standard deviation (>= 0.01).
+
+    Examples:
+        >>> from pyhealth.models.apex_gp import APExGPHyperparameters
+        >>> params = APExGPHyperparameters(
+        ...     epsilon=0.1, theta1=0.5, theta2=-0.5,
+        ...     sigma=0.02, lengthscale=1.0, tau=0.01,
+        ... )
+        >>> params.epsilon
+        0.1
     """
 
     epsilon: float
@@ -430,6 +505,11 @@ def epsilon_upper_width(max_auroc: float, epsilon_min: float) -> float:
 
     Returns:
         The support width, floored at 1e-6 so the prior stays proper.
+
+    Examples:
+        >>> from pyhealth.models.apex_gp import epsilon_upper_width
+        >>> epsilon_upper_width(0.75, 0.0)
+        0.25
     """
     return max(1.0 - max_auroc - epsilon_min, 1e-6)
 
@@ -458,6 +538,15 @@ def initial_hyperparameters(
 
     Returns:
         Initial hyperparameters satisfying all constraints.
+
+    Examples:
+        >>> from pyhealth.models.apex_gp import APExGPPriors, initial_hyperparameters
+        >>> init = initial_hyperparameters(
+        ...     [60, 94, 147, 230, 360], [0.62, 0.66, 0.69, 0.71, 0.73],
+        ...     "power_law", APExGPPriors(),
+        ... )
+        >>> -1.0 < init.theta2 < 0.0
+        True
     """
     sizes = np.asarray(sizes, dtype=np.float64)
     aurocs = np.asarray(aurocs, dtype=np.float64)
@@ -541,6 +630,14 @@ class APExGPRegressor:
         sigma_prior_loc_: Location of the sigma prior used in the fit.
         sigma_prior_scale_: Scale of the sigma prior used in the fit.
         n_iterations_run_: Adam iterations used by each restart.
+
+    Examples:
+        >>> from pyhealth.models.apex_gp import APExGPRegressor
+        >>> gp = APExGPRegressor(n_iterations=200, n_restarts=1)
+        >>> gp = gp.fit([60, 94, 147, 230, 360], [0.62, 0.66, 0.69, 0.71, 0.73])
+        >>> mean, lower, upper = gp.predict_interval([1000, 5000])
+        >>> mean.shape
+        (2,)
     """
 
     def __init__(
@@ -945,6 +1042,12 @@ def truncated_normal_hdi(
 
     Raises:
         ValueError: If ``level`` is not in (0, 1).
+
+    Examples:
+        >>> from pyhealth.models.apex_gp import truncated_normal_hdi
+        >>> lower, upper = truncated_normal_hdi(0.7, 0.05)
+        >>> bool(lower < 0.7 < upper)
+        True
     """
     if not 0.0 < level < 1.0:
         raise ValueError(f"level must be in (0, 1); got {level}.")
@@ -970,6 +1073,12 @@ def truncated_normal_summary(
 
     Returns:
         A tuple ``(mean, lower, upper)``, each shape (Q,).
+
+    Examples:
+        >>> from pyhealth.models.apex_gp import truncated_normal_summary
+        >>> mean, lower, upper = truncated_normal_summary([0.7, 0.8], [0.05, 0.05])
+        >>> mean.shape
+        (2,)
     """
     loc = np.asarray(loc, dtype=np.float64).reshape(-1)
     scale = np.asarray(scale, dtype=np.float64).reshape(-1)
@@ -996,6 +1105,11 @@ def quantized_likelihood(
 
     Returns:
         Per-size probabilities, shape (Q,).
+
+    Examples:
+        >>> from pyhealth.models.apex_gp import quantized_likelihood
+        >>> quantized_likelihood([0.7, 0.8], [0.7, 0.8], [0.05, 0.05]).shape
+        (2,)
     """
     observed = np.asarray(observed, dtype=np.float64).reshape(-1)
     loc = np.asarray(loc, dtype=np.float64).reshape(-1)
@@ -1025,6 +1139,11 @@ def interval_coverage(
 
     Raises:
         ValueError: If the three inputs do not share one shape.
+
+    Examples:
+        >>> from pyhealth.models.apex_gp import interval_coverage
+        >>> interval_coverage([0.5, 0.9], [0.4, 0.4], [0.6, 0.6])
+        0.5
     """
     observed = np.asarray(observed, dtype=np.float64)
     lower = np.asarray(lower, dtype=np.float64)
@@ -1054,6 +1173,11 @@ def rmse(observed: np.ndarray, predicted: np.ndarray) -> float:
 
     Raises:
         ValueError: If the shapes differ.
+
+    Examples:
+        >>> from pyhealth.models.apex_gp import rmse
+        >>> rmse([0.5, 0.7], [0.5, 0.7])
+        0.0
     """
     observed = np.asarray(observed, dtype=np.float64)
     predicted = np.asarray(predicted, dtype=np.float64)
@@ -1084,6 +1208,11 @@ def epsilon_at_bound(
     Returns:
         "upper", "lower" or "none". If the support is so narrow that both
         apply, "upper" is returned.
+
+    Examples:
+        >>> from pyhealth.models.apex_gp import epsilon_at_bound
+        >>> epsilon_at_bound(0.25, 0.75)
+        'upper'
     """
     width = epsilon_upper_width(max_auroc, epsilon_min)
     if epsilon >= epsilon_min + width * (1.0 - tolerance):
@@ -1117,6 +1246,12 @@ def learning_curve_mean(
 
     Raises:
         ValueError: On an unknown mean function.
+
+    Examples:
+        >>> from pyhealth.models.apex_gp import learning_curve_mean
+        >>> y = learning_curve_mean([100], "power_law", 0.1, 0.5, -0.5)
+        >>> y.round(4).tolist()
+        [0.85]
     """
     x = np.asarray(sizes, dtype=np.float64)
     if mean_function == "power_law":
@@ -1140,6 +1275,15 @@ class LeastSquaresFit:
         mse: Mean squared error on the pilot points.
         max_auroc: Largest pilot AUROC (sets epsilon's upper bound).
         epsilon_min: Lower bound used for epsilon.
+
+    Examples:
+        >>> from pyhealth.models.apex_gp import LeastSquaresFit
+        >>> fit = LeastSquaresFit(
+        ...     mean_function="power_law", epsilon=0.25, theta1=0.5, theta2=-0.5,
+        ...     mse=0.0, max_auroc=0.7, epsilon_min=0.0,
+        ... )
+        >>> fit.ceiling
+        0.75
     """
 
     mean_function: str
@@ -1198,6 +1342,14 @@ def fit_learning_curve_least_squares(
 
     Raises:
         ValueError: On invalid inputs or mean function.
+
+    Examples:
+        >>> from pyhealth.models.apex_gp import fit_learning_curve_least_squares
+        >>> fit = fit_learning_curve_least_squares(
+        ...     [60, 94, 147, 230, 360], [0.62, 0.66, 0.69, 0.71, 0.73]
+        ... )
+        >>> fit.predict([1000, 5000]).shape
+        (2,)
     """
     x = np.asarray(sizes, dtype=np.float64).reshape(-1)
     y = np.asarray(aurocs, dtype=np.float64).reshape(-1)
@@ -1266,6 +1418,17 @@ class PilotResults:
         auroc_per_seed: Test AUROC per seed and size, shape (n_seeds, R).
         best_c_per_seed: Selected C per seed and size, shape (n_seeds, R).
         classifier: Pipeline trained on the largest subset of the first seed.
+
+    Examples:
+        >>> from pyhealth.models.apex_gp import PilotResults
+        >>> import numpy as np
+        >>> results = PilotResults(
+        ...     sizes=np.array([60.0]), auroc_mean=np.array([0.7]),
+        ...     auroc_per_seed=np.array([[0.7]]), best_c_per_seed=np.array([[1.0]]),
+        ...     classifier=None,
+        ... )
+        >>> results.auroc_mean.tolist()
+        [0.7]
     """
 
     sizes: np.ndarray
@@ -1295,6 +1458,13 @@ def split_by_group(
 
     Raises:
         ValueError: If fractions are invalid or there are too few groups.
+
+    Examples:
+        >>> from pyhealth.models.apex_gp import split_by_group
+        >>> import numpy as np
+        >>> groups = np.repeat(np.arange(10), 3)  # 10 patients, 3 samples each
+        >>> [len(part) for part in split_by_group(groups)]
+        [18, 6, 6]
     """
     if min(fractions) < 0 or not np.isclose(sum(fractions), 1.0):
         raise ValueError("fractions must be non-negative and sum to 1.")
@@ -1337,6 +1507,14 @@ def draw_nested_subsets(
 
     Raises:
         ValueError: If sizes are invalid or no valid order is found.
+
+    Examples:
+        >>> from pyhealth.models.apex_gp import draw_nested_subsets
+        >>> import numpy as np
+        >>> labels = np.array([0, 1] * 10)
+        >>> subsets = draw_nested_subsets(labels, np.arange(20), [4, 8])
+        >>> [len(s) for s in subsets]
+        [4, 8]
     """
     sizes = [int(s) for s in sizes]
     if any(b <= a for a, b in zip(sizes, sizes[1:], strict=False)) or sizes[0] < 2:
@@ -1381,6 +1559,17 @@ def fit_logistic_regression(
 
     Returns:
         A tuple ``(pipeline, best_c)``.
+
+    Examples:
+        >>> from pyhealth.models.apex_gp import fit_logistic_regression
+        >>> import numpy as np
+        >>> y = np.array([0, 1] * 20)
+        >>> x = np.random.default_rng(0).normal(size=(40, 3)) + y[:, None]
+        >>> model, best_c = fit_logistic_regression(
+        ...     x[:20], y[:20], x[20:], y[20:], c_grid=[0.1, 1.0]
+        ... )
+        >>> best_c in (0.1, 1.0)
+        True
     """
 
     def make(c: float) -> Pipeline:
@@ -1432,6 +1621,16 @@ def run_pilot_experiment(
 
     Raises:
         ValueError: If a test split contains a single class.
+
+    Examples:
+        >>> from pyhealth.models.apex_gp import run_pilot_experiment
+        >>> import numpy as np
+        >>> y = np.array([0, 1] * 100)
+        >>> x = np.random.default_rng(0).normal(size=(200, 3)) + y[:, None]
+        >>> groups = np.repeat(np.arange(20), 10)  # 20 patients
+        >>> results = run_pilot_experiment(x, y, groups, sizes=[20, 40], n_seeds=2)
+        >>> results.auroc_per_seed.shape
+        (2, 2)
     """
     labels = np.asarray(labels).astype(np.int64)
     n_sizes = len(sizes)

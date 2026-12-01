@@ -40,6 +40,10 @@ def validate_bands(
     Raises:
         ValueError: If ``bands`` is empty, a band has low >= high, low < 0, or
             high exceeds the Nyquist frequency.
+
+    Examples:
+        >>> from pyhealth.processors.band_power_processor import validate_bands
+        >>> validate_bands({"alpha": (8.0, 13.0)}, sample_rate=200.0)
     """
     if not bands:
         raise ValueError("At least one frequency band is required.")
@@ -101,6 +105,13 @@ def log_band_power(
     Raises:
         ValueError: If ``signal`` is not 2-D, contains non-finite values, the
             bands are invalid, or a band contains fewer than two PSD bins.
+
+    Examples:
+        >>> from pyhealth.processors.band_power_processor import log_band_power
+        >>> import numpy as np
+        >>> signal = np.random.default_rng(0).normal(size=(16, 400))
+        >>> log_band_power(signal, sample_rate=200.0).shape
+        (80,)
     """
     x = _to_numpy(signal)
     if x.ndim != 2:
