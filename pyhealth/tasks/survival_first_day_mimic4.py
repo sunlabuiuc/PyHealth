@@ -137,7 +137,10 @@ class FirstDayICUSurvivalMIMIC4(BaseTask):
             this raises the share of events from 10.7% to 41.1% and the
             longest time from 247 to 5,643 days. A death recorded only as a
             date is timed at midnight of that date, so its duration can be
-            up to a day early.
+            up to a day early. If that midnight falls inside the observation
+            window (with 24 hours: a date on the day of ICU admission or the
+            day after), the stay is excluded, like any stay with a death
+            inside the window.
         feature_set: ``"all"`` (default), ``"vitals"`` (demographics, vitals,
             weight and height) or ``"labs"`` (demographics and labs).
         observation_hours: Length of the observation window in whole hours.

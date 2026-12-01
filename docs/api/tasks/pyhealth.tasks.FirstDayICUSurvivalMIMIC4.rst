@@ -23,7 +23,10 @@ deaths count:
 * ``"any"``: the death time of the stay's hospital admission, otherwise the
   patient's recorded date of death, which also covers deaths after discharge.
   A death recorded only as a date is timed at midnight of that date, so its
-  duration can be up to a day early.
+  duration can be up to a day early. If that midnight falls inside the
+  observation window (with 24 hours: a date on the day of ICU admission or the
+  day after), the stay is excluded, like any stay with a death inside the
+  window.
 
 The two give very different cohorts. On MIMIC-IV 3.1, ``"hospital"`` yields
 66,131 stays of which 10.7% end in death, with a longest time of 247 days;
