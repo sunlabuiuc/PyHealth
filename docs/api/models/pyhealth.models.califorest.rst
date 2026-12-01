@@ -260,9 +260,10 @@ The maximum of 50 input features consists of 48 laboratory features
 (12 laboratory measurements multiplied by 4 summary statistics)
 and 2 demographic features (age and gender).
 
-Missing values are handled using median imputation.
+Missing laboratory measurement counts are set to zero when no measurements are recorded.
+Missing mean, minimum, and maximum values are handled using median imputation.
 The imputer is fitted on the training data only and
-then applied to the test data.
+then applied to the test data to prevent data leakage.
 
 Experimental Settings
 ~~~~~~~~~~~~~~~~~~~~~
@@ -279,6 +280,14 @@ Experimental Settings
 
 Five model configurations were evaluated for each
 tree setting.
+
+.. note::
+
+The reported MIMIC-III results were obtained before missing
+laboratory measurement counts were changed from median
+imputation to zero filling. The updated preprocessing
+pipeline has been validated using synthetic unit tests,
+but the full clinical experiments have not yet been repeated with this change.
 
 MIMIC-III Results (300 Trees)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~

@@ -172,6 +172,10 @@ def main() -> None:
 
     dataset = dataset.drop(columns=["HADM_ID"])
 
+    # Missing measurement counts indicate no recorded measurements.
+    count_columns = [column for column in dataset.columns if column.endswith("_count")]
+    dataset[count_columns] = dataset[count_columns].fillna(0)
+
     # Leave missing values for training-only imputation.
     output_path = OUTPUT / "mortality_features.csv"
     dataset.to_csv(output_path, index=False)
