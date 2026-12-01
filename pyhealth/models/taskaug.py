@@ -19,8 +19,16 @@ Description:
     :class:`ResNet1D`, the paper's) so that it trains on augmented signals.
     :func:`train_taskaug` trains the classifier on the training loss and the
     policy on the validation loss, through the hypergradient of
-    :func:`hyper_step`. The operations and the hypergradient follow the
-    authors' code, https://github.com/aniruddhraghu/ecg_aug (Apache-2.0).
+    :func:`hyper_step`.
+
+Attribution:
+    The operations, the policy, the backbone and the hypergradient are
+    adapted from the authors' code, https://github.com/aniruddhraghu/ecg_aug,
+    licensed under the Apache License 2.0
+    (https://www.apache.org/licenses/LICENSE-2.0). Changes: rewritten for
+    PyHealth's ``BaseModel`` and batch dictionaries, with the input length
+    inferred instead of fixed, no per-operation apply probability, and batch
+    norm statistics restored after each hypergradient step.
 """
 
 from __future__ import annotations
@@ -387,7 +395,7 @@ class ResNet1D(BaseModel):
     Examples:
         >>> import numpy as np
         >>> from pyhealth.datasets import create_sample_dataset, get_dataloader
-        >>> from pyhealth.models import ResNet1D
+        >>> from pyhealth.models.taskaug import ResNet1D
         >>> signals = np.random.randn(4, 12, 500).astype(np.float32)
         >>> samples = [
         ...     {"patient_id": str(i), "signal": x, "label": i % 2}
@@ -561,7 +569,10 @@ def hyper_step(
 
     The inverse Hessian is approximated by a Neumann series. As in the
     reference code, both losses use batch statistics in batch norm and the
-    validation batch is not augmented. Step a policy optimizer afterwards.
+    validation batch is not augmented. Unlike the reference code, the
+    backbone's buffers (batch norm running statistics) are restored
+    afterwards, so validation data never reaches the statistics used at
+    evaluation. Step a policy optimizer afterwards.
 
     Args:
         model: The model whose policy is differentiated.
@@ -569,6 +580,9 @@ def hyper_step(
         val_batch: A validation batch.
         lr: The classifier's learning rate, which scales the Neumann series.
         neumann_terms: Neumann terms after the identity.
+
+    Raises:
+        ValueError: If no policy parameter requires a gradient.
 
     Examples:
         >>> import numpy as np
@@ -589,7 +603,11 @@ def hyper_step(
         torch.Size([2, 7])
     """
     policy_params = [p for p in model.policy.parameters() if p.requires_grad]
+    if not policy_params:
+        raise ValueError("hyper_step needs a policy with a trainable parameter")
     weights = [p for p in model.backbone.parameters() if p.requires_grad]
+    # Train-mode passes update batch norm statistics; put them back at the end.
+    buffers = [(b, b.clone()) for b in model.backbone.buffers()]
     model.train()
     train_loss = model(**train_batch)["loss"]
     train_grads = torch.autograd.grad(
@@ -610,6 +628,9 @@ def hyper_step(
     mixed = _grad(train_grads, policy_params, grad_outputs=[lr * t for t in total])
     for param, grad in zip(policy_params, mixed):
         param.grad = -grad
+    with torch.no_grad():
+        for buffer, saved in buffers:
+            buffer.copy_(saved)
 
 
 def train_taskaug(
@@ -678,7 +699,9 @@ def train_taskaug(
     best_state = None
     step = 0
     if checkpoint_path is not None and os.path.exists(checkpoint_path):
-        state = torch.load(checkpoint_path, map_location=model.device)
+        state = torch.load(
+            checkpoint_path, map_location=model.device, weights_only=True
+        )
         model.load_state_dict(state["model"])
         backbone_optimizer.load_state_dict(state["optimizer"])
         if policy_optimizer is not None:

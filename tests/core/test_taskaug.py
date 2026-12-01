@@ -21,7 +21,6 @@ import torch.nn.functional as F
 
 from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.models import (
-    ResNet1D,
     SparcNet,
     TaskAug,
     TaskAugPolicy,
@@ -29,6 +28,7 @@ from pyhealth.models import (
     train_taskaug,
 )
 from pyhealth.models import taskaug as ops
+from pyhealth.models.taskaug import ResNet1D
 
 N_LEADS, LENGTH = 3, 128
 
@@ -370,6 +370,21 @@ class TestHyperStep(unittest.TestCase):
         self.assertIsNotNone(model.policy.logits.grad)
         for magnitude in model.policy.magnitudes.values():
             self.assertIsNone(magnitude.grad)
+
+    def test_rejects_a_frozen_policy(self):
+        model = _small_model(self.dataset)
+        model.policy.requires_grad_(False)
+        with self.assertRaises(ValueError):
+            hyper_step(model, self.train_batch, self.val_batch, lr=1e-3)
+
+    def test_keeps_batch_norm_statistics(self):
+        torch.manual_seed(0)
+        model = _small_model(self.dataset)
+        before = [b.clone() for b in model.backbone.buffers()]
+        self.assertTrue(before)
+        hyper_step(model, self.train_batch, self.val_batch, lr=1e-3)
+        for buffer, old in zip(model.backbone.buffers(), before):
+            self.assertTrue(torch.equal(buffer, old), "hyper_step changed a buffer")
 
     def test_neumann_terms_change_the_gradient(self):
         grads = []

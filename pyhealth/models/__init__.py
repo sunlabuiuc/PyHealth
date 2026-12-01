@@ -280,7 +280,6 @@ from .llm_code_transfer import (
 from .causal_gated_imputer import CausalGatedImputer as CausalGatedImputer
 from .diffmv import Diffmv as Diffmv
 from .taskaug import (
-    ResNet1D as ResNet1D,
     TaskAug as TaskAug,
     TaskAugPolicy as TaskAugPolicy,
     hyper_step as hyper_step,
