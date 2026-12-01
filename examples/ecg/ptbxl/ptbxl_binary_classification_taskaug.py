@@ -285,13 +285,19 @@ def main() -> None:
     args.output_dir.mkdir(parents=True, exist_ok=True)
     results_path = args.output_dir / "results.jsonl"
     target = "synthetic" if args.synthetic else args.target
-    # Runs already in results.jsonl are not repeated, so a job that was cut
-    # short picks up where it stopped.
+    # Runs already in results.jsonl with the same settings are not repeated,
+    # so a job that was cut short picks up where it stopped.
+    settings = {
+        "target": target,
+        "epochs": args.epochs,
+        "n_dev": args.n_dev,
+        "batch_size": args.batch_size,
+    }
     done = {}
     if results_path.exists():
         for line in results_path.read_text().splitlines():
             row = json.loads(line)
-            if (row["target"], row["epochs"]) == (target, args.epochs):
+            if all(row.get(key) == value for key, value in settings.items()):
                 done[row["experiment"], row["setting"], row["seed"]] = row
     results = defaultdict(list)
 
@@ -306,8 +312,7 @@ def main() -> None:
                 "experiment": experiment,
                 "setting": setting,
                 "seed": seed,
-                "target": target,
-                "epochs": args.epochs,
+                **settings,
                 **run(datasets, policy, args, seed, checkpoint, **kwargs),
             }
             with results_path.open("a") as file:
