@@ -347,6 +347,7 @@ API Reference
     models/pyhealth.models.KEEP
     models/pyhealth.models.MICRON
     models/pyhealth.models.SafeDrug
+    models/pyhealth.models.GiantMed
     models/pyhealth.models.SHy
     models/pyhealth.models.RobustSHy
     models/pyhealth.models.MoleRec
