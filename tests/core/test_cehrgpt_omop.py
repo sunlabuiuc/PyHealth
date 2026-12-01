@@ -1,7 +1,7 @@
 import shutil
 import tempfile
 import unittest
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import polars as pl
@@ -112,7 +112,10 @@ class TestCEHRGPTTimelineOMOP(unittest.TestCase):
         ]
         tokens = _tokens(rows)
         self.assertEqual(tokens[tokens.index("[VE]") + 1], "D0")
-        self.assertIn("LT", tokens)
+        self.assertEqual(tokens[-5], "LT")
+        last = decode_cehrgpt_timeline(tokens)["visits"][-1]
+        # LT decodes as 1095 days, whatever the real gap (1456 days here).
+        self.assertEqual(last["start_date"], date(2020, 1, 10) + timedelta(1095))
 
     def test_overlapping_visits_do_not_shift_later_dates(self):
         rows = [
@@ -261,6 +264,8 @@ class TestDecodeCEHRGPTTimeline(unittest.TestCase):
             "marks in a row": PROMPT + _split("[VS] 9201 i-D1 i-D2 [VE]"),
             "zero-day mark": PROMPT + _split("[VS] 9201 11 i-D0 12 [VE]"),
             "concept zero": PROMPT + _split("[VS] 9202 0 [VE]"),
+            "gap over 1080 days": PROMPT + visit + ["D1081"] + visit,
+            "mark over 1080 days": PROMPT + _split("[VS] 9201 i-D1081 [VE]"),
         }
         for name, tokens in broken.items():
             with self.subTest(name):

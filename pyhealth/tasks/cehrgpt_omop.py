@@ -101,7 +101,8 @@ def _token_days(token: str, prefix: str = "") -> int | None:
     if body == LONG_TERM_TOKEN:
         return LONG_TERM_DAYS
     if body.startswith("D") and body[1:].isdecimal():
-        return int(body[1:])
+        days = int(body[1:])
+        return days if days <= MAX_DAY_TOKEN else None
     return None
 
 
@@ -125,7 +126,8 @@ class CEHRGPTTimelineOMOP(BaseTask):
       visit, and concept ``0``, are dropped. Concepts are ordered by time, ties
       by concept id, and a concept repeated on the same day is kept once.
     * Between visits, ``D<n>`` gives the days from the end of one visit to the
-      start of the next, and ``LT`` stands for more than 1080 days. Visits
+      start of the next. ``LT`` stands for more than 1080 days and decodes
+      as 1095, as in the paper's converter, so dates after it shift. Visits
       other than inpatient ones are taken as one day, as in the paper's
       decoder, so their records fall on the start date.
     * Inpatient visits mark their days: ``i-D<n>`` moves ``n`` days on, and
@@ -365,12 +367,15 @@ def decode_cehrgpt_timeline(tokens: list[str]) -> dict[str, Any] | None:
 
     It follows the paper's decoder: the first visit falls on January 1 of the
     prompt's year, each gap token moves the date on, and an inpatient visit
-    ends on the date its last ``i-D<n>`` reaches.
+    ends on the date its last ``i-D<n>`` reaches. Dates are exact relative to
+    the first visit, except after ``LT`` or ``i-LT``, which stand for any span
+    over 1080 days and decode as 1095.
 
     Only the timelines :class:`CEHRGPTTimelineOMOP` can write decode; anything
     else gives ``None``, which is how generated timelines are screened. That
-    means one gap token between visits and none before the first, ``i-D<n>``
-    with ``n >= 1`` only inside inpatient visits and never twice in a row,
+    means one gap token between visits and none before the first, ``D<n>``
+    and ``i-D<n>`` with ``n`` at most 1080, ``i-D<n>`` with ``n >= 1`` only
+    inside inpatient visits and never twice in a row,
     the discharge token last in an inpatient visit, positive concept ids, no
     visit left open, and nothing after ``[END]``.
 
