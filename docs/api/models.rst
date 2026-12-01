@@ -441,4 +441,4 @@ API Reference
     models/pyhealth.models.WatchSleepNet
     models/pyhealth.models.DuETT
     models/pyhealth.models.LLMCodeTransfer
-
+    models/pyhealth.models.apex_gp

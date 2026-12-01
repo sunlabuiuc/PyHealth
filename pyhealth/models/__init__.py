@@ -8,6 +8,7 @@ from .apn import (
     TimeAwarePatchAggregation as TimeAwarePatchAggregation,
     masked_mse as masked_mse,
 )
+from .apex_gp import APExGP as APExGP
 from .base_model import BaseModel
 from .behrt import (
     BEHRT as BEHRT,
