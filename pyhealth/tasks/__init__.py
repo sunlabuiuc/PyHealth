@@ -347,6 +347,9 @@ from .dementia_classification_ahepa import (
 from .hbn_psychopathology import (
     HBNPsychopathologyRegression as HBNPsychopathologyRegression,
 )
+from .hbn_response_time import (
+    HBNResponseTimeRegression as HBNResponseTimeRegression,
+)
 from .soz_localization_hup import (
     SOZLocalizationHUP as SOZLocalizationHUP,
 )
