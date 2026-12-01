@@ -8,6 +8,7 @@ from .apn import (
     TimeAwarePatchAggregation as TimeAwarePatchAggregation,
     masked_mse as masked_mse,
 )
+from .apex_gp import APExGP as APExGP
 from .base_model import BaseModel
 from .behrt import (
     BEHRT as BEHRT,
@@ -114,6 +115,10 @@ from .tfm_tokenizer import (
     get_tfm_token_classifier_64x4,
     load_embedding_weights,
 )
+from .stepwise_embedding import (
+    StepWiseEncoder as StepWiseEncoder,
+    StepWiseTransformer as StepWiseTransformer,
+)
 from .torchvision_model import TorchvisionModel
 from .surgical_aggregation import (
     SurgicalAggregationModel as SurgicalAggregationModel,
@@ -157,6 +162,7 @@ from .ecg_branch_resnet import (
     ECGBranchResNet as ECGBranchResNet,
     ResNetBranch as ResNetBranch,
 )
+from .protoecgnet_h1 import ProtoECGNetH1 as ProtoECGNetH1
 from .td_cnn_lstm import TDCNNLSTM as TDCNNLSTM
 from .generators.halo import HALO
 from .generators.gpt2 import GPT2
@@ -176,6 +182,7 @@ from .temporalscl import (
     nearest_neighbor_pairs as nearest_neighbor_pairs,
     supervised_contrastive_loss as supervised_contrastive_loss,
 )
+from .dkaft import DKAFT as DKAFT
 from .knowrare import KnowRare as KnowRare
 from .trace import (
     TRACE as TRACE,
@@ -186,6 +193,9 @@ from .trace import (
 from .apricotm import APRICOTM as APRICOTM
 from .selective_ssm import SelectiveSSM as SelectiveSSM
 from .ethos import ETHOS as ETHOS
+from .cehrgpt import CEHRGPT as CEHRGPT
+from .fedweight import DensityVAE as DensityVAE
+from .fedweight import FedWeight as FedWeight
 from .heartlang import (
     HeartLang as HeartLang,
     HeartLangBackbone as HeartLangBackbone,
@@ -235,6 +245,11 @@ from .game import (
     load_game_embeddings as load_game_embeddings,
     normalize_game_code as normalize_game_code,
 )
+from .giantmed import (
+    GiantMed as GiantMed,
+    HuggingFaceGiantMedGenerator as HuggingFaceGiantMedGenerator,
+    MediEvidenceFilter as MediEvidenceFilter,
+)
 from .medtok import (
     MedTokEmbedding as MedTokEmbedding,
     apply_medtok as apply_medtok,
@@ -260,3 +275,4 @@ from .llm_code_transfer import (
     build_llm_code_embeddings as build_llm_code_embeddings,
     load_llm_code_embeddings as load_llm_code_embeddings,
 )
+from .causal_gated_imputer import CausalGatedImputer as CausalGatedImputer

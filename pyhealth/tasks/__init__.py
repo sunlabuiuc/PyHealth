@@ -41,6 +41,9 @@ from .barttender_chestxray14 import (
 from .ham10000_classification import (
     HAM10000Classification as HAM10000Classification,
 )
+from .ham10000_malignancy import (
+    HAM10000MalignancyClassification as HAM10000MalignancyClassification,
+)
 from .ph2_artifact_classification import (
     PH2ArtifactClassification as PH2ArtifactClassification,
 )
@@ -100,6 +103,11 @@ from .physionet2012_inhospital_mortality import (
     build_mortality_sample as build_mortality_sample,
     physionet2012_normalization as physionet2012_normalization,
 )
+from .physionet2012_stepwise_mortality import (
+    ORGAN_GROUPS as ORGAN_GROUPS,
+    StepWiseMortality as StepWiseMortality,
+    group_indices as group_indices,
+)
 from .deid_ner import DeIDNERTask
 from .dka import DKAPredictionMIMIC4, T1DDKAPredictionMIMIC4
 # New exports must use the redundant `X as X` form: this module has no
@@ -157,6 +165,9 @@ from .kits23_classification import (
     KiTS23MalignancyClassification as KiTS23MalignancyClassification,
     KiTS23MalignancySliceClassification as KiTS23MalignancySliceClassification,
 )
+from .in_icu_mortality_emdot_mimic4 import (
+    InICUMortalityEMDOTMIMIC4 as InICUMortalityEMDOTMIMIC4,
+)
 from .kits23_segmentation import (
     KiTS23Segmentation as KiTS23Segmentation,
 )
@@ -205,6 +216,11 @@ from .ethos_tasks import (
     EthosRolloutRule as EthosRolloutRule,
     EthosTimelineMEDS as EthosTimelineMEDS,
 )
+from .cehrgpt_omop import (
+    CEHRGPTTimelineOMOP as CEHRGPTTimelineOMOP,
+    decode_cehrgpt_timeline as decode_cehrgpt_timeline,
+)
+from .fedweight_eicu import FedWeightMortalityEICU as FedWeightMortalityEICU
 from .evicare_diagnosis import (
     CCSMapping as CCSMapping,
     EviCareDiagnosisPredictionMIMIC3 as EviCareDiagnosisPredictionMIMIC3,
@@ -339,6 +355,9 @@ from .dementia_classification_ahepa import (
 from .hbn_psychopathology import (
     HBNPsychopathologyRegression as HBNPsychopathologyRegression,
 )
+from .hbn_response_time import (
+    HBNResponseTimeRegression as HBNResponseTimeRegression,
+)
 from .soz_localization_hup import (
     SOZLocalizationHUP as SOZLocalizationHUP,
 )
@@ -363,6 +382,7 @@ from .iiic_seizure_classification import (
     IIICSeizureClassification as IIICSeizureClassification,
 )
 from .wesad import WESADStressClassification as WESADStressClassification
+from .phenotype_imputation import PhenotypeImputation as PhenotypeImputation
 from .variant_classification import (
     MutationPathogenicityPrediction,
     VariantClassificationClinVar,
@@ -426,3 +446,7 @@ def __getattr__(name: str):
 
         return PTBXLSuperclassClassification
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+from .temporal_outcome_prediction_mimic4 import (
+    TemporalClinicalOutcomePredictionMIMIC4 as TemporalClinicalOutcomePredictionMIMIC4,
+)
