@@ -144,6 +144,9 @@ class FirstDayICUSurvivalMIMIC4(BaseTask):
         first_stay_only: Keep only each patient's earliest qualifying stay.
         standardize: Z-score the features and fill missing values with zero.
             If ``False``, raw values are returned and missing values stay NaN.
+            ``SurvivalMDN`` and ``HeterogeneousSurvivalMDN`` reject
+            non-finite features, so keep this ``True`` or impute the missing
+            values before training them.
         missing_indicators: Append one missing-value indicator per feature,
             which doubles the width of the processed vector.
 

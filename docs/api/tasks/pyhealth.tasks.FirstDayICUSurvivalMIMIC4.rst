@@ -53,6 +53,9 @@ end of the window. Values outside the plausible ranges in
 Celsius and heights in inches to centimetres. A feature without a measurement
 is NaN in the sample; with ``standardize=True`` the processor z-scores each
 feature on the observed training values and fills missing values with zero.
+With ``standardize=False`` the missing values stay NaN; ``SurvivalMDN`` and
+``HeterogeneousSurvivalMDN`` reject non-finite features, so impute them before
+training those models.
 Use ``set_task(task, split=...)`` so the statistics come from the training
 patients only.
 
