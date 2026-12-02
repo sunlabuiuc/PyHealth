@@ -587,8 +587,9 @@ def train_fedweight(
         reweight: Whether to weight patients (FedWeight) or not (FedAvg).
         lam: The paper's lambda; see :func:`density_ratio_weights`. Because
             :class:`DensityVAE` averages over columns, its log density
-            ratios are much smaller than the true ones, so 1 can leave the
-            weights near 1; :func:`tune_lam` picks it on ``val``.
+            ratios can be several times smaller than the true ones (as in
+            ``examples/fedweight_simulation.py``), so 1 can leave the weights
+            near 1; :func:`tune_lam` picks it on ``val``.
         max_log_weight: Clip on the absolute log weight.
         vae_kwargs: Arguments of every :class:`DensityVAE`.
         vae_fit_kwargs: Arguments of :meth:`DensityVAE.fit`.
@@ -694,7 +695,7 @@ def tune_lam(
     """Runs :func:`train_fedweight` at several ``lam`` and keeps the best on ``val``.
 
     :class:`DensityVAE` averages its terms over columns, as the authors'
-    code does, which shrinks the log density ratios: on a simulation with a
+    code does, which can shrink the log density ratios: on a simulation with a
     known covariate shift (``examples/fedweight_simulation.py``) the
     estimated log ratios track the true ones but are several times smaller,
     so the paper's ``lam = 1`` leaves the weights near 1 and FedWeight close to
@@ -706,8 +707,10 @@ def tune_lam(
     Each ``lam`` gets a fresh model from ``model_fn``, built under ``seed``
     so that every run starts from the same parameters, and its own call to
     :func:`train_fedweight`, which fits the density estimators again with the
-    same seed. Ties keep the earlier ``lam``. Put ``0`` in ``lams`` to let
-    the choice fall back to unweighted training.
+    same seed. The fits come out the same for every ``lam``, so trying ``k``
+    values costs about ``k`` times one run's density training. Ties keep the
+    earlier ``lam``. Put ``0`` in ``lams`` to let the choice fall back to
+    unweighted training.
 
     Args:
         model_fn: Builds the global model, e.g.
@@ -726,6 +729,8 @@ def tune_lam(
         A dictionary with ``lam`` (the one kept), ``model`` (trained with
         it), ``result`` (its :func:`train_fedweight` result) and
         ``val_auprc`` (each ``lam``'s best validation average precision).
+        These scores are optimistic, because ``val`` picks both the stopping
+        round and ``lam``; evaluate the kept model on separate test patients.
 
     Raises:
         ValueError: If ``lams`` is empty or has a negative value, or

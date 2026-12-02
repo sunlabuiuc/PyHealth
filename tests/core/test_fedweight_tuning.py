@@ -1,4 +1,5 @@
 import unittest
+from unittest import mock
 
 import torch
 
@@ -57,6 +58,31 @@ class TestTuneLam(unittest.TestCase):
             tuned["model"].state_dict().values(), alone["model"].state_dict().values()
         ):
             self.assertTrue(torch.equal(kept, again))
+
+    def test_keeps_a_later_lam_that_scores_best(self):
+        # Stub training so the scores are known: the best is neither the first
+        # nor the last lam, and a tie with a later lam keeps the earlier one.
+        scores = {1.0: 0.2, 4.0: 0.5, 16.0: 0.5, 64.0: 0.3}
+
+        def fake_train(model, sources, target, val, lam, seed, **kwargs):
+            history = [{"val_auprc": 0.0}, {"val_auprc": scores[lam]}]
+            return {"history": history, "best_round": 2, "lam": lam}
+
+        built = []
+        with mock.patch(
+            "pyhealth.models.fedweight.train_fedweight", side_effect=fake_train
+        ):
+            tuned = tune_lam(
+                lambda: built.append(object()) or built[-1],
+                self.sources,
+                self.target,
+                val=self.target,
+                lams=tuple(scores),
+            )
+        self.assertEqual(tuned["lam"], 4.0)
+        self.assertEqual(tuned["val_auprc"], scores)
+        self.assertIs(tuned["model"], built[1])
+        self.assertEqual(tuned["result"]["lam"], 4.0)
 
     def test_lam_zero_trains_without_weights(self):
         tuned = self._tune((0.0,))
