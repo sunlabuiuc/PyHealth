@@ -98,7 +98,10 @@ For example, if you use NVIDIA RTX A6000 as your GPU for training, you should in
 
 **Windows Subsystem for Linux (WSL)**
 
-When using PyHealth on WSL, you **may need to** disable swap memory due to a bug in how Dask interacts with WSL's memory management when memory runs out. This prevents performance issues and potential crashes.
+In PyHealth 2.1.0 and earlier (which used Dask for event-table builds), WSL users
+**may have needed** to disable swap memory due to how Dask interacted with WSL's
+memory management under memory pressure. Newer versions use Polars and do not
+require disabling swap, though on older versions you can configure:
 
 **Method 1: Using WSL Settings App (Windows 11)**
 

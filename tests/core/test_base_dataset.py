@@ -159,6 +159,73 @@ class TestBaseDataset(unittest.TestCase):
                 cached_order.extend(pl.read_parquet(shard)["patient_id"].to_list())
             self.assertEqual(cached_order, sorted(unsorted_ids))
 
+    def test_empty_event_df_cache_builds_and_scans_validly(self):
+        # Empty event tables (normal mode, dev mode, or a sink that emits no
+        # shard files) must still publish a valid, scannable Parquet cache.
+        for dev in (False, True):
+            empty_data = pl.LazyFrame(
+                schema={
+                    "patient_id": pl.String,
+                    "event_type": pl.String,
+                    "timestamp": pl.Datetime("ms"),
+                    "test/value": pl.Int64,
+                }
+            )
+            with tempfile.TemporaryDirectory() as cache_root, patch(
+                "pyhealth.datasets.base_dataset.platformdirs.user_cache_dir",
+                return_value=cache_root,
+            ):
+                dataset = MockDataset(
+                    data=empty_data,
+                    root=f"/data/root_empty_{dev}",
+                    tables=["table_a"],
+                    dataset_name="EmptyDataset",
+                    dev=dev,
+                )
+                out = dataset.global_event_df.collect()
+                self.assertEqual(len(out), 0)
+                self.assertEqual(
+                    out.columns,
+                    ["patient_id", "event_type", "timestamp", "test/value"],
+                )
+                cache_path = dataset.cache_dir / "global_event_df.parquet"
+                self.assertTrue(BaseDataset._event_cache_valid(cache_path))
+
+        # Also cover the fallback when PartitionBy sink emits no shard files.
+        empty_data = pl.LazyFrame(
+            schema={
+                "patient_id": pl.String,
+                "event_type": pl.String,
+                "timestamp": pl.Datetime("ms"),
+                "test/value": pl.Int64,
+            }
+        )
+        orig_sink = pl.LazyFrame.sink_parquet
+
+        def _noop_partition_sink(self_lf, path, *args, **kwargs):
+            if isinstance(path, pl.PartitionBy):
+                return None
+            return orig_sink(self_lf, path, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as cache_root, patch(
+            "pyhealth.datasets.base_dataset.platformdirs.user_cache_dir",
+            return_value=cache_root,
+        ), patch.object(pl.LazyFrame, "sink_parquet", _noop_partition_sink):
+            dataset = MockDataset(
+                data=empty_data,
+                root="/data/root_empty_fallback",
+                tables=["table_a"],
+                dataset_name="EmptyFallbackDataset",
+                dev=False,
+            )
+            out = dataset.global_event_df.collect()
+            self.assertEqual(len(out), 0)
+            self.assertTrue(
+                BaseDataset._event_cache_valid(
+                    dataset.cache_dir / "global_event_df.parquet"
+                )
+            )
+
     def test_dev_mode_keeps_1000_patients_across_partitions(self):
         # Dev mode must keep 1000 unique patients across the whole dataset.
         data = pl.LazyFrame(

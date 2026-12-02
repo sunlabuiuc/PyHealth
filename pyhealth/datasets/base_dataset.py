@@ -472,7 +472,11 @@ class BaseDataset(ABC):
                   pyhealth cache directory.
                 - **str** or **Path**: Used as the root cache directory path. A UUID
                   is appended to the provided path to capture dataset configuration.
-            num_workers (int): Number of worker processes for parallel operations.
+            num_workers (int): Number of worker processes for task transformation
+                (:meth:`set_task`). Event-table building uses Polars's thread pool
+                instead; set ``POLARS_MAX_THREADS`` before importing ``pyhealth``
+                or ``polars`` to cap build threads and memory usage on large
+                datasets.
             dev (bool): Whether to run in dev mode (limits to 1000 patients).
         """
         if len(set(tables)) != len(tables):
@@ -734,6 +738,8 @@ class BaseDataset(ABC):
 
         Remote URLs are downloaded into a temporary directory before scanning.
         All columns are read as strings with empty strings treated as null.
+        Input is decoded with ``encoding="utf8-lossy"`` so invalid UTF-8 bytes
+        in clinical text are replaced with U+FFFD rather than failing the scan.
 
         Args:
             source_path (str): The source CSV/TSV file path.
@@ -797,6 +803,9 @@ class BaseDataset(ABC):
                 mkdir=True,
                 engine="streaming",
             )
+            if not self._event_cache_valid(output_dir):
+                output_dir.mkdir(parents=True, exist_ok=True)
+                df.head(0).collect().write_parquet(output_dir / "00000000.parquet")
             logger.info(
                 f"Finished caching event dataframe to {output_dir} "
                 f"in {time.perf_counter() - t0:.1f}s"
