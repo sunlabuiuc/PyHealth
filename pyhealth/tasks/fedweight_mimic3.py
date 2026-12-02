@@ -81,16 +81,23 @@ _WEIGHT_KG = {
 _DAY = timedelta(days=1)
 
 _BRACKETS = re.compile(r"\([^)]*\)|\[[^\]]*\]")
+# Words for the form, route or packaging of a drug, not the drug itself.
 _FORM_WORDS = frozenset(
-    (
-        "tab tabs tablet tablets tbcr tbec cap caps capsule inj injection soln "
-        "solution susp suspension syrup elix cream oint ointment gel patch "
-        "powder pwd neb inh iv ivpb po pr sl sq subq im top oral intravenous "
-        "piggyback premix mbp bolus drip infusion in ns d5w er xr sr dr ec "
-        "crys hcl vial bag syringe pf ud liquid conc concentrate chew odt kit "
-        "adult pediatric"
-    ).split()
-)
+    {
+        # forms
+        "tab", "tabs", "tablet", "tablets", "tbcr", "tbec", "cap", "caps",
+        "capsule", "inj", "injection", "soln", "solution", "susp", "suspension",
+        "syrup", "elix", "cream", "oint", "ointment", "gel", "patch", "powder",
+        "pwd", "neb", "inh", "liquid", "conc", "concentrate", "chew", "odt",
+        "crys", "er", "xr", "sr", "dr", "ec", "hcl",
+        # routes
+        "iv", "ivpb", "po", "pr", "sl", "sq", "subq", "im", "top", "oral",
+        "intravenous", "piggyback", "bolus", "drip", "infusion",
+        # packaging and diluents
+        "premix", "mbp", "in", "ns", "d5w", "vial", "bag", "syringe", "pf",
+        "ud", "kit", "adult", "pediatric",
+    }
+)  # fmt: skip
 # Fluids that MIMIC-III names by abbreviation.
 _FLUIDS = {
     "ns": "sodium chloride",
