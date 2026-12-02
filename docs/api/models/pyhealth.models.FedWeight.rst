@@ -23,7 +23,17 @@ FedAvg baseline. See ``examples/fedweight_eicu.py``.
     :members:
     :show-inheritance:
 
+Choosing ``lam``: :class:`~pyhealth.models.DensityVAE` averages its terms over
+columns, as the authors' code does, so its log density ratios can be several
+times smaller than the true ones, and the paper's ``lam = 1`` can then leave
+the weights near 1. :func:`~pyhealth.models.fedweight.tune_lam` trains with
+several values and keeps the one with the best average precision on the
+target's validation patients. ``examples/fedweight_simulation.py`` shows the
+effect on simulated sites whose true densities are known.
+
 .. autofunction:: pyhealth.models.fedweight.train_fedweight
+
+.. autofunction:: pyhealth.models.fedweight.tune_lam
 
 .. autofunction:: pyhealth.models.fedweight.density_ratio_weights
 

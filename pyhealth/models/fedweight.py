@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import copy
 import math
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from itertools import pairwise
 from typing import Any
@@ -585,7 +585,11 @@ def train_fedweight(
         batch_size: Local batch size.
         patience: Rounds without improvement before stopping.
         reweight: Whether to weight patients (FedWeight) or not (FedAvg).
-        lam: The paper's lambda; see :func:`density_ratio_weights`.
+        lam: The paper's lambda; see :func:`density_ratio_weights`. Because
+            :class:`DensityVAE` averages over columns, its log density
+            ratios can be several times smaller than the true ones (as in
+            ``examples/fedweight_simulation.py``), so 1 can leave the weights
+            near 1; :func:`tune_lam` picks it on ``val``.
         max_log_weight: Clip on the absolute log weight.
         vae_kwargs: Arguments of every :class:`DensityVAE`.
         vae_fit_kwargs: Arguments of :meth:`DensityVAE.fit`.
@@ -677,6 +681,104 @@ def train_fedweight(
         "best_round": best_round,
         "weights": {name: weight.cpu() for name, weight in weights.items()},
     }
+
+
+def tune_lam(
+    model_fn: Callable[[], FedWeight],
+    sources: Mapping[str, SampleDataset],
+    target: SampleDataset,
+    val: SampleDataset,
+    lams: Sequence[float] = (1.0, 4.0, 16.0, 64.0),
+    seed: int = 0,
+    **kwargs: Any,
+) -> dict[str, Any]:
+    """Runs :func:`train_fedweight` at several ``lam`` and keeps the best on ``val``.
+
+    :class:`DensityVAE` averages its terms over columns, as the authors'
+    code does, which can shrink the log density ratios: on a simulation with a
+    known covariate shift (``examples/fedweight_simulation.py``) the
+    estimated log ratios track the true ones but are several times smaller,
+    so the paper's ``lam = 1`` leaves the weights near 1 and FedWeight close to
+    FedAvg. A larger ``lam`` recovers the re-weighting, but too large a one
+    concentrates the loss on a few patients and costs accuracy when the sites
+    barely differ. This picks ``lam`` on the labelled target patients that
+    already pick the stopping round, so it needs no other data.
+
+    Each ``lam`` gets a fresh model from ``model_fn``, built under ``seed``
+    so that every run starts from the same parameters, and its own call to
+    :func:`train_fedweight`, which fits the density estimators again with the
+    same seed. The fits come out the same for every ``lam``, so trying ``k``
+    values costs about ``k`` times one run's density training. Ties keep the
+    earlier ``lam``. Put ``0`` in ``lams`` to let the choice fall back to
+    unweighted training.
+
+    Args:
+        model_fn: Builds the global model, e.g.
+            ``lambda: FedWeight(dataset)``.
+        sources: Each source site's training samples, by site name.
+        target: The target site's samples, for its density estimator.
+        val: Labelled target samples; their best-round average precision
+            picks ``lam``.
+        lams: The values of ``lam`` to try, in order.
+        seed: Seed of the model initialization and of every run, leaving the
+            global random state as it was.
+        **kwargs: Other arguments of :func:`train_fedweight`, except
+            ``reweight`` and ``lam``.
+
+    Returns:
+        A dictionary with ``lam`` (the one kept), ``model`` (trained with
+        it), ``result`` (its :func:`train_fedweight` result) and
+        ``val_auprc`` (each ``lam``'s best validation average precision).
+        These scores are optimistic, because ``val`` picks both the stopping
+        round and ``lam``; evaluate the kept model on separate test patients.
+
+    Raises:
+        ValueError: If ``lams`` is empty or has a negative value, or
+            ``kwargs`` sets ``reweight`` or ``lam``.
+
+    Examples:
+        >>> from pyhealth.datasets import create_sample_dataset
+        >>> from pyhealth.models import FedWeight
+        >>> from pyhealth.models.fedweight import tune_lam
+        >>> samples = [
+        ...     {"patient_id": f"p{i}", "codes": ["a", "b", "c"][i % 3 :],
+        ...      "label": int(i % 3 == 0)}
+        ...     for i in range(18)
+        ... ]
+        >>> dataset = create_sample_dataset(
+        ...     samples, input_schema={"codes": "multi_hot"},
+        ...     output_schema={"label": "binary"},
+        ... )
+        >>> sources = {"a": dataset.subset(range(6)), "b": dataset.subset(range(6, 12))}
+        >>> target = dataset.subset(range(12, 18))
+        >>> tuned = tune_lam(
+        ...     lambda: FedWeight(dataset, hidden_dims=(4,)), sources, target,
+        ...     val=target, lams=(1.0, 8.0), rounds=2,
+        ...     vae_fit_kwargs={"epochs": 2},
+        ... )
+        >>> tuned["lam"] in (1.0, 8.0), sorted(tuned["val_auprc"])
+        (True, [1.0, 8.0])
+    """
+    if not lams:
+        raise ValueError("lams needs at least one value.")
+    if any(lam < 0 for lam in lams):
+        raise ValueError(f"lams must be non-negative, got {list(lams)}.")
+    fixed = sorted({"reweight", "lam"} & set(kwargs))
+    if fixed:
+        raise ValueError(f"tune_lam sets {fixed} itself; pass lams instead.")
+    scores: dict[float, float] = {}
+    best: dict[str, Any] = {}
+    for lam in lams:
+        with _seeded(seed):
+            model = model_fn()
+        result = train_fedweight(
+            model, sources, target, val, lam=lam, seed=seed, **kwargs
+        )
+        score = result["history"][result["best_round"] - 1]["val_auprc"]
+        if not best or score > max(scores.values()):
+            best = {"lam": float(lam), "model": model, "result": result}
+        scores[float(lam)] = score
+    return {**best, "val_auprc": scores}
 
 
 def _site_weights(
