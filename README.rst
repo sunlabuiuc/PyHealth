@@ -53,7 +53,7 @@ Why PyHealth
 - **Ready-made clinical tasks.** Mortality, readmission, length of stay, drug recommendation, medical coding, sleep staging and more. A custom task is a plain Python function.
 - **33+ models, one interface.** RNN, Transformer and Hugging Face models through RETAIN, SafeDrug, GAMENet, StageNet, ConCare and EHRMamba. Swap a model by changing one line.
 - **Reproducible evaluation.** Patient-level splits, a trainer that keeps the best checkpoint, calibration metrics and bootstrap confidence intervals.
-- **Fast on large datasets.** Polars and Dask processing with an on-disk cache, about 3x faster than pandas.
+- **Fast on large datasets.** Polars streaming processing with an on-disk cache, about 3x faster than pandas.
 
 Quickstart
 ----------

@@ -1,7 +1,7 @@
 """Jobs that share a cache_dir do not delete each other's temporary files.
 
-While it builds, a dataset keeps temporary files (converted source tables, Dask
-scratch space) in folders under ``tmp/`` in its cache directory, and removes
+While it builds, a dataset keeps temporary files (such as downloaded remote
+source tables) in folders under ``tmp/`` in its cache directory, and removes
 them when the build ends. Two jobs started with the same configuration, such as
 two runs of a hyperparameter sweep, share that cache directory. Each job removes
 only the folders it created, so the job that finishes first no longer deletes

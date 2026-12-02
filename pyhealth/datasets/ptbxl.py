@@ -449,7 +449,7 @@ class PTBXLDataset(BaseDataset):
             table_name (str): Table name from the YAML config.
 
         Returns:
-            The Dask dataframe produced by :meth:`BaseDataset.load_table`.
+            The Polars LazyFrame produced by :meth:`BaseDataset.load_table`.
         """
         original_root = self.root
         self.root = str(self.metadata_cache_dir)

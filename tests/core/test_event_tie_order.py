@@ -17,17 +17,14 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-import dask.dataframe as dd
 import pandas as pd
 import polars as pl
-import pyarrow.parquet as pq
 
 from pyhealth.data import Patient
 from pyhealth.datasets import MIMIC4FHIR, BaseDataset
 from pyhealth.datasets.base_dataset import (
     EVENT_FORMAT,
     SOURCE_ROW,
-    _event_parquet_options,
     _source_row_as_int32,
     _with_source_row,
 )
@@ -257,13 +254,9 @@ class TestDatasetTieOrder(unittest.TestCase):
         codes = [e.code for e in patient.get_events(event_type="diagnoses")]
         self.assertEqual(codes, CODES)
 
-    def test_event_table_stores_source_row_as_delta_encoded_int32(self):
+    def test_event_table_stores_source_row_as_int32(self):
         dataset = self._dataset()
         self.assertEqual(dataset.global_event_df.collect_schema()[SOURCE_ROW], pl.Int32)
-        files = sorted((dataset.cache_dir / "global_event_df.parquet").glob("*.parquet"))
-        meta = pq.ParquetFile(files[0]).metadata
-        column = meta.row_group(0).column(meta.schema.names.index(SOURCE_ROW))
-        self.assertIn("DELTA_BINARY_PACKED", column.encodings)
 
     def test_hook_that_drops_source_row_gets_rows_numbered_again(self):
         patient = self._dataset(_DropsSourceRow).get_patient("p1")
@@ -362,45 +355,31 @@ class TestDatasetTieOrder(unittest.TestCase):
 
 
 class TestSourceRowType(unittest.TestCase):
-    def _frame(self, n: int) -> dd.DataFrame:
-        pdf = pd.DataFrame({"code": [f"c{i}" for i in range(n)], SOURCE_ROW: range(n)})
-        return dd.from_pandas(pdf, npartitions=2)
+    def _frame(self, n: int) -> pl.LazyFrame:
+        return pl.LazyFrame({"code": [f"c{i}" for i in range(n)], SOURCE_ROW: list(range(n))})
 
-    def test_rows_are_numbered_across_partitions(self):
-        frame = dd.from_pandas(pd.DataFrame({"code": range(10)}), npartitions=3)
-        self.assertEqual(frame.npartitions, 3)
-        rows = _with_source_row(frame).compute(scheduler="sync")[SOURCE_ROW]
-        self.assertEqual(rows.tolist(), list(range(10)))
+    def test_rows_are_numbered_in_order(self):
+        frame = pl.LazyFrame({"code": list(range(10))})
+        rows = _with_source_row(frame).collect()[SOURCE_ROW]
+        self.assertEqual(rows.to_list(), list(range(10)))
 
     def test_source_row_is_int32(self):
         frame = _source_row_as_int32(self._frame(6))
-        self.assertEqual(str(frame.dtypes[SOURCE_ROW]), "int32")
-        out = frame.compute(scheduler="sync")
-        self.assertEqual(str(out[SOURCE_ROW].dtype), "int32")
-        self.assertEqual(out[SOURCE_ROW].tolist(), list(range(6)))
-
-    def test_delta_encoding_only_for_an_integer_column(self):
-        frame = _source_row_as_int32(self._frame(4))
-        self.assertEqual(
-            _event_parquet_options(frame.dtypes)["column_encoding"],
-            {SOURCE_ROW: "DELTA_BINARY_PACKED"},
-        )
-        floats = frame.astype({SOURCE_ROW: "float64"})  # e.g. a column with gaps
-        self.assertEqual(_event_parquet_options(floats.dtypes), {})
-        self.assertEqual(_event_parquet_options(frame.drop(columns=SOURCE_ROW).dtypes), {})
+        self.assertEqual(frame.collect_schema()[SOURCE_ROW], pl.Int32)
+        out = frame.collect()
+        self.assertEqual(out[SOURCE_ROW].dtype, pl.Int32)
+        self.assertEqual(out[SOURCE_ROW].to_list(), list(range(6)))
 
     def test_rows_without_a_source_row_get_minus_one(self):
-        frame = dd.from_pandas(
-            pd.DataFrame({SOURCE_ROW: [0.0, float("nan"), 1.0]}), npartitions=1
-        )
-        rows = _source_row_as_int32(frame).compute()[SOURCE_ROW]
-        self.assertEqual(rows.dtype, "int32")
-        self.assertEqual(rows.tolist(), [0, -1, 1])
+        frame = pl.LazyFrame({SOURCE_ROW: [0.0, float("nan"), 1.0, None]})
+        rows = _source_row_as_int32(frame).collect()[SOURCE_ROW]
+        self.assertEqual(rows.dtype, pl.Int32)
+        self.assertEqual(rows.to_list(), [0, -1, 1, -1])
 
     def test_too_many_rows_fail_instead_of_wrapping_around(self):
-        with mock.patch("pyhealth.datasets.base_dataset._INT32_MAX", 3), \
-                self.assertRaisesRegex(OverflowError, "int32"):
-            _source_row_as_int32(self._frame(6)).compute(scheduler="sync")
+        overflow = pl.LazyFrame({SOURCE_ROW: [0, 2**31]})
+        with self.assertRaises(pl.exceptions.InvalidOperationError):
+            _source_row_as_int32(overflow).collect()
 
 
 # Conditions of one encounter, all recorded at the same time, in file order.

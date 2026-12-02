@@ -39,10 +39,15 @@ tables read. Editing the YAML or rewriting a source file (even at the same path)
 therefore builds a fresh cache instead of silently reusing a stale one. Old cache
 folders are left in place; delete them to reclaim disk space.
 
-Temporary files (converted source tables, Dask scratch space) go to folders
+Temporary files (such as downloaded remote source tables) go to folders
 under ``tmp/`` in the cache directory. Each dataset removes only the folders it
 created, so a job that finishes does not delete the temporary files of another
 job using the same ``cache_dir``.
+
+Event-table building runs in-process with Polars's thread pool rather than
+``num_workers`` (which controls ``set_task()`` multiprocessing workers). On
+large datasets, set ``POLARS_MAX_THREADS`` before importing ``pyhealth`` (for
+example, ``POLARS_MAX_THREADS=4``) to cap memory usage.
 
 Task caches and when to clear them
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
