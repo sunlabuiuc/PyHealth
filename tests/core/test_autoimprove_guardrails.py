@@ -256,7 +256,11 @@ class TestGuardrailsInARun(unittest.TestCase):
             self.assertIn("binary_metrics_fn(", prompt)
             self.assertIn("n_conditions", prompt)
             # later prompts show the guardrail and who fails it
-            lines = improver.state._context("agent0", "explore", "").evaluations
+            from pyhealth.autoimprove.search import turns
+
+            lines = turns.build_context(
+                improver.state, "agent0", "explore", ""
+            ).evaluations
             self.assertIn(f"fails: #{by_hidden[32]}", lines[0])
             # saved, reported, and restored on resume
             with open(os.path.join(tmp, "evaluations.json")) as f:
@@ -414,6 +418,20 @@ class TestGuardrailsInARun(unittest.TestCase):
             )
             load_evaluations(improver.state)
             self.assertEqual(improver.state.evaluations, [])
+
+        # Favorable infinities must not be misclassified as degenerate failures
+        self.assertFalse(
+            clearly_worse([float("inf")] * 3, [0.5, 0.5, 0.5], "higher")
+        )
+        self.assertFalse(
+            clearly_worse([float("inf"), float("inf"), 0.9], [0.5, 0.5, 0.5], "higher")
+        )
+        self.assertFalse(
+            clearly_worse([float("-inf")] * 3, [0.5, 0.5, 0.5], "lower")
+        )
+        self.assertTrue(
+            clearly_worse([float("-inf"), 0.5, 0.5], [0.5, 0.5, 0.5], "higher")
+        )
 
 
 if __name__ == "__main__":

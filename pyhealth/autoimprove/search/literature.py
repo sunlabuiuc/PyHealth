@@ -53,7 +53,7 @@ from typing import Any
 
 from ..evaluation.report import Report, Section
 from ..utils.llm import LLM
-from .prompts import FEATURE_SYSTEM_PROMPT, parse_json
+from .prompts import parse_json
 from .proposers import LLMProposer, ProposalContext
 
 logger = logging.getLogger(__name__)
@@ -1040,6 +1040,7 @@ class EvidenceProposer(LLMProposer):
         self.max_evidence = max_evidence
         self.proposed: list[dict[str, Any]] = []
         self._evidence: list[str] = []
+        self._in_feature_turn = False
 
     def propose_features(self, context: ProposalContext) -> dict[str, Any]:
         """A feature group, from a prompt that also lists untried evidence."""
@@ -1051,9 +1052,11 @@ class EvidenceProposer(LLMProposer):
         tried |= {spec["name"] for spec in self.knowledge.ranked_specs()
                   if any(_adapts(u, spec) for u in used)}
         self._evidence = evidence_lines(self.knowledge, tried, self.max_evidence)
+        self._in_feature_turn = True
         try:
             proposal = super().propose_features(context)
         finally:
+            self._in_feature_turn = False
             self._evidence = []
         for spec in proposal.get("features") or []:
             try:
@@ -1063,7 +1066,7 @@ class EvidenceProposer(LLMProposer):
         return proposal
 
     def _ask(self, system: str, prompt: str) -> str:
-        if system == FEATURE_SYSTEM_PROMPT and self._evidence:
+        if self._in_feature_turn and self._evidence:
             prompt += (
                 "\n\nPublished predictors not tried yet (verified citations; the "
                 "prior only orders them). Consider them, adapting windows or "

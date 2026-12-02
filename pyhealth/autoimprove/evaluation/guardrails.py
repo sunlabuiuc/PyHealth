@@ -69,7 +69,8 @@ Write one Python module that defines
 - It must be deterministic and must not depend on anything but its inputs.
 - Use pyhealth.metrics where it fits (listed below). Allowed imports: numpy,
   scipy, sklearn, pandas, pyhealth, math, statistics, collections,
-  itertools, functools. No file, network or shell access."""
+  itertools, functools. No file, network or shell access, and no _private or
+  __dunder__ attributes other than __init__ and __name__."""
 
 
 @dataclass
@@ -343,8 +344,11 @@ def clearly_worse(
         if math.isfinite(t) and math.isfinite(b):
             pairs.append((t, b))
     if len(pairs) < 2:
-        # Degenerate all-NaN trial against a well-defined baseline fails.
-        return finite_base >= 2 and sum(math.isfinite(t) for t in trial) < 2
+        # Degenerate all-NaN / adverse-inf trial against a well-defined baseline fails.
+        valid_trial = sum(
+            math.isfinite(t) or t == favorable_inf for t in trial
+        )
+        return finite_base >= 2 and valid_trial < 2
     loss = np.array([b - t if direction == "higher" else t - b for t, b in pairs])
     mean = round(float(loss.mean()), 12)
     sd = round(float(loss.std(ddof=1)), 12)

@@ -16,7 +16,7 @@ from typing import Any
 from pyhealth.datasets import SampleDataset
 
 from .config import RunConfig
-from .evaluation import explain, holdout, report, selection
+from .evaluation import explain, holdout, report, review, selection
 from .evaluation.records import ImproveResult, Trial
 from .search import turns
 from .search.features import FeatureSpace
@@ -93,7 +93,7 @@ def _apply_legacy_kwargs(
         elif k in mapping:
             sec, field = mapping[k]
             if k == "report_metrics":
-                v = list(v)
+                v = list(v or ())
             put(sec, field, v)
     return (cfg.with_overrides(**overrides) if overrides else cfg), task
 
@@ -456,7 +456,7 @@ class AutoImprover:
             ...     print(flag["id"], flag["detail"])
             direction:spo2_min learned +, expected -
         """
-        return report.flags(self.state)
+        return review.flags(self.state)
 
     def approve(
         self,
@@ -478,7 +478,7 @@ class AutoImprover:
             >>> improver.approve("direction:spo2_min", "Dr. A",  # doctest: +SKIP
             ...                  "SpO2 is charted only when low; known artifact")
         """
-        return report.approve(self.state, flag_id, reviewer, note=note, decision=decision)
+        return review.approve(self.state, flag_id, reviewer, note=note, decision=decision)
 
     def report(self, path: str | None = None):
         """Writes the run's report: HTML, Markdown and JSON.

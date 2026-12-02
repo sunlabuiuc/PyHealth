@@ -688,6 +688,102 @@ class TestCodeTurns(unittest.TestCase):
             self.assertTrue(probe["dns_blocked"])
             self.assertTrue(probe["connect_blocked"])
 
+    def test_sandbox_false_positives_type_and_ipc_edge_cases(self):
+        from pyhealth.autoimprove.utils import sandbox as sb
+
+        # Float format precision allowed; attribute/index traversal still blocked
+        self.assertEqual(
+            sb.static_check('def f():\n    return "{:.2f}".format(1.23)\n', "f"),
+            [],
+        )
+        self.assertTrue(
+            sb.static_check('def f():\n    return "{0.__class__}".format(1)\n', "f")
+        )
+        self.assertTrue(
+            sb.static_check('def f():\n    return "{0:{1.__class__}}".format(1, 2)\n', "f")
+        )
+
+        # pyhealth.datasets and self.modules() allowed; sklearn.datasets blocked
+        self.assertEqual(
+            sb.static_check(
+                "import pyhealth.datasets\n"
+                "def build_and_train(tr, va):\n"
+                "    _ = pyhealth.datasets.get_dataloader\n"
+                "    return [m for m in tr.modules()]\n",
+                "build_and_train",
+            ),
+            [],
+        )
+        self.assertTrue(
+            sb.static_check(
+                "import sklearn as sk\ndef f():\n    return sk.datasets\n", "f"
+            )
+        )
+
+        # _SafeType supports type(x), isinstance(int, type), type[int] but blocks 3-arg type()
+        safe = sb._safe_builtins()
+        st = safe["type"]
+        self.assertIs(st(42), int)
+        self.assertTrue(isinstance(int, st))
+        self.assertFalse(isinstance(42, st))
+        self.assertTrue(issubclass(st, st))
+        self.assertEqual(st[int], type[int])
+        with self.assertRaises(TypeError):
+            st("Dyn", (), {})
+
+        # IPC supports bytes / np.bytes_ and rejects structured object ndarrays
+        blob = sb._encode_ipc({"b": b"abc", "nb": np.bytes_(b"xyz")})
+        self.assertEqual(sb._decode_ipc(blob), {"b": b"abc", "nb": b"xyz"})
+        struct_obj = np.zeros(2, dtype=[("a", object)])
+        with self.assertRaises(TypeError):
+            sb._encode_ipc(struct_obj)
+
+    def test_check_model_timeseries_tuple_and_inplace_mutation(self):
+        import torch
+
+        from pyhealth.autoimprove.evaluation.training import (
+            _mask_labels,
+            _rolled,
+            _tensors_match,
+            check_model,
+        )
+        from pyhealth.autoimprove.utils.sandbox import ContractError
+        from pyhealth.models import BaseModel
+
+        ts_label = (
+            torch.tensor([[1.0], [0.0], [1.0], [0.0]]),
+            torch.tensor([0.0, 1.0, 0.0, 2.0]),
+            torch.tensor([0, 2, 4]),
+        )
+        masked = _mask_labels({"y": ts_label}, ["y"])["y"]
+        self.assertTrue(torch.equal(masked[0], torch.zeros_like(ts_label[0])))
+        self.assertTrue(torch.equal(masked[1], ts_label[1]))
+        self.assertTrue(torch.equal(masked[2], ts_label[2]))
+        rolled = _rolled({"y": ts_label}, ["y"])["y"]
+        self.assertFalse(torch.equal(rolled[0], ts_label[0]))
+        self.assertTrue(torch.equal(rolled[2], ts_label[2]))
+        self.assertTrue(_tensors_match(ts_label, ts_label))
+
+        # Model mutating batch[label_key] in-place must be caught
+        class MutatingModel(BaseModel):
+            def __init__(self, dataset):
+                super().__init__(dataset)
+                self.w = torch.nn.Linear(1, 1)
+
+            def forward(self, **kwargs):
+                y = kwargs["label"]
+                y.zero_()
+                n = y.shape[0]
+                probs = torch.linspace(0.1, 0.9, n).unsqueeze(-1)
+                return {
+                    "loss": probs.sum() * 0.0,
+                    "y_prob": probs,
+                    "y_true": y,
+                }
+
+        with self.assertRaisesRegex(ContractError, "does not match"):
+            check_model(MutatingModel(self.train), self.train, "binary", n=8)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
+import hmac
 import itertools
 import logging
 import os
+import secrets
 import traceback
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
+from typing import Any
 
 from pyhealth.datasets import SampleDataset
 from pyhealth.processors import LabelProcessor
@@ -15,6 +19,25 @@ from pyhealth.processors import LabelProcessor
 MAX_LABEL_SCAN = 50000
 """Most samples whose labels are read to count positives; reading a label runs
 the sample's processors, so larger datasets skip the count."""
+
+_PATIENT_SALT = secrets.token_bytes(16)
+
+
+def sample_patient_ids(
+    ids: Sequence[Any], salt: bytes | None = None
+) -> list[str]:
+    """Patient ids as short salted one-way hashes, for code that should not
+    see raw ids.
+
+    Examples:
+        >>> sample_patient_ids(["p1", "p1", "p2"])[0] == sample_patient_ids(["p1"])[0]
+        True
+    """
+    key = _PATIENT_SALT if salt is None else salt
+    return [
+        hmac.new(key, str(i).encode("utf-8"), hashlib.sha256).hexdigest()[:12]
+        for i in ids
+    ]
 
 
 def _probe_indices(dataset: SampleDataset, n: int, scan: int = 1000) -> list[int]:

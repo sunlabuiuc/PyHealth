@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
@@ -11,6 +13,8 @@ import numpy as np
 from ..search.space import PipelineConfig, _derived
 from .records import Trial
 from .training import patient_folds, run_config_cv
+
+logger = logging.getLogger(__name__)
 
 FOLD_TIE = 1e-4
 """Fold scores closer than this count as a tie, not as one fold being better."""
@@ -316,6 +320,78 @@ def _feature_groups(best: Trial, trials: Sequence[Trial]) -> list[tuple[int, lis
     return list(groups.items())
 
 
+def resolve_selection(
+    trials: Sequence[Trial],
+    maximize: bool,
+    promote_se: float | None,
+    one_se: bool,
+    rung: Callable[[str], int],
+    *,
+    excluded_ids: set[int] | frozenset[int] = frozenset(),
+    confirmed: Mapping[int, Sequence[float]] | None = None,
+    confirm_se: float = 0.0,
+    pruned_id: int | None = None,
+    fallback_to_all: bool = False,
+) -> tuple[Trial | None, Trial | None, Trial | None, list[Trial], float | None]:
+    """Single source of truth for final trial selection across state and reports.
+
+    Filters out failed, rejected, and guardrail-excluded trials; applies
+    confirmation scores when present; selects the simplest trial within one SE
+    (or highest lower bound); maps back to the original :class:`Trial` records;
+    and substitutes ``pruned_id`` when present and admissible.
+
+    Returns:
+        ``(selected, top, chosen, pool, bound)`` where ``chosen`` is the
+        selection before pruning, ``pool`` is the scored candidate pool passed
+        to the selection rule, and ``bound`` is the SE threshold used.
+
+    Examples:
+        >>> from pyhealth.autoimprove import PipelineConfig, Trial
+        >>> t0 = Trial(0, 0, "baseline", "baseline", PipelineConfig("MLP"), score=0.7)
+        >>> t1 = Trial(1, 1, "agent0", "explore", PipelineConfig("CNN"), score=0.8)
+        >>> resolve_selection([t0, t1], True, None, False, lambda m: 0)[0].trial_id
+        1
+    """
+    done = [t for t in trials if t.error is None and t.score is not None]
+    admissible = [
+        t for t in done
+        if t.accepted is not False and t.trial_id not in excluded_ids
+    ]
+    pool = admissible or (done if fallback_to_all else [])
+    if not pool:
+        return None, None, None, [], promote_se
+    bound = promote_se
+    used_confirmed = False
+    if confirmed:
+        by_id = {t.trial_id: t for t in pool}
+        confirmed_pool = [
+            replace(by_id[i], fold_scores=list(v), score=float(np.mean(v)))
+            for i, v in confirmed.items() if i in by_id and v
+        ]
+        if confirmed_pool:
+            pool = confirmed_pool
+            bound = max(promote_se or 0.0, confirm_se)
+            used_confirmed = True
+    if promote_se is not None and one_se:
+        selected, top = select_simplest(pool, maximize, bound, rung)
+    else:
+        selected = top = select_trial(pool, maximize, bound)
+    if selected is None or top is None:
+        return None, None, None, pool, bound
+    orig_by_id = {t.trial_id: t for t in done}
+    selected = orig_by_id.get(selected.trial_id, selected)
+    top = orig_by_id.get(top.trial_id, top)
+    chosen = selected
+    if (
+        used_confirmed
+        and pruned_id is not None
+        and pruned_id in orig_by_id
+        and pruned_id not in excluded_ids
+    ):
+        selected = orig_by_id[pruned_id]
+    return selected, top, chosen, pool, bound
+
+
 def confirm(state) -> dict[str, Any]:
     """Re-scores the leading candidates on new folds and several seeds.
 
@@ -325,6 +401,11 @@ def confirm(state) -> dict[str, Any]:
     Examples:
         >>> confirm(improver.state)["scores"]  # doctest: +SKIP
     """
+    state.confirmed.clear()
+    state.pruned_id = None
+    state._confirm_folds = None
+    state.store.remove("confirm.json")
+    state.store.remove("prune.json")
     result = state.result()
     baseline = result.baseline
     reference = baseline if baseline is not None and baseline.error is None else None
@@ -348,29 +429,46 @@ def confirm(state) -> dict[str, Any]:
     chosen = sorted(bound, key=lambda t: -sign * t.score)[: state.confirm_top]
     if result.best is not None and result.best not in [*chosen, reference]:
         chosen.append(result.best)
-    state._confirm_folds = patient_folds(state.train_dataset, n, state.seed + 1)
+    folds = patient_folds(state.train_dataset, n, state.seed + 1)
+    state._confirm_folds = folds
+    new_confirmed: dict[int, list[float]] = {}
     for t in [reference, *chosen] if reference is not None else chosen:
-        scores = confirm_scores(state, t.config, t.features, trial_id=t.trial_id)
+        scores = confirm_scores(
+            state, t.config, t.features, folds=folds, trial_id=t.trial_id
+        )
         if scores is not None:
-            state.confirmed[t.trial_id] = scores
+            new_confirmed[t.trial_id] = scores
+        elif t is reference:
+            logger.warning(
+                "Baseline confirmation failed for trial #%d; skipping "
+                "confirmation to preserve baseline comparison",
+                t.trial_id,
+            )
+            return {}
+    state.confirmed.update(new_confirmed)
     out = {
         "seeds": [state.seed + k for k in range(state.confirm_seeds)],
         "fold_seed": state.seed + 1,
         "scores": {str(k): v for k, v in state.confirmed.items()},
     }
-    state.store.write_json("confirm.json", out)
+    state.store.save_result("confirm.json", out, default=float)
     state._check_signal()
     return out
 
 
 def confirm_scores(
-    state, config, specs, trial_id: int | None = None
+    state,
+    config,
+    specs,
+    trial_id: int | None = None,
+    folds: Sequence[np.ndarray] | None = None,
 ) -> list[float] | None:
     """Fold scores of a config, refitted with each confirmation seed on new folds.
 
     Examples:
         >>> confirm_scores(improver.state, best.config, best.features)  # doctest: +SKIP
     """
+    use_folds = state._confirm_folds if folds is None else folds
     train, val = state._datasets(specs)
     prefix = f"confirm_t{trial_id}" if trial_id is not None else "confirm"
     runs = []
@@ -378,15 +476,13 @@ def confirm_scores(
         try:
             res = run_config_cv(
                 config, state.space, train, val, state.metric,
-                state._confirm_folds, (), state.seed + k, state.device,
+                use_folds, (), state.seed + k, state.device,
                 timeout=state.code_timeout if config.code else None,
                 log_dir=state.store.log_dir(), label=f"{prefix}_seed{k}",
                 require_network_isolation=state.require_network_isolation,
             )
         except Exception as err:  # noqa: BLE001 - code or training failure
-            import logging
-
-            logging.getLogger(__name__).warning(
+            logger.warning(
                 "Confirmation failed for %s seed %d: %s", prefix, k, err
             )
             return None
@@ -397,12 +493,12 @@ def confirm_scores(
     return [float(v) for v in np.mean(np.array(runs), axis=0)]
 
 
-def _ensure_confirm_folds(state, n_folds: int) -> None:
-    if getattr(state, "_confirm_folds", None) is not None:
-        return
-    saved = state.store.read_json("confirm.json") or {}
-    fold_seed = int(saved.get("fold_seed", state.seed + 1))
-    state._confirm_folds = patient_folds(state.train_dataset, n_folds, fold_seed)
+def _ensure_confirm_folds(state, n_folds: int) -> list[np.ndarray]:
+    if state._confirm_folds is None:
+        saved = state.store.read_json("confirm.json") or {}
+        fold_seed = int(saved.get("fold_seed", state.seed + 1))
+        state._confirm_folds = patient_folds(state.train_dataset, n_folds, fold_seed)
+    return state._confirm_folds
 
 
 def prune(state) -> dict[str, Any]:
@@ -417,7 +513,7 @@ def prune(state) -> dict[str, Any]:
     best = state.result().best
     if best is None or not best.features or best.trial_id not in state.confirmed:
         return {}
-    _ensure_confirm_folds(state, len(state.confirmed[best.trial_id]))
+    folds = _ensure_confirm_folds(state, len(state.confirmed[best.trial_id]))
     groups = _feature_groups(best, state.trials)
     current = list(best.features)
     scores = state.confirmed[best.trial_id]
@@ -426,7 +522,9 @@ def prune(state) -> dict[str, Any]:
         rows = []
         for trial_id, names in groups:
             without = [s for s in current if s["name"] not in names]
-            lost = confirm_scores(state, best.config, without, trial_id=trial_id)
+            lost = confirm_scores(
+                state, best.config, without, folds=folds, trial_id=trial_id
+            )
             if lost is None:
                 continue
             gain, se = paired_gain(scores, lost, state.maximize)
@@ -460,9 +558,9 @@ def prune(state) -> dict[str, Any]:
             state.confirmed[pruned.trial_id] = scores
             state.pruned_id = pruned.trial_id
             out["pruned_trial"] = pruned.trial_id
-    state.store.write_json("prune.json", out)
+    state.store.save_result("prune.json", out, default=float)
     saved = state.store.read_json("confirm.json")
     if saved is not None:
         saved["scores"] = {str(k): v for k, v in state.confirmed.items()}
-        state.store.write_json("confirm.json", saved)
+        state.store.save_result("confirm.json", saved, default=float)
     return out

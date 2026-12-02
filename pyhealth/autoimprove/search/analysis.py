@@ -45,12 +45,12 @@ from typing import Any
 
 import numpy as np
 
+from ..utils.data import sample_patient_ids
 from ..utils.sandbox import (
     ContractError,
     check_or_raise,
     register_preload,
     run_sandboxed,
-    sample_patient_ids,
 )
 
 register_preload(__name__)
@@ -94,7 +94,8 @@ Write one Python module that defines
     at least 11 distinct patients have finite values.
 - Allowed imports: numpy, scipy, sklearn, pandas, pyhealth, math,
   statistics, collections, itertools, functools. No file, network or shell
-  access."""
+  access, and no _private or __dunder__ attributes other than __init__ and
+  __name__."""
 
 
 @dataclass
@@ -307,16 +308,29 @@ class Out:
             raise ContractError(
                 f"disallowed stats requested; use {list(STATS)}"
             )
-        keys: dict[str, np.ndarray] = {}
-        for col, arr in {**by, **values}.items():
+        by_cols: dict[str, np.ndarray] = {}
+        for col, arr in by.items():
+            if col in ("patients", "withheld"):
+                raise ContractError(
+                    f"grouping column name {col!r} is reserved; choose another name"
+                )
             arr = np.asarray(arr)
             if arr.ndim != 1 or arr.shape[0] != n:
                 raise ContractError(
                     f"column {_safe_ident(col)!r} must be 1D with {n} entries; "
                     f"got shape {arr.shape}"
                 )
-            keys[col] = arr
-        labels = [tuple(_label(keys[c][i]) for c in by) for i in range(n)]
+            by_cols[col] = arr
+        val_cols: dict[str, np.ndarray] = {}
+        for col, arr in values.items():
+            arr = np.asarray(arr)
+            if arr.ndim != 1 or arr.shape[0] != n:
+                raise ContractError(
+                    f"column {_safe_ident(col)!r} must be 1D with {n} entries; "
+                    f"got shape {arr.shape}"
+                )
+            val_cols[col] = arr
+        labels = [tuple(_label(by_cols[c][i]) for c in by_cols) for i in range(n)]
         groups = sorted(set(labels), key=_group_sort_key)
         if len(groups) > MAX_GROUPS:
             raise ContractError(
@@ -326,11 +340,11 @@ class Out:
         for g in groups:
             mask = np.array([lab == g for lab in labels], dtype=bool)
             sizes[g] = len(set(self._patients[mask].tolist()))
-            row: dict[str, Any] = {c: v for c, v in zip(by, g)}
+            row: dict[str, Any] = {c: v for c, v in zip(by_cols, g)}
             row["patients"] = sizes[g]
-            for col in values:
+            for col in val_cols:
                 try:
-                    raw = keys[col][mask].astype(float)
+                    raw = val_cols[col][mask].astype(float)
                 except (TypeError, ValueError):
                     raise ContractError(
                         f"value column {_safe_ident(col)!r} must be numeric"

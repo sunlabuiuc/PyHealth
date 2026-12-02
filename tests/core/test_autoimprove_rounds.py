@@ -117,9 +117,9 @@ class TestRounds(unittest.TestCase):
         with mock.patch.object(training, "run_sandboxed",
                                side_effect=training.run_sandboxed) as spy:
             _, two = self._run(RandomProposer(seed=3), rounds=2, workers=2)
-        # every fold of every proposed trial trained in its own process (the
-        # baseline is scored before the first round, in this process)
-        self.assertEqual(spy.call_count, 2 * (len(two.trials) - 1))
+        # every proposed trial trained in its own worker process (all folds in
+        # one worker per trial; the baseline runs before the first round)
+        self.assertEqual(spy.call_count, len(two.trials) - 1)
         summary = [(t.trial_id, t.agent, t.config.to_dict(), t.error) for t in one.trials]
         self.assertEqual(summary, [(t.trial_id, t.agent, t.config.to_dict(), t.error)
                                    for t in two.trials])
@@ -224,6 +224,81 @@ class TestRounds(unittest.TestCase):
 
         _, res = self._run(ExhaustingProposer(), rounds=3, agents=2)
         self.assertEqual(len(res.trials), 1)  # only baseline ran
+
+    def test_legacy_report_metrics_none_and_in_memory_prune_report(self):
+        import warnings
+
+        from pyhealth.autoimprove.evaluation import selection
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            imp = AutoImprover(
+                self.train, self.val, RandomProposer(seed=1), space=SPACE,
+                n_cycles=0, cv_folds=2, report_metrics=None,
+            )
+        self.assertEqual(imp.state.report_metrics, [])
+
+        # In-memory prune.json must be visible to write_report() when run_dir=None
+        imp2 = AutoImprover(
+            self.train, self.val,
+            RunConfig(
+                search={"proposals_per_round": 1, "seed": 1},
+                budget={"rounds": 0},
+                evaluation={"cv_folds": 2, "check": False},
+                baseline=BASELINE,
+            ),
+            proposer=RandomProposer(seed=1), space=SPACE,
+        )
+        imp2.run()
+        base = imp2.trials[0]
+        imp2.state.confirmed = {base.trial_id: list(base.fold_scores)}
+        imp2.state.pruned_id = base.trial_id
+        imp2.state.store.save_result(
+            "prune.json",
+            {"selected": base.trial_id, "pruned_trial": base.trial_id,
+             "ablation": [], "dropped": [["f1"]], "final": []},
+            default=float,
+        )
+        rep = imp2.report()
+        self.assertEqual(imp2.result().best.trial_id, base.trial_id)
+        self.assertIsNotNone(imp2.state.store.read_json("prune.json"))
+        self.assertIn("Summary", [s.title for s in rep.sections])
+
+        # confirm() clears stale confirmed entries and store artifacts if baseline fails
+        imp2.state.confirmed = {999: [0.1, 0.2]}
+        with mock.patch.object(selection, "confirm_scores", return_value=None):
+            out = imp2.confirm()
+        self.assertEqual(out, {})
+        self.assertEqual(imp2.state.confirmed, {})
+        self.assertIsNone(imp2.state.store.read_json("prune.json"))
+        self.assertIsNone(imp2.state.store.read_json("confirm.json"))
+
+    def test_rejected_code_error_does_not_multiply_llm_retries(self):
+        from pyhealth.autoimprove import LLMProposer
+
+        calls = []
+
+        def always_bad(system, prompt):
+            calls.append((system, prompt))
+            return (
+                "```python\nimport os\ndef build_and_train(tr, va, **kw):\n"
+                "    return None\n```\n"
+                '```json\n{"rationale": "bad"}\n```'
+            )
+
+        prop = LLMProposer(always_bad, max_attempts=2)
+        cfg = RunConfig(
+            search={"plan": ["code"], "proposals_per_round": 1, "seed": 1},
+            budget={"rounds": 1},
+            evaluation={"cv_folds": 2, "check": False},
+        )
+        imp = AutoImprover(self.train, self.val, cfg, proposer=prop, space=SPACE)
+        imp.run()
+        from pyhealth.autoimprove.search.prompts import CODE_SYSTEM_PROMPT
+
+        code_calls = [s for s, _ in calls if s == CODE_SYSTEM_PROMPT]
+        # Only max_attempts (2) code-proposal calls per turn, not 2 * max_attempts (4)
+        self.assertEqual(len(code_calls), 2)
 
 
 if __name__ == "__main__":

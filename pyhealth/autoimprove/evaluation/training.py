@@ -74,11 +74,18 @@ def train_pipeline(
     use_cuda = torch.cuda.is_available() and (
         device is None or str(device).startswith("cuda")
     )
-    fork_devices = [torch.cuda.current_device()] if use_cuda else []
+    if use_cuda:
+        parsed_idx = torch.device(device).index if device is not None else None
+        dev_idx = torch.cuda.current_device() if parsed_idx is None else parsed_idx
+        fork_devices = [dev_idx]
+    else:
+        dev_idx = None
+        fork_devices = []
     with torch.random.fork_rng(devices=fork_devices), _quiet_trainer():
         torch.manual_seed(seed)
-        if use_cuda:
-            torch.cuda.manual_seed(seed)
+        if use_cuda and dev_idx is not None:
+            with torch.cuda.device(dev_idx):
+                torch.cuda.manual_seed(seed)
         model_kwargs = dict(config.model_params)
         if spec.trainer == "fit":
             import inspect
@@ -370,6 +377,27 @@ def run_fit_predict_job(namespace: dict[str, Any], payload: dict[str, Any]) -> d
     )
 
 
+def run_config_cv_job(namespace: dict[str, Any], payload: dict[str, Any]) -> dict:
+    """The child side of an isolated CV trial: :func:`run_config_cv`.
+
+    Runs all folds of one trial in a single worker process so the datasets are
+    serialized once per trial rather than once per fold.
+
+    Examples:
+        >>> run_config_cv(config, space, train_ds, val_ds, "pr_auc", folds,
+        ...               isolate=True)  # runs this in a child process  # doctest: +SKIP
+    """
+    threads = payload.get("worker_threads")
+    if threads:
+        torch.set_num_threads(max(1, int(threads)))
+    return run_config_cv(
+        payload["config"], payload["space"], payload["train"],
+        payload["val"], payload["metric"], payload["folds"],
+        payload["report_metrics"], payload["seed"], payload["device"],
+        stop_if=payload["stop_if"], label=payload["label"], isolate=False,
+    )
+
+
 # ---- patient-grouped cross-validation ---------------------------------------
 class EarlyStop:
     """Stops a trial's folds once every fold so far trails the reference's.
@@ -617,6 +645,21 @@ def run_config_cv(
         >>> run_config_cv(config, space, train_ds, val_ds, "pr_auc", folds)  # doctest: +SKIP
         {'metrics': {'pr_auc': 0.47, 'pr_auc_sd': 0.03}, 'seconds': 61.0, 'n_params': 51521}
     """
+    if isolate and not config.code:
+        log_path = os.path.join(log_dir, f"{label}.log") if log_dir else None
+        payload = {
+            "config": config, "space": space.for_training(),
+            "train": train_dataset, "val": val_dataset,
+            "metric": metric, "folds": [np.asarray(f) for f in folds],
+            "report_metrics": list(report_metrics), "seed": seed,
+            "device": device, "stop_if": stop_if, "label": label,
+            "worker_threads": worker_threads,
+        }
+        return run_sandboxed(
+            "", f"{__name__}:run_config_cv_job", payload,
+            timeout=ISOLATED_TIMEOUT if timeout is None else timeout,
+            log_path=log_path, label=label, isolate_sandbox=False,
+        )
     start = time.perf_counter()
     names = list(dict.fromkeys([metric, *report_metrics]))
     all_indices = np.arange(len(train_dataset))
@@ -735,15 +778,53 @@ def fit_predict_code(
     )
 
 
+def _clone_value(value: Any) -> Any:
+    if isinstance(value, torch.Tensor):
+        return value.clone()
+    if isinstance(value, tuple):
+        return tuple(_clone_value(v) for v in value)
+    if isinstance(value, list):
+        return [_clone_value(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _clone_value(v) for k, v in value.items()}
+    return value
+
+
+def _clone_batch(batch: dict[str, Any]) -> dict[str, Any]:
+    return {k: _clone_value(v) for k, v in batch.items()}
+
+
+def _is_packed_timeseries(value: Any) -> bool:
+    return (
+        isinstance(value, tuple)
+        and len(value) == 3
+        and isinstance(value[0], torch.Tensor)
+        and isinstance(value[2], torch.Tensor)
+    )
+
+
 def _mask_labels(batch: dict[str, Any], keys: Sequence[str]) -> dict[str, Any]:
-    """Replaces label tensors/lists with zero dummies so inference cannot read them."""
+    """Replaces label tensors/lists/tuples with zero dummies so inference cannot read them."""
     out = dict(batch)
     for key in keys:
         value = batch.get(key)
         if value is None:
             continue
-        if hasattr(value, "zeros_like") or isinstance(value, torch.Tensor):
+        if isinstance(value, torch.Tensor) or hasattr(value, "zeros_like"):
             out[key] = torch.zeros_like(value)
+        elif _is_packed_timeseries(value):
+            # TimeseriesLabelProcessor packs (values, time, offsets): mask
+            # values only so query times and sample offsets stay valid.
+            out[key] = (
+                torch.zeros_like(value[0]),
+                _clone_value(value[1]),
+                _clone_value(value[2]),
+            )
+        elif isinstance(value, tuple):
+            out[key] = tuple(
+                torch.zeros_like(v) if isinstance(v, torch.Tensor) else 0
+                for v in value
+            )
         elif isinstance(value, list):
             out[key] = [
                 torch.zeros_like(v) if isinstance(v, torch.Tensor) else 0
@@ -856,13 +937,18 @@ def check_model(model: Any, dataset: Any, mode: str, n: int = 32) -> None:
     batch = next(iter(get_dataloader(probe, len(probe))))
     label_keys = list(dataset.output_schema)
     label_key = label_keys[0]
-    expected_true = batch[label_key]
+    expected_true = _clone_value(batch[label_key])
+    expected_rows = (
+        int(expected_true[0].shape[0])
+        if _is_packed_timeseries(expected_true)
+        else len(probe)
+    )
     model.eval()
     with torch.no_grad():
-        first = model(**batch)
-        again = model(**batch)
-        shuffled = model(**_rolled(batch, label_keys))
-        masked = model(**_mask_labels(batch, label_keys))
+        first = model(**_clone_batch(batch))
+        again = model(**_clone_batch(batch))
+        shuffled = model(**_rolled(_clone_batch(batch), label_keys))
+        masked = model(**_mask_labels(_clone_batch(batch), label_keys))
     if not isinstance(first, dict):
         raise ContractError("model(**batch) must return a dict")
     missing = [k for k in ("loss", "y_prob", "y_true") if k not in first]
@@ -871,20 +957,20 @@ def check_model(model: Any, dataset: Any, mode: str, n: int = 32) -> None:
     if not _tensors_match(first["y_true"], expected_true):
         raise ContractError("model(**batch)['y_true'] does not match the batch labels")
     y_prob = _as_array(first["y_prob"])
-    if y_prob.shape[0] != len(probe):
+    if y_prob.shape[0] != expected_rows:
         raise ContractError(
-            f"y_prob has {y_prob.shape[0]} rows for a batch of {len(probe)} samples"
+            f"y_prob has {y_prob.shape[0]} rows for {expected_rows} targets"
         )
-    _check_probabilities(y_prob, mode, len(probe))
+    _check_probabilities(y_prob, mode, expected_rows)
     if not _arrays_close(y_prob, _as_array(again["y_prob"]), atol=1e-6):
         raise ContractError(
             "predictions differ between two identical calls in eval mode"
         )
-    if y_prob.dtype != object and len(probe) > 1 and (
+    if y_prob.dtype != object and expected_rows > 1 and (
         float(np.ptp(y_prob, axis=0).max()) < 1e-9
     ):
         raise ContractError("the model gives every sample the same prediction")
-    if len(probe) > 1 and (
+    if expected_rows > 1 and (
         not _arrays_close(y_prob, _as_array(shuffled["y_prob"]), atol=1e-5)
         or not _arrays_close(y_prob, _as_array(masked["y_prob"]), atol=1e-5)
     ):
@@ -903,12 +989,26 @@ def _rolled(batch: dict[str, Any], keys: Sequence[str]) -> dict[str, Any]:
             continue
         if hasattr(value, "roll"):
             out[key] = value.roll(1, dims=0)
+        elif _is_packed_timeseries(value):
+            out[key] = (
+                value[0].roll(1, dims=0),
+                _clone_value(value[1]),
+                _clone_value(value[2]),
+            )
+        elif isinstance(value, tuple):
+            out[key] = tuple(
+                v.roll(1, dims=0) if hasattr(v, "roll") else v for v in value
+            )
         elif isinstance(value, list):
             out[key] = value[-1:] + value[:-1]
     return out
 
 
 def _tensors_match(got: Any, expected: Any) -> bool:
+    if isinstance(got, tuple) and isinstance(expected, tuple):
+        return len(got) == len(expected) and all(
+            _tensors_match(g, e) for g, e in zip(got, expected)
+        )
     try:
         a = _as_array(got)
         b = _as_array(expected)
@@ -961,19 +1061,27 @@ def _check_probabilities(y_prob: Any, mode: str, n: int) -> None:
     arr = _as_array(y_prob)
     if len(arr) != n:
         raise ContractError(f"y_prob has {len(arr)} rows; expected {n}")
+    prob_mode = mode.removeprefix("timeseries_") in (
+        "binary", "multiclass", "multilabel"
+    )
     if arr.dtype == object:
         for item in arr:
             part = np.asarray(item, dtype=float)
-            if part.size and not np.isfinite(part).all():
+            if part.size == 0:
+                continue
+            if not np.isfinite(part).all():
                 raise ContractError("y_prob holds NaN or infinite values")
+            if prob_mode and (part.min() < -1e-6 or part.max() > 1 + 1e-6):
+                raise ContractError(
+                    f"y_prob must be probabilities in [0, 1] for {mode} "
+                    "labels; apply label_processor.activation"
+                )
         return
     if arr.size == 0:
         return
     if not np.isfinite(arr).all():
         raise ContractError("y_prob holds NaN or infinite values")
-    if mode in ("binary", "multiclass", "multilabel") and (
-        arr.min() < -1e-6 or arr.max() > 1 + 1e-6
-    ):
+    if prob_mode and (arr.min() < -1e-6 or arr.max() > 1 + 1e-6):
         raise ContractError(
             f"y_prob must be probabilities in [0, 1] for {mode} "
             "labels; apply label_processor.activation"

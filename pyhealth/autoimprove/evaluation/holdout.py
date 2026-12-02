@@ -12,7 +12,7 @@ from pyhealth.datasets import SampleDataset
 from pyhealth.metrics import bootstrap_ci, clinical_summary, paired_bootstrap_diff
 from pyhealth.trainer import get_metrics_fn
 
-from . import guardrails, report
+from . import guardrails, review
 from .training import fit_predict
 
 
@@ -40,7 +40,7 @@ def evaluate_on_test(
         configs["baseline"] = result.baseline
     if result.top is not None and result.top is not result.best:
         configs["top"] = result.top
-    held = report.held_back(state, result.best)
+    held = review.held_back(state, result.best)
     if held:
         configs["without_flagged"] = replace(result.best, features=[
             s for s in result.best.features if s["name"] not in held])

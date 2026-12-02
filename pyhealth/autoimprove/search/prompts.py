@@ -493,8 +493,8 @@ Write one Python module that defines
 - Allowed imports: torch, numpy, scipy, sklearn, pandas, polars, pyhealth,
   math, statistics, collections, itertools, functools, typing, dataclasses,
   copy, random. No file, network or shell access: no open(), os, sys,
-  subprocess, pickle, torch.save/load, exec/eval, or __dunder__ attributes
-  other than __init__."""
+  subprocess, pickle, torch.save/load, exec/eval, or _private/__dunder__
+  attributes other than __init__ and __name__."""
 
 
 TEMPLATE = '''\

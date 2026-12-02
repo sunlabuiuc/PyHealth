@@ -10,6 +10,7 @@ from typing import Any
 
 from ..evaluation.guardrails import EvaluationSpec
 from ..utils.llm import LLM
+from ..utils.sandbox import check_or_raise
 from .analysis import AnalysisSpec
 from .prompts import (
     ANALYSIS_SYSTEM_PROMPT,
@@ -299,6 +300,7 @@ class LLMProposer(Proposer):
 
     def propose_code(self, context: ProposalContext) -> PipelineConfig:
         def build(code, meta):
+            check_or_raise(code, "build_and_train")
             config = PipelineConfig.from_dict(
                 {**meta, "model": CODE_MODEL, "code": code}
             )
@@ -409,7 +411,8 @@ class ProposalContext:
         feedback: Why the previous attempt in this turn was rejected, if any.
         selected: The trial currently selected as the result, if any.
         selection_rule: How a trial replaces the selected one, for the prompt.
-        kind: ``"model"`` or ``"features"``: what to propose this turn.
+        kind: ``"model"``, ``"features"``, ``"code"``, ``"evaluation"``, or
+            ``"analysis"``: what to propose this turn.
         features: The :class:`~pyhealth.autoimprove.FeatureSpace`, in a
             feature turn.
         accepted: The accepted feature specs (dicts with ``name`` and

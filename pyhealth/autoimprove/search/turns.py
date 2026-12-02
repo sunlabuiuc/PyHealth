@@ -88,7 +88,7 @@ def propose_config(state, cycle: int, agent: str, strategy: str, kind: str = "mo
                     rationale=str(e.meta.get("rationale", "")),
                     status="rejected", reason=e.reason,
                 )
-            continue
+            break
         except ValueError as e:
             feedback = f"your last proposal was rejected: {e}"
             continue
@@ -277,7 +277,7 @@ def evaluation_turn(state, cycle: int, agent: str) -> None:
                 rationale=str(e.meta.get("rationale", "")),
                 status="rejected", reason=e.reason,
             )
-            continue
+            break
         except ValueError as e:
             feedback = f"your last proposal was rejected: {e}"
             continue
@@ -365,7 +365,7 @@ def analysis_turn(state, cycle: int, agent: str) -> None:
                 rationale=str(e.meta.get("rationale", "")),
                 status="rejected", reason=e.reason,
             )
-            continue
+            break
         except ValueError as e:
             feedback = f"your last proposal was rejected: {e}"
             continue

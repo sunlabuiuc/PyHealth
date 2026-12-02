@@ -58,8 +58,6 @@ from __future__ import annotations
 import ast
 import builtins
 import contextlib
-import hashlib
-import hmac
 import importlib
 import json
 import linecache
@@ -69,7 +67,6 @@ import multiprocessing
 import os
 import pickle
 import re
-import secrets
 import signal
 import socket
 import struct
@@ -81,7 +78,7 @@ from typing import Any
 
 import numpy as np
 
-from .data import describe_error
+from .data import describe_error, sample_patient_ids
 
 logger = logging.getLogger(__name__)
 
@@ -121,9 +118,9 @@ BLOCKED_ATTRIBUTES = frozenset({
     "write_ipc", "read_ndjson", "read_ipc", "scan_csv", "scan_parquet",
     "system", "popen", "spawn", "fork", "load_library", "dlopen", "hub",
     "cpp_extension", "save_model", "load_model", "save_raw", "load_config",
-    "dump", "dumps_model", "sys", "os", "io", "modules", "builtins",
+    "dump", "dumps_model", "sys", "os", "io", "builtins",
     "attrgetter", "methodcaller", "Formatter", "format_map", "multiprocessing",
-    "distributed", "package", "ctypeslib", "f2py", "distutils", "datasets",
+    "distributed", "package", "ctypeslib", "f2py", "distutils",
     "autoimprove",
 })
 """Attribute names that read or write files, expose internals, or start
@@ -169,8 +166,6 @@ _NETWORK_BLOCKED = False
 
 _WARNED_NO_USERNS = False
 
-_PATIENT_SALT = secrets.token_bytes(16)
-
 MAX_IPC_BYTES = 256 * 1024 * 1024
 """Maximum size of a child-to-parent IPC payload (256 MB)."""
 
@@ -195,6 +190,11 @@ def register_preload(module_name: str) -> None:
     with _CONTEXT_LOCK:
         if module_name not in _PRELOAD:
             _PRELOAD.append(module_name)
+            if _CONTEXT is not None:
+                logger.debug(
+                    "register_preload(%r) called after sandbox forkserver started",
+                    module_name,
+                )
 
 
 class ContractError(ValueError):
@@ -275,9 +275,9 @@ def static_check(code: str, entry: str) -> list[str]:
         if reason is not None:
             problems.append(f"line {line}: {reason}")
 
-    # Track direct attr-helper call targets so bare references (e.g. g = getattr)
-    # are rejected.
+    # Track direct attr-helper call targets and imported module aliases.
     vetted_attr_calls: set[int] = set()
+    aliases: dict[str, set[str]] = {}
     for node in ast.walk(tree):
         if (
             isinstance(node, ast.Call)
@@ -285,6 +285,33 @@ def static_check(code: str, entry: str) -> list[str]:
             and node.func.id in _ATTR_FUNCS
         ):
             vetted_attr_calls.add(id(node.func))
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                local = alias.asname or alias.name.split(".")[0]
+                aliases.setdefault(local, set()).add(
+                    alias.name if alias.asname else local
+                )
+        elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+            for alias in node.names:
+                if alias.name != "*":
+                    local = alias.asname or alias.name
+                    aliases.setdefault(local, set()).add(
+                        f"{node.module}.{alias.name}"
+                    )
+
+    def dotted_paths(expr: ast.AST) -> list[str]:
+        parts: list[str] = []
+        cur = expr
+        while isinstance(cur, ast.Attribute):
+            parts.append(cur.attr)
+            cur = cur.value
+        if isinstance(cur, ast.Name) and cur.id in aliases:
+            suffix = ".".join(reversed(parts))
+            return [
+                f"{base}.{suffix}" if suffix else base
+                for base in sorted(aliases[cur.id])
+            ]
+        return []
 
     for node in ast.walk(tree):
         line = getattr(node, "lineno", 0)
@@ -330,6 +357,9 @@ def static_check(code: str, entry: str) -> list[str]:
                 )
         elif isinstance(node, ast.Attribute):
             bad_attribute(node.attr, line)
+            for resolved in dotted_paths(node):
+                if _is_blocked_module(resolved):
+                    problems.append(f"line {line}: access to {resolved} is not allowed")
         elif isinstance(node, ast.MatchClass):
             for attr in node.kwd_attrs:
                 bad_attribute(attr, line)
@@ -348,6 +378,12 @@ def static_check(code: str, entry: str) -> list[str]:
                     )
                 else:
                     bad_attribute(node.args[1].value, line)
+                    for base_path in dotted_paths(node.args[0]):
+                        target = f"{base_path}.{node.args[1].value}"
+                        if _is_blocked_module(target):
+                            problems.append(
+                                f"line {line}: access to {target} is not allowed"
+                            )
             elif (
                 isinstance(node.func, ast.Attribute)
                 and node.func.attr == "format"
@@ -356,7 +392,7 @@ def static_check(code: str, entry: str) -> list[str]:
                     isinstance(node.func.value, ast.Constant)
                     and isinstance(node.func.value.value, str)
                 ):
-                    if re.search(r"\{[^}]*(\.|\[)", node.func.value.value):
+                    if re.search(r"\{[^}:!]*(\.|\[)", node.func.value.value):
                         problems.append(
                             f"line {line}: attribute/index traversal in "
                             "str.format is not allowed"
@@ -439,15 +475,30 @@ def _safe_builtins() -> dict[str, Any]:
     def _safe_delattr(obj: Any, attr: str) -> None:
         builtins.delattr(obj, _check_attr_arg(attr))
 
-    def _safe_type(obj: Any) -> type:
-        return builtins.type(obj)
+    class _SafeTypeMeta(builtins.type):
+        def __call__(cls, *args: Any, **kwargs: Any) -> builtins.type:
+            if len(args) != 1 or kwargs:
+                raise TypeError("only 1-argument type(obj) is allowed")
+            return builtins.type(args[0])
+
+        def __instancecheck__(cls, instance: Any) -> bool:
+            return isinstance(instance, builtins.type)
+
+        def __subclasscheck__(cls, subclass: Any) -> bool:
+            return subclass is cls or issubclass(subclass, builtins.type)
+
+        def __getitem__(cls, item: Any) -> Any:
+            return builtins.type[item]
+
+    class _SafeType(metaclass=_SafeTypeMeta):
+        pass
 
     safe["__import__"] = _safe_import
     safe["getattr"] = _safe_getattr
     safe["hasattr"] = _safe_hasattr
     safe["setattr"] = _safe_setattr
     safe["delattr"] = _safe_delattr
-    safe["type"] = _safe_type
+    safe["type"] = _SafeType
     return safe
 
 
@@ -467,6 +518,10 @@ def _encode_ipc(value: Any) -> bytes:
             if math.isinf(obj):
                 return {"__ipc__": "float", "v": "inf" if obj > 0 else "-inf"}
             return obj
+        if isinstance(obj, bytes):
+            idx = len(chunks)
+            chunks.append(obj)
+            return {"__ipc__": "bytes", "i": idx}
         if isinstance(obj, list):
             return [pack(x) for x in obj]
         if isinstance(obj, tuple):
@@ -480,6 +535,10 @@ def _encode_ipc(value: Any) -> bytes:
                     "shape": list(obj.shape),
                     "v": [pack(x) for x in obj.ravel().tolist()],
                 }
+            if obj.dtype.hasobject:
+                raise TypeError(
+                    "sandbox runner returned structured ndarray containing Python objects"
+                )
             arr = np.ascontiguousarray(obj)
             idx = len(chunks)
             chunks.append(arr.tobytes())
@@ -528,6 +587,8 @@ def _decode_ipc(blob: bytes) -> Any:
             tag = obj.get("__ipc__")
             if tag == "float":
                 return float(obj["v"])
+            if tag == "bytes":
+                return bytes(chunks[obj["i"]])
             if tag == "tuple":
                 return tuple(unpack(x) for x in obj["v"])
             if tag == "dict":
@@ -755,6 +816,20 @@ def _sanitize_env() -> None:
             del os.environ[name]
 
 
+def _current_vmsize_bytes() -> int | None:
+    """Returns this process's current virtual address space on Linux, else None."""
+    try:
+        with open("/proc/self/status", encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("VmSize:"):
+                    parts = line.split()
+                    if len(parts) >= 2:
+                        return int(parts[1]) * 1024
+    except (OSError, ValueError):
+        return None
+    return None
+
+
 def _limit(
     log_path: str | None,
     memory_gb: float | None,
@@ -783,8 +858,18 @@ def _limit(
             mb = 1 << 20
             resource.setrlimit(resource.RLIMIT_FSIZE, (64 * mb, 64 * mb))
             if memory_gb:
-                limit = int(memory_gb * (1 << 30))
-                resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+                # Preloaded torch/CUDA already maps several GiB of virtual
+                # address space; apply memory_gb as additional headroom above
+                # the child's current VmSize so legitimate numpy allocations
+                # succeed while runaway allocations still hit MemoryError.
+                budget = int(memory_gb * (1 << 30))
+                current = _current_vmsize_bytes()
+                if current is not None:
+                    limit = current + budget
+                    _, hard = resource.getrlimit(resource.RLIMIT_AS)
+                    if hard != resource.RLIM_INFINITY:
+                        limit = min(limit, hard)
+                    resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
         except (ImportError, ValueError, OSError):  # not on this platform
             pass
 
@@ -884,34 +969,23 @@ def _network_probe(namespace: dict[str, Any], payload: dict[str, Any]) -> dict:
     }
 
 
-def warm_up() -> None:
-    """Starts the process server now, so the first job doesn't pay for it.
-
-    Examples:
-        >>> warm_up()  # doctest: +SKIP
-    """
-    run_sandboxed(
-        "def main(ns, payload):\n    return 1\n",
-        "pyhealth.autoimprove.utils.sandbox:_noop", {}, timeout=300,
-    )
-
-
 def _noop(namespace: dict[str, Any], payload: dict[str, Any]) -> int:
     return 1
 
 
-def sample_patient_ids(
-    ids: Sequence[Any], salt: bytes | None = None
-) -> list[str]:
-    """Patient ids as short salted one-way hashes, for code that should not
-    see raw ids.
-
-    Examples:
-        >>> sample_patient_ids(["p1", "p1", "p2"])[0] == sample_patient_ids(["p1"])[0]
-        True
-    """
-    key = _PATIENT_SALT if salt is None else salt
-    return [
-        hmac.new(key, str(i).encode("utf-8"), hashlib.sha256).hexdigest()[:12]
-        for i in ids
-    ]
+__all__ = [
+    "ALLOWED_DUNDERS",
+    "ALLOWED_DUNDER_DEFS",
+    "ALLOWED_IMPORTS",
+    "BLOCKED_ATTRIBUTES",
+    "BLOCKED_MODULES",
+    "BLOCKED_NAMES",
+    "MAX_IPC_BYTES",
+    "ContractError",
+    "SandboxError",
+    "check_or_raise",
+    "register_preload",
+    "run_sandboxed",
+    "sample_patient_ids",
+    "static_check",
+]

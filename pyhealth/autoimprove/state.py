@@ -20,7 +20,6 @@ import threading
 import time
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -36,8 +35,7 @@ from .evaluation.records import ImproveResult, Trial, _parent_of
 from .evaluation.selection import (
     _better,
     _rule_text,
-    select_simplest,
-    select_trial,
+    resolve_selection,
     signal_check,
 )
 from .evaluation.training import (
@@ -49,10 +47,9 @@ from .evaluation.training import (
     run_config,
     run_config_cv,
 )
-from .search import turns
 from .search.features import EngineeredDataset, FeatureSpace, FeatureSpec
 from .search.prompts import STRATEGIES
-from .search.proposers import ProposalContext, Proposer
+from .search.proposers import Proposer
 from .search.space import (
     PipelineConfig,
     SearchSpace,
@@ -62,7 +59,6 @@ from .search.space import (
     describe_search,
     space_fingerprint,
 )
-from .search.turns import PLAN_KINDS
 from .utils import data
 from .utils.data import (
     _label_mode,
@@ -212,6 +208,7 @@ class RunState:
         self.findings: list[str] = []
         self.analyses: list[dict[str, Any]] = []
         self._oof: dict[int, dict[str, Any] | None] = {}
+        self._confirm_folds: list[np.ndarray] | None = None
         self._columns_cache: dict[str, np.ndarray] | None = None
         self._task_source: str | None = None
         self._fingerprint = self._compute_fingerprint()
@@ -241,15 +238,6 @@ class RunState:
                 return ("features",)
             return ("features", "features", "model")
         plan = tuple(plan)
-        tools = [k for k in plan if k in ("evaluation", "analysis")]
-        if tools:
-            raise ValueError(
-                f"{tools} are not kinds of round: enable them with "
-                "guardrails.enabled / analysis.enabled instead")
-        unknown = [k for k in plan if k not in PLAN_KINDS]
-        if not plan or unknown:
-            raise ValueError(f"search.plan needs kinds from {list(PLAN_KINDS)}; "
-                             f"got {list(plan)}")
         if "features" in plan and self.features is None:
             raise ValueError('a "features" round needs features=FeatureSpace(...)')
         return plan
@@ -331,30 +319,19 @@ class RunState:
         """
         # a feature group rejected during the search never becomes the result
         fails = self._guardrail_fails()
-        trials = [t for t in self.trials if t.accepted is not False and not fails(t)]
-        bound = self.promote_se
-        if self.confirmed:
-            by_id = {t.trial_id: t for t in trials}
-            trials = [
-                replace(by_id[i], fold_scores=list(scores),
-                        score=float(np.mean(scores)))
-                for i, scores in self.confirmed.items() if i in by_id
-            ]
-            bound = max(self.promote_se or 0.0, self.confirm_se)
-        if self.promote_se is not None and self.one_se:
-            best, top = select_simplest(trials, self.maximize, bound, self.space.rung)
-        else:
-            best = top = select_trial(trials, self.maximize, bound)
-        if self.confirmed:
-            by_id = {t.trial_id: t for t in self.trials}
-            best = by_id.get(best.trial_id) if best is not None else None
-            top = by_id.get(top.trial_id) if top is not None else None
-            if (
-                self.pruned_id is not None
-                and self.pruned_id in by_id
-                and not fails(by_id[self.pruned_id])
-            ):
-                best = by_id[self.pruned_id]  # parsimony: the pruned selection
+        excluded = {t.trial_id for t in self.trials if fails(t)}
+        best, top, _, _, _ = resolve_selection(
+            self.trials,
+            self.maximize,
+            self.promote_se,
+            self.one_se,
+            self.space.rung,
+            excluded_ids=excluded,
+            confirmed=self.confirmed,
+            confirm_se=self.confirm_se,
+            pruned_id=self.pruned_id,
+            fallback_to_all=False,
+        )
         baseline = next((t for t in self.trials if t.agent == "baseline"), None)
         return ImproveResult(
             list(self.trials), best, baseline, list(self.lessons), self.maximize,
@@ -684,9 +661,6 @@ class RunState:
         if self.early_stop is None or reference is None:
             return None
         return EarlyStop(reference.fold_scores, self.early_stop, self.maximize)
-
-    def _context(self, agent, strategy, feedback, kind="model") -> ProposalContext:
-        return turns.build_context(self, agent, strategy, feedback, kind=kind)
 
     def _best_score(self) -> float | None:
         best = self.result().best

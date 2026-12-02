@@ -77,6 +77,7 @@ def _file_lock(lock_path: str) -> Iterator[None]:
             try:
                 import msvcrt
 
+                f.seek(0)
                 msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)
                 try:
                     yield
@@ -311,17 +312,20 @@ class RunStore:
                     )
 
     # ---------------------------------------------------- generated code
+    def _generated(self) -> list[dict[str, Any]]:
+        if self._code is None:
+            index = self.read_json("generated/index.json") or []
+            self._code = [
+                self.read_json(f"generated/{row['file']}") or dict(row)
+                for row in index
+            ]
+        return self._code
+
     def generated(self) -> list[dict[str, Any]]:
         """Every logged piece of generated code, oldest first (resumed runs
         included)."""
         with self._lock:
-            if self._code is None:
-                index = self.read_json("generated/index.json") or []
-                self._code = [
-                    self.read_json(f"generated/{row['file']}") or dict(row)
-                    for row in index
-                ]
-            return self._code
+            return copy.deepcopy(self._generated())
 
     def log_code(self, kind: str, code: str, **fields: Any) -> int:
         """Records one piece of generated code, whatever happened to it.
@@ -351,7 +355,7 @@ class RunStore:
             ('scored', 0.41)
         """
         with self._lock:
-            records = self.generated()
+            records = self._generated()
             number = len(records)
             clean_fields = {
                 k: v for k, v in fields.items()
@@ -373,7 +377,7 @@ class RunStore:
     def update_code(self, number: int, **fields: Any) -> None:
         """Adds what happened next to a logged piece of code."""
         with self._lock:
-            record = self.generated()[number]
+            record = self._generated()[number]
             clean_fields = {
                 k: v for k, v in fields.items()
                 if k not in _RESERVED_CODE_KEYS and k != "code"
@@ -394,6 +398,6 @@ class RunStore:
         )
         self.write_json(
             "generated/index.json",
-            [{k: r.get(k) for k in summary} for r in self.generated()],
+            [{k: r.get(k) for k in summary} for r in self._generated()],
             default=str,
         )

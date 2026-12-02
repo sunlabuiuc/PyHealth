@@ -234,7 +234,9 @@ class TestAnalysisTurns(unittest.TestCase):
             prompt = build_analysis_prompt(proposer.contexts[0])
             self.assertIn("oof_prob", prompt)
             self.assertIn("fold", prompt)
-            context = improver.state._context("agent0", "explore", "")
+            from pyhealth.autoimprove.search import turns
+
+            context = turns.build_context(improver.state, "agent0", "explore", "")
             self.assertEqual(list(context.findings), improver.findings)
             with open(os.path.join(tmp, "findings.json"), encoding="utf-8") as f:
                 self.assertEqual(json.load(f), improver.findings)
@@ -261,6 +263,43 @@ class TestAnalysisTurns(unittest.TestCase):
             )
             resumed.state._load()
             self.assertEqual(len(resumed.state.analyses), 1)
+
+    def test_table_same_name_in_by_and_values_and_memory_headroom(self):
+        from pyhealth.autoimprove.search.analysis import Out, run_analysis_job
+        from pyhealth.autoimprove.utils.sandbox import ContractError
+
+        n = 40
+        patients = [f"p{i}" for i in range(n)]
+        binned = np.where(np.arange(n) < 20, "low", "high")
+        raw = np.arange(n, dtype=float)
+        out = Out(patients)
+        # Same key in by= and values= must not overwrite by['age'] with values['age']
+        out.table("age", by={"age": binned}, values={"age": raw}, stats=("mean",))
+        rows = out.results[0]["rows"]
+        self.assertEqual(len(rows), 2)
+        self.assertEqual({r["age"] for r in rows}, {"low", "high"})
+        self.assertIn("age_mean", rows[0])
+
+        # Reserved grouping column names are rejected
+        with self.assertRaisesRegex(ContractError, "reserved"):
+            out.table("bad", by={"patients": binned})
+        with self.assertRaisesRegex(ContractError, "reserved"):
+            out.table("bad2", by={"withheld": binned})
+
+        # Preloaded torch VmSize must not cause legitimate numpy allocations to OOM
+        spec = AnalysisSpec(
+            "alloc",
+            "import numpy as np\n"
+            "def analyze(data, out):\n"
+            "    buf = np.zeros(5_000_000, dtype=np.float32)\n"
+            "    out.value('sum', np.full(len(data.label), float(buf.sum())))\n",
+        )
+        cols = {
+            "label": np.array([i % 2 for i in range(n)], dtype=float),
+            "patient": np.array(patients),
+        }
+        res = run_analysis_job(spec, cols)
+        self.assertEqual(res["results"][0]["value"], 0.0)
 
 
 if __name__ == "__main__":
