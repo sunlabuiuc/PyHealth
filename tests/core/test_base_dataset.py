@@ -127,6 +127,38 @@ class TestBaseDataset(unittest.TestCase):
                 "cached global_event_df parquet must be sorted by patient_id",
             )
 
+    def test_event_df_cache_is_physically_sorted_across_shards(self):
+        # Force multiple output shards and verify patient_id order across them.
+        n = 300_000
+        unsorted_ids = [f"p{(i * 37) % n:06d}" for i in range(n)]
+        unsorted_data = pl.LazyFrame(
+            {
+                "patient_id": unsorted_ids,
+                "event_type": ["test"] * n,
+                "timestamp": pl.Series([None] * n, dtype=pl.Datetime("ms")),
+                "test/value": list(range(n)),
+            }
+        )
+        with tempfile.TemporaryDirectory() as cache_root, patch(
+            "pyhealth.datasets.base_dataset.platformdirs.user_cache_dir",
+            return_value=cache_root,
+        ), patch("pyhealth.datasets.base_dataset._EVENT_CACHE_SHARD_BYTES", 1024):
+            dataset = MockDataset(
+                data=unsorted_data,
+                root="/data/root_sort_shards",
+                tables=["table_a"],
+                dataset_name="SortingShardsDataset",
+                dev=False,
+            )
+            _ = dataset.global_event_df
+            cache_path = dataset.cache_dir / "global_event_df.parquet"
+            shards = sorted(cache_path.glob("*.parquet"))
+            self.assertGreater(len(shards), 1)
+            cached_order = []
+            for shard in shards:
+                cached_order.extend(pl.read_parquet(shard)["patient_id"].to_list())
+            self.assertEqual(cached_order, sorted(unsorted_ids))
+
     def test_dev_mode_keeps_1000_patients_across_partitions(self):
         # Dev mode must keep 1000 unique patients across the whole dataset.
         data = pl.LazyFrame(

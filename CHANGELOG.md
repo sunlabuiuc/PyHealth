@@ -13,6 +13,14 @@ corresponding tags and wheels.
   (`polars~=2.2.0`) using streaming `LazyFrame` execution instead of Dask, and
   `dask[complete]` has been removed from dependencies. Users pinned to Polars
   1.x will need to upgrade to Polars 2.2.
+- **`load_data()` and `load_table()` return `pl.LazyFrame`.**
+  `BaseDataset.load_data()`, `BaseDataset.load_table()`, and all dataset
+  subclass overrides now return a Polars `LazyFrame` instead of a Dask
+  `DataFrame`. Subclasses or user code that called `.compute()` or used
+  pandas/Dask APIs on these frames must migrate to Polars `LazyFrame` methods
+  (for example, `.collect()` instead of `.compute()`). Custom `preprocess_*`
+  hooks now receive a Polars `LazyFrame` wrapped by `narwhals`
+  (`nw.LazyFrame`).
 
 ## 2.1.0 — 2026-10-16
 

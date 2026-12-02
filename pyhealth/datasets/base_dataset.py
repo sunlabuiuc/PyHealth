@@ -15,6 +15,7 @@ import multiprocessing
 import multiprocessing.queues
 from queue import Empty
 import shutil
+import time
 
 from filelock import FileLock
 import litdata
@@ -142,6 +143,7 @@ SOURCE_ROW = "_source_row"
 # Layout of the cached event table; part of the dataset cache key, so caches
 # written with an older layout are rebuilt. 2: adds SOURCE_ROW.
 EVENT_FORMAT = 2
+_EVENT_CACHE_SHARD_BYTES = 64 * 1024 * 1024
 
 _JOIN_HOW_MAP = {
     "left": "left",
@@ -782,14 +784,22 @@ class BaseDataset(ABC):
                 )
                 df = df.filter(pl.col("patient_id").is_in(patients))
 
-            logger.info(f"Caching event dataframe to {output_dir}...")
+            logger.info(
+                f"Caching event dataframe to {output_dir} "
+                f"with Polars ({pl.thread_pool_size()} threads)..."
+            )
+            t0 = time.perf_counter()
             df.sort("patient_id").sink_parquet(
                 pl.PartitionBy(
                     output_dir,
-                    approximate_bytes_per_file=64 * 1024 * 1024,
+                    approximate_bytes_per_file=_EVENT_CACHE_SHARD_BYTES,
                 ),
                 mkdir=True,
                 engine="streaming",
+            )
+            logger.info(
+                f"Finished caching event dataframe to {output_dir} "
+                f"in {time.perf_counter() - t0:.1f}s"
             )
         except Exception as e:
             if output_dir.exists():
