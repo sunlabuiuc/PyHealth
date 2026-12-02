@@ -231,6 +231,7 @@ Available Tasks
     ETHOS Zero-Shot Outcomes (MEDS) <tasks/pyhealth.tasks.EthosOutcomeMEDS>
     CEHR-GPT Timelines (OMOP) <tasks/pyhealth.tasks.CEHRGPTTimelineOMOP>
     FedWeight ICU Mortality (eICU) <tasks/pyhealth.tasks.FedWeightMortalityEICU>
+    FedWeight ICU Mortality (MIMIC-III) <tasks/pyhealth.tasks.FedWeightMortalityMIMIC3>
     Delphi Trajectory (MEDS) <tasks/pyhealth.tasks.DelphiTrajectoryMEDS>
     Delphi Trajectory (MIMIC-IV) <tasks/pyhealth.tasks.DelphiTrajectoryMIMIC4>
     Delphi Trajectory (UK Biobank) <tasks/pyhealth.tasks.DelphiTrajectoryUKB>

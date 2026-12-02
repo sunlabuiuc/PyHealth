@@ -221,6 +221,7 @@ from .cehrgpt_omop import (
     decode_cehrgpt_timeline as decode_cehrgpt_timeline,
 )
 from .fedweight_eicu import FedWeightMortalityEICU as FedWeightMortalityEICU
+from .fedweight_mimic3 import FedWeightMortalityMIMIC3 as FedWeightMortalityMIMIC3
 from .evicare_diagnosis import (
     CCSMapping as CCSMapping,
     EviCareDiagnosisPredictionMIMIC3 as EviCareDiagnosisPredictionMIMIC3,
