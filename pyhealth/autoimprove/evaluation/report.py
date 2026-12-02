@@ -17,23 +17,33 @@ from __future__ import annotations
 
 import html
 import json
-import math
 import os
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from itertools import combinations
 from typing import Any
 
-from pyhealth.tasks.task_card import DIRECTIONS, TaskCard
+from pyhealth.tasks.task_card import TaskCard
 
-from .space import (
+from ..search.space import (
     LADDER,
     PipelineConfig,
     SearchSpace,
     _short,
     config_diff,
     with_xgboost,
+)
+from ..utils.store import RunStore
+from . import guardrails
+from . import review as _review
+from .records import Trial, _parent_of
+from .review import _direction, flags_for
+from .selection import (
+    FOLD_TIE,
+    _one_se_sets,
+    paired_gain,
+    resolve_selection,
 )
 
 EVIDENCE = {
@@ -49,8 +59,8 @@ EVIDENCE = {
 class Section:
     """One report section: a title and blocks of content.
 
-    A block is ``("p", text)``, ``("list", [text, ...])`` or
-    ``("table", [header, ...], [[cell, ...], ...])``.
+    A block is ``("p", text)``, ``("list", [text, ...])``,
+    ``("table", [header, ...], [[cell, ...], ...])`` or ``("code", source)``.
 
     Examples:
         >>> Section("Summary", [("p", "Selected: #3.")]).title
@@ -103,6 +113,8 @@ class Report:
                         cells = [str(c).replace("|", "\\|") for c in row]
                         out.append("| " + " | ".join(cells) + " |")
                     out.append("")
+                elif block[0] == "code":
+                    out += ["```python", block[1].rstrip("\n"), "```", ""]
         return "\n".join(out)
 
     def to_html(self) -> str:
@@ -127,6 +139,8 @@ class Report:
                         f'<div class="table"><table><thead><tr>{head}</tr></thead>'
                         f"<tbody>{rows}</tbody></table></div>"
                     )
+                elif block[0] == "code":
+                    body.append(f"<pre><code>{html.escape(block[1])}</code></pre>")
         return _PAGE.format(title=html.escape(self.title), body="\n".join(body))
 
     def to_json(self) -> str:
@@ -174,17 +188,15 @@ def load_run(
     Examples:
         >>> load_run("runs/mortality").save("runs/mortality/report.html")  # doctest: +SKIP
     """
-    from .improver import Trial
+    store = RunStore(run_dir)
 
     def read(name, default=None):
-        path = os.path.join(run_dir, name)
-        if not os.path.exists(path):
-            return default
-        with open(path) as f:
-            return json.load(f)
+        value = store.read_json(name)
+        return default if value is None else value
 
-    with open(os.path.join(run_dir, "trials.jsonl")) as f:
-        trials = [Trial.from_dict(json.loads(line)) for line in f if line.strip()]
+    if not store.exists("trials.jsonl"):
+        raise FileNotFoundError(f"{run_dir} has no trials.jsonl")
+    trials = [Trial.from_dict(r) for r in store.read_trials()]
     settings = read("run.json", {})
     metric = metric or settings.get("metric") or (trials[0].metric_name if trials else "")
     if maximize is None:
@@ -195,7 +207,7 @@ def load_run(
     one_se = saved_one_se if one_se is None else one_se
     rule, notes = settings.get("rule", ""), []
     if not settings or one_se != saved_one_se:
-        from .improver import _rule_text
+        from .selection import _rule_text
 
         base = next((t for t in trials if t.agent == "baseline"), None)
         rule = _rule_text(promote_se, one_se, base is not None and not base.error)
@@ -219,6 +231,8 @@ def load_run(
             "scores", {}).items()},
         pruning=read("prune.json"),
         confirm_se=settings.get("confirm_se", 2.0),
+        guardrails=read("evaluations.json", []),
+        findings=read("findings.json", []),
         fold_events=settings.get("fold_events"),
         min_events=settings.get("min_events_per_fold", 10),
         signal=read("signal.json"),
@@ -247,6 +261,8 @@ def build_report(
     confirmed: dict[int, list[float]] | None = None,
     pruning: dict[str, Any] | None = None,
     confirm_se: float = 2.0,
+    guardrails: Sequence[dict[str, Any]] = (),
+    findings: Sequence[str] = (),
     fold_events: Sequence[int] | None = None,
     min_events: int = 10,
     signal: dict[str, Any] | None = None,
@@ -280,6 +296,10 @@ def build_report(
             ``AutoImprover.confirm``; the selection is then made on them.
         pruning: The result of ``AutoImprover.prune``.
         confirm_se: The bound used on the confirmation scores.
+        guardrails: The run's proposed evaluations (``name``, ``metrics``,
+            ``status``, ``reason``, ``fails``: trial id to failed keys).
+            Trials failing an active guardrail are not candidates.
+        findings: Findings from analysis turns.
         fold_events: Positive samples in each CV fold, for the ``few_events``
             flag; ``None`` raises no flag.
         min_events: The fewest positives per fold without that flag.
@@ -292,14 +312,6 @@ def build_report(
         >>> build_report([base], metric="pr_auc").sections[0].title
         'Summary'
     """
-    from .improver import (
-        FOLD_TIE,
-        _one_se_sets,
-        paired_gain,
-        select_simplest,
-        select_trial,
-    )
-
     space = space or with_xgboost(SearchSpace())
     if isinstance(card, dict):
         card = TaskCard.from_dict(card)
@@ -313,27 +325,32 @@ def build_report(
     # gains are shown against the baseline, or the first trial without one
     reference = baseline or done[0]
     cv = bool(reference.fold_scores) and promote_se is not None
-    pool = [t for t in done if t.accepted is not False]
-    bound = promote_se
-    if confirmed:
-        by_id = {t.trial_id: t for t in pool}
-        pool = [replace(by_id[i], fold_scores=list(v), score=float(sum(v) / len(v)))
-                for i, v in confirmed.items() if i in by_id]
-        bound = max(promote_se or 0.0, confirm_se)
-    if cv and one_se:
-        selected, top = select_simplest(pool, maximize, bound, space.rung)
-    elif cv:
-        selected = top = select_trial(pool, maximize, bound)
-    else:
-        selected = top = max(pool, key=lambda t: sign * t.score)
-    chosen = selected  # the rule's pick; pruning may then replace it
-    if confirmed:
-        by_id = {t.trial_id: t for t in done}
-        selected, top = by_id[selected.trial_id], by_id[top.trial_id]
-        chosen = selected
-        pruned = (pruning or {}).get("pruned_trial")
-        if pruned in by_id:
-            selected = by_id[pruned]
+    excluded_reasons: dict[int, list[str]] = {}
+    for g in guardrails:
+        if g.get("status") != "active":
+            continue
+        for t_id, keys in (g.get("fails") or {}).items():
+            if keys:
+                excluded_reasons.setdefault(int(t_id), []).extend(keys)
+    excluded = set(excluded_reasons)
+    admissible = [
+        t for t in done if t.accepted is not False and t.trial_id not in excluded
+    ]
+    selected, top, chosen, pool, bound = resolve_selection(
+        done,
+        maximize,
+        promote_se if cv else None,
+        one_se,
+        space.rung,
+        excluded_ids=excluded,
+        confirmed=confirmed,
+        confirm_se=confirm_se,
+        pruned_id=(pruning or {}).get("pruned_trial"),
+        fallback_to_all=True,
+    )
+    if not cv and not confirmed:
+        bound = promote_se
+    assert selected is not None and top is not None and chosen is not None
 
     def paired(a_scores, b_scores, a_score, b_score):
         """Gain of a over b: (mean, se, folds better, n folds)."""
@@ -376,7 +393,7 @@ def build_report(
         near = {t.trial_id for t in close}
     elif cv:
         candidates = {reference.trial_id} | {
-            t.trial_id for t in done
+            t.trial_id for t in admissible
             if t is not reference and gains[t.trial_id][1] is not None
             and (baseline is None
                  or gains[t.trial_id][0] - promote_se * gains[t.trial_id][1] > 0)
@@ -389,10 +406,18 @@ def build_report(
             gap, se = vs_rule(top, t)[:2]
             return se is not None and gap <= se
 
-        near = {t.trial_id for t in done if t.trial_id in candidates
+        near = {t.trial_id for t in admissible if t.trial_id in candidates
                 and t.trial_id in confirmed and within(t)}
     else:
         candidates, near = {reference.trial_id}, {top.trial_id} & {reference.trial_id}
+    if explanation and explanation.get("trial_id") not in (None, selected.trial_id):
+        notes.append(
+            f"The saved explanation (explain.json) is for trial "
+            f"#{explanation.get('trial_id')}, not the selected trial "
+            f"#{selected.trial_id}, so it is left out. Run explain again "
+            "for the current selection."
+        )
+        explanation = None
     ctx = {
         "metric": metric, "sign": sign, "reference": reference, "selected": selected,
         "top": top, "gains": gains, "candidates": candidates, "near": near,
@@ -405,15 +430,38 @@ def build_report(
         "start": "start" if baseline else "first trial",
         "bound": bound,
         "by_id": {t.trial_id: t for t in done},
+        "excluded_reasons": excluded_reasons,
     }
-    flags = [{**f, "review": review.get(f["id"])}
-             for f in flags_for(card, explanation, test, fold_events=fold_events,
-                                min_events=min_events, signal=signal)]
+    suspicious = sorted({n for t in trials for n in getattr(t, "suspicious", ())})
+    flags = [
+        {**f, "review": review.get(f["id"])}
+        for f in flags_for(
+            card, explanation, test, suspicious=suspicious,
+            features=selected.features, fold_events=fold_events,
+            min_events=min_events, signal=signal,
+        )
+    ]
     sections = [
         _summary(ctx, test, flags, notes),
         _task_section(task, dropped_models or {}, card),
         _model_section(ctx, rule, attribution, test),
     ]
+    if selected.config.code:
+        sections.append(Section("Generated code", [
+            ("p", (f"The selected model was written by the proposer "
+                   f"(#{selected.trial_id}, code {selected.config.code_sha}). It was "
+                   "trained in its own process and scored on the same folds as every "
+                   "other trial.")),
+            ("code", selected.config.code),
+        ]))
+    if guardrails:
+        sections.append(_guardrails_section(guardrails, test))
+    if findings:
+        sections.append(Section("Findings from data analysis", [
+            ("p", ("Aggregates of the training split, with groups under 11 "
+                   "patients withheld; the proposer's reading of them (hypothesis).")),
+            ("list", list(findings)),
+        ]))
     if selected.features:
         sections.append(_features_section(ctx, pruning, flags, test))
     if confirmed:
@@ -449,12 +497,60 @@ def build_report(
         "explanation": explanation, "flags": flags,
         "confirmed": {str(k): v for k, v in (confirmed or {}).items()},
         "pruning": pruning, "signal": signal,
+        "guardrails": [dict(g) for g in guardrails],
+        "findings": list(findings),
         "trials": [_public_trial(t) for t in trials],
     }
     return Report(title, sections, data)
 
 
+def _guardrails_section(guardrails: Sequence[dict[str, Any]], test) -> Section:
+    rows = []
+    for g in guardrails:
+        metrics = ", ".join(f"{m} ({d} is better)" for m, d in g["metrics"].items())
+        fails = sorted(int(t) for t, keys in (g.get("fails") or {}).items() if keys)
+        removed = ", ".join(f"#{t}" for t in fails) if g["status"] == "active" else ""
+        rows.append([g["name"], metrics, g["status"], g.get("reason", ""),
+                     removed or ("none" if g["status"] == "active" else "")])
+    blocks = [
+        ("p", ("Evaluations the proposer wrote. An active guardrail removes from the "
+               "candidates every trial clearly worse than the baseline on it (fold "
+               "by fold, one paired SE); it never replaces the main metric.")),
+        ("table", ["evaluation", "metrics", "status", "why", "trials removed"], rows),
+    ]
+    on_test = (test or {}).get("guardrails")
+    if on_test:
+        names = [
+            k for k in ("best", "baseline", "top", "without_flagged")
+            if any(k in v for v in on_test.values() if isinstance(v, dict))
+        ]
+        table = [
+            [key] + [_fmt(v.get(n)) for n in names]
+            for key, v in on_test.items()
+            if isinstance(v, dict) and "error" not in v
+        ]
+        errors = [
+            f"{key}: {v['error']}" for key, v in on_test.items()
+            if isinstance(v, dict) and "error" in v
+        ]
+        if table:
+            blocks.append(("p", "On the test split:"))
+            blocks.append(("table", ["guardrail", *names], table))
+        if errors:
+            blocks.append(("p", "Guardrail errors on test:"))
+            blocks.append(("list", errors))
+    return Section("Guardrails", blocks)
+
+
+def _fmt(value: Any) -> str:
+    if value is None:
+        return ""
+    return f"{value:.4f}" if isinstance(value, float) else str(value)
+
+
 # ----------------------------------------------------------------- sections
+
+
 def _summary(ctx, test, flags, notes) -> Section:
     sel, ref, metric = ctx["selected"], ctx["reference"], ctx["metric"]
     space = ctx["space"]
@@ -576,15 +672,20 @@ def _model_section(ctx, rule, attribution, test) -> Section:
         blocks.append(("p", ("Contributions need not add up to the total gain: "
                              "settings can interact.")))
     elif attribution is not None:
-        blocks.append(("p", (f"No setting differs from "
-                             f"{attribution.get('reference')}, so there is nothing "
-                             "to attribute.")))
+        if sel.config.code:
+            blocks.append(("p", (
+                "Generated code has no discrete settings to revert, so there "
+                "is no per-setting attribution."
+            )))
+        else:
+            blocks.append(("p", (
+                f"No setting differs from {attribution.get('reference')}, so "
+                "there is nothing to attribute."
+            )))
     return Section("The model and why", blocks)
 
 
 def _trace_section(ctx, trials, lessons) -> Section:
-    from .improver import _parent_of
-
     metric, space = ctx["metric"], ctx["space"]
     blocks = []
     cycles: dict[int, list] = {}
@@ -861,7 +962,7 @@ def _confirm_section(ctx, confirmed, pruning) -> Section:
         mean = sum(scores) / len(scores)
         gain = "start"
         if t is not ref and ref_scores:
-            from .improver import paired_gain
+            from .selection import paired_gain
 
             g, se = paired_gain(scores, ref_scores, sign > 0)
             gain = _pm(g, se)
@@ -992,7 +1093,9 @@ def _checklist_section(ctx, card, explanation, test, attribution) -> Section:
             subgroups, "Performance in clinical terms: subgroups",
             "pass subgroups to evaluate_on_test")),
         ("Interpretability: what drives predictions", where(
-            bool(explanation), "How it decides", "run explain")),
+            bool(explanation), "How it decides",
+            "not supported for generated code"
+            if ctx["selected"].config.code else "run explain")),
         ("Limitations, ethics, open science, patient and public involvement",
          f"{missing}: for the authors"),
     ]
@@ -1003,106 +1106,6 @@ def _checklist_section(ctx, card, explanation, test, attribution) -> Section:
                "for the full items.")),
         ("table", ["item", "where"], [list(r) for r in rows]),
     ])
-
-
-def flags_for(
-    card, explanation, test, suspicious=(), features=(), fold_events=None,
-    min_events=10, signal=None,
-) -> list[dict[str, str]]:
-    """Items for clinician review, from the task card, explanation and test.
-
-    Engineered features are also flagged when they have no clinical
-    rationale (proposed by random search) or were ``suspicious``: alone they
-    predicted the outcome almost perfectly, which usually means leakage.
-    ``features`` are the selection's engineered specs; those without a
-    rationale are flagged whether or not ``explanation`` is given.
-    ``signal`` is the comparison with chance
-    (:func:`~pyhealth.autoimprove.improver.signal_check`); a run whose
-    baseline or selection does not beat chance gets a ``no_signal`` flag.
-
-    Examples:
-        >>> [f["id"] for f in flags_for(None, None, None)]
-        ['no_task_card']
-        >>> spec = {"name": "count_90d__visits", "rationale": "none: random"}
-        >>> [f["id"] for f in flags_for(None, None, None, features=[spec])]
-        ['no_task_card', 'no_rationale:count_90d__visits']
-        >>> [f["id"] for f in flags_for(None, None, None, fold_events=[7, 6, 7])]
-        ['no_task_card', 'few_events']
-        >>> weak = {"no_signal": True, "detail": "The baseline is not above chance."}
-        >>> [f["id"] for f in flags_for(None, None, None, signal=weak)]
-        ['no_signal', 'no_task_card']
-    """
-    out = []
-    if signal and signal.get("no_signal"):
-        out.append({"id": "no_signal", "kind": "signal", "detail": signal["detail"]})
-    if card is None:
-        out.append({"id": "no_task_card", "kind": "task",
-                    "detail": "No task card: the cohort, outcome and features have "
-                              "no recorded clinical rationale."})
-    if fold_events and min(fold_events) < min_events:
-        out.append({"id": "few_events", "kind": "data",
-                    "detail": f"The cross-validation folds have "
-                              f"{', '.join(map(str, fold_events))} positive "
-                              f"samples (fewer than {min_events} per fold), so one "
-                              "lucky fold can carry a trial's whole gain. Fewer "
-                              "folds do not fix this; treat the search's gains as "
-                              "unconfirmed and confirm them on more events."})
-    for f in (explanation or {}).get("features", []):
-        if f["check"] == "opposite":
-            out.append({
-                "id": f"direction:{f['name']}", "kind": "direction",
-                "detail": (f"{f['name']}: learned {_direction(f['learned'])}, "
-                           f"expected {_direction(f['expected'])}. Possible causes: "
-                           "a wrong expectation, confounding by indication, overlap "
-                           "with a related feature (e.g. the lowest and highest "
-                           "value of one measure), a coding artifact, a data error "
-                           "or leakage."),
-            })
-        elif f.get("engineered") and str(f.get("rationale", "")).startswith("none"):
-            out.append({"id": f"no_rationale:{f['name']}", "kind": "rationale",
-                        "detail": f"{f['name']} was proposed without a clinical "
-                                  "rationale (random search); keep it only if a "
-                                  "clinician can justify it."})
-        elif card is not None and not f["in_card"]:
-            out.append({"id": f"no_rationale:{f['name']}", "kind": "rationale",
-                        "detail": f"{f['name']} is a top feature with no entry in "
-                                  "the task card's dictionary."})
-    # The selection's engineered features without a rationale are flagged
-    # even when explain() has not run, so the review gate holds them back.
-    seen = {f["id"] for f in out}
-    for spec in features:
-        flag_id = f"no_rationale:{spec['name']}"
-        if (str(spec.get("rationale", "")).startswith("none")
-                and flag_id not in seen):
-            seen.add(flag_id)
-            out.append({"id": flag_id, "kind": "rationale",
-                        "detail": f"{spec['name']} was proposed without a clinical "
-                                  "rationale (random search); keep it only if a "
-                                  "clinician can justify it."})
-    for name in suspicious:
-        out.append({"id": f"suspicion:{name}", "kind": "leakage",
-                    "detail": f"{name} alone predicts the outcome almost perfectly: "
-                              "check that it cannot see the outcome."})
-    clinical = (test or {}).get("best", {}).get("clinical")
-    if clinical:
-        cal = clinical["calibration"]
-        slope, oe = cal.get("calibration_slope"), cal.get("oe_ratio")
-        known = [x for x in (slope, oe) if x is not None and math.isfinite(x)]
-        if any(not 0.8 <= x <= 1.25 for x in known):
-            def fmt(x) -> str:
-                return f"{x:.2f}" if x is not None and math.isfinite(x) else "n/a"
-
-            out.append({"id": "calibration", "kind": "calibration",
-                        "detail": (f"Calibration slope {fmt(slope)}, observed / "
-                                   f"expected {fmt(oe)}: recalibrate before reading "
-                                   "predictions as risks.")})
-        for attribute, sub in clinical.get("subgroups", {}).items():
-            gap = sub["max_gap"].get("roc_auc")
-            if gap is not None and math.isfinite(gap) and gap >= 0.1:
-                out.append({"id": f"subgroup_gap:{attribute}", "kind": "fairness",
-                            "detail": f"ROC-AUC differs by {gap:.2f} between "
-                                      f"{attribute} groups."})
-    return out
 
 
 def _clinical_line(clinical) -> str:
@@ -1119,15 +1122,9 @@ def _clinical_line(clinical) -> str:
     return "; ".join(parts) + "." if parts else ""
 
 
-def _direction(code) -> str:
-    if code is None:
-        return "-"
-    words = {"+": "higher → more risk", "-": "higher → less risk",
-             "u": "U-shaped", "": "none", "flat": "flat"}
-    return words.get(code, DIRECTIONS.get(code, str(code)))
-
-
 # ------------------------------------------------------------------ helpers
+
+
 def _why(ctx) -> str:
     sel, top, ref, space = ctx["selected"], ctx["top"], ctx["reference"], ctx["space"]
     if not ctx["cv"]:
@@ -1260,6 +1257,11 @@ def _verdict(t, ctx) -> str:
         return f"chosen by the selection rule, then pruned to #{sel.trial_id}"
     if t.trial_id == ctx["pruned_from"]:
         return f"pruned to #{sel.trial_id}, the selection"
+    if t.trial_id in ctx.get("excluded_reasons", {}):
+        keys = ", ".join(sorted(set(ctx["excluded_reasons"][t.trial_id])))
+        return f"excluded by active guardrail(s): {keys}"
+    if t.accepted is False:
+        return "feature trial not accepted"
     if t.trial_id in ctx["candidates"]:
         if t is top:
             return (f"highest score, but #{chosen.trial_id} is within one SE and "
@@ -1280,7 +1282,9 @@ def _single_setting_effects(ctx, done) -> list[dict[str, Any]]:
     """Effects of single-setting changes between pairs of trials, clearest first."""
     out = []
     for a, b in combinations(sorted(done, key=lambda t: t.trial_id), 2):
-        if a.config.model != b.config.model:
+        if a.config.code or b.config.code:
+            continue
+        if a.config.model != b.config.model or a.features != b.features:
             continue
         diff = config_diff(a.config, b.config)
         if len(diff) != 1:
@@ -1411,6 +1415,8 @@ _PAGE = """<!doctype html>
 <style>
 :root {{ --ink: #1d2730; --muted: #5b6b78; --rule: #d8e0e6; --bg: #ffffff;
   --head: #f3f6f8; --accent: #0b6e69; }}
+
+
 @media (prefers-color-scheme: dark) {{ :root {{ --ink: #e2e9ee; --muted: #9fb0bc;
   --rule: #2c3a44; --bg: #121a20; --head: #1a252d; --accent: #4cc3bb; }} }}
 body {{ margin: 0 auto; max-width: 1080px; padding: 32px 16px 64px;
@@ -1433,3 +1439,38 @@ tr:last-child td {{ border-bottom: 0; }}
 {body}
 </body></html>
 """
+
+
+flags = _review.flags
+held_back = _review.held_back
+approve = _review.approve
+
+
+def write_report(state, path: str | None = None):
+    """Writes the run's report: HTML, Markdown and JSON.
+
+    Backs :meth:`~pyhealth.autoimprove.AutoImprover.report`; see there.
+    ``state`` is the run's :class:`RunState`.
+
+    Examples:
+        >>> write_report(improver.state, "runs/mortality/report.html")  # doctest: +SKIP
+    """
+    report = build_report(
+        state.trials, metric=state.metric, maximize=state.maximize,
+        promote_se=state.promote_se, one_se=state.one_se, space=state.space,
+        task=state._task, lessons=state.lessons,
+        test=state.store.read_json("test.json"),
+        attribution=state.store.read_json("attribution.json"),
+        dropped_models=state.dropped_models, rule=state.selection_rule(),
+        card=state.task_card, explanation=state.store.read_json("explain.json"),
+        review=state.store.read_json("review.json") or {},
+        confirmed=state.confirmed, pruning=state.store.read_json("prune.json"),
+        confirm_se=state.confirm_se, fold_events=state._fold_events(),
+        min_events=state.min_events_per_fold, signal=state.store.read_json("signal.json"),
+        guardrails=guardrails.guardrail_summary(state), findings=state.findings,
+    )
+    if path is None:
+        path = state.store.path("report.html")
+    if path is not None:
+        report.save(path)
+    return report

@@ -89,7 +89,7 @@ Older examples that no longer run, or that duplicated a maintained one, are in
 | `label_shift_conformal.py` | Conformal prediction under label shift |
 | `multiclass_ranking_metrics.py` | Ranking metrics for multiclass models |
 | `lime_stagenet_mimic4.py` | LIME explanations (more methods in `interpretability/`) |
-| `autoimprove_synthetic_mimic3.py`, `autoimprove_eicu_ihm48.py` | Automatic pipeline improvement with `AutoImprover` |
+| `autoimprove_synthetic_mimic3.py`, `autoimprove_eicu_ihm48.py`, `autoimprove_features_mimic3.py`, `autoimprove_agentic_synthetic_mimic3.py` | Automatic pipeline improvement (configs, features, and agentic code/guardrails/analysis) with `AutoImprover` |
 
 **Models**
 

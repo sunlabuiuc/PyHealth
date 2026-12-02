@@ -40,6 +40,7 @@ dependencies = [
   "polars~=1.35.2",
   "pandas>=2.2,<3",
   "pydantic>=2.11,<3",
+  "pyyaml>=6.0",
   "dask[complete]>=2026.1.0",
   # >=0.2.64: worker indexes merge in numeric rank order (patient_to_index relies
   # on it). >=0.2.71: map-style readers use mmap, so forked workers do not share
