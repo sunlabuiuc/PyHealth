@@ -377,9 +377,9 @@ class TestSourceRowType(unittest.TestCase):
         self.assertEqual(rows.to_list(), [0, -1, 1, -1])
 
     def test_too_many_rows_fail_instead_of_wrapping_around(self):
-        with mock.patch("pyhealth.datasets.base_dataset._INT32_MAX", 3), \
-                self.assertRaisesRegex(OverflowError, "int32"):
-            _source_row_as_int32(self._frame(6)).collect()
+        overflow = pl.LazyFrame({SOURCE_ROW: [0, 2**31]})
+        with self.assertRaises(pl.exceptions.InvalidOperationError):
+            _source_row_as_int32(overflow).collect()
 
 
 # Conditions of one encounter, all recorded at the same time, in file order.

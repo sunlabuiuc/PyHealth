@@ -142,8 +142,6 @@ SOURCE_ROW = "_source_row"
 # Layout of the cached event table; part of the dataset cache key, so caches
 # written with an older layout are rebuilt. 2: adds SOURCE_ROW.
 EVENT_FORMAT = 2
-_NATIVE_INT32_MAX = int(np.iinfo(np.int32).max)
-_INT32_MAX = _NATIVE_INT32_MAX
 
 _JOIN_HOW_MAP = {
     "left": "left",
@@ -173,34 +171,16 @@ def _source_row_as_int32(df: pl.LazyFrame) -> pl.LazyFrame:
     and get -1.
 
     Raises:
-        OverflowError / pl.exceptions.InvalidOperationError: When the frame is
-            collected (for example when the cache is written), if a table has
-            more than 2**31 - 1 rows, rather than letting the numbers wrap around.
+        pl.exceptions.InvalidOperationError: When the frame is collected
+            (for example when the cache is written), if a table has more than
+            2**31 - 1 rows, rather than letting the numbers wrap around.
     """
     dtype = df.collect_schema()[SOURCE_ROW]
-    if _INT32_MAX == _NATIVE_INT32_MAX:
-        expr = pl.col(SOURCE_ROW)
-        if dtype.is_float():
-            expr = expr.fill_nan(None)
-        return df.with_columns(
-            expr.fill_null(-1).cast(pl.Int32, strict=True).alias(SOURCE_ROW)
-        )
-
-    def _cast_batch(series: pl.Series) -> pl.Series:
-        if series.dtype.is_float():
-            series = series.fill_nan(None)
-        rows = series.fill_null(-1)
-        if len(rows) and rows.max() > _INT32_MAX:
-            raise OverflowError(
-                f"A table has more than {_INT32_MAX:,} rows, more than the int32 "
-                f"{SOURCE_ROW} column can number."
-            )
-        return rows.cast(pl.Int32)
-
+    expr = pl.col(SOURCE_ROW)
+    if dtype.is_float():
+        expr = expr.fill_nan(None)
     return df.with_columns(
-        pl.col(SOURCE_ROW)
-        .map_batches(_cast_batch, return_dtype=pl.Int32)
-        .alias(SOURCE_ROW)
+        expr.fill_null(-1).cast(pl.Int32, strict=True).alias(SOURCE_ROW)
     )
 
 

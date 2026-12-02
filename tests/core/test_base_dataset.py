@@ -1,5 +1,4 @@
 import os
-import sys
 import tempfile
 import threading
 import unittest
@@ -293,18 +292,18 @@ class TestBaseDataset(unittest.TestCase):
             self.assertEqual(sorted(patients), ["1", "2", "3"])
             self.assertEqual(list(second.cache_dir.glob("*.building")), [])
 
-    def test_event_df_builds_in_notebook_without_ipywidgets(self):
+    def test_event_df_builds_in_notebook(self):
         with tempfile.TemporaryDirectory() as cache_root, patch(
             "pyhealth.datasets.base_dataset.platformdirs.user_cache_dir",
             return_value=cache_root,
         ), patch(
             "pyhealth.datasets.base_dataset.in_notebook", return_value=True
-        ), patch.dict(sys.modules, {"ipywidgets": None}):
+        ):
             dataset = MockDataset(
                 data=self._single_row_data(),
-                root="/data/root_no_ipywidgets",
+                root="/data/root_notebook",
                 tables=["table_a"],
-                dataset_name="NoIpywidgetsDataset",
+                dataset_name="NotebookDataset",
                 dev=False,
             )
             _ = dataset.global_event_df
@@ -501,6 +500,51 @@ class TestBaseDataset(unittest.TestCase):
         self.assertEqual(len(out), 6)
         self.assertEqual(out["patient_id"].n_unique(), 6)
         self.assertEqual(sorted(out["patient_id"].to_list()), [str(i) for i in range(6)])
+
+    def test_tz_aware_parquet_timestamp_converted_to_naive_utc(self):
+        """Timezone-aware Parquet timestamps normalize to naive UTC ms."""
+        from pyhealth.datasets.configs.config import DatasetConfig
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            pq_path = os.path.join(tmp_dir, "events.parquet")
+            # 08:00 America/New_York (EST, UTC-5) == 13:00 UTC
+            pl.DataFrame(
+                {
+                    "pid": ["p1", "p2"],
+                    "ts": pl.Series(
+                        [datetime(2020, 1, 1, 8, 0), None],
+                        dtype=pl.Datetime("us"),
+                    ).dt.replace_time_zone("America/New_York"),
+                    "val": ["a", "b"],
+                }
+            ).write_parquet(pq_path)
+
+            config = DatasetConfig(
+                version="1.0",
+                tables={
+                    "events": {
+                        "file_path": "events.parquet",
+                        "patient_id": "pid",
+                        "timestamp": "ts",
+                        "attributes": ["val"],
+                    }
+                },
+            )
+
+            class _ParquetDataset(BaseDataset):
+                pass
+
+            ds = _ParquetDataset(
+                root=tmp_dir,
+                tables=["events"],
+                dataset_name="TzAwareParquetDataset",
+                cache_dir=tmp_dir,
+            )
+            ds.config = config
+            out = ds.load_table("events").collect()
+            self.assertEqual(out["timestamp"].dtype, pl.Datetime("ms", time_zone=None))
+            self.assertEqual(out["timestamp"][0], datetime(2020, 1, 1, 13, 0))
+            self.assertIsNone(out["timestamp"][1])
 
 
 if __name__ == "__main__":

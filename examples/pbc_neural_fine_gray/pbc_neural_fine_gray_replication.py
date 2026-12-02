@@ -177,7 +177,6 @@ def main(argv: Sequence[str] | None = None) -> None:
                 "pyhealth",
                 "numpy",
                 "pandas",
-                "dask",
                 "polars",
                 "pyarrow",
                 "PyYAML",

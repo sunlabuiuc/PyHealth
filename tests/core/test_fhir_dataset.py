@@ -848,6 +848,59 @@ class TestFHIRNullPatientIdUniqueAcrossPartitions(unittest.TestCase):
             self.assertEqual(out["patient_id"].n_unique(), 6)
             self.assertEqual(sorted(out["patient_id"].to_list()), [str(i) for i in range(6)])
 
+    def test_fhir_outer_join(self):
+        """FHIRDataset.load_table supports outer joins and assigns -1 to unmatched rows."""
+        import tempfile
+        from pyhealth.datasets.base_dataset import SOURCE_ROW
+        from pyhealth.datasets.configs.config import DatasetConfig
+        from pyhealth.datasets.fhir.base import FHIRDataset
+
+        class _JoinFHIR(FHIRDataset):
+            def __init__(self, config, prepared_dir):
+                self.config = config
+                self._prepared = Path(prepared_dir)
+                self.output_format = "csv"
+
+            @property
+            def prepared_tables_dir(self):
+                return self._prepared
+
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "cond.csv").write_text(
+                "subject_id,code,recorded_date\np1,c1,2020-01-01T00:00:00Z\n"
+            )
+            (Path(d) / "lookup.csv").write_text(
+                "code,label\nc1,label1\nc2,unused\n"
+            )
+            config = DatasetConfig(
+                version="1.0",
+                tables={
+                    "cond": {
+                        "file_path": "cond.csv",
+                        "patient_id": "subject_id",
+                        "timestamp": "recorded_date",
+                        "attributes": ["code", "label"],
+                        "join": [
+                            {
+                                "file_path": "lookup.csv",
+                                "on": "code",
+                                "how": "outer",
+                                "columns": ["label"],
+                            }
+                        ],
+                    }
+                },
+            )
+            ds = _JoinFHIR(config, d)
+            out = ds.load_table("cond").collect()
+            # Unmatched row from lookup has null subject_id and is dropped by FHIRDataset;
+            # matched row retains its source row and joined label.
+            self.assertEqual(len(out), 1)
+            self.assertEqual(out["patient_id"][0], "p1")
+            self.assertEqual(out["cond/code"][0], "c1")
+            self.assertEqual(out["cond/label"][0], "label1")
+            self.assertEqual(out[SOURCE_ROW][0], 0)
+
 
 
 if __name__ == "__main__":

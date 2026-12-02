@@ -11,7 +11,6 @@ from contextlib import contextmanager
 def threaded_csv_loading() -> Iterator[None]:
     """No-op context manager retained for survival test compatibility.
 
-    Event table building now runs in-process with Polars rather than spawning
-    child Dask worker processes.
+    Event table building runs in-process with Polars.
     """
     yield

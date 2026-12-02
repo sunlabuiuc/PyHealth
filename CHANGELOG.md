@@ -5,6 +5,15 @@ All notable changes to PyHealth are documented here. Versions follow the
 [releases page](https://github.com/sunlabuiuc/PyHealth/releases) for the
 corresponding tags and wheels.
 
+## Unreleased
+
+### Upgrading from 2.1.0
+
+- **Polars 2.2 replaces Dask.** Event table building now runs on Polars 2.2
+  (`polars~=2.2.0`) using streaming `LazyFrame` execution instead of Dask, and
+  `dask[complete]` has been removed from dependencies. Users pinned to Polars
+  1.x will need to upgrade to Polars 2.2.
+
 ## 2.1.0 — 2026-10-16
 
 A minor release focused on making PyHealth results trustworthy: leakage-free
