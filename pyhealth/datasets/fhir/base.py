@@ -345,8 +345,10 @@ class FHIRDataset(BaseDataset):
 
         * Reads pre-built flat tables (parquet/csv/tsv) under
           ``prepared_tables_dir``.
-        * Timestamp parsing coerces invalid values to null and normalizes
-          timezone-aware FHIR ISO strings to naive UTC milliseconds.
+        * Timestamp parsing coerces invalid values to null, normalizes
+          timezone-aware FHIR ISO strings to naive UTC milliseconds, and
+          parses FHIR partial dates (``YYYY-MM`` -> first of month,
+          ``YYYY`` -> January 1).
         * Drops rows with null ``patient_id`` before returning.
 
         Rows are numbered in ``SOURCE_ROW`` in flattened-table order, as in
@@ -431,6 +433,12 @@ class FHIRDataset(BaseDataset):
                     ts_str.str.to_datetime(
                         "%Y-%m-%d", time_unit="ms", strict=False
                     ),
+                    pl.when(ts_str.str.contains(r"^\d{4}-\d{2}$"))
+                    .then(pl.concat_str([ts_str, pl.lit("-01")]))
+                    .str.to_datetime("%Y-%m-%d", time_unit="ms", strict=False),
+                    pl.when(ts_str.str.contains(r"^\d{4}$"))
+                    .then(pl.concat_str([ts_str, pl.lit("-01-01")]))
+                    .str.to_datetime("%Y-%m-%d", time_unit="ms", strict=False),
                 )
         else:
             ts_expr = pl.lit(None, dtype=pl.Datetime("ms"))

@@ -901,6 +901,56 @@ class TestFHIRNullPatientIdUniqueAcrossPartitions(unittest.TestCase):
             self.assertEqual(out["cond/label"][0], "label1")
             self.assertEqual(out[SOURCE_ROW][0], 0)
 
+    def test_fhir_partial_dates_parsed(self):
+        """FHIRDataset.load_table parses FHIR partial dates (YYYY and YYYY-MM)."""
+        import tempfile
+        from datetime import datetime
+        from pyhealth.datasets.configs.config import DatasetConfig
+        from pyhealth.datasets.fhir.base import FHIRDataset
+
+        class _PartialDateFHIR(FHIRDataset):
+            def __init__(self, config, prepared_dir):
+                self.config = config
+                self._prepared = Path(prepared_dir)
+                self.output_format = "csv"
+
+            @property
+            def prepared_tables_dir(self):
+                return self._prepared
+
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "patient.csv").write_text(
+                "patient_id,birth_date\n"
+                "p1,1990\n"
+                "p2,1990-05\n"
+                "p3,1990-05-12\n"
+                "p4,2020-01-05T12:00:00-05:00\n"
+                "p5,not-a-date\n"
+            )
+            config = DatasetConfig(
+                version="1.0",
+                tables={
+                    "patient": {
+                        "file_path": "patient.csv",
+                        "patient_id": "patient_id",
+                        "timestamp": "birth_date",
+                        "attributes": ["birth_date"],
+                    }
+                },
+            )
+            ds = _PartialDateFHIR(config, d)
+            out = ds.load_table("patient").collect()
+            self.assertEqual(
+                out["timestamp"].to_list(),
+                [
+                    datetime(1990, 1, 1, 0, 0),
+                    datetime(1990, 5, 1, 0, 0),
+                    datetime(1990, 5, 12, 0, 0),
+                    datetime(2020, 1, 5, 17, 0),
+                    None,
+                ],
+            )
+
 
 
 if __name__ == "__main__":
