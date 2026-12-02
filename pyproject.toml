@@ -43,8 +43,9 @@ dependencies = [
   "dask[complete]>=2026.1.0",
   # >=0.2.64: worker indexes merge in numeric rank order (patient_to_index relies
   # on it). >=0.2.71: map-style readers use mmap, so forked workers do not share
-  # a chunk handle.
-  "litdata>=0.2.71",
+  # a chunk handle. <0.2.77: 0.2.77 disables PickleSerializer deserialization by
+  # default, breaking SampleDataset chunks with pickle-inferred fields.
+  "litdata>=0.2.71,<0.2.77",
   "pyarrow>=23.0.1",
   "orjson~=3.10",
   "narwhals>=2.13,<3",
