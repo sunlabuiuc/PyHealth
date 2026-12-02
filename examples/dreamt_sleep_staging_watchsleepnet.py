@@ -99,10 +99,10 @@ residual_attention=True          0.583     0.246   0.000  0.000
 neurokit2_context=0s             0.583     0.246   0.000  0.000
 neurokit2_context=5s             0.583     0.246   0.000  0.000
 
-All four configurations completed training and evaluation.
-Neither extension improved the reported classification metrics
-in this short synthetic experiment. REM F1 remained zero.
-These results establish executable functionality only.
+All four configurations completed training and evaluation with
+identical reported classification metrics, including zero REM F1.
+These smoke tests verify that the extension switches work, not that
+either extension improves performance.
 Real-data performance requires a separate controlled evaluation.
 """
 

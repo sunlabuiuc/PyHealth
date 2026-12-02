@@ -245,7 +245,11 @@ class SleepStagingDREAMTEpoch(BaseTask):
         for event in events:
             file_path = getattr(event, "file_64hz", None)
 
-            if not file_path or not Path(file_path).is_file():
+            if (
+                pd.isna(file_path)
+                or not file_path
+                or not Path(file_path).is_file()
+            ):
                 continue
 
             try:

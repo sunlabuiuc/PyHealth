@@ -6,11 +6,38 @@ pyhealth.tasks.SleepStagingDREAMTEpoch
     :undoc-members:
     :show-inheritance:
 
+Purpose and distinction
+-----------------------
+
+``SleepStagingDREAMTEpoch`` supports independent classification of
+individual sleep epochs, including the MLP baseline in
+``examples/eeg/sleep_staging/dreamt_sleep_staging_mlp.py``.
+
+Unlike ``SleepStagingDREAMT``, which constructs windows of epochs
+on a resampled IBI grid for sequence models such as WatchSleepNet,
+this task retains sample-level IBI within each epoch. At the default
+64 Hz sampling rate and 30-second duration, each epoch contains
+1920 IBI values.
+
+Each sample contains a ``signal`` array and a single integer
+``label``. The signal shape is ``(1, 1920)`` by default or
+``(1920, 1)`` with ``sequence_first=True``.
+
+Setting ``window_epochs=1`` in ``SleepStagingDREAMT`` does not
+provide the same sample representation or output interface.
+Both tasks support three-class sleep staging, but serve different
+model input requirements.
+
 Usage
 -----
 
 The default configuration processes BVP recordings and converts each
-30-second epoch into an IBI sequence:
+30-second epoch into an IBI sequence. BVP mode requires the optional
+NeuroKit2 dependency, which can be installed with
+``pip install neurokit2``. Precomputed IBI mode does not require
+NeuroKit2.
+
+To use BVP mode:
 
 .. code-block:: python
 

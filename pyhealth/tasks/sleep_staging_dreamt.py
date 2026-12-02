@@ -338,7 +338,7 @@ class SleepStagingDREAMT(BaseTask):
                     raise
                 except Exception:  # noqa: BLE001
                     # Keep the chronological epoch and mark its IBI missing.
-                    logger.debug(
+                    logger.warning(
                         "IBI extraction failed for epoch %d", epoch
                     )
                     continue

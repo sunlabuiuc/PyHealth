@@ -140,6 +140,21 @@ class TestSleepStagingDREAMTEpoch(unittest.TestCase):
         )
         self.assertEqual(SleepStagingDREAMTEpoch()(patient), [])
 
+    def test_missing_metadata_file_path_is_skipped(self):
+        """Missing recording paths must not raise during task processing."""
+        task = SleepStagingDREAMTEpoch(signal_type="IBI")
+
+        for file_path in (np.nan, pd.NA, None, ""):
+            with self.subTest(file_path=file_path):
+                patient = _DummyPatient(
+                    "S_TEST",
+                    [_DummyEvent(file_64hz=file_path)],
+                )
+
+                with patch.object(pd, "read_csv") as read_csv:
+                    self.assertEqual(task(patient), [])
+                    read_csv.assert_not_called()
+
     def test_empty_patient_has_no_samples(self):
         patient = _DummyPatient("S_TEST", [])
         self.assertEqual(SleepStagingDREAMTEpoch()(patient), [])
