@@ -197,6 +197,9 @@ class TestFedWeightMortalityMIMIC3(unittest.TestCase):
         task = FedWeightMortalityMIMIC3()
         self.assertEqual(task.input_schema, FedWeightMortalityEICU.input_schema)
         self.assertEqual(task.output_schema, FedWeightMortalityEICU.output_schema)
+        # Copies, not the eICU task's own dicts.
+        self.assertIsNot(task.input_schema, FedWeightMortalityEICU.input_schema)
+        self.assertIsNot(task.output_schema, FedWeightMortalityEICU.output_schema)
         with self.assertRaisesRegex(ValueError, "at least one"):
             FedWeightMortalityMIMIC3(lab_items={})
         with self.assertRaisesRegex(ValueError, "without item"):

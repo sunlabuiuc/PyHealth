@@ -17,10 +17,16 @@ HICL codes, matched by name (:func:`eicu_drug_codes`). Processed with the eICU
 samples' processors, MIMIC-III becomes one more site for
 :func:`~pyhealth.models.fedweight.train_fedweight`. See
 ``examples/fedweight_mimic3.py``.
+
+This module imports the eICU task's window, age and BMI bins, its binning and
+number-parsing helpers and its schemas on purpose. MIMIC-III samples go
+through the eICU-fitted processors, so the two feature spaces must be
+identical, and a change to the eICU features should change both tasks.
 """
 
 from __future__ import annotations
 
+import copy
 import math
 import re
 from collections import Counter, defaultdict
@@ -349,7 +355,9 @@ class FedWeightMortalityMIMIC3(BaseTask):
 
     * Prescriptions have a start date but no time. A prescription counts from
       midnight of its date, or from ICU admission if it started earlier that
-      day, and only if it belongs to the stay's admission.
+      day, and only if it belongs to the stay's admission. So a prescription
+      dated on the day the 48 hours end counts even if it started after
+      them, up to almost a day later.
     * MIMIC-III includes newborns, so stays of patients under 18 are left
       out. Ages over 89 are shifted in MIMIC-III; they fall in the top bin, as
       in eICU.
@@ -369,9 +377,10 @@ class FedWeightMortalityMIMIC3(BaseTask):
 
     Attributes:
         task_name (str): The name of the task.
-        input_schema (dict[str, Any]): The eICU task's: ``codes`` (multi-hot)
-            and ``labs`` (standardized tensor).
-        output_schema (dict[str, str]): ``mortality``, binary.
+        input_schema (dict[str, Any]): A copy of the eICU task's: ``codes``
+            (multi-hot) and ``labs`` (standardized tensor).
+        output_schema (dict[str, str]): A copy of the eICU task's:
+            ``mortality``, binary.
 
     Raises:
         ValueError: If ``lab_items`` is empty or a lab has no item IDs.
@@ -394,8 +403,14 @@ class FedWeightMortalityMIMIC3(BaseTask):
     """
 
     task_name: str = "FedWeightMortalityMIMIC3"
-    input_schema: ClassVar[dict[str, Any]] = FedWeightMortalityEICU.input_schema
-    output_schema: ClassVar[dict[str, str]] = FedWeightMortalityEICU.output_schema
+    # Equal to the eICU task's schemas, so its processors fit these samples,
+    # but copies, so that changing one task's dict leaves the other's alone.
+    input_schema: ClassVar[dict[str, Any]] = copy.deepcopy(
+        FedWeightMortalityEICU.input_schema
+    )
+    output_schema: ClassVar[dict[str, str]] = copy.deepcopy(
+        FedWeightMortalityEICU.output_schema
+    )
 
     def __init__(
         self,
