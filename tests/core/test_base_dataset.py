@@ -252,8 +252,7 @@ class TestBaseDataset(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "open file descriptor counts are POSIX-only")
     def test_event_df_build_does_not_leak_file_descriptors(self):
-        # Each build starts and closes a dask LocalCluster. A leak here exhausts the
-        # macOS default `ulimit -n` (256) partway through the test suite.
+        # Repeated event-table builds must not leak open file descriptors.
         proc = psutil.Process()
 
         def build(i: int) -> None:
@@ -644,6 +643,53 @@ class TestBaseDataset(unittest.TestCase):
             self.assertEqual(out["timestamp"].dtype, pl.Datetime("ms", time_zone=None))
             self.assertEqual(out["timestamp"][0], datetime(2020, 1, 1, 13, 0))
             self.assertIsNone(out["timestamp"][1])
+
+    def test_csv_multiline_quoted_fields_and_invalid_utf8(self):
+        """CSV scanning preserves quoted newlines and decodes invalid UTF-8 lossily."""
+        import gzip
+        from pathlib import Path
+        from pyhealth.datasets.configs.config import DatasetConfig
+
+        raw_csv = (
+            b"pid,time,note\n"
+            b'p1,2020-01-01,"line 1\nline 2"\n'
+            b"p2,2020-01-02,bad\xffbyte\n"
+        )
+        for filename, compressed in (("notes.csv", False), ("notes.csv.gz", True)):
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                out_path = Path(tmp_dir) / filename
+                if compressed:
+                    with gzip.open(out_path, "wb") as f:
+                        f.write(raw_csv)
+                else:
+                    out_path.write_bytes(raw_csv)
+                config = DatasetConfig(
+                    version="1.0",
+                    tables={
+                        "notes": {
+                            "file_path": filename,
+                            "patient_id": "pid",
+                            "timestamp": "time",
+                            "timestamp_format": "%Y-%m-%d",
+                            "attributes": ["note"],
+                        }
+                    },
+                )
+
+                class _NotesDataset(BaseDataset):
+                    pass
+
+                ds = _NotesDataset(
+                    root=tmp_dir,
+                    tables=["notes"],
+                    dataset_name=f"Notes_{filename}",
+                    cache_dir=tmp_dir,
+                )
+                ds.config = config
+                out = ds.load_table("notes").collect()
+                self.assertEqual(out["patient_id"].to_list(), ["p1", "p2"])
+                self.assertEqual(out["notes/note"][0], "line 1\nline 2")
+                self.assertEqual(out["notes/note"][1], "bad\ufffdbyte")
 
 
 if __name__ == "__main__":

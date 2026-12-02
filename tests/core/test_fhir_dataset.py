@@ -951,6 +951,44 @@ class TestFHIRNullPatientIdUniqueAcrossPartitions(unittest.TestCase):
                 ],
             )
 
+    def test_fhir_csv_multiline_and_invalid_utf8(self):
+        """FHIRDataset CSV reading preserves quoted newlines and replaces invalid UTF-8."""
+        import tempfile
+        from pyhealth.datasets.configs.config import DatasetConfig
+        from pyhealth.datasets.fhir.base import FHIRDataset
+
+        class _NotesFHIR(FHIRDataset):
+            def __init__(self, config, prepared_dir):
+                self.config = config
+                self._prepared = Path(prepared_dir)
+                self.output_format = "csv"
+
+            @property
+            def prepared_tables_dir(self):
+                return self._prepared
+
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "notes.csv").write_bytes(
+                b"patient_id,text\n"
+                b'p1,"first line\nsecond line"\n'
+                b"p2,bad\xffbyte\n"
+            )
+            config = DatasetConfig(
+                version="1.0",
+                tables={
+                    "notes": {
+                        "file_path": "notes.csv",
+                        "patient_id": "patient_id",
+                        "attributes": ["text"],
+                    }
+                },
+            )
+            ds = _NotesFHIR(config, d)
+            out = ds.load_table("notes").collect()
+            self.assertEqual(out["patient_id"].to_list(), ["p1", "p2"])
+            self.assertEqual(out["notes/text"][0], "first line\nsecond line")
+            self.assertEqual(out["notes/text"][1], "bad\ufffdbyte")
+
 
 
 if __name__ == "__main__":

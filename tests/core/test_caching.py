@@ -376,7 +376,7 @@ class TestTmpDirOwnership(BaseTestCase):
     """Jobs sharing a cache_dir must not delete each other's temporary files.
 
     Before, clean_tmpdir() removed all of tmp/, so a job that finished a build
-    deleted the converted tables and Dask scratch of a job still building.
+    deleted temporary files belonging to another job still building.
     """
 
     def setUp(self):
