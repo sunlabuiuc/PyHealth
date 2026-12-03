@@ -454,3 +454,4 @@ def __getattr__(name: str):
 from .temporal_outcome_prediction_mimic4 import (
     TemporalClinicalOutcomePredictionMIMIC4 as TemporalClinicalOutcomePredictionMIMIC4,
 )
+from .diffmv_eicu import DiffmvLengthOfStayEICU as DiffmvLengthOfStayEICU
