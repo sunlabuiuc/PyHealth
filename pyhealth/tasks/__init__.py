@@ -316,6 +316,7 @@ from .bcss_tile_classification import (
 from .bcss_tissue_segmentation import (
     BCSSTissueSegmentation as BCSSTissueSegmentation,
 )
+from .isic2020_embeddings import ISIC2020Embeddings as ISIC2020Embeddings
 from .isic2020_melanoma_classification import (
     ISIC2020MelanomaClassification as ISIC2020MelanomaClassification,
 )
