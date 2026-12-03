@@ -21,10 +21,20 @@ The task has four options:
   value first, a population value otherwise.
 
 With the default ``time_inputs=True`` the samples carry ``trajectory``,
-``times`` and ``length``, which is what :class:`pyhealth.models.TemporalSCL`
-reads. Models that treat every input field as a feature (``RNN``,
-``Transformer``, ``RETAIN``, ``LogisticRegression``) need
-``time_inputs=False``.
+``times`` and ``length``. :class:`pyhealth.models.TemporalSCL` reads the last
+two only when it is given their names. Without ``time_key`` it assumes one unit
+of time between visits, and without ``length_key`` that no trajectory is
+padded:
+
+.. code-block:: python
+
+    samples = dataset.set_task(RiskProgressionPrediction())
+    model = TemporalSCL(
+        samples, "trajectory", time_key="times", length_key="length"
+    )
+
+Models that treat every input field as a feature (``RNN``, ``Transformer``,
+``RETAIN``, ``LogisticRegression``) need ``time_inputs=False``.
 
 .. autoclass:: pyhealth.tasks.RiskProgressionPrediction
     :members:

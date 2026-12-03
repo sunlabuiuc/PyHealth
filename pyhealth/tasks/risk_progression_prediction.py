@@ -87,7 +87,8 @@ class RiskProgressionPrediction(BaseTask):
     Works with :class:`~pyhealth.datasets.RiskProgressionSimDataset`. Each
     sample holds a ``trajectory`` (visits x features), the visit ``times`` in
     days since the first visit, and the number of visits in ``length``. These
-    are the inputs :class:`~pyhealth.models.TemporalSCL` expects. Models that
+    are the inputs of :class:`~pyhealth.models.TemporalSCL` when it is built
+    with ``time_key="times"`` and ``length_key="length"``. Models that
     read every input field as a feature, such as
     :class:`~pyhealth.models.RNN`, :class:`~pyhealth.models.Transformer` and
     :class:`~pyhealth.models.LogisticRegression`, need
@@ -139,7 +140,9 @@ class RiskProgressionPrediction(BaseTask):
     Examples:
         >>> from pyhealth.datasets import RiskProgressionSimDataset
         >>> from pyhealth.tasks import RiskProgressionPrediction
-        >>> dataset = RiskProgressionSimDataset(root="/path/to/empty_folder")
+        >>> dataset = RiskProgressionSimDataset(
+        ...     root="/path/to/empty_folder"
+        ... )  # doctest: +SKIP
         >>> task = RiskProgressionPrediction(sample_level="snapshot")
         >>> samples = dataset.set_task(task)  # doctest: +SKIP
         >>> samples[0]["trajectory"].shape  # doctest: +SKIP

@@ -117,6 +117,14 @@ class TestSimulator(unittest.TestCase):
         self.assertAlmostEqual(missing.mean(), 0.3, delta=0.05)
         np.testing.assert_array_equal(holed[~missing], plain["features"][~missing])
 
+    def test_features_are_centred_on_zero(self):
+        # The trajectories mirror each other across both axes, so 0 is the
+        # population median of every feature (the task's default fill value).
+        config = RiskProgressionSimConfig(n_per_pattern=200, n_nuisance=2)
+        features = simulate_risk_progression(config)["features"]
+        medians = np.median(features.reshape(-1, 4), axis=0)
+        np.testing.assert_allclose(medians, 0.0, atol=0.1)
+
     def test_config_properties(self):
         config = RiskProgressionSimConfig(n_per_pattern=7, n_nuisance=4)
         self.assertEqual(config.n_features, 6)
@@ -368,6 +376,26 @@ class TestRiskProgressionSimDataset(unittest.TestCase):
         np.testing.assert_allclose(
             one, np.median(self.truth["features"][0], axis=0), atol=1e-6
         )
+
+    def test_feature_medians_skip_missing_values(self):
+        # With seed 1, patient 0 never has its second feature recorded.
+        config = RiskProgressionSimConfig(n_per_pattern=1, missing_rate=0.5)
+        dataset = RiskProgressionSimDataset(
+            root=os.path.join(self.tmp, "data_missing"),
+            config=config,
+            seed=1,
+            cache_dir=os.path.join(self.tmp, "cache_missing"),
+        )
+        features = simulate_risk_progression(config, seed=1)["features"]
+        self.assertTrue(np.isnan(features[0, :, 1]).all())
+        np.testing.assert_allclose(
+            dataset.feature_medians(),
+            np.nanmedian(features.reshape(-1, 2), axis=0),
+            atol=1e-6,
+        )
+        one = dataset.feature_medians(patient_ids=["sim_000000"])
+        self.assertAlmostEqual(one[0], np.nanmedian(features[0, :, 0]), places=6)
+        self.assertEqual(one[1], 0.0)  # never recorded: falls back to 0
 
     def test_default_task(self):
         self.assertIsInstance(self.dataset.default_task, RiskProgressionPrediction)

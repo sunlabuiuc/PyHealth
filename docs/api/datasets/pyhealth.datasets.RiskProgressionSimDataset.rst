@@ -46,6 +46,10 @@ The default task is :class:`pyhealth.tasks.RiskProgressionPrediction`. See
 for the full pipeline with :class:`pyhealth.models.TemporalSCL` and supervised
 baselines, and for the ablation study.
 
+``examples/synthetic_risk_progression_temporalscl.py`` runs the same experiment
+on data it generates itself, without this dataset. The docstring of the example
+above says how the two scripts relate and compares their numbers.
+
 .. autoclass:: pyhealth.datasets.RiskProgressionSimDataset
     :members:
     :undoc-members:
@@ -54,7 +58,8 @@ baselines, and for the ablation study.
 Simulator
 ---------
 
-The simulator itself uses only numpy and can be used without PyHealth.
+``simulate_risk_progression`` needs only numpy. It returns the arrays without
+writing files or building a dataset.
 
 .. autoclass:: pyhealth.datasets.risk_progression_sim.RiskProgressionSimConfig
     :members:

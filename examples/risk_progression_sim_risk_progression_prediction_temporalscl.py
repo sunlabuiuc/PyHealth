@@ -17,6 +17,31 @@ It reproduces part of the paper's synthetic experiment (Table 4.1) and then
 varies the dataset and the task. Results are written to ``--output-dir`` as
 ``runs.csv`` (one row per run) and ``results.md`` (one table per setting).
 
+Relation to ``examples/synthetic_risk_progression_temporalscl.py``
+------------------------------------------------------------------
+That script came with the ``TemporalSCL`` model. It runs the same synthetic
+experiment on data it generates itself, and compares Simple-SCL with
+Temporal-SCL over noise levels and temporal weights, with paired seeds and
+bootstrap intervals. This script does not repeat that study. It runs the
+experiment through the new dataset and task, so that any PyHealth model can be
+put on the benchmark, and adds what the other script does not have:
+
+* the supervised baselines of Table 4.1 (``LogisticRegression``, ``RNN``,
+  ``Transformer``, ``RETAIN``) and Temporal-SCL without nearest-neighbour
+  pairing;
+* ablations of the dataset and the task: prediction window, label, noise-only
+  features, missing values and indicators.
+
+The three embedding models that both scripts train stay in as a check of the
+dataset and task against an independent implementation. At 0.05 radians of
+noise the two agree on the embedding (cosine silhouette and state accuracy,
+this script against ``examples/temporalscl_results``): Temporal-SCL 0.958 and
+0.971 against 0.960 and 0.981, detached target 0.971 and 1.000 against 0.964
+and 1.000, Simple-SCL 0.871 and 0.809 against 0.866 and 0.831. The pooled
+AUROC of Temporal-SCL is higher here (0.937 against 0.854). The scripts differ
+in how long the outcome predictor is trained: 50 epochs at 1e-2 here, 20 at
+1e-3 there.
+
 Experimental setup
 ------------------
 Data. 800 simulated patients (200 per trajectory), three visits each, split
@@ -251,8 +276,11 @@ def make_samples(
     """Applies the task and splits the samples 60/20/20 by patient.
 
     A missing value that cannot be carried forward is filled with 0, the
-    task's default. By the symmetry of the simulated cohort, 0 is also the
-    population median of every feature, which is what the paper fills with.
+    task's default. The paper fills with the population median. Here that is
+    0 for every feature: the four trajectories mirror each other across both
+    axes, and the noise-only features are centred on 0 (the sample medians of
+    a cohort stay within 0.1 of it, see the tests). For data without this
+    symmetry, pass ``fill_values=base.feature_medians(train_patient_ids)``.
     """
     task = RiskProgressionPrediction(
         missing_indicators=setting.missing_indicators, **task_kwargs
