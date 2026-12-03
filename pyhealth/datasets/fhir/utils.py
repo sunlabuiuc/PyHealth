@@ -402,7 +402,12 @@ def _unwrap_resource_dict(raw: Any) -> Optional[Dict[str, Any]]:
 def iter_resources_from_ndjson_obj(obj: Dict[str, Any]) -> Iterator[Dict[str, Any]]:
     """Yield resource dicts from one parsed NDJSON object (Bundle or bare resource)."""
     if "entry" in obj:
-        for entry in obj.get("entry") or []:
+        entries = obj.get("entry")
+        if not isinstance(entries, list):
+            return
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
             resource = entry.get("resource")
             if isinstance(resource, dict):
                 yield resource
@@ -472,9 +477,10 @@ def flatten_resource(
     row: Dict[str, Optional[str]] = {}
     for name, col in spec.columns.items():
         raw = _first_located(resource, col.locate)
-        if raw is None and col.required:
+        value = TRANSFORMS[col.transform](raw)
+        if (value is None or value == "") and col.required:
             return None
-        row[name] = TRANSFORMS[col.transform](raw)
+        row[name] = value
     return spec.table, row
 
 
@@ -680,20 +686,24 @@ def sorted_patient_ids_from_flat_tables(
         return (
             _scan_flat_table(patient_path, output_format)
             .select("patient_id")
+            .drop_nulls()
             .unique()
             .sort("patient_id")
             .collect(engine="streaming")["patient_id"]
             .to_list()
         )
     frames = [
-        _scan_flat_table(
-            table_dir / table_file_name(t, output_format), output_format
-        ).select("patient_id")
+        _scan_flat_table(path, output_format).select("patient_id")
         for t in tables
         if t != "patient"
+        for path in [table_dir / table_file_name(t, output_format)]
+        if path.exists()
     ]
+    if not frames:
+        return []
     return (
         pl.concat(frames)
+        .drop_nulls()
         .unique()
         .sort("patient_id")
         .collect(engine="streaming")["patient_id"]
