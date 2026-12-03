@@ -154,7 +154,7 @@ class SHHSDataset(BaseDataset):
 
                 rows.append({
                     "patient_id": pid,
-                    "signal_file": str(edf_path),
+                    "signal_file": str(edf_path.relative_to(root)),
                     "label_file": label_file,
                 })
 
