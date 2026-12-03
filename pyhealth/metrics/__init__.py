@@ -75,6 +75,13 @@ from .value_set import (
     value_set_scores,
     value_set_summary,
 )
+from .calibration_extra import (
+    calibration_report,
+    hosmer_lemeshow,
+    reliability_curve,
+    scaled_brier_score,
+    spiegelhalter_z,
+)
 
 __all__ = [
     "CensoringDistribution",
@@ -94,6 +101,7 @@ __all__ = [
     "calc_membership_inference",
     "calc_nnaar",
     "calibration_bins",
+    "calibration_report",
     "case_level_segmentation_metrics",
     "clinical_summary",
     "compute_discriminator_privacy",
@@ -109,6 +117,10 @@ __all__ = [
     "evaluate_attribution",
     "evaluate_synthetic_ehr",
     "fairness_metrics_fn",
+    "hosmer_lemeshow",
+    "reliability_curve",
+    "scaled_brier_score",
+    "spiegelhalter_z",
     "integrated_binomial_loglik_td",
     "integrated_brier_score_td",
     "iou_score",

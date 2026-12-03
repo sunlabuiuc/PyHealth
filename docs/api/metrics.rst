@@ -27,6 +27,7 @@ reference includes the ECE definition and formula used by these helpers.
     metrics/pyhealth.metrics.segmentation
     metrics/pyhealth.metrics.detection
     metrics/pyhealth.metrics.calibration
+    metrics/pyhealth.metrics.calibration_extra
     metrics/pyhealth.metrics.bootstrap
     metrics/pyhealth.metrics.clinical
     metrics/pyhealth.metrics.competing_risks

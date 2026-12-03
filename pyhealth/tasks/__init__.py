@@ -158,6 +158,9 @@ from .in_hospital_mortality_48h_mimic3 import (
     InHospitalMortality48hMIMIC3 as InHospitalMortality48hMIMIC3,
 )
 from .in_hospital_mortality_mimic4 import InHospitalMortalityMIMIC4
+from .readmission_califorest_mimic4 import (
+    ReadmissionCaliForestMIMIC4 as ReadmissionCaliForestMIMIC4,
+)
 from .kits23_classification import (
     KiTS23MalignancyClassification as KiTS23MalignancyClassification,
     KiTS23MalignancySliceClassification as KiTS23MalignancySliceClassification,
