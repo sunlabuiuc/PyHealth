@@ -445,6 +445,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `PhysioNet <https://physionet.org/content/challenge-2012/1.0.0/>`__
      - Yes
      - —
+   * - :doc:`PhysioNet/CinC 2019 (Sepsis) <datasets/pyhealth.datasets.PhysioNet2019Dataset>`
+     - Open
+     - `PhysioNet <https://physionet.org/content/challenge-2019/1.0.0/>`__
+     - Yes
+     - —
    * - :doc:`MIT-BIH Arrhythmia <datasets/pyhealth.datasets.MITBIHDataset>`
      - Open
      - `PhysioNet <https://physionet.org/content/mitdb/1.0.0/>`__
@@ -717,6 +722,7 @@ Available Datasets
     MIT-BIH Arrhythmia Dataset <datasets/pyhealth.datasets.MITBIHDataset>
     PTB-XL Dataset <datasets/pyhealth.datasets.PTBXLDataset>
     PhysioNet 2012 Dataset <datasets/pyhealth.datasets.PhysioNet2012Dataset>
+    PhysioNet 2019 Dataset <datasets/pyhealth.datasets.PhysioNet2019Dataset>
     datasets/pyhealth.datasets.TUABDataset
     datasets/pyhealth.datasets.TUEVDataset
     datasets/pyhealth.datasets.CHBMITDataset
