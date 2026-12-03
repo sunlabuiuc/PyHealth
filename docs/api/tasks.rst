@@ -332,6 +332,7 @@ Available Tasks
     Jichi Davis DR Grading <tasks/pyhealth.tasks.JichiDavisGrading>
     Mutation Pathogenicity (COSMIC) <tasks/pyhealth.tasks.MutationPathogenicityPrediction>
     Phenotype Imputation (GWAS) <tasks/pyhealth.tasks.PhenotypeImputation>
+    Risk Progression Prediction <tasks/pyhealth.tasks.RiskProgressionPrediction>
     LNDb Finding Classification <tasks/pyhealth.tasks.LNDbFindingClassification>
     LNDb Texture Classification <tasks/pyhealth.tasks.LNDbTextureClassification>
     Cancer Survival Prediction (TCGA) <tasks/pyhealth.tasks.CancerSurvivalPrediction>

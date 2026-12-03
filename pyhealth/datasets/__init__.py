@@ -74,6 +74,9 @@ from .polyp import (
 from .clinvar import ClinVarDataset
 from .cosmic import COSMICDataset
 from .gwas_proxy_sim import GWASProxySimDataset as GWASProxySimDataset
+from .risk_progression_sim import (
+    RiskProgressionSimDataset as RiskProgressionSimDataset,
+)
 from .covid19_cxr import COVID19CXRDataset
 from .isic2019 import ISIC2019Dataset as ISIC2019Dataset
 from .ptbxl import PTBXLDataset as PTBXLDataset

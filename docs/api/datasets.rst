@@ -405,6 +405,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `Mukherjee et al. 2025 <https://proceedings.mlr.press/v287/mukherjee25a.html>`__
      - Yes (simulates on first use)
      - —
+   * - :doc:`Risk Progression Simulation <datasets/pyhealth.datasets.RiskProgressionSimDataset>`
+     - Simulated
+     - `Noroozizadeh et al. 2023 <https://proceedings.mlr.press/v225/noroozizadeh23a.html>`__
+     - Yes (simulates on first use)
+     - —
    * - :doc:`VSAC <datasets/pyhealth.datasets.VSACDataset>`
      - Free UMLS license
      - `NLM <https://vsac.nlm.nih.gov>`__
@@ -733,6 +738,7 @@ Available Datasets
     datasets/pyhealth.datasets.ClinVarDataset
     datasets/pyhealth.datasets.COSMICDataset
     datasets/pyhealth.datasets.GWASProxySimDataset
+    datasets/pyhealth.datasets.RiskProgressionSimDataset
     datasets/pyhealth.datasets.TCGAPRADDataset
     datasets/pyhealth.datasets.VSACDataset
     datasets/pyhealth.datasets.splitter
