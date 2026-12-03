@@ -126,6 +126,9 @@ class TestSimulator(unittest.TestCase):
         np.testing.assert_allclose(medians, 0.0, atol=0.1)
 
     def test_config_properties(self):
+        # The default noise is the 0.05 radians of the authors' code.
+        default = RiskProgressionSimConfig()
+        self.assertAlmostEqual(np.deg2rad(default.noise_std_deg), 0.05)
         config = RiskProgressionSimConfig(n_per_pattern=7, n_nuisance=4)
         self.assertEqual(config.n_features, 6)
         self.assertEqual(config.n_patients, 28)

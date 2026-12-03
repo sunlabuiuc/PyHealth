@@ -19,7 +19,8 @@ Description:
     cohort and write the two tables it needs there.
 
     Two optional settings go beyond the paper and are used by the ablation
-    study in ``examples/risk_progression_sim_risk_progression_temporalscl.py``:
+    study in the example script
+    ``examples/risk_progression_sim_risk_progression_prediction_temporalscl.py``:
     extra noise-only features and missing values.
 """
 
@@ -84,12 +85,17 @@ NUM_STATES = len(STATE_ANGLES_DEG)
 NUM_VISITS = 3
 NUM_SIGNAL_FEATURES = 2
 
-# Appendix A.4.3 states Gaussian noise "N(0, 8)" on the angles (8 degrees).
-PAPER_NOISE_STD_DEG = 8.0
-# The authors' generator and released data file use sigma = 0.05 radians.
+# Appendix A.4.3 gives the noise on the angles as "N(0, 8)" and does not say
+# whether the 8 is a variance or a standard deviation. As a variance, the
+# usual notation, it is a standard deviation of sqrt(8) = 2.83 degrees. The
+# authors' generator and released data file use sigma = 0.05 radians (2.86
+# degrees), which agrees with that reading, so this is the default.
 # (The released file also places the later states at 40/140 and 75/105
 # degrees instead of the 45/135 and 80/100 degrees stated in the paper.)
 AUTHORS_CODE_NOISE_STD_DEG = math.degrees(0.05)
+# The same "N(0, 8)" read as a standard deviation of 8 degrees. A harder
+# variant: the final states at 80 and 100 degrees overlap.
+HIGH_NOISE_STD_DEG = 8.0
 
 # Visits are one day apart, starting from an arbitrary fixed date.
 TIME_ORIGIN = datetime(2000, 1, 1)
@@ -101,16 +107,19 @@ TIMESTAMP_FORMAT = "%Y-%m-%d %H:%M:%S"
 class RiskProgressionSimConfig:
     """Settings of the simulated cohort.
 
-    The defaults give the cohort described in the paper: 800 patients (200 per
-    trajectory), two features, and 8-degree angle noise.
+    The defaults give the cohort of the paper and the authors' code: 800
+    patients (200 per trajectory), two features, and angle noise of 0.05
+    radians.
 
     Args:
         n_per_pattern: Number of patients simulated for each of the four
             trajectories. The paper uses 200.
         noise_std_deg: Standard deviation, in degrees, of the Gaussian noise
-            added to every visit's angle. The paper text says 8; the authors'
-            code uses 0.05 radians
-            (:data:`AUTHORS_CODE_NOISE_STD_DEG`, about 2.9 degrees).
+            added to every visit's angle. The default is the 0.05 radians of
+            the authors' code (:data:`AUTHORS_CODE_NOISE_STD_DEG`, about 2.9
+            degrees). The paper writes the noise as N(0, 8): as a variance
+            that is 2.83 degrees, as a standard deviation it is 8 degrees
+            (:data:`HIGH_NOISE_STD_DEG`).
         n_nuisance: Number of extra features that carry no information
             (independent Gaussian noise). Our extension; the paper uses 0.
         nuisance_std: Standard deviation of the extra features.
@@ -129,7 +138,7 @@ class RiskProgressionSimConfig:
     """
 
     n_per_pattern: int = 200
-    noise_std_deg: float = PAPER_NOISE_STD_DEG
+    noise_std_deg: float = AUTHORS_CODE_NOISE_STD_DEG
     n_nuisance: int = 0
     nuisance_std: float = 1.0
     missing_rate: float = 0.0
@@ -396,6 +405,10 @@ class RiskProgressionSimDataset(BaseDataset):
         Use it as ``fill_values`` of
         :class:`~pyhealth.tasks.RiskProgressionPrediction`. Pass the training
         patients only, so that held-out patients do not shape the imputation.
+
+        The medians are read from the visits file in ``root``, which holds the
+        whole simulated cohort. With ``dev=True`` the dataset loads only some
+        of these patients, so pass their ids to stay within that subset.
 
         Args:
             patient_ids: Patients to compute the medians on. None uses all.

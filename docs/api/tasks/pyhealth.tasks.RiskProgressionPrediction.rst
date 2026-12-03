@@ -8,7 +8,7 @@ Noroozizadeh, Weiss and Chen (2023), `Temporal Supervised Contrastive Learning
 for Modeling Patient Risk Progression
 <https://proceedings.mlr.press/v225/noroozizadeh23a.html>`_ (ML4H 2023).
 
-The task has four options:
+The task has six options:
 
 - ``sample_level``: one sample per patient (``"trajectory"``) or one per visit
   (``"snapshot"``, the paper's evaluation protocol).
@@ -17,8 +17,12 @@ The task has four options:
 - ``label``: the binary ``"outcome"``, or the true latent ``"state"`` of the
   last observed visit (ten classes).
 - ``missing_indicators``: whether to append recorded/filled-in indicators.
-  Missing values are filled as in the paper's clinical data: last recorded
-  value first, a population value otherwise.
+- ``fill_values``: what a missing value gets when the feature was never
+  recorded before. A missing value first takes the patient's last recorded
+  value. Without one it takes 0 by default. The paper uses a population median
+  there: pass ``fill_values=dataset.feature_medians(train_patient_ids)``.
+- ``time_inputs``: whether ``times`` and ``length`` are model inputs, see
+  below.
 
 With the default ``time_inputs=True`` the samples carry ``trajectory``,
 ``times`` and ``length``. :class:`pyhealth.models.TemporalSCL` reads the last

@@ -26,15 +26,16 @@ clearly different states. Because the states are known, an embedding can be
 scored against them, for example with the silhouette index or with the
 accuracy of a classifier that predicts the state from the embedding.
 
-The noise level differs between the paper's text and the authors' code. The
-text states 8 degrees of angle noise; the code and the released data file use
-0.05 radians (about 2.9 degrees). Both are available through
-``RiskProgressionSimConfig.noise_std_deg``; the default is the paper's text.
-With 8 degrees the final states at 80 and 100 degrees overlap, so the paper's
-silhouette index of 0.98 can only be reached at the lower noise level. The
-released data file also places the later states at 40/140 and 75/105 degrees
-instead of the 45/135 and 80/100 degrees of the text; this dataset follows the
-text.
+The paper gives the angle noise as N(0, 8) and does not say whether the 8 is a
+variance or a standard deviation. As a variance, the usual notation, it is a
+standard deviation of 2.83 degrees. The authors' code and released data file
+use 0.05 radians (2.86 degrees), which agrees with that reading and is the
+default of ``RiskProgressionSimConfig.noise_std_deg``. Read as a standard
+deviation, the noise is 8 degrees (``HIGH_NOISE_STD_DEG``). That is a harder
+variant: the final states at 80 and 100 degrees overlap, and the paper's
+silhouette index of 0.98 cannot be reached. The released data file also places
+the later states at 40/140 and 75/105 degrees instead of the 45/135 and 80/100
+degrees of the text; this dataset follows the text.
 
 Two further settings are our extensions, used for ablations:
 

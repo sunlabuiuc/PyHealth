@@ -76,8 +76,9 @@ What is varied
 --------------
 Dataset features:
 
-* ``noise_std_deg``: 8 degrees (the paper's text) and 2.9 degrees (0.05
-  radians, the authors' code). Experiment ``reproduction``.
+* ``noise_std_deg``: 2.9 degrees (0.05 radians, the authors' code) and 8
+  degrees. The paper writes the noise as N(0, 8): as a variance that is 2.83
+  degrees, as a standard deviation 8. Experiment ``reproduction``.
 * ``n_nuisance``: 0, 2, 8 or 32 extra features that are pure noise, with the
   paper's encoder learning rate and with 10 and 100 times that rate.
   Experiment ``nuisance``.
@@ -107,9 +108,10 @@ kept in the repository.
 * Reproduction. At 2.9 degrees of noise the full Temporal-SCL reaches a
   silhouette index of 0.958 and a state accuracy of 0.971 (paper: 0.98 and
   1.00); without nearest-neighbour pairing it reaches 0.821 and 0.639 (paper:
-  0.55 and 0.56). At the 8 degrees stated in the paper the raw features
-  themselves only reach 0.775 and 0.945, because the states at 80 and 100
-  degrees overlap, so the paper's numbers belong to the lower noise level.
+  0.55 and 0.56). At 8 degrees the raw features themselves only reach 0.775
+  and 0.945, because the states at 80 and 100 degrees overlap. The paper's
+  numbers therefore belong to the lower noise level, i.e. to N(0, 8) read as
+  a variance.
 * Prediction window. AUROC is 0.53 at visit 1 (both outcomes start from the
   same states) and 1.00 from visit 2 on. Pooled over visits this gives about
   0.95 for every model: the 0.95 in the paper's Table 4.1 is the ceiling of
@@ -179,6 +181,7 @@ from pyhealth.datasets import (
 )
 from pyhealth.datasets.risk_progression_sim import (
     AUTHORS_CODE_NOISE_STD_DEG,
+    HIGH_NOISE_STD_DEG,
     NUM_VISITS,
     RiskProgressionSimConfig,
 )
@@ -692,13 +695,16 @@ def run_job(
 # ----------------------------------------------------------------------
 def build_settings(experiments: list[str], config: TrainConfig) -> list[Setting]:
     """The dataset and task configurations of the chosen experiments."""
-    paper = RiskProgressionSimConfig(n_per_pattern=config.n_per_pattern)
-    code = replace(paper, noise_std_deg=AUTHORS_CODE_NOISE_STD_DEG)
+    code = RiskProgressionSimConfig(
+        n_per_pattern=config.n_per_pattern,
+        noise_std_deg=AUTHORS_CODE_NOISE_STD_DEG,
+    )
+    high = replace(code, noise_std_deg=HIGH_NOISE_STD_DEG)
     everything = ("Logistic Regression", *SEQUENCE_MODELS, *SCL_MODELS)
     settings = []
     if "reproduction" in experiments:
         for name, sim in (
-            ("noise 8.0 deg (paper text)", paper),
+            ("noise 8.0 deg (N(0, 8) as a standard deviation)", high),
             ("noise 2.9 deg (authors' code)", code),
         ):
             settings.append(

@@ -14,10 +14,12 @@ Description:
     patient's visits are observed. This task turns each patient of
     :class:`~pyhealth.datasets.RiskProgressionSimDataset` into samples for
     that question. A sample holds the feature vectors of the observed visits,
-    their times, and the label. Missing values are filled the way the paper
-    does for its clinical data (Appendix A.4.4): carry the last recorded value
-    forward, otherwise use a population value, and optionally add indicators
-    of which values were recorded.
+    their times, and the label. Missing values are filled in the order the
+    paper uses for its clinical data (Appendix A.4.4): carry the last recorded
+    value forward, otherwise use a fallback value, and optionally add
+    indicators of which values were recorded. The fallback is 0 by default.
+    The paper's fallback is a population median: pass
+    ``fill_values=dataset.feature_medians(train_patient_ids)`` for that.
 """
 
 from collections.abc import Sequence

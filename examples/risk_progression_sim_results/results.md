@@ -4,7 +4,7 @@ Written by `risk_progression_sim_risk_progression_prediction_temporalscl.py`. Me
 
 Training settings: `{'n_per_pattern': 200, 'batch_size': 32, 'pretrain_epochs': 5, 'joint_epochs': 20, 'predictor_epochs': 50, 'baseline_epochs': 30, 'encoder_lr': 0.0001, 'temporal_lr': 0.001, 'predictor_lr': 0.01, 'baseline_lr': 0.001, 'temperature': 0.1, 'temporal_weight': 10.0, 'hidden_dim': 16, 'embedding_dim': 3}`
 
-## reproduction: noise 8.0 deg (paper text)
+## reproduction: noise 8.0 deg (N(0, 8) as a standard deviation)
 
 | Model | AUROC | AUPRC | AUROC visit 1 | AUROC visit 2 | AUROC visit 3 | Silhouette | State acc. | Paper (AUROC / AUPRC / SI / acc.) |
 |---|---|---|---|---|---|---|---|---|
