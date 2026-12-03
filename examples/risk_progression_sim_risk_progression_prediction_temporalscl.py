@@ -62,6 +62,18 @@ Models, all from PyHealth:
   epochs, learning rate 1e-2); with the 20 epochs at 1e-3 of the authors'
   configuration it is not yet converged and the AUROC depends on the seed.
 
+The encoder of the four ``TemporalSCL`` forms is trained by this script's own
+loop (``train_scl_encoder``), not by the model's ``pretrain_forward`` and
+``joint_forward``. Those methods look for a visit's nearest neighbour inside
+the batch they are given. The authors' code looks over the whole training
+set, and the pairing ablation needs a random partner with the same label in
+place of the nearest one; ``use_nn_pairing=False`` gives the Simple-SCL
+objective, which is a different comparison. So the loop builds the pairs
+itself. Everything else is the model's: it imports ``nearest_neighbor_pairs``
+and ``supervised_contrastive_loss`` from ``pyhealth.models`` and calls the
+model's ``encode`` and ``temporal_loss``, so that the loss and the neighbour
+search are the same code the model uses.
+
 Metrics, all on held-out patients:
 
 * AUROC and AUPRC of the outcome, pooled over every (patient, visit) pair as

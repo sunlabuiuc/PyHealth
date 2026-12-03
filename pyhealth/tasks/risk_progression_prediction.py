@@ -43,6 +43,11 @@ def impute_trajectory(
     If the feature was never recorded before, it takes the feature's entry in
     ``fill_values`` (for example the population median), or 0 if that is None.
 
+    PyHealth's ``JaggedFeatureProcessor`` can also carry values forward. This
+    function exists because the task needs two more things when it builds a
+    sample: the mask of recorded values, for ``missing_indicators``, and a
+    fallback value chosen by the caller, such as training-set medians.
+
     Args:
         values: Array of shape (visits, features), NaN where missing.
         fill_values: One fallback value per feature, or None for zeros.
