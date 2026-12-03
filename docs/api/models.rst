@@ -420,6 +420,7 @@ API Reference
     models/pyhealth.models.ECGBranchResNet
     models/pyhealth.models.ProtoECGNetH1
     models/pyhealth.models.HeartLang
+    models/pyhealth.models.TaskAug
     models/pyhealth.models.APN
     models/pyhealth.models.tpc
     models/pyhealth.models.JointSeqImage
