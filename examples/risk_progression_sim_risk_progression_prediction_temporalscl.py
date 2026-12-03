@@ -74,8 +74,10 @@ initialisation.
 
 Findings
 --------
-Ten seeds; the numbers are in ``examples/risk_progression_sim_results``
-(``results.md`` and ``runs.csv``), written by the first command below.
+Ten seeds; the tables are in
+``examples/risk_progression_sim_results/results.md``, written by the first
+command below. The per-run ``runs.csv`` it writes next to the tables is not
+kept in the repository.
 
 * Reproduction. At 2.9 degrees of noise the full Temporal-SCL reaches a
   silhouette index of 0.958 and a state accuracy of 0.971 (paper: 0.98 and
@@ -119,9 +121,9 @@ Examples:
     python examples/risk_progression_sim_risk_progression_prediction_temporalscl.py \
         --quick --workers 8
 
-    # Rebuild results.md from an existing runs.csv:
+    # Rebuild results.md from the runs.csv of an earlier run:
     python examples/risk_progression_sim_risk_progression_prediction_temporalscl.py \
-        --report-only --output-dir examples/risk_progression_sim_results
+        --report-only --output-dir path/to/earlier_output
 """
 
 from __future__ import annotations
