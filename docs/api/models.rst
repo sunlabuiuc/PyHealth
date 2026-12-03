@@ -443,3 +443,4 @@ API Reference
     models/pyhealth.models.DuETTSSL
     models/pyhealth.models.LLMCodeTransfer
     models/pyhealth.models.apex_gp
+    models/pyhealth.models.Diffmv

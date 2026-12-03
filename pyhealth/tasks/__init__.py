@@ -226,6 +226,7 @@ from .cehrgpt_omop import (
     decode_cehrgpt_timeline as decode_cehrgpt_timeline,
 )
 from .fedweight_eicu import FedWeightMortalityEICU as FedWeightMortalityEICU
+from .fedweight_mimic3 import FedWeightMortalityMIMIC3 as FedWeightMortalityMIMIC3
 from .evicare_diagnosis import (
     CCSMapping as CCSMapping,
     EviCareDiagnosisPredictionMIMIC3 as EviCareDiagnosisPredictionMIMIC3,
@@ -388,6 +389,9 @@ from .iiic_seizure_classification import (
 )
 from .wesad import WESADStressClassification as WESADStressClassification
 from .phenotype_imputation import PhenotypeImputation as PhenotypeImputation
+from .risk_progression_prediction import (
+    RiskProgressionPrediction as RiskProgressionPrediction,
+)
 from .variant_classification import (
     MutationPathogenicityPrediction,
     VariantClassificationClinVar,
@@ -455,3 +459,4 @@ def __getattr__(name: str):
 from .temporal_outcome_prediction_mimic4 import (
     TemporalClinicalOutcomePredictionMIMIC4 as TemporalClinicalOutcomePredictionMIMIC4,
 )
+from .diffmv_eicu import DiffmvLengthOfStayEICU as DiffmvLengthOfStayEICU
