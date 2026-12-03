@@ -400,7 +400,12 @@ def _unwrap_resource_dict(raw: Any) -> Optional[Dict[str, Any]]:
 
 
 def iter_resources_from_ndjson_obj(obj: Dict[str, Any]) -> Iterator[Dict[str, Any]]:
-    """Yield resource dicts from one parsed NDJSON object (Bundle or bare resource)."""
+    """Yield resource dicts from one parsed NDJSON object (Bundle or bare resource).
+
+    Examples:
+        >>> list(iter_resources_from_ndjson_obj({"resourceType": "Patient", "id": "p1"}))
+        [{'resourceType': 'Patient', 'id': 'p1'}]
+    """
     if "entry" in obj:
         entries = obj.get("entry")
         if not isinstance(entries, list):
@@ -470,6 +475,11 @@ def flatten_resource(
 
     Returns ``None`` if the resource type is not configured in *specs*, or if a
     column marked ``required`` cannot be resolved (a dropped/corrupted resource).
+
+    Examples:
+        >>> specs = {"Patient": ResourceSpec("patient", {"patient_id": Col(("id",), required=True)})}
+        >>> flatten_resource({"resourceType": "Patient", "id": "p1"}, specs)
+        ('patient', {'patient_id': 'p1'})
     """
     spec = specs.get(resource.get("resourceType"))
     if spec is None:
@@ -680,7 +690,13 @@ def sorted_patient_ids_from_flat_tables(
     tables: Sequence[str],
     output_format: str = "parquet",
 ) -> List[str]:
-    """Return sorted unique patient IDs from a directory of flattened tables."""
+    """Return sorted unique patient IDs from a directory of flattened tables.
+
+    Examples:
+        >>> from pathlib import Path
+        >>> sorted_patient_ids_from_flat_tables(Path("."), [], "parquet")
+        []
+    """
     patient_path = table_dir / table_file_name("patient", output_format)
     if "patient" in tables and patient_path.exists():
         return (
