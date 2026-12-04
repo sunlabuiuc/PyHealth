@@ -89,6 +89,11 @@ from .unified_bridge import (
     transform_processor,
 )
 from .band_power_processor import BandPowerProcessor
+from .survival_processor import (
+    StandardizedTensorProcessor,
+    SurvivalIntervalProcessor,
+    SurvivalLabelProcessor,
+)
 
 # Expose public API
 from .base_processor import (
@@ -154,4 +159,7 @@ __all__ = [
     "EthosContextProcessor",
     "BandPowerProcessor",
     "ViTEmbeddingProcessor",
+    "StandardizedTensorProcessor",
+    "SurvivalIntervalProcessor",
+    "SurvivalLabelProcessor",
 ]
