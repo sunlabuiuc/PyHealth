@@ -67,7 +67,9 @@ def read_edf_channels(
 
     Returns:
         A dict mapping each found label to ``(signal, sampling_rate)``, the
-        signal in physical units as a float64 array.
+        signal in physical units as a float64 array. A channel whose digital
+        minimum equals its maximum is left out. If the header gives no record
+        count (``-1``), it is worked out from the file size.
 
     Raises:
         ValueError: If the file is shorter than its header says.
@@ -102,6 +104,8 @@ def read_edf_channels(
 
     record_len = int(samples.sum())
     n_samples = (Path(path).stat().st_size - header_bytes) // 2
+    if n_records <= 0:
+        n_records = n_samples // record_len
     if n_samples < n_records * record_len:
         raise ValueError(
             f"{path} has {n_samples} samples, but its header announces "
@@ -116,6 +120,8 @@ def read_edf_channels(
         if label not in names:
             continue
         i = names.index(label)
+        if dig_max[i] == dig_min[i]:
+            continue
         digital = records[:, starts[i] : starts[i + 1]].reshape(-1).astype(float)
         gain = (phys_max[i] - phys_min[i]) / (dig_max[i] - dig_min[i])
         signal = (digital - dig_min[i]) * gain + phys_min[i]
@@ -139,12 +145,18 @@ def read_nsrr_stages(path: str | Path, n_epochs: int) -> np.ndarray:
         An int64 array of ``n_epochs`` AASM codes (see :data:`STAGE_CODES`),
         ``-1`` where an epoch is not scored.
 
+    Raises:
+        ValueError: If the file's ``<EpochLength>`` is not 30 s.
+
     Examples:
         >>> stages = read_nsrr_stages("mesa-sleep-0001-profusion.xml", 1200)
         >>> stages.shape
         (1200,)
     """
     root = ET.parse(path).getroot()
+    length = root.findtext(".//EpochLength")
+    if length and float(length) != EPOCH_SECONDS:
+        raise ValueError(f"{path} uses {length} s epochs, not {EPOCH_SECONDS} s.")
     stages = np.full(n_epochs, -1, dtype=np.int64)
     profusion = [s.text for s in root.iter("SleepStage")]
     if profusion:
@@ -201,8 +213,9 @@ class MultiSignalSleepStaging(BaseTask):
         task_name (str): ``"MultiSignalSleepStaging"``.
         input_schema (dict[str, str]): One ``"tensor"`` per signal, a
             ``(max_epochs, samples_per_epoch)`` float array.
-        output_schema (dict[str, Any]): ``{"label": "tensor"}``
-            (``torch.long``), the ``(max_epochs,)`` stage of each epoch.
+        output_schema (dict[str, Any]):
+            ``{"label": ("tensor", {"dtype": torch.long})}``, the
+            ``(max_epochs,)`` stage of each epoch.
 
     Examples:
         >>> from pyhealth.datasets import NSRRSleepDataset
@@ -279,6 +292,10 @@ class MultiSignalSleepStaging(BaseTask):
                 raise ValueError(f"No samples_per_epoch given for signal '{signal}'.")
         self.n_classes = n_classes
         self.max_epochs = max_epochs
+        if min_scored_epochs < 1:
+            raise ValueError(
+                f"min_scored_epochs must be at least 1, got {min_scored_epochs}."
+            )
         self.min_scored_epochs = min_scored_epochs
         self.input_schema = {signal: "tensor" for signal in self.signals}
         super().__init__()
@@ -334,8 +351,12 @@ class MultiSignalSleepStaging(BaseTask):
             except (ValueError, OSError, ET.ParseError) as err:
                 logger.warning("Skipping %s: %s", event.signal_file, err)
                 continue
-            if (stages >= 0).sum() < self.min_scored_epochs:
-                logger.warning("%s has no scored epochs.", event.label_file)
+            if (stages[: self.max_epochs] >= 0).sum() < self.min_scored_epochs:
+                logger.warning(
+                    "%s has fewer than %d scored epochs.",
+                    event.label_file,
+                    self.min_scored_epochs,
+                )
                 continue
             label = np.full(self.max_epochs, -1, dtype=np.int64)
             kept = min(n_epochs, self.max_epochs)
@@ -358,4 +379,6 @@ class MultiSignalSleepStaging(BaseTask):
                 sample[signal] = x
             if any_signal:
                 samples.append(sample)
+            else:
+                logger.warning("%s has no usable signal.", event.signal_file)
         return samples

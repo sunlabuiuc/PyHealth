@@ -18,21 +18,31 @@ Experiments (``--experiment``), none of which are in the paper:
     How to choose the signals masked in training. ``fixed`` uses the paper's
     hand-picked probabilities (ABD/THX 0.7, ECG 0.5, PPG 0.1); ``subset``
     keeps a uniformly random non-empty subset; ``increasing`` ramps the
-    paper's probabilities up from 0 over the first half of training;
+    paper's probabilities up from 0 over the first half of the ``--epochs``
+    budget (early stopping can end training before the ramp finishes);
     ``none`` turns masking off. Each model is scored on every input set, to
     see whether the paper's ECG-only vs PPG-only trade-off comes from its
     choice of probabilities.
 ``corruption``
     Robustness of the ``fixed`` model to test-time corruption of the ECG:
     Gaussian noise (0.5 and 1.0 standard deviations; signals are z-scored),
-    flat-line segments (25% of the night, in 5-minute blocks) and partial
-    night dropout (ECG lost for the second half). Scored on ECG alone and on
-    all signals, to see whether the other signals make up for a bad ECG.
+    flat-line segments and late-night dropout. Both act on the padded
+    ``--max-epochs`` window (1200 epochs, 10 hours, on real data), not on
+    each night's recorded length. Flat-line zeroes a uniformly random 25% of
+    the window's 5-minute blocks, so on average 25% of each night's recorded
+    epochs (blocks that fall in the padding change nothing). Dropout zeroes
+    the ECG from the middle of the window, i.e. after the first 5 hours,
+    which for a typical 8-hour night is its last 3 hours. Scored on ECG
+    alone and on all signals, to see whether the other signals make up for a
+    bad ECG.
 ``fraction``
     Data efficiency: models trained on 10%, 25%, 50% and 100% of the
     training nights, jointly on all signals (``fixed`` masking) and on ECG
     alone, both scored on ECG alone, to see whether joint training helps
-    more when data is scarce.
+    more when data is scarce. The ECG-only model is trained and validated
+    only on nights that recorded ECG. Each model keeps its best validation
+    kappa on its own inputs (all signals for the joint model, ECG for the
+    ECG-only model), which favours the ECG-only model on ECG.
 
 Data: MESA Sleep from the National Sleep Research Resource
 (https://sleepdata.org/datasets/mesa), which needs an approved NSRR data
@@ -43,7 +53,7 @@ Keep ``--root``, ``--cache-dir`` and ``--out`` on local, access-controlled
 storage; the results file holds only aggregate scores. Without ``--root``,
 the script writes small synthetic nights (signals whose frequencies depend
 on the sleep stage) to a temporary folder and runs the same pipeline on them
-in about two minutes on a CPU.
+in a few minutes (about 2 with a GPU, about 5 on a CPU).
 
 Setup: 70/10/20 split by participant (``--seed``), AdamW (learning rate
 1e-3, weight decay 1e-2), gradient clipping at 1.0, batch size 2 (the
@@ -62,7 +72,11 @@ Run::
         --cache-dir /data/pyhealth-cache --out /data/w2s-results \\
         --max-nights 500 --experiment all --device cuda
 
-Results on MESA (``--max-nights 500 --seed 0``): 350/49/101 training,
+Results on MESA (``--max-nights 500 --seed 0``). They were produced with an
+earlier version of this script that read the NSRR-harmonized
+(``*-nsrr.xml``) stage annotations instead of the profusion files that
+``NSRRSleepDataset`` indexes; the task's preprocessing and the model are
+unchanged. 350/49/101 training,
 validation and test nights, one RTX 5070 Ti, 2 h 19 min for every
 experiment. Cohen's kappa over the 117,893 scored test epochs (accuracy in
 brackets); all 101 test nights have all four signals. Each number is one
@@ -97,13 +111,13 @@ Test-time corruption of the ECG (``fixed`` model)::
     clean                   0.280 (0.577)  0.662 (0.786)
     noise, 0.5 SD           0.281 (0.577)  0.662 (0.786)
     noise, 1.0 SD           0.277 (0.575)  0.662 (0.786)
-    flat-line, 25% night    0.259 (0.565)  0.662 (0.786)
-    ECG lost, second half   0.144 (0.497)  0.662 (0.786)
+    flat-line, 25% window   0.259 (0.565)  0.662 (0.786)
+    ECG lost after 5 h      0.144 (0.497)  0.662 (0.786)
 
-- Losing the ECG for half the night halves ECG-only kappa. With all
-  signals the model is unaffected: only 0.74% of epoch predictions change,
-  too few to move kappa in the third decimal, so the fused model barely
-  relies on the ECG when PPG is present.
+- Losing the ECG after the first 5 hours halves ECG-only kappa. With all
+  signals, kappa and accuracy are unchanged to three decimals under every
+  corruption, so the fused model barely relies on the ECG when PPG is
+  present.
 - Additive noise barely changes ECG-only kappa, perhaps because the
   encoder relies on slow, heart-rate-like features that noise leaves
   intact; we did not test this.
@@ -120,14 +134,15 @@ Training-data fraction, both models scored on ECG alone::
   a model trained only on ECG beats the joint model's ECG-only score at
   every fraction, and its 0.642 at 350 nights is more than twice the
   joint model's. With the paper's probabilities the ECG is the only signal
-  left in under 4% of training steps (ECG kept 0.5, PPG masked 0.1, ABD
-  and THX masked 0.7 each, plus half of the all-masked fallbacks), and MESA
-  always has PPG, so the joint model learns to lean on PPG. The paper's
-  ECG gains come from cohorts such as SHHS, where ECG is the only cardiac
-  signal; this ablation suggests that pooling cohorts with different
-  signals, not masking by itself, drives them.
+  left in under 4% of training samples (ECG kept 0.5, PPG masked 0.1, ABD
+  and THX masked 0.7 each, plus half of the all-masked fallbacks), and
+  almost every MESA night has PPG (all 101 test nights do), so the joint
+  model learns to lean on PPG. The paper's ECG gains likely come from
+  cohorts such as SHHS, where ECG is the only cardiac signal; this ablation
+  suggests that pooling cohorts with different signals, not masking by
+  itself, drives them.
 - At 88 nights the joint model's ECG-only predictions fall to a single
-  class (kappa 0.0).
+  class (kappa 0.0, no better than chance).
 """
 
 import argparse
@@ -214,7 +229,7 @@ def write_synthetic_mesa(root: Path, n_nights: int, n_epochs: int, seed: int) ->
 
     Stages follow a random walk; within each epoch the ECG and PPG oscillate
     at the stage's heart rate and THX and ABD at its breathing rate, with
-    noise. Some nights lack PPG, as in the real data.
+    noise. Some nights lack PPG, as in NSRR cohorts such as SHHS.
     """
     rng = np.random.default_rng(seed)
     edf_dir = root / "polysomnography" / "edfs"
@@ -252,6 +267,7 @@ def build_index(root: Path, index_dir: Path, max_nights: int | None, seed: int) 
     files it names by absolute path, so a folder holding a CSV with fewer rows
     loads a subset of the nights without copying any data.
     """
+    root = root.resolve()
     csv = root / "nsrr-mesa-pyhealth.csv"
     if not csv.exists():
         NSRRSleepDataset.prepare_metadata(str(root), "mesa")
@@ -311,7 +327,11 @@ class IncreasingMaskWav2Sleep(Wav2Sleep):
 
 
 class SingleSignalWav2Sleep(Wav2Sleep):
-    """Wav2Sleep that only ever sees ``signal``: a single-signal baseline."""
+    """Wav2Sleep that only ever sees ``signal``: a single-signal baseline.
+
+    Every night it is trained or validated on must have ``signal``; use
+    :func:`with_signal` to keep only those nights.
+    """
 
     def __init__(self, *args, signal: str = "ecg", **kwargs):
         super().__init__(*args, masking="none", **kwargs)
@@ -320,6 +340,14 @@ class SingleSignalWav2Sleep(Wav2Sleep):
     def forward(self, **kwargs):
         kwargs.setdefault("use_signals", [self.signal])
         return super().forward(**kwargs)
+
+
+def with_signal(dataset, signal: str):
+    """Returns the nights of ``dataset`` in which ``signal`` was recorded."""
+    keep = [i for i in range(len(dataset)) if torch.isfinite(dataset[i][signal]).any()]
+    if len(keep) < len(dataset):
+        logger.info("%d of %d nights have %s", len(keep), len(dataset), signal)
+    return dataset.subset(keep)
 
 
 def train(args, train_ds, val_ds, model_cls=Wav2Sleep, **model_kwargs):
@@ -349,7 +377,11 @@ def train(args, train_ds, val_ds, model_cls=Wav2Sleep, **model_kwargs):
 
 
 def corrupt(batch: dict, kind: str | None, signal: str, rng: torch.Generator):
-    """Returns a copy of ``batch`` with ``signal`` corrupted at test time."""
+    """Returns a copy of ``batch`` with ``signal`` corrupted at test time.
+
+    ``flatline`` and ``dropout_after_window_middle`` act on the padded epoch
+    axis, not on each night's recorded length (see the module docstring).
+    """
     if kind is None:
         return batch
     batch = dict(batch)
@@ -366,7 +398,7 @@ def corrupt(batch: dict, kind: str | None, signal: str, rng: torch.Generator):
             chosen = torch.randperm(n_blocks, generator=rng)[: n_blocks // 4]
             for c in chosen.tolist():
                 x[b, c * block : (c + 1) * block] = 0.0
-    elif kind == "dropout_second_half":
+    elif kind == "dropout_after_window_middle":
         x[:, n_epochs // 2 :] = 0.0
     else:
         raise ValueError(f"Unknown corruption {kind!r}.")
@@ -441,6 +473,7 @@ def _run_config(args) -> dict:
         "samples_per_epoch": args.samples_per_epoch,
         "max_epochs": args.max_epochs,
         "epochs": args.epochs,
+        "patience": args.patience,
         "batch_size": args.batch_size,
         "lr": args.lr,
     }
@@ -461,7 +494,13 @@ def corruption_experiment(args, train_ds, val_ds, test_ds, results):
                 checkpoint,
             )
         model = train(args, train_ds, val_ds)
-    for kind in (None, "noise_0.5", "noise_1.0", "flatline", "dropout_second_half"):
+    for kind in (
+        None,
+        "noise_0.5",
+        "noise_1.0",
+        "flatline",
+        "dropout_after_window_middle",
+    ):
         logger.info("corruption: %s", kind)
         results["corruption"][kind or "clean"] = {
             name: evaluate(model, test_ds, args, EVAL_SETS[name], kind)
@@ -478,7 +517,13 @@ def fraction_experiment(args, train_ds, val_ds, test_ds, results):
         subset = train_ds.subset(sorted(order[:n].tolist()))
         logger.info("fraction %.2f: %d nights", fraction, n)
         joint = train(args, subset, val_ds)
-        single = train(args, subset, val_ds, SingleSignalWav2Sleep, signal="ecg")
+        single = train(
+            args,
+            with_signal(subset, "ecg"),
+            with_signal(val_ds, "ecg"),
+            SingleSignalWav2Sleep,
+            signal="ecg",
+        )
         results["fraction"][str(fraction)] = {
             "n_train_nights": n,
             "joint_on_ecg": evaluate(joint, test_ds, args, ("ecg",)),

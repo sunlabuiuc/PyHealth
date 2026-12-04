@@ -139,6 +139,28 @@ class TestWav2Sleep(unittest.TestCase):
         with self.assertRaises(ValueError):
             model(**self.batch, use_signals=[])
 
+    def test_rejects_unknown_use_signals(self):
+        model = self._model()
+        with self.assertRaisesRegex(ValueError, "ekg"):
+            model(**self.batch, use_signals=["ekg"])
+
+    def test_rejects_labels_out_of_range(self):
+        model = self._model()
+        batch = dict(self.batch)
+        batch["label"] = batch["label"].clone()
+        batch["label"][0, 0] = 4
+        with self.assertRaisesRegex(ValueError, "n_classes"):
+            model(**batch)
+
+    def test_state_dict_round_trip_gives_the_same_output(self):
+        model = self._model().eval()
+        restored = self._model().eval()
+        restored.load_state_dict(model.state_dict())
+        with torch.no_grad():
+            torch.testing.assert_close(
+                model(**self.batch)["logit"], restored(**self.batch)["logit"]
+            )
+
     def test_eval_is_deterministic(self):
         model = self._model().eval()
         with torch.no_grad():

@@ -244,6 +244,31 @@ class TestMultiSignalSleepStaging(unittest.TestCase):
         self.assertEqual(len(samples), 1)
         self.assertEqual(sum("Skipping" in m for m in logs.output), 3)
 
+    def test_unknown_record_count_is_read_from_the_file_size(self):
+        edf = self.root / "unknown_count.edf"
+        data = bytearray(self.edf.read_bytes())
+        data[236:244] = b"-1      "
+        edf.write_bytes(bytes(data))
+        channels = read_edf_channels(edf, ["Thor"])
+        self.assertEqual(len(channels["Thor"][0]), N_EPOCHS * 30 * 32)
+
+    def test_stage_files_with_other_epoch_lengths_are_rejected(self):
+        xml = self.root / "epoch20-profusion.xml"
+        xml.write_text(
+            "<CMPStudyConfig><EpochLength>20</EpochLength>"
+            "<SleepStages><SleepStage>0</SleepStage></SleepStages>"
+            "</CMPStudyConfig>"
+        )
+        with self.assertRaises(ValueError):
+            read_nsrr_stages(xml, N_EPOCHS)
+
+    def test_night_whose_signals_are_all_flat_is_skipped_with_a_warning(self):
+        night = {"EKG": np.zeros(N_EPOCHS * 30 * RATES["EKG"])}
+        edf = self.root / "flat.edf"
+        _write_edf(edf, night, RATES)
+        with self.assertLogs("pyhealth.tasks.multi_signal_sleep_staging", "WARNING"):
+            self.assertEqual(self._task()(self._patient(edf)), [])
+
     def test_schema_follows_signals(self):
         task = self._task(signals=("ecg", "thx"))
         self.assertEqual(task.input_schema, {"ecg": "tensor", "thx": "tensor"})
@@ -257,6 +282,8 @@ class TestMultiSignalSleepStaging(unittest.TestCase):
             MultiSignalSleepStaging(n_classes=3)
         with self.assertRaises(ValueError):
             MultiSignalSleepStaging(signals=("eog",))
+        with self.assertRaises(ValueError):
+            MultiSignalSleepStaging(min_scored_epochs=0)
 
 
 class TestOnNSRRSleepDataset(unittest.TestCase):

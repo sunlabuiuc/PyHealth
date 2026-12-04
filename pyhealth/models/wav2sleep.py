@@ -519,16 +519,33 @@ class Wav2Sleep(BaseModel):
     def forward(self, **kwargs) -> dict[str, torch.Tensor]:
         """Forward propagation.
 
-        Pass ``use_signals`` (a list of input fields) to treat every other
-        signal as missing, e.g. to evaluate on a subset of the signals.
+        Args:
+            **kwargs: A batch: one ``(batch, seq_len, epoch_len)`` tensor per
+                signal (all NaN where a signal is missing) and the
+                ``(batch, seq_len)`` labels, ``-1`` where an epoch is not
+                scored. Two optional keys: ``use_signals``, a list of signal
+                names; every other signal is treated as missing, e.g. to
+                evaluate on a subset. ``embed``: if True, also return the
+                sequence features.
 
         Returns:
             A dict with ``loss``, and ``y_prob`` and ``logit`` of shape
             ``(n_scored, n_classes)`` and ``y_true`` of shape ``(n_scored,)``
             over the epochs whose label is not ``-1``. With ``embed=True``,
             also ``embed``, the ``(n_scored, feature_dim)`` sequence features.
+
+        Raises:
+            ValueError: If ``use_signals`` names an unknown signal, a sample
+                has no available signal, or a label is ``>= n_classes``.
         """
         use_signals = kwargs.get("use_signals")
+        if use_signals is not None:
+            unknown = set(use_signals) - set(self.signal_keys)
+            if unknown:
+                raise ValueError(
+                    f"Unknown signals in use_signals: {sorted(unknown)}. "
+                    f"The model's signals are {list(self.signal_keys)}."
+                )
         signals, missing = {}, []
         for key in self.signal_keys:
             x = kwargs[key].to(self.device).float()
@@ -552,6 +569,11 @@ class Wav2Sleep(BaseModel):
         scored = y_true >= 0
         logits = out["logit"].flatten(0, 1)[scored]
         y_true = y_true[scored]
+        if len(y_true) and int(y_true.max()) >= self.n_classes:
+            raise ValueError(
+                f"Label {int(y_true.max())} is out of range for "
+                f"n_classes={self.n_classes}."
+            )
         if len(y_true):
             loss = self._label_processor.loss(logits, y_true)
         else:

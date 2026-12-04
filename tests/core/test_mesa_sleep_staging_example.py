@@ -7,9 +7,11 @@ All data is synthetic.
 """
 
 import importlib.util
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 import torch
@@ -60,13 +62,13 @@ class TestCorrupt(unittest.TestCase):
         flat = (out["ecg"][0] == 0).all(1)
         self.assertEqual(int(flat.sum()), SEQ_LEN // 4)
 
-    def test_dropout_zeroes_the_second_half(self):
-        out = example.corrupt(_batch(), "dropout_second_half", "ecg", self.rng)
+    def test_dropout_zeroes_the_second_half_of_the_window(self):
+        out = example.corrupt(_batch(), "dropout_after_window_middle", "ecg", self.rng)
         self.assertTrue((out["ecg"][0, SEQ_LEN // 2 :] == 0).all())
         self.assertTrue((out["ecg"][0, : SEQ_LEN // 2] != 0).all())
 
     def test_a_missing_signal_stays_missing(self):
-        for kind in ("noise_1.0", "flatline", "dropout_second_half"):
+        for kind in ("noise_1.0", "flatline", "dropout_after_window_middle"):
             out = example.corrupt(_batch(), kind, "ecg", self.rng)
             self.assertTrue(torch.isnan(out["ecg"][1]).all(), kind)
 
@@ -108,12 +110,84 @@ class TestEvaluate(unittest.TestCase):
         scores = example.evaluate(self.model, self.dataset, self.args, ("thx",))
         self.assertEqual(scores["n_epochs"], 4 * 8)
 
-    def test_corruption_is_applied(self):
-        clean = example.evaluate(self.model, self.dataset, self.args, ("ecg",))
-        noisy = example.evaluate(
-            self.model, self.dataset, self.args, ("ecg",), "noise_1.0"
+    def _ecg_seen_by_model(self, corruption):
+        seen = []
+        forward = self.model.forward
+
+        def record(**kwargs):
+            seen.append(kwargs["ecg"].clone())
+            return forward(**kwargs)
+
+        with patch.object(self.model, "forward", side_effect=record):
+            scores = example.evaluate(
+                self.model, self.dataset, self.args, ("ecg",), corruption
+            )
+        return torch.cat(seen), scores
+
+    def test_corruption_reaches_the_model_and_keeps_the_scored_epochs(self):
+        clean, clean_scores = self._ecg_seen_by_model(None)
+        noisy, noisy_scores = self._ecg_seen_by_model("noise_1.0")
+        self.assertFalse(torch.equal(clean, noisy))
+        self.assertEqual(clean_scores["n_epochs"], noisy_scores["n_epochs"])
+
+    def test_with_signal_keeps_only_nights_that_have_it(self):
+        self.assertEqual(len(example.with_signal(self.dataset, "ecg")), 3)
+        self.assertEqual(len(example.with_signal(self.dataset, "thx")), 4)
+
+
+class TestCheckpointReuse(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        out = Path(self._tmp.name)
+        self.dataset = TestEvaluate.dataset
+        self.args = SimpleNamespace(
+            out=out,
+            device="cpu",
+            root=None,
+            max_nights=None,
+            seed=0,
+            samples_per_epoch=None,
+            max_epochs=8,
+            epochs=1,
+            patience=5,
+            batch_size=2,
+            lr=1e-3,
         )
-        self.assertEqual(clean["n_epochs"], noisy["n_epochs"])
+        torch.save(
+            {
+                "config": example._run_config(self.args),
+                "state_dict": Wav2Sleep(dataset=self.dataset).state_dict(),
+            },
+            out / "wav2sleep_fixed.pt",
+        )
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _run(self):
+        results = {"corruption": {}}
+        retrained = Wav2Sleep(dataset=self.dataset)
+        with (
+            patch.object(example, "train", return_value=retrained) as train,
+            patch.object(example, "evaluate", return_value={}),
+        ):
+            example.corruption_experiment(
+                self.args, self.dataset, self.dataset, self.dataset, results
+            )
+        self.assertEqual(len(results["corruption"]), 5)
+        return train
+
+    def test_reuses_a_checkpoint_trained_with_the_same_settings(self):
+        with self.assertLogs(example.logger, "INFO") as logs:
+            train = self._run()
+        train.assert_not_called()
+        self.assertTrue(any("reusing" in m for m in logs.output))
+
+    def test_retrains_when_the_settings_differ(self):
+        self.args.epochs = 2
+        with self.assertLogs(example.logger, "WARNING"):
+            train = self._run()
+        train.assert_called_once()
 
 
 if __name__ == "__main__":
