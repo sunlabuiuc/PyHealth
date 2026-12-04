@@ -16,6 +16,9 @@ Extra example dependencies (in addition to PyHealth):
 Download https://archive.ics.uci.edu/static/public/880/data.csv, rename ``id``
 to ``sno``, and save it as ``data/support2/support2.csv``. The example performs
 all preprocessing using the training split; no separate notebook is required.
+The CSV must contain unique, nonmissing ``sno`` IDs, finite positive ``d.time``
+follow-up durations in days, binary ``death`` indicators (1 observed, 0 censored),
+and patient covariates. Keep the source covariate columns without preprocessing.
 For personalized experts, see ``examples/support2_survival_personalized_moe.py``.
 """
 

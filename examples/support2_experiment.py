@@ -14,6 +14,15 @@ https://archive.ics.uci.edu/static/public/880/data.csv, rename the ``id`` column
 to ``sno``, and save it as ``data/support2/support2.csv``. All other preprocessing
 is performed here using the training split; no separate notebook is required.
 
+CSV columns expected by ``load_support2``:
+    - ``sno``: nonmissing, unique patient ID (renamed from the UCI ``id``).
+    - ``d.time``: finite, positive follow-up duration in days.
+    - ``death``: 1 for an observed death, 0 for right-censoring.
+Keep the source covariate columns: at least one must remain after excluding
+IDs and outcome/post-entry fields. Numeric and categorical covariates may
+contain missing values; imputation and encoding are fitted on training only.
+See the API guide for a runnable CSV preparation snippet.
+
 For personalized experts, use ``PersonalizedSurvivalMoE`` and
 ``examples/support2_survival_personalized_moe.py``.
 """
@@ -91,7 +100,11 @@ class DataSplit:
 
 
 def load_support2(csv_path: str | Path) -> pd.DataFrame:
-    """Load an already processed SUPPORT2 CSV and validate its survival labels."""
+    """Load a SUPPORT2 CSV with sno, positive d.time, and binary death columns.
+
+    The UCI source only needs its ``id`` column renamed to ``sno``. Keep its
+    covariates unprocessed; ``prepare_split`` fits preprocessing on training.
+    """
     data = pd.read_csv(csv_path)
     required = {PATIENT_ID, TARGET_DURATION, TARGET_EVENT}
     missing = required.difference(data.columns)

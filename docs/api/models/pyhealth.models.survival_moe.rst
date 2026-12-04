@@ -88,6 +88,33 @@ Download the `UCI SUPPORT2 CSV
 <https://archive.ics.uci.edu/static/public/880/data.csv>`_, rename its ``id``
 column to ``sno``, and save it as ``data/support2/support2.csv``. Keep ``death``
 and ``d.time`` as provided. No external preprocessing notebook is needed.
+
+From the repository root, run this Python snippet to create the CSV:
+
+.. code-block:: python
+
+    from pathlib import Path
+    import pandas as pd
+    from examples.support2_experiment import load_support2
+
+    csv_path = Path("data/support2/support2.csv")
+    csv_path.parent.mkdir(parents=True, exist_ok=True)
+    source = "https://archive.ics.uci.edu/static/public/880/data.csv"
+    frame = pd.read_csv(source).rename(columns={"id": "sno"})
+    frame.to_csv(csv_path, index=False)
+    data = load_support2(csv_path)  # Validate IDs and survival labels.
+
+``load_support2`` requires these columns:
+
+* ``sno``: unique, nonmissing patient IDs, read as strings by the loader.
+* ``d.time``: finite, strictly positive follow-up durations in days.
+* ``death``: binary outcome indicators, 1 for observed death and 0 for censoring.
+
+Retain the source patient covariates: at least one feature must remain after
+the script excludes IDs and outcome/post-entry columns such as ``hospdead``,
+``dnr``, and ``dnrday``. Numeric and categorical covariates may contain missing
+values. Do not scale or impute the whole CSV before splitting.
+
 The scripts validate patient IDs and outcomes, exclude outcome/post-entry
 features, and fit imputation, encoding, scaling, and the time grid on training
 patients only. Splits are stratified 80/10/10 train/validation/test.
