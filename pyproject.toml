@@ -184,6 +184,9 @@ nibabel = ">=5.0"
 [tool.pixi.feature.test.pypi-dependencies]
 monai = ">=1.6.1,<2"
 datasets = ">=3.0.0"
+# peft 0.17.0 imports transformers.HybridCache, which newer transformers removed;
+# the solver floats the unbounded core range, so pin the pair for the test env.
+transformers = "==4.53.2"
 pyhealth = { path = ".", editable = true, extras = ["ptbxl"] }
 
 [tool.pixi.feature.nlp.pypi-dependencies]
