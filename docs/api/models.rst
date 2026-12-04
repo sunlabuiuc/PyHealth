@@ -367,6 +367,7 @@ API Reference
     models/pyhealth.models.CLIPStress
     models/pyhealth.models.EEGNet
     models/pyhealth.models.DeepSleepNet
+    models/pyhealth.models.Wav2Sleep
     models/pyhealth.models.SalientSleepNet
     models/pyhealth.models.SleepKD
     models/pyhealth.models.SparcNet
