@@ -57,19 +57,15 @@ from collections import deque
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import torch
 
 from . import register_processor
 from .base_processor import FeatureProcessor
 
-try:  # optional: only ``process`` needs PyG, mapping does not
+if TYPE_CHECKING:
     from torch_geometric.data import Data
-
-    HAS_PYG = True
-except ImportError:
-    HAS_PYG = False
 
 #: The single domain eligible as roll-up sources and targets, following the
 #: KEEP manuscript's condition concepts. Making it configurable is a future
@@ -890,6 +886,11 @@ class AncestorRollupProcessor(FeatureProcessor):
         ``on_unmapped="empty"`` a sample with no mapped code yields a
         consistently shaped empty graph.
 
+        PyG is imported when this method is called. Construction,
+        :meth:`rollup_codes` and hierarchy inspection do not require PyG.
+        Each call attempts the import, so an existing processor can produce
+        graphs once PyG becomes importable without reloading this module.
+
         The returned :class:`~torch_geometric.data.Data` carries
         ``edge_index`` (shape ``[2, E]``, local node indices, edges pointing
         parent -> child), ``edge_type`` (the hierarchy relation's id),
@@ -908,18 +909,20 @@ class AncestorRollupProcessor(FeatureProcessor):
             One PyG ``Data`` graph per sample.
 
         Raises:
-            ImportError: torch-geometric is not installed.
+            ImportError: torch-geometric cannot be imported.
             TypeError: ``value`` is a bare string or not an iterable of
                 codes/visits, or a code is not a string.
             ValueError: a code is an empty string.
             UnmappedCodeError: a code cannot be mapped under
                 ``on_unmapped="error"``.
         """
-        if not HAS_PYG:
+        try:
+            from torch_geometric.data import Data
+        except ImportError as error:
             raise ImportError(
                 "torch-geometric is required for AncestorRollupProcessor"
                 ".process(). Install with: pip install torch-geometric"
-            )
+            ) from error
         codes = self._flatten(value)
         mapped = [self._map_source(code) for code in codes]
         seeds = {

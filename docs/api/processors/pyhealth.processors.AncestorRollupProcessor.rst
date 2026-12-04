@@ -25,6 +25,12 @@ and graphs supported exclusively by closure pairs. Isolated nodes in a
 nonempty base graph remain addressable through explicit entity IDs. Supporting
 an entirely edgeless base requires a separate change to ``KnowledgeGraph``.
 
+PyG is optional for roll-up mapping. Construction, :meth:`rollup_codes`
+and hierarchy inspection work without it. Only :meth:`process` imports PyG,
+when graph output is explicitly requested. If that import fails, the method
+raises an installation error; a later call retries the import, allowing the
+same processor to be reused once PyG becomes importable.
+
 Two entry points build the same internal roll-up index:
 
 - the generic constructor takes a :class:`~pyhealth.graph.KnowledgeGraph`

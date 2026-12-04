@@ -13,11 +13,13 @@ tests are gated on the ``graph`` extra.
 Run: python -m pytest tests/core/test_ancestor_rollup_processor.py -v
 """
 
+import builtins
 import pickle
 import tempfile
 import unittest
 from pathlib import Path
 from typing import ClassVar
+from unittest.mock import patch
 
 import torch
 
@@ -548,6 +550,48 @@ class TestMapping(unittest.TestCase):
         self.assertEqual(result.reason, "retained")
         self.assertEqual(result.targets, ("A",))
         self.assertEqual(result.source_depth, 1)
+
+
+class TestOptionalGraphDependency(unittest.TestCase):
+    """Mapping is independent of PyG; graph output checks it on each call."""
+
+    def without_pyg(self):
+        original_import = builtins.__import__
+
+        def import_without_pyg(name, *args, **kwargs):
+            if name == "torch_geometric" or name.startswith("torch_geometric."):
+                raise ModuleNotFoundError("PyG unavailable in this test", name=name)
+            return original_import(name, *args, **kwargs)
+
+        return patch("builtins.__import__", side_effect=import_without_pyg)
+
+    def test_mapping_and_inspection_work_without_pyg(self):
+        with self.without_pyg():
+            _, processor = build_processor()
+            self.assertEqual(processor.rollup_codes(["X"])[0].targets, ("C", "D"))
+            self.assertIn("C", processor.retained_codes)
+            self.assertIn("C", processor.id2entity.values())
+            self.assertEqual(processor.provenance["path_source"], "direct")
+            with self.assertRaisesRegex(ImportError, "pip install torch-geometric"):
+                processor.process(["X"])
+            self.assertEqual(processor.rollup_codes(["X"])[0].targets, ("C", "D"))
+
+    @unittest.skipUnless(_has_pyg(), "torch-geometric not installed")
+    def test_existing_processor_uses_pyg_when_it_becomes_available(self):
+        with self.without_pyg():
+            _, processor = build_processor()
+            with self.assertRaises(ImportError):
+                processor.process(["X"])
+            restored = pickle.loads(pickle.dumps(processor))
+            self.assertEqual(restored.rollup_codes(["X"])[0].targets, ("C", "D"))
+
+        for label, candidate in (("existing", processor), ("restored", restored)):
+            with self.subTest(artifact=label):
+                data = candidate.process(["X"])
+                self.assertEqual(node_codes(candidate, data), ("C", "D", "X"))
+                self.assertEqual(
+                    edge_pairs(candidate, data), (("C", "X"), ("D", "X"))
+                )
 
 
 @unittest.skipUnless(_has_pyg(), "torch-geometric not installed")
