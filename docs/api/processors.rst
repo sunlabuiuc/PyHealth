@@ -631,3 +631,5 @@ API Reference
     processors/pyhealth.processors.utils
     processors/pyhealth.processors.BandPowerProcessor
     processors/pyhealth.processors.ViTEmbeddingProcessor
+    processors/pyhealth.processors.SurvivalIntervalProcessor
+    processors/pyhealth.processors.SurvivalLabelProcessor

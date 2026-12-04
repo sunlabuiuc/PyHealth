@@ -125,6 +125,13 @@ from .wesad import WESADDataset as WESADDataset
 from .bmd_hs import BMDHSDataset
 from .support2 import Support2Dataset
 from .synthea_csv import SyntheaCSVDataset as SyntheaCSVDataset
+from .synthetic_liver import (
+    MAS4_FEATURES,
+    MAS6_FEATURES,
+    create_synthetic_liver_dataset,
+    generate_synthetic_pbcseq,
+    write_synthetic_pbcseq_csv,
+)
 from .tcga_prad import TCGAPRADDataset
 from .vsac import VSACDataset as VSACDataset
 from .splitter import (
@@ -181,3 +188,4 @@ from .support2 import (
     support2_paper_time_transform as support2_paper_time_transform,
     support2_released_split_ids as support2_released_split_ids,
 )
+from .pbcseq import PBCSeqDataset
