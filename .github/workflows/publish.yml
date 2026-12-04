@@ -1,0 +1,94 @@
+# Publishes the PyHealth wheel to PyPI when a GitHub release is published.
+#
+# Uses PyPI trusted publishing (OIDC), so no API token is stored. One-time
+# setup: on pypi.org, pyhealth > Settings > Publishing, add a GitHub publisher
+# for sunlabuiuc/PyHealth, workflow "publish.yml", environment "pypi"; then
+# create the "pypi" environment under Settings > Environments here (and the
+# "testpypi" one, with a matching publisher on test.pypi.org, for dry runs).
+#
+# Release flow: merge the "Release X.Y.Z" PR (version bump + CHANGELOG), then
+# publish a GitHub release tagged vX.Y.Z on that commit. The build fails if the
+# tag and pyproject.toml disagree, or if tools/validate_upload.py rejects the
+# version (already on PyPI, or not the next version). `make upload` remains the
+# manual fallback.
+name: Publish to PyPI
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Where to upload"
+        type: choice
+        options: [testpypi, pypi]
+        default: testpypi
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-pypi
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Check the tag matches pyproject.toml
+        if: github.event_name == 'release'
+        run: |
+          version=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          tag="${GITHUB_REF_NAME}"
+          if [ "$tag" != "v$version" ]; then
+            echo "::error::Release tag $tag does not match pyproject.toml version v$version"
+            exit 1
+          fi
+
+      - name: Build the wheel
+        run: |
+          python -m pip install --upgrade hatchling packaging
+          python -m hatchling build -t wheel --dir target/dist
+
+      # TestPyPI dry runs reuse versions already on PyPI, so only report there.
+      - name: Validate the upload
+        run: |
+          if [ "${{ inputs.target }}" = "testpypi" ]; then
+            python tools/validate_upload.py --check-only
+          else
+            python tools/validate_upload.py
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: target/dist/
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ github.event_name == 'release' && 'pypi' || inputs.target }}
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - name: Publish to TestPyPI
+        if: github.event_name == 'workflow_dispatch' && inputs.target == 'testpypi'
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+
+      - name: Publish to PyPI
+        if: github.event_name == 'release' || inputs.target == 'pypi'
+        uses: pypa/gh-action-pypi-publish@release/v1
