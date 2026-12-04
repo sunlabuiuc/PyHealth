@@ -77,6 +77,13 @@ from .value_set import (
     value_set_summary,
 )
 
+from .survival_tdci import (
+    mean_tdci_bootstrap_ci,
+    mean_tdci_paired_bootstrap_diff,
+    outcomes_from_labels,
+    time_dependent_concordance_index,
+)
+
 __all__ = [
     "CensoringDistribution",
     "MetricSupportError",
@@ -135,6 +142,10 @@ __all__ = [
     "subgroup_metrics",
     "survival_curve_metrics_fn",
     "survival_metrics_fn",
+    "mean_tdci_bootstrap_ci",
+    "mean_tdci_paired_bootstrap_diff",
+    "outcomes_from_labels",
+    "time_dependent_concordance_index",
     "timeseries_binary_metrics_fn",
     "timeseries_regression_metrics_fn",
     "value_set_bootstrap_ci",

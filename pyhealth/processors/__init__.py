@@ -90,6 +90,8 @@ from .unified_bridge import (
 )
 from .band_power_processor import BandPowerProcessor
 
+from .survival_processor import SurvivalIntervalProcessor, SurvivalLabelProcessor
+
 # Expose public API
 from .base_processor import (
     FeatureProcessor,
@@ -97,7 +99,10 @@ from .base_processor import (
     ModalityType,
     TemporalFeatureProcessor,
 )
+
 __all__ = [
+    "SurvivalIntervalProcessor",
+    "SurvivalLabelProcessor",
     "FeatureProcessor",
     "LegacyFeatureProcessor",
     "ModalityType",
@@ -155,5 +160,3 @@ __all__ = [
     "BandPowerProcessor",
     "ViTEmbeddingProcessor",
 ]
-from .survival_processor import SurvivalIntervalProcessor, SurvivalLabelProcessor
-__all__ += ["SurvivalIntervalProcessor", "SurvivalLabelProcessor"]
