@@ -73,6 +73,11 @@ from .ptbxl_heartlang import PTBXLHeartLangClassification as PTBXLHeartLangClass
 from .cpsc2018_heartlang import (
     CPSC2018HeartLangClassification as CPSC2018HeartLangClassification,
 )
+from .duett_mortality_mimic4 import (
+    DuETTMortalityMIMIC4 as DuETTMortalityMIMIC4,
+    fit_value_normalizer as fit_value_normalizer,
+    normalize_values as normalize_values,
+)
 from .ptbxl_heartbeat import PTBXLHeartbeatMI as PTBXLHeartbeatMI
 from .chapman_shaoxing_classification import (
     ChapmanShaoxingSNOMEDClassification as ChapmanShaoxingSNOMEDClassification,

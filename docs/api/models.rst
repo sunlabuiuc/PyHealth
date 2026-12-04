@@ -441,6 +441,7 @@ API Reference
     models/pyhealth.models.HiCu
     models/pyhealth.models.WatchSleepNet
     models/pyhealth.models.DuETT
+    models/pyhealth.models.DuETTSSL
     models/pyhealth.models.LLMCodeTransfer
     models/pyhealth.models.apex_gp
     models/pyhealth.models.Diffmv
