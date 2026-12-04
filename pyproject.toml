@@ -44,9 +44,9 @@ dependencies = [
   "dask[complete]>=2026.1.0",
   # >=0.2.64: worker indexes merge in numeric rank order (patient_to_index relies
   # on it). >=0.2.71: map-style readers use mmap, so forked workers do not share
-  # a chunk handle. <0.2.77: 0.2.77 disables PickleSerializer deserialization by
-  # default, breaking SampleDataset chunks with pickle-inferred fields.
-  "litdata>=0.2.71,<0.2.77",
+  # a chunk handle. From 0.2.77 a reader unpickles fields only when opened with
+  # allow_pickle=True, which PyHealth's readers pass (_LITDATA_READER_KWARGS).
+  "litdata>=0.2.71",
   "pyarrow>=23.0.1",
   "orjson~=3.10",
   "narwhals>=2.13,<3",
