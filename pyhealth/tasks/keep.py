@@ -36,6 +36,14 @@ def build_keep_omop_ancestor_rollup(
     supply the authoritative root depths, following KEEP appendix A.1.1.
     The processor's ``max_depth`` governs *target eligibility* over the
     uncut subtree, so deep sources and intermediates stay traversable.
+
+    Shared private vocabulary queries are intentional: the public hierarchy
+    builder also materializes the full positive-distance ancestry table,
+    while this factory needs root depths, direct edges and, in closure mode,
+    only separation-one pairs. The queries keep vocabulary selection shared
+    without replacing the processor's explicit traversal policies with
+    :meth:`~pyhealth.medcode.OMOPConditionHierarchy.retained_ancestors`.
+
     For the embedding stage, choose the training vocabulary explicitly
     and supply trained vectors by concept code for projection.
 

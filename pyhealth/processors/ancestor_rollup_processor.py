@@ -491,6 +491,14 @@ class AncestorRollupProcessor(FeatureProcessor):
         edge-aligned ``closure_only`` mask of the projected graph. Direct
         provenance wins on overlap. The selected edge set must be acyclic.
 
+        **Relation to OMOP ancestry lookup.**
+        :meth:`pyhealth.medcode.OMOPConditionHierarchy.retained_ancestors`
+        returns transitive ancestor/distance pairs. This processor follows
+        the selected traversal edges, preserves retained-source identity,
+        and applies branch-local stopping. A closure lookup can return
+        ancestors that have no surviving path in the selected graph, so it
+        is not an interchangeable target resolver.
+
         **Occurrence counting.** :meth:`rollup_codes` returns one result per
         input occurrence, in input order; two occurrences produce two
         results even though the projected graph merges them, and multiple

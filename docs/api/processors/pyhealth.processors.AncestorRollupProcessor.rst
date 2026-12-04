@@ -37,6 +37,37 @@ Two entry points build the same internal roll-up index:
   Its direct edges point parent to child. Minimum ``CONCEPT_ANCESTOR``
   separations supply the root depths used for target eligibility.
 
+Relationship to the OMOP hierarchy API
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Both this processor and
+:meth:`~pyhealth.medcode.OMOPConditionHierarchy.retained_ancestors`
+support KEEP's depth-limited, multi-parent ancestor selection, including
+sources below the retained cutoff. They share the OMOP vocabulary queries
+for the rooted Condition subtree and direct hierarchy edges.
+
+The hierarchy API returns ancestor/distance pairs from the transitive
+``CONCEPT_ANCESTOR`` table. The processor instead traverses the selected
+direct edges, optionally augmented with separation-one closure pairs.
+It maps already-retained sources to themselves, applies branch-local target
+policies, and can project the successful paths into a graph. These choices
+can change targets: a closure lookup can return an ancestor even when the
+selected graph has no surviving path through its filtered intermediates.
+The synthetic factory tests cover both agreement and these differences.
+
+The factory intentionally calls the shared private vocabulary queries.
+Building a public hierarchy with ``max_depth=None, connect_orphans=False``
+can supply the same base nodes and edges, but also constructs the full
+positive-distance ancestry table. The factory loads root distances and
+direct edges, adding only separation-one pairs in closure mode. This avoids
+a second vocabulary loader and leaves full ancestry lookup with the public
+hierarchy API.
+
+The aim is faithful KEEP reproduction: make the hierarchy and target-selection
+choices explicit, compare their results, and consolidate overlapping behavior
+where the required semantics agree. Remaining preprocessing questions are
+tracked in `issue #1802 <https://github.com/sunlabuiuc/PyHealth/issues/1802>`_.
+
 Semantics
 ^^^^^^^^^
 
