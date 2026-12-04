@@ -2,7 +2,7 @@
 
 The bundle follows the layout of ``test_omop_vocabulary.py`` (tab-separated
 ``.csv`` files) and adds the row-level signature of the Athena discrepancy
-recorded in the standalone rehearsal (C-0008): concept ``1075201`` has a
+recorded in the standalone rehearsal: concept ``1075201`` has a
 standard ancestor ``140708`` at closure separation exactly one, while its
 only "Is a" route runs through the valid-but-nonstandard ``4105351``,
 which no filtered hierarchy can keep. The synthetic ``CONCEPT_ANCESTOR``
@@ -554,6 +554,58 @@ class TestICDEventMapping(_AthenaRollupFixture):
 
 
 class TestFromOmopValidation(_AthenaRollupFixture):
+    def test_node_features_require_a_mapping(self):
+        with self.assertRaisesRegex(
+            TypeError, "node_features_by_code must be a mapping"
+        ):
+            build_keep_omop_ancestor_rollup(
+                self.vocab,
+                target_policy="first_retained",
+                include_root=False,
+                node_features_by_code=[torch.tensor([1.0, 2.0])],
+            )
+
+    def test_node_features_reject_unknown_concepts(self):
+        with self.assertRaisesRegex(ValueError, "unknown entity 'unknown'"):
+            build_keep_omop_ancestor_rollup(
+                self.vocab,
+                target_policy="first_retained",
+                include_root=False,
+                node_features_by_code={"unknown": torch.tensor([1.0, 2.0])},
+            )
+
+    def test_node_features_require_one_dimensional_tensors(self):
+        for vector in ([1.0, 2.0], torch.tensor(1.0), torch.ones(1, 2)):
+            with (
+                self.subTest(vector=vector),
+                self.assertRaisesRegex(ValueError, "one-dimensional tensor"),
+            ):
+                build_keep_omop_ancestor_rollup(
+                    self.vocab,
+                    target_policy="first_retained",
+                    include_root=False,
+                    node_features_by_code={"102": vector},
+                )
+
+    def test_node_features_require_matching_shape_dtype_and_device(self):
+        cases = {
+            "shape": torch.ones(3),
+            "dtype": torch.ones(2, dtype=torch.float64),
+            # A meta tensor exercises device mismatch without requiring CUDA.
+            "device": torch.ones(2, device="meta"),
+        }
+        for mismatch, vector in cases.items():
+            with (
+                self.subTest(mismatch=mismatch),
+                self.assertRaisesRegex(ValueError, "share a shape, dtype and device"),
+            ):
+                build_keep_omop_ancestor_rollup(
+                    self.vocab,
+                    target_policy="first_retained",
+                    include_root=False,
+                    node_features_by_code={"102": torch.ones(2), "103": vector},
+                )
+
     def test_rejects_non_vocabulary_input(self):
         with self.assertRaises(TypeError):
             build_keep_omop_ancestor_rollup(

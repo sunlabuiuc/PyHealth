@@ -1,5 +1,5 @@
-KEEP ancestor roll-up and clinical histories
-===========================================
+KEEP ancestor roll-up factory
+============================
 
 Build the uncut SNOMED Disease traversal graph from a local OMOP vocabulary.
 The processor cutoff controls retained targets while deeper sources remain

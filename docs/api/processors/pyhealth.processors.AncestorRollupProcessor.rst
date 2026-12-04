@@ -198,9 +198,9 @@ illustrative vector. ``Data.x`` contains the rows for the projected nodes,
 with zeros for graph nodes that have no supplied vector. Empty samples keep
 the feature width for batching. Train KEEP embeddings separately using the
 chosen graph vocabulary and patient-history co-occurrences:
-:func:`pyhealth.tasks.keep.build_keep_cooccurrence` builds that matrix over the
-processor's retained vocabulary, so the graph, the counts, and the trained
-embeddings share one concept index.
+align the count matrix and trained embeddings to the processor's retained
+concept IDs. The clinical-history and counting integration is maintained in
+`the dependent KEEP task PR <https://github.com/sunlabuiuc/PyHealth/pull/1706>`_.
 
 API Reference
 -------------

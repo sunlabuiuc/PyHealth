@@ -359,6 +359,21 @@ class TestPathSourceValidation(unittest.TestCase):
                 root_depths=self.CLOSURE_DEPTHS,
             )
 
+    def test_malformed_closure_pair_structure_rejected(self):
+        cases = (
+            ("R,A", "closure_pairs must be an iterable"),
+            (["RA"], "closure_pairs item 0 must be a .* pair"),
+            ([None], "closure_pairs item 0 must be a .* pair"),
+            ([("R",)], "closure_pairs item 0 must have exactly two elements"),
+            (
+                [("R", "A", "M")],
+                "closure_pairs item 0 must have exactly two elements",
+            ),
+        )
+        for pairs, message in cases:
+            with self.subTest(pairs=pairs), self.assertRaisesRegex(TypeError, message):
+                self.build(path_source="closure", closure_pairs=pairs)
+
 
 class TestGraphValidation(unittest.TestCase):
     """Invalid DAGs are rejected over the selected edge set."""

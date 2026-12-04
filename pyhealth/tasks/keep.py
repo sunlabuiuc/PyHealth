@@ -1,8 +1,8 @@
 # Author: lee-leonardo (NetID: ll37)
-# Description: KEEP diagnosis histories, ancestor roll-up, and patient presence.
+# Description: Build KEEP ancestor roll-up from an OMOP vocabulary.
 #   KEEP (Elhussein et al., CHIL 2025), https://arxiv.org/abs/2510.05049
 
-"""KEEP cohort workflows for raw OMOP patients and mapped MIMIC histories."""
+"""Build a KEEP ancestor roll-up processor from an OMOP vocabulary."""
 
 from __future__ import annotations
 
@@ -73,11 +73,14 @@ def build_keep_omop_ancestor_rollup(
 
     Raises:
         TypeError: ``vocabulary`` is not an
-            :class:`~pyhealth.medcode.OMOPVocabulary`.
+            :class:`~pyhealth.medcode.OMOPVocabulary`, or
+            ``node_features_by_code`` is not a mapping.
         ValueError: invalid configuration values, or invalid hierarchy
             structure in the selected edge set, or no direct hierarchy edges.
             The current KnowledgeGraph requires at least one triple, including
             in closure mode; root-only and closure-only base graphs are unsupported.
+            Node features must reference known entities and be one-dimensional
+            tensors sharing a shape, dtype and device.
 
     Example:
         >>> from pyhealth.medcode import OMOPVocabulary
