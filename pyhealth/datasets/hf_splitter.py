@@ -31,7 +31,7 @@ import logging
 import math
 from collections import Counter, OrderedDict, defaultdict
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Optional, Union
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -57,7 +57,7 @@ SEQUENCE_SPLIT_NAMES = {
 }
 """Default split names keyed by the length of a sequence-style ``ratios``."""
 
-DEFAULT_RATIOS: "OrderedDict[str, float]" = OrderedDict(
+DEFAULT_RATIOS: OrderedDict[str, float] = OrderedDict(
     [("train", 0.8), ("val", 0.1), ("test", 0.1)]
 )
 """Default train / val / test split proportions."""
@@ -76,8 +76,8 @@ def _require_datasets():
 
 
 def _validate_distribution(
-    ratios: Optional[Union[Mapping[str, float], Sequence[float]]],
-) -> "OrderedDict[str, float]":
+    ratios: Mapping[str, float] | Sequence[float] | None,
+) -> OrderedDict[str, float]:
     """Validate ``ratios`` and return an ordered ``{split_name: fraction}``.
 
     Accepts a mapping of split names to fractions (names must be non-empty
@@ -96,7 +96,7 @@ def _validate_distribution(
                 raise TypeError("ratios keys must be non-empty split names")
         values = list(ratios.values())
         _validate_ratios(values, expected_length=len(values))
-        dist: "OrderedDict[str, float]" = OrderedDict(ratios)
+        dist: OrderedDict[str, float] = OrderedDict(ratios)
     else:
         values = list(ratios)
         _validate_ratios(values, expected_length=len(values))
@@ -120,10 +120,10 @@ def _validate_distribution(
 
 def _stratified_indices(
     groups: Mapping[str, list],
-    dist: "OrderedDict[str, float]",
+    dist: OrderedDict[str, float],
     rng: np.random.Generator,
     shuffle: bool,
-) -> "OrderedDict[str, np.ndarray]":
+) -> OrderedDict[str, np.ndarray]:
     """Assign one index group per stratum to the named splits.
 
     For every stratum, each split except the last takes
@@ -133,7 +133,7 @@ def _stratified_indices(
     """
     names = list(dist.keys())
     last = names[-1]
-    parts: "OrderedDict[str, list]" = OrderedDict((name, []) for name in names)
+    parts: OrderedDict[str, list] = OrderedDict((name, []) for name in names)
     for key in sorted(groups):
         pool = list(groups[key])
         if shuffle:
@@ -145,7 +145,7 @@ def _stratified_indices(
             parts[name].extend(pool[offset : offset + take])
             offset += take
         parts[last].extend(pool[offset:])
-    result: "OrderedDict[str, np.ndarray]" = OrderedDict()
+    result: OrderedDict[str, np.ndarray] = OrderedDict()
     for name in names:
         indices = np.asarray(parts[name], dtype=np.int64)
         if shuffle:
@@ -158,17 +158,17 @@ def _stratified_indices(
 
 def _random_indices(
     n_samples: int,
-    dist: "OrderedDict[str, float]",
+    dist: OrderedDict[str, float],
     rng: np.random.Generator,
     shuffle: bool,
-) -> "OrderedDict[str, np.ndarray]":
+) -> OrderedDict[str, np.ndarray]:
     """Slice ``range(n_samples)`` by fraction (the non-stratified variant)."""
     index = np.arange(n_samples, dtype=np.int64)
     if shuffle:
         rng.shuffle(index)
     names = list(dist.keys())
     last = names[-1]
-    parts: "OrderedDict[str, np.ndarray]" = OrderedDict()
+    parts: OrderedDict[str, np.ndarray] = OrderedDict()
     start = 0
     for name in names[:-1]:
         end = start + int(n_samples * dist[name])
@@ -179,7 +179,7 @@ def _random_indices(
 
 
 def _label_groups(
-    dataset: "datasets.Dataset",
+    dataset: datasets.Dataset,
     label_key: str,
 ) -> dict:
     """Group row indices by the scalar label stored at ``label_key``."""
@@ -195,14 +195,14 @@ def _label_groups(
 
 
 def split_by_label(
-    dataset: "datasets.Dataset",
-    ratios: Optional[Union[Mapping[str, float], Sequence[float]]] = None,
+    dataset: datasets.Dataset,
+    ratios: Mapping[str, float] | Sequence[float] | None = None,
     label_key: str = "label",
     stratify: bool = True,
     shuffle: bool = True,
-    seed: Optional[int] = None,
+    seed: int | None = None,
     get_index: bool = False,
-) -> "Union[datasets.DatasetDict, dict[str, np.ndarray]]":
+) -> datasets.DatasetDict | dict[str, np.ndarray]:
     """Split an HF ``Dataset`` by a single-label column.
 
     Args:
@@ -269,7 +269,7 @@ def split_by_label(
 
 
 def _multilabel_groups(
-    dataset: "datasets.Dataset",
+    dataset: datasets.Dataset,
     label_key: str,
     min_combination: int,
 ) -> dict:
@@ -293,7 +293,7 @@ def _multilabel_groups(
                 "multi-label rows must be sequences of labels "
                 f"(e.g. ['fever', 'cough']); got {labels!r}"
             )
-        rows.append(tuple(sorted(set(str(label) for label in labels))))
+        rows.append(tuple(sorted({str(label) for label in labels})))
     counts = Counter(rows)
     groups: dict = defaultdict(list)
     for index, combo in enumerate(rows):
@@ -304,9 +304,9 @@ def _multilabel_groups(
 
 def _iterstrat_parts(
     labels_by_row: list,
-    dist: "OrderedDict[str, float]",
-    seed: Optional[int],
-) -> "OrderedDict[str, np.ndarray]":
+    dist: OrderedDict[str, float],
+    seed: int | None,
+) -> OrderedDict[str, np.ndarray]:
     """Split via ``iterstrat``'s MultilabelStratifiedShuffleSplit, peeling
     the smallest splits first (``zensols``' multilabel algorithm)."""
     from iterstrat.ml_stratifiers import MultilabelStratifiedShuffleSplit  # type: ignore[import-not-found]
@@ -319,7 +319,7 @@ def _iterstrat_parts(
             multi_hot[row, columns[label]] = True
 
     order = sorted(dist.items(), key=lambda item: item[1])
-    parts: "OrderedDict[str, np.ndarray]" = OrderedDict()
+    parts: OrderedDict[str, np.ndarray] = OrderedDict()
     pool = np.arange(len(labels_by_row))
     for name, fraction in order[:-1]:
         count = int(len(labels_by_row) * fraction)
@@ -336,7 +336,7 @@ def _iterstrat_parts(
 
 
 def _rebalance_labels(
-    parts: "OrderedDict[str, list]",
+    parts: OrderedDict[str, list],
     labels_by_row: list,
     split_preference: Sequence[str],
     move_portion: float,
@@ -384,18 +384,18 @@ def _rebalance_labels(
 
 
 def split_by_multilabel(
-    dataset: "datasets.Dataset",
-    ratios: Optional[Union[Mapping[str, float], Sequence[float]]] = None,
+    dataset: datasets.Dataset,
+    ratios: Mapping[str, float] | Sequence[float] | None = None,
     label_key: str = "label",
     shuffle: bool = True,
-    seed: Optional[int] = None,
-    split_preference: Optional[Sequence[str]] = None,
+    seed: int | None = None,
+    split_preference: Sequence[str] | None = None,
     move_portion: float = 0.5,
     min_source_occurrences: int = 0,
     min_combination: int = 2,
     engine: str = "auto",
     get_index: bool = False,
-) -> "Union[datasets.DatasetDict, dict[str, np.ndarray]]":
+) -> datasets.DatasetDict | dict[str, np.ndarray]:
     """Split an HF ``Dataset`` whose ``label_key`` column lists per-row labels.
 
     Each row's label is a sequence of labels (e.g. ``["fever", "cough"]``).
@@ -501,7 +501,7 @@ def split_by_multilabel(
             )
 
     rng = np.random.default_rng(seed)
-    labels_by_row = [tuple(sorted(set(str(label) for label in row)))
+    labels_by_row = [tuple(sorted({str(label) for label in row}))
                      for row in dataset[label_key]]
     # Validate shape via the grouping helper (raises on non-sequence rows).
     groups = _multilabel_groups(dataset, label_key, min_combination)
