@@ -7,11 +7,15 @@ via Mixture-of-Experts Heads, https://proceedings.mlr.press/v297/morrill26a.html
 
 import unittest
 from importlib.util import find_spec
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 
+from examples import support2_experiment
 from examples.support2_experiment import (
     _bin_durations,
     _censoring_kaplan_meier,
@@ -21,7 +25,10 @@ from examples.support2_experiment import (
     _score_predictions,
     _survival_from_pmf,
     prepare_split,
+    run_experiment,
 )
+from examples.support2_survival_moe import create_synthetic_support2
+from pyhealth.models import PersonalizedSurvivalMoE, SurvivalMoE
 
 
 def _tied_duration_data() -> pd.DataFrame:
@@ -37,6 +44,100 @@ def _tied_duration_data() -> pd.DataFrame:
 
 
 class Support2SurvivalMoEExampleTest(unittest.TestCase):
+    def test_run_experiment_trains_existing_baseline_and_writes_outputs(self):
+        # Exercise loading, preprocessing, training, PMF evaluation and output
+        # writing even without scikit-survival. Only its scoring/classical-model
+        # boundaries are mocked; metric correctness is checked separately below.
+        trained_models = []
+        train = support2_experiment._train_neural_model
+
+        def capture_model(**kwargs):
+            model = train(**kwargs)
+            trained_models.append(model)
+            return model
+
+        def score(split, risk, survival, all_times, brier_times, ece_times):
+            self.assertEqual(risk.shape, (len(split.x_test),))
+            self.assertTrue(np.isfinite(risk).all())
+            self.assertEqual(survival.shape, (len(split.x_test), len(all_times)))
+            self.assertTrue(np.all((survival >= 0) & (survival <= 1 + 1e-6)))
+            self.assertTrue(np.all(np.diff(survival, axis=1) <= 1e-6))
+            return {
+                "ece": 0.1 * len(trained_models),
+                "c_index": 60.0,
+                "brier_25": 0.1,
+                "brier_50": 0.2,
+                "brier_75": 0.3,
+            }
+
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            csv_path = root / "support2.csv"
+            output_dir = root / "results"
+            create_synthetic_support2(csv_path, n_samples=200, seed=11)
+            with (
+                patch.object(
+                    support2_experiment,
+                    "_train_neural_model",
+                    side_effect=capture_model,
+                ),
+                patch.object(
+                    support2_experiment, "_score_predictions", side_effect=score
+                ),
+                patch.object(
+                    support2_experiment, "_fit_classical_models", return_value={}
+                ),
+            ):
+                metrics, summary = run_experiment(
+                    csv_path,
+                    output_dir=output_dir,
+                    seeds=(11, 22),
+                    max_epochs=1,
+                    batch_size=64,
+                    hidden_dim=8,
+                    num_layers=1,
+                    num_experts=2,
+                    num_time_bins=6,
+                    device_name="cpu",
+                    include_rsf=False,
+                )
+
+            self.assertEqual(len(metrics), 4)
+            self.assertEqual(set(summary["model"]), {"fixed", "personalized_single"})
+            self.assertTrue(
+                np.isfinite(metrics.select_dtypes("number").to_numpy()).all()
+            )
+            for fixed, baseline in zip(trained_models[::2], trained_models[1::2]):
+                self.assertIsInstance(fixed, SurvivalMoE)
+                self.assertIsInstance(baseline, PersonalizedSurvivalMoE)
+                self.assertEqual(baseline.num_experts, 1)
+
+            for filename in (
+                "metrics_by_seed.csv",
+                "metrics_summary.csv",
+                "routing_stability_ari.csv",
+                "cluster_profiles.csv",
+            ):
+                self.assertTrue((output_dir / filename).exists(), filename)
+            assignments = pd.read_csv(output_dir / "fixed_moe_assignments.csv")
+            self.assertEqual(len(assignments), 400)
+            self.assertEqual(set(assignments["seed"]), {11, 22})
+            self.assertEqual(
+                assignments.groupby("seed")["sno"].nunique().tolist(), [200, 200]
+            )
+            paired = pd.read_csv(
+                output_dir / "paired_differences_vs_personalized_single.csv"
+            )
+            difference = "ece_difference_vs_personalized_single"
+            np.testing.assert_allclose(
+                paired.loc[paired["model"] == "personalized_single", difference],
+                0.0,
+            )
+            np.testing.assert_allclose(
+                paired.loc[paired["model"] == "fixed", difference],
+                -0.1,
+            )
+
     def test_time_grid_preserves_requested_bin_count_with_ties(self):
         split = prepare_split(_tied_duration_data(), seed=11, num_time_bins=100)
         self.assertEqual(len(split.time_grid), 100)
@@ -64,8 +165,7 @@ class Support2SurvivalMoEExampleTest(unittest.TestCase):
         )
         np.testing.assert_allclose(
             survival,
-            [[1.0, 0.8, 0.8, 0.5, 0.0, 0.0],
-             [1.0, 0.4, 0.4, 0.1, 0.0, 0.0]],
+            [[1.0, 0.8, 0.8, 0.5, 0.0, 0.0], [1.0, 0.4, 0.4, 0.1, 0.0, 0.0]],
         )
 
     def test_censoring_kaplan_meier_handles_ties_and_left_limits(self):
@@ -103,8 +203,12 @@ class Support2SurvivalMoEExampleTest(unittest.TestCase):
         durations = np.array([1.0, 3.0, 4.0])
         events = np.ones(3, dtype=bool)
         ece = _ipcw_equal_mass_ece(
-            durations, events, durations, events,
-            np.array([2.0]), np.array([[0.0], [1.0], [1.0]]),
+            durations,
+            events,
+            durations,
+            events,
+            np.array([2.0]),
+            np.array([[0.0], [1.0], [1.0]]),
         )
         self.assertEqual(ece, 0.0)
 
@@ -116,13 +220,18 @@ class Support2SurvivalMoEExampleTest(unittest.TestCase):
         for left_limit in (True, False):
             np.testing.assert_array_equal(
                 _censoring_probability(
-                    times, survival, np.array([0.0, 1.0, 1.5, 2.5, 5.0]),
+                    times,
+                    survival,
+                    np.array([0.0, 1.0, 1.5, 2.5, 5.0]),
                     left_limit=left_limit,
                 ),
                 np.ones(5),
             )
         ece = _ipcw_equal_mass_ece(
-            durations, events, durations, events,
+            durations,
+            events,
+            durations,
+            events,
             np.array([1.5, 2.5]),
             np.array([[0.2, 0.1], [0.8, 0.6], [0.6, 0.4], [0.4, 0.2]]),
             num_groups=2,
@@ -142,11 +251,13 @@ class Support2SurvivalMoEExampleTest(unittest.TestCase):
         scores = _score_predictions(
             split,
             risk=np.array([3.0, 1.0, 2.0]),
-            predicted_survival=np.array([
-                [0.4, 0.3, 0.2, 0.15, 0.1],
-                [0.8, 0.7, 0.4, 0.3, 0.2],
-                [0.95, 0.9, 0.8, 0.7, 0.6],
-            ]),
+            predicted_survival=np.array(
+                [
+                    [0.4, 0.3, 0.2, 0.15, 0.1],
+                    [0.8, 0.7, 0.4, 0.3, 0.2],
+                    [0.95, 0.9, 0.8, 0.7, 0.6],
+                ]
+            ),
             all_times=np.array([1.25, 1.5, 2.5, 3.0, 3.5]),
             brier_times=np.array([1.5, 2.5, 3.5]),
             ece_times=np.array([1.25, 3.0]),
@@ -172,10 +283,16 @@ class Support2SurvivalMoEExampleTest(unittest.TestCase):
         scores = _score_predictions(
             split,
             risk=np.array([3.0, 2.0, 1.0]),
-            predicted_survival=np.array([
-                [0.3, 0.2, 0.1], [0.6, 0.5, 0.4], [0.9, 0.8, 0.7],
-            ]),
-            all_times=horizons, brier_times=horizons, ece_times=horizons,
+            predicted_survival=np.array(
+                [
+                    [0.3, 0.2, 0.1],
+                    [0.6, 0.5, 0.4],
+                    [0.9, 0.8, 0.7],
+                ]
+            ),
+            all_times=horizons,
+            brier_times=horizons,
+            ece_times=horizons,
         )
         # Training G(t)=2/3 at all horizons. Test weights are 1 for the
         # event at t=1, 0 for censoring at t=1.5, and 1.5 for the survivor.
@@ -189,9 +306,12 @@ class Support2SurvivalMoEExampleTest(unittest.TestCase):
     def test_ipcw_ece_rejects_horizon_without_observable_outcomes(self):
         with self.assertRaisesRegex(ValueError, "could not be estimated"):
             _ipcw_equal_mass_ece(
-                np.array([1.0, 3.0]), np.array([True, True]),
-                np.array([1.0]), np.array([False]),
-                np.array([2.0]), np.array([[0.5]]),
+                np.array([1.0, 3.0]),
+                np.array([True, True]),
+                np.array([1.0]),
+                np.array([False]),
+                np.array([2.0]),
+                np.array([[0.5]]),
             )
 
 

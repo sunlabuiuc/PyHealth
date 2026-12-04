@@ -1,10 +1,10 @@
 Survival MoE
 ============
 
-This module adds fixed-distribution experts, an MTLR baseline, and optional
+This module adds fixed-distribution experts and optional
 top-k routing for discrete-time survival with right-censoring. Fixed expert
 PMFs are shared across patients; a patient-dependent router mixes them.
-``expert_type`` accepts ``"fixed"`` (the default) and ``"mtlr"``.
+``expert_type`` accepts only ``"fixed"`` (the default).
 
 ``SurvivalMoE`` is a standalone PyTorch ``nn.Module``.
 ``SurvivalMoEModel`` is its PyHealth ``BaseModel`` wrapper for dense tensor
@@ -14,12 +14,21 @@ already subclasses ``BaseModel`` and provides the personalized architecture,
 categorical embeddings, and dropout. Use that model and
 ``examples/support2_survival_personalized_moe.py`` for personalized experts.
 
-Breaking change: the previously proposed ``expert_type="personalized"`` mode
-has been removed; requests for it now direct users to ``PersonalizedSurvivalMoE``.
+The separate MTLR mode has been removed: its cumulative-increment/softmax
+decoder and inclusive-bin censored likelihood duplicate the existing
+``PersonalizedSurvivalMoE(num_experts=1)`` path. That model's extra linear value
+projection does not define a distinct survival model. The SUPPORT2 comparison
+therefore uses the existing model with one expert, no dropout or categorical
+embeddings, and the same encoder width, depth, preprocessing, and time grid as
+the fixed MoE. It is labeled ``personalized_single`` in result files. Its
+single-expert load-balancing term is constant, so training uses its NLL alone.
+
+Requests for the removed ``expert_type="personalized"`` and ``"mtlr"`` modes
+direct users to ``PersonalizedSurvivalMoE``.
 This module does not implement the paper's Adjustable MoE head.
 
 PyHealth example
----------------
+----------------
 
 The dataset supplies one dense tensor feature and two tensor labels:
 ``duration_bin`` (zero-based bin index) and ``event`` (1 observed, 0 censored).
@@ -73,7 +82,7 @@ Its tensor labels give ``model.mode=None``; evaluate C-index, IPCW Brier scores,
 and calibration with censoring-aware metrics in a custom evaluation loop.
 Top-k routing applies to fixed experts only. It uses sparse weights in the
 forward pass and a straight-through dense-routing gradient for training,
-including top-1. MTLR has one head and no routing penalty.
+including top-1.
 
 SUPPORT2 experiments
 --------------------
@@ -110,6 +119,11 @@ From the repository root, run this Python snippet to create the CSV:
 * ``d.time``: finite, strictly positive follow-up durations in days.
 * ``death``: binary outcome indicators, 1 for observed death and 0 for censoring.
 
+The example uses a raw DataFrame loader instead of ``Support2Dataset``'s
+event-table interface to share split-specific scikit-learn preprocessing among
+the neural, Coxnet, and RSF models and to accept synthetic tables with arbitrary
+covariates. It reads the same source CSV; it is not a replacement dataset class.
+
 Retain the source patient covariates: at least one feature must remain after
 the script excludes IDs and outcome/post-entry columns such as ``hospdead``,
 ``dnr``, and ``dnrday``. Numeric and categorical covariates may contain missing
@@ -119,7 +133,8 @@ The scripts validate patient IDs and outcomes, exclude outcome/post-entry
 features, and fit imputation, encoding, scaling, and the time grid on training
 patients only. Splits are stratified 80/10/10 train/validation/test.
 
-Run fixed MoE, MTLR, regularized Cox PH (Coxnet), and random survival forest:
+Run fixed MoE, single-expert ``PersonalizedSurvivalMoE``, regularized Cox PH
+(Coxnet), and random survival forest:
 
 .. code-block:: console
 
@@ -145,8 +160,10 @@ A short synthetic execution check is available:
 The ablations write ``ablation_by_seed.csv``, ``ablation_summary.csv``,
 ``ablation_assignments.csv``, and ``ablation_routing_stability.csv`` under
 ``outputs/support2_ablations``. The baseline comparison writes metrics, paired
-MTLR differences, fixed-expert assignments, routing stability, and cluster
-profiles under ``outputs/support2_survival_moe``. Keep the source CSV and
+differences against ``personalized_single`` in
+``paired_differences_vs_personalized_single.csv``, fixed-expert assignments,
+routing stability, and cluster profiles under ``outputs/support2_survival_moe``.
+Keep the source CSV and
 patient-level outputs out of version control.
 
 Earlier personalized results used the removed duplicate implementation and do
@@ -155,6 +172,8 @@ uses the paper's 42-feature setup, including ``dnr``/``dnrday``, categorical
 embeddings, and a different time grid and evaluation protocol. These scripts
 exclude post-entry/outcome features and use their own splits and horizons;
 results are not a direct numerical reproduction of that example or the paper.
+For the single-expert comparison, both PMFs pass through the shared
+``_survival_from_pmf`` evaluator; their native survival arrays are not mixed.
 
 .. autoclass:: pyhealth.models.survival_moe.SurvivalMoE
     :members:

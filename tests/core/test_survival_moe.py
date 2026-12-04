@@ -76,16 +76,18 @@ class SurvivalMoETest(unittest.TestCase):
             torch.ones(5),
         )
         self.assertTrue(torch.all(output["pmf"] > 0))
-        self.assertTrue(torch.all(output["survival"][:, :-1] >= output["survival"][:, 1:]))
+        self.assertTrue(
+            torch.all(output["survival"][:, :-1] >= output["survival"][:, 1:])
+        )
 
     def test_censored_and_uncensored_loss_backpropagates(self):
-        for expert_type in ("fixed", "mtlr"):
+        for top_k in (None, 1, 2):
             model = SurvivalMoE(
                 input_dim=4,
                 num_time_bins=9,
                 hidden_dim=12,
                 num_experts=3,
-                expert_type=expert_type,
+                top_k=top_k,
             )
             output = model(
                 torch.randn(6, 4),
@@ -98,8 +100,7 @@ class SurvivalMoETest(unittest.TestCase):
             output["loss"].backward()
             self.assertTrue(
                 any(
-                    parameter.grad is not None
-                    and torch.isfinite(parameter.grad).all()
+                    parameter.grad is not None and torch.isfinite(parameter.grad).all()
                     for parameter in model.parameters()
                 )
             )
@@ -137,27 +138,96 @@ class SurvivalMoETest(unittest.TestCase):
         self.assertIsNotNone(model.router.weight.grad)
         self.assertTrue(torch.any(model.router.weight.grad != 0))
 
-    def test_mtlr_increments_are_cumulatively_decoded(self):
-        model = SurvivalMoE(
-            input_dim=1,
-            num_time_bins=3,
-            hidden_dim=1,
-            num_layers=1,
-            expert_type="mtlr",
+    def test_removed_modes_point_to_existing_model(self):
+        for expert_type in ("personalized", "mtlr"):
+            with (
+                self.subTest(expert_type=expert_type),
+                self.assertRaisesRegex(ValueError, "Use PersonalizedSurvivalMoE"),
+            ):
+                SurvivalMoE(input_dim=4, num_time_bins=3, expert_type=expert_type)
+
+    @staticmethod
+    def _dataset(input_keys=("features",), output_keys=("duration_bin", "event")):
+        return create_sample_dataset(
+            samples=[
+                {
+                    **{key: [0.0, 1.0] for key in input_keys},
+                    **{key: 0 for key in output_keys},
+                }
+            ],
+            input_schema={key: "tensor" for key in input_keys},
+            output_schema={
+                key: ("tensor", {"dtype": torch.int64}) for key in output_keys
+            },
+            in_memory=True,
         )
-        with torch.no_grad():
-            model.backbone[0].weight.fill_(1.0)
-            model.backbone[0].bias.zero_()
-            model.mtlr_head.weight.copy_(torch.tensor([[0.0], [1.0], [0.0]]))
-            model.mtlr_head.bias.zero_()
 
-        pmf = model(torch.ones(1, 1))["pmf"][0]
-        expected = torch.softmax(torch.tensor([1.0, 1.0, 0.0]), dim=0)
-        torch.testing.assert_close(pmf, expected)
+    def test_wrapper_rejects_incompatible_schema(self):
+        cases = (
+            (self._dataset(input_keys=()), {}, "must define a feature"),
+            (self._dataset(input_keys=("features", "other")), {}, "exactly one"),
+            (self._dataset(), {"feature_key": "unknown"}, "Unknown feature_key"),
+            (self._dataset(output_keys=("event",)), {}, "must include 'duration_bin'"),
+            (self._dataset(output_keys=("duration_bin",)), {}, "must include 'event'"),
+        )
+        for dataset, kwargs, message in cases:
+            with (
+                self.subTest(message=message),
+                self.assertRaisesRegex(ValueError, message),
+            ):
+                SurvivalMoEModel(dataset, input_dim=2, num_time_bins=3, **kwargs)
 
-    def test_personalized_mode_points_to_existing_model(self):
-        with self.assertRaisesRegex(ValueError, "Use PersonalizedSurvivalMoE"):
-            SurvivalMoE(input_dim=4, num_time_bins=3, expert_type="personalized")
+    def test_wrapper_rejects_invalid_time_grid(self):
+        dataset = self._dataset()
+        for grid in (
+            [1.0, 2.0],
+            [[1.0, 2.0, 3.0]],
+            [1.0, 1.0, 3.0],
+            [3.0, 2.0, 1.0],
+            [1.0, float("nan"), 3.0],
+            [1.0, 2.0, float("inf")],
+        ):
+            with (
+                self.subTest(grid=grid),
+                self.assertRaisesRegex(ValueError, "time_grid"),
+            ):
+                SurvivalMoEModel(
+                    dataset,
+                    input_dim=2,
+                    num_time_bins=3,
+                    time_grid=grid,
+                )
+
+    def test_wrapper_validates_batch_inputs(self):
+        model = SurvivalMoEModel(self._dataset(), input_dim=2, num_time_bins=3)
+        features = torch.zeros(2, 2)
+        labels = torch.zeros(2, dtype=torch.int64)
+        cases = (
+            ({}, ValueError, "Missing feature batch"),
+            ({"features": [[0.0, 1.0]]}, TypeError, "dense feature batch"),
+            ({"features": features, "duration_bin": labels}, ValueError, "together"),
+            ({"features": features, "event": labels}, ValueError, "together"),
+            (
+                {"features": features, "duration_bin": [0, 1], "event": labels},
+                TypeError,
+                "Survival labels",
+            ),
+            (
+                {"features": features, "duration_bin": labels, "event": [0, 1]},
+                TypeError,
+                "Survival labels",
+            ),
+        )
+        for batch, exception, message in cases:
+            with (
+                self.subTest(message=message),
+                self.assertRaisesRegex(exception, message),
+            ):
+                model(**batch)
+
+        output = model(features=(features,))
+        self.assertNotIn("loss", output)
+        torch.testing.assert_close(output["y_prob"], output["survival"])
 
     def test_fixed_expert_distributions_are_shared_across_patients(self):
         model = SurvivalMoE(input_dim=2, num_time_bins=3, num_experts=2)

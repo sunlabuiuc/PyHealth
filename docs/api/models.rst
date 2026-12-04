@@ -74,7 +74,7 @@ routes each feature type automatically.
      - Three-stage CNN2D encoder followed by a configurable LSTM for temporal EEG classification
    * - :doc:`models/pyhealth.models.survival_moe`
      - You want discrete-time survival predictions with right-censoring
-     - Fixed experts with optional top-k routing, plus an MTLR baseline; use PersonalizedSurvivalMoE for personalized experts
+     - Fixed experts with optional top-k routing; use PersonalizedSurvivalMoE for personalized experts or a single-head baseline
    * - :doc:`models/pyhealth.models.td_cnn_lstm`
      - You want real-time ICU mortality risk for each measurement-time state of irregular event streams
      - Temporal-difference training needs paired ``next_*`` successor states and a custom loop that calls ``model.update_target()`` after each optimizer step

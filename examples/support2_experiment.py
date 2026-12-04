@@ -1,4 +1,4 @@
-"""Train fixed-expert MoE, MTLR, Coxnet, and RSF models on SUPPORT2 data.
+"""Compare fixed MoE, single-expert PersonalizedSurvivalMoE, Coxnet, and RSF.
 
 Author: Shuxian Xu (NetID: sx30).
 Paper: `Let the Experts Speak: Improving Survival Prediction & Calibration
@@ -35,7 +35,7 @@ import logging
 import warnings
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
@@ -49,7 +49,8 @@ from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from torch.utils.data import DataLoader, TensorDataset
 from tqdm.auto import tqdm
 
-from pyhealth.models.survival_moe import ExpertType, SurvivalMoE
+from pyhealth.models.personalized_survival_moe import PersonalizedSurvivalMoE
+from pyhealth.models.survival_moe import SurvivalMoE
 
 LOGGER = logging.getLogger("support2_experiment")
 TARGET_DURATION = "d.time"
@@ -74,7 +75,8 @@ OUTCOME_OR_POST_OUTCOME_COLUMNS = {
     "dnr",  # includes DNR orders written after study entry
     "avtisst",  # averaged over days 3-25 after study entry
 }
-NEURAL_MODELS: tuple[ExpertType, ...] = ("fixed", "mtlr")
+NeuralModelType = Literal["fixed", "personalized_single"]
+NEURAL_MODELS: tuple[NeuralModelType, ...] = ("fixed", "personalized_single")
 
 
 @dataclass(frozen=True)
@@ -104,6 +106,9 @@ def load_support2(csv_path: str | Path) -> pd.DataFrame:
 
     The UCI source only needs its ``id`` column renamed to ``sno``. Keep its
     covariates unprocessed; ``prepare_split`` fits preprocessing on training.
+    Unlike Support2Dataset's event-table interface, this example keeps a raw
+    DataFrame for split-specific scikit-learn preprocessing shared by the neural,
+    Coxnet, and RSF models, including synthetic tables with arbitrary covariates.
     """
     data = pd.read_csv(csv_path)
     required = {PATIENT_ID, TARGET_DURATION, TARGET_EVENT}
@@ -175,7 +180,9 @@ def prepare_split(
         if column not in OUTCOME_OR_POST_OUTCOME_COLUMNS
     ]
     features = data.loc[:, feature_columns]
-    numeric_columns = features.select_dtypes(include=["number", "bool"]).columns.tolist()
+    numeric_columns = features.select_dtypes(
+        include=["number", "bool"]
+    ).columns.tolist()
     categorical_columns = [
         column for column in feature_columns if column not in numeric_columns
     ]
@@ -228,9 +235,7 @@ def prepare_split(
     x_all = np.asarray(preprocessor.transform(features), dtype=np.float32)
 
     train_duration = durations[train_indices]
-    train_quantiles = np.quantile(
-        train_duration, np.linspace(0.0, 1.0, num_time_bins)
-    )
+    train_quantiles = np.quantile(train_duration, np.linspace(0.0, 1.0, num_time_bins))
     unique_train_times = np.unique(train_duration)
     if len(unique_train_times) < num_time_bins:
         raise ValueError(
@@ -282,9 +287,32 @@ def prepare_split(
     )
 
 
+def _neural_forward(
+    model: SurvivalMoE | PersonalizedSurvivalMoE,
+    features: torch.Tensor,
+    duration_bin: torch.Tensor | None = None,
+    event: torch.Tensor | None = None,
+) -> dict[str, torch.Tensor]:
+    """Call either model with its own input and label interface.
+
+    Evaluation uses only PMFs through ``_survival_from_pmf`` because the models
+    return different survival-tail conventions. The single-expert model's
+    balancing term is a constant 0.01; use its NLL as the baseline loss.
+    """
+    if isinstance(model, PersonalizedSurvivalMoE):
+        kwargs = {"features": features}
+        if duration_bin is not None:
+            kwargs.update(time_bin=duration_bin, event=event)
+        output = model(**kwargs)
+        if "nll" in output:
+            output["loss"] = output["nll"]
+        return output
+    return model(features, duration_bin, event)
+
+
 def _train_neural_model(
     split: DataSplit,
-    expert_type: ExpertType,
+    expert_type: NeuralModelType,
     seed: int,
     device: torch.device,
     max_epochs: int,
@@ -295,18 +323,30 @@ def _train_neural_model(
     num_experts: int,
     top_k: int | None,
     load_balance_weight: float,
-) -> SurvivalMoE:
+) -> SurvivalMoE | PersonalizedSurvivalMoE:
     torch.manual_seed(seed)
-    model = SurvivalMoE(
-        input_dim=split.x_train.shape[1],
-        num_time_bins=len(split.time_grid),
-        hidden_dim=hidden_dim,
-        num_layers=num_layers,
-        num_experts=num_experts,
-        expert_type=expert_type,
-        top_k=top_k,
-        load_balance_weight=load_balance_weight,
-    ).to(device)
+    if expert_type == "personalized_single":
+        model = PersonalizedSurvivalMoE(
+            dataset=None,
+            input_dim=split.x_train.shape[1],
+            num_time_bins=len(split.time_grid),
+            hidden_dim=hidden_dim,
+            num_hidden_layers=num_layers,
+            num_experts=1,
+            dropout=0.0,
+        )
+    else:
+        model = SurvivalMoE(
+            input_dim=split.x_train.shape[1],
+            num_time_bins=len(split.time_grid),
+            hidden_dim=hidden_dim,
+            num_layers=num_layers,
+            num_experts=num_experts,
+            expert_type=expert_type,
+            top_k=top_k,
+            load_balance_weight=load_balance_weight,
+        )
+    model = model.to(device)
     training = TensorDataset(
         torch.from_numpy(split.x_train),
         torch.from_numpy(split.duration_bins_train),
@@ -334,14 +374,14 @@ def _train_neural_model(
             bins_batch = bins_batch.to(device)
             events_batch = events_batch.to(device)
             optimizer.zero_grad(set_to_none=True)
-            output = model(x_batch, bins_batch, events_batch)
+            output = _neural_forward(model, x_batch, bins_batch, events_batch)
             output["loss"].backward()
             optimizer.step()
 
         model.eval()
         with torch.no_grad():
-            validation_output = model(
-                x_validation, bins_validation, events_validation
+            validation_output = _neural_forward(
+                model, x_validation, bins_validation, events_validation
             )
             validation_loss = float(validation_output["nll"].item())
         if validation_loss < best_loss:
@@ -386,9 +426,7 @@ def _censoring_kaplan_meier(
     sorted_censored = ~events[order]
     times, first_indices = np.unique(sorted_durations, return_index=True)
     at_risk = len(sorted_durations) - first_indices
-    censored_at_time = np.add.reduceat(
-        sorted_censored.astype(np.int64), first_indices
-    )
+    censored_at_time = np.add.reduceat(sorted_censored.astype(np.int64), first_indices)
     survival_after = np.cumprod(1.0 - censored_at_time / at_risk)
     return times, survival_after
 
@@ -454,7 +492,9 @@ def _ipcw_equal_mass_ece(
                 observed_rate = np.average(outcomes[group], weights=group_weight)
                 errors.append(float(abs(predicted - observed_rate)))
     if not errors:
-        raise ValueError("IPCW ECE could not be estimated for this validation/test split.")
+        raise ValueError(
+            "IPCW ECE could not be estimated for this validation/test split."
+        )
     return float(np.mean(errors))
 
 
@@ -466,7 +506,9 @@ def _evaluation_times(split: DataSplit) -> tuple[np.ndarray, np.ndarray, np.ndar
     """
     brier_times = np.quantile(split.duration_train, [0.25, 0.5, 0.75])
     if len(np.unique(brier_times)) != 3:
-        raise ValueError("Training durations have tied quartiles; Brier horizons are not distinct.")
+        raise ValueError(
+            "Training durations have tied quartiles; Brier horizons are not distinct."
+        )
     if (
         brier_times[0] < split.duration_test.min()
         or brier_times[-1] > split.duration_test.max()
@@ -495,9 +537,7 @@ def _score_predictions(
 
     y_train = Surv.from_arrays(split.event_train, split.duration_train)
     y_test = Surv.from_arrays(split.event_test, split.duration_test)
-    c_index = concordance_index_censored(
-        split.event_test, split.duration_test, risk
-    )[0]
+    c_index = concordance_index_censored(split.event_test, split.duration_test, risk)[0]
     brier_columns = np.searchsorted(all_times, brier_times)
     _, brier_scores = brier_score(
         y_train,
@@ -679,12 +719,12 @@ def run_experiment(
             if model_hidden_dim is None:
                 model_hidden_dim = {
                     "fixed": 176,
-                    "mtlr": 176,
+                    "personalized_single": 176,
                 }[expert_type]
             if model_num_layers is None:
                 model_num_layers = {
                     "fixed": 2,
-                    "mtlr": 2,
+                    "personalized_single": 2,
                 }[expert_type]
             model = _train_neural_model(
                 split=split,
@@ -702,18 +742,17 @@ def run_experiment(
             )
             model.eval()
             with torch.no_grad():
-                test_output = model(
-                    torch.from_numpy(split.x_test).to(device)
+                test_output = _neural_forward(
+                    model, torch.from_numpy(split.x_test).to(device)
                 )
                 test_pmf = test_output["pmf"].cpu().numpy()
-                risk = -(
-                    test_pmf * split.time_grid[np.newaxis, :]
-                ).sum(axis=1)
+                risk = -(test_pmf * split.time_grid[np.newaxis, :]).sum(axis=1)
                 predicted_survival = _survival_from_pmf(
                     test_pmf, split.time_grid, all_times
                 )
-                all_output = model(torch.from_numpy(split.x_all).to(device))
-                all_routing = all_output["routing"].cpu().numpy()
+                if expert_type == "fixed":
+                    all_output = model(torch.from_numpy(split.x_all).to(device))
+                    all_routing = all_output["routing"].cpu().numpy()
 
             score = _score_predictions(
                 split,
@@ -772,14 +811,18 @@ def run_experiment(
     summary.to_csv(result_dir / "metrics_summary.csv", index=False)
 
     baseline = metrics_by_seed.loc[
-        metrics_by_seed["model"] == "mtlr", ["seed", *metric_columns]
-    ].rename(columns={column: f"{column}_mtlr" for column in metric_columns})
+        metrics_by_seed["model"] == "personalized_single", ["seed", *metric_columns]
+    ].rename(
+        columns={column: f"{column}_personalized_single" for column in metric_columns}
+    )
     paired = metrics_by_seed.merge(baseline, on="seed", how="left")
     for column in metric_columns:
-        paired[f"{column}_difference_vs_mtlr"] = (
-            paired[column] - paired[f"{column}_mtlr"]
+        paired[f"{column}_difference_vs_personalized_single"] = (
+            paired[column] - paired[f"{column}_personalized_single"]
         )
-    paired.to_csv(result_dir / "paired_differences_vs_mtlr.csv", index=False)
+    paired.to_csv(
+        result_dir / "paired_differences_vs_personalized_single.csv", index=False
+    )
 
     assignments = pd.DataFrame(routing_records)
     assignments.to_csv(result_dir / "fixed_moe_assignments.csv", index=False)

@@ -17,7 +17,7 @@ from pyhealth.datasets import SampleDataset
 
 from .base_model import BaseModel
 
-ExpertType = Literal["fixed", "mtlr"]
+ExpertType = Literal["fixed"]
 
 
 class SurvivalMoE(nn.Module):
@@ -37,7 +37,8 @@ class SurvivalMoE(nn.Module):
         hidden_dim: Width of each backbone layer.
         num_layers: Number of linear/ReLU backbone layers.
         num_experts: Number of fixed experts.
-        expert_type: ``"fixed"`` (default) or the single-head ``"mtlr"`` baseline.
+        expert_type: ``"fixed"``. For a single MTLR head, use
+            ``PersonalizedSurvivalMoE(num_experts=1)``.
         top_k: Optional number of experts retained per sample. ``None`` uses
             dense routing.
         load_balance_weight: Weight of the routing load-balancing penalty.
@@ -64,19 +65,22 @@ class SurvivalMoE(nn.Module):
     ) -> None:
         super().__init__()
         if input_dim < 1 or num_time_bins < 2:
-            raise ValueError("input_dim must be positive and num_time_bins must be >= 2")
+            raise ValueError(
+                "input_dim must be positive and num_time_bins must be >= 2"
+            )
         if hidden_dim < 1:
             raise ValueError("hidden_dim must be positive")
         if num_layers < 1:
             raise ValueError("num_layers must be positive")
-        if expert_type == "personalized":
+        if expert_type in {"personalized", "mtlr"}:
             raise ValueError(
-                "Use PersonalizedSurvivalMoE for personalized experts; "
-                "SurvivalMoE supports only fixed experts and MTLR."
+                "Use PersonalizedSurvivalMoE for personalized experts "
+                "(num_experts=1 for an MTLR baseline); "
+                "SurvivalMoE supports only fixed experts."
             )
-        if expert_type not in {"fixed", "mtlr"}:
+        if expert_type != "fixed":
             raise ValueError(f"Unsupported expert_type: {expert_type}")
-        if expert_type != "mtlr" and num_experts < 2:
+        if num_experts < 2:
             raise ValueError("MoE models require at least two experts")
         if top_k is not None and not 1 <= top_k <= num_experts:
             raise ValueError("top_k must be between 1 and num_experts")
@@ -85,27 +89,20 @@ class SurvivalMoE(nn.Module):
 
         self.expert_type = expert_type
         self.num_time_bins = num_time_bins
-        self.num_experts = 1 if expert_type == "mtlr" else num_experts
-        self.top_k = None if expert_type == "mtlr" else top_k
+        self.num_experts = num_experts
+        self.top_k = top_k
         self.load_balance_weight = load_balance_weight
         backbone_layers: list[nn.Module] = []
         layer_input_dim = input_dim
         for _ in range(num_layers):
-            backbone_layers.extend(
-                [nn.Linear(layer_input_dim, hidden_dim), nn.ReLU()]
-            )
+            backbone_layers.extend([nn.Linear(layer_input_dim, hidden_dim), nn.ReLU()])
             layer_input_dim = hidden_dim
         self.backbone = nn.Sequential(*backbone_layers)
 
-        if expert_type == "fixed":
-            self.router = nn.Linear(hidden_dim, num_experts, bias=False)
-            self.expert_logits = nn.Parameter(
-                torch.empty(num_experts, num_time_bins)
-            )
-            nn.init.normal_(self.expert_logits, mean=0.0, std=0.02)
-            self.log_temperature = nn.Parameter(torch.tensor(2.0).log())
-        else:
-            self.mtlr_head = nn.Linear(hidden_dim, num_time_bins)
+        self.router = nn.Linear(hidden_dim, num_experts, bias=False)
+        self.expert_logits = nn.Parameter(torch.empty(num_experts, num_time_bins))
+        nn.init.normal_(self.expert_logits, mean=0.0, std=0.02)
+        self.log_temperature = nn.Parameter(torch.tensor(2.0).log())
 
     def _routing_weights(self, hidden: torch.Tensor) -> torch.Tensor:
         logits = self.router(hidden)
@@ -124,17 +121,7 @@ class SurvivalMoE(nn.Module):
         return dense_routing
 
     def _expert_distributions(self, hidden: torch.Tensor) -> torch.Tensor:
-        if self.expert_type == "fixed":
-            logits = self.expert_logits.unsqueeze(0).expand(hidden.shape[0], -1, -1)
-        else:
-            increment_logits = self.mtlr_head(hidden)
-            logits = torch.flip(
-                torch.cumsum(
-                    torch.flip(increment_logits, dims=(-1,)),
-                    dim=-1,
-                ),
-                dims=(-1,),
-            ).unsqueeze(1)
+        logits = self.expert_logits.unsqueeze(0).expand(hidden.shape[0], -1, -1)
         return torch.softmax(logits, dim=-1)
 
     def forward(
@@ -156,7 +143,7 @@ class SurvivalMoE(nn.Module):
         Returns:
             A dictionary containing ``pmf`` and ``survival`` with shape
             ``(batch, num_time_bins)``, and ``routing`` with shape
-            ``(batch, num_experts)`` (one column for MTLR). If both target
+            ``(batch, num_experts)``. If both target
             tensors are supplied, it also contains scalar ``loss``, ``nll``,
             and ``load_balance`` tensors.
 
@@ -165,14 +152,7 @@ class SurvivalMoE(nn.Module):
                 or a duration-bin index is outside the configured time grid.
         """
         hidden = self.backbone(features.float())
-        if self.expert_type == "mtlr":
-            routing = torch.ones(
-                (features.shape[0], 1),
-                device=features.device,
-                dtype=hidden.dtype,
-            )
-        else:
-            routing = self._routing_weights(hidden)
+        routing = self._routing_weights(hidden)
 
         expert_pmf = self._expert_distributions(hidden)
         pmf = torch.sum(routing.unsqueeze(-1) * expert_pmf, dim=1)
@@ -191,9 +171,16 @@ class SurvivalMoE(nn.Module):
                 raise ValueError("duration_bin and event must be provided together")
             if duration_bin.ndim != 1 or event.ndim != 1:
                 raise ValueError("duration_bin and event must be one-dimensional")
-            if duration_bin.shape[0] != features.shape[0] or event.shape[0] != features.shape[0]:
-                raise ValueError("features and survival targets must have equal batch sizes")
-            if torch.any(duration_bin < 0) or torch.any(duration_bin >= self.num_time_bins):
+            if (
+                duration_bin.shape[0] != features.shape[0]
+                or event.shape[0] != features.shape[0]
+            ):
+                raise ValueError(
+                    "features and survival targets must have equal batch sizes"
+                )
+            if torch.any(duration_bin < 0) or torch.any(
+                duration_bin >= self.num_time_bins
+            ):
                 raise ValueError("duration_bin contains an index outside the time grid")
 
             event = event.bool()
@@ -204,11 +191,8 @@ class SurvivalMoE(nn.Module):
             likelihood = torch.where(event, event_mass, survival_mass)
             nll = -torch.log(likelihood.clamp_min(1e-8)).mean()
 
-            if self.expert_type == "mtlr":
-                load_balance = nll.new_zeros(())
-            else:
-                mean_routing = routing.mean(dim=0)
-                load_balance = self.num_experts * mean_routing.square().sum()
+            mean_routing = routing.mean(dim=0)
+            load_balance = self.num_experts * mean_routing.square().sum()
             loss = nll + self.load_balance_weight * load_balance
             output.update(
                 {
@@ -234,8 +218,8 @@ class SurvivalMoEModel(BaseModel):
         hidden_dim: Width of each backbone layer.
         num_layers: Number of linear/ReLU backbone layers.
         num_experts: Number of fixed experts.
-        expert_type: ``"fixed"`` (default) or ``"mtlr"``. For personalized
-            experts, use the existing ``PersonalizedSurvivalMoE`` BaseModel.
+        expert_type: ``"fixed"``. For personalized experts or a single MTLR
+            head, use the existing ``PersonalizedSurvivalMoE`` BaseModel.
         top_k: Optional number of experts retained per sample; ``None`` uses
             dense routing.
         load_balance_weight: Weight of the load-balancing loss term.
@@ -310,9 +294,7 @@ class SurvivalMoEModel(BaseModel):
             raise ValueError(f"Unknown feature_key {feature_key!r}.")
         for label_key in (duration_key, event_key):
             if label_key not in self.label_keys:
-                raise ValueError(
-                    f"Dataset output schema must include {label_key!r}."
-                )
+                raise ValueError(f"Dataset output schema must include {label_key!r}.")
 
         self.feature_key = feature_key
         self.duration_key = duration_key
@@ -324,7 +306,9 @@ class SurvivalMoEModel(BaseModel):
             if grid.ndim != 1 or grid.numel() != num_time_bins:
                 raise ValueError("time_grid must contain one value per time bin.")
             if not torch.isfinite(grid).all() or torch.any(torch.diff(grid) <= 0):
-                raise ValueError("time_grid values must be finite and strictly increasing.")
+                raise ValueError(
+                    "time_grid values must be finite and strictly increasing."
+                )
         self.register_buffer("time_grid", grid)
         self.core = SurvivalMoE(
             input_dim=input_dim,
@@ -371,7 +355,9 @@ class SurvivalMoEModel(BaseModel):
             output = self.core(features)
             output["y_prob"] = output["survival"]
             return output
-        if not isinstance(duration, torch.Tensor) or not isinstance(event, torch.Tensor):
+        if not isinstance(duration, torch.Tensor) or not isinstance(
+            event, torch.Tensor
+        ):
             raise TypeError("Survival labels must be torch.Tensor batches.")
         duration_batch = duration.to(self.device).reshape(-1).long()
         event_batch = event.to(self.device).reshape(-1)
