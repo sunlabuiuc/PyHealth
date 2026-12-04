@@ -433,6 +433,23 @@ class TestEventMapping(BuilderTestCase):
         self.assertEqual(result.patients_with_present_targets, 0)
         self.assertEqual(result.matrix.to_dense().sum().item(), 0)
 
+    def test_malformed_icd_sources_are_reported_without_establishing_presence(self):
+        for source in ("ICD10CM", "ICD10CM:", "ICD9CM:   "):
+            with self.subTest(source=source):
+                patient = make_patient(
+                    "1", [{"dx": "101", "source": source}]
+                )
+                result = self.build([patient])
+                self.assertEqual(
+                    dict(result.unmapped_events),
+                    {**ZERO_UNMAPPED, "unsupported_source_format": 1},
+                )
+                self.assertEqual(result.unique_diagnosis_events, 1)
+                self.assertEqual(result.mapped_events, 0)
+                self.assertEqual(result.patients_processed, 1)
+                self.assertEqual(result.patients_with_present_targets, 0)
+                self.assertEqual(result.matrix.to_dense().tolist(), [[0] * 3] * 3)
+
     def test_strict_rollup_errors_propagate(self):
         strict = make_processor(on_unmapped="error")
         canonical = make_patient(
