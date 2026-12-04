@@ -1,4 +1,4 @@
-"""Run the proposal's SUPPORT2 ablations A1, A2, and A3.
+"""Run fixed-expert SUPPORT2 ablations A1, A2, and A3.
 
 Author: Shuxian Xu (NetID: sx30).
 Paper: `Let the Experts Speak: Improving Survival Prediction & Calibration
@@ -9,6 +9,14 @@ Run all ablations on processed SUPPORT2:
 
 Run a short synthetic smoke test:
     python -m examples.support2_survival_moe --synthetic --seeds 11 --max-epochs 1
+
+Extra example dependencies (in addition to PyHealth):
+    python -m pip install "scikit-survival==0.25.0" "osqp>=0.6.3,<1.0.0"
+
+Download https://archive.ics.uci.edu/static/public/880/data.csv, rename ``id``
+to ``sno``, and save it as ``data/support2/support2.csv``. The example performs
+all preprocessing using the training split; no separate notebook is required.
+For personalized experts, see ``examples/support2_survival_personalized_moe.py``.
 """
 
 from __future__ import annotations
@@ -22,7 +30,7 @@ import pandas as pd
 import torch
 from tqdm.auto import tqdm
 
-from support2_experiment import (
+from examples.support2_experiment import (
     PATIENT_ID,
     _cluster_stability,
     _evaluation_times,
@@ -35,7 +43,6 @@ from support2_experiment import (
 
 HIDDEN_DIM = 128
 NUM_EXPERTS = 8
-CHUNK_SIZE = HIDDEN_DIM // NUM_EXPERTS
 STUDY_CONFIGS: dict[str, tuple[tuple[str, float | int | None], ...]] = {
     "A1": (
         ("lambda_lb", 0.0),
@@ -146,7 +153,7 @@ def run_ablation(
 
                 model = _train_neural_model(
                     split=split,
-                    expert_type="personalized",
+                    expert_type="fixed",
                     seed=seed,
                     device=device,
                     max_epochs=max_epochs,
@@ -184,7 +191,6 @@ def run_ablation(
                     "actual_time_bins": len(split.time_grid),
                     "hidden_dim": HIDDEN_DIM,
                     "num_experts": NUM_EXPERTS,
-                    "chunk_size": CHUNK_SIZE,
                     "load_balance_weight": load_balance_weight,
                     "top_k": top_k,
                     **_score_predictions(
@@ -305,7 +311,8 @@ def main() -> None:
     else:
         if not args.csv.exists():
             raise FileNotFoundError(
-                f"{args.csv} not found. Run 01_data_processing.ipynb first."
+                f"{args.csv} not found. Download the UCI SUPPORT2 CSV and rename "
+                "id to sno as described in this example's docstring."
             )
         result = run_ablation(
             args.csv,

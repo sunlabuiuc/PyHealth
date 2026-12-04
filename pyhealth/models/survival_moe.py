@@ -17,7 +17,7 @@ from pyhealth.datasets import SampleDataset
 
 from .base_model import BaseModel
 
-ExpertType = Literal["personalized", "fixed", "mtlr"]
+ExpertType = Literal["fixed", "mtlr"]
 
 
 class SurvivalMoE(nn.Module):
@@ -25,15 +25,19 @@ class SurvivalMoE(nn.Module):
 
     Predicts a probability mass function over event-time bins and supports
     right-censored observations through an MTLR-style likelihood.
+    Fixed experts learn patient-independent distributions, mixed by a
+    patient-dependent router. For personalized experts, use
+    :class:`~pyhealth.models.personalized_survival_moe.PersonalizedSurvivalMoE`.
+    This class is a standalone ``nn.Module``; ``SurvivalMoEModel`` wraps it
+    in PyHealth's ``BaseModel`` interface.
 
     Args:
         input_dim: Number of input features.
         num_time_bins: Number of discrete event-time bins; must be at least 2.
         hidden_dim: Width of each backbone layer.
         num_layers: Number of linear/ReLU backbone layers.
-        num_experts: Number of experts for ``personalized`` and ``fixed`` models.
-        expert_type: ``"personalized"``, ``"fixed"``, or the single-head
-            ``"mtlr"`` baseline.
+        num_experts: Number of fixed experts.
+        expert_type: ``"fixed"`` (default) or the single-head ``"mtlr"`` baseline.
         top_k: Optional number of experts retained per sample. ``None`` uses
             dense routing.
         load_balance_weight: Weight of the routing load-balancing penalty.
@@ -54,7 +58,7 @@ class SurvivalMoE(nn.Module):
         hidden_dim: int = 128,
         num_layers: int = 1,
         num_experts: int = 8,
-        expert_type: ExpertType = "personalized",
+        expert_type: ExpertType = "fixed",
         top_k: int | None = None,
         load_balance_weight: float = 0.01,
     ) -> None:
@@ -65,12 +69,15 @@ class SurvivalMoE(nn.Module):
             raise ValueError("hidden_dim must be positive")
         if num_layers < 1:
             raise ValueError("num_layers must be positive")
-        if expert_type not in {"personalized", "fixed", "mtlr"}:
+        if expert_type == "personalized":
+            raise ValueError(
+                "Use PersonalizedSurvivalMoE for personalized experts; "
+                "SurvivalMoE supports only fixed experts and MTLR."
+            )
+        if expert_type not in {"fixed", "mtlr"}:
             raise ValueError(f"Unsupported expert_type: {expert_type}")
         if expert_type != "mtlr" and num_experts < 2:
             raise ValueError("MoE models require at least two experts")
-        if expert_type == "personalized" and hidden_dim % num_experts:
-            raise ValueError("hidden_dim must be divisible by num_experts")
         if top_k is not None and not 1 <= top_k <= num_experts:
             raise ValueError("top_k must be between 1 and num_experts")
         if load_balance_weight < 0:
@@ -90,17 +97,7 @@ class SurvivalMoE(nn.Module):
             layer_input_dim = hidden_dim
         self.backbone = nn.Sequential(*backbone_layers)
 
-        if expert_type == "personalized":
-            chunk_size = hidden_dim // num_experts
-            self.router_projection = nn.Linear(hidden_dim, hidden_dim, bias=False)
-            self.router = nn.Linear(hidden_dim, num_experts, bias=False)
-            self.expert_projection = nn.Linear(hidden_dim, hidden_dim, bias=False)
-            self.expert_heads = nn.ModuleList(
-                nn.Linear(chunk_size, num_time_bins)
-                for _ in range(num_experts)
-            )
-            self.log_temperature = nn.Parameter(torch.tensor(2.0).log())
-        elif expert_type == "fixed":
+        if expert_type == "fixed":
             self.router = nn.Linear(hidden_dim, num_experts, bias=False)
             self.expert_logits = nn.Parameter(
                 torch.empty(num_experts, num_time_bins)
@@ -111,11 +108,7 @@ class SurvivalMoE(nn.Module):
             self.mtlr_head = nn.Linear(hidden_dim, num_time_bins)
 
     def _routing_weights(self, hidden: torch.Tensor) -> torch.Tensor:
-        if self.expert_type == "personalized":
-            router_hidden = self.router_projection(hidden)
-            logits = self.router(router_hidden)
-        else:
-            logits = self.router(hidden)
+        logits = self.router(hidden)
 
         temperature = self.log_temperature.exp().clamp(min=0.05, max=20.0)
         logits = logits / temperature
@@ -127,21 +120,11 @@ class SurvivalMoE(nn.Module):
             )
             logits = logits.masked_fill(~mask, torch.finfo(logits.dtype).min)
             sparse_routing = torch.softmax(logits, dim=-1)
-            return sparse_routing + dense_routing - dense_routing.detach()
+            return sparse_routing + (dense_routing - dense_routing.detach())
         return dense_routing
 
     def _expert_distributions(self, hidden: torch.Tensor) -> torch.Tensor:
-        if self.expert_type == "personalized":
-            expert_hidden = self.expert_projection(hidden)
-            chunks = expert_hidden.chunk(self.num_experts, dim=-1)
-            logits = torch.stack(
-                [
-                    head(chunk)
-                    for head, chunk in zip(self.expert_heads, chunks)
-                ],
-                dim=1,
-            )
-        elif self.expert_type == "fixed":
+        if self.expert_type == "fixed":
             logits = self.expert_logits.unsqueeze(0).expand(hidden.shape[0], -1, -1)
         else:
             increment_logits = self.mtlr_head(hidden)
@@ -250,8 +233,9 @@ class SurvivalMoEModel(BaseModel):
         num_time_bins: Number of bins in the training-fitted time grid.
         hidden_dim: Width of each backbone layer.
         num_layers: Number of linear/ReLU backbone layers.
-        num_experts: Number of experts for ``personalized`` and ``fixed``.
-        expert_type: ``"personalized"``, ``"fixed"``, or ``"mtlr"``.
+        num_experts: Number of fixed experts.
+        expert_type: ``"fixed"`` (default) or ``"mtlr"``. For personalized
+            experts, use the existing ``PersonalizedSurvivalMoE`` BaseModel.
         top_k: Optional number of experts retained per sample; ``None`` uses
             dense routing.
         load_balance_weight: Weight of the load-balancing loss term.
@@ -304,7 +288,7 @@ class SurvivalMoEModel(BaseModel):
         hidden_dim: int = 128,
         num_layers: int = 1,
         num_experts: int = 8,
-        expert_type: ExpertType = "personalized",
+        expert_type: ExpertType = "fixed",
         top_k: int | None = None,
         load_balance_weight: float = 0.01,
         feature_key: str | None = None,

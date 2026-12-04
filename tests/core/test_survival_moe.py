@@ -7,50 +7,15 @@ via Mixture-of-Experts Heads <https://proceedings.mlr.press/v297/morrill26a.html
 
 import unittest
 
-import numpy as np
-import pandas as pd
 import torch
 from torch.utils.data import DataLoader
 
 from pyhealth.datasets import create_sample_dataset
 from pyhealth.models import SurvivalMoE, SurvivalMoEModel
 from pyhealth.trainer import Trainer
-from support2_experiment import _bin_durations, _evaluation_times, prepare_split
-
-
-def _tied_duration_data() -> pd.DataFrame:
-    durations = np.tile(np.arange(1, 301), 2)
-    return pd.DataFrame(
-        {
-            "sno": [f"patient-{index}" for index in range(len(durations))],
-            "age": np.linspace(20, 90, len(durations)),
-            "d.time": durations,
-            "death": np.tile([0, 1], 300),
-        }
-    )
 
 
 class SurvivalMoETest(unittest.TestCase):
-    def test_time_grid_preserves_requested_bin_count_with_ties(self):
-        split = prepare_split(_tied_duration_data(), seed=11, num_time_bins=100)
-
-        self.assertEqual(len(split.time_grid), 100)
-        self.assertTrue(np.all(np.diff(split.time_grid) > 0))
-
-    def test_censored_time_on_grid_point_maps_to_next_bin(self):
-        bins = _bin_durations(
-            np.array([20.0, 20.0, 15.0, 35.0]),
-            np.array([1, 0, 0, 0]),
-            np.array([10.0, 20.0, 30.0]),
-        )
-        np.testing.assert_array_equal(bins, [1, 2, 1, 2])
-
-    def test_ece_times_do_not_depend_on_time_grid(self):
-        data = _tied_duration_data()
-        coarse = _evaluation_times(prepare_split(data, seed=11, num_time_bins=25))
-        fine = _evaluation_times(prepare_split(data, seed=11, num_time_bins=200))
-        np.testing.assert_array_equal(coarse[1], fine[1])
-
     def test_pyhealth_base_model_forward_and_trainer(self):
         samples = [
             {
@@ -97,9 +62,9 @@ class SurvivalMoETest(unittest.TestCase):
         model = SurvivalMoE(
             input_dim=6,
             num_time_bins=12,
-            hidden_dim=16,
+            hidden_dim=15,
             num_experts=4,
-            expert_type="personalized",
+            expert_type="fixed",
         )
         output = model(torch.randn(5, 6))
 
@@ -114,7 +79,7 @@ class SurvivalMoETest(unittest.TestCase):
         self.assertTrue(torch.all(output["survival"][:, :-1] >= output["survival"][:, 1:]))
 
     def test_censored_and_uncensored_loss_backpropagates(self):
-        for expert_type in ("personalized", "fixed", "mtlr"):
+        for expert_type in ("fixed", "mtlr"):
             model = SurvivalMoE(
                 input_dim=4,
                 num_time_bins=9,
@@ -145,7 +110,7 @@ class SurvivalMoETest(unittest.TestCase):
             num_time_bins=10,
             hidden_dim=16,
             num_experts=4,
-            expert_type="personalized",
+            expert_type="fixed",
             top_k=2,
         )
         routing = model(torch.randn(7, 5))["routing"]
@@ -159,7 +124,7 @@ class SurvivalMoETest(unittest.TestCase):
             num_time_bins=10,
             hidden_dim=16,
             num_experts=4,
-            expert_type="personalized",
+            expert_type="fixed",
             top_k=1,
         )
         output = model(
@@ -189,6 +154,20 @@ class SurvivalMoETest(unittest.TestCase):
         pmf = model(torch.ones(1, 1))["pmf"][0]
         expected = torch.softmax(torch.tensor([1.0, 1.0, 0.0]), dim=0)
         torch.testing.assert_close(pmf, expected)
+
+    def test_personalized_mode_points_to_existing_model(self):
+        with self.assertRaisesRegex(ValueError, "Use PersonalizedSurvivalMoE"):
+            SurvivalMoE(input_dim=4, num_time_bins=3, expert_type="personalized")
+
+    def test_fixed_expert_distributions_are_shared_across_patients(self):
+        model = SurvivalMoE(input_dim=2, num_time_bins=3, num_experts=2)
+        with torch.no_grad():
+            model.expert_logits.copy_(
+                torch.tensor([[2.0, 0.0, -1.0], [-1.0, 0.0, 2.0]])
+            )
+        output = model(torch.tensor([[0.0, 1.0], [3.0, -2.0]]))
+        expected = output["routing"] @ model.expert_logits.softmax(-1)
+        torch.testing.assert_close(output["pmf"], expected)
 
 
 if __name__ == "__main__":

@@ -1,11 +1,21 @@
-"""Train and evaluate discrete-time survival models on processed SUPPORT2 data.
+"""Train fixed-expert MoE, MTLR, Coxnet, and RSF models on SUPPORT2 data.
 
 Author: Shuxian Xu (NetID: sx30).
 Paper: `Let the Experts Speak: Improving Survival Prediction & Calibration
 via Mixture-of-Experts Heads <https://proceedings.mlr.press/v297/morrill26a.html>`_.
 
-Run ``python support2_experiment.py`` after preparing ``data/support2/support2.csv``.
+Extra example dependencies (in addition to PyHealth):
+    python -m pip install "scikit-survival==0.25.0" "osqp>=0.6.3,<1.0.0"
+
+Run ``python -m examples.support2_experiment --csv data/support2/support2.csv``.
 From a notebook, call ``run_experiment(r"data/support2/support2.csv")``.
+Download the UCI SUPPORT2 CSV from
+https://archive.ics.uci.edu/static/public/880/data.csv, rename the ``id`` column
+to ``sno``, and save it as ``data/support2/support2.csv``. All other preprocessing
+is performed here using the training split; no separate notebook is required.
+
+For personalized experts, use ``PersonalizedSurvivalMoE`` and
+``examples/support2_survival_personalized_moe.py``.
 """
 
 from __future__ import annotations
@@ -55,7 +65,7 @@ OUTCOME_OR_POST_OUTCOME_COLUMNS = {
     "dnr",  # includes DNR orders written after study entry
     "avtisst",  # averaged over days 3-25 after study entry
 }
-NEURAL_MODELS: tuple[ExpertType, ...] = ("personalized", "fixed", "mtlr")
+NEURAL_MODELS: tuple[ExpertType, ...] = ("fixed", "mtlr")
 
 
 @dataclass(frozen=True)
@@ -655,13 +665,11 @@ def run_experiment(
             model_num_layers = num_layers
             if model_hidden_dim is None:
                 model_hidden_dim = {
-                    "personalized": 128,
                     "fixed": 176,
                     "mtlr": 176,
                 }[expert_type]
             if model_num_layers is None:
                 model_num_layers = {
-                    "personalized": 1,
                     "fixed": 2,
                     "mtlr": 2,
                 }[expert_type]
@@ -704,7 +712,7 @@ def run_experiment(
             )
             metrics.append({"seed": seed, "model": expert_type, **score})
             progress.update()
-            if expert_type == "personalized":
+            if expert_type == "fixed":
                 patient_ids = data[PATIENT_ID].astype(str).to_numpy()
                 routing_records.extend(
                     {
@@ -761,7 +769,7 @@ def run_experiment(
     paired.to_csv(result_dir / "paired_differences_vs_mtlr.csv", index=False)
 
     assignments = pd.DataFrame(routing_records)
-    assignments.to_csv(result_dir / "personalized_moe_assignments.csv", index=False)
+    assignments.to_csv(result_dir / "fixed_moe_assignments.csv", index=False)
     stability = _cluster_stability(assignments)
     stability.to_csv(result_dir / "routing_stability_ari.csv", index=False)
     _cluster_profiles(data, assignments).to_csv(
