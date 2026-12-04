@@ -277,3 +277,4 @@ from .llm_code_transfer import (
 )
 from .causal_gated_imputer import CausalGatedImputer as CausalGatedImputer
 from .diffmv import Diffmv as Diffmv
+from .mas import MAS as MAS
