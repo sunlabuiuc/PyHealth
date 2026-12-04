@@ -9,7 +9,7 @@ if TYPE_CHECKING:
     from datasets import Dataset
 
 try:
-    from datasets import Dataset  # noqa: F401
+    from datasets import Dataset
 
     HAS_DATASETS = True
 except ImportError:  # pragma: no cover
