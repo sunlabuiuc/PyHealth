@@ -223,7 +223,7 @@ def _variables() -> tuple[DuETTVariable, ...]:
 # values); anything else, including a missing value, is "OTHER".
 STATIC_CATEGORIES: dict[str, tuple[str, ...]] = {
     "marital_status": ("MARRIED", "SINGLE", "WIDOWED", "DIVORCED"),
-    "insurance": ("MEDICARE", "MEDICAID", "PRIVATE", "OTHER"),
+    "insurance": ("MEDICARE", "MEDICAID", "PRIVATE"),
     "admission_location": (
         "EMERGENCY ROOM",
         "PHYSICIAN REFERRAL",
@@ -537,7 +537,12 @@ class DuETTMortalityMIMIC4(BaseTask):
         bins = np.clip(bins, 0, self.n_time_bins - 1)
         variables = window["variable"].to_numpy()
         np.add.at(counts, (bins, variables), 1.0)
-        values[bins, variables] = window["value"].to_numpy()  # last write wins
+        # Keep the last observation per cell explicitly (the window is sorted by
+        # time): NumPy does not define which duplicate index wins an assignment.
+        cells = bins * n_vars + variables
+        _, last = np.unique(cells[::-1], return_index=True)
+        last = len(cells) - 1 - last
+        values[bins[last], variables[last]] = window["value"].to_numpy()[last]
         return values, counts, float(hours.max())
 
     def _bin_ends(self) -> np.ndarray:

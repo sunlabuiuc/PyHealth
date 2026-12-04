@@ -1,5 +1,5 @@
 pyhealth.models.DuETTSSL
-=====================
+========================
 
 The Dual Event Time Transformer for sparse, irregularly sampled EHR time
 series (`Labach et al., MLHC 2023

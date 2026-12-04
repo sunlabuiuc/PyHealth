@@ -99,7 +99,7 @@ Findings:
 - With 30 pre-training epochs, self-supervised pre-training does not help
   (0.502 vs. 0.505 without it). The paper reports a gain after 300
   epochs, which we could not afford, so we do not claim a contradiction.
-- Our best single-run test PR-AUC (0.535) and ROC-AUC (0.849) are below the paper's
+- Our best single-run test PR-AUC (0.535) and ROC-AUC (0.846) are below the paper's
   0.564 and 0.872 for DuETT on PhysioNet 2012. The shorter training, a
   different split and a single small test set all plausibly contribute.
 """
@@ -392,7 +392,10 @@ def pretrain(
     samples: Any, config: Config, train: dict, val: dict, args: argparse.Namespace
 ) -> dict[str, torch.Tensor]:
     """Pre-trains an encoder (or loads the cached one) and returns its weights."""
-    path = Path(args.output) / f"pretrain_{config.pretrain_key()}_seed{args.seed}.pt"
+    path = (
+        Path(args.output)
+        / f"pretrain_{config.pretrain_key()}_ep{args.pretrain_epochs}_seed{args.seed}.pt"
+    )
     if path.exists():
         return torch.load(path, map_location=DEVICE)
     torch.manual_seed(args.seed)
@@ -530,8 +533,12 @@ def main() -> None:
     if synthetic:
         args.batch_size = min(args.batch_size, 64)
         args.top_k = min(args.top_k, 2)
-    output = Path(args.output)
+    # One subfolder per data source, so cached encoders and resumed results
+    # from a synthetic run are never picked up by a real run (or vice versa).
+    data_source = "synthetic" if synthetic else "physionet2012"
+    output = Path(args.output) / data_source
     output.mkdir(parents=True, exist_ok=True)
+    args.output = str(output)
 
     if synthetic:
         samples = synthetic_samples()
@@ -557,14 +564,16 @@ def main() -> None:
     names = list(ABLATIONS) if args.ablation == "all" else [args.ablation]
     configs = list({c: None for n in names for c in ABLATIONS[n]})  # dedupe
     log = output / "results.jsonl"
+    epochs = [args.pretrain_epochs, args.finetune_epochs]
     done = {
-        (r["name"], r["seed"]): r
+        (r["name"], r["seed"], r.get("data"), tuple(r.get("epochs", ()))): r
         for r in map(json.loads, log.read_text().splitlines() if log.exists() else [])
     }
     results = []
     for config in configs:
-        if (config.name, args.seed) in done:  # resume an interrupted run
-            results.append(done[config.name, args.seed])
+        key = (config.name, args.seed, data_source, tuple(epochs))
+        if key in done:  # resume an interrupted run with the same data and budget
+            results.append(done[key])
             continue
         print(f"== {config.name}", flush=True)
         result = fine_tune(samples, config, (train, val, test), args)

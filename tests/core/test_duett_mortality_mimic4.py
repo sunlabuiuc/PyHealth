@@ -122,7 +122,7 @@ class TestDuETTMortalityMIMIC4(unittest.TestCase):
         self.assertEqual(len(TASK.variables), 114)
         itemids = [(v.table, i) for v in TASK.variables for i in v.itemids]
         self.assertEqual(len(itemids), len(set(itemids)))  # no item counted twice
-        self.assertEqual(len(STATIC), 49)
+        self.assertEqual(len(STATIC), 48)
 
     def test_sample_values_counts_and_times(self):
         patient = _patient(
@@ -150,6 +150,14 @@ class TestDuETTMortalityMIMIC4(unittest.TestCase):
         np.testing.assert_allclose(sample["times"][[0, -1]], [1.5 / 24, 2.0])
         self.assertEqual(sample["mortality"], 0)
         self.assertEqual(sample["visit_id"], "10")
+
+    def test_last_value_wins_with_many_duplicates(self):
+        # Listed out of time order; the cell must keep the latest reading.
+        hours = (1.4, 0.1, 1.2, 0.6, 0.9)
+        events = [_chart(h, 220045, 60 + 10 * i) for i, h in enumerate(hours)]
+        (sample,) = TASK(_patient(events))
+        self.assertEqual(sample["counts"][0, HR], 5)
+        self.assertEqual(sample["values"][0, HR], 60)  # the 1.4 h reading
 
     def test_static(self):
         (sample,) = TASK(

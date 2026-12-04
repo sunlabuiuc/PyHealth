@@ -403,8 +403,11 @@ def main() -> None:
         args.finetune_epochs = 8 if synthetic else 20
     if synthetic:
         args.batch_size, args.top_k = min(args.batch_size, 64), min(args.top_k, 2)
-    output = Path(args.output)
+    # One subfolder per data source, so the pretrained-encoder cache and
+    # results.jsonl of a synthetic run never leak into a real MIMIC-IV run.
+    output = Path(args.output) / ("synthetic" if synthetic else "mimic4")
     output.mkdir(parents=True, exist_ok=True)
+    args.output = str(output)
 
     with tempfile.TemporaryDirectory() as tmp:
         root = args.root
