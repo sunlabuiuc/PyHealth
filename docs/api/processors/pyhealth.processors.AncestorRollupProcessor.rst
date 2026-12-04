@@ -14,9 +14,10 @@ It provides a configurable roll-up inspired by KEEP
 A.1.1 and A.4): ICD diagnoses are converted to standard OMOP concepts, the
 concepts are rolled up to eligible SNOMED ancestors within a depth limit of
 the "Disease" root, and the paths that explain each roll-up become a graph.
-The OMOP integration reuses :class:`~pyhealth.medcode.OMOPVocabulary`,
-:class:`~pyhealth.medcode.OMOPConditionHierarchy` and
-:class:`~pyhealth.medcode.ICDToSNOMEDMapper`.
+The OMOP factory uses :class:`~pyhealth.medcode.OMOPVocabulary` and its
+``_rooted_condition_nodes`` and ``_direct_is_a_edges`` queries to build
+the uncut traversal graph. ICD conversion stays with the caller through
+``vocabulary.icd_mapper()``, as shown below.
 
 The current ``KnowledgeGraph`` requires at least one triple. The OMOP factory
 therefore rejects entirely edgeless base graphs, including root-only subtrees
