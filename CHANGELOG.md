@@ -5,6 +5,482 @@ All notable changes to PyHealth are documented here. Versions follow the
 [releases page](https://github.com/sunlabuiuc/PyHealth/releases) for the
 corresponding tags and wheels.
 
+## 2.2.0 — 2026-12-04
+
+A minor release that greatly widens what PyHealth covers. Since 2.1.0 it adds 57 dataset
+classes, more than 160 tasks and more than 100 models, across EHR, ICU time series,
+clinical text, EEG, ECG, sleep, wearables, medical imaging and survival analysis. Many
+come from published papers and the CLIMB benchmark. It also adds the YAIB ICU benchmark
+on MIMIC-III, MIMIC-IV and eICU with a first leaderboard, a medical-imaging stack
+(DICOM and NIfTI processors, segmentation models and metrics), EHR, EEG and ECG
+foundation models, AutoImprove guided model search, and clinical, fairness and survival
+metrics.
+
+Read **Upgrading from 2.1.0** before you upgrade. Positive-class weighting moved from
+the model into the task schema (`BaseModel.set_pos_weight` is gone), every dataset cache
+rebuilds once, and several fixes change the results of existing models and tasks.
+
+### Upgrading from 2.1.0
+
+- **`BaseModel.set_pos_weight` and the label helpers are removed.** Label handling
+  now lives on the label processor. `BaseModel.set_pos_weight()`, `get_output_size()`,
+  `prepare_y_prob()` and `get_loss_function()` no longer exist, and calling them raises
+  `AttributeError`. Set positive-class weighting in the task's output schema:
+
+  ```python
+  # 2.1.0
+  model = RNN(dataset)
+  model.set_pos_weight("balanced", dataset=train)
+
+  # 2.2.0
+  output_schema = {"mortality": ("binary", {"pos_weight": "balanced"})}
+  # or a fixed weight: ("binary", {"pos_weight": 9.0})
+  # multilabel: ("multilabel", {"labels": ["a", "b"], "pos_weight": [2.0, 0.5]})
+  ```
+
+  `"balanced"` is fitted on the training patients when you call
+  `set_task(task, split=...)`. A per-label list needs `labels=`, so the order is
+  explicit. `output_schema={"y": "binary"}` works as before. In custom models, use
+  `self.label_processor.output_size()`, `.activation(logits)` and
+  `.loss(logits, y_true)`. `model.mode` is now read-only. ([#1389](https://github.com/sunlabuiuc/PyHealth/pull/1389), [#1402](https://github.com/sunlabuiuc/PyHealth/pull/1402))
+- **`"multi_hot"` is no longer a label type.** `MultiHotProcessor` is now separate from
+  `MultiLabelProcessor`, and `"multi_hot"` in an `output_schema` raises
+  `Cannot resolve mode`. Use `"multilabel"`. Inputs are unaffected. ([#1387](https://github.com/sunlabuiuc/PyHealth/pull/1387))
+- **Every dataset cache rebuilds once, and task samples can differ.** Events with the
+  same timestamp are now ordered by event type and then by their row in the source
+  file. MIMIC diagnoses keep their `seq_num` order, and which of two admissions at the
+  same time counts as "last" is now fixed. Before this, four fresh builds of synthetic
+  MIMIC-III gave four different `MortalityPredictionMIMIC3` sample sets. The cache key
+  changes (`event_format: 2`), so each event table rebuilds on first use and is about
+  40% larger on disk. Old cache folders can be deleted. ([#1291](https://github.com/sunlabuiuc/PyHealth/pull/1291))
+- **Fixes that change results:**
+  - *RETAIN and MultimodalRETAIN* applied each visit's attention to the mirror-image
+    visit and gave attention to padding, so a record's score depended on its batch.
+    Retrain before comparing results or reading `alpha`/`beta`. ([#1435](https://github.com/sunlabuiuc/PyHealth/pull/1435))
+  - *A gap inside a patient's history* (an empty visit for a feature) made RNN, RETAIN,
+    TCN, their multimodal versions, and every model that reads the last visit
+    (StageNet, Agent, AdaCare, ConCare, SafeDrug, GAMENet, MICRON, MoleRec, EHRMamba)
+    lose the final visit. Patients without gaps are unchanged. ([#1438](https://github.com/sunlabuiuc/PyHealth/pull/1438))
+  - *GAMENet* never used the drug history: its memory was always fed zeros. It now
+    reads `drugs_hist` and fails if the field is missing. The built-in
+    `DrugRecommendationMIMIC3/4` tasks provide it. ([#1191](https://github.com/sunlabuiuc/PyHealth/pull/1191))
+  - *Timeseries processors:* when several rows fell in one time step, a later row's
+    missing values erased earlier observed ones. On the MIMIC-IV demo,
+    `InHospitalMortalityMIMIC4` lost 13.2% of observed (hour, lab) cells.
+    `NestedFloatsProcessor(forward_fill=True)` and StageNet visits wider than the
+    fitted width are fixed too. Task caches are not keyed on PyHealth's code, so clear
+    them with `clear_task_cache(task)` to get the new values. ([#1492](https://github.com/sunlabuiuc/PyHealth/pull/1492), [#1515](https://github.com/sunlabuiuc/PyHealth/pull/1515), [#1380](https://github.com/sunlabuiuc/PyHealth/pull/1380))
+  - *Calibration:* CaliForest now weights calibration from each sample's out-of-bag
+    trees only, NeighborhoodLabel no longer counts each calibration point as its own
+    neighbour, and HistogramBinning honours `nbins` for multiclass and multilabel
+    tasks (it was fixed at 15 bins). ([#1696](https://github.com/sunlabuiuc/PyHealth/pull/1696), [#1217](https://github.com/sunlabuiuc/PyHealth/pull/1217), [#1340](https://github.com/sunlabuiuc/PyHealth/pull/1340))
+  - *`VariantClassificationClinVar`* labelled variants with conflicting
+    classifications as `Pathogenic`. They are now dropped: on 20k rows, Pathogenic
+    samples go from 6,536 to 5,800. ([#1602](https://github.com/sunlabuiuc/PyHealth/pull/1602))
+  - *`dev=True`* now keeps 1,000 patients. It used to keep only the first dask
+    partition (for example 149 of 1,500). Delete old dev-mode caches, which are not
+    rebuilt automatically. ([#1434](https://github.com/sunlabuiuc/PyHealth/pull/1434))
+  - *OMOP CDMs with empty `*_datetime` columns* now take event times from `*_date` at
+    midnight, where they used to be null. ([#1569](https://github.com/sunlabuiuc/PyHealth/pull/1569))
+  - *Multiclass and multilabel label vocabularies* built with `set_task(..., split=...)`
+    now include labels seen only in validation or test, so output sizes can grow.
+    ([#1402](https://github.com/sunlabuiuc/PyHealth/pull/1402))
+  - *Prediction-set metrics* return NaN instead of 0.0 where a rate is undefined, and
+    `hits@n` on an empty batch returns NaN. ([#1400](https://github.com/sunlabuiuc/PyHealth/pull/1400), [#1808](https://github.com/sunlabuiuc/PyHealth/pull/1808))
+  - *Hyphenated NDC codes* now map to ATC, so pipelines that map NDCs get more ATC
+    codes. ([#1792](https://github.com/sunlabuiuc/PyHealth/pull/1792))
+- **Errors instead of silent fallbacks:**
+  - Removed 1.x classes (`BaseEHRDataset`, `BaseSignalDataset`, `SampleEHRDataset`,
+    `SampleSignalDataset`, `Visit`) still import, but constructing one raises
+    `NotImplementedError` naming its 2.x replacement. ([#1451](https://github.com/sunlabuiuc/PyHealth/pull/1451))
+  - `EEGEventsTUEV` and `EEGAbnormalTUAB` with `compute_stft=True` now require
+    `resample_rate=200`; at other rates the STFT silently changed its window and bin
+    width. ([#1601](https://github.com/sunlabuiuc/PyHealth/pull/1601))
+  - `MultimodalMortalityPredictionMIMIC4` raises `ValueError` when CXR metadata or every
+    note table is missing. ([#1485](https://github.com/sunlabuiuc/PyHealth/pull/1485))
+  - `split_by_*` ratios must be finite, between 0 and 1, and sum to 1. ([#1251](https://github.com/sunlabuiuc/PyHealth/pull/1251))
+  - `multilabel_metrics_fn(metrics=["ddi"])` without `ddi_adj=` raises a clear
+    `FileNotFoundError` when `ddi_adj.npy` is missing. `Trainer.evaluate` passes each
+    model's own matrix, so most users see no change. ([#1374](https://github.com/sunlabuiuc/PyHealth/pull/1374))
+- **Caches and temporary files:**
+  - `SampleDataset.close()` and leaving a `with dataset.set_task(...)` block keep the
+    task cache. To delete it, use the new `clear_task_cache(task)` or `clear_cache()`.
+    ([#1228](https://github.com/sunlabuiuc/PyHealth/pull/1228), [#1466](https://github.com/sunlabuiuc/PyHealth/pull/1466))
+  - A build removes only its own temporary folders, so folders left by killed jobs
+    under `<cache_dir>/tmp/` must be deleted by hand. ([#1296](https://github.com/sunlabuiuc/PyHealth/pull/1296), [#1366](https://github.com/sunlabuiuc/PyHealth/pull/1366))
+  - TUAB/TUEV fallback metadata and Windows caches of URL-rooted datasets rebuild once.
+    ([#1470](https://github.com/sunlabuiuc/PyHealth/pull/1470), [#1344](https://github.com/sunlabuiuc/PyHealth/pull/1344))
+- **Rewritten datasets:**
+  - `CardiologyDataset` now treats each recording as one patient, resamples to 500 Hz
+    from each header's real rate, and gives Georgia recordings their real labels. The
+    1.x `chosen_dataset` flags still work. ([#1551](https://github.com/sunlabuiuc/PyHealth/pull/1551))
+  - `ISRUCDataset` no longer has a `download` argument, because the old URLs time out.
+    ([#1486](https://github.com/sunlabuiuc/PyHealth/pull/1486))
+  - `SleepEDFDataset` skips recordings whose files are missing, and needs `xlrd` to read
+    the `.xls` sheets. ([#1472](https://github.com/sunlabuiuc/PyHealth/pull/1472))
+  - FHIR resources whose required reference can't be resolved are dropped and counted,
+    so tables can be smaller. ([#1801](https://github.com/sunlabuiuc/PyHealth/pull/1801))
+- **Processors and warnings:**
+  - `schema()`, `is_token()`, `dim()` and `spatial()` moved from `FeatureProcessor` to
+    the new `LegacyFeatureProcessor`. A custom processor that calls `super()` for these
+    should subclass `LegacyFeatureProcessor`. ([#1414](https://github.com/sunlabuiuc/PyHealth/pull/1414))
+  - PyHealth warnings now point at the line in your code, so
+    `filterwarnings(module="pyhealth...")` rules no longer match them; filter by
+    message or category. ([#1165](https://github.com/sunlabuiuc/PyHealth/pull/1165))
+  - Synthetic-EHR generator checkpoints (CorGAN, GPT-2, HALO, MedGAN, PromptEHR) load
+    with `weights_only=True`. ([#1755](https://github.com/sunlabuiuc/PyHealth/pull/1755))
+  - `pyhealth.nlp.metrics.Scorer` no longer runs `pip install` at runtime. It warns and
+    skips metrics whose packages are missing. ([#1756](https://github.com/sunlabuiuc/PyHealth/pull/1756))
+- **License and dependencies:**
+  - PyHealth's package metadata now says MIT, matching the repository's `LICENSE`; the
+    BSD-3-Clause `LICENSE.md` is removed. ([#1342](https://github.com/sunlabuiuc/PyHealth/pull/1342), [#1362](https://github.com/sunlabuiuc/PyHealth/pull/1362))
+  - `litdata>=0.2.71,<0.2.77`: 0.2.71 lets forked DataLoader workers read chunks
+    through mmap instead of sharing one file handle, and 0.2.77 turns off the pickle
+    deserialization that `SampleDataset` chunks need. Patient-level subsets no longer
+    slow down on newer litdata. ([#1330](https://github.com/sunlabuiuc/PyHealth/pull/1330), [#1430](https://github.com/sunlabuiuc/PyHealth/pull/1430), [#1796](https://github.com/sunlabuiuc/PyHealth/pull/1796))
+  - `pyyaml>=6.0` is now declared; it was already imported for dataset configs. ([#1589](https://github.com/sunlabuiuc/PyHealth/pull/1589))
+  - New extras: `pyhealth[imaging]` (pydicom, nibabel, monai) and `pyhealth[ptbxl]`
+    (wfdb). ([#1386](https://github.com/sunlabuiuc/PyHealth/pull/1386), [#1430](https://github.com/sunlabuiuc/PyHealth/pull/1430), [#1187](https://github.com/sunlabuiuc/PyHealth/pull/1187))
+
+### Highlights
+
+- **YAIB ICU benchmark and leaderboard.** The five YAIB cohorts (mortality, kidney
+  function, remaining length of stay, AKI, sepsis) for MIMIC-IV, MIMIC-III and eICU
+  share one input and label schema, so one model trains on all three. The new
+  `pyhealth.benchmarks` package runs models on every split seed from YAML.
+  `leaderboard/model/` has the first results, from `RNN_V2` on MIMIC-IV. ([#1338](https://github.com/sunlabuiuc/PyHealth/pull/1338), [#1417](https://github.com/sunlabuiuc/PyHealth/pull/1417),
+  [#1423](https://github.com/sunlabuiuc/PyHealth/pull/1423), [#1409](https://github.com/sunlabuiuc/PyHealth/pull/1409), [#1410](https://github.com/sunlabuiuc/PyHealth/pull/1410), [#1329](https://github.com/sunlabuiuc/PyHealth/pull/1329), [#1390](https://github.com/sunlabuiuc/PyHealth/pull/1390), [#1354](https://github.com/sunlabuiuc/PyHealth/pull/1354))
+- **Medical imaging.** `DicomProcessor`, `DicomSeriesProcessor` and `NiftiProcessor`
+  load 3D volumes lazily in DataLoader workers. There are segmentation label
+  processors, `UNet`, Dice/IoU and detection metrics, patch sampling, and more than
+  twenty imaging datasets for dermatology, radiology, pathology, fundus, ultrasound,
+  segmentation and detection, most from CLIMB. ([#1386](https://github.com/sunlabuiuc/PyHealth/pull/1386), [#1430](https://github.com/sunlabuiuc/PyHealth/pull/1430), [#1453](https://github.com/sunlabuiuc/PyHealth/pull/1453), [#1454](https://github.com/sunlabuiuc/PyHealth/pull/1454), [#1457](https://github.com/sunlabuiuc/PyHealth/pull/1457))
+- **Foundation models.** CLMBR-T and the Context Clues EHR models, frozen LLM record
+  encoders, LaBraM (EEG), HeartLang and ECG-JEPA (ECG), MIRA (time-series forecasting),
+  ETHOS (MEDS timelines) and CEHR-GPT (OMOP timelines). ([#1554](https://github.com/sunlabuiuc/PyHealth/pull/1554), [#1555](https://github.com/sunlabuiuc/PyHealth/pull/1555), [#1369](https://github.com/sunlabuiuc/PyHealth/pull/1369), [#1730](https://github.com/sunlabuiuc/PyHealth/pull/1730),
+  [#1372](https://github.com/sunlabuiuc/PyHealth/pull/1372), [#1617](https://github.com/sunlabuiuc/PyHealth/pull/1617), [#1420](https://github.com/sunlabuiuc/PyHealth/pull/1420), [#1397](https://github.com/sunlabuiuc/PyHealth/pull/1397), [#1782](https://github.com/sunlabuiuc/PyHealth/pull/1782))
+- **AutoImprove** (`pyhealth.autoimprove`). An LLM or random search over models,
+  training settings and input features. It selects models with cross-validation, and
+  adds task cards, explanations, subgroup evaluation, literature-backed feature
+  proposals, and optional sandboxed generated code. Tutorial 09 runs on CPU with no API
+  key. ([#1316](https://github.com/sunlabuiuc/PyHealth/pull/1316), [#1317](https://github.com/sunlabuiuc/PyHealth/pull/1317), [#1318](https://github.com/sunlabuiuc/PyHealth/pull/1318), [#1319](https://github.com/sunlabuiuc/PyHealth/pull/1319), [#1320](https://github.com/sunlabuiuc/PyHealth/pull/1320), [#1321](https://github.com/sunlabuiuc/PyHealth/pull/1321), [#1465](https://github.com/sunlabuiuc/PyHealth/pull/1465), [#1589](https://github.com/sunlabuiuc/PyHealth/pull/1589), [#1621](https://github.com/sunlabuiuc/PyHealth/pull/1621))
+- **One processor for nested sequences.** `JaggedFeatureProcessor` (`"jagged"`) stores
+  codes, values and times at any nesting depth with no padding or truncation, and
+  supports per-step labels. `RNN_V2` and `SequenceEmbeddingModel` use it, and
+  `UnifiedBridge` lets them read fields from the existing processors. ([#1343](https://github.com/sunlabuiuc/PyHealth/pull/1343), [#1347](https://github.com/sunlabuiuc/PyHealth/pull/1347),
+  [#1352](https://github.com/sunlabuiuc/PyHealth/pull/1352), [#1353](https://github.com/sunlabuiuc/PyHealth/pull/1353), [#1404](https://github.com/sunlabuiuc/PyHealth/pull/1404), [#1415](https://github.com/sunlabuiuc/PyHealth/pull/1415), [#1416](https://github.com/sunlabuiuc/PyHealth/pull/1416), [#1461](https://github.com/sunlabuiuc/PyHealth/pull/1461))
+- **Metrics for clinical use.** `pyhealth.metrics.clinical` (alert rates, net benefit,
+  calibration bins, subgroup tables, small cells withheld), group fairness metrics and
+  fairness-aware model selection, survival metrics (concordance, IPCW Brier,
+  time-dependent AUC), segmentation, detection and anomaly-detection metrics. ([#1318](https://github.com/sunlabuiuc/PyHealth/pull/1318),
+  [#1560](https://github.com/sunlabuiuc/PyHealth/pull/1560), [#1557](https://github.com/sunlabuiuc/PyHealth/pull/1557), [#1368](https://github.com/sunlabuiuc/PyHealth/pull/1368), [#1430](https://github.com/sunlabuiuc/PyHealth/pull/1430), [#1672](https://github.com/sunlabuiuc/PyHealth/pull/1672))
+
+### New datasets
+
+Each dataset ships with at least one task.
+
+- **EHR, ICU and claims:**
+  - **MIMIC-IV-ED** (`MIMIC4EDDataset`, or `MIMIC4Dataset(ed_root=...)`). ([#1384](https://github.com/sunlabuiuc/PyHealth/pull/1384))
+  - **PhysioNet 2012 and 2019 ICU challenges.** ([#1373](https://github.com/sunlabuiuc/PyHealth/pull/1373), [#1790](https://github.com/sunlabuiuc/PyHealth/pull/1790))
+  - **HiRID.** ([#1718](https://github.com/sunlabuiuc/PyHealth/pull/1718))
+  - **CDC COVID-19 case surveillance.** ([#1616](https://github.com/sunlabuiuc/PyHealth/pull/1616))
+  - **VSAC value sets.** ([#1418](https://github.com/sunlabuiuc/PyHealth/pull/1418))
+  - The default MIMIC-III config adds `services`, `drgcodes` and `cptevents`. The
+    default OMOP config adds `observation_period`, `visit_detail`, `observation` and
+    `device_exposure`. ([#1422](https://github.com/sunlabuiuc/PyHealth/pull/1422), [#1310](https://github.com/sunlabuiuc/PyHealth/pull/1310))
+- **Survival and cancer cohorts:**
+  - **METABRIC, GBSG and SUPPORT2**, with the published splits.
+  - **Rotterdam** (multi-event survival).
+  - **PBC** (competing risks).
+  - **SEER.**
+  - **TCGA RNA-seq** (BulkRNABert embeddings for 33 cohorts). ([#1427](https://github.com/sunlabuiuc/PyHealth/pull/1427), [#1443](https://github.com/sunlabuiuc/PyHealth/pull/1443), [#1644](https://github.com/sunlabuiuc/PyHealth/pull/1644), [#1642](https://github.com/sunlabuiuc/PyHealth/pull/1642),
+    [#1446](https://github.com/sunlabuiuc/PyHealth/pull/1446), [#1561](https://github.com/sunlabuiuc/PyHealth/pull/1561), [#1527](https://github.com/sunlabuiuc/PyHealth/pull/1527))
+- **EEG:** CHB-MIT, IIIC, Helsinki neonatal, HUP intracranial, AHEPA dementia, HBN-EEG,
+  and BCI Competition IV 2a. `SubjectSplit` keeps each subject in a single split.
+  ([#1377](https://github.com/sunlabuiuc/PyHealth/pull/1377), [#1378](https://github.com/sunlabuiuc/PyHealth/pull/1378), [#1509](https://github.com/sunlabuiuc/PyHealth/pull/1509), [#1520](https://github.com/sunlabuiuc/PyHealth/pull/1520), [#1512](https://github.com/sunlabuiuc/PyHealth/pull/1512), [#1767](https://github.com/sunlabuiuc/PyHealth/pull/1767), [#1538](https://github.com/sunlabuiuc/PyHealth/pull/1538))
+- **Sleep:**
+  - HMC, EESM23 ear-EEG, and NSRR SHHS and MESA.
+  - `ISRUCDataset` now works on the 2.x API. ([#1505](https://github.com/sunlabuiuc/PyHealth/pull/1505), [#1388](https://github.com/sunlabuiuc/PyHealth/pull/1388), [#1425](https://github.com/sunlabuiuc/PyHealth/pull/1425), [#1486](https://github.com/sunlabuiuc/PyHealth/pull/1486))
+- **ECG and wearables:**
+  - PTB-XL (`pyhealth[ptbxl]`), Chapman-Shaoxing/Ningbo, and MIT-BIH Arrhythmia.
+  - `CardiologyDataset` (PhysioNet/CinC 2020) now works on the 2.x API.
+  - WESAD, PMData, and NHANES accelerometry with linked mortality. ([#1187](https://github.com/sunlabuiuc/PyHealth/pull/1187), [#1531](https://github.com/sunlabuiuc/PyHealth/pull/1531), [#1671](https://github.com/sunlabuiuc/PyHealth/pull/1671),
+    [#1551](https://github.com/sunlabuiuc/PyHealth/pull/1551), [#1677](https://github.com/sunlabuiuc/PyHealth/pull/1677), [#1675](https://github.com/sunlabuiuc/PyHealth/pull/1675), [#1698](https://github.com/sunlabuiuc/PyHealth/pull/1698))
+- **Dermatology:** ISIC 2019, ISIC 2020, HAM10000 (with demographics for fairness
+  studies), PAD-UFES-20 and PH2. Patients are lesions, so a patient split keeps all of
+  a lesion's images together. ISIC 2020 drops its 425 known duplicate images. ([#1541](https://github.com/sunlabuiuc/PyHealth/pull/1541),
+  [#1533](https://github.com/sunlabuiuc/PyHealth/pull/1533), [#1537](https://github.com/sunlabuiuc/PyHealth/pull/1537), [#1534](https://github.com/sunlabuiuc/PyHealth/pull/1534), [#1607](https://github.com/sunlabuiuc/PyHealth/pull/1607), [#1560](https://github.com/sunlabuiuc/PyHealth/pull/1560))
+- **Radiology, pathology and other imaging:** KiTS23, LNDb, Brain Tumor MRI, CBIS-DDSM
+  mammography, BCSS pathology, Jichi diabetic-retinopathy fundus, COVID-BLUES lung
+  ultrasound, and ABIDE fMRI. ([#1544](https://github.com/sunlabuiuc/PyHealth/pull/1544), [#1539](https://github.com/sunlabuiuc/PyHealth/pull/1539), [#1547](https://github.com/sunlabuiuc/PyHealth/pull/1547), [#1535](https://github.com/sunlabuiuc/PyHealth/pull/1535), [#1542](https://github.com/sunlabuiuc/PyHealth/pull/1542), [#1536](https://github.com/sunlabuiuc/PyHealth/pull/1536), [#1546](https://github.com/sunlabuiuc/PyHealth/pull/1546), [#1543](https://github.com/sunlabuiuc/PyHealth/pull/1543))
+- **Segmentation and detection:**
+  - Medical Segmentation Decathlon: Hippocampus, Prostate and Spleen, with
+    `download=True`.
+  - CHAOS CT/MRI.
+  - RSNA Pneumonia.
+  - PraNet polyp sets, with the zero-shot GLIP/MIU-VL detector.
+  - `PatchDataset` and `PatchSampler` for patch-based training. ([#1453](https://github.com/sunlabuiuc/PyHealth/pull/1453), [#1454](https://github.com/sunlabuiuc/PyHealth/pull/1454), [#1457](https://github.com/sunlabuiuc/PyHealth/pull/1457),
+    [#1655](https://github.com/sunlabuiuc/PyHealth/pull/1655), [#1430](https://github.com/sunlabuiuc/PyHealth/pull/1430))
+- **Chest ImaGenome:** scene graphs and gold comparisons, linked to MIMIC-IV
+  (`MIMIC4ImaGenomeDataset`) for disease-progression prediction. ([#1392](https://github.com/sunlabuiuc/PyHealth/pull/1392), [#1396](https://github.com/sunlabuiuc/PyHealth/pull/1396))
+- **Simulated benchmarks:**
+  - `GWASProxySimDataset`, simulated GWAS phenotype imputation.
+  - `RiskProgressionSimDataset`, synthetic risk progression. ([#1771](https://github.com/sunlabuiuc/PyHealth/pull/1771), [#1788](https://github.com/sunlabuiuc/PyHealth/pull/1788))
+
+### New tasks
+
+Tasks that came with a new dataset are listed under it above.
+
+- **ICU:**
+  - YAIB on MIMIC-IV, MIMIC-III and eICU (see Highlights).
+  - `TPCLengthOfStayEICU`, with paper-style lab selection.
+  - `ICUAcuityMIMIC4`.
+  - `KnowRareICUMortalityMIMIC4`.
+  - `VasopressorOnsetMIMIC3/4`.
+  - `ShortTermSurvivalMIMIC3`.
+  - `PhysioNet2012InHospitalMortality`.
+  - `FedWeightMortalityMIMIC3/EICU`. ([#1627](https://github.com/sunlabuiuc/PyHealth/pull/1627), [#1715](https://github.com/sunlabuiuc/PyHealth/pull/1715), [#1383](https://github.com/sunlabuiuc/PyHealth/pull/1383), [#1421](https://github.com/sunlabuiuc/PyHealth/pull/1421), [#1657](https://github.com/sunlabuiuc/PyHealth/pull/1657), [#1695](https://github.com/sunlabuiuc/PyHealth/pull/1695), [#1572](https://github.com/sunlabuiuc/PyHealth/pull/1572),
+    [#1794](https://github.com/sunlabuiuc/PyHealth/pull/1794), [#1783](https://github.com/sunlabuiuc/PyHealth/pull/1783))
+- **Outcomes and temporal shift:**
+  - MEDS outcome tasks: ICU admission, 30-day readmission and prolonged stay, following
+    ETHOS-ARES.
+  - `InICUMortalityEMDOTMIMIC4` and `TemporalClinicalOutcomePredictionMIMIC4`, which
+    train on past years and test on later ones.
+  - `LabEventTimeMIMIC3`.
+  - `ClinicalPresenceMortalityMIMIC3`.
+  - `LabNowcastingMIMIC3/4`.
+  - `InHospitalSurvivalMIMIC4`.
+  - `NextVisitDiagnosisPredictionMIMIC3/4`. ([#1395](https://github.com/sunlabuiuc/PyHealth/pull/1395), [#1760](https://github.com/sunlabuiuc/PyHealth/pull/1760), [#1772](https://github.com/sunlabuiuc/PyHealth/pull/1772), [#1679](https://github.com/sunlabuiuc/PyHealth/pull/1679), [#1557](https://github.com/sunlabuiuc/PyHealth/pull/1557), [#1382](https://github.com/sunlabuiuc/PyHealth/pull/1382),
+    [#1368](https://github.com/sunlabuiuc/PyHealth/pull/1368), [#1449](https://github.com/sunlabuiuc/PyHealth/pull/1449))
+- **Options on existing tasks** (off by default):
+  - `MortalityPredictionOMOP` and `ReadmissionPredictionOMOP` take
+    `check_observation_period=True`, and the mortality task also takes `min_followup=`,
+    so missing follow-up is not counted as a negative. ([#1584](https://github.com/sunlabuiuc/PyHealth/pull/1584), [#1603](https://github.com/sunlabuiuc/PyHealth/pull/1603), [#1632](https://github.com/sunlabuiuc/PyHealth/pull/1632))
+  - `ReadmissionPredictionMIMIC4(min_gap=...)` ignores transfers. ([#1275](https://github.com/sunlabuiuc/PyHealth/pull/1275))
+- **EHR + chest X-ray:**
+  - `EHRCXRMortalityMIMIC4` and `EHRCXRPhenotypingMIMIC4` feed MedFuse real MIMIC-IV
+    data.
+  - `MedModDecompensationMIMIC4`.
+  - `MIMICCXRStudyClassification`.
+  - `DiseaseProgressionMIMIC4`. ([#1394](https://github.com/sunlabuiuc/PyHealth/pull/1394), [#1510](https://github.com/sunlabuiuc/PyHealth/pull/1510), [#1563](https://github.com/sunlabuiuc/PyHealth/pull/1563), [#1680](https://github.com/sunlabuiuc/PyHealth/pull/1680), [#1396](https://github.com/sunlabuiuc/PyHealth/pull/1396))
+- **Imaging:**
+  - `BarttenderChestXray14Classification`.
+  - `COVID19CXRImageGeneration`.
+  - ChestX-ray14 samples now carry `patient_id`, so they can be split by patient.
+    ([#1742](https://github.com/sunlabuiuc/PyHealth/pull/1742), [#1351](https://github.com/sunlabuiuc/PyHealth/pull/1351), [#1358](https://github.com/sunlabuiuc/PyHealth/pull/1358))
+- **Clinical text:**
+  - `PatientSummarizationMIMIC4`.
+  - `MIMIC3ICD9CategoryClassification`.
+  - `PriorExamPreferenceTask`.
+  - EHR-to-text serialization for LLM encoders. ([#1689](https://github.com/sunlabuiuc/PyHealth/pull/1689), [#1663](https://github.com/sunlabuiuc/PyHealth/pull/1663), [#1643](https://github.com/sunlabuiuc/PyHealth/pull/1643), [#1369](https://github.com/sunlabuiuc/PyHealth/pull/1369))
+- **ECG:**
+  - HeartLang Chapman-Shaoxing and CPSC2018 benchmarks, with their published splits.
+  - PTB-XL reduced-lead rhythm, heartbeat-level MI, and multilabel and label-group
+    classification.
+  - `PTBXLForecasting` and `SleepEDFForecasting`. ([#1571](https://github.com/sunlabuiuc/PyHealth/pull/1571), [#1613](https://github.com/sunlabuiuc/PyHealth/pull/1613), [#1744](https://github.com/sunlabuiuc/PyHealth/pull/1744), [#1562](https://github.com/sunlabuiuc/PyHealth/pull/1562), [#1323](https://github.com/sunlabuiuc/PyHealth/pull/1323),
+    [#1573](https://github.com/sunlabuiuc/PyHealth/pull/1573), [#1647](https://github.com/sunlabuiuc/PyHealth/pull/1647))
+- **EEG and sleep:**
+  - `HBNResponseTimeRegression`.
+  - `SleepStagingSequenceISRUC` and `SleepStagingSequenceSleepEDF`.
+  - `SHHSMultimodalSleepStaging`.
+  - `MultiSignalSleepStaging`.
+  - Referential-montage TUAB and TUEV tasks. ([#1774](https://github.com/sunlabuiuc/PyHealth/pull/1774), [#1503](https://github.com/sunlabuiuc/PyHealth/pull/1503), [#1518](https://github.com/sunlabuiuc/PyHealth/pull/1518), [#1688](https://github.com/sunlabuiuc/PyHealth/pull/1688), [#1727](https://github.com/sunlabuiuc/PyHealth/pull/1727), [#1730](https://github.com/sunlabuiuc/PyHealth/pull/1730))
+
+### New models
+
+All new models train with `Trainer` unless noted.
+
+- **EHR sequences and codes:**
+  - BEHRT, BiteNet, CHET, UDC and DescEmb.
+  - SHy and RobustSHy, self-explaining hypergraph models.
+  - Delphi, a generative disease-trajectory model.
+  - TemporalSCL, TPC (with an optional mortality head), DuETT (import from
+    `pyhealth.models.duett`) and SequenceTransformerNetwork.
+  - StepWiseTransformer, TDCNNLSTM, EBCL, GA2M, MAESTRO and JointSeqImage.
+  - APRICOT-M, with a pure-PyTorch Mamba block.
+  - KnowRare, Diffmv, TRACE, ConceptBottleneckModel, MEME, LabTOP and
+    CausalGatedImputer. ([#1517](https://github.com/sunlabuiuc/PyHealth/pull/1517), [#1528](https://github.com/sunlabuiuc/PyHealth/pull/1528), [#1550](https://github.com/sunlabuiuc/PyHealth/pull/1550), [#1529](https://github.com/sunlabuiuc/PyHealth/pull/1529), [#1530](https://github.com/sunlabuiuc/PyHealth/pull/1530), [#1449](https://github.com/sunlabuiuc/PyHealth/pull/1449), [#1721](https://github.com/sunlabuiuc/PyHealth/pull/1721), [#1587](https://github.com/sunlabuiuc/PyHealth/pull/1587), [#1749](https://github.com/sunlabuiuc/PyHealth/pull/1749),
+    [#1412](https://github.com/sunlabuiuc/PyHealth/pull/1412), [#1699](https://github.com/sunlabuiuc/PyHealth/pull/1699), [#1740](https://github.com/sunlabuiuc/PyHealth/pull/1740), [#1662](https://github.com/sunlabuiuc/PyHealth/pull/1662), [#1676](https://github.com/sunlabuiuc/PyHealth/pull/1676), [#1424](https://github.com/sunlabuiuc/PyHealth/pull/1424), [#1697](https://github.com/sunlabuiuc/PyHealth/pull/1697), [#1656](https://github.com/sunlabuiuc/PyHealth/pull/1656), [#1549](https://github.com/sunlabuiuc/PyHealth/pull/1549), [#1605](https://github.com/sunlabuiuc/PyHealth/pull/1605), [#1383](https://github.com/sunlabuiuc/PyHealth/pull/1383), [#1421](https://github.com/sunlabuiuc/PyHealth/pull/1421),
+    [#1799](https://github.com/sunlabuiuc/PyHealth/pull/1799), [#1382](https://github.com/sunlabuiuc/PyHealth/pull/1382), [#1657](https://github.com/sunlabuiuc/PyHealth/pull/1657), [#1384](https://github.com/sunlabuiuc/PyHealth/pull/1384), [#1399](https://github.com/sunlabuiuc/PyHealth/pull/1399), [#1718](https://github.com/sunlabuiuc/PyHealth/pull/1718), [#1771](https://github.com/sunlabuiuc/PyHealth/pull/1771))
+- **Code embeddings:**
+  - MedTok (`apply_medtok`).
+  - GAME (`init_embedding_with_game`).
+  - KEEP (`fit_keep`).
+  - LLMCodeTransfer, which moves a predictor across coding systems. ([#1630](https://github.com/sunlabuiuc/PyHealth/pull/1630), [#1633](https://github.com/sunlabuiuc/PyHealth/pull/1633),
+    [#1582](https://github.com/sunlabuiuc/PyHealth/pull/1582), [#1666](https://github.com/sunlabuiuc/PyHealth/pull/1666), [#1754](https://github.com/sunlabuiuc/PyHealth/pull/1754))
+- **Foundation models:**
+  - `HFEHRFoundationModel` (Context Clues) and `CLMBR`. Both are gated on Hugging Face,
+    and use the `EHRFoundationModelTask` wrapper on EHRSHOT.
+  - `LLMEHREncoder`.
+  - MIRA. Its hosted checkpoint is no longer public; pass a local snapshot path.
+  - HeartLang and ECGJEPA.
+  - LaBraM and T3A.
+  - ETHOS and CEHRGPT. ([#1554](https://github.com/sunlabuiuc/PyHealth/pull/1554), [#1555](https://github.com/sunlabuiuc/PyHealth/pull/1555), [#1369](https://github.com/sunlabuiuc/PyHealth/pull/1369), [#1420](https://github.com/sunlabuiuc/PyHealth/pull/1420), [#1636](https://github.com/sunlabuiuc/PyHealth/pull/1636), [#1372](https://github.com/sunlabuiuc/PyHealth/pull/1372), [#1617](https://github.com/sunlabuiuc/PyHealth/pull/1617), [#1730](https://github.com/sunlabuiuc/PyHealth/pull/1730), [#1717](https://github.com/sunlabuiuc/PyHealth/pull/1717),
+    [#1397](https://github.com/sunlabuiuc/PyHealth/pull/1397), [#1782](https://github.com/sunlabuiuc/PyHealth/pull/1782))
+- **Signals:**
+  - EEGNet and CNN2DLSTM.
+  - DeepSleepNet, SalientSleepNet, SleepKD, WatchSleepNet and Wav2Sleep.
+  - ProtoECGNet and its ablations.
+  - APN and APEx-GP.
+  - MedTsLLMAnomaly.
+  - CLIPStress and MotionAge.
+  - BrainNetworkTransformer. ([#1476](https://github.com/sunlabuiuc/PyHealth/pull/1476), [#1682](https://github.com/sunlabuiuc/PyHealth/pull/1682), [#1518](https://github.com/sunlabuiuc/PyHealth/pull/1518), [#1739](https://github.com/sunlabuiuc/PyHealth/pull/1739), [#1762](https://github.com/sunlabuiuc/PyHealth/pull/1762), [#1650](https://github.com/sunlabuiuc/PyHealth/pull/1650), [#1727](https://github.com/sunlabuiuc/PyHealth/pull/1727), [#1323](https://github.com/sunlabuiuc/PyHealth/pull/1323),
+    [#1573](https://github.com/sunlabuiuc/PyHealth/pull/1573), [#1620](https://github.com/sunlabuiuc/PyHealth/pull/1620), [#1634](https://github.com/sunlabuiuc/PyHealth/pull/1634), [#1373](https://github.com/sunlabuiuc/PyHealth/pull/1373), [#1777](https://github.com/sunlabuiuc/PyHealth/pull/1777), [#1672](https://github.com/sunlabuiuc/PyHealth/pull/1672), [#1516](https://github.com/sunlabuiuc/PyHealth/pull/1516), [#1675](https://github.com/sunlabuiuc/PyHealth/pull/1675), [#1702](https://github.com/sunlabuiuc/PyHealth/pull/1702), [#1766](https://github.com/sunlabuiuc/PyHealth/pull/1766))
+- **Imaging and EHR + chest X-ray:**
+  - UNet.
+  - CaMCheX.
+  - DiPro.
+  - DAFT, EHRCXREarlyFusion, ConVIRT and ConVIRTLinearProbe.
+  - SurgicalAggregationModel.
+  - GLIP / MIU-VL.
+  - BulkRNABert. ([#1430](https://github.com/sunlabuiuc/PyHealth/pull/1430), [#1680](https://github.com/sunlabuiuc/PyHealth/pull/1680), [#1396](https://github.com/sunlabuiuc/PyHealth/pull/1396), [#1398](https://github.com/sunlabuiuc/PyHealth/pull/1398), [#1510](https://github.com/sunlabuiuc/PyHealth/pull/1510), [#1638](https://github.com/sunlabuiuc/PyHealth/pull/1638), [#1704](https://github.com/sunlabuiuc/PyHealth/pull/1704), [#1655](https://github.com/sunlabuiuc/PyHealth/pull/1655), [#1527](https://github.com/sunlabuiuc/PyHealth/pull/1527))
+- **Clinical text and LLMs:**
+  - HiCu.
+  - QueryFocusedEHRModel.
+  - RASCCrossEncoder and RASCMLP.
+  - EviCare and DearLLM. EviCare takes any `llm(system, prompt) -> str` callable.
+  - `TransformersModel` gains `max_length=None`, `max_chunks` for long notes,
+    `pooling`, and `encode(texts)`. Its defaults are unchanged. ([#1649](https://github.com/sunlabuiuc/PyHealth/pull/1649), [#1623](https://github.com/sunlabuiuc/PyHealth/pull/1623), [#1608](https://github.com/sunlabuiuc/PyHealth/pull/1608),
+    [#1693](https://github.com/sunlabuiuc/PyHealth/pull/1693), [#1599](https://github.com/sunlabuiuc/PyHealth/pull/1599), [#1553](https://github.com/sunlabuiuc/PyHealth/pull/1553), [#1309](https://github.com/sunlabuiuc/PyHealth/pull/1309))
+- **Drug recommendation:**
+  - ARMR.
+  - GiantMed, which refines a trained model's uncertain predictions with an LLM.
+    ([#1371](https://github.com/sunlabuiuc/PyHealth/pull/1371), [#1502](https://github.com/sunlabuiuc/PyHealth/pull/1502))
+- **Survival:**
+  - SurvivalMDN.
+  - DeepHit and DeepCoxPH.
+  - PersonalizedSurvivalMoE.
+  - CET and DKAFT.
+  - TrajSurv.
+  - MENSA and Neural Fine-Gray. ([#1279](https://github.com/sunlabuiuc/PyHealth/pull/1279), [#1678](https://github.com/sunlabuiuc/PyHealth/pull/1678), [#1700](https://github.com/sunlabuiuc/PyHealth/pull/1700), [#1659](https://github.com/sunlabuiuc/PyHealth/pull/1659), [#1723](https://github.com/sunlabuiuc/PyHealth/pull/1723), [#1345](https://github.com/sunlabuiuc/PyHealth/pull/1345), [#1458](https://github.com/sunlabuiuc/PyHealth/pull/1458), [#1776](https://github.com/sunlabuiuc/PyHealth/pull/1776),
+    [#1368](https://github.com/sunlabuiuc/PyHealth/pull/1368), [#1644](https://github.com/sunlabuiuc/PyHealth/pull/1644), [#1642](https://github.com/sunlabuiuc/PyHealth/pull/1642), [#1446](https://github.com/sunlabuiuc/PyHealth/pull/1446))
+- **Generative and federated:**
+  - TarDiff.
+  - FedWeight, with `tune_lam`.
+  - VAE now works on the 2.x API, with sequence and image inputs. ([#1552](https://github.com/sunlabuiuc/PyHealth/pull/1552), [#1578](https://github.com/sunlabuiuc/PyHealth/pull/1578), [#1783](https://github.com/sunlabuiuc/PyHealth/pull/1783),
+    [#1795](https://github.com/sunlabuiuc/PyHealth/pull/1795), [#1351](https://github.com/sunlabuiuc/PyHealth/pull/1351), [#1358](https://github.com/sunlabuiuc/PyHealth/pull/1358))
+- **More inputs for existing models:**
+  - TCN, GRASP, RNN, RETAIN, Agent, StageNet, Transformer and Deepr accept tensor,
+    multi-hot, nested and continuous inputs.
+  - MLP and LogisticRegression embed timeseries inputs.
+  - A dozen models predict without labels in the batch. ([#1433](https://github.com/sunlabuiuc/PyHealth/pull/1433), [#1436](https://github.com/sunlabuiuc/PyHealth/pull/1436), [#1437](https://github.com/sunlabuiuc/PyHealth/pull/1437), [#1440](https://github.com/sunlabuiuc/PyHealth/pull/1440),
+    [#1441](https://github.com/sunlabuiuc/PyHealth/pull/1441), [#1315](https://github.com/sunlabuiuc/PyHealth/pull/1315), [#1442](https://github.com/sunlabuiuc/PyHealth/pull/1442))
+
+### Interpretability, calibration and metrics
+
+- **Interpretability:**
+  - `GradCAM`, for torchvision CNNs, SparcNet and CNN.
+  - `RawAttention`.
+  - `UniACS`, which turns SHAP values into an integer clinical point score. It needs
+    `shap`. ([#1499](https://github.com/sunlabuiuc/PyHealth/pull/1499), [#1496](https://github.com/sunlabuiuc/PyHealth/pull/1496), [#1577](https://github.com/sunlabuiuc/PyHealth/pull/1577))
+- **Calibration and conformal prediction:**
+  - `LogisticRecalibration`, for recalibrating a model at a new site.
+  - `LabelShift`, `RC3P` and `GroupConditionalConformal`.
+  - `FavMac` checks its inputs. ([#1272](https://github.com/sunlabuiuc/PyHealth/pull/1272), [#1325](https://github.com/sunlabuiuc/PyHealth/pull/1325), [#1332](https://github.com/sunlabuiuc/PyHealth/pull/1332), [#1335](https://github.com/sunlabuiuc/PyHealth/pull/1335), [#1375](https://github.com/sunlabuiuc/PyHealth/pull/1375), [#1513](https://github.com/sunlabuiuc/PyHealth/pull/1513), [#1219](https://github.com/sunlabuiuc/PyHealth/pull/1219))
+- **Metrics:**
+  - `pyhealth.metrics.clinical`.
+  - Group fairness metrics with `dto_select` and `minimax_pareto_select`, plus
+    `GroupBalancedSampler`.
+  - `capacity_fairness_metrics`.
+  - Survival metrics.
+  - Segmentation (`dice_score`, `iou_score`, ...) and detection metrics.
+  - Anomaly-detection metrics.
+  - Value-set metrics.
+  - `multilabel_ranking_at_k`.
+  - Multilabel prediction-set metrics.
+  - `"hits@K"` for any K. ([#1318](https://github.com/sunlabuiuc/PyHealth/pull/1318), [#1806](https://github.com/sunlabuiuc/PyHealth/pull/1806), [#1560](https://github.com/sunlabuiuc/PyHealth/pull/1560), [#1557](https://github.com/sunlabuiuc/PyHealth/pull/1557), [#1368](https://github.com/sunlabuiuc/PyHealth/pull/1368), [#1459](https://github.com/sunlabuiuc/PyHealth/pull/1459), [#1430](https://github.com/sunlabuiuc/PyHealth/pull/1430), [#1655](https://github.com/sunlabuiuc/PyHealth/pull/1655),
+    [#1672](https://github.com/sunlabuiuc/PyHealth/pull/1672), [#1693](https://github.com/sunlabuiuc/PyHealth/pull/1693), [#1382](https://github.com/sunlabuiuc/PyHealth/pull/1382), [#1400](https://github.com/sunlabuiuc/PyHealth/pull/1400), [#1289](https://github.com/sunlabuiuc/PyHealth/pull/1289), [#1314](https://github.com/sunlabuiuc/PyHealth/pull/1314))
+
+### New processors and core features
+
+- **Processors:**
+  - Imaging: `dicom`, `dicom_series`, `nifti` and `image_mask_dir`, plus segmentation
+    label processors, `time_region_image` and `vit_embedding`.
+  - Signals: `band_power`.
+  - Per-step labels: `timeseries_binary`, `timeseries_regression`, and the multiclass
+    and multilabel variants, which return `(value, mask)` on the input's time grid and
+    require a `timeline`.
+  - `jagged`.
+  - MEDS tokens: `ethos` and `ethos_context`.
+  - `LegacyFeatureProcessor`. ([#1386](https://github.com/sunlabuiuc/PyHealth/pull/1386), [#1430](https://github.com/sunlabuiuc/PyHealth/pull/1430), [#1398](https://github.com/sunlabuiuc/PyHealth/pull/1398), [#1777](https://github.com/sunlabuiuc/PyHealth/pull/1777), [#1337](https://github.com/sunlabuiuc/PyHealth/pull/1337), [#1336](https://github.com/sunlabuiuc/PyHealth/pull/1336), [#1389](https://github.com/sunlabuiuc/PyHealth/pull/1389), [#1429](https://github.com/sunlabuiuc/PyHealth/pull/1429),
+    [#1343](https://github.com/sunlabuiuc/PyHealth/pull/1343), [#1415](https://github.com/sunlabuiuc/PyHealth/pull/1415), [#1461](https://github.com/sunlabuiuc/PyHealth/pull/1461), [#1393](https://github.com/sunlabuiuc/PyHealth/pull/1393), [#1397](https://github.com/sunlabuiuc/PyHealth/pull/1397), [#1414](https://github.com/sunlabuiuc/PyHealth/pull/1414))
+- **Processor options** (off by default):
+  - z-score or min-max `normalization` and `missing_indicators` on the timeseries and
+    tensor processors.
+  - Label normalization for regression, reported back in original units.
+  - A processor can define its own `collate()`, and `get_dataloader` forwards extra
+    `DataLoader` arguments. ([#1337](https://github.com/sunlabuiuc/PyHealth/pull/1337), [#1401](https://github.com/sunlabuiuc/PyHealth/pull/1401), [#1343](https://github.com/sunlabuiuc/PyHealth/pull/1343), [#1386](https://github.com/sunlabuiuc/PyHealth/pull/1386))
+- **Datasets:**
+  - `BaseDataset.clear_cache()` and `clear_task_cache(task)`.
+  - Concurrent processes on one `cache_dir` build the event table once, under a file
+    lock.
+  - Building in Jupyter without `ipywidgets` falls back to a text progress bar.
+    ([#1466](https://github.com/sunlabuiuc/PyHealth/pull/1466), [#1366](https://github.com/sunlabuiuc/PyHealth/pull/1366), [#1260](https://github.com/sunlabuiuc/PyHealth/pull/1260))
+- **Medical codes and graphs:**
+  - `pyhealth.medcode.omop` (`OMOPVocabulary`, `OMOPConditionHierarchy`,
+    `ICDToSNOMEDMapper`).
+  - `pyhealth.graph.cooccurrence.build_cooccurrence`. ([#1709](https://github.com/sunlabuiuc/PyHealth/pull/1709), [#1707](https://github.com/sunlabuiuc/PyHealth/pull/1707))
+- **AutoImprove and benchmarks:** see Highlights. Safeguards flag runs that don't beat
+  chance and folds with too few events. ([#1564](https://github.com/sunlabuiuc/PyHealth/pull/1564), [#1565](https://github.com/sunlabuiuc/PyHealth/pull/1565), [#1566](https://github.com/sunlabuiuc/PyHealth/pull/1566), [#1567](https://github.com/sunlabuiuc/PyHealth/pull/1567), [#1464](https://github.com/sunlabuiuc/PyHealth/pull/1464), [#1523](https://github.com/sunlabuiuc/PyHealth/pull/1523),
+  [#1778](https://github.com/sunlabuiuc/PyHealth/pull/1778))
+
+### Fixes
+
+- **Datasets:**
+  - An interrupted build could leave a partial event table that later runs reused.
+    ([#1366](https://github.com/sunlabuiuc/PyHealth/pull/1366))
+  - TUAB recordings missing a montage electrode are skipped instead of stopping
+    `set_task`. ([#1474](https://github.com/sunlabuiuc/PyHealth/pull/1474))
+  - Float resample rates work in the TUH tasks. ([#1600](https://github.com/sunlabuiuc/PyHealth/pull/1600))
+  - SHHS sleep staging always failed. ([#1288](https://github.com/sunlabuiuc/PyHealth/pull/1288), [#1290](https://github.com/sunlabuiuc/PyHealth/pull/1290))
+  - Epoch exporters leaked one file per epoch. ([#1764](https://github.com/sunlabuiuc/PyHealth/pull/1764), [#1241](https://github.com/sunlabuiuc/PyHealth/pull/1241))
+  - Downloads of PhysioNet 2012 and the Synthea JAR time out instead of hanging, and
+    ChestX-ray14 checksums are computed in chunks. ([#1759](https://github.com/sunlabuiuc/PyHealth/pull/1759), [#1763](https://github.com/sunlabuiuc/PyHealth/pull/1763), [#1758](https://github.com/sunlabuiuc/PyHealth/pull/1758))
+- **Models:**
+  - MICRON with diagnosis and procedure lists of different lengths. ([#1234](https://github.com/sunlabuiuc/PyHealth/pull/1234))
+  - CNN on a batch of one. ([#1235](https://github.com/sunlabuiuc/PyHealth/pull/1235))
+  - StageAttentionNet relevance on flat sequences. ([#1583](https://github.com/sunlabuiuc/PyHealth/pull/1583), [#1765](https://github.com/sunlabuiuc/PyHealth/pull/1765))
+  - XGBoost shuffle warning. ([#1313](https://github.com/sunlabuiuc/PyHealth/pull/1313))
+  - HistogramBinning and TemperatureScaling at inference without labels. ([#1768](https://github.com/sunlabuiuc/PyHealth/pull/1768), [#1769](https://github.com/sunlabuiuc/PyHealth/pull/1769))
+  - DDI metrics now read each model's own matrix instead of a shared file. ([#1374](https://github.com/sunlabuiuc/PyHealth/pull/1374))
+- **Processors and metrics:**
+  - Vocabulary edits left a stale next index. ([#1271](https://github.com/sunlabuiuc/PyHealth/pull/1271))
+  - `"ddi"` overwrote the predictions used by later metrics. ([#1243](https://github.com/sunlabuiuc/PyHealth/pull/1243))
+  - KL divergence on integer arrays. ([#1348](https://github.com/sunlabuiuc/PyHealth/pull/1348))
+  - A `SyntaxWarning` on import. ([#1249](https://github.com/sunlabuiuc/PyHealth/pull/1249))
+  - Empty batches in `Tokenizer`. ([#1738](https://github.com/sunlabuiuc/PyHealth/pull/1738))
+  - The OpenAI embedding retriever needs `OPENAI_API_KEY` only when used. ([#1770](https://github.com/sunlabuiuc/PyHealth/pull/1770))
+  - `Scorer` crashed when a package was missing. ([#1756](https://github.com/sunlabuiuc/PyHealth/pull/1756))
+  - Bare `except:` clauses now catch specific errors. ([#1174](https://github.com/sunlabuiuc/PyHealth/pull/1174))
+
+### Docs and examples
+
+- **Tutorials:** the 2.1 Colab series and Tutorial 09 (AutoImprove). ([#1312](https://github.com/sunlabuiuc/PyHealth/pull/1312), [#1311](https://github.com/sunlabuiuc/PyHealth/pull/1311), [#1367](https://github.com/sunlabuiuc/PyHealth/pull/1367),
+  [#1621](https://github.com/sunlabuiuc/PyHealth/pull/1621), [#1778](https://github.com/sunlabuiuc/PyHealth/pull/1778))
+- **Examples:** about 140 examples updated for current PyHealth, outdated ones
+  archived, and an examples index added. ([#1479](https://github.com/sunlabuiuc/PyHealth/pull/1479), [#1480](https://github.com/sunlabuiuc/PyHealth/pull/1480), [#1481](https://github.com/sunlabuiuc/PyHealth/pull/1481), [#1482](https://github.com/sunlabuiuc/PyHealth/pull/1482), [#1483](https://github.com/sunlabuiuc/PyHealth/pull/1483))
+- **New examples:** YAIB, SurvivalMDN, ProtoECGNet, LaBraM and HeartLang. ([#1354](https://github.com/sunlabuiuc/PyHealth/pull/1354), [#1444](https://github.com/sunlabuiuc/PyHealth/pull/1444),
+  [#1525](https://github.com/sunlabuiuc/PyHealth/pull/1525), [#1805](https://github.com/sunlabuiuc/PyHealth/pull/1805), [#1381](https://github.com/sunlabuiuc/PyHealth/pull/1381))
+- **Dataset and task docs:** every dataset page says where to get the data, and every
+  task says which datasets it works with. ([#1456](https://github.com/sunlabuiuc/PyHealth/pull/1456), [#1548](https://github.com/sunlabuiuc/PyHealth/pull/1548), [#1604](https://github.com/sunlabuiuc/PyHealth/pull/1604))
+- **Reference:** a processor/model compatibility table, the task cache key explained,
+  constructor docstrings rendered, and docstring examples fixed. ([#1432](https://github.com/sunlabuiuc/PyHealth/pull/1432), [#1439](https://github.com/sunlabuiuc/PyHealth/pull/1439), [#1484](https://github.com/sunlabuiuc/PyHealth/pull/1484),
+  [#1163](https://github.com/sunlabuiuc/PyHealth/pull/1163), [#1341](https://github.com/sunlabuiuc/PyHealth/pull/1341), [#1360](https://github.com/sunlabuiuc/PyHealth/pull/1360), [#1349](https://github.com/sunlabuiuc/PyHealth/pull/1349), [#1448](https://github.com/sunlabuiuc/PyHealth/pull/1448), [#1450](https://github.com/sunlabuiuc/PyHealth/pull/1450))
+- **Read the Docs** builds again, about 9× faster. ([#1545](https://github.com/sunlabuiuc/PyHealth/pull/1545), [#1798](https://github.com/sunlabuiuc/PyHealth/pull/1798))
+- **README and PyPI page:** a rewritten README, `CITATION.cff`, and a new PyPI
+  description, keywords, classifiers and project URLs. ([#1342](https://github.com/sunlabuiuc/PyHealth/pull/1342), [#1322](https://github.com/sunlabuiuc/PyHealth/pull/1322), [#1328](https://github.com/sunlabuiuc/PyHealth/pull/1328), [#1556](https://github.com/sunlabuiuc/PyHealth/pull/1556))
+
+### Infrastructure
+
+- **Reviews:** AI review on request with `/review`, plus a `/merge` command. ([#1308](https://github.com/sunlabuiuc/PyHealth/pull/1308),
+  [#1334](https://github.com/sunlabuiuc/PyHealth/pull/1334), [#1365](https://github.com/sunlabuiuc/PyHealth/pull/1365), [#1419](https://github.com/sunlabuiuc/PyHealth/pull/1419), [#1452](https://github.com/sunlabuiuc/PyHealth/pull/1452))
+- **Contribution checks:** narrower PR contribution rules. ([#1307](https://github.com/sunlabuiuc/PyHealth/pull/1307), [#1625](https://github.com/sunlabuiuc/PyHealth/pull/1625), [#1626](https://github.com/sunlabuiuc/PyHealth/pull/1626))
+- **Bounties:** a bounty list with an auto-updated board. ([#1488](https://github.com/sunlabuiuc/PyHealth/pull/1488), [#1497](https://github.com/sunlabuiuc/PyHealth/pull/1497), [#1532](https://github.com/sunlabuiuc/PyHealth/pull/1532))
+- **Tests:** `pixi.lock` re-locked, and five test files that CI never collected now
+  run. ([#1276](https://github.com/sunlabuiuc/PyHealth/pull/1276), [#1447](https://github.com/sunlabuiuc/PyHealth/pull/1447))
+- Not user-facing: the 2.1.0 release commit ([#1306](https://github.com/sunlabuiuc/PyHealth/pull/1306)), type hints ([#1493](https://github.com/sunlabuiuc/PyHealth/pull/1493)), a MedMod file
+  header ([#1652](https://github.com/sunlabuiuc/PyHealth/pull/1652)), and a NutriSighT label helper with no public API yet ([#1784](https://github.com/sunlabuiuc/PyHealth/pull/1784)).
+
 ## 2.1.0 — 2026-10-16
 
 A minor release focused on making PyHealth results trustworthy: leakage-free
