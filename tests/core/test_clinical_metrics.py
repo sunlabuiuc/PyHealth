@@ -34,6 +34,18 @@ class TestClinicalMetrics(unittest.TestCase):
         small = alert_rate_metrics(y, p, rates=(0.1,))
         self.assertEqual(small["top 10%"], {"rate": 0.1, "suppressed": True})
 
+    def test_fractional_alert_rates_keep_their_own_key(self):
+        y = [0, 1] * 100
+        p = np.linspace(0, 1, 200)
+        out = alert_rate_metrics(y, p, rates=[0.005, 0.02, 0.025], min_count=0)
+        self.assertEqual(list(out), ["top 0.5%", "top 2%", "top 2.5%"])
+        self.assertEqual(out["top 0.5%"]["n_flagged"], 1)
+        self.assertEqual(out["top 2%"]["n_flagged"], 4)
+        self.assertEqual(out["top 2.5%"]["n_flagged"], 5)
+
+        small = alert_rate_metrics(y, p, rates=(0.005,))
+        self.assertEqual(small["top 0.5%"], {"rate": 0.005, "suppressed": True})
+
     def test_net_benefit_by_hand(self):
         y = [1, 1, 0, 0, 0, 0, 0, 0, 0, 0]
         p = [0.9, 0.3, 0.4, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05]
