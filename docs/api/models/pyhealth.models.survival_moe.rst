@@ -130,13 +130,17 @@ backbone width and expert count fixed), and A3 (dense/top-1/top-2 routing):
 
 .. code-block:: console
 
-    python -m examples.support2_survival_moe --csv data/support2/support2.csv
+    python -m examples.support2_survival_moe --csv data/support2/support2.csv --max-epochs 200 --batch-size 64 --seeds 11 22 33 44 55 --device cuda
+
+This specifies a 200-epoch cap, batch size 64, seeds 11/22/33/44/55, and CUDA.
+Use ``--device cpu`` for a CPU run, or ``--device auto`` to select CUDA when
+available and CPU otherwise. These are the settings for a full fixed-expert run.
 
 A short synthetic execution check is available:
 
 .. code-block:: console
 
-    python -m examples.support2_survival_moe --synthetic --seeds 11 --max-epochs 1
+    python -m examples.support2_survival_moe --synthetic --seeds 11 --max-epochs 1 --batch-size 64 --device cpu
 
 The ablations write ``ablation_by_seed.csv``, ``ablation_summary.csv``,
 ``ablation_assignments.csv``, and ``ablation_routing_stability.csv`` under

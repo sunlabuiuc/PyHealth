@@ -7,6 +7,9 @@ via Mixture-of-Experts Heads <https://proceedings.mlr.press/v297/morrill26a.html
 Run all ablations on processed SUPPORT2:
     python -m examples.support2_survival_moe --csv data/support2/support2.csv
 
+Full-run arguments: ``--max-epochs 200 --batch-size 64``,
+``--seeds 11 22 33 44 55 --device cuda``. Use ``--device cpu`` for CPU execution.
+
 Run a short synthetic smoke test:
     python -m examples.support2_survival_moe --synthetic --seeds 11 --max-epochs 1
 
