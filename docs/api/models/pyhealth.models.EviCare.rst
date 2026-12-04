@@ -83,6 +83,21 @@ than the samples, as the example script does. The graph's vocabulary is the
 guide's label codes plus every code of the training patients, so every
 candidate has a row (zeros if no training patient has it).
 
+``CooccurrenceGraph.fit`` deduplicates each patient's codes before delegating
+to :func:`~pyhealth.graph.cooccurrence.build_cooccurrence` with binary mode
+and ``layout=torch.strided``. The builder accumulates directly into a dense
+PyTorch int64 tensor, which the graph retains without copying or a sparse
+intermediate. Vocabulary, label handling, prevalence diagonal and raw-count
+partner selection are preserved. Occurrence mode is not used by EviCare.
+
+The graph exposes dense tensor storage through ``counts_tensor``. The legacy
+``counts`` NumPy interface shares storage on CPU; GPU-backed graphs export a
+detached CPU snapshot. ``best_partners(candidates, history)`` performs batched
+tensor queries with the same integer-count, tie and no-partner rules as
+``best_partner``; relational-evidence construction uses this batch operation.
+Scalar CPU lookups retain a cached NumPy view of the same storage. Counting
+and batched relation queries use PyTorch; no normalization is added.
+
 **LLM endpoints.** The example script sends ``top_k`` and Qwen3's
 ``chat_template_kwargs`` in the request body, as vLLM and SGLang accept them.
 Other OpenAI-compatible endpoints (including ``api.openai.com``) may reject
