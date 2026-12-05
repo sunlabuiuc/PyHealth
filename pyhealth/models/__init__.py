@@ -22,6 +22,10 @@ from .bitenet import (
     BiteNetTemporalEncoding as BiteNetTemporalEncoding,
 )
 from .neural_fine_gray import NeuralFineGray as NeuralFineGray
+from .utilization_lstm import (
+    EmbeddingConvolution as EmbeddingConvolution,
+    UtilizationLSTM as UtilizationLSTM,
+)
 from .unet import (
     DiceLoss as DiceLoss,
     SegmentationLoss as SegmentationLoss,
