@@ -1,54 +1,87 @@
 """SHHS Dataset - PyHealth 2.0 migration.
 
-Migrated from BaseSignalDataset (1.x) to BaseDataset (2.0) following
-the TUEV reference port. The dataset indexes EDF signal files and
-Profusion XML annotation files into metadata CSVs, then delegates
-to BaseDataset for sample construction.
+Migrated from ``BaseSignalDataset`` (1.x) to ``BaseDataset`` (2.0) following
+the TUEV / CHB-MIT reference ports. The dataset indexes EDF signal files and
+Profusion XML annotation files into per-visit metadata CSVs, then delegates to
+:class:`~pyhealth.datasets.BaseDataset` for sample construction.
+
+``prepare_metadata`` writes one CSV per visit (``shhs1``, ``shhs2``) next to
+the raw files, or under ``~/.cache/pyhealth/shhs/<hash of root>`` when the
+dataset directory is not writable. ``signal_file`` and ``label_file`` are
+stored as **absolute** paths so downstream tasks can open them directly
+regardless of the working directory (see ``chbmit.py``).
+
+``dev`` mode is handled by ``BaseDataset`` (it caps the number of patients
+loaded); the metadata CSV always contains the full patient set, so a dev run
+followed by a full run both see every patient.
 """
 
 import logging
-import os
 from pathlib import Path
 
 import pandas as pd
 
 from .base_dataset import BaseDataset
-from .metadata_csv import metadata_cache_dir
+from .metadata_csv import (
+    metadata_cache_dir,
+    metadata_csv_exists,
+    write_metadata_csv,
+)
 
 logger = logging.getLogger(__name__)
 
+# Profusion annotation sub-folder per visit. SHHS1 annotations live under
+# ``annotations-events-profusion/shhs1/``; SHHS2 under ``.../label/``.
+_LABEL_SUBDIR = {"shhs1": "shhs1", "shhs2": "label"}
+
 
 def _parse_patient_id(file_name: str) -> str:
-    """Extract patient ID from SHHS EDF filename.
+    """Extract patient ID from an SHHS EDF filename.
 
     Args:
         file_name: e.g. ``shhs1-200001.edf``
 
     Returns:
-        Patient ID, e.g. ``200001``
+        Patient ID, e.g. ``200001``.
     """
     return file_name.split("-")[1].split(".")[0]
 
 
+def _label_rel_path(visit: str, patient_id: str) -> str:
+    """Return the Profusion annotation path relative to the dataset root.
+
+    Args:
+        visit: ``"shhs1"`` or ``"shhs2"``.
+        patient_id: SHHS patient ID.
+
+    Returns:
+        e.g. ``annotations-events-profusion/shhs1/shhs1-200001-profusion.xml``
+    """
+    return (
+        f"annotations-events-profusion/{_LABEL_SUBDIR[visit]}/"
+        f"{visit}-{patient_id}-profusion.xml"
+    )
+
+
 class SHHSDataset(BaseDataset):
-    """Base EEG dataset for Sleep Heart Health Study (SHHS).
+    """Base EEG dataset for the Sleep Heart Health Study (SHHS).
 
     The Sleep Heart Health Study (SHHS) is a multi-center cohort study
-    implemented by the National Heart Lung & Blood Institute to determine
+    implemented by the National Heart, Lung, and Blood Institute to determine
     the cardiovascular and other consequences of sleep-disordered breathing.
-    In all, 6,441 men and women aged 40 years and older were enrolled
-    between November 1, 1995 and January 31, 1998 to take part in SHHS
-    Visit 1. During exam cycle 3 (January 2001 - June 2003), a second
-    polysomnogram (SHHS Visit 2) was obtained in 3,295 of the participants.
+    6,441 men and women aged 40 years and older were enrolled between
+    November 1, 1995 and January 31, 1998 for SHHS Visit 1; a second
+    polysomnogram (SHHS Visit 2) was obtained in 3,295 participants during
+    exam cycle 3 (January 2001 - June 2003).
 
     Getting the data:
         - Source: https://sleepdata.org/datasets/shhs (NSRR)
-        - Access: restricted. Create an NSRR account and submit a data
-          access request; approval is manual.
-        - Download: once approved, use the NSRR downloader
-          (``gem install nsrr``, then ``nsrr download shhs/polysomnography``).
-        - ``root``: the ``polysomnography`` folder, which holds ``edfs/``
-          and ``annotations-events-profusion/``.
+        - Access: restricted. Create an NSRR account and submit a data access
+          request; approval is manual.
+        - Download: once approved, ``gem install nsrr`` then
+          ``nsrr download shhs/polysomnography``.
+        - ``root``: the ``polysomnography`` folder, which holds ``edfs/`` and
+          ``annotations-events-profusion/``.
 
     Args:
         root: the ``polysomnography`` folder (holds ``edfs/`` and
@@ -56,8 +89,8 @@ class SHHSDataset(BaseDataset):
         dataset_name: name of the dataset. Defaults to ``"shhs"``.
         config_path: Optional configuration file path. Defaults to
             ``configs/shhs.yaml``.
-        dev: whether to enable dev mode (only use a small subset of the
-            data). Default is False.
+        **kwargs: Forwarded to :class:`~pyhealth.datasets.BaseDataset`
+            (``dev``, ``cache_dir``, ``num_workers``).
 
     Examples:
         >>> from pyhealth.datasets import SHHSDataset
@@ -72,29 +105,25 @@ class SHHSDataset(BaseDataset):
         root: str,
         dataset_name: str | None = None,
         config_path: str | None = None,
-        dev: bool = False,
         **kwargs,
     ) -> None:
         if config_path is None:
             config_path = str(Path(__file__).parent / "configs" / "shhs.yaml")
 
         self.root = root
-        self.dev = dev
-
         self.prepare_metadata()
 
-        # Determine where the CSVs are located (shared directory or cache)
+        # Determine where the CSVs are located (shared directory or cache).
+        # The raw root wins; the home cache is used only when a CSV is present
+        # there and absent from the raw root.
         root_path = Path(root)
         cache_dir = metadata_cache_dir(root, "shhs")
-
         use_cache = False
-        for table in ("shhs1", "shhs2"):
-            shared_csv = root_path / f"shhs-{table}-pyhealth.csv"
-            cache_csv = cache_dir / f"shhs-{table}-pyhealth.csv"
-            if not shared_csv.exists() and cache_csv.exists():
+        for visit in ("shhs1", "shhs2"):
+            csv_name = f"shhs-{visit}-pyhealth.csv"
+            if not (root_path / csv_name).exists() and (cache_dir / csv_name).exists():
                 use_cache = True
                 break
-
         if use_cache:
             logger.info("Using cached metadata from %s", cache_dir)
             root = str(cache_dir)
@@ -108,25 +137,28 @@ class SHHSDataset(BaseDataset):
         )
 
     def prepare_metadata(self) -> None:
-        """Build and save processed metadata CSVs for SHHS1 and SHHS2.
+        """Build and save per-visit metadata CSVs for SHHS1 and SHHS2.
 
-        Writes:
-        - ``<root>/shhs-shhs1-pyhealth.csv``
-        - ``<root>/shhs-shhs2-pyhealth.csv``
+        Writes ``shhs-shhs1-pyhealth.csv`` and ``shhs-shhs2-pyhealth.csv``
+        next to the raw files, or under
+        ``~/.cache/pyhealth/shhs/<hash of root>`` when the dataset directory
+        is not writable.
 
-        If ``root`` is not writable, the CSVs go to
-        ``~/.cache/pyhealth/shhs/<hash of root>/`` instead.
+        ``signal_file`` is the absolute path to the EDF recording and
+        ``label_file`` is the absolute path to the Profusion XML annotation,
+        so downstream tasks can open either directly regardless of the working
+        directory. A visit whose EDF directory is missing is skipped (and
+        logged). An existing CSV, in ``root`` or in the cache, is left
+        untouched.
 
-        SHHS1 filenames: ``shhs1-200001.edf``
-        SHHS2 filenames: ``shhs2-200001.edf``
+        Returns:
+            None. Each CSV path is either ``<root>/shhs-<visit>-pyhealth.csv``
+            or ``~/.cache/pyhealth/shhs/<hash of root>/shhs-<visit>-pyhealth.csv``.
         """
         root = Path(self.root)
-        cache_dir = metadata_cache_dir(root, "shhs")
-
         for visit in ("shhs1", "shhs2"):
-            shared_csv = root / f"shhs-{visit}-pyhealth.csv"
-            cache_csv = cache_dir / f"shhs-{visit}-pyhealth.csv"
-            if shared_csv.exists() or cache_csv.exists():
+            csv_name = f"shhs-{visit}-pyhealth.csv"
+            if metadata_csv_exists(root, "shhs", csv_name):
                 continue
 
             edf_dir = root / "edfs" / visit
@@ -136,41 +168,21 @@ class SHHSDataset(BaseDataset):
 
             rows: list[dict] = []
             for edf_path in sorted(edf_dir.glob("*.edf")):
-                pid = _parse_patient_id(edf_path.name)
-                if self.dev and len(rows) >= 5:
-                    break
-
-                # Determine annotation file path
-                if visit == "shhs1":
-                    label_file = os.path.join(
-                        "annotations-events-profusion", visit,
-                        f"{visit}-{pid}-profusion.xml",
-                    )
-                else:
-                    label_file = os.path.join(
-                        "annotations-events-profusion", "label",
-                        f"{visit}-{pid}-profusion.xml",
-                    )
-
-                rows.append({
-                    "patient_id": pid,
-                    "signal_file": str(edf_path.relative_to(root)),
-                    "label_file": label_file,
-                })
+                patient_id = _parse_patient_id(edf_path.name)
+                label_rel = _label_rel_path(visit, patient_id)
+                rows.append(
+                    {
+                        "patient_id": patient_id,
+                        "signal_file": str(edf_path.resolve()),
+                        "label_file": str((root / label_rel).resolve()),
+                    }
+                )
 
             if not rows:
+                logger.warning("No EDF recordings found under %s", edf_dir)
                 continue
 
             df = pd.DataFrame(rows)
             df.sort_values("patient_id", inplace=True, na_position="last")
             df.reset_index(drop=True, inplace=True)
-
-            # Try shared location first, fall back to cache
-            try:
-                shared_csv.parent.mkdir(parents=True, exist_ok=True)
-                df.to_csv(shared_csv, index=False)
-                logger.info("Wrote %s metadata to %s", visit, shared_csv)
-            except (PermissionError, OSError):
-                cache_dir.mkdir(parents=True, exist_ok=True)
-                df.to_csv(cache_csv, index=False)
-                logger.info("Wrote %s metadata to cache: %s", visit, cache_csv)
+            write_metadata_csv(df, root, "shhs", csv_name)
