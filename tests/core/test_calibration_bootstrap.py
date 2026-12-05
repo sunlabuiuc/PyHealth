@@ -1,11 +1,13 @@
 """Calibration metrics in binary_metrics_fn, and patient-clustered bootstrap CIs."""
 
 import unittest
+from unittest import mock
 
 import numpy as np
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import brier_score_loss, roc_auc_score
 
+from pyhealth.metrics import binary as binary_module
 from pyhealth.metrics import binary_metrics_fn
 from pyhealth.metrics.binary import _fit_logistic
 from pyhealth.metrics.bootstrap import bootstrap_ci, paired_bootstrap_diff
@@ -123,6 +125,30 @@ class TestCalibrationMetrics(unittest.TestCase):
         np.testing.assert_allclose(
             _fit_logistic(x, y, offset), [-np.log(3)], rtol=0, atol=1e-12
         )
+
+    def _fit_with_stalled_likelihood(self, offset):
+        # The first call (starting likelihood) is real; every trial step is
+        # rejected, so halving runs until it can no longer change beta.
+        real = binary_module._log_likelihood
+        calls = []
+
+        def stalled(sign, eta):
+            calls.append(1)
+            return real(sign, eta) if len(calls) == 1 else -np.inf
+
+        with mock.patch.object(binary_module, "_log_likelihood", side_effect=stalled):
+            return _fit_logistic(np.ones((2, 1)), np.array([0.0, 1.0]), offset)
+
+    def test_fit_logistic_stalled_small_step_returns_current_beta(self):
+        # The optimum is -1e-8, so the full Newton step is about 1e-8: above
+        # the 1e-10 tolerance and below the 1e-6 fallback.
+        beta = self._fit_with_stalled_likelihood(np.full(2, 1e-8))
+        np.testing.assert_array_equal(beta, [0.0])
+
+    def test_fit_logistic_stalled_large_step_returns_nan(self):
+        # The optimum is -1, so the full Newton step is about 1.18.
+        beta = self._fit_with_stalled_likelihood(np.full(2, 1.0))
+        self.assertTrue(np.isnan(beta).all())
 
     def test_fit_logistic_separation_check_only_on_requested_column(self):
         y = np.array([0.0, 0.0, 1.0, 1.0])

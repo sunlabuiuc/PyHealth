@@ -12,6 +12,10 @@ def _logit(y_prob: np.ndarray) -> np.ndarray:
     return np.log(p / (1 - p))
 
 
+def _log_likelihood(sign: np.ndarray, eta: np.ndarray) -> float:
+    return -np.logaddexp(0, sign * eta).sum()
+
+
 def _fit_logistic(
     x: np.ndarray,
     y: np.ndarray,
@@ -25,7 +29,10 @@ def _fit_logistic(
     Returns nan coefficients when no finite estimate exists: y has a single
     class, or the column ``separation_column`` (if given) completely or
     quasi-completely separates the outcomes. If the fit has not converged after
-    ``iters`` steps, the last iterate is returned.
+    ``iters`` steps, the last iterate is returned. If step halving can no
+    longer change the coefficients (the likelihood has stopped improving in
+    floating point), the current coefficients are returned when the full Newton
+    step is below 1e-6, and nan otherwise.
     """
     failed = np.full(x.shape[1], np.nan)
     positive = y == 1
@@ -44,7 +51,7 @@ def _fit_logistic(
     beta = np.zeros(x.shape[1])
     eta = offset
     sign = 1 - 2 * y
-    likelihood = -np.logaddexp(0, sign * eta).sum()
+    likelihood = _log_likelihood(sign, eta)
     for _ in range(iters):
         mu = np.exp(-np.logaddexp(0, -eta))
         complement = np.exp(-np.logaddexp(0, eta))
@@ -72,7 +79,7 @@ def _fit_logistic(
                 # likelihood means the fit has failed.
                 return beta if newton_size < 1e-6 else failed
             trial_eta = x @ trial + offset
-            trial_likelihood = -np.logaddexp(0, sign * trial_eta).sum()
+            trial_likelihood = _log_likelihood(sign, trial_eta)
             if np.isfinite(trial_likelihood) and trial_likelihood >= likelihood:
                 beta, eta, likelihood = trial, trial_eta, trial_likelihood
                 break
@@ -130,6 +137,7 @@ def binary_metrics_fn(
         - calibration_intercept: calibration-in-the-large, a in
           y ~ a + offset(logit(y_prob)); ideal 0, above 0 means risks are
           underestimated
+
         calibration_slope and calibration_intercept are nan when y_true has a
         single class. calibration_slope is also nan when logit(y_prob)
         completely or quasi-completely separates the classes, which includes a
