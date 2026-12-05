@@ -40,17 +40,21 @@ def _resample_indices(
         yield np.concatenate([members[i] for i in picked])
 
 
-def _summarise(estimate: float, stats: list, n_skipped: int, alpha: float) -> dict:
-    if stats:
-        lower, upper = np.quantile(stats, [alpha / 2, 1 - alpha / 2])
+def _summarise(estimate: float, stats: list[float], n_skipped: int, alpha: float) -> dict:
+    values = np.asarray(stats)
+    finite_stats = values[np.isfinite(values)]
+    n_nonfinite = len(stats) - len(finite_stats)
+    if len(finite_stats):
+        lower, upper = np.quantile(finite_stats, [alpha / 2, 1 - alpha / 2])
     else:
         lower = upper = float("nan")
     return {
         "estimate": float(estimate),
         "lower": float(lower),
         "upper": float(upper),
-        "n_boot": len(stats),
-        "n_skipped": n_skipped,
+        "n_boot": len(finite_stats),
+        "n_skipped": n_skipped + n_nonfinite,
+        "n_nonfinite": n_nonfinite,
     }
 
 
@@ -78,8 +82,10 @@ def bootstrap_ci(
 
     Returns:
         dict with ``estimate`` (metric on all data), ``lower`` and ``upper``
-        (percentile bounds), ``n_boot`` (resamples used) and ``n_skipped``
-        (resamples with a single class, which are skipped).
+        (percentile bounds from finite draws, or NaN if none are finite).
+        ``n_boot`` counts finite draws. ``n_skipped`` counts single-class
+        and non-finite draws, and ``n_nonfinite`` counts the non-finite
+        draws included in ``n_skipped``.
 
     Examples:
         >>> import numpy as np
@@ -89,7 +95,7 @@ def bootstrap_ci(
         >>> patients = np.array([1, 1, 2, 2, 3, 3, 4, 4])
         >>> ci = bootstrap_ci(y_true, y_prob, "brier", groups=patients, n_boot=200)
         >>> sorted(ci)
-        ['estimate', 'lower', 'n_boot', 'n_skipped', 'upper']
+        ['estimate', 'lower', 'n_boot', 'n_nonfinite', 'n_skipped', 'upper']
     """
     y_true, y_prob = np.asarray(y_true), np.asarray(y_prob)
     fn = _metric_fn(metric)
@@ -130,8 +136,11 @@ def paired_bootstrap_diff(
         alpha: 1 - confidence level.
 
     Returns:
-        dict with ``estimate`` (A - B on all data), ``lower``, ``upper``,
-        ``n_boot`` and ``n_skipped``, as in :func:`bootstrap_ci`.
+        dict with ``estimate`` (A - B on all data), ``lower`` and ``upper``
+        (percentile bounds from finite differences, or NaN if none are finite).
+        ``n_boot`` counts finite differences. ``n_skipped`` counts single-class
+        draws and non-finite differences, and ``n_nonfinite`` counts the
+        non-finite differences included in ``n_skipped``.
 
     Examples:
         >>> import numpy as np
