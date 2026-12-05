@@ -291,6 +291,7 @@ Available Tasks
     Response Time Regression (HBN-EEG) <tasks/pyhealth.tasks.HBNResponseTimeRegression>
     Seizure Onset Zone Localization (HUP iEEG) <tasks/pyhealth.tasks.SOZLocalizationHUP>
     Sleep Staging (DREAMT) <tasks/pyhealth.tasks.SleepStagingDREAMT>
+    Sleep Staging Epochs (DREAMT) <tasks/pyhealth.tasks.SleepStagingDREAMTEpoch>
     Temple University EEG Tasks <tasks/pyhealth.tasks.temple_university_EEG_tasks>
     Temple University EEG Tasks (referential channels) <tasks/pyhealth.tasks.tuh_referential_tasks>
     CHB-MIT Seizure Detection <tasks/pyhealth.tasks.SeizureDetectionCHBMIT>

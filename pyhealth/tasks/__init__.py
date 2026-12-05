@@ -368,6 +368,9 @@ from .soz_localization_hup import (
 from .sleep_staging_dreamt import (
     SleepStagingDREAMT as SleepStagingDREAMT
 )
+from .sleep_staging_dreamt_epoch import (
+    SleepStagingDREAMTEpoch as SleepStagingDREAMTEpoch,
+)
 from .nhanes_mortality_prediction import (
     NHANESMortalityPrediction as NHANESMortalityPrediction,
 )
