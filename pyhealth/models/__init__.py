@@ -62,6 +62,7 @@ from .joint_seq_image import (
 )
 from .labram import LaBraM as LaBraM
 from .logistic_regression import LogisticRegression
+from .loinc_retriever import LOINCRetriever as LOINCRetriever
 from .concept_bottleneck import (
     ConceptBottleneckModel as ConceptBottleneckModel,
     LogisticRegressionWithSummaries as LogisticRegressionWithSummaries,
