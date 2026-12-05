@@ -170,11 +170,17 @@ class SHHSDataset(BaseDataset):
             for edf_path in sorted(edf_dir.glob("*.edf")):
                 patient_id = _parse_patient_id(edf_path.name)
                 label_rel = _label_rel_path(visit, patient_id)
+                label_path = root / label_rel
+                if not label_path.is_file():
+                    logger.warning(
+                        "No Profusion annotation for %s; skipped", edf_path.name
+                    )
+                    continue
                 rows.append(
                     {
                         "patient_id": patient_id,
                         "signal_file": str(edf_path.resolve()),
-                        "label_file": str((root / label_rel).resolve()),
+                        "label_file": str(label_path.resolve()),
                     }
                 )
 
