@@ -143,6 +143,12 @@ from .medtsllm_anomaly import MedTsLLMAnomaly as MedTsLLMAnomaly
 from .ehrmamba import EHRMamba, MambaBlock
 from .ehrmamba_cehr import EHRMambaCEHR
 from .vae import VAE
+from .report_baselines import (
+    ConditionalNGramReportGenerator as ConditionalNGramReportGenerator,
+    NearestNeighborReportRetrieval as NearestNeighborReportRetrieval,
+    RandomReportRetrieval as RandomReportRetrieval,
+)
+from .show_tell import ShowTell as ShowTell
 from .vision_embedding import VisionEmbeddingModel
 from .text_embedding import TextEmbedding
 from .sdoh import SdohClassifier
