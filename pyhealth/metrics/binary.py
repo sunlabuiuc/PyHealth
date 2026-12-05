@@ -12,16 +12,29 @@ def _logit(y_prob: np.ndarray) -> np.ndarray:
     return np.log(p / (1 - p))
 
 
-def _fit_logistic(x: np.ndarray, y: np.ndarray, offset: np.ndarray, iters: int = 100):
-    """Fit unpenalised logistic regression with an offset."""
+def _fit_logistic(
+    x: np.ndarray,
+    y: np.ndarray,
+    offset: np.ndarray,
+    iters: int = 100,
+    separation_column: int | None = None,
+):
+    """Fit unpenalised logistic regression of y on columns x, plus an offset.
+
+    Uses Newton steps, each halved until the log-likelihood does not decrease.
+    Returns nan coefficients when no finite estimate exists: y has a single
+    class, or the column ``separation_column`` (if given) completely or
+    quasi-completely separates the outcomes. If the fit has not converged after
+    ``iters`` steps, the last iterate is returned.
+    """
     failed = np.full(x.shape[1], np.nan)
     positive = y == 1
     if not positive.any() or positive.all():
         return failed
 
-    if x.shape[1] == 2:
-        positive_logits = x[positive, 1]
-        negative_logits = x[~positive, 1]
+    if separation_column is not None:
+        positive_logits = x[positive, separation_column]
+        negative_logits = x[~positive, separation_column]
         if (
             positive_logits.max() <= negative_logits.min()
             or negative_logits.max() <= positive_logits.min()
@@ -44,13 +57,19 @@ def _fit_logistic(x: np.ndarray, y: np.ndarray, offset: np.ndarray, iters: int =
         if not np.isfinite(step).all():
             return failed
         if np.max(np.abs(step)) < 1e-10:
-            return beta
+            return beta + step
 
         newton_size = np.max(np.abs(step))
         while True:
             trial = beta + step
             if np.array_equal(trial, beta):
-                # Near the optimum the likelihood can stop improving in floating point.
+                # Halving shrank the step below floating-point resolution. Near
+                # the optimum this happens because the likelihood stops
+                # improving in floating point, so accept beta when the full
+                # Newton step was already small (1e-6, well above the noise of
+                # the likelihood sum but far below any meaningful change in the
+                # coefficients). A large step that cannot improve the
+                # likelihood means the fit has failed.
                 return beta if newton_size < 1e-6 else failed
             trial_eta = x @ trial + offset
             trial_likelihood = -np.logaddexp(0, sign * trial_eta).sum()
@@ -58,14 +77,21 @@ def _fit_logistic(x: np.ndarray, y: np.ndarray, offset: np.ndarray, iters: int =
                 beta, eta, likelihood = trial, trial_eta, trial_likelihood
                 break
             step *= 0.5
-    return failed
+    return beta
 
 
 def _calibration_slope(y_true: np.ndarray, y_prob: np.ndarray) -> float:
     """Slope of logistic recalibration: y ~ a + b * logit(p). Ideal: 1."""
     lp = _logit(y_prob)
     x = np.column_stack([np.ones_like(lp), lp])
-    return float(_fit_logistic(x, np.asarray(y_true, dtype=float), np.zeros_like(lp))[1])
+    return float(
+        _fit_logistic(
+            x,
+            np.asarray(y_true, dtype=float),
+            np.zeros_like(lp),
+            separation_column=1,
+        )[1]
+    )
 
 
 def _calibration_intercept(y_true: np.ndarray, y_prob: np.ndarray) -> float:
@@ -104,6 +130,10 @@ def binary_metrics_fn(
         - calibration_intercept: calibration-in-the-large, a in
           y ~ a + offset(logit(y_prob)); ideal 0, above 0 means risks are
           underestimated
+        calibration_slope and calibration_intercept are nan when y_true has a
+        single class. calibration_slope is also nan when logit(y_prob)
+        completely or quasi-completely separates the classes, which includes a
+        constant y_prob.
     If no metrics are specified, pr_auc, roc_auc and f1 are computed by default.
 
     This function calls sklearn.metrics functions to compute the metrics. For

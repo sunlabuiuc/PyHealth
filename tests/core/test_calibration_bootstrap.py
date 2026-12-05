@@ -7,6 +7,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import brier_score_loss, roc_auc_score
 
 from pyhealth.metrics import binary_metrics_fn
+from pyhealth.metrics.binary import _fit_logistic
 from pyhealth.metrics.bootstrap import bootstrap_ci, paired_bootstrap_diff
 
 
@@ -111,6 +112,32 @@ class TestCalibrationMetrics(unittest.TestCase):
                 )
                 self.assertTrue(np.isnan(out["calibration_slope"]))
                 self.assertTrue(np.isnan(out["calibration_intercept"]))
+
+    def test_fit_logistic_returns_last_iterate_when_not_converged(self):
+        y = np.array([0.0, 0.0, 0.0, 1.0])
+        x = np.ones((4, 1))
+        offset = np.zeros(4)
+        # One Newton step from 0: grad = -1, hess = 1, step = -1. It improves
+        # the likelihood, so it is taken in full and returned unconverged.
+        np.testing.assert_allclose(_fit_logistic(x, y, offset, iters=1), [-1.0])
+        np.testing.assert_allclose(
+            _fit_logistic(x, y, offset), [-np.log(3)], rtol=0, atol=1e-12
+        )
+
+    def test_fit_logistic_separation_check_only_on_requested_column(self):
+        y = np.array([0.0, 0.0, 1.0, 1.0])
+        x = np.column_stack([np.ones(4), [0.0, 1.0, 0.0, 1.0]])
+        offset = np.zeros(4)
+        # Column 1 does not separate y, so the fit is finite either way.
+        np.testing.assert_allclose(
+            _fit_logistic(x, y, offset, separation_column=1),
+            [0.0, 0.0],
+            atol=1e-12,
+        )
+        separated = np.column_stack([np.ones(4), [0.0, 0.0, 1.0, 1.0]])
+        self.assertTrue(
+            np.isnan(_fit_logistic(separated, y, offset, separation_column=1)).all()
+        )
 
 
 class TestBootstrap(unittest.TestCase):
