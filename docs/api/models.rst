@@ -438,6 +438,7 @@ API Reference
     models/pyhealth.models.MedTok
     models/pyhealth.models.EviCare
     models/pyhealth.models.QueryFocusedEHRModel
+    models/pyhealth.models.uncertainty_rnn
     models/pyhealth.models.HiCu
     models/pyhealth.models.WatchSleepNet
     models/pyhealth.models.DuETT
