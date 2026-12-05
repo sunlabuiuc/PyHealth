@@ -600,6 +600,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `GDC <https://portal.gdc.cancer.gov/projects/TCGA-PRAD>`__
      - No
      - —
+   * - :doc:`TCGA Pan-Cancer (clinical, RNA-seq, reports) <datasets/pyhealth.datasets.TCGAPanCancerDataset>`
+     - Open
+     - `GDC <https://portal.gdc.cancer.gov/>`__ + `TCGA-Reports <https://data.mendeley.com/datasets/hyg5xkznpx/1>`__
+     - No (GDC portal or ``gdc-client``)
+     - —
    * - :doc:`Brain Tumor MRI (Bhuvaji) <datasets/pyhealth.datasets.BrainTumorMRIDataset>`
      - Open (MIT, per the Kaggle listing)
      - `GitHub <https://github.com/SartajBhuvaji/Brain-Tumor-Classification-DataSet>`__, `Kaggle <https://www.kaggle.com/datasets/sartajbhuvaji/brain-tumor-classification-mri>`__
@@ -740,6 +745,7 @@ Available Datasets
     datasets/pyhealth.datasets.GWASProxySimDataset
     datasets/pyhealth.datasets.RiskProgressionSimDataset
     datasets/pyhealth.datasets.TCGAPRADDataset
+    datasets/pyhealth.datasets.TCGAPanCancerDataset
     datasets/pyhealth.datasets.VSACDataset
     datasets/pyhealth.datasets.splitter
     datasets/pyhealth.datasets.GoldTestSplit
