@@ -328,6 +328,7 @@ API Reference
     models/pyhealth.models.camchex
     models/pyhealth.models.UNet
     models/pyhealth.models.RNN
+    models/pyhealth.models.MixLSTM
     models/pyhealth.models.GNN
     models/pyhealth.models.Transformer
     models/pyhealth.models.StepWiseTransformer
