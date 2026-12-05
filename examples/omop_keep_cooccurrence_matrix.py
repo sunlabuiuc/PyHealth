@@ -46,6 +46,11 @@ Usage:
 
 Without ``--workdir`` the synthetic inputs go to a temporary folder that is
 deleted afterwards; pass ``--workdir`` to keep them for inspection.
+
+The MIMIC-III/IV examples intentionally reuse ``write_athena_bundle`` and
+``report`` from this module. They generate their own patient tables, while
+sharing the fixed synthetic vocabulary and report format. An Athena vocabulary
+release is independent of the source cohort's schema and version.
 """
 
 from __future__ import annotations
