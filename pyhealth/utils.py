@@ -60,6 +60,9 @@ def download_file(url: str, path: str, timeout: float = 60.0) -> str:
         '/tmp/ICD9CM.csv'
     """
     path = str(path)
+    parent = os.path.dirname(path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
     part = path + ".part"
     try:
         with urllib.request.urlopen(url, timeout=timeout) as response, open(
@@ -181,8 +184,18 @@ def _seeded_by(attribute: str):
 
 
 def create_directory(directory):
-    if not os.path.exists(directory):
-        os.makedirs(directory)
+    """Create ``directory`` (and any missing parents) if it does not exist.
+
+    Examples:
+        >>> import os, tempfile
+        >>> from pyhealth.utils import create_directory
+        >>> with tempfile.TemporaryDirectory() as tmp:
+        ...     target = os.path.join(tmp, "nested", "dir")
+        ...     create_directory(target)
+        ...     os.path.isdir(target)
+        True
+    """
+    os.makedirs(directory, exist_ok=True)
 
 
 def load_pickle(filename):
@@ -191,6 +204,20 @@ def load_pickle(filename):
 
 
 def save_pickle(data, filename):
+    """Serialize ``data`` to ``filename`` using pickle, creating parents lazily.
+
+    Examples:
+        >>> import os, tempfile
+        >>> from pyhealth.utils import load_pickle, save_pickle
+        >>> with tempfile.TemporaryDirectory() as tmp:
+        ...     path = os.path.join(tmp, "sub", "data.pkl")
+        ...     save_pickle({"a": 1}, path)
+        ...     load_pickle(path)
+        {'a': 1}
+    """
+    parent = os.path.dirname(str(filename))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
     with open(filename, "wb") as f:
         pickle.dump(data, f)
 
