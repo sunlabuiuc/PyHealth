@@ -439,6 +439,7 @@ API Reference
     models/pyhealth.models.EviCare
     models/pyhealth.models.QueryFocusedEHRModel
     models/pyhealth.models.HiCu
+    models/pyhealth.models.SHyRepro
     models/pyhealth.models.WatchSleepNet
     models/pyhealth.models.DuETT
     models/pyhealth.models.LLMCodeTransfer
