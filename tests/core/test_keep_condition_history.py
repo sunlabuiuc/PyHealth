@@ -3,6 +3,7 @@
 import csv
 import gzip
 import json
+import shutil
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -210,3 +211,59 @@ def test_mimic3_keeps_row_ids(tmp_path, vocabulary):
     records = _by_patient(dataset.set_task(task))["1"]
     assert [row["diagnosis_id"] for row in records] == ["101", "103"]
     assert all(row["concept_ids"] == ["109"] for row in records)
+
+
+def test_changed_mapping_gets_a_separate_history_cache(tmp_path, vocabulary):
+    root = tmp_path / "mimic3"
+    _write_csv(root / "PATIENTS.csv.gz", ("SUBJECT_ID",), [("1",)])
+    _write_csv(
+        root / "ADMISSIONS.csv.gz",
+        ("SUBJECT_ID", "HADM_ID", "ADMITTIME"),
+        [("1", "11", ADMITTED)],
+    )
+    _write_csv(root / "ICUSTAYS.csv.gz", ("SUBJECT_ID", "INTIME"), [("1", ADMITTED)])
+    _write_csv(
+        root / "DIAGNOSES_ICD.csv.gz",
+        ("SUBJECT_ID", "HADM_ID", "ROW_ID", "ICD9_CODE"),
+        [("1", "11", "101", "0010")],
+    )
+    dataset = MIMIC3Dataset(
+        root=str(root),
+        tables=["diagnoses_icd"],
+        config_path=str(CONFIGS / "mimic3_keep.yaml"),
+        cache_dir=str(tmp_path / "cache"),
+        num_workers=1,
+    )
+    changed_athena = tmp_path / "athena_changed"
+    shutil.copytree(tmp_path / "athena", changed_athena)
+    relationships = changed_athena / "CONCEPT_RELATIONSHIP.csv"
+    original = relationships.read_text(encoding="utf-8")
+    old_mapping = "9003\t109\tMaps to\t\n"
+    assert original.count(old_mapping) == 1
+    relationships.write_text(
+        original.replace(old_mapping, "9003\t110\tMaps to\t\n"), encoding="utf-8"
+    )
+    original_task = KeepConditionHistoryTask(
+        mimic_version=3, vocabulary=vocabulary, vocabulary_release="fixture"
+    )
+    changed_task = KeepConditionHistoryTask(
+        mimic_version=3,
+        vocabulary=OMOPVocabulary(changed_athena),
+        vocabulary_release="fixture",
+    )
+    assert original_task.mapping_fingerprint != changed_task.mapping_fingerprint
+
+    original_histories = _by_patient(dataset.set_task(original_task))
+    assert original_histories["1"][0]["concept_ids"] == ["109"]
+    cache_root = dataset.cache_dir / "tasks"
+    original_caches = set(cache_root.glob("keep_condition_history_v2_*"))
+    assert len(original_caches) == 1
+
+    changed_histories = _by_patient(dataset.set_task(changed_task))
+    assert changed_histories["1"][0]["concept_ids"] == ["110"]
+    changed_caches = set(cache_root.glob("keep_condition_history_v2_*"))
+    assert len(changed_caches - original_caches) == 1
+    assert original_caches <= changed_caches
+    # Both tasks retain the same release label and cohort; neither overwrites
+    # the other's histories when its effective mapping changes.
+    assert _by_patient(dataset.set_task(original_task)) == original_histories
