@@ -13,20 +13,52 @@ def _logit(y_prob: np.ndarray) -> np.ndarray:
 
 
 def _fit_logistic(x: np.ndarray, y: np.ndarray, offset: np.ndarray, iters: int = 100):
-    """Unpenalised logistic regression of y on columns x, plus an offset (Newton)."""
+    """Fit unpenalised logistic regression with an offset."""
+    failed = np.full(x.shape[1], np.nan)
+    positive = y == 1
+    if not positive.any() or positive.all():
+        return failed
+
+    if x.shape[1] == 2:
+        positive_logits = x[positive, 1]
+        negative_logits = x[~positive, 1]
+        if (
+            positive_logits.max() <= negative_logits.min()
+            or negative_logits.max() <= positive_logits.min()
+        ):
+            return failed
+
     beta = np.zeros(x.shape[1])
+    eta = offset
+    sign = 1 - 2 * y
+    likelihood = -np.logaddexp(0, sign * eta).sum()
     for _ in range(iters):
-        mu = 1 / (1 + np.exp(-(x @ beta + offset)))
-        grad = x.T @ (y - mu)
-        hess = (x * (mu * (1 - mu))[:, None]).T @ x
+        mu = np.exp(-np.logaddexp(0, -eta))
+        complement = np.exp(-np.logaddexp(0, eta))
+        grad = x.T @ np.where(positive, complement, -mu)
+        hess = (x * (mu * complement)[:, None]).T @ x
         try:
             step = np.linalg.solve(hess, grad)
         except np.linalg.LinAlgError:
-            return np.full(x.shape[1], np.nan)
-        beta = beta + step
+            return failed
+        if not np.isfinite(step).all():
+            return failed
         if np.max(np.abs(step)) < 1e-10:
-            break
-    return beta
+            return beta
+
+        newton_size = np.max(np.abs(step))
+        while True:
+            trial = beta + step
+            if np.array_equal(trial, beta):
+                # Near the optimum the likelihood can stop improving in floating point.
+                return beta if newton_size < 1e-6 else failed
+            trial_eta = x @ trial + offset
+            trial_likelihood = -np.logaddexp(0, sign * trial_eta).sum()
+            if np.isfinite(trial_likelihood) and trial_likelihood >= likelihood:
+                beta, eta, likelihood = trial, trial_eta, trial_likelihood
+                break
+            step *= 0.5
+    return failed
 
 
 def _calibration_slope(y_true: np.ndarray, y_prob: np.ndarray) -> float:

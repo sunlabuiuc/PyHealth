@@ -67,6 +67,51 @@ class TestCalibrationMetrics(unittest.TestCase):
         out = binary_metrics_fn(y, noisy, metrics=["calibration_slope"])
         self.assertAlmostEqual(out["calibration_slope"], lr.coef_[0][0], places=4)
 
+    def test_calibration_intercept_extreme_constant_probabilities(self):
+        for y, p, expected in (
+            (np.array([0, 1]), np.full(2, 0.01), np.log(99)),
+            (np.array([0, 0, 0, 1]), np.full(4, 0.9), -np.log(27)),
+        ):
+            with self.subTest(probability=p[0]):
+                out = binary_metrics_fn(y, p, metrics=["calibration_intercept"])
+                self.assertAlmostEqual(out["calibration_intercept"], expected, delta=1e-8)
+
+    def test_calibration_balanced_logit_groups(self):
+        y = np.array([0, 0, 1, 1])
+        p = np.array([0.01, 0.02, 0.01, 0.02])
+        out = binary_metrics_fn(y, p, metrics=["calibration_slope", "calibration_intercept"])
+        self.assertAlmostEqual(out["calibration_slope"], 0.0, delta=1e-8)
+        self.assertAlmostEqual(out["calibration_intercept"], 0.5 * np.log(99 * 49), delta=1e-8)
+
+    def test_calibration_separated_logit_groups(self):
+        y = np.array([0, 1, 0, 1])
+        p = np.array([0.01, 0.02, 0.01, 0.02])
+        out = binary_metrics_fn(y, p, metrics=["calibration_slope", "calibration_intercept"])
+        self.assertTrue(np.isnan(out["calibration_slope"]))
+        self.assertAlmostEqual(out["calibration_intercept"], 0.5 * np.log(99 * 49), delta=1e-8)
+
+        y = np.array([0, 0, 1, 1])
+        p = np.array([0.1, 0.5, 0.5, 0.9])
+        out = binary_metrics_fn(y, p, metrics=["calibration_slope"])
+        self.assertTrue(np.isnan(out["calibration_slope"]))
+
+    def test_calibration_constant_logit_slope(self):
+        y = np.array([0, 1])
+        p = np.array([0.01, 0.01])
+        out = binary_metrics_fn(y, p, metrics=["calibration_slope"])
+        self.assertTrue(np.isnan(out["calibration_slope"]))
+
+    def test_calibration_single_class(self):
+        p = np.array([0.1, 0.9])
+        for label in (0, 1):
+            with self.subTest(label=label):
+                y = np.full(2, label)
+                out = binary_metrics_fn(
+                    y, p, metrics=["calibration_slope", "calibration_intercept"]
+                )
+                self.assertTrue(np.isnan(out["calibration_slope"]))
+                self.assertTrue(np.isnan(out["calibration_intercept"]))
+
 
 class TestBootstrap(unittest.TestCase):
     def setUp(self):
