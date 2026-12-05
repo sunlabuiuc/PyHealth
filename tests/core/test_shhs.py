@@ -1,0 +1,273 @@
+"""Tests for SHHSDataset (PyHealth 2.0 migration).
+
+Covers:
+- ``_parse_patient_id`` / ``_label_rel_path`` helpers
+- ``prepare_metadata`` producing per-visit CSVs with **absolute**
+  ``signal_file`` and ``label_file`` paths
+- EDFs without a Profusion annotation are skipped (matching
+  ``NSRRSleepDataset``)
+- the ``SHHSDataset`` constructor (covers ``__init__``)
+- the metadata cache-fallback branch (CSV present only in the home cache),
+  using a temporary ``HOME`` so the test does not pollute the real cache
+- dev-mode semantics: the metadata CSV always holds the full patient set
+  (``dev`` is applied by ``BaseDataset`` at load time, not by truncating the
+  CSV)
+"""
+
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import pandas as pd
+
+from pyhealth.datasets.shhs import (
+    SHHSDataset,
+    _label_rel_path,
+    _parse_patient_id,
+)
+
+
+class TestHelpers(unittest.TestCase):
+    def test_parse_patient_id_shhs1(self):
+        self.assertEqual(_parse_patient_id("shhs1-200001.edf"), "200001")
+
+    def test_parse_patient_id_shhs2(self):
+        self.assertEqual(_parse_patient_id("shhs2-300002.edf"), "300002")
+
+    def test_parse_patient_id_various(self):
+        self.assertEqual(_parse_patient_id("shhs1-123456.edf"), "123456")
+        self.assertEqual(_parse_patient_id("shhs2-999999.edf"), "999999")
+
+    def test_label_rel_path_shhs1(self):
+        self.assertEqual(
+            _label_rel_path("shhs1", "200001"),
+            "annotations-events-profusion/shhs1/shhs1-200001-profusion.xml",
+        )
+
+    def test_label_rel_path_shhs2_uses_label_subdir(self):
+        self.assertEqual(
+            _label_rel_path("shhs2", "200001"),
+            "annotations-events-profusion/label/shhs2-200001-profusion.xml",
+        )
+
+
+def _touch(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"")
+
+
+def _label_path(root: Path, visit: str, patient_id: str) -> Path:
+    subdir = "shhs1" if visit == "shhs1" else "label"
+    return root / "annotations-events-profusion" / subdir / (
+        f"{visit}-{patient_id}-profusion.xml"
+    )
+
+
+def _make_shhs_layout(
+    root: Path, n_shhs1: int = 3, n_shhs2: int = 2, with_labels: bool = True
+) -> None:
+    for i in range(n_shhs1):
+        pid = str(100001 + i)
+        _touch(root / "edfs" / "shhs1" / f"shhs1-{pid}.edf")
+        if with_labels:
+            _touch(_label_path(root, "shhs1", pid))
+    for i in range(n_shhs2):
+        pid = str(100001 + i)
+        _touch(root / "edfs" / "shhs2" / f"shhs2-{pid}.edf")
+        if with_labels:
+            _touch(_label_path(root, "shhs2", pid))
+
+
+class TestPrepareMetadata(unittest.TestCase):
+    def test_creates_expected_csvs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_shhs_layout(root, n_shhs1=2, n_shhs2=1)
+
+            ds = SHHSDataset.__new__(SHHSDataset)
+            ds.root = str(root)
+            ds.prepare_metadata()
+
+            shhs1_csv = root / "shhs-shhs1-pyhealth.csv"
+            shhs2_csv = root / "shhs-shhs2-pyhealth.csv"
+            self.assertTrue(shhs1_csv.exists())
+            self.assertTrue(shhs2_csv.exists())
+
+            df1 = pd.read_csv(shhs1_csv)
+            df2 = pd.read_csv(shhs2_csv)
+            self.assertEqual(len(df1), 2)
+            self.assertEqual(len(df2), 1)
+            for col in ("patient_id", "signal_file", "label_file"):
+                self.assertIn(col, df1.columns)
+                self.assertIn(col, df2.columns)
+
+            self.assertEqual(str(df1.loc[0, "patient_id"]), "100001")
+            self.assertTrue(str(df1.loc[0, "signal_file"]).endswith("shhs1-100001.edf"))
+            self.assertIn("shhs1-100001-profusion.xml", str(df1.loc[0, "label_file"]))
+
+            self.assertEqual(str(df2.loc[0, "patient_id"]), "100001")
+            self.assertTrue(str(df2.loc[0, "signal_file"]).endswith("shhs2-100001.edf"))
+            self.assertIn("shhs2-100001-profusion.xml", str(df2.loc[0, "label_file"]))
+
+    def test_signal_file_is_absolute(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_shhs_layout(root, n_shhs1=1, n_shhs2=1)
+            ds = SHHSDataset.__new__(SHHSDataset)
+            ds.root = str(root)
+            ds.prepare_metadata()
+
+            df1 = pd.read_csv(root / "shhs-shhs1-pyhealth.csv")
+            sig = str(df1.loc[0, "signal_file"])
+            self.assertTrue(os.path.isabs(sig), f"signal_file not absolute: {sig}")
+            self.assertTrue(Path(sig).exists(), "signal_file does not exist on disk")
+
+            df2 = pd.read_csv(root / "shhs-shhs2-pyhealth.csv")
+            lab = str(df2.loc[0, "label_file"])
+            self.assertTrue(os.path.isabs(lab), f"label_file not absolute: {lab}")
+            self.assertIn("annotations-events-profusion/label/", lab)
+
+    def test_label_file_is_absolute_and_under_root(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_shhs_layout(root, n_shhs1=1, n_shhs2=1)
+            ds = SHHSDataset.__new__(SHHSDataset)
+            ds.root = str(root)
+            ds.prepare_metadata()
+
+            df1 = pd.read_csv(root / "shhs-shhs1-pyhealth.csv")
+            lab = str(df1.loc[0, "label_file"])
+            self.assertTrue(os.path.isabs(lab))
+            self.assertTrue(lab.startswith(str(root.resolve())))
+            self.assertIn("annotations-events-profusion/shhs1/", lab)
+
+    def test_multiple_patients_sorted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for pid in (300003, 100001, 200002):
+                _touch(root / "edfs" / "shhs1" / f"shhs1-{pid}.edf")
+                _touch(_label_path(root, "shhs1", str(pid)))
+            ds = SHHSDataset.__new__(SHHSDataset)
+            ds.root = str(root)
+            ds.prepare_metadata()
+            df = pd.read_csv(root / "shhs-shhs1-pyhealth.csv")
+            self.assertEqual(len(df), 3)
+            pids = [str(x) for x in df["patient_id"].tolist()]
+            self.assertEqual(pids, sorted(pids))
+
+    def test_missing_edf_dir_is_handled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ds = SHHSDataset.__new__(SHHSDataset)
+            ds.root = str(root)
+            ds.prepare_metadata()  # should not raise
+            self.assertFalse((root / "shhs-shhs1-pyhealth.csv").exists())
+
+    def test_empty_edf_dir_writes_no_csv(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "edfs" / "shhs1").mkdir(parents=True)
+            ds = SHHSDataset.__new__(SHHSDataset)
+            ds.root = str(root)
+            ds.prepare_metadata()
+            self.assertFalse((root / "shhs-shhs1-pyhealth.csv").exists())
+
+    def test_skips_edf_without_label(self):
+        # An EDF with no Profusion annotation is skipped (like NSRRSleepDataset).
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _touch(root / "edfs" / "shhs1" / "shhs1-100001.edf")
+            _touch(root / "edfs" / "shhs1" / "shhs1-100002.edf")
+            _touch(_label_path(root, "shhs1", "100001"))  # label for 100001 only
+            ds = SHHSDataset.__new__(SHHSDataset)
+            ds.root = str(root)
+            ds.prepare_metadata()
+            df = pd.read_csv(root / "shhs-shhs1-pyhealth.csv")
+            self.assertEqual(len(df), 1)
+            self.assertEqual(str(df.loc[0, "patient_id"]), "100001")
+
+    def test_existing_csv_is_left_untouched(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_shhs_layout(root, n_shhs1=1, n_shhs2=1)
+            ds = SHHSDataset.__new__(SHHSDataset)
+            ds.root = str(root)
+            ds.prepare_metadata()
+            csv1 = root / "shhs-shhs1-pyhealth.csv"
+            self.assertTrue(csv1.exists())
+            csv1.write_text("modified\n")
+            ds.prepare_metadata()
+            self.assertEqual(csv1.read_text(), "modified\n")
+
+
+class TestConstructor(unittest.TestCase):
+    def test_constructor_builds_and_loads_config(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_shhs_layout(root, n_shhs1=2, n_shhs2=2)
+            ds = SHHSDataset(root=str(root))
+            self.assertEqual(ds.tables, ["shhs1", "shhs2"])
+            self.assertEqual(ds.dataset_name, "shhs")
+            self.assertTrue((root / "shhs-shhs1-pyhealth.csv").exists())
+            self.assertTrue((root / "shhs-shhs2-pyhealth.csv").exists())
+
+    def test_constructor_dev_metadata_holds_full_set(self):
+        # dev mode is applied by BaseDataset at load time (caps loaded
+        # patients); the metadata CSV itself must still hold the full set.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for i in range(8):
+                pid = str(100001 + i)
+                _touch(root / "edfs" / "shhs1" / f"shhs1-{pid}.edf")
+                _touch(_label_path(root, "shhs1", pid))
+            ds = SHHSDataset(root=str(root), dev=True)
+            df = pd.read_csv(root / "shhs-shhs1-pyhealth.csv")
+            self.assertEqual(len(df), 8)
+
+
+class TestCacheFallback(unittest.TestCase):
+    def test_uses_cached_metadata_when_root_has_no_csv(self):
+        from pyhealth.datasets.metadata_csv import metadata_cache_dir
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_shhs_layout(root, n_shhs1=1, n_shhs2=1)
+
+            # Use a temporary HOME so the home cache lives under tmp and the
+            # test does not pollute the real ~/.cache/pyhealth.
+            with mock.patch.dict(os.environ, {"HOME": tmp}):
+                cache_dir = metadata_cache_dir(str(root), "shhs")
+                cache_dir.mkdir(parents=True, exist_ok=True)
+                for visit in ("shhs1", "shhs2"):
+                    df = pd.DataFrame(
+                        [
+                            {
+                                "patient_id": "100001",
+                                "signal_file": str(root / "edfs" / visit / f"{visit}-100001.edf"),
+                                "label_file": str(root / "annotations-events-profusion" / "x.xml"),
+                            }
+                        ]
+                    )
+                    df.to_csv(cache_dir / f"shhs-{visit}-pyhealth.csv", index=False)
+
+                ds = SHHSDataset(root=str(root))
+                # The dataset should resolve to the cache directory.
+                self.assertEqual(str(ds.root), str(cache_dir))
+
+
+class TestConfigYaml(unittest.TestCase):
+    def test_config_yaml_exists_and_valid(self):
+        config_path = (
+            Path(__file__).parent.parent.parent
+            / "pyhealth" / "datasets" / "configs" / "shhs.yaml"
+        )
+        self.assertTrue(config_path.exists(), f"Config not found at {config_path}")
+        content = config_path.read_text()
+        for token in ("shhs1", "shhs2", "patient_id", "signal_file", "label_file"):
+            self.assertIn(token, content)
+
+
+if __name__ == "__main__":
+    unittest.main()
