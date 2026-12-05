@@ -58,6 +58,7 @@ Each takes a required ``timeline``: the input fields on the label's timeline (th
 - ``DicomProcessor``: For single-frame DICOM images, with optional lazy loading
 - ``DicomSeriesProcessor``: For DICOM series reconstructed as 3D volumes
 - ``ImageMaskDirectoryProcessor``: For directories of 2D image mask slices (PNG by default), with lazy loading by default
+- ``WoundImageProcessor`` / ``WoundMaskProcessor``: For 2D RGB photos and binary masks resized as in the WILLIE wound benchmark
 - ``TextProcessor``: For text/clinical notes data
 - ``TupleTimeTextProcessor``: For text paired with temporal information (time-aware text)
 - ``AudioProcessor``: For audio signal data
@@ -612,6 +613,7 @@ API Reference
     processors/pyhealth.processors.DicomProcessor
     processors/pyhealth.processors.DicomSeriesProcessor
     processors/pyhealth.processors.ImageMaskDirectoryProcessor
+    processors/pyhealth.processors.WoundImageProcessor
     processors/pyhealth.processors.TextProcessor
     processors/pyhealth.processors.TupleTimeTextProcessor
     processors/pyhealth.processors.EthosProcessor

@@ -144,6 +144,8 @@ from .ehrmamba import EHRMamba, MambaBlock
 from .ehrmamba_cehr import EHRMambaCEHR
 from .vae import VAE
 from .vision_embedding import VisionEmbeddingModel
+from .willie_mini import WILLIEConfig as WILLIEConfig
+from .willie_mini import WILLIEMini as WILLIEMini
 from .text_embedding import TextEmbedding
 from .sdoh import SdohClassifier
 from .medlink import MedLink
