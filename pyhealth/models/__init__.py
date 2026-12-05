@@ -10,6 +10,7 @@ from .apn import (
 )
 from .apex_gp import APExGP as APExGP
 from .base_model import BaseModel
+from .graft import GRAFT as GRAFT
 from .behrt import (
     BEHRT as BEHRT,
     BEHRTEmbedding as BEHRTEmbedding,
