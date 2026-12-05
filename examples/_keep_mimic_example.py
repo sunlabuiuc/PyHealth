@@ -1,6 +1,14 @@
 # Author: lee-leonardo (NetID: ll37)
 
-"""Shared synthetic data and workflow for the two MIMIC KEEP examples."""
+"""Shared synthetic data and workflow for the two MIMIC KEEP examples.
+
+Reusing the OMOP example's ``write_athena_bundle`` and ``report`` is intentional:
+Athena vocabulary releases are independent of MIMIC cohort versions. Both
+readers use one fixed synthetic ontology so differences reflect their patient
+schemas and diagnosis identities. The MIMIC patient tables are generated here;
+the OMOP example's patient cohort and reader configuration are not reused.
+Changes to the shared vocabulary or reporting apply to all three examples.
+"""
 
 import csv
 import gzip

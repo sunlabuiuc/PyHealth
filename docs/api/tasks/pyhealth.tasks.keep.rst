@@ -56,6 +56,20 @@ separate cache and can reuse normalized dataset events.
 
 Run the two synthetic examples from the checkout.
 
+The shared helper ``examples/_keep_mimic_example.py`` intentionally imports
+``write_athena_bundle`` and ``report`` from the OMOP example, as well as
+``fit_cooccurrence`` from ``keep_synthetic.py``. Athena vocabulary releases are
+independent of MIMIC dataset versions: a fixed synthetic vocabulary and graph
+keep mapping behavior consistent while each MIMIC reader exercises its own
+patient schema and diagnosis identity. The MIMIC examples generate separate
+patient tables; they do not reuse the OMOP patient cohort or its reader config.
+Shared vocabulary/report changes therefore apply to all three examples.
+
+The `KEEP paper <https://proceedings.mlr.press/v287/elhussein25a.html>`_
+describes UK Biobank and MIMIC-IV in OMOP CDM (Section 4.2), including MIMIC-IV
+clinical evaluation (Section 5.4). The MIMIC-III example is an additional
+reader-compatibility demonstration using the same small ontology fixture.
+
 .. code-block:: console
 
     python -m examples.mimic3_keep_cooccurrence_matrix
@@ -265,6 +279,32 @@ row and column.
 
 OMOP end-to-end
 ---------------
+
+The packaged ``pyhealth/datasets/configs/omop.yaml`` does not expose
+``condition_occurrence_id`` or ``condition_source_value``. The KEEP builder
+needs both, together with ``condition_concept_id``, ``visit_occurrence_id`` and
+the condition timestamp. Use the minimal ``OMOP_CONFIG`` in the example below
+or add those attributes to a copy of your OMOP reader configuration.
+
+To generate a usable config and its synthetic cohort from the checkout:
+
+.. code-block:: console
+
+    python -m examples.omop_keep_cooccurrence_matrix --workdir /tmp/keep-omop-example
+
+This writes ``/tmp/keep-omop-example/omop/omop_condition_ids.yaml``. The same
+config can read an existing OMOP export with the listed CSV files and columns:
+
+.. code-block:: python
+
+    from pyhealth.datasets import OMOPDataset
+
+    dataset = OMOPDataset(
+        root="/path/to/omop",
+        tables=["condition_occurrence"],
+        config_path="/tmp/keep-omop-example/omop/omop_condition_ids.yaml",
+        cache_dir="/path/to/cache",
+    )
 
 The runnable script
 `examples/omop_keep_cooccurrence_matrix.py
