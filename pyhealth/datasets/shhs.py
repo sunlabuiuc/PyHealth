@@ -1,123 +1,188 @@
-import os
+"""SHHS Dataset - PyHealth 2.0 migration.
 
-import numpy as np
+Migrated from ``BaseSignalDataset`` (1.x) to ``BaseDataset`` (2.0) following
+the TUEV / CHB-MIT reference ports. The dataset indexes EDF signal files and
+Profusion XML annotation files into per-visit metadata CSVs, then delegates to
+:class:`~pyhealth.datasets.BaseDataset` for sample construction.
 
-from pyhealth.datasets import BaseSignalDataset
+``prepare_metadata`` writes one CSV per visit (``shhs1``, ``shhs2``) next to
+the raw files, or under ``~/.cache/pyhealth/shhs/<hash of root>`` when the
+dataset directory is not writable. ``signal_file`` and ``label_file`` are
+stored as **absolute** paths so downstream tasks can open them directly
+regardless of the working directory (see ``chbmit.py``).
+
+``dev`` mode is handled by ``BaseDataset`` (it caps the number of patients
+loaded); the metadata CSV always contains the full patient set, so a dev run
+followed by a full run both see every patient.
+"""
+
+import logging
+from pathlib import Path
+
+import pandas as pd
+
+from .base_dataset import BaseDataset
+from .metadata_csv import (
+    metadata_cache_dir,
+    metadata_csv_exists,
+    write_metadata_csv,
+)
+
+logger = logging.getLogger(__name__)
+
+# Profusion annotation sub-folder per visit. SHHS1 annotations live under
+# ``annotations-events-profusion/shhs1/``; SHHS2 under ``.../label/``.
+_LABEL_SUBDIR = {"shhs1": "shhs1", "shhs2": "label"}
 
 
-class SHHSDataset(BaseSignalDataset):
-    """Base EEG dataset for Sleep Heart Health Study (SHHS)
+def _parse_patient_id(file_name: str) -> str:
+    """Extract patient ID from an SHHS EDF filename.
 
-    The Sleep Heart Health Study (SHHS) is a multi-center cohort study implemented by the National Heart Lung & Blood Institute to determine the cardiovascular and other consequences of sleep-disordered breathing. It tests whether sleep-related breathing is associated with an increased risk of coronary heart disease, stroke, all cause mortality, and hypertension.  In all, 6,441 men and women aged 40 years and older were enrolled between November 1, 1995 and January 31, 1998 to take part in SHHS Visit 1. During exam cycle 3 (January 2001- June 2003), a second polysomnogram (SHHS Visit 2) was obtained in 3,295 of the participants. CVD Outcomes data were monitored and adjudicated by parent cohorts between baseline and 2011. More than 130 manuscripts have been published investigating predictors and outcomes of sleep disorders.
+    Args:
+        file_name: e.g. ``shhs1-200001.edf``
+
+    Returns:
+        Patient ID, e.g. ``200001``.
+    """
+    return file_name.split("-")[1].split(".")[0]
+
+
+def _label_rel_path(visit: str, patient_id: str) -> str:
+    """Return the Profusion annotation path relative to the dataset root.
+
+    Args:
+        visit: ``"shhs1"`` or ``"shhs2"``.
+        patient_id: SHHS patient ID.
+
+    Returns:
+        e.g. ``annotations-events-profusion/shhs1/shhs1-200001-profusion.xml``
+    """
+    return (
+        f"annotations-events-profusion/{_LABEL_SUBDIR[visit]}/"
+        f"{visit}-{patient_id}-profusion.xml"
+    )
+
+
+class SHHSDataset(BaseDataset):
+    """Base EEG dataset for the Sleep Heart Health Study (SHHS).
+
+    The Sleep Heart Health Study (SHHS) is a multi-center cohort study
+    implemented by the National Heart, Lung, and Blood Institute to determine
+    the cardiovascular and other consequences of sleep-disordered breathing.
+    6,441 men and women aged 40 years and older were enrolled between
+    November 1, 1995 and January 31, 1998 for SHHS Visit 1; a second
+    polysomnogram (SHHS Visit 2) was obtained in 3,295 participants during
+    exam cycle 3 (January 2001 - June 2003).
 
     Getting the data:
         - Source: https://sleepdata.org/datasets/shhs (NSRR)
         - Access: restricted. Create an NSRR account and submit a data access
-          request ("Request Data Access" on the dataset page); approval is manual.
-        - Download: once approved, use the NSRR downloader
-          (``gem install nsrr``, then ``nsrr download shhs/polysomnography``).
+          request; approval is manual.
+        - Download: once approved, ``gem install nsrr`` then
+          ``nsrr download shhs/polysomnography``.
         - ``root``: the ``polysomnography`` folder, which holds ``edfs/`` and
           ``annotations-events-profusion/``.
 
     Args:
-        dataset_name: name of the dataset.
         root: the ``polysomnography`` folder (holds ``edfs/`` and
             ``annotations-events-profusion/``).
-        dev: whether to enable dev mode (only use a small subset of the data).
-            Default is False.
-        refresh_cache: whether to refresh the cache; if true, the dataset will
-            be processed from scratch and the cache will be updated. Default is False.
-
-    Attributes:
-        task: Optional[str], name of the task (e.g., "sleep staging").
-            Default is None.
-        samples: Optional[List[Dict]], a list of samples, each sample is a dict with
-            patient_id, record_id, and other task-specific attributes as key.
-            Default is None.
-        patient_to_index: Optional[Dict[str, List[int]]], a dict mapping patient_id to
-            a list of sample indices. Default is None.
-        visit_to_index: Optional[Dict[str, List[int]]], a dict mapping visit_id to a
-            list of sample indices. Default is None.
+        dataset_name: name of the dataset. Defaults to ``"shhs"``.
+        config_path: Optional configuration file path. Defaults to
+            ``configs/shhs.yaml``.
+        **kwargs: Forwarded to :class:`~pyhealth.datasets.BaseDataset`
+            (``dev``, ``cache_dir``, ``num_workers``).
 
     Examples:
         >>> from pyhealth.datasets import SHHSDataset
         >>> dataset = SHHSDataset(
-        ...         root="/srv/local/data/SHHS/",
-        ...     )
-        >>> dataset.stat()
-        >>> dataset.info()
+        ...     root="/srv/local/data/SHHS/polysomnography",
+        ... )
+        >>> dataset.stats()
     """
 
-    def parse_patient_id(self, file_name):
-        """
-        Args:
-            file_name: the file name of the shhs datasets. e.g., shhs1-200001.edf
+    def __init__(
+        self,
+        root: str,
+        dataset_name: str | None = None,
+        config_path: str | None = None,
+        **kwargs,
+    ) -> None:
+        if config_path is None:
+            config_path = str(Path(__file__).parent / "configs" / "shhs.yaml")
+
+        self.root = root
+        self.prepare_metadata()
+
+        # Determine where the CSVs are located (shared directory or cache).
+        # The raw root wins; the home cache is used only when a CSV is present
+        # there and absent from the raw root.
+        root_path = Path(root)
+        cache_dir = metadata_cache_dir(root, "shhs")
+        use_cache = False
+        for visit in ("shhs1", "shhs2"):
+            csv_name = f"shhs-{visit}-pyhealth.csv"
+            if not (root_path / csv_name).exists() and (cache_dir / csv_name).exists():
+                use_cache = True
+                break
+        if use_cache:
+            logger.info("Using cached metadata from %s", cache_dir)
+            root = str(cache_dir)
+
+        super().__init__(
+            root=root,
+            tables=["shhs1", "shhs2"],
+            dataset_name=dataset_name or "shhs",
+            config_path=config_path,
+            **kwargs,
+        )
+
+    def prepare_metadata(self) -> None:
+        """Build and save per-visit metadata CSVs for SHHS1 and SHHS2.
+
+        Writes ``shhs-shhs1-pyhealth.csv`` and ``shhs-shhs2-pyhealth.csv``
+        next to the raw files, or under
+        ``~/.cache/pyhealth/shhs/<hash of root>`` when the dataset directory
+        is not writable.
+
+        ``signal_file`` is the absolute path to the EDF recording and
+        ``label_file`` is the absolute path to the Profusion XML annotation,
+        so downstream tasks can open either directly regardless of the working
+        directory. A visit whose EDF directory is missing is skipped (and
+        logged). An existing CSV, in ``root`` or in the cache, is left
+        untouched.
+
         Returns:
-            patient_id: the patient id of the shhs datasets. e.g., 200001
+            None. Each CSV path is either ``<root>/shhs-<visit>-pyhealth.csv``
+            or ``~/.cache/pyhealth/shhs/<hash of root>/shhs-<visit>-pyhealth.csv``.
         """
-        return file_name.split("-")[1].split(".")[0]
+        root = Path(self.root)
+        for visit in ("shhs1", "shhs2"):
+            csv_name = f"shhs-{visit}-pyhealth.csv"
+            if metadata_csv_exists(root, "shhs", csv_name):
+                continue
 
-    def process_EEG_data(self):
+            edf_dir = root / "edfs" / visit
+            if not edf_dir.is_dir():
+                logger.warning("EDF directory not found: %s", edf_dir)
+                continue
 
-        # get shhs1
-        shhs1 = []
-        if os.path.exists(os.path.join(self.root, "edfs/shhs1")):
-            print("shhs1 exists and load shhs1")
-            shhs1 = os.listdir(os.path.join(self.root, "edfs/shhs1"))
-        else:
-            print("shhs1 does not exist")
-
-        # get shhs2
-        shhs2 = []
-        if os.path.exists(os.path.join(self.root, "edfs/shhs2")):
-            print("shhs2 exists and load shhs2")
-            shhs2 = os.listdir(os.path.join(self.root, "edfs/shhs2"))
-        else:
-            print("shhs2 does not exist")
-
-        # get all patient ids
-        patient_ids = np.unique([self.parse_patient_id(file) for file in shhs1 + shhs2])
-        if self.dev:
-            patient_ids = patient_ids[:5]
-        # get patient to record maps
-        #    - key: pid:
-        #    - value: [{"load_from_path": None, "file": None, "save_to_path": None}, ...]
-        patients = {pid: [] for pid in patient_ids}
-
-        # parse shhs1
-        for file in shhs1:
-            pid = self.parse_patient_id(file)
-            if pid in patient_ids:
-                patients[pid].append(
+            rows: list[dict] = []
+            for edf_path in sorted(edf_dir.glob("*.edf")):
+                patient_id = _parse_patient_id(edf_path.name)
+                label_rel = _label_rel_path(visit, patient_id)
+                rows.append(
                     {
-                        "load_from_path": self.root,
-                        "signal_file": os.path.join("edfs/shhs1", file),
-                        "label_file": os.path.join("annotations-events-profusion/shhs1", f"shhs1-{pid}-profusion.xml"),
-                        "save_to_path": os.path.join(self.filepath),
+                        "patient_id": patient_id,
+                        "signal_file": str(edf_path.resolve()),
+                        "label_file": str((root / label_rel).resolve()),
                     }
                 )
 
-        # parse shhs2
-        for file in shhs2:
-            pid = self.parse_patient_id(file)
-            if pid in patient_ids:
-                patients[pid].append(
-                    {
-                        "load_from_path": self.root,
-                        "signal_file": os.path.join("edfs/shhs2", file),
-                        "label_file": os.path.join("annotations-events-profusion/label", f"shhs2-{pid}-profusion.xml"),
-                        "save_to_path": os.path.join(self.filepath),
-                    }
-                )
-        return patients
+            if not rows:
+                logger.warning("No EDF recordings found under %s", edf_dir)
+                continue
 
-
-if __name__ == "__main__":
-    dataset = SHHSDataset(
-        root="/srv/local/data/SHHS/polysomnography",
-        dev=True,
-        refresh_cache=True,
-    )
-    dataset.stat()
-    dataset.info()
-    print(list(dataset.patients.items())[0])
+            df = pd.DataFrame(rows)
+            df.sort_values("patient_id", inplace=True, na_position="last")
+            df.reset_index(drop=True, inplace=True)
+            write_metadata_csv(df, root, "shhs", csv_name)
