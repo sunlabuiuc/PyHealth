@@ -90,14 +90,22 @@ def _fit_logistic(
 def _calibration_slope(y_true: np.ndarray, y_prob: np.ndarray) -> float:
     """Slope of logistic recalibration: y ~ a + b * logit(p). Ideal: 1."""
     lp = _logit(y_prob)
-    x = np.column_stack([np.ones_like(lp), lp])
+    # Centre and scale the predictor so nearly equal (but distinct) logits keep
+    # the Hessian well conditioned; the fitted slope is rescaled afterwards.
+    spread = float(lp.max() - lp.min()) if lp.size else 0.0
+    if spread > 0:
+        z = (lp - (lp.max() + lp.min()) / 2) / spread
+    else:
+        spread, z = 1.0, lp
+    x = np.column_stack([np.ones_like(z), z])
     return float(
         _fit_logistic(
             x,
             np.asarray(y_true, dtype=float),
-            np.zeros_like(lp),
+            np.zeros_like(z),
             separation_column=1,
         )[1]
+        / spread
     )
 
 

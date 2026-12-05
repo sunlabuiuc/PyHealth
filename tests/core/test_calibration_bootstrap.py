@@ -98,6 +98,17 @@ class TestCalibrationMetrics(unittest.TestCase):
         out = binary_metrics_fn(y, p, metrics=["calibration_slope"])
         self.assertTrue(np.isnan(out["calibration_slope"]))
 
+    def test_calibration_slope_nearly_equal_distinct_predictions(self):
+        # Distinct but nearly equal logits: the slope is finite and equals the
+        # difference of the group log-odds over the difference of predicted log-odds.
+        y = np.array([0, 0, 0, 1, 0, 1, 1, 1])
+        p = np.repeat([0.9, 0.9000000001], 4)
+        out = binary_metrics_fn(y, p, metrics=["calibration_slope"])
+        logit_gap = _logit(p[-1:])[0] - _logit(p[:1])[0]
+        expected = (np.log(3) - np.log(1 / 3)) / logit_gap
+        self.assertTrue(np.isfinite(out["calibration_slope"]))
+        self.assertAlmostEqual(out["calibration_slope"] / expected, 1.0, places=4)
+
     def test_calibration_constant_logit_slope(self):
         y = np.array([0, 1])
         p = np.array([0.01, 0.01])
