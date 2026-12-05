@@ -20,6 +20,18 @@ from .competing_risks import (
 )
 from .detection import box_iou, detection_metrics_fn
 from .drug_recommendation import ddi_rate_score
+from .event_alarm import (
+    alarm_curve as alarm_curve,
+)
+from .event_alarm import (
+    alarm_event_auprc as alarm_event_auprc,
+)
+from .event_alarm import (
+    alarm_policy as alarm_policy,
+)
+from .event_alarm import (
+    event_alarm_metrics as event_alarm_metrics,
+)
 from .fairness import fairness_metrics_fn
 from .gwas_discovery import (
     correlation_decomposition,
@@ -86,6 +98,9 @@ __all__ = [
     "Evaluator",
     "RemovalBasedMetric",
     "SufficiencyMetric",
+    "alarm_curve",
+    "alarm_event_auprc",
+    "alarm_policy",
     "alert_rate_metrics",
     "anomaly_detection_metrics",
     "best_f1_threshold",
@@ -109,6 +124,7 @@ __all__ = [
     "dice_score",
     "evaluate_attribution",
     "evaluate_synthetic_ehr",
+    "event_alarm_metrics",
     "fairness_metrics_fn",
     "group_fairness_metrics_fn",
     "integrated_binomial_loglik_td",
