@@ -150,6 +150,22 @@ class TestCalibrationMetrics(unittest.TestCase):
         beta = self._fit_with_stalled_likelihood(np.full(2, 1.0))
         self.assertTrue(np.isnan(beta).all())
 
+    def test_fit_logistic_singular_hessian_returns_nan(self):
+        # Two identical columns make the Hessian exactly singular.
+        x = np.ones((4, 2))
+        y = np.array([0.0, 1.0, 0.0, 1.0])
+        beta = _fit_logistic(x, y, np.zeros(4))
+        self.assertTrue(np.isnan(beta).all())
+
+    def test_fit_logistic_non_finite_step_returns_nan(self):
+        x = np.ones((2, 1))
+        y = np.array([0.0, 1.0])
+        with mock.patch.object(
+            binary_module.np.linalg, "solve", return_value=np.array([np.inf])
+        ):
+            beta = _fit_logistic(x, y, np.zeros(2))
+        self.assertTrue(np.isnan(beta).all())
+
     def test_fit_logistic_separation_check_only_on_requested_column(self):
         y = np.array([0.0, 0.0, 1.0, 1.0])
         x = np.column_stack([np.ones(4), [0.0, 1.0, 0.0, 1.0]])
