@@ -1,0 +1,1101 @@
+{
+  "study": "GRAFT GBSG gate-penalty and residual ablations",
+  "dataset": {
+    "name": "pooled Rotterdam/GBSG",
+    "rows": 2232,
+    "features": 7,
+    "source_csv_sha256": "866cb50cc622f8cc68666651c6fbdd20e3fffc912016ee6b7fa6c468ae093216",
+    "dataset_task_contribution": "https://github.com/sunlabuiuc/PyHealth/pull/1443"
+  },
+  "protocol": {
+    "outer_folds": 3,
+    "seeds": [
+      42,
+      43,
+      44
+    ],
+    "training_records": 1264,
+    "validation_records": 224,
+    "test_records": 744,
+    "normalization": "training subset only",
+    "epochs_cap": 1000,
+    "patience": 8,
+    "batch_size": 64,
+    "lr": 0.001,
+    "weight_decay": 0.0001,
+    "c_index": "lifelines Harrell, larger raw score = longer survival",
+    "ibs": "training censoring KM, 50 evaluation-range grid points, floor 0.01",
+    "feature_threshold": "gate > 0.5; separate hard-zero count is gate == 0"
+  },
+  "versions": {
+    "pyhealth": "2.1.0",
+    "torch": "2.15.0+cpu",
+    "torchsort": "0.1.10",
+    "lifelines": "0.30.3",
+    "numpy": "2.5.4"
+  },
+  "aggregate": {
+    "full_penalty_0": {
+      "c_index": {
+        "mean": 0.6686565132661023,
+        "run_sample_sd": 0.013654942839260017,
+        "paired_delta_mean": 0.001090511285759716,
+        "paired_delta_sample_sd": 0.001259215261318571
+      },
+      "ibs": {
+        "mean": 0.17884394430942457,
+        "run_sample_sd": 0.0034976219442563634,
+        "paired_delta_mean": -0.0006417481962474818,
+        "paired_delta_sample_sd": 0.0012007851930472381
+      },
+      "active_features": {
+        "mean": 5.444444444444445,
+        "run_sample_sd": 0.8819171036881968,
+        "paired_delta_mean": 1.8888888888888888,
+        "paired_delta_sample_sd": 1.0540925533894598
+      },
+      "gate_value_mean": {
+        "mean": 0.5804581112331815,
+        "run_sample_sd": 0.058071409001007046,
+        "paired_delta_mean": 0.06364552038056509,
+        "paired_delta_sample_sd": 0.06479003119236221
+      },
+      "epochs_completed": {
+        "mean": 40.666666666666664,
+        "run_sample_sd": 19.742087022399634,
+        "paired_delta_mean": 7.333333333333333,
+        "paired_delta_sample_sd": 20.898564544006366
+      }
+    },
+    "full_penalty_0.001": {
+      "c_index": {
+        "mean": 0.6683510813055231,
+        "run_sample_sd": 0.013660456420103776,
+        "paired_delta_mean": 0.000785079325180682,
+        "paired_delta_sample_sd": 0.0009868529064178296
+      },
+      "ibs": {
+        "mean": 0.17926368731755601,
+        "run_sample_sd": 0.003864641509592809,
+        "paired_delta_mean": -0.00022200518811602935,
+        "paired_delta_sample_sd": 0.0002208696963625707
+      },
+      "active_features": {
+        "mean": 5.111111111111111,
+        "run_sample_sd": 0.6009252125773316,
+        "paired_delta_mean": 1.5555555555555556,
+        "paired_delta_sample_sd": 0.7264831572567789
+      },
+      "gate_value_mean": {
+        "mean": 0.5558268181861393,
+        "run_sample_sd": 0.02103715572559047,
+        "paired_delta_mean": 0.03901422733352298,
+        "paired_delta_sample_sd": 0.01681711221371564
+      },
+      "epochs_completed": {
+        "mean": 33.666666666666664,
+        "run_sample_sd": 9.233092656309694,
+        "paired_delta_mean": 0.3333333333333333,
+        "paired_delta_sample_sd": 0.9999999999999999
+      }
+    },
+    "full_penalty_0.01": {
+      "c_index": {
+        "mean": 0.6675660019803424,
+        "run_sample_sd": 0.013871575214909997,
+        "paired_delta_mean": 0.0,
+        "paired_delta_sample_sd": 0.0
+      },
+      "ibs": {
+        "mean": 0.179485692505672,
+        "run_sample_sd": 0.0038589837137236135,
+        "paired_delta_mean": 0.0,
+        "paired_delta_sample_sd": 0.0
+      },
+      "active_features": {
+        "mean": 3.5555555555555554,
+        "run_sample_sd": 0.5270462766947298,
+        "paired_delta_mean": 0.0,
+        "paired_delta_sample_sd": 0.0
+      },
+      "gate_value_mean": {
+        "mean": 0.5168125908526163,
+        "run_sample_sd": 0.018945524347995842,
+        "paired_delta_mean": 0.0,
+        "paired_delta_sample_sd": 0.0
+      },
+      "epochs_completed": {
+        "mean": 33.333333333333336,
+        "run_sample_sd": 9.313968005098578,
+        "paired_delta_mean": 0.0,
+        "paired_delta_sample_sd": 0.0
+      }
+    },
+    "full_penalty_0.1": {
+      "c_index": {
+        "mean": 0.6486178925382027,
+        "run_sample_sd": 0.012547399874271172,
+        "paired_delta_mean": -0.01894810944213992,
+        "paired_delta_sample_sd": 0.007636184351150027
+      },
+      "ibs": {
+        "mean": 0.18152772971196338,
+        "run_sample_sd": 0.003621655311590124,
+        "paired_delta_mean": 0.0020420372062913447,
+        "paired_delta_sample_sd": 0.001993186804402011
+      },
+      "active_features": {
+        "mean": 1.0,
+        "run_sample_sd": 0.0,
+        "paired_delta_mean": -2.5555555555555554,
+        "paired_delta_sample_sd": 0.5270462766947298
+      },
+      "gate_value_mean": {
+        "mean": 0.14009860110661337,
+        "run_sample_sd": 0.008275625251588365,
+        "paired_delta_mean": -0.3767139897460029,
+        "paired_delta_sample_sd": 0.023463597382165937
+      },
+      "epochs_completed": {
+        "mean": 268.3333333333333,
+        "run_sample_sd": 47.463143595847086,
+        "paired_delta_mean": 235.0,
+        "paired_delta_sample_sd": 51.52184002925361
+      }
+    },
+    "linear_penalty_0.01": {
+      "c_index": {
+        "mean": 0.6595857415824563,
+        "run_sample_sd": 0.010326124952728478,
+        "paired_delta_mean": -0.007980260397886081,
+        "paired_delta_sample_sd": 0.013872846926182186
+      },
+      "ibs": {
+        "mean": 0.18338422351330533,
+        "run_sample_sd": 0.00369044474521176,
+        "paired_delta_mean": 0.0038985310076332814,
+        "paired_delta_sample_sd": 0.002563372243443301
+      },
+      "active_features": {
+        "mean": 2.7777777777777777,
+        "run_sample_sd": 1.092906420717,
+        "paired_delta_mean": -0.7777777777777778,
+        "paired_delta_sample_sd": 1.563471919941143
+      },
+      "gate_value_mean": {
+        "mean": 0.4898964840741384,
+        "run_sample_sd": 0.026378661532669916,
+        "paired_delta_mean": -0.026916106778477864,
+        "paired_delta_sample_sd": 0.040136771019007075
+      },
+      "epochs_completed": {
+        "mean": 40.666666666666664,
+        "run_sample_sd": 21.587033144922902,
+        "paired_delta_mean": 7.333333333333333,
+        "paired_delta_sample_sd": 25.777897509300484
+      }
+    }
+  },
+  "runs": [
+    {
+      "arm": "full_penalty_0",
+      "seed": 42,
+      "fold": 1,
+      "c_index": 0.6576959995482906,
+      "ibs": 0.18526743327191808,
+      "active_features": 4,
+      "gate_values": [
+        0.46343135833740234,
+        0.46751147508621216,
+        0.524211049079895,
+        0.4459286034107208,
+        0.7041606307029724,
+        0.5657926797866821,
+        0.615929365158081
+      ],
+      "epochs_completed": 29,
+      "selected_epoch": 21,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "full_penalty_0",
+      "seed": 42,
+      "fold": 2,
+      "c_index": 0.6797104951547812,
+      "ibs": 0.1741654021816184,
+      "active_features": 5,
+      "gate_values": [
+        0.511742889881134,
+        0.5405222177505493,
+        0.48509082198143005,
+        0.4809475839138031,
+        0.8537722826004028,
+        0.6787273287773132,
+        0.6512694358825684
+      ],
+      "epochs_completed": 52,
+      "selected_epoch": 44,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "full_penalty_0",
+      "seed": 42,
+      "fold": 3,
+      "c_index": 0.6680292365998917,
+      "ibs": 0.17520626616237606,
+      "active_features": 6,
+      "gate_values": [
+        0.5020450949668884,
+        0.5361594557762146,
+        0.5628510117530823,
+        0.4114684760570526,
+        0.7701601982116699,
+        0.5506138801574707,
+        0.529651939868927
+      ],
+      "epochs_completed": 42,
+      "selected_epoch": 34,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "full_penalty_0",
+      "seed": 43,
+      "fold": 1,
+      "c_index": 0.6503902075248541,
+      "ibs": 0.1773629487082378,
+      "active_features": 7,
+      "gate_values": [
+        0.5253286361694336,
+        0.6111131906509399,
+        0.5571467280387878,
+        0.5043213367462158,
+        0.6863594055175781,
+        0.5051755905151367,
+        0.6233546733856201
+      ],
+      "epochs_completed": 33,
+      "selected_epoch": 25,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "full_penalty_0",
+      "seed": 43,
+      "fold": 2,
+      "c_index": 0.6684561335964194,
+      "ibs": 0.1802319726350114,
+      "active_features": 6,
+      "gate_values": [
+        0.7494301795959473,
+        0.7870843410491943,
+        0.5998172760009766,
+        0.470132976770401,
+        0.9838482737541199,
+        0.7458457350730896,
+        0.74013352394104
+      ],
+      "epochs_completed": 88,
+      "selected_epoch": 80,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "full_penalty_0",
+      "seed": 43,
+      "fold": 3,
+      "c_index": 0.6911619909768248,
+      "ibs": 0.18053417852028572,
+      "active_features": 5,
+      "gate_values": [
+        0.5431548357009888,
+        0.548721194267273,
+        0.5198699831962585,
+        0.48570194840431213,
+        0.6148121953010559,
+        0.46190547943115234,
+        0.5305740833282471
+      ],
+      "epochs_completed": 21,
+      "selected_epoch": 13,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "full_penalty_0",
+      "seed": 44,
+      "fold": 1,
+      "c_index": 0.6835520403528945,
+      "ibs": 0.17631170388684156,
+      "active_features": 6,
+      "gate_values": [
+        0.5193380117416382,
+        0.6576619744300842,
+        0.5619451403617859,
+        0.4509313106536865,
+        0.6902906894683838,
+        0.6157187819480896,
+        0.5066442489624023
+      ],
+      "epochs_completed": 37,
+      "selected_epoch": 29,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "full_penalty_0",
+      "seed": 44,
+      "fold": 2,
+      "c_index": 0.6564912850699488,
+      "ibs": 0.18168908002491888,
+      "active_features": 5,
+      "gate_values": [
+        0.5205989480018616,
+        0.6719089150428772,
+        0.5534265041351318,
+        0.46695590019226074,
+        0.6540483832359314,
+        0.671373188495636,
+        0.4665529131889343
+      ],
+      "epochs_completed": 33,
+      "selected_epoch": 25,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "full_penalty_0",
+      "seed": 44,
+      "fold": 3,
+      "c_index": 0.6624212305710148,
+      "ibs": 0.17882651339361302,
+      "active_features": 5,
+      "gate_values": [
+        0.5228846669197083,
+        0.622992753982544,
+        0.5549846887588501,
+        0.45128461718559265,
+        0.6523144245147705,
+        0.6421940922737122,
+        0.4689914882183075
+      ],
+      "epochs_completed": 31,
+      "selected_epoch": 23,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "full_penalty_0.001",
+      "seed": 42,
+      "fold": 1,
+      "c_index": 0.6577101154682251,
+      "ibs": 0.1852750319665039,
+      "active_features": 4,
+      "gate_values": [
+        0.45980018377304077,
+        0.46579670906066895,
+        0.5214748978614807,
+        0.4393938183784485,
+        0.7031931281089783,
+        0.5633846521377563,
+        0.6123201847076416
+      ],
+      "epochs_completed": 29,
+      "selected_epoch": 21,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "full_penalty_0.001",
+      "seed": 42,
+      "fold": 2,
+      "c_index": 0.6796669969309587,
+      "ibs": 0.17419615824330484,
+      "active_features": 5,
+      "gate_values": [
+        0.5020246505737305,
+        0.5369638204574585,
+        0.4763791263103485,
+        0.4670633375644684,
+        0.852317214012146,
+        0.6756446361541748,
+        0.6437156796455383
+      ],
+      "epochs_completed": 52,
+      "selected_epoch": 44,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "full_penalty_0.001",
+      "seed": 42,
+      "fold": 3,
+      "c_index": 0.6678864989909927,
+      "ibs": 0.17522931378260911,
+      "active_features": 5,
+      "gate_values": [
+        0.49694564938545227,
+        0.5335507392883301,
+        0.5588544011116028,
+        0.3962186872959137,
+        0.7691084146499634,
+        0.5463607907295227,
+        0.5209260582923889
+      ],
+      "epochs_completed": 42,
+      "selected_epoch": 34,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "full_penalty_0.001",
+      "seed": 43,
+      "fold": 1,
+      "c_index": 0.6505089560108108,
+      "ibs": 0.17736559362182083,
+      "active_features": 6,
+      "gate_values": [
+        0.5180405378341675,
+        0.6097153425216675,
+        0.5510743260383606,
+        0.4914778769016266,
+        0.6855313181877136,
+        0.5022726655006409,
+        0.61850506067276
+      ],
+      "epochs_completed": 33,
+      "selected_epoch": 25,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "full_penalty_0.001",
+      "seed": 43,
+      "fold": 2,
+      "c_index": 0.6658958563934742,
+      "ibs": 0.1838929382978301,
+      "active_features": 5,
+      "gate_values": [
+        0.529700517654419,
+        0.5614476799964905,
+        0.5164821147918701,
+        0.46159103512763977,
+        0.651846706867218,
+        0.47650066018104553,
+        0.5579057335853577
+      ],
+      "epochs_completed": 25,
+      "selected_epoch": 17,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "full_penalty_0.001",
+      "seed": 43,
+      "fold": 3,
+      "c_index": 0.6911570924018203,
+      "ibs": 0.1805460103189977,
+      "active_features": 5,
+      "gate_values": [
+        0.5402631759643555,
+        0.5477749109268188,
+        0.5176019072532654,
+        0.48003101348876953,
+        0.6144925951957703,
+        0.46066221594810486,
+        0.525102436542511
+      ],
+      "epochs_completed": 21,
+      "selected_epoch": 13,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "full_penalty_0.001",
+      "seed": 44,
+      "fold": 1,
+      "c_index": 0.6835085566303014,
+      "ibs": 0.17632801478513713,
+      "active_features": 6,
+      "gate_values": [
+        0.5159103274345398,
+        0.6558932662010193,
+        0.5587307214736938,
+        0.44731417298316956,
+        0.6888836026191711,
+        0.6087422966957092,
+        0.5008448362350464
+      ],
+      "epochs_completed": 37,
+      "selected_epoch": 29,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "full_penalty_0.001",
+      "seed": 44,
+      "fold": 2,
+      "c_index": 0.6564673954590627,
+      "ibs": 0.18169668697627583,
+      "active_features": 5,
+      "gate_values": [
+        0.5152221918106079,
+        0.6703436374664307,
+        0.5509471297264099,
+        0.46430450677871704,
+        0.6529521346092224,
+        0.6677461862564087,
+        0.4624156057834625
+      ],
+      "epochs_completed": 33,
+      "selected_epoch": 25,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "full_penalty_0.001",
+      "seed": 44,
+      "fold": 3,
+      "c_index": 0.6623582634640627,
+      "ibs": 0.17884343786552453,
+      "active_features": 5,
+      "gate_values": [
+        0.5201188921928406,
+        0.6197512149810791,
+        0.5525662899017334,
+        0.4485587477684021,
+        0.6517786383628845,
+        0.6391305923461914,
+        0.46547794342041016
+      ],
+      "epochs_completed": 31,
+      "selected_epoch": 23,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "full_penalty_0.01",
+      "seed": 42,
+      "fold": 1,
+      "c_index": 0.6575783668821698,
+      "ibs": 0.18534990505562474,
+      "active_features": 3,
+      "gate_values": [
+        0.42893314361572266,
+        0.4499293267726898,
+        0.4964117407798767,
+        0.3832117021083832,
+        0.6943653225898743,
+        0.548200786113739,
+        0.5907377004623413
+      ],
+      "epochs_completed": 29,
+      "selected_epoch": 21,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "full_penalty_0.01",
+      "seed": 42,
+      "fold": 2,
+      "c_index": 0.6781300596892293,
+      "ibs": 0.17453911566901154,
+      "active_features": 4,
+      "gate_values": [
+        0.40324464440345764,
+        0.5015701651573181,
+        0.3907470703125,
+        0.31635555624961853,
+        0.8411305546760559,
+        0.6347707509994507,
+        0.5738996267318726
+      ],
+      "epochs_completed": 52,
+      "selected_epoch": 44,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "full_penalty_0.01",
+      "seed": 42,
+      "fold": 3,
+      "c_index": 0.6670596052566816,
+      "ibs": 0.17550341722181081,
+      "active_features": 4,
+      "gate_values": [
+        0.4358656704425812,
+        0.501422107219696,
+        0.5169950127601624,
+        0.2590634822845459,
+        0.7573288083076477,
+        0.5108473896980286,
+        0.4294106960296631
+      ],
+      "epochs_completed": 42,
+      "selected_epoch": 34,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "full_penalty_0.01",
+      "seed": 43,
+      "fold": 1,
+      "c_index": 0.6502904587966504,
+      "ibs": 0.17740399431460296,
+      "active_features": 3,
+      "gate_values": [
+        0.44647306203842163,
+        0.5975656509399414,
+        0.4989226758480072,
+        0.3641897141933441,
+        0.678076982498169,
+        0.4759528636932373,
+        0.5771772861480713
+      ],
+      "epochs_completed": 33,
+      "selected_epoch": 25,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "full_penalty_0.01",
+      "seed": 43,
+      "fold": 2,
+      "c_index": 0.6653231628086048,
+      "ibs": 0.1840219299893635,
+      "active_features": 3,
+      "gate_values": [
+        0.4907098114490509,
+        0.5537114143371582,
+        0.46140405535697937,
+        0.34389522671699524,
+        0.6462690234184265,
+        0.4616553485393524,
+        0.5130211114883423
+      ],
+      "epochs_completed": 25,
+      "selected_epoch": 17,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "full_penalty_0.01",
+      "seed": 43,
+      "fold": 3,
+      "c_index": 0.6910542223267252,
+      "ibs": 0.1806487975284722,
+      "active_features": 3,
+      "gate_values": [
+        0.5109927654266357,
+        0.5376375317573547,
+        0.49845650792121887,
+        0.4285321533679962,
+        0.6091492176055908,
+        0.44962236285209656,
+        0.4755065441131592
+      ],
+      "epochs_completed": 21,
+      "selected_epoch": 13,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "full_penalty_0.01",
+      "seed": 44,
+      "fold": 1,
+      "c_index": 0.6831123716022303,
+      "ibs": 0.17646509227270865,
+      "active_features": 4,
+      "gate_values": [
+        0.47873640060424805,
+        0.6379773616790771,
+        0.5266343951225281,
+        0.41377654671669006,
+        0.6763805747032166,
+        0.5671477913856506,
+        0.45589277148246765
+      ],
+      "epochs_completed": 37,
+      "selected_epoch": 29,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "full_penalty_0.01",
+      "seed": 44,
+      "fold": 2,
+      "c_index": 0.6533521901995261,
+      "ibs": 0.18244946771760803,
+      "active_features": 4,
+      "gate_values": [
+        0.4776732921600342,
+        0.6472362875938416,
+        0.5302121043205261,
+        0.4477097988128662,
+        0.6193650960922241,
+        0.6350312829017639,
+        0.43481454253196716
+      ],
+      "epochs_completed": 30,
+      "selected_epoch": 22,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "full_penalty_0.01",
+      "seed": 44,
+      "fold": 3,
+      "c_index": 0.6621935802612651,
+      "ibs": 0.1789895127818458,
+      "active_features": 4,
+      "gate_values": [
+        0.49005642533302307,
+        0.5954550504684448,
+        0.5297645330429077,
+        0.4242854714393616,
+        0.6438739895820618,
+        0.6083363890647888,
+        0.4354705512523651
+      ],
+      "epochs_completed": 31,
+      "selected_epoch": 23,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "full_penalty_0.1",
+      "seed": 42,
+      "fold": 1,
+      "c_index": 0.6405451568278705,
+      "ibs": 0.18795248640136128,
+      "active_features": 1,
+      "gate_values": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "epochs_completed": 246,
+      "selected_epoch": 238,
+      "hard_zero_gates": 6
+    },
+    {
+      "arm": "full_penalty_0.1",
+      "seed": 42,
+      "fold": 2,
+      "c_index": 0.65937990865373,
+      "ibs": 0.1782367420481277,
+      "active_features": 1,
+      "gate_values": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "epochs_completed": 249,
+      "selected_epoch": 241,
+      "hard_zero_gates": 6
+    },
+    {
+      "arm": "full_penalty_0.1",
+      "seed": 42,
+      "fold": 3,
+      "c_index": 0.6459147511935818,
+      "ibs": 0.1784638773724212,
+      "active_features": 1,
+      "gate_values": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "epochs_completed": 266,
+      "selected_epoch": 258,
+      "hard_zero_gates": 6
+    },
+    {
+      "arm": "full_penalty_0.1",
+      "seed": 43,
+      "fold": 1,
+      "c_index": 0.6412845736216863,
+      "ibs": 0.17725857864698272,
+      "active_features": 1,
+      "gate_values": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "epochs_completed": 325,
+      "selected_epoch": 317,
+      "hard_zero_gates": 6
+    },
+    {
+      "arm": "full_penalty_0.1",
+      "seed": 43,
+      "fold": 2,
+      "c_index": 0.6357813176765004,
+      "ibs": 0.18568097133985487,
+      "active_features": 1,
+      "gate_values": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "epochs_completed": 303,
+      "selected_epoch": 295,
+      "hard_zero_gates": 6
+    },
+    {
+      "arm": "full_penalty_0.1",
+      "seed": 43,
+      "fold": 3,
+      "c_index": 0.6696009130943809,
+      "ibs": 0.1821704365123465,
+      "active_features": 1,
+      "gate_values": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "epochs_completed": 282,
+      "selected_epoch": 274,
+      "hard_zero_gates": 6
+    },
+    {
+      "arm": "full_penalty_0.1",
+      "seed": 44,
+      "fold": 1,
+      "c_index": 0.6632306473276837,
+      "ibs": 0.17983674613011985,
+      "active_features": 1,
+      "gate_values": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.8262118697166443,
+        0.0,
+        0.0
+      ],
+      "epochs_completed": 170,
+      "selected_epoch": 162,
+      "hard_zero_gates": 6
+    },
+    {
+      "arm": "full_penalty_0.1",
+      "seed": 44,
+      "fold": 2,
+      "c_index": 0.6472388387737941,
+      "ibs": 0.18064491153455456,
+      "active_features": 1,
+      "gate_values": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "epochs_completed": 320,
+      "selected_epoch": 312,
+      "hard_zero_gates": 6
+    },
+    {
+      "arm": "full_penalty_0.1",
+      "seed": 44,
+      "fold": 3,
+      "c_index": 0.6345849256745957,
+      "ibs": 0.1835048174219017,
+      "active_features": 1,
+      "gate_values": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "epochs_completed": 254,
+      "selected_epoch": 246,
+      "hard_zero_gates": 6
+    },
+    {
+      "arm": "linear_penalty_0.01",
+      "seed": 42,
+      "fold": 1,
+      "c_index": 0.6565573153402408,
+      "ibs": 0.18791652826824382,
+      "active_features": 3,
+      "gate_values": [
+        0.47249820828437805,
+        0.5944711565971375,
+        0.45678913593292236,
+        0.3981189727783203,
+        0.5880535840988159,
+        0.502089262008667,
+        0.47337615489959717
+      ],
+      "epochs_completed": 22,
+      "selected_epoch": 14,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "linear_penalty_0.01",
+      "seed": 42,
+      "fold": 2,
+      "c_index": 0.6709625190304729,
+      "ibs": 0.1819742912875574,
+      "active_features": 2,
+      "gate_values": [
+        0.4842910170555115,
+        0.5496817827224731,
+        0.4383900463581085,
+        0.4282115399837494,
+        0.5671728253364563,
+        0.4763517379760742,
+        0.4297354221343994
+      ],
+      "epochs_completed": 17,
+      "selected_epoch": 9,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "linear_penalty_0.01",
+      "seed": 42,
+      "fold": 3,
+      "c_index": 0.663082640153566,
+      "ibs": 0.1788704544467431,
+      "active_features": 2,
+      "gate_values": [
+        0.49696144461631775,
+        0.5787598490715027,
+        0.4933607578277588,
+        0.44679024815559387,
+        0.5741358399391174,
+        0.4461463689804077,
+        0.4383883476257324
+      ],
+      "epochs_completed": 19,
+      "selected_epoch": 11,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "linear_penalty_0.01",
+      "seed": 43,
+      "fold": 1,
+      "c_index": 0.6497632155190022,
+      "ibs": 0.179004744261264,
+      "active_features": 5,
+      "gate_values": [
+        0.3308568298816681,
+        0.6914682388305664,
+        0.502068281173706,
+        0.34550249576568604,
+        0.7864866256713867,
+        0.5291240811347961,
+        0.5822473764419556
+      ],
+      "epochs_completed": 65,
+      "selected_epoch": 57,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "linear_penalty_0.01",
+      "seed": 43,
+      "fold": 2,
+      "c_index": 0.6589417200057751,
+      "ibs": 0.18596462208103298,
+      "active_features": 4,
+      "gate_values": [
+        0.40615347027778625,
+        0.6962444186210632,
+        0.2523748576641083,
+        0.32143527269363403,
+        0.8140124678611755,
+        0.5608835816383362,
+        0.522826075553894
+      ],
+      "epochs_completed": 66,
+      "selected_epoch": 58,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "linear_penalty_0.01",
+      "seed": 43,
+      "fold": 3,
+      "c_index": 0.6465898570105956,
+      "ibs": 0.18922009375876261,
+      "active_features": 3,
+      "gate_values": [
+        0.43544062972068787,
+        0.6202861070632935,
+        0.4398689866065979,
+        0.42237389087677,
+        0.4405425786972046,
+        0.5773347616195679,
+        0.5353698134422302
+      ],
+      "epochs_completed": 20,
+      "selected_epoch": 12,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "linear_penalty_0.01",
+      "seed": 44,
+      "fold": 1,
+      "c_index": 0.6787978200160406,
+      "ibs": 0.1814099999023922,
+      "active_features": 2,
+      "gate_values": [
+        0.43892619013786316,
+        0.667293131351471,
+        0.3658290505409241,
+        0.09549514949321747,
+        0.8000598549842834,
+        0.4165093004703522,
+        0.3593989610671997
+      ],
+      "epochs_completed": 66,
+      "selected_epoch": 58,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "linear_penalty_0.01",
+      "seed": 44,
+      "fold": 2,
+      "c_index": 0.651402797951227,
+      "ibs": 0.1840568012479347,
+      "active_features": 2,
+      "gate_values": [
+        0.42245644330978394,
+        0.6311163306236267,
+        0.37123602628707886,
+        0.3661873936653137,
+        0.6738628149032593,
+        0.4896095395088196,
+        0.3816523551940918
+      ],
+      "epochs_completed": 45,
+      "selected_epoch": 37,
+      "hard_zero_gates": 0
+    },
+    {
+      "arm": "linear_penalty_0.01",
+      "seed": 44,
+      "fold": 3,
+      "c_index": 0.6601737892151877,
+      "ibs": 0.18204047636581697,
+      "active_features": 2,
+      "gate_values": [
+        0.49634385108947754,
+        0.5939429402351379,
+        0.36509767174720764,
+        0.18429768085479736,
+        0.7607181668281555,
+        0.45063066482543945,
+        0.3861404359340668
+      ],
+      "epochs_completed": 46,
+      "selected_epoch": 38,
+      "hard_zero_gates": 0
+    }
+  ]
+}
