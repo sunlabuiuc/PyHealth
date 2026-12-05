@@ -398,6 +398,10 @@ from .patient_linkage_mimic3 import PatientLinkageMIMIC3Task
 from .knowrare_mimic4 import (
     KnowRareICUMortalityMIMIC4 as KnowRareICUMortalityMIMIC4,
 )
+from .keep import KeepConditionHistoryTask as KeepConditionHistoryTask
+from .keep import KeepCooccurrenceResult as KeepCooccurrenceResult
+from .keep import build_keep_cooccurrence as build_keep_cooccurrence
+from .keep import build_keep_omop_ancestor_rollup as build_keep_omop_ancestor_rollup
 from .value_set_completion import (
     ValueSetCompletion as ValueSetCompletion,
     build_retrieval_index as build_retrieval_index,
@@ -458,4 +462,3 @@ from .temporal_outcome_prediction_mimic4 import (
     TemporalClinicalOutcomePredictionMIMIC4 as TemporalClinicalOutcomePredictionMIMIC4,
 )
 from .diffmv_eicu import DiffmvLengthOfStayEICU as DiffmvLengthOfStayEICU
-from .keep import build_keep_omop_ancestor_rollup as build_keep_omop_ancestor_rollup
