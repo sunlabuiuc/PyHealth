@@ -126,6 +126,7 @@ from .surgical_aggregation import (
 )
 from .transformer import Transformer, TransformerLayer
 from .transformers_model import TransformersModel
+from .t5_nli import T5NLI as T5NLI
 from .rasc import RASCCrossEncoder as RASCCrossEncoder
 from .llm_ehr_encoder import LLMEHREncoder as LLMEHREncoder
 from .ehr_fm import (
