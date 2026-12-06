@@ -50,6 +50,11 @@ def increments_to_log_pmf(increments: Tensor) -> Tensor:
     Returns:
         Log probabilities with the same shape, summing to one in probability
         space over the last dimension.
+
+    Examples:
+        >>> import torch
+        >>> increments_to_log_pmf(torch.zeros(1, 4)).exp().tolist()
+        [[0.25, 0.25, 0.25, 0.25]]
     """
     scores = increments.flip(-1).cumsum(-1).flip(-1)
     return F.log_softmax(scores, dim=-1)
@@ -254,13 +259,41 @@ def two_logistic_cdf(u: Tensor, w: Tensor, a: Tensor, c: Tensor) -> Tensor:
 
     Returns:
         Values with the shape of ``u``.
+
+    Examples:
+        >>> import torch
+        >>> w = torch.tensor([[[0.5, 0.5]]])
+        >>> a = torch.tensor([[[10.0, 10.0]]])
+        >>> c = torch.tensor([[[0.3, 0.7]]])
+        >>> u = torch.tensor([[[0.0, 0.5, 1.0]]])
+        >>> [round(v, 3) for v in two_logistic_cdf(u, w, a, c)[0, 0].tolist()]
+        [0.024, 0.5, 0.976]
     """
     w, a, c = (p.unsqueeze(-2) for p in (w, a, c))
     return (w * torch.sigmoid(a * (u.unsqueeze(-1) - c))).sum(-1)
 
 
 def normalized_warp(u: Tensor, w: Tensor, a: Tensor, c: Tensor) -> Tensor:
-    """Endpoint-normalized warp ``(F(u) - F(0)) / (F(1) - F(0))`` on [0, 1]."""
+    """Endpoint-normalized warp ``(F(u) - F(0)) / (F(1) - F(0))`` on [0, 1].
+
+    Args:
+        u: Points of shape ``(B, K, T)``.
+        w: Positive weights summing to one, shape ``(B, K, 2)``.
+        a: Positive slopes, shape ``(B, K, 2)``.
+        c: Centers, shape ``(B, K, 2)``.
+
+    Returns:
+        Values with the shape of ``u``; 0 at ``u = 0`` and 1 at ``u = 1``.
+
+    Examples:
+        >>> import torch
+        >>> w = torch.tensor([[[0.5, 0.5]]])
+        >>> a = torch.tensor([[[10.0, 10.0]]])
+        >>> c = torch.tensor([[[0.3, 0.7]]])
+        >>> u = torch.tensor([[[0.0, 0.5, 1.0]]])
+        >>> [round(v, 3) for v in normalized_warp(u, w, a, c)[0, 0].tolist()]
+        [0.0, 0.5, 1.0]
+    """
     zeros = torch.zeros_like(u[..., :1])
     f0 = two_logistic_cdf(zeros, w, a, c)
     f1 = two_logistic_cdf(zeros + 1, w, a, c)
@@ -292,6 +325,16 @@ def invert_warp(
 
     Returns:
         ``tau`` with the shape of ``t``, in [0, 1].
+
+    Examples:
+        >>> import torch
+        >>> w = torch.tensor([[[0.5, 0.5]]])
+        >>> a = torch.tensor([[[10.0, 10.0]]])
+        >>> c = torch.tensor([[[0.3, 0.7]]])
+        >>> t = torch.tensor([[[0.0, 0.25, 1.0]]])
+        >>> tau = invert_warp(t, w, a, c)
+        >>> torch.allclose(normalized_warp(tau, w, a, c), t, atol=1e-5)
+        True
     """
     with torch.no_grad():
         lo, hi = torch.zeros_like(t), torch.ones_like(t)
