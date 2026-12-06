@@ -125,7 +125,10 @@ below contains its requirements and a complete example with all imports.
     :maxdepth: 3
 
     Fixed Calibration <pyhealth.benchmarks.cpbench.adapters.fixed_calibration>
+    ClusterLabel <pyhealth.benchmarks.cpbench.adapters.cluster_label>
+    CovariateLabel <pyhealth.benchmarks.cpbench.adapters.covariate_label>
     FavMac <pyhealth.benchmarks.cpbench.adapters.favmac>
+    GroupConditionalConformal <pyhealth.benchmarks.cpbench.adapters.group_conditional>
 
 Metrics
 -------

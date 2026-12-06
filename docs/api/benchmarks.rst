@@ -22,9 +22,12 @@ methods:
 - :class:`~pyhealth.calib.predictionset.LABEL`: Conformal prediction with bounded error
 - :class:`~pyhealth.calib.predictionset.SCRIB`: Class-specific risk control
 - :class:`~pyhealth.calib.predictionset.FavMac`: Value-maximizing sets with cost control
+- :class:`~pyhealth.calib.predictionset.CovariateLabel`: Covariate shift adaptive conformal prediction
 - :class:`~pyhealth.calib.predictionset.LabelShift`: Label shift adaptive conformal prediction
 - :class:`~pyhealth.calib.predictionset.RC3P`: Rank-calibrated class-conditional conformal prediction
+- :class:`~pyhealth.calib.predictionset.ClusterLabel`: K-means cluster-based conformal prediction
 - :class:`~pyhealth.calib.predictionset.NeighborhoodLabel`: Neighborhood Conformal Prediction (NCP)
+- :class:`~pyhealth.calib.predictionset.GroupConditionalConformal`: Group-conditional conformal prediction
 
 Getting Started
 ---------------
