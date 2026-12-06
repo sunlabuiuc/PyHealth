@@ -128,6 +128,7 @@ below contains its requirements and a complete example with all imports.
     ClusterLabel <pyhealth.benchmarks.cpbench.adapters.cluster_label>
     CovariateLabel <pyhealth.benchmarks.cpbench.adapters.covariate_label>
     FavMac <pyhealth.benchmarks.cpbench.adapters.favmac>
+    GroupConditionalConformal <pyhealth.benchmarks.cpbench.adapters.group_conditional>
 
 Metrics
 -------
