@@ -148,7 +148,7 @@ def _stratified_indices(
     label_by_index = {
         index: key for key, members in groups.items() for index in members
     }
-    _fill_empty_splits(parts, dist, label_by_index, rng)
+    _fill_empty_splits(parts, dist, label_by_index, rng, shuffle)
     result: OrderedDict[str, np.ndarray] = OrderedDict()
     for name in names:
         indices = np.asarray(parts[name], dtype=np.int64)
@@ -177,6 +177,7 @@ def _fill_empty_splits(
     dist: OrderedDict[str, float],
     label_by_index: Mapping[int, str],
     rng: np.random.Generator,
+    shuffle: bool = True,
 ) -> None:
     """Move rows into requested splits that per-stratum rounding left empty.
 
@@ -212,7 +213,8 @@ def _fill_empty_splits(
             source = max(sources, key=lambda split: len(parts[split]) - targets[split])
             have = {label_by_index[index] for index in parts[name]}
             candidates = list(parts[source])
-            rng.shuffle(candidates)
+            if shuffle:
+                rng.shuffle(candidates)
             candidates.sort(
                 key=lambda index: (
                     label_by_index[index] in have,
@@ -339,9 +341,9 @@ def split_by_label(
         globally has rows for it (``int(n * fraction) >= 1``), rows are moved
         from the over-allocated splits until it reaches its global size target
         (the same ``int(n * fraction)`` targets the non-stratified path slices),
-        preferring label diversity in the receiving split. When a fraction is
-        too small to claim even one row (``n * fraction < 1``), no allocation
-        can fill the split and it is returned empty with a ``logging`` warning.
+        preferring label diversity in the receiving split. When the dataset is
+        too small for a requested fraction to claim any row, the split cannot
+        be filled and is returned empty with a ``logging`` warning.
 
     Raises:
         ImportError: If the Hugging Face ``datasets`` package is missing.

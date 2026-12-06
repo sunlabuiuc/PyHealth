@@ -129,10 +129,92 @@ class TestSplitByLabel(unittest.TestCase):
         )
         a = split_by_label(ds, seed=7, get_index=True)
         b = split_by_label(ds, seed=7, get_index=True)
+        self.assertEqual([len(p) for p in a.values()], [16, 2, 2])
         self.assertEqual(
             [list(p) for p in a.values()],
             [list(p) for p in b.values()],
         )
+
+    def test_shuffle_false_fill_is_seed_free(self):
+        ds = Dataset.from_dict(
+            {
+                "text": [f"s{i}" for i in range(20)],
+                "label": [i % 10 for i in range(20)],
+            }
+        )
+        a = split_by_label(ds, shuffle=False, seed=1, get_index=True)
+        b = split_by_label(ds, shuffle=False, seed=2, get_index=True)
+        self.assertEqual([len(p) for p in a.values()], [16, 2, 2])
+        self.assertEqual(
+            [list(p) for p in a.values()],
+            [list(p) for p in b.values()],
+        )
+        for part in a.values():
+            self.assertEqual(list(part), sorted(part))
+        merged = sorted(int(i) for part in a.values() for i in part)
+        self.assertEqual(merged, list(range(20)))
+
+    def test_datasetdict_enforces_global_split_sizes(self):
+        ds = Dataset.from_dict(
+            {
+                "text": [f"sentence {i}" for i in range(20)],
+                "label": [i % 10 for i in range(20)],
+            }
+        )
+        splits = split_by_label(ds, seed=7)
+        self.assertEqual(list(splits.keys()), ["train", "val", "test"])
+        self.assertEqual([len(part) for part in splits.values()], [16, 2, 2])
+        texts = [row for part in splits.values() for row in part["text"]]
+        self.assertEqual(sorted(texts), sorted(ds["text"]))
+        for name in ("val", "test"):
+            self.assertEqual(len({l for l in splits[name]["label"]}), 2)
+
+    def test_infeasible_fraction_non_stratified_warns(self):
+        ds = Dataset.from_dict(
+            {
+                "text": [f"s{i}" for i in range(10)],
+                "label": [i % 2 for i in range(10)],
+            }
+        )
+        ratios = {"train": 0.99, "val": 0.005, "test": 0.005}
+        logging.disable(logging.NOTSET)
+        with self.assertLogs(
+            "pyhealth.datasets.hf_splitter", level="WARNING"
+        ) as captured:
+            parts = split_by_label(
+                ds, ratios, stratify=False, seed=7, get_index=True
+            )
+        self.assertEqual([len(p) for p in parts.values()], [9, 0, 1])
+        self.assertTrue(any("val" in message for message in captured.output))
+
+    def test_four_split_fill(self):
+        ds = Dataset.from_dict(
+            {
+                "text": [f"s{i}" for i in range(20)],
+                "label": [i % 10 for i in range(20)],
+            }
+        )
+        parts = split_by_label(
+            ds, [0.7, 0.1, 0.1, 0.1], seed=7, get_index=True
+        )
+        self.assertEqual(
+            list(parts.keys()), ["train", "val", "test", "cal"]
+        )
+        self.assertEqual([len(p) for p in parts.values()], [14, 2, 2, 2])
+        merged = sorted(int(i) for part in parts.values() for i in part)
+        self.assertEqual(merged, list(range(20)))
+
+    def test_singleton_strata_fill(self):
+        ds = Dataset.from_dict(
+            {
+                "text": [f"s{i}" for i in range(20)],
+                "label": [i for i in range(20)],
+            }
+        )
+        parts = split_by_label(ds, seed=7, get_index=True)
+        self.assertEqual([len(p) for p in parts.values()], [16, 2, 2])
+        merged = sorted(int(i) for part in parts.values() for i in part)
+        self.assertEqual(merged, list(range(20)))
 
     def test_infeasible_fraction_warns_and_stays_empty(self):
         ds = Dataset.from_dict(
