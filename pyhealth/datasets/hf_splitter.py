@@ -145,6 +145,10 @@ def _stratified_indices(
             parts[name].extend(pool[offset : offset + take])
             offset += take
         parts[last].extend(pool[offset:])
+    label_by_index = {
+        index: key for key, members in groups.items() for index in members
+    }
+    _fill_empty_splits(parts, dist, label_by_index, rng)
     result: OrderedDict[str, np.ndarray] = OrderedDict()
     for name in names:
         indices = np.asarray(parts[name], dtype=np.int64)
@@ -154,6 +158,105 @@ def _stratified_indices(
             indices.sort()
         result[name] = indices
     return result
+
+
+def _split_targets(n_samples: int, dist: OrderedDict[str, float]) -> dict:
+    """Global row count per split: ``int(n * fraction)``, remainder to last.
+
+    Mirrors the slicing of :func:`_random_indices` so the stratified path
+    enforces the same overall split sizes as the non-stratified one.
+    """
+    names = list(dist)
+    targets = {name: int(n_samples * dist[name]) for name in names[:-1]}
+    targets[names[-1]] = n_samples - sum(targets.values())
+    return targets
+
+
+def _fill_empty_splits(
+    parts: OrderedDict[str, list],
+    dist: OrderedDict[str, float],
+    label_by_index: Mapping[int, str],
+    rng: np.random.Generator,
+) -> None:
+    """Move rows into requested splits that per-stratum rounding left empty.
+
+    The per-stratum ``ceil`` rule drains small strata (e.g. two rows per
+    label with an 80% training share) entirely into the first split. When
+    a split stays empty even though the dataset has rows for it globally
+    (``int(n * fraction) >= 1``), rows are moved out of the
+    most-over-allocated splits, smallest deficit first, until every empty
+    split reaches its global target. Moves prefer rows whose label the
+    receiving split does not carry yet, then labels that leave a second
+    row behind in the source split, so label coverage is maximised within
+    the budget (full label coverage of every split is arithmetically
+    impossible when a stratum is smaller than the number of splits).
+    """
+    n_samples = sum(len(indices) for indices in parts.values())
+    names = list(dist)
+    targets = _split_targets(n_samples, dist)
+    deficits = [
+        name for name in names if targets[name] > 0 and len(parts[name]) == 0
+    ]
+    if not deficits:
+        return
+    label_count = {
+        name: Counter(label_by_index[index] for index in indices)
+        for name, indices in parts.items()
+    }
+    for name in sorted(deficits, key=lambda split: dist[split]):
+        need = targets[name]
+        while need > 0:
+            sources = [split for split in names if len(parts[split]) > targets[split]]
+            if not sources:
+                break
+            source = max(sources, key=lambda split: len(parts[split]) - targets[split])
+            have = {label_by_index[index] for index in parts[name]}
+            candidates = list(parts[source])
+            rng.shuffle(candidates)
+            candidates.sort(
+                key=lambda index: (
+                    label_by_index[index] in have,
+                    label_count[source][label_by_index[index]] <= 1,
+                )
+            )
+            index = candidates[0]
+            parts[source].remove(index)
+            parts[name].append(index)
+            label_count[source][label_by_index[index]] -= 1
+            label_count[name][label_by_index[index]] += 1
+            need -= 1
+        logger.info(
+            "refilled split %r with %d rows moved from over-allocated splits "
+            "(per-stratum rounding left it empty)",
+            name,
+            targets[name],
+        )
+
+
+def _warn_empty_splits(
+    parts: Mapping[str, np.ndarray],
+    dist: OrderedDict[str, float],
+    n_samples: int,
+) -> None:
+    """Warn when a requested split is returned empty."""
+    targets = _split_targets(n_samples, dist)
+    for name, indices in parts.items():
+        if len(indices) > 0:
+            continue
+        if targets[name] <= 0:
+            logger.warning(
+                "split %r (fraction %g) of a %d-row dataset claims fewer than "
+                "1 row; the requested fraction is too small for this dataset, "
+                "so the split is returned empty — increase the dataset size "
+                "or the fraction",
+                name,
+                dist[name],
+                n_samples,
+            )
+        else:
+            logger.warning(
+                "split %r could not be filled and is returned empty", name
+            )
 
 
 def _random_indices(
@@ -228,6 +331,18 @@ def split_by_label(
         A ``datasets.DatasetDict`` keyed by split name, or the index
         mapping when ``get_index`` is True.
 
+    Note:
+        Stratified allocation rounds each stratum's share of every split up,
+        which drains small strata entirely into the first split — e.g. with two
+        rows per label and default 80/10/10 ratios, every stratum lands wholly
+        in ``train``. When a requested split stays empty even though the dataset
+        globally has rows for it (``int(n * fraction) >= 1``), rows are moved
+        from the over-allocated splits until it reaches its global size target
+        (the same ``int(n * fraction)`` targets the non-stratified path slices),
+        preferring label diversity in the receiving split. When a fraction is
+        too small to claim even one row (``n * fraction < 1``), no allocation
+        can fill the split and it is returned empty with a ``logging`` warning.
+
     Raises:
         ImportError: If the Hugging Face ``datasets`` package is missing.
         TypeError: If ``ratios`` has an unsupported container or element type.
@@ -250,6 +365,7 @@ def split_by_label(
         [14, 4, 2]
         >>> [sorted(Counter(part["label"]).items()) for part in splits.values()]
         [[(0, 7), (1, 7)], [(0, 2), (1, 2)], [(0, 1), (1, 1)]]
+
     """
     datasets_ = _require_datasets()
     dist = _validate_distribution(ratios)
@@ -260,6 +376,7 @@ def split_by_label(
         parts = _stratified_indices(groups, dist, rng, shuffle)
     else:
         parts = _random_indices(len(dataset), dist, rng, shuffle)
+    _warn_empty_splits(parts, dist, len(dataset))
 
     if get_index:
         return parts
