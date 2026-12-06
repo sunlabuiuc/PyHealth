@@ -285,13 +285,11 @@ class SCRIB(SetPredictor):
         cal_dataset = prepare_numpy_dataset(
             self.model, cal_dataset, ["y_prob", "y_true"], debug=self.debug
         )
-        y_prob, y_true = cal_dataset["y_prob"], cal_dataset["y_true"]
-
         if self.loss_name == CLASSPECIFIC_LOSSFUNC:
-            assert len(self.risk) == y_prob.shape[1]
+            assert len(self.risk) == cal_dataset["y_prob"].shape[1]
         best_ts, _ = _CoordDescent.search(
-            y_prob,
-            y_true,
+            cal_dataset["y_prob"],
+            cal_dataset["y_true"],
             self.risk,
             self.loss_name,
             loss_kwargs=self.loss_kwargs,
@@ -308,15 +306,14 @@ class SCRIB(SetPredictor):
         :rtype: Dict[str, torch.Tensor]
         """
         ret = self.model(**kwargs)
-        y_prob = ret["y_prob"]
-        y_predset = y_prob > self.t
+        y_predset = ret["y_prob"] > self.t
         if self.fill_max:
             # Match the calibration-time assumption: when no class clears
             # its threshold, fall back to the max-predicted class instead
             # of returning an empty set.
             empty = y_predset.sum(dim=1) == 0
             if empty.any():
-                argmax_idx = y_prob.argmax(dim=1)
+                argmax_idx = ret["y_prob"].argmax(dim=1)
                 y_predset[empty, argmax_idx[empty]] = True
         ret["y_predset"] = y_predset
         return ret

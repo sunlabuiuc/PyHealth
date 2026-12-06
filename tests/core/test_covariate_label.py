@@ -164,8 +164,10 @@ class TestCovariateLabel(unittest.TestCase):
         )
 
         predictor = CovariateLabel(
-            model=binary_model, alpha=0.1,
-            kde_test=self.kde_test, kde_cal=self.kde_cal,
+            model=binary_model,
+            alpha=0.1,
+            kde_test=self.kde_test,
+            kde_cal=self.kde_cal,
         )
         self.assertEqual(predictor.mode, "binary")
 

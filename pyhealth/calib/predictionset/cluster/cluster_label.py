@@ -24,10 +24,7 @@ from pyhealth.calib.predictionset.scores import (
     all_class_nc_scores,
     true_class_nc_scores,
 )
-from pyhealth.calib.utils import (
-    extract_embeddings,
-    prepare_numpy_dataset,
-)
+from pyhealth.calib.utils import extract_embeddings, prepare_numpy_dataset
 from pyhealth.models import BaseModel
 
 __all__ = ["ClusterLabel"]
@@ -135,7 +132,6 @@ class ClusterLabel(SetPredictor):
                 f"Unknown score_type: {score_type!r}. Supported: "
                 f"{SUPPORTED_SCORE_TYPES}."
             )
-
 
         # Freeze model parameters
         for param in model.parameters():
@@ -336,11 +332,14 @@ class ClusterLabel(SetPredictor):
             cluster_thresholds, device=self.device, dtype=pred["y_prob"].dtype
         )
 
-        # Broadcast marginal thresholds across the candidate class columns.
-        # Marginal: thresholds are (batch_size,) -> view to (batch_size, 1).
+        # Broadcast thresholds to match y_prob shape (batch_size, n_classes).
+        # Marginal: thresholds are (batch_size,) -> view to (batch_size, 1, ...).
         # Class-conditional: thresholds are already (batch_size, K), no view.
-        if cluster_thresholds.ndim == 1:
-            cluster_thresholds = cluster_thresholds.view(-1, 1)
+        if pred["y_prob"].ndim > 1 and cluster_thresholds.ndim == 1:
+            view_shape = (cluster_thresholds.shape[0],) + (1,) * (
+                pred["y_prob"].ndim - 1
+            )
+            cluster_thresholds = cluster_thresholds.view(view_shape)
 
         # Include class y if its NC score <= NC threshold
         y_prob_np = pred["y_prob"].detach().cpu().numpy()

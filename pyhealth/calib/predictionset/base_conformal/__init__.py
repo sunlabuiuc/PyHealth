@@ -225,7 +225,6 @@ class BaseConformal(SetPredictor):
                 f"{SUPPORTED_SCORE_TYPES}."
             )
 
-
         # Freeze model parameters
         for param in model.parameters():
             param.requires_grad = False

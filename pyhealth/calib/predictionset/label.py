@@ -131,7 +131,7 @@ class LABEL(SetPredictor):
         y_prob = cal_dataset["y_prob"]
         y_true = cal_dataset["y_true"]
 
-        K = y_prob.shape[1]
+        N, K = cal_dataset["y_prob"].shape
         # NC scores: higher = less conforming
         nc_scores = true_class_nc_scores(
             y_prob, y_true, score_type=self.score_type, rng=self.rng

@@ -352,9 +352,10 @@ class LabelShift(BaseConformal):
         )
 
         y_prob = cal_dataset_dict["y_prob"]
-        y_true = np.asarray(cal_dataset_dict["y_true"])
         num_rows, num_classes = y_prob.shape
-        y_true = _validate_calibration_labels(y_true, num_rows, num_classes)
+        y_true = _validate_calibration_labels(
+            np.asarray(cal_dataset_dict["y_true"]), num_rows, num_classes
+        )
 
         target_label_dist = _validate_label_distribution(
             target_label_dist, num_classes, "target_label_dist"
