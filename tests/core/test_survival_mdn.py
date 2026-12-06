@@ -62,6 +62,40 @@ def test_instantiation_and_configuration():
     assert model.time_grid.shape == (11,)
 
 
+def test_matched_mixture_weight_modes():
+    dataset = _make_dataset()
+    batch = _batch(dataset)
+    models = {}
+    for mode in ("patient", "shared", "uniform"):
+        torch.manual_seed(42)
+        models[mode] = SurvivalMDN(
+            dataset,
+            hidden_dim=8,
+            num_components=3,
+            weight_mode=mode,
+            reference_initialization=False,
+        ).eval()
+    patient, shared, uniform = (
+        models[mode] for mode in ("patient", "shared", "uniform")
+    )
+    output = patient(**batch)
+    assert not torch.allclose(
+        output["mixture_weights"][0], output["mixture_weights"][1]
+    )
+    for model in (shared, uniform):
+        other = model(**batch)
+        for name in ("mixture_means", "mixture_scales"):
+            torch.testing.assert_close(output[name], other[name], rtol=0, atol=0)
+        torch.testing.assert_close(
+            other["mixture_weights"], torch.full_like(other["mixture_weights"], 1 / 3)
+        )
+    shared(**batch)["loss"].backward()
+    assert torch.count_nonzero(shared.network.shared_weight_logits.grad) > 0
+    assert all("weight_head" not in name for name, _ in shared.named_parameters())
+    assert all("weight_head" not in name and "weight_logits" not in name
+               for name, _ in uniform.named_parameters())
+
+
 def test_forward_shapes_and_distribution_constraints():
     dataset = _make_dataset()
     model = SurvivalMDN(
@@ -189,6 +223,11 @@ def test_nonfinite_input(field):
 def test_invalid_configuration(config):
     with pytest.raises(ValueError):
         SurvivalMDN(_make_dataset(), **config)
+
+
+def test_invalid_weight_mode_is_rejected():
+    with pytest.raises(ValueError, match="weight_mode"):
+        SurvivalMDN(_make_dataset(), weight_mode="unknown")
 
 
 def test_state_roundtrip_and_embedding(tmp_path):
@@ -328,3 +367,208 @@ def test_predict_survival_restores_modes_after_error(mode):
     for key, value in model.state_dict().items():
         assert torch.equal(value, previous_state[key]), key
     assert torch.is_grad_enabled()
+
+
+# --- Generalized-logistic and heterogeneous components -----------------------------
+
+
+def test_default_component_types_are_gaussian_and_add_no_parameters():
+    torch.manual_seed(0)
+    default = SurvivalMDN(_make_dataset(), hidden_dim=4, num_components=3)
+    torch.manual_seed(0)
+    explicit = SurvivalMDN(
+        _make_dataset(),
+        hidden_dim=4,
+        num_components=3,
+        component_types=["gaussian"] * 3,
+    )
+    assert default.component_types == ("gaussian",) * 3
+    assert not any("alpha" in name for name in default.state_dict())
+    assert default.state_dict().keys() == explicit.state_dict().keys()
+    for key, value in default.state_dict().items():
+        torch.testing.assert_close(value, explicit.state_dict()[key])
+    batch = _batch(_make_dataset())
+    default.eval()
+    explicit.eval()
+    out_default, out_explicit = default(**batch), explicit(**batch)
+    assert "mixture_alphas" not in out_default
+    torch.testing.assert_close(out_default["loss"], out_explicit["loss"])
+
+
+@pytest.mark.parametrize(
+    "component_types",
+    [["gaussian", "logistic"], ["gaussian", "cauchy", "logistic"], "gaussian"],
+)
+def test_invalid_component_types_are_rejected(component_types):
+    with pytest.raises(ValueError, match="component_types"):
+        SurvivalMDN(
+            _make_dataset(),
+            hidden_dim=4,
+            num_components=3,
+            component_types=component_types,
+        )
+
+
+@pytest.mark.parametrize(
+    "component_types",
+    [["logistic"] * 3, ["gaussian", "logistic", "gaussian"]],
+)
+def test_logistic_forward_shapes_gradients_and_survival_curve(component_types):
+    torch.manual_seed(0)
+    model = SurvivalMDN(
+        _make_dataset(),
+        hidden_dim=4,
+        num_components=3,
+        component_types=component_types,
+        time_grid=torch.linspace(0.1, 5.0, 12),
+    )
+    model.train()
+    output = model(**_batch(_make_dataset()))
+    assert torch.isfinite(output["loss"])
+    assert output["mixture_alphas"].shape == (4, 3)
+    assert torch.all(output["mixture_alphas"] > 0)
+    assert output["logit"].shape == (4, 12)  # weights, means, scales, alphas
+    curve = output["y_prob"]
+    assert curve.shape == (4, 12)
+    assert torch.all((curve >= 0) & (curve <= 1))
+    assert torch.all(curve[:, 1:] <= curve[:, :-1] + 1e-6)
+    output["loss"].backward()
+    assert model.network.alpha_head.weight.grad is not None
+    assert torch.isfinite(model.network.alpha_head.weight.grad).all()
+
+
+def test_reference_initialization_starts_logistic_alpha_at_one():
+    model = SurvivalMDN(
+        _make_dataset(),
+        hidden_dim=4,
+        num_components=2,
+        component_types=["logistic", "gaussian"],
+        reference_initialization=True,
+    )
+    model.eval()
+    output = model(**_batch(_make_dataset()))
+    torch.testing.assert_close(
+        output["mixture_alphas"],
+        torch.ones_like(output["mixture_alphas"]),
+        atol=1e-5,
+        rtol=0,
+    )
+
+
+@pytest.mark.parametrize("transform", ["softplus", "exp"])
+def test_heterogeneous_distribution_against_scalar_reference(transform):
+    """Mixed Gaussian/logistic mixture against plain-math scalar formulas."""
+    import math
+
+    from pyhealth.models.survival_mdn import (
+        _MDNParameters,
+        _SurvivalMDNDistribution,
+    )
+
+    types = ("gaussian", "logistic", "logistic")
+    model = SurvivalMDN(
+        _make_dataset(),
+        hidden_dim=4,
+        num_components=3,
+        time_transform=transform,
+        component_types=types,
+    )
+    weights = torch.tensor(
+        [[0.15, 0.25, 0.60], [0.55, 0.35, 0.10]], dtype=torch.float64
+    )
+    means = torch.tensor([[-1.2, 0.3, 1.8], [0.8, -0.4, 1.5]], dtype=torch.float64)
+    scales = torch.tensor([[0.7, 1.3, 0.9], [1.1, 0.6, 1.7]], dtype=torch.float64)
+    alphas = torch.tensor([[1.0, 0.6, 2.5], [1.0, 1.8, 0.4]], dtype=torch.float64)
+    params = _MDNParameters(
+        weights.log(), means, scales, weights.log(), scales, alphas, alphas
+    )
+    distribution = _SurvivalMDNDistribution(params, model.network.time_transform, types)
+
+    def sigmoid(x):
+        return 1.0 / (1.0 + math.exp(-x))
+
+    def reference(row, time):
+        latent = (
+            math.log(math.expm1(time)) if transform == "softplus" else math.log(time)
+        )
+        jacobian = 1 / (-math.expm1(-time)) if transform == "softplus" else 1 / time
+        density, cdf, survival = 0.0, 0.0, 0.0
+        for k, kind in enumerate(types):
+            w, m, s, a = (float(t[row, k]) for t in (weights, means, scales, alphas))
+            z = (latent - m) / s
+            if kind == "gaussian":
+                pdf = math.exp(-z * z / 2) / (s * math.sqrt(2 * math.pi))
+                surv = math.erfc(z / math.sqrt(2)) / 2
+            else:
+                surv = sigmoid(-z) ** a
+                pdf = a * sigmoid(-z) ** a * sigmoid(z) / s
+            density += w * pdf
+            survival += w * surv
+            cdf += w * (1.0 - surv)
+        return density * jacobian, cdf, survival
+
+    durations = torch.tensor([0.45, 2.3], dtype=torch.float64)
+    expected = torch.tensor(
+        [reference(row, float(t)) for row, t in enumerate(durations)],
+        dtype=torch.float64,
+    )
+    torch.testing.assert_close(distribution.log_prob(durations), expected[:, 0].log())
+    torch.testing.assert_close(distribution.log_cdf(durations), expected[:, 1].log())
+    torch.testing.assert_close(
+        distribution.log_survival(durations), expected[:, 2].log()
+    )
+    for events in (torch.tensor([1.0, 0.0]), torch.tensor([0.0, 1.0])):
+        expected_nll = -torch.where(events.bool(), expected[:, 0], expected[:, 2]).log()
+        actual = model.network.censored_nll(params, durations, events, reduction="none")
+        torch.testing.assert_close(actual, expected_nll)
+
+    times = torch.tensor([0.05, 0.4, 1.5, 4.0, 9.0], dtype=torch.float64)
+    expected_grid = torch.tensor(
+        [[reference(row, float(t))[2] for t in times] for row in range(2)],
+        dtype=torch.float64,
+    )
+    torch.testing.assert_close(model.network.survival_at(params, times), expected_grid)
+
+
+@pytest.mark.parametrize("transform", ["softplus", "exp"])
+def test_logistic_cdf_and_survival_sum_to_one_and_long_times_are_finite(transform):
+    model = SurvivalMDN(
+        _make_dataset(),
+        hidden_dim=4,
+        num_components=2,
+        time_transform=transform,
+        component_types=["logistic", "logistic"],
+    )
+    model.eval()
+    batch = _batch(_make_dataset())
+    batch["duration"] = torch.tensor([[1.1], [20.0], [246.5], [1000.0]])
+    output = model(**batch)
+    assert torch.isfinite(output["loss"])
+    params = model.network.mixture_parameters(batch["features"])
+    from pyhealth.models.survival_mdn import _SurvivalMDNDistribution
+
+    dist = _SurvivalMDNDistribution(
+        params, model.network.time_transform, model.component_types
+    )
+    duration = batch["duration"].reshape(-1)
+    total = dist.log_cdf(duration).exp() + dist.log_survival(duration).exp()
+    torch.testing.assert_close(total, torch.ones_like(total), atol=1e-5, rtol=0)
+
+
+def test_logistic_state_roundtrip(tmp_path):
+    types = ["gaussian", "logistic", "logistic"]
+    torch.manual_seed(1)
+    model = SurvivalMDN(
+        _make_dataset(), hidden_dim=4, num_components=3, component_types=types
+    )
+    path = tmp_path / "model.pt"
+    torch.save(model.state_dict(), path)
+    torch.manual_seed(2)
+    clone = SurvivalMDN(
+        _make_dataset(), hidden_dim=4, num_components=3, component_types=types
+    )
+    clone.load_state_dict(torch.load(path))
+    model.eval()
+    clone.eval()
+    batch = _batch(_make_dataset())
+    torch.testing.assert_close(model(**batch)["y_prob"], clone(**batch)["y_prob"])

@@ -19,6 +19,7 @@ def get_processor(name: str):
 
 # Import all processors so they register themselves
 from .image_processor import ImageProcessor
+from .vit_embedding_processor import ViTEmbeddingProcessor
 from .dicom_processor import DicomProcessor
 from .dicom_series_processor import DicomSeriesProcessor
 from .nifti_processor import NiftiProcessor
@@ -72,13 +73,27 @@ from .timeseries_label_processor import (
     TimeseriesRegressionLabelProcessor,
 )
 from .time_image_processor import TimeImageProcessor
+from .time_region_image_processor import TimeRegionImageProcessor
 from .graph_processor import GraphProcessor
+from .ancestor_rollup_processor import (
+    AncestorRollupProcessor,
+    RollupResult,
+    UnmappedCodeError,
+)
 from .audio_processor import AudioProcessor
 from .ignore_processor import IgnoreProcessor
 from .temporal_timeseries_processor import TemporalTimeseriesProcessor
 from .tuple_time_text_processor import TupleTimeTextProcessor
 from .cehr_processor import CehrProcessor, ConceptVocab
 from .ethos_processor import EthosProcessor
+from .ethos_context_processor import EthosContextProcessor
+from .unified_bridge import (
+    BridgeDataset,
+    UnifiedBridge,
+    transform_batch,
+    transform_processor,
+)
+from .band_power_processor import BandPowerProcessor
 
 # Expose public API
 from .base_processor import (
@@ -111,6 +126,10 @@ __all__ = [
     "SequenceProcessor",
     "SequenceProcessorV2",
     "JaggedFeatureProcessor",
+    "UnifiedBridge",
+    "BridgeDataset",
+    "transform_batch",
+    "transform_processor",
     "Records",
     "LevelConfig",
     "Impute",
@@ -129,10 +148,18 @@ __all__ = [
     "TimeseriesProcessor",
     "TimeseriesRegressionLabelProcessor",
     "TimeImageProcessor",
+    "TimeRegionImageProcessor",
     "GraphProcessor",
+    "AncestorRollupProcessor",
+    "RollupResult",
+    "UnmappedCodeError",
     "AudioProcessor",
+    "IgnoreProcessor",
     "TupleTimeTextProcessor",
     "CehrProcessor",
     "ConceptVocab",
     "EthosProcessor",
+    "EthosContextProcessor",
+    "BandPowerProcessor",
+    "ViTEmbeddingProcessor",
 ]

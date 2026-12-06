@@ -1,0 +1,48 @@
+{
+  "metadata": {
+    "command": "python examples/synthetic_risk_progression_temporalscl.py --seeds 0 1 2 3 4 5 6 7 8 9 --noise-stds 0.05 0.1 0.2 --trajectories-per-pattern 200 --batch-size 32 --pretrain-epochs 5 --joint-epochs 20 --predictor-epochs 20 --temporal-burnin-epochs 2 --training-procedure grouped --output-dir examples/temporalscl_results",
+    "config": {
+      "trajectories_per_pattern": 200,
+      "batch_size": 32,
+      "pretrain_epochs": 5,
+      "joint_epochs": 20,
+      "predictor_epochs": 20,
+      "temporal_burnin_epochs": 2,
+      "encoder_lr": 0.0001,
+      "temporal_lr": 0.001,
+      "predictor_lr": 0.001,
+      "temperature": 0.1,
+      "temporal_weight": 10.0,
+      "training_procedure": "grouped",
+      "temporal_l2": 0.1
+    },
+    "sweep_key": "noise_std_radians",
+    "seeds": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "noise_stds_radians": [
+      0.05,
+      0.1,
+      0.2
+    ],
+    "temporal_weights": null,
+    "versions": {
+      "python": "3.13.3",
+      "pyhealth": "2.1.0",
+      "torch": "2.15.0",
+      "numpy": "2.5.5",
+      "scikit_learn": "1.9.1"
+    },
+    "paper_url": "https://proceedings.mlr.press/v225/noroozizadeh23a.html",
+    "validation_usage": "Validation trajectories are reserved. All compared settings were fixed before training and no model selection was performed."
+  }
+}

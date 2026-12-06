@@ -257,11 +257,15 @@ class NestedFloatsProcessor(LegacyFeatureProcessor):
     """
 
     stores_tensor = True
+    _saw_values: bool | None = None
+    """Whether ``fit()`` saw any values; None for a processor pickled before
+    this was recorded."""
 
     def __init__(self, forward_fill: bool = True, padding: int = 0):
         self._max_inner_len = 1  # Maximum length of inner sequences
         self.forward_fill = forward_fill
         self._padding = padding  # Additional padding beyond observed max
+        self._saw_values = False
 
     def fit(self, samples: Iterable[Dict[str, Any]], field: str) -> None:
         """Determine maximum inner sequence length.
@@ -287,6 +291,7 @@ class NestedFloatsProcessor(LegacyFeatureProcessor):
         # This ensures the processor can handle sequences longer than those in training data
         observed_max = max(1, max_inner_len)
         self._max_inner_len = observed_max + self._padding
+        self._saw_values = max_inner_len > 0
 
     def process(self, value: List[List[float]]) -> torch.Tensor:
         """Process nested numerical sequence with optional forward fill.
@@ -321,8 +326,15 @@ class NestedFloatsProcessor(LegacyFeatureProcessor):
                 if self.forward_fill and last_valid_values is not None:
                     # Forward fill: use last valid visit's values
                     encoded_sequences.append(last_valid_values.copy())
+                elif self.forward_fill:
+                    # No prior visit to fill from yet: use NaN, like every other
+                    # unresolved slot in forward_fill mode, so the column-wise and
+                    # within-visit fill passes below can still resolve it from a
+                    # later visit. A literal 0.0 here would look like a real
+                    # observation to those passes and get propagated forward.
+                    encoded_sequences.append([float("nan")] * self._max_inner_len)
                 else:
-                    # No forward fill or no prior visit, use zeros
+                    # No forward fill, use zeros
                     encoded_sequences.append([0.0] * self._max_inner_len)
                 continue
 
