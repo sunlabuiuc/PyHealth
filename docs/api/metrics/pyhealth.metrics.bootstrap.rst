@@ -26,7 +26,9 @@ Percentile bounds use only finite statistics (the metric for a single model
 or the difference for a paired comparison). ``n_boot`` counts the draws used.
 ``n_skipped`` counts draws with a single class or a non-finite statistic,
 and ``n_nonfinite`` counts the non-finite draws included in ``n_skipped``.
-If zero finite draws remain, both bounds are NaN.
+The bounds are conditional on finite draws, and a large ``n_nonfinite``
+means the interval is less reliable. If zero finite draws remain, both
+bounds are NaN.
 See ``examples/calibration_and_bootstrap_ci.py``.
 
 .. currentmodule:: pyhealth.metrics.bootstrap

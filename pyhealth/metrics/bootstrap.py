@@ -85,7 +85,9 @@ def bootstrap_ci(
         (percentile bounds from finite draws, or NaN if none are finite).
         ``n_boot`` counts finite draws. ``n_skipped`` counts single-class
         and non-finite draws, and ``n_nonfinite`` counts the non-finite
-        draws included in ``n_skipped``.
+        draws included in ``n_skipped``. The bounds are conditional on
+        finite draws, and a large ``n_nonfinite`` means the interval is
+        less reliable.
 
     Examples:
         >>> import numpy as np
@@ -140,7 +142,9 @@ def paired_bootstrap_diff(
         (percentile bounds from finite differences, or NaN if none are finite).
         ``n_boot`` counts finite differences. ``n_skipped`` counts single-class
         draws and non-finite differences, and ``n_nonfinite`` counts the
-        non-finite differences included in ``n_skipped``.
+        non-finite differences included in ``n_skipped``. The bounds are
+        conditional on finite draws, and a large ``n_nonfinite`` means the
+        interval is less reliable.
 
     Examples:
         >>> import numpy as np
