@@ -254,6 +254,12 @@ from .survival_time_to_event import (
 from .survival_time_to_event import (
     SurvivalTimeToEventSupport2 as SurvivalTimeToEventSupport2,
 )
+from .discrete_time_survival_support2 import (
+    DiscreteTimeSurvivalSupport2 as DiscreteTimeSurvivalSupport2,
+)
+from .discrete_time_survival_support2 import (
+    fit_time_bin_edges as fit_time_bin_edges,
+)
 from .multi_event_survival_rotterdam import (
     MultiEventSurvivalRotterdam as MultiEventSurvivalRotterdam,
 )
