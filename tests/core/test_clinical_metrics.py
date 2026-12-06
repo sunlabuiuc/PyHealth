@@ -34,6 +34,19 @@ class TestClinicalMetrics(unittest.TestCase):
         small = alert_rate_metrics(y, p, rates=(0.1,))
         self.assertEqual(small["top 10%"], {"rate": 0.1, "suppressed": True})
 
+    def test_alert_rate_flag_count_ignores_float_error(self):
+        # 0.07 * 100 is 7.000000000000001 in floating point; the share of
+        # samples to flag is exactly 7, not 8. A real fraction still rounds
+        # up: 2.5% of 201 is 5.025, so 6 are flagged.
+        cases = [(0.07, 100, 7), (0.14, 50, 7), (0.28, 25, 7), (0.025, 201, 6)]
+        for rate, n, expected in cases:
+            with self.subTest(rate=rate, n=n):
+                y = ([0, 1] * n)[:n]
+                p = np.linspace(0, 1, n)
+                out = alert_rate_metrics(y, p, rates=[rate], min_count=0)
+                (row,) = out.values()
+                self.assertEqual(row["n_flagged"], expected)
+
     def test_fractional_alert_rates_keep_their_own_key(self):
         y = [0, 1] * 100
         p = np.linspace(0, 1, 200)
