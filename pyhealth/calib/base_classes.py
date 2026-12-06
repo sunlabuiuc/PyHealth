@@ -69,7 +69,7 @@ class SetPredictor(ABC, torch.nn.Module):
 
     def __init__(self, model, **kwargs) -> None:
         super().__init__()
-        self.mode = model.mode
+        self.mode = getattr(model, "mode", None)
         self.model = _BinaryClassView(model) if self.mode == "binary" else model
 
     def calibrate(self, cal_dataset):
