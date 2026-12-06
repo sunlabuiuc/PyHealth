@@ -25,8 +25,6 @@ from pyhealth.calib.predictionset import (
     RC3P,
     SCRIB,
     BaseConformal,
-    ClusterLabel,
-    CovariateLabel,
     FavMac,
     LabelShift,
     NeighborhoodLabel,
@@ -34,7 +32,6 @@ from pyhealth.calib.predictionset import (
 from pyhealth.models import MLP
 from pyhealth.trainer import Trainer
 from tests.core.test_cpbench import evaluation
-from tests.core.test_cpbench_covariate import source_density, target_density
 
 
 class TestSharedModelPredictions(unittest.TestCase):
@@ -47,8 +44,6 @@ class TestSharedModelPredictions(unittest.TestCase):
             (SCRIB, {"risk": 0.2}),
             (LabelShift, {"alpha": 0.2, "random_state": 42}),
             (NeighborhoodLabel, {"alpha": 0.2, "k_neighbors": 3, "random_state": 42}),
-            (ClusterLabel, {"alpha": 0.2, "n_clusters": 2, "random_state": 42}),
-            (CovariateLabel, {"alpha": 0.2, "random_state": 42}),
         )
         evaluations = [
             evaluation(
@@ -77,10 +72,6 @@ class TestSharedModelPredictions(unittest.TestCase):
                 self.assertEqual(cold[ev].status, "success", cold[ev].metadata)
 
             base_dir = Path(cold[evaluations[0]].metadata["model_predictions"])
-            values, _ = load_model_predictions(base_dir / "train.npz")
-            self.assertEqual(
-                set(values["train"]), {"y_true", "embed", "__cpbench_sample_hash__"}
-            )
             contents = {path: path.read_bytes() for path in base_dir.glob("*.npz")}
             for path in contents:
                 values, _ = load_model_predictions(path)
@@ -178,7 +169,7 @@ class TestSharedModelPredictions(unittest.TestCase):
             self.assertEqual(expected[ev].status, "success", expected[ev].metadata)
             np.testing.assert_equal(actual[ev].metrics, expected[ev].metrics)
 
-    def test_missing_embeddings_and_train_split_are_added_without_retraining(self):
+    def test_missing_embeddings_are_added_without_retraining(self):
         basic = evaluation(
             model_class=MLP,
             model_params={"embedding_dim": 4, "hidden_dim": 4},
@@ -186,10 +177,10 @@ class TestSharedModelPredictions(unittest.TestCase):
         )
         params = copy.deepcopy(basic.params)
         params["method"] = {
-            "class": ClusterLabel,
-            "params": {"alpha": 0.2, "n_clusters": 2, "random_state": 42},
+            "class": NeighborhoodLabel,
+            "params": {"alpha": 0.2, "k_neighbors": 3, "random_state": 42},
         }
-        cluster = Evaluation(params)
+        neighborhood = Evaluation(params)
         with tempfile.TemporaryDirectory() as directory:
             cache = Path(directory)
             first = CPBench().evaluate([basic], cache_dir=cache)[basic]
@@ -197,7 +188,6 @@ class TestSharedModelPredictions(unittest.TestCase):
             base_dir = Path(first.metadata["model_predictions"])
             before, _ = load_model_predictions(base_dir / "test.npz")
             self.assertNotIn("embed", before["test"])
-            self.assertFalse((base_dir / "train.npz").exists())
             original = MLP.forward
             calls = []
 
@@ -212,7 +202,9 @@ class TestSharedModelPredictions(unittest.TestCase):
                 ),
                 patch.object(MLP, "forward", record),
             ):
-                result = CPBench().evaluate([cluster], cache_dir=cache)[cluster]
+                result = CPBench().evaluate([neighborhood], cache_dir=cache)[
+                    neighborhood
+                ]
             self.assertEqual(result.status, "success", result.metadata)
             self.assertTrue(calls)
             self.assertTrue(all(calls))
@@ -221,36 +213,6 @@ class TestSharedModelPredictions(unittest.TestCase):
                 before["test"]["y_prob"], after["test"]["y_prob"]
             )
             self.assertIn("embed", after["test"])
-            self.assertTrue((base_dir / "train.npz").exists())
-
-    def test_requirements_depend_on_native_options(self):
-        ev = evaluation(
-            CovariateLabel,
-            method_params={"alpha": 0.2},
-            options={"calibration_kwargs": {"cal_weights": [1.0] * 24}},
-        )
-        self.assertEqual(
-            required_model_outputs(ev),
-            {
-                "calibration": ("y_prob",),
-                "test": ("y_prob",),
-            },
-        )
-        ev = evaluation(
-            CovariateLabel,
-            method_params={
-                "alpha": 0.2,
-                "kde_cal": source_density,
-                "kde_test": target_density,
-            },
-        )
-        self.assertEqual(
-            required_model_outputs(ev),
-            {
-                "calibration": ("y_prob", "embed"),
-                "test": ("y_prob",),
-            },
-        )
 
     def test_cached_features_do_not_expose_test_targets_or_reuse_mutable_tensors(self):
         ev = evaluation()

@@ -92,19 +92,6 @@ class SyntheticDataset:
         )
 
 
-class GroupedSyntheticDataset(SyntheticDataset):
-    """SyntheticDataset with a raw subgroup field, e.g. for group-conditional CP.
-
-    Samples alternate between groups "a" and "b". The field is stored under
-    group_key and is not part of the task schemas, so features are unchanged.
-    """
-
-    def __init__(self, group_key="subgroup", **kwargs):
-        super().__init__(**kwargs)
-        for i, sample in enumerate(self.samples):
-            sample[group_key] = "a" if i % 2 else "b"
-
-
 def make_splits(
     seed=0,
     n_train=60,

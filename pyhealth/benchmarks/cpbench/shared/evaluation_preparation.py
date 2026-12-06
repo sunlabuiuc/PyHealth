@@ -5,8 +5,6 @@ from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-import numpy as np
-import torch
 from filelock import FileLock
 
 from pyhealth.benchmarks import Evaluation
@@ -23,10 +21,8 @@ from pyhealth.utils import preserve_rng_state
 
 from .classification import validate_label_encodings
 from .model_outputs import (
-    _SAMPLE_HASH,
     _CachedModel,
     _merge_model_predictions,
-    _sample_hashes,
     collect_model_predictions,
     load_model_predictions,
     require_model_outputs,
@@ -69,67 +65,6 @@ def prepare_evaluation(
         # saved prediction files only observe complete, atomically written files.
         with FileLock(str(checkpoint) + ".lock"):
             return _prepare_cached(params, required, outputs, root, checkpoint)
-
-
-def load_sample_field(params, splits, model, field, roles, cache_dir=None):
-    """Return one raw sample field per row of each split, in dataset order.
-
-    Fields outside the task schemas, such as subgroup labels, are not model
-    outputs, so cached predictions do not store them. For a model serving cached
-    outputs, the splits are rebuilt with the checkpoint's preprocessing and must
-    match the cached rows' sample hashes before any value is returned.
-
-    Examples:
-        >>> from types import SimpleNamespace
-        >>> samples = [{"x": torch.tensor([1.0]), "group": "a"},
-        ...            {"x": torch.tensor([2.0]), "group": "b"}]
-        >>> model = SimpleNamespace(feature_keys=["x"])
-        >>> load_sample_field({}, {"test": samples}, model, "group", ("test",))
-        {'test': array(['a', 'b'], dtype='<U1')}
-    """
-    if isinstance(model, _CachedModel):
-        if cache_dir is None:
-            raise ValueError("a model serving cached outputs requires cache_dir")
-        root = Path(cache_dir) / "cpbench"
-        checkpoint = root / "checkpoints" / _model_cache_key(params)
-        with preserve_rng_state(), FileLock(str(checkpoint) + ".lock"):
-            schema = SampleBuilder.load(str(checkpoint / "schema.pkl"))
-            sources = load_splits(
-                params["dataset"],
-                params["task"],
-                params["protocol"]["split"],
-                schema=schema,
-                cache_dir=root / "datasets",
-            )
-        feature_keys = list(schema.input_schema)
-    else:
-        sources, feature_keys = splits, model.feature_keys
-
-    batch_size = params.get("protocol", {}).get("batch_size", 32)
-    values = {}
-    for role in roles:
-        rows, hashes = [], []
-        for batch in get_dataloader(sources[role], batch_size, shuffle=False):
-            if field not in batch:
-                raise ValueError(f"samples must provide the field {field!r}")
-            column = batch[field]
-            if isinstance(column, torch.Tensor):
-                column = column.detach().cpu().numpy()
-            rows.extend(column)
-            if isinstance(model, _CachedModel):
-                features = {key: batch[key] for key in feature_keys}
-                hashes.append(_sample_hashes(features, len(column)))
-
-        if isinstance(model, _CachedModel):
-            cached = model.predictions[role].get(_SAMPLE_HASH)
-            if cached is None or not np.array_equal(np.concatenate(hashes), cached):
-                raise ValueError(
-                    f"rebuilt {role} samples do not match the cached predictions"
-                )
-
-        values[role] = np.asarray(rows)
-
-    return values
 
 
 def prediction_cache_path(params, cache_dir):

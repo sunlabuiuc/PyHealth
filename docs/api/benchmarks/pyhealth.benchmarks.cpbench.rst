@@ -125,10 +125,7 @@ below contains its requirements and a complete example with all imports.
     :maxdepth: 3
 
     Fixed Calibration <pyhealth.benchmarks.cpbench.adapters.fixed_calibration>
-    ClusterLabel <pyhealth.benchmarks.cpbench.adapters.cluster_label>
-    CovariateLabel <pyhealth.benchmarks.cpbench.adapters.covariate_label>
     FavMac <pyhealth.benchmarks.cpbench.adapters.favmac>
-    GroupConditionalConformal <pyhealth.benchmarks.cpbench.adapters.group_conditional>
 
 Metrics
 -------
@@ -269,8 +266,11 @@ The automatic workflow uses the same public writers available to user code:
 
 .. code-block:: python
 
-    from pyhealth.benchmarks import save_results
-    from pyhealth.benchmarks.cpbench import save_checkpoint, save_predictions
+    from pyhealth.benchmarks.cpbench import (
+        save_checkpoint,
+        save_predictions,
+        save_results,
+    )
 
 ``save_results(results, path)`` writes one mapping of Evaluation keys to Result
 values. It accepts an explicit file path, so results from multiple calls can be
@@ -280,7 +280,8 @@ combined before saving. Continuing the complete evaluation example:
 
     from copy import deepcopy
     from pathlib import Path
-    from pyhealth.benchmarks import Evaluation, save_results
+    from pyhealth.benchmarks import Evaluation
+    from pyhealth.benchmarks.cpbench import save_results
 
     first = CPBench().evaluate([evaluation])  # No automatic persistence.
     params = deepcopy(evaluation.params)
@@ -345,8 +346,6 @@ A complete evaluation using the generic Benchmark:
     :show-inheritance:
     :private-members: _evaluate
 
-.. autofunction:: pyhealth.benchmarks.save_results
-
 CPBench
 ~~~~~~~
 
@@ -356,6 +355,8 @@ CPBench
     :show-inheritance:
 
 .. autofunction:: pyhealth.benchmarks.cpbench.benchmark.validate_evaluation
+
+.. autofunction:: pyhealth.benchmarks.cpbench.save_results
 
 Model Outputs and Persistence
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

@@ -2,6 +2,7 @@
 
 from .adapters import required_model_outputs
 from .benchmark import CPBench
+from .results import save_results
 from .shared.evaluation_preparation import save_checkpoint
 from .shared.model_outputs import (
     load_model_predictions,
@@ -16,4 +17,5 @@ __all__ = [
     "save_checkpoint",
     "save_model_predictions",
     "save_predictions",
+    "save_results",
 ]

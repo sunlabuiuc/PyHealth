@@ -42,7 +42,6 @@ from pyhealth.calib.predictionset import (
     RC3P,
     SCRIB,
     BaseConformal,
-    ClusterLabel,
     FavMac,
     LabelShift,
     NeighborhoodLabel,
@@ -814,7 +813,6 @@ class TestNativeMethods(unittest.TestCase):
     def test_unsupported_protocol_and_options_fail_before_preparation(self):
         for method, mode, adapter in (
             (BaseConformal, "multiclass", "fixed_calibration"),
-            (ClusterLabel, "multiclass", "cluster_label"),
             (FavMac, "multilabel", "favmac"),
         ):
             base = evaluation(method, mode=mode)
@@ -898,7 +896,7 @@ class TestCacheAndOutput(unittest.TestCase):
     def trained_evaluation(self, method=BaseConformal, mode="multiclass"):
         arguments = {
             BaseConformal: {"alpha": 0.2, "random_state": 42},
-            ClusterLabel: {"alpha": 0.2, "n_clusters": 2, "random_state": 42},
+            NeighborhoodLabel: {"alpha": 0.2, "k_neighbors": 3, "random_state": 42},
             FavMac: {"target_cost": 0.8},
         }[method]
         return evaluation(
@@ -916,7 +914,7 @@ class TestCacheAndOutput(unittest.TestCase):
     def test_adapters_share_models_and_save_outputs_separately_from_results(self):
         evaluations = [
             self.trained_evaluation(),
-            self.trained_evaluation(ClusterLabel),
+            self.trained_evaluation(NeighborhoodLabel),
             self.trained_evaluation(FavMac, "multilabel"),
         ]
         original_train = Trainer.train

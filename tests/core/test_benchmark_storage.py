@@ -11,16 +11,35 @@ import numpy as np
 import torch
 
 from examples.cpbench.synthetic_data import make_splits
-from pyhealth.benchmarks import Evaluation, Result, save_results
-from pyhealth.benchmarks.cpbench import save_checkpoint, save_predictions
+from pyhealth.benchmarks import Benchmark, Evaluation, Result
+from pyhealth.benchmarks.cpbench import (
+    CPBench,
+    save_checkpoint,
+    save_predictions,
+    save_results,
+)
 from pyhealth.benchmarks.cpbench.shared.evaluation_preparation import (
     load_splits,
     prepare_model,
 )
 from pyhealth.datasets import SampleBuilder
 from pyhealth.models import MLP
-from tests.core.test_benchmark_base import _CountingBenchmark
 from tests.core.test_cpbench import evaluation
+
+
+class _CountingBenchmark(CPBench):
+    """CPBench that returns fixed results, to test result saving in isolation."""
+
+    def __init__(self, results=None):
+        self.results = results
+
+    def validate_evaluations(self, evaluations):
+        Benchmark.validate_evaluations(self, evaluations)
+
+    def _evaluate(self, evaluations, cache_dir, output_dir):
+        if self.results is not None:
+            return self.results
+        return {ev: Result("success", {"x": ev.params["x"]}) for ev in evaluations}
 
 
 class TestResultStorage(unittest.TestCase):
@@ -49,7 +68,7 @@ class TestResultStorage(unittest.TestCase):
         self.assertIsNone(saved[first.id]["artifact"])
 
     def test_no_output_dir_means_no_result_writes(self):
-        with patch("pyhealth.benchmarks.base.save_results") as save:
+        with patch("pyhealth.benchmarks.cpbench.benchmark.save_results") as save:
             _CountingBenchmark().evaluate([Evaluation({"x": 1})])
         save.assert_not_called()
 
@@ -122,7 +141,7 @@ class TestResultStorage(unittest.TestCase):
             path = Path(directory) / "results.json"
             path.write_text("existing contents")
             with patch(
-                "pyhealth.benchmarks.base.os.replace",
+                "pyhealth.benchmarks.cpbench.results.os.replace",
                 side_effect=OSError("interrupted write"),
             ):
                 with self.assertRaisesRegex(OSError, "interrupted write"):
