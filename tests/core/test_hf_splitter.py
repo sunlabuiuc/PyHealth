@@ -101,6 +101,55 @@ class TestSplitByLabel(unittest.TestCase):
             self.assertIsInstance(part, np.ndarray)
         self.assertEqual(sum(len(p) for p in splits.values()), 60)
 
+    def test_two_rows_per_label_enforces_global_split_sizes(self):
+        # per-stratum ceil drains 2-row strata into train (20/0/0); the
+        # global allocation policy must refill the holdouts to 16/2/2
+        ds = Dataset.from_dict(
+            {
+                "text": [f"s{i}" for i in range(20)],
+                "label": [i % 10 for i in range(20)],
+            }
+        )
+        parts = split_by_label(ds, seed=7, get_index=True)
+        self.assertEqual([len(p) for p in parts.values()], [16, 2, 2])
+        merged = np.concatenate(list(parts.values()))
+        self.assertEqual(sorted(merged.tolist()), list(range(20)))
+        labels = ds["label"]
+        for name in ("val", "test"):
+            self.assertGreater(len(parts[name]), 0)
+            # fills prefer distinct labels, so each holdout is all-distinct
+            self.assertEqual(len({labels[i] for i in parts[name]}), 2)
+
+    def test_fill_is_seed_deterministic(self):
+        ds = Dataset.from_dict(
+            {
+                "text": [f"s{i}" for i in range(20)],
+                "label": [i % 10 for i in range(20)],
+            }
+        )
+        a = split_by_label(ds, seed=7, get_index=True)
+        b = split_by_label(ds, seed=7, get_index=True)
+        self.assertEqual(
+            [list(p) for p in a.values()],
+            [list(p) for p in b.values()],
+        )
+
+    def test_infeasible_fraction_warns_and_stays_empty(self):
+        ds = Dataset.from_dict(
+            {
+                "text": [f"s{i}" for i in range(10)],
+                "label": [i % 2 for i in range(10)],
+            }
+        )
+        logging.disable(logging.NOTSET)
+        with self.assertLogs("pyhealth.datasets.hf_splitter", level="WARNING"):
+            splits = split_by_label(
+                ds, {"train": 0.99, "val": 0.005, "test": 0.005}, seed=1
+            )
+        self.assertEqual(len(splits["train"]), 9)
+        self.assertEqual(len(splits["val"]), 0)
+        self.assertEqual(len(splits["test"]), 1)
+
     def test_no_stratify(self):
         splits = split_by_label(self.ds, stratify=False, seed=1)
         self.assertEqual(sum(len(p) for p in splits.values()), 60)
