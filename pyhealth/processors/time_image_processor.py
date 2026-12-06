@@ -74,11 +74,12 @@ class TimeImageProcessor(TemporalFeatureProcessor):
         max_images: Maximum number of images per patient. If a
             patient has more images, the most recent (by timestamp)
             are kept. If None, all images are kept. Defaults to
-            None.
+            None. Must be a positive integer if set.
 
     Raises:
         ValueError: If normalize is True but mean or std is missing.
         ValueError: If mean/std are provided but normalize is False.
+        ValueError: If max_images is not None and less than 1.
 
     Example:
         >>> proc = TimeImageProcessor(
@@ -132,6 +133,8 @@ class TimeImageProcessor(TemporalFeatureProcessor):
                 "to False. Either provide normalize=True, or "
                 "remove mean and std."
             )
+        if max_images is not None and max_images < 1:
+            raise ValueError("max_images must be at least 1.")
 
         self.transform = self._build_transform()
 
