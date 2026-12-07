@@ -50,6 +50,18 @@ Task parameters:
 - cache_dir: str or None, default under ``~/.cache/pyhealth/ccep_ecog``
 - keep_bad: bool, default=False
 
+Notes:
+
+- Session caches are never rebuilt automatically. A cache built while some
+  ``.eeg`` files were missing stays incomplete until its ``.npz`` file is
+  deleted.
+- The file name of a cache records the filter variant and ``keep_bad``
+  (``_keepbad`` suffix), so changing either option builds a new cache.
+- Runs whose ``channels.tsv`` or ``events.tsv`` is missing are skipped with a
+  warning, and a session without ``electrodes.tsv`` is skipped.
+- With ``exclude_mm=None`` the ``"convergent"`` and ``"combined"`` paradigms
+  keep the self-response of the stimulated electrode.
+
 .. autoclass:: pyhealth.tasks.SPESSOZLocalization
     :members:
     :undoc-members:

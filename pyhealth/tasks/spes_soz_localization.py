@@ -63,22 +63,33 @@ SPES_TASK = "SPESclin"
 _EMPTY = {"", "nan", "none", "n/a"}
 
 
-def cache_file_name(subject: str, session: str, variant: str) -> str:
+def cache_file_name(
+    subject: str, session: str, variant: str, keep_bad: bool = False
+) -> str:
     """Name of the cached trial averages of one session.
+
+    ``keep_bad`` changes the stored averages (channels marked bad are NaN by
+    default), so a cache built with it gets its own name and is never mixed up
+    with one built without it.
 
     Args:
         subject: Participant id, for example ``"sub-ccepAgeUMCU45"``.
         session: Session id, for example ``"ses-1"``.
         variant: Key of ``CCEP_FILTERS``.
+        keep_bad: Whether the averages keep the channels marked bad.
 
     Returns:
-        ``"<subject>_<session>_spes_avg_<variant>.npz"``.
+        ``"<subject>_<session>_spes_avg_<variant>.npz"``, with
+        ``"_keepbad"`` before the extension when ``keep_bad`` is true.
 
     Examples:
         >>> cache_file_name("sub-ccepAgeUMCU45", "ses-1", "paper")
         'sub-ccepAgeUMCU45_ses-1_spes_avg_paper.npz'
+        >>> cache_file_name("sub-ccepAgeUMCU45", "ses-1", "paper", keep_bad=True)
+        'sub-ccepAgeUMCU45_ses-1_spes_avg_paper_keepbad.npz'
     """
-    return f"{subject}_{session}_spes_avg_{variant}.npz"
+    suffix = "_keepbad" if keep_bad else ""
+    return f"{subject}_{session}_spes_avg_{variant}{suffix}.npz"
 
 
 def default_cache_dir(root: str | Path) -> Path:
@@ -129,6 +140,38 @@ def _sidecar_table(path: str | Path) -> pd.DataFrame:
     return pd.read_csv(path, sep="\t", dtype=str, keep_default_na=False)
 
 
+def _is_file(path: Any) -> bool:
+    """True when ``path`` is a non-empty string naming an existing file."""
+    text = str(path or "").strip()
+    return bool(text) and Path(text).is_file()
+
+
+def _usable_runs(runs: list[dict[str, str]]) -> list[dict[str, str]]:
+    """Runs whose recording and ``channels.tsv`` and ``events.tsv`` exist.
+
+    The dataset index leaves a path empty when the file is missing. A run
+    without a recording is dropped silently (the ``.eeg`` files are often only
+    partly downloaded); a run without one of its two sidecar files is dropped
+    with a warning.
+    """
+    usable = []
+    for run in runs:
+        if not Path(run["signal_file"]).with_suffix(".eeg").exists():
+            continue
+        missing = [
+            name
+            for name in ("channels_file", "events_file")
+            if not _is_file(run.get(name))
+        ]
+        if missing:
+            logger.warning(
+                "Skipping %s: missing %s.", run["signal_file"], " and ".join(missing)
+            )
+            continue
+        usable.append(run)
+    return usable
+
+
 def build_session_cache(
     runs: list[dict[str, str]],
     electrodes_file: str | Path,
@@ -156,17 +199,19 @@ def build_session_cache(
     Args:
         runs: One dict per run with ``signal_file`` (``.vhdr``),
             ``channels_file`` and ``events_file``. Runs whose ``.eeg`` file
-            is missing are skipped.
+            is missing are skipped, and so are runs whose ``channels.tsv`` or
+            ``events.tsv`` is missing (with a warning).
         electrodes_file: ``electrodes.tsv`` of the session (``name``, ``x``,
-            ``y``, ``z``, ``soz``, ``resected``).
+            ``y``, ``z``, ``soz``, ``resected``). When it is missing, no
+            cache is built.
         out_file: Path of the ``.npz`` file to write.
         l_freq: High-pass edge in Hz, or None.
         h_freq: Low-pass edge in Hz, or None.
         keep_bad: Keep channels marked bad.
 
     Returns:
-        ``out_file``, or None when no run has a recording and a usable
-        trial.
+        ``out_file``, or None when no run has its files and a usable trial,
+        or when ``electrodes.tsv`` is missing.
 
     Raises:
         RuntimeError: If the ECoG channels of two runs differ.
@@ -177,9 +222,12 @@ def build_session_cache(
         ...       "events_file": "a_events.tsv"}],
         ...     "electrodes.tsv", "cache/sub-x_ses-1_spes_avg_paper.npz")
     """
+    if not _is_file(electrodes_file):
+        logger.warning("Skipping the session: electrodes.tsv is missing.")
+        return None
     electrodes = _sidecar_table(electrodes_file).drop_duplicates("name")
     electrodes = electrodes.set_index("name")
-    runs = [r for r in runs if Path(r["signal_file"]).with_suffix(".eeg").exists()]
+    runs = _usable_runs(runs)
     if not runs:
         return None
 
@@ -207,10 +255,8 @@ def build_session_cache(
             continue
         art = events[events["trial_type"] == ARTEFACT_TYPE]
         art_iv = list(
-            zip(
-                art["onset"].astype(float),
-                (art["onset"].astype(float) + art["duration"].astype(float)),
-            )
+            zip(art["onset"].astype(float), (art["onset"].astype(float)
+                + art["duration"].astype(float)))
         )
 
         data, sfreq = _read_raw(Path(run["signal_file"]), universe, l_freq, h_freq)
@@ -271,17 +317,16 @@ def build_session_cache(
         dists = []
         for member in pair.split("-"):
             if member in electrodes.index:
-                pos = pd.to_numeric(
-                    electrodes.loc[member, ["x", "y", "z"]], errors="coerce"
-                ).to_numpy(float)
+                pos = (
+                    pd.to_numeric(electrodes.loc[member, ["x", "y", "z"]], errors="coerce")
+                    .to_numpy(float)
+                )
                 dists.append(np.linalg.norm(xyz - pos, axis=1))
         if dists:
             min_dist[i] = np.nanmin(np.stack(dists), axis=0)
 
     universe_set = set(universe)
-    pair_all_ecog = np.array(
-        [all(m in universe_set for m in p.split("-")) for p in pairs]
-    )
+    pair_all_ecog = np.array([all(m in universe_set for m in p.split("-")) for p in pairs])
     marks = electrodes.reindex(universe)
     soz = marks["soz"].astype(str).str.lower().eq("yes").to_numpy()
     resected = marks["resected"].astype(str).str.lower().eq("yes").to_numpy()
@@ -359,11 +404,7 @@ def stimulated_responses(
         raise ValueError(f"stim_member must be one of {CCEP_STIM_MEMBERS}.")
     channels = [str(c) for c in cache["channels"]]
     index = {c: i for i, c in enumerate(channels)}
-    avg, counts, dist = (
-        cache["avg"],
-        cache["n_trials_per_channel"],
-        cache["min_dist_mm"],
-    )
+    avg, counts, dist = cache["avg"], cache["n_trials_per_channel"], cache["min_dist_mm"]
     total = {}  # electrode index -> [weighted sum (C, T), weights (C,)]
     for p, pair in enumerate(cache["pairs"]):
         if not include_depth_pairs and not bool(cache["pair_all_ecog"][p]):
@@ -457,13 +498,19 @@ class SPESSOZLocalization(BaseTask):
         min_trials: Smallest number of trials of a pair at a channel.
         exclude_mm: Radius of the exclusion around the stimulation, in
             millimetres of the MNI coordinates (13 in the paper), or None.
+            With None nothing is excluded: a ``convergent`` or ``combined``
+            sample then also holds the response of the electrode to the
+            stimulation of a pair it belongs to, which is mostly artefact.
         include_depth_pairs: Also use pairs with a depth-electrode member.
         max_tokens: Padded number of tokens; defaults to 128 (256 for
             ``combined``). Electrodes with more tokens keep those with the
             most trials.
         cache_dir: Folder of the cached averages; defaults to
-            :func:`default_cache_dir` of the dataset root.
-        keep_bad: Keep channels marked bad when a cache is built.
+            :func:`default_cache_dir` of the dataset root. A cache that exists
+            is reused as it is, also when it was built while some ``.eeg``
+            files were missing: delete the ``.npz`` file to rebuild it.
+        keep_bad: Keep channels marked bad when a cache is built. The caches
+            of the two settings have different file names.
 
     Raises:
         ValueError: If an option is unknown or a number is not positive.
@@ -499,9 +546,7 @@ class SPESSOZLocalization(BaseTask):
     ) -> None:
         super().__init__()
         if paradigm not in CCEP_PARADIGMS:
-            raise ValueError(
-                f"paradigm must be one of {CCEP_PARADIGMS}, got {paradigm}."
-            )
+            raise ValueError(f"paradigm must be one of {CCEP_PARADIGMS}, got {paradigm}.")
         if filter_variant not in CCEP_FILTERS:
             raise ValueError(
                 f"filter_variant must be one of {tuple(CCEP_FILTERS)}, got "
@@ -533,13 +578,18 @@ class SPESSOZLocalization(BaseTask):
         """Load the trial averages of one session, building them if needed."""
         root = Path(runs[0]["signal_file"]).parents[3]
         cache_dir = self.cache_dir or default_cache_dir(root)
-        path = cache_dir / cache_file_name(patient_id, session, self.filter_variant)
+        path = cache_dir / cache_file_name(
+            patient_id, session, self.filter_variant, self.keep_bad
+        )
         if not path.exists():
             l_freq, h_freq = CCEP_FILTERS[self.filter_variant]
             logger.info("Building %s (slow the first time)", path)
+            electrodes_file = next(
+                (r["electrodes_file"] for r in runs if r["electrodes_file"]), ""
+            )
             built = build_session_cache(
                 runs,
-                runs[0]["electrodes_file"],
+                electrodes_file,
                 path,
                 l_freq=l_freq,
                 h_freq=h_freq,
@@ -636,12 +686,7 @@ class SPESSOZLocalization(BaseTask):
             sessions.setdefault(str(event.session), []).append(
                 {
                     key: str(getattr(event, key, "") or "").strip()
-                    for key in (
-                        "signal_file",
-                        "channels_file",
-                        "events_file",
-                        "electrodes_file",
-                    )
+                    for key in ("signal_file", "channels_file", "events_file", "electrodes_file")
                 }
             )
         samples: list[dict[str, Any]] = []
@@ -649,7 +694,5 @@ class SPESSOZLocalization(BaseTask):
             runs = sorted(runs, key=lambda r: r["signal_file"])
             cache = self._load_cache(patient.patient_id, session, runs)
             if cache is not None:
-                samples.extend(
-                    self.samples_from_cache(patient.patient_id, session, cache)
-                )
+                samples.extend(self.samples_from_cache(patient.patient_id, session, cache))
         return samples

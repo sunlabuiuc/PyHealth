@@ -71,11 +71,7 @@ def _fake_read_raw(vhdr, channels, l_freq, h_freq):
 def write_bids(root: Path) -> None:
     """Write participants, electrodes, channels, events and empty recordings."""
     pd.DataFrame(
-        {
-            "participant_id": [SUB, "sub-ccepAgeUMCU02"],
-            "age": ["12", "30"],
-            "sex": ["F", "M"],
-        }
+        {"participant_id": [SUB, "sub-ccepAgeUMCU02"], "age": ["12", "30"], "sex": ["F", "M"]}
     ).to_csv(root / "participants.tsv", sep="\t", index=False)
     ieeg = root / SUB / SES / "ieeg"
     ieeg.mkdir(parents=True)
@@ -211,23 +207,89 @@ class TestBuildSessionCache(unittest.TestCase):
                 l_freq=1.0,
                 h_freq=None,
             )
-        self.assertEqual(
-            {(c.args[2], c.args[3]) for c in read.call_args_list}, {(1.0, None)}
-        )
+        self.assertEqual({(c.args[2], c.args[3]) for c in read.call_args_list}, {(1.0, None)})
         d = np.load(self.root / "cache" / "nolp.npz")
         self.assertTrue(np.isnan(d["h_freq"]))
 
     def test_session_without_a_recording_gives_none(self):
-        runs = [
-            dict(r, signal_file=r["signal_file"].replace("_ieeg.vhdr", "_x_ieeg.vhdr"))
-            for r in runs_of(self.root)
-        ]
+        runs = [dict(r, signal_file=r["signal_file"].replace("_ieeg.vhdr", "_x_ieeg.vhdr")) for r in runs_of(self.root)]
         with mock.patch.object(spes, "_read_raw", _fake_read_raw):
             self.assertIsNone(
                 spes.build_session_cache(
                     runs, runs[0]["electrodes_file"], self.root / "none.npz"
                 )
             )
+
+
+class TestCacheRobustness(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        write_bids(self.root)
+        self.runs = runs_of(self.root)
+        self.electrodes = self.runs[0]["electrodes_file"]
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def build(self, runs, electrodes, name="out.npz"):
+        with mock.patch.object(spes, "_read_raw", _fake_read_raw):
+            return spes.build_session_cache(runs, electrodes, self.root / name)
+
+    def test_cache_name_depends_on_keep_bad(self):
+        plain = spes.cache_file_name(SUB, SES, "paper")
+        kept = spes.cache_file_name(SUB, SES, "paper", keep_bad=True)
+        self.assertEqual(plain, f"{SUB}_{SES}_spes_avg_paper.npz")
+        self.assertEqual(kept, f"{SUB}_{SES}_spes_avg_paper_keepbad.npz")
+
+    def test_keep_bad_gets_its_own_cache(self):
+        cache_dir = self.root / "two_caches"
+        with mock.patch.object(spes, "_read_raw", _fake_read_raw):
+            plain = SPESSOZLocalization(cache_dir=cache_dir)._load_cache(
+                SUB, SES, self.runs
+            )
+            kept = SPESSOZLocalization(cache_dir=cache_dir, keep_bad=True)._load_cache(
+                SUB, SES, self.runs
+            )
+        self.assertEqual(len(list(cache_dir.glob("*.npz"))), 2)
+        # E3 is marked bad in the first run only
+        e3 = ECOG.index("E3")
+        self.assertLess(
+            plain["n_trials_per_channel"][:, e3].sum(),
+            kept["n_trials_per_channel"][:, e3].sum(),
+        )
+
+    def test_run_without_a_sidecar_file_is_skipped_with_a_warning(self):
+        full = self.build(self.runs, self.electrodes, "full.npz")
+        for key, value in (
+            ("events_file", ""),
+            ("channels_file", str(self.root / "missing_channels.tsv")),
+        ):
+            runs = [self.runs[0], dict(self.runs[1], **{key: value})]
+            with self.assertLogs(spes.logger, "WARNING") as logs:
+                out = self.build(runs, self.electrodes, f"{key}.npz")
+            self.assertIn(key, "".join(logs.output))
+            self.assertLess(
+                np.load(out)["n_trials"].sum(), np.load(full)["n_trials"].sum()
+            )
+
+    def test_session_where_every_run_lacks_a_sidecar_gives_none(self):
+        runs = [dict(r, events_file="") for r in self.runs]
+        with self.assertLogs(spes.logger, "WARNING"):
+            self.assertIsNone(self.build(runs, self.electrodes))
+
+    def test_missing_electrodes_file_gives_none(self):
+        for electrodes in ("", str(self.root / "missing_electrodes.tsv")):
+            with self.assertLogs(spes.logger, "WARNING"):
+                self.assertIsNone(self.build(self.runs, electrodes))
+
+    def test_electrodes_file_is_taken_from_the_first_run_that_has_one(self):
+        runs = [dict(self.runs[0], electrodes_file=""), self.runs[1]]
+        with mock.patch.object(spes, "_read_raw", _fake_read_raw):
+            cache = SPESSOZLocalization(cache_dir=self.root / "c")._load_cache(
+                SUB, SES, runs
+            )
+        self.assertIsNotNone(cache)
 
 
 def _cache() -> dict:
@@ -318,9 +380,7 @@ class TestSamples(unittest.TestCase):
     def test_patient_without_stimulated_soz_is_skipped(self):
         cache = _cache()
         cache["soz"] = np.array([False, False, False, False, True])  # E not stimulated
-        self.assertEqual(
-            SPESSOZLocalization().samples_from_cache("sub-x", "ses-1", cache), []
-        )
+        self.assertEqual(SPESSOZLocalization().samples_from_cache("sub-x", "ses-1", cache), [])
 
     def test_invalid_options(self):
         for kwargs in (
@@ -357,12 +417,7 @@ class TestDataset(unittest.TestCase):
         self.assertEqual(set(table["task"]), {"SPESclin"})
         self.assertEqual(set(table["age"]), {"12"})
         self.assertEqual(set(table["sex"]), {"F"})
-        for column in (
-            "signal_file",
-            "channels_file",
-            "events_file",
-            "electrodes_file",
-        ):
+        for column in ("signal_file", "channels_file", "events_file", "electrodes_file"):
             self.assertTrue(all(Path(p).is_file() for p in table[column]), column)
 
     def test_recording_without_eeg_is_still_listed(self):
@@ -382,9 +437,7 @@ class TestDataset(unittest.TestCase):
     def test_unlisted_patient_has_empty_participant_columns(self):
         (self.root / "participants.tsv").write_text("participant_id\tage\tsex\n")
         CCEPECoGDataset(root=str(self.root))
-        table = pd.read_csv(
-            self.root / "ccep_ecog-pyhealth.csv", dtype=str, keep_default_na=False
-        )
+        table = pd.read_csv(self.root / "ccep_ecog-pyhealth.csv", dtype=str, keep_default_na=False)
         self.assertEqual(set(table["age"]), {""})
 
     def test_participants_without_id_column(self):
