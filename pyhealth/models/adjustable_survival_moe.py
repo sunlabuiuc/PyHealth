@@ -26,7 +26,6 @@ from torch.nn import functional as F
 
 from pyhealth.datasets import SampleDataset
 from pyhealth.models.base_model import BaseModel
-from pyhealth.models.personalized_survival_moe import PersonalizedSurvivalMoE
 from pyhealth.processors import LabelProcessor
 
 _INIT_TEMPERATURE = 2.0
@@ -58,6 +57,60 @@ def increments_to_log_pmf(increments: Tensor) -> Tensor:
     """
     scores = increments.flip(-1).cumsum(-1).flip(-1)
     return F.log_softmax(scores, dim=-1)
+
+
+def censored_nll(log_pmf: Tensor, time_bin: Tensor, event: Tensor) -> Tensor:
+    """Mean negative log-likelihood of discrete-time survival labels.
+
+    An observed event in category ``k`` contributes ``-log p[k]``; a patient
+    censored in category ``k`` survived at least to ``k`` and contributes
+    ``-log sum(p[k:])`` (inclusive tail). This is the same convention as
+    :meth:`~pyhealth.models.PersonalizedSurvivalMoE.negative_log_likelihood`,
+    so the heads are trained on identical objectives; it is defined here so
+    this module does not depend on another model's internals, and a unit test
+    checks that the two agree.
+
+    Args:
+        log_pmf: Normalized log probabilities, shape ``(batch, categories)``.
+        time_bin: Integer categories, shape ``(batch,)`` or ``(batch, 1)``.
+        event: Event flags (1 death, 0 censored), same number of rows.
+
+    Returns:
+        Scalar mean negative log-likelihood.
+
+    Raises:
+        ValueError: For invalid shapes, categories or event flags.
+
+    Examples:
+        >>> import torch
+        >>> log_pmf = torch.log(torch.tensor([[0.5, 0.3, 0.2]]))
+        >>> round(censored_nll(log_pmf, [1], [1]).item(), 4)  # -log 0.3
+        1.204
+        >>> round(censored_nll(log_pmf, [1], [0]).item(), 4)  # -log 0.5
+        0.6931
+    """
+    if log_pmf.ndim != 2 or not log_pmf.shape[0]:
+        raise ValueError("log_pmf must be a nonempty matrix")
+    n, categories = log_pmf.shape
+    time_bin = torch.as_tensor(time_bin, device=log_pmf.device)
+    event = torch.as_tensor(event, device=log_pmf.device)
+    if time_bin.shape not in [(n,), (n, 1)] or event.shape not in [(n,), (n, 1)]:
+        raise ValueError("labels must have shape (batch,) or (batch, 1)")
+    time_bin, event = time_bin.reshape(-1), event.reshape(-1)
+    if not torch.isfinite(time_bin).all() or not torch.all(time_bin == time_bin.long()):
+        raise ValueError("time_bin must contain finite integers")
+    if torch.any((time_bin < 0) | (time_bin >= categories)):
+        raise ValueError("time_bin is outside the modeled categories")
+    if not torch.all((event == 0) | (event == 1)):
+        raise ValueError("event must contain only 0 or 1")
+    idx = time_bin.long().unsqueeze(1)
+    log_tail = log_pmf.flip(-1).logcumsumexp(-1).flip(-1)
+    log_likelihood = torch.where(
+        event.bool(),
+        log_pmf.gather(1, idx).squeeze(1),
+        log_tail.gather(1, idx).squeeze(1),
+    )
+    return -log_likelihood.mean()
 
 
 class _SurvivalMoEBase(BaseModel):
@@ -234,7 +287,7 @@ class _SurvivalMoEBase(BaseModel):
         if all(labeled):
             time = torch.as_tensor(kwargs[self.time_bin_key], device=self.device)
             event = torch.as_tensor(kwargs[self.event_key], device=self.device)
-            nll = PersonalizedSurvivalMoE.negative_log_likelihood(log_pmf, time, event)
+            nll = censored_nll(log_pmf, time, event)
             # Load balancing on untempered routing, as in the reference code;
             # minimized (value 1) when experts are used uniformly on average.
             avg = router_logits.softmax(-1).mean(0)

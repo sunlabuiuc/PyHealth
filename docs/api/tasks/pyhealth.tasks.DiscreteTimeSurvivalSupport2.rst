@@ -12,7 +12,7 @@ What it adds
 
 Discrete-time survival models predict a probability for each time bin, so
 every pipeline must turn survival times into bin labels. This task makes that
-step reusable and leak-free:
+step reusable, with bin edges fitted on training data only:
 
 * :func:`~pyhealth.tasks.fit_time_bin_edges` fits bin edges on **training
   patients only**, with ``"uniform"`` (equal widths, the reference code's

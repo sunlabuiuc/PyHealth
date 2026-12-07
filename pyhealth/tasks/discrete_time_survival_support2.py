@@ -16,13 +16,16 @@ import numpy as np
 
 from pyhealth.data import Patient
 
-from .survival_time_to_event import (
-    SUPPORT2_FEATURES,
-    SurvivalTimeToEventSupport2,
-    _blank,
-)
+from .survival_time_to_event import SUPPORT2_FEATURES, SurvivalTimeToEventSupport2
 
 BinSpacing = Literal["uniform", "quantile"]
+
+
+def _is_blank(value: object) -> bool:
+    """True for a missing SUPPORT2 value: None or an empty string."""
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
 FeatureSet = Literal["deepsurv", "extended", "day3", "reference"]
 
 # Extra covariates for feature_set="extended", recorded on study day 3: coma
@@ -186,8 +189,12 @@ def fit_time_bin_edges(
 class DiscreteTimeSurvivalSupport2(SurvivalTimeToEventSupport2):
     """Discrete-time death prediction for SUPPORT2 with configurable time bins.
 
-    Use with :class:`~pyhealth.datasets.Support2Dataset`. The cohort is that
-    of :class:`~pyhealth.tasks.SurvivalTimeToEventSupport2` (the 8,873
+    Use with :class:`~pyhealth.datasets.Support2Dataset`. This task
+    subclasses :class:`~pyhealth.tasks.SurvivalTimeToEventSupport2` on
+    purpose: it reuses that task's tested SUPPORT2 parsing, validation and
+    27-feature encoding (and its public ``SUPPORT2_FEATURES`` names) instead
+    of duplicating them, and only adds binning, a horizon and extra feature
+    sets on top. The cohort is that of the parent task (the 8,873
     patients with all eight numeric covariates observed); the non-"deepsurv"
     feature sets also drop patients missing a day-3 score (one patient in
     SUPPORT2, leaving 8,872), so build splits from patients present in every
@@ -216,6 +223,14 @@ class DiscreteTimeSurvivalSupport2(SurvivalTimeToEventSupport2):
       do-not-resuscitate status and day: 84 features. Use it only to
       reproduce the paper's setting; ``"day3"`` versus ``"reference"``
       measures how much these inputs inflate the scores.
+
+    Time origin: SUPPORT2 measures physiology on study day 3, while
+    ``d.time`` counts from study entry, and patients who died before day 3
+    are kept (138 of 9,105). So every feature set, ``"deepsurv"`` included,
+    is a day-3 model scored from study entry, not a strict landmark analysis.
+    "Excluding outcome-adjacent inputs" here means leaving out whole-stay
+    costs, model-derived survival estimates and DNR fields, not removing all
+    possible look-ahead.
 
     Label convention, matching
     :class:`~pyhealth.models.PersonalizedSurvivalMoE` and
@@ -331,7 +346,7 @@ class DiscreteTimeSurvivalSupport2(SurvivalTimeToEventSupport2):
     @staticmethod
     def _optional_numeric(attrs: dict, names: tuple[str, ...]) -> list[float]:
         """Values (missing -> 0) followed by one missing indicator per name."""
-        blanks = [_blank(attrs.get(name)) for name in names]
+        blanks = [_is_blank(attrs.get(name)) for name in names]
         values = [0.0 if b else float(attrs[n]) for n, b in zip(names, blanks)]
         return values + [float(b) for b in blanks]
 
@@ -339,7 +354,7 @@ class DiscreteTimeSurvivalSupport2(SurvivalTimeToEventSupport2):
     def _onehot(attrs: dict, name: str, levels: tuple[str, ...]) -> list[float]:
         """Drop-first one-hot code; a blank value maps to the "missing" level."""
         value = attrs.get(name)
-        value = "missing" if _blank(value) else str(value).strip()
+        value = "missing" if _is_blank(value) else str(value).strip()
         if value not in levels:
             raise ValueError(f"unknown SUPPORT2 {name} level {value!r}")
         return [float(value == level) for level in levels[1:]]
@@ -349,12 +364,12 @@ class DiscreteTimeSurvivalSupport2(SurvivalTimeToEventSupport2):
         attrs = patient.get_events("support2")[0].attr_dict
         values = []
         for name in SUPPORT2_EXTENDED_OBSERVED:
-            if _blank(attrs.get(name)):
+            if _is_blank(attrs.get(name)):
                 return None
             values.append(float(attrs[name]))
         missing = []
         for name, fill in SUPPORT2_EXTENDED_LABS.items():
-            blank = _blank(attrs.get(name))
+            blank = _is_blank(attrs.get(name))
             values.append(fill if blank else float(attrs[name]))
             missing.append(float(blank))
         group = str(attrs.get("dzgroup") or "").strip()

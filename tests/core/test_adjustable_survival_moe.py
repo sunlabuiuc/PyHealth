@@ -14,6 +14,7 @@ from pyhealth.models import (
     PersonalizedSurvivalMoE,
 )
 from pyhealth.models.adjustable_survival_moe import (
+    censored_nll,
     increments_to_log_pmf,
     invert_warp,
     normalized_warp,
@@ -210,3 +211,14 @@ def test_warp_inverse_gradient_matches_finite_differences():
         return tau[..., 1:-1]
 
     assert torch.autograd.gradcheck(tau_of, (raw,), eps=1e-6, atol=1e-4)
+
+
+def test_censored_nll_matches_personalized_moe():
+    torch.manual_seed(2)
+    log_pmf = torch.randn(6, BINS).log_softmax(-1)
+    time_bin = torch.tensor([0, 1, 2, 3, 4, 5])
+    event = torch.tensor([1, 0, 1, 0, 1, 0])
+    expected = PersonalizedSurvivalMoE.negative_log_likelihood(log_pmf, time_bin, event)
+    assert torch.allclose(censored_nll(log_pmf, time_bin, event), expected)
+    with pytest.raises(ValueError, match="0 or 1"):
+        censored_nll(log_pmf, time_bin, torch.full((6,), 2))

@@ -23,7 +23,8 @@ head is proposed separately in PyHealth PR #1622 and is not repeated here.
 Setup. One patient-level 80/10/10 split (seed 42) of the 8,872 patients
 present in every feature set (the 8,873 complete-case patients minus one
 with no day-3 scores), shared by all experiments. Unless an ablation says
-otherwise, inputs are the leak-free ``extended`` set (49 features), which
+otherwise, inputs are the ``extended`` set (49 features, no
+outcome-adjacent inputs; see the task's note on the day-3 time origin), which
 differs from the reference code's inputs, so absolute numbers are not
 expected to match the paper exactly. Bins are 100 finite bins plus an
 overflow bin, fitted on training times. Adam, batch 64, early stopping on validation NLL
@@ -62,7 +63,7 @@ deliberately not repeated here.
 Results on SUPPORT2 are recorded in ``RESULTS`` at the bottom of this file
 and in the JSON written to ``--output``. In short: with the reference
 code's inputs the C-index reproduces the paper (about 0.81), about 0.04 of
-it comes from non-baseline inputs, the three heads differ by at most 0.012,
+it comes from non-baseline inputs, the three heads differ by at most 0.013,
 and quantile time bins calibrate better than the paper's uniform bins.
 """
 
@@ -81,11 +82,7 @@ import torch
 import yaml
 
 from pyhealth.datasets import Support2Dataset
-from pyhealth.metrics.survival import (
-    _censoring_survival,
-    concordance_index,
-    ipcw_brier_score,
-)
+from pyhealth.metrics.survival import concordance_index, ipcw_brier_score
 from pyhealth.models import AdjustableSurvivalMoE, PersonalizedSurvivalMoE
 from pyhealth.tasks import DiscreteTimeSurvivalSupport2, fit_time_bin_edges
 
@@ -294,6 +291,36 @@ def median_survival(survival: np.ndarray, edges: np.ndarray) -> np.ndarray:
     return medians
 
 
+def km_censoring(durations: np.ndarray, events: np.ndarray):
+    """Kaplan-Meier estimate of the censoring survival function G.
+
+    Defined here (rather than imported from a private PyHealth helper) so the
+    example depends only on public APIs. It uses the same estimator as
+    ``pyhealth.metrics.survival.ipcw_brier_score``.
+
+    Args:
+        durations: Observed times, shape ``[n]``.
+        events: 1 for an observed event, 0 for censoring, shape ``[n]``.
+
+    Returns:
+        A function ``g(t, left=False)`` giving ``G(t)``, or the left limit
+        ``G(t-)`` when ``left`` is true.
+    """
+    censored_flag = np.asarray(events) == 0
+    times = np.unique(durations)
+    at_risk = np.array([(durations >= t).sum() for t in times], dtype=float)
+    censored = np.array(
+        [((durations == t) & censored_flag).sum() for t in times], dtype=float
+    )
+    surv = np.cumprod(1.0 - censored / at_risk)
+
+    def g(t: np.ndarray, left: bool = False) -> np.ndarray:
+        idx = np.searchsorted(times, t, side="left" if left else "right") - 1
+        return np.where(idx >= 0, surv[np.clip(idx, 0, None)], 1.0)
+
+    return g
+
+
 def ipcw_ece(
     durations: np.ndarray,
     events: np.ndarray,
@@ -309,7 +336,7 @@ def ipcw_ece(
     sorted by predicted risk into equal-size groups and the weighted
     observed event rate is compared with the weighted mean prediction.
     """
-    g = _censoring_survival(durations, events.astype(bool))
+    g = km_censoring(durations, events)
     # G(T-) for events, as in ipcw_brier_score, and G(t) for those at risk.
     g_own = np.clip(g(durations, left=True), 1e-8, None)
     g_t = np.clip(g(horizons), 1e-8, None)
@@ -645,7 +672,7 @@ C by about 0.04 and raises Brier@50 from about 0.10 to 0.135 for every head.
 (c) The head ordering mostly matches the paper's direction (Personalized
 has the best C in three of four feature sets; Adjustable is best on
 deepsurv) but the gaps are small: at most 0.007 C with the richer feature
-sets (about 1-2 seed SDs) and 0.012 on deepsurv. On the leak-free sets
+sets (about 1-2 seed SDs) and 0.013 on deepsurv. On the extended and day3 sets
 the Adjustable head roughly ties MTLR on C (0.737 vs 0.737; 0.766 vs
 0.764) with slightly worse ECE (0.043 vs 0.039; 0.040 vs 0.037). (d)
 Absolute Brier and ECE differ from the paper because the horizons and ECE
@@ -687,8 +714,10 @@ discrimination or calibration (differences are within one seed SD), so the
 paper's choice of 0.01 is not a sensitive hyperparameter for these metrics.
 Expert usage itself was not measured here.
 
-Limitations: one fixed split and three seeds; the extended/day3 sets are
-our leak-free choices, and "reference" approximates (does not copy) the
+Limitations: one fixed split and three seeds; all feature sets use day-3
+measurements with time counted from study entry (138 patients who died by
+day 3 are kept), so excluding outcome-adjacent inputs is not a strict
+landmark analysis; and "reference" approximates (does not copy) the
 reference code's 42 inputs and imputation. Runtime on a laptop CPU: about
 7-10 s per MTLR/Personalized run and 50-130 s per Adjustable run.
 """
