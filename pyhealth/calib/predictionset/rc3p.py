@@ -149,6 +149,13 @@ class RC3P(LABEL):
         internal calibration split and by score_type="aps" and
         score_type="raps".
     :type random_state: int | None
+    :param raps_lambda: Penalty weight for score_type="raps"
+        (Angelopoulos et al. 2021); default 0.1. Ignored for other score
+        types.
+    :type raps_lambda: float
+    :param raps_kreg: Ranks above k_reg are penalized for
+        score_type="raps"; default 1. Ignored for other score types.
+    :type raps_kreg: int
     :param rank_fraction: Fraction of each class's calibration samples
         used for rank calibration when no separate rank dataset is
         given. Each class keeps at least one sample in each subset

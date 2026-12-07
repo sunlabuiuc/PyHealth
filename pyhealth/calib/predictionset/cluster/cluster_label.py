@@ -58,6 +58,11 @@ class ClusterLabel(SetPredictor):
             2020) or "raps" (Regularized Adaptive Prediction Sets,
             Angelopoulos et al. 2021). See
             :mod:`pyhealth.calib.predictionset.scores`.
+        raps_lambda: Penalty weight for score_type="raps"
+            (Angelopoulos et al. 2021); default 0.1. Ignored for other
+            score types.
+        raps_kreg: Ranks above k_reg are penalized for
+            score_type="raps"; default 1. Ignored for other score types.
         debug: Whether to use debug mode (processes fewer samples for
             faster iteration)
 

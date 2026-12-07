@@ -241,6 +241,11 @@ class LabelShift(BaseConformal):
             (default), "aps", or "raps". See
             :mod:`pyhealth.calib.predictionset.scores` for the exact
             formulas.
+        raps_lambda: Penalty weight for score_type="raps"
+            (Angelopoulos et al. 2021); default 0.1. Ignored for other
+            score types.
+        raps_kreg: Ranks above k_reg are penalized for
+            score_type="raps"; default 1. Ignored for other score types.
         random_state: Optional int seed for the RNG used by
             score_type="aps" and score_type="raps". Ignored for score_type="threshold".
         debug: Whether to use debug mode (processes fewer samples).

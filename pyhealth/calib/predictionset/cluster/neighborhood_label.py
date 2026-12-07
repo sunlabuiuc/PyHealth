@@ -72,6 +72,11 @@ class NeighborhoodLabel(SetPredictor):
             Candes 2020) or "raps" (Regularized Adaptive Prediction Sets,
             Angelopoulos et al. 2021). See
             :mod:`pyhealth.calib.predictionset.scores`.
+        raps_lambda: Penalty weight for score_type="raps"
+            (Angelopoulos et al. 2021); default 0.1. Ignored for other
+            score types.
+        raps_kreg: Ranks above k_reg are penalized for
+            score_type="raps"; default 1. Ignored for other score types.
         random_state: Optional int seed for the RNG used by
             score_type="aps" and score_type="raps". Ignored for score_type="threshold".
         debug: If True, process fewer samples for faster iteration.
