@@ -258,6 +258,7 @@ Available Tasks
     PhysioNet 2012 In-Hospital Mortality <tasks/pyhealth.tasks.PhysioNet2012InHospitalMortality>
     PhysioNet 2012 Mortality <tasks/pyhealth.tasks.PhysioNet2012Mortality>
     PhysioNet 2012 Step-Wise Mortality <tasks/pyhealth.tasks.physionet2012_stepwise_mortality>
+    PhysioNet 2019 Sepsis <tasks/pyhealth.tasks.PhysioNet2019Sepsis>
     Disease Progression (MIMIC-IV + Chest ImaGenome) <tasks/pyhealth.tasks.DiseaseProgressionMIMIC4>
     DKA Prediction (MIMIC-IV) <tasks/pyhealth.tasks.dka>
     Drug Recommendation <tasks/pyhealth.tasks.drug_recommendation>

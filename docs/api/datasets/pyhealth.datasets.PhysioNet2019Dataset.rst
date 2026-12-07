@@ -27,6 +27,10 @@ into ``root``:
 - ``patients``: one row per stay holding ``hospital`` (``"A"`` or ``"B"``),
   static descriptors, ``num_hours``, ``sepsis``, and ``first_sepsis_hour``.
 
+Use it with :class:`~pyhealth.tasks.PhysioNet2019Sepsis` for early ICU sepsis
+prediction (supporting both Raindrop-style random splits and cross-hospital
+generalization).
+
 API Reference
 -------------
 
