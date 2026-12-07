@@ -3,7 +3,7 @@
 import copy
 import pickle
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import polars as pl
 
@@ -52,6 +52,85 @@ class TestEventTimestamp(unittest.TestCase):
         self.assertIsNone(second)
         admission = patient.get_events("admissions")[0]
         self.assertEqual(admission.timestamp, datetime(2164, 10, 23, 21, 9))
+
+
+def _labs_patient(unit: str, points: list[tuple[float, int]]) -> Patient:
+    """Patient whose lab values sit at ``base + microseconds``."""
+    # Noon, so the offsets in the bug report (500us, 999us, 1500us) are
+    # sub-millisecond wall times: 12:00:00.000500 and so on.
+    base = datetime(2024, 6, 1, 12, 0, 0)
+    df = pl.DataFrame(
+        {
+            "patient_id": ["p1"] * len(points),
+            "event_type": ["labs"] * len(points),
+            "timestamp": [base + timedelta(microseconds=us) for _, us in points],
+            "labs/value": [value for value, _ in points],
+        },
+        schema_overrides={"timestamp": pl.Datetime(unit)},
+    )
+    return Patient(patient_id="p1", data_source=df)
+
+
+def _fast_and_regular(
+    patient: Patient,
+    start: datetime | None = None,
+    end: datetime | None = None,
+) -> tuple[list[float], list[float]]:
+    """Values from ``get_events`` and from the O(n) time filter."""
+    fast = patient.get_events("labs", start=start, end=end, return_df=True)
+    typed = patient._filter_by_event_type_fast(patient.data_source, "labs")
+    regular = patient._filter_by_time_range_regular(typed, start, end)
+    return fast["labs/value"].to_list(), regular["labs/value"].to_list()
+
+
+class TestGetEventsSubMillisecondBounds(unittest.TestCase):
+    """``get_events`` must keep sub-millisecond bounds on us and ns columns.
+
+    The binary search casts each bound to the timestamp column's own unit.
+    Casting to milliseconds drops an event at ``12:00:00.000500`` when that
+    instant is the end, and pulls in an event at ``12:00:00.000000`` when
+    the start is ``12:00:00.000999``. The scanned filter (``>= start``,
+    ``<= end``) is the reference.
+    """
+
+    def _at(self, microseconds: int) -> datetime:
+        return datetime(2024, 6, 1, 12, 0, 0) + timedelta(microseconds=microseconds)
+
+    def test_end_500us_keeps_event_on_the_bound(self):
+        # end=500us: regular=[1.0], fast=[] when the bound is truncated to ms.
+        for unit in ("us", "ns"):
+            with self.subTest(unit=unit):
+                patient = _labs_patient(unit, [(1.0, 500)])
+                fast, regular = _fast_and_regular(patient, end=self._at(500))
+                self.assertEqual(regular, [1.0])
+                self.assertEqual(fast, [1.0])
+
+    def test_end_1500us_keeps_event_past_the_truncated_millisecond(self):
+        # end=1500us: regular=[1.0, 2.0], fast=[1.0] when 1500us becomes 1ms.
+        for unit in ("us", "ns"):
+            with self.subTest(unit=unit):
+                patient = _labs_patient(unit, [(1.0, 500), (2.0, 1500)])
+                fast, regular = _fast_and_regular(patient, end=self._at(1500))
+                self.assertEqual(regular, [1.0, 2.0])
+                self.assertEqual(fast, [1.0, 2.0])
+
+    def test_start_999us_does_not_include_event_at_zero(self):
+        # start=999us: regular=[7.0], fast=[1.0, 7.0] when 999us becomes .000.
+        for unit in ("us", "ns"):
+            with self.subTest(unit=unit):
+                patient = _labs_patient(unit, [(1.0, 0), (7.0, 999)])
+                fast, regular = _fast_and_regular(patient, start=self._at(999))
+                self.assertEqual(regular, [7.0])
+                self.assertEqual(fast, [7.0])
+
+    def test_millisecond_column_still_truncates_naive_bounds(self):
+        # A millisecond column cannot store sub-millisecond instants. The
+        # scanned filter casts the naive bound down to that unit, so a start
+        # of .000999 still includes the event stored at .000.
+        patient = _labs_patient("ms", [(1.0, 0), (2.0, 1000)])
+        fast, regular = _fast_and_regular(patient, start=self._at(999))
+        self.assertEqual(regular, [1.0, 2.0])
+        self.assertEqual(fast, [1.0, 2.0])
 
 
 class TestEventCopyAndPickle(unittest.TestCase):
