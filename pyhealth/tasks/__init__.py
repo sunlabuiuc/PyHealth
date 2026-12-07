@@ -473,4 +473,5 @@ from .temporal_outcome_prediction_mimic4 import (
     TemporalClinicalOutcomePredictionMIMIC4 as TemporalClinicalOutcomePredictionMIMIC4,
 )
 from .diffmv_eicu import DiffmvLengthOfStayEICU as DiffmvLengthOfStayEICU
+from .icu_readmission import ICUReadmissionMIMIC3 as ICUReadmissionMIMIC3
 from .keep import build_keep_omop_ancestor_rollup as build_keep_omop_ancestor_rollup
