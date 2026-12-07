@@ -209,15 +209,28 @@ class Patient:
             return df
         df = df.filter(pl.col("timestamp").is_not_null())
         ts_col = df["timestamp"].to_numpy()
+        # An all-null column is pl.Null. Dropping those rows leaves an empty
+        # non-datetime array, and datetime_data would raise.
+        if ts_col.size == 0 or not np.issubdtype(ts_col.dtype, np.datetime64):
+            return df
         # Bound unit must be the column's (us, ns, or ms). Hardcoding "ms"
         # truncates sub-millisecond starts and ends.
         unit = np.datetime_data(ts_col.dtype)[0]
+
+        def as_bound(bound: datetime) -> np.datetime64:
+            # pandas.Timestamp is a datetime, but np.datetime64(bound, unit)
+            # keeps only microseconds. to_datetime64() keeps nanoseconds.
+            to_datetime64 = getattr(bound, "to_datetime64", None)
+            if to_datetime64 is not None:
+                bound = to_datetime64()
+            return np.datetime64(bound, unit)
+
         start_idx = 0
         end_idx = len(ts_col)
         if start is not None:
-            start_idx = np.searchsorted(ts_col, np.datetime64(start, unit), side="left")
+            start_idx = np.searchsorted(ts_col, as_bound(start), side="left")
         if end is not None:
-            end_idx = np.searchsorted(ts_col, np.datetime64(end, unit), side="right")
+            end_idx = np.searchsorted(ts_col, as_bound(end), side="right")
         return df.slice(start_idx, end_idx - start_idx)
 
     def _filter_by_event_type_regular(self, df: pl.DataFrame, event_type: Optional[str]) -> pl.DataFrame:

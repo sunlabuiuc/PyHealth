@@ -5,6 +5,7 @@ import pickle
 import unittest
 from datetime import datetime, timedelta
 
+import pandas as pd
 import polars as pl
 
 from pyhealth.data import Event, Patient
@@ -56,8 +57,6 @@ class TestEventTimestamp(unittest.TestCase):
 
 def _labs_patient(unit: str, points: list[tuple[float, int]]) -> Patient:
     """Patient whose lab values sit at ``base + microseconds``."""
-    # Noon, so the offsets in the bug report (500us, 999us, 1500us) are
-    # sub-millisecond wall times: 12:00:00.000500 and so on.
     base = datetime(2024, 6, 1, 12, 0, 0)
     df = pl.DataFrame(
         {
@@ -67,6 +66,22 @@ def _labs_patient(unit: str, points: list[tuple[float, int]]) -> Patient:
             "labs/value": [value for value, _ in points],
         },
         schema_overrides={"timestamp": pl.Datetime(unit)},
+    )
+    return Patient(patient_id="p1", data_source=df)
+
+
+def _labs_patient_ns(points: list[tuple[float, int]]) -> Patient:
+    """Patient whose lab values sit at ``base + nanoseconds``."""
+    base = datetime(2024, 6, 1, 12, 0, 0)
+    offsets = pl.Series([offset for _, offset in points]).cast(pl.Duration("ns"))
+    stamps = pl.Series([base] * len(points)).cast(pl.Datetime("ns")) + offsets
+    df = pl.DataFrame(
+        {
+            "patient_id": ["p1"] * len(points),
+            "event_type": ["labs"] * len(points),
+            "timestamp": stamps,
+            "labs/value": [value for value, _ in points],
+        }
     )
     return Patient(patient_id="p1", data_source=df)
 
@@ -91,6 +106,10 @@ class TestGetEventsSubMillisecondBounds(unittest.TestCase):
     instant is the end, and pulls in an event at ``12:00:00.000000`` when
     the start is ``12:00:00.000999``. The scanned filter (``>= start``,
     ``<= end``) is the reference.
+
+    A ``pandas.Timestamp`` bound on a nanosecond column keeps its
+    nanoseconds. An all-null timestamp column is ``pl.Null``; a bounded
+    read of it returns no rows.
     """
 
     def _at(self, microseconds: int) -> datetime:
@@ -98,18 +117,22 @@ class TestGetEventsSubMillisecondBounds(unittest.TestCase):
 
     def test_end_500us_keeps_event_on_the_bound(self):
         # end=500us: regular=[1.0], fast=[] when the bound is truncated to ms.
+        # 9.0 is one microsecond later, so ignoring end would keep it.
         for unit in ("us", "ns"):
             with self.subTest(unit=unit):
-                patient = _labs_patient(unit, [(1.0, 500)])
+                patient = _labs_patient(unit, [(1.0, 500), (9.0, 501)])
                 fast, regular = _fast_and_regular(patient, end=self._at(500))
                 self.assertEqual(regular, [1.0])
                 self.assertEqual(fast, [1.0])
 
     def test_end_1500us_keeps_event_past_the_truncated_millisecond(self):
         # end=1500us: regular=[1.0, 2.0], fast=[1.0] when 1500us becomes 1ms.
+        # 9.0 is one microsecond later, so ignoring end would keep it.
         for unit in ("us", "ns"):
             with self.subTest(unit=unit):
-                patient = _labs_patient(unit, [(1.0, 500), (2.0, 1500)])
+                patient = _labs_patient(
+                    unit, [(1.0, 500), (2.0, 1500), (9.0, 1501)]
+                )
                 fast, regular = _fast_and_regular(patient, end=self._at(1500))
                 self.assertEqual(regular, [1.0, 2.0])
                 self.assertEqual(fast, [1.0, 2.0])
@@ -131,6 +154,36 @@ class TestGetEventsSubMillisecondBounds(unittest.TestCase):
         fast, regular = _fast_and_regular(patient, start=self._at(999))
         self.assertEqual(regular, [1.0, 2.0])
         self.assertEqual(fast, [1.0, 2.0])
+
+    def test_all_null_timestamp_column_with_bounds_is_empty(self):
+        # Polars infers pl.Null when every timestamp is None. After the nulls
+        # are dropped the fast path used to call np.datetime_data and raise.
+        df = pl.DataFrame(
+            {
+                "patient_id": ["p1"],
+                "event_type": ["labs"],
+                "timestamp": [None],
+                "labs/value": [1.0],
+            }
+        )
+        self.assertEqual(df.schema["timestamp"], pl.Null)
+        patient = Patient(patient_id="p1", data_source=df)
+        fast, regular = _fast_and_regular(
+            patient, start=datetime(2024, 1, 1), end=datetime(2024, 6, 1)
+        )
+        self.assertEqual(regular, [])
+        self.assertEqual(fast, [])
+
+    def test_pandas_timestamp_keeps_nanoseconds_on_ns_column(self):
+        # Events at 0ns, 999ns, and 1000ns (one nanosecond after the end).
+        # np.datetime64(Timestamp, "ns") drops the sub-microsecond digits, so
+        # the end loses 2.0 and the start keeps 1.0.
+        patient = _labs_patient_ns([(1.0, 0), (2.0, 999), (3.0, 1000)])
+        bound = pd.Timestamp("2024-06-01 12:00:00.000000999")
+        ended = patient.get_events("labs", end=bound, return_df=True)
+        started = patient.get_events("labs", start=bound, return_df=True)
+        self.assertEqual(ended["labs/value"].to_list(), [1.0, 2.0])
+        self.assertEqual(started["labs/value"].to_list(), [2.0, 3.0])
 
 
 class TestEventCopyAndPickle(unittest.TestCase):
