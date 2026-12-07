@@ -15,7 +15,7 @@ Paper:
 
 import logging
 from datetime import date, datetime, timedelta
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Literal, NamedTuple
 
 from pyhealth.data import Event, Patient
 from pyhealth.tasks import BaseTask
@@ -95,6 +95,25 @@ def _safe_str(event: Any, attr: str) -> str | None:
     if not text or text.lower() in ("nan", "none", "nat"):
         return None
     return text
+
+
+class _Mortality(NamedTuple):
+    """Internal mortality record with explicit source precision.
+
+    ``precision`` describes how precisely the source recorded the death:
+
+    - ``"timestamp"``: ``value`` is an exact death :class:`datetime` from an
+      admission ``deathtime``.
+    - ``"date"``: ``value`` is a calendar :class:`date` from a date-only
+      ``dod``, ``dod_hosp``, or ``dod_ssn`` field.  It carries day-level
+      precision only and must not be expanded to midnight or end-of-day.
+
+    ``_extract_patient_death`` returns ``None`` instead of an instance when
+    no mortality information is known.
+    """
+
+    precision: Literal["timestamp", "date"]
+    value: datetime | date
 
 
 class ICUReadmissionMIMIC3(BaseTask):
@@ -202,31 +221,23 @@ class ICUReadmissionMIMIC3(BaseTask):
     @staticmethod
     def _extract_patient_death(
         patient_event: Event, admissions: list[Event]
-    ) -> datetime | None:
-        """Return patient death timestamp, if any.
+    ) -> _Mortality | None:
+        """Return a precision-preserving patient death record, if known.
 
         Priority:
-        - Prefer timestamped admission ``deathtime`` when available (more
-          precise than date-only DOD fields).
-        - Fall back to date-only ``dod``/``dod_hosp``/``dod_ssn`` when no
-          timestamped death exists.
+        - Prefer timestamped admission ``deathtime`` values, keeping them as
+          exact ``datetime`` values with ``"timestamp"`` precision.
+        - Fall back to the date-only ``dod``/``dod_hosp``/``dod_ssn`` fields,
+          keeping them as calendar ``date`` values with ``"date"`` precision.
 
-        Date-only DOD fields are parsed via ``_parse_datetime`` (which maps
-        them to midnight on the given date) but are intended as calendar-date
-        indicators, not exact times.  This function applies conservative
-        day-boundary semantics: date-only DOD (time == 00:00:00) is promoted
-        to the last microsecond of the given date (``23:59:59.999999``) so that
-        datetime comparisons in the upstream labeling logic correctly capture:
-        * In-ICU death when the death date fully contains the ICU stay,
-        * Post-discharge death when the death date is after ICU discharge.
-        Exact-date-of-death datetimes (time != 00:00:00) are kept as-is.
-        Callers must not treat the returned ``datetime`` as having clock-time
-        precision for date-only sources.
+        Date-only DOD values are deliberately not converted to midnight or
+        end-of-day timestamps; the returned record exposes their day-level
+        precision so callers can apply calendar semantics explicitly.
 
-        Returns None when no death information is available.
+        Returns ``None`` when no mortality information is available.
         """
 
-        # First, check for timestamped deathtime from admissions (more reliable)
+        # Prefer timestamped deathtime from admissions (more precise).
         deathtime_candidates: list[datetime] = []
         for adm in admissions:
             dt = _parse_datetime(getattr(adm, "deathtime", None))
@@ -234,19 +245,19 @@ class ICUReadmissionMIMIC3(BaseTask):
                 deathtime_candidates.append(dt)
 
         if deathtime_candidates:
-            return min(deathtime_candidates)
+            return _Mortality("timestamp", min(deathtime_candidates))
 
-        # Fall back to date-only DOD fields — promote date-only to EOD
-        # so that datetime comparisons correctly capture post-discharge death
-        # without inventing a clock time for date-only records.
-        dod_candidates: list[datetime] = []
+        # Fall back to date-only DOD fields, preserving day-level precision.
+        dod_candidates: list[date] = []
         for attr in ("dod", "dod_hosp", "dod_ssn"):
             dt = _parse_datetime(getattr(patient_event, attr, None))
             if dt is not None:
-                    # Exact datetime — keep as-is
-                    dod_candidates.append(dt)
+                dod_candidates.append(dt.date())
 
-        return min(dod_candidates) if dod_candidates else None
+        if dod_candidates:
+            return _Mortality("date", min(dod_candidates))
+
+        return None
 
     @staticmethod
     def _compute_age_years(dob: datetime, ref_time: datetime) -> float:
@@ -409,7 +420,16 @@ class ICUReadmissionMIMIC3(BaseTask):
         return (times_hours, codes)
 
     def __call__(self, patient: Patient) -> list[dict[str, Any]]:
-        """Generate 30-day ICU readmission samples for one patient."""
+        """Generate 30-day ICU readmission samples for one patient.
+
+        Mortality handling preserves the precision of the source record.
+        Exact death timestamps support clock-time ordering (a readmission at
+        the death timestamp is accepted).  Date-only DOD records are compared
+        as calendar dates: death on or before the ICU discharge date excludes
+        the stay, readmission must fall on a strictly earlier date than death,
+        and the boundary day of the prediction window is treated
+        conservatively.
+        """
         patient_events: list[Event] = patient.get_events(event_type="patients")
         if not patient_events:
             return []
@@ -427,7 +447,18 @@ class ICUReadmissionMIMIC3(BaseTask):
                 if disch is not None:
                     hadm_dischtimes[hid] = disch
 
-        death_time = self._extract_patient_death(patient_event, admissions)
+        mortality = self._extract_patient_death(patient_event, admissions)
+        death_ts: datetime | None = None
+        death_date: date | None = None
+        if mortality is not None:
+            if mortality.precision == "timestamp" and isinstance(
+                mortality.value, datetime
+            ):
+                death_ts = mortality.value
+            elif mortality.precision == "date" and isinstance(
+                mortality.value, date
+            ):
+                death_date = mortality.value
 
         raw_stays: list[Event] = patient.get_events(event_type="icustays")
         valid_stays: list[tuple[datetime, datetime, str, Event]] = []
@@ -454,17 +485,18 @@ class ICUReadmissionMIMIC3(BaseTask):
                 if age_years < 18:
                     continue
 
-            # If patient died before this ICU stay started, skip it.
-            # This handles the case where death occurs between stays.
-            if death_time is not None and death_time < intime:
+            # Exclude death up to and including ICU discharge.  For an exact
+            # timestamp this covers deaths before admission and during the
+            # stay; for a date-only record it covers the discharge calendar
+            # day, whose exact ordering within the day is unknown.
+            if death_ts is not None and death_ts <= outtime:
+                continue
+            if death_date is not None and death_date <= outtime.date():
                 continue
 
             hadm_id = _safe_str(stay, "hadm_id")
             adm = adm_map.get(hadm_id) if hadm_id else None
 
-            # Exclude death during the ICU stay
-            if death_time is not None and intime <= death_time <= outtime:
-                continue
             if adm is not None:
                 expire_flag = _safe_str(adm, "hospital_expire_flag")
                 adm_disch = (
@@ -491,19 +523,34 @@ class ICUReadmissionMIMIC3(BaseTask):
                 next_intime = next_in
                 break
 
-            if (
-                next_intime is not None
-                and (next_intime - outtime) <= self.window
-                and (death_time is None or next_intime <= death_time)
-            ):
-                label = 1
+            if next_intime is not None and (next_intime - outtime) <= self.window:
+                if death_ts is not None:
+                    # Exact ordering preserves the existing equality policy.
+                    has_valid_readmission = next_intime <= death_ts
+                elif death_date is not None:
+                    # Date-only ordering requires a strictly earlier calendar
+                    # day; same-day events cannot be ordered.
+                    has_valid_readmission = next_intime.date() < death_date
+                else:
+                    has_valid_readmission = True
             else:
-                # Exclude patients dying within window without readmission
-                if (
-                    death_time is not None
-                    and outtime < death_time <= outtime + self.window
-                ):
-                    continue
+                has_valid_readmission = False
+
+            if has_valid_readmission:
+                label = 1
+            elif (
+                death_ts is not None
+                and outtime < death_ts <= outtime + self.window
+            ):
+                # No valid earlier readmission: censor mortality in window.
+                continue
+            elif death_date is not None and (
+                outtime.date() < death_date <= (outtime + self.window).date()
+            ):
+                # Date-only records include the boundary calendar day
+                # conservatively because ordering within the day is unknown.
+                continue
+            else:
                 label = 0
 
             one_year_ago = outtime - timedelta(days=365)

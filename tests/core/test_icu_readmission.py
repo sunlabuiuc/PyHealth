@@ -134,7 +134,7 @@ class TestICUReadmissionMIMIC3(unittest.TestCase):
         self.task = ICUReadmissionMIMIC3()
 
     def test_positive_and_negative_readmission(self):
-        """Test <=30d positive readmission, >30d negative, and single stay."""
+        """No mortality: verify positive, far-future, and single-stay labels."""
         patient = _make_patient(
             "p1",
             admissions=[
@@ -180,6 +180,15 @@ class TestICUReadmissionMIMIC3(unittest.TestCase):
             ],
         )
         samples = self.task(patient)
+        # Scenario control: no mortality information is present.
+        patient_event = patient.get_events(event_type="patients")[0]
+        self.assertIsNone(patient_event.dod)
+        self.assertTrue(
+            all(
+                getattr(adm, "deathtime", None) is None
+                for adm in patient.get_events(event_type="admissions")
+            )
+        )
         self.assertEqual(len(samples), 3)
         self.assertEqual([s["visit_id"] for s in samples], ["icu1", "icu2", "icu3"])
         self.assertEqual([s["readmission"] for s in samples], [1, 0, 0])
@@ -292,18 +301,20 @@ class TestICUReadmissionMIMIC3(unittest.TestCase):
     # --- Reviewer example same-day mortality tests (Defect 2) ---
 
     def test_reviewer_same_day_death_with_exact_deathtime(self):
-        """Reviewer's same-day mortality scenario with exact deathtime.
+        """Exact deathtime is preferred over a same-day date-only DOD.
 
         ICU admission: 2020-01-03 08:00
         ICU discharge: 2020-01-03 12:00
-        Exact admission deathtime: 2020-01-03 15:00
-        Date-only DOD: 2020-01-03 (no exact time)
+        Date-only DOD: 2020-01-03
+        Exact admission deathtime: 2020-01-03 15:00 (hospital discharge)
 
-        Expected: no sample for the index stay (death within readmission window
-        without readmission, since death at 15:00 is after discharge at 12:00).
+        Both mortality fields are present.  The exact timestamp places death
+        after ICU discharge, so the index stay is excluded as post-discharge
+        mortality within the readmission window.
         """
         patient = _make_patient(
             "p_reviewer_exact",
+            dod="2020-01-03",
             icustays=[
                 {
                     "hadm_id": "h1",
@@ -316,25 +327,29 @@ class TestICUReadmissionMIMIC3(unittest.TestCase):
                 {
                     "hadm_id": "h1",
                     "admittime": "2019-12-01 00:00:00",
-                    "dischtime": "2020-01-03 12:00:00",
-                    "deathtime": "2020-01-03 15:00:00",  # death after discharge
+                    "dischtime": "2020-01-03 15:00:00",
+                    "deathtime": "2020-01-03 15:00:00",  # death after ICU discharge
                 }
             ],
         )
+        patient_event = patient.get_events(event_type="patients")[0]
+        admission_event = patient.get_events(event_type="admissions")[0]
+        self.assertEqual(patient_event.dod, "2020-01-03")
+        self.assertEqual(admission_event.deathtime, "2020-01-03 15:00:00")
+
         samples = self.task(patient)
-        # Death at 15:00 after discharge at 12:00 -> post-discharge death within window
-        self.assertEqual(len(samples), 0)
+        self.assertEqual([s["visit_id"] for s in samples], [])
+        self.assertEqual([s["readmission"] for s in samples], [])
 
     def test_reviewer_same_day_date_only_dod(self):
-        """Reviewer's same-day mortality scenario with date-only DOD only.
+        """Date-only DOD on the ICU discharge day excludes the index stay.
 
         ICU admission: 2020-01-03 08:00
         ICU discharge: 2020-01-03 12:00
         Date-only DOD: 2020-01-03 (no exact deathtime)
 
-        Expected: no sample for the index stay. Date-only DOD is promoted to
-        end-of-day (23:59:59.999999), which is after discharge (12:00), triggering
-        post-discharge death exclusion via conservative day-boundary semantics.
+        Date-only mortality uses calendar-date comparisons.  A discharge-day
+        death is ambiguous within the day and is excluded conservatively.
         """
         patient = _make_patient(
             "p_reviewer_dod_only",
@@ -348,10 +363,13 @@ class TestICUReadmissionMIMIC3(unittest.TestCase):
             ],
             dod="2020-01-03",  # date-only DOD (no exact time)
         )
+        patient_event = patient.get_events(event_type="patients")[0]
+        self.assertEqual(patient_event.dod, "2020-01-03")
+        self.assertEqual(patient.get_events(event_type="admissions"), [])
+
         samples = self.task(patient)
-        # Date-only DOD promoted to 23:59:59.999999 -> after discharge (12:00)
-        # -> post-discharge death within 30d window -> excluded
-        self.assertEqual(len(samples), 0)
+        self.assertEqual([s["visit_id"] for s in samples], [])
+        self.assertEqual([s["readmission"] for s in samples], [])
 
     def test_overlapping_stays_and_invalid_timestamps(self):
         """Overlapping stay does not trigger readmission; invalid stays skipped."""
@@ -809,7 +827,7 @@ class TestICUReadmissionMIMIC3(unittest.TestCase):
         self.assertEqual(cp_codes, ["MED_SAFE"])
 
     def test_include_chartevents_false(self):
-        """Test task with include_chartevents=False excludes chartevents."""
+        """include_chartevents=False excludes in-stay chart events from ``cp``."""
         patient = _make_patient(
             "p_no_charts",
             icustays=[
@@ -820,12 +838,28 @@ class TestICUReadmissionMIMIC3(unittest.TestCase):
                     "outtime": "2020-01-05 00:00:00",
                 }
             ],
+            chartevents=[
+                {
+                    "hadm_id": "h1",
+                    "icustay_id": "i1",
+                    "charttime": "2020-01-02 12:00:00",
+                    "itemid": "211",
+                }
+            ],
         )
         task_no_charts = ICUReadmissionMIMIC3(include_chartevents=False)
-        samples = task_no_charts(patient)
-        self.assertEqual(len(samples), 1)
-        # stat should still have 29 dimensions
-        self.assertEqual(len(samples[0]["stat"]), 29)
+        no_chart_samples = task_no_charts(patient)
+        chart_samples = self.task(patient)
+
+        self.assertEqual([s["visit_id"] for s in no_chart_samples], ["i1"])
+        self.assertEqual([s["readmission"] for s in no_chart_samples], [0])
+        self.assertEqual(no_chart_samples[0]["cp"], ([0.0], []))
+        self.assertEqual(len(no_chart_samples[0]["stat"]), 29)
+
+        self.assertEqual([s["visit_id"] for s in chart_samples], ["i1"])
+        self.assertEqual([s["readmission"] for s in chart_samples], [0])
+        self.assertEqual(chart_samples[0]["cp"][1], ["CHART_211"])
+        self.assertEqual(len(chart_samples[0]["stat"]), 29)
 
     def test_min_gap_skips_administrative_transfer(self):
         """Stays within min_gap are treated as transfers, not readmissions."""
@@ -877,16 +911,20 @@ class TestICUReadmissionMIMIC3(unittest.TestCase):
                 }
             ],
         )
+        patient_event = patient.get_events(event_type="patients")[0]
+        self.assertEqual(patient_event.dod, "2020-01-05")
+        self.assertEqual(patient.get_events(event_type="admissions"), [])
+
         samples = self.task(patient)
-        # death within window without readmission -> excluded (empty list)
-        self.assertEqual(len(samples), 0)
+        self.assertEqual([s["visit_id"] for s in samples], [])
+        self.assertEqual([s["readmission"] for s in samples], [])
 
     def test_post_discharge_death_same_day_with_exact_deathtime_excluded(self):
-        """Same-day post-discharge death with exact deathtime should be excluded.
+        """Same-day post-ICU-discharge death with exact deathtime is excluded.
 
-        Scenario: patient has both a date-only DOD and an exact deathtime
-        on the same day as ICU discharge. The exact deathtime should be
-        preferred, and the sample should be excluded for post-discharge death
+        Scenario: the patient has an exact admission deathtime at 15:00 on the
+        ICU discharge day and no date-only DOD.  ICU discharge is at 00:00 and
+        hospital discharge/death at 15:00, so the stay is excluded as mortality
         within the readmission window.
         """
         patient = _make_patient(
@@ -904,20 +942,25 @@ class TestICUReadmissionMIMIC3(unittest.TestCase):
                 {
                     "hadm_id": "h1",
                     "admittime": "2019-12-01 00:00:00",
-                    "dischtime": "2020-01-05 00:00:00",
-                    "deathtime": "2020-01-05 15:00:00",  # exact death, same day as discharge
+                    "dischtime": "2020-01-05 15:00:00",
+                    "deathtime": "2020-01-05 15:00:00",  # death at hospital discharge
                 }
             ],
         )
+        patient_event = patient.get_events(event_type="patients")[0]
+        admission_event = patient.get_events(event_type="admissions")[0]
+        self.assertIsNone(patient_event.dod)
+        self.assertEqual(admission_event.deathtime, "2020-01-05 15:00:00")
+
         samples = self.task(patient)
-        # Exact death within readmission window without readmission -> excluded
-        self.assertEqual(len(samples), 0)
+        self.assertEqual([s["visit_id"] for s in samples], [])
+        self.assertEqual([s["readmission"] for s in samples], [])
 
     def test_in_icu_death_exclusion(self):
-        """Death during ICU stay should exclude the sample."""
+        """Date-only death during the ICU stay excludes the sample."""
         icu_death = _make_patient(
             "icu_death",
-            dod="2020-01-02 12:00:00",
+            dod="2020-01-02",
             icustays=[
                 {
                     "hadm_id": "h1",
@@ -927,15 +970,15 @@ class TestICUReadmissionMIMIC3(unittest.TestCase):
                 }
             ],
         )
-        self.assertEqual(self.task(icu_death), [])
+        self.assertEqual([s["visit_id"] for s in self.task(icu_death)], [])
 
     def test_valid_readmission_before_subsequent_death(self):
         """Readmission within 30 days should be labeled 1, even if patient later dies.
 
-        Patient has two stays; the second is within 30 days of the first (readmission).
-        Death occurs after the readmission window, so both stays are kept.
-        The first stay gets label ``1`` (readmission to second stay within window).
-        The second stay gets label ``0`` (no subsequent stay after it).
+        Patient has two ICU stays; the second is within 30 days of the first
+        (readmission).  A later hospital admission records death in April,
+        after both readmission windows, so both ICU stays are kept.  The first
+        stay gets label ``1`` and the second gets label ``0``.
         """
         patient = _make_patient(
             "p_readm_before_death",
@@ -945,12 +988,16 @@ class TestICUReadmissionMIMIC3(unittest.TestCase):
                     "hadm_id": "h1",
                     "admittime": "2019-12-01 00:00:00",
                     "dischtime": "2020-01-05 00:00:00",
-                    "deathtime": "2020-04-01 12:00:00",
                 },
                 {
                     "hadm_id": "h2",
                     "admittime": "2020-02-01 00:00:00",
                     "dischtime": "2020-02-03 00:00:00",
+                },
+                {
+                    "hadm_id": "h3",
+                    "admittime": "2020-03-31 00:00:00",
+                    "dischtime": "2020-04-01 12:00:00",
                     "deathtime": "2020-04-01 12:00:00",
                 },
             ],
@@ -969,30 +1016,32 @@ class TestICUReadmissionMIMIC3(unittest.TestCase):
                 },
             ],
         )
+        admission_events = patient.get_events(event_type="admissions")
+        self.assertIsNone(getattr(admission_events[0], "deathtime", None))
+        self.assertIsNone(getattr(admission_events[1], "deathtime", None))
+        self.assertEqual(admission_events[2].deathtime, "2020-04-01 12:00:00")
+
         samples = self.task(patient)
         # i1 has readmission to i2 within 30 days -> label 1
         # i2 has no subsequent stay -> label 0
-        self.assertEqual(len(samples), 2)
-        self.assertEqual(samples[0]["readmission"], 1)  # readmission within window
-        self.assertEqual(samples[1]["readmission"], 0)  # no subsequent stay
+        self.assertEqual([s["visit_id"] for s in samples], ["i1", "i2"])
+        self.assertEqual([s["readmission"] for s in samples], [1, 0])
 
     def test_death_before_candidate_readmission(self):
-        """Death after index discharge within window, before candidate readmission.
+        """Date-only death excludes index and impossible later ICU admission.
 
-        Scenario per reviewer:
+        Scenario:
         - Index ICU stay discharged January 5
-        - Patient dies January 10 (within 30-day readmission window)
+        - Date-only DOD January 10 (within the 30-day readmission window)
         - Candidate readmission January 15 (after death, within window)
 
-        Per cohort policy: the index stay must be excluded because death occurred
-        within the readmission window without a valid prior readmission. The later
-        ICU stay is also inconsistent with known death and must not generate a sample.
-
-        Assert visit IDs explicitly rather than only sample counts.
+        The index stay is excluded because death occurred within its prediction
+        window before a valid readmission.  The later ICU stay is inconsistent
+        with the known death date and must not generate a sample.
         """
         patient = _make_patient(
             "p_death_before_readm",
-            dod="2020-01-10 00:00:00",
+            dod="2020-01-10",
             icustays=[
                 {
                     "hadm_id": "h1",
@@ -1009,20 +1058,19 @@ class TestICUReadmissionMIMIC3(unittest.TestCase):
             ],
         )
         samples = self.task(patient)
-        # Index stay (i1) excluded: death Jan 10 within 30d window after Jan 5
-        # Later stay (i2) excluded: patient died Jan 10, before i2 Jan 15
-        self.assertEqual(len(samples), 0)
+        self.assertEqual([s["visit_id"] for s in samples], [])
+        self.assertEqual([s["readmission"] for s in samples], [])
 
-    def test_mortality_at_readmission_window_boundary(self):
-        """Death exactly at the readmission window boundary.
+    def test_date_only_mortality_at_window_boundary_excluded(self):
+        """Date-only death on the 30-day boundary calendar date is excluded.
 
-        Death at exactly outtime + 30 days should be excluded (conservative:
-        outtime < death_time <= outtime + window, so equality at the upper
-        boundary includes the death in the exclusion).
+        ``outtime`` is January 3, so ``(outtime + window).date()`` is
+        February 2.  Calendar-date mortality on that boundary day is included
+        conservatively by ``outtime.date() < death_date <= end_date``.
         """
         patient = _make_patient(
             "p_boundary",
-            dod="2020-02-02 00:00:00",
+            dod="2020-02-02",
             icustays=[
                 {
                     "hadm_id": "h1",
@@ -1032,13 +1080,292 @@ class TestICUReadmissionMIMIC3(unittest.TestCase):
                 },
             ],
         )
-        # Death on day 31 after outtime (outtime=Jan 3, death=Feb 2 = 31 days later)
-        # This is exactly at the boundary: outtime + 30d = Feb 2
-        # The check is outtime < death_time <= outtime + window
-        # Since death_time == outtime + 30d, it should be excluded
+        patient_event = patient.get_events(event_type="patients")[0]
+        self.assertEqual(patient_event.dod, "2020-02-02")
+        self.assertEqual(patient.get_events(event_type="admissions"), [])
+
         samples = self.task(patient)
-        # Death at exact boundary -> excluded
-        self.assertEqual(len(samples), 0)
+        self.assertEqual([s["visit_id"] for s in samples], [])
+        self.assertEqual([s["readmission"] for s in samples], [])
+
+    def test_date_only_death_allows_strictly_earlier_readmission(self):
+        """A readmission strictly before a date-only death is labeled 1.
+
+        Index stay discharges January 5; the patient has date-only DOD
+        January 10, which is inside the 30-day prediction window.  The
+        readmission on January 8 is on a strictly earlier calendar date than
+        death, so the index stay is retained with label 1.  The readmission
+        stay itself is excluded because the death date follows its discharge.
+        """
+        patient = _make_patient(
+            "p_date_before_death",
+            dod="2020-01-10",
+            admissions=[
+                {
+                    "hadm_id": "h1",
+                    "admittime": "2020-01-01 00:00:00",
+                    "dischtime": "2020-01-05 00:00:00",
+                },
+                {
+                    "hadm_id": "h2",
+                    "admittime": "2020-01-08 00:00:00",
+                    "dischtime": "2020-01-09 00:00:00",
+                },
+            ],
+            icustays=[
+                {
+                    "hadm_id": "h1",
+                    "icustay_id": "i1",
+                    "intime": "2020-01-01 08:00:00",
+                    "outtime": "2020-01-05 00:00:00",
+                },
+                {
+                    "hadm_id": "h2",
+                    "icustay_id": "i2",
+                    "intime": "2020-01-08 08:00:00",
+                    "outtime": "2020-01-09 00:00:00",
+                },
+            ],
+        )
+        samples = self.task(patient)
+        self.assertEqual([s["visit_id"] for s in samples], ["i1"])
+        self.assertEqual([s["readmission"] for s in samples], [1])
+
+    def test_date_only_death_same_day_as_readmission_excluded(self):
+        """Same-day date-only death and readmission is conservatively excluded.
+
+        The index stay discharges January 5, the patient has date-only DOD
+        January 10, and the candidate readmission also starts January 10.
+        Calendar-date ordering cannot establish whether readmission preceded
+        death, so the index stay and the later stay are both excluded.
+        """
+        patient = _make_patient(
+            "p_same_day_ambiguous",
+            dod="2020-01-10",
+            admissions=[
+                {
+                    "hadm_id": "h1",
+                    "admittime": "2020-01-01 00:00:00",
+                    "dischtime": "2020-01-05 00:00:00",
+                },
+                {
+                    "hadm_id": "h2",
+                    "admittime": "2020-01-10 00:00:00",
+                    "dischtime": "2020-01-11 00:00:00",
+                },
+            ],
+            icustays=[
+                {
+                    "hadm_id": "h1",
+                    "icustay_id": "i1",
+                    "intime": "2020-01-01 08:00:00",
+                    "outtime": "2020-01-05 00:00:00",
+                },
+                {
+                    "hadm_id": "h2",
+                    "icustay_id": "i2",
+                    "intime": "2020-01-10 08:00:00",
+                    "outtime": "2020-01-11 00:00:00",
+                },
+            ],
+        )
+        samples = self.task(patient)
+        self.assertEqual([s["visit_id"] for s in samples], [])
+        self.assertEqual([s["readmission"] for s in samples], [])
+
+    def test_exact_mortality_at_window_boundary_excluded(self):
+        """Exact deathtime exactly at the 30-day boundary is excluded.
+
+        ``outtime`` is January 3 00:00 and a later hospital admission records
+        ``deathtime`` February 2 00:00, exactly ``outtime + 30 days``.  The
+        timestamp path excludes mortality at the inclusive upper boundary.
+        """
+        patient = _make_patient(
+            "p_exact_boundary",
+            admissions=[
+                {
+                    "hadm_id": "h1",
+                    "admittime": "2020-01-01 00:00:00",
+                    "dischtime": "2020-01-03 00:00:00",
+                },
+                {
+                    "hadm_id": "h2",
+                    "admittime": "2020-02-01 00:00:00",
+                    "dischtime": "2020-02-02 00:00:00",
+                    "deathtime": "2020-02-02 00:00:00",
+                },
+            ],
+            icustays=[
+                {
+                    "hadm_id": "h1",
+                    "icustay_id": "i1",
+                    "intime": "2020-01-01 00:00:00",
+                    "outtime": "2020-01-03 00:00:00",
+                },
+            ],
+        )
+        patient_event = patient.get_events(event_type="patients")[0]
+        admission_events = patient.get_events(event_type="admissions")
+        self.assertIsNone(patient_event.dod)
+        self.assertIsNone(getattr(admission_events[0], "deathtime", None))
+        self.assertEqual(admission_events[1].deathtime, "2020-02-02 00:00:00")
+
+        samples = self.task(patient)
+        self.assertEqual([s["visit_id"] for s in samples], [])
+        self.assertEqual([s["readmission"] for s in samples], [])
+
+    def test_exact_mortality_after_window_retains_negative_sample(self):
+        """Exact deathtime strictly after the 30-day boundary yields label 0.
+
+        ``outtime`` is January 3 00:00 and a later hospital admission records
+        ``deathtime`` February 2 00:00:01, one second beyond the boundary.
+        With no readmission, the index stay is retained with label 0.
+        """
+        patient = _make_patient(
+            "p_exact_after_boundary",
+            admissions=[
+                {
+                    "hadm_id": "h1",
+                    "admittime": "2020-01-01 00:00:00",
+                    "dischtime": "2020-01-03 00:00:00",
+                },
+                {
+                    "hadm_id": "h2",
+                    "admittime": "2020-02-01 00:00:00",
+                    "dischtime": "2020-02-02 00:00:01",
+                    "deathtime": "2020-02-02 00:00:01",
+                },
+            ],
+            icustays=[
+                {
+                    "hadm_id": "h1",
+                    "icustay_id": "i1",
+                    "intime": "2020-01-01 00:00:00",
+                    "outtime": "2020-01-03 00:00:00",
+                },
+            ],
+        )
+        patient_event = patient.get_events(event_type="patients")[0]
+        admission_events = patient.get_events(event_type="admissions")
+        self.assertIsNone(patient_event.dod)
+        self.assertIsNone(getattr(admission_events[0], "deathtime", None))
+        self.assertEqual(admission_events[1].deathtime, "2020-02-02 00:00:01")
+
+        samples = self.task(patient)
+        self.assertEqual([s["visit_id"] for s in samples], ["i1"])
+        self.assertEqual([s["readmission"] for s in samples], [0])
+
+    def test_exact_timestamp_priority_allows_same_day_earlier_readmission(self):
+        """Exact deathtime permits a same-day readmission that precedes death.
+
+        Both mortality fields are present: date-only DOD January 5 and an
+        exact deathtime of January 5 15:00 from a later hospital admission.
+        The index stay discharges January 5 00:00 and the readmission runs
+        January 5 06:00-10:00, before the death timestamp.  Timestamp priority
+        must retain the index stay with label 1; the date-only policy alone
+        would have excluded it.
+        """
+        patient = _make_patient(
+            "p_exact_priority",
+            dod="2020-01-05",
+            admissions=[
+                {
+                    "hadm_id": "h1",
+                    "admittime": "2020-01-01 00:00:00",
+                    "dischtime": "2020-01-05 00:00:00",
+                },
+                {
+                    "hadm_id": "h2",
+                    "admittime": "2020-01-05 06:00:00",
+                    "dischtime": "2020-01-05 10:00:00",
+                },
+                {
+                    "hadm_id": "h3",
+                    "admittime": "2020-01-05 10:30:00",
+                    "dischtime": "2020-01-05 15:00:00",
+                    "deathtime": "2020-01-05 15:00:00",
+                },
+            ],
+            icustays=[
+                {
+                    "hadm_id": "h1",
+                    "icustay_id": "i1",
+                    "intime": "2020-01-03 08:00:00",
+                    "outtime": "2020-01-05 00:00:00",
+                },
+                {
+                    "hadm_id": "h2",
+                    "icustay_id": "i2",
+                    "intime": "2020-01-05 06:00:00",
+                    "outtime": "2020-01-05 10:00:00",
+                },
+            ],
+        )
+        patient_event = patient.get_events(event_type="patients")[0]
+        admission_events = patient.get_events(event_type="admissions")
+        self.assertEqual(patient_event.dod, "2020-01-05")
+        self.assertIsNone(getattr(admission_events[0], "deathtime", None))
+        self.assertIsNone(getattr(admission_events[1], "deathtime", None))
+        self.assertEqual(admission_events[2].deathtime, "2020-01-05 15:00:00")
+
+        samples = self.task(patient)
+        self.assertEqual([s["visit_id"] for s in samples], ["i1"])
+        self.assertEqual([s["readmission"] for s in samples], [1])
+
+    def test_hospital_expire_flag_at_icu_discharge_excludes_stay(self):
+        """Admission hospital_expire_flag at ICU discharge excludes the stay.
+
+        The expired admission discharges at the same timestamp as the ICU
+        stay, so the existing flag-based exclusion applies even without any
+        DOD or deathtime.  A control admission without the flag retains the
+        same stay with label 0.
+        """
+        expired = _make_patient(
+            "p_expire_flag",
+            admissions=[
+                {
+                    "hadm_id": "h1",
+                    "admittime": "2020-01-01 00:00:00",
+                    "dischtime": "2020-01-05 12:00:00",
+                    "hospital_expire_flag": "1",
+                }
+            ],
+            icustays=[
+                {
+                    "hadm_id": "h1",
+                    "icustay_id": "i1",
+                    "intime": "2020-01-01 08:00:00",
+                    "outtime": "2020-01-05 12:00:00",
+                }
+            ],
+        )
+        survived = _make_patient(
+            "p_no_expire_flag",
+            admissions=[
+                {
+                    "hadm_id": "h1",
+                    "admittime": "2020-01-01 00:00:00",
+                    "dischtime": "2020-01-05 12:00:00",
+                    "hospital_expire_flag": "0",
+                }
+            ],
+            icustays=[
+                {
+                    "hadm_id": "h1",
+                    "icustay_id": "i1",
+                    "intime": "2020-01-01 08:00:00",
+                    "outtime": "2020-01-05 12:00:00",
+                }
+            ],
+        )
+
+        expired_samples = self.task(expired)
+        survived_samples = self.task(survived)
+
+        self.assertEqual([s["visit_id"] for s in expired_samples], [])
+        self.assertEqual([s["readmission"] for s in expired_samples], [])
+        self.assertEqual([s["visit_id"] for s in survived_samples], ["i1"])
+        self.assertEqual([s["readmission"] for s in survived_samples], [0])
 
 
 if __name__ == "__main__":
