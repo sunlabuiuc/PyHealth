@@ -177,14 +177,15 @@ class TestGetEventsSubMillisecondBounds(unittest.TestCase):
     def test_pandas_timestamp_keeps_nanoseconds_on_ns_column(self):
         # Events at 0ns, 999ns, and 1000ns (one nanosecond after the end).
         # np.datetime64(Timestamp, "ns") drops the sub-microsecond digits, so
-        # the end loses 2.0 and the start keeps 1.0.
+        # the end loses 2.0 and the start keeps 1.0. The regular filter
+        # compares at microsecond precision here, so it differs by design and
+        # the expected values are written out instead of compared with it.
         patient = _labs_patient_ns([(1.0, 0), (2.0, 999), (3.0, 1000)])
         bound = pd.Timestamp("2024-06-01 12:00:00.000000999")
         ended = patient.get_events("labs", end=bound, return_df=True)
         started = patient.get_events("labs", start=bound, return_df=True)
         self.assertEqual(ended["labs/value"].to_list(), [1.0, 2.0])
         self.assertEqual(started["labs/value"].to_list(), [2.0, 3.0])
-
 
     def test_date_column_start_with_time_of_day(self):
         # A pl.Date column is datetime64[D]. Casting a datetime bound to
