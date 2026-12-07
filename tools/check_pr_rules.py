@@ -19,7 +19,8 @@ Rule enforced when the PR's title claims a bounty ([BTY-<id>] or
        one), the official code (or "none"), the files that describe the
        method (which must exist and link the paper), what is delivered, what
        is not delivered and the deviations from the paper ("none" allowed for
-       the last two). See the "Bounty Pull Requests" section of
+       the last two). A research bounty (category "research") may give
+       "Paper: none". See the "Bounty Pull Requests" section of
        docs/how_to_contribute.rst. bounty.yaml is read from <base>, so a PR
        can't change what it is checked against.
 
@@ -234,7 +235,9 @@ def check_bounty_section(title, body, base):
     # the first link is the paper cited; others on the line don't count
     paper_urls = URL_RE.findall(fields.get("paper", ""))[:1]
     listed = re.search(r"\[paper\]\((https?://[^)\s]+)\)", str(entry.get("description", "")), re.I)
-    if fields.get("paper") and not paper_urls:
+    # a research bounty poses a question instead of a paper: "Paper: none" is fine
+    research = str(entry.get("category", "")).strip().lower() == "research"
+    if fields.get("paper") and not paper_urls and not research:
         problems.append("'Paper:' has no link. Give the paper's title and its arXiv, DOI or PDF link.")
     elif paper_urls and listed and paper_key(listed.group(1)) not in {paper_key(u) for u in paper_urls}:
         problems.append(

@@ -654,6 +654,29 @@ status, not from the merge alone, and a pull request whose method is not
 delivered (no citation, no description of the method, or code that doesn't
 implement it) is not approved.
 
+**Research bounties** (category ``research`` in ``bounty.yaml``) pose an
+open research question instead of a paper to port; see
+:doc:`research_initiative`. Their Bounty section uses the same form, with
+``Paper: none (research bounty)``, and "Method described in" names the docs
+page or module that documents your experiment protocol. Instead of the
+citation, method description, example and deviation requirements above,
+they need:
+
+- **A documented protocol**: the research question, the datasets, tasks and
+  models compared, the splits and seeds, and the metrics, each mapped to the
+  code that implements it.
+- **Runnable experiments**: each experiment runs from one script or command,
+  with its settings in arguments or a config file.
+- **A fair comparison**: every method compared uses the same patient splits,
+  seeds and test set, and anything fitted or tuned uses training or
+  validation data only.
+- **Tests without credentialed data**: tests run on demo or synthetic data,
+  with stubs for LLMs and for pretrained weights that need access. Never send
+  credentialed data (MIMIC, eICU and other PhysioNet datasets) to a
+  third-party API such as an LLM service.
+
+Maintainers run the full experiments on credentialed data.
+
 Review Process
 --------------
 

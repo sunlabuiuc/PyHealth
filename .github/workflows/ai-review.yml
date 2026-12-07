@@ -621,12 +621,12 @@ jobs:
               return v.startsWith('"') ? v.slice(1, -1).replace(/\\"/g, '"') : v.replace(/^'|'$/g, '');
             };
             const bounty = block
-              ? { id, title: field('title'), description: field('description') }
-              : { id, title: null, description: null };
+              ? { id, title: field('title'), category: field('category'), description: field('description') }
+              : { id, title: null, category: null, description: null };
             fs.writeFileSync(`${work}/bounty.json`, JSON.stringify(bounty));
             fs.appendFileSync(`${work}/haiku-input.md`, [
               '', '## Bounty claimed (from bounty.yaml, written by the maintainers)', '',
-              block ? `Bounty ${id}: ${bounty.title}` : `Bounty ${id} is not listed in bounty.yaml.`, '',
+              block ? `Bounty ${id}: ${bounty.title} (category: ${bounty.category})` : `Bounty ${id} is not listed in bounty.yaml.`, '',
               ...(block ? [bounty.description ?? '', ''] : []),
             ].join('\n'));
 
@@ -823,6 +823,29 @@ jobs:
               label, cohort, dataset or training procedure, must be listed
               under Deviations from the paper. One that isn't and could change
               results: medium.
+            If the bounty's category is research, it poses a research question
+            instead of a paper to port: Paper may be "none", and Method
+            described in names the docs page or module that documents the
+            experiment protocol. Apply Scope as above, and replace Citation,
+            Method description, Code matches the description, Example and
+            Deviations with these protocol checks:
+            - Protocol documented: the named files state the research
+              question, the datasets, tasks and models compared, the splits
+              and seeds, and the metrics, and each is mapped to the code that
+              implements it. Missing: medium.
+            - Runnable: each experiment runs end to end from one script or
+              command under examples/ or leaderboard/, with its settings in
+              arguments or a config file, not edited in the code. None: medium.
+            - Fair comparison: every method compared uses the same patient
+              splits, seeds and test set, and processors and any tuning or
+              feature selection are fit on training (or validation) data
+              only. A violation is data leakage: high.
+            - Tested without credentialed data: tests run on demo or
+              synthetic data, with stubs for LLMs and pretrained weights that
+              need access. Credentialed data (MIMIC, eICU and other PhysioNet
+              datasets) sent to a third-party API, such as an LLM service, is
+              high.
+            - Reused methods cite their papers, as for any model or task.
             In the summary, give the result of each of these checks in one
             line each, so the next reviewer can judge the bounty.
 
@@ -1115,7 +1138,7 @@ jobs:
               each changed file under pyhealth/ marked as added or modified; or
               null when coverage is unavailable
             - bounty: when the title claims a bounty ([BTY-<id>]), the
-              bounty's id, title and description from bounty.yaml, written by
+              bounty's id, title, category and description from bounty.yaml, written by
               the maintainers (title and description are null if bounty.yaml
               doesn't list it); otherwise null
 
@@ -1229,6 +1252,17 @@ jobs:
               runs it end to end on a dataset the bounty names.
             - Differences from the paper that could change results are listed
               under Deviations from the paper.
+            A bounty whose category is research poses a research question
+            instead of a paper, so its Paper may be "none". Instead of the
+            citation, method, example and deviation requirements, it needs:
+            the experiment protocol (question, datasets, tasks, models,
+            splits, seeds, metrics) documented and mapped to the code; each
+            experiment runnable from one script or command with its settings
+            outside the code; the same splits, seeds and test set for every
+            method compared, with fitting and tuning on training or
+            validation data only; tests on demo or synthetic data; and no
+            credentialed data sent to a third-party API. The bounty and scope
+            requirements still apply.
             Use the first reviewer's results for these, which come from the
             repository, and the diff. Any one not met is a blocking problem.
             Merging and completing a bounty are separate: a change can be
@@ -1239,7 +1273,9 @@ jobs:
             otherwise "complete" when every item the bounty names is delivered
             and every requirement holds; "not delivered" when there is no
             citation, the documentation doesn't describe the paper's method,
-            or the code doesn't implement it; "partial" otherwise. A "not
+            or the code doesn't implement it (for a research bounty: when the
+            protocol isn't documented or no experiment runs); "partial"
+            otherwise. A "not
             delivered" bounty is always "need change".
 
             Write reason to the pull request author, warmly and respectfully. It
