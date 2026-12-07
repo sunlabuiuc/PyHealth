@@ -131,13 +131,14 @@ class TestBootstrap(unittest.TestCase):
             ),
         )
 
-        def metric(labels, probs):
-            if np.all(probs < 0.7) and labels.sum() == 2:
-                return invalid
-            return float(np.mean(probs))
-
         for bootstrap, probs, estimate, expected_stats in cases:
             for invalid in (np.nan, np.inf, -np.inf):
+
+                def metric(labels, scores, bad=invalid):
+                    if np.all(scores < 0.7) and labels.sum() == 2:
+                        return bad
+                    return float(np.mean(scores))
+
                 with self.subTest(bootstrap=bootstrap.__name__, invalid=invalid):
                     out = bootstrap(y, *probs, metric, n_boot=n_boot, seed=seed)
                     self.assertEqual(out["n_boot"], len(used))

@@ -4,6 +4,14 @@ Clinical evaluations usually report a metric with a confidence interval and,
 when comparing models, the interval of their difference on the same data.
 Samples from one patient are correlated, so resample whole patients
 (``groups=patient_ids``) rather than individual samples.
+
+Percentile bounds use only finite statistics (the metric for a single model,
+or the difference for a paired comparison). ``n_boot`` counts those finite
+draws. ``n_skipped`` counts draws with a single class or a non-finite
+statistic, and ``n_nonfinite`` counts the non-finite draws included in
+``n_skipped``. The bounds are conditional on the finite draws, and a large
+``n_nonfinite`` means the interval is less reliable. If no finite draw
+remains, both bounds are NaN.
 """
 
 from collections.abc import Callable, Iterator
@@ -81,13 +89,13 @@ def bootstrap_ci(
         alpha: 1 - confidence level (0.05 gives a 95% interval).
 
     Returns:
-        dict with ``estimate`` (metric on all data), ``lower`` and ``upper``
-        (percentile bounds from finite draws, or NaN if none are finite).
-        ``n_boot`` counts finite draws. ``n_skipped`` counts single-class
-        and non-finite draws, and ``n_nonfinite`` counts the non-finite
-        draws included in ``n_skipped``. The bounds are conditional on
-        finite draws, and a large ``n_nonfinite`` means the interval is
-        less reliable.
+        ``estimate``: the metric on all data.
+        ``lower``: lower percentile bound from finite draws, or NaN if none.
+        ``upper``: upper percentile bound from finite draws, or NaN if none.
+        ``n_boot``: number of finite draws used for the bounds.
+        ``n_skipped``: single-class draws plus non-finite draws.
+        ``n_nonfinite``: non-finite draws included in ``n_skipped``.
+        See the module docstring for conditioning on finite draws.
 
     Examples:
         >>> import numpy as np
@@ -138,13 +146,13 @@ def paired_bootstrap_diff(
         alpha: 1 - confidence level.
 
     Returns:
-        dict with ``estimate`` (A - B on all data), ``lower`` and ``upper``
-        (percentile bounds from finite differences, or NaN if none are finite).
-        ``n_boot`` counts finite differences. ``n_skipped`` counts single-class
-        draws and non-finite differences, and ``n_nonfinite`` counts the
-        non-finite differences included in ``n_skipped``. The bounds are
-        conditional on finite draws, and a large ``n_nonfinite`` means the
-        interval is less reliable.
+        ``estimate``: metric(A) minus metric(B) on all data.
+        ``lower``: lower percentile bound from finite differences, or NaN if none.
+        ``upper``: upper percentile bound from finite differences, or NaN if none.
+        ``n_boot``: number of finite differences used for the bounds.
+        ``n_skipped``: single-class draws plus non-finite differences.
+        ``n_nonfinite``: non-finite differences included in ``n_skipped``.
+        See the module docstring for conditioning on finite draws.
 
     Examples:
         >>> import numpy as np
