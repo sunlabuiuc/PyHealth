@@ -8,6 +8,12 @@ readers use one fixed synthetic ontology so differences reflect their patient
 schemas and diagnosis identities. The MIMIC patient tables are generated here;
 the OMOP example's patient cohort and reader configuration are not reused.
 Changes to the shared vocabulary or reporting apply to all three examples.
+
+KEEP's paper describes UK Biobank and MIMIC-IV in OMOP CDM (Section 4.2),
+including MIMIC-IV clinical evaluation (Section 5.4). MIMIC-III is an added
+reader-compatibility example. See https://proceedings.mlr.press/v287/elhussein25a.html.
+The MIMIC-IV fixture trains for two CPU epochs with ``--train``; MIMIC-III
+demonstrates the prevalence-only case, which has no eligible training pairs.
 """
 
 import csv

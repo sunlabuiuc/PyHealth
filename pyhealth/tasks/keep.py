@@ -894,6 +894,11 @@ class KeepConditionHistoryTask(BaseTask):
     admission time. Each diagnosis keeps its complete list of standard
     Condition concept IDs and its source-level unmapped reason, if any.
 
+    MIMIC-III requires ``row_id``; MIMIC-IV requires ``hadm_id`` and
+    ``seq_num``. Calling the task with a missing diagnosis identity raises
+    ``ValueError``, stopping task generation. A missing ICD code or version
+    instead preserves the row with an unmapped diagnostic.
+
     Example:
         >>> from pyhealth.tasks import KeepConditionHistoryTask
         >>> task = KeepConditionHistoryTask(  # doctest: +SKIP
