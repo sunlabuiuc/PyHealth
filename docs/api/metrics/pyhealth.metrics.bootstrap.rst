@@ -22,9 +22,9 @@ both are scored on identical resamples, so its interval is for their difference.
 ``metric`` is any name accepted by ``binary_metrics_fn``, including the
 calibration metrics ``brier``, ``oe_ratio``, ``calibration_slope`` and
 ``calibration_intercept``, or a callable ``metric(y_true, y_prob) -> float``.
-What ``n_boot``, ``n_skipped`` and ``n_nonfinite`` count, and how the bounds
-are conditioned on finite draws, is in the ``pyhealth.metrics.bootstrap``
-module docstring.
+``n_boot`` counts finite draws. ``n_skipped`` counts single-class draws
+plus non-finite draws, and ``n_nonfinite`` is the non-finite part of
+``n_skipped``. The bounds are conditional on the finite draws.
 See ``examples/calibration_and_bootstrap_ci.py``.
 
 .. currentmodule:: pyhealth.metrics.bootstrap

@@ -95,7 +95,7 @@ def bootstrap_ci(
         ``n_boot``: number of finite draws used for the bounds.
         ``n_skipped``: single-class draws plus non-finite draws.
         ``n_nonfinite``: non-finite draws included in ``n_skipped``.
-        See the module docstring for conditioning on finite draws.
+        The bounds are conditional on the finite draws.
 
     Examples:
         >>> import numpy as np
@@ -152,7 +152,7 @@ def paired_bootstrap_diff(
         ``n_boot``: number of finite differences used for the bounds.
         ``n_skipped``: single-class draws plus non-finite differences.
         ``n_nonfinite``: non-finite differences included in ``n_skipped``.
-        See the module docstring for conditioning on finite draws.
+        The bounds are conditional on the finite draws.
 
     Examples:
         >>> import numpy as np
