@@ -8,13 +8,10 @@
 """MedLingo clinical jargon dataset."""
 
 import csv
-import hashlib
 import logging
-import os
 from pathlib import Path
 
 from ..tasks import ClinicalJargonExpansion
-from ..utils import download_file
 from .base_dataset import BaseDataset
 from .configs.config import load_yaml_config
 
@@ -22,57 +19,6 @@ logger = logging.getLogger(__name__)
 
 REQUIRED_COLUMNS = ("word1", "word2", "question", "answer")
 MEDLINGO_REPOSITORY = "https://github.com/Flora-jia-jfr/diagnosing_our_datasets"
-MEDLINGO_COMMIT = "8686b6957f5a061cd2c567c7a29c4965747721d5"
-MEDLINGO_URL = (
-    "https://raw.githubusercontent.com/Flora-jia-jfr/diagnosing_our_datasets/"
-    f"{MEDLINGO_COMMIT}/datasets/MedLingo/questions.csv"
-)
-MEDLINGO_SHA256 = "4731ace24aad4e7c3317edd7177f2b564e0ace78507ea6338a532f63b6924dd9"
-
-
-def download_medlingo(path: Path) -> Path:
-    """Downloads MedLingo's ``questions.csv`` from the authors' repository.
-
-    The file is fetched from a fixed commit of the authors' GitHub
-    repository, so every download is byte-identical, and its SHA-256 is
-    checked before it is moved into place. PyHealth does not host or bundle
-    the file; this only automates the manual download.
-
-    Args:
-        path: Where to save ``questions.csv``. Missing parent folders are
-            created.
-
-    Returns:
-        ``path``.
-
-    Raises:
-        ValueError: The downloaded file does not match the expected
-            checksum. Nothing is left at ``path``.
-
-    Examples:
-        >>> from pathlib import Path
-        >>> from pyhealth.datasets.medlingo import download_medlingo
-        >>> download_medlingo(Path("/data/medlingo/questions.csv"))
-        ... # doctest: +SKIP
-        PosixPath('/data/medlingo/questions.csv')
-    """
-    path.parent.mkdir(parents=True, exist_ok=True)
-    pending_path = path.with_name(path.name + ".download")
-    logger.info(f"Downloading MedLingo from {MEDLINGO_URL}")
-    try:
-        download_file(MEDLINGO_URL, str(pending_path))
-        with pending_path.open("rb") as stream:
-            checksum = hashlib.file_digest(stream, "sha256").hexdigest()
-        if checksum != MEDLINGO_SHA256:
-            raise ValueError(
-                f"Downloaded MedLingo file has SHA-256 {checksum}, expected "
-                f"{MEDLINGO_SHA256}. The source may have changed; download it "
-                f"manually from {MEDLINGO_REPOSITORY}."
-            )
-        os.replace(pending_path, path)
-    finally:
-        pending_path.unlink(missing_ok=True)
-    return path
 
 
 def validate_medlingo_csv(path: Path) -> int:
@@ -101,8 +47,8 @@ def validate_medlingo_csv(path: Path) -> int:
     """
     if not path.is_file():
         raise FileNotFoundError(
-            f"MedLingo file not found at {path}. Pass download=True, or "
-            f"download datasets/MedLingo/questions.csv from {MEDLINGO_REPOSITORY} "
+            f"MedLingo file not found at {path}. Download "
+            f"datasets/MedLingo/questions.csv from {MEDLINGO_REPOSITORY} "
             "and pass its folder as root."
         )
     with path.open(newline="", encoding="utf-8-sig") as stream:
@@ -156,12 +102,10 @@ class MedLingoDataset(BaseDataset):
         - Source: https://github.com/Flora-jia-jfr/diagnosing_our_datasets
         - Access: public download, no MIMIC credentialing needed.
         - File: ``datasets/MedLingo/questions.csv``.
-        - Download: pass ``download=True`` to fetch it into ``root`` from a
-          fixed commit of the authors' repository, with a checksum check.
         - ``root``: the folder holding ``questions.csv``.
 
-    The source repository has no license, so PyHealth does not bundle the
-    file; ``download=True`` only fetches it from the authors' repository.
+    The source repository has no license, so PyHealth neither bundles nor
+    downloads the file.
 
     Args:
         root: Folder holding ``questions.csv``.
@@ -172,21 +116,15 @@ class MedLingoDataset(BaseDataset):
             :class:`BaseDataset`.
         num_workers: Number of worker processes for task processing.
         dev: Whether to load a small subset for development.
-        download: Whether to download ``questions.csv`` into ``root`` when
-            it is missing. An existing file is never overwritten. Defaults
-            to ``False``.
 
     Raises:
-        FileNotFoundError: ``questions.csv`` is missing and ``download`` is
-            ``False``.
+        FileNotFoundError: ``questions.csv`` is missing.
         ValueError: The CSV is missing columns, has empty fields, or has
-            duplicate items, or a download fails its checksum.
+            duplicate items.
 
     Examples:
         >>> from pyhealth.datasets import MedLingoDataset
-        >>> dataset = MedLingoDataset(
-        ...     root="/data/medlingo", download=True
-        ... )  # doctest: +SKIP
+        >>> dataset = MedLingoDataset(root="/data/medlingo")  # doctest: +SKIP
         >>> samples = dataset.set_task()  # doctest: +SKIP
         >>> samples[0]["term"]  # doctest: +SKIP
         'PRN'
@@ -200,7 +138,6 @@ class MedLingoDataset(BaseDataset):
         cache_dir: str | Path | None = None,
         num_workers: int = 1,
         dev: bool = False,
-        download: bool = False,
     ) -> None:
         if config_path is None:
             logger.info("No config path provided, using default config")
@@ -210,10 +147,7 @@ class MedLingoDataset(BaseDataset):
             raise ValueError(
                 f"MedLingo config {config_path} must define a 'questions' table"
             )
-        questions_path = Path(root) / table_config.file_path
-        if download and not questions_path.is_file():
-            download_medlingo(questions_path)
-        item_count = validate_medlingo_csv(questions_path)
+        item_count = validate_medlingo_csv(Path(root) / table_config.file_path)
         logger.info(f"MedLingo CSV has {item_count} items")
         super().__init__(
             root=root,

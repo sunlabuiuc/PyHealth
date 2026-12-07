@@ -14,8 +14,7 @@ Pipeline
 2. :class:`~pyhealth.tasks.ClinicalJargonExpansion` turns each item into a
    cloze prompt ending in ``"<term> stands for"``.
 3. :class:`~pyhealth.models.JargonExpansionLLM` completes the prompt with
-   greedy decoding and scores the first answer (string match, then an
-   optional LLM judge).
+   greedy decoding and scores the first answer by string match.
 4. :func:`~pyhealth.models.jargon_expansion_llm.jargon_expansion_metrics`
    reports accuracy, expected calibration error (ECE) and selective accuracy.
 
@@ -52,19 +51,21 @@ no downloads; the numbers are meaningless and only show the pipeline runs)::
     python examples/medlingo_clinical_jargon_expansion_jargon_expansion_llm.py \\
         --synthetic
 
-Real MedLingo with a Hugging Face model (``--download`` fetches
-``questions.csv`` from the authors' repository on the first run)::
+Real MedLingo with a Hugging Face model, after downloading
+``datasets/MedLingo/questions.csv`` from
+https://github.com/Flora-jia-jfr/diagnosing_our_datasets into ``--root``::
 
     python examples/medlingo_clinical_jargon_expansion_jargon_expansion_llm.py \\
-        --root /data/medlingo --download \\
-        --model allenai/OLMo-7B-0724-Instruct-hf
+        --root /data/medlingo --model allenai/OLMo-7B-0724-Instruct-hf
 
 Setup and findings
 ------------------
 Data: the 100 MedLingo items. Decoding: greedy, raw prompt text without a
 chat template (as in the paper), ``--max-new-tokens 32``. Scoring: string
-match only (no judge), so accuracy is a lower bound on judged accuracy. With
-100 items the 95% interval is about +/-0.1 at accuracy 0.5.
+match only (no judge). A match means an accepted expansion appears in the
+first answer as a whole phrase, so it can over-count (``not as needed``)
+as well as miss synonyms; here it typically underestimates judged accuracy.
+With 100 items the 95% interval is about +/-0.1 at accuracy 0.5.
 
 Paper targets (judged accuracy, one-shot with context): OLMo-7B-0724-Instruct
 0.54 and Llama-3-8B-Instruct 0.64.
@@ -113,10 +114,18 @@ OLMo-7B-0724-Instruct  0.40          0.51 +/-.10  0.54    yes
 Llama-3-8B-Instruct    0.48          0.64 +/-.09  0.64    yes
 =====================  ============  ===========  ======  ===============
 
-Adjudication raised 11 OLMo answers and 16 Llama answers to correct and
-lowered none. Both models stay within +/-0.1 of the paper under a stricter
-reading of the borderline cases (0.49 and 0.59) and a more lenient one (0.52
-and 0.67), so the conclusion does not depend on those calls.
+Adjudication raised 11 OLMo answers and 16 Llama answers to correct. The
+matched ``shots1_context`` answers were also read by hand, and none was
+wrong, so none was lowered. Both models stay within +/-0.1 of the paper
+under a stricter reading of the borderline cases (0.49 and 0.59) and a more
+lenient one (0.52 and 0.67), so the conclusion does not depend on those
+calls.
+
+The decisions are in ``examples/medlingo_shots1_context_adjudication.csv``:
+one row per answer whose score changed (model, 1-based row ``item`` of
+``questions.csv``, string-match and adjudicated score, and the reason).
+Every other answer keeps its string-match score. The file holds no MedLingo
+text, so it can ship without the unlicensed dataset.
 
 SmolLM2-135M (base), CPU, about one minute for all configurations, as a
 small-model reference:
@@ -140,16 +149,16 @@ Findings for the two 7-8B models:
   more accurate than the whole set (OLMo 0.62 vs 0.40, Llama 0.78 vs 0.48),
   but ECE of 0.19 to 0.30 shows the probabilities themselves are poorly
   calibrated.
-- Scoring: string matching underestimates accuracy by 11 to 16 points
-  against manual adjudication, so the ablation numbers above are lower
-  bounds. They remain comparable with each other because every
-  configuration is scored the same way.
+- Scoring: on ``shots1_context`` string matching underestimates accuracy by
+  11 to 16 points against manual adjudication, and the other configurations
+  were not adjudicated, so their absolute numbers are approximate. They
+  remain comparable with each other because every configuration is scored
+  the same way.
 """
 
 import argparse
 import csv
 import json
-import os
 import tempfile
 from pathlib import Path
 from typing import NamedTuple
@@ -168,14 +177,6 @@ from pyhealth.tasks.clinical_jargon_expansion import DEMONSTRATION_WITH_CONTEXT
 
 DEFAULT_MODEL = "allenai/OLMo-7B-0724-Instruct-hf"
 TINY_RANDOM_MODEL = "tiny-random"
-
-JUDGE_INSTRUCTIONS = (
-    "You compare a model's expansion of a clinical abbreviation with the "
-    "reference expansion. Answer Correct when both name the same medical "
-    "concept, allowing synonyms and small wording differences. Answer "
-    "Incorrect when the meaning differs or the answer is not an expansion. "
-    "Reply with exactly one word: Correct or Incorrect."
-)
 
 
 class AblationConfiguration(NamedTuple):
@@ -214,11 +215,6 @@ def parse_arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", help="Folder with MedLingo's questions.csv")
     parser.add_argument(
-        "--download",
-        action="store_true",
-        help="Download questions.csv into --root if it is missing",
-    )
-    parser.add_argument(
         "--synthetic",
         action="store_true",
         help="Use built-in synthetic items and frequencies",
@@ -235,8 +231,6 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument(
         "--frequency-csv", help="CSV with columns term,frequency for H1 analysis"
     )
-    parser.add_argument("--judge", choices=["none", "openai"], default="none")
-    parser.add_argument("--judge-model", default="gpt-4o-2024-11-20")
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--max-new-tokens", type=int, default=32)
     parser.add_argument("--output-dir", default="medlingo_results")
@@ -317,44 +311,14 @@ def tiny_random_language_model() -> tuple[GPT2LMHeadModel, PreTrainedTokenizerFa
     return GPT2LMHeadModel(config), tokenizer
 
 
-def openai_judge(judge_model: str):
-    """Returns a judge that asks an OpenAI model, as in the paper's protocol."""
-    from openai import OpenAI
-
-    client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])
-
-    def judge(term: str, prompt: str, answer: str, reference: str) -> bool:
-        response = client.chat.completions.create(
-            model=judge_model,
-            temperature=0.0,
-            max_tokens=3,
-            messages=[
-                {"role": "system", "content": JUDGE_INSTRUCTIONS},
-                {
-                    "role": "user",
-                    "content": (
-                        f"Prompt: {prompt}\nAbbreviation: {term}\n"
-                        f"Model answer: {answer}\nReference: {reference}"
-                    ),
-                },
-            ],
-        )
-        verdict = response.choices[0].message.content.strip().lower()
-        return verdict.startswith("correct")
-
-    return judge
-
-
 def build_model(arguments: argparse.Namespace) -> JargonExpansionLLM:
     """Loads the requested language model, on GPU in fp16 when available."""
-    judge = openai_judge(arguments.judge_model) if arguments.judge == "openai" else None
     if arguments.model == TINY_RANDOM_MODEL:
         language_model, tokenizer = tiny_random_language_model()
         return JargonExpansionLLM(
             language_model=language_model,
             tokenizer=tokenizer,
             max_new_tokens=arguments.max_new_tokens,
-            judge=judge,
         )
     model_kwargs = {}
     if torch.cuda.is_available():
@@ -362,7 +326,6 @@ def build_model(arguments: argparse.Namespace) -> JargonExpansionLLM:
     return JargonExpansionLLM(
         model_name=arguments.model,
         max_new_tokens=arguments.max_new_tokens,
-        judge=judge,
         model_kwargs=model_kwargs,
     )
 
@@ -438,7 +401,6 @@ def run_configuration(
                     ),
                     "confidence": float(output["y_prob"][index]),
                     "correct": int(output["correct"][index]),
-                    "judged": output["judged"][index],
                 }
             )
     return records
@@ -453,7 +415,6 @@ def summarize(
         [record["confidence"] for record in records],
     )
     summary["items"] = len(records)
-    summary["judged_items"] = sum(bool(record["judged"]) for record in records)
     accuracy = summary["accuracy"]
     half_width = 1.96 * np.sqrt(accuracy * (1 - accuracy) / len(records))
     summary["accuracy_95ci_half_width"] = float(half_width)
@@ -477,11 +438,7 @@ def run_pipeline(
     """Loads data and model, runs every configuration and saves the results."""
     output_dir = Path(arguments.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    dataset = MedLingoDataset(
-        root=str(root),
-        cache_dir=arguments.cache_dir,
-        download=arguments.download and not arguments.synthetic,
-    )
+    dataset = MedLingoDataset(root=str(root), cache_dir=arguments.cache_dir)
     model = build_model(arguments)
     frequencies = load_frequencies(frequency_path)
     summaries = {}

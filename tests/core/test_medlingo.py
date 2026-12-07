@@ -2,23 +2,21 @@
 # Paper: Diagnosing our datasets: How does my language model learn clinical
 #   information? (Jia, Sontag and Agrawal, CHIL 2025)
 # Paper link: https://arxiv.org/abs/2505.15024
-# Tests: MedLingo loading, validation and download, and ClinicalJargonExpansion
+# Tests: MedLingo loading and validation, and ClinicalJargonExpansion
 #   prompts and labels, all on synthetic items.
 
 """Fast synthetic tests for MedLingoDataset and ClinicalJargonExpansion."""
 
 import csv
-import hashlib
 import shutil
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 import polars as pl
 
 from pyhealth.data import Patient
-from pyhealth.datasets import MedLingoDataset, medlingo
+from pyhealth.datasets import MedLingoDataset
 from pyhealth.tasks import ClinicalJargonExpansion
 from pyhealth.tasks.clinical_jargon_expansion import (
     DEMONSTRATION_WITH_CONTEXT,
@@ -210,7 +208,9 @@ class TestMedLingoDataset(unittest.TestCase):
         self.assertEqual(len({sample["patient_id"] for sample in samples}), 3)
 
     def test_missing_file(self):
-        with self.assertRaisesRegex(FileNotFoundError, "questions.csv.*download=True"):
+        with self.assertRaisesRegex(
+            FileNotFoundError, "questions.csv.*diagnosing_our_datasets"
+        ):
             MedLingoDataset(root=str(self.folder), cache_dir=self.cache)
 
     def test_missing_column(self):
@@ -237,69 +237,6 @@ class TestMedLingoDataset(unittest.TestCase):
         write_questions_csv(self.folder, [])
         with self.assertRaisesRegex(ValueError, "no rows"):
             MedLingoDataset(root=str(self.folder), cache_dir=self.cache)
-
-
-class TestMedLingoDownload(unittest.TestCase):
-    def setUp(self):
-        self.folder = Path(tempfile.mkdtemp())
-        self.root = self.folder / "nested" / "medlingo"
-        self.cache = self.folder / "cache"
-        source = self.folder / "source"
-        source.mkdir()
-        write_questions_csv(source, synthetic_rows())
-        self.synthetic_bytes = (source / "questions.csv").read_bytes()
-        self.synthetic_sha256 = hashlib.sha256(self.synthetic_bytes).hexdigest()
-
-    def tearDown(self):
-        shutil.rmtree(self.folder, ignore_errors=True)
-
-    def fake_download(self, content: bytes):
-        def download(url: str, path: str) -> str:
-            Path(path).write_bytes(content)
-            return path
-
-        return mock.patch.object(medlingo, "download_file", side_effect=download)
-
-    def leftover_files(self) -> list[str]:
-        return sorted(path.name for path in self.root.glob("*.download"))
-
-    def test_url_is_pinned_to_a_commit(self):
-        self.assertEqual(len(medlingo.MEDLINGO_COMMIT), 40)
-        self.assertIn(medlingo.MEDLINGO_COMMIT, medlingo.MEDLINGO_URL)
-        self.assertTrue(medlingo.MEDLINGO_URL.endswith("MedLingo/questions.csv"))
-        self.assertEqual(len(medlingo.MEDLINGO_SHA256), 64)
-
-    def test_downloads_missing_file_into_root(self):
-        with (
-            self.fake_download(self.synthetic_bytes) as download_file,
-            mock.patch.object(medlingo, "MEDLINGO_SHA256", self.synthetic_sha256),
-        ):
-            dataset = MedLingoDataset(
-                root=str(self.root), cache_dir=self.cache, download=True
-            )
-        download_file.assert_called_once()
-        self.assertEqual(download_file.call_args.args[0], medlingo.MEDLINGO_URL)
-        self.assertEqual(
-            (self.root / "questions.csv").read_bytes(), self.synthetic_bytes
-        )
-        self.assertEqual(self.leftover_files(), [])
-        self.assertEqual(dataset.dataset_name, "medlingo")
-
-    def test_existing_file_is_not_downloaded_again(self):
-        self.root.mkdir(parents=True)
-        write_questions_csv(self.root, synthetic_rows())
-        with self.fake_download(b"unused") as download_file:
-            MedLingoDataset(root=str(self.root), cache_dir=self.cache, download=True)
-        download_file.assert_not_called()
-
-    def test_checksum_mismatch_leaves_nothing_behind(self):
-        with (
-            self.fake_download(b"word1,word2,question,answer\nX,y,z,y\n"),
-            self.assertRaisesRegex(ValueError, "SHA-256"),
-        ):
-            MedLingoDataset(root=str(self.root), cache_dir=self.cache, download=True)
-        self.assertFalse((self.root / "questions.csv").exists())
-        self.assertEqual(self.leftover_files(), [])
 
 
 if __name__ == "__main__":
