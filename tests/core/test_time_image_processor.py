@@ -94,6 +94,16 @@ class TestTimeImageProcessor(unittest.TestCase):
         with self.assertRaises(ValueError):
             TimeImageProcessor(mean=[0.5], std=[0.5])
 
+    def test_init_max_images_zero_raises(self):
+        """ValueError when max_images is 0."""
+        with self.assertRaises(ValueError):
+            TimeImageProcessor(max_images=0)
+
+    def test_init_max_images_negative_raises(self):
+        """ValueError when max_images is negative."""
+        with self.assertRaises(ValueError):
+            TimeImageProcessor(max_images=-1)
+
     # ---- Core process() ----
 
     def test_process_basic_rgb(self):
