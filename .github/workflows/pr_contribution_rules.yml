@@ -2,7 +2,8 @@ name: PR Contribution Rules
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
+    # edited: a bounty PR's description is checked too (rule 3)
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
@@ -26,9 +27,13 @@ jobs:
           python-version: '3.13'
 
       - name: Install ruff
-        run: pip install 'ruff~=0.15'
+        run: pip install 'ruff~=0.15' 'pyyaml~=6.0'
 
       - name: Check PR contribution rules
+        # passed through the environment, never into the script's text
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
         run: |
           python tools/check_pr_rules.py \
             --base HEAD^1 \
