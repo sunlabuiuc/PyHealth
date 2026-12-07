@@ -1,4 +1,7 @@
 # categories are infrastructure, dataset, task, model, interpretability, calibration. if you need to add a new category, metion here.
+# descriptions link the paper and the official code as [paper](url) and [code](url). A bounty PR must cite the
+# same paper (checked by tools/check_pr_rules.py), so keep the links correct: an arXiv abs page, a DOI or an open
+# PDF for the paper, and the GitHub repository for the code.
 bounty:
   - id: 1
     priority: 1
@@ -172,7 +175,7 @@ bounty:
     priority: 1
     category: model
     title: Awaken the Giant / GiantMed (KDD 2026)
-    description: "Implement Awaken the Giant (GiantMed), a boundary-aware deep-model-guided LLM framework for medication recommendation on MIMIC-III and MIMIC-IV."
+    description: "Implement Awaken the Giant (GiantMed), a boundary-aware deep-model-guided LLM framework for medication recommendation on MIMIC-III and MIMIC-IV. [code](https://github.com/lvhangkenn/GiantMed), [paper](https://cs.emory.edu/~jyang71/files/giantmed.pdf)"
     complete: ~
   - id: 30
     priority: 1
@@ -298,13 +301,13 @@ bounty:
     priority: 1
     category: model
     title: UDC Rare-Disease Prediction (WWW 2025)
-    description: "Implement UDC (Unveiling Discrete Clues) for rare-disease prediction on MIMIC-III, MIMIC-IV, and eICU. [code](https://github.com/Data-Designer/UDCHealth)"
+    description: "Implement UDC (Unveiling Discrete Clues) for rare-disease prediction on MIMIC-III, MIMIC-IV, and eICU. [code](https://github.com/Data-Designer/UDCHealth), [paper](https://arxiv.org/abs/2501.16373)"
     complete: ~
   - id: 51
     priority: 1
     category: model
     title: Diffmv Missing-View Diffusion (KDD 2025)
-    description: "Implement Diffmv, a unified diffusion framework for multimodal EHR prediction with random missing views and view laziness on MIMIC-III/IV and eICU. [code](https://github.com/xmed-lab/MMHealth), [paper](https://arxiv.org/abs/2501.16373)"
+    description: "Implement Diffmv, a unified diffusion framework for multimodal EHR prediction with random missing views and view laziness on MIMIC-III/IV and eICU. [code](https://github.com/xmed-lab/MMHealth), [paper](https://arxiv.org/abs/2505.11802)"
     complete: ~
   - id: 52
     priority: 1
@@ -388,7 +391,7 @@ bounty:
     priority: 3
     category: model
     title: CHET Dynamic Disease Graphs (AAAI 2022)
-    description: "Implement CHET (transition functions over dynamic disease graphs) for diagnosis and heart-failure prediction on MIMIC-III and MIMIC-IV. [code](https://github.com/luchang-cs/chet)"
+    description: "Implement CHET (transition functions over dynamic disease graphs) for diagnosis and heart-failure prediction on MIMIC-III and MIMIC-IV. [code](https://github.com/luchang-cs/chet), [paper](https://arxiv.org/abs/2112.05195)"
     complete: ~
   - id: 66
     priority: 3
@@ -430,7 +433,7 @@ bounty:
     priority: 4
     category: model
     title: Temporal Pointwise Convolution / TPC (CHIL 2021)
-    description: "Implement the Temporal Pointwise Convolution (TPC) model for ICU length-of-stay and mortality prediction on eICU and MIMIC-IV. [code](https://github.com/EmmaRocheteau/TPC-LoS-prediction)"
+    description: "Implement the Temporal Pointwise Convolution (TPC) model for ICU length-of-stay and mortality prediction on eICU and MIMIC-IV. [code](https://github.com/EmmaRocheteau/TPC-LoS-prediction), [paper](https://arxiv.org/abs/2007.09483)"
     complete: ~
   - id: 73
     priority: 4
@@ -442,7 +445,7 @@ bounty:
     priority: 4
     category: model
     title: BEHRT (Scientific Reports 2020)
-    description: "Implement BEHRT (BERT with age and visit-segment embeddings and masked-code pretraining) for next-visit diagnosis prediction on MIMIC. [code](https://github.com/deepmedicine/BEHRT/tree/master)"
+    description: "Implement BEHRT (BERT with age and visit-segment embeddings and masked-code pretraining) for next-visit diagnosis prediction on MIMIC. [code](https://github.com/deepmedicine/BEHRT/tree/master), [paper](https://www.nature.com/articles/s41598-020-62922-y)"
     complete: ~
   - id: 75
     priority: 4
