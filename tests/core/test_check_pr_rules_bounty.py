@@ -27,6 +27,12 @@ BOUNTY_YAML = textwrap.dedent("""\
         title: TPC
         description: "Implement TPC. [code](https://github.com/o/tpc)"
         complete:
+      - id: 77
+        priority: 1
+        category: research
+        title: "RQ1 lead: foundation models vs. specialized models"
+        description: "RQ: are EHR foundation models better? Reward: first authorship."
+        complete:
     """)
 
 DOCS = "UDC model.\n\nPaper: https://arxiv.org/abs/2501.16373v2\n"
@@ -70,6 +76,22 @@ class TestBountySection(unittest.TestCase):
 
     def check(self, title, body):
         return rules.check_bounty_section(title, body, "HEAD")
+
+    def test_research_bounty_with_no_paper_passes(self):
+        protocol = self.repo / "docs/research/rq1.rst"
+        protocol.parent.mkdir(parents=True)
+        protocol.write_text("RQ1 protocol: tasks, models, splits, seeds, metrics.\n")
+        body = textwrap.dedent("""\
+            ## Bounty
+            - **Paper:** none (research bounty)
+            - **Official code:** none
+            - **Method described in:** `docs/research/rq1.rst`
+            - **Delivered:**
+              - benchmark harness: pyhealth/benchmarks/model.py
+            - **Not delivered:** none
+            - **Deviations from the paper:** none
+            """)
+        self.assertEqual(self.check("[BTY-77] RQ1 harness", body), [])
 
     def test_untagged_pr_is_not_checked(self):
         self.assertEqual(self.check("Fix a typo", ""), [])
