@@ -74,15 +74,23 @@ from .polyp import (
 )
 from .clinvar import ClinVarDataset
 from .cosmic import COSMICDataset
+from .gwas_proxy_sim import GWASProxySimDataset as GWASProxySimDataset
+from .risk_progression_sim import (
+    RiskProgressionSimDataset as RiskProgressionSimDataset,
+)
 from .covid19_cxr import COVID19CXRDataset
 from .isic2019 import ISIC2019Dataset as ISIC2019Dataset
 from .ptbxl import PTBXLDataset as PTBXLDataset
 from .covid_blues import COVIDBLUESDataset as COVIDBLUESDataset
 from .chapman_shaoxing import ChapmanShaoxingDataset as ChapmanShaoxingDataset
 from .physionet2012 import PhysioNet2012Dataset as PhysioNet2012Dataset
+from .physionet2019 import PhysioNet2019Dataset as PhysioNet2019Dataset
+from .pmdata import PMDataDataset as PMDataDataset
 from .dreamt import DREAMTDataset
 from .ehrshot import EHRShotDataset
 from .eicu import eICUDataset
+from .seer import SEERDataset as SEERDataset
+from .hirid import HIRIDDataset as HIRIDDataset
 from .isruc import ISRUCDataset
 from .hmc import HMCDataset as HMCDataset
 from .medical_transcriptions import MedicalTranscriptionsDataset
@@ -114,6 +122,7 @@ from .abide import ABIDEDataset as ABIDEDataset
 from .shhs import SHHSDataset
 from .sleepedf import SleepEDFDataset
 from .nsrr_sleep import NSRRSleepDataset as NSRRSleepDataset
+from .wesad import WESADDataset as WESADDataset
 from .bmd_hs import BMDHSDataset
 from .support2 import Support2Dataset
 from .synthea_csv import SyntheaCSVDataset as SyntheaCSVDataset
@@ -142,14 +151,18 @@ from .mimic4_imagenome import MIMIC4ImaGenomeDataset as MIMIC4ImaGenomeDataset
 from .eegbci import EEGBCIDataset as EEGBCIDataset  # noqa: E402
 from .ahepa_dementia import AHEPADementiaDataset as AHEPADementiaDataset
 from .bciiv2a import BCICompetitionIV2aDataset as BCICompetitionIV2aDataset
+from .hbn_eeg import HBNEEGDataset as HBNEEGDataset
 from .hup_ieeg import HUPiEEGDataset as HUPiEEGDataset
 from .iiic import IIICDataset as IIICDataset
+from .mitbih import MITBIHAnomalyRatioSplit as MITBIHAnomalyRatioSplit
+from .mitbih import MITBIHDataset as MITBIHDataset
 from .tuab import TUABDataset
 from .tuev import TUEVDataset
 from .chbmit import CHBMITDataset as CHBMITDataset
 from .helsinki_neonatal import HelsinkiNeonatalDataset as HelsinkiNeonatalDataset
 from .eesm23 import EESM23Dataset as EESM23Dataset
 from .tcga_rna_seq import TCGARNASeqDataset as TCGARNASeqDataset
+from .nhanes import NHANESDataset as NHANESDataset
 from .utils import (
     collate_fn_dict,
     collate_fn_dict_with_padding,

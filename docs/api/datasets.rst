@@ -400,6 +400,16 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `Sanger <https://cancer.sanger.ac.uk/cosmic/download>`__
      - No
      - —
+   * - :doc:`GWAS Proxy Simulation <datasets/pyhealth.datasets.GWASProxySimDataset>`
+     - Simulated
+     - `Mukherjee et al. 2025 <https://proceedings.mlr.press/v287/mukherjee25a.html>`__
+     - Yes (simulates on first use)
+     - —
+   * - :doc:`Risk Progression Simulation <datasets/pyhealth.datasets.RiskProgressionSimDataset>`
+     - Simulated
+     - `Noroozizadeh et al. 2023 <https://proceedings.mlr.press/v225/noroozizadeh23a.html>`__
+     - Yes (simulates on first use)
+     - —
    * - :doc:`VSAC <datasets/pyhealth.datasets.VSACDataset>`
      - Free UMLS license
      - `NLM <https://vsac.nlm.nih.gov>`__
@@ -408,6 +418,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
    * - :doc:`COVID-19 Radiography <datasets/pyhealth.datasets.COVID19CXRDataset>`
      - Open (Kaggle account)
      - `Kaggle <https://www.kaggle.com/datasets/tawsifurrahman/covid19-radiography-database>`__
+     - No
+     - —
+   * - :doc:`PMData <datasets/pyhealth.datasets.PMDataDataset>`
+     - Open (CC BY-NC 4.0)
+     - `Simula <https://datasets.simula.no/pmdata/>`__
      - No
      - —
    * - :doc:`ISIC 2019 <datasets/pyhealth.datasets.ISIC2019Dataset>`
@@ -434,6 +449,16 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - Open
      - `PhysioNet <https://physionet.org/content/challenge-2012/1.0.0/>`__
      - Yes
+     - —
+   * - :doc:`PhysioNet/CinC 2019 (Sepsis) <datasets/pyhealth.datasets.PhysioNet2019Dataset>`
+     - Open
+     - `PhysioNet <https://physionet.org/content/challenge-2019/1.0.0/>`__
+     - Yes
+     - —
+   * - :doc:`MIT-BIH Arrhythmia <datasets/pyhealth.datasets.MITBIHDataset>`
+     - Open
+     - `PhysioNet <https://physionet.org/content/mitdb/1.0.0/>`__
+     - No
      - —
    * - :doc:`PTB-XL <datasets/pyhealth.datasets.PTBXLDataset>`
      - Open
@@ -475,6 +500,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `BNCI Horizon <https://bnci-horizon-2020.eu/database/data-sets>`__
      - Yes
      - —
+   * - :doc:`HBN-EEG (100 Hz releases) <datasets/pyhealth.datasets.HBNEEGDataset>`
+     - Open (CC-BY-SA 4.0)
+     - `EEG Challenge 2025 <https://eeg2025.github.io/data/>`__
+     - Yes (mini releases)
+     - Mini releases, 20 participants each
    * - :doc:`HUP iEEG (epilepsy surgery) <datasets/pyhealth.datasets.HUPiEEGDataset>`
      - Open
      - `OpenNeuro <https://openneuro.org/datasets/ds004100>`__
@@ -659,18 +689,23 @@ Available Datasets
     datasets/pyhealth.datasets.MIMIC4FHIR
     datasets/pyhealth.datasets.MedicalTranscriptionsDataset
     datasets/pyhealth.datasets.CardiologyDataset
+    datasets/pyhealth.datasets.HIRIDDataset
     datasets/pyhealth.datasets.ChapmanShaoxingDataset
     datasets/pyhealth.datasets.eICUDataset
+    datasets/pyhealth.datasets.SEERDataset
     datasets/pyhealth.datasets.ISRUCDataset
     datasets/pyhealth.datasets.HMCDataset
+    datasets/pyhealth.datasets.HBNEEGDataset
     datasets/pyhealth.datasets.HUPiEEGDataset
     datasets/pyhealth.datasets.MIMICExtractDataset
     datasets/pyhealth.datasets.OMOPDataset
     datasets/pyhealth.datasets.SyntheaCSVDataset
     datasets/pyhealth.datasets.DREAMTDataset
+    datasets/pyhealth.datasets.PMDataDataset
     datasets/pyhealth.datasets.SHHSDataset
     datasets/pyhealth.datasets.SleepEDFDataset
     datasets/pyhealth.datasets.NSRRSleepDataset
+    datasets/pyhealth.datasets.WESADDataset
     datasets/pyhealth.datasets.EHRShotDataset
     datasets/pyhealth.datasets.Support2Dataset
     datasets/pyhealth.datasets.MetabricDataset
@@ -689,16 +724,21 @@ Available Datasets
     datasets/pyhealth.datasets.EEGBCIDataset
     datasets/pyhealth.datasets.AHEPADementiaDataset
     datasets/pyhealth.datasets.BCICompetitionIV2aDataset
+    MIT-BIH Arrhythmia Dataset <datasets/pyhealth.datasets.MITBIHDataset>
     PTB-XL Dataset <datasets/pyhealth.datasets.PTBXLDataset>
     PhysioNet 2012 Dataset <datasets/pyhealth.datasets.PhysioNet2012Dataset>
+    PhysioNet 2019 Dataset <datasets/pyhealth.datasets.PhysioNet2019Dataset>
     datasets/pyhealth.datasets.TUABDataset
     datasets/pyhealth.datasets.TUEVDataset
     datasets/pyhealth.datasets.CHBMITDataset
     datasets/pyhealth.datasets.HelsinkiNeonatalDataset
     datasets/pyhealth.datasets.EESM23Dataset
+    datasets/pyhealth.datasets.NHANESDataset
     datasets/pyhealth.datasets.IIICDataset
     datasets/pyhealth.datasets.ClinVarDataset
     datasets/pyhealth.datasets.COSMICDataset
+    datasets/pyhealth.datasets.GWASProxySimDataset
+    datasets/pyhealth.datasets.RiskProgressionSimDataset
     datasets/pyhealth.datasets.TCGAPRADDataset
     datasets/pyhealth.datasets.VSACDataset
     datasets/pyhealth.datasets.CCEPECoGDataset

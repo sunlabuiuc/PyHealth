@@ -5,6 +5,10 @@ Paper: Contrastive Pretraining for Stress Detection with Multimodal Wearable
 Sensor Data and Surveys (CHIL 2025).
 
 Paper: https://proceedings.mlr.press/v287/yang25a.html
+
+``FrozenTextEncoder`` (encoding raw descriptions on the fly, with a cache)
+was added by Brian Zhao (bnzhao2), Wanting Mao (wmao8) and Aditya
+Radhakrishnan (aditya63) for the PMData stress detection pipeline.
 """
 
 import ast
@@ -341,3 +345,94 @@ def encode_stress_prompts(
                 )
                 embeddings.append(pooled.cpu())
     return torch.cat(embeddings)
+
+
+class FrozenTextEncoder:
+    """Frozen text encoder for raw descriptions, with a per-text cache.
+
+    Lets :class:`~pyhealth.models.CLIPStress` take a task's ``"raw"`` text
+    field directly instead of a precomputed ``text_embedding`` tensor. Each
+    distinct text is encoded once with gradients off and its token states
+    averaged over the attention mask (``masked_mean`` pooling of
+    :func:`encode_stress_prompts`); later calls reuse the cached vector.
+
+    The encoder is a plain object, not an ``nn.Module``: a model that holds
+    it does not train it, count its parameters or save it in checkpoints.
+
+    Args:
+        model_name: Hugging Face model identifier or local model directory.
+            Defaults to ``"bert-base-uncased"``, as in the paper.
+        max_length: Token truncation limit, including special tokens.
+        batch_size: Number of new texts encoded per forward pass.
+        local_files_only: Require already downloaded model/tokenizer assets.
+
+    Attributes:
+        embedding_dim: Width of the returned embeddings.
+
+    Examples:
+        >>> encoder = FrozenTextEncoder()  # doctest: +SKIP
+        >>> encoder(["steps: mean is 12"], torch.device("cpu")).shape  # doctest: +SKIP
+        torch.Size([1, 768])
+    """
+
+    def __init__(
+        self,
+        model_name: str = "bert-base-uncased",
+        max_length: int = 512,
+        batch_size: int = 64,
+        local_files_only: bool = False,
+    ) -> None:
+        if batch_size <= 0 or max_length < 2:
+            raise ValueError("batch_size must be positive and max_length at least 2.")
+        # Import and download only when an encoder is explicitly created.
+        from transformers import AutoModel, AutoTokenizer
+
+        self.model_name = model_name
+        self.tokenizer = AutoTokenizer.from_pretrained(
+            model_name, local_files_only=local_files_only
+        )
+        self.model = AutoModel.from_pretrained(
+            model_name, local_files_only=local_files_only
+        )
+        self.model.eval().requires_grad_(False)
+        self.embedding_dim: int = self.model.config.hidden_size
+        self.max_length = max_length
+        self.batch_size = batch_size
+        self._cache: dict[str, torch.Tensor] = {}
+
+    @torch.no_grad()
+    def __call__(self, texts: Sequence[str], device: torch.device) -> torch.Tensor:
+        """Embeds texts, encoding only those not seen before.
+
+        Args:
+            texts: Nonempty descriptions.
+            device: Device to run the encoder on and to return embeddings on.
+
+        Returns:
+            A float tensor shaped ``(len(texts), embedding_dim)``.
+
+        Raises:
+            ValueError: If ``texts`` is empty or holds a non-string.
+        """
+        if isinstance(texts, str) or not texts:
+            raise ValueError("texts must be a nonempty sequence of strings.")
+        if any(not isinstance(t, str) for t in texts):
+            raise ValueError("texts must be a nonempty sequence of strings.")
+        missing = [t for t in dict.fromkeys(texts) if t not in self._cache]
+        if missing:
+            self.model.to(device)
+            for start in range(0, len(missing), self.batch_size):
+                chunk = missing[start : start + self.batch_size]
+                tokens = self.tokenizer(
+                    chunk,
+                    padding=True,
+                    truncation=True,
+                    max_length=self.max_length,
+                    return_tensors="pt",
+                ).to(device)
+                hidden = self.model(**tokens).last_hidden_state
+                mask = tokens["attention_mask"].unsqueeze(-1).to(hidden.dtype)
+                pooled = (hidden * mask).sum(1) / mask.sum(1).clamp_min(1)
+                for text, vector in zip(chunk, pooled.float().cpu()):
+                    self._cache[text] = vector
+        return torch.stack([self._cache[t] for t in texts]).to(device)
