@@ -119,6 +119,11 @@ def accepted_expansions_for(answer: str, word2_expansion: str) -> list[str]:
     ``"tracheotomy or tracheostomy"``. Each alternative is accepted on its
     own, and so is the ``word2`` expansion. The full ``answer`` stays first.
 
+    The split assumes *or* joins alternative expansions of the same term,
+    which holds for all seven MedLingo answers that contain it. An answer
+    whose *or* is part of the meaning, such as ``"left or right"``, would
+    wrongly accept each side alone.
+
     Args:
         answer: MedLingo's ``answer`` field.
         word2_expansion: MedLingo's ``word2`` field, possibly empty.
