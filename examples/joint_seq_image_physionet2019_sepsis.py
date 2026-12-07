@@ -44,19 +44,25 @@ On the full 40,336-stay PhysioNet 2019 release (``clean_clinical_units=True``,
 
 Reference test metrics (seed 1, Apple Silicon MPS):
 
-1. Compact ``JointSeqImage`` (64 x 64 random-init Swin ``embed_dim=32``,
-   ``depths=[2, 2]``, ``num_heads=[2, 4]``, ``hidden_dim=64``, 2 GRU layers,
-   ``batch_size=64``, ``lr=2e-4``, ``swin_lr=1e-4``, ``max_upsample=4``,
-   ``--single-pass``, 4 epochs on 6,000 train / 1,500 val / 3,891 test stays,
-   ~2.8 min per run)::
+1. Compact ``JointSeqImage`` ablation (separate laptop benchmark using a
+   random-init 64 x 64 Swin ``embed_dim=32``, ``depths=[2, 2]``,
+   ``num_heads=[2, 4]``, ``hidden_dim=64``, 2 GRU layers, ``batch_size=64``,
+   ``lr=2e-4``, ``swin_lr=1e-4``, ``max_upsample=4``, ``--single-pass``,
+   4 epochs on a 6,000 train / 1,500 val / 3,891 test subsample, ~2.8 min/run;
+   the script defaults below run full-cohort ``SWIN_BASE_IN22K`` at 384 x 384)::
 
        protocol               length-only AUROC   test AUROC   test AUPRC
        random 8:1:1 (raw)     0.7062              0.8084       0.2380
        random 8:1:1 (ffill)   0.7062              0.8045       0.2348
        hospital A->B (raw)    0.7321              0.7741       0.1951
 
-   Full ``Swin-Base-IN22k`` at 384 x 384 over all ~31k training stays requires
-   a dedicated GPU (comparable to ~2.4 h/split for 12k P12 stays on M4 Pro).
+   To run the full pretrained ``Swin-Base-IN22k`` model on a GPU::
+
+       python examples/joint_seq_image_physionet2019_sepsis.py \\
+           --root data/physionet2019 --split-mode random --missing-mode raw \\
+           --clean-clinical-units --image-size 384 --epochs 5 \\
+           --batch-size 32 --max-upsample 4 --lr 1e-4 --swin-lr 2e-5 \\
+           --single-pass --seed 1
 
 2. Full-cohort Layer 2 missingness ablation (all 38,739 / 39,843 stays;
    ``HistGradientBoostingClassifier`` on per-stay summaries without length,
@@ -88,8 +94,6 @@ from pyhealth.models.joint_seq_image import SWIN_BASE_IN22K
 from pyhealth.tasks import (
     PhysioNet2019Sepsis,
     physionet2019_sepsis_statistics,
-    split_by_hospital,
-    split_by_record_ids,
     summarize_physionet2019_cohort,
 )
 
@@ -115,10 +119,17 @@ def random_patient_split(
     return train_ids, val_ids, test_ids
 
 
-def hospital_train_ids(
-    dataset: PhysioNet2019Dataset, train_hospital: str
-) -> list[str]:
-    """Return patient IDs belonging to ``train_hospital``."""
+def hospital_patient_split(
+    dataset: PhysioNet2019Dataset,
+    train_hospital: str,
+    val_ratio: float,
+    seed: int,
+) -> tuple[list[str], list[str], list[str]]:
+    """Split train_hospital IDs into train/val and hold out the other site.
+
+    Computing the patient-ID split before :func:`physionet2019_sepsis_statistics`
+    ensures neither validation nor held-out hospital stays inform scaling.
+    """
     target = train_hospital.upper()
     rows = (
         dataset.global_event_df.filter(pl.col("event_type") == "patients")
@@ -126,10 +137,36 @@ def hospital_train_ids(
             pl.col("patient_id"),
             pl.col("patients/hospital").alias("hospital"),
         )
-        .filter(pl.col("hospital") == target)
         .collect()
     )
-    return sorted(rows["patient_id"].to_list())
+    train_pool = sorted(
+        rows.filter(pl.col("hospital") == target)["patient_id"].to_list()
+    )
+    test_ids = sorted(
+        rows.filter(pl.col("hospital") != target)["patient_id"].to_list()
+    )
+    if not train_pool or not test_ids:
+        raise ValueError(
+            "Cross-hospital split requires samples from both Hospital A and B."
+        )
+    perm = np.random.default_rng(seed).permutation(len(train_pool))
+    n_val = round(len(train_pool) * val_ratio)
+    if val_ratio > 0 and n_val == 0 and len(train_pool) > 1:
+        n_val = 1
+    if n_val >= len(train_pool):
+        n_val = len(train_pool) - 1
+    val_ids = [train_pool[i] for i in perm[:n_val]]
+    train_ids = [train_pool[i] for i in perm[n_val:]]
+    return train_ids, val_ids, test_ids
+
+
+def subset_by_patient_ids(samples, patient_ids: list[str]):
+    """Self-contained SampleDataset view for a list of patient IDs."""
+    index = samples.patient_to_index
+    chosen = [
+        i for pid in sorted(set(patient_ids)) if pid in index for i in index[pid]
+    ]
+    return samples.subset(chosen)
 
 
 def length_only_baseline(samples) -> dict[str, float]:
@@ -295,13 +332,14 @@ def main() -> None:
         train_ids, val_ids, test_ids = random_patient_split(
             list(dataset.unique_patient_ids), args.seed
         )
-        stat_ids = train_ids
     else:
-        stat_ids = hospital_train_ids(dataset, args.train_hospital)
+        train_ids, val_ids, test_ids = hospital_patient_split(
+            dataset, args.train_hospital, val_ratio=0.1, seed=args.seed
+        )
 
     mean, std = physionet2019_sepsis_statistics(
         dataset,
-        patient_ids=stat_ids,
+        patient_ids=train_ids,
         max_stay_hours=max_stay_hours,
         clean_clinical_units=args.clean_clinical_units,
     )
@@ -318,21 +356,13 @@ def main() -> None:
     cohort = summarize_physionet2019_cohort(samples)
     print("cohort", json.dumps(cohort))
 
-    if args.split_mode == "random":
-        train_ds, val_ds, test_ds = split_by_record_ids(
-            samples, train_ids, val_ids, test_ids
-        )
-    else:
-        train_ds, val_ds, test_ds = split_by_hospital(
-            samples,
-            train_hospital=args.train_hospital,
-            val_ratio=0.1,
-            seed=args.seed,
-        )
-        if args.tiny:
-            train_ds = _cap_split(train_ds, 400, args.seed)
-            val_ds = _cap_split(val_ds, 100, args.seed + 1)
-            test_ds = _cap_split(test_ds, 400, args.seed + 2)
+    train_ds = subset_by_patient_ids(samples, train_ids)
+    val_ds = subset_by_patient_ids(samples, val_ids)
+    test_ds = subset_by_patient_ids(samples, test_ids)
+    if args.tiny and args.split_mode == "hospital":
+        train_ds = _cap_split(train_ds, 400, args.seed)
+        val_ds = _cap_split(val_ds, 100, args.seed + 1)
+        test_ds = _cap_split(test_ds, 400, args.seed + 2)
 
     baseline_scores = length_only_baseline(test_ds)
     print("length_only_baseline (test)", json.dumps(baseline_scores))

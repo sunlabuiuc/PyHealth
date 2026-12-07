@@ -375,6 +375,19 @@ def test_statistics_are_strictly_pre_onset_and_handle_unobserved_vars(
             synthetic_dataset, patient_ids=["p000003", "p000004"]
         )
 
+    # max_stay_hours=None aligns with task's most recent max_length hours:
+    # p000005 has 65h (HR = 60 + h), so last 60h are hours 6..65 -> HR 66..125
+    # with exact mean 95.5 (not all 65h mean 93.0).
+    mean_long, _ = physionet2019_sepsis_statistics(
+        synthetic_dataset,
+        patient_ids=["p000005"],
+        max_length=60,
+        max_stay_hours=None,
+    )
+    assert mean_long["HR"] == pytest.approx(95.5)
+    with pytest.raises(ValueError, match="max_length"):
+        physionet2019_sepsis_statistics(synthetic_dataset, max_length=0)
+
 
 def test_split_by_hospital_and_cohort_summary(
     synthetic_dataset: PhysioNet2019Dataset,

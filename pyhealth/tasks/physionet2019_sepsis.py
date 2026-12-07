@@ -548,15 +548,17 @@ def physionet2019_sepsis_statistics(
     dataset: BaseDataset,
     patient_ids: Sequence[str] | None = None,
     variables: Sequence[str] = DYNAMIC_VARIABLES,
+    max_length: int = DEFAULT_MAX_LENGTH,
     max_stay_hours: int | None = DEFAULT_MAX_LENGTH,
     clean_clinical_units: bool = False,
 ) -> tuple[dict[str, float], dict[str, float]]:
     """Per-variable mean and standard deviation over pre-onset observations.
 
     Only observations strictly before each septic stay's ``first_sepsis_hour``
-    are included, preventing post-onset temporal leakage into normalization
-    statistics. Pass training ``patient_ids`` so validation and test stays do
-    not inform scaling.
+    within the task's most recent ``max_length`` pre-onset hours are included,
+    matching :class:`PhysioNet2019Sepsis` and preventing post-onset temporal
+    leakage into normalization statistics. Pass training ``patient_ids`` so
+    validation and test stays do not inform scaling.
 
     If a variable is completely absent in the selected subset (for example,
     ``EtCO2`` is 100% missing in Hospital A), its mean defaults to ``0.0`` and
@@ -566,6 +568,9 @@ def physionet2019_sepsis_statistics(
         dataset: A :class:`~pyhealth.datasets.PhysioNet2019Dataset`.
         patient_ids: Optional subset of patient IDs (e.g., training stays).
         variables: Dynamic variables to describe.
+        max_length: Keep only the most recent ``max_length`` pre-onset hours
+            per stay when a stay is longer (matching
+            :class:`PhysioNet2019Sepsis`, default ``60``).
         max_stay_hours: Exclude stays with more than this many pre-onset
             hours (matching :class:`PhysioNet2019Sepsis`), or ``None`` for
             no upper limit.
@@ -585,6 +590,8 @@ def physionet2019_sepsis_statistics(
     var_list = list(variables)
     if not var_list:
         raise ValueError("variables must be non-empty.")
+    if max_length < 1:
+        raise ValueError(f"max_length must be >= 1, got {max_length}.")
 
     df = dataset.global_event_df
     if patient_ids is not None:
@@ -597,7 +604,7 @@ def physionet2019_sepsis_statistics(
         pl.col("labels/sepsis_label").cast(pl.Int64).alias("sepsis_label"),
     )
 
-    # Determine each eligible stay's pre-onset cutoff and pre-onset length.
+    # Determine each eligible stay's pre-onset cutoff and recent window.
     cutoff = (
         labels.group_by("patient_id")
         .agg(
@@ -614,6 +621,7 @@ def physionet2019_sepsis_statistics(
     )
     eligible = pre_labels.group_by("patient_id").agg(
         pl.len().alias("pre_hours"),
+        pl.col("hour").sort().tail(int(max_length)).min().alias("min_pre_hour"),
         pl.col("hour").max().alias("max_pre_hour"),
     )
     if max_stay_hours is not None:
@@ -628,8 +636,14 @@ def physionet2019_sepsis_statistics(
             pl.col("events/value").cast(pl.Float64).alias("value"),
         )
         .filter(pl.col("parameter").is_in(var_list))
-        .join(eligible.select(["patient_id", "max_pre_hour"]), on="patient_id")
-        .filter(pl.col("hour") <= pl.col("max_pre_hour"))
+        .join(
+            eligible.select(["patient_id", "min_pre_hour", "max_pre_hour"]),
+            on="patient_id",
+        )
+        .filter(
+            (pl.col("hour") >= pl.col("min_pre_hour"))
+            & (pl.col("hour") <= pl.col("max_pre_hour"))
+        )
         .group_by(["patient_id", "hour", "parameter"])
         .agg(pl.col("value").mean())
     )
