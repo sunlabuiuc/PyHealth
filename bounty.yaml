@@ -1,4 +1,5 @@
-# categories are infrastructure, dataset, task, model, interpretability, calibration. if you need to add a new category, metion here.
+# categories are research, infrastructure, dataset, task, model, interpretability, calibration. if you need to add a new category, metion here.
+# research bounties pose an open question instead of a paper to port: say the RQ, the deliverables and the reward (lead = first authorship, sub-bounty = co-authorship) in the description, and name the lead as "Part of BTY-<id>" in each sub-bounty.
 bounty:
   - id: 1
     priority: 1
@@ -557,4 +558,58 @@ bounty:
     category: model
     title: Clinical Fusion Structured + Notes Baselines (BMC MIDM 2020)
     description: "Add the structured-plus-unstructured clinical notes fusion baselines for MIMIC-III mortality, length of stay, and readmission prediction. [code](https://github.com/onlyzdd/clinical-fusion)"
+    complete: ~
+  - id: 77
+    priority: 1
+    category: research
+    title: "RQ1 lead: Are EHR foundation models better than specialized and feature-engineered models?"
+    description: "RQ: across PyHealth's standardized EHR tasks and datasets, are EHR foundation models (CLMBR, HFEHRFoundationModel, LLMEHREncoder; frozen and finetuned) better than specialized models trained from scratch (RNN_V2, Transformer, RETAIN, StageNet, ...) and feature-engineered models found by pyhealth.autoimprove? On all tasks, none, or some? If some, under which conditions: label count, dataset, task type, horizon? Deliverables: (1) per-model task views and FM entries in pyhealth.benchmarks.ModelBenchmark; (2) leaderboard/model task YAMLs for YAIB (MIMIC-III, MIMIC-IV, eICU), mortality, readmission and length of stay (MIMIC-IV, eICU, OMOP), and EHRSHOT; (3) a three-arm model grid (FM, specialized, autoimprove) with fixed PatientSplit seeds; (4) one analysis command that reports AUROC and AUPRC with bootstrap CIs (pyhealth.metrics.bootstrap), calibration (ECE, Brier) and paired win/loss tests, and builds the when-do-FMs-win table and figure; (5) a dev-mode run on demo or synthetic data. Reward: first authorship on the resulting paper. Maintainers run the full experiments on credentialed data, so you do not need MIMIC, eICU or EHRSHOT access or large compute. Depends on the task views PR (#1590). Sub-bounties: BTY-78 to BTY-81."
+    complete: ~
+  - id: 78
+    priority: 2
+    category: research
+    title: "RQ1: autoimprove as a benchmark arm"
+    description: "Part of BTY-77. Add a ModelBenchmark model entry that runs pyhealth.autoimprove.AutoImprover on the same train and validation split as every other model, then scores the selected configuration on the same test split and seeds (AutoImprover.evaluate_on_test). Record the selected configuration and its engineered features in each result.json. Include a test on synthetic MIMIC-III. Reward: co-authorship on the RQ1 paper. Maintainers run the full experiments."
+    complete: ~
+  - id: 79
+    priority: 2
+    category: research
+    title: "RQ1: label-efficiency and cross-dataset transfer protocols"
+    description: "Part of BTY-77. Add two benchmark protocols to pyhealth.benchmarks. Label efficiency: train on 1, 5, 10, 25 and 100% of the training patients, with a fixed subsample per seed and the validation and test splits unchanged. Transfer: train on MIMIC-IV and test on eICU, and the reverse, for the YAIB tasks shared by both. Include tests on demo data. Reward: co-authorship on the RQ1 paper. Maintainers run the full experiments."
+    complete: ~
+  - id: 80
+    priority: 2
+    category: research
+    title: "RQ1: foundation-model vocabulary coverage and embedding caching"
+    description: "Part of BTY-77. (1) Report, per task and per foundation model, the share of the task's codes and events that the model's tokenizer maps to its vocabulary (e.g. MIMIC ICD codes vs. CLMBR's OMOP vocabulary), so low FM scores can be separated from low coverage. (2) Reuse frozen FM embeddings across seeds and training fractions through the EHRFoundationModelBase cache, so the frozen arm is embedded once per task. Include tests on demo data. Reward: co-authorship on the RQ1 paper."
+    complete: ~
+  - id: 81
+    priority: 4
+    category: research
+    title: "RQ1: MOTOR foundation model"
+    description: "Part of BTY-77. Add the MOTOR time-to-event foundation model on the EHRFoundationModelBase pattern (tokenize and encode, frozen and finetune modes), so it joins the RQ1 foundation-model arm. Test it with a small random-weight config. Reward: co-authorship on the RQ1 paper. [paper](https://arxiv.org/abs/2301.03150)"
+    complete: ~
+  - id: 82
+    priority: 1
+    category: research
+    title: "RQ2 lead: Can an LLM with coding tools out-interpret existing feature-attribution methods?"
+    description: "RQ: can an LLM agent with coding tools produce feature attributions for a deep clinical model that are more faithful than Integrated Gradients, DeepLIFT, GIM, SHAP, LIME and the attribution ensembles? Stage 1 uses StageNet on MIMIC-IV in-hospital mortality (examples/interpretability/mp_stagenet_mimic4_interpret.py). Deliverables: (1) pyhealth/interpret/methods/llm_agent.py with LLMAgentInterpreter(BaseInterpreter), which returns the standard attribution dict so pyhealth.metrics.interpretability.evaluate_attribution scores it like every other method. Its tools: run the model on perturbed inputs, compute gradients, call existing interpreters, read weights and activations, and run Python in the autoimprove sandbox; it uses the pyhealth.autoimprove.utils.llm backends. (2) A benchmark script that compares all methods on comprehensiveness and sufficiency and reports cost (tokens, wall time). (3) Tool ablations, e.g. no gradient tools, no access to other interpreters. (4) A test on synthetic data with a stub LLM. Reward: first authorship on the resulting paper. Maintainers run the full experiments on MIMIC-IV through a DUA-compliant LLM endpoint or a local model; do not send credentialed data to third-party LLM APIs. Sub-bounties: BTY-83 to BTY-85."
+    complete: ~
+  - id: 83
+    priority: 2
+    category: research
+    title: "RQ2: planted-signal benchmark with ground-truth features"
+    description: "Part of BTY-82. Build a synthetic EHR task whose label is generated from known codes, labs and interactions, so the correct explanation is known. Add a feature-recovery metric (precision and recall at k against the planted features) to pyhealth.metrics.interpretability, and optionally remove-and-retrain (ROAR). Run it for every interpreter, including the LLM agent. Reward: co-authorship on the RQ2 paper."
+    complete: ~
+  - id: 84
+    priority: 2
+    category: research
+    title: "RQ2: can an LLM interpret weights and neurons directly?"
+    description: "Part of BTY-82. Add a weights-only mode to the LLM agent: it sees parameters and activation statistics but no gradients or other interpreters. It writes a description of each neuron, or of a selected set. Score descriptions by simulation: a second LLM call predicts the neuron's activations from the description, and the score is the correlation with the real activations. Also score whether the agent recovers the planted rule from BTY-83. Reward: co-authorship on the RQ2 paper."
+    complete: ~
+  - id: 85
+    priority: 3
+    category: research
+    title: "RQ2 stage 2: interpretation on YAIB tasks"
+    description: "Part of BTY-82. YAIB tasks only run with RNN_V2, which does not implement pyhealth.interpret.api.Interpretable. Implement forward_from_embedding and get_embedding_model for RNN_V2, or support the YAIB dense view in StageNet, so IG, DeepLIFT, GIM, SHAP and LIME work on YAIB. Then run the BTY-82 benchmark on YAIB mortality and kidney function, which have patient-level labels. Per-timestep AKI and sepsis need timeseries-aware removal metrics and are out of scope. Depends on BTY-82 and the task views PR (#1590). Reward: co-authorship on the RQ2 paper."
     complete: ~

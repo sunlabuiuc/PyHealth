@@ -55,7 +55,8 @@ SECTIONS = ("Unclaimed", "Open for remaining work", "Claimed")
 
 # Subsection order; a category outside this list is rejected.
 CATEGORIES = (
-    "infrastructure", "dataset", "task", "model", "interpretability", "calibration",
+    "research", "infrastructure", "dataset", "task", "model", "interpretability",
+    "calibration",
 )
 
 # Priority 1 is the highest. U+FE0E keeps the double arrows in text style
@@ -334,12 +335,16 @@ merging releases the bounty.
 where possible, and aim to reproduce the paper's results.
 - Every bounty needs an implementation that follows the \
 [contribution guide]({guide}).
+- *Research* bounties pose an open research question instead of a paper to \
+port. You build the code that answers it and test it on demo or synthetic data; \
+maintainers run the full experiments on credentialed data.
 - When it's ready, comment `/review` on your PR for an AI review, or ask in Discord.
 
 **Why contribute**
 Students in the DL4H course can earn extra credit. Contributors who complete a \
 bounty may get the chance to join a research paper and work with our industry \
-partners.
+partners. Whoever completes the lead bounty of a research question is \
+first author on the resulting paper, and completed sub-bounties earn co-authorship.
 
 *This board is generated from [`bounty.yaml`]({yaml_url}) and updated when a tagged PR changes. \
 Edits made here are overwritten.*

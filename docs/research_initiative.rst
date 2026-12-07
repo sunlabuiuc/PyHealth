@@ -139,6 +139,45 @@ Real-World Applications
 - Healthcare resource optimization
 - Personalized treatment recommendations
 
+Research Bounties
+-----------------
+
+Most bounties ask you to port a published paper or model into PyHealth. A
+**research bounty** poses an open research question instead, and asks you to
+build the code that answers it. Research bounties are listed with every other
+bounty on the `bounty board <https://github.com/sunlabuiuc/PyHealth/issues/1489>`_
+and on the `bounties page <https://pyhealth.dev/bounties.html>`_, under the
+*Research* category.
+
+Each research question has one **lead bounty** and a few **sub-bounties**:
+
+- **Lead bounty**: the benchmark harness and main experiment script that answer
+  the question. Whoever completes it is **first author** on the resulting paper.
+- **Sub-bounties**: smaller pieces the lead depends on, such as an extra
+  protocol, metric or model. Each one says "Part of BTY-<id>", naming its lead
+  bounty. Completing one earns **co-authorship** on that paper.
+
+You do not need credentialed data or large compute. Build and test your code on
+demo or synthetic data (for example the MIMIC demo datasets or synthetic
+MIMIC-III), with fixed patient splits and seeds and a single command per
+experiment. Maintainers then run your code unchanged on the full credentialed
+datasets (MIMIC, eICU, EHRSHOT) and share the results with you for the paper.
+
+Never send credentialed data (MIMIC, eICU and other PhysioNet datasets) to a
+third-party LLM API. The PhysioNet data use agreement only allows LLM services
+that are approved for credentialed data, or models run locally. Research
+bounties that use LLMs must run with a stub or local model on synthetic data,
+and must let maintainers choose the LLM endpoint.
+
+Current research questions:
+
+- **RQ1 (BTY-77)**: Are EHR foundation models better than specialized and
+  feature-engineered models across PyHealth's standardized EHR tasks, and if
+  only on some tasks, on which ones?
+- **RQ2 (BTY-82)**: Can an LLM with coding tools produce more faithful feature
+  attributions than existing interpretability methods, and can it interpret a
+  network's weights and neurons directly?
+
 How to Apply
 ------------
 
@@ -162,7 +201,7 @@ good software engineering practices, and meaningful contributions will be consid
 
 Need ideas for contributions?
 
-- **Bounty List**: Check our curated list of contribution opportunities: `Bounty List <https://docs.google.com/spreadsheets/d/1ruzKu-sTUnGZ3i9JPXzvjVCvxRFn6QJv2YLtVdXsmuE/edit?usp=sharing>`_
+- **Bounty List**: Check our curated list of contribution opportunities, including `Research Bounties`_: `Bounty board <https://github.com/sunlabuiuc/PyHealth/issues/1489>`_
 - **Contribution Guide**: Learn how to contribute: :doc:`how_to_contribute`
 - **GitHub Issues**: Browse open issues in the repository for contribution ideas
 
