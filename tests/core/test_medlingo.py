@@ -227,6 +227,13 @@ class TestMedLingoDataset(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "line 3 has empty fields.*question"):
             MedLingoDataset(root=str(self.folder), cache_dir=self.cache)
 
+    def test_question_without_demonstration(self):
+        rows = synthetic_rows()
+        rows[2]["question"] = "In a note that mentions EOMI, EOMI stands for"
+        write_questions_csv(self.folder, rows)
+        with self.assertRaisesRegex(ValueError, "line 4 question does not start"):
+            MedLingoDataset(root=str(self.folder), cache_dir=self.cache)
+
     def test_duplicate_item(self):
         rows = synthetic_rows()
         write_questions_csv(self.folder, [*rows, rows[0]])

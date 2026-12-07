@@ -33,7 +33,8 @@ E4 (calibration) is reported for every configuration: ECE and the accuracy of
 the 50% and 80% most confident answers. With ``--frequency-csv`` the script
 also reports accuracy by frequency tercile and the Spearman correlation
 between term frequency and correctness (H1 of the paper). Per-item results
-are written to one CSV per configuration for manual adjudication.
+are written to one CSV per configuration for manual adjudication; each record
+carries ``item``, its 1-based row in ``questions.csv``.
 
 Scope: the proposal also planned E3, adding candidate senses retrieved from a
 public abbreviation inventory to the prompt. It was dropped because no
@@ -57,6 +58,11 @@ https://github.com/Flora-jia-jfr/diagnosing_our_datasets into ``--root``::
 
     python examples/medlingo_clinical_jargon_expansion_jargon_expansion_llm.py \\
         --root /data/medlingo --model allenai/OLMo-7B-0724-Instruct-hf
+
+Add ``--adjudication examples/medlingo_shots1_context_adjudication.csv`` to
+apply the manual decisions below to ``shots1_context`` and report
+``adjudicated_accuracy`` in ``summary.json``. ``--model`` must match the
+``model`` column of that file.
 
 Setup and findings
 ------------------
@@ -125,7 +131,9 @@ The decisions are in ``examples/medlingo_shots1_context_adjudication.csv``:
 one row per answer whose score changed (model, 1-based row ``item`` of
 ``questions.csv``, string-match and adjudicated score, and the reason).
 Every other answer keeps its string-match score. The file holds no MedLingo
-text, so it can ship without the unlicensed dataset.
+text, so it can ship without the unlicensed dataset. ``--adjudication``
+applies it to a fresh run and warns when that run's string-match scores
+differ from the ones the decisions were made on.
 
 SmolLM2-135M (base), CPU, about one minute for all configurations, as a
 small-model reference:
@@ -176,6 +184,7 @@ from pyhealth.tasks import ClinicalJargonExpansion
 from pyhealth.tasks.clinical_jargon_expansion import DEMONSTRATION_WITH_CONTEXT
 
 DEFAULT_MODEL = "allenai/OLMo-7B-0724-Instruct-hf"
+ADJUDICATED_CONFIGURATION = "shots1_context"
 TINY_RANDOM_MODEL = "tiny-random"
 
 
@@ -230,6 +239,10 @@ def parse_arguments() -> argparse.Namespace:
     )
     parser.add_argument(
         "--frequency-csv", help="CSV with columns term,frequency for H1 analysis"
+    )
+    parser.add_argument(
+        "--adjudication",
+        help="CSV of manual decisions (model,item,string_match,adjudicated)",
     )
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--max-new-tokens", type=int, default=32)
@@ -391,6 +404,7 @@ def run_configuration(
         for index, term in enumerate(batch["term"]):
             records.append(
                 {
+                    "item": int(batch["patient_id"][index]) + 1,
                     "term": term,
                     "prompt": output["prompt"][index],
                     "generated": output["generated"][index],
@@ -404,6 +418,49 @@ def run_configuration(
                 }
             )
     return records
+
+
+def load_adjudication(path: str | Path, model_name: str) -> dict[int, tuple[int, int]]:
+    """Reads the manual decisions for one model as item -> (string match, adjudicated)."""
+    with open(path, newline="", encoding="utf-8") as stream:
+        return {
+            int(row["item"]): (int(row["string_match"]), int(row["adjudicated"]))
+            for row in csv.DictReader(stream)
+            if row["model"] == model_name
+        }
+
+
+def adjudicate(
+    records: list[dict[str, object]], decisions: dict[int, tuple[int, int]]
+) -> dict[str, float]:
+    """Applies manual decisions to string-match records and reports the result."""
+    if not decisions:
+        raise ValueError("the adjudication file has no rows for this model")
+    by_item = {record["item"]: record for record in records}
+    missing = sorted(set(decisions) - set(by_item))
+    if missing:
+        raise ValueError(f"adjudicated items {missing} are not in this run")
+    changed = [
+        item
+        for item, (string_match, _) in decisions.items()
+        if by_item[item]["correct"] != string_match
+    ]
+    if changed:
+        print(
+            f"Warning: items {sorted(changed)} scored differently than in the "
+            "adjudicated run; their decisions may not fit these answers"
+        )
+    scores = [
+        decisions[record["item"]][1]
+        if record["item"] in decisions
+        else record["correct"]
+        for record in records
+    ]
+    return {
+        "adjudicated_accuracy": float(np.mean(scores)),
+        "adjudicated_items": len(decisions),
+        "adjudication_mismatches": len(changed),
+    }
 
 
 def summarize(
@@ -449,6 +506,9 @@ def run_pipeline(
         records = run_configuration(dataset, model, task, arguments.batch_size)
         write_records(output_dir / f"{configuration.name}.csv", records)
         summary = summarize(records, frequencies)
+        if arguments.adjudication and configuration.name == ADJUDICATED_CONFIGURATION:
+            decisions = load_adjudication(arguments.adjudication, arguments.model)
+            summary.update(adjudicate(records, decisions))
         summaries[configuration.name] = summary
         print(configuration.name, json.dumps(summary, indent=2))
     with (output_dir / "summary.json").open("w") as stream:

@@ -87,6 +87,8 @@ class TestAnswerScoring(unittest.TestCase):
             "extra ocular movements intact",
         )
         self.assertEqual(normalize_expansion("Café “as needed”"), "cafe as needed")
+        self.assertEqual(normalize_expansion("β-agonist"), "β agonist")
+        self.assertFalse(expansion_matches("an agonist", ["β-agonist"]))
 
     def test_first_mention(self):
         self.assertEqual(first_mention(' "as needed". Next sentence'), "as needed")

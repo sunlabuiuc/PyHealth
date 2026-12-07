@@ -40,7 +40,7 @@ def normalize_expansion(text: str) -> str:
     """Normalizes an expansion for string comparison.
 
     Lowercases, folds accents and curly quotes, turns punctuation and
-    hyphens into spaces, drops the articles *a*, *an* and *the*, and
+    hyphens into spaces while keeping letters from any script, drops the articles *a*, *an* and *the*, and
     collapses whitespace.
 
     Args:
@@ -53,10 +53,12 @@ def normalize_expansion(text: str) -> str:
         >>> from pyhealth.models.jargon_expansion_llm import normalize_expansion
         >>> normalize_expansion("The Extra-ocular Movements, intact.")
         'extra ocular movements intact'
+        >>> normalize_expansion("β-agonist")
+        'β agonist'
     """
     folded = unicodedata.normalize("NFKD", text)
     folded = "".join(char for char in folded if not unicodedata.combining(char))
-    folded = re.sub(r"[^0-9a-z]+", " ", folded.lower())
+    folded = re.sub(r"[\W_]+", " ", folded.lower())
     words = [word for word in folded.split() if word not in ARTICLES]
     return " ".join(words)
 

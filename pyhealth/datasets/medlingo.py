@@ -12,6 +12,7 @@ import logging
 from pathlib import Path
 
 from ..tasks import ClinicalJargonExpansion
+from ..tasks.clinical_jargon_expansion import DEMONSTRATION_WITH_CONTEXT
 from .base_dataset import BaseDataset
 from .configs.config import load_yaml_config
 
@@ -35,7 +36,8 @@ def validate_medlingo_csv(path: Path) -> int:
 
     Raises:
         FileNotFoundError: The file does not exist.
-        ValueError: A required column is missing, a field is empty, or two
+        ValueError: A required column is missing, a field is empty, a
+            question does not start with the paper's demonstration, or two
             rows repeat the same term and question.
 
     Examples:
@@ -70,6 +72,11 @@ def validate_medlingo_csv(path: Path) -> int:
                     f"MedLingo CSV {path} line {line_number} has empty fields "
                     f"{empty_fields}"
                 )
+            if not row["question"].strip().startswith(DEMONSTRATION_WITH_CONTEXT):
+                raise ValueError(
+                    f"MedLingo CSV {path} line {line_number} question does not "
+                    f"start with the demonstration {DEMONSTRATION_WITH_CONTEXT!r}"
+                )
             item = (row["word1"].strip(), row["question"].strip())
             if item in first_line_of_item:
                 raise ValueError(
@@ -95,8 +102,8 @@ class MedLingoDataset(BaseDataset):
     Each CSV row becomes one record with event type ``questions`` and the
     attributes ``word1`` (the term), ``word2`` (its expansion), ``question``
     (the one-shot prompt) and ``answer`` (the reference answer the paper
-    scored against). The file has no patient identifier; :class:`BaseDataset`
-    assigns one identifier per row.
+    scored against). The file has no patient identifier, so
+    :class:`BaseDataset` uses each row's 0-based position as ``patient_id``.
 
     Getting the data:
         - Source: https://github.com/Flora-jia-jfr/diagnosing_our_datasets
@@ -119,8 +126,9 @@ class MedLingoDataset(BaseDataset):
 
     Raises:
         FileNotFoundError: ``questions.csv`` is missing.
-        ValueError: The CSV is missing columns, has empty fields, or has
-            duplicate items.
+        ValueError: The CSV is missing columns, has empty fields, has a
+            question without the paper's demonstration, or has duplicate
+            items.
 
     Examples:
         >>> from pyhealth.datasets import MedLingoDataset
