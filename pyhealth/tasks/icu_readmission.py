@@ -203,17 +203,38 @@ class ICUReadmissionMIMIC3(BaseTask):
     def _extract_patient_death(
         patient_event: Event, admissions: list[Event]
     ) -> datetime | None:
-        """Return earliest recorded patient death timestamp, if any."""
-        candidates: list[datetime] = []
-        for attr in ("dod", "dod_hosp", "dod_ssn"):
-            dt = _parse_datetime(getattr(patient_event, attr, None))
-            if dt is not None:
-                candidates.append(dt)
+        """Return patient death timestamp, if any.
+
+        Priority:
+        - Prefer timestamped admission ``deathtime`` when available (more
+          precise than date-only DOD fields).
+        - Fall back to date-only ``dod``/``dod_hosp``/``dod_ssn`` when no
+          timestamped death exists.
+
+        Date-only DOD fields are parsed via ``_parse_datetime`` (which maps
+        them to midnight on the given date) but are intended as calendar-date
+        indicators, not exact times.  Upstream labeling logic uses conservative
+        day-boundary semantics; callers should not treat the returned
+        ``datetime`` as a clock-time precision.
+        """
+        # First, check for timestamped deathtime from admissions (more reliable)
+        deathtime_candidates: list[datetime] = []
         for adm in admissions:
             dt = _parse_datetime(getattr(adm, "deathtime", None))
             if dt is not None:
-                candidates.append(dt)
-        return min(candidates) if candidates else None
+                deathtime_candidates.append(dt)
+
+        if deathtime_candidates:
+            return min(deathtime_candidates)
+
+        # Fall back to date-only DOD fields
+        dod_candidates: list[datetime] = []
+        for attr in ("dod", "dod_hosp", "dod_ssn"):
+            dt = _parse_datetime(getattr(patient_event, attr, None))
+            if dt is not None:
+                dod_candidates.append(dt)
+
+        return min(dod_candidates) if dod_candidates else None
 
     @staticmethod
     def _compute_age_years(dob: datetime, ref_time: datetime) -> float:
@@ -230,7 +251,7 @@ class ICUReadmissionMIMIC3(BaseTask):
         dob: datetime | None,
         prior_icu_count_1y: int,
     ) -> list[float]:
-        """Build fixed-width (27-D) static clinical feature vector."""
+        """Build fixed-width (29-D) static clinical feature vector."""
         age = (
             max(0.0, self._compute_age_years(dob, outtime))
             if dob is not None
