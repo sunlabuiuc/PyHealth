@@ -174,6 +174,21 @@ class TestGetEventsSubMillisecondBounds(unittest.TestCase):
         self.assertEqual(regular, [])
         self.assertEqual(fast, [])
 
+    def test_non_datetime_timestamp_column_with_bounds_raises(self):
+        # A string timestamp column cannot be binary-searched against a
+        # datetime bound. It must fail loudly, not skip the time filter.
+        df = pl.DataFrame(
+            {
+                "patient_id": ["p1"],
+                "event_type": ["labs"],
+                "timestamp": ["2024-06-01 12:00:00"],
+                "labs/value": [1.0],
+            }
+        )
+        patient = Patient(patient_id="p1", data_source=df)
+        with self.assertRaises(TypeError):
+            patient.get_events("labs", start=datetime(2024, 1, 1), return_df=True)
+
     def test_pandas_timestamp_keeps_nanoseconds_on_ns_column(self):
         # Events at 0ns, 999ns, and 1000ns (one nanosecond after the end).
         # np.datetime64(Timestamp, "ns") drops the sub-microsecond digits, so

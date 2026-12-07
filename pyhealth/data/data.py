@@ -211,8 +211,12 @@ class Patient:
         ts_col = df["timestamp"].to_numpy()
         # An all-null column is pl.Null. Dropping those rows leaves an empty
         # non-datetime array, and datetime_data would raise.
-        if ts_col.size == 0 or not np.issubdtype(ts_col.dtype, np.datetime64):
+        if ts_col.size == 0:
             return df
+        if not np.issubdtype(ts_col.dtype, np.datetime64):
+            raise TypeError(
+                f"timestamp column must be a datetime type, got {df.schema['timestamp']}"
+            )
         # Bound unit must be the column's (us, ns, or ms). Hardcoding "ms"
         # truncates sub-millisecond starts and ends.
         unit = np.datetime_data(ts_col.dtype)[0]
