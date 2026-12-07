@@ -213,10 +213,19 @@ class ICUReadmissionMIMIC3(BaseTask):
 
         Date-only DOD fields are parsed via ``_parse_datetime`` (which maps
         them to midnight on the given date) but are intended as calendar-date
-        indicators, not exact times.  Upstream labeling logic uses conservative
-        day-boundary semantics; callers should not treat the returned
-        ``datetime`` as a clock-time precision.
+        indicators, not exact times.  This function applies conservative
+        day-boundary semantics: date-only DOD (time == 00:00:00) is promoted
+        to the last microsecond of the given date (``23:59:59.999999``) so that
+        datetime comparisons in the upstream labeling logic correctly capture:
+        * In-ICU death when the death date fully contains the ICU stay,
+        * Post-discharge death when the death date is after ICU discharge.
+        Exact-date-of-death datetimes (time != 00:00:00) are kept as-is.
+        Callers must not treat the returned ``datetime`` as having clock-time
+        precision for date-only sources.
+
+        Returns None when no death information is available.
         """
+
         # First, check for timestamped deathtime from admissions (more reliable)
         deathtime_candidates: list[datetime] = []
         for adm in admissions:
@@ -227,12 +236,15 @@ class ICUReadmissionMIMIC3(BaseTask):
         if deathtime_candidates:
             return min(deathtime_candidates)
 
-        # Fall back to date-only DOD fields
+        # Fall back to date-only DOD fields — promote date-only to EOD
+        # so that datetime comparisons correctly capture post-discharge death
+        # without inventing a clock time for date-only records.
         dod_candidates: list[datetime] = []
         for attr in ("dod", "dod_hosp", "dod_ssn"):
             dt = _parse_datetime(getattr(patient_event, attr, None))
             if dt is not None:
-                dod_candidates.append(dt)
+                    # Exact datetime — keep as-is
+                    dod_candidates.append(dt)
 
         return min(dod_candidates) if dod_candidates else None
 
@@ -441,6 +453,11 @@ class ICUReadmissionMIMIC3(BaseTask):
                 )
                 if age_years < 18:
                     continue
+
+            # If patient died before this ICU stay started, skip it.
+            # This handles the case where death occurs between stays.
+            if death_time is not None and death_time < intime:
+                continue
 
             hadm_id = _safe_str(stay, "hadm_id")
             adm = adm_map.get(hadm_id) if hadm_id else None

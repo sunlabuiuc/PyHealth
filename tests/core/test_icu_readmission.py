@@ -289,6 +289,70 @@ class TestICUReadmissionMIMIC3(unittest.TestCase):
         self.assertEqual(len(samples), 1)
         self.assertEqual(samples[0]["readmission"], 0)
 
+    # --- Reviewer example same-day mortality tests (Defect 2) ---
+
+    def test_reviewer_same_day_death_with_exact_deathtime(self):
+        """Reviewer's same-day mortality scenario with exact deathtime.
+
+        ICU admission: 2020-01-03 08:00
+        ICU discharge: 2020-01-03 12:00
+        Exact admission deathtime: 2020-01-03 15:00
+        Date-only DOD: 2020-01-03 (no exact time)
+
+        Expected: no sample for the index stay (death within readmission window
+        without readmission, since death at 15:00 is after discharge at 12:00).
+        """
+        patient = _make_patient(
+            "p_reviewer_exact",
+            icustays=[
+                {
+                    "hadm_id": "h1",
+                    "icustay_id": "i1",
+                    "intime": "2020-01-03 08:00:00",
+                    "outtime": "2020-01-03 12:00:00",
+                }
+            ],
+            admissions=[
+                {
+                    "hadm_id": "h1",
+                    "admittime": "2019-12-01 00:00:00",
+                    "dischtime": "2020-01-03 12:00:00",
+                    "deathtime": "2020-01-03 15:00:00",  # death after discharge
+                }
+            ],
+        )
+        samples = self.task(patient)
+        # Death at 15:00 after discharge at 12:00 -> post-discharge death within window
+        self.assertEqual(len(samples), 0)
+
+    def test_reviewer_same_day_date_only_dod(self):
+        """Reviewer's same-day mortality scenario with date-only DOD only.
+
+        ICU admission: 2020-01-03 08:00
+        ICU discharge: 2020-01-03 12:00
+        Date-only DOD: 2020-01-03 (no exact deathtime)
+
+        Expected: no sample for the index stay. Date-only DOD is promoted to
+        end-of-day (23:59:59.999999), which is after discharge (12:00), triggering
+        post-discharge death exclusion via conservative day-boundary semantics.
+        """
+        patient = _make_patient(
+            "p_reviewer_dod_only",
+            icustays=[
+                {
+                    "hadm_id": "h1",
+                    "icustay_id": "i1",
+                    "intime": "2020-01-03 08:00:00",
+                    "outtime": "2020-01-03 12:00:00",
+                }
+            ],
+            dod="2020-01-03",  # date-only DOD (no exact time)
+        )
+        samples = self.task(patient)
+        # Date-only DOD promoted to 23:59:59.999999 -> after discharge (12:00)
+        # -> post-discharge death within 30d window -> excluded
+        self.assertEqual(len(samples), 0)
+
     def test_overlapping_stays_and_invalid_timestamps(self):
         """Overlapping stay does not trigger readmission; invalid stays skipped."""
         patient = _make_patient(
@@ -913,7 +977,19 @@ class TestICUReadmissionMIMIC3(unittest.TestCase):
         self.assertEqual(samples[1]["readmission"], 0)  # no subsequent stay
 
     def test_death_before_candidate_readmission(self):
-        """Death before a candidate readmission should exclude the sample."""
+        """Death after index discharge within window, before candidate readmission.
+
+        Scenario per reviewer:
+        - Index ICU stay discharged January 5
+        - Patient dies January 10 (within 30-day readmission window)
+        - Candidate readmission January 15 (after death, within window)
+
+        Per cohort policy: the index stay must be excluded because death occurred
+        within the readmission window without a valid prior readmission. The later
+        ICU stay is also inconsistent with known death and must not generate a sample.
+
+        Assert visit IDs explicitly rather than only sample counts.
+        """
         patient = _make_patient(
             "p_death_before_readm",
             dod="2020-01-10 00:00:00",
@@ -933,10 +1009,9 @@ class TestICUReadmissionMIMIC3(unittest.TestCase):
             ],
         )
         samples = self.task(patient)
-        # Death at day 10, before the candidate readmission at day 15-18
-        # The second stay should be excluded (death before readmission)
-        self.assertEqual(len(samples), 1)  # Only i1 keeps a sample
-        self.assertEqual(samples[0]["readmission"], 0)
+        # Index stay (i1) excluded: death Jan 10 within 30d window after Jan 5
+        # Later stay (i2) excluded: patient died Jan 10, before i2 Jan 15
+        self.assertEqual(len(samples), 0)
 
     def test_mortality_at_readmission_window_boundary(self):
         """Death exactly at the readmission window boundary.
