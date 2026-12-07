@@ -497,3 +497,8 @@ Yang, Chaoqi, Zhenbang Wu, Patrick Jiang, Zhen Lin, Junyi Gao, Benjamin P. Danek
         booktitle = {Proceedings of the 27th ACM SIGKDD International Conference on Knowledge Discovery and Data Mining (KDD) 2023},
         year = {2023}
     }
+
+Related MCP server
+------------------
+
+* `ClinicalTrials.gov Biotech Studies MCP <https://mcpstamp.com/free-servers/clinicaltrials-gov-biotech-studies-mcp/>`_ lets AI agents search clinical trial protocols, sponsors, and enrollment status without an API key.
