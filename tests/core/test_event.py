@@ -3,7 +3,7 @@
 import copy
 import pickle
 import unittest
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 import pandas as pd
 import polars as pl
@@ -184,6 +184,24 @@ class TestGetEventsSubMillisecondBounds(unittest.TestCase):
         started = patient.get_events("labs", start=bound, return_df=True)
         self.assertEqual(ended["labs/value"].to_list(), [1.0, 2.0])
         self.assertEqual(started["labs/value"].to_list(), [2.0, 3.0])
+
+
+    def test_date_column_start_with_time_of_day(self):
+        # A pl.Date column is datetime64[D]. Casting a datetime bound to
+        # days would drop its time of day and keep June 1 for a noon start.
+        df = pl.DataFrame(
+            {
+                "patient_id": ["p1", "p1"],
+                "event_type": ["labs", "labs"],
+                "timestamp": [date(2024, 6, 1), date(2024, 6, 2)],
+                "labs/value": [1.0, 2.0],
+            },
+            schema_overrides={"timestamp": pl.Date},
+        )
+        patient = Patient(patient_id="p1", data_source=df)
+        fast, regular = _fast_and_regular(patient, start=datetime(2024, 6, 1, 12))
+        self.assertEqual(regular, [2.0])
+        self.assertEqual(fast, [2.0])
 
 
 class TestEventCopyAndPickle(unittest.TestCase):

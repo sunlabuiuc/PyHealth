@@ -216,6 +216,10 @@ class Patient:
         # Bound unit must be the column's (us, ns, or ms). Hardcoding "ms"
         # truncates sub-millisecond starts and ends.
         unit = np.datetime_data(ts_col.dtype)[0]
+        if unit not in ("ms", "us", "ns"):
+            # A pl.Date column is datetime64[D]. Casting the bound to days
+            # would drop its time of day, so keep master's millisecond cast.
+            unit = "ms"
 
         def as_bound(bound: datetime) -> np.datetime64:
             # pandas.Timestamp is a datetime, but np.datetime64(bound, unit)
