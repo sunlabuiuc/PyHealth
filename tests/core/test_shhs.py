@@ -271,3 +271,162 @@ class TestConfigYaml(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---------------------------------------------------------------------------
+# 2026-12-07 review fixes:
+#   1. default_task -> SHHSMultimodalSleepStaging (reads signal_file/label_file)
+#   2. refresh_cache=True rebuilds the metadata CSVs
+#   3. mixed raw/cache metadata locations are staged into one directory
+# ---------------------------------------------------------------------------
+
+import numpy as np
+
+from pyhealth.datasets.shhs import _unify_metadata_root
+from pyhealth.datasets.metadata_csv import metadata_cache_dir
+from pyhealth.tasks import SHHSMultimodalSleepStaging
+
+
+def _write_synthetic_edf(path: Path, n_records: int = 60, nsamp: int = 100) -> None:
+    """Write a minimal valid single-channel (ECG) EDF the task can read."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    header_bytes = 256 + 256
+    def pad(b: bytes, n: int) -> bytes:
+        return b.ljust(n, b" ")
+
+    header = bytearray(256)
+    header[0:8] = pad(b"0", 8)
+    header[184:192] = pad(str(header_bytes).encode(), 8)
+    header[236:244] = pad(str(n_records).encode(), 8)
+    header[244:252] = pad(b"1.0", 8)
+    header[252:256] = pad(b"1", 4)
+
+    desc = bytearray(256)
+    desc[0:16] = pad(b"ECG", 16)
+    desc[96:104] = pad(b"uV", 8)
+    desc[104:112] = pad(b"-1.0", 8)
+    desc[112:120] = pad(b"1.0", 8)
+    desc[120:128] = pad(b"-32768", 8)
+    desc[128:136] = pad(b"32767", 8)
+    desc[216:224] = pad(str(nsamp).encode(), 8)
+
+    t = np.arange(n_records * nsamp, dtype=np.float64)
+    wave = ((np.sin(t / 40.0) * 0.6 + 0.4 * np.sin(t / 7.0)) * 30000).astype(np.int16)
+    with open(path, "wb") as f:
+        f.write(bytes(header))
+        f.write(bytes(desc))
+        f.write(wave.astype("<i2").tobytes())
+
+
+def _write_synthetic_xml(path: Path, codes=(0, 3)) -> None:
+    """Write a Profusion-style XML with one stage code per 30 s epoch."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    stages = "\n".join(f"<SleepStage>{c}</SleepStage>" for c in codes)
+    path.write_text(f"<Profusion><SleepStages>{stages}</SleepStages></Profusion>")
+
+
+class _FakeEvent:
+    def __init__(self, signal_file: str, label_file: str):
+        self.signal_file = signal_file
+        self.label_file = label_file
+
+
+class _FakePatient:
+    """Just enough surface for SHHSMultimodalSleepStaging.__call__."""
+
+    def __init__(self, events, patient_id: str):
+        self._events = events
+        self.patient_id = patient_id
+
+    def get_events(self, *args, **kwargs):
+        return self._events
+
+
+class TestDefaultTask(unittest.TestCase):
+    def test_default_task_is_shhs_multimodal(self):
+        task = SHHSDataset.default_task.fget(None)  # property getter
+        self.assertIsInstance(task, SHHSMultimodalSleepStaging)
+        self.assertEqual(task.task_name, "SHHSMultimodalSleepStaging")
+
+    def test_default_task_reads_signal_and_label_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            edf = root / "edfs" / "shhs1" / "shhs1-200001.edf"
+            xml = _label_path(root, "shhs1", "200001")
+            _write_synthetic_edf(edf)
+            _write_synthetic_xml(xml, codes=(0, 3))
+
+            task = SHHSDataset.default_task.fget(None)  # property getter
+            patient = _FakePatient([_FakeEvent(str(edf), str(xml))], "200001")
+            samples = task(patient)
+
+            self.assertGreater(len(samples), 0)
+            first = samples[0]
+            for key in ("ecg", "availability_mask", "label", "epoch_index"):
+                self.assertIn(key, first)
+            self.assertEqual(first["epoch_index"], 0)
+            self.assertEqual([s["label"] for s in samples], [0, 2])
+
+
+class TestRefreshCache(unittest.TestCase):
+    def test_refresh_cache_rebuilds_metadata(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_shhs_layout(root, n_shhs1=2, n_shhs2=0)
+            SHHSDataset(root=str(root))
+            self.assertEqual(len(pd.read_csv(root / "shhs-shhs1-pyhealth.csv")), 2)
+
+            _touch(root / "edfs" / "shhs1" / "shhs1-100003.edf")
+            _touch(_label_path(root, "shhs1", "100003"))
+            SHHSDataset(root=str(root))
+            self.assertEqual(len(pd.read_csv(root / "shhs-shhs1-pyhealth.csv")), 2)
+
+            SHHSDataset(root=str(root), refresh_cache=True)
+            df = pd.read_csv(root / "shhs-shhs1-pyhealth.csv")
+            self.assertEqual(len(df), 3)
+            self.assertIn("100003", [str(x) for x in df["patient_id"].tolist()])
+
+    def test_refresh_cache_accepts_kwarg_without_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_shhs_layout(root, n_shhs1=1, n_shhs2=1)
+            ds = SHHSDataset(root=str(root), refresh_cache=True)
+            self.assertEqual(ds.tables, ["shhs1", "shhs2"])
+
+
+class TestMixedMetadataLocations(unittest.TestCase):
+    def test_stages_split_csvs_into_one_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_shhs_layout(root, n_shhs1=1, n_shhs2=1)
+
+            with mock.patch.dict(os.environ, {"HOME": tmp}):
+                cache_dir = metadata_cache_dir(str(root), "shhs")
+                cache_dir.mkdir(parents=True, exist_ok=True)
+                pd.DataFrame(
+                    [
+                        {
+                            "patient_id": "100001",
+                            "signal_file": str(root / "edfs" / "shhs1" / "shhs1-100001.edf"),
+                            "label_file": str(_label_path(root, "shhs1", "100001")),
+                        }
+                    ]
+                ).to_csv(root / "shhs-shhs1-pyhealth.csv", index=False)
+                pd.DataFrame(
+                    [
+                        {
+                            "patient_id": "100001",
+                            "signal_file": str(root / "edfs" / "shhs2" / "shhs2-100001.edf"),
+                            "label_file": str(_label_path(root, "shhs2", "100001")),
+                        }
+                    ]
+                ).to_csv(cache_dir / "shhs-shhs2-pyhealth.csv", index=False)
+
+                unified = Path(_unify_metadata_root(str(root)))
+                self.assertTrue((unified / "shhs-shhs1-pyhealth.csv").exists())
+                self.assertTrue((unified / "shhs-shhs2-pyhealth.csv").exists())
+
+                ds = SHHSDataset(root=str(root))
+                ds_root = Path(ds.root)
+                self.assertTrue((ds_root / "shhs-shhs1-pyhealth.csv").exists())
+                self.assertTrue((ds_root / "shhs-shhs2-pyhealth.csv").exists())

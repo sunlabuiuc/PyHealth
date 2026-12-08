@@ -14,9 +14,20 @@ regardless of the working directory (see ``chbmit.py``).
 ``dev`` mode is handled by ``BaseDataset`` (it caps the number of patients
 loaded); the metadata CSV always contains the full patient set, so a dev run
 followed by a full run both see every patient.
+
+The default task is :class:`~pyhealth.tasks.SHHSMultimodalSleepStaging`, which
+reads ``event.signal_file`` / ``event.label_file`` directly, so
+``dataset.set_task()`` works out of the box.
+
+``refresh_cache=True`` rebuilds the metadata CSVs from the raw files; without
+it an existing CSV (in ``root`` or the home cache) is left untouched, so to
+re-index after adding recordings pass ``refresh_cache=True`` (or delete the
+``shhs-shhs*-pyhealth.csv`` files by hand).
 """
 
 import logging
+import os
+import shutil
 from pathlib import Path
 
 import pandas as pd
@@ -33,6 +44,11 @@ logger = logging.getLogger(__name__)
 # Profusion annotation sub-folder per visit. SHHS1 annotations live under
 # ``annotations-events-profusion/shhs1/``; SHHS2 under ``.../label/``.
 _LABEL_SUBDIR = {"shhs1": "shhs1", "shhs2": "label"}
+_VISITS = ("shhs1", "shhs2")
+
+
+def _csv_name(visit: str) -> str:
+    return f"shhs-{visit}-pyhealth.csv"
 
 
 def _parse_patient_id(file_name: str) -> str:
@@ -63,6 +79,48 @@ def _label_rel_path(visit: str, patient_id: str) -> str:
     )
 
 
+def _unify_metadata_root(root: str) -> str:
+    """Return one directory that holds the metadata CSVs for both visits.
+
+    ``BaseDataset`` reads every table from a single ``root`` directory, but
+    ``prepare_metadata`` writes each visit's CSV independently to whichever of
+    the raw root or the home cache is writable. If the two visits end up in
+    different locations (a mixed raw/cache split), this stages the minority
+    side into the majority side -- the raw root when it is writable, otherwise
+    the cache -- so both CSVs resolve from the same directory and
+    ``load_data()`` finds them.
+
+    Args:
+        root: The raw dataset root.
+
+    Returns:
+        The directory to pass to ``BaseDataset`` (the raw root or the cache).
+    """
+    raw = Path(root)
+    cache = metadata_cache_dir(root, "shhs")
+    raw_has = [v for v in _VISITS if (raw / _csv_name(v)).exists()]
+    cache_has = [v for v in _VISITS if (cache / _csv_name(v)).exists()]
+
+    if raw_has and cache_has:
+        # Mixed locations: copy the cache side into the raw root when writable,
+        # otherwise the raw side into the cache.
+        if os.access(str(raw), os.W_OK):
+            for visit in cache_has:
+                shutil.copy2(cache / _csv_name(visit), raw / _csv_name(visit))
+            logger.info("Staged cached SHHS metadata into %s", raw)
+            return str(raw)
+        cache.mkdir(parents=True, exist_ok=True)
+        for visit in raw_has:
+            shutil.copy2(raw / _csv_name(visit), cache / _csv_name(visit))
+        logger.info("Staged raw SHHS metadata into cache %s", cache)
+        return str(cache)
+
+    if cache_has and not raw_has:
+        logger.info("Using cached metadata from %s", cache)
+        return str(cache)
+    return str(raw)
+
+
 class SHHSDataset(BaseDataset):
     """Base EEG dataset for the Sleep Heart Health Study (SHHS).
 
@@ -89,6 +147,9 @@ class SHHSDataset(BaseDataset):
         dataset_name: name of the dataset. Defaults to ``"shhs"``.
         config_path: Optional configuration file path. Defaults to
             ``configs/shhs.yaml``.
+        refresh_cache: When True, rebuild the per-visit metadata CSVs from the
+            raw files, discarding any existing CSV (in ``root`` or the home
+            cache). Defaults to False, in which case an existing CSV is reused.
         **kwargs: Forwarded to :class:`~pyhealth.datasets.BaseDataset`
             (``dev``, ``cache_dir``, ``num_workers``).
 
@@ -98,6 +159,8 @@ class SHHSDataset(BaseDataset):
         ...     root="/srv/local/data/SHHS/polysomnography",
         ... )
         >>> dataset.stats()
+        >>> # Sleep staging works out of the box (default task):
+        >>> samples = dataset.set_task()
     """
 
     def __init__(
@@ -105,28 +168,21 @@ class SHHSDataset(BaseDataset):
         root: str,
         dataset_name: str | None = None,
         config_path: str | None = None,
+        refresh_cache: bool = False,
         **kwargs,
     ) -> None:
         if config_path is None:
             config_path = str(Path(__file__).parent / "configs" / "shhs.yaml")
 
         self.root = root
+        if refresh_cache:
+            self._clear_metadata()
         self.prepare_metadata()
 
-        # Determine where the CSVs are located (shared directory or cache).
-        # The raw root wins; the home cache is used only when a CSV is present
-        # there and absent from the raw root.
-        root_path = Path(root)
-        cache_dir = metadata_cache_dir(root, "shhs")
-        use_cache = False
-        for visit in ("shhs1", "shhs2"):
-            csv_name = f"shhs-{visit}-pyhealth.csv"
-            if not (root_path / csv_name).exists() and (cache_dir / csv_name).exists():
-                use_cache = True
-                break
-        if use_cache:
-            logger.info("Using cached metadata from %s", cache_dir)
-            root = str(cache_dir)
+        # Both visits must resolve from a single directory for BaseDataset;
+        # stage them together if they were split between the raw root and the
+        # home cache.
+        root = _unify_metadata_root(root)
 
         super().__init__(
             root=root,
@@ -135,6 +191,24 @@ class SHHSDataset(BaseDataset):
             config_path=config_path,
             **kwargs,
         )
+
+    def _clear_metadata(self) -> None:
+        """Delete any existing per-visit metadata CSVs (raw root and cache).
+
+        Used by ``refresh_cache=True`` so the next ``prepare_metadata`` call
+        re-indexes the raw files.
+
+        Returns:
+            None.
+        """
+        root = Path(self.root)
+        cache = metadata_cache_dir(self.root, "shhs")
+        for visit in _VISITS:
+            for location in (root, cache):
+                csv_path = location / _csv_name(visit)
+                if csv_path.exists():
+                    csv_path.unlink()
+                    logger.info("Removed metadata for refresh: %s", csv_path)
 
     def prepare_metadata(self) -> None:
         """Build and save per-visit metadata CSVs for SHHS1 and SHHS2.
@@ -149,15 +223,15 @@ class SHHSDataset(BaseDataset):
         so downstream tasks can open either directly regardless of the working
         directory. A visit whose EDF directory is missing is skipped (and
         logged). An existing CSV, in ``root`` or in the cache, is left
-        untouched.
+        untouched (use ``refresh_cache=True`` to rebuild).
 
         Returns:
             None. Each CSV path is either ``<root>/shhs-<visit>-pyhealth.csv``
             or ``~/.cache/pyhealth/shhs/<hash of root>/shhs-<visit>-pyhealth.csv``.
         """
         root = Path(self.root)
-        for visit in ("shhs1", "shhs2"):
-            csv_name = f"shhs-{visit}-pyhealth.csv"
+        for visit in _VISITS:
+            csv_name = _csv_name(visit)
             if metadata_csv_exists(root, "shhs", csv_name):
                 continue
 
@@ -192,3 +266,16 @@ class SHHSDataset(BaseDataset):
             df.sort_values("patient_id", inplace=True, na_position="last")
             df.reset_index(drop=True, inplace=True)
             write_metadata_csv(df, root, "shhs", csv_name)
+
+    @property
+    def default_task(self):
+        """Return the default sleep-staging task.
+
+        Returns:
+            A :class:`~pyhealth.tasks.SHHSMultimodalSleepStaging` that reads
+            ``event.signal_file`` / ``event.label_file`` directly, so
+            ``dataset.set_task()`` works without an explicit task.
+        """
+        from pyhealth.tasks import SHHSMultimodalSleepStaging
+
+        return SHHSMultimodalSleepStaging()
