@@ -1,0 +1,20 @@
+version: "L100"
+tables:
+  recordings:
+    file_path: "hbn_eeg-pyhealth.csv"
+    patient_id: "patient_id"
+    timestamp: null
+    attributes:
+    - "release"
+    - "bids_task"
+    - "run"
+    - "signal_file"
+    - "availability"
+    - "age"
+    - "sex"
+    - "ehq_total"
+    - "p_factor"
+    - "attention"
+    - "internalizing"
+    - "externalizing"
+    - "commercial_use"
