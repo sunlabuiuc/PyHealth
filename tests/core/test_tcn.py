@@ -242,6 +242,114 @@ class TestTCN(unittest.TestCase):
                                                      batch_size=1))))["y_prob"][0]
         torch.testing.assert_close(together, alone)
 
+    def test_explicit_mask_preserves_zero_and_cancelling_steps(self):
+        samples = [
+            {
+                "patient_id": "p0",
+                "x": [[1.0, 1.0], [1.0, -1.0], [0.0, 0.0]],
+                "label": 0,
+            },
+            {"patient_id": "p1", "x": [[1.0, 1.0], [2.0, 2.0], [3.0, 3.0]], "label": 1},
+        ]
+        dataset = create_sample_dataset(
+            samples=samples,
+            input_schema={"x": "tensor"},
+            output_schema={"label": "binary"},
+        )
+        model = TCN(dataset, embedding_dim=2, num_channels=[2], dropout=0).eval()
+        with torch.no_grad():
+            layer = model.embedding_model.embedding_layers["x"]
+            layer.weight.copy_(torch.eye(2))
+            layer.bias.zero_()
+        values = torch.tensor([samples[0]["x"]])
+        mask = torch.tensor([[1, 1, 1]])
+        with torch.no_grad():
+            output = model(x=(values, mask), embed=True)["embed"]
+            expected = model.tcn["x"](values, mask)[1]
+        torch.testing.assert_close(output, expected)
+
+    def test_codes_with_zero_sum_embedding_remain_valid(self):
+        dataset = create_sample_dataset(
+            samples=self.samples,
+            input_schema=self.input_schema,
+            output_schema=self.output_schema,
+        )
+        model = TCN(dataset, embedding_dim=2, num_channels=[2], dropout=0).eval()
+        batch = next(iter(get_dataloader(dataset, batch_size=2, shuffle=False)))
+        with torch.no_grad():
+            for layer in model.embedding_model.embedding_layers.values():
+                layer.weight[1:] = torch.tensor([1.0, -1.0])
+            output = model(**batch, embed=True)["embed"]
+            pieces = []
+            for key in model.feature_keys:
+                value = batch[key]
+                embedded = model.embedding_model.embedding_layers[key](value)
+                pieces.append(model.tcn[key](embedded, value != 0)[1])
+        torch.testing.assert_close(output, torch.cat(pieces, dim=1))
+
+    def test_numeric_cancelling_step_without_explicit_mask(self):
+        samples = [
+            {"patient_id": "p0", "x": [[2.0, 2.0], [1.0, -1.0]], "label": 0},
+            {"patient_id": "p1", "x": [[1.0, 1.0], [2.0, 2.0]], "label": 1},
+        ]
+        dataset = create_sample_dataset(
+            samples=samples,
+            input_schema={"x": "tensor"},
+            output_schema={"label": "binary"},
+        )
+        model = TCN(dataset, embedding_dim=2, num_channels=[2], dropout=0).eval()
+        with torch.no_grad():
+            layer = model.embedding_model.embedding_layers["x"]
+            layer.weight.copy_(torch.eye(2))
+            layer.bias.zero_()
+            value = torch.tensor([samples[0]["x"]])
+            output = model(x=value, embed=True)["embed"]
+            expected = model.tcn["x"](value, torch.tensor([[1, 1]]))[1]
+        torch.testing.assert_close(output, expected)
+
+    def test_nested_codes_and_masks_with_internal_holes(self):
+        samples = [
+            {"patient_id": "p0", "x": [["a"], ["b"], ["a"]], "label": 0},
+            {"patient_id": "p1", "x": [["b"]], "label": 1},
+        ]
+        dataset = create_sample_dataset(
+            samples=samples,
+            input_schema={"x": "nested_sequence"},
+            output_schema={"label": "binary"},
+        )
+        model = TCN(dataset, embedding_dim=2, num_channels=[2], dropout=0).eval()
+        value = torch.tensor([[[1], [0], [1]]])
+        with torch.no_grad():
+            model.embedding_model.embedding_layers["x"].weight[1] = torch.tensor(
+                [1.0, -1.0]
+            )
+            embedded = model.embedding_model.embedding_layers["x"](value).sum(dim=2)
+            expected = model.tcn["x"](embedded, torch.tensor([[1, 0, 1]]))[1]
+            inferred = model(x=value, embed=True)["embed"]
+            explicit = model(x=(value, value != 0), embed=True)["embed"]
+        torch.testing.assert_close(inferred, expected)
+        torch.testing.assert_close(explicit, expected)
+
+    def test_dense_masks_and_rejects_numeric_per_value_masks(self):
+        samples = [
+            {"patient_id": "p0", "x": [0.0, 0.0], "label": 0},
+            {"patient_id": "p1", "x": [1.0, 1.0], "label": 1},
+        ]
+        dataset = create_sample_dataset(
+            samples=samples,
+            input_schema={"x": "tensor"},
+            output_schema={"label": "binary"},
+        )
+        model = TCN(dataset, embedding_dim=2, num_channels=[2], dropout=0).eval()
+        value = torch.tensor([[0.0, 0.0], [1.0, 1.0]])
+        with torch.no_grad():
+            output = model(x=(value, torch.ones(2)), embed=True)["embed"]
+            embedded = model.embedding_model.embedding_layers["x"](value).unsqueeze(1)
+            expected = model.tcn["x"](embedded, torch.ones((2, 1)))[1]
+        torch.testing.assert_close(output, expected)
+        with self.assertRaisesRegex(ValueError, "per-value masks are unsupported"):
+            model(x=(value.unsqueeze(1), torch.ones((2, 1, 2))))
+
 
 if __name__ == "__main__":
     unittest.main()
