@@ -1,3 +1,5 @@
+# Deliberately repeat required tables from mimic4_ehr.yaml for this opt-in KEEP
+# profile, exposing diagnosis identity and admission times without changing defaults.
 version: "2.2"
 tables:
   patients:

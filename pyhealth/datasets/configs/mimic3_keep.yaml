@@ -1,3 +1,5 @@
+# Deliberately repeat required tables from mimic3.yaml for this opt-in KEEP
+# profile, exposing diagnosis identity and admission times without changing defaults.
 version: "1.4"
 tables:
   patients:

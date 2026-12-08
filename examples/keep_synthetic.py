@@ -2,6 +2,9 @@
 
 The history examples reuse ``fit_cooccurrence`` with synthetic reference vectors.
 These vectors exercise concept alignment; they do not validate ontology learning.
+
+Run ``python -m examples.keep_synthetic`` to execute the comparison through
+``main()``. Importing this module exposes the helpers without starting training.
 """
 
 import numpy as np
