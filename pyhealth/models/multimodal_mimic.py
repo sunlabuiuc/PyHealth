@@ -51,8 +51,8 @@ def forward_fill_impute(
         x_ts: Irregular time-series values of shape ``[batch, seq_len, n_features]``.
         ts_tt: Observation timestamps of shape ``[batch, seq_len]``. If
             ``normalized_time`` is True, values are expected in ``[0, 1]`` and
-            scaled by ``tt_max``; otherwise they are treated as raw bin units
-            in ``[0, tt_max)``.
+            scaled by ``tt_max`` (``1.0`` falls in the last bin); otherwise
+            they are treated as raw bin units in ``[0, tt_max)``.
         ts_mask: Binary observation mask of shape ``[batch, seq_len, n_features]``
             where ``1`` indicates an observed value and ``0`` indicates missing.
         tt_max: Number of uniform output time bins. Default is 48.
@@ -86,6 +86,9 @@ def forward_fill_impute(
 
     scaled_tt = ts_tt * tt_max if normalized_time else ts_tt
     bin_idx = scaled_tt.long()
+    if normalized_time:
+        # The normalized range [0, 1] is closed: t == 1.0 is the last bin.
+        bin_idx = bin_idx.masked_fill(scaled_tt == tt_max, tt_max - 1)
     valid_bin = (bin_idx >= 0) & (bin_idx < tt_max)
 
     # Place observed values into their corresponding regular time bins.
@@ -1187,13 +1190,21 @@ class MultimodalMIMIC(BaseModel):
             ``[seq_len, ts_dim]``. Default is ``"ts"``.
         ts_mask_key: Optional input key for binary observation mask of shape
             ``[seq_len, ts_dim]``. If absent from ``dataset.input_schema``,
+<<<<<<< ours
             the mask treats NaN entries and all-zero padded timesteps as
             unobserved (and NaNs are zero-filled). For datasets where valid
             timesteps may have all-zero feature values, provide an explicit
             ``ts_mask`` field. Default is ``"ts_mask"``.
+=======
+            the mask is inferred as ``(~isnan(x_ts)).float()`` (and NaNs are
+            zero-filled), excluding the trailing all-zero steps the collate
+            function adds as padding; mark missing values as NaN, or pass
+            this mask when a stay can end in genuine all-zero steps.
+            Default is ``"ts_mask"``.
+>>>>>>> theirs
         ts_time_key: Optional input key for timestamps of shape ``[seq_len]``.
-            If absent, uniform timestamps in ``[0, 1]`` are used.
-            Default is ``"ts_tt"``.
+            If absent, uniform timestamps in ``[0, 1]`` are used over each
+            sample's unpadded length. Default is ``"ts_tt"``.
         reg_ts_key: Optional input key for pre-imputed regular time series of
             shape ``[tt_max, 2 * ts_dim]``. If absent and ``use_reg_ts=True``,
             regular time series are computed automatically via
@@ -1206,10 +1217,12 @@ class MultimodalMIMIC(BaseModel):
         text_time_key: Optional input key for note timestamps of shape
             ``[num_notes]``. Default is ``"text_tt"``.
         text_mask_key: Optional input key for binary note validity mask of
-            shape ``[num_notes]``. If absent, inferred from non-zero note rows.
+            shape ``[num_notes]``. If absent, inferred from non-zero note rows
+            (or, with ``text_encoder``, from notes with any attended token).
             Default is ``"text_mask"``.
         text_attn_mask_key: Optional input key for token-level attention masks
-            when ``text_encoder`` is provided. Default is ``None``.
+            of shape ``[num_notes, max_tokens]`` when ``text_encoder`` is
+            provided. Default is ``None``.
         ts_dim: Optional explicit number of time-series features (inferred
             from ``dataset`` if omitted).
         text_dim: Optional explicit note embedding dimension (inferred from
@@ -1442,16 +1455,35 @@ class MultimodalMIMIC(BaseModel):
         else:
             x_ts = torch.as_tensor(raw_ts, device=self.device).float()
 
-        if self.ts_mask_key is not None and self.ts_mask_key in kwargs:
+        has_mask = self.ts_mask_key is not None and self.ts_mask_key in kwargs
+        if has_mask:
             x_ts_mask = torch.as_tensor(
                 kwargs[self.ts_mask_key], device=self.device
             ).float()
+<<<<<<< ours
         else:
             not_nan = ~torch.isnan(x_ts)
             step_has_signal = (
                 torch.nan_to_num(x_ts, nan=0.0).abs().sum(dim=-1, keepdim=True) > 0
             )
             x_ts_mask = (not_nan & step_has_signal).float()
+=======
+
+        # The collate function zero-pads shorter stays at the end, so a
+        # sample's length is one past its last step holding a non-zero or
+        # NaN value (or an observation in the explicit mask).
+        positions = torch.arange(x_ts.size(1), device=self.device)
+        step_real = (x_ts != 0).any(dim=-1)
+        if has_mask:
+            step_real = step_real | (x_ts_mask > 0).any(dim=-1)
+        lengths = torch.where(step_real, positions + 1, 0).amax(dim=1)
+        valid_step = positions.unsqueeze(0) < lengths.unsqueeze(1)
+
+        if not has_mask:
+            x_ts_mask = (
+                ~torch.isnan(x_ts) & valid_step.unsqueeze(-1)
+            ).float()
+>>>>>>> theirs
         x_ts = torch.nan_to_num(x_ts, nan=0.0)
 
         if self.ts_time_key is not None and self.ts_time_key in kwargs:
@@ -1461,10 +1493,10 @@ class MultimodalMIMIC(BaseModel):
         elif inferred_tt is not None:
             ts_tt = inferred_tt
         else:
-            ts_tt = (
-                torch.linspace(0.0, 1.0, x_ts.size(1), device=self.device)
-                .unsqueeze(0)
-                .expand(x_ts.size(0), -1)
+            # Uniform timestamps in [0, 1] over each sample's own length.
+            denom = (lengths - 1).clamp(min=1).unsqueeze(1).float()
+            ts_tt = (positions.unsqueeze(0).float() / denom).masked_fill(
+                ~valid_step, 0.0
             )
         return x_ts, x_ts_mask, ts_tt
 
@@ -1491,23 +1523,32 @@ class MultimodalMIMIC(BaseModel):
         x_txt = text_tt = text_mask = text_attn_mask = None
         if self.text_key is not None and self.text_key in kwargs:
             x_txt = torch.as_tensor(kwargs[self.text_key], device=self.device)
+            if self.model.text_encoder is not None:
+                # The "tensor" processor yields float32; token IDs must be long.
+                x_txt = x_txt.long()
             if self.text_time_key is not None and self.text_time_key in kwargs:
                 text_tt = torch.as_tensor(
                     kwargs[self.text_time_key], device=self.device
                 ).float()
-            if self.text_mask_key is not None and self.text_mask_key in kwargs:
-                text_mask = torch.as_tensor(
-                    kwargs[self.text_mask_key], device=self.device
-                ).float()
-            elif x_txt.dim() == 3 and self.model.text_encoder is None:
-                text_mask = (x_txt.abs().sum(dim=-1) > 0).float()
             if (
                 self.text_attn_mask_key is not None
                 and self.text_attn_mask_key in kwargs
             ):
                 text_attn_mask = torch.as_tensor(
                     kwargs[self.text_attn_mask_key], device=self.device
-                )
+                ).long()
+            if self.text_mask_key is not None and self.text_mask_key in kwargs:
+                text_mask = torch.as_tensor(
+                    kwargs[self.text_mask_key], device=self.device
+                ).float()
+            elif x_txt.dim() == 3 and self.model.text_encoder is None:
+                text_mask = (x_txt.abs().sum(dim=-1) > 0).float()
+            elif x_txt.dim() == 3:
+                # A note padded in by the collate function has no tokens.
+                if text_attn_mask is not None:
+                    text_mask = (text_attn_mask.sum(dim=-1) > 0).float()
+                else:
+                    text_mask = (x_txt != 0).any(dim=-1).float()
 
         logits = self.model(
             x_ts=x_ts,

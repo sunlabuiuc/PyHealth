@@ -103,6 +103,14 @@ class TestMultimodalMIMICComponents(unittest.TestCase):
         )
         self.assertTrue(torch.allclose(reg, reg_raw))
 
+    def test_forward_fill_impute_keeps_end_of_window(self):
+        x_ts = torch.tensor([[[1.0], [7.0]]])
+        ts_mask = torch.ones(1, 2, 1)
+        reg = forward_fill_impute(x_ts, torch.tensor([[0.0, 1.0]]), ts_mask, tt_max=4)
+        # t == 1.0 lands in the last bin instead of being dropped.
+        self.assertAlmostEqual(reg[0, 3, 0].item(), 7.0)
+        self.assertAlmostEqual(reg[0, 3, 1].item(), 1.0)
+
     def test_time_embedding(self):
         te = TimeEmbedding(embed_time=16)
         out = te(torch.linspace(0.0, 1.0, 5).unsqueeze(0))
@@ -428,6 +436,92 @@ class TestMultimodalMIMIC(unittest.TestCase):
         out = model(**batch)
         self.assertEqual(out["y_prob"].shape, (2, 1))
         self.assertTrue(torch.isfinite(out["loss"]))
+
+    def test_inferred_mask_and_times_ignore_padding(self):
+        samples = [
+            {
+                "patient_id": "p0",
+                "ts": [[1.0, float("nan")], [0.5, 0.2], [0.3, 0.4], [0.6, 0.1]],
+                "label": 1,
+            },
+            {"patient_id": "p1", "ts": [[0.2, 0.3], [0.1, 0.8]], "label": 0},
+        ]
+        dataset = create_sample_dataset(
+            samples=samples,
+            input_schema={"ts": "tensor"},
+            output_schema={"label": "binary"},
+            dataset_name="ts_padding_test",
+        )
+        model = MultimodalMIMIC(
+            dataset=dataset,
+            embed_dim=16,
+            embed_time=16,
+            num_time_heads=4,
+            num_heads=4,
+            num_layers=1,
+            tt_max=6,
+        )
+        batch = next(iter(get_dataloader(dataset, batch_size=2, shuffle=False)))
+        x_ts, x_ts_mask, ts_tt = model._prepare_ts_inputs(batch)
+        self.assertEqual(x_ts.shape, (2, 4, 2))
+        # The two zero-padded steps of p1 are unobserved.
+        self.assertTrue(torch.equal(x_ts_mask[1, 2:], torch.zeros(2, 2)))
+        self.assertTrue(torch.equal(x_ts_mask[1, :2], torch.ones(2, 2)))
+        self.assertEqual(x_ts_mask[0, 0, 1].item(), 0.0)
+        # Each sample's inferred times span [0, 1] over its own length.
+        self.assertTrue(torch.allclose(ts_tt[0], torch.tensor([0.0, 1 / 3, 2 / 3, 1.0])))
+        self.assertTrue(torch.allclose(ts_tt[1], torch.tensor([0.0, 1.0, 0.0, 0.0])))
+        out = model(**batch)
+        self.assertTrue(torch.isfinite(out["loss"]))
+
+    def test_text_encoder_through_model(self):
+        samples = []
+        for idx in range(2):
+            samples.append(
+                {
+                    "patient_id": f"p{idx}",
+                    "ts": [[0.5, 1.0], [0.2, 0.3], [0.8, 1.2]],
+                    "ts_tt": [0.1, 0.5, 1.0],
+                    # p1 has one note; the collate function pads in a second.
+                    "text": [[3, 5, 7, 0], [4, 9, 0, 0]] if idx == 0 else [[2, 6, 0, 0]],
+                    "text_attn_mask": [[1, 1, 1, 0], [1, 1, 0, 0]]
+                    if idx == 0
+                    else [[1, 1, 0, 0]],
+                    "text_tt": [0.2, 0.7] if idx == 0 else [0.4],
+                    "label": idx,
+                }
+            )
+        dataset = create_sample_dataset(
+            samples=samples,
+            input_schema={
+                "ts": "tensor",
+                "ts_tt": "tensor",
+                "text": "tensor",
+                "text_attn_mask": "tensor",
+                "text_tt": "tensor",
+            },
+            output_schema={"label": "binary"},
+            dataset_name="text_encoder_test",
+        )
+        batch = next(iter(get_dataloader(dataset, batch_size=2, shuffle=False)))
+        self.assertEqual(batch["text"].dtype, torch.float32)
+        for attn_key in ("text_attn_mask", None):
+            model = MultimodalMIMIC(
+                dataset=dataset,
+                text_attn_mask_key=attn_key,
+                text_encoder=_DummyTextEncoder(vocab_size=16, hidden_size=16),
+                embed_dim=16,
+                embed_time=16,
+                num_time_heads=4,
+                num_heads=4,
+                num_layers=1,
+                cross_layers=1,
+                tt_max=6,
+            )
+            out = model(**batch)
+            self.assertEqual(out["y_prob"].shape, (2, 1))
+            self.assertTrue(torch.isfinite(out["loss"]))
+            out["loss"].backward()
 
     def test_missing_ts_key_raises(self):
         dataset = self._build_dataset()
