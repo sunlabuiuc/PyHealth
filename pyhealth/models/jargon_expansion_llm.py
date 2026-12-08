@@ -40,8 +40,8 @@ def normalize_expansion(text: str) -> str:
     """Normalizes an expansion for string comparison.
 
     Lowercases, folds accents and curly quotes, turns punctuation and
-    hyphens into spaces while keeping letters from any script, drops the articles *a*, *an* and *the*, and
-    collapses whitespace.
+    hyphens into spaces while keeping letters from any script, drops the
+    articles *a*, *an* and *the*, and collapses whitespace.
 
     Args:
         text: An expansion or a model answer.
@@ -178,7 +178,10 @@ class JargonExpansionLLM(BaseModel):
             not given. Defaults to OLMo-7B-0724-Instruct, one of the paper's
             models.
         language_model: Optional already loaded causal language model.
-        tokenizer: Optional already loaded tokenizer.
+        tokenizer: Optional already loaded tokenizer. It is changed in
+            place: ``padding_side`` becomes ``"left"`` for batched
+            generation, and ``pad_token`` becomes ``eos_token`` when unset,
+            so code that shares this tokenizer sees the same settings.
         max_new_tokens: Maximum generated tokens per prompt. Greedy decoding
             makes the first answer independent of this limit once it fits;
             the paper used 512.

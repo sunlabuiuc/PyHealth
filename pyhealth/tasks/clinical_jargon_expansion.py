@@ -122,7 +122,13 @@ def accepted_expansions_for(answer: str, word2_expansion: str) -> list[str]:
     The split assumes *or* joins alternative expansions of the same term,
     which holds for all seven MedLingo answers that contain it. An answer
     whose *or* is part of the meaning, such as ``"left or right"``, would
-    wrongly accept each side alone.
+    wrongly accept each side alone. Because matching looks for an accepted
+    expansion anywhere in the answer, a one-word alternative also accepts
+    any answer that contains that word. Three MedLingo answers have one-word
+    alternatives: ``"tracheotomy or tracheostomy"``, ``"osmolarity or
+    osmolality"`` and ``"drip or drop"``. The first four words are specific
+    terms, but *drip* and *drop* are common words, so an answer such as
+    ``"blood pressure drop"`` would be accepted for gtt.
 
     Args:
         answer: MedLingo's ``answer`` field.
