@@ -113,7 +113,7 @@ cases the paper does not cover:
   visit diagnoses alone do not show one.
 
 Every subject of `TADPOLE_D1_D2.csv` is accounted for (each counted under the
-first rule that excludes it; `cohort.json` has the same counts):
+first rule that excludes it):
 
 | Step | Subjects |
 |---|---|
@@ -210,7 +210,8 @@ difference the data still allow.
 The paper's encoder-decoder Transformer and the TST on inputs imputed by
 "model filling" (a minimalRNN trained on the fold's training patients), and
 the minimalRNN, LSTM and GRU trained month by month (Nguyen et al.).
-`paper_setup/summary.md` has standard deviations and Welch's t-tests.
+Running the example writes standard deviations and Welch's t-tests to
+`paper_setup/summary.md`.
 
 Raw dataset:
 
@@ -245,9 +246,6 @@ RNNs, so those cells are left out):
 | | paper | – | – | .648 | .758 | .974 | .323 | .512 | .358 | – |
 | Copy last diagnosis | ours | .727 | .477 | .500 | .703 | 1.000 | .000 | .298 | .000 | .500 |
 
-![Paper setup, raw](figures/fig1_paper_setup_raw.png)
-![Paper setup, balanced](figures/fig1_paper_setup_balanced.png)
-
 - Converter accuracy is close to the paper's for the Transformer (.604 vs
   .648, not significantly different, p = .31; balanced .783 vs .792) and
   within .00-.09 for the RNNs. Stable accuracy is within .01 for the RNNs and
@@ -281,8 +279,6 @@ same folds, without model filling.
 | Copy last diagnosis | balanced | .727 | .477 | .500 | .703 | 1.000 | .000 | .298 | .000 | .500 |
 | Transformer (paper) | balanced | .883 | .746 | .802 | .839 | .814 | .792 | .713 | .504 | – |
 
-![Reproduction](figures/fig5_reproduction.png)
-
 VisitTransformer reaches the paper's overall numbers (raw BCA .884 vs .874,
 balanced .837 vs .839) and converter accuracy (.615 vs .648; balanced .785 vs
 .792). Its converter BCA is lower: MCI-to-AD conversions are recognized well
@@ -294,8 +290,6 @@ balanced .837 vs .839) and converter accuracy (.615 vs .648; balanced .785 vs
 
 The same LSTM and GRU, on the same 10 folds, trained month by month (the
 paper's baselines) or as next-visit classifiers (as the Transformer).
-
-![Training protocol](figures/fig2_training_protocol.png)
 
 | | Raw: conv. acc | Raw: stable acc | Raw: BCA | Balanced: conv. acc | Balanced: BCA |
 |---|---|---|---|---|---|
@@ -369,8 +363,6 @@ months to the target visit as the time feature, reverters dropped.
 | T2b months since previous visit | .875 | .599 | .853 | .885 | .612 | .845 |
 | T3 keep reverters | .845 | .638 | .851 | .846 | .664 | .853 |
 
-![Task ablation](figures/fig3_task_ablation.png)
-
 - **T1 missing data.** Without forward fill, converter accuracy drops by .02
   (LSTM) and .05 (Transformer). Adding missing-value indicators raises it by
   .02 and .05 (Transformer p = .06) and BCA by .005; the most promising change
@@ -400,8 +392,6 @@ months to the target visit as the time feature, reverters dropped.
 | M3e dropout 0.1 | 0.81M | .879 | .911 | .609 | .282 | .854 |
 | M3f learning rate 1e-3 | 0.81M | .884 | .915 | .620 | .305 | .859 |
 
-![Model ablation](figures/fig4_model_ablation.png)
-
 No variant differs from the default by more than .005 BCA (paired p >= .18).
 The paper's encoder-decoder (8.46M parameters here; the paper reports 6.60M
 with an unreported feed-forward width) is not significantly better than a 0.34M-parameter
@@ -410,17 +400,18 @@ converter accuracy. T0 and M0 are the same configuration and give identical
 numbers, which confirms that runs are deterministic for a given seed and
 split.
 
-## Files
+## Output files
 
-| Path | Contents |
+Running the example writes, for each experiment (`reproduce`,
+`paper_setup`, `task_ablation`, `model_ablation`), into
+`--output-dir/<experiment>/`:
+
+| File | Contents |
 |---|---|
-| `cohort.json` | Cohort counts: exclusions, sequence types, history groups, transitions |
-| `<experiment>/summary.md` | Table of means ± SD with valid folds, Welch's t-tests |
-| `<experiment>/summary.csv` | Every metric: mean, SD and valid folds per configuration |
-| `<experiment>/runs.jsonl` | One line per configuration and fold: all metrics, split sizes, a hash of the split |
-| `<experiment>/manifest.json` | Code version, package versions, settings and data fingerprint |
-| `<experiment>/cohort_*.json` | Cohort counts for that experiment's datasets |
-| `figures/` | The figures above |
+| `summary.md` | Table of means ± SD with valid folds, Welch's t-tests |
+| `summary.csv` | Every metric: mean, SD and valid folds per configuration |
+| `runs.jsonl` | One line per configuration and fold: all metrics, split sizes, a hash of the split |
+| `manifest.json` | Code version, package versions, settings and data fingerprint |
+| `cohort_*.json` | Cohort counts for that experiment's datasets |
 
-`<experiment>` is `reproduce`, `paper_setup`, `task_ablation` or
-`model_ablation`.
+These files are not committed; the tables above are taken from them.

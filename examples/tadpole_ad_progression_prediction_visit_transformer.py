@@ -120,9 +120,8 @@ new ``--output-dir``.
 
 Results
 -------
-Full tables with standard deviations, the figures and the protocol details
-are in ``examples/tadpole_ad_progression_results/`` (README.md, one folder
-of summaries and per-fold runs per experiment).
+Full tables and the protocol details are in
+``examples/tadpole_ad_progression_results/README.md``.
 
 Setup: TADPOLE D1/D2, 1,543 sequences after the paper's rules (1,159
 stable, 384 converter; the paper has 1,627), balanced dataset 764.
