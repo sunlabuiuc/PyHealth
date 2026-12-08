@@ -350,12 +350,15 @@ class MAGGate(nn.Module):
         self.dropout = nn.Dropout(dropout)
 
     def forward(self, inp1: torch.Tensor, inp2: torch.Tensor) -> torch.Tensor:
-        """Shift ``inp1`` using a gated, norm-bounded update from ``inp2``."""
+        """Shift ``inp1`` using a gated, per-sample norm-bounded update from ``inp2``."""
         w2 = torch.sigmoid(self.fc1(torch.cat([inp1, inp2], dim=-1)))
         adjust = self.fc3(w2 * inp2)
         one = torch.ones(1, device=adjust.device, dtype=adjust.dtype)
-        norm_ratio = torch.norm(inp1) / torch.norm(adjust).clamp(min=1e-8)
-        alpha = torch.min(norm_ratio * self.beta, one)
+        inp1_norm = torch.linalg.vector_norm(inp1, dim=-1, keepdim=True)
+        adjust_norm = torch.linalg.vector_norm(
+            adjust, dim=-1, keepdim=True
+        ).clamp(min=1e-8)
+        alpha = torch.minimum((inp1_norm / adjust_norm) * self.beta, one)
         output = inp1 + alpha * adjust
         return self.dropout(self.norm(output))
 
@@ -1137,8 +1140,8 @@ class MultimodalMIMICLayer(nn.Module):
                 h_ts_with_txt = self.trans_ts_with_txt(
                     proj_x_ts, proj_x_txt, proj_x_txt
                 )
-                h_ts = self.trans_ts_mem(h_txt_with_ts)
-                h_txt = self.trans_txt_mem(h_ts_with_txt)
+                h_txt = self.trans_txt_mem(h_txt_with_ts)
+                h_ts = self.trans_ts_mem(h_ts_with_txt)
                 last_hs = torch.cat([h_ts[-1], h_txt[-1]], dim=-1)
             else:
                 h_ts = self.trans_ts_mem(proj_x_ts)
@@ -1184,8 +1187,10 @@ class MultimodalMIMIC(BaseModel):
             ``[seq_len, ts_dim]``. Default is ``"ts"``.
         ts_mask_key: Optional input key for binary observation mask of shape
             ``[seq_len, ts_dim]``. If absent from ``dataset.input_schema``,
-            the mask is inferred as ``(~isnan(x_ts)).float()`` (and NaNs are
-            zero-filled). Default is ``"ts_mask"``.
+            the mask treats NaN entries and all-zero padded timesteps as
+            unobserved (and NaNs are zero-filled). For datasets where valid
+            timesteps may have all-zero feature values, provide an explicit
+            ``ts_mask`` field. Default is ``"ts_mask"``.
         ts_time_key: Optional input key for timestamps of shape ``[seq_len]``.
             If absent, uniform timestamps in ``[0, 1]`` are used.
             Default is ``"ts_tt"``.
@@ -1442,7 +1447,11 @@ class MultimodalMIMIC(BaseModel):
                 kwargs[self.ts_mask_key], device=self.device
             ).float()
         else:
-            x_ts_mask = (~torch.isnan(x_ts)).float()
+            not_nan = ~torch.isnan(x_ts)
+            step_has_signal = (
+                torch.nan_to_num(x_ts, nan=0.0).abs().sum(dim=-1, keepdim=True) > 0
+            )
+            x_ts_mask = (not_nan & step_has_signal).float()
         x_ts = torch.nan_to_num(x_ts, nan=0.0)
 
         if self.ts_time_key is not None and self.ts_time_key in kwargs:
