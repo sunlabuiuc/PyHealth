@@ -225,20 +225,61 @@ class Patient:
             # would drop its time of day, so keep master's millisecond cast.
             unit = "ms"
 
-        def as_bound(bound: datetime) -> np.datetime64:
+        # NaT is the most negative int64, so the first ns instant is one later.
+        ns_min = np.iinfo(np.int64).min + 1
+        ns_max = np.iinfo(np.int64).max
+        unit_to_ns = {"ns": 1, "us": 1_000, "ms": 1_000_000, "s": 1_000_000_000}
+
+        def epoch_ns(bound: datetime) -> int | None:
+            """Nanoseconds since the Unix epoch, when ``bound`` can be counted."""
+            if isinstance(bound, np.datetime64):
+                src, step = np.datetime_data(bound)
+                scale = unit_to_ns.get(src)
+                if scale is None:
+                    return None
+                raw = int(np.asarray(bound).astype(np.int64))
+                if raw == np.iinfo(np.int64).min:
+                    return None
+                return raw * scale * int(step)
+            if getattr(bound, "tzinfo", None) is not None:
+                return None
+            delta = bound - datetime(1970, 1, 1)
+            return (
+                (delta.days * 86_400 + delta.seconds) * 1_000_000 + delta.microseconds
+            ) * 1_000
+
+        def index_for(bound: datetime, side: str) -> tuple[int, bool]:
             # pandas.Timestamp is a datetime, but np.datetime64(bound, unit)
             # keeps only microseconds. to_datetime64() keeps nanoseconds.
             to_datetime64 = getattr(bound, "to_datetime64", None)
             if to_datetime64 is not None:
                 bound = to_datetime64()
-            return np.datetime64(bound, unit)
+            # datetime64[ns] stops around 1677..2262. The cast wraps in int64,
+            # so searchsorted would keep the wrong rows, and a window spanning
+            # that gap raises OverflowError in slice. A bound below the span is
+            # before every stored timestamp; one above it is after every one.
+            if unit == "ns":
+                counted = epoch_ns(bound)
+                if counted is not None and counted < ns_min:
+                    return 0, True
+                if counted is not None and counted > ns_max:
+                    return len(ts_col), True
+            found = np.searchsorted(ts_col, np.datetime64(bound, unit), side=side)
+            return found, False
 
         start_idx = 0
         end_idx = len(ts_col)
+        start_outside = False
+        end_outside = False
         if start is not None:
-            start_idx = np.searchsorted(ts_col, as_bound(start), side="left")
+            start_idx, start_outside = index_for(start, "left")
         if end is not None:
-            end_idx = np.searchsorted(ts_col, as_bound(end), side="right")
+            end_idx, end_outside = index_for(end, "right")
+        # An in-range start after its end still reaches slice and raises, as
+        # on master. A bound outside the ns span can cross the other index
+        # even though the window is simply empty.
+        if end_idx < start_idx and (start_outside or end_outside):
+            return df.slice(0, 0)
         return df.slice(start_idx, end_idx - start_idx)
 
     def _filter_by_event_type_regular(self, df: pl.DataFrame, event_type: Optional[str]) -> pl.DataFrame:

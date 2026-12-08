@@ -109,7 +109,9 @@ class TestGetEventsSubMillisecondBounds(unittest.TestCase):
 
     A ``pandas.Timestamp`` bound on a nanosecond column keeps its
     nanoseconds. An all-null timestamp column is ``pl.Null``; a bounded
-    read of it returns no rows.
+    read of it returns no rows. A bound outside the nanosecond span
+    (about 1677 to 2262) is before every stored timestamp, or after
+    every one.
     """
 
     def _at(self, microseconds: int) -> datetime:
@@ -218,6 +220,82 @@ class TestGetEventsSubMillisecondBounds(unittest.TestCase):
         fast, regular = _fast_and_regular(patient, start=datetime(2024, 6, 1, 12))
         self.assertEqual(regular, [2.0])
         self.assertEqual(fast, [2.0])
+
+    def test_ns_bounds_outside_datetime64_range(self):
+        # datetime64[ns] cannot represent 1500 or 2500, or the microsecond
+        # just outside 1677-09-21 00:12:43.145225 .. 2262-04-11 23:47:16.854775.
+        # The cast wraps, so those bounds used to keep the wrong rows, and a
+        # window from 1500 to 2500 raised OverflowError. The scanned filter
+        # is the reference: below the span there is no lower limit, and above
+        # it there is no upper limit.
+        early = datetime(1677, 9, 21, 0, 12, 43, 145225)
+        middle = datetime(2024, 6, 1, 12, 0, 0)
+        late = datetime(2262, 4, 11, 23, 47, 16, 854775)
+        df = pl.DataFrame(
+            {
+                "patient_id": ["p1"] * 3,
+                "event_type": ["labs"] * 3,
+                "timestamp": [early, middle, late],
+                "labs/value": [1.0, 2.0, 3.0],
+            },
+            schema_overrides={"timestamp": pl.Datetime("ns")},
+        )
+        patient = Patient(patient_id="p1", data_source=df)
+        just_before = datetime(1677, 9, 21, 0, 12, 43, 145224)
+        just_after = datetime(2262, 4, 11, 23, 47, 16, 854776)
+        cases = [
+            {"start": datetime(1500, 1, 1)},
+            {"end": datetime(1500, 1, 1)},
+            {"start": datetime(2500, 1, 1)},
+            {"end": datetime(2500, 1, 1)},
+            {"start": datetime(1500, 1, 1), "end": datetime(2500, 1, 1)},
+            {"start": datetime(2500, 1, 1), "end": middle},
+            {"start": middle, "end": datetime(1500, 1, 1)},
+            {"start": just_before},
+            {"end": just_before},
+            {"start": just_after},
+            {"end": just_after},
+            {"start": early},
+            {"end": early},
+            {"start": late},
+            {"end": late},
+            {"start": early + timedelta(microseconds=1)},
+            {"end": late - timedelta(microseconds=1)},
+            {"start": pd.Timestamp("1500-01-01")},
+            {"end": pd.Timestamp("2500-01-01")},
+            {
+                "start": pd.Timestamp("1500-01-01"),
+                "end": pd.Timestamp("2500-01-01"),
+            },
+        ]
+        for kw in cases:
+            with self.subTest(**{key: str(value) for key, value in kw.items()}):
+                fast, regular = _fast_and_regular(patient, **kw)
+                self.assertEqual(fast, regular)
+
+    def test_us_column_keeps_years_outside_the_ns_span(self):
+        # A microsecond column can store 1500 and 2500. Those bounds stay
+        # exact; they are not open ends the way an ns column treats them.
+        df = pl.DataFrame(
+            {
+                "patient_id": ["p1", "p1"],
+                "event_type": ["labs", "labs"],
+                "timestamp": [datetime(1500, 6, 1), datetime(2500, 6, 1)],
+                "labs/value": [1.0, 2.0],
+            },
+            schema_overrides={"timestamp": pl.Datetime("us")},
+        )
+        patient = Patient(patient_id="p1", data_source=df)
+        cases = [
+            {"start": datetime(1400, 1, 1), "end": datetime(2600, 1, 1)},
+            {"start": datetime(2000, 1, 1)},
+            {"end": datetime(2000, 1, 1)},
+            {"start": datetime(1500, 6, 1), "end": datetime(1500, 6, 1)},
+        ]
+        for kw in cases:
+            with self.subTest(**{key: str(value) for key, value in kw.items()}):
+                fast, regular = _fast_and_regular(patient, **kw)
+                self.assertEqual(fast, regular)
 
 
 class TestEventCopyAndPickle(unittest.TestCase):
