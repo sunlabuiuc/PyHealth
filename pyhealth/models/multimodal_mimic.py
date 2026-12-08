@@ -1190,18 +1190,11 @@ class MultimodalMIMIC(BaseModel):
             ``[seq_len, ts_dim]``. Default is ``"ts"``.
         ts_mask_key: Optional input key for binary observation mask of shape
             ``[seq_len, ts_dim]``. If absent from ``dataset.input_schema``,
-<<<<<<< ours
-            the mask treats NaN entries and all-zero padded timesteps as
-            unobserved (and NaNs are zero-filled). For datasets where valid
-            timesteps may have all-zero feature values, provide an explicit
-            ``ts_mask`` field. Default is ``"ts_mask"``.
-=======
             the mask is inferred as ``(~isnan(x_ts)).float()`` (and NaNs are
             zero-filled), excluding the trailing all-zero steps the collate
             function adds as padding; mark missing values as NaN, or pass
             this mask when a stay can end in genuine all-zero steps.
             Default is ``"ts_mask"``.
->>>>>>> theirs
         ts_time_key: Optional input key for timestamps of shape ``[seq_len]``.
             If absent, uniform timestamps in ``[0, 1]`` are used over each
             sample's unpadded length. Default is ``"ts_tt"``.
@@ -1460,14 +1453,6 @@ class MultimodalMIMIC(BaseModel):
             x_ts_mask = torch.as_tensor(
                 kwargs[self.ts_mask_key], device=self.device
             ).float()
-<<<<<<< ours
-        else:
-            not_nan = ~torch.isnan(x_ts)
-            step_has_signal = (
-                torch.nan_to_num(x_ts, nan=0.0).abs().sum(dim=-1, keepdim=True) > 0
-            )
-            x_ts_mask = (not_nan & step_has_signal).float()
-=======
 
         # The collate function zero-pads shorter stays at the end, so a
         # sample's length is one past its last step holding a non-zero or
@@ -1483,7 +1468,6 @@ class MultimodalMIMIC(BaseModel):
             x_ts_mask = (
                 ~torch.isnan(x_ts) & valid_step.unsqueeze(-1)
             ).float()
->>>>>>> theirs
         x_ts = torch.nan_to_num(x_ts, nan=0.0)
 
         if self.ts_time_key is not None and self.ts_time_key in kwargs:
