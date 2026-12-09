@@ -228,7 +228,10 @@ class SurvivalMoEModel(BaseModel):
         duration_key: Dataset output key containing integer time-bin indices.
         event_key: Dataset output key containing event indicators (1 observed,
             0 right-censored).
-        time_grid: Optional strictly increasing training-fitted bin values.
+        time_grid: Optional strictly increasing training-fitted bin values,
+            stored as a buffer in ``state_dict`` and moved with the model.
+            This is metadata for interpreting output columns in time units;
+            forward and loss use bin indices and do not consult the grid.
 
     The forward output contains ``y_prob`` (survival probabilities by bin),
     ``routing``, and, when labels are present, ``y_true`` with duration-bin and

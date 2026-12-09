@@ -14,17 +14,10 @@ already subclasses ``BaseModel`` and provides the personalized architecture,
 categorical embeddings, and dropout. Use that model and
 ``examples/support2_survival_personalized_moe.py`` for personalized experts.
 
-The separate MTLR mode has been removed: its cumulative-increment/softmax
-decoder and inclusive-bin censored likelihood duplicate the existing
-``PersonalizedSurvivalMoE(num_experts=1)`` path. That model's extra linear value
-projection does not define a distinct survival model. The SUPPORT2 comparison
-therefore uses the existing model with one expert, no dropout or categorical
-embeddings, and the same encoder width, depth, preprocessing, and time grid as
-the fixed MoE. It is labeled ``personalized_single`` in result files. Its
-single-expert load-balancing term is constant, so training uses its NLL alone.
-
-Requests for the removed ``expert_type="personalized"`` and ``"mtlr"`` modes
-direct users to ``PersonalizedSurvivalMoE``.
+The comparison reuses ``PersonalizedSurvivalMoE(num_experts=1)`` as
+``personalized_single`` because it already implements the cumulative-increment
+MTLR decoder. Separate ``"mtlr"`` and ``"personalized"`` modes are not supported;
+requests for them direct users to the existing model.
 This module does not implement the paper's Adjustable MoE head.
 
 PyHealth example
@@ -70,7 +63,10 @@ Fit preprocessing and the time grid on training patients only.
     )
     output["loss"].backward()
 
-The wrapper retains ``time_grid`` and returns ``y_prob`` (survival by bin),
+The wrapper stores ``time_grid`` as checkpoint metadata for mapping output
+columns back to time units; it moves with the model as a registered buffer.
+Forward and loss operate on bin indices and do not use it to discretize labels
+or interpolate survival curves. The wrapper returns ``y_prob`` (survival by bin),
 ``pmf``, and ``routing``. Labeled batches also return ``y_true`` with duration-bin
 and event columns, plus ``loss``, ``nll``, and ``load_balance``.
 ``SurvivalMoE`` uses inclusive survival tails, ``P(bin >= j)``; the existing
@@ -133,6 +129,12 @@ The scripts validate patient IDs and outcomes, exclude outcome/post-entry
 features, and fit imputation, encoding, scaling, and the time grid on training
 patients only. Splits are stratified 80/10/10 train/validation/test.
 
+The ablation script intentionally imports ``load_support2``, ``prepare_split``,
+``_train_neural_model``, ``_evaluation_times``, ``_survival_from_pmf``,
+``_score_predictions``, and ``_cluster_stability`` from the comparison script.
+Sharing keeps preprocessing, splits, training, evaluation horizons, metrics,
+and routing analysis identical; these private helpers are internal example code.
+
 Run fixed MoE, single-expert ``PersonalizedSurvivalMoE``, regularized Cox PH
 (Coxnet), and random survival forest:
 
@@ -163,8 +165,15 @@ The ablations write ``ablation_by_seed.csv``, ``ablation_summary.csv``,
 differences against ``personalized_single`` in
 ``paired_differences_vs_personalized_single.csv``, fixed-expert assignments,
 routing stability, and cluster profiles under ``outputs/support2_survival_moe``.
-Keep the source CSV and
-patient-level outputs out of version control.
+Keep the source CSV and patient-level outputs out of version control.
+
+The hand-calculated C-index/Brier scoring tests require scikit-survival and
+report skips when it is missing. Other helper tests and the neural experiment
+smoke test run without it; the smoke test mocks scoring and classical models.
+
+For recorded full-data comparisons, the A1/A2/A3 performance tables, findings,
+and per-seed result files, see
+``examples/support2_survival_moe_results.md`` in the repository.
 
 Earlier personalized results used the removed duplicate implementation and do
 not validate these fixed-expert ablations. The existing personalized example

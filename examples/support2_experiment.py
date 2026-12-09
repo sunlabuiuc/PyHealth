@@ -25,6 +25,11 @@ See the API guide for a runnable CSV preparation snippet.
 
 For personalized experts, use ``PersonalizedSurvivalMoE`` and
 ``examples/support2_survival_personalized_moe.py``.
+
+``examples.support2_survival_moe`` intentionally imports this module's loaders
+and private experiment helpers so the baseline comparison and ablations share
+preprocessing, splits, training, survival conversion, metrics, and routing
+analysis. These helpers are internal to the examples, not a public model API.
 """
 
 from __future__ import annotations

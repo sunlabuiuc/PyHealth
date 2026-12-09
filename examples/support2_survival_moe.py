@@ -23,6 +23,12 @@ The CSV must contain unique, nonmissing ``sno`` IDs, finite positive ``d.time``
 follow-up durations in days, binary ``death`` indicators (1 observed, 0 censored),
 and patient covariates. Keep the source covariate columns without preprocessing.
 For personalized experts, see ``examples/support2_survival_personalized_moe.py``.
+
+Sharing helpers with ``examples.support2_experiment`` is intentional: both
+entry points must use the same CSV validation, training-only preprocessing,
+splits, neural training loop, evaluation horizons, PMF-to-survival conversion,
+censoring-aware metrics, and routing-stability calculation. The underscore
+helpers are internal to these repository examples, not a public PyHealth API.
 """
 
 from __future__ import annotations

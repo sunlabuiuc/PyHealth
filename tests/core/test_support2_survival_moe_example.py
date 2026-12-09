@@ -3,6 +3,12 @@
 Author: Shuxian Xu (NetID: sx30).
 Paper: Let the Experts Speak: Improving Survival Prediction & Calibration
 via Mixture-of-Experts Heads, https://proceedings.mlr.press/v297/morrill26a.html.
+
+The two hand-calculated ``_score_predictions`` tests require the optional
+``scikit-survival==0.25.0`` package and report a unittest skip when it is absent.
+Install the example dependencies documented in ``examples.support2_experiment``
+to run them. The remaining preprocessing, IPCW ECE, and neural experiment smoke
+tests run without scikit-survival; the smoke test mocks scoring/classical models.
 """
 
 import unittest
