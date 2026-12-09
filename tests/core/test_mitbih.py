@@ -8,6 +8,7 @@ table, step- and window-level labels, and the end-to-end ``set_task`` path.
 
 from __future__ import annotations
 
+import importlib.util
 import shutil
 import tempfile
 import unittest
@@ -145,6 +146,9 @@ def _threaded_cluster(**kwargs):
     return LocalCluster(**{**kwargs, "processes": False})
 
 
+@unittest.skipUnless(
+    importlib.util.find_spec("wfdb"), "wfdb not installed; install pyhealth[ptbxl]"
+)
 class TestMITBIHDatasetAndTask(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
