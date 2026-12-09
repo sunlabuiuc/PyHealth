@@ -22,7 +22,7 @@ from .base_task import BaseTask
 
 # Intentionally shared with the forecasting task (and physionet2012_normalization)
 # so both bin hourly means identically; one implementation avoids drift.
-from .physionet2012_forecasting import _hourly_means
+from .physionet2012_forecasting import _MISSING_SENTINEL_CACHE_VERSION, _hourly_means
 
 if TYPE_CHECKING:
     from ..datasets import BaseDataset
@@ -84,7 +84,7 @@ def build_mortality_sample(
     Args:
         minutes: Minutes since ICU admission of each observation.
         parameters: Variable name of each observation.
-        values: Value of each observation (NaN is missing).
+        values: Raw PhysioNet values (NaN and -1 are missing).
         variables: Variables of the measurement grid, in column order.
         lab_variables: Variables whose observation times form the event
             stream; event type ``k + 1`` is ``lab_variables[k]``.
@@ -125,7 +125,10 @@ def build_mortality_sample(
     values = np.asarray(values, dtype=np.float64)
     column = {v: i for i, v in enumerate(variables)}
 
-    keep = np.isfinite(values) & (minutes >= 0) & (minutes < observation_hours * 60)
+    keep = (
+        np.isfinite(values) & (values != -1)
+        & (minutes >= 0) & (minutes < observation_hours * 60)
+    )
     minutes, parameters, values = minutes[keep], parameters[keep], values[keep]
 
     n_vars = len(variables)
@@ -256,6 +259,8 @@ class PhysioNet2012InHospitalMortality(BaseTask):
         clip: float | None = None,
     ) -> None:
         super().__init__()
+        # Rebuild processed samples that may have included the missing sentinel.
+        self.cache_version = _MISSING_SENTINEL_CACHE_VERSION
         if (center is None) != (scale is None):
             raise ValueError("Give both center and scale, or neither.")
         if clip is not None and (center is None or clip <= 0):
@@ -299,7 +304,8 @@ class PhysioNet2012InHospitalMortality(BaseTask):
 
         def number(name: str) -> float:
             try:
-                return float(getattr(info, name))
+                value = float(getattr(info, name))
+                return float("nan") if value == -1 else value
             except (TypeError, ValueError):
                 return float("nan")
 
