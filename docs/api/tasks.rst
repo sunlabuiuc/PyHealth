@@ -351,6 +351,7 @@ Available Tasks
     Lab Event Time (MIMIC-III) <tasks/pyhealth.tasks.LabEventTimeMIMIC3>
     COVID-BLUES Frame Classification <tasks/pyhealth.tasks.COVIDBLUESFrameClassification>
     COVID-BLUES Severity Classification <tasks/pyhealth.tasks.COVIDBLUESSeverityClassification>
+    TMED-2 Aortic Stenosis Severity <tasks/pyhealth.tasks.tmed2_as>
     ICU Acuity and Therapies (MIMIC-IV) <tasks/pyhealth.tasks.ICUAcuityMIMIC4>
     Brain Tumor MRI Classification <tasks/pyhealth.tasks.BrainTumorMRIClassification>
     Cancer Mutation Burden (TCGA) <tasks/pyhealth.tasks.CancerMutationBurden>

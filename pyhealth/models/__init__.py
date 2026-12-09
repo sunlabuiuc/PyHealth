@@ -10,6 +10,7 @@ from .apn import (
 )
 from .apex_gp import APExGP as APExGP
 from .base_model import BaseModel
+from .samil import SAMIL as SAMIL
 from .behrt import (
     BEHRT as BEHRT,
     BEHRTEmbedding as BEHRTEmbedding,
