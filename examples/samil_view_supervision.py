@@ -2,7 +2,8 @@
 
 Run with no --camus argument for the controlled synthetic benchmark. To run
 the CAMUS extension, supply the directory prepared by the accompanying
-fetch_camus.py and install nibabel. See the experiment brief for provenance.
+``examples/fetch_camus.py`` and install nibabel. See
+``examples/tmed2_samil_results.md`` for commands and data provenance.
 """
 
 import argparse

@@ -54,6 +54,25 @@ the four pooling variants respond similarly to the number of frames.
 
 ## Public-data extensions
 
+Run the CAMUS commands from the repository root. The downloader stores the
+published license terms, patient splits, phase images, and ejection-fraction
+values locally. Review the license terms before using the data. Add
+`--sequences` to also download the half sequences for the frame-budget
+experiments. [Official CAMUS release](https://www.creatis.insa-lyon.fr/Challenge/camus/databases.html)
+
+```sh
+python -m pip install nibabel
+python -m examples.fetch_camus ./camus-data --sequences
+python -m examples.samil_view_supervision --camus ./camus-data --seed 7 --output camus-view.json
+python -m examples.camus_ef_samil --prepare ./camus-data --cache camus-nested.npz
+python -m examples.camus_ef_samil --cache camus-nested.npz --fold official --output camus-budget.json
+python -m examples.camus_phase_ablation --cache camus-nested.npz --fold official --output camus-phase.json
+```
+
+Use `--fold 1` through `--fold 5` to run the development evaluations. If you
+only run the view-supervision experiment, omit `--sequences` and the three
+commands that use the sequence cache.
+
 On the existing PyHealth COVID-BLUES dataset, SAMIL was trained on patient bags
 grouped by lung scan position. Changing Adam's learning rate from 0.0003 to
 0.003 gave mean balanced accuracy of 45.6% and 48.8% over three held-out

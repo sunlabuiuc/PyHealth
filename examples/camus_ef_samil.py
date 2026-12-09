@@ -1,7 +1,7 @@
 """Compare SAMIL and native PyHealth MLP across CAMUS frame budgets.
 
 Prepare original phase images and half sequences with the accompanying
-fetch_camus.py. Validation selects a checkpoint across the three budgets
+``examples/fetch_camus.py``. Validation selects a checkpoint across the three budgets
 and one threshold using the 16-frame prediction. Each fold then evaluates
 the same fitted models and threshold at all three input budgets.
 """

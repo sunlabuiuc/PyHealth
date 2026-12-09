@@ -1,5 +1,5 @@
 pyhealth.datasets.TMED2Dataset
-=============================
+==============================
 
 TMED-2 is a research dataset of transthoracic echocardiograms. This loader
 uses the 599 studies in its view-and-diagnosis-labeled subset. An image can

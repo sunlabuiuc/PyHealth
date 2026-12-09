@@ -1,5 +1,5 @@
 pyhealth.tasks.TMED2AorticStenosis
-================================
+==================================
 
 The task yields one variable-length image bag per study. A patient with
 multiple scans can yield multiple samples. The encoded severity labels

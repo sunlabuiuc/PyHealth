@@ -70,6 +70,21 @@ def test_samil_loads_moco_backbone_only(model):
         model.load_reference_weights({}, pretraining=True)
 
 
+def test_samil_loads_full_reference_weights_and_rejects_wrong_shape(model):
+    source = {
+        f"module.{name}": torch.ones_like(value)
+        for name, value in model.state_dict().items()
+        if name != "_dummy_param"
+    }
+    model.load_reference_weights(source)
+    torch.testing.assert_close(
+        model.classifier[0].weight, source["module.classifier.0.weight"]
+    )
+    source["module.classifier.0.weight"] = torch.zeros(1, 1)
+    with pytest.raises(ValueError, match=r"Shape mismatch:.*classifier\.0\.weight"):
+        model.load_reference_weights(source)
+
+
 def test_samil_combines_view_and_diagnosis_attentions(model) -> None:
     images = torch.rand(1, 2, 3, 112, 112)
     mask = torch.ones(1, 2, dtype=torch.bool)
