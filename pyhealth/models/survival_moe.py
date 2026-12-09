@@ -231,15 +231,22 @@ class SurvivalMoEModel(BaseModel):
         duration_key: Dataset output key containing integer time-bin indices.
         event_key: Dataset output key containing event indicators (1 observed,
             0 right-censored).
-        time_grid: Optional strictly increasing training-fitted bin values,
+        time_grid: Optional strictly increasing training-fitted bin upper edges,
             stored as a buffer in ``state_dict`` and moved with the model.
-            This is metadata for interpreting output columns in time units;
-            forward and loss use bin indices and do not consult the grid.
+            Forward and loss use bin indices and do not consult the grid.
 
     The forward output contains ``y_prob`` (survival probabilities by bin),
     ``routing``, and, when labels are present, ``y_true`` with duration-bin and
     event columns. The core model also returns ``pmf``, ``survival``, and the
     loss components during training.
+
+    With the SUPPORT2 example's step-curve convention, ``S(t) = P(T > t)``:
+    ``y_prob[:, 0]`` is 1 for ``t < time_grid[0]``. For
+    ``1 <= j < num_time_bins``, column ``j`` is ``S(t)`` for
+    ``t in [time_grid[j-1], time_grid[j])``. The column is the inclusive bin
+    tail ``P(bin >= j)``, not the survival at its own upper edge
+    ``time_grid[j]``. The example's ``_survival_from_pmf`` evaluator returns
+    zero for ``t >= time_grid[-1]``; no output column represents that interval.
 
     Example:
         >>> import torch

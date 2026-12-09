@@ -166,6 +166,12 @@ are fitted on training patients only. The best validation-NLL checkpoint is
 selected with patience 10 and an epoch cap of 200. Neural models use Adam with
 learning rate 0.0005 and batch size 64. These runs use CPU and one PyTorch thread.
 
+The grid contains bin upper-edge values. For the inclusive-tail model outputs,
+`y_prob[:, 0]` is 1 and represents `S(t) = P(T > t)` before `grid[0]`.
+For `1 <= j < num_time_bins`, column `j` applies to
+`t in [grid[j-1], grid[j])`, rather than to `t = grid[j]`.
+The shared `_survival_from_pmf` evaluator returns zero at and beyond `grid[-1]`.
+
 All configurations for a seed use the same patients and evaluation horizons.
 In A2 the number of bins changes while the quartile Brier horizons and ECE
 horizons remain fixed. C-index is reported as a percentage (higher is better);
@@ -174,6 +180,16 @@ are reported without percentage scaling (lower is better). ECE averages over
 ten prediction groups and the distinct time points from 100 training-duration
 quantiles between the 5th and 95th percentiles. Censoring weights are fitted on
 training patients.
+
+`_score_predictions` delegates C-index and Brier calculations to scikit-survival.
+Its Brier API accepts training outcomes separately from test outcomes so the
+censoring distribution is fitted on training patients. In contrast,
+`pyhealth.metrics.survival.ipcw_brier_score` estimates it from the evaluated
+cohort. The examples retain scikit-survival to preserve the recorded protocol.
+The two hand-calculated scoring tests require this optional dependency and skip
+in the standard CI environment, where it is not declared. The other helper
+tests and the neural smoke test run without it; that smoke test mocks scoring
+and classical models.
 
 The ablations hold encoder width 128, depth one, and eight fixed experts
 constant. The default is 100 bins, load-balance weight 0.01, and dense routing.

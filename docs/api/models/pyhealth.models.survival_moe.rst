@@ -70,8 +70,15 @@ Fit preprocessing and the time grid on training patients only.
     )
     output["loss"].backward()
 
-The wrapper stores ``time_grid`` as checkpoint metadata for mapping output
-columns back to time units; it moves with the model as a registered buffer.
+The wrapper stores ``time_grid`` as the bin upper-edge values in a registered
+buffer, retained in checkpoints and moved with the model. Under the SUPPORT2
+example's step-curve convention, ``S(t) = P(T > t)``: column 0 of ``y_prob``
+is always 1 and represents ``t < time_grid[0]``. For
+``1 <= j < num_time_bins``, column ``j`` is ``S(t)`` for
+``t in [time_grid[j-1], time_grid[j])``, rather than at ``time_grid[j]``.
+The example's ``_survival_from_pmf`` evaluator returns zero for
+``t >= time_grid[-1]``; this final interval has no output column.
+
 Forward and loss operate on bin indices and do not use it to discretize labels
 or interpolate survival curves. The wrapper returns ``y_prob`` (survival by bin),
 ``pmf``, and ``routing``. Labeled batches also return ``y_true`` with duration-bin
@@ -109,8 +116,16 @@ Run a short synthetic execution check:
     python -m examples.support2_survival_moe --synthetic --seeds 11 --max-epochs 1 --batch-size 64 --device cpu
 
 The hand-calculated C-index/Brier scoring tests require scikit-survival and
-report skips when it is missing. Other helper tests and the neural experiment
-smoke test run without it; the smoke test mocks scoring and classical models.
+report skips when it is missing. It is not declared in the standard test
+environment, so these two tests skip in standard CI unless the optional example
+dependency is installed. Other helper tests and the neural experiment smoke
+test run without it; the smoke test mocks scoring and classical models.
+
+The scorer delegates C-index and Brier calculations to scikit-survival. Its
+Brier API accepts separate training and test outcomes, fitting censoring weights
+on training patients; ``pyhealth.metrics.survival.ipcw_brier_score`` estimates
+those weights from the evaluated cohort. Keeping this backend preserves the
+recorded experiment's evaluation protocol.
 
 .. autoclass:: pyhealth.models.survival_moe.SurvivalMoE
     :members:
