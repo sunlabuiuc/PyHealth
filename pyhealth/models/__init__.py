@@ -285,3 +285,15 @@ from .llm_code_transfer import (
 )
 from .causal_gated_imputer import CausalGatedImputer as CausalGatedImputer
 from .diffmv import Diffmv as Diffmv
+from .multimodal_mimic import (
+    CrossModalTransformerEncoder as CrossModalTransformerEncoder,
+    GateMLP as GateMLP,
+    MAGGate as MAGGate,
+    MultimodalMIMIC as MultimodalMIMIC,
+    MultimodalMIMICLayer as MultimodalMIMICLayer,
+    MultiTimeAttention as MultiTimeAttention,
+    OuterFusion as OuterFusion,
+    TimeEmbedding as TimeEmbedding,
+    UnimodalTransformerEncoder as UnimodalTransformerEncoder,
+    forward_fill_impute as forward_fill_impute,
+)
