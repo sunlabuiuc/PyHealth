@@ -303,6 +303,9 @@ class TestMultimodalMIMICLayer(unittest.TestCase):
             MultimodalMIMICLayer(ts_dim=4, mixup_level="invalid")
         with self.assertRaises(ValueError):
             MultimodalMIMICLayer(ts_dim=4, use_irregular_ts=False, use_reg_ts=False)
+        for kernel_size in (0, 2):
+            with self.assertRaises(ValueError):
+                MultimodalMIMICLayer(ts_dim=4, kernel_size=kernel_size)
 
         layer = MultimodalMIMICLayer(
             ts_dim=4,
@@ -522,6 +525,75 @@ class TestMultimodalMIMIC(unittest.TestCase):
             self.assertEqual(out["y_prob"].shape, (2, 1))
             self.assertTrue(torch.isfinite(out["loss"]))
             out["loss"].backward()
+
+        class _NoConfigEncoder(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.emb = nn.Embedding(16, 12)
+
+            def forward(self, input_ids, attention_mask=None):
+                return self.emb(input_ids).mean(dim=1)
+
+        model_kwargs = dict(
+            embed_dim=16,
+            embed_time=16,
+            num_time_heads=4,
+            num_heads=4,
+            num_layers=1,
+            cross_layers=1,
+            tt_max=6,
+        )
+        with self.assertRaises(ValueError):
+            MultimodalMIMIC(dataset=dataset, text_encoder=_NoConfigEncoder(), **model_kwargs)
+        model = MultimodalMIMIC(
+            dataset=dataset, text_encoder=_NoConfigEncoder(), text_dim=12, **model_kwargs
+        )
+        self.assertTrue(torch.isfinite(model(**batch)["loss"]))
+
+    def test_note_padding_does_not_change_predictions(self):
+        # p0 has two notes, p1 three; neither gives text_tt or text_mask, so
+        # p0's notes are zero-padded to three when batched with p1.
+        samples = [
+            {
+                "patient_id": f"p{idx}",
+                "ts": [[0.5, 1.0], [0.2, 0.3], [0.8, 1.2]],
+                "ts_tt": [0.1, 0.5, 1.0],
+                "text": [[0.3 * (n + 1) + 0.1 * idx] * 8 for n in range(num_notes)],
+                "label": idx,
+            }
+            for idx, num_notes in enumerate((2, 3))
+        ]
+        dataset = create_sample_dataset(
+            samples=samples,
+            input_schema={"ts": "tensor", "ts_tt": "tensor", "text": "tensor"},
+            output_schema={"label": "binary"},
+            dataset_name="note_padding_test",
+        )
+        alone = next(iter(get_dataloader(dataset, batch_size=1, shuffle=False)))
+        paired = next(iter(get_dataloader(dataset, batch_size=2, shuffle=False)))
+        self.assertEqual(paired["text"].shape[1], 3)
+        for use_irregular_text in (True, False):
+            for cross_method in ("self_cross", "mult", "mag_gate", "outer", "concat"):
+                torch.manual_seed(0)
+                model = MultimodalMIMIC(
+                    dataset=dataset,
+                    use_irregular_text=use_irregular_text,
+                    cross_method=cross_method,
+                    embed_dim=16,
+                    embed_time=16,
+                    num_time_heads=4,
+                    num_heads=4,
+                    num_layers=1,
+                    cross_layers=1,
+                    tt_max=6,
+                ).eval()
+                with torch.no_grad():
+                    y_alone = model(**alone)["y_prob"][0]
+                    y_paired = model(**paired)["y_prob"][0]
+                self.assertTrue(
+                    torch.allclose(y_alone, y_paired, atol=1e-5),
+                    (use_irregular_text, cross_method, y_alone, y_paired),
+                )
 
     def test_missing_ts_key_raises(self):
         dataset = self._build_dataset()

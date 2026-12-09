@@ -45,7 +45,7 @@ def main() -> None:
         dataset_name="multimodal_mimic_example",
     )
 
-    train_ds, val_ds, test_ds = split_by_patient(dataset, [0.6, 0.2, 0.2])
+    train_ds, val_ds, test_ds = split_by_patient(dataset, [0.6, 0.2, 0.2], seed=42)
     train_loader = get_dataloader(train_ds, batch_size=4, shuffle=True)
     val_loader = get_dataloader(val_ds, batch_size=4, shuffle=False)
     test_loader = get_dataloader(test_ds, batch_size=4, shuffle=False)

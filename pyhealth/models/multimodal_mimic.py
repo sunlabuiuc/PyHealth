@@ -439,6 +439,7 @@ class UnimodalTransformerLayer(nn.Module):
         x: torch.Tensor,
         x_k: torch.Tensor | None = None,
         x_v: torch.Tensor | None = None,
+        key_padding_mask: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """Apply pre-norm attention and feed-forward network.
 
@@ -446,6 +447,8 @@ class UnimodalTransformerLayer(nn.Module):
             x: Query sequence of shape ``[seq_len, batch, embed_dim]``.
             x_k: Optional key sequence for cross-attention.
             x_v: Optional value sequence for cross-attention.
+            key_padding_mask: Optional ``[batch, key_len]`` boolean mask,
+                True at padded key positions.
 
         Returns:
             Encoded sequence of shape ``[seq_len, batch, embed_dim]``.
@@ -457,7 +460,9 @@ class UnimodalTransformerLayer(nn.Module):
         else:
             k = self.norm1(x_k)
             v = self.norm1(x_v)
-        attn_out, _ = self.attn(q, k, v, need_weights=False)
+        attn_out, _ = self.attn(
+            q, k, v, key_padding_mask=key_padding_mask, need_weights=False
+        )
         x = residual + F.dropout(attn_out, p=self.dropout, training=self.training)
 
         residual = x
@@ -523,8 +528,13 @@ class UnimodalTransformerEncoder(nn.Module):
         x_in: torch.Tensor,
         x_in_k: torch.Tensor | None = None,
         x_in_v: torch.Tensor | None = None,
+        key_padding_mask: torch.Tensor | None = None,
     ) -> torch.Tensor:
-        """Encode ``x_in`` of shape ``[seq_len, batch, embed_dim]``."""
+        """Encode ``x_in`` of shape ``[seq_len, batch, embed_dim]``.
+
+        ``key_padding_mask`` (``[batch, key_len]``, True at padding) masks the
+        keys: ``x_in_k`` when given, else ``x_in`` itself.
+        """
         seq_len = x_in.size(0)
         pos_q = torch.arange(seq_len, device=x_in.device).clamp(
             max=self.q_seq_len - 1
@@ -548,7 +558,7 @@ class UnimodalTransformerEncoder(nn.Module):
             x_v = F.dropout(x_v, p=self.dropout, training=self.training)
 
         for layer in self.layers:
-            x = layer(x, x_k, x_v)
+            x = layer(x, x_k, x_v, key_padding_mask)
         return self.layer_norm(x)
 
 
@@ -620,13 +630,18 @@ class CrossModalTransformerLayer(nn.Module):
         )
 
     def forward(
-        self, x_txt: torch.Tensor, x_ts: torch.Tensor
+        self,
+        x_txt: torch.Tensor,
+        x_ts: torch.Tensor,
+        txt_padding_mask: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Run one interleaved self + cross-modal + FFN step.
 
         Args:
-            x_txt: Text modality tensor of shape ``[tt_max, batch, embed_dim]``.
+            x_txt: Text modality tensor of shape ``[L_txt, batch, embed_dim]``.
             x_ts: Time-series modality tensor of shape ``[tt_max, batch, embed_dim]``.
+            txt_padding_mask: Optional ``[batch, L_txt]`` boolean mask, True at
+                padded notes, applied wherever text is attended to.
 
         Returns:
             Updated ``(x_txt, x_ts)`` pair with identical shapes.
@@ -634,7 +649,10 @@ class CrossModalTransformerLayer(nn.Module):
         # 1. Modality-specific self-attention
         q_txt = self.pre_self_norm[0](x_txt)
         q_ts = self.pre_self_norm[1](x_ts)
-        sa_txt, _ = self.self_attns[0](q_txt, q_txt, q_txt, need_weights=False)
+        sa_txt, _ = self.self_attns[0](
+            q_txt, q_txt, q_txt, key_padding_mask=txt_padding_mask,
+            need_weights=False,
+        )
         sa_ts, _ = self.self_attns[1](q_ts, q_ts, q_ts, need_weights=False)
         x_txt = x_txt + F.dropout(sa_txt, p=self.dropout, training=self.training)
         x_ts = x_ts + F.dropout(sa_ts, p=self.dropout, training=self.training)
@@ -646,7 +664,8 @@ class CrossModalTransformerLayer(nn.Module):
             c_txt, c_ts, c_ts, need_weights=False
         )
         txt_to_ts, _ = self.cross_attn_txt_to_ts(
-            c_ts, c_txt, c_txt, need_weights=False
+            c_ts, c_txt, c_txt, key_padding_mask=txt_padding_mask,
+            need_weights=False,
         )
         x_txt = x_txt + F.dropout(
             ts_to_txt, p=self.dropout, training=self.training
@@ -721,9 +740,16 @@ class CrossModalTransformerEncoder(nn.Module):
         )
 
     def forward(
-        self, x_txt: torch.Tensor, x_ts: torch.Tensor
+        self,
+        x_txt: torch.Tensor,
+        x_ts: torch.Tensor,
+        txt_padding_mask: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        """Encode paired ``(x_txt, x_ts)`` sequences of shape ``[L, B, D]``."""
+        """Encode paired ``(x_txt, x_ts)`` sequences of shape ``[L, B, D]``.
+
+        ``txt_padding_mask`` (``[batch, L_txt]``, True at padded notes) keeps
+        padded notes out of every attention over text.
+        """
         pos_txt = torch.arange(x_txt.size(0), device=x_txt.device).clamp(
             max=self.seq_len - 1
         )
@@ -736,7 +762,7 @@ class CrossModalTransformerEncoder(nn.Module):
         x_ts = F.dropout(x_ts, p=self.dropout, training=self.training)
 
         for layer in self.layers:
-            x_txt, x_ts = layer(x_txt, x_ts)
+            x_txt, x_ts = layer(x_txt, x_ts, txt_padding_mask)
 
         return self.layer_norms[0](x_txt), self.layer_norms[1](x_ts)
 
@@ -769,7 +795,7 @@ class MultimodalMIMICLayer(nn.Module):
         tt_max: Number of uniform reference time points (e.g., 48 hours for
             in-hospital mortality). Default is 48.
         kernel_size: Kernel size for 1D convolution projecting regular time
-            series (or non-irregular text). Default is 1.
+            series (or non-irregular text). Must be odd. Default is 1.
         dropout: Dropout probability. Default is 0.1.
         model_type: ``"ts_text"`` for multimodal time-series + clinical notes
             or ``"ts"`` for time-series only. Default is ``"ts_text"``.
@@ -789,8 +815,9 @@ class MultimodalMIMICLayer(nn.Module):
             Default is ``"batch_seq"``.
         use_irregular_text: Whether to align clinical notes onto the shared
             reference time grid with ``MultiTimeAttention``. Default is True.
-        text_seq_num: Fallback note sequence length when
-            ``use_irregular_text=False``. Default is 5.
+        text_seq_num: Maximum number of notes per sample when
+            ``use_irregular_text=False`` (the length of the note positional
+            embedding). Default is 5.
         num_labels: Output prediction dimension. Default is 1.
         text_encoder: Optional ``nn.Module`` mapping ``(input_ids, attention_mask)``
             per note to dense ``[batch, text_dim]`` embeddings when tokenized
@@ -862,6 +889,11 @@ class MultimodalMIMICLayer(nn.Module):
         if not use_irregular_ts and not use_reg_ts:
             raise ValueError(
                 "At least one of use_irregular_ts or use_reg_ts must be True."
+            )
+        if kernel_size < 1 or kernel_size % 2 == 0:
+            raise ValueError(
+                "kernel_size must be a positive odd integer so the Conv1d "
+                f"keeps the sequence length, got {kernel_size}."
             )
 
         self.ts_dim = ts_dim
@@ -1041,15 +1073,20 @@ class MultimodalMIMICLayer(nn.Module):
         Args:
             x_ts: Irregular time-series values of shape ``[batch, L_ts, ts_dim]``.
             x_ts_mask: Binary observation mask of shape ``[batch, L_ts, ts_dim]``.
-            ts_tt: Normalized observation timestamps of shape ``[batch, L_ts]``.
+            ts_tt: Observation timestamps normalized to ``[0, 1]`` (e.g.
+                hours / window length), of shape ``[batch, L_ts]``.
             reg_ts: Optional regular forward-filled time series of shape
                 ``[batch, tt_max, reg_ts_dim]``. When ``use_reg_ts=True`` and
                 ``reg_ts`` is None, it is computed via :func:`forward_fill_impute`.
             x_txt: Clinical note embeddings of shape ``[batch, L_txt, text_dim]``
                 (or token IDs of shape ``[batch, L_txt, max_tokens]`` if
                 ``text_encoder`` is set). Required when ``model_type="ts_text"``.
-            text_tt: Normalized note timestamps of shape ``[batch, L_txt]``.
+            text_tt: Note timestamps normalized to ``[0, 1]``, of shape
+                ``[batch, L_txt]``. If None, uniform times over each sample's
+                valid notes are used.
             text_mask: Binary note validity mask of shape ``[batch, L_txt]``.
+                Padded notes must be 0; with ``use_irregular_text=False``,
+                they are kept out of attention and pooling.
             text_attn_mask: Optional token-level attention mask of shape
                 ``[batch, L_txt, max_tokens]`` when using ``text_encoder``.
 
@@ -1112,16 +1149,27 @@ class MultimodalMIMICLayer(nn.Module):
                     "x_txt is required when model_type='ts_text'."
                 )
             txt_emb = self._encode_notes(x_txt, text_attn_mask)
+            batch_size, num_notes = txt_emb.shape[:2]
+            note_pos = torch.arange(num_notes, device=txt_emb.device)
+            # Notes padded in by the collate function sit at the end; a
+            # sample's note count is one past its last valid note.
+            note_valid = (
+                text_mask > 0.5
+                if text_mask is not None
+                else torch.ones(
+                    batch_size, num_notes, dtype=torch.bool, device=txt_emb.device
+                )
+            )
+            note_counts = torch.where(note_valid, note_pos + 1, 0).amax(dim=1)
+
+            txt_padding_mask = None
+            last_note = None
             if self.use_irregular_text:
                 assert self.time_embedding is not None
                 if text_tt is None:
-                    text_tt = (
-                        torch.linspace(
-                            0.0, 1.0, txt_emb.size(1), device=txt_emb.device
-                        )
-                        .unsqueeze(0)
-                        .expand(txt_emb.size(0), -1)
-                    )
+                    # Uniform times in [0, 1] over each sample's own notes.
+                    denom = (note_counts - 1).clamp(min=1).unsqueeze(1).float()
+                    text_tt = note_pos.unsqueeze(0).float() / denom
                 time_key_txt = self.time_embedding(text_tt)
                 proj_x_txt = self.time_attn_txt(
                     time_query_emb, time_key_txt, txt_emb, text_mask
@@ -1132,29 +1180,42 @@ class MultimodalMIMICLayer(nn.Module):
                     x_t if self.text_dim == self.embed_dim else self.proj_txt(x_t)
                 )
                 proj_x_txt = proj_x_txt.permute(2, 0, 1)
+                # Keep padded notes out of attention and pool each sample
+                # from its last valid note. A sample without notes attends to
+                # all slots so its attention rows stay finite.
+                has_notes = note_valid.any(dim=1, keepdim=True)
+                txt_padding_mask = ~(note_valid | ~has_notes)
+                last_note = (note_counts - 1).clamp(min=0)
+
+            def pool_txt(h_txt: torch.Tensor) -> torch.Tensor:
+                if last_note is None:
+                    return h_txt[-1]
+                return h_txt[last_note, torch.arange(batch_size, device=h_txt.device)]
 
             if self.cross_method == "self_cross":
-                h_txt, h_ts = self.cross_encoder(proj_x_txt, proj_x_ts)
-                last_hs = torch.cat([h_txt[-1], h_ts[-1]], dim=-1)
+                h_txt, h_ts = self.cross_encoder(
+                    proj_x_txt, proj_x_ts, txt_padding_mask
+                )
+                last_hs = torch.cat([pool_txt(h_txt), h_ts[-1]], dim=-1)
             elif self.cross_method == "mult":
                 h_txt_with_ts = self.trans_txt_with_ts(
                     proj_x_txt, proj_x_ts, proj_x_ts
                 )
                 h_ts_with_txt = self.trans_ts_with_txt(
-                    proj_x_ts, proj_x_txt, proj_x_txt
+                    proj_x_ts, proj_x_txt, proj_x_txt, txt_padding_mask
                 )
-                h_txt = self.trans_txt_mem(h_txt_with_ts)
+                h_txt = self.trans_txt_mem(h_txt_with_ts, key_padding_mask=txt_padding_mask)
                 h_ts = self.trans_ts_mem(h_ts_with_txt)
-                last_hs = torch.cat([h_ts[-1], h_txt[-1]], dim=-1)
+                last_hs = torch.cat([h_ts[-1], pool_txt(h_txt)], dim=-1)
             else:
                 h_ts = self.trans_ts_mem(proj_x_ts)
-                h_txt = self.trans_txt_mem(proj_x_txt)
+                h_txt = self.trans_txt_mem(proj_x_txt, key_padding_mask=txt_padding_mask)
                 if self.cross_method == "mag_gate":
-                    last_hs = self.gate_fusion(h_txt[-1], h_ts[-1])
+                    last_hs = self.gate_fusion(pool_txt(h_txt), h_ts[-1])
                 elif self.cross_method == "outer":
-                    last_hs = self.outer_fusion(h_txt[-1], h_ts[-1])
+                    last_hs = self.outer_fusion(pool_txt(h_txt), h_ts[-1])
                 else:  # "concat"
-                    last_hs = torch.cat([h_txt[-1], h_ts[-1]], dim=-1)
+                    last_hs = torch.cat([pool_txt(h_txt), h_ts[-1]], dim=-1)
         else:
             h_ts = self.trans_ts_mem(proj_x_ts)
             last_hs = h_ts[-1]
@@ -1187,7 +1248,7 @@ class MultimodalMIMIC(BaseModel):
     Args:
         dataset: A fitted :class:`~pyhealth.datasets.SampleDataset`.
         ts_key: Input key for irregular time-series values of shape
-            ``[seq_len, ts_dim]``. Default is ``"ts"``.
+            ``[seq_len, ts_dim]`` (a ``"tensor"`` feature). Default is ``"ts"``.
         ts_mask_key: Optional input key for binary observation mask of shape
             ``[seq_len, ts_dim]``. If absent from ``dataset.input_schema``,
             the mask is inferred as ``(~isnan(x_ts)).float()`` (and NaNs are
@@ -1195,9 +1256,11 @@ class MultimodalMIMIC(BaseModel):
             function adds as padding; mark missing values as NaN, or pass
             this mask when a stay can end in genuine all-zero steps.
             Default is ``"ts_mask"``.
-        ts_time_key: Optional input key for timestamps of shape ``[seq_len]``.
-            If absent, uniform timestamps in ``[0, 1]`` are used over each
-            sample's unpadded length. Default is ``"ts_tt"``.
+        ts_time_key: Optional input key for timestamps of shape ``[seq_len]``,
+            normalized to ``[0, 1]`` over the prediction window (e.g. hours
+            / 48 for 48-hour mortality); times outside that range fall off
+            the reference grid. If absent, uniform timestamps in ``[0, 1]``
+            are used over each sample's unpadded length. Default is ``"ts_tt"``.
         reg_ts_key: Optional input key for pre-imputed regular time series of
             shape ``[tt_max, 2 * ts_dim]``. If absent and ``use_reg_ts=True``,
             regular time series are computed automatically via
@@ -1208,10 +1271,13 @@ class MultimodalMIMIC(BaseModel):
             the model runs in time-series-only mode (``model_type="ts"``).
             Default is ``"text"``.
         text_time_key: Optional input key for note timestamps of shape
-            ``[num_notes]``. Default is ``"text_tt"``.
+            ``[num_notes]``, normalized to ``[0, 1]`` like ``ts_time_key``. If
+            absent, uniform timestamps in ``[0, 1]`` are used over each
+            sample's valid notes. Default is ``"text_tt"``.
         text_mask_key: Optional input key for binary note validity mask of
-            shape ``[num_notes]``. If absent, inferred from non-zero note rows
-            (or, with ``text_encoder``, from notes with any attended token).
+            shape ``[num_notes]``. If absent, inferred from non-zero note rows;
+            with ``text_encoder``, from notes with any attended token when
+            ``text_attn_mask_key`` is given, else any non-zero token ID.
             Default is ``"text_mask"``.
         text_attn_mask_key: Optional input key for token-level attention masks
             of shape ``[num_notes, max_tokens]`` when ``text_encoder`` is
@@ -1229,7 +1295,7 @@ class MultimodalMIMIC(BaseModel):
         cross_layers: Number of cross-modal Transformer layers. Default is 3.
         tt_max: Length of the uniform reference time grid. Default is 48.
         kernel_size: Conv1d kernel size for regular time-series projection.
-            Default is 1.
+            Must be odd. Default is 1.
         dropout: Dropout probability. Default is 0.1.
         cross_method: Fusion strategy (``"self_cross"``, ``"mult"``,
             ``"mag_gate"``, ``"outer"``, or ``"concat"``).
@@ -1378,7 +1444,7 @@ class MultimodalMIMIC(BaseModel):
 
         sample0 = dataset[0]
         if ts_dim is None:
-            ts_sample = self._extract_ts_tensor(sample0[ts_key])
+            ts_sample = torch.as_tensor(sample0[ts_key])
             ts_dim = int(ts_sample.shape[-1])
 
         reg_ts_dim = None
@@ -1392,11 +1458,22 @@ class MultimodalMIMIC(BaseModel):
             assert self.text_key is not None
             txt_sample = torch.as_tensor(sample0[self.text_key])
             text_seq_num = int(txt_sample.shape[0])
+            if not use_irregular_text:
+                # Notes are positionally embedded in this mode, so size the
+                # embedding for the patient with the most notes.
+                text_seq_num = max(
+                    len(sample[self.text_key]) for sample in dataset
+                )
             if text_dim is None:
-                if text_encoder is not None and hasattr(text_encoder, "config"):
+                if text_encoder is None:
+                    text_dim = int(txt_sample.shape[-1])
+                elif hasattr(text_encoder, "config"):
                     text_dim = int(text_encoder.config.hidden_size)
                 else:
-                    text_dim = int(txt_sample.shape[-1])
+                    raise ValueError(
+                        "text_dim must be given when text_encoder has no "
+                        "config.hidden_size to infer it from."
+                    )
         else:
             text_dim = text_dim if text_dim is not None else 768
 
@@ -1425,28 +1502,11 @@ class MultimodalMIMIC(BaseModel):
             text_encoder=text_encoder,
         )
 
-    @staticmethod
-    def _extract_ts_tensor(ts_input: object) -> torch.Tensor:
-        """Extract value tensor from either a tensor or ``(timestamps, values)`` tuple."""
-        if (
-            isinstance(ts_input, (tuple, list))
-            and len(ts_input) == 2
-            and isinstance(ts_input[1], torch.Tensor)
-        ):
-            return ts_input[1]
-        return torch.as_tensor(ts_input)
-
     def _prepare_ts_inputs(
         self, kwargs: dict[str, object]
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Extract and normalize ``(x_ts, x_ts_mask, ts_tt)`` from batch kwargs."""
-        raw_ts = kwargs[self.ts_key]
-        inferred_tt = None
-        if isinstance(raw_ts, (tuple, list)) and len(raw_ts) == 2:
-            inferred_tt = torch.as_tensor(raw_ts[0], device=self.device).float()
-            x_ts = torch.as_tensor(raw_ts[1], device=self.device).float()
-        else:
-            x_ts = torch.as_tensor(raw_ts, device=self.device).float()
+        x_ts = torch.as_tensor(kwargs[self.ts_key], device=self.device).float()
 
         has_mask = self.ts_mask_key is not None and self.ts_mask_key in kwargs
         if has_mask:
@@ -1474,8 +1534,6 @@ class MultimodalMIMIC(BaseModel):
             ts_tt = torch.as_tensor(
                 kwargs[self.ts_time_key], device=self.device
             ).float()
-        elif inferred_tt is not None:
-            ts_tt = inferred_tt
         else:
             # Uniform timestamps in [0, 1] over each sample's own length.
             denom = (lengths - 1).clamp(min=1).unsqueeze(1).float()
