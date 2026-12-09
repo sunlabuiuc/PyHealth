@@ -23,8 +23,11 @@ ExpertType = Literal["fixed"]
 class SurvivalMoE(nn.Module):
     """Mixture-of-experts model for discrete-time survival prediction.
 
-    Predicts a probability mass function over event-time bins and supports
-    right-censored observations through an MTLR-style likelihood.
+    Mixes softmax probability mass functions over event-time bins. An observed
+    event in bin ``j`` contributes ``-log(pmf[j])`` to the negative log
+    likelihood; a right-censored sample contributes
+    ``-log(sum(pmf[j:]))``, using the inclusive tail ``P(bin >= j)``.
+    The NLL is averaged over the batch.
     Fixed experts learn patient-independent distributions, mixed by a
     patient-dependent router. For personalized experts, use
     :class:`~pyhealth.models.personalized_survival_moe.PersonalizedSurvivalMoE`.

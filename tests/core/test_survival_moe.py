@@ -5,6 +5,7 @@ Paper: `Let the Experts Speak: Improving Survival Prediction & Calibration
 via Mixture-of-Experts Heads <https://proceedings.mlr.press/v297/morrill26a.html>`_.
 """
 
+import math
 import unittest
 
 import torch
@@ -16,6 +17,70 @@ from pyhealth.trainer import Trainer
 
 
 class SurvivalMoETest(unittest.TestCase):
+    @staticmethod
+    def _known_pmf_model():
+        model = SurvivalMoE(
+            input_dim=1,
+            num_time_bins=3,
+            hidden_dim=2,
+            num_experts=2,
+        )
+        with torch.no_grad():
+            # Equal routing mixes these two PMFs into [0.2, 0.3, 0.5].
+            model.router.weight.zero_()
+            model.expert_logits.copy_(
+                torch.tensor([[0.1, 0.2, 0.7], [0.3, 0.4, 0.3]]).log()
+            )
+        return model
+
+    def test_event_nll_matches_known_pmf_by_hand(self):
+        model = self._known_pmf_model()
+        for bin_index, event_mass in enumerate((0.2, 0.3, 0.5)):
+            with self.subTest(bin_index=bin_index):
+                output = model(
+                    torch.zeros(1, 1),
+                    torch.tensor([bin_index]),
+                    torch.tensor([True]),
+                )
+                torch.testing.assert_close(
+                    output["pmf"],
+                    torch.tensor([[0.2, 0.3, 0.5]]),
+                )
+                self.assertAlmostEqual(
+                    output["nll"].item(), -math.log(event_mass), places=6
+                )
+
+    def test_censored_nll_uses_inclusive_tail_by_hand(self):
+        model = self._known_pmf_model()
+        # The inclusive tails are [0.2 + 0.3 + 0.5, 0.3 + 0.5, 0.5].
+        for bin_index, survival_mass in enumerate((1.0, 0.8, 0.5)):
+            with self.subTest(bin_index=bin_index):
+                output = model(
+                    torch.zeros(1, 1),
+                    torch.tensor([bin_index]),
+                    torch.tensor([False]),
+                )
+                torch.testing.assert_close(
+                    output["survival"],
+                    torch.tensor([[1.0, 0.8, 0.5]]),
+                )
+                self.assertAlmostEqual(
+                    output["nll"].item(),
+                    -math.log(survival_mass),
+                    places=6,
+                )
+
+    def test_mixed_event_and_censoring_nll_is_mean_by_hand(self):
+        model = self._known_pmf_model()
+        output = model(
+            torch.zeros(2, 1),
+            torch.tensor([1, 1]),
+            torch.tensor([True, False]),
+        )
+        # Event likelihood is 0.3; censoring likelihood is 0.3 + 0.5 = 0.8.
+        expected_nll = -(math.log(0.3) + math.log(0.8)) / 2
+        self.assertAlmostEqual(output["nll"].item(), expected_nll, places=6)
+
     def test_pyhealth_base_model_forward_and_trainer(self):
         samples = [
             {

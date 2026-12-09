@@ -7,7 +7,6 @@ uses fixed MoE, the existing `PersonalizedSurvivalMoE(num_experts=1)`
 (`personalized_single`), regularized Cox PH (Coxnet), and random survival forest
 (RSF). There is no separate `expert_type="mtlr"` implementation.
 
-
 Across five seeds, increasing the load-balance weight from 0.01 to 0.1 improved
 mean C-index and calibration. Coarser time grids traded better discrimination
 for higher calibration error, while top-1 routing reduced C-index in every seed.
@@ -115,6 +114,42 @@ The [run manifest](survival_moe_results/run_manifest.json) records the input
 CSV hash, environment, hyperparameters, and training code commit
 `54dfaa6c8c10bb279a37560c68c66a2c69ad7cbb`.
 
+### Artifact generation
+
+`run_ablation` produces the ablation metrics, summary, and routing-stability
+CSVs. `run_experiment` produces the baseline metrics, summary, and
+`paired_differences_vs_personalized_single.csv`: it joins each model's metrics
+to the `personalized_single` row for the same seed and subtracts those values.
+
+The recorded `run_manifest.json` was written by the local execution harness,
+rather than by either entry point. At run start it captured
+`hashlib.sha256(csv.read_bytes()).hexdigest()`, the source row count,
+`git rev-parse HEAD`, Python/platform information, package `__version__` values,
+and the explicit experiment settings. After the runs finished, it recorded
+the validated event count, split sizes and encoded feature width, completion
+flags, and comparison wall time measured with `time.perf_counter()`.
+The committed manifest describes the recorded run; rerunning the example
+commands does not overwrite or regenerate that historical metadata.
+
+`ablation_differences_vs_default.csv` was calculated after training. The
+reference is the dense A3 row for each seed, which has identical metrics to
+the default rows in A1 and A2. After the reproduction commands below, this
+snippet regenerates the paired ablation differences without retraining:
+
+```python
+import pandas as pd
+
+path = "outputs/support2_ablations/"
+ablation = pd.read_csv(path + "ablation_by_seed.csv")
+reference = ablation.query("study == 'A3' and setting == 'dense'").set_index("seed")
+differences = ablation[["study", "setting", "seed"]].copy()
+for metric in ("c_index", "ece", "brier_25", "brier_50", "brier_75"):
+    differences[f"{metric}_difference_vs_default"] = (
+        ablation[metric] - ablation["seed"].map(reference[metric])
+    )
+differences.to_csv(path + "ablation_differences_vs_default.csv", index=False)
+```
+
 ## Data and evaluation
 
 The input is the UCI SUPPORT2 CSV with `id` renamed to `sno`: 9,105 patients,
@@ -164,8 +199,26 @@ Install PyHealth and the additional example dependencies:
 python -m pip install "scikit-survival==0.25.0" "osqp>=0.6.3,<1.0.0"
 ```
 
-With the unprocessed CSV saved as `data/support2/support2.csv`, run from the
-repository root:
+Prepare the [UCI SUPPORT2 CSV](https://archive.ics.uci.edu/static/public/880/data.csv)
+from the repository root:
+
+```python
+from pathlib import Path
+import pandas as pd
+from examples.support2_experiment import load_support2
+
+csv = Path("data/support2/support2.csv")
+csv.parent.mkdir(parents=True, exist_ok=True)
+source = "https://archive.ics.uci.edu/static/public/880/data.csv"
+pd.read_csv(source).rename(columns={"id": "sno"}).to_csv(csv, index=False)
+data = load_support2(csv)
+```
+
+The loader requires unique nonmissing `sno` IDs, finite positive `d.time` values
+in days, and binary `death` flags (1 observed, 0 censored). Keep covariates
+unprocessed until splitting. Its raw DataFrame interface supports common
+scikit-learn preprocessing for neural and classical models, as well as synthetic
+tables with arbitrary covariates. With the CSV saved, run:
 
 ```python
 from pathlib import Path
@@ -197,9 +250,10 @@ reproduction of that example or of the paper.
 
 ## Validation
 
-The focused model, wrapper, example, and existing-personalized-model suite
-passed 49 tests (plus 19 subtests). With scikit-survival discovery mocked as
-absent, ten example tests passed and the two optional hand-calculated scoring
+The focused model, wrapper, example, and existing personalized/adjustable-model
+suite passed 68 tests (plus 25 subtests), including hand-computed event,
+inclusive-tail censoring, and mixed-batch NLL cases. With scikit-survival
+discovery mocked as absent, ten example tests passed and the two optional scoring
 tests skipped. Ruff and whitespace checks passed for the changed code.
 The recorded outputs were checked for all 55 ablations, 20 baseline evaluations,
 five seeds per setting, finite metrics, actual/requested bin counts, recomputed
