@@ -1,9 +1,14 @@
-"""Encode newest-first MIMIC notes using frozen Bio_ClinicalBERT."""
+"""Encode and cache newest-first MIMIC notes using frozen Bio_ClinicalBERT."""
 
+import hashlib
+import json
 from itertools import islice
+from pathlib import Path
 
 import numpy as np
 import torch
+
+from binary_training import save_checkpoint
 
 
 CLINICAL_BERT = "emilyalsentzer/Bio_ClinicalBERT"
@@ -12,6 +17,7 @@ MAX_SEQUENCE_LENGTH = 512
 MAX_CHUNKS = 30
 EMBEDDING_DIM = 4 * 768
 CLINICAL_FIELDS = ("age", "OASIS", "SAPS II", "SOFA")
+FEATURE_DIM = EMBEDDING_DIM + len(CLINICAL_FIELDS)
 
 
 def choose_device(device=None):
@@ -43,8 +49,8 @@ def note_token_chunks(notes, tokenizer):
 
 
 @torch.no_grad()
-def extract_stay_embeddings(samples, tokenizer, encoder, batch_size=8):
-    """Return one CPU tensor of shape (number of chunks, 3072) per input sample."""
+def extract_stay_embeddings(samples, tokenizer, encoder, batch_size=8, *, clinical=None):
+    """Return one CPU tensor per stay, with 3076 columns when clinical values are supplied."""
     if batch_size < 1:
         raise ValueError("Encoder batch size must be positive")
     if (
@@ -70,6 +76,9 @@ def extract_stay_embeddings(samples, tokenizer, encoder, batch_size=8):
         hidden_states = encoder(**inputs, output_hidden_states=True, return_dict=True).hidden_states
         # Section 4.1 uses the hidden state at [CLS], before BERT's pooler.
         cls = torch.cat([layer[:, 0, :] for layer in hidden_states[-4:]], dim=1).float().cpu()
+        if clinical is not None:
+            clinical_rows = clinical[[stay_index for stay_index, _ in batch]]
+            cls = torch.cat((cls, clinical_rows), dim=1)
         for (stay_index, _), vector in zip(batch, cls):
             embeddings[stay_index].append(vector)
 
@@ -111,3 +120,58 @@ class ClinicalTransform:
         values = clinical_values(samples)
         imputed = np.where(np.isfinite(values), values, self.medians)
         return torch.from_numpy((imputed - self.mean) / self.scale)
+
+    def state_dict(self):
+        return {key: getattr(self, key).tolist() for key in ("medians", "mean", "scale")}
+
+    @classmethod
+    def from_state_dict(cls, state):
+        transform = cls.__new__(cls)
+        for key in ("medians", "mean", "scale"):
+            setattr(transform, key, np.asarray(state[key], dtype=np.float32))
+        return transform
+
+
+def feature_fingerprint(samples, transform):
+    """Bind cached rows to the input stays, their order, notes, and numerical transform."""
+    digest = hashlib.sha256()
+    digest.update(json.dumps([1, CLINICAL_BERT, MAX_SEQUENCE_LENGTH, MAX_CHUNKS, transform.state_dict()]).encode())
+    digest.update(clinical_values(samples).tobytes())
+    for sample in samples:
+        row = [sample["patient_id"], sample["visit_id"], sample["notes"]]
+        digest.update(json.dumps(row, ensure_ascii=False).encode("utf-8"))
+        digest.update(b"\n")
+    return digest.hexdigest()
+
+
+def prepare_mortality_features(train, val, test, *, cache_dir=None, batch_size=8, device=None):
+    """Build full CPU feature matrices once per split and optionally reuse them from disk.
+
+    The result is (clinical_transform, features_by_split). Each split holds one
+    matrix per stay in the supplied order. Only the training covariates fit the transform.
+    """
+    if not len(train):
+        raise ValueError("At least one training stay is needed to fit the clinical transform")
+    transform = ClinicalTransform(train)
+    encoder = None
+    features_by_split = {}
+    for name, samples in (("train", train), ("val", val), ("test", test)):
+        if not len(samples):
+            features_by_split[name] = []
+            continue
+        path = Path(cache_dir) / f"{name}.pt" if cache_dir is not None else None
+        if path is not None:
+            fingerprint = feature_fingerprint(samples, transform)
+            if path.is_file():
+                cached = torch.load(path, map_location="cpu", weights_only=True)
+                if cached["fingerprint"] == fingerprint:
+                    features_by_split[name] = cached["features"]
+                    continue
+                del cached
+        if encoder is None:
+            tokenizer, encoder = load_clinical_encoder(device)
+        features = extract_stay_embeddings(samples, tokenizer, encoder, batch_size, clinical=transform(samples))
+        if path is not None:
+            save_checkpoint({"fingerprint": fingerprint, "features": features}, path)
+        features_by_split[name] = features
+    return transform, features_by_split
