@@ -350,6 +350,30 @@ class TestTCN(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "per-value masks are unsupported"):
             model(x=(value.unsqueeze(1), torch.ones((2, 1, 2))))
 
+    def test_nested_code_mask_excludes_nonpadding_codes_from_pool(self):
+        samples = [
+            {"patient_id": "p0", "x": [["a", "b"]], "label": 0},
+            {"patient_id": "p1", "x": [["b"]], "label": 1},
+        ]
+        dataset = create_sample_dataset(
+            samples=samples,
+            input_schema={"x": "nested_sequence"},
+            output_schema={"label": "binary"},
+        )
+        model = TCN(dataset, embedding_dim=2, num_channels=[2], dropout=0).eval()
+        model.tcn["x"].network = torch.nn.Identity()
+        vocab = dataset.input_processors["x"].code_vocab
+        with torch.no_grad():
+            weights = model.embedding_model.embedding_layers["x"].weight
+            weights.zero_()
+            weights[vocab["a"]] = torch.tensor([1.0, 0.0])
+            weights[vocab["b"]] = torch.tensor([0.0, 1.0])
+            values = torch.tensor([[[vocab["a"], vocab["b"]]]])
+            result = model(x=(values, torch.tensor([[[1, 0]]])), embed=True)
+        torch.testing.assert_close(result["embed"], torch.tensor([[1.0, 0.0]]))
+        with self.assertRaisesRegex(ValueError, "code mask must have shape"):
+            model(x=(values, torch.ones((1, 1, 1))))
+
 
 if __name__ == "__main__":
     unittest.main()

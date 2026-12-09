@@ -161,7 +161,8 @@ class TCNLayer(nn.Module):
         Args:
             x: a tensor of shape [batch size, sequence len, input size].
             mask: an optional tensor of shape [batch size, sequence len], where
-                1 indicates valid and 0 indicates invalid.
+                1 indicates valid and 0 indicates invalid. The mask selects the
+                last output. The causal convolution uses every preceding timestep.
 
         Returns:
             outputs: a tensor of shape [batch size, sequence len, hidden size],
@@ -217,7 +218,10 @@ class TCN(BaseModel):
         A positional validity mask may be appended to a feature tuple. Numeric
         sequences without a mask infer padding from all-zero input steps, so
         pass a mask if an all-zero final step is valid. Categorical padding is
-        identified by the processor's pad token.
+        identified by the processor's pad token. A nested categorical mask may
+        instead mark individual codes, which are excluded before visit pooling.
+        The timestep mask selects the last output. The causal convolution uses
+        every preceding timestep.
 
     Args:
         dataset (SampleDataset): the dataset to train the model. It is used to query certain
@@ -359,6 +363,13 @@ class TCN(BaseModel):
                     f"Feature '{feature_key}' needs a timestep validity mask "
                     "of shape (batch, sequence); per-value masks are unsupported."
                 )
+            if mask is not None and mask.dim() > 2:
+                if mask.shape != x.shape[:-1]:
+                    raise ValueError(
+                        f"Feature '{feature_key}' code mask must have shape "
+                        f"{tuple(x.shape[:-1])}, got {tuple(mask.shape)}."
+                    )
+                x = x.masked_fill(~mask.to(device=x.device, dtype=torch.bool).unsqueeze(-1), 0)
             if mask is None:
                 if hasattr(processor, "code_vocab"):
                     mask = value != processor.code_vocab.get("<pad>", 0)
