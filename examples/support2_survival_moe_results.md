@@ -40,7 +40,10 @@ and reduced ECE from 0.0495 to 0.0432 relative to weight 0.01. Its paired
 C-index difference was +0.52 ± 0.84 percentage points, with improvement in
 four of five seeds. Without load balancing, mean C-index fell to 62.54%
 with a much larger standard deviation of 10.84 points, and only 2.2 of eight
-experts received an argmax assignment on average. Weight 0.1 occupied all eight
+experts received an argmax assignment on average. In particular, seeds 11 and
+33 reached only 50.61% and 50.87% C-index, with two occupied experts each,
+consistent with collapsed training/routing. These near-chance runs contribute
+to the low mean and large seed variability. Weight 0.1 occupied all eight
 experts, but its cross-seed assignment ARI was lower than at weight 0.01
 (0.395 versus 0.553); balanced usage did not imply more stable clusters.
 
@@ -267,10 +270,13 @@ reproduction of that example or of the paper.
 ## Validation
 
 The focused model, wrapper, example, and existing personalized/adjustable-model
-suite passed 68 tests (plus 25 subtests), including hand-computed event,
+suite passed 69 tests (plus 25 subtests), including hand-computed event,
 inclusive-tail censoring, and mixed-batch NLL cases. With scikit-survival
-discovery mocked as absent, ten example tests passed and the two optional scoring
+discovery mocked as absent, eleven example tests passed and the two optional scoring
 tests skipped. Ruff and whitespace checks passed for the changed code.
+The `run_ablation` unit smoke test trains one setting for one epoch on synthetic
+data with one seed and a mocked scorer, checking metrics, the summary, patient
+assignments, and the empty single-seed routing-stability output.
 The recorded outputs were checked for all 55 ablations, 20 baseline evaluations,
 five seeds per setting, finite metrics, actual/requested bin counts, recomputed
 means/standard deviations, default-row agreement, and paired differences.

@@ -8,7 +8,8 @@ The two hand-calculated ``_score_predictions`` tests require the optional
 ``scikit-survival==0.25.0`` package and report a unittest skip when it is absent.
 Install the example dependencies documented in ``examples.support2_experiment``
 to run them. The remaining preprocessing, IPCW ECE, and neural experiment smoke
-tests run without scikit-survival; the smoke test mocks scoring/classical models.
+tests run without scikit-survival. The experiment smoke test mocks scoring and
+classical models; the one-epoch ablation smoke test mocks scoring only.
 """
 
 import unittest
@@ -21,7 +22,7 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 
-from examples import support2_experiment
+from examples import support2_experiment, support2_survival_moe
 from examples.support2_experiment import (
     _bin_durations,
     _censoring_kaplan_meier,
@@ -50,6 +51,59 @@ def _tied_duration_data() -> pd.DataFrame:
 
 
 class Support2SurvivalMoEExampleTest(unittest.TestCase):
+    def test_run_ablation_one_epoch_writes_single_seed_outputs(self):
+        scores = {
+            "ece": 0.1,
+            "c_index": 62.5,
+            "brier_25": 0.2,
+            "brier_50": 0.25,
+            "brier_75": 0.3,
+        }
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            csv_path = root / "support2.csv"
+            output_dir = root / "ablation"
+            create_synthetic_support2(csv_path, n_samples=200, seed=11)
+            # Keep real preprocessing/training; reduce the sweep to one setting
+            # and mock only the optional scikit-survival scoring boundary.
+            with (
+                patch.dict(
+                    support2_survival_moe.STUDY_CONFIGS, {"A2": (("time_bins", 6),)}
+                ),
+                patch.object(
+                    support2_survival_moe, "_score_predictions", return_value=scores
+                ) as scorer,
+            ):
+                metrics, summary, stability = support2_survival_moe.run_ablation(
+                    csv_path,
+                    output_dir,
+                    seeds=(11,),
+                    max_epochs=1,
+                    batch_size=64,
+                    studies=("A2",),
+                    device_name="cpu",
+                )
+
+            scorer.assert_called_once()
+            self.assertEqual(len(metrics), 1)
+            self.assertEqual(len(summary), 1)
+            self.assertEqual(metrics.loc[0, "actual_time_bins"], 6)
+            self.assertTrue(stability.empty)  # One seed has no seed pairs.
+            recorded = pd.read_csv(output_dir / "ablation_by_seed.csv")
+            self.assertEqual(recorded.loc[0, "setting"], "bins_6")
+            self.assertEqual(recorded.loc[0, "seed"], 11)
+            recorded_summary = pd.read_csv(output_dir / "ablation_summary.csv")
+            for metric, value in scores.items():
+                self.assertEqual(recorded.loc[0, metric], value)
+                self.assertEqual(recorded_summary.loc[0, f"{metric}_mean"], value)
+            assignments = pd.read_csv(output_dir / "ablation_assignments.csv")
+            self.assertEqual(len(assignments), 200)
+            self.assertEqual(assignments["sno"].nunique(), 200)
+            self.assertEqual(set(assignments["seed"]), {11})
+            self.assertTrue(
+                pd.read_csv(output_dir / "ablation_routing_stability.csv").empty
+            )
+
     def test_run_experiment_trains_existing_baseline_and_writes_outputs(self):
         # Exercise loading, preprocessing, training, PMF evaluation and output
         # writing even without scikit-survival. Only its scoring/classical-model
