@@ -370,6 +370,7 @@ API Reference
     models/pyhealth.models.CLIPStress
     models/pyhealth.models.EEGNet
     models/pyhealth.models.DeepSleepNet
+    models/pyhealth.models.Wav2Sleep
     models/pyhealth.models.SalientSleepNet
     models/pyhealth.models.SleepKD
     models/pyhealth.models.SparcNet
@@ -411,9 +412,11 @@ API Reference
     models/pyhealth.models.unified_multimodal_embedding_docs
     models/pyhealth.models.califorest
     models/pyhealth.models.XGBoostModel
+    models/pyhealth.models.SPESCNNTransformer
     models/pyhealth.models.survival_mdn
     models/pyhealth.models.DKAFT
     models/pyhealth.models.personalized_survival_moe
+    models/pyhealth.models.adjustable_survival_moe
     models/pyhealth.models.MENSA
     models/pyhealth.models.survival_moe
     models/pyhealth.models.cet

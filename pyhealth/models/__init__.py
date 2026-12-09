@@ -40,7 +40,13 @@ from .camchex import CaMCheXSingleView as CaMCheXSingleView
 from .cnn import CNN, CNNLayer
 from .concare import ConCare, ConCareLayer
 from .contrawr import ContraWR, ResBlock2D
+from .spes_cnn_transformer import (
+    ResBlock1D as ResBlock1D,
+    SPESCNNTransformer as SPESCNNTransformer,
+    SPESTokenEncoder as SPESTokenEncoder,
+)
 from .deepsleepnet import DeepSleepNet as DeepSleepNet
+from .wav2sleep import Wav2Sleep as Wav2Sleep
 from .deepr import Deepr, DeeprLayer
 from .delphi import Delphi as Delphi
 from .ebcl import EBCL as EBCL
@@ -178,6 +184,7 @@ from .survival_moe import (
     SurvivalMoE as SurvivalMoE,
     SurvivalMoEModel as SurvivalMoEModel,
 )
+from .adjustable_survival_moe import AdjustableSurvivalMoE as AdjustableSurvivalMoE
 from .cet import CET as CET
 from .trajsurv import TrajSurv as TrajSurv
 from .temporalscl import (
