@@ -355,6 +355,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `PhysioNet <https://physionet.org/content/mimic-iv-fhir/2.1/>`__
      - No
      - `FHIR demo <https://physionet.org/content/mimic-iv-fhir-demo/2.1.0/>`__
+   * - :doc:`MIMIC-CXR reports <datasets/pyhealth.datasets.MIMICCXRReportDataset>`
+     - Credentialed
+     - `PhysioNet <https://physionet.org/content/mimic-cxr/2.1.0/>`__ (reports), `JPG <https://physionet.org/content/mimic-cxr-jpg/2.1.0/>`__
+     - No
+     - —
    * - :doc:`MIMIC-Extract <datasets/pyhealth.datasets.MIMICExtractDataset>`
      - Credentialed (MIMIC-III)
      - `GitHub <https://github.com/MLforHealth/MIMIC_Extract>`__
@@ -679,6 +684,7 @@ Available Datasets
     datasets/pyhealth.datasets.MIMIC4NoteDataset
     datasets/pyhealth.datasets.BCSSDataset
     datasets/pyhealth.datasets.MIMIC4CXRDataset
+    datasets/pyhealth.datasets.MIMICCXRReportDataset
     datasets/pyhealth.datasets.ABIDEDataset
     datasets/pyhealth.datasets.MIMIC4EDDataset
     datasets/pyhealth.datasets.KiTS23Dataset
