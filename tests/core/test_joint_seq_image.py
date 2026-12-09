@@ -3,8 +3,10 @@
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
+import polars as pl
 import torch
 import torch.nn.functional as F
 
@@ -61,6 +63,42 @@ def _write_fake_root(root: Path) -> None:
         "RecordID,SAPS-I,SOFA,Length_of_stay,Survival,In-hospital_death\n"
         "132539,6,1,5,-1,0\n132540,16,8,8,3,1\n132541,10,3,4,-1,0\n"
     )
+
+
+class TestRaindropMissingSentinel(unittest.TestCase):
+    def test_task_and_statistics_exclude_missing_before_averaging(self):
+        events = pl.DataFrame({
+            "patient_id": ["p"] * 4,
+            "event_type": ["events"] * 4,
+            "events/minutes": [10, 10, 20, 30],
+            "events/parameter": ["HR"] * 4,
+            "events/value": [-1.0, 61.0, 0.0, -1.0],
+        })
+
+        class Patient:
+            patient_id = "p"
+
+            def get_events(self, event_type, **kwargs):
+                if event_type == "patients":
+                    return [SimpleNamespace(attr_dict={"in_hospital_death": 0})]
+                return events
+
+        task = PhysioNet2012Mortality(variables=["HR"], max_length=4)
+        (sample,) = task(Patient())
+        np.testing.assert_allclose(sample["x"][:2, 0], [61.0, 0.0])
+        np.testing.assert_allclose(sample["x_time"][:2], [10 / 60, 20 / 60])
+        self.assertTrue(np.isnan(sample["x_time"][2:]).all())
+        mean, std = physionet2012_mortality_statistics(
+            SimpleNamespace(global_event_df=events.lazy()), variables=["HR"]
+        )
+        self.assertEqual((mean["HR"], std["HR"]), (30.5, 30.5))
+        self.assertEqual(task.cache_version, "drop_missing_sentinel_v1")
+        events = events.filter(pl.col("events/value") == -1)
+        self.assertEqual(task(Patient()), [])
+        with self.assertRaisesRegex(ValueError, "No observations"):
+            physionet2012_mortality_statistics(
+                SimpleNamespace(global_event_df=events.lazy()), variables=["HR"]
+            )
 
 
 class TestPhysioNet2012Mortality(unittest.TestCase):
