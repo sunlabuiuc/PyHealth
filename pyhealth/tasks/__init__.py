@@ -378,6 +378,7 @@ from .hbn_psychopathology import (
 from .hbn_response_time import (
     HBNResponseTimeRegression as HBNResponseTimeRegression,
 )
+from .sleep_apnea_detection import SleepApneaDetection as SleepApneaDetection
 from .soz_localization_hup import (
     SOZLocalizationHUP as SOZLocalizationHUP,
 )
