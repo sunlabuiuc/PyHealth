@@ -421,6 +421,9 @@ from .value_set_completion import (
     ValueSetCompletion as ValueSetCompletion,
     build_retrieval_index as build_retrieval_index,
 )
+from .value_set_completion_extended import (
+    ValueSetCompletionExtended as ValueSetCompletionExtended,
+)
 from .value_set_pair_classification import (
     ValueSetPairClassification as ValueSetPairClassification,
     build_hybrid_retrieval_index as build_hybrid_retrieval_index,

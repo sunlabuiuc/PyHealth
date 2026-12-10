@@ -69,6 +69,9 @@ routes each feature type automatically.
    * - :doc:`models/pyhealth.models.XGBoostModel`
      - Features are tabular (engineered labs, demographics) or bags of codes; you want the standard strong baseline
      - Gradient-boosted trees; fit with ``model.fit`` (not ``Trainer.train``); exact TreeSHAP; needs ``pip install "pyhealth[xgboost]"``
+   * - :doc:`models/pyhealth.models.LightGBMModel`
+     - Same uses as XGBoost, or you are reproducing the RASC value set completion baselines
+     - LightGBM gradient-boosted trees on the same base class; fit with ``model.fit``; needs ``pip install lightgbm``
    * - :doc:`models/pyhealth.models.cnn2d_lstm`
      - You are classifying multichannel EEG windows, such as seizure vs. non-seizure activity
      - Three-stage CNN2D encoder followed by a configurable LSTM for temporal EEG classification
@@ -411,6 +414,7 @@ API Reference
     models/pyhealth.models.califorest
     models/pyhealth.models.XGBoostModel
     models/pyhealth.models.SPESCNNTransformer
+    models/pyhealth.models.LightGBMModel
     models/pyhealth.models.survival_mdn
     models/pyhealth.models.DKAFT
     models/pyhealth.models.personalized_survival_moe
