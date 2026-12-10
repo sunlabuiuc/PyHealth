@@ -92,6 +92,18 @@ Learning curve (``paper``): LightGBM F1 .159, .152 and .169 with 5%, 10%
 and 25% of the training value sets; RASCMLP .157, .155 and .168 with 5%,
 10% and 100%.
 
+LightGBM hyperparameter sweep (``--lgb-sweep --sweep-frac 0.1``, paper
+configuration, 10% of the training value sets, one setting changed at a
+time):
+
+    setting          P     R     F1    copy  other AUROC AP
+    default          .146  .220  .152  .574  .053  .730  .205
+    num_leaves=15    .127  .189  .134  .555  .035  .736  .212
+    num_leaves=255   .168  .272  .172  .560  .080  .717  .159
+    lr=0.2           .124  .209  .133  .528  .040  .679  .125
+    colsample=0.3    .149  .245  .152  .528  .064  .718  .188
+    unweighted       .156  .254  .163  .578  .066  .730  .223
+
 Findings:
 
 - The pipeline reproduces the paper's LightGBM AUROC (.746 vs .745); F1 is
@@ -109,6 +121,12 @@ Findings:
 - The vote input raises LightGBM F1 from .169 to .184, and on targets
   without a same-title set from .075 to .091.
 - F1 barely changes with training size, in line with the paper's claim.
+- Hyperparameters move F1 between .133 and .172. Larger trees (255
+  leaves) give the best F1 but the lowest AP; a higher learning rate is
+  worst on every metric; class weighting, which the paper uses, does not
+  help here. No setting lifts F1 on targets without a same-title value
+  set above the vote baseline (.106), so tuning does not remove the
+  dependence on copies.
 - The synthetic run (``--synthetic``) only checks that the pipeline runs.
 """
 
