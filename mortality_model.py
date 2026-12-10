@@ -18,7 +18,12 @@ from mortality_fairness import fairness_audit
 from mortality_features import (
     EMBEDDING_DIM, FEATURE_DIM, ClinicalTransform, choose_device, prepare_mortality_features,
 )
-from preprocess_mimic_mortality import DEMOGRAPHIC_FIELDS, build_samples, make_pyhealth_datasets
+from preprocess_mimic_mortality import (
+    DEMOGRAPHIC_FIELDS,
+    TOKENIZER_NAME,
+    build_samples,
+    make_pyhealth_datasets,
+)
 
 
 @dataclass(frozen=True)
@@ -302,6 +307,7 @@ def run_mortality_experiment(
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("data_dir", type=Path, help="Directory containing the four MIMIC-III CSVs")
+    parser.add_argument("--tokenizer", default=TOKENIZER_NAME, help="SciBERT tokenizer name or local directory")
     parser.add_argument("--layers", type=int, nargs="+", default=[1, 2])
     parser.add_argument("--width-ratios", type=float, nargs="+", default=[0.25, 0.5])
     parser.add_argument("--dropouts", type=float, nargs="+", default=[0.1, 0.3])
@@ -320,9 +326,11 @@ def main():
     parser.add_argument("--device", help="PyTorch device, for example cpu or cuda:0")
     args = parser.parse_args()
 
-    samples = build_samples(args.data_dir)
-    _, train_split, val_split, test_split = make_pyhealth_datasets(samples, seed=args.seed)
-    train, val, test = ([samples[index] for index in split.indices] for split in (train_split, val_split, test_split))
+    from transformers import AutoTokenizer
+
+    tokenizer = AutoTokenizer.from_pretrained(args.tokenizer, use_fast=True)
+    samples = build_samples(args.data_dir, tokenizer)
+    _, train, val, test = make_pyhealth_datasets(samples, seed=args.seed)
     print(f"Preparing features for {len(train):,} training, {len(val):,} validation, and {len(test):,} test stays", flush=True)
     fit, predictions = run_mortality_experiment(
         train, val, test,

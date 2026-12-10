@@ -42,7 +42,7 @@ def note_token_chunks(notes, tokenizer):
         ids = tokenizer(note, add_special_tokens=False, truncation=False, verbose=False)["input_ids"]
         for end in range(len(ids), 0, -payload):
             start = max(0, end - payload)
-            yield tokenizer.build_inputs_with_special_tokens(ids[start:end])
+            yield [tokenizer.cls_token_id, *ids[start:end], tokenizer.sep_token_id]
             emitted += 1
             if emitted == MAX_CHUNKS:
                 return
