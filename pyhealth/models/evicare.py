@@ -320,6 +320,8 @@ class CooccurrenceGraph:
                 f"counts has shape {counts.shape}, expected "
                 f"({len(self.codes)}, {len(self.codes)})."
             )
+        if counts.is_complex():
+            raise TypeError("CooccurrenceGraph requires real counts.")
         self._counts_tensor = counts
         self._numpy_counts = (
             counts.detach().numpy() if counts.device.type == "cpu" else None

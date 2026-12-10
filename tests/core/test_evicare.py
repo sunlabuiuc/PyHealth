@@ -850,6 +850,25 @@ class TestCooccurrenceGraph(unittest.TestCase):
         graph.counts_tensor[0, 0] = 9
         self.assertEqual(readonly[0, 0], 2)
 
+    def test_complex_counts_are_rejected_without_replacing_storage(self):
+        for counts in [
+            torch.ones((2, 2), dtype=torch.complex64),
+            torch.ones((2, 2), dtype=torch.complex128),
+            np.ones((2, 2), dtype=np.complex64),
+            np.ones((2, 2), dtype=np.complex128),
+        ]:
+            with self.subTest(dtype=counts.dtype):
+                with self.assertRaisesRegex(TypeError, "requires real counts"):
+                    CooccurrenceGraph(["a", "b"], counts)
+                graph = CooccurrenceGraph.fit([["a", "b"]])
+                original_tensor = graph.counts_tensor
+                original_view = graph.counts
+                with self.assertRaisesRegex(TypeError, "requires real counts"):
+                    graph.counts = counts
+                self.assertIs(graph.counts_tensor, original_tensor)
+                self.assertIs(graph.counts, original_view)
+                self.assertEqual(graph.count("a", "b"), 1)
+
     def test_sparse_tensor_input_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "dense"):
             CooccurrenceGraph(["a", "b"], torch.eye(2).to_sparse())
@@ -893,9 +912,6 @@ class TestCooccurrenceGraph(unittest.TestCase):
         self.assertEqual(graph.best_partners(["c"], ["a", "b"]), [None])
         graph.counts = torch.full((3, 3), float("nan"))
         with self.assertRaisesRegex(ValueError, "finite"):
-            graph.best_partners(["c"], ["a"])
-        graph.counts = torch.ones((3, 3), dtype=torch.complex64)
-        with self.assertRaisesRegex(TypeError, "real"):
             graph.best_partners(["c"], ["a"])
 
     def test_pickle_preserves_shared_views_and_loads_legacy_state(self):

@@ -136,7 +136,8 @@ def build_cooccurrence(
             layout; dense output requires a transform accepting dense tensors.
 
     Raises:
-        TypeError: If input entries or concept IDs have invalid types.
+        TypeError: If input entries have invalid types, or axis IDs or group
+            concepts are not strings (including unmatched non-string codes).
         ValueError: If a mode or axis is invalid, a group concept is outside
             the axes, or a group repeats a concept in binary mode.
 
