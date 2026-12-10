@@ -9,12 +9,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import torch
-from sklearn.metrics import average_precision_score, f1_score, precision_recall_curve
+from sklearn.metrics import average_precision_score, precision_recall_curve
 from torch import nn
 from torch.utils.data import DataLoader, Dataset
 
 from binary_training import fit_binary_classifier, save_checkpoint
-from mortality_fairness import fairness_audit
+from mortality_evaluation import evaluate_stays
 from mortality_features import (
     EMBEDDING_DIM, FEATURE_DIM, ClinicalTransform, choose_device, prepare_mortality_features,
 )
@@ -322,6 +322,7 @@ def main():
     parser.add_argument("--checkpoint", type=Path, default=Path("mortality_best.pt"))
     parser.add_argument("--predictions-csv", type=Path, help="Optional path for the per-stay test predictions")
     parser.add_argument("--min-denominator", type=int, default=5)
+    parser.add_argument("--n-bootstrap", type=int, default=1000)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--device", help="PyTorch device, for example cpu or cuda:0")
     args = parser.parse_args()
@@ -347,15 +348,17 @@ def main():
     if args.predictions_csv is not None:
         args.predictions_csv.parent.mkdir(parents=True, exist_ok=True)
         predictions.to_csv(args.predictions_csv, index=False)
-    if predictions["label"].nunique() == 2:
-        ap = average_precision_score(predictions["label"], predictions["probability"])
-        f1 = f1_score(predictions["label"], predictions["prediction"], zero_division=0)
-        print(f"Test AUPRC {ap:.4f} | F1 {f1:.4f}")
-    else:
-        print("Test AUPRC and F1 omitted because only one outcome is present")
-    rates, gaps = fairness_audit(predictions, min_denominator=args.min_denominator, seed=args.seed)
-    print("Test subgroup rates\n" + rates.to_string(index=False))
-    print("Test subgroup gaps\n" + gaps.to_string(index=False))
+    evaluation = evaluate_stays(
+        predictions,
+        fit.threshold,
+        n_bootstrap=args.n_bootstrap,
+        min_denominator=args.min_denominator,
+        seed=args.seed,
+    )
+    metrics = evaluation.performance.iloc[0]
+    print(f"Test AUROC {metrics.roc_auc:.4f} | AUPRC {metrics.pr_auc:.4f} | F1 {metrics.f1:.4f}")
+    print("Test subgroup rates\n" + evaluation.group_rates.to_string(index=False))
+    print("Test subgroup gaps\n" + evaluation.gaps.to_string(index=False))
 
 
 if __name__ == "__main__":

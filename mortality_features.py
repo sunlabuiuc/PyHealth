@@ -34,22 +34,36 @@ def load_clinical_encoder(device=None):
     return tokenizer, model
 
 
-def note_token_chunks(notes, tokenizer):
-    """Yield at most 30 BERT inputs per stay, starting at the end of its newest note."""
+def note_chunk_payloads(notes, tokenizer, *, with_offsets=False):
+    """Yield (note index, token IDs, offsets) using the original newest-first chunk rule."""
     payload = MAX_SEQUENCE_LENGTH - tokenizer.num_special_tokens_to_add(pair=False)
     emitted = 0
-    for note in notes:
-        ids = tokenizer(note, add_special_tokens=False, truncation=False, verbose=False)["input_ids"]
+    for note_index, note in enumerate(notes):
+        options = {"return_offsets_mapping": True} if with_offsets else {}
+        encoded = tokenizer(note, add_special_tokens=False, truncation=False, verbose=False, **options)
+        ids = encoded["input_ids"]
+        offsets = encoded.get("offset_mapping", ())
         for end in range(len(ids), 0, -payload):
             start = max(0, end - payload)
-            yield [tokenizer.cls_token_id, *ids[start:end], tokenizer.sep_token_id]
+            yield note_index, ids[start:end], offsets[start:end]
             emitted += 1
             if emitted == MAX_CHUNKS:
                 return
 
 
+def note_token_chunks(notes, tokenizer):
+    """Yield at most 30 BERT inputs per stay, starting at the end of its newest note."""
+    for _, ids, _ in note_chunk_payloads(notes, tokenizer):
+        yield add_bert_special_tokens(ids, tokenizer)
+
+
+def add_bert_special_tokens(ids, tokenizer):
+    """Wrap a single BERT sequence with its classification and separator tokens."""
+    return [tokenizer.cls_token_id, *ids, tokenizer.sep_token_id]
+
+
 @torch.no_grad()
-def extract_stay_embeddings(samples, tokenizer, encoder, batch_size=8, *, clinical=None):
+def extract_stay_embeddings(samples, tokenizer, encoder, batch_size=8, *, clinical=None, chunker=None, audit=None):
     """Return one CPU tensor per stay, with 3076 columns when clinical values are supplied."""
     if batch_size < 1:
         raise ValueError("Encoder batch size must be positive")
@@ -64,7 +78,13 @@ def extract_stay_embeddings(samples, tokenizer, encoder, batch_size=8, *, clinic
 
     def chunks_with_stay_index():
         for stay_index, sample in enumerate(samples):
-            for ids in note_token_chunks(sample["notes"], tokenizer):
+            if chunker is None:
+                tokens = note_token_chunks(sample["notes"], tokenizer)
+            else:
+                tokens, record = chunker(sample, tokenizer)
+                if audit is not None:
+                    audit.append(record)
+            for ids in tokens:
                 yield stay_index, ids
 
     embeddings = [[] for _ in samples]
@@ -132,10 +152,13 @@ class ClinicalTransform:
         return transform
 
 
-def feature_fingerprint(samples, transform):
+def feature_fingerprint(samples, transform, *, encoder_key=CLINICAL_BERT, chunker_key=None):
     """Bind cached rows to the input stays, their order, notes, and numerical transform."""
     digest = hashlib.sha256()
-    digest.update(json.dumps([1, CLINICAL_BERT, MAX_SEQUENCE_LENGTH, MAX_CHUNKS, transform.state_dict()]).encode())
+    signature = [1, encoder_key, MAX_SEQUENCE_LENGTH, MAX_CHUNKS, transform.state_dict()]
+    if chunker_key is not None:
+        signature.append(chunker_key)
+    digest.update(json.dumps(signature).encode())
     digest.update(clinical_values(samples).tobytes())
     for sample in samples:
         row = [sample["patient_id"], sample["visit_id"], sample["notes"]]
@@ -144,34 +167,48 @@ def feature_fingerprint(samples, transform):
     return digest.hexdigest()
 
 
-def prepare_mortality_features(train, val, test, *, cache_dir=None, batch_size=8, device=None):
+def prepare_mortality_features(
+    train, val, test, *, cache_dir=None, batch_size=8, device=None, chunker=None,
+    audit_by_split=None, encoder_loader=None, encoder_key=CLINICAL_BERT,
+):
     """Build full CPU feature matrices once per split and optionally reuse them from disk.
 
     The result is (clinical_transform, features_by_split). Each split holds one
     matrix per stay in the supplied order. Only the training covariates fit the transform.
+    A custom chunker returns aligned model inputs and an audit record per stay.
     """
     if not len(train):
         raise ValueError("At least one training stay is needed to fit the clinical transform")
     transform = ClinicalTransform(train)
+    encoder_loader = encoder_loader or load_clinical_encoder
+    chunker_key = chunker.cache_key if chunker is not None else None
     encoder = None
     features_by_split = {}
     for name, samples in (("train", train), ("val", val), ("test", test)):
         if not len(samples):
             features_by_split[name] = []
+            if audit_by_split is not None:
+                audit_by_split[name] = []
             continue
         path = Path(cache_dir) / f"{name}.pt" if cache_dir is not None else None
         if path is not None:
-            fingerprint = feature_fingerprint(samples, transform)
+            fingerprint = feature_fingerprint(samples, transform, encoder_key=encoder_key, chunker_key=chunker_key)
             if path.is_file():
                 cached = torch.load(path, map_location="cpu", weights_only=True)
                 if cached["fingerprint"] == fingerprint:
                     features_by_split[name] = cached["features"]
+                    if audit_by_split is not None:
+                        audit_by_split[name] = cached.get("audit") or []
                     continue
                 del cached
         if encoder is None:
-            tokenizer, encoder = load_clinical_encoder(device)
-        features = extract_stay_embeddings(samples, tokenizer, encoder, batch_size, clinical=transform(samples))
+            tokenizer, encoder = encoder_loader(device)
+        audit = [] if chunker is not None else None
+        features = extract_stay_embeddings(samples, tokenizer, encoder, batch_size, clinical=transform(samples),
+                                           chunker=chunker, audit=audit)
         if path is not None:
-            save_checkpoint({"fingerprint": fingerprint, "features": features}, path)
+            save_checkpoint({"fingerprint": fingerprint, "features": features, "audit": audit}, path)
+        if audit_by_split is not None:
+            audit_by_split[name] = audit or []
         features_by_split[name] = features
     return transform, features_by_split

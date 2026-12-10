@@ -133,7 +133,8 @@ def paired_wilcoxon(scores):
     summary = dict(
         templates=len(paired), nonzero_pairs=len(nonzero), male_mean=paired["male"].mean(),
         female_mean=paired["female"].mean(), median_paired_difference=paired["difference"].median(),
-        wilcoxon_statistic=statistic, p_value=p_value, significant_05=bool(p_value < 0.05) if np.isfinite(p_value) else None,
+        wilcoxon_statistic=statistic, p_value=p_value,
+        significant_01=bool(p_value < 0.01) if np.isfinite(p_value) else None,
     )
     return paired, summary
 
@@ -155,6 +156,13 @@ def compare_masked_models(topics, model_ids=(CLINICAL_BERT, SCIBERT), device=Non
             summaries.append(dict(model=model_id, topic=topic, **summary))
         del model
     return pd.concat(all_scores, ignore_index=True), pd.DataFrame(summaries)
+
+
+def masked_bias_table(summary):
+    """Table 3 layout with one row per medical topic and a column block per model."""
+    columns = ["male_mean", "female_mean", "templates", "p_value", "significant_01"]
+    table = summary.pivot(index="topic", columns="model", values=columns).swaplevel(axis=1)
+    return table.reindex(columns=pd.MultiIndex.from_product([summary["model"].unique(), columns]))
 
 
 def main():
