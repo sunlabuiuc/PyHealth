@@ -3,6 +3,10 @@ pyhealth.tasks.keep
 
 Clinical histories and sparse patient-level co-occurrence inputs for KEEP.
 
+Use ``examples/keep_mimic_preprocessing.py`` for its ICD-10/two-admission
+profile; use ``KeepConditionHistoryTask`` for diagnosis identity, OMOP concept
+mapping and ancestor roll-up with configurable diagnosis/admission support.
+
 Configuration
 -------------
 

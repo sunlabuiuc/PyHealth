@@ -11,13 +11,13 @@ from types import SimpleNamespace
 import pytest
 import torch
 
+from examples import omop_keep_cooccurrence_matrix as example
 from pyhealth import datasets
 from pyhealth.datasets import MIMIC3Dataset, MIMIC4Dataset
 from pyhealth.graph import KnowledgeGraph
 from pyhealth.medcode import OMOPVocabulary
 from pyhealth.processors import AncestorRollupProcessor
 from pyhealth.tasks import KeepConditionHistoryTask
-from tests.core.test_keep_cooccurrence_from_omop import example
 
 CONFIGS = Path(datasets.__file__).with_name("configs")
 ADMITTED = datetime(2020, 1, 1, 9)

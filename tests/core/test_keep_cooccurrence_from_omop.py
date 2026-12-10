@@ -17,7 +17,6 @@ nothing, and person 4 exercises every unmapped reason plus two no-visit
 diagnoses of the retained multi-parent concept ``104``.
 """
 
-import importlib.util
 import shutil
 import tempfile
 import unittest
@@ -26,20 +25,10 @@ from pathlib import Path
 
 import torch
 
+from examples import omop_keep_cooccurrence_matrix as example
 from pyhealth.datasets import OMOPDataset
 from pyhealth.medcode import OMOPVocabulary
 from pyhealth.tasks import build_keep_cooccurrence, build_keep_omop_ancestor_rollup
-
-EXAMPLE_PATH = (
-    Path(__file__).resolve().parents[2]
-    / "examples"
-    / "omop_keep_cooccurrence_matrix.py"
-)
-_spec = importlib.util.spec_from_file_location(
-    "omop_keep_cooccurrence_matrix", EXAMPLE_PATH
-)
-example = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(example)
 
 ROOT = example.ROOT
 

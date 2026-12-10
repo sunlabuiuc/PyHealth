@@ -51,6 +51,12 @@ The MIMIC-III/IV examples intentionally reuse ``write_athena_bundle`` and
 ``report`` from this module. They generate their own patient tables, while
 sharing the fixed synthetic vocabulary and report format. An Athena vocabulary
 release is independent of the source cohort's schema and version.
+
+Direct consumers of this module's synthetic fixture and example functions:
+
+- ``examples/_keep_mimic_example.py``
+- ``tests/core/test_keep_condition_history.py``
+- ``tests/core/test_keep_cooccurrence_from_omop.py``
 """
 
 from __future__ import annotations

@@ -6,7 +6,7 @@ import torch
 
 from examples.keep_synthetic import fit_cooccurrence, prepare_cooccurrence
 from pyhealth.tasks import build_keep_cooccurrence
-from tests.core.test_keep_cooccurrence import make_mapper, make_patient, make_processor
+from tests.core.keep_test_utils import make_mapper, make_patient, make_processor
 
 
 def _result(patients):
@@ -70,6 +70,12 @@ def test_cpu_training_exports_complete_vocabulary_in_matrix_order():
         np.testing.assert_array_equal(vectors[code], model.export_embeddings()[index])
         assert np.isfinite(vectors[code]).all()
     assert result.matrix.to_dense().tolist() == [[1, 0, 1], [0, 0, 0], [1, 0, 2]]
+
+
+def test_training_view_rejects_wrong_shape_reference_vector():
+    result = _paired_result()
+    with pytest.raises(ValueError, match="Reference vector for '10' has the wrong shape"):
+        prepare_cooccurrence(result, {"10": [1, 2, 3]}, embedding_dim=2)
 
 
 @pytest.mark.parametrize("with_prevalence", [False, True])

@@ -4,7 +4,7 @@ import copy
 import unittest
 
 from pyhealth.tasks import KeepConditionHistoryTask, build_keep_cooccurrence
-from tests.core.test_keep_cooccurrence import (
+from tests.core.keep_test_utils import (
     make_mapper,
     make_patient,
     make_processor,
