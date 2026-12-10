@@ -371,6 +371,7 @@ API Reference
     models/pyhealth.models.SalientSleepNet
     models/pyhealth.models.SleepKD
     models/pyhealth.models.SparcNet
+    models/pyhealth.models.samil
     models/pyhealth.models.StageNet
     models/pyhealth.models.StageAttentionNet
     models/pyhealth.models.AdaCare
@@ -409,9 +410,11 @@ API Reference
     models/pyhealth.models.unified_multimodal_embedding_docs
     models/pyhealth.models.califorest
     models/pyhealth.models.XGBoostModel
+    models/pyhealth.models.SPESCNNTransformer
     models/pyhealth.models.survival_mdn
     models/pyhealth.models.DKAFT
     models/pyhealth.models.personalized_survival_moe
+    models/pyhealth.models.adjustable_survival_moe
     models/pyhealth.models.MENSA
     models/pyhealth.models.cet
     models/pyhealth.models.TrajSurv
@@ -444,3 +447,4 @@ API Reference
     models/pyhealth.models.LLMCodeTransfer
     models/pyhealth.models.apex_gp
     models/pyhealth.models.Diffmv
+    models/pyhealth.models.MultimodalMIMIC
