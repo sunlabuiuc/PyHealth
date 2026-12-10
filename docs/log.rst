@@ -8,12 +8,12 @@ the dated entries below cover earlier development.
 Releases
 --------
 
-**2.2.0** (Dec 04, 2026) --
-`full changelog <https://github.com/sunlabuiuc/PyHealth/blob/master/CHANGELOG.md#220--2026-12-04>`_
+**2.2.0** (Dec 10, 2026) --
+`full changelog <https://github.com/sunlabuiuc/PyHealth/blob/master/CHANGELOG.md#220--2026-12-10>`_
 
 .. code-block:: rst
 
-    1. 57 new datasets across EHR/ICU (MIMIC-IV-ED, HiRID, PhysioNet 2012/2019),
+    1. 59 new datasets across EHR/ICU (MIMIC-IV-ED, HiRID, PhysioNet 2012/2019),
        EEG, sleep, ECG, wearables, survival cohorts and medical imaging (CLIMB:
        dermatology, radiology, pathology, segmentation and detection).
     2. 160+ new tasks, including the YAIB ICU benchmark on MIMIC-IV, MIMIC-III

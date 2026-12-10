@@ -5,9 +5,9 @@ All notable changes to PyHealth are documented here. Versions follow the
 [releases page](https://github.com/sunlabuiuc/PyHealth/releases) for the
 corresponding tags and wheels.
 
-## 2.2.0 — 2026-12-04
+## 2.2.0 — 2026-12-10
 
-A minor release that greatly widens what PyHealth covers. Since 2.1.0 it adds 57 dataset
+A minor release that greatly widens what PyHealth covers. Since 2.1.0 it adds 59 dataset
 classes, more than 160 tasks and more than 100 models, across EHR, ICU time series,
 clinical text, EEG, ECG, sleep, wearables, medical imaging and survival analysis. Many
 come from published papers and the CLIMB benchmark. It also adds the YAIB ICU benchmark
@@ -44,8 +44,10 @@ rebuilds once, and several fixes change the results of existing models and tasks
   `self.label_processor.output_size()`, `.activation(logits)` and
   `.loss(logits, y_true)`. `model.mode` is now read-only. ([#1389](https://github.com/sunlabuiuc/PyHealth/pull/1389), [#1402](https://github.com/sunlabuiuc/PyHealth/pull/1402))
 - **`"multi_hot"` is no longer a label type.** `MultiHotProcessor` is now separate from
-  `MultiLabelProcessor`, and `"multi_hot"` in an `output_schema` raises
-  `Cannot resolve mode`. Use `"multilabel"`. Inputs are unaffected. ([#1387](https://github.com/sunlabuiuc/PyHealth/pull/1387))
+  `MultiLabelProcessor`, and `"multi_hot"` in an `output_schema` no longer gives the
+  model a label to train on. Building a model fails with, for example, `ValueError: RNN
+  has 0 label processors (none); label_processor needs exactly one`. Use
+  `"multilabel"`. Inputs are unaffected. ([#1387](https://github.com/sunlabuiuc/PyHealth/pull/1387))
 - **Every dataset cache rebuilds once, and task samples can differ.** Events with the
   same timestamp are now ordered by event type and then by their row in the source
   file. MIMIC diagnoses keep their `seq_num` order, and which of two admissions at the
@@ -98,6 +100,8 @@ rebuilds once, and several fixes change the results of existing models and tasks
     width. ([#1601](https://github.com/sunlabuiuc/PyHealth/pull/1601))
   - `MultimodalMortalityPredictionMIMIC4` raises `ValueError` when CXR metadata or every
     note table is missing. ([#1485](https://github.com/sunlabuiuc/PyHealth/pull/1485))
+  - `TimeImageProcessor(max_images=...)` must be at least 1. Before, 0 kept every image
+    and -1 dropped the oldest. ([#1819](https://github.com/sunlabuiuc/PyHealth/pull/1819))
   - `split_by_*` ratios must be finite, between 0 and 1, and sum to 1. ([#1251](https://github.com/sunlabuiuc/PyHealth/pull/1251))
   - `multilabel_metrics_fn(metrics=["ddi"])` without `ddi_adj=` raises a clear
     `FileNotFoundError` when `ddi_adj.npy` is missing. `Trainer.evaluate` passes each
@@ -177,7 +181,7 @@ rebuilds once, and several fixes change the results of existing models and tasks
 
 ### New datasets
 
-Each dataset ships with at least one task.
+Most datasets ship with at least one task.
 
 - **EHR, ICU and claims:**
   - **MIMIC-IV-ED** (`MIMIC4EDDataset`, or `MIMIC4Dataset(ed_root=...)`). ([#1384](https://github.com/sunlabuiuc/PyHealth/pull/1384))
@@ -196,7 +200,8 @@ Each dataset ships with at least one task.
   - **TCGA RNA-seq** (BulkRNABert embeddings for 33 cohorts). ([#1427](https://github.com/sunlabuiuc/PyHealth/pull/1427), [#1443](https://github.com/sunlabuiuc/PyHealth/pull/1443), [#1644](https://github.com/sunlabuiuc/PyHealth/pull/1644), [#1642](https://github.com/sunlabuiuc/PyHealth/pull/1642),
     [#1446](https://github.com/sunlabuiuc/PyHealth/pull/1446), [#1561](https://github.com/sunlabuiuc/PyHealth/pull/1561), [#1527](https://github.com/sunlabuiuc/PyHealth/pull/1527))
 - **EEG:** CHB-MIT, IIIC, Helsinki neonatal, HUP intracranial, AHEPA dementia, HBN-EEG,
-  and BCI Competition IV 2a. `SubjectSplit` keeps each subject in a single split.
+  BCI Competition IV 2a, and CCEP ECoG
+  (`CCEPECoGDataset`, with `SPESSOZLocalization`, [#1665](https://github.com/sunlabuiuc/PyHealth/pull/1665)). `SubjectSplit` keeps each subject in a single split.
   ([#1377](https://github.com/sunlabuiuc/PyHealth/pull/1377), [#1378](https://github.com/sunlabuiuc/PyHealth/pull/1378), [#1509](https://github.com/sunlabuiuc/PyHealth/pull/1509), [#1520](https://github.com/sunlabuiuc/PyHealth/pull/1520), [#1512](https://github.com/sunlabuiuc/PyHealth/pull/1512), [#1767](https://github.com/sunlabuiuc/PyHealth/pull/1767), [#1538](https://github.com/sunlabuiuc/PyHealth/pull/1538))
 - **Sleep:**
   - HMC, EESM23 ear-EEG, and NSRR SHHS and MESA.
@@ -207,12 +212,12 @@ Each dataset ships with at least one task.
   - WESAD, PMData, and NHANES accelerometry with linked mortality. ([#1187](https://github.com/sunlabuiuc/PyHealth/pull/1187), [#1531](https://github.com/sunlabuiuc/PyHealth/pull/1531), [#1671](https://github.com/sunlabuiuc/PyHealth/pull/1671),
     [#1551](https://github.com/sunlabuiuc/PyHealth/pull/1551), [#1677](https://github.com/sunlabuiuc/PyHealth/pull/1677), [#1675](https://github.com/sunlabuiuc/PyHealth/pull/1675), [#1698](https://github.com/sunlabuiuc/PyHealth/pull/1698))
 - **Dermatology:** ISIC 2019, ISIC 2020, HAM10000 (with demographics for fairness
-  studies), PAD-UFES-20 and PH2. Patients are lesions, so a patient split keeps all of
-  a lesion's images together. ISIC 2020 drops its 425 known duplicate images. ([#1541](https://github.com/sunlabuiuc/PyHealth/pull/1541),
+  studies), PAD-UFES-20 and PH2. Patients are lesions or patient IDs where the release has
+  them, so a patient split keeps their images together. ISIC 2020 drops its 425 known duplicate images. ([#1541](https://github.com/sunlabuiuc/PyHealth/pull/1541),
   [#1533](https://github.com/sunlabuiuc/PyHealth/pull/1533), [#1537](https://github.com/sunlabuiuc/PyHealth/pull/1537), [#1534](https://github.com/sunlabuiuc/PyHealth/pull/1534), [#1607](https://github.com/sunlabuiuc/PyHealth/pull/1607), [#1560](https://github.com/sunlabuiuc/PyHealth/pull/1560))
 - **Radiology, pathology and other imaging:** KiTS23, LNDb, Brain Tumor MRI, CBIS-DDSM
   mammography, BCSS pathology, Jichi diabetic-retinopathy fundus, COVID-BLUES lung
-  ultrasound, and ABIDE fMRI. ([#1544](https://github.com/sunlabuiuc/PyHealth/pull/1544), [#1539](https://github.com/sunlabuiuc/PyHealth/pull/1539), [#1547](https://github.com/sunlabuiuc/PyHealth/pull/1547), [#1535](https://github.com/sunlabuiuc/PyHealth/pull/1535), [#1542](https://github.com/sunlabuiuc/PyHealth/pull/1542), [#1536](https://github.com/sunlabuiuc/PyHealth/pull/1536), [#1546](https://github.com/sunlabuiuc/PyHealth/pull/1546), [#1543](https://github.com/sunlabuiuc/PyHealth/pull/1543))
+  ultrasound, TMED-2 echocardiography ([#1670](https://github.com/sunlabuiuc/PyHealth/pull/1670)), and ABIDE fMRI. ([#1544](https://github.com/sunlabuiuc/PyHealth/pull/1544), [#1539](https://github.com/sunlabuiuc/PyHealth/pull/1539), [#1547](https://github.com/sunlabuiuc/PyHealth/pull/1547), [#1535](https://github.com/sunlabuiuc/PyHealth/pull/1535), [#1542](https://github.com/sunlabuiuc/PyHealth/pull/1542), [#1536](https://github.com/sunlabuiuc/PyHealth/pull/1536), [#1546](https://github.com/sunlabuiuc/PyHealth/pull/1546), [#1543](https://github.com/sunlabuiuc/PyHealth/pull/1543))
 - **Segmentation and detection:**
   - Medical Segmentation Decathlon: Hippocampus, Prostate and Spleen, with
     `download=True`.
@@ -234,6 +239,8 @@ Tasks that came with a new dataset are listed under it above.
 - **ICU:**
   - YAIB on MIMIC-IV, MIMIC-III and eICU (see Highlights).
   - `TPCLengthOfStayEICU`, with paper-style lab selection.
+  - `ICUReadmissionMIMIC3`, 30-day ICU readmission. ([#1812](https://github.com/sunlabuiuc/PyHealth/pull/1812))
+  - `PhysioNet2019Sepsis`, early sepsis prediction, with `split_by_hospital`. ([#1823](https://github.com/sunlabuiuc/PyHealth/pull/1823))
   - `ICUAcuityMIMIC4`.
   - `KnowRareICUMortalityMIMIC4`.
   - `VasopressorOnsetMIMIC3/4`.
@@ -246,6 +253,8 @@ Tasks that came with a new dataset are listed under it above.
     ETHOS-ARES.
   - `InICUMortalityEMDOTMIMIC4` and `TemporalClinicalOutcomePredictionMIMIC4`, which
     train on past years and test on later ones.
+  - `SEERTemporalSurvivalPrediction`, which tests on later diagnosis years. ([#1827](https://github.com/sunlabuiuc/PyHealth/pull/1827))
+  - `DiscreteTimeSurvivalSupport2`. ([#1825](https://github.com/sunlabuiuc/PyHealth/pull/1825))
   - `LabEventTimeMIMIC3`.
   - `ClinicalPresenceMortalityMIMIC3`.
   - `LabNowcastingMIMIC3/4`.
@@ -265,6 +274,7 @@ Tasks that came with a new dataset are listed under it above.
   - `DiseaseProgressionMIMIC4`. ([#1394](https://github.com/sunlabuiuc/PyHealth/pull/1394), [#1510](https://github.com/sunlabuiuc/PyHealth/pull/1510), [#1563](https://github.com/sunlabuiuc/PyHealth/pull/1563), [#1680](https://github.com/sunlabuiuc/PyHealth/pull/1680), [#1396](https://github.com/sunlabuiuc/PyHealth/pull/1396))
 - **Imaging:**
   - `BarttenderChestXray14Classification`.
+  - `TMED2AorticStenosis`, study-level aortic stenosis severity. ([#1670](https://github.com/sunlabuiuc/PyHealth/pull/1670))
   - `COVID19CXRImageGeneration`.
   - ChestX-ray14 samples now carry `patient_id`, so they can be split by patient.
     ([#1742](https://github.com/sunlabuiuc/PyHealth/pull/1742), [#1351](https://github.com/sunlabuiuc/PyHealth/pull/1351), [#1358](https://github.com/sunlabuiuc/PyHealth/pull/1358))
@@ -324,10 +334,13 @@ All new models train with `Trainer` unless noted.
   - APN and APEx-GP.
   - MedTsLLMAnomaly.
   - CLIPStress and MotionAge.
+  - SPESCNNTransformer, for seizure onset zones. ([#1665](https://github.com/sunlabuiuc/PyHealth/pull/1665))
   - BrainNetworkTransformer. ([#1476](https://github.com/sunlabuiuc/PyHealth/pull/1476), [#1682](https://github.com/sunlabuiuc/PyHealth/pull/1682), [#1518](https://github.com/sunlabuiuc/PyHealth/pull/1518), [#1739](https://github.com/sunlabuiuc/PyHealth/pull/1739), [#1762](https://github.com/sunlabuiuc/PyHealth/pull/1762), [#1650](https://github.com/sunlabuiuc/PyHealth/pull/1650), [#1727](https://github.com/sunlabuiuc/PyHealth/pull/1727), [#1323](https://github.com/sunlabuiuc/PyHealth/pull/1323),
     [#1573](https://github.com/sunlabuiuc/PyHealth/pull/1573), [#1620](https://github.com/sunlabuiuc/PyHealth/pull/1620), [#1634](https://github.com/sunlabuiuc/PyHealth/pull/1634), [#1373](https://github.com/sunlabuiuc/PyHealth/pull/1373), [#1777](https://github.com/sunlabuiuc/PyHealth/pull/1777), [#1672](https://github.com/sunlabuiuc/PyHealth/pull/1672), [#1516](https://github.com/sunlabuiuc/PyHealth/pull/1516), [#1675](https://github.com/sunlabuiuc/PyHealth/pull/1675), [#1702](https://github.com/sunlabuiuc/PyHealth/pull/1702), [#1766](https://github.com/sunlabuiuc/PyHealth/pull/1766))
-- **Imaging and EHR + chest X-ray:**
+- **Imaging and multimodal EHR:**
   - UNet.
+  - MultimodalMIMIC, for irregular time series and clinical notes. ([#1832](https://github.com/sunlabuiuc/PyHealth/pull/1832))
+  - SAMIL, multiple-instance learning over echocardiogram frames. ([#1670](https://github.com/sunlabuiuc/PyHealth/pull/1670))
   - CaMCheX.
   - DiPro.
   - DAFT, EHRCXREarlyFusion, ConVIRT and ConVIRTLinearProbe.
@@ -349,7 +362,7 @@ All new models train with `Trainer` unless noted.
 - **Survival:**
   - SurvivalMDN.
   - DeepHit and DeepCoxPH.
-  - PersonalizedSurvivalMoE.
+  - PersonalizedSurvivalMoE and AdjustableSurvivalMoE. ([#1825](https://github.com/sunlabuiuc/PyHealth/pull/1825))
   - CET and DKAFT.
   - TrajSurv.
   - MENSA and Neural Fine-Gray. ([#1279](https://github.com/sunlabuiuc/PyHealth/pull/1279), [#1678](https://github.com/sunlabuiuc/PyHealth/pull/1678), [#1700](https://github.com/sunlabuiuc/PyHealth/pull/1700), [#1659](https://github.com/sunlabuiuc/PyHealth/pull/1659), [#1723](https://github.com/sunlabuiuc/PyHealth/pull/1723), [#1345](https://github.com/sunlabuiuc/PyHealth/pull/1345), [#1458](https://github.com/sunlabuiuc/PyHealth/pull/1458), [#1776](https://github.com/sunlabuiuc/PyHealth/pull/1776),
@@ -388,7 +401,7 @@ All new models train with `Trainer` unless noted.
   - Value-set metrics.
   - `multilabel_ranking_at_k`.
   - Multilabel prediction-set metrics.
-  - `"hits@K"` for any K. ([#1318](https://github.com/sunlabuiuc/PyHealth/pull/1318), [#1806](https://github.com/sunlabuiuc/PyHealth/pull/1806), [#1560](https://github.com/sunlabuiuc/PyHealth/pull/1560), [#1557](https://github.com/sunlabuiuc/PyHealth/pull/1557), [#1368](https://github.com/sunlabuiuc/PyHealth/pull/1368), [#1459](https://github.com/sunlabuiuc/PyHealth/pull/1459), [#1430](https://github.com/sunlabuiuc/PyHealth/pull/1430), [#1655](https://github.com/sunlabuiuc/PyHealth/pull/1655),
+  - `"hits@K"` for any K. ([#1318](https://github.com/sunlabuiuc/PyHealth/pull/1318), [#1806](https://github.com/sunlabuiuc/PyHealth/pull/1806), [#1816](https://github.com/sunlabuiuc/PyHealth/pull/1816), [#1560](https://github.com/sunlabuiuc/PyHealth/pull/1560), [#1557](https://github.com/sunlabuiuc/PyHealth/pull/1557), [#1368](https://github.com/sunlabuiuc/PyHealth/pull/1368), [#1459](https://github.com/sunlabuiuc/PyHealth/pull/1459), [#1430](https://github.com/sunlabuiuc/PyHealth/pull/1430), [#1655](https://github.com/sunlabuiuc/PyHealth/pull/1655),
     [#1672](https://github.com/sunlabuiuc/PyHealth/pull/1672), [#1693](https://github.com/sunlabuiuc/PyHealth/pull/1693), [#1382](https://github.com/sunlabuiuc/PyHealth/pull/1382), [#1400](https://github.com/sunlabuiuc/PyHealth/pull/1400), [#1289](https://github.com/sunlabuiuc/PyHealth/pull/1289), [#1314](https://github.com/sunlabuiuc/PyHealth/pull/1314))
 
 ### New processors and core features
@@ -419,6 +432,8 @@ All new models train with `Trainer` unless noted.
 - **Medical codes and graphs:**
   - `pyhealth.medcode.omop` (`OMOPVocabulary`, `OMOPConditionHierarchy`,
     `ICDToSNOMEDMapper`).
+  - `AncestorRollupProcessor` and `build_keep_omop_ancestor_rollup`, which roll codes up
+    to ancestors in a medical hierarchy. ([#1803](https://github.com/sunlabuiuc/PyHealth/pull/1803))
   - `pyhealth.graph.cooccurrence.build_cooccurrence`. ([#1709](https://github.com/sunlabuiuc/PyHealth/pull/1709), [#1707](https://github.com/sunlabuiuc/PyHealth/pull/1707))
 - **AutoImprove and benchmarks:** see Highlights. Safeguards flag runs that don't beat
   chance and folds with too few events. ([#1564](https://github.com/sunlabuiuc/PyHealth/pull/1564), [#1565](https://github.com/sunlabuiuc/PyHealth/pull/1565), [#1566](https://github.com/sunlabuiuc/PyHealth/pull/1566), [#1567](https://github.com/sunlabuiuc/PyHealth/pull/1567), [#1464](https://github.com/sunlabuiuc/PyHealth/pull/1464), [#1523](https://github.com/sunlabuiuc/PyHealth/pull/1523),
@@ -463,7 +478,8 @@ All new models train with `Trainer` unless noted.
   [#1525](https://github.com/sunlabuiuc/PyHealth/pull/1525), [#1805](https://github.com/sunlabuiuc/PyHealth/pull/1805), [#1381](https://github.com/sunlabuiuc/PyHealth/pull/1381))
 - **Dataset and task docs:** every dataset page says where to get the data, and every
   task says which datasets it works with. ([#1456](https://github.com/sunlabuiuc/PyHealth/pull/1456), [#1548](https://github.com/sunlabuiuc/PyHealth/pull/1548), [#1604](https://github.com/sunlabuiuc/PyHealth/pull/1604))
-- **Reference:** a processor/model compatibility table, the task cache key explained,
+- **Patient splits:** how to audit a custom split for patient overlap. ([#1820](https://github.com/sunlabuiuc/PyHealth/pull/1820))
+- **Reference:** a processor/model compatibility table ([#1829](https://github.com/sunlabuiuc/PyHealth/pull/1829)), the task cache key explained,
   constructor docstrings rendered, and docstring examples fixed. ([#1432](https://github.com/sunlabuiuc/PyHealth/pull/1432), [#1439](https://github.com/sunlabuiuc/PyHealth/pull/1439), [#1484](https://github.com/sunlabuiuc/PyHealth/pull/1484),
   [#1163](https://github.com/sunlabuiuc/PyHealth/pull/1163), [#1341](https://github.com/sunlabuiuc/PyHealth/pull/1341), [#1360](https://github.com/sunlabuiuc/PyHealth/pull/1360), [#1349](https://github.com/sunlabuiuc/PyHealth/pull/1349), [#1448](https://github.com/sunlabuiuc/PyHealth/pull/1448), [#1450](https://github.com/sunlabuiuc/PyHealth/pull/1450))
 - **Read the Docs** builds again, about 9× faster. ([#1545](https://github.com/sunlabuiuc/PyHealth/pull/1545), [#1798](https://github.com/sunlabuiuc/PyHealth/pull/1798))

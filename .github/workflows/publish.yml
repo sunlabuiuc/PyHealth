@@ -5,6 +5,8 @@
 # for sunlabuiuc/PyHealth, workflow "publish.yml", environment "pypi"; then
 # create the "pypi" environment under Settings > Environments here (and the
 # "testpypi" one, with a matching publisher on test.pypi.org, for dry runs).
+# Limit the "pypi" environment to the master branch and v* tags: a branch can
+# edit this file, so only the environment's own rules can stop it publishing.
 #
 # Release flow: merge the "Release X.Y.Z" PR (version bump + CHANGELOG), then
 # publish a GitHub release tagged vX.Y.Z on that commit. The build fails if the
@@ -40,6 +42,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+
+      - name: Only upload to PyPI by hand from master
+        if: github.event_name == 'workflow_dispatch' && inputs.target == 'pypi' && github.ref != 'refs/heads/master'
+        run: |
+          echo "::error::Run this from master to upload to PyPI, or choose testpypi"
+          exit 1
 
       - name: Check the tag matches pyproject.toml
         if: github.event_name == 'release'
