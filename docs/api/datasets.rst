@@ -181,8 +181,8 @@ Initialization Parameters
 - **tables** — the table names you want to load, e.g.
   ``["diagnoses_icd", "labevents"]``. Only these tables will be accessible in
   patient queries downstream.
-- **config_path** — path to your ``config.yaml``; needed for custom datasets.
-  Native datasets have this built in and ignore the parameter.
+- **config_path** — path to the YAML configuration file. Some built-in
+  datasets, such as MIMIC-III, let you supply your own file with ``config_path``.
 - **cache_dir** — where to store the cached Parquet and LitData files. PyHealth
   appends a UUID derived from your configuration, so different setups never
   overwrite each other. If you leave it out, PyHealth uses your user cache
