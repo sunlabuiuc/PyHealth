@@ -40,11 +40,13 @@ dependencies = [
   "polars~=1.35.2",
   "pandas>=2.2,<3",
   "pydantic>=2.11,<3",
+  "pyyaml>=6.0",
   "dask[complete]>=2026.1.0",
   # >=0.2.64: worker indexes merge in numeric rank order (patient_to_index relies
   # on it). >=0.2.71: map-style readers use mmap, so forked workers do not share
-  # a chunk handle.
-  "litdata>=0.2.71",
+  # a chunk handle. <0.2.77: 0.2.77 disables PickleSerializer deserialization by
+  # default, breaking SampleDataset chunks with pickle-inferred fields.
+  "litdata>=0.2.71,<0.2.77",
   "pyarrow>=23.0.1",
   "orjson~=3.10",
   "narwhals>=2.13,<3",
@@ -181,7 +183,7 @@ monai = ">=1.6.1,<2"
 pyhealth = { path = ".", editable = true, extras = ["ptbxl"] }
 
 [tool.pixi.feature.nlp.pypi-dependencies]
-pyhealth = { path = ".", editable = true }
+pyhealth = { path = ".", editable = true, extras = ["nlp"] }
 
 [tool.pixi.feature.nlp.dependencies]
 pip = "*"

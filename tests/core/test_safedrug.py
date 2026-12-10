@@ -60,6 +60,13 @@ class TestSafeDrug(unittest.TestCase):
         self.assertIsNotNone(self.model.proc_rnn)
         self.assertIsNotNone(self.model.query)
 
+    def test_public_ddi_matrix_matches_layer_adjacency(self):
+        """The public matrix and the backbone layer describe the same edges."""
+        assert torch.equal(
+            torch.as_tensor(self.model.ddi_adj_matrix),
+            self.model.safedrug.ddi_adj.detach().cpu(),
+        )
+
     def test_model_forward(self):
         """Test that the SafeDrug model forward pass works correctly."""
         train_loader = get_dataloader(

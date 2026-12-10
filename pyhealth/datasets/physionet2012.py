@@ -23,12 +23,13 @@ import os
 import shutil
 import tarfile
 import time
-import urllib.request
 from collections.abc import Iterable, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
+
+from pyhealth.utils import download_file
 
 from .base_dataset import BaseDataset
 
@@ -58,7 +59,10 @@ _OUTCOME_COLUMNS = {
 
 
 def download_physionet2012(
-    root: str | Path, sets: Sequence[str] = PHYSIONET2012_SETS, retries: int = 3
+    root: str | Path,
+    sets: Sequence[str] = PHYSIONET2012_SETS,
+    retries: int = 3,
+    timeout: float = 60.0,
 ) -> None:
     """Downloads and extracts the challenge records and outcomes into ``root``.
 
@@ -71,6 +75,7 @@ def download_physionet2012(
         root: Directory to download into; ``set-a/`` etc. are created there.
         sets: Which record sets to download.
         retries: Attempts per file.
+        timeout: Per-request socket timeout in seconds. Default is 60.0.
 
     Examples:
         >>> download_physionet2012("data/physionet2012")  # doctest: +SKIP
@@ -79,7 +84,12 @@ def download_physionet2012(
     root.mkdir(parents=True, exist_ok=True)
     for name in sets:
         for filename in (f"set-{name}.tar.gz", f"Outcomes-{name}.txt"):
-            _fetch(PHYSIONET2012_URL + filename, root / filename, retries)
+            _fetch(
+                PHYSIONET2012_URL + filename,
+                root / filename,
+                retries,
+                timeout=timeout,
+            )
         _extract(root / f"set-{name}.tar.gz", root / f"set-{name}")
 
 
@@ -98,18 +108,15 @@ def _extract(archive_path: Path, dest: Path) -> None:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def _fetch(url: str, dest: Path, retries: int) -> None:
+def _fetch(url: str, dest: Path, retries: int, timeout: float = 60.0) -> None:
     if dest.exists():
         return
-    tmp = dest.with_name(dest.name + ".part")
     for attempt in range(1, retries + 1):
         try:
             logger.info("Downloading %s", url)
-            urllib.request.urlretrieve(url, tmp)
-            os.replace(tmp, dest)
+            download_file(url, str(dest), timeout=timeout)
             return
         except OSError:
-            tmp.unlink(missing_ok=True)
             if attempt == retries:
                 raise
             time.sleep(2 * attempt)
