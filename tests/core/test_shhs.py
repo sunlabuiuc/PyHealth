@@ -269,10 +269,6 @@ class TestConfigYaml(unittest.TestCase):
             self.assertIn(token, content)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 # ---------------------------------------------------------------------------
 # 2026-12-07 review fixes:
 #   1. default_task -> SHHSMultimodalSleepStaging (reads signal_file/label_file)
@@ -430,3 +426,7 @@ class TestMixedMetadataLocations(unittest.TestCase):
                 ds_root = Path(ds.root)
                 self.assertTrue((ds_root / "shhs-shhs1-pyhealth.csv").exists())
                 self.assertTrue((ds_root / "shhs-shhs2-pyhealth.csv").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
