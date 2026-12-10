@@ -2,6 +2,7 @@ from .adacare import AdaCare, AdaCareLayer, MultimodalAdaCare
 from .agent import Agent, AgentLayer
 from .deephit import DeepHit as DeepHit
 from .deepcoxph import DeepCoxPH as DeepCoxPH
+from .apnea_transformer import ApneaTransformer as ApneaTransformer
 from .apn import (
     APN as APN,
     LearnableTimeEncoding as LearnableTimeEncoding,
