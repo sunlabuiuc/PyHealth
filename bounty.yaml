@@ -1,7 +1,10 @@
 # categories are infrastructure, dataset, task, model, interpretability, calibration. if you need to add a new category, metion here.
 # descriptions link the paper and the official code as [paper](url) and [code](url). A bounty PR must cite the
 # same paper (checked by tools/check_pr_rules.py), so keep the links correct: an arXiv abs page, a DOI or an open
-# PDF for the paper, and the GitHub repository for the code.
+# PDF for the paper, and the GitHub repository for the code. When the paper isn't an arXiv link but has an arXiv
+# version, add it as [arxiv](https://arxiv.org/abs/<id>): the AI review reads the paper's text from arXiv, and a
+# bounty with a [paper] link and no arXiv text goes to a maintainer. A bounty with no [paper] link (a migration
+# or an internal task) has no paper to check against.
 bounty:
   - id: 1
     priority: 1
@@ -229,7 +232,7 @@ bounty:
     priority: 1
     category: model
     title: TarDiff Synthetic EHR Time-Series Generator (KDD 2025)
-    description: "Implement TarDiff, a target-oriented diffusion framework for generating synthetic EHR time-series data in PyHealth."
+    description: "Implement TarDiff, a target-oriented diffusion framework for generating synthetic EHR time-series data in PyHealth. [paper](https://arxiv.org/abs/2504.17613)"
     complete: ~
   - id: 39
     priority: 1
@@ -313,7 +316,7 @@ bounty:
     priority: 1
     category: model
     title: APRICOT-M (Nature Communications 2025)
-    description: "Implement the APRICOT-M state-space model and real-time ICU acuity and therapy-requirement prediction tasks on eICU and MIMIC-IV. [code](https://github.com/iheallab/apricotM), [paper](https://doi.org/10.1038/s41467-025-62121-1)"
+    description: "Implement the APRICOT-M state-space model and real-time ICU acuity and therapy-requirement prediction tasks on eICU and MIMIC-IV. [code](https://github.com/iheallab/apricotM), [paper](https://doi.org/10.1038/s41467-025-62121-1), [arxiv](https://arxiv.org/abs/2311.02026)"
     complete: ~
   - id: 53
     priority: 1
@@ -331,7 +334,7 @@ bounty:
     priority: 1
     category: model
     title: MEME Pseudo-Notes EHR Model (npj Digital Medicine 2025)
-    description: "Implement the MEME multiple-embedding model (EHR-to-pseudo-notes) and MIMIC-IV-ED disposition and decompensation tasks on MIMIC-IV and EHRSHOT. [code](https://github.com/Simonlee711/MEME), [paper](https://doi.org/10.1038/s41746-025-01777-x)"
+    description: "Implement the MEME multiple-embedding model (EHR-to-pseudo-notes) and MIMIC-IV-ED disposition and decompensation tasks on MIMIC-IV and EHRSHOT. [code](https://github.com/Simonlee711/MEME), [paper](https://doi.org/10.1038/s41746-025-01777-x), [arxiv](https://arxiv.org/abs/2402.00160)"
     complete: ~
   - id: 56
     priority: 1
@@ -367,25 +370,25 @@ bounty:
     priority: 2
     category: model
     title: MultimodalMIMIC (ICML 2023)
-    description: "Add the irregular multimodal EHR model (time attention over irregularly sampled vitals/labs fused with clinical notes) for MIMIC-III in-hospital mortality and phenotyping. [code](https://github.com/XZhang97666/MultimodalMIMIC)"
+    description: "Add the irregular multimodal EHR model (time attention over irregularly sampled vitals/labs fused with clinical notes) for MIMIC-III in-hospital mortality and phenotyping. [code](https://github.com/XZhang97666/MultimodalMIMIC), [paper](https://arxiv.org/abs/2210.12156)"
     complete: ~
   - id: 62
     priority: 2
     category: task
     title: MEDFAIR Imaging Fairness Benchmark (ICLR 2023)
-    description: "Add MEDFAIR's group fairness metrics, model-selection criteria, and debiasing baselines for PyHealth's medical imaging tasks. [code](https://github.com/ys-zong/MEDFAIR)"
+    description: "Add MEDFAIR's group fairness metrics, model-selection criteria, and debiasing baselines for PyHealth's medical imaging tasks. [code](https://github.com/ys-zong/MEDFAIR), [paper](https://arxiv.org/abs/2210.01725)"
     complete: ~
   - id: 63
     priority: 2
     category: model
     title: MIU-VL Medical Image VLMs (ICLR 2023)
-    description: "Add prompt-based pretrained vision-language model baselines for medical image detection in PyHealth. [code](https://github.com/MembrAI/MIU-VL)"
+    description: "Add prompt-based pretrained vision-language model baselines for medical image detection in PyHealth. [code](https://github.com/MembrAI/MIU-VL), [paper](https://arxiv.org/abs/2209.15517)"
     complete: ~
   - id: 64
     priority: 2
     category: model
     title: SleepKD Sleep EEG Distillation (IJCAI 2023)
-    description: "Add SleepKD teacher-assistant knowledge distillation for single-channel sleep EEG staging on PyHealth's Sleep-EDF and ISRUC sleep-staging tasks. [code](https://github.com/HychaoWang/SleepKD)"
+    description: "Add SleepKD teacher-assistant knowledge distillation for single-channel sleep EEG staging on PyHealth's Sleep-EDF and ISRUC sleep-staging tasks. [code](https://github.com/HychaoWang/SleepKD), [paper](https://doi.org/10.24963/ijcai.2023/439)"
     complete: ~
   - id: 65
     priority: 3
@@ -397,7 +400,7 @@ bounty:
     priority: 3
     category: calibration
     title: Fair Conformal Predictors for Medical Imaging (AAAI 2022)
-    description: "Add group-conditional (fair) conformal prediction sets to pyhealth.calib and demonstrate them on an existing PyHealth medical imaging dataset. [code](https://github.com/clu5/AAAI-22)"
+    description: "Add group-conditional (fair) conformal prediction sets to pyhealth.calib and demonstrate them on an existing PyHealth medical imaging dataset. [code](https://github.com/clu5/AAAI-22), [paper](https://arxiv.org/abs/2109.04392)"
     complete: ~
   - id: 67
     priority: 3
@@ -409,25 +412,25 @@ bounty:
     priority: 3
     category: model
     title: DescEmb Text-Based Code Embedding (MLHC 2022)
-    description: "Implement DescEmb to embed medical codes from their text descriptions so a single model transfers across coding systems on MIMIC-III and eICU. [code](https://github.com/hoon9405/DescEmb)"
+    description: "Implement DescEmb to embed medical codes from their text descriptions so a single model transfers across coding systems on MIMIC-III and eICU. [code](https://github.com/hoon9405/DescEmb), [paper](https://arxiv.org/abs/2108.03625)"
     complete: ~
   - id: 69
     priority: 3
     category: model
     title: HiCu Curriculum ICD Coding (MLHC 2022)
-    description: "Add HiCu curriculum learning over the ICD hierarchy to PyHealth's automated medical-coding task on MIMIC-III clinical notes. [code](https://github.com/wren93/HiCu-ICD)"
+    description: "Add HiCu curriculum learning over the ICD hierarchy to PyHealth's automated medical-coding task on MIMIC-III clinical notes. [code](https://github.com/wren93/HiCu-ICD), [paper](https://arxiv.org/abs/2208.02301)"
     complete: ~
   - id: 70
     priority: 4
     category: model
     title: GenoML Multimodal Parkinson's Classifier (npj Parkinson's Disease 2022)
-    description: "Add the multimodal (genetics and clinical) Parkinson's disease classifier in PyHealth, noting that PPMI data access and a loader are required. [code](https://github.com/GenoML/GenoML_multimodal_PD)"
+    description: "Add the multimodal (genetics and clinical) Parkinson's disease classifier in PyHealth, noting that PPMI data access and a loader are required. [code](https://github.com/GenoML/GenoML_multimodal_PD), [paper](https://doi.org/10.1038/s41531-022-00288-w)"
     complete: ~
   - id: 71
     priority: 4
     category: model
     title: Convolution Over Medical Entities (AI in Medicine 2021)
-    description: "Implement the multimodal CNN over extracted medical entities combined with clinical time series for MIMIC-III mortality and length-of-stay prediction. [code](https://github.com/tanlab/ConvolutionMedicalNer)"
+    description: "Implement the multimodal CNN over extracted medical entities combined with clinical time series for MIMIC-III mortality and length-of-stay prediction. [code](https://github.com/tanlab/ConvolutionMedicalNer), [paper](https://arxiv.org/abs/2011.12349)"
     complete: ~
   - id: 72
     priority: 4
@@ -439,23 +442,23 @@ bounty:
     priority: 4
     category: task
     title: ICU Readmission Architecture Benchmark (Scientific Reports 2020)
-    description: "Add the time-aware attention and sequence model baselines together with the ICU readmission benchmark on MIMIC-III. [code](https://github.com/sebbarb/time_aware_attention)"
+    description: "Add the time-aware attention and sequence model baselines together with the ICU readmission benchmark on MIMIC-III. [code](https://github.com/sebbarb/time_aware_attention), [paper](https://arxiv.org/abs/1905.08547)"
     complete: ~
   - id: 74
     priority: 4
     category: model
     title: BEHRT (Scientific Reports 2020)
-    description: "Implement BEHRT (BERT with age and visit-segment embeddings and masked-code pretraining) for next-visit diagnosis prediction on MIMIC. [code](https://github.com/deepmedicine/BEHRT/tree/master), [paper](https://www.nature.com/articles/s41598-020-62922-y)"
+    description: "Implement BEHRT (BERT with age and visit-segment embeddings and masked-code pretraining) for next-visit diagnosis prediction on MIMIC. [code](https://github.com/deepmedicine/BEHRT/tree/master), [paper](https://www.nature.com/articles/s41598-020-62922-y), [arxiv](https://arxiv.org/abs/1907.09538)"
     complete: ~
   - id: 75
     priority: 4
     category: model
     title: BiteNet (ICDM 2020)
-    description: "Implement BiteNet (Bidirectional Temporal Encoder Network) for diagnosis and readmission prediction on MIMIC-III. [code](https://github.com/Xueping/BiteNet)"
+    description: "Implement BiteNet (Bidirectional Temporal Encoder Network) for diagnosis and readmission prediction on MIMIC-III. [code](https://github.com/Xueping/BiteNet), [paper](https://arxiv.org/abs/2009.13252)"
     complete: ~
   - id: 76
     priority: 4
     category: model
     title: Clinical Fusion Structured + Notes Baselines (BMC MIDM 2020)
-    description: "Add the structured-plus-unstructured clinical notes fusion baselines for MIMIC-III mortality, length of stay, and readmission prediction. [code](https://github.com/onlyzdd/clinical-fusion)"
+    description: "Add the structured-plus-unstructured clinical notes fusion baselines for MIMIC-III mortality, length of stay, and readmission prediction. [code](https://github.com/onlyzdd/clinical-fusion), [paper](https://doi.org/10.1186/s12911-020-01297-6)"
     complete: ~

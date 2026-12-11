@@ -616,10 +616,10 @@ the paper. Put the bounty's ID in the title, like ``[BTY-50] Add UDC``.
   inputs and labels are formed), and which class or function implements
   each. Naming the paper, or saying the code is "based on" it, is not enough.
   The review checks the code against this description: a component you
-  describe but don't implement is treated as a serious problem. When the
-  bounty links an arXiv paper, the review also reads the paper itself and
-  checks the code against its method section, so a key component left out or
-  replaced by something generic is caught even if your description omits it.
+  describe but don't implement is treated as a serious problem. The review
+  also reads the paper itself and checks the code against its method section,
+  so a key component left out or replaced by something generic is caught even
+  if your description omits it.
 - **The bounty's scope, accounted for.** Every method, task, dataset and
   procedure the bounty names is either delivered or listed as not delivered.
 - **An example script** in ``examples/`` that runs the method end to end
@@ -640,6 +640,7 @@ matches ``bounty.yaml`` and that the files you name exist and cite the paper:
 
    ## Bounty
    - **Paper:** <title>, <link>
+   - **arXiv version:** <arxiv.org link> (optional; see below)
    - **Official code:** <link, or "none">
    - **Method described in:** <docs/api/... page or pyhealth/... module>
    - **Delivered:**
@@ -648,6 +649,15 @@ matches ``bounty.yaml`` and that the files you name exist and cite the paper:
      - <each item left out>, or "none"
    - **Deviations from the paper:**
      - <what differs and why>, or "none"
+
+**The paper's text comes from arXiv.** The review reads the paper from its
+arXiv HTML page: the ``[paper]`` link in ``bounty.yaml`` if it is on arXiv,
+otherwise its ``[arxiv]`` link. If the paper was published elsewhere (AAAI,
+Nature and so on) and ``bounty.yaml`` lists no arXiv version, give one as
+``arXiv version:`` in the Bounty section; the review checks that its title
+matches the published paper's. If no arXiv version is available, or the one
+given doesn't match, the pull request can't be approved automatically and a
+maintainer reviews it.
 
 You can deliver a bounty over several pull requests. A pull request that
 lists items under Not delivered can still be merged; the bounty then stays
