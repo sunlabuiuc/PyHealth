@@ -13,11 +13,11 @@ Releases
 
 .. code-block:: rst
 
-    1. 59 new datasets across EHR/ICU (MIMIC-IV-ED, HiRID, PhysioNet 2012/2019),
+    1. 50+ new datasets across EHR/ICU (MIMIC-IV-ED, HiRID, PhysioNet 2012/2019),
        EEG, sleep, ECG, wearables, survival cohorts and medical imaging (CLIMB:
        dermatology, radiology, pathology, segmentation and detection).
-    2. 160+ new tasks, including the YAIB ICU benchmark on MIMIC-IV, MIMIC-III
-       and eICU, and 100+ new models, including EHR/EEG/ECG foundation models
+    2. 150+ new tasks, including the YAIB ICU benchmark on MIMIC-IV, MIMIC-III
+       and eICU, and 90+ new models, including EHR/EEG/ECG foundation models
        (CLMBR, LaBraM, HeartLang, MIRA, ETHOS) and a survival suite.
     3. medical imaging stack: DICOM/NIfTI processors, UNet, segmentation and
        detection metrics (#1386, #1430).

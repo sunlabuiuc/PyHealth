@@ -7,8 +7,8 @@ corresponding tags and wheels.
 
 ## 2.2.0 — 2026-12-10
 
-A minor release that greatly widens what PyHealth covers. Since 2.1.0 it adds 59 dataset
-classes, more than 160 tasks and more than 100 models, across EHR, ICU time series,
+A minor release that greatly widens what PyHealth covers. Since 2.1.0 it adds more than
+50 datasets, 150 tasks and 90 models, across EHR, ICU time series,
 clinical text, EEG, ECG, sleep, wearables, medical imaging and survival analysis. Many
 come from published papers and the CLIMB benchmark. It also adds the YAIB ICU benchmark
 on MIMIC-III, MIMIC-IV and eICU with a first leaderboard, a medical-imaging stack
