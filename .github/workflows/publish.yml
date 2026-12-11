@@ -61,7 +61,8 @@ jobs:
 
       - name: Build the wheel
         run: |
-          python -m pip install --upgrade hatchling packaging
+          # Keep in step with the hatchling pin in pyproject.toml (make upload).
+          python -m pip install hatchling==1.26.3 packaging
           python -m hatchling build -t wheel --dir target/dist
 
       # TestPyPI dry runs reuse versions already on PyPI, so only report there.
