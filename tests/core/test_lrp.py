@@ -18,16 +18,10 @@ Note on ResNet support:
 import unittest
 import torch
 import numpy as np
-import tempfile
-import shutil
-import pickle
-import os
-import litdata
 
 import random
 
 from pyhealth.datasets import SampleDataset, create_sample_dataset
-from pyhealth.datasets.sample_dataset import SampleBuilder
 from pyhealth.interpret.methods import LayerwiseRelevancePropagation
 from pyhealth.models import MLP, StageNet
 
@@ -37,14 +31,8 @@ class TestLRPInitialization(unittest.TestCase):
 
     def setUp(self):
         """Set up test fixtures."""
-        self.temp_dir = None
         self.simple_dataset = self._create_simple_dataset()
         self.trained_model = self._create_trained_model()
-
-    def tearDown(self):
-        """Clean up after tests."""
-        if self.temp_dir:
-            shutil.rmtree(self.temp_dir, ignore_errors=True)
 
     def _create_simple_dataset(self):
         """Create a simple synthetic dataset for testing."""
@@ -58,25 +46,13 @@ class TestLRPInitialization(unittest.TestCase):
             }
             for i in range(20)
         ]
-        self.temp_dir = tempfile.mkdtemp()
-        builder = SampleBuilder(
+        return create_sample_dataset(
+            samples,
             input_schema={"conditions": "sequence", "labs": "tensor"},
             output_schema={"label": "binary"},
+            dataset_name="test_dataset",
+            in_memory=False,
         )
-        builder.fit(samples)
-        builder.save(f"{self.temp_dir}/schema.pkl")
-        def sample_generator():
-            for sample in samples:
-                yield {"sample": pickle.dumps(sample)}
-        litdata.optimize(
-            fn=builder.transform,
-            inputs=list(sample_generator()),
-            output_dir=self.temp_dir,
-            num_workers=1,
-            chunk_bytes="64MB",
-        )
-        dataset = SampleDataset(path=self.temp_dir, dataset_name="test_dataset")
-        return dataset
 
     def _create_trained_model(self):
         """Create and return a simple trained model."""
@@ -120,15 +96,9 @@ class TestLRPAttributions(unittest.TestCase):
 
     def setUp(self):
         """Set up test fixtures."""
-        self.temp_dir = None
         self.simple_dataset = self._create_simple_dataset()
         self.trained_model = self._create_trained_model()
         self.test_batch = self._create_test_batch()
-
-    def tearDown(self):
-        """Clean up after tests."""
-        if self.temp_dir:
-            shutil.rmtree(self.temp_dir, ignore_errors=True)
 
     def _create_simple_dataset(self):
         """Create a simple synthetic dataset for testing."""
@@ -142,24 +112,13 @@ class TestLRPAttributions(unittest.TestCase):
             }
             for i in range(20)
         ]
-        self.temp_dir = tempfile.mkdtemp()
-        builder = SampleBuilder(
+        return create_sample_dataset(
+            samples,
             input_schema={"conditions": "sequence", "labs": "tensor"},
             output_schema={"label": "binary"},
+            dataset_name="test_dataset",
+            in_memory=False,
         )
-        builder.fit(samples)
-        builder.save(f"{self.temp_dir}/schema.pkl")
-        def sample_generator():
-            for sample in samples:
-                yield {"sample": pickle.dumps(sample)}
-        litdata.optimize(
-            fn=builder.transform,
-            inputs=list(sample_generator()),
-            output_dir=self.temp_dir,
-            num_workers=1,
-            chunk_bytes="64MB",
-        )
-        return SampleDataset(path=self.temp_dir, dataset_name="test_dataset")
 
     def _create_trained_model(self):
         """Create and return a simple trained model."""
@@ -247,15 +206,9 @@ class TestRelevanceConservation(unittest.TestCase):
 
     def setUp(self):
         """Set up fixtures for each test."""
-        self.temp_dir = None
         self.simple_dataset = self._create_simple_dataset()
         self.trained_model = self._create_trained_model()
         self.test_batch = self._create_test_batch()
-
-    def tearDown(self):
-        """Clean up temporary directory."""
-        if self.temp_dir and os.path.exists(self.temp_dir):
-            shutil.rmtree(self.temp_dir, ignore_errors=True)
 
     def _create_simple_dataset(self):
         """Create a simple dataset for testing."""
@@ -270,35 +223,13 @@ class TestRelevanceConservation(unittest.TestCase):
                 "label": i % 2,
             })
 
-        # Create temporary directory
-        self.temp_dir = tempfile.mkdtemp()
-
-        # Build dataset using SampleBuilder
-        builder = SampleBuilder(
+        return create_sample_dataset(
+            samples,
             input_schema={"conditions": "sequence", "labs": "tensor"},
             output_schema={"label": "binary"},
-        )
-        builder.fit(samples)
-        builder.save(f"{self.temp_dir}/schema.pkl")
-
-        # Optimize samples
-        def sample_generator():
-            for sample in samples:
-                yield {"sample": pickle.dumps(sample)}
-
-        litdata.optimize(
-            fn=builder.transform,
-            inputs=list(sample_generator()),
-            output_dir=self.temp_dir,
-            num_workers=1,
-            chunk_bytes="64MB",
-        )
-
-        dataset = SampleDataset(
-            path=self.temp_dir,
             dataset_name="test_mlp",
+            in_memory=False,
         )
-        return dataset
 
     def _create_trained_model(self):
         """Create and return a trained model."""
@@ -325,20 +256,18 @@ class TestRelevanceConservation(unittest.TestCase):
         return batch
 
     def test_relevance_sums_to_output(self):
-        """Test that sum of relevances approximately equals model output.
+        """Smoke test: relevance sum stays within a loose bound of the model output.
 
-        This is the key property of LRP: conservation.
-        Sum of input relevances ≈ f(x) for the target class.
+        This is NOT a conservation check. The epsilon rule is only
+        *approximately* conservative: for each Linear layer the per-layer
+        conservation ratio is (Wx)/(Wx+b+ε).  With a randomly-initialised
+        model the logit is tiny, so biases are comparable in magnitude and
+        cause multi-hundred-percent relative error even though the absolute
+        error is small.  The 3× bound only catches NaN/Inf and gross breakage.
 
-        The epsilon rule is only *approximately* conservative: for each Linear
-        layer the per-layer conservation ratio is (Wx)/(Wx+b+ε).  With a
-        randomly-initialised model the logit is tiny, so biases can be
-        comparable in magnitude and cause multi-hundred-percent relative
-        error even though the absolute error is small.  The 3× bound below
-        is therefore a structural sanity check (catch NaN, sign-flips from
-        catastrophic cancellation, or broken split logic) rather than a
-        tight conservation guarantee.  Tight conservation (≤15 %) is expected
-        for trained models where |logit| ≫ |bias|.
+        Tight conservation is asserted in ``test_lrp_cnn.TestLRPConservation``
+        (bias-free and logit-dominant models) and in ``test_lrp_base`` (exact
+        Linear handler).
         """
         lrp = LayerwiseRelevancePropagation(self.trained_model, rule="epsilon", epsilon=0.01)
 
@@ -353,7 +282,7 @@ class TestRelevanceConservation(unittest.TestCase):
         # Sum all relevances
         total_relevance = sum(attr.sum().item() for attr in attributions.values())
 
-        # Check conservation — 3× bound is the structural safety net
+        # Loose smoke-test bound (see docstring)
         print(f"\nLogit: {logit:.4f}, Total relevance: {total_relevance:.4f}")
         relative_diff = abs(total_relevance - logit) / max(abs(logit), 1e-6)
         print(f"Relative difference: {relative_diff:.2%}")
@@ -370,15 +299,9 @@ class TestDifferentRules(unittest.TestCase):
 
     def setUp(self):
         """Set up fixtures for each test."""
-        self.temp_dir = None
         self.simple_dataset = self._create_simple_dataset()
         self.trained_model = self._create_trained_model()
         self.test_batch = self._create_test_batch()
-
-    def tearDown(self):
-        """Clean up temporary directory."""
-        if self.temp_dir and os.path.exists(self.temp_dir):
-            shutil.rmtree(self.temp_dir, ignore_errors=True)
 
     def _create_simple_dataset(self):
         """Create a simple dataset for testing."""
@@ -393,35 +316,13 @@ class TestDifferentRules(unittest.TestCase):
                 "label": i % 2,
             })
 
-        # Create temporary directory
-        self.temp_dir = tempfile.mkdtemp()
-
-        # Build dataset using SampleBuilder
-        builder = SampleBuilder(
+        return create_sample_dataset(
+            samples,
             input_schema={"conditions": "sequence", "labs": "tensor"},
             output_schema={"label": "binary"},
-        )
-        builder.fit(samples)
-        builder.save(f"{self.temp_dir}/schema.pkl")
-
-        # Optimize samples
-        def sample_generator():
-            for sample in samples:
-                yield {"sample": pickle.dumps(sample)}
-
-        litdata.optimize(
-            fn=builder.transform,
-            inputs=list(sample_generator()),
-            output_dir=self.temp_dir,
-            num_workers=1,
-            chunk_bytes="64MB",
-        )
-
-        dataset = SampleDataset(
-            path=self.temp_dir,
             dataset_name="test_mlp",
+            in_memory=False,
         )
-        return dataset
 
     def _create_trained_model(self):
         """Create and return a trained model."""
@@ -701,29 +602,12 @@ class TestEndToEndIntegration(unittest.TestCase):
                 "label": i % 2,
             })
         
-        # Create dataset using SampleBuilder
-        temp_dir = tempfile.mkdtemp()
-        input_schema = {"conditions": "sequence", "procedures": "tensor"}
-        output_schema = {"label": "binary"}
-        builder = SampleBuilder(input_schema, output_schema)
-        builder.fit(samples)
-        builder.save(f"{temp_dir}/schema.pkl")
-        
-        # Optimize samples into dataset format
-        def sample_generator():
-            for sample in samples:
-                yield {"sample": pickle.dumps(sample)}
-        
-        # Create optimized dataset
-        litdata.optimize(
-            fn=builder.transform,
-            inputs=list(sample_generator()),
-            output_dir=temp_dir,
-            num_workers=1,
-            chunk_bytes="64MB",
+        dataset = create_sample_dataset(
+            samples,
+            input_schema={"conditions": "sequence", "procedures": "tensor"},
+            output_schema={"label": "binary"},
+            in_memory=False,
         )
-        
-        dataset = SampleDataset(path=temp_dir)
         
         # Create model with branching architecture
         model = MLP(
@@ -831,9 +715,6 @@ class TestEndToEndIntegration(unittest.TestCase):
             self.assertFalse(torch.isinf(attributions_eps[key]).any())
             self.assertFalse(torch.isnan(attributions_ab[key]).any())
             self.assertFalse(torch.isinf(attributions_ab[key]).any())
-        
-        # Cleanup
-        shutil.rmtree(temp_dir, ignore_errors=True)
 
     def test_multiple_feature_types(self):
         """Test LRP handles different feature types (sequences and tensors)."""
@@ -848,29 +729,12 @@ class TestEndToEndIntegration(unittest.TestCase):
             for i in range(20)
         ]
         
-        # Create dataset using SampleBuilder
-        temp_dir = tempfile.mkdtemp()
-        input_schema = {"conditions": "sequence", "measurements": "tensor"}
-        output_schema = {"label": "binary"}
-        builder = SampleBuilder(input_schema, output_schema)
-        builder.fit(samples)
-        builder.save(f"{temp_dir}/schema.pkl")
-        
-        # Optimize samples into dataset format
-        def sample_generator():
-            for sample in samples:
-                yield {"sample": pickle.dumps(sample)}
-        
-        # Create optimized dataset
-        litdata.optimize(
-            fn=builder.transform,
-            inputs=list(sample_generator()),
-            output_dir=temp_dir,
-            num_workers=1,
-            chunk_bytes="64MB",
+        dataset = create_sample_dataset(
+            samples,
+            input_schema={"conditions": "sequence", "measurements": "tensor"},
+            output_schema={"label": "binary"},
+            in_memory=False,
         )
-        
-        dataset = SampleDataset(path=temp_dir)
         
         model = MLP(
             dataset=dataset,
@@ -901,9 +765,6 @@ class TestEndToEndIntegration(unittest.TestCase):
         # Check shapes
         self.assertEqual(attributions["conditions"].shape[0], 1)
         self.assertEqual(attributions["measurements"].shape[0], 1)
-        
-        # Cleanup
-        shutil.rmtree(temp_dir, ignore_errors=True)
 
     def test_real_pyhealth_mlp_model(self):
         """Test LRP with actual PyHealth MLP model end-to-end."""
@@ -917,33 +778,12 @@ class TestEndToEndIntegration(unittest.TestCase):
                 "label": i % 2,
             })
         
-        # Create temporary directory
-        temp_dir = tempfile.mkdtemp()
-        
-        # Build dataset using SampleBuilder
-        builder = SampleBuilder(
+        dataset = create_sample_dataset(
+            samples,
             input_schema={"conditions": "sequence"},
             output_schema={"label": "binary"},
-        )
-        builder.fit(samples)
-        builder.save(f"{temp_dir}/schema.pkl")
-        
-        # Optimize samples
-        def sample_generator():
-            for sample in samples:
-                yield {"sample": pickle.dumps(sample)}
-        
-        litdata.optimize(
-            fn=builder.transform,
-            inputs=list(sample_generator()),
-            output_dir=temp_dir,
-            num_workers=1,
-            chunk_bytes="64MB",
-        )
-        
-        dataset = SampleDataset(
-            path=temp_dir,
             dataset_name="test_mlp",
+            in_memory=False,
         )
         
         # Create MLP model
@@ -983,10 +823,7 @@ class TestEndToEndIntegration(unittest.TestCase):
         self.assertEqual(attributions["conditions"].shape[0], 1)
         self.assertFalse(torch.isnan(attributions["conditions"]).any())
         self.assertFalse(torch.isinf(attributions["conditions"]).any())
-        
-        # Cleanup
-        shutil.rmtree(temp_dir, ignore_errors=True)
-        
+
     def test_mlp_batch_processing(self):
         """Test LRP with PyHealth MLP on multiple samples."""
         # Create dataset
@@ -999,33 +836,12 @@ class TestEndToEndIntegration(unittest.TestCase):
                 "label": i % 2,
             })
         
-        # Create temporary directory
-        temp_dir = tempfile.mkdtemp()
-        
-        # Build dataset using SampleBuilder
-        builder = SampleBuilder(
+        dataset = create_sample_dataset(
+            samples,
             input_schema={"conditions": "sequence"},
             output_schema={"label": "binary"},
-        )
-        builder.fit(samples)
-        builder.save(f"{temp_dir}/schema.pkl")
-        
-        # Optimize samples
-        def sample_generator():
-            for sample in samples:
-                yield {"sample": pickle.dumps(sample)}
-        
-        litdata.optimize(
-            fn=builder.transform,
-            inputs=list(sample_generator()),
-            output_dir=temp_dir,
-            num_workers=1,
-            chunk_bytes="64MB",
-        )
-        
-        dataset = SampleDataset(
-            path=temp_dir,
             dataset_name="test_batch",
+            in_memory=False,
         )
         
         model = MLP(
@@ -1067,9 +883,6 @@ class TestEndToEndIntegration(unittest.TestCase):
         # Check no NaN or Inf values
         self.assertFalse(torch.isnan(attributions["conditions"]).any())
         self.assertFalse(torch.isinf(attributions["conditions"]).any())
-        
-        # Cleanup
-        shutil.rmtree(temp_dir, ignore_errors=True)
 
 
 class TestStageNetLRP(unittest.TestCase):
@@ -1181,12 +994,11 @@ class TestStageNetLRP(unittest.TestCase):
         total = sum(a.sum().item() for a in attrs.values())
 
         rel = abs(total - logit) / max(abs(logit), 1e-6)
-        # StageNet uses a custom step-wise LSTM implementation whose repeated
-        # Linear calls overwrite hook activations, so only the last timestep is
-        # seen during backward propagation.  Combined with the bias-induced
-        # epsilon-rule error (see note in TestRelevanceConservation), a 1.5×
-        # relative bound is a structural sanity check rather than a tight
-        # conservation guarantee.
+        # Smoke test, not a conservation check: StageNet uses a custom step-wise
+        # LSTM whose repeated Linear calls overwrite hook activations, so only the
+        # last timestep is seen during backward propagation, on top of the
+        # bias-induced epsilon-rule error. Tight conservation is asserted in
+        # test_lrp_cnn.TestLRPConservation and test_lrp_base.
         self.assertLess(rel, 1.5,
             f"Conservation violated: logit={logit:.4f}, sum={total:.4f}, rel={rel:.2%}")
 

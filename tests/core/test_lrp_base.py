@@ -12,7 +12,6 @@ from pyhealth.interpret.methods.lrp_base import (
     BatchNorm2dLRPHandler,
     Conv2dLRPHandler,
     DropoutLRPHandler,
-    EmbeddingLRPHandler,
     FlattenLRPHandler,
     LinearLRPHandler,
     LRPHandlerRegistry,
@@ -93,7 +92,7 @@ class TestRegistry(unittest.TestCase):
         with self.assertRaises(TypeError):
             LRPHandlerRegistry().register(object())
 
-    def test_lookup_cache_and_clear(self):
+    def test_lookup_cache(self):
         registry = LRPHandlerRegistry()
         handler = LinearLRPHandler()
         registry.register(handler)
@@ -101,13 +100,11 @@ class TestRegistry(unittest.TestCase):
         # Second lookup is served from the per-type cache
         self.assertIs(registry.get_handler(nn.Linear(3, 3)), handler)
         self.assertIsNone(registry.get_handler(nn.Tanh()))
-        registry.clear()
-        self.assertIsNone(registry.get_handler(nn.Linear(2, 2)))
 
     def test_default_registry_covers_all_layer_types(self):
         registry = create_default_registry()
         layers = [
-            nn.Linear(2, 2), nn.ReLU(), nn.Embedding(5, 2), nn.Conv2d(1, 1, 3),
+            nn.Linear(2, 2), nn.ReLU(), nn.Conv2d(1, 1, 3),
             nn.MaxPool2d(2), nn.AvgPool2d(2), nn.AdaptiveAvgPool2d(1),
             nn.Flatten(), nn.BatchNorm2d(1), nn.Dropout(), nn.LSTM(2, 2), nn.GRU(2, 2),
         ]
@@ -117,12 +114,6 @@ class TestRegistry(unittest.TestCase):
     def test_backward_without_forward_raises(self):
         with self.assertRaises(RuntimeError):
             LinearLRPHandler().backward_relevance(nn.Linear(2, 2), torch.ones(1, 2))
-
-    def test_clear_cache(self):
-        handler, layer = LinearLRPHandler(), nn.Linear(2, 2)
-        _run_forward(handler, layer, torch.randn(1, 2))
-        handler.clear_cache()
-        self.assertEqual(handler.activations_cache, {})
 
 
 class TestLinearHandler(unittest.TestCase):
@@ -257,15 +248,6 @@ class TestPassThroughHandlers(unittest.TestCase):
         ):
             self.assertTrue(handler.supports(layer))
             self.assertIs(handler.backward_relevance(layer, relevance), relevance)
-
-    def test_embedding_handler(self):
-        handler, layer = EmbeddingLRPHandler(), nn.Embedding(10, 4)
-        idx = torch.tensor([[1, 2, 3]])
-        _run_forward(handler, layer, idx)
-        self.assertTrue(torch.equal(handler.activations_cache[id(layer)]["indices"], idx))
-        self.assertEqual(handler.backward_relevance(layer, torch.ones(1, 3, 4)).shape, (1, 3))
-        r2 = torch.ones(1, 3)
-        self.assertIs(handler.backward_relevance(layer, r2), r2)
 
     def test_flatten_handler(self):
         handler, layer = FlattenLRPHandler(), nn.Flatten()

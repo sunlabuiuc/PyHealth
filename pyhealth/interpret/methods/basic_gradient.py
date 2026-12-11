@@ -225,7 +225,7 @@ class BasicGradientSaliencyMaps(BaseInterpreter):
     def visualize_saliency_map(self, plt, *, image_index, title=None, id2label=None, alpha=0.3):
         """Display an image with its saliency map overlay.
         
-        This method uses the SaliencyVisualizer for rendering and adds model
+        This method renders through ``visualize_image_attr`` and adds model
         prediction information to the visualization.
         
         Args:
@@ -235,7 +235,7 @@ class BasicGradientSaliencyMaps(BaseInterpreter):
             id2label: Optional dictionary mapping class indices to labels
             alpha: Transparency of saliency overlay (default: 0.3)
         """
-        from pyhealth.interpret.methods.saliency_visualization import SaliencyVisualizer
+        from pyhealth.interpret.utils import visualize_image_attr
         
         if plt is None:
             import matplotlib.pyplot as plt
@@ -279,12 +279,14 @@ class BasicGradientSaliencyMaps(BaseInterpreter):
             else:
                 title = f"{title} - True: {true_label_str}, Predicted: {pred_label_str}"
         
-        # Use SaliencyVisualizer for rendering
-        visualizer = SaliencyVisualizer(default_alpha=alpha)
-        visualizer.plot_saliency_overlay(
-            plt,
-            image=img_tensor[0],
-            saliency=saliency,
-            title=title,
-            alpha=alpha
-        )
+        # The image is min-max rescaled, so normalized inputs display correctly.
+        image, attr_map, _ = visualize_image_attr(img_tensor[0], saliency[0])
+
+        plt.figure(figsize=(15, 7))
+        plt.axis('off')
+        plt.imshow(image, cmap='gray' if image.ndim == 2 else None)
+        plt.imshow(attr_map, cmap='hot', alpha=alpha)
+        if title:
+            plt.title(title, fontsize=14)
+        plt.colorbar(label='Attribution Magnitude', fraction=0.046, pad=0.04)
+        plt.show()

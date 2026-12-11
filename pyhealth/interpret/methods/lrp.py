@@ -13,6 +13,7 @@ import contextlib
 import logging
 from typing import Literal, Self
 
+import numpy as np
 import torch
 import torch.nn.functional as F
 from torch import nn
@@ -20,17 +21,8 @@ from torch import nn
 from pyhealth.interpret.api import Interpretable
 from pyhealth.interpret.methods.base_interpreter import BaseInterpreter
 from pyhealth.interpret.methods.lrp_base import (
-    AdaptiveAvgPool2dLRPHandler,
-    AvgPool2dLRPHandler,
-    BatchNorm2dLRPHandler,
-    Conv2dLRPHandler,
-    DropoutLRPHandler,
-    FlattenLRPHandler,
-    LinearLRPHandler,
-    LRPHandlerRegistry,
-    MaxPool2dLRPHandler,
-    ReLULRPHandler,
-    RNNLRPHandler,
+    LRPLayerHandler,
+    create_default_registry,
     stabilize_denominator,
 )
 from pyhealth.models import BaseModel
@@ -164,20 +156,18 @@ class LayerwiseRelevancePropagation(BaseInterpreter):
         self.beta = beta
         self.use_embeddings = use_embeddings
 
-        self._registry = LRPHandlerRegistry()
-        for handler in [
-            LinearLRPHandler(),
-            ReLULRPHandler(),
-            Conv2dLRPHandler(),
-            MaxPool2dLRPHandler(),
-            AvgPool2dLRPHandler(),
-            AdaptiveAvgPool2dLRPHandler(),
-            BatchNorm2dLRPHandler(),
-            FlattenLRPHandler(),
-            DropoutLRPHandler(),
-            RNNLRPHandler(),
-        ]:
-            self._registry.register(handler)
+        self._registry = create_default_registry()
+
+    def register_handler(self, handler: LRPLayerHandler) -> None:
+        """Register a custom layer handler.
+
+        Handlers are matched in registration order, so a custom handler only
+        applies to layer types no earlier handler supports.
+
+        Args:
+            handler: Handler implementing :class:`LRPLayerHandler`.
+        """
+        self._registry.register(handler)
 
     def attribute(
         self,
@@ -260,15 +250,29 @@ class LayerwiseRelevancePropagation(BaseInterpreter):
             )
         return self._compute_from_inputs(inputs, values, target_class_idx, label_data)
 
-    def visualize(self, plt, image, relevance, title=None, method="overlay", **kwargs):
-        """Visualize LRP relevance maps using SaliencyVisualizer."""
-        from pyhealth.interpret.methods.saliency_visualization import (
-            visualize_attribution,
+    def visualize(self, plt, image, relevance, title=None, show=True):
+        """Overlay an LRP relevance map ([H, W] or [C, H, W]) on an image."""
+        from pyhealth.interpret.utils import (
+            normalize_attribution,
+            visualize_image_attr,
         )
 
         if title is None:
             title = f"LRP Attribution ({self.rule}-rule)"
-        visualize_attribution(plt, image, relevance, title=title, method=method, **kwargs)
+        if isinstance(relevance, torch.Tensor):
+            relevance = relevance.detach().cpu().numpy()
+        if relevance.ndim == 3:
+            relevance = np.abs(relevance).sum(axis=0)
+        # Percentile clipping keeps heavy-tailed LRP maps from washing out the overlay.
+        relevance = normalize_attribution(np.abs(relevance), method="percentile")
+        _, _, overlay = visualize_image_attr(image, relevance, normalize=False)
+
+        plt.figure()
+        plt.imshow(overlay)
+        plt.title(title)
+        plt.axis("off")
+        if show:
+            plt.show()
 
     # ------------------------------------------------------------------
     # Core computation

@@ -643,3 +643,7 @@ class TestMeanAblationBaseline(unittest.TestCase):
         self.assertTrue(torch.allclose(out["plain"], expected))
         self.assertIs(out["tupled"][0], times)
         self.assertTrue(torch.allclose(out["tupled"][1], expected))
+
+
+if __name__ == "__main__":
+    unittest.main()

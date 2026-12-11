@@ -1,7 +1,7 @@
 """Base classes and layer handlers for Layer-wise Relevance Propagation (LRP).
 
 Provides abstract base classes, a handler registry, and concrete LRP handlers
-for common layer types (Linear, Conv2d, pooling, normalization, embedding).
+for common layer types (Linear, Conv2d, pooling, normalization, recurrent).
 
 References:
     Binder et al., "Layer-wise Relevance Propagation for Neural Networks
@@ -242,9 +242,6 @@ class LRPLayerHandler(ABC):
             Relevance scores at layer input.
         """
 
-    def clear_cache(self):
-        self.activations_cache.clear()
-
     def _get_cached(self, layer: nn.Module) -> dict:
         module_id = id(layer)
         if module_id not in self.activations_cache:
@@ -292,13 +289,9 @@ class LRPHandlerRegistry:
                 return handler
         return None
 
-    def clear(self) -> None:
-        self._handlers.clear()
-        self._cache.clear()
-
 
 # ============================================================================
-# Embedding & activation handlers
+# Linear & activation handlers
 # ============================================================================
 
 
@@ -417,39 +410,6 @@ class ReLULRPHandler(LRPLayerHandler):
         return isinstance(layer, nn.ReLU)
 
     def backward_relevance(self, layer, relevance_output, **kwargs):
-        return relevance_output
-
-
-class EmbeddingLRPHandler(LRPLayerHandler):
-    """LRP handler for nn.Embedding — sum over embedding dim.
-
-    Examples:
-        >>> import torch
-        >>> from torch import nn
-        >>> from pyhealth.interpret.methods.lrp_base import EmbeddingLRPHandler
-        >>> handler = EmbeddingLRPHandler()
-        >>> handler.supports(nn.Embedding(10, 4))
-        True
-        >>> handler.backward_relevance(nn.Embedding(10, 4), torch.ones(1, 3, 4)).shape
-        torch.Size([1, 3])
-    """
-
-    def __init__(self):
-        super().__init__(name="EmbeddingHandler")
-
-    def supports(self, layer: nn.Module) -> bool:
-        return isinstance(layer, nn.Embedding)
-
-    def forward_hook(self, module, input, output):
-        input_tensor = input[0] if isinstance(input, tuple) else input
-        self.activations_cache[id(module)] = {
-            "indices": input_tensor.detach(),
-            "output": output.detach(),
-        }
-
-    def backward_relevance(self, layer, relevance_output, **kwargs):
-        if relevance_output.dim() == 3:
-            return relevance_output.sum(dim=-1)
         return relevance_output
 
 
@@ -843,7 +803,6 @@ def create_default_registry() -> LRPHandlerRegistry:
     registry = LRPHandlerRegistry()
     registry.register(LinearLRPHandler())
     registry.register(ReLULRPHandler())
-    registry.register(EmbeddingLRPHandler())
     registry.register(Conv2dLRPHandler())
     registry.register(MaxPool2dLRPHandler())
     registry.register(AvgPool2dLRPHandler())

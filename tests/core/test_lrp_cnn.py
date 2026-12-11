@@ -15,6 +15,7 @@ from torch import nn
 from torchvision.models.resnet import BasicBlock
 
 from pyhealth.interpret.methods import LayerwiseRelevancePropagation
+from pyhealth.interpret.methods.lrp_base import LRPLayerHandler
 
 
 class TinyCNN(nn.Module):
@@ -175,6 +176,59 @@ class TestLRPBinaryTarget(unittest.TestCase):
         pos = lrp.attribute(image=image)["image"]
         neg = lrp.attribute(target_class_idx=0, image=image)["image"]
         self.assertTrue(torch.allclose(neg, -pos, atol=1e-6))
+
+
+class TestLRPConservation(unittest.TestCase):
+    """Total input relevance must equal the logit when nothing absorbs relevance."""
+
+    def test_bias_free_linear_conserves_logit_exactly(self):
+        torch.manual_seed(0)
+        model = BinaryCNN()
+        nn.init.zeros_(model.fc.bias)
+        image = torch.randn(3, 1, 4, 4)
+        lrp = _lrp(model, epsilon=1e-6)
+
+        attr = lrp.attribute(target_class_idx=1, image=image)["image"]
+        logit = model.eval()(image=image)["logit"][:, 0].detach()
+
+        torch.testing.assert_close(
+            attr.flatten(1).sum(dim=1), logit, rtol=1e-4, atol=1e-5
+        )
+
+    def test_dominant_logit_keeps_bias_loss_small(self):
+        torch.manual_seed(0)
+        model = BinaryCNN()
+        with torch.no_grad():
+            model.fc.weight.mul_(100.0)
+            model.fc.bias.fill_(0.01)
+        image = torch.randn(3, 1, 4, 4)
+        lrp = _lrp(model, epsilon=1e-6)
+
+        attr = lrp.attribute(target_class_idx=1, image=image)["image"]
+        logit = model.eval()(image=image)["logit"][:, 0].detach()
+
+        rel_err = (attr.flatten(1).sum(dim=1) - logit).abs() / logit.abs()
+        self.assertLess(rel_err.max().item(), 0.01)
+
+
+class TestLRPRegisterHandler(unittest.TestCase):
+
+    def test_custom_handler_is_dispatched(self):
+        class _Tanh(LRPLayerHandler):
+            def __init__(self):
+                super().__init__(name="TanhHandler")
+
+            def supports(self, layer):
+                return isinstance(layer, nn.Tanh)
+
+            def backward_relevance(self, layer, relevance_output, **kwargs):
+                return relevance_output
+
+        lrp = _lrp(TinyCNN())
+        handler = _Tanh()
+        self.assertIsNone(lrp._registry.get_handler(nn.Tanh()))
+        lrp.register_handler(handler)
+        self.assertIs(lrp._registry.get_handler(nn.Tanh()), handler)
 
 
 class TestLRPResidualBlocks(unittest.TestCase):

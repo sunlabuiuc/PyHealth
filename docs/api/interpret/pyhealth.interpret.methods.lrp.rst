@@ -48,7 +48,7 @@ a layer type to its handler. ``LayerwiseRelevancePropagation`` builds a registry
 at construction and dispatches each layer through it, so support for a custom
 layer can be added without subclassing the interpreter::
 
-    lrp._registry.register(MyLayerHandler())
+    lrp.register_handler(MyLayerHandler())
 
 Handlers ship for ``Linear``, ``Conv2d``, ``ReLU``, ``MaxPool2d``, ``AvgPool2d``,
 ``AdaptiveAvgPool2d``, ``Flatten``, ``BatchNorm2d``, ``Dropout`` and the
@@ -102,11 +102,8 @@ Quick Start
     for feature_key, relevance in attributions.items():
         print(f"{feature_key}: {relevance.shape}, total={relevance.sum():.4f}")
 
-For complete working examples, see:
-
-- ``examples/interpretability/lrp_stagenet_synthetic.py`` — self-contained run on synthetic data, no external dataset required
-- ``examples/interpretability/lrp_stagenet_mimic4.py`` — mortality prediction on MIMIC-IV
-- ``examples/ChestXray-Classification-ResNet-with-Saliency.ipynb`` — LRP heatmaps on chest X-rays, compared against gradient saliency
+Usage examples (synthetic StageNet, MIMIC-IV mortality, and chest X-ray LRP heatmaps)
+will be added in a follow-up PR.
 
 API Reference
 -------------
