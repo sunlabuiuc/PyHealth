@@ -11,6 +11,7 @@ from .apn import (
 from .apex_gp import APExGP as APExGP
 from .base_model import BaseModel
 from .samil import SAMIL as SAMIL
+from .hurtful_words_bert import HurtfulWordsBERT as HurtfulWordsBERT
 from .behrt import (
     BEHRT as BEHRT,
     BEHRTEmbedding as BEHRTEmbedding,
