@@ -265,6 +265,8 @@ Available Tasks
     Drug Recommendation <tasks/pyhealth.tasks.drug_recommendation>
     EHR + CXR In-Hospital Mortality (MIMIC-IV) <tasks/pyhealth.tasks.EHRCXRMortalityMIMIC4>
     EHR + CXR Phenotyping (MIMIC-IV) <tasks/pyhealth.tasks.EHRCXRPhenotypingMIMIC4>
+    EHR + CXR + Notes In-Hospital Mortality (MIMIC-IV, MedPatch) <tasks/pyhealth.tasks.MedPatchMortalityMIMIC4>
+    EHR + CXR + Notes Phenotyping (MIMIC-IV, MedPatch) <tasks/pyhealth.tasks.MedPatchPhenotypingMIMIC4>
     Prior-Exam Preference Editing (MIMIC-CXR) <tasks/pyhealth.tasks.PriorExamPreferenceTask>
     EHR + CXR Decompensation (MIMIC-IV, MedMod) <tasks/pyhealth.tasks.MedModDecompensationMIMIC4>
     EHR Generation <tasks/pyhealth.tasks.generate_ehr>
