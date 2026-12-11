@@ -67,6 +67,7 @@ extensions = [
     "sphinxcontrib.httpdomain",
     "sphinx_copybutton",
     "sphinx_toggleprompt",
+    "dataset_tasks",  # local: docs/extensions/dataset_tasks.py
     # "bokeh.sphinxext.bokeh_plot",
 ]
 
@@ -119,13 +120,28 @@ myst_enable_extensions = [
 ]
 
 # Make autodoc include imported members so tasks re-exported at package level
+#
+# "inherited-members" names the ancestor to stop at, rather than True. Members
+# inherited from PyHealth's own bases (BaseDataset.set_task, BaseTask.pre_filter,
+# ...) are still documented on every subclass page, but torch.nn.Module's ~55
+# generic methods (cuda, half, register_buffer, ...) are not repeated on each of
+# the ~240 model and calibration classes. With True, those made up more than half
+# of all documented members and pushed the Read the Docs build past its
+# 15-minute limit.
 autodoc_default_options = {
     "members": True,
     "undoc-members": True,
-    "inherited-members": True,
+    "inherited-members": "Module",
     "show-inheritance": True,
     "imported-members": True,
 }
+
+# Keep classes/methods out of the toctree. furo re-resolves the global toctree
+# for every page it writes, so with one entry per documented object the write
+# step cost ~1s per page and grew with every page added. Page content and the
+# left sidebar are unchanged; the right-hand "On this page" panel lists section
+# headings only.
+toc_object_entries = False
 
 # The master toctree document.
 master_doc = "index"

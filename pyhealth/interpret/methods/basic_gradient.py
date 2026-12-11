@@ -29,35 +29,54 @@ class BasicGradientSaliencyMaps(BaseInterpreter):
     
     Examples:
         >>> import torch
-        >>> import matplotlib.pyplot as plt
         >>> from pyhealth.interpret.methods.basic_gradient import (
         ...     BasicGradientSaliencyMaps,
         ... )
-        >>>
-        >>> batch = {
-        ...     "image": torch.randn(2, 3, 224, 224),
-        ...     "disease": torch.tensor([0, 1]),
-        ... }
-        >>> # ... train an image classification model ...
-        >>>
-        >>> # Compute saliency maps up front for a batch
-        >>> saliency = BasicGradientSaliencyMaps(model, input_batch=batch)
-        >>> saliency.visualize_saliency_map(
-        ...     plt,
-        ...     image_index=0,
-        ...     title="Saliency Map",
-        ...     id2label={0: "Normal", 1: "COVID"},
-        ... )
-        >>>
-        >>> # Or use the attribute() interface on new data
-        >>> saliency = BasicGradientSaliencyMaps(model)
-        >>> attributions = saliency.attribute(**batch)
-        >>> # Returns dict: {"image": tensor of saliency maps}
-        >>> attributions["image"].shape  # [batch, H, W]
-        >>>
-        >>> # Append the result to the interpreter's batch history
-        >>> attributions = saliency.attribute(save_to_batch=True, **batch)
+        >>> class TinyCNN(torch.nn.Module):
+        ...     def __init__(self):
+        ...         super().__init__()
+        ...         self.fc = torch.nn.Linear(3 * 8 * 8, 2)
+        ...     def forward(self, image, disease=None):
+        ...         return {"y_prob": self.fc(image.flatten(1)).softmax(dim=1)}
+        >>> saliency = BasicGradientSaliencyMaps(TinyCNN())
+        >>> maps = saliency.attribute(image=torch.randn(4, 3, 8, 8))
+        >>> maps["image"].shape
+        torch.Size([4, 8, 8])
 
+        Basic usage with a batch::
+
+            from pyhealth.interpret.methods.basic_gradient import BasicGradientSaliencyMaps
+            import matplotlib.pyplot as plt
+            
+            # Create batch
+            batch = {
+                'image': torch.randn(2, 3, 224, 224),
+                'disease': torch.tensor([0, 1])
+            }
+            
+            # Compute saliency maps
+            saliency = BasicGradientSaliencyMaps(model, input_batch=batch)
+            
+            # Visualize
+            saliency.visualize_saliency_map(
+                plt, 
+                image_index=0,
+                title="Saliency Map",
+                id2label={0: "Normal", 1: "COVID"}
+            )
+        
+        Using the attribute() interface::
+        
+            # Initialize without batch
+            saliency = BasicGradientSaliencyMaps(model)
+            
+            # Compute attributions for new data
+            attributions = saliency.attribute(**batch)
+            # Returns: {'image': tensor with saliency maps}
+            
+            # Save to batch history
+            attributions = saliency.attribute(save_to_batch=True, **batch)
+    
     Note:
         - Do not use within ``torch.no_grad()`` context as gradients are required
         - Works with any PyHealth image classification model

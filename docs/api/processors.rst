@@ -22,34 +22,64 @@ Processors are automatically applied based on the ``input_schema`` and ``output_
 Available Processors
 --------------------
 
+:doc:`processors/compatibility` shows which layer ``EmbeddingModel`` builds
+for each input processor, and which general-purpose models (RNN, Transformer,
+MLP and others) train on a field of that type.
+
 **Sequence Processors:**
 
-- :doc:`SequenceProcessorV2 <processors/pyhealth.processors.SequenceProcessorV2>`: Unified processor for hierarchical packed records (codes, continuous values, and timestamps at any nesting depth) without padding or truncation
+- :doc:`JaggedFeatureProcessor <processors/pyhealth.processors.JaggedFeatureProcessor>`: Jagged processor for hierarchical packed records (codes, continuous values, and timestamps at any nesting depth) without padding or truncation
 - ``SequenceProcessor``: For categorical sequences (e.g., medical codes like diagnoses, procedures)
 - ``NestedSequenceProcessor``: For nested categorical sequences (e.g., drug recommendation with visit history)
 - ``NestedMultiHotProcessor``: For nested categorical sequences as per-visit multi-hot vectors (e.g., generative EHR models)
 - ``NestedFloatsProcessor``: For nested numerical sequences with optional forward-fill
+- :doc:`EthosProcessor <processors/pyhealth.processors.EthosProcessor>`: Tokenizes MEDS patient timelines the way ETHOS does, with quantile tokens for numeric values and time-interval tokens (``"ethos"``, fitted on the training split)
+- :doc:`EthosContextProcessor <processors/pyhealth.processors.EthosContextProcessor>`: Encodes a patient's demographics and birth date as the static context of an ETHOS timeline (``"ethos_context"``)
 
-**Label Processors:**
+**Label Processors** (subclasses of ``LabelProcessor``, which also define the loss, activation, output size and metrics of the label):
 
 - ``BinaryLabelProcessor``: Binary classification labels (e.g., mortality prediction)
 - ``MultiClassLabelProcessor``: Multi-class classification labels
 - ``MultiLabelProcessor``: Multi-label classification (e.g., drug recommendation)
-- ``RegressionLabelProcessor``: Continuous regression targets
+- ``SegmentationBinaryLabelProcessor``: Binary segmentation masks (``"segmentation_binary"``; supplied by ``UNet.label_processors``, not available as a string schema or through ``get_metrics_fn``), scored case by case with Dice/IoU because masks keep their spatial shape
+- ``SegmentationMultiClassLabelProcessor``: Multi-class segmentation masks (``"segmentation_multiclass"``; supplied by ``UNet.label_processors``, not available as a string schema or through ``get_metrics_fn``), one integer class per voxel
+- ``RegressionLabelProcessor``: Continuous regression targets, optionally normalized for training, as ``TensorProcessor`` does for inputs (``("regression", {"normalization": "minmax"})``, ``"zscore"``, or a fixed ``(low, high)`` range); ``Trainer.inference`` and metrics are in the original units
 - ``TimeseriesBinaryLabelProcessor``: Binary labels at given times (``"timeseries_binary"``): each sample is ``{"time": [...], "values": [...]}``, packed per batch as ``(values [ΣN, 1], time [ΣN], batch offsets [B + 1])``, one record per label, with no grid or mask
-- ``TimeseriesRegressionLabelProcessor``: Real-valued labels at given times (``"timeseries_regression"``), in the same packed format
+- ``TimeseriesMultiClassLabelProcessor``: One class per given time (``"timeseries_multiclass"``), values ``[ΣN]``, in the same packed format
+- ``TimeseriesMultiLabelProcessor``: A set of labels per given time (``"timeseries_multilabel"``), values ``[ΣN, K]``, in the same packed format
+- ``TimeseriesRegressionLabelProcessor``: Real-valued labels at given times (``"timeseries_regression"``), in the same packed format, with the same ``normalization`` option
+
+Each takes a required ``timeline``: the input fields on the label's timeline (their top-level times share the label's unit and origin), e.g. ``("timeseries_binary", {"timeline": ["dynamic"]})``. Other input fields hold for every label record.
 
 **Data Type Processors:**
 
 - ``ImageProcessor``: For image data (e.g., chest X-rays)
+- ``NiftiProcessor``: For NIfTI images and 3D volumes, with lazy loading by default
+- ``DicomProcessor``: For single-frame DICOM images, with optional lazy loading
+- ``DicomSeriesProcessor``: For DICOM series reconstructed as 3D volumes
+- ``ImageMaskDirectoryProcessor``: For directories of 2D image mask slices (PNG by default), with lazy loading by default
 - ``TextProcessor``: For text/clinical notes data
 - ``TupleTimeTextProcessor``: For text paired with temporal information (time-aware text)
 - ``AudioProcessor``: For audio signal data
 - ``SignalProcessor``: For general signal data (e.g., EEG, ECG)
 - ``TimeseriesProcessor``: For time-series data; optional ``normalization`` (``"zscore"`` or ``"minmax"``, fitted on the training split) and ``missing_indicators``
 - ``TimeImageProcessor``: For time-stamped image sequences (e.g., serial X-rays)
+- ``TimeRegionImageProcessor``: For the same regions cropped from time-stamped images
 - ``TensorProcessor``: For pre-processed tensor data; optional ``normalization``, ``missing_indicators`` and ``impute_strategy="zero"``
 - ``RawProcessor``: Pass-through processor for raw data
+- ``ViTEmbeddingProcessor``: Frozen ViT-B/16 embeddings of 2D medical images (``"vit_embedding"``)
+- ``BandPowerProcessor``: Log band powers of multichannel signals such as EEG (``"band_power"``)
+
+Medical imaging processors require the optional dependencies:
+``pip install "pyhealth[imaging]"``. ``NiftiProcessor``,
+``DicomSeriesProcessor`` and ``ImageMaskDirectoryProcessor`` use lazy loading
+by default (``lazy=True``); ``DicomProcessor`` defaults to eager loading for
+the existing 2D image path. Set ``lazy=False`` to cache tensors or
+``lazy=True`` to load on demand. Lazy ``DicomProcessor`` values are paths, so
+existing 2D vision models that inspect raw samples for channel inference
+should use eager mode or materialize paths in a wrapper. In lazy mode
+the sample stores a path or ordered path list, and a DataLoader reads the
+pixels through the processor's ``collate`` method.
 
 **Specialized Processors:**
 
@@ -57,6 +87,7 @@ Available Processors
 - ``StageNetTensorProcessor``: Tensor processing for StageNet
 - ``MultiHotProcessor``: For multi-hot encoding
 - ``IgnoreProcessor``: A special feature processor that marks a feature to be ignored.
+- ``AncestorRollupProcessor``: For depth-limited ancestor roll-up over a condition hierarchy.
 - ``GraphProcessor``: For knowledge graph subgraph extraction (e.g., GraphCare, G-BERT)
 
 **Temporal Multimodal Processors (** :class:`~pyhealth.processors.TemporalFeatureProcessor` **subclasses):**
@@ -70,7 +101,8 @@ Available Processors
 **Supporting Types:**
 
 - ``ModalityType``: Enum of modality identifiers (``CODE``, ``TEXT``, ``IMAGE``, ``NUMERIC``, ``AUDIO``, ``SIGNAL``) used for routing in ``UnifiedMultimodalEmbeddingModel``
-- ``TemporalFeatureProcessor``: Abstract base class for all temporal processors; requires ``modality()``, ``value_dim()``, and ``process()`` returning ``dict``
+- ``LegacyFeatureProcessor``: Base class for processors read by the legacy models (RNN, Transformer, StageNet, ...) and the interpretability methods; adds ``schema()``, ``is_token()``, ``dim()`` and ``spatial()`` to ``FeatureProcessor``
+- ``TemporalFeatureProcessor``: Abstract base class for all temporal processors (a ``LegacyFeatureProcessor``); requires ``modality()``, ``value_dim()``, and ``process()`` returning ``dict``
 
 Usage Examples
 --------------
@@ -86,9 +118,9 @@ This is the recommended approach. Define your schema using string keys, and PyHe
 
     class MortalityPredictionMIMIC3(BaseTask):
         """Mortality prediction task with automatic processor selection."""
-        
+
         task_name: str = "MortalityPredictionMIMIC3"
-        
+
         # String keys automatically map to processors
         input_schema: Dict[str, str] = {
             "conditions": "sequence",        # -> SequenceProcessor
@@ -98,7 +130,7 @@ This is the recommended approach. Define your schema using string keys, and PyHe
         output_schema: Dict[str, str] = {
             "mortality": "binary"            # -> BinaryLabelProcessor
         }
-        
+
         def __call__(self, patient: Any) -> List[Dict[str, Any]]:
             # Task implementation
             samples = []
@@ -117,9 +149,9 @@ For direct control over processor instantiation, you can pass processor classes 
 
     class MortalityPredictionDirect(BaseTask):
         """Mortality prediction task using direct processor class references."""
-        
+
         task_name: str = "MortalityPredictionDirect"
-        
+
         # Use processor classes directly instead of strings
         input_schema: Dict[str, Any] = {
             "conditions": SequenceProcessor,        # Direct class reference
@@ -129,7 +161,7 @@ For direct control over processor instantiation, you can pass processor classes 
         output_schema: Dict[str, Any] = {
             "mortality": BinaryLabelProcessor        # Direct class reference
         }
-        
+
         def __call__(self, patient: Any) -> List[Dict[str, Any]]:
             # Task implementation
             samples = []
@@ -144,9 +176,9 @@ For tasks requiring cumulative history (like drug recommendation), use nested se
 
     class DrugRecommendationMIMIC3(BaseTask):
         """Drug recommendation with visit history."""
-        
+
         task_name: str = "DrugRecommendationMIMIC3"
-        
+
         input_schema: Dict[str, str] = {
             "conditions": "nested_sequence",   # -> NestedSequenceProcessor
             "procedures": "nested_sequence",   # -> NestedSequenceProcessor
@@ -155,7 +187,7 @@ For tasks requiring cumulative history (like drug recommendation), use nested se
         output_schema: Dict[str, str] = {
             "drugs": "multilabel"              # -> MultiLabelProcessor
         }
-        
+
         def __call__(self, patient: Any) -> List[Dict[str, Any]]:
             # Returns samples with nested lists like:
             # {
@@ -174,9 +206,9 @@ Combine different data types using appropriate processor keys:
 
     class MultimodalMortalityPredictionMIMIC4(BaseTask):
         """Multimodal mortality prediction with clinical notes and images."""
-        
+
         task_name: str = "MultimodalMortalityPredictionMIMIC4"
-        
+
         input_schema: Dict[str, str] = {
             "conditions": "sequence",           # -> SequenceProcessor
             "procedures": "sequence",           # -> SequenceProcessor
@@ -203,9 +235,9 @@ For advanced customization with parameters, use the kwargs tuple format ``(proce
 
     class CustomMultimodalTask(BaseTask):
         """Task with custom processor parameters using kwargs tuples."""
-        
+
         task_name: str = "CustomMultimodalTask"
-        
+
         # Use kwargs tuples for processors with custom parameters
         input_schema: Dict[str, Union[str, Tuple[str, Dict]]] = {
             "conditions": "sequence",                              # Simple string key
@@ -230,7 +262,7 @@ For advanced customization with parameters, use the kwargs tuple format ``(proce
         output_schema: Dict[str, str] = {
             "outcome": "binary"
         }
-        
+
         def __call__(self, patient: Any) -> List[Dict[str, Any]]:
             # Task implementation that returns samples with:
             # - conditions: list of diagnosis codes
@@ -254,15 +286,15 @@ For maximum control, you can pass pre-configured processor instances directly in
 
     class CustomTimeseriesTask(BaseTask):
         """Task using pre-configured processor instances."""
-        
+
         task_name: str = "CustomTimeseriesTask"
-        
+
         # Create processor instances with specific parameters
         timeseries_processor = TimeseriesProcessor(
             sampling_rate=timedelta(hours=1),
             impute_strategy="forward_fill"
         )
-        
+
         # Use instances directly in schema
         input_schema: Dict[str, Any] = {
             "vitals": timeseries_processor,        # Pre-configured instance
@@ -271,7 +303,7 @@ For maximum control, you can pass pre-configured processor instances directly in
         output_schema: Dict[str, Any] = {
             "outcome": BinaryLabelProcessor()      # Instance without custom params
         }
-        
+
         def __call__(self, patient: Any) -> List[Dict[str, Any]]:
             # Task implementation
             samples = []
@@ -315,7 +347,7 @@ samples to a disk cache (litdata). Each field is stored according to its process
 
 - Processors that always return a ``torch.Tensor`` — or a tuple of tensors with
   the same length for every sample — declare ``stores_tensor = True``
-  (``sequence_v2``, ``sequence``, ``nested_sequence``, ``tensor``, ``timeseries``,
+  (``jagged``, ``sequence``, ``nested_sequence``, ``tensor``, ``timeseries``,
   the label processors, ``image``, ``audio`` and others). Their outputs are
   stored natively as tensors.
 - Every other field — ``raw``, ``text``, ``stagenet``, ``tuple_time_text``,
@@ -341,7 +373,7 @@ value whose length, shape or type varied between samples failed to write, or was
 read back wrong. Caches written by those versions are rebuilt automatically (the
 storage layout is part of the cache key).
 
-Processors whose batches need custom packing (such as ``SequenceProcessorV2``)
+Processors whose batches need custom packing (such as ``JaggedFeatureProcessor``)
 define ``collate(items)``, which ``get_dataloader`` uses automatically for those
 fields. For fields without a processor-level ``collate``, the default collate
 function treats any 2-tuple as a ``(time, values)`` pair of tensors, so batch raw
@@ -352,16 +384,19 @@ Processor String Keys
 
 Common string keys for automatic processor selection:
 
-- ``"sequence_v2"``: For unified hierarchical packed records (codes, continuous values, and timestamps)
+- ``"jagged"``: For jagged hierarchical packed records (codes, continuous values, and timestamps)
+- ``"sequence_v2"``: Deprecated former name of ``"jagged"``
+  (:class:`~pyhealth.processors.sequence_processor_v2.SequenceProcessorV2`); use ``"jagged"``
 - ``"temporal_timeseries"``: For time-series data with preserved timestamps (use in place of ``"timeseries"`` when building ``UnifiedMultimodalEmbeddingModel``)
 - ``"sequence"``: For categorical sequences (medical codes)
 - ``"nested_sequence"``: For nested categorical sequences (visit history)
 - ``"nested_multihot"``: For nested categorical sequences as per-visit multi-hot vectors (set membership, not order)
 - ``"nested_sequence_floats"``: For nested numerical sequences
 - ``"binary"``: For binary labels
-- ``"multiclass"``: For multi-class labels  
+- ``"multiclass"``: For multi-class labels
 - ``"multilabel"``: For multi-label classification
 - ``"regression"``: For regression targets
+- ``("timeseries_binary", {"timeline": [...]})``, and likewise ``"timeseries_multiclass"``, ``"timeseries_multilabel"``, ``"timeseries_regression"``: For labels given at time points; ``timeline`` is required (see the time-series label processors above)
 - ``"text"``: For text data
 - ``"tuple_time_text"``: For text paired with temporal information
 - ``"image"``: For image data
@@ -369,6 +404,7 @@ Common string keys for automatic processor selection:
 - ``"signal"``: For signal data
 - ``"timeseries"``: For time-series data
 - ``"time_image"``: For time-stamped image sequences
+- ``"time_region_image"``: For regions cropped from time-stamped images
 - ``"tensor"``: For pre-processed tensors
 - ``"raw"``: For raw/unprocessed data
 - ``"graph"``: For knowledge graph subgraphs
@@ -385,6 +421,8 @@ When creating a custom ``FeatureProcessor``, you need to understand two key meth
 
 1. **process()** - Required method that transforms individual feature values
 2. **fit()** - Optional method for learning global data statistics (e.g., vocabularies, normalization parameters)
+
+A processor whose field feeds the legacy models (RNN, Transformer, StageNet, ...) or the interpretability methods subclasses ``LegacyFeatureProcessor`` instead and also implements ``schema()``, ``is_token()``, ``dim()`` and ``spatial()``.
 
 The ``process()`` Method
 ~~~~~~~~~~~~~~~~~~~~~~~~
@@ -444,7 +482,7 @@ Here's how the built-in ``SequenceProcessor`` implements both methods:
                         # Add new token to vocabulary
                         self.code_vocab[token] = self._next_index
                         self._next_index += 1
-            
+
             # Add unknown token at the end
             self.code_vocab["<unk>"] = len(self.code_vocab)
 
@@ -456,7 +494,7 @@ Here's how the built-in ``SequenceProcessor`` implements both methods:
                     indices.append(self.code_vocab[token])
                 else:
                     indices.append(self.code_vocab["<unk>"])
-            
+
             return torch.tensor(indices, dtype=torch.long)
 
         def size(self):
@@ -505,7 +543,7 @@ Here's a minimal example of a custom processor that normalizes numerical values:
             for sample in samples:
                 if field in sample and sample[field] is not None:
                     values.extend(sample[field])
-            
+
             self.mean = np.mean(values)
             self.std = np.std(values)
 
@@ -543,32 +581,47 @@ API Reference
 .. toctree::
     :maxdepth: 3
 
+    processors/compatibility
     processors/pyhealth.processors.Processor
     processors/pyhealth.processors.FeatureProcessor
+    processors/pyhealth.processors.LegacyFeatureProcessor
     processors/pyhealth.processors.TemporalFeatureProcessor
     processors/pyhealth.processors.ModalityType
     processors/pyhealth.processors.SampleProcessor
     processors/pyhealth.processors.DatasetProcessor
     processors/pyhealth.processors.SequenceProcessor
-    processors/pyhealth.processors.SequenceProcessorV2
+    processors/pyhealth.processors.JaggedFeatureProcessor
+    processors/pyhealth.processors.UnifiedBridge
     processors/pyhealth.processors.NestedSequenceProcessor
     processors/pyhealth.processors.NestedMultiHotProcessor
     processors/pyhealth.processors.NestedFloatsProcessor
+    processors/pyhealth.processors.LabelProcessor
     processors/pyhealth.processors.BinaryLabelProcessor
     processors/pyhealth.processors.MultiClassLabelProcessor
     processors/pyhealth.processors.MultiLabelProcessor
     processors/pyhealth.processors.RegressionLabelProcessor
+    processors/pyhealth.processors.SegmentationBinaryLabelProcessor
+    processors/pyhealth.processors.SegmentationMultiClassLabelProcessor
     processors/pyhealth.processors.TimeseriesLabelProcessor
     processors/pyhealth.processors.TimeseriesBinaryLabelProcessor
+    processors/pyhealth.processors.TimeseriesMultiClassLabelProcessor
+    processors/pyhealth.processors.TimeseriesMultiLabelProcessor
     processors/pyhealth.processors.TimeseriesRegressionLabelProcessor
     processors/pyhealth.processors.ImageProcessor
+    processors/pyhealth.processors.NiftiProcessor
+    processors/pyhealth.processors.DicomProcessor
+    processors/pyhealth.processors.DicomSeriesProcessor
+    processors/pyhealth.processors.ImageMaskDirectoryProcessor
     processors/pyhealth.processors.TextProcessor
     processors/pyhealth.processors.TupleTimeTextProcessor
+    processors/pyhealth.processors.EthosProcessor
+    processors/pyhealth.processors.EthosContextProcessor
     processors/pyhealth.processors.AudioProcessor
     processors/pyhealth.processors.SignalProcessor
     processors/pyhealth.processors.TimeseriesProcessor
     processors/pyhealth.processors.TemporalTimeseriesProcessor
     processors/pyhealth.processors.TimeImageProcessor
+    processors/pyhealth.processors.TimeRegionImageProcessor
     processors/pyhealth.processors.TensorProcessor
     processors/pyhealth.processors.RawProcessor
     processors/pyhealth.processors.IgnoreProcessor
@@ -576,4 +629,7 @@ API Reference
     processors/pyhealth.processors.StageNetProcessor
     processors/pyhealth.processors.StageNetTensorProcessor
     processors/pyhealth.processors.GraphProcessor
+    processors/pyhealth.processors.AncestorRollupProcessor
     processors/pyhealth.processors.utils
+    processors/pyhealth.processors.BandPowerProcessor
+    processors/pyhealth.processors.ViTEmbeddingProcessor

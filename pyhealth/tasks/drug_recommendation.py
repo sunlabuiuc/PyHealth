@@ -57,10 +57,17 @@ def _map_ndc_list_to_atc3(
 class DrugRecommendationMIMIC3(BaseTask):
     """Task for drug recommendation using MIMIC-III dataset.
 
+    Works with :class:`~pyhealth.datasets.MIMIC3Dataset`.
+
     Drug recommendation aims at recommending a set of drugs given the
     patient health history (e.g., conditions and procedures). This task
     creates samples with cumulative history, where each visit includes
     all previous visit information.
+
+    Args:
+        ndc_to_atc3: Optional mapping of NDC strings to ATC3 strings. When
+            supplied, NDCs absent from the mapping are excluded. By default,
+            the task uses PyHealth's NDC-to-ATC cross-map.
 
     Attributes:
         task_name (str): The name of the task.
@@ -73,6 +80,15 @@ class DrugRecommendationMIMIC3(BaseTask):
               visit excluded)
         output_schema (Dict[str, str]): The schema for output data:
             - drugs: List of drugs to predict for current visit
+
+    Examples:
+        >>> from pyhealth.datasets import MIMIC3Dataset
+        >>> from pyhealth.tasks import DrugRecommendationMIMIC3
+        >>> dataset = MIMIC3Dataset(
+        ...     root="/path/to/mimic-iii/1.4",
+        ...     tables=["diagnoses_icd", "procedures_icd", "prescriptions"],
+        ... )
+        >>> samples = dataset.set_task(DrugRecommendationMIMIC3())
     """
 
     task_name: str = "DrugRecommendationMIMIC3"
@@ -83,9 +99,31 @@ class DrugRecommendationMIMIC3(BaseTask):
     }
     output_schema: Dict[str, str] = {"drugs": "multilabel"}
 
-    def __init__(self, *args, **kwargs):
+    # Keep default task instance attributes compatible with existing cache keys.
+    ndc_to_atc3: dict[str, str] | None = None
+
+    def __init__(self, *args, ndc_to_atc3: dict[str, str] | None = None, **kwargs):
+        """Initialize the task, optionally supplying an explicit NDC-to-ATC3 map.
+
+        ``ndc_to_atc3`` maps NDC strings to one ATC3 string. When supplied,
+        unmapped NDCs are excluded rather than falling back to another source.
+        """
         super().__init__(*args, **kwargs)
+        if ndc_to_atc3 is not None:
+            self.ndc_to_atc3 = dict(ndc_to_atc3)
         self.cache_version = "ndc_to_atc3_v1"
+
+    def map_drugs(self, ndc_codes: Iterable[Any]) -> list[str]:
+        """Map NDCs to task labels using the selected mapping source."""
+        if self.ndc_to_atc3 is None:
+            return _map_ndc_list_to_atc3(ndc_codes)
+        return list(
+            dict.fromkeys(
+                self.ndc_to_atc3[str(ndc).strip()]
+                for ndc in ndc_codes
+                if not _is_missing_ndc(ndc) and str(ndc).strip() in self.ndc_to_atc3
+            )
+        )
 
     def __call__(self, patient: Any) -> List[Dict[str, Any]]:
         """Process a patient to create drug recommendation samples.
@@ -144,7 +182,7 @@ class DrugRecommendationMIMIC3(BaseTask):
                 prescriptions.select(pl.col("prescriptions/ndc")).to_series().to_list()
             )
 
-            drugs = _map_ndc_list_to_atc3(drugs)
+            drugs = self.map_drugs(drugs)
 
             # Exclude visits without condition, procedure, or drug code
             if len(conditions) * len(procedures) * len(drugs) == 0:
@@ -192,9 +230,16 @@ class DrugRecommendationMIMIC3(BaseTask):
 class DrugRecommendationMIMIC4(BaseTask):
     """Task for drug recommendation using MIMIC-IV dataset.
 
+    Works with :class:`~pyhealth.datasets.MIMIC4EHRDataset`.
+
     Drug recommendation aims at recommending a set of drugs given the patient health
     history (e.g., conditions and procedures). This task creates samples with
     cumulative history, where each visit includes all previous visit information.
+
+    Args:
+        ndc_to_atc3: Optional mapping from NDC strings to ATC3 strings. NDCs
+            missing from an explicit mapping are excluded; the default uses
+            PyHealth's NDC-to-ATC cross-map.
 
     Attributes:
         task_name (str): The name of the task.
@@ -224,9 +269,26 @@ class DrugRecommendationMIMIC4(BaseTask):
     }
     output_schema: Dict[str, str] = {"drugs": "multilabel"}
 
-    def __init__(self, *args, **kwargs):
+    # Keep default task instance attributes compatible with existing cache keys.
+    ndc_to_atc3: dict[str, str] | None = None
+
+    def __init__(self, *args, ndc_to_atc3: dict[str, str] | None = None, **kwargs):
         super().__init__(*args, **kwargs)
+        if ndc_to_atc3 is not None:
+            self.ndc_to_atc3 = dict(ndc_to_atc3)
         self.cache_version = "ndc_to_atc3_v1"
+
+    def map_drugs(self, ndc_codes: Iterable[Any]) -> list[str]:
+        """Map NDCs to task labels using the selected mapping source."""
+        if self.ndc_to_atc3 is None:
+            return _map_ndc_list_to_atc3(ndc_codes)
+        return list(
+            dict.fromkeys(
+                self.ndc_to_atc3[str(ndc).strip()]
+                for ndc in ndc_codes
+                if not _is_missing_ndc(ndc) and str(ndc).strip() in self.ndc_to_atc3
+            )
+        )
 
     def __call__(self, patient: Any) -> List[Dict[str, Any]]:
         """Process a patient to create drug recommendation samples.
@@ -295,7 +357,7 @@ class DrugRecommendationMIMIC4(BaseTask):
                 prescriptions.select(pl.col("prescriptions/ndc")).to_series().to_list()
             )
 
-            drugs = _map_ndc_list_to_atc3(drugs)
+            drugs = self.map_drugs(drugs)
 
             # Exclude visits without condition, procedure, or drug code
             if len(conditions) * len(procedures) * len(drugs) == 0:
@@ -510,6 +572,8 @@ def drug_recommendation_mimic4_fn(patient: Patient):
 class DrugRecommendationEICU(BaseTask):
     """Task for drug recommendation using eICU dataset.
 
+    Works with :class:`~pyhealth.datasets.eICUDataset`.
+
     Drug recommendation aims at recommending a set of drugs given the patient health
     history (e.g., conditions and procedures). This task creates samples with
     cumulative history, where each visit includes all previous visit information.
@@ -648,6 +712,8 @@ class DrugRecommendationEICU(BaseTask):
 
 class DrugRecommendationOMOP(BaseTask):
     """Task for drug recommendation using an OMOP CDM dataset.
+
+    Works with :class:`~pyhealth.datasets.OMOPDataset`.
 
     Drug recommendation aims at recommending a set of drugs given the patient
     health history (e.g., conditions and procedures). This task creates one
