@@ -417,6 +417,7 @@ API Reference
     models/pyhealth.models.adjustable_survival_moe
     models/pyhealth.models.MENSA
     models/pyhealth.models.cet
+    models/pyhealth.models.graft
     models/pyhealth.models.TrajSurv
     models/pyhealth.models.KnowRare
     models/pyhealth.models.APRICOTM
