@@ -429,6 +429,10 @@ class Scorer(object):
     """A class that scores sentences using a set of registered methods
     (:obj:`methods`).
 
+    Examples:
+        >>> from pyhealth.nlp.metrics import ScoreContext, Scorer
+        >>> scorer = Scorer()  # doctest: +SKIP
+        >>> scorer.score(ScoreContext([("a b", "a b")]))  # doctest: +SKIP
     """
     methods: Dict[str, ScoreMethod] = field(
         default_factory=lambda: {
@@ -454,43 +458,23 @@ class Scorer(object):
     :obj:`.ScoreContext.meth` in the call to :meth:`score`.
 
     """
-    def _install(self, req: str):
-        pybin: str = sys.executable
-        cmd: str = f"{pybin} -m pip install '{req}'"
-        res: int = os.system(cmd)
-        if res != 0:
-            raise ScorerError(f"Pip eror installing '{req}'")
-
-    def _install_all(self, reqs: Tuple[str, ...]) -> bool:
-        req: str
-        for req in reqs:
-            try:
-                output: str = self._install(req)
-                if logger.isEnabledFor(logging.INFO):
-                    logger.info(f'installed: {req}')
-                if logger.isEnabledFor(logging.DEBUG):
-                    logger.debug(f'install output: <<{output}>>')
-            except Exception as e:
-                logger.warning(
-                    f"could not install scoring requirement '{req}': {e}")
-                return False
-        return True
-
-    def _get_missing_modules(self) -> Tuple[str, ...]:
-        missing: List[str] = []
-        not_avail: List[str] = []
+    def _get_missing_modules(self) -> tuple[str, ...]:
+        all_missing: list[str] = []
+        not_avail: list[str] = []
         name: str
         meth: ScoreMethod
         for name, meth in self.methods.items():
-            missing: Tuple[str, ...] = meth.missing_modules()
-            if len(missing) > 0 and not self._install_all(missing):
-                logger.warning(f'method {meth} is not available: ' +
-                               f'missing {missing}')
+            meth_missing: tuple[str, ...] = meth.missing_modules()
+            if len(meth_missing) > 0:
+                logger.warning(
+                    f"method {meth} is not available: missing {meth_missing}. "
+                    "Install optional NLP dependencies with `pip install pyhealth[nlp]`."
+                )
                 not_avail.append(name)
-                missing.extend(missing)
+                all_missing.extend(meth_missing)
         for name in not_avail:
             del self.methods[name]
-        return tuple(missing)
+        return tuple(all_missing)
 
     def score(self, context: ScoreContext) -> ScoreSet:
         """Score the sentences in ``context``.

@@ -68,6 +68,8 @@ Each takes a required ``timeline``: the input fields on the label's timeline (th
 - ``TensorProcessor``: For pre-processed tensor data; optional ``normalization``, ``missing_indicators`` and ``impute_strategy="zero"``
 - ``EmbeddingReductionProcessor``: Fixed-length embeddings, z-scored and reduced with ``method`` ``"pca"``, ``"kernel_pca"``, ``"fast_ica"`` or ``"random_projection"``, fitted on the training split
 - ``RawProcessor``: Pass-through processor for raw data
+- ``ViTEmbeddingProcessor``: Frozen ViT-B/16 embeddings of 2D medical images (``"vit_embedding"``)
+- ``BandPowerProcessor``: Log band powers of multichannel signals such as EEG (``"band_power"``)
 
 Medical imaging processors require the optional dependencies:
 ``pip install "pyhealth[imaging]"``. ``NiftiProcessor``,
@@ -87,6 +89,7 @@ pixels through the processor's ``collate`` method.
 - ``MultiHotProcessor``: For multi-hot encoding
 - ``MultiHotIgnoreUnknownProcessor``: Multi-hot encoding that gives tokens unseen during fitting no bit (``"multi_hot_ignore_unknown"``)
 - ``IgnoreProcessor``: A special feature processor that marks a feature to be ignored.
+- ``AncestorRollupProcessor``: For depth-limited ancestor roll-up over a condition hierarchy.
 - ``GraphProcessor``: For knowledge graph subgraph extraction (e.g., GraphCare, G-BERT)
 
 **Temporal Multimodal Processors (** :class:`~pyhealth.processors.TemporalFeatureProcessor` **subclasses):**
@@ -117,9 +120,9 @@ This is the recommended approach. Define your schema using string keys, and PyHe
 
     class MortalityPredictionMIMIC3(BaseTask):
         """Mortality prediction task with automatic processor selection."""
-        
+
         task_name: str = "MortalityPredictionMIMIC3"
-        
+
         # String keys automatically map to processors
         input_schema: Dict[str, str] = {
             "conditions": "sequence",        # -> SequenceProcessor
@@ -129,7 +132,7 @@ This is the recommended approach. Define your schema using string keys, and PyHe
         output_schema: Dict[str, str] = {
             "mortality": "binary"            # -> BinaryLabelProcessor
         }
-        
+
         def __call__(self, patient: Any) -> List[Dict[str, Any]]:
             # Task implementation
             samples = []
@@ -148,9 +151,9 @@ For direct control over processor instantiation, you can pass processor classes 
 
     class MortalityPredictionDirect(BaseTask):
         """Mortality prediction task using direct processor class references."""
-        
+
         task_name: str = "MortalityPredictionDirect"
-        
+
         # Use processor classes directly instead of strings
         input_schema: Dict[str, Any] = {
             "conditions": SequenceProcessor,        # Direct class reference
@@ -160,7 +163,7 @@ For direct control over processor instantiation, you can pass processor classes 
         output_schema: Dict[str, Any] = {
             "mortality": BinaryLabelProcessor        # Direct class reference
         }
-        
+
         def __call__(self, patient: Any) -> List[Dict[str, Any]]:
             # Task implementation
             samples = []
@@ -175,9 +178,9 @@ For tasks requiring cumulative history (like drug recommendation), use nested se
 
     class DrugRecommendationMIMIC3(BaseTask):
         """Drug recommendation with visit history."""
-        
+
         task_name: str = "DrugRecommendationMIMIC3"
-        
+
         input_schema: Dict[str, str] = {
             "conditions": "nested_sequence",   # -> NestedSequenceProcessor
             "procedures": "nested_sequence",   # -> NestedSequenceProcessor
@@ -186,7 +189,7 @@ For tasks requiring cumulative history (like drug recommendation), use nested se
         output_schema: Dict[str, str] = {
             "drugs": "multilabel"              # -> MultiLabelProcessor
         }
-        
+
         def __call__(self, patient: Any) -> List[Dict[str, Any]]:
             # Returns samples with nested lists like:
             # {
@@ -205,9 +208,9 @@ Combine different data types using appropriate processor keys:
 
     class MultimodalMortalityPredictionMIMIC4(BaseTask):
         """Multimodal mortality prediction with clinical notes and images."""
-        
+
         task_name: str = "MultimodalMortalityPredictionMIMIC4"
-        
+
         input_schema: Dict[str, str] = {
             "conditions": "sequence",           # -> SequenceProcessor
             "procedures": "sequence",           # -> SequenceProcessor
@@ -234,9 +237,9 @@ For advanced customization with parameters, use the kwargs tuple format ``(proce
 
     class CustomMultimodalTask(BaseTask):
         """Task with custom processor parameters using kwargs tuples."""
-        
+
         task_name: str = "CustomMultimodalTask"
-        
+
         # Use kwargs tuples for processors with custom parameters
         input_schema: Dict[str, Union[str, Tuple[str, Dict]]] = {
             "conditions": "sequence",                              # Simple string key
@@ -261,7 +264,7 @@ For advanced customization with parameters, use the kwargs tuple format ``(proce
         output_schema: Dict[str, str] = {
             "outcome": "binary"
         }
-        
+
         def __call__(self, patient: Any) -> List[Dict[str, Any]]:
             # Task implementation that returns samples with:
             # - conditions: list of diagnosis codes
@@ -285,15 +288,15 @@ For maximum control, you can pass pre-configured processor instances directly in
 
     class CustomTimeseriesTask(BaseTask):
         """Task using pre-configured processor instances."""
-        
+
         task_name: str = "CustomTimeseriesTask"
-        
+
         # Create processor instances with specific parameters
         timeseries_processor = TimeseriesProcessor(
             sampling_rate=timedelta(hours=1),
             impute_strategy="forward_fill"
         )
-        
+
         # Use instances directly in schema
         input_schema: Dict[str, Any] = {
             "vitals": timeseries_processor,        # Pre-configured instance
@@ -302,7 +305,7 @@ For maximum control, you can pass pre-configured processor instances directly in
         output_schema: Dict[str, Any] = {
             "outcome": BinaryLabelProcessor()      # Instance without custom params
         }
-        
+
         def __call__(self, patient: Any) -> List[Dict[str, Any]]:
             # Task implementation
             samples = []
@@ -392,7 +395,7 @@ Common string keys for automatic processor selection:
 - ``"nested_multihot"``: For nested categorical sequences as per-visit multi-hot vectors (set membership, not order)
 - ``"nested_sequence_floats"``: For nested numerical sequences
 - ``"binary"``: For binary labels
-- ``"multiclass"``: For multi-class labels  
+- ``"multiclass"``: For multi-class labels
 - ``"multilabel"``: For multi-label classification
 - ``"regression"``: For regression targets
 - ``("timeseries_binary", {"timeline": [...]})``, and likewise ``"timeseries_multiclass"``, ``"timeseries_multilabel"``, ``"timeseries_regression"``: For labels given at time points; ``timeline`` is required (see the time-series label processors above)
@@ -481,7 +484,7 @@ Here's how the built-in ``SequenceProcessor`` implements both methods:
                         # Add new token to vocabulary
                         self.code_vocab[token] = self._next_index
                         self._next_index += 1
-            
+
             # Add unknown token at the end
             self.code_vocab["<unk>"] = len(self.code_vocab)
 
@@ -493,7 +496,7 @@ Here's how the built-in ``SequenceProcessor`` implements both methods:
                     indices.append(self.code_vocab[token])
                 else:
                     indices.append(self.code_vocab["<unk>"])
-            
+
             return torch.tensor(indices, dtype=torch.long)
 
         def size(self):
@@ -542,7 +545,7 @@ Here's a minimal example of a custom processor that normalizes numerical values:
             for sample in samples:
                 if field in sample and sample[field] is not None:
                     values.extend(sample[field])
-            
+
             self.mean = np.mean(values)
             self.std = np.std(values)
 
@@ -630,4 +633,7 @@ API Reference
     processors/pyhealth.processors.StageNetProcessor
     processors/pyhealth.processors.StageNetTensorProcessor
     processors/pyhealth.processors.GraphProcessor
+    processors/pyhealth.processors.AncestorRollupProcessor
     processors/pyhealth.processors.utils
+    processors/pyhealth.processors.BandPowerProcessor
+    processors/pyhealth.processors.ViTEmbeddingProcessor

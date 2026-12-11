@@ -89,7 +89,7 @@ Older examples that no longer run, or that duplicated a maintained one, are in
 | `label_shift_conformal.py` | Conformal prediction under label shift |
 | `multiclass_ranking_metrics.py` | Ranking metrics for multiclass models |
 | `lime_stagenet_mimic4.py` | LIME explanations (more methods in `interpretability/`) |
-| `autoimprove_synthetic_mimic3.py`, `autoimprove_eicu_ihm48.py` | Automatic pipeline improvement with `AutoImprover` |
+| `autoimprove_synthetic_mimic3.py`, `autoimprove_eicu_ihm48.py`, `autoimprove_features_mimic3.py`, `autoimprove_agentic_synthetic_mimic3.py` | Automatic pipeline improvement (configs, features, and agentic code/guardrails/analysis) with `AutoImprover` |
 
 **Models**
 
@@ -100,5 +100,6 @@ Older examples that no longer run, or that duplicated a maintained one, are in
 | `physionet_deid_ner_transformer_deid.py` | Transformer de-identification (PhysioNet, credentialed) |
 | `mimic4_mortality_medfuse.py` | MedFuse ablation (synthetic data) |
 | `mimic4_decompensation_daft.py` | DAFT on MedMod decompensation and mortality, with ablations (synthetic data by default) |
+| `physionet2012_mortality_stepwise_embedding.py` | Step-wise embedding ablation (backbone, raw, direct, grouped and grouped_shared encoders) on PhysioNet 2012 mortality (synthetic data with `--synthetic`) |
 | `support_survival_survival_mdn.py` (with `survival_mdn_data.py`, `survival_mdn_metrics.py`, results in `survival_mdn_results/`) | Survival mixture density network on SUPPORT |
 | `yaib_mimic4_rnn_v2.py` | RNN_V2 on the five MIMIC-IV YAIB tasks |

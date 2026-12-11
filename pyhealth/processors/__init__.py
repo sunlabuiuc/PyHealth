@@ -19,6 +19,7 @@ def get_processor(name: str):
 
 # Import all processors so they register themselves
 from .image_processor import ImageProcessor
+from .vit_embedding_processor import ViTEmbeddingProcessor
 from .dicom_processor import DicomProcessor
 from .dicom_series_processor import DicomSeriesProcessor
 from .nifti_processor import NiftiProcessor
@@ -86,6 +87,11 @@ from .timeseries_label_processor import (
 from .time_image_processor import TimeImageProcessor
 from .time_region_image_processor import TimeRegionImageProcessor
 from .graph_processor import GraphProcessor
+from .ancestor_rollup_processor import (
+    AncestorRollupProcessor,
+    RollupResult,
+    UnmappedCodeError,
+)
 from .audio_processor import AudioProcessor
 from .ignore_processor import IgnoreProcessor
 from .temporal_timeseries_processor import TemporalTimeseriesProcessor
@@ -99,6 +105,7 @@ from .unified_bridge import (
     transform_batch,
     transform_processor,
 )
+from .band_power_processor import BandPowerProcessor
 
 # Expose public API
 from .base_processor import (
@@ -163,6 +170,9 @@ __all__ = [
     "TimeImageProcessor",
     "TimeRegionImageProcessor",
     "GraphProcessor",
+    "AncestorRollupProcessor",
+    "RollupResult",
+    "UnmappedCodeError",
     "AudioProcessor",
     "IgnoreProcessor",
     "TupleTimeTextProcessor",
@@ -170,4 +180,6 @@ __all__ = [
     "ConceptVocab",
     "EthosProcessor",
     "EthosContextProcessor",
+    "BandPowerProcessor",
+    "ViTEmbeddingProcessor",
 ]
