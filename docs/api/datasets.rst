@@ -410,6 +410,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `Mukherjee et al. 2025 <https://proceedings.mlr.press/v287/mukherjee25a.html>`__
      - Yes (simulates on first use)
      - —
+   * - :doc:`Risk Progression Simulation <datasets/pyhealth.datasets.RiskProgressionSimDataset>`
+     - Simulated
+     - `Noroozizadeh et al. 2023 <https://proceedings.mlr.press/v225/noroozizadeh23a.html>`__
+     - Yes (simulates on first use)
+     - —
    * - :doc:`VSAC <datasets/pyhealth.datasets.VSACDataset>`
      - Free UMLS license
      - `NLM <https://vsac.nlm.nih.gov>`__
@@ -448,6 +453,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
    * - :doc:`PhysioNet/CinC 2012 <datasets/pyhealth.datasets.PhysioNet2012Dataset>`
      - Open
      - `PhysioNet <https://physionet.org/content/challenge-2012/1.0.0/>`__
+     - Yes
+     - —
+   * - :doc:`PhysioNet/CinC 2019 (Sepsis) <datasets/pyhealth.datasets.PhysioNet2019Dataset>`
+     - Open
+     - `PhysioNet <https://physionet.org/content/challenge-2019/1.0.0/>`__
      - Yes
      - —
    * - :doc:`MIT-BIH Arrhythmia <datasets/pyhealth.datasets.MITBIHDataset>`
@@ -711,6 +721,7 @@ Available Datasets
     datasets/pyhealth.datasets.ISIC2019Dataset
     datasets/pyhealth.datasets.ChestXray14Dataset
     datasets/pyhealth.datasets.COVIDBLUESDataset
+    datasets/pyhealth.datasets.tmed2
     datasets/pyhealth.datasets.ChestImaGenomeDataset
     datasets/pyhealth.datasets.HAM10000Dataset
     datasets/pyhealth.datasets.PH2Dataset
@@ -722,6 +733,7 @@ Available Datasets
     MIT-BIH Arrhythmia Dataset <datasets/pyhealth.datasets.MITBIHDataset>
     PTB-XL Dataset <datasets/pyhealth.datasets.PTBXLDataset>
     PhysioNet 2012 Dataset <datasets/pyhealth.datasets.PhysioNet2012Dataset>
+    PhysioNet 2019 Dataset <datasets/pyhealth.datasets.PhysioNet2019Dataset>
     datasets/pyhealth.datasets.TUABDataset
     datasets/pyhealth.datasets.TUEVDataset
     datasets/pyhealth.datasets.CHBMITDataset
@@ -732,8 +744,10 @@ Available Datasets
     datasets/pyhealth.datasets.ClinVarDataset
     datasets/pyhealth.datasets.COSMICDataset
     datasets/pyhealth.datasets.GWASProxySimDataset
+    datasets/pyhealth.datasets.RiskProgressionSimDataset
     datasets/pyhealth.datasets.TCGAPRADDataset
     datasets/pyhealth.datasets.VSACDataset
+    datasets/pyhealth.datasets.CCEPECoGDataset
     datasets/pyhealth.datasets.splitter
     datasets/pyhealth.datasets.GoldTestSplit
     datasets/pyhealth.datasets.utils

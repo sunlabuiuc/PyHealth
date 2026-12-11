@@ -3,6 +3,7 @@ from .labtop import LabTOPHiRIDTask as LabTOPHiRIDTask
 from .cdc_covid_mortality import (
     CDCCOVIDMortalityPrediction as CDCCOVIDMortalityPrediction,
 )
+from .tmed2_as import TMED2AorticStenosis as TMED2AorticStenosis
 from .task_card import (
     DIRECTIONS as DIRECTIONS,
     FeatureInfo as FeatureInfo,
@@ -11,6 +12,9 @@ from .task_card import (
 from .competing_risks import CompetingRisksPreprocessor as CompetingRisksPreprocessor
 from .competing_risks_pbc import CompetingRisksPBC as CompetingRisksPBC
 from .seer_survival import SEERSurvivalPrediction as SEERSurvivalPrediction
+from .seer_temporal_survival import (
+    SEERTemporalSurvivalPrediction as SEERTemporalSurvivalPrediction,
+)
 from .benchmark_ehrshot import BenchmarkEHRShot
 from .cancer_survival import CancerMutationBurden, CancerSurvivalPrediction
 from .bmd_hs_disease_classification import BMDHSDiseaseClassification
@@ -85,6 +89,12 @@ from .physionet2012_mortality import (
     PhysioNet2012Mortality as PhysioNet2012Mortality,
     physionet2012_mortality_statistics as physionet2012_mortality_statistics,
     split_by_record_ids as split_by_record_ids,
+)
+from .physionet2019_sepsis import (
+    PhysioNet2019Sepsis as PhysioNet2019Sepsis,
+    physionet2019_sepsis_statistics as physionet2019_sepsis_statistics,
+    split_by_hospital as split_by_hospital,
+    summarize_physionet2019_cohort as summarize_physionet2019_cohort,
 )
 from .physionet2012_forecasting import (
     PhysioNet2012Forecasting as PhysioNet2012Forecasting,
@@ -221,6 +231,7 @@ from .cehrgpt_omop import (
     decode_cehrgpt_timeline as decode_cehrgpt_timeline,
 )
 from .fedweight_eicu import FedWeightMortalityEICU as FedWeightMortalityEICU
+from .fedweight_mimic3 import FedWeightMortalityMIMIC3 as FedWeightMortalityMIMIC3
 from .evicare_diagnosis import (
     CCSMapping as CCSMapping,
     EviCareDiagnosisPredictionMIMIC3 as EviCareDiagnosisPredictionMIMIC3,
@@ -252,6 +263,12 @@ from .survival_time_to_event import (
 )
 from .survival_time_to_event import (
     SurvivalTimeToEventSupport2 as SurvivalTimeToEventSupport2,
+)
+from .discrete_time_survival_support2 import (
+    DiscreteTimeSurvivalSupport2 as DiscreteTimeSurvivalSupport2,
+)
+from .discrete_time_survival_support2 import (
+    fit_time_bin_edges as fit_time_bin_edges,
 )
 from .multi_event_survival_rotterdam import (
     MultiEventSurvivalRotterdam as MultiEventSurvivalRotterdam,
@@ -324,6 +341,9 @@ from .covid_blues_severity import (
 )
 from .sleep_staging_v2 import SleepStagingSleepEDF
 from .sleep_staging_nsrr import SleepStagingCardioRespiratory  # noqa: F401
+from .multi_signal_sleep_staging import (
+    MultiSignalSleepStaging as MultiSignalSleepStaging,
+)
 from .sleep_staging_isruc import SleepStagingISRUC as SleepStagingISRUC
 from .sleep_staging_isruc import (
     SleepStagingSequenceISRUC as SleepStagingSequenceISRUC,
@@ -383,11 +403,17 @@ from .iiic_seizure_classification import (
 )
 from .wesad import WESADStressClassification as WESADStressClassification
 from .phenotype_imputation import PhenotypeImputation as PhenotypeImputation
+from .risk_progression_prediction import (
+    RiskProgressionPrediction as RiskProgressionPrediction,
+)
 from .variant_classification import (
     MutationPathogenicityPrediction,
     VariantClassificationClinVar,
 )
 from .patient_linkage_mimic3 import PatientLinkageMIMIC3Task
+from .spes_soz_localization import (
+    SPESSOZLocalization as SPESSOZLocalization,
+)
 from .knowrare_mimic4 import (
     KnowRareICUMortalityMIMIC4 as KnowRareICUMortalityMIMIC4,
 )
@@ -450,3 +476,6 @@ def __getattr__(name: str):
 from .temporal_outcome_prediction_mimic4 import (
     TemporalClinicalOutcomePredictionMIMIC4 as TemporalClinicalOutcomePredictionMIMIC4,
 )
+from .diffmv_eicu import DiffmvLengthOfStayEICU as DiffmvLengthOfStayEICU
+from .icu_readmission import ICUReadmissionMIMIC3 as ICUReadmissionMIMIC3
+from .keep import build_keep_omop_ancestor_rollup as build_keep_omop_ancestor_rollup

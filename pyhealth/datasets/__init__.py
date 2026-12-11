@@ -54,6 +54,7 @@ SampleSignalDataset = _removed_1x_class(
 
 from .base_dataset import BaseDataset
 from .cdc_covid import CDCCOVIDDataset as CDCCOVIDDataset
+from .tmed2 import TMED2Dataset as TMED2Dataset
 from .pbc import PBCDataset as PBCDataset
 from .imaging.patches import PatchDataset as PatchDataset
 from .imaging.stats import (
@@ -61,6 +62,7 @@ from .imaging.stats import (
 )
 from .bcss import BCSSDataset as BCSSDataset
 from .cardiology import CardiologyDataset
+from .ccep_ecog import CCEPECoGDataset as CCEPECoGDataset
 from .brain_tumor_mri import BrainTumorMRIDataset as BrainTumorMRIDataset
 from .chaos import CHAOSDataset as CHAOSDataset
 from .chest_imagenome import ChestImaGenomeDataset as ChestImaGenomeDataset
@@ -74,12 +76,16 @@ from .polyp import (
 from .clinvar import ClinVarDataset
 from .cosmic import COSMICDataset
 from .gwas_proxy_sim import GWASProxySimDataset as GWASProxySimDataset
+from .risk_progression_sim import (
+    RiskProgressionSimDataset as RiskProgressionSimDataset,
+)
 from .covid19_cxr import COVID19CXRDataset
 from .isic2019 import ISIC2019Dataset as ISIC2019Dataset
 from .ptbxl import PTBXLDataset as PTBXLDataset
 from .covid_blues import COVIDBLUESDataset as COVIDBLUESDataset
 from .chapman_shaoxing import ChapmanShaoxingDataset as ChapmanShaoxingDataset
 from .physionet2012 import PhysioNet2012Dataset as PhysioNet2012Dataset
+from .physionet2019 import PhysioNet2019Dataset as PhysioNet2019Dataset
 from .pmdata import PMDataDataset as PMDataDataset
 from .dreamt import DREAMTDataset
 from .ehrshot import EHRShotDataset

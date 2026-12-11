@@ -10,6 +10,7 @@ from .apn import (
 )
 from .apex_gp import APExGP as APExGP
 from .base_model import BaseModel
+from .samil import SAMIL as SAMIL
 from .behrt import (
     BEHRT as BEHRT,
     BEHRTEmbedding as BEHRTEmbedding,
@@ -40,7 +41,13 @@ from .camchex import CaMCheXSingleView as CaMCheXSingleView
 from .cnn import CNN, CNNLayer
 from .concare import ConCare, ConCareLayer
 from .contrawr import ContraWR, ResBlock2D
+from .spes_cnn_transformer import (
+    ResBlock1D as ResBlock1D,
+    SPESCNNTransformer as SPESCNNTransformer,
+    SPESTokenEncoder as SPESTokenEncoder,
+)
 from .deepsleepnet import DeepSleepNet as DeepSleepNet
+from .wav2sleep import Wav2Sleep as Wav2Sleep
 from .deepr import Deepr, DeeprLayer
 from .delphi import Delphi as Delphi
 from .ebcl import EBCL as EBCL
@@ -174,6 +181,7 @@ from .generators.tardiff import TarDiff as TarDiff
 from .survival_mdn import SurvivalMDN as SurvivalMDN
 from .mensa import MENSA as MENSA
 from .personalized_survival_moe import PersonalizedSurvivalMoE as PersonalizedSurvivalMoE
+from .adjustable_survival_moe import AdjustableSurvivalMoE as AdjustableSurvivalMoE
 from .cet import CET as CET
 from .trajsurv import TrajSurv as TrajSurv
 from .temporalscl import (
@@ -276,3 +284,16 @@ from .llm_code_transfer import (
     load_llm_code_embeddings as load_llm_code_embeddings,
 )
 from .causal_gated_imputer import CausalGatedImputer as CausalGatedImputer
+from .diffmv import Diffmv as Diffmv
+from .multimodal_mimic import (
+    CrossModalTransformerEncoder as CrossModalTransformerEncoder,
+    GateMLP as GateMLP,
+    MAGGate as MAGGate,
+    MultimodalMIMIC as MultimodalMIMIC,
+    MultimodalMIMICLayer as MultimodalMIMICLayer,
+    MultiTimeAttention as MultiTimeAttention,
+    OuterFusion as OuterFusion,
+    TimeEmbedding as TimeEmbedding,
+    UnimodalTransformerEncoder as UnimodalTransformerEncoder,
+    forward_fill_impute as forward_fill_impute,
+)

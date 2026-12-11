@@ -400,9 +400,19 @@ def _unwrap_resource_dict(raw: Any) -> Optional[Dict[str, Any]]:
 
 
 def iter_resources_from_ndjson_obj(obj: Dict[str, Any]) -> Iterator[Dict[str, Any]]:
-    """Yield resource dicts from one parsed NDJSON object (Bundle or bare resource)."""
+    """Yield resource dicts from one parsed NDJSON object (Bundle or bare resource).
+
+    Examples:
+        >>> list(iter_resources_from_ndjson_obj({"resourceType": "Patient", "id": "p1"}))
+        [{'resourceType': 'Patient', 'id': 'p1'}]
+    """
     if "entry" in obj:
-        for entry in obj.get("entry") or []:
+        entries = obj.get("entry")
+        if not isinstance(entries, list):
+            return
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
             resource = entry.get("resource")
             if isinstance(resource, dict):
                 yield resource
@@ -465,6 +475,11 @@ def flatten_resource(
 
     Returns ``None`` if the resource type is not configured in *specs*, or if a
     column marked ``required`` cannot be resolved (a dropped/corrupted resource).
+
+    Examples:
+        >>> specs = {"Patient": ResourceSpec("patient", {"patient_id": Col(("id",), required=True)})}
+        >>> flatten_resource({"resourceType": "Patient", "id": "p1"}, specs)
+        ('patient', {'patient_id': 'p1'})
     """
     spec = specs.get(resource.get("resourceType"))
     if spec is None:
@@ -472,9 +487,10 @@ def flatten_resource(
     row: Dict[str, Optional[str]] = {}
     for name, col in spec.columns.items():
         raw = _first_located(resource, col.locate)
-        if raw is None and col.required:
+        value = TRANSFORMS[col.transform](raw)
+        if (value is None or value == "") and col.required:
             return None
-        row[name] = TRANSFORMS[col.transform](raw)
+        row[name] = value
     return spec.table, row
 
 
@@ -674,26 +690,36 @@ def sorted_patient_ids_from_flat_tables(
     tables: Sequence[str],
     output_format: str = "parquet",
 ) -> List[str]:
-    """Return sorted unique patient IDs from a directory of flattened tables."""
+    """Return sorted unique patient IDs from a directory of flattened tables.
+
+    Examples:
+        >>> from pathlib import Path
+        >>> sorted_patient_ids_from_flat_tables(Path("."), [], "parquet")
+        []
+    """
     patient_path = table_dir / table_file_name("patient", output_format)
     if "patient" in tables and patient_path.exists():
         return (
             _scan_flat_table(patient_path, output_format)
             .select("patient_id")
+            .drop_nulls()
             .unique()
             .sort("patient_id")
             .collect(engine="streaming")["patient_id"]
             .to_list()
         )
     frames = [
-        _scan_flat_table(
-            table_dir / table_file_name(t, output_format), output_format
-        ).select("patient_id")
+        _scan_flat_table(path, output_format).select("patient_id")
         for t in tables
         if t != "patient"
+        for path in [table_dir / table_file_name(t, output_format)]
+        if path.exists()
     ]
+    if not frames:
+        return []
     return (
         pl.concat(frames)
+        .drop_nulls()
         .unique()
         .sort("patient_id")
         .collect(engine="streaming")["patient_id"]
