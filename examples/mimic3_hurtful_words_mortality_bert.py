@@ -35,12 +35,9 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 import torch
+from sklearn.metrics import precision_recall_curve
 from torch import nn
 
-from mortality_evaluation import evaluate_stays, stay_performance
-from mortality_fairness import fairness_audit
-from mortality_model import best_f1_threshold
-from paired_mortality import paired_mortality_changes
 from pyhealth.datasets import (
     MIMIC3Dataset,
     PatientSplit,
@@ -48,6 +45,11 @@ from pyhealth.datasets import (
     SampleDataset,
     create_sample_dataset,
     get_dataloader,
+)
+from pyhealth.metrics._hurtful_words import (
+    _fairness_gaps,
+    _paired_mortality_changes,
+    _stay_performance,
 )
 from pyhealth.models import HurtfulWordsBERT
 from pyhealth.tasks import HurtfulWordsMortalityMIMIC3
@@ -201,6 +203,18 @@ def _synthetic_components() -> tuple[PreTrainedTokenizerBase, nn.Module]:
     return tokenizer, encoder
 
 
+def _best_f1_threshold(labels: np.ndarray, probabilities: np.ndarray) -> float:
+    """Return the validation threshold that maximizes F1, preferring higher ties."""
+    precision, recall, thresholds = precision_recall_curve(labels, probabilities)
+    precision, recall = precision[:-1], recall[:-1]  # Last point has no threshold.
+    total = precision + recall
+    f1 = np.divide(
+        2 * precision * recall, total, out=np.zeros_like(total), where=total > 0
+    )
+    best = np.flatnonzero(f1 == f1.max())[-1]
+    return float(thresholds[best])
+
+
 def _fit(
     parts: tuple[SampleDataset, ...],
     encoder: nn.Module,
@@ -229,7 +243,7 @@ def _fit(
         loaders[0], loaders[1], epochs=args.epochs, monitor="pr_auc", max_grad_norm=1.0
     )
     y_val, p_val, _ = trainer.inference(loaders[1])
-    threshold, _ = best_f1_threshold(np.ravel(y_val), np.ravel(p_val))
+    threshold = _best_f1_threshold(np.ravel(y_val), np.ravel(p_val))
     validation = _prediction_frame(val, y_val, p_val, threshold)
     y_test, p_test, _ = trainer.inference(loaders[2])
     return validation, _prediction_frame(test, y_test, p_test, threshold), threshold
@@ -315,13 +329,13 @@ def _run(
                 for (width, depth, dropout), (val, test, threshold) in zip(
                     _MODELS, candidates, strict=True
                 ):
-                    scores_by_metric = stay_performance(test, threshold).iloc[0]
+                    scores_by_metric = _stay_performance(test, threshold).iloc[0]
                     ablation.append(
                         {
                             "hidden_dim": width,
                             "num_layers": depth,
                             "dropout": dropout,
-                            "val_auprc": stay_performance(val, threshold).pr_auc.iloc[
+                            "val_auprc": _stay_performance(val, threshold).pr_auc.iloc[
                                 0
                             ],
                             "test_auroc": scores_by_metric.roc_auc,
@@ -341,7 +355,7 @@ def _run(
                 print(
                     f"Selected MLP width={best[0]}, layers={best[1]}, dropout={best[2]}"
                 )
-                _, validation_gaps = fairness_audit(
+                validation_gaps = _fairness_gaps(
                     val,
                     n_bootstrap=1,
                     min_denominator=args.min_denominator,
@@ -358,26 +372,25 @@ def _run(
             for part in parts:
                 part.close()
 
-    evaluations = {
-        arm: evaluate_stays(
-            frame,
-            thresholds[arm],
+    performance = pd.concat(
+        [
+            _stay_performance(frame, thresholds[arm]).assign(task="mortality", arm=arm)
+            for arm, frame in predictions.items()
+        ],
+        ignore_index=True,
+    )
+    print("\nTask ablation (test stays)\n" + performance.to_string(index=False))
+    if len(predictions) > 1:
+        baseline_gaps = _fairness_gaps(
+            predictions["original"],
             n_bootstrap=args.n_bootstrap,
             min_denominator=args.min_denominator,
             fixed_references=references,
             seed=args.seed,
         )
-        for arm, frame in predictions.items()
-    }
-    performance = pd.concat(
-        [result.performance.assign(arm=arm) for arm, result in evaluations.items()],
-        ignore_index=True,
-    )
-    print("\nTask ablation (test stays)\n" + performance.to_string(index=False))
-    if len(evaluations) > 1:
-        paired = paired_mortality_changes(
+        paired = _paired_mortality_changes(
             predictions,
-            evaluations["original"].gaps,
+            baseline_gaps,
             n_bootstrap=args.n_bootstrap,
             min_denominator=args.min_denominator,
             seed=args.seed,

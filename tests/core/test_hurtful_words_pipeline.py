@@ -9,6 +9,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import numpy as np
+import pandas as pd
 import polars as pl
 import pytest
 import torch
@@ -18,12 +20,43 @@ from transformers import BertTokenizerFast
 from pyhealth.data import Patient
 from pyhealth.datasets import MIMIC3Dataset, create_sample_dataset, get_dataloader
 from pyhealth.datasets import base_dataset as dataset_module
+from pyhealth.metrics._hurtful_words import _fairness_gaps, _paired_mortality_changes
 from pyhealth.models import HurtfulWordsBERT
 from pyhealth.tasks import HurtfulWordsMortalityMIMIC3
 from pyhealth.tasks._hurtful_words_masking import ARMS
 from pyhealth.trainer import Trainer
 
 START = datetime(2150, 1, 2, 9)
+
+
+def test_identical_predictions_have_zero_paired_change() -> None:
+    """Reordering stays leaves every aligned performance and gap change at zero."""
+    predictions = pd.DataFrame(
+        [
+            {
+                "patient_id": str(patient),
+                "visit_id": f"{patient}-{label}",
+                "label": label,
+                "probability": 0.2 + label * 0.6,
+                "prediction": label,
+                "gender": "F" if patient % 2 else "M",
+                "ethnicity": "WHITE",
+                "insurance": "Private",
+                "language": "ENGL",
+            }
+            for patient in range(12)
+            for label in (0, 1)
+        ]
+    )
+    gaps = _fairness_gaps(predictions, n_bootstrap=10, min_denominator=1)
+    result = _paired_mortality_changes(
+        {"original": predictions, "placebo": predictions.iloc[::-1]},
+        gaps,
+        n_bootstrap=10,
+        min_denominator=1,
+    )
+    np.testing.assert_allclose(result[["delta", "ci_low", "ci_high"]], 0)
+    np.testing.assert_allclose(result["p_value"], 1)
 
 
 @pytest.fixture
