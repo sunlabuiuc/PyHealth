@@ -13,8 +13,7 @@ import csv
 import re
 from pathlib import Path
 
-import dask.dataframe as dd
-import pandas as pd
+import polars as pl
 
 from .base_dataset import BaseDataset
 
@@ -94,14 +93,14 @@ class SEERDataset(BaseDataset):
             num_workers=num_workers,
         )
 
-    def _scan_table(self, source_path: str) -> dd.DataFrame:
+    def _scan_table(self, source_path: str) -> pl.LazyFrame:
         """Read and validate the SEER export before PyHealth builds its cache.
 
         Args:
             source_path: Path to the local Case Listing export.
 
         Returns:
-            A Dask dataframe with one row per tumor and normalized fields.
+            A Polars LazyFrame with one row per tumor and normalized fields.
 
         Raises:
             ValueError: The export has missing columns, malformed rows,
@@ -172,8 +171,7 @@ class SEERDataset(BaseDataset):
                 ) from error
         if not records:
             raise ValueError("The SEER export has no tumor records")
-        frame = pd.DataFrame.from_records(records)
-        frame["survival_months"] = pd.array(
-            [record["survival_months"] for record in records], dtype="Int64"
-        )
-        return dd.from_pandas(frame, chunksize=50_000)
+        return pl.DataFrame(
+            records,
+            schema_overrides={"survival_months": pl.Int64, "diagnosis_year": pl.Int64},
+        ).lazy()

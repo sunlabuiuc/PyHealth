@@ -21,9 +21,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-import dask.dataframe as dd
 import numpy as np
 import pandas as pd
+import polars as pl
 
 from .base_dataset import BaseDataset
 from .splitter import Split
@@ -380,17 +380,17 @@ class MITBIHDataset(BaseDataset):
             os.replace(tmp_path, csv_path)
         return hashlib.sha1(content.encode("utf-8")).hexdigest()[:10]
 
-    def load_table(self, table_name: str) -> dd.DataFrame:
+    def load_table(self, table_name: str) -> pl.LazyFrame:
         """Loads a table from ``metadata_cache_dir`` instead of ``root``.
 
         Args:
             table_name: Table name from the YAML config (``"records"``).
 
         Returns:
-            dd.DataFrame: The table loaded by :meth:`BaseDataset.load_table`.
+            pl.LazyFrame: The table loaded by :meth:`BaseDataset.load_table`.
 
         Examples:
-            >>> ds.load_table("records").compute()  # doctest: +SKIP
+            >>> ds.load_table("records").collect()  # doctest: +SKIP
         """
         data_root = self.root
         self.root = str(self.metadata_cache_dir)
