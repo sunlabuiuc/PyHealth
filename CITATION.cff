@@ -7,8 +7,8 @@ authors:
   - name: "SunLab, University of Illinois Urbana-Champaign"
 repository-code: "https://github.com/sunlabuiuc/PyHealth"
 url: "https://pyhealth.dev"
-version: "2.1.0"
-date-released: "2026-10-16"
+version: "2.2.0"
+date-released: "2026-12-10"
 keywords:
   - healthcare
   - deep learning

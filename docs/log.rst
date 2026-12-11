@@ -8,6 +8,43 @@ the dated entries below cover earlier development.
 Releases
 --------
 
+**2.2.0** (Dec 10, 2026) --
+`full changelog <https://github.com/sunlabuiuc/PyHealth/blob/master/CHANGELOG.md#220--2026-12-10>`_
+
+.. code-block:: rst
+
+    1. 50+ new datasets across EHR/ICU (MIMIC-IV-ED, HiRID, PhysioNet 2012/2019),
+       EEG, sleep, ECG, wearables, survival cohorts and medical imaging (CLIMB:
+       dermatology, radiology, pathology, segmentation and detection).
+    2. 150+ new tasks, including the YAIB ICU benchmark on MIMIC-IV, MIMIC-III
+       and eICU, and 90+ new models, including EHR/EEG/ECG foundation models
+       (CLMBR, LaBraM, HeartLang, MIRA, ETHOS) and a survival suite.
+    3. medical imaging stack: DICOM/NIfTI processors, UNet, segmentation and
+       detection metrics (#1386, #1430).
+    4. AutoImprove guided model search (pyhealth.autoimprove), benchmarks and a
+       first leaderboard (pyhealth.benchmarks).
+    5. breaking: BaseModel.set_pos_weight removed; set pos_weight in the
+       output schema instead (#1389). Every dataset cache rebuilds once (#1291).
+    6. fixes that change results: RETAIN attention (#1435), last visit after a
+       gap (#1438), GAMENet drug history (#1191), timeseries same-step values
+       (#1492), ClinVar labels (#1602). License metadata is now MIT (#1362).
+
+**2.1.0** (Oct 16, 2026) --
+`full changelog <https://github.com/sunlabuiuc/PyHealth/blob/master/CHANGELOG.md#210--2026-10-16>`_
+
+.. code-block:: rst
+
+    1. split-aware preprocessing: set_task(task, split=PatientSplit(...)) fits
+       processors on training patients only (#1273).
+    2. reproducible training: seeded dataloader shuffles, preserve_rng_state
+       (#1280).
+    3. calibration metrics and patient-level bootstrap confidence intervals
+       (#1268); BaseModel.set_pos_weight for imbalanced outcomes (#1267).
+    4. new XGBoostModel with exact TreeSHAP (#1278), Synthea generation
+       (#1244), ICD-9 <-> ICD-10 CrossMap (#1257).
+    5. requires torch>=2.10; caches rebuild once; rebuild caches built with
+       more than 10 workers (#1273).
+
 **2.0.2** (Sep 02, 2026) --
 `full changelog <https://github.com/sunlabuiuc/PyHealth/blob/master/CHANGELOG.md#202--2026-09-02>`_
 
