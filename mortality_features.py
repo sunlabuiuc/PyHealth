@@ -9,6 +9,10 @@ import numpy as np
 import torch
 
 from binary_training import save_checkpoint
+from pyhealth.tasks._hurtful_words_masking import (
+    _add_bert_special_tokens as add_bert_special_tokens,
+    _note_chunk_payloads as note_chunk_payloads,
+)
 
 
 CLINICAL_BERT = "emilyalsentzer/Bio_ClinicalBERT"
@@ -34,32 +38,10 @@ def load_clinical_encoder(device=None):
     return tokenizer, model
 
 
-def note_chunk_payloads(notes, tokenizer, *, with_offsets=False):
-    """Yield (note index, token IDs, offsets) using the original newest-first chunk rule."""
-    payload = MAX_SEQUENCE_LENGTH - tokenizer.num_special_tokens_to_add(pair=False)
-    emitted = 0
-    for note_index, note in enumerate(notes):
-        options = {"return_offsets_mapping": True} if with_offsets else {}
-        encoded = tokenizer(note, add_special_tokens=False, truncation=False, verbose=False, **options)
-        ids = encoded["input_ids"]
-        offsets = encoded.get("offset_mapping", ())
-        for end in range(len(ids), 0, -payload):
-            start = max(0, end - payload)
-            yield note_index, ids[start:end], offsets[start:end]
-            emitted += 1
-            if emitted == MAX_CHUNKS:
-                return
-
-
 def note_token_chunks(notes, tokenizer):
     """Yield at most 30 BERT inputs per stay, starting at the end of its newest note."""
     for _, ids, _ in note_chunk_payloads(notes, tokenizer):
         yield add_bert_special_tokens(ids, tokenizer)
-
-
-def add_bert_special_tokens(ids, tokenizer):
-    """Wrap a single BERT sequence with its classification and separator tokens."""
-    return [tokenizer.cls_token_id, *ids, tokenizer.sep_token_id]
 
 
 @torch.no_grad()

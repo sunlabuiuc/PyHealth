@@ -87,9 +87,8 @@ class MIMIC3Dataset(BaseDataset):
         """
         Table-specific preprocess function which will be called by BaseDataset.load_table().
 
-        Preprocesses the noteevents table by ensuring that the charttime column
-        is populated. If charttime is null, it uses chartdate with a default
-        time of 00:00:00.
+        Keep the input chart-time provenance and note error flag. If charttime
+        is null, use chartdate with a default time of 00:00:00 when available.
 
         See: https://mimic.mit.edu/docs/iii/tables/noteevents/#chartdate-charttime-storetime.
 
@@ -100,10 +99,20 @@ class MIMIC3Dataset(BaseDataset):
             pl.LazyFrame: The processed dataframe with updated charttime
             values.
         """
+        columns = df.collect_schema()
         df = df.with_columns(
             pl.when(pl.col("charttime").is_null())
-            .then(pl.col("chartdate") + pl.lit(" 00:00:00"))
-            .otherwise(pl.col("charttime"))
-            .alias("charttime")
+            .then(pl.lit("0"))
+            .otherwise(pl.lit("1"))
+            .alias("has_charttime")
         )
+        if "iserror" not in columns:
+            df = df.with_columns(pl.lit("").alias("iserror"))
+        if "chartdate" in columns:
+            df = df.with_columns(
+                pl.when(pl.col("charttime").is_null())
+                .then(pl.col("chartdate") + pl.lit(" 00:00:00"))
+                .otherwise(pl.col("charttime"))
+                .alias("charttime")
+            )
         return df

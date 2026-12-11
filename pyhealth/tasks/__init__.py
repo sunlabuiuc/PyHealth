@@ -478,4 +478,7 @@ from .temporal_outcome_prediction_mimic4 import (
 )
 from .diffmv_eicu import DiffmvLengthOfStayEICU as DiffmvLengthOfStayEICU
 from .icu_readmission import ICUReadmissionMIMIC3 as ICUReadmissionMIMIC3
+from .hurtful_words_mortality import (
+    HurtfulWordsMortalityMIMIC3 as HurtfulWordsMortalityMIMIC3,
+)
 from .keep import build_keep_omop_ancestor_rollup as build_keep_omop_ancestor_rollup
