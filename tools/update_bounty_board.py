@@ -297,6 +297,11 @@ board usually updates within a few minutes.
 merging releases the bounty.
 - Build from the paper's official code, use datasets PyHealth already loads \
 where possible, and aim to reproduce the paper's results.
+- Bounty PRs are held to a stricter bar: cite the paper (the one this board \
+links), describe its method in your docs, account for everything the bounty \
+names, add an `examples/` script, list deviations from the paper, and fill in \
+the Bounty section of the PR description. See \
+[bounty pull requests]({guide}#bounty-pull-requests).
 - Every bounty needs an implementation that follows the \
 [contribution guide]({guide}).
 - When it's ready, comment `/review` on your PR for an AI review, or ask in Discord.

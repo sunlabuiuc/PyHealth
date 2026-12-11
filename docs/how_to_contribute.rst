@@ -422,7 +422,8 @@ Contributing a New Task: File Checklist
 2. ``docs/api/tasks/pyhealth.tasks.new_task.rst`` - Documentation file
 3. ``docs/api/tasks.rst`` - Update the task index
 4. ``tests/core/test_new_task.py`` - Test cases with synthetic data
-5. Example usage in ``examples/`` directory (optional but encouraged)
+5. Example usage in ``examples/`` directory (optional but encouraged; required
+   for a bounty, see :ref:`bounty-pull-requests`)
 
 **Task Test Requirements:**
 
@@ -444,7 +445,8 @@ Contributing a New Model: File Checklist
 2. ``docs/api/models/pyhealth.models.new_model.rst`` - Documentation file
 3. ``docs/api/models.rst`` - Update the model index
 4. ``tests/core/test_new_model.py`` - Test cases with dummy data
-5. Example usage in ``examples/`` directory (optional but encouraged)
+5. Example usage in ``examples/`` directory (optional but encouraged; required
+   for a bounty, see :ref:`bounty-pull-requests`)
 
 **Model Test Requirements:**
 
@@ -589,6 +591,104 @@ Every pull request must include the following information in the comment:
    - `pyhealth/datasets/xyz_hospital.py` - Main dataset implementation
    - `pyhealth/tasks/xyz_mortality.py` - Example task
    - `tests/core/test_xyz_dataset.py` - Test cases
+
+.. _bounty-pull-requests:
+
+Bounty Pull Requests
+--------------------
+
+A bounty in `bounty.yaml <https://github.com/sunlabuiuc/PyHealth/blob/master/bounty.yaml>`_
+asks for a published method to be reproduced in PyHealth. People will use
+your code as that paper's method, so bounty pull requests are held to a
+stricter bar than other contributions, and every claim must be traceable to
+the paper. Put the bounty's ID in the title, like ``[BTY-50] Add UDC``.
+
+**Required, or the pull request is rejected:**
+
+- **Citation.** The paper's title and link (arXiv, DOI or an open PDF), and
+  the official code's link if there is one, in the module header and in the
+  class docstring or its ``docs/api/`` page. It must be the paper the bounty
+  names: if ``bounty.yaml`` links a paper, link the same one. If that link is
+  wrong, ask a maintainer to correct ``bounty.yaml``.
+- **A description of the method.** The class docstring or ``docs/api/`` page
+  must explain the paper's method in your own words: its key components
+  (modules, layers, losses, training stages such as pretraining, and how
+  inputs and labels are formed), and which class or function implements
+  each. Naming the paper, or saying the code is "based on" it, is not enough.
+  The review checks the code against this description: a component you
+  describe but don't implement is treated as a serious problem. The review
+  also reads the paper itself and checks the code against its method section,
+  so a key component left out or replaced by something generic is caught even
+  if your description omits it.
+- **The bounty's scope, accounted for.** Every method, task, dataset and
+  procedure the bounty names is either delivered or listed as not delivered.
+- **An example script** in ``examples/`` that runs the method end to end
+  (dataset, task, model, ``Trainer`` and the paper's metrics) on a dataset
+  the bounty names.
+- **Deviations from the paper, listed**: anything that differs from the paper
+  or its official code and could change results, such as the architecture,
+  loss, labels, cohort, preprocessing or hyperparameters, with the reason.
+- **No data leakage**: no inputs from after the prediction time, each patient
+  in only one split, and anything fitted (vocabularies, graphs, normalization)
+  fitted on the training data only.
+
+**The pull request's description must have a Bounty section** in this form.
+The PR Contribution Rules check fails without it, and checks that the paper
+matches ``bounty.yaml`` and that the files you name exist and cite the paper:
+
+.. code-block:: markdown
+
+   ## Bounty
+   - **Paper:** <title>, <link>
+   - **arXiv version:** <arxiv.org link> (optional; see below)
+   - **Official code:** <link, or "none">
+   - **Method described in:** <docs/api/... page or pyhealth/... module>
+   - **Delivered:**
+     - <each item the bounty names>: <files>
+   - **Not delivered:**
+     - <each item left out>, or "none"
+   - **Deviations from the paper:**
+     - <what differs and why>, or "none"
+
+**The paper's text comes from arXiv.** The review reads the paper from its
+arXiv HTML page: the ``[paper]`` link in ``bounty.yaml`` if it is on arXiv,
+otherwise its ``[arxiv]`` link. If the paper was published elsewhere (AAAI,
+Nature and so on) and ``bounty.yaml`` lists no arXiv version, give one as
+``arXiv version:`` in the Bounty section; the review checks that its title
+matches the published paper's. If no arXiv version is available, or the one
+given doesn't match, the pull request can't be approved automatically and a
+maintainer reviews it.
+
+You can deliver a bounty over several pull requests. A pull request that
+lists items under Not delivered can still be merged; the bounty then stays
+open for them. The AI review's decision gives the bounty's status: complete,
+partial or not delivered. Maintainers mark a bounty complete from that
+status, not from the merge alone, and a pull request whose method is not
+delivered (no citation, no description of the method, or code that doesn't
+implement it) is not approved.
+
+**Research bounties** (category ``research`` in ``bounty.yaml``) pose an
+open research question instead of a paper to port; see
+:doc:`research_initiative`. Their Bounty section uses the same form, with
+``Paper: none (research bounty)``, and "Method described in" names the docs
+page or module that documents your experiment protocol. Instead of the
+citation, method description, example and deviation requirements above,
+they need:
+
+- **A documented protocol**: the research question, the datasets, tasks and
+  models compared, the splits and seeds, and the metrics, each mapped to the
+  code that implements it.
+- **Runnable experiments**: each experiment runs from one script or command,
+  with its settings in arguments or a config file.
+- **A fair comparison**: every method compared uses the same patient splits,
+  seeds and test set, and anything fitted or tuned uses training or
+  validation data only.
+- **Tests without credentialed data**: tests run on demo or synthetic data,
+  with stubs for LLMs and for pretrained weights that need access. Never send
+  credentialed data (MIMIC, eICU and other PhysioNet datasets) to a
+  third-party API such as an LLM service.
+
+Maintainers run the full experiments on credentialed data.
 
 Review Process
 --------------
