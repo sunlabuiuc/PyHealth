@@ -54,6 +54,7 @@ SampleSignalDataset = _removed_1x_class(
 
 from .base_dataset import BaseDataset
 from .cdc_covid import CDCCOVIDDataset as CDCCOVIDDataset
+from .tmed2 import TMED2Dataset as TMED2Dataset
 from .pbc import PBCDataset as PBCDataset
 from .imaging.patches import PatchDataset as PatchDataset
 from .imaging.stats import (
@@ -61,6 +62,7 @@ from .imaging.stats import (
 )
 from .bcss import BCSSDataset as BCSSDataset
 from .cardiology import CardiologyDataset
+from .ccep_ecog import CCEPECoGDataset as CCEPECoGDataset
 from .brain_tumor_mri import BrainTumorMRIDataset as BrainTumorMRIDataset
 from .chaos import CHAOSDataset as CHAOSDataset
 from .chest_imagenome import ChestImaGenomeDataset as ChestImaGenomeDataset

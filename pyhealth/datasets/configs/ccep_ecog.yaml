@@ -1,0 +1,17 @@
+version: "1.2.4"
+tables:
+  recordings:
+    file_path: "ccep_ecog-pyhealth.csv"
+    patient_id: "patient_id"
+    timestamp: null
+    attributes:
+    - "session"
+    - "task"
+    - "run"
+    - "signal_file"
+    - "channels_file"
+    - "events_file"
+    - "electrodes_file"
+    - "age"
+    - "sex"
+ 
