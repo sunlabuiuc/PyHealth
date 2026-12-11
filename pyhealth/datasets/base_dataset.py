@@ -386,7 +386,8 @@ def _task_transform_fn(
                 "`if __name__ == '__main__':` block, so define the task class at "
                 "module level in an importable file, or use num_workers=1."
             ) from e
-    total_patients = len(list(patient_ids))
+    patient_ids = list(patient_ids)
+    total_patients = len(patient_ids)
     logger.info(
         f"Worker {worker_id} started processing {total_patients} patients. (Polars threads: {pl.thread_pool_size()})"
     )
