@@ -616,7 +616,10 @@ the paper. Put the bounty's ID in the title, like ``[BTY-50] Add UDC``.
   inputs and labels are formed), and which class or function implements
   each. Naming the paper, or saying the code is "based on" it, is not enough.
   The review checks the code against this description: a component you
-  describe but don't implement is treated as a serious problem.
+  describe but don't implement is treated as a serious problem. When the
+  bounty links an arXiv paper, the review also reads the paper itself and
+  checks the code against its method section, so a key component left out or
+  replaced by something generic is caught even if your description omits it.
 - **The bounty's scope, accounted for.** Every method, task, dataset and
   procedure the bounty names is either delivered or listed as not delivered.
 - **An example script** in ``examples/`` that runs the method end to end
