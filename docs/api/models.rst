@@ -316,6 +316,7 @@ API Reference
     models/pyhealth.models.DeepHit
     models/pyhealth.models.DeepCoxPH
     models/pyhealth.models.LogisticRegression
+    models/pyhealth.models.loinc_retriever
     models/pyhealth.models.GA2M
     models/pyhealth.models.ConceptBottleneckModel
     models/pyhealth.models.SummaryEncoder
