@@ -367,6 +367,7 @@ Available Tasks
     Time-to-event survival (GBSG and SUPPORT) <tasks/pyhealth.tasks.survival_time_to_event>
     Discrete-Time Survival (SUPPORT2) <tasks/pyhealth.tasks.DiscreteTimeSurvivalSupport2>
     TCGA RNA-seq Survival Prediction <tasks/pyhealth.tasks.TCGASurvivalPrediction>
+    TCGA Pan-Cancer Multimodal Survival <tasks/pyhealth.tasks.TCGAPanCancerSurvivalPrediction>
     Hourly remaining ICU LOS <tasks/pyhealth.tasks.tpc_eicu>
     Query-Focused EHR Summarization (MIMIC-III) <tasks/pyhealth.tasks.QueryFocusedEHRTask>
     Multi-event survival (Rotterdam) <tasks/pyhealth.tasks.multi_event_survival_rotterdam>
