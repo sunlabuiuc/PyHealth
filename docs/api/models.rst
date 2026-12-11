@@ -412,6 +412,7 @@ API Reference
     models/pyhealth.models.XGBoostModel
     models/pyhealth.models.SPESCNNTransformer
     models/pyhealth.models.survival_mdn
+    models/pyhealth.models.heterogeneous_survival_mdn
     models/pyhealth.models.DKAFT
     models/pyhealth.models.personalized_survival_moe
     models/pyhealth.models.adjustable_survival_moe
