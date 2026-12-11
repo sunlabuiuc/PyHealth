@@ -147,9 +147,12 @@ BOUNTY_FIELDS = (
     ("delivered", "delivered"),
     ("deviations from the paper", "deviations"),
 )
+# optional: the arXiv version of a paper published elsewhere, so the review can
+# read it (the review checks that its title matches the published paper's)
+OPTIONAL_FIELDS = (("arxiv version", "arxiv"),)
 _FIELD_RE = re.compile(
     r"^\s*(?:[-*+]\s+)?(?:\*\*|__)?\s*("
-    + "|".join(re.escape(label) for label, _ in BOUNTY_FIELDS)
+    + "|".join(re.escape(label) for label, _ in BOUNTY_FIELDS + OPTIONAL_FIELDS)
     + r")\s*(?:\*\*|__)?\s*:\s*(?:\*\*|__)?(.*)$",
     re.IGNORECASE,
 )
@@ -188,7 +191,7 @@ def parse_bounty_section(body):
             break
         m = _FIELD_RE.match(line)
         if m:
-            current = dict((label, key) for label, key in BOUNTY_FIELDS)[m.group(1).lower()]
+            current = dict(BOUNTY_FIELDS + OPTIONAL_FIELDS)[m.group(1).lower()]
             fields[current] = m.group(2).strip()
         elif current and line.strip():
             fields[current] = (fields[current] + "\n" + line.strip()).strip()
@@ -234,16 +237,31 @@ def check_bounty_section(title, body, base):
 
     # the first link is the paper cited; others on the line don't count
     paper_urls = URL_RE.findall(fields.get("paper", ""))[:1]
-    listed = re.search(r"\[paper\]\((https?://[^)\s]+)\)", str(entry.get("description", "")), re.I)
+    description = str(entry.get("description", ""))
+    listed = re.search(r"\[paper\]\((https?://[^)\s]+)\)", description, re.I)
+    listed_arxiv = re.search(r"\[arxiv\]\((https?://[^)\s]+)\)", description, re.I)
+    # the paper bounty.yaml names, as published and as its arXiv version
+    listed_keys = {paper_key(m.group(1)) for m in (listed, listed_arxiv) if m}
     # a research bounty poses a question instead of a paper: "Paper: none" is fine
     research = str(entry.get("category", "")).strip().lower() == "research"
     if fields.get("paper") and not paper_urls and not research:
         problems.append("'Paper:' has no link. Give the paper's title and its arXiv, DOI or PDF link.")
-    elif paper_urls and listed and paper_key(listed.group(1)) not in {paper_key(u) for u in paper_urls}:
+    elif paper_urls and listed and not listed_keys & {paper_key(u) for u in paper_urls}:
         problems.append(
             f"'Paper:' doesn't link the paper bounty.yaml lists for bounty {bounty_id} "
             f"({listed.group(1)}). Link that paper, or ask a maintainer to correct bounty.yaml."
         )
+
+    arxiv_urls = URL_RE.findall(fields.get("arxiv", ""))[:1]
+    if fields.get("arxiv") and fields["arxiv"].strip().lower() not in ("none", "n/a"):
+        listed_arxiv_keys = {k for k in listed_keys if k.startswith("arxiv:")}
+        if not arxiv_urls or not paper_key(arxiv_urls[0]).startswith("arxiv:"):
+            problems.append("'arXiv version:' has no arxiv.org link. Give the arXiv abs page, or 'none'.")
+        elif listed_arxiv_keys and paper_key(arxiv_urls[0]) not in listed_arxiv_keys:
+            problems.append(
+                f"'arXiv version:' doesn't match the arXiv version bounty.yaml lists for bounty "
+                f"{bounty_id}. Link that one, or ask a maintainer to correct bounty.yaml."
+            )
 
     if fields.get("method"):
         paths = [p.strip("`'\" ,;") for p in re.findall(r"[`'\"]?((?:docs|pyhealth)/[\w./-]+)", fields["method"])]
@@ -258,7 +276,7 @@ def check_bounty_section(title, body, base):
                 "'Method described in:' names files that don't exist: " + ", ".join(paths) + "."
             )
         elif paper_urls:
-            keys = {paper_key(u) for u in paper_urls}
+            keys = {paper_key(u) for u in paper_urls + arxiv_urls} | listed_keys
             texts = [(REPO_ROOT / p).read_text(errors="replace") for p in existing]
             if not any(paper_key(u) in keys for t in texts for u in URL_RE.findall(t)):
                 problems.append(

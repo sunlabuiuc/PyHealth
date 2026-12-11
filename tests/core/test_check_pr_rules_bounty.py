@@ -27,6 +27,18 @@ BOUNTY_YAML = textwrap.dedent("""\
         title: TPC
         description: "Implement TPC. [code](https://github.com/o/tpc)"
         complete:
+      - id: 74
+        priority: 4
+        category: model
+        title: BEHRT
+        description: "Implement BEHRT. [paper](https://www.nature.com/articles/s41598-020-62922-y), [arxiv](https://arxiv.org/abs/1907.09538)"
+        complete:
+      - id: 44
+        priority: 1
+        category: model
+        title: DearLLM
+        description: "Implement DearLLM. [paper](https://doi.org/10.1609/aaai.v39i1.32079)"
+        complete:
       - id: 77
         priority: 1
         category: research
@@ -163,6 +175,41 @@ class TestBountySection(unittest.TestCase):
     def test_plain_labels_and_bounty_tag_spelling(self):
         body = GOOD_BODY.replace("**", "").replace("## Bounty", "### Bounty claim")
         self.assertEqual(self.check("[Bounty-50] Add UDC", body), [])
+
+    def behrt_body(self, paper, arxiv=None):
+        body = GOOD_BODY.replace("https://arxiv.org/abs/2501.16373", paper)
+        if arxiv:
+            body = body.replace("- **Official code:**", f"- **arXiv version:** {arxiv}\n- **Official code:**")
+        return body
+
+    def write_docs(self, text):
+        (self.repo / "docs/api/models/pyhealth.models.UDC.rst").write_text(text)
+
+    def test_published_or_arxiv_link_matches(self):
+        self.write_docs("BEHRT. https://doi.org/10.1038/s41598-020-62922-y\n")
+        self.assertEqual(self.check("[BTY-74] x", self.behrt_body("https://doi.org/10.1038/s41598-020-62922-y")), [])
+        # the arXiv version bounty.yaml lists counts as the paper, in the PR and in the docs
+        self.write_docs("BEHRT. https://arxiv.org/abs/1907.09538\n")
+        self.assertEqual(self.check("[BTY-74] x", self.behrt_body("https://arxiv.org/abs/1907.09538v1")), [])
+
+    def test_arxiv_version_field(self):
+        self.write_docs("DearLLM. https://arxiv.org/abs/2401.00001\n")
+        body = self.behrt_body("https://doi.org/10.1609/aaai.v39i1.32079", "https://arxiv.org/abs/2401.00001")
+        # bounty.yaml lists no arXiv version: the author's is accepted here, and
+        # the review checks its title against the published paper
+        self.assertEqual(self.check("[BTY-44] x", body), [])
+        self.assertEqual(self.check("[BTY-44] x", self.behrt_body("https://doi.org/10.1609/aaai.v39i1.32079", "none")),
+                         ["Bounty: none of the files in 'Method described in:' links the paper. Cite it there "
+                          "with the same link as in 'Paper:'."])
+
+    def test_arxiv_version_must_be_arxiv_and_match_bounty_yaml(self):
+        self.write_docs("BEHRT. https://doi.org/10.1038/s41598-020-62922-y\n")
+        doi = "https://doi.org/10.1038/s41598-020-62922-y"
+        problems = self.check("[BTY-74] x", self.behrt_body(doi, "https://example.org/behrt.pdf"))
+        self.assertTrue(any("has no arxiv.org link" in p for p in problems))
+        problems = self.check("[BTY-74] x", self.behrt_body(doi, "https://arxiv.org/abs/2106.11360"))
+        self.assertTrue(any("doesn't match the arXiv version" in p for p in problems))
+        self.assertEqual(self.check("[BTY-74] x", self.behrt_body(doi, "https://arxiv.org/pdf/1907.09538")), [])
 
 
 if __name__ == "__main__":
