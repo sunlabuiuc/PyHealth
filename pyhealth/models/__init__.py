@@ -132,6 +132,7 @@ from .surgical_aggregation import (
 )
 from .transformer import Transformer, TransformerLayer
 from .transformers_model import TransformersModel
+from .sirens import SIReNs as SIReNs
 from .rasc import RASCCrossEncoder as RASCCrossEncoder
 from .llm_ehr_encoder import LLMEHREncoder as LLMEHREncoder
 from .ehr_fm import (
