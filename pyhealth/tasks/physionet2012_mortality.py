@@ -17,10 +17,9 @@ import numpy as np
 import polars as pl
 
 from .base_task import BaseTask
-from .physionet2012_forecasting import (
-    TIME_SERIES_VARIABLES,
-    _MISSING_SENTINEL_CACHE_VERSION,
-)
+from .physionet2012_forecasting import TIME_SERIES_VARIABLES
+
+_MISSING_SENTINEL_CACHE_VERSION = "drop_missing_sentinel_v1"
 
 if TYPE_CHECKING:
     from ..datasets import BaseDataset, SampleDataset

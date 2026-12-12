@@ -22,7 +22,9 @@ from .base_task import BaseTask
 
 # Intentionally shared with the forecasting task (and physionet2012_normalization)
 # so both bin hourly means identically; one implementation avoids drift.
-from .physionet2012_forecasting import _MISSING_SENTINEL_CACHE_VERSION, _hourly_means
+from .physionet2012_forecasting import _hourly_means
+
+_MISSING_SENTINEL_CACHE_VERSION = "drop_missing_sentinel_v1"
 
 if TYPE_CHECKING:
     from ..datasets import BaseDataset
