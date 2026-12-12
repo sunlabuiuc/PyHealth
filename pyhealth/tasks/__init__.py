@@ -61,6 +61,12 @@ from .chaos_segmentation import (
 from .brain_tumor_mri_classification import (
     BrainTumorMRIClassification as BrainTumorMRIClassification,
 )
+from .willie_wound_classification import (
+    WillieWoundClassification as WillieWoundClassification,
+)
+from .willie_wound_segmentation import (
+    WillieWoundSegmentation as WillieWoundSegmentation,
+)
 from .clinical_presence_mortality_mimic3 import (
     ClinicalPresenceMortalityMIMIC3 as ClinicalPresenceMortalityMIMIC3,
 )
