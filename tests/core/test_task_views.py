@@ -1,5 +1,6 @@
 """Task views: several input schemas over the same samples, labels and split."""
 
+import importlib.util
 import tempfile
 import unittest
 from pathlib import Path
@@ -380,9 +381,14 @@ def _without_widths(settings):
 
 DENSE_MODELS = [
     "RNN", "MultimodalRNN", "TCN", "Transformer", "RETAIN", "MultimodalRETAIN",
-    "MultimodalAdaCare", "GRASP", "Agent", "JambaEHR", "StageNet", "MLP",
-    "LogisticRegression", "KnowRare", "BEHRT", "BiteNet", "UDC",
+    "AdaCare", "MultimodalAdaCare", "ConCare", "GRASP", "Agent", "JambaEHR",
+    "StageNet", "StageAttentionNet", "MLP", "LogisticRegression", "KnowRare",
+    "BEHRT", "BiteNet", "UDC", "CNN", "GCN", "GAT", "Deepr", "EHRMamba",
+    "MAESTRO",
 ]
+# Models that read the "tabular" view; the tree models need fitting first.
+TABULAR_MODELS = ["LogisticRegression", "MLP", "XGBoostModel", "CaliForest"]
+HAS_XGBOOST = importlib.util.find_spec("xgboost") is not None
 
 
 def _yaib_samples(n=16):
@@ -480,14 +486,106 @@ class TestDenseView(unittest.TestCase):
                 self.assertTrue(bool(torch.isfinite(output["loss"])))
 
     def test_declared_models_are_the_tested_ones(self):
-        declared = {
-            name
-            for name, obj in vars(models).items()
-            if isinstance(obj, type)
-            and issubclass(obj, BaseModel)
-            and "dense" in obj.accepted_views
-        }
-        self.assertEqual(declared, set(DENSE_MODELS))
+        self.assertEqual(_declaring("dense"), set(DENSE_MODELS))
+
+    def test_multimodal_models_run_the_series_through_their_sequence_layer(self):
+        """The dense series is sequential, not mean-pooled like a static vector."""
+        for name in ("MultimodalRNN", "MultimodalRETAIN", "MultimodalAdaCare"):
+            with self.subTest(model=name):
+                model = getattr(models, name)(self.dense)
+                self.assertEqual(model.sequential_features, ["dynamic"])
+                self.assertEqual(model.non_sequential_features, ["static"])
+
+    def test_concare_takes_the_static_record_as_its_static_input(self):
+        model = models.ConCare(self.dense)
+        self.assertEqual(model.static_key, "static")
+        self.assertEqual(model.dynamic_feature_keys, ["dynamic"])
+
+    def test_rnn_v2_gives_the_view_error(self):
+        self.dense.view = "dense"
+        try:
+            with self.assertRaisesRegex(ValueError, "reads the views 'jagged'"):
+                RNN_V2(self.dense, embedding_dim={"dynamic": [{"values": 8}]})
+        finally:
+            self.dense.view = None
+
+
+def _declaring(view):
+    """Names of the exported models that declare ``view``."""
+    return {
+        name
+        for name, obj in vars(models).items()
+        if isinstance(obj, type)
+        and issubclass(obj, BaseModel)
+        and view in obj.accepted_views
+    }
+
+
+class TestTabularView(unittest.TestCase):
+    """One fixed-width vector per stay, summarizing the jagged values."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.samples = _yaib_samples()
+        cls.n_dynamic = len(YAIBMortalityMIMIC4.DYNAMIC_FEATURES)
+        cls.tabular = cls._dataset("tabular")
+        cls.dense = cls._dataset("dense")
+
+    @classmethod
+    def _dataset(cls, view):
+        task = YAIBMortalityMIMIC4(view=view)
+        return create_sample_dataset(cls.samples, task.input_schema, task.output_schema)
+
+    def test_summaries_of_the_dense_values(self):
+        f = self.n_dynamic
+        for i in range(len(self.samples)):
+            vector = self.tabular[i]["dynamic"]
+            self.assertEqual(vector.shape, (5 * f,))
+            value, _ = self.dense[i]["dynamic"]
+            series, missing = value[:, :f], value[:, f:]
+            expected = torch.cat([
+                series[-1], series.mean(0), series.min(0).values,
+                series.max(0).values, 1 - missing.mean(0),
+            ])
+            self.assertTrue(torch.allclose(vector, expected, atol=1e-5))
+            self.assertTrue(torch.equal(self.tabular[i]["static"], self.dense[i]["static"]))
+
+    def test_width_does_not_depend_on_the_stay_length(self):
+        widths = {self.tabular[i]["dynamic"].shape for i in range(len(self.samples))}
+        self.assertEqual(len(widths), 1)
+
+    def test_unknown_summary_is_rejected(self):
+        from pyhealth.processors import TabularSeriesProcessor
+
+        with self.assertRaisesRegex(ValueError, "summaries must be"):
+            TabularSeriesProcessor(summaries=["median"])
+
+    def test_models_that_accept_tabular_run_on_it(self):
+        batch = next(iter(get_dataloader(self.tabular, batch_size=8)))
+        for name in TABULAR_MODELS:
+            with self.subTest(model=name):
+                if name == "XGBoostModel" and not HAS_XGBOOST:
+                    self.skipTest("xgboost is not installed")
+                model_class = getattr(models, name)
+                if name in ("XGBoostModel", "CaliForest"):
+                    self.assertEqual(YAIBMortalityMIMIC4(model=model_class).view, "tabular")
+                torch.manual_seed(0)
+                model = model_class(self.tabular)
+                loader = get_dataloader(self.tabular, batch_size=8)
+                if name == "XGBoostModel":
+                    model.fit(loader, loader)
+                elif name == "CaliForest":
+                    model.fit(loader)
+                output = model(**batch)
+                if output["loss"].requires_grad:
+                    output["loss"].backward()
+                self.assertTrue(bool(torch.isfinite(output["loss"])))
+                self.assertEqual(tuple(output["y_prob"].shape), (8, 1))
+
+    def test_declared_models_are_the_tested_ones(self):
+        # GradientBoostedTreeModel is the tree models' base class.
+        expected = set(TABULAR_MODELS) | {"GradientBoostedTreeModel"}
+        self.assertEqual(_declaring("tabular"), expected)
 
 
 class TestEventsView(unittest.TestCase):

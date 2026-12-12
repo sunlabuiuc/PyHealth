@@ -8,6 +8,7 @@ from pyhealth.datasets import SampleDataset
 from pyhealth.models import BaseModel
 from pyhealth.processors import (
     DeepNestedFloatsProcessor,
+    DenseSeriesProcessor,
     DeepNestedSequenceProcessor,
     MultiHotProcessor,
     NestedFloatsProcessor,
@@ -530,6 +531,7 @@ class MultimodalRETAIN(BaseModel):
                 NestedFloatsProcessor,
                 DeepNestedFloatsProcessor,
                 TimeseriesProcessor,
+                DenseSeriesProcessor,
             ),
         )
 

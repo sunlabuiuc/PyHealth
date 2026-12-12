@@ -704,7 +704,8 @@ class UDC(BaseModel):
             if isinstance(y_true, tuple):
                 y_true = y_true[0]
             if not isinstance(y_true, torch.Tensor):
-                y_true = torch.as_tensor(y_true, device=logits.device)
+                y_true = torch.as_tensor(y_true)
+            y_true = y_true.to(logits.device)
             task_loss = self.label_processor.loss(logits, y_true)
             total_loss = task_loss + self.vq_loss_weight * vq_loss
             results["loss"] = total_loss

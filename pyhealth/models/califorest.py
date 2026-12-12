@@ -61,6 +61,8 @@ class CaliForest(BaseModel):
         torch.Size([32, 1])
     """
 
+    accepted_views = ("tabular",)
+
     def __init__(
         self,
         dataset: SampleDataset,

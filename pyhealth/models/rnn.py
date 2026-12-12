@@ -11,6 +11,7 @@ from pyhealth.processors import (
     BridgeDataset,
     DeepNestedFloatsProcessor,
     DeepNestedSequenceProcessor,
+    DenseSeriesProcessor,
     JaggedFeatureProcessor,
     MultiHotProcessor,
     NestedFloatsProcessor,
@@ -506,6 +507,7 @@ class MultimodalRNN(BaseModel):
             NestedFloatsProcessor,
             DeepNestedFloatsProcessor,
             TimeseriesProcessor,
+            DenseSeriesProcessor,
         ))
 
     def forward(self, **kwargs) -> dict[str, torch.Tensor]:
@@ -902,6 +904,7 @@ class RNN_V2(BaseModel):
         mask: MaskMode = "ignore",
         pretrain: Sequence[PretrainedEmbedding] | None = None,
     ):
+        type(self).check_view(dataset)  # before the bridge, which rejects other views
         super().__init__(BridgeDataset(dataset))
         if len(self.label_keys) != 1:
             raise ValueError("RNN_V2 supports exactly one label.")

@@ -83,16 +83,7 @@ class BaseModel(ABC, nn.Module):
             dataset (SampleDataset): The dataset to train the model.
         """
         super(BaseModel, self).__init__()
-        view = getattr(dataset, "view", None)
-        accepted = type(self).accepted_views
-        if view is not None and view != "custom" and accepted and view not in accepted:
-            name = type(self).__name__
-            task = getattr(dataset, "task_name", None) or "the task"
-            raise ValueError(
-                f"{name} reads the views {', '.join(repr(v) for v in accepted)}; "
-                f"this dataset was built with the view {view!r}. Create the "
-                f"task with a view {name} reads, e.g. {task}(model={name})."
-            )
+        type(self).check_view(dataset)
         self.dataset = dataset
         self.feature_keys = []
         self.label_keys = []
@@ -101,6 +92,28 @@ class BaseModel(ABC, nn.Module):
             self.label_keys = list(dataset.output_schema.keys())
         # used to query the device of the model
         self._dummy_param = nn.Parameter(torch.empty(0))
+
+    @classmethod
+    def check_view(cls, dataset: SampleDataset) -> None:
+        """Raises if ``dataset`` was built with a view this model does not read.
+
+        ``BaseModel.__init__`` calls it; a model that wraps or converts its
+        dataset before calling ``super().__init__`` calls it first, so a wrong
+        view gives this error rather than one from the conversion.
+
+        Raises:
+            ValueError: If the dataset's view is not in :attr:`accepted_views`.
+        """
+        view = getattr(dataset, "view", None)
+        accepted = cls.accepted_views
+        if view is not None and view != "custom" and accepted and view not in accepted:
+            name = cls.__name__
+            task = getattr(dataset, "task_name", None) or "the task"
+            raise ValueError(
+                f"{name} reads the views {', '.join(repr(v) for v in accepted)}; "
+                f"this dataset was built with the view {view!r}. Create the "
+                f"task with a view {name} reads, e.g. {task}(model={name})."
+            )
 
     @property
     def label_processors(self) -> dict[str, LabelProcessor]:

@@ -29,9 +29,13 @@ import torch.nn as nn
 
 from pyhealth.datasets import SampleDataset
 from pyhealth.models import BaseModel
-from pyhealth.models.utils import get_last_visit
+from pyhealth.models.utils import get_last_visit, unpack_feature
 
-from pyhealth.processors import NestedSequenceProcessor, SequenceProcessor
+from pyhealth.processors import (
+    DenseStaticProcessor,
+    NestedSequenceProcessor,
+    SequenceProcessor,
+)
 
 
 class FinalAttentionQKV(nn.Module):
@@ -843,8 +847,9 @@ class ConCare(BaseModel):
         dataset: The dataset to train the model. It is used to query certain
             information such as the set of all tokens.
         static_key: The key in samples to use as static features, e.g.
-            "demographics". Default is None. Only numerical static features
-            are supported.
+            "demographics". Default is None: the one field with a
+            DenseStaticProcessor (the "dense" task view's static record),
+            if there is one. Only numerical static features are supported.
         embedding_dim: The embedding dimension. Default is 128.
         hidden_dim: The hidden dimension. Default is 128.
         **kwargs: Other parameters for the ConCare layer (num_head, pe_hidden,
@@ -891,6 +896,8 @@ class ConCare(BaseModel):
         tensor(..., grad_fn=<AddBackward0>)
     """
 
+    accepted_views = ("dense",)
+
     def __init__(
         self,
         dataset: SampleDataset,
@@ -903,6 +910,16 @@ class ConCare(BaseModel):
 
         self.embedding_dim = embedding_dim
         self.hidden_dim = hidden_dim
+        if static_key is None:
+            # A dense static record (the "dense" task view) is ConCare's
+            # static input; it is not a time series.
+            static_fields = [
+                key
+                for key, proc in dataset.input_processors.items()
+                if isinstance(proc, DenseStaticProcessor)
+            ]
+            if len(static_fields) == 1:
+                static_key = static_fields[0]
         self.static_key = static_key
 
         # Validate kwargs
@@ -1012,9 +1029,17 @@ class ConCare(BaseModel):
                 x = emb.sum(dim=2).float()  # (batch, visits, 1)
                 mask = (raw != 0).any(dim=-1).float().to(self.device)
             else:
-                # (batch, T, F) → mask on time axis (all-zero rows are padding)
-                mask = (raw.sum(-1) != 0).float().to(self.device)
-                x = raw.float().to(self.device)
+                value, given_mask = unpack_feature(
+                    self.dataset.input_processors[feature_key], raw
+                )
+                if given_mask is not None:
+                    # The processor's step mask (DenseSeriesProcessor): a
+                    # standardized value of 0 is data, not padding.
+                    mask = given_mask.float().to(self.device)
+                else:
+                    # (batch, T, F) → mask on time axis (all-zero rows are padding)
+                    mask = (value.sum(-1) != 0).float().to(self.device)
+                x = value.float().to(self.device)
 
             x, decov = self.concare[feature_key](x, static=static, mask=mask)
             patient_emb.append(x)

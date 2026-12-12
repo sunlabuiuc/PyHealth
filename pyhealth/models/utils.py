@@ -202,6 +202,44 @@ def get_last_visit(hidden_states, mask):
         return last_hidden_state
 
 
+def unpack_feature(processor, feature):
+    """The value and the mask of one batched input field.
+
+    A processor may return a tuple; :meth:`schema` names its parts, e.g.
+    ``("time", "value")`` for the StageNet processors or ``("value", "mask")``
+    for :class:`~pyhealth.processors.DenseSeriesProcessor`. Read the parts by
+    name, not by position, so a model works with either layout. A tuple from
+    a processor without ``schema()`` is taken as ``(time, value)``, the layout
+    such models assumed before.
+
+    Args:
+        processor: The field's input processor.
+        feature: The batched field: a tensor or its processor's tuple.
+
+    Returns:
+        ``(value, mask)``; ``mask`` is None when the processor gives none.
+
+    Examples:
+        >>> from pyhealth.processors import DenseSeriesProcessor
+        >>> value, mask = torch.zeros(2, 3, 4), torch.ones(2, 3)
+        >>> got = unpack_feature(DenseSeriesProcessor(), (value, mask))
+        >>> got[0] is value and got[1] is mask
+        True
+        >>> unpack_feature(None, (torch.arange(3), value))[0] is value
+        True
+    """
+    if not isinstance(feature, (tuple, list)):
+        return feature, None
+    schema = getattr(processor, "schema", None)
+    names = tuple(schema()) if callable(schema) else ()
+    if len(names) == len(feature) and "value" in names:
+        parts = dict(zip(names, feature))
+        return parts["value"], parts.get("mask")
+    if len(feature) == 2:
+        return feature[1], None
+    return feature, None
+
+
 def get_step_mask(x: torch.Tensor) -> torch.Tensor:
     """Marks the steps of a zero-padded numeric sequence that hold data.
 

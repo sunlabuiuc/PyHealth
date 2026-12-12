@@ -23,6 +23,7 @@ from ..datasets import SampleDataset, get_dataloader
 from ..processors import (
     BinaryLabelProcessor,
     DeepNestedSequenceProcessor,
+    DenseStaticProcessor,
     MultiClassLabelProcessor,
     MultiHotProcessor,
     MultiLabelProcessor,
@@ -30,6 +31,7 @@ from ..processors import (
     NestedSequenceProcessor,
     RegressionLabelProcessor,
     SequenceProcessor,
+    TabularSeriesProcessor,
     TensorProcessor,
     TimeseriesProcessor,
 )
@@ -45,6 +47,8 @@ _RESERVED_CODES = 2
 _DENSE = (
     TensorProcessor,
     TimeseriesProcessor,
+    TabularSeriesProcessor,  # the "tabular" task view
+    DenseStaticProcessor,
     BinaryLabelProcessor,
     MultiClassLabelProcessor,
     RegressionLabelProcessor,
@@ -118,6 +122,8 @@ class GradientBoostedTreeModel(BaseModel):
 
     #: Tells ``Trainer.train`` that this model is fit with ``model.fit``.
     fit_outside_trainer = True
+
+    accepted_views = ("tabular",)
 
     def __init__(
         self,

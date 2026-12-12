@@ -1,4 +1,4 @@
-"""Dense tensors from numeric records, for the ``"dense"`` task view.
+"""Dense tensors from numeric records, for the ``"dense"`` and ``"tabular"`` task views.
 
 A task with a numeric time series emits it as records with ``NaN`` for a
 value that was not measured::
@@ -12,7 +12,9 @@ processors here give them that layout. The imputation and scaling are done
 by a ``JaggedFeatureProcessor`` inside, so the values are exactly those of
 the ``"jagged"`` view: forward fill (series only), the training mean, then
 zero for a feature never seen in training; standardization; and optional
-missing-value indicators.
+missing-value indicators. :class:`TabularSeriesProcessor` summarizes those
+same values over time into one fixed-width vector, for models that need
+fixed columns (gradient-boosted trees, random forests).
 """
 
 from __future__ import annotations
@@ -196,3 +198,101 @@ class DenseStaticProcessor(_DenseNumeric):
 
     def spatial(self) -> tuple[bool, ...]:
         return (False,)
+
+
+_SUMMARIES = ("last", "mean", "min", "max", "measured")
+
+
+@register_processor("tabular_series")
+class TabularSeriesProcessor(_DenseNumeric):
+    """A numeric time series summarized into one fixed-width ``[S * F]`` vector.
+
+    The series is first imputed and scaled exactly as
+    :class:`DenseSeriesProcessor` does (forward fill, the training mean, then
+    zero; standardization). Each feature is then summarized over the time
+    steps, one block of ``F`` columns per summary, in the order given:
+
+    - ``"last"``: the value at the last step (the prediction time).
+    - ``"mean"``, ``"min"``, ``"max"``: over all steps.
+    - ``"measured"``: the fraction of steps at which the feature was
+      measured rather than imputed.
+
+    These are the historical features YAIB generates for its tabular
+    baselines (minimum, maximum, mean and count of measurements), plus the
+    last value.
+
+    Args:
+        summaries: The summaries to compute, a subset of ``"last"``,
+            ``"mean"``, ``"min"``, ``"max"`` and ``"measured"``.
+        forward_fill: Carry each feature's last measurement forward before
+            filling the rest with the training mean.
+        normalize: Standardize each feature with the training mean and
+            standard deviation.
+
+    Examples:
+        >>> from pyhealth.processors import TabularSeriesProcessor
+        >>> nan = float("nan")
+        >>> samples = [{"x": {"time": [0, 1, 2], "values": [[1.0], [nan], [4.0]]}}]
+        >>> processor = TabularSeriesProcessor(normalize=False)
+        >>> processor.fit(samples, "x")
+        >>> processor.process(samples[0]["x"])
+        tensor([4.0000, 2.0000, 1.0000, 4.0000, 0.6667])
+    """
+
+    ordering = "series"
+
+    def __init__(
+        self,
+        summaries: Iterable[str] = _SUMMARIES,
+        forward_fill: bool = True,
+        normalize: bool = True,
+    ) -> None:
+        self.summaries = tuple(summaries)
+        unknown = sorted(set(self.summaries) - set(_SUMMARIES))
+        if unknown or not self.summaries:
+            raise ValueError(
+                f"summaries must be a non-empty subset of {list(_SUMMARIES)}, "
+                f"got {list(self.summaries)}."
+            )
+        # The missing-value flags are needed for "measured" only.
+        super().__init__(forward_fill, normalize, "measured" in self.summaries)
+
+    def process(self, value: Any) -> torch.Tensor:
+        """Returns the ``[S * F]`` summary vector of one series."""
+        series = self._tensor(value)  # [T, F] values, then [T, F] flags if kept
+        f = self.n_features
+        values = series[:, :f]
+        blocks = []
+        for name in self.summaries:
+            if name == "last":
+                blocks.append(values[-1])
+            elif name == "mean":
+                blocks.append(values.mean(dim=0))
+            elif name == "min":
+                blocks.append(values.min(dim=0).values)
+            elif name == "max":
+                blocks.append(values.max(dim=0).values)
+            else:  # "measured": the flags mark a value that was not measured
+                blocks.append(1.0 - series[:, f:].mean(dim=0))
+        return torch.cat(blocks)
+
+    def size(self) -> int | None:
+        """Width of the summary vector, or None before fitting."""
+        if self.n_features is None:
+            return None
+        return self.n_features * len(self.summaries)
+
+    def schema(self) -> tuple[str, ...]:
+        return ("value",)
+
+    def dim(self) -> tuple[int, ...]:
+        return (1,)
+
+    def spatial(self) -> tuple[bool, ...]:
+        return (False,)
+
+    def __repr__(self) -> str:
+        return (
+            f"TabularSeriesProcessor(summaries={list(self.summaries)}, "
+            f"forward_fill={self.forward_fill}, normalize={self.normalize})"
+        )

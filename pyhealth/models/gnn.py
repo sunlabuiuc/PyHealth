@@ -16,6 +16,7 @@ from pyhealth.datasets import SampleDataset
 from pyhealth.models import BaseModel
 from pyhealth.processors import SequenceProcessor
 from pyhealth.models.embedding import EmbeddingModel
+from pyhealth.models.utils import unpack_feature
 
 """Graph Neural Network models for PyHealth.
 
@@ -350,6 +351,8 @@ class GCN(BaseModel):
         >>> output = model(**batch)
     """
 
+    accepted_views = ("dense",)
+
     def __init__(
         self,
         dataset: SampleDataset,
@@ -381,19 +384,6 @@ class GCN(BaseModel):
         for _ in range(num_layers - 1):
             self.gcn_layers.append(GraphConvolution(nhid, nhid, init=init))
         self.gcn_layers.append(GraphConvolution(nhid, self.label_processor.output_size(), init=init))
-
-    def _split_temporal(self, feature):
-        """Splits temporal features if present.
-
-        Args:
-            feature: Feature data, potentially containing temporal information.
-
-        Returns:
-            Tuple of (temporal_info, feature_data) or (None, feature_data).
-        """
-        if isinstance(feature, tuple) and len(feature) == 2:
-            return feature
-        return None, feature
 
     def _ensure_tensor(self, feature_key: str, value) -> torch.Tensor:
         """Ensures the value is a tensor with appropriate dtype.
@@ -449,7 +439,9 @@ class GCN(BaseModel):
         embedding_inputs: Dict[str, torch.Tensor] = {}
 
         for feature_key in self.feature_keys:
-            _, value = self._split_temporal(kwargs[feature_key])
+            value, _ = unpack_feature(
+                self.feature_processors[feature_key], kwargs[feature_key]
+            )
             value_tensor = self._ensure_tensor(feature_key, value)
             embedding_inputs[feature_key] = value_tensor
 
@@ -548,6 +540,8 @@ class GAT(BaseModel):
         >>> output = model(**batch)
     """
 
+    accepted_views = ("dense",)
+
     def __init__(
         self,
         dataset: SampleDataset,
@@ -579,19 +573,6 @@ class GAT(BaseModel):
         for _ in range(num_layers - 1):
             self.gat_layers.append(GraphAttention(nhid, nhid, dropout=dropout, alpha=0.2, concat=True))
         self.gat_layers.append(GraphAttention(nhid, self.label_processor.output_size(), dropout=dropout, alpha=0.2, concat=False))
-
-    def _split_temporal(self, feature):
-        """Splits temporal features if present.
-
-        Args:
-            feature: Feature data, potentially containing temporal information.
-
-        Returns:
-            Tuple of (temporal_info, feature_data) or (None, feature_data).
-        """
-        if isinstance(feature, tuple) and len(feature) == 2:
-            return feature
-        return None, feature
 
     def _ensure_tensor(self, feature_key: str, value) -> torch.Tensor:
         """Ensures the value is a tensor with appropriate dtype.
@@ -646,7 +627,9 @@ class GAT(BaseModel):
         embedding_inputs: Dict[str, torch.Tensor] = {}
 
         for feature_key in self.feature_keys:
-            _, value = self._split_temporal(kwargs[feature_key])
+            value, _ = unpack_feature(
+                self.feature_processors[feature_key], kwargs[feature_key]
+            )
             value_tensor = self._ensure_tensor(feature_key, value)
             embedding_inputs[feature_key] = value_tensor
 

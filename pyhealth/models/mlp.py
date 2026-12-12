@@ -111,7 +111,7 @@ class MLP(BaseModel, Interpretable):
 
     """
 
-    accepted_views = ("dense",)
+    accepted_views = ("dense", "tabular")
 
     def __init__(
         self,

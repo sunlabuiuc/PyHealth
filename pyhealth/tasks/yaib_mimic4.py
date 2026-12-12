@@ -343,6 +343,20 @@ class _YAIBMIMIC4Task(BaseTask):
                 {"age_index": _STATIC_FEATURES.index("age")},
             ),
         },
+        # One fixed-width vector per stay, read by models that need fixed
+        # columns (gradient-boosted trees, random forests): each feature's
+        # last, mean, minimum and maximum over the window, from the values of
+        # "jagged", and the fraction of hours it was measured.
+        "tabular": {
+            "dynamic": (
+                "tabular_series",
+                {"forward_fill": True, "normalize": True},
+            ),
+            "static": (
+                "dense_static",
+                {"normalize": True, "missing_indicator": True},
+            ),
+        },
     }
     default_view: ClassVar[str] = "jagged"
 

@@ -149,7 +149,8 @@ else may differ per view: imputation, scaling, encoding, layout. Whatever a
 view learns from data is learned on the training part, so ``set_task``
 requires ``split=`` for such a view.
 
-The YAIB tasks offer three views:
+The YAIB tasks offer four views, one per input layout that model families
+read:
 
 .. list-table::
    :header-rows: 1
@@ -163,13 +164,25 @@ The YAIB tasks offer three views:
      - RNN_V2, also for the per-hour labels
    * - ``dense``
      - Padded ``(value, mask)`` and a static vector, same values as ``jagged``
-     - RNN, Transformer, RETAIN, TCN, StageNet, MLP and other sequence models
+     - RNN, MultimodalRNN, Transformer, TCN, RETAIN, MultimodalRETAIN,
+       AdaCare, MultimodalAdaCare, ConCare, StageNet, StageAttentionNet,
+       GRASP, Agent, JambaEHR, KnowRare, BEHRT, BiteNet, UDC, CNN, GCN, GAT,
+       Deepr, EHRMamba, MAESTRO, MLP, LogisticRegression
+   * - ``tabular``
+     - One fixed-width vector per stay: each feature's last, mean, minimum and
+       maximum of the ``jagged`` values and the fraction of hours measured,
+       plus the static vector
+     - XGBoostModel, CaliForest, LogisticRegression, MLP
    * - ``events``
      - One ``(time, code, value, unit)`` event per measured value, nothing imputed
      - HFEHRFoundationModel, CLMBR
 
-A model lists the views it reads in ``accepted_views``; building it on
-another view raises an error naming the one to use.
+A model lists the views it reads in ``accepted_views``, most preferred first;
+building it on another view raises an error naming the one to use. A model
+that reads a view takes each field's parts by the names in its processor's
+``schema()`` (``pyhealth.models.utils.unpack_feature``), not by position:
+``dense`` gives ``(value, mask)``, where the StageNet processors give
+``(time, value)``.
 
 **Your own version of a view.** Change settings field by field with
 ``view_overrides``. The given settings replace the processor's (a nested

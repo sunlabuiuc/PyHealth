@@ -11,7 +11,10 @@ from pyhealth.datasets import SampleDataset
 from pyhealth.models import BaseModel
 
 from pyhealth.models.embedding import EmbeddingModel
+from pyhealth.models.utils import unpack_feature
 from pyhealth.processors import (
+    DenseSeriesProcessor,
+    DenseStaticProcessor,
     ImageProcessor,
     MultiHotProcessor,
     SequenceProcessor,
@@ -210,6 +213,8 @@ class CNN(BaseModel):
         >>> model = CNN(dataset)
     """
 
+    accepted_views = ("dense",)
+
     def __init__(
         self,
         dataset: SampleDataset,
@@ -273,6 +278,8 @@ class CNN(BaseModel):
                 TensorProcessor,
                 TimeseriesProcessor,
                 MultiHotProcessor,
+                DenseSeriesProcessor,
+                DenseStaticProcessor,
             ),
         ):
             return 1
@@ -341,7 +348,9 @@ class CNN(BaseModel):
         patient_emb = []
 
         embed_inputs = {
-            feature_key: self._extract_feature_tensor(kwargs[feature_key])
+            feature_key: unpack_feature(
+                self.dataset.input_processors[feature_key], kwargs[feature_key]
+            )[0]
             for feature_key in self.feature_keys
         }
         embedded = self.embedding_model(embed_inputs)

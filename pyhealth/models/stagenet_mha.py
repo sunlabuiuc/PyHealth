@@ -392,6 +392,8 @@ class StageAttentionNet(BaseModel, CheferInterpretable):
 
     """
 
+    accepted_views = ("dense",)
+
     def __init__(
         self,
         dataset: SampleDataset,
@@ -536,10 +538,16 @@ class StageAttentionNet(BaseModel, CheferInterpretable):
             else:
                 mask = mask.to(self.device)
 
-            if value.dim() == 4:
-                # Nested sequences: [batch, seq_len, inner_len, embedding_dim]
-                value = value.sum(dim=2)        # Sum pool over inner dimension
-                mask = mask.any(dim=2).int()    # Update mask for nested sequences
+            # Nested sequences: [batch, seq_len, inner..., embedding_dim].
+            # Sum pool over the inner dimensions (as StageNet does).
+            while value.dim() > 3:
+                value = value.sum(dim=2)
+            while mask.dim() > 2:
+                mask = mask.any(dim=-1).int()
+            if value.dim() == 2:
+                # One vector per patient (e.g. a dense static record): a single step.
+                value = value.unsqueeze(1)
+                mask = mask.reshape(-1, 1)
 
             # Pass through StageNet layer with embedded features
             last_output, _, cur_dis = self.stagenet[feature_key](

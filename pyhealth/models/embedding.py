@@ -18,6 +18,7 @@ from ..processors import (
     TimeseriesProcessor,
     DenseSeriesProcessor,
     DenseStaticProcessor,
+    TabularSeriesProcessor,
     DeepNestedSequenceProcessor,
     DeepNestedFloatsProcessor,
 )
@@ -222,6 +223,7 @@ class EmbeddingModel(BaseModel):
                     TimeseriesProcessor,
                     DenseSeriesProcessor,
                     DenseStaticProcessor,
+                    TabularSeriesProcessor,
                     StageNetTensorProcessor,
                     NestedFloatsProcessor,
                     DeepNestedFloatsProcessor,

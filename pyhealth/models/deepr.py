@@ -9,6 +9,7 @@ import torch.nn as nn
 from pyhealth.datasets import SampleDataset
 from pyhealth.models import BaseModel
 from pyhealth.models.embedding import EmbeddingModel
+from pyhealth.models.utils import unpack_feature
 
 
 class DeeprLayer(nn.Module):
@@ -112,6 +113,8 @@ class Deepr(BaseModel):
         >>> output["loss"].backward()
     """
 
+    accepted_views = ("dense",)
+
     def __init__(
         self,
         dataset: SampleDataset,
@@ -142,12 +145,6 @@ class Deepr(BaseModel):
 
         output_size = self.label_processor.output_size()
         self.fc = nn.Linear(len(self.feature_keys) * hidden_dim, output_size)
-
-    @staticmethod
-    def _extract_feature_tensor(feature: Any) -> Any:
-        if isinstance(feature, tuple) and len(feature) == 2:
-            return feature[1]
-        return feature
 
     @staticmethod
     def _ensure_tensor(value: Any) -> torch.Tensor:
@@ -209,7 +206,9 @@ class Deepr(BaseModel):
 
         # Extract raw inputs for mask computation (before embedding)
         raw_inputs = {
-            feature_key: self._extract_feature_tensor(kwargs[feature_key])
+            feature_key: unpack_feature(
+                self.dataset.input_processors[feature_key], kwargs[feature_key]
+            )[0]
             for feature_key in self.feature_keys
         }
         

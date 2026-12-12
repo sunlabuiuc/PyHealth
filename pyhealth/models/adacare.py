@@ -6,6 +6,8 @@ import torch.nn as nn
 from pyhealth.datasets import SampleDataset
 from pyhealth.processors import (
     DeepNestedFloatsProcessor,
+    DenseSeriesProcessor,
+    DenseStaticProcessor,
     DeepNestedSequenceProcessor,
     MultiHotProcessor,
     NestedFloatsProcessor,
@@ -362,6 +364,8 @@ class AdaCare(BaseModel):
         }
     """
 
+    accepted_views = ("dense",)
+
     def __init__(
         self,
         dataset: SampleDataset,
@@ -395,11 +399,14 @@ class AdaCare(BaseModel):
                     NestedFloatsProcessor,
                     DeepNestedFloatsProcessor,
                     TimeseriesProcessor,
+                    DenseSeriesProcessor,
+                    DenseStaticProcessor,
                 ),
             ):
                 raise ValueError(
                     """AdaCare only supports SequenceProcessor, NestedSequenceProcessor,
-                    NestedFloatsProcessor, DeepNestedFloatsProcessor, TimeseriesProcessor."""
+                    NestedFloatsProcessor, DeepNestedFloatsProcessor, TimeseriesProcessor,
+                    DenseSeriesProcessor and DenseStaticProcessor."""
                 )
 
             self.adacare[feature_key] = AdaCareLayer(
@@ -440,15 +447,19 @@ class AdaCare(BaseModel):
             mask = masks[feature_key]
             processor = self.dataset.input_processors[feature_key]
 
-            if embeds.dim() == 3:
+            if embeds.dim() == 2:
+                # A static vector (e.g. DenseStaticProcessor): one step, as RNN does.
+                embeds = embeds.unsqueeze(1)
+                mask = torch.ones(embeds.shape[:2], dtype=torch.bool, device=embeds.device)
+            elif embeds.dim() == 3:
                 if isinstance(processor, (NestedFloatsProcessor, TimeseriesProcessor)):
                     # Both produce [batch, seq_len, num_features] masks — reduce to [batch, seq_len]
                     mask = torch.any(mask, dim=2)
-                elif isinstance(processor, SequenceProcessor):
-                    pass  # mask already [batch, seq_len]
+                elif isinstance(processor, (SequenceProcessor, DenseSeriesProcessor)):
+                    pass  # mask already [batch, seq_len] (the dense step mask)
                 else:
                     raise ValueError(
-                        f"Expected NestedFloatsProcessor, TimeseriesProcessor, or SequenceProcessor for 3D input, got {type(processor)}"
+                        f"Expected NestedFloatsProcessor, TimeseriesProcessor, SequenceProcessor or DenseSeriesProcessor for 3D input, got {type(processor)}"
                     )
             elif embeds.dim() == 4:
                 if isinstance(processor, NestedSequenceProcessor):
@@ -647,6 +658,7 @@ class MultimodalAdaCare(BaseModel):
                 NestedFloatsProcessor,
                 DeepNestedFloatsProcessor,
                 TimeseriesProcessor,
+                DenseSeriesProcessor,
             ),
         )
 
@@ -686,12 +698,13 @@ class MultimodalAdaCare(BaseModel):
                 if isinstance(processor, (NestedFloatsProcessor, TimeseriesProcessor)):
                     # Both produce [batch, seq_len, num_features] masks — reduce to [batch, seq_len]
                     mask = torch.any(mask, dim=2)
-                elif isinstance(processor, SequenceProcessor):
-                    pass  # mask already [batch, seq_len]
+                elif isinstance(processor, (SequenceProcessor, DenseSeriesProcessor)):
+                    pass  # mask already [batch, seq_len] (the dense step mask)
                 else:
                     raise ValueError(
-                        f"Expected NestedFloatsProcessor, TimeseriesProcessor, or "
-                        f"SequenceProcessor for 3D input, got {type(processor)}"
+                        f"Expected NestedFloatsProcessor, TimeseriesProcessor, "
+                        f"SequenceProcessor or DenseSeriesProcessor for 3D input, "
+                        f"got {type(processor)}"
                     )
             elif embeds.dim() == 4:
                 if isinstance(processor, NestedSequenceProcessor):

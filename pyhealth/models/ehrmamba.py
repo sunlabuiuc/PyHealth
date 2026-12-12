@@ -1,4 +1,4 @@
-from typing import Any, Dict, Optional, Tuple, Type, Union
+from typing import Any, Dict, Optional, Type, Union
 
 import torch
 from torch import nn
@@ -6,7 +6,7 @@ from torch import nn
 from pyhealth.datasets import SampleDataset
 from pyhealth.models import BaseModel
 from pyhealth.models.embedding import EmbeddingModel
-from pyhealth.models.utils import get_last_visit
+from pyhealth.models.utils import get_last_visit, unpack_feature
 from pyhealth.processors import (
     MultiHotProcessor,
     SequenceProcessor,
@@ -132,6 +132,8 @@ class EHRMamba(BaseModel):
         torch.Size([2, 1])
     """
 
+    accepted_views = ("dense",)
+
     def __init__(
         self,
         dataset: SampleDataset,
@@ -172,12 +174,6 @@ class EHRMamba(BaseModel):
         output_size = self.label_processor.output_size()
         self.dropout = nn.Dropout(dropout)
         self.fc = nn.Linear(len(self.feature_keys) * embedding_dim, output_size)
-
-    @staticmethod
-    def _split_temporal(feature: Any) -> Tuple[Optional[torch.Tensor], Any]:
-        if isinstance(feature, tuple) and len(feature) == 2:
-            return feature
-        return None, feature
 
     def _ensure_tensor(self, feature_key: str, value: Any) -> torch.Tensor:
         if isinstance(value, torch.Tensor):
@@ -227,10 +223,17 @@ class EHRMamba(BaseModel):
         masks: Dict[str, torch.Tensor] = {}
 
         for feature_key in self.feature_keys:
-            _, value = self._split_temporal(kwargs[feature_key])
+            value, given_mask = unpack_feature(
+                self.feature_processors[feature_key], kwargs[feature_key]
+            )
             value_tensor = self._ensure_tensor(feature_key, value)
             embedding_inputs[feature_key] = value_tensor
-            masks[feature_key] = self._create_mask(feature_key, value_tensor)
+            if given_mask is not None:
+                # The processor's own step mask, e.g. DenseSeriesProcessor's:
+                # a standardized value of 0 is data, not padding.
+                masks[feature_key] = given_mask.bool()
+            else:
+                masks[feature_key] = self._create_mask(feature_key, value_tensor)
 
         embedded = self.embedding_model(embedding_inputs)
 
