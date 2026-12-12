@@ -100,7 +100,7 @@ nlp = [
   "nltk~=3.9.1",
 ]
 ptbxl = [
-  "wfdb>=4.1.0",
+  "wfdb>=4.2.0",
 ]
 xgboost = [
   "xgboost>=2.0",
