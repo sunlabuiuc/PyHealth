@@ -80,11 +80,20 @@ def _censoring_survival(duration: np.ndarray, event: np.ndarray):
     limit ``G(t-)``.
     """
     times = np.unique(duration)
-    at_risk = np.array([(duration >= t).sum() for t in times], dtype=float)
+    # Events tied with a censoring time happen first, so they leave the
+    # censoring risk set before the censoring jump (reverse Kaplan-Meier,
+    # as in R's prodlim / pec / riskRegression).
+    at_risk = np.array(
+        [((duration > t) | ((duration == t) & ~event)).sum() for t in times],
+        dtype=float,
+    )
     censored = np.array(
         [((duration == t) & ~event).sum() for t in times], dtype=float
     )
-    surv = np.cumprod(1.0 - censored / at_risk)
+    jump = np.divide(
+        censored, at_risk, out=np.zeros_like(censored), where=at_risk > 0
+    )
+    surv = np.cumprod(1.0 - jump)
 
     def g(t: np.ndarray, left: bool = False) -> np.ndarray:
         idx = np.searchsorted(times, t, side="left" if left else "right") - 1
