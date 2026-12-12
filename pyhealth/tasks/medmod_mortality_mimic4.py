@@ -75,7 +75,9 @@ class MedModInHospitalMortality(BaseTask):
     Sample: ``patient_id`` (subject_id), ``visit_id`` (stay_id), ``ehr``
     (float32, (48 / timestep) x 76: 48 x 76 by default), ``image_path``
     (latest AP CXR within 48 h of intime), ``label`` (1 = died in hospital),
-    ``split`` (train / val / test from MedMod's subject lists).
+    ``split`` (train / val / test from the subject lists in ``resources``;
+    a ``MedModSplit`` must use the same lists, which
+    ``MedModMIMIC4Dataset.set_task`` checks).
 
     Set it with ``split=MedModSplit()``: MedMod's fixed lists, and with
     ``normalizer=None`` the normalizer is fitted on the train split only.
@@ -92,8 +94,8 @@ class MedModInHospitalMortality(BaseTask):
             checkpoints were trained with; its statistics are over 1-hour
             bins). ``None``: means and stds fitted on the train split by
             ``MedModEHRProcessor``.
-        image_dir: folder of resized images (``resized/<dicom_id>.jpg``,
-            MedFuse's 512-px resize). If set,
+        image_dir: the folder that directly contains the resized images,
+            ``<image_dir>/<dicom_id>.jpg`` (MedFuse's 512-px resize). If set,
             ``image_path`` points
             there and stays whose file is missing are dropped (funnel stage
             ``resized_image_found``). If None, ``image_path`` is PyHealth's
