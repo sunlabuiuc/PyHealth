@@ -52,7 +52,7 @@ from .deepr import Deepr, DeeprLayer
 from .delphi import Delphi as Delphi
 from .ebcl import EBCL as EBCL
 from .ecg_jepa import ECGJEPA as ECGJEPA, ECGJEPAEncoder as ECGJEPAEncoder
-from .ecg_resnet import ECGResNet
+from .ecg_resnet import ECGResNet as ECGResNet
 from .eegnet import EEGNet as EEGNet
 from .embedding import EmbeddingModel
 from .sequence_embedding import (

@@ -20,7 +20,7 @@ import copy
 import json
 import os
 import random
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 import torch
@@ -248,28 +248,59 @@ def predict_windows(
     return flat_probs.view(num_records, num_windows, -1)
 
 
-def _macro_roc_auc(y_true: np.ndarray, y_score: np.ndarray) -> float:
-    """Compute macro ROC-AUC across all classes with both labels present."""
-    valid_scores = [
-        float(roc_auc_score(y_true[:, col], y_score[:, col]))
-        for col in range(y_true.shape[1])
-        if np.unique(y_true[:, col]).size >= 2
-    ]
-    return float(np.mean(valid_scores)) if valid_scores else float("nan")
+def _macro_roc_auc(
+    y_true: np.ndarray,
+    y_score: np.ndarray,
+    label_order: Optional[Sequence[str]] = None,
+) -> Tuple[float, List[str], int]:
+    """Compute macro ROC-AUC and report any undefined classes."""
+    num_classes = y_true.shape[1]
+    names = (
+        list(label_order)
+        if label_order is not None
+        else [f"class_{col}" for col in range(num_classes)]
+    )
+    valid_scores: List[float] = []
+    excluded_labels: List[str] = []
+
+    for col in range(num_classes):
+        if np.unique(y_true[:, col]).size < 2:
+            excluded_labels.append(names[col])
+            continue
+        valid_scores.append(
+            float(roc_auc_score(y_true[:, col], y_score[:, col]))
+        )
+
+    if not valid_scores:
+        raise ValueError(
+            "ROC-AUC is undefined for all classes because none contain "
+            f"both positive and negative examples: {excluded_labels}."
+        )
+    return float(np.mean(valid_scores)), excluded_labels, len(valid_scores)
 
 
 def aggregate_and_score(
     window_probs: torch.Tensor,
     y_true: torch.Tensor,
-) -> Dict[str, float]:
+    label_order: Optional[Sequence[str]] = None,
+) -> Dict[str, object]:
     """Aggregate [recordings, windows, labels] probs and score macro ROC-AUC."""
     max_predictions = window_probs.amax(dim=1)
     mean_predictions = window_probs.mean(dim=1)
     y_true_np = y_true.numpy()
 
+    max_auroc, excluded_labels, num_evaluated = _macro_roc_auc(
+        y_true_np, max_predictions.numpy(), label_order=label_order
+    )
+    mean_auroc, _, _ = _macro_roc_auc(
+        y_true_np, mean_predictions.numpy(), label_order=label_order
+    )
+
     return {
-        "max_macro_auroc": _macro_roc_auc(y_true_np, max_predictions.numpy()),
-        "mean_macro_auroc": _macro_roc_auc(y_true_np, mean_predictions.numpy()),
+        "max_macro_auroc": max_auroc,
+        "mean_macro_auroc": mean_auroc,
+        "evaluated_label_count": num_evaluated,
+        "excluded_labels": excluded_labels,
     }
 
 
@@ -287,8 +318,20 @@ def train_model(
     lr: float,
     window_len: int,
     device: torch.device,
-) -> Tuple[ECGResNet, int, Dict[str, float]]:
+    label_order: Optional[Sequence[str]] = None,
+) -> Tuple[ECGResNet, int, Dict[str, object]]:
     """Train one ECGResNet and keep its best val-max-aggregation checkpoint."""
+    if epochs < 1:
+        raise ValueError(f"epochs must be at least 1, got {epochs}.")
+    if batch_size < 2:
+        raise ValueError(
+            f"batch_size must be at least 2 for BatchNorm1d, got {batch_size}."
+        )
+    if len(train_ds) < 2:
+        raise ValueError(
+            f"Training split requires at least 2 recordings, got {len(train_ds)}."
+        )
+
     set_seed(seed)
     crop_ds = RandomCropECGDataset(train_ds, mean, std, window_len)
     train_loader = DataLoader(
@@ -307,6 +350,8 @@ def train_model(
     best_val_max = -1.0
     best_val_mean = float("nan")
     best_state = copy.deepcopy(model.state_dict())
+    val_excluded: List[str] = []
+    val_evaluated = 0
 
     for epoch in range(1, epochs + 1):
         model.train()
@@ -322,9 +367,19 @@ def train_model(
             running_loss += float(out["loss"].item())
 
         val_probs = predict_windows(model, val_windows, batch_size, device)
-        val_scores = aggregate_and_score(val_probs, val_true)
-        val_max = val_scores["max_macro_auroc"]
-        val_mean = val_scores["mean_macro_auroc"]
+        val_scores = aggregate_and_score(
+            val_probs, val_true, label_order=label_order
+        )
+        val_max = float(val_scores["max_macro_auroc"])
+        val_mean = float(val_scores["mean_macro_auroc"])
+        val_excluded = list(val_scores["excluded_labels"])
+        val_evaluated = int(val_scores["evaluated_label_count"])
+
+        if epoch == 1 and val_excluded:
+            print(
+                f"[{architecture} | seed={seed}] Validation ROC-AUC evaluated "
+                f"{val_evaluated}/{val_true.shape[1]} classes; excluded: {val_excluded}"
+            )
 
         avg_loss = running_loss / max(len(train_loader), 1)
         print(
@@ -347,6 +402,8 @@ def train_model(
         {
             "val_max_macro_auroc": best_val_max,
             "val_mean_macro_auroc": best_val_mean,
+            "val_evaluated_label_count": val_evaluated,
+            "val_excluded_labels": val_excluded,
         },
     )
 
@@ -421,6 +478,14 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
+
+    if args.epochs < 1:
+        raise ValueError(f"epochs must be at least 1, got {args.epochs}.")
+    if args.batch_size < 2:
+        raise ValueError(
+            f"batch_size must be at least 2 for BatchNorm1d, got {args.batch_size}."
+        )
+
     device = torch.device(args.device)
     window_len = int(round(args.window_sec * args.sampling_rate))
     stride = int(round(args.stride_sec * args.sampling_rate))
@@ -469,6 +534,7 @@ def main() -> None:
                 lr=args.lr,
                 window_len=window_len,
                 device=device,
+                label_order=label_order,
             )
 
             ckpt_path = os.path.join(
@@ -490,7 +556,15 @@ def main() -> None:
             test_probs = predict_windows(
                 model, test_windows, args.batch_size, device
             )
-            test_scores = aggregate_and_score(test_probs, test_true)
+            test_scores = aggregate_and_score(
+                test_probs, test_true, label_order=label_order
+            )
+            if test_scores["excluded_labels"]:
+                print(
+                    f"[{arch} | seed={seed}] Test ROC-AUC evaluated "
+                    f"{test_scores['evaluated_label_count']}/{len(label_order)} "
+                    f"classes; excluded: {test_scores['excluded_labels']}"
+                )
 
             probs_path = os.path.join(
                 args.output_dir, f"{arch}_seed{seed}_test_windows.pt"
@@ -516,8 +590,16 @@ def main() -> None:
                     "best_epoch": best_epoch,
                     "val_max_macro_auroc": val_summary["val_max_macro_auroc"],
                     "val_mean_macro_auroc": val_summary["val_mean_macro_auroc"],
+                    "val_evaluated_label_count": val_summary[
+                        "val_evaluated_label_count"
+                    ],
+                    "val_excluded_labels": val_summary["val_excluded_labels"],
                     "test_max_macro_auroc": test_scores["max_macro_auroc"],
                     "test_mean_macro_auroc": test_scores["mean_macro_auroc"],
+                    "test_evaluated_label_count": test_scores[
+                        "evaluated_label_count"
+                    ],
+                    "test_excluded_labels": test_scores["excluded_labels"],
                     "checkpoint_path": ckpt_path,
                     "window_probs_path": probs_path,
                 }
