@@ -1,3 +1,10 @@
+# Author: Sathvik Ganti
+# NetID: sgant6
+# Paper: In-depth Benchmarking of Deep Neural Network Architectures for ECG Diagnosis
+#        (https://proceedings.mlr.press/v149/nonaka21a.html)
+# Description: PTB-XL multi-label ECG benchmark comparing ResNet-18 and SE-ResNet-50
+#              with maximum versus mean overlapping-window probability aggregation.
+
 """PTB-XL multi-label ECG benchmark and window-aggregation ablation.
 
 Trains 1D ECGResNet architectures (default: ResNet-18 and SE-ResNet-50) once

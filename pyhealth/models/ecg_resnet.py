@@ -1,3 +1,10 @@
+# Author: Sathvik Ganti
+# NetID: sgant6
+# Paper: In-depth Benchmarking of Deep Neural Network Architectures for ECG Diagnosis
+#        (https://proceedings.mlr.press/v149/nonaka21a.html)
+# Description: Implements 1D ResNet (18/34/50) and SE-ResNet-50 models with
+#              PyHealth's BaseModel interface for 12-lead ECG classification.
+
 from typing import Dict, List, Optional, Tuple, Type
 
 import torch

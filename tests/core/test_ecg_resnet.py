@@ -1,3 +1,10 @@
+# Author: Sathvik Ganti
+# NetID: sgant6
+# Paper: In-depth Benchmarking of Deep Neural Network Architectures for ECG Diagnosis
+#        (https://proceedings.mlr.press/v149/nonaka21a.html)
+# Description: Unit tests for ECGResNet architectures, forward passes, gradients,
+#              input validation, processor loss delegation, and state loading.
+
 import os
 import tempfile
 import unittest
