@@ -110,7 +110,7 @@ class InHospitalMortalityMIMIC4(BaseTask):
             )
             labevents_df = labevents_df.pivot(
                 index="timestamp",
-                columns="labevents/itemid",
+                on="labevents/itemid",
                 values="labevents/valuenum",
                 # in case of multiple values for the same timestamp
                 aggregate_function="first",
