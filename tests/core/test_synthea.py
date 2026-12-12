@@ -1,5 +1,6 @@
 import os
 import shutil
+import subprocess
 import tempfile
 import unittest
 import zipfile
@@ -484,7 +485,16 @@ exporter.ccda.export = false
 
     @unittest.skipUnless(shutil.which("java"), "requires Java on PATH")
     def test_real_java_version_is_detected(self):
-        version = Synthea._java_major_version(Path(shutil.which("java")))
+        java = Path(shutil.which("java"))
+        try:
+            probe = subprocess.run(
+                [str(java), "-version"], capture_output=True, timeout=10, check=False
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            self.skipTest("Java launcher could not run")
+        if probe.returncode != 0:
+            self.skipTest("Java launcher has no working runtime")
+        version = Synthea._java_major_version(java)
 
         self.assertIsInstance(version, int)
 
