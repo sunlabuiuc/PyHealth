@@ -41,8 +41,14 @@ class SyntheaCSVDataset(BaseDataset):
         - Access: open, synthetic data; no account or credentialing needed.
         - Download: generate it with :class:`~pyhealth.models.Synthea`, or unzip
           one of the sample CSV archives.
-        - ``root``: the folder holding ``patients.csv``, ``conditions.csv``, and
-          so on.
+        - If running Synthea separately, enable CSV output with
+          ``exporter.csv.export=true``; it is disabled by default.
+        - ``root``: the CSV output folder holding ``patients.csv``,
+          ``conditions.csv``, and so on, or the extracted sample CSV folder.
+
+    When ``tables`` is omitted or empty, the loader skips default tables whose
+    CSV files are absent. If ``tables`` explicitly names a missing file,
+    loading raises ``RuntimeError``.
 
     Examples:
         >>> from pyhealth.datasets import SyntheaCSVDataset
