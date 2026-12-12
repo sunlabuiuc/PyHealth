@@ -151,6 +151,42 @@ class TestPhysioNet2012Dataset(unittest.TestCase):
         self.assertEqual(test[0]["patient_id"], "132540")  # the last RecordID
         self.assertTrue(torch.isnan(samples[0]["y"]).any())  # NaN kept for the mask
 
+    def test_missing_sentinel_excluded_from_forecasting_and_statistics(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "p12"
+            (root / "set-a").mkdir(parents=True)
+            (root / "set-a" / "132550.txt").write_text(
+                _record(
+                    132550,
+                    [
+                        "00:10,HR,-1\n",
+                        "00:20,HR,60\n",
+                        "01:00,HR,-1\n",
+                        "02:00,Urine,0\n",
+                        "37:00,HR,80\n",
+                    ],
+                )
+            )
+            (root / "Outcomes-a.txt").write_text(
+                "RecordID,SAPS-I,SOFA,Length_of_stay,Survival,In-hospital_death\n"
+                "132550,6,1,5,-1,0\n"
+            )
+            ds = PhysioNet2012Dataset(
+                root=str(root), sets=["a"], cache_dir=Path(tmp) / "cache"
+            )
+            mean, std = physionet2012_statistics(ds, variables=["HR", "Urine"])
+            self.assertAlmostEqual(mean["HR"], 70.0, places=5)
+            self.assertAlmostEqual(std["HR"], 10.0, places=5)
+            self.assertAlmostEqual(mean["Urine"], 0.0, places=5)
+            self.assertAlmostEqual(std["Urine"], 1.0, places=5)
+
+            task = PhysioNet2012Forecasting(variables=["HR", "Urine"])
+            (sample,) = task(ds.get_patient("132550"))
+            self.assertAlmostEqual(float(sample["x"][0, 0]), 60.0)
+            self.assertTrue(np.isnan(sample["x"][1, 0]))
+            self.assertAlmostEqual(float(sample["x"][2, 1]), 0.0)
+            self.assertAlmostEqual(float(sample["y"][0, 0]), 80.0)
+
 
 def _fake_tarball(records: dict[str, str]) -> bytes:
     """A gzipped tar holding ``set-a/<id>.txt`` for each record."""
