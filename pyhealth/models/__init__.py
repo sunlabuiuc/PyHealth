@@ -297,3 +297,4 @@ from .multimodal_mimic import (
     UnimodalTransformerEncoder as UnimodalTransformerEncoder,
     forward_fill_impute as forward_fill_impute,
 )
+from .medpatch import MedPatch as MedPatch

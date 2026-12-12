@@ -149,6 +149,10 @@ from .ehr_cxr_mimic4 import (
     EHRCXRMortalityMIMIC4 as EHRCXRMortalityMIMIC4,
     EHRCXRPhenotypingMIMIC4 as EHRCXRPhenotypingMIMIC4,
 )
+from .medpatch_mimic4 import (
+    MedPatchMortalityMIMIC4 as MedPatchMortalityMIMIC4,
+    MedPatchPhenotypingMIMIC4 as MedPatchPhenotypingMIMIC4,
+)
 from .prior_exam_preference import (
     PriorExamPreferenceTask as PriorExamPreferenceTask,
 )
