@@ -285,6 +285,11 @@ from .llm_code_transfer import (
 )
 from .causal_gated_imputer import CausalGatedImputer as CausalGatedImputer
 from .diffmv import Diffmv as Diffmv
+from .taskaug import (
+    TaskAug as TaskAug,
+    TaskAugPolicy as TaskAugPolicy,
+    hyper_step as hyper_step,
+    train_taskaug as train_taskaug,
 from .multimodal_mimic import (
     CrossModalTransformerEncoder as CrossModalTransformerEncoder,
     GateMLP as GateMLP,

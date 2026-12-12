@@ -96,6 +96,9 @@ from .physionet2019_sepsis import (
     split_by_hospital as split_by_hospital,
     summarize_physionet2019_cohort as summarize_physionet2019_cohort,
 )
+from .ptbxl_binary_classification import (
+    PTBXLBinaryClassification as PTBXLBinaryClassification,
+)
 from .physionet2012_forecasting import (
     PhysioNet2012Forecasting as PhysioNet2012Forecasting,
     physionet2012_benchmark_split as physionet2012_benchmark_split,
