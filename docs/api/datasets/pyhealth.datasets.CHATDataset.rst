@@ -21,6 +21,12 @@ hypopneas, an apnea-hypopnea index counted from the annotations, and the
 child's age, sex and race from the subject table of the visit. A child can
 have a baseline and a follow-up study, so split by patient.
 
+The dataset was built without the CHAT recordings. The subject table's
+columns and IDs were checked against a real release; the folder layout, EDF
+channel labels and XML layout follow the NSRR documentation and were tested
+only on synthetic files. If real files differ, check the dataset's warnings
+and the metadata rows it writes.
+
 Source: `NSRR chat <https://sleepdata.org/datasets/chat>`_, described in
 `Marcus et al., N Engl J Med 368:2366-2376, 2013
 <https://doi.org/10.1056/NEJMoa1215881>`_

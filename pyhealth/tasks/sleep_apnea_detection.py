@@ -41,6 +41,7 @@ import math
 from collections.abc import Sequence
 from fractions import Fraction
 from typing import Any, ClassVar
+from xml.etree.ElementTree import ParseError
 
 import mne
 import numpy as np
@@ -527,7 +528,7 @@ class SleepApneaDetection(BaseTask):
             # Reads NSRR XML, or the onset/duration/description TSV of NCH.
             annotations = read_chat_annotations(annotation_file)
             loaded = self.read_modalities(signal_file)
-        except (OSError, ValueError, RuntimeError) as err:
+        except (OSError, ValueError, RuntimeError, ParseError) as err:
             logger.warning("Skipping %s, it cannot be read: %s", record_id, err)
             return []
         if loaded is None:

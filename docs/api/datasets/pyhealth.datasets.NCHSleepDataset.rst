@@ -20,6 +20,11 @@ an apnea-hypopnea index counted from the annotations, the age at the study
 and the patient's demographics. A patient can have several studies, so
 split by patient.
 
+The dataset was built without the NCH recordings. The folder layout, EDF
+channel labels, annotation files and health tables follow the NSRR
+documentation and were tested only on synthetic files. If real files differ,
+check the dataset's warnings and the metadata rows it writes.
+
 Source: `NSRR nchsdb <https://sleepdata.org/datasets/nchsdb>`_, described in
 `Lee et al., Scientific Data 9:421, 2022
 <https://doi.org/10.1038/s41597-022-01545-6>`_

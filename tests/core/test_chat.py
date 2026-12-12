@@ -18,7 +18,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pandas as pd
-import pytest
 
 from pyhealth.datasets import CHATDataset
 from pyhealth.datasets.chat import read_chat_annotations, summarize_chat_annotations
@@ -385,8 +384,7 @@ class TestCHATMetadata(_TempDir):
 
 
 # About 2 s: the one shared dataset load starts PyHealth's worker
-# processes. Deselect with ``pytest -m 'not slow'``.
-@pytest.mark.slow
+# processes.
 class TestCHATEndToEnd(unittest.TestCase):
     """Loads the dataset once for all tests: loading starts worker processes."""
 

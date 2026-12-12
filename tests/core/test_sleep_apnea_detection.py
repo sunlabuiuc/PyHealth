@@ -235,6 +235,20 @@ class TestSleepApneaDetection(unittest.TestCase):
         self.assertEqual(samples, [])
         self.assertEqual(len(logs.output), 2)
 
+    def test_malformed_xml_annotations_are_skipped(self):
+        # ElementTree's ParseError is a SyntaxError, not an OSError or ValueError.
+        malformed = self.root / "bad-nsrr.xml"
+        malformed.write_text("<PSGAnnotation><ScoredEvents>", encoding="utf-8")
+        bad = {**self._study("bad"), "annotation_file": str(malformed)}
+        good = self._study("good")
+        task = SleepApneaDetection(modalities=["eeg"], sampling_rate=SFREQ)
+
+        with self.assertLogs("pyhealth.tasks.sleep_apnea_detection", "WARNING") as logs:
+            samples = task(_patient(bad, good))
+
+        self.assertEqual({s["record_id"] for s in samples}, {"good"})
+        self.assertIn("bad", logs.output[0])
+
     def test_ecg_becomes_rr_interval_and_r_amplitude(self):
         sfreq, seconds = 128, 60
         ecg = np.zeros(sfreq * seconds)
