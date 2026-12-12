@@ -449,4 +449,4 @@ API Reference
     models/pyhealth.models.apex_gp
     models/pyhealth.models.Diffmv
     models/pyhealth.models.MultimodalMIMIC
-    models/pyhealth.models.ecg_resnet
+    models/pyhealth.models.ECGResNet
