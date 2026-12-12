@@ -18,7 +18,6 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 import yaml
-from distributed import LocalCluster
 
 from pyhealth.datasets import MITBIHAnomalyRatioSplit, MITBIHDataset
 from pyhealth.datasets.mitbih import MITBIH_METADATA_FILE, beat_anomaly_ratio
@@ -140,22 +139,12 @@ class TestMITBIHAnomalyRatioSplit(unittest.TestCase):
             MITBIHAnomalyRatioSplit(SPLIT_RATIOS, mode="random").select_records()
 
 
-def _threaded_cluster(**kwargs):
-    # Same Dask work in worker threads instead of child processes, which take
-    # seconds to start; as in tests/core/survival_test_utils.py.
-    return LocalCluster(**{**kwargs, "processes": False})
-
-
 @unittest.skipUnless(
     importlib.util.find_spec("wfdb"), "wfdb not installed; install pyhealth[ptbxl]"
 )
 class TestMITBIHDatasetAndTask(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.cluster_patch = patch(
-            "pyhealth.datasets.base_dataset.DaskCluster", _threaded_cluster
-        )
-        cls.cluster_patch.start()
         cls.tmp = Path(tempfile.mkdtemp())
         cls.root = cls.tmp / "mitdb"
         cls.meta_dir = cls.tmp / "meta"
@@ -170,7 +159,6 @@ class TestMITBIHDatasetAndTask(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls.cluster_patch.stop()
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
     def test_missing_root_raises(self):

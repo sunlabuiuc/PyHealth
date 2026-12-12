@@ -353,11 +353,14 @@ class FedWeightMortalityMIMIC3(BaseTask):
 
     Where MIMIC-III differs from eICU:
 
-    * Prescriptions have a start date but no time. A prescription counts from
-      midnight of its date, or from ICU admission if it started earlier that
-      day, and only if it belongs to the stay's admission. So a prescription
-      dated on the day the 48 hours end counts even if it started after
-      them, up to almost a day later.
+    * Prescriptions have a start date but no time, so a prescription counts
+      only if its whole date lies before the 48 hours end: it is dated from
+      the day of ICU admission up to the day before the window ends, and it
+      belongs to the stay's admission. One dated on the day the window ends
+      may have started after it, so it is left out, along with the drugs
+      truly started earlier that day. One dated on the day of ICU admission
+      counts even if it started before the admission, which is still before
+      the prediction time.
     * MIMIC-III includes newborns, so stays of patients under 18 are left
       out. Ages over 89 are shifted in MIMIC-III; they fall in the top bin, as
       in eICU.
@@ -521,13 +524,19 @@ class FedWeightMortalityMIMIC3(BaseTask):
     def _drugs(
         self, patient: Any, hadm_id: str, intime: datetime, end: datetime
     ) -> set[str]:
-        """Drug tokens of the stay's prescriptions dated within the window."""
+        """Drug tokens of the stay's prescriptions dated before the window ends.
+
+        A date with no time could be any moment of that day, so a prescription
+        dated on the day ``end`` falls in is left out: it may have started
+        after ``end``.
+        """
         midnight = intime.replace(hour=0, minute=0, second=0, microsecond=0)
+        last_day = end.replace(hour=0, minute=0, second=0, microsecond=0)
         tokens = set()
         for event in patient.get_events(
-            event_type="prescriptions", start=midnight, end=end
+            event_type="prescriptions", start=midnight, end=last_day
         ):
-            if event.timestamp >= end:
+            if event.timestamp >= last_day:
                 continue
             if _id(getattr(event, "hadm_id", None)) != hadm_id:
                 continue

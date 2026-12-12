@@ -136,14 +136,14 @@ class TestMEDSDatasetSynthetic(unittest.TestCase):
 
     def test_load_table_schema_and_dtypes(self) -> None:
         ds = self._dataset()
-        df = ds.load_table("meds").compute()
+        df = ds.load_table("meds").collect()
         self.assertIn("patient_id", df.columns)
         self.assertIn("timestamp", df.columns)
         self.assertIn("event_type", df.columns)
         self.assertIn("meds/code", df.columns)
         self.assertIn("meds/numeric_value", df.columns)
-        self.assertEqual(str(df["patient_id"].dtype), "string")
-        self.assertEqual(str(df["timestamp"].dtype), "datetime64[ms]")
+        self.assertEqual(df["patient_id"].dtype, pl.String)
+        self.assertEqual(df["timestamp"].dtype, pl.Datetime("ms"))
         self.assertTrue((df["event_type"] == "meds").all())
 
     def test_loads_all_patients(self) -> None:
@@ -289,9 +289,9 @@ class TestMEDSDatasetDemoSmoke(unittest.TestCase):
             cache_dir=self.cache,
             num_workers=1,
         )
-        df = ds.load_table("meds").compute()
-        self.assertEqual(str(df["patient_id"].dtype), "string")
-        self.assertEqual(str(df["timestamp"].dtype), "datetime64[ms]")
+        df = ds.load_table("meds").collect()
+        self.assertEqual(df["patient_id"].dtype, pl.String)
+        self.assertEqual(df["timestamp"].dtype, pl.Datetime("ms"))
         self.assertGreater(len(df), 0)
 
     def test_demo_stats_and_subset(self) -> None:

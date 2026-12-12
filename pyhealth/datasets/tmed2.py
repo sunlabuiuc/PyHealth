@@ -16,7 +16,7 @@ from filelock import FileLock
 
 from pyhealth.tasks.tmed2_as import TMED2AorticStenosis
 
-from .base_dataset import BaseDataset, _event_parquet_options
+from .base_dataset import BaseDataset
 from .splitter import Split
 
 _PARTITIONS = ("train", "val", "test")
@@ -226,19 +226,6 @@ class TMED2Dataset(BaseDataset):
             cache_dir=cache_dir,
             num_workers=num_workers,
         )
-
-    def _event_transform(self, output_dir: Path) -> None:
-        """Materialize the small frame index without starting a Dask cluster."""
-        try:
-            events = self.load_data()
-            events.sort_values("patient_id").to_parquet(
-                output_dir,
-                write_index=False,
-                compute_kwargs={"scheduler": "synchronous"},
-                **_event_parquet_options(events.dtypes),
-            )
-        finally:
-            self.clean_tmpdir()
 
     @property
     def default_task(self) -> TMED2AorticStenosis:

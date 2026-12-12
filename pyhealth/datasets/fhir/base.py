@@ -23,25 +23,23 @@ Authors:
 
 from __future__ import annotations
 
-import functools
 import hashlib
 import logging
-import operator
 import shutil
 import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
-import dask.dataframe as dd
 import narwhals as nw
 import orjson
-import pandas as pd
+import polars as pl
 from yaml import safe_load
 
 from ..base_dataset import (
     EVENT_FORMAT,
     SOURCE_ROW,
     BaseDataset,
+    _JOIN_HOW_MAP,
     _default_cache_dir,
     _source_row_as_int32,
     _with_row_number,
@@ -66,12 +64,6 @@ def read_fhir_settings_yaml(path: str) -> Dict[str, Any]:
     with open(path, encoding="utf-8") as stream:
         data = safe_load(stream)
     return data if isinstance(data, dict) else {}
-
-
-def _strip_tz_to_naive_ms(part: pd.Series) -> pd.Series:
-    if getattr(part.dtype, "tz", None) is not None:
-        part = part.dt.tz_localize(None)
-    return part.astype("datetime64[ms]")
 
 
 class FHIRDataset(BaseDataset):
@@ -325,26 +317,38 @@ class FHIRDataset(BaseDataset):
     # Table loading (flat tables instead of source CSVs)
     # ------------------------------------------------------------------
 
-    def _read_flat_table(self, path: Path) -> dd.DataFrame:
+    def _read_flat_table(self, path: Path) -> pl.LazyFrame:
         if self.output_format == "parquet":
-            return dd.read_parquet(
-                str(path), split_row_groups=True, blocksize="64MB"
-            ).replace("", pd.NA)
+            lf = pl.scan_parquet(str(path), hive_partitioning=False)
+            schema = lf.collect_schema()
+            str_cols = [c for c, dt in schema.items() if dt == pl.String]
+            if str_cols:
+                lf = lf.with_columns(
+                    pl.when(pl.col(c) == "").then(None).otherwise(pl.col(c)).alias(c)
+                    for c in str_cols
+                )
+            return lf
         sep = "\t" if self.output_format == "tsv" else ","
-        return dd.read_csv(
-            str(path), sep=sep, dtype=str, blocksize="64MB"
-        ).replace("", pd.NA)
+        return pl.scan_csv(
+            str(path),
+            separator=sep,
+            infer_schema=False,
+            null_values=[""],
+            empty_string_is_null=True,
+            encoding="utf8-lossy",
+        )
 
-    def load_table(self, table_name: str) -> dd.DataFrame:
+    def load_table(self, table_name: str) -> pl.LazyFrame:
         """Load one flattened table into the standard event schema.
 
         Deviations from ``BaseDataset.load_table`` (CSV via ``_scan_csv_tsv_gz``):
 
         * Reads pre-built flat tables (parquet/csv/tsv) under
           ``prepared_tables_dir``.
-        * Timestamp parsing uses ``errors="coerce"`` + ``utc=True`` (FHIR ISO
-          strings include timezone suffix or partial dates).
-        * Strips tz-aware timestamps to naive UTC for Dask compat.
+        * Timestamp parsing coerces invalid values to null, normalizes
+          timezone-aware FHIR ISO strings to naive UTC milliseconds, and
+          parses FHIR partial dates (``YYYY-MM`` -> first of month,
+          ``YYYY`` -> January 1).
         * Drops rows with null ``patient_id`` before returning.
 
         Rows are numbered in ``SOURCE_ROW`` in flattened-table order, as in
@@ -363,8 +367,8 @@ class FHIRDataset(BaseDataset):
             raise FileNotFoundError(f"Flattened table not found: {path}")
 
         logger.info(f"Scanning FHIR flattened table: {table_name} from {path}")
-        df: dd.DataFrame = self._read_flat_table(path)
-        df = df.rename(columns=str.lower)
+        df: pl.LazyFrame = self._read_flat_table(path)
+        df = df.rename(str.lower)
         df = _with_source_row(df)
 
         preprocess_func = getattr(self, f"preprocess_{table_name}", None)
@@ -375,7 +379,7 @@ class FHIRDataset(BaseDataset):
             )
             df = preprocess_func(nw.from_native(df)).to_native()  # type: ignore[union-attr]
             # As in BaseDataset.load_table: hooks should keep SOURCE_ROW.
-            if SOURCE_ROW not in df.columns:
+            if SOURCE_ROW not in df.collect_schema().names():
                 df = _with_source_row(df)
 
         for join_cfg in table_cfg.join:
@@ -383,52 +387,85 @@ class FHIRDataset(BaseDataset):
             if not join_path.exists():
                 raise FileNotFoundError(f"FHIR join table not found: {join_path}")
             logger.info(f"Joining FHIR table {table_name} with {join_path}")
-            join_df: dd.DataFrame = self._read_flat_table(join_path)
-            join_df = join_df.rename(columns=str.lower)
+            join_df: pl.LazyFrame = self._read_flat_table(join_path)
+            join_df = join_df.rename(str.lower)
             join_key = join_cfg.on.lower()
             cols = [c.lower() for c in join_cfg.columns]
-            df = df.merge(join_df[[join_key] + cols], on=join_key, how=join_cfg.how)
+            select_cols = [join_key] + [c for c in cols if c != join_key]
+            how = _JOIN_HOW_MAP.get(join_cfg.how, join_cfg.how)
+            df = df.join(
+                join_df.select(select_cols),
+                on=join_key,
+                how=how,
+                coalesce=True,
+            )
 
         ts_col = table_cfg.timestamp
         if ts_col:
-            ts = (
-                functools.reduce(
-                    operator.add,
-                    (df[c].astype("string") for c in ts_col),
+            ts_str = (
+                pl.concat_str(
+                    [pl.col(c.lower()).cast(pl.String) for c in ts_col],
+                    ignore_nulls=False,
                 )
                 if isinstance(ts_col, list)
-                else df[ts_col].astype("string")
+                else pl.col(ts_col.lower()).cast(pl.String)
             )
-            ts = dd.to_datetime(
-                ts, format=table_cfg.timestamp_format, errors="coerce", utc=True
-            )
-            df = df.assign(timestamp=ts.map_partitions(_strip_tz_to_naive_ms))
+            if table_cfg.timestamp_format:
+                ts_expr = (
+                    ts_str.str.to_datetime(
+                        format=table_cfg.timestamp_format,
+                        time_unit="ms",
+                        time_zone="UTC",
+                        strict=False,
+                    ).dt.replace_time_zone(None)
+                )
+            else:
+                ts_expr = pl.coalesce(
+                    ts_str.str.to_datetime(
+                        "%+", time_unit="ms", time_zone="UTC", strict=False
+                    ).dt.replace_time_zone(None),
+                    ts_str.str.to_datetime(
+                        "%Y-%m-%dT%H:%M:%S%.f", time_unit="ms", strict=False
+                    ),
+                    ts_str.str.to_datetime(
+                        "%Y-%m-%d %H:%M:%S%.f", time_unit="ms", strict=False
+                    ),
+                    ts_str.str.to_datetime(
+                        "%Y-%m-%d", time_unit="ms", strict=False
+                    ),
+                    pl.when(ts_str.str.contains(r"^\d{4}-\d{2}$"))
+                    .then(pl.concat_str([ts_str, pl.lit("-01")]))
+                    .str.to_datetime("%Y-%m-%d", time_unit="ms", strict=False),
+                    pl.when(ts_str.str.contains(r"^\d{4}$"))
+                    .then(pl.concat_str([ts_str, pl.lit("-01-01")]))
+                    .str.to_datetime("%Y-%m-%d", time_unit="ms", strict=False),
+                )
         else:
-            df = df.assign(timestamp=pd.NaT)
+            ts_expr = pl.lit(None, dtype=pl.Datetime("ms"))
 
         if table_cfg.patient_id:
-            df = df.assign(patient_id=df[table_cfg.patient_id].astype("string"))
+            patient_id_expr = pl.col(table_cfg.patient_id.lower()).cast(pl.String)
         else:
-            df = df.reset_index(drop=True)
+            df = _with_row_number(df, "_pyhealth_row_patient_id")
+            patient_id_expr = pl.col("_pyhealth_row_patient_id").cast(pl.String)
 
-            # Dask applies reset_index independently across frames,
-            # meaning partitions share indexes, and therefore merge patients.
-            # Number rows with a cumsum instead, which runs across partitions.
-            df = _with_row_number(df, "patient_id")
-            df = df.assign(patient_id=df["patient_id"].astype("string"))
-
-        df = df.dropna(subset=["patient_id"])
-        df = df.assign(event_type=table_name)
-        rename_attr = {
-            attr.lower(): f"{table_name}/{attr}" for attr in table_cfg.attributes
-        }
-        df = df.rename(columns=rename_attr)
-        return _source_row_as_int32(
-            df[
-                ["patient_id", "event_type", "timestamp", SOURCE_ROW]
-                + [rename_attr[a.lower()] for a in table_cfg.attributes]
-            ]
+        attr_exprs = [
+            pl.col(attr.lower()).alias(f"{table_name}/{attr}")
+            for attr in table_cfg.attributes
+        ]
+        event_frame = (
+            df.select(
+                [
+                    patient_id_expr.alias("patient_id"),
+                    pl.lit(table_name).alias("event_type"),
+                    ts_expr.alias("timestamp"),
+                    pl.col(SOURCE_ROW),
+                    *attr_exprs,
+                ]
+            )
+            .drop_nulls(subset=["patient_id"])
         )
+        return _source_row_as_int32(event_frame)
 
     # ------------------------------------------------------------------
     # Patient IDs (deterministic sorted order)

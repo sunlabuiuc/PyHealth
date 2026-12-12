@@ -5,6 +5,29 @@ All notable changes to PyHealth are documented here. Versions follow the
 [releases page](https://github.com/sunlabuiuc/PyHealth/releases) for the
 corresponding tags and wheels.
 
+## Unreleased
+
+### Upgrading from 2.1.0
+
+- **Polars 2.2 replaces Dask.** Event table building now runs on Polars 2.2
+  (`polars~=2.2.0`) using streaming `LazyFrame` execution instead of Dask, and
+  `dask[complete]` has been removed from dependencies. Users pinned to Polars
+  1.x will need to upgrade to Polars 2.2.
+- **`num_workers` and build parallelism.** `BaseDataset(num_workers=...)` now
+  controls only `set_task()` multiprocessing workers; it no longer controls
+  event-table build parallelism. Event-table building uses Polars's thread
+  pool, which can be capped before importing `pyhealth` or `polars` via
+  `POLARS_MAX_THREADS` (for example, `POLARS_MAX_THREADS=4` to limit peak
+  memory on large datasets).
+- **`load_data()` and `load_table()` return `pl.LazyFrame`.**
+  `BaseDataset.load_data()`, `BaseDataset.load_table()`, and all dataset
+  subclass overrides now return a Polars `LazyFrame` instead of a Dask
+  `DataFrame`. Subclasses or user code that called `.compute()` or used
+  pandas/Dask APIs on these frames must migrate to Polars `LazyFrame` methods
+  (for example, `.collect()` instead of `.compute()`). Custom `preprocess_*`
+  hooks continue to receive a `narwhals` `LazyFrame` (`nw.LazyFrame`), now
+  backed by Polars instead of Dask.
+
 ## 2.1.0 — 2026-10-16
 
 A minor release focused on making PyHealth results trustworthy: leakage-free

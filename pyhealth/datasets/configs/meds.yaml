@@ -12,7 +12,7 @@
 version: "1.0"
 tables:
   meds:
-    # Directory of shards; dd.read_parquet reads the nested tree whole.
+    # Directory of shards; pl.scan_parquet reads the nested tree whole.
     file_path: "data"
     patient_id: "subject_id"
     # Native datetime64[us] in MEDS Parquet, narrowed to [ms] by the

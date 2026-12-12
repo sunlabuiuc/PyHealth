@@ -1,9 +1,9 @@
 import unittest
 import shutil
 import tempfile
+from datetime import datetime
 from pathlib import Path
-import pandas as pd
-import dask.dataframe as dd
+import polars as pl
 
 from pyhealth.datasets.base_dataset import BaseDataset
 from pyhealth.tasks.base_task import BaseTask
@@ -31,13 +31,12 @@ class MockDataset(BaseDataset):
         super().__init__(root=root, tables=[], **kwargs)
     
     def load_data(self):
-        return dd.from_pandas(
-            pd.DataFrame({
+        return pl.LazyFrame(
+            {
                 "patient_id": ["1", "2"],
                 "event_type": ["visit", "visit"],
-                "timestamp": [pd.Timestamp("2020-01-01"), pd.Timestamp("2020-02-01")],
-            }), 
-            npartitions=1
+                "timestamp": [datetime(2020, 1, 1), datetime(2020, 2, 1)],
+            }
         )
 
 class TestIgnoreProcessor(unittest.TestCase):
