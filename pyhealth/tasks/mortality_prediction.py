@@ -847,6 +847,19 @@ class MultimodalMortalityPredictionMIMIC4(BaseTask):
         ]
 
 
+def _eicu_stay_order(stay: Any) -> tuple[int, int, int]:
+    """Orders eICU stays by discharge year, hospital stay, then unit visit."""
+    keys = ("hospitaldischargeyear", "patienthealthsystemstayid", "unitvisitnumber")
+    order = []
+    for key in keys:
+        val = getattr(stay, key, None)
+        try:
+            order.append(int(float(val)) if val is not None else 0)
+        except (ValueError, TypeError, OverflowError):
+            order.append(0)
+    return (order[0], order[1], order[2])
+
+
 class MortalityPredictionEICU(BaseTask):
     """Task for predicting mortality using eICU dataset.
 
@@ -895,6 +908,8 @@ class MortalityPredictionEICU(BaseTask):
         patient_stays = patient.get_events(event_type="patient")
         if len(patient_stays) <= 1:
             return []
+
+        patient_stays = sorted(patient_stays, key=_eicu_stay_order)
 
         for i in range(len(patient_stays) - 1):
             stay = patient_stays[i]
@@ -1002,6 +1017,8 @@ class MortalityPredictionEICU2(BaseTask):
         patient_stays = patient.get_events(event_type="patient")
         if len(patient_stays) <= 1:
             return []
+
+        patient_stays = sorted(patient_stays, key=_eicu_stay_order)
 
         for i in range(len(patient_stays) - 1):
             stay = patient_stays[i]
