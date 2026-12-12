@@ -108,6 +108,57 @@ class TestBootstrap(unittest.TestCase):
         self.assertGreater(out["n_skipped"], 0)
         self.assertEqual(out["n_boot"] + out["n_skipped"], 300)
 
+    def test_nonfinite_resamples_are_skipped_and_counted(self):
+        y = np.array([0, 0, 1])
+        p = np.array([0.1, 0.2, 0.8])
+        q = np.array([0.4, 0.5, 0.6])
+        n_boot = 100
+        seed = 0
+
+        draws = np.random.default_rng(seed).integers(0, 3, size=(n_boot, 3))
+        positives = y[draws].sum(axis=1)
+        n_single_class = np.count_nonzero((positives == 0) | (positives == 3))
+        n_nonfinite = np.count_nonzero(positives == 2)
+        used = draws[positives == 1]
+        q_means = q[used].mean(axis=1)
+        cases = (
+            (bootstrap_ci, (q,), q.mean(), q_means),
+            (
+                paired_bootstrap_diff,
+                (p, q),
+                p.mean() - q.mean(),
+                p[used].mean(axis=1) - q_means,
+            ),
+        )
+
+        for bootstrap, probs, estimate, expected_stats in cases:
+            for invalid in (np.nan, np.inf, -np.inf):
+
+                def metric(labels, scores, bad=invalid):
+                    if np.all(scores < 0.7) and labels.sum() == 2:
+                        return bad
+                    return float(np.mean(scores))
+
+                with self.subTest(bootstrap=bootstrap.__name__, invalid=invalid):
+                    out = bootstrap(y, *probs, metric, n_boot=n_boot, seed=seed)
+                    self.assertEqual(out["n_boot"], len(used))
+                    self.assertEqual(out["n_skipped"], n_single_class + n_nonfinite)
+                    self.assertEqual(out["n_nonfinite"], n_nonfinite)
+                    self.assertEqual(out["n_boot"] + out["n_skipped"], n_boot)
+                    self.assertAlmostEqual(out["estimate"], estimate)
+                    lower, upper = np.quantile(expected_stats, [0.025, 0.975])
+                    self.assertAlmostEqual(out["lower"], lower)
+                    self.assertAlmostEqual(out["upper"], upper)
+
+            with self.subTest(bootstrap=bootstrap.__name__, all_invalid=True):
+                out = bootstrap(y, *probs, lambda *_: np.nan, n_boot=n_boot, seed=seed)
+                self.assertEqual(out["n_boot"], 0)
+                self.assertEqual(out["n_skipped"], n_boot)
+                self.assertEqual(out["n_nonfinite"], n_boot - n_single_class)
+                self.assertTrue(np.isnan(out["estimate"]))
+                self.assertTrue(np.isnan(out["lower"]))
+                self.assertTrue(np.isnan(out["upper"]))
+
     def test_paired_difference_uses_identical_resamples(self):
         same = paired_bootstrap_diff(self.y, self.p, self.p, "roc_auc", n_boot=100, seed=0)
         self.assertEqual((same["estimate"], same["lower"], same["upper"]), (0.0, 0.0, 0.0))
