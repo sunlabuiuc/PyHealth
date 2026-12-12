@@ -101,17 +101,12 @@ Prevalence-based transforms such as patient PPMI require binary counts with
 the diagonal retained. Occurrence diagonals are not patient prevalences.
 Transforms must preserve the matrix shape and axis order.
 
-KEEP and EviCare
----------------
+Examples and integrations
+-------------------------
 
-``examples/keep_mimic_preprocessing.py`` selects codes occurring in at least
-two distinct admissions per patient, then uses binary counting with a zero
-diagonal and converts to SciPy CSR float32. Install this checkout with
-``pip install -e .`` before running or importing the example.
-
-EviCare's ``CooccurrenceGraph.fit`` retains the shared builder's dense binary
-tensor directly and exposes a NumPy view sharing its CPU storage. Vocabulary,
-label handling and raw-count partner queries are preserved.
+See the `KEEP preprocessing example <https://github.com/sunlabuiuc/PyHealth/blob/master/examples/keep_mimic_preprocessing.py>`_
+for patient-history preparation and :doc:`../models/pyhealth.models.EviCare`
+for relational-evidence integration.
 
 API reference
 -------------

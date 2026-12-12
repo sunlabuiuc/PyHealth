@@ -1243,6 +1243,12 @@ class TestEviCareModel(unittest.TestCase):
         graph = model.cooccurrence
         counts = graph.counts_tensor.clone()
         trainer = Trainer(model, device=device, enable_logging=False)
+        batch = next(iter(get_dataloader(self.dataset, batch_size=4)))
+        with torch.no_grad():
+            logits = model(**batch)["logit"]
+        self.assertEqual(
+            logits.shape, (len(batch["patient_id"]), len(model.label_codes))
+        )
         embeddings = [
             module
             for module in model.guide.modules()
