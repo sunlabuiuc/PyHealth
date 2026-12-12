@@ -8,6 +8,7 @@ table, step- and window-level labels, and the end-to-end ``set_task`` path.
 
 from __future__ import annotations
 
+import importlib.util
 import shutil
 import tempfile
 import unittest
@@ -138,6 +139,9 @@ class TestMITBIHAnomalyRatioSplit(unittest.TestCase):
             MITBIHAnomalyRatioSplit(SPLIT_RATIOS, mode="random").select_records()
 
 
+@unittest.skipUnless(
+    importlib.util.find_spec("wfdb"), "wfdb not installed; install pyhealth[ptbxl]"
+)
 class TestMITBIHDatasetAndTask(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
