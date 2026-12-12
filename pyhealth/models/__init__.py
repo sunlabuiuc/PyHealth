@@ -184,6 +184,7 @@ from .personalized_survival_moe import PersonalizedSurvivalMoE as PersonalizedSu
 from .adjustable_survival_moe import AdjustableSurvivalMoE as AdjustableSurvivalMoE
 from .cet import CET as CET
 from .trajsurv import TrajSurv as TrajSurv
+from .cox_survival import CoxSurvivalModel as CoxSurvivalModel
 from .temporalscl import (
     TemporalSCL as TemporalSCL,
     nearest_neighbor_groups as nearest_neighbor_groups,
