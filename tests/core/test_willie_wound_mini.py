@@ -13,6 +13,8 @@ import pytest
 import torch
 from torch import nn
 
+from pyhealth.models import TorchvisionModel  # noqa: F401  (import cost paid once)
+
 EXAMPLE_PATH = (
     Path(__file__).resolve().parents[2]
     / "examples"
@@ -72,7 +74,7 @@ class _StubBackbone(nn.Module):
         return tokens
 
 
-def _small_config() -> "mini.WillieMiniConfig":
+def _small_config() -> mini.WillieMiniConfig:
     """Return a configuration small enough for millisecond tests."""
     return mini.WillieMiniConfig(
         backbone_dim=16,
@@ -84,7 +86,7 @@ def _small_config() -> "mini.WillieMiniConfig":
     )
 
 
-def _small_model(seed: int = 0) -> "mini.WillieMini":
+def _small_model(seed: int = 0) -> mini.WillieMini:
     """Build a small WILLIE-MINI around the stub backbone."""
     torch.manual_seed(seed)
     cfg = _small_config()
@@ -113,9 +115,7 @@ def test_forward_shapes() -> None:
     """Logits, embedding, mask and detection maps have the expected shapes."""
     model = _small_model().eval()
     with torch.no_grad():
-        out = model(
-            _images(), target_seg_size=IMG_SIZE, with_detection=True
-        )
+        out = model(_images(), target_seg_size=IMG_SIZE, with_detection=True)
     assert out["cls_logits"].shape == (BATCH_SIZE, NUM_CLASSES)
     assert out["wound_embed"].shape == (BATCH_SIZE, 8)
     assert out["seg_mask"].shape == (BATCH_SIZE, 1, IMG_SIZE, IMG_SIZE)
@@ -234,7 +234,7 @@ def test_released_checkpoint_accepts_numpy_metrics(tmp_path: Path) -> None:
     assert float(checkpoint["metrics"]["cls_acc"]) == pytest.approx(87.6)
 
 
-def _train_config(out_dir: Path, cache_dir: Path, epochs: int) -> "mini.TrainConfig":
+def _train_config(out_dir: Path, cache_dir: Path, epochs: int) -> mini.TrainConfig:
     """Return a tiny CPU training configuration."""
     return mini.TrainConfig(
         image_size=IMG_SIZE,
@@ -248,7 +248,7 @@ def _train_config(out_dir: Path, cache_dir: Path, epochs: int) -> "mini.TrainCon
     )
 
 
-def _stub_factory(cfg: "mini.WillieMiniConfig") -> "mini.WillieMini":
+def _stub_factory(cfg: mini.WillieMiniConfig) -> mini.WillieMini:
     """Build the small stub model for ``train_arm``."""
     return _small_model()
 
@@ -322,3 +322,22 @@ def test_sweep_mask_to_box_on_synthetic_masks(tmp_path: Path) -> None:
     lenient = next(r for r in results if r["threshold"] == 0.3 and r["min_pixels"] == 0)
     assert lenient["ap50"] > 0.0
     assert "0.30" in mini.format_sweep(results)
+
+
+def test_train_baseline_arm_uses_pyhealth_torchvision_model(tmp_path: Path) -> None:
+    """The ResNet-18 baseline trains through ``TorchvisionModel`` and reports F1."""
+    from tests.core.willie_wound_test_utils import build_willie_wound_root
+
+    root = build_willie_wound_root(tmp_path / "willie", with_fuseg_train=True)
+    cfg = _train_config(tmp_path / "runs", tmp_path / "cache", epochs=1)
+    cfg.image_size = 16
+    result = mini.train_baseline_arm(root, True, cfg, "resnet18", pretrained=False)
+    assert result["model"] == "resnet18"
+    assert result["epochs_run"] == 1
+    assert result["test"]["n"] == result["n_test"]
+    assert set(result["test"]["per_class_f1"]) == set(mini.WILLIE_WOUND_CLASSES)
+    saved = json.loads(
+        (tmp_path / "runs" / "resnet18_with_medetec" / "results.json").read_text()
+    )
+    assert saved["arm"] == "resnet18_with_medetec"
+    assert "resnet18_with_medetec" in mini.format_arm_comparison([result])

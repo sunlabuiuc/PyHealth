@@ -44,9 +44,8 @@ class WillieWoundSegmentation(BaseTask):
     }
     output_schema: ClassVar[dict[str, Any]] = {}
 
-    def __init__(
-        self, image_size: int = 224, imagenet_normalize: bool = False
-    ) -> None:
+    def __init__(self, image_size: int = 224, imagenet_normalize: bool = False) -> None:
+        """Set the image size and optional ImageNet normalization."""
         super().__init__()
         self.image_size = int(image_size)
         self.imagenet_normalize = bool(imagenet_normalize)

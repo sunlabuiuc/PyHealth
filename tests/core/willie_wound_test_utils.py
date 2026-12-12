@@ -10,12 +10,14 @@ from PIL import Image
 
 
 def _write_rgb(path: Path, seed: int) -> None:
+    """Write a random 16x16 RGB image."""
     path.parent.mkdir(parents=True, exist_ok=True)
     pixels = np.random.default_rng(seed).integers(0, 255, (16, 16, 3), dtype=np.uint8)
     Image.fromarray(pixels, mode="RGB").save(path)
 
 
 def _write_mask(path: Path, with_blob: bool) -> None:
+    """Write a 32x32 mask, with a blob and a speck when ``with_blob``."""
     path.parent.mkdir(parents=True, exist_ok=True)
     array = np.zeros((32, 32), dtype=np.uint8)
     if with_blob:

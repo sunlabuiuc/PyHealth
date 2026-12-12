@@ -25,6 +25,9 @@ Experiments (the paper does not run either of them):
 1. Medetec on/off. MINI is trained on all 918 training images and again on
    AZH only, and pressure and venous F1 are compared on the same 234 AZH test
    images (Appendix F notes the source imbalance but does not retrain).
+   The same comparison is also run with an existing PyHealth model,
+   ``pyhealth.models.TorchvisionModel`` (ResNet-18, ImageNet weights,
+   ``--baseline resnet18``), on the identical data, splits and test images.
 2. Mask-to-box sweep: threshold and minimum component size on the 400 FUSeg
    validation masks. The binary ground truth is shrunk to the working size
    with bilinear interpolation so the threshold has an effect, and AP@0.5 is
@@ -39,8 +42,8 @@ segmentation batches alternate; the checkpoint with the best
 ``0.4 * accuracy + 0.4 * Dice + 0.2 * AP@0.5`` on the validation data is kept.
 Boxes are never regressed: they come from the predicted mask.
 
-Results (Colab T4, seed 42, one run per arm, 234 AZH test images with 62
-venous, 50 no wound, 46 diabetic, 42 surgical and 34 pressure):
+Results (Colab T4; 234 AZH test images with 62 venous, 50 no wound, 46
+diabetic, 42 surgical and 34 pressure). First MINI run, seed 42:
 
 =============  =======  =====  ======  ===========  ========  ========
 Training set   Images   Acc.   Macro   Pressure F1  Venous    Best
@@ -51,12 +54,55 @@ AZH only       596      0.645  0.632   0.408        0.763     39
 =============  =======  =====  ======  ===========  ========  ========
 
 Medetec adds 142 pressure and 111 venous training images to the 87 and 159
-from AZH. Pressure F1 rises by 0.15, venous F1 does not move (-0.015). With
-one seed and only 34 pressure test images the size of the pressure gap is
-uncertain; the direction is the finding. Both arms trained at 224x224 and
+from AZH. In this first run pressure F1 rises by 0.15 and venous F1 does not
+move (-0.015), but that is one seed and 34 pressure test images, so it is
+repeated below with three seeds.
+
+Three seeds (42, 43, 44; mean and sample standard deviation over the seeds,
+same 234 test images, MINI at 224x224, ResNet-18 from
+``pyhealth.models.TorchvisionModel`` with ImageNet weights, AdamW 1e-4, batch
+8, at most 50 epochs, early stopping on validation accuracy with patience
+12)::
+
+    model / training set  Acc.          Macro-F1      Pressure F1   Venous F1
+    MINI, all (Medetec)   0.694+-0.057  0.687+-0.048  0.478+-0.073  0.728+-0.042
+    MINI, AZH only        0.672+-0.024  0.658+-0.029  0.401+-0.055  0.739+-0.022
+    ResNet-18, all        0.774+-0.015  0.731+-0.026  0.442+-0.066  0.830+-0.017
+    ResNet-18, AZH only   0.783+-0.037  0.743+-0.050  0.425+-0.146  0.828+-0.029
+
+The Medetec effect on pressure F1 is not robust. For MINI the paired gap is
++0.15, +0.12 and -0.04 (mean +0.08, about one standard deviation); for
+ResNet-18 it is +0.07, -0.08 and +0.06 (mean +0.02). Venous F1 and accuracy
+barely change. With three seeds and 34 pressure images this does not show
+that Medetec helps, only that MINI leans that way. At 224x224 and 50 epochs
+the ResNet-18 baseline reaches a higher test accuracy (0.77 to 0.78) than the
+MINI trained here (0.67 to 0.69), so these MINI runs do not match the paper's
+claim of a clear advantage for the larger model.
+
+Both arms trained at 224x224 and
 stay below the released fold 0, which was trained at 518x518 and scores 0.880
 accuracy, 0.859 macro-F1, 0.655 pressure F1 and 0.894 venous F1 on the same
 images (loaded with ``strict=True``).
+
+Against the paper's MINI (88.90% accuracy as a five-fold ensemble, Dice 81.80
+and AP@0.5 84.60, the figures quoted in the proposal) the runs here
+are lower, as expected for one fold at 224x224. Validation scores of the
+best-epoch checkpoints (segmentation on the 400 FUSeg validation masks at
+224x224, boxes from the predicted mask with 0.5 and 20 pixels; the
+classification validation sets hold 162 and 100 images, so those two
+accuracies are not comparable):
+
+=============  ==========  =====  ======
+Training set   Val. acc.   Dice   AP@0.5
+=============  ==========  =====  ======
+All (Medetec)  0.784       0.754  0.757
+AZH only       0.730       0.738  0.755
+=============  ==========  =====  ======
+
+The classification loss on the training images is below 6e-4 at the best
+epoch while validation accuracy is 0.73 to 0.78, so the classifier overfits
+the 918 and 596 training images. Dice is 6 to 8 points and AP@0.5 about 9
+points below the paper's MINI.
 
 Mask-to-box sweep, AP@0.5 on the 400 FUSeg validation masks (rows: threshold,
 columns: minimum component size in pixels of the 224x224 mask)::
@@ -82,6 +128,10 @@ Usage::
     # train both arms of experiment 1 (resumes from --out-dir if interrupted)
     python examples/willie_wound_classification_willie_mini.py \\
         --root /content/willie --out-dir /content/drive/MyDrive/willie/runs
+
+    # the same Medetec on/off comparison with an existing PyHealth model
+    python examples/willie_wound_classification_willie_mini.py \\
+        --root /content/willie --baseline resnet18 --out-dir runs
 
     # released fold 0, scored once on the 234 AZH test images at 518x518
     python examples/willie_wound_classification_willie_mini.py \\
@@ -109,10 +159,11 @@ import sys
 import tempfile
 import time
 from collections import defaultdict
+from collections.abc import Callable, Sequence
 from contextlib import nullcontext
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Callable, Sequence
+from typing import Any
 
 import numpy as np
 import torch
@@ -207,7 +258,7 @@ class WillieMiniConfig:
         return self.img_size // self.patch_size
 
     @classmethod
-    def released(cls) -> "WillieMiniConfig":
+    def released(cls) -> WillieMiniConfig:
         """Return the configuration of the published MINI checkpoints."""
         return cls(img_size=RELEASED_IMG_SIZE)
 
@@ -228,6 +279,7 @@ class _Dinov2MultiScale(nn.Module):
         pretrained: bool = True,
         backbone: nn.Module | None = None,
     ) -> None:
+        """Load the DINOv2 backbone and hook the blocks in ``cfg.backbone_layers``."""
         super().__init__()
         self.cfg = cfg
         self.features: dict[int, torch.Tensor] = {}
@@ -247,6 +299,7 @@ class _Dinov2MultiScale(nn.Module):
         """Build the hook that stores the patch tokens of block ``idx``."""
 
         def hook(module: nn.Module, inputs: Any, output: torch.Tensor) -> None:
+            """Store the patch tokens of the block as a ``(B, C, G, G)`` map."""
             grid = self.cfg.grid_size
             self.features[idx] = rearrange(
                 output[:, 1:, :], "b (h w) d -> b d h w", h=grid, w=grid
@@ -277,6 +330,7 @@ class _FeaturePyramidNeck(nn.Module):
     """Top-down feature pyramid over the hooked backbone maps."""
 
     def __init__(self, cfg: WillieMiniConfig) -> None:
+        """Create the lateral and top-down convolutions of the pyramid."""
         super().__init__()
         in_dim, dim = cfg.backbone_dim, cfg.fpn_dim
         self.laterals = nn.ModuleList(
@@ -326,6 +380,7 @@ class _WoundAwareCrossScaleAttention(nn.Module):
     """
 
     def __init__(self, cfg: WillieMiniConfig, level_idx: int = 0) -> None:
+        """Create the attention layers for pyramid level ``level_idx``."""
         super().__init__()
         dim = cfg.fpn_dim
         self.heads = cfg.wa_csa_heads
@@ -417,6 +472,7 @@ class _WaCsaStack(nn.Module):
     """Stack of WA-CSA layers applied to neighbouring pyramid levels."""
 
     def __init__(self, cfg: WillieMiniConfig) -> None:
+        """Create ``cfg.wa_csa_layers`` WA-CSA layers."""
         super().__init__()
         pairs = cfg.fpn_levels - 1
         self.layers = nn.ModuleList(
@@ -442,6 +498,7 @@ class _Expert(nn.Module):
     """One MLP expert of the classification mixture."""
 
     def __init__(self, d_in: int, d_hidden: int, d_out: int) -> None:
+        """Create the two-layer expert network."""
         super().__init__()
         self.net = nn.Sequential(
             nn.Linear(d_in, d_hidden),
@@ -459,6 +516,7 @@ class _TopKRouter(nn.Module):
     """Top-k softmax router that stores a load-balancing loss."""
 
     def __init__(self, d_in: int, num_experts: int, top_k: int = 2) -> None:
+        """Create the router that picks ``top_k`` of ``num_experts``."""
         super().__init__()
         self.num_experts, self.top_k = num_experts, top_k
         self.gate = nn.Linear(d_in, num_experts, bias=False)
@@ -478,6 +536,7 @@ class _ClassificationDecoder(nn.Module):
     """Multi-scale pooling, mixture of experts, logits and wound embedding."""
 
     def __init__(self, cfg: WillieMiniConfig) -> None:
+        """Create the pooling, router, experts and classifier."""
         super().__init__()
         dim = cfg.fpn_dim
         self.cfg = cfg
@@ -501,9 +560,7 @@ class _ClassificationDecoder(nn.Module):
             nn.GELU(),
         )
 
-    def forward(
-        self, pyramid: list[torch.Tensor]
-    ) -> tuple[torch.Tensor, torch.Tensor]:
+    def forward(self, pyramid: list[torch.Tensor]) -> tuple[torch.Tensor, torch.Tensor]:
         """Return class logits ``(B, C)`` and the wound embedding."""
         batch = pyramid[0].shape[0]
         pooled = torch.stack(
@@ -529,6 +586,7 @@ class _ChannelSE(nn.Module):
     """Squeeze-and-excitation over channels."""
 
     def __init__(self, channels: int, reduction: int = 16) -> None:
+        """Create the channel squeeze-and-excitation gate."""
         super().__init__()
         mid = max(channels // reduction, 4)
         self.fc = nn.Sequential(
@@ -549,6 +607,7 @@ class _SpatialSE(nn.Module):
     """Squeeze-and-excitation over space."""
 
     def __init__(self, channels: int) -> None:
+        """Create the spatial squeeze-and-excitation gate."""
         super().__init__()
         self.conv = nn.Conv2d(channels, 1, 1, bias=False)
 
@@ -569,6 +628,7 @@ class _ParallelScSE(nn.Module):
     def __init__(
         self, channels: int, reduction: int = 16, shortened: bool = False
     ) -> None:
+        """Create the parallel channel and spatial gates."""
         super().__init__()
         self.shortened = shortened
         self.cse_a = _ChannelSE(channels, reduction)
@@ -589,6 +649,7 @@ class _FiLMConditioner(nn.Module):
     """Feature-wise modulation of decoder features by the wound embedding."""
 
     def __init__(self, embed_dim: int, feat_dim: int) -> None:
+        """Create the FiLM scale and shift projections."""
         super().__init__()
         self.gamma = nn.Sequential(nn.Linear(embed_dim, feat_dim), nn.Sigmoid())
         self.beta = nn.Linear(embed_dim, feat_dim)
@@ -610,6 +671,7 @@ class _PscSEDecoderStage(nn.Module):
         reduction: int = 16,
         shortened: bool = False,
     ) -> None:
+        """Create the two convolutions and the P-scSE block of one stage."""
         super().__init__()
         self.conv1 = nn.Sequential(
             nn.Conv2d(in_channels, out_channels, 3, padding=1, bias=False),
@@ -632,6 +694,7 @@ class _SegmentationDecoder(nn.Module):
     """Progressive coarse-to-fine decoder conditioned on the wound embedding."""
 
     def __init__(self, cfg: WillieMiniConfig) -> None:
+        """Create the FiLM-conditioned mask decoder."""
         super().__init__()
         self.cfg = cfg
         dim = cfg.fpn_dim
@@ -690,6 +753,7 @@ class _DetectionDecoder(nn.Module):
     """
 
     def __init__(self, cfg: WillieMiniConfig) -> None:
+        """Create the anchor-free detection head."""
         super().__init__()
         dim = cfg.fpn_dim
         self.level_w = nn.Parameter(torch.ones(cfg.fpn_levels) / cfg.fpn_levels)
@@ -761,6 +825,7 @@ class WillieMini(nn.Module):
         backbone: nn.Module | None = None,
         freeze_backbone: bool = False,
     ) -> None:
+        """Build WILLIE-MINI from ``cfg`` (default :class:`WillieMiniConfig`)."""
         super().__init__()
         self.cfg = cfg if cfg is not None else WillieMiniConfig()
         self.encoder = _Dinov2MultiScale(self.cfg, pretrained_backbone, backbone)
@@ -1102,19 +1167,36 @@ def combined_score(accuracy: float, dice: float, ap50: float) -> float:
 
 @torch.no_grad()
 def evaluate_classification(
-    model: WillieMini,
+    model: nn.Module,
     loader: DataLoader,
     device: torch.device,
     use_amp: bool,
+    logits_fn: Callable[[dict[str, Any]], torch.Tensor] | None = None,
 ) -> dict[str, Any]:
-    """Accuracy, macro-F1 and per-class F1 on a classification loader."""
+    """Accuracy, macro-F1 and per-class F1 on a classification loader.
+
+    Args:
+        model: The network to evaluate.
+        loader: Loader of ``image`` / ``label`` batches.
+        device: Device of the model.
+        use_amp: Run the forward pass under fp16 autocast.
+        logits_fn: Maps a batch to class logits. Defaults to the classification
+            output of :class:`WillieMini`.
+
+    Returns:
+        Accuracy, macro-F1 (over the classes that occur), per-class F1 and the
+        number of images.
+    """
     model.eval()
     y_true: list[int] = []
     y_pred: list[int] = []
     for batch in loader:
-        images = batch["image"].to(device)
         with _autocast(device, use_amp):
-            logits = model(images, with_segmentation=False)["cls_logits"]
+            if logits_fn is None:
+                images = batch["image"].to(device)
+                logits = model(images, with_segmentation=False)["cls_logits"]
+            else:
+                logits = logits_fn(batch)
         y_pred += logits.argmax(-1).cpu().tolist()
         y_true += batch["label"].long().tolist()
     per_class = per_class_f1(y_true, y_pred, WILLIE_WOUND_CLASSES)
@@ -1165,6 +1247,7 @@ class _Cycler:
     """Endless iterator over a loader (restarts it when it runs out)."""
 
     def __init__(self, loader: DataLoader) -> None:
+        """Start iterating over ``loader``."""
         self.loader = loader
         self.iterator = iter(loader)
 
@@ -1294,9 +1377,7 @@ def train_arm(
         root=str(root), cache_dir=cfg.cache_dir, include_medetec=include_medetec
     )
     cls_samples = dataset.set_task(
-        WillieWoundClassification(
-            image_size=cfg.image_size, imagenet_normalize=True
-        ),
+        WillieWoundClassification(image_size=cfg.image_size, imagenet_normalize=True),
         num_workers=1,
     )
     seg_samples = dataset.set_task(
@@ -1318,9 +1399,7 @@ def train_arm(
         seg_train = make_loader(
             seg_samples, seg_split.get("train", []), cfg, shuffle=True
         )
-        seg_val = make_loader(
-            seg_samples, seg_split.get("val", []), cfg, shuffle=False
-        )
+        seg_val = make_loader(seg_samples, seg_split.get("val", []), cfg, shuffle=False)
         seg_cycler = _Cycler(seg_train) if seg_train is not None else None
         n_cls_classes = len(WILLIE_WOUND_CLASSES)
         class_weights = compute_class_weights(
@@ -1356,8 +1435,15 @@ def train_arm(
         while state["epoch"] < cfg.epochs and state["stale"] < cfg.patience:
             epoch_started = time.time()
             losses = train_one_epoch(
-                model, train_loader, seg_cycler, optimizer, scaler,
-                class_weights, cfg, device, use_amp,
+                model,
+                train_loader,
+                seg_cycler,
+                optimizer,
+                scaler,
+                class_weights,
+                cfg,
+                device,
+                use_amp,
             )
             scheduler.step()
             val_cls = evaluate_classification(model, val_loader, device, use_amp)
@@ -1381,9 +1467,7 @@ def train_arm(
             }
             state["history"].append(record)
             if score > state["best_score"]:
-                state.update(
-                    best_score=score, best_epoch=state["epoch"], stale=0
-                )
+                state.update(best_score=score, best_epoch=state["epoch"], stale=0)
                 _atomic_save({"model": model.state_dict(), "state": state}, best_path)
             else:
                 state["stale"] += 1
@@ -1432,15 +1516,145 @@ def train_arm(
         seg_samples.close()
 
 
+def _baseline_logits(model: nn.Module, batch: dict[str, Any]) -> torch.Tensor:
+    """Class logits of a :class:`~pyhealth.models.TorchvisionModel` batch."""
+    return model(**batch)["logit"]
+
+
+def train_baseline_arm(
+    root: str | Path,
+    include_medetec: bool,
+    cfg: TrainConfig,
+    model_name: str = "resnet18",
+    pretrained: bool = True,
+) -> dict[str, Any]:
+    """Medetec on/off with an existing PyHealth model, for comparison.
+
+    Trains :class:`pyhealth.models.TorchvisionModel` (ImageNet weights) on the
+    classification samples with the same data, splits, input size, batch size,
+    epochs, early stopping and test images as :func:`train_arm`, and scores it
+    on the AZH test split. It uses the model's own cross-entropy loss, one
+    AdamW learning rate (``cfg.lr_head``) and no segmentation.
+
+    Args:
+        root: WILLIE root with ``data/`` and ``manifests/``.
+        include_medetec: Keep Medetec images in training and validation.
+        cfg: Training settings.
+        model_name: Any name ``TorchvisionModel`` supports.
+        pretrained: Start from the ImageNet weights (downloads them).
+
+    Returns:
+        The results that are also written to ``results.json``.
+
+    Raises:
+        ValueError: If the dataset has no training or no test images.
+
+    Examples:
+        >>> cfg = TrainConfig(epochs=1, device="cpu")  # doctest: +SKIP
+        >>> train_baseline_arm("/data/willie", True, cfg)  # doctest: +SKIP
+    """
+    from pyhealth.models import TorchvisionModel
+
+    arm = f"{model_name}_{'with_medetec' if include_medetec else 'azh_only'}"
+    arm_dir = Path(cfg.out_dir) / arm
+    arm_dir.mkdir(parents=True, exist_ok=True)
+    set_seed(cfg.seed)
+    device = resolve_device(cfg.device)
+    use_amp = cfg.amp and device.type == "cuda"
+    started = time.time()
+
+    dataset = WillieWoundDataset(
+        root=str(root), cache_dir=cfg.cache_dir, include_medetec=include_medetec
+    )
+    samples = dataset.set_task(
+        WillieWoundClassification(image_size=cfg.image_size, imagenet_normalize=True),
+        num_workers=1,
+    )
+    try:
+        split = split_indices(samples)
+        train_ids = split.get("train", [])
+        val_ids = split.get("val") or train_ids
+        test_ids = split.get("test", [])
+        if not train_ids or not test_ids:
+            raise ValueError("the dataset has no training or no test images")
+        train_loader = make_loader(samples, train_ids, cfg, shuffle=True)
+        val_loader = make_loader(samples, val_ids, cfg, shuffle=False)
+        test_loader = make_loader(samples, test_ids, cfg, shuffle=False)
+
+        weights = "DEFAULT" if pretrained else None
+        model = TorchvisionModel(samples, model_name, {"weights": weights}).to(device)
+        optimizer = torch.optim.AdamW(
+            model.parameters(), lr=cfg.lr_head, weight_decay=cfg.weight_decay
+        )
+        scaler = torch.amp.GradScaler(device.type, enabled=use_amp)
+
+        def logits_fn(batch: dict[str, Any]) -> torch.Tensor:
+            """Logits of one batch."""
+            return _baseline_logits(model, batch)
+
+        best_accuracy, best_epoch, stale, epochs_run = -1.0, 0, 0, 0
+        best_state: dict[str, Any] = {}
+        while epochs_run < cfg.epochs and stale < cfg.patience:
+            model.train()
+            for batch in train_loader:
+                if len(batch["label"]) < 2:
+                    continue  # batch norm needs at least two images
+                optimizer.zero_grad(set_to_none=True)
+                with _autocast(device, use_amp):
+                    loss = model(**batch)["loss"]
+                if not torch.isfinite(loss):
+                    continue
+                scaler.scale(loss).backward()
+                scaler.unscale_(optimizer)
+                nn.utils.clip_grad_norm_(model.parameters(), cfg.grad_clip)
+                scaler.step(optimizer)
+                scaler.update()
+            epochs_run += 1
+            val = evaluate_classification(model, val_loader, device, use_amp, logits_fn)
+            if val["accuracy"] > best_accuracy:
+                best_accuracy, best_epoch, stale = val["accuracy"], epochs_run, 0
+                best_state = {
+                    k: v.detach().clone() for k, v in model.state_dict().items()
+                }
+            else:
+                stale += 1
+            print(
+                f"[{arm}] epoch {epochs_run}/{cfg.epochs} "
+                f"val_acc={val['accuracy']:.3f} best={best_accuracy:.3f}@{best_epoch}",
+                flush=True,
+            )
+
+        model.load_state_dict(best_state)
+        test = evaluate_classification(model, test_loader, device, use_amp, logits_fn)
+        results = {
+            "arm": arm,
+            "model": model_name,
+            "include_medetec": include_medetec,
+            "epochs_run": epochs_run,
+            "best_epoch": best_epoch,
+            "best_val_accuracy": best_accuracy,
+            "n_train": len(train_ids),
+            "n_val": len(val_ids),
+            "n_test": len(test_ids),
+            "test": test,
+            "seconds": time.time() - started,
+            "config": asdict(cfg),
+        }
+        (arm_dir / "results.json").write_text(json.dumps(results, indent=2))
+        return results
+    finally:
+        samples.close()
+
+
 def format_arm_comparison(results: Sequence[dict[str, Any]]) -> str:
     """Table of test accuracy and pressure / venous F1 for each arm."""
     lines = [
-        "arm            n_train  accuracy  macro_f1  pressure_f1  venous_f1",
+        "arm                    n_train  accuracy  macro_f1  pressure_f1  venous_f1",
     ]
     for row in results:
         test = row["test"]
         lines.append(
-            f"{row['arm']:<14} {row['n_train']:>7}  {test['accuracy']:>8.4f}  "
+            f"{row['arm']:<22} {row['n_train']:>7}  {test['accuracy']:>8.4f}  "
             f"{test['macro_f1']:>8.4f}  {test['per_class_f1']['pressure']:>11.4f}  "
             f"{test['per_class_f1']['venous']:>9.4f}"
         )
@@ -1622,6 +1836,12 @@ def main() -> None:
     )
     parser.add_argument("--checkpoint", default=None, help="Released fold to load.")
     parser.add_argument(
+        "--baseline",
+        default=None,
+        help="Train this torchvision model (e.g. resnet18) through "
+        "pyhealth.models.TorchvisionModel instead of MINI.",
+    )
+    parser.add_argument(
         "--eval-released",
         action="store_true",
         help="Score --checkpoint once on the AZH test images at 518x518.",
@@ -1682,8 +1902,13 @@ def main() -> None:
                 if not args.checkpoint:
                     parser.error("--eval-released needs --checkpoint")
                 released = evaluate_released(
-                    root, args.checkpoint, cache_dir, args.batch_size,
-                    args.device, not args.no_amp, args.max_samples,
+                    root,
+                    args.checkpoint,
+                    cache_dir,
+                    args.batch_size,
+                    args.device,
+                    not args.no_amp,
+                    args.max_samples,
                 )
                 report["released_fold"] = released
                 print(
@@ -1702,7 +1927,15 @@ def main() -> None:
             (out_dir / "extra_results.json").write_text(json.dumps(report, indent=2))
             return
         arms = list(ARMS) if args.arm == "both" else [args.arm]
-        results = [train_arm(root, ARMS[a], cfg, model_factory) for a in arms]
+        if args.baseline:
+            results = [
+                train_baseline_arm(
+                    root, ARMS[a], cfg, args.baseline, pretrained=not args.synthetic
+                )
+                for a in arms
+            ]
+        else:
+            results = [train_arm(root, ARMS[a], cfg, model_factory) for a in arms]
         print("\nTest split: AZH (234 images in the real benchmark)")
         print(format_arm_comparison(results))
     finally:
@@ -1714,6 +1947,7 @@ class _SyntheticBlock(nn.Module):
     """Residual linear block of the synthetic-run backbone."""
 
     def __init__(self, dim: int) -> None:
+        """Create the linear layer of the block."""
         super().__init__()
         self.linear = nn.Linear(dim, dim)
 
@@ -1726,6 +1960,7 @@ class _SyntheticBackbone(nn.Module):
     """Tiny ViT-like stand-in for DINOv2 used by ``--synthetic``."""
 
     def __init__(self, dim: int, patch_size: int, depth: int = 12) -> None:
+        """Create the patch embedding and ``depth`` blocks."""
         super().__init__()
         self.patch_embed = nn.Conv2d(3, dim, patch_size, stride=patch_size)
         self.cls_token = nn.Parameter(torch.zeros(1, 1, dim))

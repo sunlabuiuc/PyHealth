@@ -13,8 +13,9 @@ from __future__ import annotations
 
 import hashlib
 import logging
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -68,6 +69,12 @@ def masks_to_boxes(
 
     Raises:
         ValueError: If ``mask`` is not 2-D or the thresholds are invalid.
+
+    Examples:
+        >>> mask = np.zeros((8, 8), dtype=np.float32)
+        >>> mask[2:6, 3:7] = 1.0
+        >>> masks_to_boxes(mask, threshold=0.5, min_component_pixels=4)
+        [(3.0, 2.0, 7.0, 6.0)]
     """
     if mask.ndim != 2:
         raise ValueError(f"mask must be 2-D, got shape {mask.shape}")
@@ -107,7 +114,19 @@ def box_iou(
     box_a: tuple[float, float, float, float],
     box_b: tuple[float, float, float, float],
 ) -> float:
-    """Return the intersection-over-union of two ``(x1, y1, x2, y2)`` boxes."""
+    """Return the intersection-over-union of two ``(x1, y1, x2, y2)`` boxes.
+
+    Args:
+        box_a: First box as ``(x1, y1, x2, y2)``.
+        box_b: Second box as ``(x1, y1, x2, y2)``.
+
+    Returns:
+        The IoU in ``[0, 1]``; ``0.0`` when the boxes do not overlap.
+
+    Examples:
+        >>> round(box_iou((0, 0, 2, 2), (1, 1, 3, 3)), 3)
+        0.143
+    """
     x1 = max(box_a[0], box_b[0])
     y1 = max(box_a[1], box_b[1])
     x2 = min(box_a[2], box_b[2])
@@ -135,6 +154,12 @@ def average_precision_at_iou(
 
     Returns:
         Average precision in ``[0, 1]``. Empty/empty is 1.0.
+
+    Examples:
+        >>> average_precision_at_iou([(0, 0, 2, 2)], [(0, 0, 2, 2)])
+        1.0
+        >>> average_precision_at_iou([(0, 0, 2, 2)], [(5, 5, 7, 7)])
+        0.0
     """
     if len(targets) == 0 and len(predictions) == 0:
         return 1.0
@@ -168,7 +193,19 @@ def average_precision_at_iou(
 
 
 def load_mask_array(path: str | Path) -> np.ndarray:
-    """Load a wound mask image as a 2-D float array in ``[0, 1]``."""
+    """Load a wound mask image as a 2-D float array in ``[0, 1]``.
+
+    Args:
+        path: Path to a mask image; values above 1 are read as 0-255.
+
+    Returns:
+        A ``float32`` array of shape ``(height, width)``.
+
+    Examples:
+        >>> mask = load_mask_array("data/FUSeg/val/labels/0001.png")  # doctest: +SKIP
+        >>> mask.shape  # doctest: +SKIP
+        (512, 512)
+    """
     with Image.open(path) as handle:
         array = np.asarray(handle.convert("L"), dtype=np.float32)
     if array.max() > 1.0:
@@ -235,6 +272,7 @@ class WillieWoundDataset(BaseDataset):
         dev: bool = False,
         refresh_metadata: bool = False,
     ) -> None:
+        """Validate the arguments, build the metadata CSV and load it."""
         if isinstance(splits, str):
             splits = (splits,)
         unknown = set(splits) - set(_CLS_MANIFESTS)
@@ -287,9 +325,7 @@ class WillieWoundDataset(BaseDataset):
                 marker.write_text(source_key)
 
         if config_path is None:
-            config_path = str(
-                Path(__file__).parent / "configs" / "willie_wound.yaml"
-            )
+            config_path = str(Path(__file__).parent / "configs" / "willie_wound.yaml")
         super().__init__(
             root=str(self.metadata_dir),
             tables=[self.default_table],
@@ -334,9 +370,7 @@ class WillieWoundDataset(BaseDataset):
         for split in self.splits:
             csv_path = self.manifest_dir / _CLS_MANIFESTS[split]
             if not csv_path.exists():
-                raise FileNotFoundError(
-                    f"Missing classification manifest: {csv_path}"
-                )
+                raise FileNotFoundError(f"Missing classification manifest: {csv_path}")
             frame = pd.read_csv(csv_path)
             required = {
                 "image_path",
@@ -345,14 +379,12 @@ class WillieWoundDataset(BaseDataset):
             }
             missing = required - set(frame.columns)
             if missing:
-                raise ValueError(
-                    f"{csv_path.name} missing columns: {sorted(missing)}"
-                )
+                raise ValueError(f"{csv_path.name} missing columns: {sorted(missing)}")
             if not self.include_medetec:
                 frame = frame[
-                    ~frame["source"].astype(str).str.contains(
-                        "Medetec", case=False, na=False
-                    )
+                    ~frame["source"]
+                    .astype(str)
+                    .str.contains("Medetec", case=False, na=False)
                 ]
             rows = []
             for _, row in frame.iterrows():
