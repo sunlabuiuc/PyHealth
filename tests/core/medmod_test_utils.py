@@ -9,11 +9,8 @@ stay_id, hadm_id]).
 
 from __future__ import annotations
 
-from contextlib import contextmanager
 from pathlib import Path
-from unittest.mock import patch
 
-import dask
 import numpy as np
 import pandas as pd
 
@@ -386,44 +383,3 @@ def make_dataset(roots):
         num_workers=1,
         itemid_map=TEST_ITEMID_MAP,
     )
-
-
-class _SynchronousClient:
-    """Stands in for ``distributed.Client``: runs the Dask graph in this
-    process with Dask's synchronous scheduler."""
-
-    def __init__(self, cluster):
-        pass
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
-    def compute(self, collection):
-        dask.compute(collection, scheduler="synchronous")
-        return self
-
-    def result(self):
-        return None
-
-
-@contextmanager
-def synchronous_dask():
-    """Builds PyHealth's event table without a Dask cluster.
-
-    Starting and stopping PyHealth's local Dask cluster takes about 5 s per
-    build, whatever the data size; the fake tables here have 28 rows. The
-    same Dask graph (CSV reading, the MedMod row filters, sorting and the
-    Parquet cache) still runs, only in this process.
-    """
-    with patch("pyhealth.datasets.base_dataset.DaskCluster", lambda **kwargs: _null()), \
-            patch("pyhealth.datasets.base_dataset.DaskClient", _SynchronousClient), \
-            patch("pyhealth.datasets.base_dataset.dask_progress", lambda *a, **k: None):
-        yield
-
-
-@contextmanager
-def _null():
-    yield None

@@ -17,7 +17,6 @@ from tests.core.medmod_test_utils import (
     TEST_ITEMID_MAP,
     load_test_resources,
     make_dataset,
-    synchronous_dask,
     write_fake_mimic,
 )
 
@@ -26,13 +25,11 @@ from tests.core.medmod_test_utils import (
 def roots(tmp_path_factory):
     """One fake MIMIC folder and PyHealth cache for the whole module.
 
-    The event table is built once here, without a Dask cluster (see
-    ``synchronous_dask``). Each test then makes its own dataset object and
-    task on this cache, which takes milliseconds.
+    The event table is built once here. Each test then makes its own dataset
+    object and task on this cache, which takes milliseconds.
     """
     roots = write_fake_mimic(tmp_path_factory.mktemp("fake_mimic"))
-    with synchronous_dask():
-        make_dataset(roots).global_event_df.collect()
+    make_dataset(roots).global_event_df.collect()
     return roots
 
 
