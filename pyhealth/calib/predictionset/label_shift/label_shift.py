@@ -164,7 +164,7 @@ def _compute_label_shift_thresholds(
 
 
 class LabelShift(BaseConformal):
-    """Label shift conformal prediction for multiclass classification.
+    """Label shift conformal prediction for binary and multiclass classification.
 
     This subclasses :class:`BaseConformal` and inherits its ``forward``:
     per-class thresholds stored in ``self.t`` broadcast against every
@@ -285,10 +285,6 @@ class LabelShift(BaseConformal):
         debug: bool = False,
         **kwargs,
     ) -> None:
-        if model.mode != "multiclass":
-            raise NotImplementedError(
-                "LabelShift only supports multiclass classification"
-            )
         if not isinstance(alpha, (float, np.floating)) or not 0.0 < alpha < 1.0:
             raise ValueError(
                 "LabelShift controls marginal coverage under the target "

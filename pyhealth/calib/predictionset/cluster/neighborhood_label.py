@@ -4,7 +4,7 @@ Neighborhood Conformal Prediction (NCP).
 """
 
 import warnings
-from typing import Dict, Optional, Union
+from typing import Optional
 
 import numpy as np
 import torch
@@ -25,7 +25,7 @@ __all__ = ["NeighborhoodLabel"]
 
 
 class NeighborhoodLabel(SetPredictor):
-    """Neighborhood Conformal Prediction (NCP) for multiclass classification.
+    """Neighborhood Conformal Prediction (NCP) for binary and multiclass classification.
 
     Reference:
         Ghosh, S., Belkhouja, T., Yan, Y., & Doppa, J. R. (2023).
@@ -120,17 +120,15 @@ class NeighborhoodLabel(SetPredictor):
     ) -> None:
         super().__init__(model, **kwargs)
 
-        if model.mode != "multiclass":
+        if self.model.mode != "multiclass":
             raise NotImplementedError(
-                "NeighborhoodLabel only supports multiclass classification"
+                "NeighborhoodLabel only supports binary and multiclass classification"
             )
         if score_type not in SUPPORTED_SCORE_TYPES:
             raise ValueError(
                 f"Unknown score_type: {score_type!r}. Supported: "
                 f"{SUPPORTED_SCORE_TYPES}."
             )
-
-        self.mode = self.model.mode
 
         for param in model.parameters():
             param.requires_grad = False
@@ -280,7 +278,7 @@ class NeighborhoodLabel(SetPredictor):
                     stacklevel=2,
                 )
 
-    def forward(self, **kwargs) -> Dict[str, torch.Tensor]:
+    def _predict(self, **kwargs) -> dict[str, torch.Tensor]:
         """Forward with NCP: per-sample weighted quantile threshold."""
         if (
             self.cal_embeddings_ is None
