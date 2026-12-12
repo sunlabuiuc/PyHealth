@@ -87,7 +87,7 @@ class TestFedWeightMortalityMIMIC3(unittest.TestCase):
             _admission(deathtime="2100-01-05 12:00:00"),
             _stay(),
             _rx("Heparin Flush", "2100-01-01"),  # admission day, before intime
-            _rx("Acetaminophen", "2100-01-03"),  # dated before the window ends
+            _rx("Acetaminophen", "2100-01-02"),  # the day before the window ends
             _rx("NS", "2100-01-04"),  # after the window
             _rx("Olanzapine", "2100-01-02"),  # no eICU code
             _rx("Acetaminophen", "2099-12-31"),  # the day before
@@ -122,6 +122,26 @@ class TestFedWeightMortalityMIMIC3(unittest.TestCase):
             ("p1", "100", "MIMIC-III"),
         )
         self.assertEqual(sample["mortality"], 1)
+
+    def test_leaves_out_drugs_dated_on_the_day_the_window_ends(self):
+        # A prescription has a date but no time, so one dated on the day the
+        # 48 hours end may have started after them.
+        cases = {
+            "window ends at 10:00": ("2100-01-01 10:00:00", "2100-01-05 14:00:00"),
+            "window ends at midnight": ("2100-01-01 00:00:00", "2100-01-05 00:00:00"),
+        }
+        for name, (intime, outtime) in cases.items():
+            with self.subTest(name):
+                rows = [
+                    _person(),
+                    _admission(),
+                    _stay(intime=intime, outtime=outtime),
+                    _rx("Acetaminophen", "2100-01-02"),  # the day before
+                    _rx("Heparin", "2100-01-03"),  # the day the window ends
+                ]
+                (sample,) = _samples(rows)
+                drugs = [code for code in sample["codes"] if code.startswith("drug:")]
+                self.assertEqual(drugs, ["drug:1866"])
 
     def test_label_and_eligibility(self):
         labels = {

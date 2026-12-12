@@ -39,10 +39,15 @@ tables read. Editing the YAML or rewriting a source file (even at the same path)
 therefore builds a fresh cache instead of silently reusing a stale one. Old cache
 folders are left in place; delete them to reclaim disk space.
 
-Temporary files (converted source tables, Dask scratch space) go to folders
+Temporary files (such as downloaded remote source tables) go to folders
 under ``tmp/`` in the cache directory. Each dataset removes only the folders it
 created, so a job that finishes does not delete the temporary files of another
 job using the same ``cache_dir``.
+
+Event-table building runs in-process with Polars's thread pool rather than
+``num_workers`` (which controls ``set_task()`` multiprocessing workers). On
+large datasets, set ``POLARS_MAX_THREADS`` before importing ``pyhealth`` (for
+example, ``POLARS_MAX_THREADS=4``) to cap memory usage.
 
 Task caches and when to clear them
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -181,8 +186,8 @@ Initialization Parameters
 - **tables** — the table names you want to load, e.g.
   ``["diagnoses_icd", "labevents"]``. Only these tables will be accessible in
   patient queries downstream.
-- **config_path** — path to your ``config.yaml``; needed for custom datasets.
-  Native datasets have this built in and ignore the parameter.
+- **config_path** — path to the YAML configuration file. Some built-in
+  datasets, such as MIMIC-III, let you supply your own file with ``config_path``.
 - **cache_dir** — where to store the cached Parquet and LitData files. PyHealth
   appends a UUID derived from your configuration, so different setups never
   overwrite each other. If you leave it out, PyHealth uses your user cache
@@ -716,6 +721,7 @@ Available Datasets
     datasets/pyhealth.datasets.ISIC2019Dataset
     datasets/pyhealth.datasets.ChestXray14Dataset
     datasets/pyhealth.datasets.COVIDBLUESDataset
+    datasets/pyhealth.datasets.tmed2
     datasets/pyhealth.datasets.ChestImaGenomeDataset
     datasets/pyhealth.datasets.HAM10000Dataset
     datasets/pyhealth.datasets.PH2Dataset
@@ -741,6 +747,7 @@ Available Datasets
     datasets/pyhealth.datasets.RiskProgressionSimDataset
     datasets/pyhealth.datasets.TCGAPRADDataset
     datasets/pyhealth.datasets.VSACDataset
+    datasets/pyhealth.datasets.CCEPECoGDataset
     datasets/pyhealth.datasets.splitter
     datasets/pyhealth.datasets.GoldTestSplit
     datasets/pyhealth.datasets.utils

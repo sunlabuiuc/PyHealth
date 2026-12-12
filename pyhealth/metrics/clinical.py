@@ -104,7 +104,8 @@ def alert_rate_metrics(
     out = {}
     for rate in rates:
         key = f"top {rate * 100:g}%"
-        k = max(1, math.ceil(rate * len(y_true)))
+        # round away float error (0.07 * 100 == 7.000000000000001) before ceil
+        k = max(1, math.ceil(round(float(rate * len(y_true)), 9)))
         flagged = order[:k]
         caught = y_true[flagged].sum()
         hit = flagged[y_true[flagged] == 1]
