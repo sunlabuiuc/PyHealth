@@ -17,7 +17,6 @@ from tests.core.medmod_test_utils import (
     TEST_ITEMID_MAP,
     load_test_resources,
     make_dataset,
-    synchronous_dask,
     write_fake_mimic,
 )
 
@@ -26,13 +25,11 @@ from tests.core.medmod_test_utils import (
 def roots(tmp_path_factory):
     """One fake MIMIC folder and PyHealth cache for the whole module.
 
-    The event table is built once here, without a Dask cluster (see
-    ``synchronous_dask``). Each test then makes its own dataset object and
-    task on this cache, which takes milliseconds.
+    The event table is built once here. Each test then makes its own dataset
+    object and task on this cache, which takes milliseconds.
     """
     roots = write_fake_mimic(tmp_path_factory.mktemp("fake_mimic"))
-    with synchronous_dask():
-        make_dataset(roots).global_event_df.collect()
+    make_dataset(roots).global_event_df.collect()
     return roots
 
 
@@ -149,8 +146,13 @@ def test_set_task_end_to_end_2h_fitted_normalizer(roots, tmp_path, hours_zero):
 
 
 def test_set_task_default_is_released_code_settings(roots, tmp_path):
+    # The task and MedModSplit read the same lists, so each sample's split
+    # field names its part. Both stays are in train, which needs both labels.
     testset, valset = _lists(tmp_path)
-    task = MedModInHospitalMortality(hours_zero="keep", resources=load_test_resources())
+    res = MedModResources.load(
+        itemid_map=TEST_ITEMID_MAP, testset=testset, valset=valset
+    )
+    task = MedModInHospitalMortality(hours_zero="keep", resources=res)
     ds = make_dataset(roots)
     with pytest.warns(UserWarning, match="no samples in split"):
         train, val, test = ds.set_task(
@@ -158,6 +160,9 @@ def test_set_task_default_is_released_code_settings(roots, tmp_path):
         )
     samples = [p[i] for p in (train, val, test) for i in range(len(p))]
     assert {s["visit_id"] for s in samples} == {"30000001", "30000002"}
+    for name, part in zip(("train", "val", "test"), (train, val, test)):
+        assert [part[i]["split"] for i in range(len(part))] == [name] * len(part)
+    assert len(train) == 2
     proc = train.input_processors["ehr"]
     assert not proc.learns_statistics and proc.normalizer_file == str(
         PH_NORMALIZER.resolve()
@@ -170,6 +175,17 @@ def test_set_task_default_is_released_code_settings(roots, tmp_path):
         raws = {r["visit_id"]: r["ehr"] for r in task(ds.get_patient(s["patient_id"]))}
         np.testing.assert_array_equal(
             np.asarray(s["ehr"]), ph.transform(raws[s["visit_id"]]).astype(np.float32)
+        )
+
+
+def test_medmod_split_must_use_the_task_lists(roots, tmp_path):
+    # Empty lists for the split, 10000002 on the task's test list: the
+    # sample's split field would say test while the split puts it in train.
+    testset, valset = _lists(tmp_path)
+    task = MedModInHospitalMortality(hours_zero="keep", resources=load_test_resources())
+    with pytest.raises(ValueError, match="subject lists differ"):
+        make_dataset(roots).set_task(
+            task, split=MedModSplit(testset=testset, valset=valset), num_workers=1
         )
 
 
