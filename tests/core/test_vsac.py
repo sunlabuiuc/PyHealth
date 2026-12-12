@@ -195,17 +195,8 @@ class FakeModel:
         return SimpleNamespace(last_hidden_state=state)
 
 
-# BaseDataset builds the event table on a Dask cluster of worker processes
-# (about 1 s to start); the threaded cluster it uses in notebooks keeps the
-# whole module setup under 1 s.
-_THREADED_DASK = mock.patch(
-    "pyhealth.datasets.base_dataset.in_notebook", return_value=True
-)
-
-
 def setUpModule() -> None:
     """Builds the dataset and retrieval index once for every test class."""
-    _THREADED_DASK.start()
     tmp = Path(tempfile.mkdtemp())
     _SHARED["tmp"] = tmp
     write_fixture(tmp / "vsac")
@@ -221,8 +212,7 @@ def setUpModule() -> None:
 
 
 def tearDownModule() -> None:
-    """Removes the temporary directory and restores process-based Dask."""
-    _THREADED_DASK.stop()
+    """Removes the temporary directory."""
     shutil.rmtree(_SHARED["tmp"], ignore_errors=True)
 
 
@@ -316,6 +306,34 @@ class TestVSACDataset(VSACFixture):
         (root / MANIFEST_FILE).write_text('{"oid": "../1.1", "split": "train"}\n')
         with self.assertRaisesRegex(ValueError, "invalid manifest row"):
             VSACDataset.prepare_metadata(str(root))
+
+    def test_manifest_skips_fhir_ids_that_are_not_oids(self):
+        # The released manifest has one such row, "event-timing".
+        root = self.tmp / "fhir_id"
+        write_fixture(root)
+        manifest = root / MANIFEST_FILE
+        row = '{"oid": "event-timing", "split": "train"}\n'
+        manifest.write_text(row + manifest.read_text())
+        with self.assertLogs("pyhealth.datasets.vsac", logging.WARNING) as logs:
+            VSACDataset.prepare_metadata(str(root))
+        self.assertIn("event-timing", " ".join(logs.output))
+        oids = (root / VALUESETS_FILE).read_text()
+        self.assertIn("1.2-20240101", oids)
+        self.assertNotIn("event-timing", oids)
+
+    def test_manifest_rejects_malformed_oids(self):
+        # Ids that start with a digit must be valid OIDs; they are not skipped.
+        for number, oid in enumerate(["1.2.x", "1..2", "1.2-2024"]):
+            root = self.tmp / f"malformed_{number}"
+            write_fixture(root)
+            (root / MANIFEST_FILE).write_text(
+                f'{{"oid": "{oid}", "split": "train"}}\n'
+            )
+            with (
+                self.subTest(oid=oid),
+                self.assertRaisesRegex(ValueError, "invalid manifest row"),
+            ):
+                VSACDataset.prepare_metadata(str(root))
 
     def test_download_rejects_path_like_oids(self):
         session = FakeSession()
