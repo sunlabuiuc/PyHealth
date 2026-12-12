@@ -245,6 +245,12 @@ class MITBIHDataset(BaseDataset):
     rate, lead names, abnormal-beat ratio and header comments. Waveforms are
     loaded lazily by the task.
 
+    These patient IDs identify recordings.
+    PhysioNet reports that records ``201`` and ``202`` come from the same
+    subject (https://physionet.org/content/mitdb/1.0.0/). When both records
+    are included in a subject-disjoint evaluation, group them in the same
+    partition. The supplied anomaly-ratio split works at the recording level.
+
     The CSV is written to ``metadata_cache_dir``, so the data directory may
     be read-only. A hash of its content is part of the dataset name, so
     changing the records in ``root`` never reuses a stale event cache.
