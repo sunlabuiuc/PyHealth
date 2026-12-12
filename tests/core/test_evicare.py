@@ -577,13 +577,14 @@ class TestPatientCodeSets(unittest.TestCase):
     def test_graph_equals_hand_computed_a_transpose_a(self):
         vocab = ["101", "105", "106", "108", "157", "98"]
         # Rows: p_late, p_new, p_rare, p_repeat (patient ID order).
-        a = np.array(
+        a = torch.tensor(
             [
                 [0, 0, 0, 1, 0, 1],
                 [1, 1, 0, 0, 0, 1],
                 [0, 0, 0, 0, 1, 0],
                 [0, 0, 1, 0, 0, 1],
-            ]
+            ],
+            dtype=torch.int64,
         )
         for setting in ("overall", "novel"):
             with self.subTest(setting=setting):
@@ -592,7 +593,7 @@ class TestPatientCodeSets(unittest.TestCase):
                     task.patient_code_sets(self.patients).values()
                 )
                 self.assertEqual(graph.codes, vocab)
-                np.testing.assert_array_equal(graph.counts, a.T @ a)
+                torch.testing.assert_close(graph.counts_tensor, a.T @ a)
 
     def test_patient_ids_and_min_visits(self):
         task = self.task()
@@ -734,10 +735,11 @@ class TestCooccurrenceGraph(unittest.TestCase):
 
     def test_matches_a_transpose_a(self):
         codes = self.graph.codes
-        a = np.array(
-            [[int(code in set(p)) for code in codes] for p in self.patients]
+        a = torch.tensor(
+            [[int(code in set(p)) for code in codes] for p in self.patients],
+            dtype=torch.int64,
         )
-        np.testing.assert_array_equal(self.graph.counts, a.T @ a)
+        torch.testing.assert_close(self.graph.counts_tensor, a.T @ a)
 
     def test_hand_counts(self):
         self.assertEqual(self.graph.count("98", "98"), 3)
@@ -765,8 +767,174 @@ class TestCooccurrenceGraph(unittest.TestCase):
         empty = CooccurrenceGraph.fit([])
         self.assertEqual(empty.codes, [])
         self.assertEqual(empty.count("a", "a"), 0)
+        self.assertEqual(empty.counts_tensor.shape, (0, 0))
+        self.assertEqual(empty.counts_tensor.dtype, torch.int64)
+        self.assertEqual(empty.best_partners(["unknown"], ["unknown"]), [None])
         with self.assertRaises(ValueError):
-            CooccurrenceGraph(["a", "b"], np.zeros((1, 1)))
+            CooccurrenceGraph(["a", "b"], torch.zeros((1, 1)))
+
+    def test_single_pass_inputs_keep_binary_counts(self):
+        patients = iter([iter(["a", "a", "b"]), iter(["a"]), iter([])])
+        graph = CooccurrenceGraph.fit(patients, vocab=iter(["z", "a"]))
+        self.assertEqual(graph.codes, ["a", "b", "z"])
+        torch.testing.assert_close(
+            graph.counts_tensor,
+            torch.tensor([[2, 1, 0], [1, 1, 0], [0, 0, 0]], dtype=torch.int64),
+        )
+
+    def test_fit_retains_shared_builder_tensor_and_numpy_view(self):
+        from pyhealth.graph.cooccurrence import build_cooccurrence
+
+        built = []
+
+        def capture_counts(*args, **kwargs):
+            counts = build_cooccurrence(*args, **kwargs)
+            built.append(counts)
+            return counts
+
+        with mock.patch(
+            "pyhealth.models.evicare.build_cooccurrence", side_effect=capture_counts
+        ) as builder:
+            graph = CooccurrenceGraph.fit([["a", "a", "b"], ["a"]])
+        builder.assert_called_once()
+        self.assertEqual(builder.call_args.kwargs["count_mode"], "binary")
+        self.assertEqual(builder.call_args.kwargs["layout"], torch.strided)
+        self.assertIs(graph.counts_tensor, built[0])
+        self.assertEqual(
+            built[0].data_ptr(), graph.counts.__array_interface__["data"][0]
+        )
+        torch.testing.assert_close(
+            graph.counts_tensor, torch.tensor([[2, 1], [1, 1]], dtype=torch.int64)
+        )
+        graph.counts_tensor[0, 1] = 4
+        self.assertEqual(graph.counts[0, 1], 4)
+        graph.counts[1, 0] = 5
+        self.assertEqual(built[0][1, 0].item(), 5)
+
+    def test_fit_preserves_existing_label_acceptance(self):
+        for label in ["", 1, None]:
+            with self.subTest(label=label):
+                graph = CooccurrenceGraph.fit([[label, label]], vocab=[label])
+                self.assertEqual(graph.codes, [label])
+                torch.testing.assert_close(
+                    graph.counts_tensor, torch.ones((1, 1), dtype=torch.int64)
+                )
+
+    def test_numpy_and_tensor_views_share_storage_on_cpu(self):
+        counts = np.array([[2, 1], [1, 3]], dtype=np.int64)
+        graph = CooccurrenceGraph(["a", "b"], counts)
+        self.assertEqual(graph.counts.dtype, np.int64)
+        self.assertTrue(np.shares_memory(counts, graph.counts))
+        graph.counts_tensor[0, 1] = 4
+        self.assertEqual(counts[0, 1], 4)
+        graph.counts[1, 0] = 5
+        self.assertEqual(graph.counts_tensor[1, 0].item(), 5)
+        replacement = torch.tensor([[7, 0], [0, 8]], dtype=torch.int64)
+        graph.counts = replacement
+        self.assertIs(graph.counts_tensor, replacement)
+        self.assertEqual(graph.count("a", "a"), 7)
+
+    def test_tensor_input_preserves_noncontiguous_storage(self):
+        counts = torch.tensor([[2, 1], [1, 3]], dtype=torch.float64).T
+        graph = CooccurrenceGraph(["a", "b"], counts)
+        self.assertIs(graph.counts_tensor, counts)
+
+    def test_negative_stride_and_readonly_numpy_inputs(self):
+        reversed_counts = np.array([[2, 1], [1, 3]], dtype=np.int64)[::-1, ::-1]
+        graph = CooccurrenceGraph(["b", "a"], reversed_counts)
+        np.testing.assert_array_equal(graph.counts, reversed_counts)
+        readonly = np.array([[2, 1], [1, 3]], dtype=np.int64)
+        readonly.flags.writeable = False
+        graph = CooccurrenceGraph(["a", "b"], readonly)
+        self.assertFalse(np.shares_memory(graph.counts, readonly))
+        graph.counts_tensor[0, 0] = 9
+        self.assertEqual(readonly[0, 0], 2)
+
+    def test_complex_counts_are_rejected_without_replacing_storage(self):
+        for counts in [
+            torch.ones((2, 2), dtype=torch.complex64),
+            torch.ones((2, 2), dtype=torch.complex128),
+            np.ones((2, 2), dtype=np.complex64),
+            np.ones((2, 2), dtype=np.complex128),
+        ]:
+            with self.subTest(dtype=counts.dtype):
+                with self.assertRaisesRegex(TypeError, "requires real counts"):
+                    CooccurrenceGraph(["a", "b"], counts)
+                graph = CooccurrenceGraph.fit([["a", "b"]])
+                original_tensor = graph.counts_tensor
+                original_view = graph.counts
+                with self.assertRaisesRegex(TypeError, "requires real counts"):
+                    graph.counts = counts
+                self.assertIs(graph.counts_tensor, original_tensor)
+                self.assertIs(graph.counts, original_view)
+                self.assertEqual(graph.count("a", "b"), 1)
+
+    def test_sparse_tensor_input_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "dense"):
+            CooccurrenceGraph(["a", "b"], torch.eye(2).to_sparse())
+
+    def _assert_batched_partners_match_cpu_queries(self, device):
+        generator = torch.Generator().manual_seed(20261202)
+        codes = [str(i) for i in range(8)]
+        counts = torch.randint(0, 4, (8, 8), generator=generator)
+        candidates = ["unknown", *codes, "2"]
+        for values in [counts, counts.to(torch.float64) + 0.75, counts - 2]:
+            reference = CooccurrenceGraph(codes, values)
+            graph = CooccurrenceGraph(codes, values.to(device))
+            for history in [
+                [],
+                ["unknown"],
+                codes,
+                codes[::-1],
+                ["unknown", "2", "2", "1"],
+            ]:
+                with self.subTest(dtype=values.dtype, history=history):
+                    self.assertEqual(
+                        graph.best_partners(candidates, history),
+                        [reference.best_partner(c, history) for c in candidates],
+                    )
+            self.assertEqual(graph.best_partners([], ["0"]), [])
+
+    def test_batched_partners_match_scalar_queries(self):
+        self._assert_batched_partners_match_cpu_queries("cpu")
+
+    @unittest.skipUnless(torch.cuda.is_available(), "CUDA is unavailable")
+    def test_cuda_batched_partners_match_cpu_queries(self):
+        self._assert_batched_partners_match_cpu_queries("cuda")
+
+    def test_batched_partner_ties_and_nonpositive_scores(self):
+        counts = torch.tensor([[0., 0., 1.2], [0., 0., 1.8], [1.2, 1.8, 0.]])
+        graph = CooccurrenceGraph(["a", "b", "c"], counts)
+        # Both scalar lookups truncate to 1, so history order breaks the tie.
+        self.assertEqual(graph.best_partners(["c"], ["a", "b"]), ["a"])
+        self.assertEqual(graph.best_partners(["c"], ["b", "a"]), ["b"])
+        graph.counts = -torch.ones((3, 3))
+        self.assertEqual(graph.best_partners(["c"], ["a", "b"]), [None])
+        graph.counts = torch.full((3, 3), float("nan"))
+        with self.assertRaisesRegex(ValueError, "finite"):
+            graph.best_partners(["c"], ["a"])
+
+    def test_pickle_preserves_shared_views_and_loads_legacy_state(self):
+        graph = pickle.loads(pickle.dumps(self.graph))
+        self.assertEqual(graph.codes, self.graph.codes)
+        torch.testing.assert_close(graph.counts_tensor, self.graph.counts_tensor)
+        graph.counts[0, 0] = 17
+        self.assertEqual(graph.counts_tensor[0, 0].item(), 17)
+        legacy = object.__new__(CooccurrenceGraph)
+        legacy.__setstate__({"codes": ["a"], "index": {"a": 0},
+                             "counts": np.array([[3]], dtype=np.int64)})
+        self.assertEqual(legacy.count("a", "a"), 3)
+
+    @unittest.skipUnless(torch.cuda.is_available(), "CUDA is unavailable")
+    def test_gpu_tensor_queries_and_numpy_snapshot(self):
+        counts = torch.tensor([[2, 1], [1, 3]], device="cuda")
+        graph = CooccurrenceGraph(["a", "b"], counts)
+        self.assertIs(graph.counts_tensor, counts)
+        self.assertEqual(graph.count("a", "a"), 2)
+        self.assertEqual(graph.best_partners(["b"], ["a"]), ["a"])
+        snapshot = graph.counts
+        snapshot[0, 0] = 99
+        self.assertEqual(graph.count("a", "a"), 2)
 
     def test_relational_evidence(self):
         links = relational_evidence(
@@ -1067,16 +1235,77 @@ class TestEviCareModel(unittest.TestCase):
         with self.assertRaises(ValueError):
             EviCare(binary)
 
-    def test_forward_trains_the_guide(self):
+    def _assert_training_and_checkpoint_preserve_predictions(self, device):
+        from pyhealth.trainer import Trainer
+
         model = EviCare(self.dataset)
+        model.fit_cooccurrence(self.code_sets)
+        graph = model.cooccurrence
+        counts = graph.counts_tensor.clone()
+        trainer = Trainer(model, device=device, enable_logging=False)
         batch = next(iter(get_dataloader(self.dataset, batch_size=4)))
-        out = model(**batch)
+        with torch.no_grad():
+            logits = model(**batch)["logit"]
         self.assertEqual(
-            tuple(out["logit"].shape), (4, len(model.label_codes))
+            logits.shape, (len(batch["patient_id"]), len(model.label_codes))
         )
-        out["loss"].backward()
-        grads = [p.grad for p in model.guide.parameters() if p.grad is not None]
-        self.assertTrue(grads)
+        embeddings = [
+            module
+            for module in model.guide.modules()
+            if isinstance(module, torch.nn.Embedding)
+        ]
+        self.assertTrue(embeddings)
+        before = [module.weight.detach().clone() for module in embeddings]
+        trainer.train(
+            train_dataloader=get_dataloader(self.dataset, batch_size=4),
+            epochs=1,
+            optimizer_params={"lr": 1e-3},
+            monitor=None,
+        )
+        for module in embeddings:
+            self.assertEqual(module.weight.device.type, device)
+            self.assertTrue(torch.isfinite(module.weight).all().item())
+        self.assertTrue(
+            any(
+                not torch.equal(old, module.weight)
+                for old, module in zip(before, embeddings)
+            )
+        )
+        self.assertIs(model.cooccurrence, graph)
+        self.assertEqual(graph.counts_tensor.device.type, "cpu")
+        self.assertFalse(graph.counts_tensor.requires_grad)
+        torch.testing.assert_close(graph.counts_tensor, counts)
+
+        def fake_llm(system, prompt):
+            return "Answer: 98, 108"
+
+        predictions = model.predict(self.dataset, llm=fake_llm, batch_size=2)
+        self.assertEqual(len(predictions), len(self.samples))
+        self.assertTrue(any("Relational Evidence" in p.prompt for p in predictions))
+        self.assertTrue(all(p.error is None for p in predictions))
+
+        # Trainer checkpoints store guide weights. Refit the graph from the
+        # same training-only code sets before comparing complete predictions.
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "guide.ckpt")
+            trainer.save_ckpt(path)
+            restored = EviCare(self.dataset)
+            Trainer(restored, device=device, checkpoint_path=path, enable_logging=False)
+        torch.testing.assert_close(
+            restored.guide.state_dict(), model.guide.state_dict(), rtol=0, atol=0
+        )
+        restored.fit_cooccurrence(self.code_sets)
+        torch.testing.assert_close(restored.cooccurrence.counts_tensor, counts)
+        self.assertEqual(
+            restored.predict(self.dataset, llm=fake_llm, batch_size=2), predictions
+        )
+
+    def test_training_and_checkpoint_preserve_predictions(self):
+        self._assert_training_and_checkpoint_preserve_predictions("cpu")
+
+    @unittest.skipUnless(torch.cuda.is_available(), "CUDA is unavailable")
+    def test_cuda_training_and_checkpoint_preserve_predictions(self):
+        self._assert_training_and_checkpoint_preserve_predictions("cuda")
 
     def test_fit_cooccurrence_from_patient_code_sets(self):
         model = EviCare(self.dataset)
@@ -1085,10 +1314,14 @@ class TestEviCareModel(unittest.TestCase):
             self.code_sets.values(), vocab=model.label_codes
         )
         self.assertEqual(model.cooccurrence.codes, expected.codes)
-        np.testing.assert_array_equal(model.cooccurrence.counts, expected.counts)
+        torch.testing.assert_close(
+            model.cooccurrence.counts_tensor, expected.counts_tensor
+        )
         # A plain list of per-patient code lists works too.
         model.fit_cooccurrence(list(self.code_sets.values()))
-        np.testing.assert_array_equal(model.cooccurrence.counts, expected.counts)
+        torch.testing.assert_close(
+            model.cooccurrence.counts_tensor, expected.counts_tensor
+        )
 
     def test_fit_cooccurrence_vocab_covers_label_space(self):
         model = EviCare(self.dataset)
