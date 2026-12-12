@@ -247,6 +247,7 @@ from .next_visit_diagnosis_prediction import (
     NextVisitDiagnosisPredictionMIMIC4 as NextVisitDiagnosisPredictionMIMIC4,
 )
 from .medical_transcriptions_classification import MedicalTranscriptionsClassification
+from .mednli_classification import MedNLIClassification as MedNLIClassification
 from .mortality_prediction import (
     MortalityPredictionEICU,
     MortalityPredictionEICU2,
