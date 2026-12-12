@@ -136,6 +136,7 @@ class T5NLI(BaseModel):
             padding=True,
             truncation=True,
             max_length=self.max_source_length,
+            return_token_type_ids=False,  # T5 has no token types
             return_tensors="pt",
         )
         return enc.to(self.device)
