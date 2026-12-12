@@ -126,13 +126,16 @@ def _stratified_indices(
 ) -> OrderedDict[str, np.ndarray]:
     """Assign one index group per stratum to the named splits.
 
-    For every stratum, each split except the last takes
-    ``ceil(count * fraction)`` rows of the stratum (slicing a moving offset
-    over the stratum's rows) and the last split keeps the remainder — the
-    allocation rule of ``zensols``' ``StratifiedStashSplitKeyContainer``.
+    For every stratum, every split except the last one with a positive
+    fraction takes ``ceil(count * fraction)`` rows of the stratum (slicing a
+    moving offset over the stratum's rows) and that split keeps the
+    remainder — the allocation rule of ``zensols``'
+    ``StratifiedStashSplitKeyContainer``. A split requested with ``0.0``
+    never receives the per-stratum remainder.
     """
     names = list(dist.keys())
-    last = names[-1]
+    positive = [name for name in names if dist[name] > 0]
+    remainder_to = positive[-1] if positive else names[-1]
     parts: OrderedDict[str, list] = OrderedDict((name, []) for name in names)
     for key in sorted(groups):
         pool = list(groups[key])
@@ -140,11 +143,14 @@ def _stratified_indices(
             rng.shuffle(pool)
         count = len(pool)
         offset = 0
-        for name in names[:-1]:
-            take = min(math.ceil(count * dist[name]), count - offset)
-            parts[name].extend(pool[offset : offset + take])
-            offset += take
-        parts[last].extend(pool[offset:])
+        for name in names:
+            if name == remainder_to:
+                parts[name].extend(pool[offset:])
+                offset = count
+            else:
+                take = min(math.ceil(count * dist[name]), count - offset)
+                parts[name].extend(pool[offset : offset + take])
+                offset += take
     label_by_index = {
         index: key for key, members in groups.items() for index in members
     }
@@ -161,14 +167,24 @@ def _stratified_indices(
 
 
 def _split_targets(n_samples: int, dist: OrderedDict[str, float]) -> dict:
-    """Global row count per split: ``int(n * fraction)``, remainder to last.
+    """Global row count per split: ``int(n * fraction)``, remainder to the
+    last split with a positive fraction.
 
     Mirrors the slicing of :func:`_random_indices` so the stratified path
-    enforces the same overall split sizes as the non-stratified one.
+    enforces the same overall split sizes as the non-stratified one. A
+    split requested with fraction ``0.0`` stays empty: the rounding
+    remainder goes to the last split that asked for rows, never to an
+    explicitly zero-sized one.
     """
     names = list(dist)
-    targets = {name: int(n_samples * dist[name]) for name in names[:-1]}
-    targets[names[-1]] = n_samples - sum(targets.values())
+    positive = [name for name in names if dist[name] > 0]
+    remainder_to = positive[-1] if positive else names[-1]
+    targets: dict = {}
+    for name in names:
+        if name == remainder_to:
+            targets[name] = n_samples - sum(targets.values())
+        else:
+            targets[name] = int(n_samples * dist[name])
     return targets
 
 
@@ -245,6 +261,8 @@ def _warn_empty_splits(
     for name, indices in parts.items():
         if len(indices) > 0:
             continue
+        if dist[name] <= 0:
+            continue
         if targets[name] <= 0:
             logger.warning(
                 "split %r (fraction %g) of a %d-row dataset claims fewer than "
@@ -272,14 +290,18 @@ def _random_indices(
     if shuffle:
         rng.shuffle(index)
     names = list(dist.keys())
-    last = names[-1]
+    positive = [name for name in names if dist[name] > 0]
+    last = positive[-1] if positive else names[-1]
     parts: OrderedDict[str, np.ndarray] = OrderedDict()
     start = 0
-    for name in names[:-1]:
-        end = start + int(n_samples * dist[name])
-        parts[name] = index[start:end]
-        start = end
-    parts[last] = index[start:]
+    for name in names:
+        if name == last:
+            parts[name] = index[start:]
+            start = n_samples
+        else:
+            end = start + int(n_samples * dist[name])
+            parts[name] = index[start:end]
+            start = end
     return parts
 
 
@@ -343,7 +365,9 @@ def split_by_label(
         (the same ``int(n * fraction)`` targets the non-stratified path slices),
         preferring label diversity in the receiving split. When the dataset is
         too small for a requested fraction to claim any row, the split cannot
-        be filled and is returned empty with a ``logging`` warning.
+        be filled and is returned empty with a ``logging`` warning. A split
+        requested with an explicit ``0.0`` fraction always stays empty: the
+        rounding remainder goes to the last split with a positive fraction.
 
     Raises:
         ImportError: If the Hugging Face ``datasets`` package is missing.

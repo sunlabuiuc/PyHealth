@@ -154,6 +154,86 @@ class TestSplitByLabel(unittest.TestCase):
         merged = sorted(int(i) for part in a.values() for i in part)
         self.assertEqual(merged, list(range(20)))
 
+    def test_zero_fraction_gets_no_remainder(self):
+        ds = Dataset.from_dict(
+            {
+                "text": [f"s{i}" for i in range(21)],
+                "label": [i % 10 for i in range(21)],
+            }
+        )
+        for stratify in (True, False):
+            parts = split_by_label(
+                ds,
+                [0.8, 0.2, 0.0],
+                stratify=stratify,
+                seed=7,
+                get_index=True,
+            )
+            self.assertEqual(
+                [len(p) for p in parts.values()], [16, 5, 0], stratify
+            )
+            merged = sorted(int(i) for part in parts.values() for i in part)
+            self.assertEqual(merged, list(range(21)))
+
+    def test_zero_fraction_in_middle_keeps_rows(self):
+        ds = Dataset.from_dict(
+            {
+                "text": [f"s{i}" for i in range(21)],
+                "label": [i % 10 for i in range(21)],
+            }
+        )
+        for stratify in (True, False):
+            parts = split_by_label(
+                ds,
+                [0.8, 0.0, 0.2],
+                stratify=stratify,
+                seed=7,
+                get_index=True,
+            )
+            self.assertEqual(
+                [len(p) for p in parts.values()], [16, 0, 5], stratify
+            )
+            merged = sorted(int(i) for part in parts.values() for i in part)
+            self.assertEqual(merged, list(range(21)))
+
+    def test_explicit_zero_fraction_does_not_warn(self):
+        ds = Dataset.from_dict(
+            {
+                "text": [f"s{i}" for i in range(21)],
+                "label": [i % 10 for i in range(21)],
+            }
+        )
+        logging.disable(logging.NOTSET)
+        with self.assertNoLogs(
+            "pyhealth.datasets.hf_splitter", level="WARNING"
+        ):
+            parts = split_by_label(
+                ds,
+                [0.8, 0.2, 0.0],
+                stratify=True,
+                seed=7,
+                get_index=True,
+            )
+        self.assertEqual([len(p) for p in parts.values()], [16, 5, 0])
+
+    def test_zero_fraction_last_stratified_per_stratum_remainder(self):
+        ds = Dataset.from_dict(
+            {
+                "text": [f"s{i}" for i in range(50)],
+                "label": [i % 10 for i in range(50)],
+            }
+        )
+        parts = split_by_label(
+            ds,
+            {"train": 0.4, "val": 0.6, "test": 0.0},
+            stratify=True,
+            seed=42,
+            get_index=True,
+        )
+        self.assertEqual([len(p) for p in parts.values()], [20, 30, 0])
+        merged = sorted(int(i) for part in parts.values() for i in part)
+        self.assertEqual(merged, list(range(50)))
+
     def test_datasetdict_enforces_global_split_sizes(self):
         ds = Dataset.from_dict(
             {
