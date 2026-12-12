@@ -42,6 +42,13 @@ segmentation batches alternate; the checkpoint with the best
 ``0.4 * accuracy + 0.4 * Dice + 0.2 * AP@0.5`` on the validation data is kept.
 Boxes are never regressed: they come from the predicted mask.
 
+Not reproduced from the paper's recipe: data augmentation (flips, rotation,
+colour jitter, random erasing), the exponential moving average of the
+weights, weighted sampling, label smoothing, five-fold cross-validation with
+an ensemble, and test-time augmentation. The schedule is a single cosine
+decay without restarts. The missing augmentation probably contributes to the
+overfitting noted below.
+
 Results (Colab T4; 234 AZH test images with 62 venous, 50 no wound, 46
 diabetic, 42 surgical and 34 pressure). First MINI run, seed 42:
 
@@ -87,7 +94,7 @@ images (loaded with ``strict=True``).
 Against the paper's MINI (88.90% accuracy as a five-fold ensemble, Dice 81.80
 and AP@0.5 84.60, the figures quoted in the proposal) the runs here
 are lower, as expected for one fold at 224x224. Validation scores of the
-best-epoch checkpoints (segmentation on the 400 FUSeg validation masks at
+best-epoch checkpoints, seed 42 (segmentation on the 400 FUSeg validation masks at
 224x224, boxes from the predicted mask with 0.5 and 20 pixels; the
 classification validation sets hold 162 and 100 images, so those two
 accuracies are not comparable):

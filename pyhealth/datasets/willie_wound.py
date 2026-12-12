@@ -145,7 +145,11 @@ def average_precision_at_iou(
     targets: Sequence[tuple[float, float, float, float]],
     iou_threshold: float = 0.5,
 ) -> float:
-    """Compute AP@IoU for one image (greedy matching, score-free).
+    """Compute the AP@IoU of one image (greedy matching, score-free).
+
+    As in the released WILLIE notebook (``06_WILLIE_MINI.ipynb``), the value
+    is precision times recall of the predicted boxes at the IoU threshold,
+    not the area under a ranked precision-recall curve as in COCO.
 
     Args:
         predictions: Predicted boxes.
