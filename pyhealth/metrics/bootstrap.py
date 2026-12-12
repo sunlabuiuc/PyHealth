@@ -4,6 +4,14 @@ Clinical evaluations usually report a metric with a confidence interval and,
 when comparing models, the interval of their difference on the same data.
 Samples from one patient are correlated, so resample whole patients
 (``groups=patient_ids``) rather than individual samples.
+
+Percentile bounds use only finite statistics (the metric for a single model,
+or the difference for a paired comparison). ``n_boot`` counts those finite
+draws. ``n_skipped`` counts draws with a single class or a non-finite
+statistic, and ``n_nonfinite`` counts the non-finite draws included in
+``n_skipped``. The bounds are conditional on the finite draws, and a large
+``n_nonfinite`` means the interval is less reliable. If no finite draw
+remains, both bounds are NaN.
 """
 
 from collections.abc import Callable, Iterator
@@ -40,17 +48,21 @@ def _resample_indices(
         yield np.concatenate([members[i] for i in picked])
 
 
-def _summarise(estimate: float, stats: list, n_skipped: int, alpha: float) -> dict:
-    if stats:
-        lower, upper = np.quantile(stats, [alpha / 2, 1 - alpha / 2])
+def _summarise(estimate: float, stats: list[float], n_skipped: int, alpha: float) -> dict:
+    values = np.asarray(stats)
+    finite_stats = values[np.isfinite(values)]
+    n_nonfinite = len(stats) - len(finite_stats)
+    if len(finite_stats):
+        lower, upper = np.quantile(finite_stats, [alpha / 2, 1 - alpha / 2])
     else:
         lower = upper = float("nan")
     return {
         "estimate": float(estimate),
         "lower": float(lower),
         "upper": float(upper),
-        "n_boot": len(stats),
-        "n_skipped": n_skipped,
+        "n_boot": len(finite_stats),
+        "n_skipped": n_skipped + n_nonfinite,
+        "n_nonfinite": n_nonfinite,
     }
 
 
@@ -77,9 +89,13 @@ def bootstrap_ci(
         alpha: 1 - confidence level (0.05 gives a 95% interval).
 
     Returns:
-        dict with ``estimate`` (metric on all data), ``lower`` and ``upper``
-        (percentile bounds), ``n_boot`` (resamples used) and ``n_skipped``
-        (resamples with a single class, which are skipped).
+        ``estimate``: the metric on all data.
+        ``lower``: lower percentile bound from finite draws, or NaN if none.
+        ``upper``: upper percentile bound from finite draws, or NaN if none.
+        ``n_boot``: number of finite draws used for the bounds.
+        ``n_skipped``: single-class draws plus non-finite draws.
+        ``n_nonfinite``: non-finite draws included in ``n_skipped``.
+        The bounds are conditional on the finite draws.
 
     Examples:
         >>> import numpy as np
@@ -89,7 +105,7 @@ def bootstrap_ci(
         >>> patients = np.array([1, 1, 2, 2, 3, 3, 4, 4])
         >>> ci = bootstrap_ci(y_true, y_prob, "brier", groups=patients, n_boot=200)
         >>> sorted(ci)
-        ['estimate', 'lower', 'n_boot', 'n_skipped', 'upper']
+        ['estimate', 'lower', 'n_boot', 'n_nonfinite', 'n_skipped', 'upper']
     """
     y_true, y_prob = np.asarray(y_true), np.asarray(y_prob)
     fn = _metric_fn(metric)
@@ -130,8 +146,13 @@ def paired_bootstrap_diff(
         alpha: 1 - confidence level.
 
     Returns:
-        dict with ``estimate`` (A - B on all data), ``lower``, ``upper``,
-        ``n_boot`` and ``n_skipped``, as in :func:`bootstrap_ci`.
+        ``estimate``: metric(A) minus metric(B) on all data.
+        ``lower``: lower percentile bound from finite differences, or NaN if none.
+        ``upper``: upper percentile bound from finite differences, or NaN if none.
+        ``n_boot``: number of finite differences used for the bounds.
+        ``n_skipped``: single-class draws plus non-finite differences.
+        ``n_nonfinite``: non-finite differences included in ``n_skipped``.
+        The bounds are conditional on the finite draws.
 
     Examples:
         >>> import numpy as np
