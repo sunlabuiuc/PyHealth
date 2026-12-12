@@ -20,6 +20,13 @@ for diagnosis identity. The latter are non-null in the
 Missing identity raises ``ValueError`` and stops task generation. A missing
 ICD code or version instead retains its unmapped diagnostic.
 
+Unlike ``mimic4_ehr.yaml``, ``mimic4_keep.yaml`` omits the admissions inner
+join. Diagnoses without a matching admission record remain available; the
+task resolves admission times separately and leaves their timestamps unset.
+A present admission ID does not guarantee a matching admission record.
+This policy's reproduction fidelity remains unresolved; see
+`#1802 <https://github.com/sunlabuiuc/PyHealth/issues/1802>`_.
+
 The OMOP condition table must expose ``condition_occurrence_id``,
 ``condition_concept_id``, ``condition_source_value``, ``visit_occurrence_id``
 and its timestamp. Packaged ``omop.yaml`` omits the diagnosis ID and source

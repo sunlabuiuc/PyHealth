@@ -272,8 +272,8 @@ CONCEPT_ID_ATTR = "condition_concept_id"
 SOURCE_VALUE_ATTR = "condition_source_value"
 VISIT_ID_ATTR = "visit_occurrence_id"
 
-#: Source-value prefixes the peer ETL writes beside concept id 0, mapped to
-#: the ICD version ``ICDToSNOMEDMapper.map`` expects.
+#: Supported source-value prefixes for diagnoses without a mapped concept ID,
+#: mapped to the ICD version ``ICDToSNOMEDMapper.map`` expects.
 ICD_PREFIX_TO_VERSION = {"ICD9CM": 9, "ICD10CM": 10}
 
 #: A target counts as present for a patient once this many distinct
@@ -388,8 +388,7 @@ def build_keep_cooccurrence(
     timestamp, or visit id are rejected, and rows without a visit id are
     kept. Distinct rows that share a visit and a code stay distinct.
 
-    Mapping follows the OMOP conventions of the peer's converter: a nonzero
-    ``condition_concept_id`` wins; otherwise the source value's
+    A nonzero ``condition_concept_id`` is used directly; otherwise the source value's
     ``ICD9CM:``/``ICD10CM:`` prefix selects the ICD version and the code
     text (leading zeros preserved) goes to ``icd_mapper.map()``. The roll-up
     targets of all mapped concepts of one diagnosis are unioned, so a
@@ -420,8 +419,9 @@ def build_keep_cooccurrence(
             :data:`VISIT_ID_ATTR` (the OMOP config controls this).
         rollup: a configured :class:`~pyhealth.processors.AncestorRollupProcessor`
             supplying ``rollup_codes()`` and ``retained_codes``.
-        icd_mapper: the peer's :class:`~pyhealth.medcode.ICDToSNOMEDMapper`
-            supplying ``map()``.
+        icd_mapper: an :class:`~pyhealth.medcode.ICDToSNOMEDMapper` supplying
+            ``map()``, built with
+            :meth:`OMOPVocabulary.icd_mapper <pyhealth.medcode.OMOPVocabulary.icd_mapper>`.
         concept_ids: ordered axis labels. Must be a sequence containing each
             retained concept id exactly once and nothing else; the retained
             graph, the matrix axes, and later embeddings share this order.

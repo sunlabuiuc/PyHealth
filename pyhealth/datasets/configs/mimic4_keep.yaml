@@ -1,5 +1,9 @@
 # Deliberately repeat required tables from mimic4_ehr.yaml for this opt-in KEEP
 # profile, exposing diagnosis identity and admission times without changing defaults.
+# Unlike mimic4_ehr.yaml, diagnoses_icd has no admissions inner join: rows
+# without a matching admission remain available. KeepConditionHistoryTask
+# resolves admission times separately; unmatched records have timestamp=None.
+# Reproduction fidelity of this policy remains unresolved; see PyHealth #1802.
 version: "2.2"
 tables:
   patients:
