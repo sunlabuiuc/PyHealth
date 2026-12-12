@@ -13,10 +13,10 @@ import argparse
 import json
 import math
 import random
-from itertools import batched
 
 import polars as pl
 import torch
+from more_itertools import batched
 from torch.utils.data import DataLoader, Subset
 from tqdm import tqdm
 from transformers import AutoTokenizer, get_linear_schedule_with_warmup
@@ -24,10 +24,19 @@ from transformers import AutoTokenizer, get_linear_schedule_with_warmup
 from pyhealth.data import Patient
 from pyhealth.datasets import HIRIDDataset
 from pyhealth.datasets.hirid import REQUIRED_TABLES
-from pyhealth.metrics.labtop import labtop_metrics, labtop_uncertainty, parse_lab_value, mean_value_token_entropy
+from pyhealth.metrics.labtop import (
+    labtop_metrics,
+    labtop_uncertainty,
+    mean_value_token_entropy,
+    parse_lab_value,
+)
 from pyhealth.models import LabTOP
 from pyhealth.tasks.labtop import (
-    END, LabTOPHiRIDProcessor, LabTOPHiRIDTask, collate_labtop, collate_labtop_prompts,
+    END,
+    LabTOPHiRIDProcessor,
+    LabTOPHiRIDTask,
+    collate_labtop,
+    collate_labtop_prompts,
 )
 
 """
