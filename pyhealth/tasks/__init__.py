@@ -418,6 +418,12 @@ from .patient_linkage_mimic3 import PatientLinkageMIMIC3Task
 from .spes_soz_localization import (
     SPESSOZLocalization as SPESSOZLocalization,
 )
+from .knowrare_eicu import (
+    KnowRareICUMortalityEICU as KnowRareICUMortalityEICU,
+)
+from .knowrare_mimic3 import (
+    KnowRareICUMortalityMIMIC3 as KnowRareICUMortalityMIMIC3,
+)
 from .knowrare_mimic4 import (
     KnowRareICUMortalityMIMIC4 as KnowRareICUMortalityMIMIC4,
 )
