@@ -430,6 +430,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `Simula <https://datasets.simula.no/pmdata/>`__
      - No
      - —
+   * - :doc:`NHANES accelerometer (2003-2006) <datasets/pyhealth.datasets.NHANESAccelDataset>`
+     - Open (public domain)
+     - `CDC NHANES <https://wwwn.cdc.gov/nchs/nhanes/>`__
+     - No
+     - —
    * - :doc:`ISIC 2019 <datasets/pyhealth.datasets.ISIC2019Dataset>`
      - Open (CC BY-NC 4.0)
      - `ISIC <https://challenge.isic-archive.com/data/#2019>`__
@@ -740,6 +745,7 @@ Available Datasets
     datasets/pyhealth.datasets.HelsinkiNeonatalDataset
     datasets/pyhealth.datasets.EESM23Dataset
     datasets/pyhealth.datasets.NHANESDataset
+    datasets/pyhealth.datasets.NHANESAccelDataset
     datasets/pyhealth.datasets.IIICDataset
     datasets/pyhealth.datasets.ClinVarDataset
     datasets/pyhealth.datasets.COSMICDataset
