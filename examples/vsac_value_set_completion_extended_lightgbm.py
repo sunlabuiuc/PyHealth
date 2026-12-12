@@ -21,7 +21,9 @@ ValueSetCompletionExtended argument against ``paper`` (the paper's task):
   retrieve a near-copy of its own answer. If F1 drops a lot, part of the
   paper's gain comes from copies rather than from learning.
 - ``no_near_dup`` (A1): skip neighbors with title similarity above 0.95,
-  which also catches near-identical titles.
+  which also catches near-identical titles. Available but not in the
+  results below: on the full corpus each configuration needs its own
+  ~89 GB task cache, and ``no_same_title`` already answers the question.
 - ``votes`` (A2): add the share of neighbors holding each candidate. The
   paper keeps only the best neighbor's score.
 - ``title_match`` (A5): add the 20 corpus codes whose display names best

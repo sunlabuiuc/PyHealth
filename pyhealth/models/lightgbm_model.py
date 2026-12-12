@@ -80,8 +80,8 @@ class LightGBMModel(GradientBoostedTreeModel):
     weights and does not report its settings; ``scale_pos_weight="balanced"``
     matches the weighting, and LightGBM's defaults stand in for the rest.
     ``fit`` builds the training matrix as dense float32, which for the full
-    benchmark (3.5M pairs) is about 22 GB, so train on a subset of value
-    sets on smaller machines.
+    benchmark (4.0M training pairs) is about 25 GB, so train on a subset of
+    value sets on smaller machines.
 
     **Missing values.** ``NaN`` is LightGBM's native missing value, and each
     split learns which way missing values go.

@@ -41,8 +41,8 @@ Things to know:
 - ``Trainer.train`` raises a ``TypeError`` for this model: fit it with
   ``model.fit``.
 - **Memory.** The training matrix is held in memory as dense float32. The full
-  RASC benchmark (about 3.5M training pairs by 1,545 columns) needs about
-  22 GB; train on a subset of value sets on smaller machines.
+  RASC benchmark (about 4.0M training pairs by 1,545 columns) needs about
+  25 GB; train on a subset of value sets on smaller machines.
 - **Checkpoints.** The fitted trees are saved in LightGBM's text format inside
   ``state_dict``, so ``Trainer.save_ckpt`` and ``load_ckpt`` work, and an
   early-stopped model saves only its best iteration.

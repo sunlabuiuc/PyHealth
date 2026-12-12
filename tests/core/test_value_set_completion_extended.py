@@ -85,12 +85,17 @@ def stub_encoder(texts: Sequence[str]) -> np.ndarray:
     return vecs / np.where(norms == 0, 1.0, norms)
 
 
-def write_fixture(root: Path) -> None:
-    """Writes one expansion file per value set and a split manifest."""
+def write_value_sets(root: Path, value_sets: dict[str, tuple]) -> None:
+    """Writes one expansion file per value set and a split manifest.
+
+    Args:
+        root: Dataset root to create.
+        value_sets: ``oid -> (title, split, [(code, system, display), ...])``.
+    """
     exp_dir = root / "expansions"
     exp_dir.mkdir(parents=True)
     manifest = []
-    for oid, (title, split, codes) in VALUE_SETS.items():
+    for oid, (title, split, codes) in value_sets.items():
         resource = {
             "resourceType": "ValueSet",
             "id": oid,
@@ -99,8 +104,8 @@ def write_fixture(root: Path) -> None:
             "expansion": {
                 "total": len(codes),
                 "contains": [
-                    {"system": CODES[c][0], "code": c, "display": CODES[c][1]}
-                    for c in codes
+                    {"system": system, "code": code, "display": display}
+                    for code, system, display in codes
                 ],
             },
         }
@@ -108,6 +113,17 @@ def write_fixture(root: Path) -> None:
         manifest.append({"oid": oid, "split": split, "type": "", "publisher": "X"})
     (root / "split_manifest.jsonl").write_text(
         "".join(json.dumps(row) + "\n" for row in manifest)
+    )
+
+
+def write_fixture(root: Path) -> None:
+    """Writes the shared fixture: VALUE_SETS with the displays in CODES."""
+    write_value_sets(
+        root,
+        {
+            oid: (title, split, [(c, *CODES[c]) for c in codes])
+            for oid, (title, split, codes) in VALUE_SETS.items()
+        },
     )
 
 
@@ -271,6 +287,84 @@ class TestValueSetCompletionExtended(unittest.TestCase):
         positives = sum(float(s["label"]) for s in samples)
         self.assertGreater(positives, 0)
         self.assertLess(positives, len(samples))
+
+
+class TestTitleMatchDisplayInvariance(unittest.TestCase):
+    """Title matching must not read the excluded target's display names.
+
+    The target and an allowed corpus set both hold N17.9. Only the target's
+    display for it differs between the two indexes: one names it like the
+    target's title, the other gives it an unrelated word.
+    """
+
+    TARGET, NEAR, OTHER = "1.0-20240101", "1.1-20240101", "1.2-20240101"
+    WORDS = ("acute", "failure", "list", "other", "renal", "thing", "unrelated", "zzz")
+
+    @classmethod
+    def encoder(cls, texts: Sequence[str]) -> np.ndarray:
+        vecs = np.zeros((len(texts), len(cls.WORDS)), dtype=np.float32)
+        for i, text in enumerate(texts):
+            for word in normalize_title(text).split():
+                vecs[i, cls.WORDS.index(word)] += 1.0
+        norms = np.linalg.norm(vecs, axis=1, keepdims=True)
+        return vecs / np.where(norms == 0, 1.0, norms)
+
+    def samples(self, target_display: str) -> dict[str, dict]:
+        """Builds an index with the given target display; runs the task."""
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        write_value_sets(
+            tmp / "vsac",
+            {
+                # First in index order, so it is N17.9's first holder.
+                self.TARGET: (
+                    "renal failure",
+                    "test",
+                    [
+                        ("N17.9", ICD10, target_display),
+                        ("N17.0", ICD10, "acute"),
+                        ("N17.1", ICD10, "acute renal"),
+                    ],
+                ),
+                # The only retrieved neighbor; its codes fill the pool.
+                self.NEAR: (
+                    "renal failure acute",
+                    "corpus",
+                    [("Z1", ICD10, "other"), ("Z2", ICD10, "thing")],
+                ),
+                # Allowed holder of N17.9, under a display unlike the title.
+                self.OTHER: (
+                    "unrelated list",
+                    "corpus",
+                    [
+                        ("N17.9", ICD10, "other thing"),
+                        ("N19", ICD10, "renal"),
+                        ("W1", ICD10, "list"),
+                    ],
+                ),
+            },
+        )
+        dataset = VSACDataset(root=str(tmp / "vsac"), cache_dir=tmp / "cache")
+        index_dir = build_retrieval_index(dataset, self.encoder, str(tmp / "index"), 2)
+        task = ValueSetCompletionExtended(
+            index_dir,
+            k=1,
+            title_match_n=1,
+            target_splits=("test",),
+            features=[*FEATURES, "title_match_score", "from_retrieval"],
+        )
+        return {s["code"]: s for s in task(dataset.get_patient(self.TARGET))}
+
+    def test_target_display_does_not_change_title_matches(self):
+        like_title = self.samples("renal failure")
+        unrelated = self.samples("zzz")
+        # N17.9 scores 0 through its allowed holder, so N19 wins both times.
+        self.assertEqual(set(like_title), {"Z1", "Z2", "N19"})
+        self.assertEqual(set(like_title), set(unrelated))
+        for name in ("candidate_embedding", "title_match_score", "from_retrieval"):
+            np.testing.assert_array_equal(
+                like_title["N19"][name], unrelated["N19"][name]
+            )
 
 
 if __name__ == "__main__":

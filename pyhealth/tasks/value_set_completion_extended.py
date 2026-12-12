@@ -21,6 +21,11 @@ Description: :class:`ValueSetCompletionExtended` extends
       ``title_match_n`` adds the corpus codes whose display names are most
       similar to the target's title, so a value set whose neighbors miss
       its codes can still get them as candidates.
+
+    The task reuses the parent module's index loader (``_load_index``), its
+    code-system encoding (``_one_hot``) and its feature names on purpose, so
+    both tasks share one cached copy of the index per process and build
+    identical inputs; ``test_defaults_match_parent_task`` checks that.
 """
 
 import logging
@@ -72,17 +77,25 @@ def normalize_title(title: str) -> str:
 class _CodeVocabulary:
     """Corpus codes available to title matching, one row per (code, system).
 
+    The same code can carry a different display name in each value set
+    that holds it, so each entry keeps every holder's display row.
+
     Attributes:
         codes: Code of each entry.
         systems: Code system URI of each entry.
-        display_rows: Row of each entry's display name in the index.
-        owners: Value sets that contain each entry.
+        display_rows: Display row of each entry's first holder, in index
+            order.
+        sources: ``(value set, display row)`` of every holder of each
+            entry, in index order.
+        led_by: For each value set, the entries it is the first holder of,
+            so a search can quickly replace the rows of banned holders.
     """
 
     codes: list[str]
     systems: list[str]
     display_rows: np.ndarray
-    owners: list[frozenset[str]]
+    sources: list[tuple[tuple[str, int], ...]]
+    led_by: dict[str, list[int]]
 
 
 @dataclass
@@ -144,28 +157,29 @@ def _load_vocabulary(
         max_codes_per_set: Codes kept per source value set, or ``None``.
 
     Returns:
-        Every (code, system) in the index's source value sets, with its
-        first display name and the value sets that contain it.
+        Every (code, system) in the index's source value sets, with the
+        value sets that hold it and the display row each one gives it.
     """
     key = (f"{index_dir}:{fingerprint}", max_codes_per_set)
     if key not in _VOCABULARIES:
         index = _load_index(index_dir, fingerprint)
-        display_row: dict[tuple[str, str], int] = {}
-        owners: dict[tuple[str, str], set[str]] = {}
+        sources: dict[tuple[str, str], dict[str, int]] = {}
         for oid, codes in index.source_codes.items():
             for code, system, row, rank in codes:
                 if max_codes_per_set is not None and rank >= max_codes_per_set:
                     break
-                display_row.setdefault((code, system), row)
-                owners.setdefault((code, system), set()).add(oid)
-        entries = list(display_row)
+                sources.setdefault((code, system), {}).setdefault(oid, row)
+        entries = list(sources)
+        held = [tuple(sources[entry].items()) for entry in entries]
+        led_by: dict[str, list[int]] = {}
+        for i, holders in enumerate(held):
+            led_by.setdefault(holders[0][0], []).append(i)
         _VOCABULARIES[key] = _CodeVocabulary(
             codes=[code for code, _ in entries],
             systems=[system for _, system in entries],
-            display_rows=np.array(
-                [display_row[entry] for entry in entries], dtype=np.int64
-            ),
-            owners=[frozenset(owners[entry]) for entry in entries],
+            display_rows=np.array([h[0][1] for h in held], dtype=np.int64),
+            sources=held,
+            led_by=led_by,
         )
     return _VOCABULARIES[key]
 
@@ -186,9 +200,12 @@ class ValueSetCompletionExtended(ValueSetCompletion):
        When fewer than ``k`` neighbors pass, the task uses those that do.
     2. Title matching (``title_match_n > 0``): the ``title_match_n`` codes
        not already retrieved whose display names are most similar to the
-       target's title. Only codes held by some value set other than the
-       target, and other than the neighbors the leakage checks exclude, are
-       eligible, so the target's own codes never leak in. The pool to match
+       target's title. A code is eligible only through a value set other
+       than the target and the neighbors the leakage checks exclude, and
+       both its score and its display name come from the first such value
+       set in index order. Codes held only by the target or by excluded
+       neighbors are never added, and nothing about an added code depends
+       on the target's own expansion. The pool to match
        against is the index's candidate table, which holds the codes of
        every value set among some query's ``max_k`` neighbors; with the
        real corpus and ``max_k=40`` that is nearly all of VSAC.
@@ -332,21 +349,33 @@ class ValueSetCompletionExtended(ValueSetCompletion):
             return []
         display_sims = np.asarray(index.display_vecs) @ title_vec
         sims = display_sims[vocab.display_rows]
-        # Look at a few more than needed first; fall back to a full sort when
-        # too many of them are already retrieved or banned.
-        n_first = min(len(sims), self.title_match_n + len(pool) + 64)
-        top = np.argpartition(-sims, n_first - 1)[:n_first]
-        for order in (top[np.argsort(-sims[top])], np.argsort(-sims)):
-            matches = []
-            for i in order:
-                entry = (vocab.codes[i], vocab.systems[i])
-                if entry in pool or not vocab.owners[i] - banned:
-                    continue
-                matches.append((*entry, int(vocab.display_rows[i])))
-                if len(matches) == self.title_match_n:
-                    return matches
-            if len(order) == len(sims):
-                return matches
+        # Entries whose first holder is banned take the display row of their
+        # first allowed holder, or drop out when every holder is banned.
+        rows: dict[int, int] = {}
+        for oid in banned:
+            for i in vocab.led_by.get(oid, ()):
+                allowed = [r for o, r in vocab.sources[i] if o not in banned]
+                if allowed:
+                    rows[i] = allowed[0]
+                    sims[i] = display_sims[allowed[0]]
+                else:
+                    sims[i] = -np.inf
+
+        # Only already-retrieved codes are skipped, at most len(pool) of
+        # them, so the best title_match_n + len(pool) entries always hold
+        # the answer and the rest of the vocabulary never needs sorting.
+        n_top = min(len(sims), self.title_match_n + len(pool))
+        top = np.argpartition(-sims, n_top - 1)[:n_top]
+        matches = []
+        for i in top[np.argsort(-sims[top], kind="stable")]:
+            if sims[i] == -np.inf:
+                break
+            entry = (vocab.codes[i], vocab.systems[i])
+            if entry in pool:
+                continue
+            matches.append((*entry, rows.get(int(i), int(vocab.display_rows[i]))))
+            if len(matches) == self.title_match_n:
+                break
         return matches
 
     def __call__(self, patient: Patient) -> list[dict[str, Any]]:
