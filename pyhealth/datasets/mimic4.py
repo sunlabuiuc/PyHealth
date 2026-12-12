@@ -1,10 +1,9 @@
 import logging
 import os
-import warnings
 from typing import List, Optional
 
 import pandas as pd
-import dask.dataframe as dd
+import polars as pl
 
 try:
     import psutil
@@ -14,6 +13,7 @@ except ImportError:
     HAS_PSUTIL = False
 
 from .base_dataset import BaseDataset
+from pyhealth.utils import _warn_user
 
 logger = logging.getLogger(__name__)
 
@@ -139,13 +139,13 @@ class MIMIC4NoteDataset(BaseDataset):
             )
             logger.info(f"Using default note config: {config_path}")
         if "discharge" in tables:
-            warnings.warn(
+            _warn_user(
                 "Events from discharge table only have date timestamp (no specific time). "
                 "This may affect temporal ordering of events.",
                 UserWarning,
             )
         if "discharge_detail" in tables:
-            warnings.warn(
+            _warn_user(
                 "Events from discharge_detail table only have date timestamp (no specific time). "
                 "This may affect temporal ordering of events.",
                 UserWarning,
@@ -517,7 +517,7 @@ class MIMIC4Dataset(BaseDataset):
 
         log_memory_usage("Completed MIMIC4Dataset init")
 
-    def load_data(self) -> dd.DataFrame:
+    def load_data(self) -> pl.LazyFrame:
         """
         Combines data from all initialized sub-datasets into a unified global event dataframe.
 
@@ -536,4 +536,4 @@ class MIMIC4Dataset(BaseDataset):
         if len(frames) == 1:
             return frames[0]
         else:
-            return dd.concat(frames, axis=0, join="outer")
+            return pl.concat(frames, how="diagonal_relaxed")

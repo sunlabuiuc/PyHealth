@@ -76,9 +76,11 @@ def alert_rate_metrics(
 
     Returns:
         ``{"top 10%": {"rate", "n_flagged", "threshold", "sensitivity", "ppv",
-        "nne"}}``. ``threshold`` is the midpoint between the lowest flagged
-        and the highest unflagged risk (0 when every sample is flagged), so
-        it is not any one sample's predicted risk unless the two are tied.
+        "nne"}}``. Fractional rates keep their digits in the key
+        (``0.025`` gives ``"top 2.5%"``). ``threshold`` is the midpoint
+        between the lowest flagged and the highest unflagged risk (0 when
+        every sample is flagged), so it is not any one sample's predicted
+        risk unless the two are tied.
         The rest are the share of all positives caught (sensitivity), the share
         of flags that are positive (PPV), and the number needed to evaluate,
         1 / PPV, the flags per true case.
@@ -101,18 +103,20 @@ def alert_rate_metrics(
 
     out = {}
     for rate in rates:
-        k = max(1, math.ceil(rate * len(y_true)))
+        key = f"top {rate * 100:g}%"
+        # round away float error (0.07 * 100 == 7.000000000000001) before ceil
+        k = max(1, math.ceil(round(float(rate * len(y_true)), 9)))
         flagged = order[:k]
         caught = y_true[flagged].sum()
         hit = flagged[y_true[flagged] == 1]
         miss = flagged[y_true[flagged] != 1]
         if min(count(flagged), count(hit), count(miss)) < min_count:
-            out[f"top {rate:.0%}"] = {"rate": float(rate), "suppressed": True}
+            out[key] = {"rate": float(rate), "suppressed": True}
             continue
         ppv = caught / k
         lowest = y_prob[order[k - 1]]
         threshold = (lowest + y_prob[order[k]]) / 2 if k < len(y_prob) else 0.0
-        out[f"top {rate:.0%}"] = {
+        out[key] = {
             "rate": float(rate),
             "n_flagged": int(k),
             "threshold": float(threshold),

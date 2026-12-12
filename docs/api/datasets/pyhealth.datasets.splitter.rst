@@ -102,6 +102,29 @@ For example, holding out a fixed set of patients:
     train, test = dataset.set_task(task, split=HoldoutSplit(["patient-a", "patient-b"]))
 
 
+Auditing a custom patient split
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+For a patient-disjoint evaluation, check the patient IDs represented by the
+indices in each part. Comparing the index lists alone can miss leakage when
+different visits from the same patient land in different parts.
+
+The example below takes the same ``patient_to_index`` mapping that the custom
+``Split.split_indices()`` method receives and the sample indices returned by
+that method, with a name for each part. The report lists patients shared
+between parts, patients with no assigned visits, and omitted sample indices.
+Review omissions against your study design, since a custom split may
+intentionally exclude some patients or visits.
+
+The complete synthetic holdout reports no overlap or omissions. The second
+case puts separate visits from patient ``p01`` in training and validation
+and leaves patient ``p03`` out. Run the example with
+``python examples/audit_custom_patient_split.py``.
+
+.. literalinclude:: ../../../examples/audit_custom_patient_split.py
+   :language: python
+
+
 Ratio requirements for split_by_* functions
 -------------------------------------------
 

@@ -42,7 +42,7 @@ Quick start
         main()
 
 (``if __name__ == "__main__":`` matters — :meth:`~pyhealth.datasets.BaseDataset.set_task`
-forks Dask workers; without the guard the workers re-import and re-spawn.)
+spawns worker processes; without the guard the workers re-import and re-spawn.)
 
 
 Pipeline at a glance
@@ -57,9 +57,9 @@ Pipeline at a glance
         v
     flattened_tables/<table>.parquet         <- cache #1
         |
-        |  (Phase B) — load_table, dd.concat, sort by patient_id (Dask)
+        |  (Phase B) — load_table, pl.concat, sort by patient_id (Polars)
         v
-    global_event_df.parquet/part-*.parquet   <- cache #2
+    global_event_df.parquet/*.parquet        <- cache #2
         |
         |  (Phase C) — task_transform per-patient sample emit
         v
