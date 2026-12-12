@@ -428,5 +428,99 @@ class TestMixedMetadataLocations(unittest.TestCase):
                 self.assertTrue((ds_root / "shhs-shhs2-pyhealth.csv").exists())
 
 
+
+# ---------------------------------------------------------------------------
+# 2026-12-11 review fixes:
+#   1. single-visit root (only shhs1) loads instead of failing on a missing
+#      table (solarsys AI review)
+#   2. a complete raw root is not clobbered by a stale cache copy of a single
+#      visit (anaba5is review)
+# ---------------------------------------------------------------------------
+
+
+class TestSingleVisitRoot(unittest.TestCase):
+    def test_single_visit_root_loads(self):
+        # A root with only shhs1 (no shhs2) must load instead of failing on a
+        # missing table. The 1.x class accepted a root with a single visit, so
+        # declaring both tables unconditionally was a regression.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            edf = root / "edfs" / "shhs1" / "shhs1-200001.edf"
+            xml = _label_path(root, "shhs1", "200001")
+            _write_synthetic_edf(edf)
+            _write_synthetic_xml(xml, codes=(0, 3))
+
+            ds = SHHSDataset(root=str(root))
+            self.assertEqual(ds.tables, ["shhs1"])
+            # load_data() must not raise FileNotFoundError for the absent shhs2.
+            df = ds.load_data()
+            self.assertIn("shhs1/signal_file", df.columns)
+            self.assertNotIn("shhs2/signal_file", df.columns)
+
+    def test_empty_root_raises_clear_error(self):
+        # A root with no SHHS metadata at all raises a clear error rather than
+        # a confusing FileNotFoundError deep in BaseDataset.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with self.assertRaises(ValueError):
+                SHHSDataset(root=str(root))
+
+
+class TestCompleteRawWinsOverStaleCache(unittest.TestCase):
+    def test_complete_raw_dir_not_clobbered_by_stale_cache(self):
+        # Regression (Dec 11 review): when raw holds a complete set (shhs1 +
+        # shhs2) and the cache holds a stale single-visit copy, the raw root
+        # must win untouched -- the original shhs1 bytes are preserved and both
+        # visits load.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with mock.patch.dict(os.environ, {"HOME": tmp}):
+                cache_dir = metadata_cache_dir(str(root), "shhs")
+                cache_dir.mkdir(parents=True, exist_ok=True)
+                # Stale cache copy of shhs1.
+                pd.DataFrame(
+                    [
+                        {
+                            "patient_id": "stale",
+                            "signal_file": str(root / "edfs" / "shhs1" / "shhs1-stale.edf"),
+                            "label_file": str(_label_path(root, "shhs1", "stale")),
+                        }
+                    ]
+                ).to_csv(cache_dir / "shhs-shhs1-pyhealth.csv", index=False)
+                # Complete raw root: shhs1 (fresh) + shhs2 (second).
+                pd.DataFrame(
+                    [
+                        {
+                            "patient_id": "fresh",
+                            "signal_file": str(root / "edfs" / "shhs1" / "shhs1-fresh.edf"),
+                            "label_file": str(_label_path(root, "shhs1", "fresh")),
+                        }
+                    ]
+                ).to_csv(root / "shhs-shhs1-pyhealth.csv", index=False)
+                pd.DataFrame(
+                    [
+                        {
+                            "patient_id": "second",
+                            "signal_file": str(root / "edfs" / "shhs2" / "shhs2-second.edf"),
+                            "label_file": str(_label_path(root, "shhs2", "second")),
+                        }
+                    ]
+                ).to_csv(root / "shhs-shhs2-pyhealth.csv", index=False)
+
+                ds = SHHSDataset(root=str(root))
+                self.assertEqual(ds.tables, ["shhs1", "shhs2"])
+                self.assertEqual(str(ds.root), str(root))
+                # The original raw shhs1 CSV bytes are preserved (not replaced
+                # by the stale cache copy).
+                df1 = pd.read_csv(root / "shhs-shhs1-pyhealth.csv")
+                self.assertEqual(
+                    [str(x) for x in df1["patient_id"].tolist()], ["fresh"]
+                )
+                # Both visits load.
+                df = ds.load_data()
+                self.assertIn("shhs1/signal_file", df.columns)
+                self.assertIn("shhs2/signal_file", df.columns)
+
+
 if __name__ == "__main__":
     unittest.main()

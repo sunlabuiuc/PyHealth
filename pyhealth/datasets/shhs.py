@@ -84,11 +84,13 @@ def _unify_metadata_root(root: str) -> str:
 
     ``BaseDataset`` reads every table from a single ``root`` directory, but
     ``prepare_metadata`` writes each visit's CSV independently to whichever of
-    the raw root or the home cache is writable. If the two visits end up in
-    different locations (a mixed raw/cache split), this stages the minority
-    side into the majority side -- the raw root when it is writable, otherwise
-    the cache -- so both CSVs resolve from the same directory and
-    ``load_data()`` finds them.
+    the raw root or the home cache is writable. A location that already holds a
+    CSV for **every** visit is complete and is returned as-is, so a complete
+    raw root is never clobbered by a stale cache copy. Only when a location is
+    **incomplete** (some visits present, others missing) are the missing
+    visits staged from the other location into it -- the raw root when it is
+    writable, otherwise the cache -- so every table resolves from one directory
+    and ``load_data()`` finds them.
 
     Args:
         root: The raw dataset root.
@@ -101,24 +103,37 @@ def _unify_metadata_root(root: str) -> str:
     raw_has = [v for v in _VISITS if (raw / _csv_name(v)).exists()]
     cache_has = [v for v in _VISITS if (cache / _csv_name(v)).exists()]
 
-    if raw_has and cache_has:
-        # Mixed locations: copy the cache side into the raw root when writable,
-        # otherwise the raw side into the cache.
-        if os.access(str(raw), os.W_OK):
-            for visit in cache_has:
-                shutil.copy2(cache / _csv_name(visit), raw / _csv_name(visit))
-            logger.info("Staged cached SHHS metadata into %s", raw)
-            return str(raw)
-        cache.mkdir(parents=True, exist_ok=True)
-        for visit in raw_has:
-            shutil.copy2(raw / _csv_name(visit), cache / _csv_name(visit))
-        logger.info("Staged raw SHHS metadata into cache %s", cache)
-        return str(cache)
-
-    if cache_has and not raw_has:
+    # A location that already holds a CSV for every visit is complete, so it
+    # wins untouched: nothing to stage and the original raw bytes are preserved
+    # (a stale cache copy of a single visit must not replace a complete raw dir).
+    if len(raw_has) == len(_VISITS):
+        return str(raw)
+    if len(cache_has) == len(_VISITS):
         logger.info("Using cached metadata from %s", cache)
         return str(cache)
-    return str(raw)
+
+    # Incomplete on one or both sides: stage the missing visits into a single
+    # directory. Prefer the raw root when it is writable, otherwise the cache.
+    if raw_has and os.access(str(raw), os.W_OK):
+        for visit in _VISITS:
+            src = cache / _csv_name(visit)
+            if visit not in raw_has and src.exists():
+                shutil.copy2(src, raw / _csv_name(visit))
+        logger.info("Staged SHHS metadata into raw root %s", raw)
+        return str(raw)
+
+    if cache_has:
+        cache.mkdir(parents=True, exist_ok=True)
+        for visit in _VISITS:
+            src = raw / _csv_name(visit)
+            if visit not in cache_has and src.exists():
+                shutil.copy2(src, cache / _csv_name(visit))
+        logger.info("Staged SHHS metadata into cache %s", cache)
+        return str(cache)
+
+    if raw_has:
+        return str(raw)
+    return str(cache)
 
 
 class SHHSDataset(BaseDataset):
@@ -184,9 +199,21 @@ class SHHSDataset(BaseDataset):
         # home cache.
         root = _unify_metadata_root(root)
 
+        # Declare only the visits that actually have a metadata CSV, so a root
+        # with a single visit (e.g. only SHHS1) loads instead of failing on a
+        # missing table. This matches the 1.x class, which accepted a root with
+        # one visit.
+        tables = [v for v in _VISITS if (Path(root) / _csv_name(v)).exists()]
+        if not tables:
+            raise ValueError(
+                f"SHHSDataset: no SHHS metadata found under {root!r} -- expected "
+                f"an EDF directory with Profusion annotations for shhs1 and/or "
+                f"shhs2. Pass refresh_cache=True to rebuild the index."
+            )
+
         super().__init__(
             root=root,
-            tables=["shhs1", "shhs2"],
+            tables=tables,
             dataset_name=dataset_name or "shhs",
             config_path=config_path,
             **kwargs,
