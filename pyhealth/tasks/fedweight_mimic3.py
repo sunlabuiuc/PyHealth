@@ -427,6 +427,8 @@ class FedWeightMortalityMIMIC3(BaseTask):
         empty = [name for name, items in lab_items.items() if not items]
         if empty:
             raise ValueError(f"Labs without item IDs: {empty}.")
+        # Rebuild samples cached before the prescription cutoff changed.
+        self.cache_version = "prescription_cutoff_v1"
         # Sorted, so that the task's cache key does not depend on input order.
         self.drug_codes = (
             None
