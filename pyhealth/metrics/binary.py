@@ -5,6 +5,7 @@ import numpy as np
 import sklearn.metrics as sklearn_metrics
 
 import pyhealth.metrics.calibration as calib
+from pyhealth.metrics._timeseries import _pool_steps
 
 
 def _logit(y_prob: np.ndarray) -> np.ndarray:
@@ -173,6 +174,10 @@ def timeseries_binary_metrics_fn(
         Dictionary of metrics whose keys are the metric names and values are
             the metric values.
 
+    Raises:
+        ValueError: If the sample counts differ or a sample has a different
+            number of predictions and targets.
+
     Examples:
         >>> import numpy as np
         >>> from pyhealth.metrics import timeseries_binary_metrics_fn
@@ -182,8 +187,7 @@ def timeseries_binary_metrics_fn(
         {'roc_auc': 1.0}
     """
     return binary_metrics_fn(
-        np.concatenate([np.ravel(y) for y in y_true]),
-        np.concatenate([np.ravel(p) for p in y_prob]),
+        *_pool_steps(y_true, y_prob),
         metrics=metrics,
         threshold=threshold,
     )

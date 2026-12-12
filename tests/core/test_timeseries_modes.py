@@ -196,6 +196,32 @@ class TestTimeseriesModes(unittest.TestCase):
 
 
 class TestTimeseriesMetrics(unittest.TestCase):
+    def test_misaligned_samples_with_equal_total_steps(self):
+        labels = [np.array([0, 1]), np.array([1])]
+        for score, metric in (
+            (timeseries_binary_metrics_fn, "accuracy"),
+            (timeseries_regression_metrics_fn, "mae"),
+        ):
+            for predictions in (
+                [np.array([0]), np.array([1, 1])],
+                [np.array([0, 1, 1])],
+            ):
+                with (
+                    self.subTest(metric=metric, predictions=predictions),
+                    self.assertRaises(ValueError),
+                ):
+                    score(labels, predictions, metrics=[metric])
+
+    def test_column_predictions_match_flat_labels_with_empty_sample(self):
+        labels = [np.array([]), np.array([0, 1])]
+        predictions = [np.empty((0, 1)), np.array([[0.0], [1.0]])]
+        binary = timeseries_binary_metrics_fn(labels, predictions, metrics=["accuracy"])
+        regression = timeseries_regression_metrics_fn(
+            labels, predictions, metrics=["mae"]
+        )
+        self.assertEqual(binary["accuracy"], 1.0)
+        self.assertEqual(regression["mae"], 0.0)
+
     def test_binary_pools_steps_of_all_samples(self):
         y_true = [np.array([0, 0, 1]), np.array([1, 0])]
         y_prob = [np.array([0.1, 0.4, 0.8]), np.array([0.7, 0.2])]
