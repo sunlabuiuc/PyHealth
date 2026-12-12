@@ -2,7 +2,7 @@ import math
 import shutil
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import polars as pl
@@ -10,6 +10,7 @@ import torch
 
 from pyhealth.data import Patient
 from pyhealth.datasets import create_sample_dataset
+from pyhealth.datasets.base_dataset import BaseDataset
 from pyhealth.models import FedWeight
 from pyhealth.models.fedweight import train_fedweight
 from pyhealth.tasks import FedWeightMortalityEICU, FedWeightMortalityMIMIC3
@@ -142,6 +143,49 @@ class TestFedWeightMortalityMIMIC3(unittest.TestCase):
                 (sample,) = _samples(rows)
                 drugs = [code for code in sample["codes"] if code.startswith("drug:")]
                 self.assertEqual(drugs, ["drug:1866"])
+
+    def test_cutoff_change_invalidates_persisted_task_samples(self):
+        class LegacyTask(FedWeightMortalityMIMIC3):
+            def _drugs(self, patient, hadm_id, intime, end):
+                # Simulate the former inclusion of prescriptions on this cutoff day.
+                return super()._drugs(patient, hadm_id, intime, end + timedelta(days=1))
+
+        alive = _patient([
+            _person(), _admission(), _stay(), _rx("Heparin", "2100-01-03"),
+        ])
+        died = _patient([
+            _person(), _admission(deathtime="2100-01-04 00:00:00"), _stay(),
+        ], patient_id="p2")
+        events = pl.concat(
+            [
+                patient.data_source.with_columns(
+                    pl.lit(patient.patient_id).alias("patient_id")
+                )
+                for patient in (alive, died)
+            ],
+            how="diagonal_relaxed",
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            event_file = root / "events.parquet"
+            events.write_parquet(event_file)
+            # Start at the event table to keep the real task-cache lifecycle in the test.
+            dataset = BaseDataset(
+                root=str(root), tables=[], cache_dir=root / "cache", num_workers=1
+            )
+            dataset._global_event_df = event_file
+
+            legacy = LegacyTask(drug_codes=DRUG_CODES)
+            vars(legacy).pop("cache_version", None)
+            old_path = dataset._task_cache_dir(legacy)
+            old = dataset.set_task(legacy)
+            self.assertIn("drug:9496", old.input_processors["codes"].label_vocab)
+
+            current = FedWeightMortalityMIMIC3(drug_codes=DRUG_CODES)
+            upgraded = dataset.set_task(current)
+            self.assertNotIn("drug:9496", upgraded.input_processors["codes"].label_vocab)
+            self.assertNotEqual(old_path, dataset._task_cache_dir(current))
+            self.assertTrue(old_path.is_dir())
 
     def test_label_and_eligibility(self):
         labels = {
