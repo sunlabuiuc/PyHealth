@@ -39,6 +39,7 @@ Table 2's 4,485 / 488 / 1,242.
 from __future__ import annotations
 
 import hashlib
+import inspect
 import os
 import warnings
 from collections.abc import Iterable, Mapping, Sequence
@@ -186,11 +187,14 @@ class MedModMIMIC4Dataset(MIMIC4Dataset):
     def set_task(
         self, task: BaseTask | None = None, *args: Any, **kwargs: Any
     ) -> SampleDataset | tuple[SampleDataset, ...]:
-        """Runs PyHealth's ``set_task`` after checking the task's item map.
+        """Runs PyHealth's ``set_task`` after checking the task against the
+        dataset and the split.
 
         The dataset drops events outside its own item map before caching, so a
         MedMod task with item ids outside that map would silently miss their
-        events. This raises an error instead.
+        events. And each sample's ``split`` field comes from the task's subject
+        lists, so a ``MedModSplit`` with other lists would put samples in a
+        part their field does not name. Both raise an error instead.
 
         Args:
             task: The task, usually ``MedModInHospitalMortality``.
@@ -202,7 +206,8 @@ class MedModMIMIC4Dataset(MIMIC4Dataset):
 
         Raises:
             ValueError: If some of the task's item ids are not in the dataset's
-                item map.
+                item map, or if ``split`` is a ``MedModSplit`` whose subject
+                lists differ from the task's.
 
         Examples:
             >>> train, val, test = dataset.set_task(  # doctest: +SKIP
@@ -220,6 +225,22 @@ class MedModMIMIC4Dataset(MIMIC4Dataset):
                     f"caching (first: {missing[:5]}). Use the same item map for "
                     "the dataset and the task."
                 )
+            split = (
+                inspect.signature(super().set_task)
+                .bind(task, *args, **kwargs)
+                .arguments.get("split")
+            )
+            if isinstance(split, MedModSplit) and split.subject_lists() != (
+                resources.test_subjects,
+                resources.val_subjects,
+            ):
+                raise ValueError(
+                    "The MedModSplit's subject lists differ from the task's "
+                    "(task.resources), so samples would land in a part their "
+                    "split field does not name. Build both from the same files: "
+                    "MedModResources.load(testset=..., valset=...) and "
+                    "MedModSplit(testset=..., valset=...)."
+                )
         return super().set_task(task, *args, **kwargs)
 
 
@@ -233,6 +254,10 @@ def _digest(path: str | Path) -> str:
 @dataclass(frozen=True)
 class MedModSplit(Split):
     """MedMod's subject lists as a PyHealth ``Split`` (train, val, test).
+
+    Its lists must be the task's (``MedModResources``), since each sample's
+    ``split`` field comes from those; ``MedModMIMIC4Dataset.set_task`` checks
+    this.
 
     Args:
         testset: path of a test subject list (default: MedMod's
@@ -250,6 +275,17 @@ class MedModSplit(Split):
     testset: str | None = None
     valset: str | None = None
 
+    def subject_lists(self) -> tuple[set[str], set[str]]:
+        """Reads the test and validation subject lists.
+
+        Returns:
+            The subject ids on the test list and on the validation list.
+        """
+        return (
+            read_split_file(self.testset or medmod_file_path("testset_iv.csv")),
+            read_split_file(self.valset or medmod_file_path("valset_iv.csv")),
+        )
+
     def split_indices(
         self, patient_to_index: Mapping[str, Sequence[int]]
     ) -> list[np.ndarray]:
@@ -261,8 +297,7 @@ class MedModSplit(Split):
         Returns:
             The sorted sample positions of train, val and test.
         """
-        test = read_split_file(self.testset or medmod_file_path("testset_iv.csv"))
-        val = read_split_file(self.valset or medmod_file_path("valset_iv.csv"))
+        test, val = self.subject_lists()
         parts: dict[str, list[int]] = {name: [] for name in SPLITS}
         for pid, indices in patient_to_index.items():
             parts[split_of(str(pid), test, val)].extend(indices)
