@@ -29,6 +29,9 @@ Ablations (each run is repeated for every seed):
 * Wear coverage: the smallest worn fraction of a window, 0.1, 0.3 or 0.5.
   A higher minimum drops more windows and participants but keeps cleaner
   ones.
+* Time of day: the task's minute-of-day (sine and cosine) and weekend
+  channels on (``time_features=True``) or off. Without them, the model
+  sees the activity sequence but not when in the day or week it happened.
 
 Data:
 
@@ -93,6 +96,10 @@ ABLATIONS = [
     ("no wear mask, coverage 0.3", {"use_wear_mask": False, "min_coverage": 0.3}),
     ("wear mask, coverage 0.1", {"use_wear_mask": True, "min_coverage": 0.1}),
     ("wear mask, coverage 0.5", {"use_wear_mask": True, "min_coverage": 0.5}),
+    (
+        "wear mask, coverage 0.3, no time of day",
+        {"use_wear_mask": True, "min_coverage": 0.3, "time_features": False},
+    ),
 ]
 
 
