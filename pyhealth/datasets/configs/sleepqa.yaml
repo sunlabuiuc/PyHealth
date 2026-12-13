@@ -1,0 +1,15 @@
+version: "1.0"
+tables:
+  sleepqa:
+    file_path: "sleepqa_pyhealth.csv"
+    patient_id: "passage_id"
+    timestamp: null
+    attributes:
+      - "split"
+      - "title"
+      - "question"
+      - "passage"
+      - "answer"
+      - "answer_start"
+      - "n_answer_occurrences"
+      - "reference_answers"
