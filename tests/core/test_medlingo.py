@@ -168,9 +168,7 @@ class TestMedLingoDataset(unittest.TestCase):
         shutil.rmtree(self.folder, ignore_errors=True)
 
     def load_patients(self, dataset: MedLingoDataset) -> list[Patient]:
-        frame = pl.from_pandas(
-            dataset.load_table("questions").compute(scheduler="synchronous")
-        )
+        frame = dataset.load_table("questions").collect()
         return [
             Patient(str(key[0]), partition)
             for key, partition in frame.partition_by("patient_id", as_dict=True).items()
