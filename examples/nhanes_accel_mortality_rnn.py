@@ -1,7 +1,7 @@
 """Mortality prediction from NHANES accelerometer data with PyHealth's RNN.
 
 Contributors:
-    Srihas (NetID: srao57)
+    Srihas Rao (NetID: srao57)
     Deepak Salian (NetID: dsali5)
     Arjit Bose (NetID: arjit2)
 
