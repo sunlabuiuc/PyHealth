@@ -52,6 +52,23 @@ class TestSurvivalMetrics(unittest.TestCase):
         expected = lifelines_ci(duration, -risk, event)
         self.assertAlmostEqual(concordance_index(duration, event, risk), expected)
 
+    @unittest.skipUnless(importlib.util.find_spec("lifelines"), "lifelines missing")
+    def test_concordance_matches_lifelines_with_tied_times(self):
+        from lifelines.utils import concordance_index as lifelines_ci
+
+        rng = np.random.default_rng(0)
+        duration = np.ceil(rng.exponential(scale=5.0, size=200))  # whole days
+        event = rng.random(200) < 0.6
+        risk = -duration + rng.normal(scale=2.0, size=200)
+        expected = lifelines_ci(duration, -risk, event)
+        self.assertAlmostEqual(concordance_index(duration, event, risk), expected)
+
+    def test_concordance_event_tied_with_censoring(self):
+        # The event at t=2 is comparable with the record censored at t=2
+        # (discordant) and with the event at t=3 (concordant). Harrell's C in
+        # R (Hmisc::rcorr.cens, survival::concordance) and lifelines: 0.5.
+        self.assertEqual(concordance_index([2, 2, 3], [1, 0, 1], [1, 2, 0]), 0.5)
+
     def test_brier_and_auc(self):
         duration, event = [1, 3, 4], [1, 0, 1]
         self.assertAlmostEqual(ipcw_brier_score(duration, event, [0, 1, 1], 2.0), 0)
