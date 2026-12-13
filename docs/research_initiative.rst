@@ -24,28 +24,40 @@ How It Works
    owner and its bounties.
 2. **Claim a bounty.** Open a pull request titled ``[BTY-<id>] ...`` (a draft is fine). The
    `bounty board <https://github.com/sunlabuiuc/PyHealth/issues/1489>`_ shows what is claimed.
-3. **Build and share results.** Your pull request delivers the code and your own results (see the
-   results contract below). The RQ's owner reviews it and checks in with everyone working on the RQ
-   on a fixed schedule.
-4. **Write the paper.** When the lead bounty and enough sub-bounties are merged, maintainers complete
+3. **Build, share results and present.** Your pull request delivers the code and your own results
+   (see the results contract below). To complete a bounty, present the work to the RQ owner: what
+   you built, how to run it, your results and what is left.
+4. **Write the paper.** When the lead track and enough sub-bounties are merged, maintainers complete
    the experiment grid and the authors write the paper together, aimed at the next research term.
 
 Authorship
 ~~~~~~~~~~
 
-- **Lead bounty**: the benchmark harness and main analysis that answer the RQ. Whoever completes it
-  is **first author** of the RQ's paper.
-- **Sub-bounties**: protocols, metrics, models and result batches that the lead depends on. Each says
-  "Part of BTY-<id>". Completing one earns **co-authorship**.
-- **RQ owner**: a maintainer who defined the RQ, reviews its pull requests and is the paper's senior
-  author.
+Authorship is the main reward, and we are generous with it: see the papers below, whose authors
+include contributors from this program. It is decided by the RQ owner on the quality of the work.
+We can promise authorship for good work, not acceptance at a venue.
+
+- **Lead track**: the critical path to the paper, split into steps of a few weeks each. Whoever
+  delivers its critical path **and stays through writing** is **first author**. If the lead's
+  contributor leaves after their steps merge, they stay on the paper as a co-author (co-first when
+  they delivered most of the lead track), and the owner or another contributor leads the writing.
+- **Sub-bounties**: protocols, metrics, models and result batches. Completing one earns
+  **co-authorship**.
+- **Partial work counts.** A merged step or a partly delivered bounty is credited, and so is work
+  picked up after someone else's claim lapsed.
+- **Work together.** Several people can claim one bounty as a team (list everyone in the pull
+  request); the credit is shared.
+- **Your own compute counts.** Running the full experiments on your own compute or credentialed
+  data puts your results straight into the paper and counts toward author order. Without it,
+  maintainers run them; that is a known limitation.
+- **RQ owner**: the maintainer who defined the RQ, reviews its pull requests, carries the paper to
+  submission and is its senior author. Each paper has a contribution statement saying who did what.
 
 Expectations
 ~~~~~~~~~~~~
 
-- **You don't need to stay for a whole research cycle.** Bounties are sized to a few weeks of
-  work, and your authorship is earned when your bounty merges. The RQ owner carries the paper from
-  the first bounty to submission, and you are kept in the loop as an author.
+- **You don't need to stay for a whole research cycle.** Steps and sub-bounties take a few weeks,
+  and merged work keeps its credit. Staying through writing is what earns first authorship.
 - **Claims lapse after 21 days** with no activity on the pull request (commits, comments or edits),
   so stalled work is freed for others. Any update renews the claim, and a lapsed bounty can be
   claimed again.
@@ -54,6 +66,9 @@ Expectations
   ``leaderboard/research/rq<N>/``, the exact command and commit, and tests on demo or synthetic
   data. Run on any data you may use, public or credentialed under your own data use agreement.
   Maintainers rerun a subset to verify and complete the grid on credentialed data.
+- **Presentation.** A bounty is complete when its pull request merges and you have presented it to
+  the RQ owner, live or recorded: what you built, how to run it with one command, your results, and
+  what is left.
 - **Data use.** Never send credentialed data (MIMIC, eICU and other PhysioNet datasets) to a
   third-party LLM API. Use an approved service or a local model, and stubs in tests.
 - **Review.** Research pull requests are reviewed against their RQ's protocol (see
@@ -63,39 +78,37 @@ Expectations
 Open Research Questions
 -----------------------
 
+All five are owned by John Wu for now.
+
 .. list-table::
-   :widths: 8 52 20 20
+   :widths: 8 56 18 18
    :header-rows: 1
    :class: research-table
 
    * - RQ
      - Question
-     - Lead bounty
+     - Lead track
      - Sub-bounties
    * - 1
      - :doc:`Are EHR foundation models better than specialized and feature-engineered models? <research/rq1_foundation_models>`
-     - BTY-77
-     - BTY-78 to 81
+     - BTY-77 to 79
+     - BTY-80 to 83
    * - 2
      - :doc:`Can an LLM with coding tools out-interpret existing feature-attribution methods? <research/rq2_llm_interpreters>`
-     - BTY-82
-     - BTY-83 to 85
+     - BTY-84 to 86
+     - BTY-87 to 89
    * - 3
      - :doc:`Do clinical models hold up across hospitals, time and datasets? <research/rq3_shift_transfer>`
-     - BTY-86
-     - BTY-87 to 89
+     - BTY-90 to 92
+     - BTY-93 to 95
    * - 4
-     - :doc:`Do leaderboard rankings survive uncertainty, calibration, fairness and robustness? <research/rq4_trustworthy_leaderboard>`
-     - BTY-90
-     - BTY-91 to 93
+     - :doc:`Can we trust benchmark rankings? <research/rq4_trustworthy_benchmarks>`
+     - BTY-96 to 98
+     - BTY-99 to 103
    * - 5
-     - :doc:`Are benchmark gains real, or shortcuts? <research/rq5_shortcuts_validity>`
-     - BTY-94
-     - BTY-95 to 96
-   * - 6
-     - :doc:`Do PyHealth's paper ports reproduce their papers? <research/rq6_port_reproducibility>`
-     - BTY-97
-     - BTY-98 to 101
+     - :doc:`Do PyHealth's paper ports reproduce their papers? <research/rq5_port_reproducibility>`
+     - BTY-104 to 105
+     - BTY-106 to 109
 
 Have a question that fits ``pyhealth.benchmarks``? Propose it on
 `Discord <https://discord.gg/mpb835EHaX>`_ as an RQ card: question, hypothesis, protocol and the
@@ -109,8 +122,8 @@ are self-driven. There is no application to get started: claim a bounty.
 
 - **Past bounty contributors are already qualified.** If you have completed a bounty of either kind,
   you are welcome in PHRI; pick an RQ and claim a bounty.
-- **Two kinds of bounties.** *Research bounties* (category ``research``) are PHRI and come with
-  authorship. *Contribution bounties* (paper ports, datasets, tasks) are credited on
+- **Two kinds of bounties.** *Research bounties* (category ``research``) are PHRI and earn
+  authorship for good work. *Contribution bounties* (paper ports, datasets, tasks) are credited on
   `pyhealth.dev <https://pyhealth.dev/bounties.html>`_ and in the DL4H course, without an authorship
   promise; they remain a good way to learn the codebase.
 - **Industry collaboration.** If you are interested in working with our industry partners, also fill
@@ -200,7 +213,7 @@ Papers from PyHealth Research Initiative participants:
 What You'll Gain
 ----------------
 
-1. **Authorship**: first authorship for a lead bounty, co-authorship for a sub-bounty, on a paper planned from day one
+1. **Authorship**: on a paper planned from day one, decided by the RQ owner on the quality of your work
 2. **Merged, cited code**: your benchmark lives in PyHealth, where others use and cite it
 3. **Review from the RQ owner**: regular check-ins and code review from the maintainer who owns the question
 4. **Real answers**: work on questions that change how clinical AI is evaluated

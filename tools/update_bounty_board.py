@@ -376,8 +376,9 @@ maintainers run the full experiments on credentialed data.
 **Why contribute**
 Students in the DL4H course can earn extra credit. Contributors who complete a \
 bounty may get the chance to join a research paper and work with our industry \
-partners. Whoever completes the lead bounty of a research question is \
-first author on the resulting paper, and completed sub-bounties earn co-authorship.
+partners. Research bounties earn authorship on the research question's paper, decided by its \
+owner on the quality of the work: first author for whoever delivers the lead track and \
+stays through writing, co-author for sub-bounties and partial work. Teams are welcome.
 
 *This board is generated from [`bounty.yaml`]({yaml_url}) and updated when a tagged PR changes. \
 Edits made here are overwritten.*
