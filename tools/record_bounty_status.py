@@ -134,7 +134,7 @@ def summarize(decisions, text):
             line = f"- **BTY-{d['id']} {title}**: partial{source}{by}. Still needed:\n" + "\n".join(
                 f"  - {item}" for item in items)
         if entry.get("category") == "research":
-            line += "\n  - Research bounty: merge once the contributor has presented the work to the question's owner."
+            line += "\n  - Research bounty: merge once the contributor has posted their write-up on Discord and the question's owner has signed off."
         if d.get("note"):
             line += f"\n  - {d['note']}"
         out.append(line)
