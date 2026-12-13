@@ -364,7 +364,7 @@ Available Tasks
     Cancer Mutation Burden (TCGA) <tasks/pyhealth.tasks.CancerMutationBurden>
     Alzheimer's Disease Progression (TADPOLE) <tasks/pyhealth.tasks.ADProgressionPrediction>
     SPES Seizure Onset Zone Localization <tasks/pyhealth.tasks.SPESSOZLocalization>
-    KEEP ancestor roll-up factory <tasks/pyhealth.tasks.keep>
+    KEEP clinical histories and co-occurrence <tasks/pyhealth.tasks.keep>
     Survival Preprocessing (SUPPORT2) <tasks/pyhealth.tasks.SurvivalPreprocessSupport2>
     YAIB Tasks (MIMIC-IV) <tasks/pyhealth.tasks.yaib_mimic4>
     YAIB Tasks (MIMIC-III) <tasks/pyhealth.tasks.yaib_mimic3>
