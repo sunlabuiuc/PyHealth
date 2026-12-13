@@ -7,7 +7,7 @@ https://openreview.net/pdf?id=xGw1o9acWa
 Built on :class:`~pyhealth.datasets.NHANESAccelDataset`.
 
 Contributors:
-    Srihas (NetID: srao57)
+    Srihas Rao (NetID: srao57)
     Deepak Salian (NetID: dsali5)
     Arjit Bose (NetID: arjit2)
 """

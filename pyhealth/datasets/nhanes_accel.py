@@ -1,7 +1,7 @@
 """NHANES 2003-2006 hip accelerometer data with linked mortality, as events.
 
 Contributors:
-    Srihas (NetID: srao57)
+    Srihas Rao (NetID: srao57)
     Deepak Salian (NetID: dsali5)
     Arjit Bose (NetID: arjit2)
 
