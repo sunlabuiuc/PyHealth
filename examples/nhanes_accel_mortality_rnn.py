@@ -32,6 +32,9 @@ Ablations (each run is repeated for every seed):
 * Time of day: the task's minute-of-day (sine and cosine) and weekend
   channels on (``time_features=True``) or off. Without them, the model
   sees the activity sequence but not when in the day or week it happened.
+* Age and sex: with ``--demographics``, age and sex go in as a second input
+  next to the activity windows. Every run also reports how well age alone
+  ranks the same test participants, as a reference.
 
 Data:
 
@@ -66,6 +69,29 @@ Wear mask, coverage 0.3, no time of day  0.634 (0.066)    0.251 (0.025)
 
 The differences are within one SD, which is expected with about 57 test
 participants per seed; the run checks the pipeline, not the method.
+
+Results on real NHANES 2003-2006 (``--root``, ``--seq-len 1008`` for 7-day
+windows, ``--min-age 40``, ``--epochs 6 --batch-size 64``, ``--seeds 0 1 2``,
+60-month follow-up). About 4,860 participants are 40 or older with enough
+wear at coverage 0.3; each seed tests on 972 of them (794 at coverage 0.5,
+1,009 at 0.1). Participant-level test scores, mean (SD) over seeds:
+
+=======================================  ===============  ===============
+Setting                                  ROC-AUC          PR-AUC
+=======================================  ===============  ===============
+Wear mask, coverage 0.3                  0.705 (0.027)    0.236 (0.051)
+No wear mask, coverage 0.3               0.659 (0.049)    0.165 (0.027)
+Wear mask, coverage 0.1                  0.731 (0.029)    0.257 (0.012)
+Wear mask, coverage 0.5                  0.708 (0.019)    0.166 (0.034)
+Wear mask, coverage 0.3, no time of day  0.708 (0.083)    0.240 (0.081)
+Wear mask, coverage 0.3, age and sex     0.827 (0.019)    0.389 (0.037)
+Age alone (reference), coverage 0.3      0.816 (0.022)
+=======================================  ===============  ===============
+
+Removing the wear mask lowered ROC-AUC in every seed (mean drop 0.046).
+The time-of-day channels made no clear difference. Activity alone ranks
+deaths less well than age alone, and adding age and sex lifts the model
+just above the age-alone reference.
 """
 
 import argparse
