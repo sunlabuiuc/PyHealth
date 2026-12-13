@@ -7,8 +7,11 @@ Each run rebuilds the board from scratch:
     2. Link every open or merged PR whose title carries `[BTY-<id>]` or
        `[Bounty-<id>]` (case-insensitive) to that bounty. PRs closed without
        merging are ignored.
-    3. Render the board: Unclaimed, then Claimed; within each, one subsection
-       per category (alphabetical, only if non-empty); within each, id order.
+    3. Render the board: Unclaimed, Open for remaining work, then Claimed;
+       within each, one subsection per category (alphabetical, only if
+       non-empty); within each, id order. A bounty whose `remaining` field
+       lists work still to do, and that has no open PR, is open for that work
+       even if earlier PRs merged.
     4. Find the board issue (created by the bot, hidden marker in the body),
        creating it if missing; keep it open, locked and pinned.
     5. Write the board into the issue body and, when it is longer than one
@@ -48,7 +51,7 @@ PAGE_BUDGET = 60000
 
 TITLE_TAG_RE = re.compile(r"\[\s*(?:bounty|bty)\s*-\s*(\d+)\s*\]", re.IGNORECASE)
 
-SECTIONS = ("Unclaimed", "Claimed")
+SECTIONS = ("Unclaimed", "Open for remaining work", "Claimed")
 
 # Subsection order; a category outside this list is rejected.
 CATEGORIES = (
@@ -102,7 +105,17 @@ def load_bounties(path):
             errors.append(
                 f"{where}: `priority` must be an integer from 1 (highest) to 5"
             )
+        remaining = entry.get("remaining")
+        if remaining is None:
+            remaining = []
+        if not isinstance(remaining, list) or not all(
+            isinstance(r, str) and r.strip() for r in remaining
+        ):
+            errors.append(f"{where}: `remaining` must be a list of non-empty strings")
+            remaining = []
         if entry.get("complete") is not None:
+            if remaining:
+                errors.append(f"{where}: a complete bounty can't list `remaining` work")
             continue
         bounties[bid] = {
             "id": bid,
@@ -110,6 +123,7 @@ def load_bounties(path):
             "title": str(entry.get("title", "")).strip(),
             "category": category,
             "description": str(entry.get("description", "")).strip(),
+            "remaining": [r.strip() for r in remaining],
         }
     if errors:
         raise SystemExit("bounty.yaml is invalid:\n  " + "\n  ".join(errors))
@@ -232,21 +246,40 @@ def link_prs(bounties, prs):
     return claims, unmatched
 
 
+def _by_author(prs):
+    by_author = defaultdict(list)  # insertion order = first PR number
+    for p in prs:
+        by_author[p["author"]].append(f"#{p['number']}")
+    return ", ".join(
+        f"@{author} through {' and '.join(numbers)}"
+        for author, numbers in by_author.items()
+    )
+
+
+def section_of(bounty, claim_prs):
+    """Unclaimed, Open for remaining work (partly delivered, nobody on the
+    rest), or Claimed."""
+    if not claim_prs:
+        return "Unclaimed"
+    if bounty["remaining"] and not any(p["state"] == "OPEN" for p in claim_prs):
+        return "Open for remaining work"
+    return "Claimed"
+
+
 def render_entry(bounty, claim_prs):
     icon = PRIORITY_ICONS[bounty["priority"]]
     heading = f"#### {icon} · BTY-{bounty['id']} · {bounty['title']}"
-    if claim_prs:
-        by_author = defaultdict(list)  # insertion order = first PR number
-        for p in claim_prs:
-            by_author[p["author"]].append(f"#{p['number']}")
-        who = ", ".join(
-            f"@{author} through {' and '.join(prs)}"
-            for author, prs in by_author.items()
-        )
-        heading += f" · Claimed by {who}"
+    section = section_of(bounty, claim_prs)
+    if section == "Open for remaining work":
+        heading += f" · Partly delivered by {_by_author(claim_prs)} · Open for the remaining work"
+    elif claim_prs:
+        heading += f" · Claimed by {_by_author(claim_prs)}"
     else:
         heading += " · To be claimed"
-    return f"{heading}\n\n{bounty['description']}"
+    text = f"{heading}\n\n{bounty['description']}"
+    if bounty["remaining"]:
+        text += "\n\n**Remaining:**\n" + "\n".join(f"- {r}" for r in bounty["remaining"])
+    return text
 
 
 def build_sections(bounties, claims):
@@ -254,7 +287,7 @@ def build_sections(bounties, claims):
     grouped = {s: defaultdict(list) for s in SECTIONS}
     for bounty in sorted(bounties.values(), key=lambda b: (b["priority"], b["id"])):
         bid = bounty["id"]
-        section = "Claimed" if claims.get(bid) else "Unclaimed"
+        section = section_of(bounty, claims.get(bid, []))
         grouped[section][bounty["category"]].append(
             render_entry(bounty, claims.get(bid, []))
         )
@@ -284,7 +317,9 @@ tools we'd love help adding. Anyone can take one on.
 
 **Pick a bounty**
 - Choose the highest-priority bounty you can take on. Priority: {legend}.
-- Pick one marked *To be claimed*. To help with a claimed one, ask in Discord.
+- Pick one marked *To be claimed*, or one *Open for the remaining work*: an \
+earlier PR delivered part of it, and only the items under **Remaining** are \
+left. To help with a claimed one, ask in Discord.
 - Check that it isn't already in PyHealth or in an \
 [open pull request](https://github.com/{repo}/pulls).
 - Know a paper with public code that would fit PyHealth? Suggest it in Discord.
@@ -309,10 +344,11 @@ partners.
 *This board is generated from [`bounty.yaml`]({yaml_url}) and updated when a tagged PR changes. \
 Edits made here are overwritten.*
 
-Open bounties: {total} ({claimed} claimed, {unclaimed} unclaimed)."""
+Open bounties: {total} ({unclaimed} unclaimed, {remaining} open for remaining work, \
+{claimed} claimed)."""
 
 
-def render_header(repo, n_claimed, n_unclaimed):
+def render_header(repo, n_claimed, n_unclaimed, n_remaining=0):
     legend = ", ".join(
         f"{PRIORITY_ICONS[p]} {PRIORITY_NAMES[p]}" for p in PRIORITY_ICONS
     )
@@ -322,9 +358,10 @@ def render_header(repo, n_claimed, n_unclaimed):
         legend=legend,
         repo=repo,
         yaml_url=f"https://github.com/{repo}/blob/HEAD/bounty.yaml",
-        total=n_claimed + n_unclaimed,
+        total=n_claimed + n_unclaimed + n_remaining,
         claimed=n_claimed,
         unclaimed=n_unclaimed,
+        remaining=n_remaining,
     )
 
 
@@ -522,11 +559,16 @@ def main():
 
     claims, unmatched = link_prs(bounties, prs)
     sections = build_sections(bounties, claims)
-    n_claimed = sum(1 for bid in bounties if claims.get(bid))
-    header = render_header(args.repo, n_claimed, len(bounties) - n_claimed)
+    counts = defaultdict(int)
+    for bid, bounty in bounties.items():
+        counts[section_of(bounty, claims.get(bid, []))] += 1
+    n_claimed = counts["Claimed"]
+    header = render_header(args.repo, n_claimed, counts["Unclaimed"],
+                           counts["Open for remaining work"])
     body, comments = finalize_pages(paginate(header, sections, args.page_budget))
 
-    print(f"{len(bounties)} open bounties ({n_claimed} claimed), "
+    print(f"{len(bounties)} open bounties ({n_claimed} claimed, "
+          f"{counts['Open for remaining work']} open for remaining work), "
           f"{len(prs)} PRs scanned, {1 + len(comments)} page(s).")
     for bid, pr in unmatched:
         print(f"::notice::PR #{pr['number']} names BTY-{bid}, "
