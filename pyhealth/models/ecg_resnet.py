@@ -5,11 +5,10 @@
 # Description: Implements 1D ResNet (18/34/50) and SE-ResNet-50 models with
 #              PyHealth's BaseModel interface for 12-lead ECG classification.
 
-from typing import Dict, List, Optional, Tuple, Type
 
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
+from torch import nn
 
 from pyhealth.datasets import SampleDataset
 from pyhealth.models import BaseModel
@@ -42,7 +41,7 @@ class _BasicBlock1D(nn.Module):
         in_channels: int,
         out_channels: int,
         stride: int = 1,
-        downsample: Optional[nn.Module] = None,
+        downsample: nn.Module | None = None,
     ) -> None:
         super().__init__()
         self.conv1 = nn.Conv1d(
@@ -84,7 +83,7 @@ class _Bottleneck1D(nn.Module):
         in_channels: int,
         out_channels: int,
         stride: int = 1,
-        downsample: Optional[nn.Module] = None,
+        downsample: nn.Module | None = None,
     ) -> None:
         super().__init__()
         expanded = out_channels * self.expansion
@@ -127,7 +126,7 @@ class _SEBottleneck1D(nn.Module):
         in_channels: int,
         out_channels: int,
         stride: int = 1,
-        downsample: Optional[nn.Module] = None,
+        downsample: nn.Module | None = None,
     ) -> None:
         super().__init__()
         expanded = out_channels * self.expansion
@@ -168,7 +167,7 @@ class _SEBottleneck1D(nn.Module):
         return self.relu(out)
 
 
-_ARCH_CONFIGS: Dict[str, Tuple[Type[nn.Module], List[int], bool]] = {
+_ARCH_CONFIGS: dict[str, tuple[type[nn.Module], list[int], bool]] = {
     "resnet18": (_BasicBlock1D, [2, 2, 2, 2], False),
     "resnet34": (_BasicBlock1D, [3, 4, 6, 3], False),
     "resnet50": (_Bottleneck1D, [3, 4, 6, 3], False),
@@ -296,7 +295,7 @@ class ECGResNet(BaseModel):
 
     def _make_layer(
         self,
-        block: Type[nn.Module],
+        block: type[nn.Module],
         out_channels: int,
         num_blocks: int,
         stride: int,
@@ -315,7 +314,7 @@ class ECGResNet(BaseModel):
                 nn.BatchNorm1d(expanded),
             )
 
-        layers: List[nn.Module] = [
+        layers: list[nn.Module] = [
             block(
                 self._curr_channels,
                 out_channels,
@@ -388,7 +387,7 @@ class ECGResNet(BaseModel):
         x = self.avgpool(x).flatten(1)
         return self.backbone_proj(x)
 
-    def forward(self, **kwargs) -> Dict[str, torch.Tensor]:
+    def forward(self, **kwargs) -> dict[str, torch.Tensor]:
         """Forward propagation.
 
         Args:
@@ -408,7 +407,7 @@ class ECGResNet(BaseModel):
         logits = self.head(features)
         y_prob = self._compute_probs(logits)
 
-        output: Dict[str, torch.Tensor] = {
+        output: dict[str, torch.Tensor] = {
             "logit": logits,
             "y_prob": y_prob,
         }
