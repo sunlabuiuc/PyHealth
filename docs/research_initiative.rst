@@ -43,6 +43,9 @@ Authorship
 Expectations
 ~~~~~~~~~~~~
 
+- **You don't need to stay for a whole research cycle.** Bounties are sized to a few weeks of
+  work, and your authorship is earned when your bounty merges. The RQ owner carries the paper from
+  the first bounty to submission, and you are kept in the loop as an author.
 - **Claims lapse after 21 days** with no activity on the pull request (commits, comments or edits),
   so stalled work is freed for others. Any update renews the claim, and a lapsed bounty can be
   claimed again.
