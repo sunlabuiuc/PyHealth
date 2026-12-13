@@ -50,7 +50,7 @@ _COMPONENT_FAMILIES = ("gaussian", "logistic")
 _LOG_2PI = math.log(2.0 * math.pi)
 
 
-@dataclass
+@dataclass(kw_only=True)
 class _HeterogeneousMDNParameters(_MDNParameters):
     """Latent mixture parameters with one shape value per component.
 
