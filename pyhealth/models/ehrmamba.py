@@ -1,4 +1,4 @@
-from typing import Any, Optional, Union
+from typing import Any, Optional
 
 import torch
 from torch import nn
@@ -267,11 +267,11 @@ if __name__ == "__main__":
         {"patient_id": "p0", "visit_id": "v0", "diagnoses": ["A", "B"], "procedures": ["X"], "label": 1},
         {"patient_id": "p1", "visit_id": "v0", "diagnoses": ["C"], "procedures": ["Y", "Z"], "label": 0},
     ]
-    input_schema: dict[str, Union[str, type[FeatureProcessor]]] = {
+    input_schema: dict[str, str | type[FeatureProcessor]] = {
         "diagnoses": "sequence",
         "procedures": "sequence",
     }
-    output_schema: dict[str, Union[str, type[FeatureProcessor]]] = {"label": "binary"}
+    output_schema: dict[str, str | type[FeatureProcessor]] = {"label": "binary"}
     dataset = create_sample_dataset(samples=samples, input_schema=input_schema, output_schema=output_schema, dataset_name="test")
     model = EHRMamba(dataset=dataset, embedding_dim=64, num_layers=2)
     loader = get_dataloader(dataset, batch_size=2, shuffle=True)
