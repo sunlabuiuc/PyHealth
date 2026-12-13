@@ -116,8 +116,8 @@ All seven are owned by John Wu for now.
      - BTY-110 to 111
      - BTY-112 to 115
    * - 7
-     - :doc:`How best to predict it? Clinical prediction tasks from practice <research/rq7_clinical_tasks>`
-     - BTY-116 to 117
+     - :doc:`Do existing clinical benchmark tasks translate to newer ones? <research/rq7_clinical_tasks>`
+     - BTY-116, 117 and 124
      - BTY-118 to 123
 
 Have a question that fits ``pyhealth.benchmarks``? Propose it on
