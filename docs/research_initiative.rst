@@ -120,7 +120,7 @@ Who Can Join
 ------------
 
 Anyone. We don't care about your title or institution; we ask that you write decent-quality code and
-are self-driven. There is no application.
+are self-driven. You apply by doing research with us: your first research bounty is your application.
 
 - **Join the** `PyHealth Discord <https://discord.gg/mpb835EHaX>`_ **first** and introduce yourself. It is where questions,
   check-ins, team-ups and bounty write-ups happen, and how we know who you are.
