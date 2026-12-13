@@ -12,3 +12,5 @@ See :doc:`../research_initiative` for how the program works.
    rq3_shift_transfer
    rq4_trustworthy_benchmarks
    rq5_port_reproducibility
+   rq6_clinical_scores
+   rq7_clinical_tasks

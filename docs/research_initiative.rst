@@ -80,7 +80,7 @@ Expectations
 Open Research Questions
 -----------------------
 
-All five are owned by John Wu for now.
+All seven are owned by John Wu for now.
 
 .. list-table::
    :widths: 8 56 18 18
@@ -111,6 +111,14 @@ All five are owned by John Wu for now.
      - :doc:`Do PyHealth's paper ports reproduce their papers? <research/rq5_port_reproducibility>`
      - BTY-104 to 105
      - BTY-106 to 109
+   * - 6
+     - :doc:`Do learned models beat the clinical scores clinicians already use? <research/rq6_clinical_scores>`
+     - BTY-110 to 111
+     - BTY-112 to 115
+   * - 7
+     - :doc:`How best to predict it? Clinical prediction tasks from practice <research/rq7_clinical_tasks>`
+     - BTY-116 to 117
+     - BTY-118 to 123
 
 Have a question that fits ``pyhealth.benchmarks``? Propose it on
 `Discord <https://discord.gg/mpb835EHaX>`_ as an RQ card: question, hypothesis, protocol and the
