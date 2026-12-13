@@ -563,53 +563,149 @@ bounty:
     priority: 1
     category: research
     title: "RQ1 lead: Are EHR foundation models better than specialized and feature-engineered models?"
-    description: "RQ: across PyHealth's standardized EHR tasks and datasets, are EHR foundation models (CLMBR, HFEHRFoundationModel, LLMEHREncoder; frozen and finetuned) better than specialized models trained from scratch (RNN_V2, Transformer, RETAIN, StageNet, ...) and feature-engineered models found by pyhealth.autoimprove? On all tasks, none, or some? If some, under which conditions: label count, dataset, task type, horizon? Deliverables: (1) per-model task views and FM entries in pyhealth.benchmarks.ModelBenchmark; (2) leaderboard/model task YAMLs for YAIB (MIMIC-III, MIMIC-IV, eICU), mortality, readmission and length of stay (MIMIC-IV, eICU, OMOP), and EHRSHOT; (3) a three-arm model grid (FM, specialized, autoimprove) with fixed PatientSplit seeds; (4) one analysis command that reports AUROC and AUPRC with bootstrap CIs (pyhealth.metrics.bootstrap), calibration (ECE, Brier) and paired win/loss tests, and builds the when-do-FMs-win table and figure; (5) a dev-mode run on demo or synthetic data. Reward: first authorship on the resulting paper. Maintainers run the full experiments on credentialed data, so you do not need MIMIC, eICU or EHRSHOT access or large compute. Depends on the task views PR (#1590). Sub-bounties: BTY-78 to BTY-81."
+    description: "Question: across PyHealth's standardized EHR tasks, do EHR foundation models (CLMBR, HFEHRFoundationModel, LLMEHREncoder; frozen and finetuned) beat specialized models trained from scratch (RNN_V2, Transformer, RETAIN, StageNet) and feature-engineered models from pyhealth.autoimprove? On all tasks, none, or some, and under which conditions (label count, dataset, task type, horizon)? Deliverables: per-model task views and foundation-model entries in pyhealth.benchmarks.ModelBenchmark; leaderboard task YAMLs for YAIB (MIMIC-III, MIMIC-IV, eICU), mortality, readmission and length of stay, and EHRSHOT; the three-arm grid with fixed PatientSplit seeds; one analysis command that builds the paper's main table (AUROC and AUPRC with bootstrap CIs, ECE, paired win/loss tests). Depends on the task views PR (#1590). Share your own results: the harness's aggregate result.json files (no per-patient outputs), the command and the commit, under leaderboard/research/rq1/. Run on any dataset you may use; maintainers rerun a subset and complete the grid on credentialed data. Reward: first authorship on the RQ1 paper. A claim lapses after 21 days with no activity on its pull request. [RQ1 card](https://pyhealth.readthedocs.io/en/latest/research/rq1_foundation_models.html)"
     complete: ~
   - id: 78
     priority: 2
     category: research
     title: "RQ1: autoimprove as a benchmark arm"
-    description: "Part of BTY-77. Add a ModelBenchmark model entry that runs pyhealth.autoimprove.AutoImprover on the same train and validation split as every other model, then scores the selected configuration on the same test split and seeds (AutoImprover.evaluate_on_test). Record the selected configuration and its engineered features in each result.json. Include a test on synthetic MIMIC-III. Reward: co-authorship on the RQ1 paper. Maintainers run the full experiments."
+    description: "Part of BTY-77. Add a ModelBenchmark model entry that runs pyhealth.autoimprove.AutoImprover on the same train and validation split as every other model, scores the selected configuration on the same test split and seeds, and records the selected configuration and engineered features in result.json. Share your own results: the harness's aggregate result.json files (no per-patient outputs), the command and the commit, under leaderboard/research/rq1/. Run on any dataset you may use; maintainers rerun a subset and complete the grid on credentialed data. Reward: co-authorship on the RQ1 paper. A claim lapses after 21 days with no activity on its pull request. [RQ1 card](https://pyhealth.readthedocs.io/en/latest/research/rq1_foundation_models.html)"
     complete: ~
   - id: 79
     priority: 2
     category: research
-    title: "RQ1: label-efficiency and cross-dataset transfer protocols"
-    description: "Part of BTY-77. Add two benchmark protocols to pyhealth.benchmarks. Label efficiency: train on 1, 5, 10, 25 and 100% of the training patients, with a fixed subsample per seed and the validation and test splits unchanged. Transfer: train on MIMIC-IV and test on eICU, and the reverse, for the YAIB tasks shared by both. Include tests on demo data. Reward: co-authorship on the RQ1 paper. Maintainers run the full experiments."
+    title: "RQ1: label-efficiency protocol"
+    description: "Part of BTY-77. Add a label-efficiency protocol to pyhealth.benchmarks: train on 1, 5, 10, 25 and 100% of the training patients, with a fixed subsample per seed and the validation and test splits unchanged. Cross-dataset transfer moved to RQ3 (BTY-89). Share your own results: the harness's aggregate result.json files (no per-patient outputs), the command and the commit, under leaderboard/research/rq1/. Run on any dataset you may use; maintainers rerun a subset and complete the grid on credentialed data. Reward: co-authorship on the RQ1 paper. A claim lapses after 21 days with no activity on its pull request. [RQ1 card](https://pyhealth.readthedocs.io/en/latest/research/rq1_foundation_models.html)"
     complete: ~
   - id: 80
     priority: 2
     category: research
     title: "RQ1: foundation-model vocabulary coverage and embedding caching"
-    description: "Part of BTY-77. (1) Report, per task and per foundation model, the share of the task's codes and events that the model's tokenizer maps to its vocabulary (e.g. MIMIC ICD codes vs. CLMBR's OMOP vocabulary), so low FM scores can be separated from low coverage. (2) Reuse frozen FM embeddings across seeds and training fractions through the EHRFoundationModelBase cache, so the frozen arm is embedded once per task. Include tests on demo data. Reward: co-authorship on the RQ1 paper."
+    description: "Part of BTY-77. Report, per task and foundation model, the share of the task's codes that the model's tokenizer maps (e.g. MIMIC ICD codes vs. CLMBR's OMOP vocabulary), so low scores can be told apart from low coverage. Reuse frozen embeddings across seeds and training fractions through the EHRFoundationModelBase cache. Share your own results: the harness's aggregate result.json files (no per-patient outputs), the command and the commit, under leaderboard/research/rq1/. Run on any dataset you may use; maintainers rerun a subset and complete the grid on credentialed data. Reward: co-authorship on the RQ1 paper. A claim lapses after 21 days with no activity on its pull request. [RQ1 card](https://pyhealth.readthedocs.io/en/latest/research/rq1_foundation_models.html)"
     complete: ~
   - id: 81
     priority: 4
     category: research
     title: "RQ1: MOTOR foundation model"
-    description: "Part of BTY-77. Add the MOTOR time-to-event foundation model on the EHRFoundationModelBase pattern (tokenize and encode, frozen and finetune modes), so it joins the RQ1 foundation-model arm. Test it with a small random-weight config. Reward: co-authorship on the RQ1 paper. [paper](https://arxiv.org/abs/2301.03150)"
+    description: "Part of BTY-77. Add the MOTOR time-to-event foundation model on the EHRFoundationModelBase pattern (tokenize and encode; frozen and finetune modes) so it joins the RQ1 foundation-model arm. [paper](https://arxiv.org/abs/2301.03150) Share your own results: the harness's aggregate result.json files (no per-patient outputs), the command and the commit, under leaderboard/research/rq1/. Run on any dataset you may use; maintainers rerun a subset and complete the grid on credentialed data. Reward: co-authorship on the RQ1 paper. A claim lapses after 21 days with no activity on its pull request. [RQ1 card](https://pyhealth.readthedocs.io/en/latest/research/rq1_foundation_models.html)"
     complete: ~
   - id: 82
     priority: 1
     category: research
     title: "RQ2 lead: Can an LLM with coding tools out-interpret existing feature-attribution methods?"
-    description: "RQ: can an LLM agent with coding tools produce feature attributions for a deep clinical model that are more faithful than Integrated Gradients, DeepLIFT, GIM, SHAP, LIME and the attribution ensembles? Stage 1 uses StageNet on MIMIC-IV in-hospital mortality (examples/interpretability/mp_stagenet_mimic4_interpret.py). Deliverables: (1) pyhealth/interpret/methods/llm_agent.py with LLMAgentInterpreter(BaseInterpreter), which returns the standard attribution dict so pyhealth.metrics.interpretability.evaluate_attribution scores it like every other method. Its tools: run the model on perturbed inputs, compute gradients, call existing interpreters, read weights and activations, and run Python in the autoimprove sandbox; it uses the pyhealth.autoimprove.utils.llm backends. (2) A benchmark script that compares all methods on comprehensiveness and sufficiency and reports cost (tokens, wall time). (3) Tool ablations, e.g. no gradient tools, no access to other interpreters. (4) A test on synthetic data with a stub LLM. Reward: first authorship on the resulting paper. Maintainers run the full experiments on MIMIC-IV through a DUA-compliant LLM endpoint or a local model; do not send credentialed data to third-party LLM APIs. Sub-bounties: BTY-83 to BTY-85."
+    description: "Question: can an LLM agent with coding tools produce feature attributions for a deep clinical model that are more faithful than Integrated Gradients, DeepLIFT, GIM, SHAP, LIME and the attribution ensembles? Stage 1 uses StageNet on MIMIC-IV in-hospital mortality (examples/interpretability/mp_stagenet_mimic4_interpret.py). Deliverables: LLMAgentInterpreter(BaseInterpreter) in pyhealth/interpret/methods/llm_agent.py, returning the standard attribution dict so evaluate_attribution scores it like every other method, with tools to run the model on perturbed inputs, compute gradients, call existing interpreters, read weights and activations and run sandboxed Python (pyhealth.autoimprove.utils.llm backends); a benchmark script comparing all methods on comprehensiveness and sufficiency with cost (tokens, wall time); tool ablations; tests with a stub LLM. Never send credentialed data to a third-party LLM API. Share your own results: the harness's aggregate result.json files (no per-patient outputs), the command and the commit, under leaderboard/research/rq2/. Run on any dataset you may use; maintainers rerun a subset and complete the grid on credentialed data. Reward: first authorship on the RQ2 paper. A claim lapses after 21 days with no activity on its pull request. [RQ2 card](https://pyhealth.readthedocs.io/en/latest/research/rq2_llm_interpreters.html)"
     complete: ~
   - id: 83
     priority: 2
     category: research
     title: "RQ2: planted-signal benchmark with ground-truth features"
-    description: "Part of BTY-82. Build a synthetic EHR task whose label is generated from known codes, labs and interactions, so the correct explanation is known. Add a feature-recovery metric (precision and recall at k against the planted features) to pyhealth.metrics.interpretability, and optionally remove-and-retrain (ROAR). Run it for every interpreter, including the LLM agent. Reward: co-authorship on the RQ2 paper."
+    description: "Part of BTY-82. Build a synthetic EHR task whose label is generated from known codes, labs and interactions, and add a feature-recovery metric (precision and recall at k against the planted features) to pyhealth.metrics.interpretability; optionally remove-and-retrain (ROAR). Share your own results: the harness's aggregate result.json files (no per-patient outputs), the command and the commit, under leaderboard/research/rq2/. Run on any dataset you may use; maintainers rerun a subset and complete the grid on credentialed data. Reward: co-authorship on the RQ2 paper. A claim lapses after 21 days with no activity on its pull request. [RQ2 card](https://pyhealth.readthedocs.io/en/latest/research/rq2_llm_interpreters.html)"
     complete: ~
   - id: 84
     priority: 2
     category: research
     title: "RQ2: can an LLM interpret weights and neurons directly?"
-    description: "Part of BTY-82. Add a weights-only mode to the LLM agent: it sees parameters and activation statistics but no gradients or other interpreters. It writes a description of each neuron, or of a selected set. Score descriptions by simulation: a second LLM call predicts the neuron's activations from the description, and the score is the correlation with the real activations. Also score whether the agent recovers the planted rule from BTY-83. Reward: co-authorship on the RQ2 paper."
+    description: "Part of BTY-82. Add a weights-only mode to the LLM agent (parameters and activation statistics, no gradients or other interpreters) that describes neurons. Score descriptions by simulation (predict activations from the description and correlate with the real ones) and by recovery of the planted rule from BTY-83. Share your own results: the harness's aggregate result.json files (no per-patient outputs), the command and the commit, under leaderboard/research/rq2/. Run on any dataset you may use; maintainers rerun a subset and complete the grid on credentialed data. Reward: co-authorship on the RQ2 paper. A claim lapses after 21 days with no activity on its pull request. [RQ2 card](https://pyhealth.readthedocs.io/en/latest/research/rq2_llm_interpreters.html)"
     complete: ~
   - id: 85
     priority: 3
     category: research
     title: "RQ2 stage 2: interpretation on YAIB tasks"
-    description: "Part of BTY-82. YAIB tasks only run with RNN_V2, which does not implement pyhealth.interpret.api.Interpretable. Implement forward_from_embedding and get_embedding_model for RNN_V2, or support the YAIB dense view in StageNet, so IG, DeepLIFT, GIM, SHAP and LIME work on YAIB. Then run the BTY-82 benchmark on YAIB mortality and kidney function, which have patient-level labels. Per-timestep AKI and sepsis need timeseries-aware removal metrics and are out of scope. Depends on BTY-82 and the task views PR (#1590). Reward: co-authorship on the RQ2 paper."
+    description: "Part of BTY-82. Implement pyhealth.interpret.api.Interpretable (forward_from_embedding, get_embedding_model) for RNN_V2, or support the YAIB dense view in StageNet, and run the BTY-82 benchmark on YAIB mortality and kidney function. Depends on BTY-82 and the task views PR (#1590). Share your own results: the harness's aggregate result.json files (no per-patient outputs), the command and the commit, under leaderboard/research/rq2/. Run on any dataset you may use; maintainers rerun a subset and complete the grid on credentialed data. Reward: co-authorship on the RQ2 paper. A claim lapses after 21 days with no activity on its pull request. [RQ2 card](https://pyhealth.readthedocs.io/en/latest/research/rq2_llm_interpreters.html)"
+    complete: ~
+  - id: 86
+    priority: 1
+    category: research
+    title: "RQ3 lead: Do clinical models hold up across hospitals, time and datasets?"
+    description: "Question: how much do specialized models, foundation models and feature-engineered models lose under site, temporal and dataset shift, and does calibration survive it? Deliverables: shift protocols in pyhealth.benchmarks that train on one population and test on another: PhysioNet 2019 hospital A to B (the protocol in examples/joint_seq_image_physionet2019_sepsis.py), eICU by hospitalid, and MIMIC-IV anchor_year_group (temporal); results for each model family; one analysis command that builds the paper's main table (in-distribution vs. shifted AUROC, AUPRC and ECE per model family, with bootstrap CIs). PhysioNet 2019 is public, so you can produce real results without credentialed data. Share your own results: the harness's aggregate result.json files (no per-patient outputs), the command and the commit, under leaderboard/research/rq3/. Run on any dataset you may use; maintainers rerun a subset and complete the grid on credentialed data. Reward: first authorship on the RQ3 paper. A claim lapses after 21 days with no activity on its pull request. [RQ3 card](https://pyhealth.readthedocs.io/en/latest/research/rq3_shift_transfer.html)"
+    complete: ~
+  - id: 87
+    priority: 2
+    category: research
+    title: "RQ3: conformal coverage under shift"
+    description: "Part of BTY-86. Measure whether conformal prediction sets from pyhealth.calib keep their coverage guarantee under the RQ3 shifts, building on examples/conformal_eeg/*covariate_shift_conformal.py and examples/label_shift_conformal.py; report the coverage gap and set size per method and shift. Share your own results: the harness's aggregate result.json files (no per-patient outputs), the command and the commit, under leaderboard/research/rq3/. Run on any dataset you may use; maintainers rerun a subset and complete the grid on credentialed data. Reward: co-authorship on the RQ3 paper. A claim lapses after 21 days with no activity on its pull request. [RQ3 card](https://pyhealth.readthedocs.io/en/latest/research/rq3_shift_transfer.html)"
+    complete: ~
+  - id: 88
+    priority: 2
+    category: research
+    title: "RQ3: recalibration on a new site"
+    description: "Part of BTY-86. Add a protocol that recalibrates a trained model with a small labeled sample from the target site (TemperatureScaling, HistogramBinning, LogisticRecalibration; see examples/logistic_recalibration_new_site.py) and reports ECE and AUROC against the number of target-site labels. Share your own results: the harness's aggregate result.json files (no per-patient outputs), the command and the commit, under leaderboard/research/rq3/. Run on any dataset you may use; maintainers rerun a subset and complete the grid on credentialed data. Reward: co-authorship on the RQ3 paper. A claim lapses after 21 days with no activity on its pull request. [RQ3 card](https://pyhealth.readthedocs.io/en/latest/research/rq3_shift_transfer.html)"
+    complete: ~
+  - id: 89
+    priority: 2
+    category: research
+    title: "RQ3: cross-dataset transfer on YAIB"
+    description: "Part of BTY-86. Train on MIMIC-IV and test on eICU, and the reverse, for the YAIB tasks both datasets share (pyhealth/tasks/yaib_mimic4.py, yaib_eicu.py), using the same features and processors fit on the source data only. Share your own results: the harness's aggregate result.json files (no per-patient outputs), the command and the commit, under leaderboard/research/rq3/. Run on any dataset you may use; maintainers rerun a subset and complete the grid on credentialed data. Reward: co-authorship on the RQ3 paper. A claim lapses after 21 days with no activity on its pull request. [RQ3 card](https://pyhealth.readthedocs.io/en/latest/research/rq3_shift_transfer.html)"
+    complete: ~
+  - id: 90
+    priority: 1
+    category: research
+    title: "RQ4 lead: Do leaderboard rankings survive uncertainty, calibration, fairness and robustness?"
+    description: "Question: when a leaderboard reports more than mean AUROC, do model rankings change? Deliverables: ModelBenchmark result.json with bootstrap CIs (pyhealth.metrics.bootstrap), calibration (ECE, Brier), subgroup fairness (pyhealth.metrics.group_fairness) and missing-history robustness (pyhealth.benchmarks.robustness.masked_history_batches); a rank-stability analysis (Kendall tau between the AUROC ranking and each other criterion, and the share of pairwise gaps that are significant) over the leaderboard tasks and models. Share your own results: the harness's aggregate result.json files (no per-patient outputs), the command and the commit, under leaderboard/research/rq4/. Run on any dataset you may use; maintainers rerun a subset and complete the grid on credentialed data. Reward: first authorship on the RQ4 paper. A claim lapses after 21 days with no activity on its pull request. [RQ4 card](https://pyhealth.readthedocs.io/en/latest/research/rq4_trustworthy_leaderboard.html)"
+    complete: ~
+  - id: 91
+    priority: 2
+    category: research
+    title: "RQ4: subgroup attributes for every leaderboard dataset"
+    description: "Part of BTY-90. Extract age group, sex and, where recorded, race and ethnicity for MIMIC-III, MIMIC-IV, eICU and OMOP tasks as sample attributes the benchmark can group by, documented per dataset with how missing values are handled. Share your own results: the harness's aggregate result.json files (no per-patient outputs), the command and the commit, under leaderboard/research/rq4/. Run on any dataset you may use; maintainers rerun a subset and complete the grid on credentialed data. Reward: co-authorship on the RQ4 paper. A claim lapses after 21 days with no activity on its pull request. [RQ4 card](https://pyhealth.readthedocs.io/en/latest/research/rq4_trustworthy_leaderboard.html)"
+    complete: ~
+  - id: 92
+    priority: 2
+    category: research
+    title: "RQ4: robustness protocol for every leaderboard task"
+    description: "Part of BTY-90. Generalize masked_history_batches (pyhealth/benchmarks/robustness.py) into a ModelBenchmark protocol that evaluates each trained model on test data with 10 to 50% of each patient's history removed, for code-based and time-series tasks. Share your own results: the harness's aggregate result.json files (no per-patient outputs), the command and the commit, under leaderboard/research/rq4/. Run on any dataset you may use; maintainers rerun a subset and complete the grid on credentialed data. Reward: co-authorship on the RQ4 paper. A claim lapses after 21 days with no activity on its pull request. [RQ4 card](https://pyhealth.readthedocs.io/en/latest/research/rq4_trustworthy_leaderboard.html)"
+    complete: ~
+  - id: 93
+    priority: 3
+    category: research
+    title: "RQ4: report the new criteria on the leaderboard"
+    description: "Part of BTY-90. Add CI, calibration, fairness and robustness columns to leaderboard/model/leaderboard.yaml and the generated leaderboard, with a ranking view per criterion. Share your own results: the harness's aggregate result.json files (no per-patient outputs), the command and the commit, under leaderboard/research/rq4/. Run on any dataset you may use; maintainers rerun a subset and complete the grid on credentialed data. Reward: co-authorship on the RQ4 paper. A claim lapses after 21 days with no activity on its pull request. [RQ4 card](https://pyhealth.readthedocs.io/en/latest/research/rq4_trustworthy_leaderboard.html)"
+    complete: ~
+  - id: 94
+    priority: 1
+    category: research
+    title: "RQ5 lead: Are benchmark gains real, or shortcuts?"
+    description: "Question: how much of each PyHealth task can trivial baselines solve, and which reported gains come from shortcuts? Deliverables: a trivial-baseline suite run as ModelBenchmark models (sequence length, number of visits or codes, time since admission, demographics-only logistic regression), generalizing the length-only baseline in examples/joint_seq_image_physionet2019_sepsis.py; results on every leaderboard task; one analysis command that builds the paper's main table (best model vs. best trivial baseline per task, with bootstrap CIs) and flags tasks where the gap is not significant. Share your own results: the harness's aggregate result.json files (no per-patient outputs), the command and the commit, under leaderboard/research/rq5/. Run on any dataset you may use; maintainers rerun a subset and complete the grid on credentialed data. Reward: first authorship on the RQ5 paper. A claim lapses after 21 days with no activity on its pull request. [RQ5 card](https://pyhealth.readthedocs.io/en/latest/research/rq5_shortcuts_validity.html)"
+    complete: ~
+  - id: 95
+    priority: 2
+    category: research
+    title: "RQ5: leakage checks for tasks and splits"
+    description: "Part of BTY-94. Add checks to pyhealth.benchmarks that flag features recorded after the prediction time, patients shared across splits, and processors fit on non-training data, and run them over every task in pyhealth.tasks that the leaderboard uses. Share your own results: the harness's aggregate result.json files (no per-patient outputs), the command and the commit, under leaderboard/research/rq5/. Run on any dataset you may use; maintainers rerun a subset and complete the grid on credentialed data. Reward: co-authorship on the RQ5 paper. A claim lapses after 21 days with no activity on its pull request. [RQ5 card](https://pyhealth.readthedocs.io/en/latest/research/rq5_shortcuts_validity.html)"
+    complete: ~
+  - id: 96
+    priority: 2
+    category: research
+    title: "RQ5: label audits"
+    description: "Part of BTY-94. Audit task labels against their definitions on demo data: prevalence against the source paper, label direction (e.g. the inverted MIMIC-IV mortality label found in the CLIMB audit) and samples whose label is fixed by their inputs. Report each finding with a fix or an issue. Share your own results: the harness's aggregate result.json files (no per-patient outputs), the command and the commit, under leaderboard/research/rq5/. Run on any dataset you may use; maintainers rerun a subset and complete the grid on credentialed data. Reward: co-authorship on the RQ5 paper. A claim lapses after 21 days with no activity on its pull request. [RQ5 card](https://pyhealth.readthedocs.io/en/latest/research/rq5_shortcuts_validity.html)"
+    complete: ~
+  - id: 97
+    priority: 1
+    category: research
+    title: "RQ6 lead: Do PyHealth's paper ports reproduce their papers?"
+    description: "Question: run under one shared protocol, do the models ported through bounties reproduce the results their papers report, and do they beat simple baselines? Deliverables: a per-port YAML recording the paper's dataset, task, metric and reported value (with citation) and a ModelBenchmark run of the port and a simple baseline on that task; one analysis command that builds the paper's main table (reported vs. reproduced vs. baseline for every port). Sub-bounties BTY-98 to BTY-101 each cover a batch of ports. Share your own results: the harness's aggregate result.json files (no per-patient outputs), the command and the commit, under leaderboard/research/rq6/. Run on any dataset you may use; maintainers rerun a subset and complete the grid on credentialed data. Reward: first authorship on the RQ6 paper. A claim lapses after 21 days with no activity on its pull request. [RQ6 card](https://pyhealth.readthedocs.io/en/latest/research/rq6_port_reproducibility.html)"
+    complete: ~
+  - id: 98
+    priority: 2
+    category: research
+    title: "RQ6: reproduce EHR code-model ports"
+    description: "Part of BTY-97. Run the RQ6 protocol for the merged ports that predict diagnoses, mortality or readmission from coded EHR data (e.g. BEHRT, TPC, BiteNet, CHET, HiCu, DescEmb). Share your own results: the harness's aggregate result.json files (no per-patient outputs), the command and the commit, under leaderboard/research/rq6/. Run on any dataset you may use; maintainers rerun a subset and complete the grid on credentialed data. Reward: co-authorship on the RQ6 paper. A claim lapses after 21 days with no activity on its pull request. [RQ6 card](https://pyhealth.readthedocs.io/en/latest/research/rq6_port_reproducibility.html)"
+    complete: ~
+  - id: 99
+    priority: 2
+    category: research
+    title: "RQ6: reproduce drug-recommendation ports"
+    description: "Part of BTY-97. Run the RQ6 protocol for the merged drug-recommendation ports (e.g. EviCare, GiantMed, ARMR, DearLLM, APRICOT-M), with the paper's DDI and Jaccard metrics. Share your own results: the harness's aggregate result.json files (no per-patient outputs), the command and the commit, under leaderboard/research/rq6/. Run on any dataset you may use; maintainers rerun a subset and complete the grid on credentialed data. Reward: co-authorship on the RQ6 paper. A claim lapses after 21 days with no activity on its pull request. [RQ6 card](https://pyhealth.readthedocs.io/en/latest/research/rq6_port_reproducibility.html)"
+    complete: ~
+  - id: 100
+    priority: 2
+    category: research
+    title: "RQ6: reproduce signal ports (ECG, EEG, sleep)"
+    description: "Part of BTY-97. Run the RQ6 protocol for the merged ECG, EEG and sleep ports (e.g. HeartLang, ProtoECGNet, SleepKD), on public data (PTB-XL, CPSC, SHHS where accessible). Share your own results: the harness's aggregate result.json files (no per-patient outputs), the command and the commit, under leaderboard/research/rq6/. Run on any dataset you may use; maintainers rerun a subset and complete the grid on credentialed data. Reward: co-authorship on the RQ6 paper. A claim lapses after 21 days with no activity on its pull request. [RQ6 card](https://pyhealth.readthedocs.io/en/latest/research/rq6_port_reproducibility.html)"
+    complete: ~
+  - id: 101
+    priority: 3
+    category: research
+    title: "RQ6: reproduce imaging and multimodal ports"
+    description: "Part of BTY-97. Run the RQ6 protocol for the merged imaging and multimodal ports (e.g. MedPatch, MIU-VL, MultimodalMIMIC, JointSeqImage). Share your own results: the harness's aggregate result.json files (no per-patient outputs), the command and the commit, under leaderboard/research/rq6/. Run on any dataset you may use; maintainers rerun a subset and complete the grid on credentialed data. Reward: co-authorship on the RQ6 paper. A claim lapses after 21 days with no activity on its pull request. [RQ6 card](https://pyhealth.readthedocs.io/en/latest/research/rq6_port_reproducibility.html)"
     complete: ~
