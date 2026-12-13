@@ -522,5 +522,90 @@ class TestCompleteRawWinsOverStaleCache(unittest.TestCase):
                 self.assertIn("shhs2/signal_file", df.columns)
 
 
+
+# ---------------------------------------------------------------------------
+# 2026-12-12 review fix (anaba5is):
+#   visit discovery must use the configured table paths and the base loader's
+#   gzip fallback, so a table stored as .csv.gz (or named via config_path) is
+#   discovered exactly as BaseDataset.load_table reads it. Previously the
+#   __init__ check only looked for the plain .csv name and silently dropped a
+#   gzip or custom-named table.
+# ---------------------------------------------------------------------------
+
+
+class TestGzipAndCustomNameDiscovery(unittest.TestCase):
+    def _row(self, pid: str, visit: str, root: Path) -> dict:
+        return {
+            "patient_id": pid,
+            "signal_file": str(root / "edfs" / visit / f"{visit}-{pid}.edf"),
+            "label_file": str(_label_path(root, visit, pid)),
+        }
+
+    def test_mixed_plain_and_gzip_tables_both_load(self):
+        # Regression (Dec 12): a raw dir holding shhs1 as .csv and shhs2 as
+        # .csv.gz must load BOTH patients. The base loader reads the .gz twin,
+        # so discovery must too -- the old plain-.csv check dropped shhs2.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pd.DataFrame([self._row("100001", "shhs1", root)]).to_csv(
+                root / "shhs-shhs1-pyhealth.csv", index=False
+            )
+            pd.DataFrame([self._row("200002", "shhs2", root)]).to_csv(
+                root / "shhs-shhs2-pyhealth.csv.gz", index=False
+            )
+            self.assertTrue((root / "shhs-shhs1-pyhealth.csv").exists())
+            self.assertTrue((root / "shhs-shhs2-pyhealth.csv.gz").exists())
+            self.assertFalse((root / "shhs-shhs2-pyhealth.csv").exists())
+
+            ds = SHHSDataset(root=str(root))
+            self.assertEqual(ds.tables, ["shhs1", "shhs2"])
+
+            df = ds.load_data()
+            # Both tables loaded: the per-visit attribute columns are present.
+            self.assertIn("shhs1/signal_file", df.columns)
+            self.assertIn("shhs2/signal_file", df.columns)
+            # And both patients are present (patient_id is the shared join key).
+            pids = sorted({str(x) for x in df["patient_id"].compute().tolist()})
+            self.assertEqual(pids, ["100001", "200002"])
+
+    def test_custom_table_names_via_config_path(self):
+        # Regression (Dec 12): two custom CSV names supplied via config_path
+        # must both be discovered (the old check only knew the default names).
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pd.DataFrame([self._row("100001", "shhs1", root)]).to_csv(
+                root / "shhs1_custom.csv", index=False
+            )
+            pd.DataFrame([self._row("200002", "shhs2", root)]).to_csv(
+                root / "shhs2_custom.csv", index=False
+            )
+            cfg = root / "shhs_custom.yaml"
+            cfg.write_text(
+                'version: "2.0.1"\n'
+                "tables:\n"
+                "  shhs1:\n"
+                '    file_path: "shhs1_custom.csv"\n'
+                '    patient_id: "patient_id"\n'
+                "    timestamp: null\n"
+                '    attributes: ["signal_file", "label_file"]\n'
+                "  shhs2:\n"
+                '    file_path: "shhs2_custom.csv"\n'
+                '    patient_id: "patient_id"\n'
+                "    timestamp: null\n"
+                '    attributes: ["signal_file", "label_file"]\n'
+            )
+
+            ds = SHHSDataset(root=str(root), config_path=str(cfg))
+            self.assertEqual(ds.tables, ["shhs1", "shhs2"])
+
+            df = ds.load_data()
+            # Both tables loaded: the per-visit attribute columns are present.
+            self.assertIn("shhs1/signal_file", df.columns)
+            self.assertIn("shhs2/signal_file", df.columns)
+            # And both patients are present (patient_id is the shared join key).
+            pids = sorted({str(x) for x in df["patient_id"].compute().tolist()})
+            self.assertEqual(pids, ["100001", "200002"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -32,7 +32,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from .base_dataset import BaseDataset
+from .base_dataset import BaseDataset, _csv_tsv_gz_path
+from .configs import load_yaml_config
 from .metadata_csv import (
     metadata_cache_dir,
     metadata_csv_exists,
@@ -79,61 +80,96 @@ def _label_rel_path(visit: str, patient_id: str) -> str:
     )
 
 
-def _unify_metadata_root(root: str) -> str:
-    """Return one directory that holds the metadata CSVs for both visits.
+def _default_names() -> dict:
+    """Map each visit to its default metadata CSV file name."""
+    return {v: _csv_name(v) for v in _VISITS}
+
+
+def _unify_metadata_root(root: str, names: dict | None = None) -> str:
+    """Return one directory that holds the metadata tables for the visits.
 
     ``BaseDataset`` reads every table from a single ``root`` directory, but
     ``prepare_metadata`` writes each visit's CSV independently to whichever of
     the raw root or the home cache is writable. A location that already holds a
-    CSV for **every** visit is complete and is returned as-is, so a complete
+    table for **every** visit is complete and is returned as-is, so a complete
     raw root is never clobbered by a stale cache copy. Only when a location is
     **incomplete** (some visits present, others missing) are the missing
     visits staged from the other location into it -- the raw root when it is
     writable, otherwise the cache -- so every table resolves from one directory
     and ``load_data()`` finds them.
 
+    The file names come from ``names`` (the configured table paths), so a
+    custom name supplied via ``config_path`` is honored here too.
+
     Args:
         root: The raw dataset root.
+        names: Mapping of visit -> table file name. Defaults to the standard
+            ``shhs-<visit>-pyhealth.csv`` names.
 
     Returns:
         The directory to pass to ``BaseDataset`` (the raw root or the cache).
     """
+    if names is None:
+        names = _default_names()
+    visits = list(names.keys())
     raw = Path(root)
     cache = metadata_cache_dir(root, "shhs")
-    raw_has = [v for v in _VISITS if (raw / _csv_name(v)).exists()]
-    cache_has = [v for v in _VISITS if (cache / _csv_name(v)).exists()]
+    raw_has = [v for v in visits if (raw / names[v]).exists()]
+    cache_has = [v for v in visits if (cache / names[v]).exists()]
 
-    # A location that already holds a CSV for every visit is complete, so it
+    # A location that already holds a table for every visit is complete, so it
     # wins untouched: nothing to stage and the original raw bytes are preserved
     # (a stale cache copy of a single visit must not replace a complete raw dir).
-    if len(raw_has) == len(_VISITS):
+    if len(raw_has) == len(visits):
         return str(raw)
-    if len(cache_has) == len(_VISITS):
+    if len(cache_has) == len(visits):
         logger.info("Using cached metadata from %s", cache)
         return str(cache)
 
     # Incomplete on one or both sides: stage the missing visits into a single
     # directory. Prefer the raw root when it is writable, otherwise the cache.
     if raw_has and os.access(str(raw), os.W_OK):
-        for visit in _VISITS:
-            src = cache / _csv_name(visit)
+        for visit in visits:
+            src = cache / names[visit]
             if visit not in raw_has and src.exists():
-                shutil.copy2(src, raw / _csv_name(visit))
+                shutil.copy2(src, raw / names[visit])
         logger.info("Staged SHHS metadata into raw root %s", raw)
         return str(raw)
 
     if cache_has:
         cache.mkdir(parents=True, exist_ok=True)
-        for visit in _VISITS:
-            src = raw / _csv_name(visit)
+        for visit in visits:
+            src = raw / names[visit]
             if visit not in cache_has and src.exists():
-                shutil.copy2(src, cache / _csv_name(visit))
+                shutil.copy2(src, cache / names[visit])
         logger.info("Staged SHHS metadata into cache %s", cache)
         return str(cache)
 
     if raw_has:
         return str(raw)
     return str(cache)
+
+
+def _visit_table_present(root: Path, file_path: str) -> bool:
+    """Return True when a visit's metadata table is present under ``root``.
+
+    Mirrors the base loader's ``.csv`` <-> ``.csv.gz`` fallback (see
+    ``BaseDataset`` / ``_csv_tsv_gz_path``) so a table stored as ``.csv.gz``
+    is discovered exactly as ``BaseDataset.load_table`` reads it, and a custom
+    table name supplied via ``config_path`` is honored.
+
+    Args:
+        root: Directory to search (the raw root or the home cache).
+        file_path: The configured table file name (relative to ``root``).
+
+    Returns:
+        True when the table (or its gzip twin) exists.
+    """
+    try:
+        _csv_tsv_gz_path(str(root / file_path))
+        return True
+    except (FileNotFoundError, ValueError):
+        return False
 
 
 class SHHSDataset(BaseDataset):
@@ -189,21 +225,33 @@ class SHHSDataset(BaseDataset):
         if config_path is None:
             config_path = str(Path(__file__).parent / "configs" / "shhs.yaml")
 
+        # Resolve the configured table names first so metadata building,
+        # cache-fallback staging, and visit discovery all agree on the same
+        # file names (including a custom name supplied via ``config_path``).
+        config = load_yaml_config(config_path)
+        names = {v: config.tables[v].file_path for v in _VISITS if v in config.tables}
+
         self.root = root
         if refresh_cache:
-            self._clear_metadata()
-        self.prepare_metadata()
+            self._clear_metadata(names)
+        self.prepare_metadata(names)
 
         # Both visits must resolve from a single directory for BaseDataset;
         # stage them together if they were split between the raw root and the
         # home cache.
-        root = _unify_metadata_root(root)
+        root = _unify_metadata_root(root, names)
 
-        # Declare only the visits that actually have a metadata CSV, so a root
-        # with a single visit (e.g. only SHHS1) loads instead of failing on a
-        # missing table. This matches the 1.x class, which accepted a root with
-        # one visit.
-        tables = [v for v in _VISITS if (Path(root) / _csv_name(v)).exists()]
+        # Declare only the visits that actually have a metadata table, so a
+        # root with a single visit (e.g. only SHHS1) loads instead of failing
+        # on a missing table. This matches the 1.x class, which accepted a root
+        # with one visit. Discovery uses the *configured* table paths and the
+        # base loader's gzip fallback (``.csv`` <-> ``.csv.gz``), so a table
+        # stored as ``.csv.gz`` or named via ``config_path`` is found exactly
+        # as ``BaseDataset.load_table`` reads it.
+        tables = [
+            v for v in _VISITS
+            if v in names and _visit_table_present(Path(root), names[v])
+        ]
         if not tables:
             raise ValueError(
                 f"SHHSDataset: no SHHS metadata found under {root!r} -- expected "
@@ -219,7 +267,7 @@ class SHHSDataset(BaseDataset):
             **kwargs,
         )
 
-    def _clear_metadata(self) -> None:
+    def _clear_metadata(self, names: dict | None = None) -> None:
         """Delete any existing per-visit metadata CSVs (raw root and cache).
 
         Used by ``refresh_cache=True`` so the next ``prepare_metadata`` call
@@ -228,16 +276,19 @@ class SHHSDataset(BaseDataset):
         Returns:
             None.
         """
+        if names is None:
+            names = _default_names()
         root = Path(self.root)
         cache = metadata_cache_dir(self.root, "shhs")
         for visit in _VISITS:
+            csv_name = names.get(visit, _csv_name(visit))
             for location in (root, cache):
-                csv_path = location / _csv_name(visit)
+                csv_path = location / csv_name
                 if csv_path.exists():
                     csv_path.unlink()
                     logger.info("Removed metadata for refresh: %s", csv_path)
 
-    def prepare_metadata(self) -> None:
+    def prepare_metadata(self, names: dict | None = None) -> None:
         """Build and save per-visit metadata CSVs for SHHS1 and SHHS2.
 
         Writes ``shhs-shhs1-pyhealth.csv`` and ``shhs-shhs2-pyhealth.csv``
@@ -256,9 +307,11 @@ class SHHSDataset(BaseDataset):
             None. Each CSV path is either ``<root>/shhs-<visit>-pyhealth.csv``
             or ``~/.cache/pyhealth/shhs/<hash of root>/shhs-<visit>-pyhealth.csv``.
         """
+        if names is None:
+            names = _default_names()
         root = Path(self.root)
         for visit in _VISITS:
-            csv_name = _csv_name(visit)
+            csv_name = names.get(visit, _csv_name(visit))
             if metadata_csv_exists(root, "shhs", csv_name):
                 continue
 
