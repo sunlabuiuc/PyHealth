@@ -13,7 +13,8 @@ Paper (reproduced):
 Pipeline:
 
 1. ``NHANESAccelDataset`` turns NHANES 2003-2006 minute counts into 5-minute
-   epochs with a worn fraction (Choi et al. 2011 non-wear rule).
+   epochs with mean counts per worn minute and the fraction of minutes
+   worn (Choi et al. 2011 non-wear rule).
 2. ``NHANESAccelMortalityPrediction`` cuts each participant's recording into
    windows, keeps windows with enough worn epochs and labels them with
    5-year all-cause mortality.
@@ -49,9 +50,11 @@ first time and is cached under the folder.
 
 Usage:
     python examples/nhanes_accel_mortality_rnn.py
-    python examples/nhanes_accel_mortality_rnn.py --seeds 0 1 2 --epochs 8
+    python examples/nhanes_accel_mortality_rnn.py --seeds 0 1 2
     python examples/nhanes_accel_mortality_rnn.py --root /data/nhanes \\
-        --seq-len 1008 --epochs 10 --min-age 40
+        --seq-len 1008 --epochs 6 --batch-size 64 --min-age 40 --seeds 0 1 2
+
+The tables below predate seeding the initial RNN weights.
 
 Results from one run on the synthetic cohort (``--seeds 0 1 2``, 300
 participants, one-day windows, 6 epochs, about 8 minutes on CPU), as
@@ -70,7 +73,7 @@ Wear mask, coverage 0.3, no time of day  0.634 (0.066)    0.251 (0.025)
 The differences are within one SD, which is expected with about 57 test
 participants per seed; the run checks the pipeline, not the method.
 
-Results on real NHANES 2003-2006 (``--root``, ``--seq-len 1008`` for 7-day
+Results on real NHANES 2003-2006 (``--root``, ``--seq-len 1008`` for 3.5-day
 windows, ``--min-age 40``, ``--epochs 6 --batch-size 64``, ``--seeds 0 1 2``,
 60-month follow-up). About 4,860 participants are 40 or older with enough
 wear at coverage 0.3; each seed tests on 972 of them (794 at coverage 0.5,
@@ -101,6 +104,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import torch
 from sklearn.metrics import average_precision_score, roc_auc_score
 
 # Put the repository root on the path so this script runs from anywhere.
@@ -283,6 +287,7 @@ def run_once(
     train, val, test = dataset.set_task(
         task, split=PatientSplit(ratios=(0.6, 0.2, 0.2), seed=seed)
     )
+    torch.manual_seed(seed)
     model = RNN(
         dataset=train, embedding_dim=args.hidden_dim, hidden_dim=args.hidden_dim
     )
@@ -366,6 +371,7 @@ def main(argv: list[str] | None = None) -> pd.DataFrame:
         pr_auc=("pr_auc", "mean"),
         pr_auc_sd=("pr_auc", "std"),
         age_only_roc_auc=("age_only_roc_auc", "mean"),
+        age_only_roc_auc_sd=("age_only_roc_auc", "std"),
         windows=("windows", "mean"),
         train_participants=("train_participants", "mean"),
     )
