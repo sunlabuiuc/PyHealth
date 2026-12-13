@@ -1,0 +1,43 @@
+{
+  "source_sha256": "eb3021cb2772bcc8b5a3f94e6839750b3f033b72b163e2df1609fcefad3a8bb1",
+  "source_rows": 9105,
+  "code_commit": "54dfaa6c8c10bb279a37560c68c66a2c69ad7cbb",
+  "python": "3.12.15",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "torch": "2.15.0+cpu",
+  "numpy": "2.2.6",
+  "pandas": "2.3.3",
+  "scikit_learn": "1.7.0",
+  "scikit_survival": "0.25.0",
+  "device": "cpu",
+  "torch_num_threads": 1,
+  "seeds": [
+    11,
+    22,
+    33,
+    44,
+    55
+  ],
+  "max_epochs": 200,
+  "batch_size": 64,
+  "learning_rate": 0.0005,
+  "ablation_hidden_dim": 128,
+  "ablation_num_layers": 1,
+  "num_experts": 8,
+  "comparison_hidden_dim": 176,
+  "comparison_num_layers": 2,
+  "early_stopping_patience": 10,
+  "complete": true,
+  "ablation_run_complete": true,
+  "comparison_run_complete": true,
+  "comparison_wall_seconds": 100.60383149999984,
+  "rf_n_estimators": 200,
+  "rsf_n_jobs": -1,
+  "source_events": 6201,
+  "split_counts": [
+    7284,
+    910,
+    911
+  ],
+  "encoded_features": 52
+}

@@ -187,6 +187,10 @@ from .survival_mdn import SurvivalMDN as SurvivalMDN
 from .heterogeneous_survival_mdn import HeterogeneousSurvivalMDN as HeterogeneousSurvivalMDN
 from .mensa import MENSA as MENSA
 from .personalized_survival_moe import PersonalizedSurvivalMoE as PersonalizedSurvivalMoE
+from .survival_moe import (
+    SurvivalMoE as SurvivalMoE,
+    SurvivalMoEModel as SurvivalMoEModel,
+)
 from .adjustable_survival_moe import AdjustableSurvivalMoE as AdjustableSurvivalMoE
 from .cet import CET as CET
 from .trajsurv import TrajSurv as TrajSurv
