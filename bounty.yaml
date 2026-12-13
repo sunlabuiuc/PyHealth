@@ -143,19 +143,19 @@ bounty:
     category: dataset
     title: Cardiology Dataset PyHealth 2.0 Migration
     description: "Move CardiologyDataset (CPSC 2018, Georgia, PTB, PTB-XL, INCART) onto the 2.0 BaseDataset and keep cardiology_detect working, using TUEV as the reference port. Check open PRs #1052, #1187, and #1323 first to avoid duplicate PTB-XL work. [code1](https://github.com/sunlabuiuc/PyHealth/blob/master/pyhealth/datasets/cardiology.py), [code2](https://github.com/sunlabuiuc/PyHealth/blob/master/pyhealth/datasets/tuev.py)"
-    complete: ~
+    complete: "@irvifa (#1551)"
   - id: 25
     priority: 2
     category: interpretability
     title: Grad-CAM Interpretability Method
     description: "Add a Grad-CAM interpreter to pyhealth.interpret for CNN-based signal and image models (including a 2.0 CNN signal baseline if needed), matching the interface of existing methods such as chefer.py. [code1](https://github.com/sunlabuiuc/PyHealth/tree/master/pyhealth/interpret), [code2](https://github.com/sunlabuiuc/PyHealth/blob/master/pyhealth/interpret/methods/chefer.py), [link](https://github.com/jacobgil/pytorch-grad-cam)"
-    complete: ~
+    complete: "@irvifa (#1499)"
   - id: 26
     priority: 2
     category: interpretability
     title: Raw Attention Interpretability Method
     description: "Add raw attention weights as a baseline attribution method for PyHealth's Transformer so it can be compared against attention rollout and Chefer relevance. [code](https://github.com/sunlabuiuc/PyHealth/tree/master/pyhealth/interpret), [paper](https://arxiv.org/pdf/2012.09838)"
-    complete: ~
+    complete: "@irvifa (#1496)"
   - id: 27
     priority: 1
     category: task
@@ -167,19 +167,25 @@ bounty:
     category: model
     title: EviCare (KDD 2026)
     description: "Implement EviCare, a deep-model-guided LLM in-context reasoning framework for diagnosis prediction on MIMIC-III and MIMIC-IV. [code](https://github.com/zhyccc/EviCare), [paper](https://arxiv.org/abs/2604.10455)"
-    complete: ~
+    complete: "@thekavishshah (#1599)"
   - id: 29
     priority: 1
     category: model
     title: Awaken the Giant / GiantMed (KDD 2026)
     description: "Implement Awaken the Giant (GiantMed), a boundary-aware deep-model-guided LLM framework for medication recommendation on MIMIC-III and MIMIC-IV."
-    complete: ~
+    complete: "@dalloliogm (#1502)"
   - id: 30
     priority: 1
     category: model
     title: LLM Code-Embedding Transfer (npj Digital Medicine 2026)
     description: "Add LLM-embedding transfer of EHR predictors across coding systems (such as OMOP/ICD to other vocabularies) for cross-coding-system clinical prediction. [code](https://github.com/mkirchler/grasp), [paper](https://doi.org/10.1038/s41746-026-02363-5)"
     complete: ~
+    remaining:
+      - "Example on a real dataset (e.g. train on MIMIC-III ICD-9, evaluate zero-shot on MIMIC-IV ICD-10, or OMOP) with the paper's hyperparameters"
+      - "Time-to-event task with a multi-endpoint Cox PH loss and C-index evaluation"
+      - "Downstream Cox step combining the risk score with age and sex"
+      - "Notes on deviations from the paper (classification objective, no fixed-size token sampling) in the model docstring and docs page"
+      - "Published paper title in the module header and example"
   - id: 31
     priority: 1
     category: model
@@ -192,6 +198,12 @@ bounty:
     title: CLIMB Multimodal Task Suite (ICML 2025)
     description: "Integrate the CLIMB multimodal benchmark task suite and shared loaders with PyHealth across datasets such as MIMIC-III/IV, MIMIC-CXR, PTB-XL, TUAB, and TUEV. [code](https://github.com/DDVD233/CLIMB), [paper](https://arxiv.org/abs/2503.07667)"
     complete: ~
+    remaining:
+      - "CLIMB EEG tasks on TUAB (normal/abnormal) and TUEV (6-class events) with CLIMB's splits, plus a benchmark script"
+      - "CLIMB MIMIC-CXR 14-class task and benchmark script"
+      - "MIMIC-IV 48-hour in-hospital mortality task with EHR + ECG + CXR and late, MLP and cross-attention fusion, plus a script"
+      - "Shared CLIMB loader and unified multi-label space across modalities"
+      - "Notes on ECG preprocessing and label differences from CLIMB's loaders, and on the benchmark's learning rate and checkpoint"
   - id: 33
     priority: 1
     category: model
@@ -204,6 +216,10 @@ bounty:
     title: Delphi-2M (Nature 2025)
     description: "Port the Delphi generative transformer for multi-disease next-event and time-to-event prediction with a MIMIC-IV/MEDS port alongside the credentialed UK Biobank setup. [code](https://github.com/gerstung-lab/Delphi), [paper](https://doi.org/10.1038/s41586-025-09529-3)"
     complete: ~
+    remaining:
+      - "Tie masking and time-to-event targets aligned with the reference Delphi implementation"
+      - "MIMIC-IV or MEDS example with the paper's hyperparameters and per-disease AUC"
+      - "UK Biobank loader or recipe for DelphiTrajectoryUKB"
   - id: 35
     priority: 1
     category: model
@@ -216,24 +232,40 @@ bounty:
     title: MAESTRO (NeurIPS 2025)
     description: "Implement MAESTRO, an adaptive sparse-attention multimodal time-series model, for PyHealth's MIMIC-III multimodal tasks. [code](https://github.com/payalmohapatra/MAESTRO), [paper](https://arxiv.org/abs/2509.25278)"
     complete: ~
+    remaining:
+      - "MIMIC-III task emitting per-modality (time, variates) tensors, ideally the MultiBench 17-modality 24-hour layout with the 6-class label"
+      - "MIMIC-III example with the paper's hyperparameters reporting accuracy and macro-F1"
+      - "Docs page and tasks index entry for MAESTROMortalityMIMIC4"
+      - "Note on the reconstructed per-modality Informer layer in the model docstring"
   - id: 37
     priority: 1
     category: model
     title: MIRA Medical Time-Series Foundation Model (NeurIPS 2025)
     description: "Integrate MIRA as a medical time-series foundation encoder for PyHealth ICU and biosignal tasks across MIMIC-III/IV, PhysioNet 2012, PTB-XL, and Sleep-EDF. [code](https://github.com/microsoft/MIRA), [paper](https://arxiv.org/abs/2506.07584)"
     complete: ~
+    remaining:
+      - "MIMIC-III forecasting task in the PhysioNet2012Forecasting sample layout"
+      - "MIMIC-IV forecasting task"
+      - "Example running MIRA and the baselines on MIMIC-III and MIMIC-IV with model_eval.py context/horizon settings"
   - id: 38
     priority: 1
     category: model
     title: TarDiff Synthetic EHR Time-Series Generator (KDD 2025)
     description: "Implement TarDiff, a target-oriented diffusion framework for generating synthetic EHR time-series data in PyHealth."
     complete: ~
+    remaining:
+      - "MIMIC-III task: first 24 h of each ICU stay, 7 hourly vitals as a (7, 24) tensor, in-hospital mortality and ICU stay > 3 days labels"
+      - "eICU task: heart rate, respiratory rate and SpO2 at 5-min steps as a (3, 288) tensor, same labels"
+      - "TSTR/TSRTR example on MIMIC-III and eICU with AUROC/AUPRC"
   - id: 39
     priority: 1
     category: model
     title: MedTok Multimodal Code Tokenizer (ICML 2025)
     description: "Add MedTok as a drop-in multimodal medical code tokenizer and embedding module for PyHealth EHR models on MIMIC-III/IV and EHRSHOT tasks. [code](https://github.com/mims-harvard/MedTok), [paper](https://arxiv.org/abs/2502.04397)"
     complete: ~
+    remaining:
+      - "MedTok code mapping for EHRShot 'VOCAB/code' tokens (SNOMED, ICD10CM, RxNorm, ...)"
+      - "EHRShot example (long LOS, 15-day readmission, mortality, new diagnoses) comparing MedTok with learned embeddings"
   - id: 40
     priority: 1
     category: model
@@ -245,7 +277,7 @@ bounty:
     category: model
     title: HeartLang (ICLR 2025)
     description: "Implement the HeartLang ECG language model and PTB-XL, CPSC2018, and Chapman ECG classification benchmarks, coordinating with PTB-XL loader PRs #1187 and #1323. [code](https://github.com/PKUDigitalHealth/HeartLang), [paper](https://arxiv.org/abs/2502.10707)"
-    complete: ~
+    complete: "@solarsys (#1372), @rayrayowo (#1571, #1613)"
   - id: 42
     priority: 1
     category: model
@@ -263,19 +295,26 @@ bounty:
     category: model
     title: DearLLM (AAAI 2025)
     description: "Implement DearLLM, which uses LLM-deduced feature correlations as a graph prior, on PyHealth's MIMIC-III and MIMIC-IV prediction tasks. [code](https://github.com/Artessay/DearLLM), [paper](https://doi.org/10.1609/aaai.v39i1.32079)"
-    complete: ~
+    complete: "@thekavishshah (#1553)"
   - id: 45
     priority: 1
     category: task
     title: FedWeight Cross-Site Federated EHR Benchmark (npj Digital Medicine 2025)
     description: "Add the FedWeight patient density-ratio re-weighting federated learning benchmark across hospital sites on eICU and MIMIC-III. [code](https://github.com/li-lab-mcgill/FedWeight), [paper](https://doi.org/10.1038/s41746-025-01661-8)"
-    complete: ~
+    complete: "@sanniheruwala (#1783), @mysteryyoi (#1794, #1795)"
   - id: 46
     priority: 1
     category: model
     title: GAME Multi-Institution Code Embeddings (Nature Communications 2025)
     description: "Add GAME harmonized medical code embeddings as a drop-in embedding initializer for PyHealth models on MIMIC-IV and OMOP. [code](https://github.com/celehs/GAME), [paper](https://arxiv.org/abs/2502.08547)"
     complete: ~
+    remaining:
+      - "Mapping from MIMIC-IV codes to GAME keys (ICD-9/10-CM to PheCode, ICD-PCS/CPT to CCS, NDC to RxNorm ingredient) applied in init_embedding_with_game"
+      - "OMOP concept to GAME code mapping for OMOPDataset tasks"
+      - "Support for flat multi-feature 'sequence' inputs (MIMIC-IV mortality/readmission schema)"
+      - "MIMIC-IV example: GAME-initialized model vs random init through Trainer"
+      - "OMOP example with a GAME-initialized model"
+      - "Docs: Source line, author list (Zhou, Tong, et al.), and a note that the sequence classifier is a PyHealth addition"
   - id: 47
     priority: 1
     category: model
@@ -288,24 +327,41 @@ bounty:
     title: NutriSighT Underfeeding Prediction Task (Nature Communications 2025)
     description: "Add the ICU underfeeding prediction task for ventilated patients on MIMIC-IV and AmsterdamUMCdb along with the NutriSighT transformer baseline. [code](https://github.com/mjangda3/NutriSighT), [paper](https://doi.org/10.1038/s41467-025-66200-1)"
     complete: ~
+    remaining:
+      - "BaseTask for underfeeding prediction (4-hour bins, masked day 3-7 labels) exported from pyhealth.tasks, with a docs page"
+      - "MIMIC-IV cohort and features: adults ventilated >= 72 h, TPN/PPN exclusion, enteral plus propofol kcal, weight-based requirement"
+      - "AmsterdamUMCdb dataset class with YAML config and the matching task"
+      - "NutriSighT transformer model (learnable positional encoding, causal encoder, per-timestep multi-output head, masked class-weighted BCE)"
+      - "Example that trains on AmsterdamUMCdb, validates on MIMIC-IV and reports AUROC/AUPRC"
+      - "Paper title and upstream repo link in the module header"
   - id: 49
     priority: 1
     category: model
     title: Joint Sequence and Image Irregular Time-Series Model (AAAI 2025)
     description: "Implement the self-supervised joint sequence-and-image model for irregular medical time series on PhysioNet 2012 and PhysioNet 2019 sepsis tasks. [code](https://github.com/zju-d3/AAAI25-Irregular-Medical-Time-Series), [paper](https://arxiv.org/abs/2502.06134)"
-    complete: ~
+    complete: "@irvifa (#1605), @yuema-git (#1823)"
   - id: 50
     priority: 1
     category: model
     title: UDC Rare-Disease Prediction (WWW 2025)
     description: "Implement UDC (Unveiling Discrete Clues) for rare-disease prediction on MIMIC-III, MIMIC-IV, and eICU. [code](https://github.com/Data-Designer/UDCHealth)"
     complete: ~
+    remaining:
+      - "UDC components from the paper: SapBERT text view, shared EMA codebook over per-disease embeddings, condition-aware calibration, task-aware contrastive loss, staged training with rare-disease embedding replacement"
+      - "Rare-disease task with a common/rare split (eta = 20%) for diagnosis prediction and medication recommendation"
+      - "MIMIC-III, MIMIC-IV and eICU wiring"
+      - "Example with the paper's hyperparameters reporting Acc@K, Pres@K, AUPRC and AUROC"
   - id: 51
     priority: 1
     category: model
     title: Diffmv Missing-View Diffusion (KDD 2025)
-    description: "Implement Diffmv, a unified diffusion framework for multimodal EHR prediction with random missing views and view laziness on MIMIC-III/IV and eICU. [code](https://github.com/xmed-lab/MMHealth), [paper](https://arxiv.org/abs/2501.16373)"
+    description: "Implement Diffmv, a unified diffusion framework for multimodal EHR prediction with random missing views and view laziness on MIMIC-III/IV and eICU. [code](https://github.com/xmed-lab/MMHealth), [paper](https://arxiv.org/abs/2505.11802)"
     complete: ~
+    remaining:
+      - "MIMIC-III phenotyping and LOS tasks with nested views that keep missing views"
+      - "MIMIC-IV and MIMIC-IV-Note tasks, including the clinical-notes view"
+      - "eICU phenotyping task"
+      - "Examples for MIMIC-III and MIMIC-IV with the paper's hyperparameters"
   - id: 52
     priority: 1
     category: model
@@ -317,7 +373,7 @@ bounty:
     category: model
     title: KnowRare (npj Digital Medicine 2025)
     description: "Implement the KnowRare domain-adaptation model and rare-condition ICU outcome tasks across MIMIC-III, MIMIC-IV, and eICU. [code](https://github.com/JasonZuu/KnowRare), [paper](https://arxiv.org/abs/2507.06432)"
-    complete: ~
+    complete: "@solarsys (#1421), @Jyx0208 (#1849)"
   - id: 54
     priority: 1
     category: model
@@ -341,7 +397,7 @@ bounty:
     category: model
     title: ProtoECGNet (MLHC 2025)
     description: "Implement the ProtoECGNet prototype-based ECG classifier and PTB-XL multi-label classification task, coordinating with open PR #1323. [code](https://github.com/bbj-lab/protoecgnet), [paper](https://arxiv.org/abs/2504.08713)"
-    complete: ~
+    complete: "@irvifa (#1323, #1525)"
   - id: 58
     priority: 2
     category: model
@@ -353,7 +409,7 @@ bounty:
     category: model
     title: MedPatch (MLHC 2025)
     description: "Implement MedPatch confidence-guided multimodal fusion (EHR time series, CXR, and notes) on MIMIC-IV and MIMIC-CXR alongside MedFuse. [code](https://github.com/nyuad-cai/MedPatch), [paper](https://arxiv.org/abs/2508.09182)"
-    complete: ~
+    complete: "@irvifa (#1847)"
   - id: 60
     priority: 2
     category: model
@@ -366,48 +422,73 @@ bounty:
     title: MultimodalMIMIC (ICML 2023)
     description: "Add the irregular multimodal EHR model (time attention over irregularly sampled vitals/labs fused with clinical notes) for MIMIC-III in-hospital mortality and phenotyping. [code](https://github.com/XZhang97666/MultimodalMIMIC)"
     complete: ~
+    remaining:
+      - "MIMIC-III 48-hour in-hospital mortality task emitting irregular vitals/labs, observation masks, normalized timestamps and timed clinical notes"
+      - "MIMIC-III 25-class phenotyping task with the same inputs"
+      - "MIMIC-III example with the paper's hyperparameters reporting AUROC/AUPR (macro AUROC for phenotyping)"
   - id: 62
     priority: 2
     category: task
     title: MEDFAIR Imaging Fairness Benchmark (ICLR 2023)
     description: "Add MEDFAIR's group fairness metrics, model-selection criteria, and debiasing baselines for PyHealth's medical imaging tasks. [code](https://github.com/ys-zong/MEDFAIR)"
     complete: ~
+    remaining:
+      - "GroupDRO baseline wired into the HAM10000 example"
+      - "DomainInd, LAFTR and CFair baselines"
+      - "LNL, EnD and ODR baselines"
+      - "SWAD and SAM baselines"
+      - "ImageNet normalisation and MEDFAIR training augmentation in the HAM10000 example, or a note on the difference"
   - id: 63
     priority: 2
     category: model
     title: MIU-VL Medical Image VLMs (ICLR 2023)
     description: "Add prompt-based pretrained vision-language model baselines for medical image detection in PyHealth. [code](https://github.com/MembrAI/MIU-VL)"
-    complete: ~
+    complete: "@irvifa (#1655)"
   - id: 64
     priority: 2
     category: model
     title: SleepKD Sleep EEG Distillation (IJCAI 2023)
     description: "Add SleepKD teacher-assistant knowledge distillation for single-channel sleep EEG staging on PyHealth's Sleep-EDF and ISRUC sleep-staging tasks. [code](https://github.com/HychaoWang/SleepKD)"
-    complete: ~
+    complete: "@samehaisaa (#1503), @irvifa (#1518, #1739)"
   - id: 65
     priority: 3
     category: model
     title: CHET Dynamic Disease Graphs (AAAI 2022)
     description: "Implement CHET (transition functions over dynamic disease graphs) for diagnosis and heart-failure prediction on MIMIC-III and MIMIC-IV. [code](https://github.com/luchang-cs/chet)"
     complete: ~
+    remaining:
+      - "Heart-failure prediction task (ICD-9 428* in the next visit) for MIMIC-III and MIMIC-IV"
+      - "Example with a train-split co-occurrence adjacency, the paper's hyperparameters and w-F1/R@k, covering diagnosis and heart-failure prediction"
   - id: 66
     priority: 3
     category: calibration
     title: Fair Conformal Predictors for Medical Imaging (AAAI 2022)
     description: "Add group-conditional (fair) conformal prediction sets to pyhealth.calib and demonstrate them on an existing PyHealth medical imaging dataset. [code](https://github.com/clu5/AAAI-22)"
     complete: ~
+    remaining:
+      - "Example comparing GroupConditionalConformal with marginal conformal on a PyHealth imaging dataset (e.g. HAM10000 or ISIC), reporting per-group coverage and set size at alpha = 0.1"
+      - "Multiclass imaging task with a demographic subgroup field (e.g. sex/age_group on HAM10000Classification), or binary-mode support in GroupConditionalConformal"
+      - "Paper link arXiv 2109.04392 and upstream repo github.com/clu5/AAAI-22 in group_conditional.py"
   - id: 67
     priority: 3
     category: model
     title: CEHR-GPT (arXiv 2024)
     description: "Implement the CEHR-GPT generative OMOP foundation model for synthetic patient timelines, building on PyHealth's existing CEHR embeddings and processor. [code](https://github.com/knatarajan-lab/cehrgpt), [paper](https://arxiv.org/abs/2402.04400)"
-    complete: ~
+    complete: "@sanniheruwala (#1782)"
   - id: 68
     priority: 3
     category: model
     title: DescEmb Text-Based Code Embedding (MLHC 2022)
     description: "Implement DescEmb to embed medical codes from their text descriptions so a single model transfers across coding systems on MIMIC-III and eICU. [code](https://github.com/hoon9405/DescEmb)"
     complete: ~
+    remaining:
+      - "Paper citation: Hur et al., CHIL 2022 (arXiv 2108.03625) in the module header, class docstring and docs page, with the upstream repo link"
+      - "Forward pass that encodes each event's description text with a Bi-RNN or BERT-Tiny encoder trained end to end with the predictor"
+      - "MIMIC-III task with description-text event sequences (first 150 events in 12 h, adult ICU stays > 12 h) for mortality, LOS > 3, LOS > 7, readmission and diagnosis"
+      - "eICU task with the same inputs and labels"
+      - "Pooled MIMIC-III + eICU training and zero/few-shot transfer evaluation"
+      - "Example on MIMIC-III and eICU with the paper's hyperparameters reporting AUPRC"
+      - "Tests that the text encoder runs in forward() and that unseen codes with known descriptions get meaningful embeddings"
   - id: 69
     priority: 3
     category: model
@@ -432,24 +513,44 @@ bounty:
     title: Temporal Pointwise Convolution / TPC (CHIL 2021)
     description: "Implement the Temporal Pointwise Convolution (TPC) model for ICU length-of-stay and mortality prediction on eICU and MIMIC-IV. [code](https://github.com/EmmaRocheteau/TPC-LoS-prediction)"
     complete: ~
+    remaining:
+      - "Mortality labels for TPC on eICU and MIMIC-IV"
+      - "Hourly remaining-LoS task matching the paper's protocol (prediction every hour from 5 h, per-stay MSLE)"
+      - "Full eICU and MIMIC-IV runs using these tasks"
   - id: 73
     priority: 4
     category: task
     title: ICU Readmission Architecture Benchmark (Scientific Reports 2020)
     description: "Add the time-aware attention and sequence model baselines together with the ICU readmission benchmark on MIMIC-III. [code](https://github.com/sebbarb/time_aware_attention)"
     complete: ~
+    remaining:
+      - "Time-aware attention models from the paper (attention with concatenated time, ODE + attention, MCE + attention) on ICUReadmissionMIMIC3 inputs"
+      - "Sequence baselines from the paper: BiRNN with time-concat, time-decay and ODE-decay, MCE-BiRNN, logistic regression"
+      - "Example running MIMIC3Dataset -> ICUReadmissionMIMIC3 -> model -> Trainer with the paper's hyperparameters, reporting AP/AUROC/F1"
   - id: 74
     priority: 4
     category: model
     title: BEHRT (Scientific Reports 2020)
     description: "Implement BEHRT (BERT with age and visit-segment embeddings and masked-code pretraining) for next-visit diagnosis prediction on MIMIC. [code](https://github.com/deepmedicine/BEHRT/tree/master)"
     complete: ~
+    remaining:
+      - "Masked-code (MLM) pretraining"
+      - "MIMIC task that builds per-token age and segment inputs for next-visit diagnosis prediction"
+      - "Example (MIMIC -> task -> BEHRT) reporting APS and AUROC"
   - id: 75
     priority: 4
     category: model
     title: BiteNet (ICDM 2020)
     description: "Implement BiteNet (Bidirectional Temporal Encoder Network) for diagnosis and readmission prediction on MIMIC-III. [code](https://github.com/Xueping/BiteNet)"
     complete: ~
+    remaining:
+      - "Code-level masked encoder (self-attention over the codes in a visit, self excluded) before intra-visit attention pooling"
+      - "Feature-wise (multi-dimensional) attention pooling, or a documented option for it"
+      - "Configurable interval feature key so task-provided visit times feed the interval encoding"
+      - "MIMIC-III 30-day readmission task over multi-visit history with per-visit intervals"
+      - "MIMIC-III next-visit diagnosis-category task (ICD-9 second-level categories) with per-visit intervals"
+      - "Example on MIMIC-III (Dx and Dx&Tx) with the paper's settings, reporting readmission PR-AUC and diagnosis precision@k"
+      - "Paper citation (first author Peng) and upstream repo link in bitenet.py and the docs page"
   - id: 76
     priority: 4
     category: model
