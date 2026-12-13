@@ -51,17 +51,18 @@ Usage:
         --seq-len 1008 --epochs 10 --min-age 40
 
 Results from one run on the synthetic cohort (``--seeds 0 1 2``, 300
-participants, one-day windows, 6 epochs, about 4 minutes on CPU), as
+participants, one-day windows, 6 epochs, about 8 minutes on CPU), as
 participant-level test scores, mean (SD) over seeds:
 
-====================================  ===============  ===============
-Setting                               ROC-AUC          PR-AUC
-====================================  ===============  ===============
-Wear mask, coverage 0.3               0.635 (0.064)    0.245 (0.020)
-No wear mask, coverage 0.3            0.615 (0.044)    0.311 (0.065)
-Wear mask, coverage 0.1               0.651 (0.053)    0.245 (0.023)
-Wear mask, coverage 0.5               0.645 (0.077)    0.259 (0.051)
-====================================  ===============  ===============
+=======================================  ===============  ===============
+Setting                                  ROC-AUC          PR-AUC
+=======================================  ===============  ===============
+Wear mask, coverage 0.3                  0.627 (0.077)    0.234 (0.021)
+No wear mask, coverage 0.3               0.623 (0.034)    0.266 (0.019)
+Wear mask, coverage 0.1                  0.649 (0.043)    0.243 (0.015)
+Wear mask, coverage 0.5                  0.618 (0.051)    0.225 (0.024)
+Wear mask, coverage 0.3, no time of day  0.634 (0.066)    0.251 (0.025)
+=======================================  ===============  ===============
 
 The differences are within one SD, which is expected with about 57 test
 participants per seed; the run checks the pipeline, not the method.
