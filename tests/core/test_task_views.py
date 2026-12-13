@@ -387,7 +387,10 @@ DENSE_MODELS = [
     "MAESTRO",
 ]
 # Models that read the "tabular" view; the tree models need fitting first.
-TABULAR_MODELS = ["LogisticRegression", "MLP", "XGBoostModel", "CaliForest"]
+TABULAR_MODELS = [
+    "LogisticRegression", "MLP", "XGBoostModel", "CaliForest",
+    "SequenceTransformerNetwork",
+]
 HAS_XGBOOST = importlib.util.find_spec("xgboost") is not None
 
 
@@ -487,6 +490,23 @@ class TestDenseView(unittest.TestCase):
 
     def test_declared_models_are_the_tested_ones(self):
         self.assertEqual(_declaring("dense"), set(DENSE_MODELS))
+
+    def test_models_that_accept_jagged_run_on_it(self):
+        # RNN_V2 is covered by the jagged view's own tests above.
+        self.assertEqual(
+            _declaring("jagged"), {"RNN_V2", "SequenceTransformerNetwork"}
+        )
+        self.jagged.view = "jagged"
+        try:
+            torch.manual_seed(0)
+            model = models.SequenceTransformerNetwork(self.jagged)
+            batch = next(iter(get_dataloader(self.jagged, batch_size=8)))
+            output = model(**batch)
+            output["loss"].backward()
+            self.assertTrue(bool(torch.isfinite(output["loss"])))
+            self.assertEqual(tuple(output["y_prob"].shape), (8, 1))
+        finally:
+            self.jagged.view = None
 
     def test_multimodal_models_run_the_series_through_their_sequence_layer(self):
         """The dense series is sequential, not mean-pooled like a static vector."""

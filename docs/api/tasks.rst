@@ -160,7 +160,7 @@ read:
      - Read by
    * - ``jagged`` (default)
      - Record structures
-     - RNN_V2, also for the per-hour labels
+     - RNN_V2 (also for the per-hour labels), SequenceTransformerNetwork
    * - ``dense``
      - Padded ``(value, mask)`` and a static vector, same values as ``jagged``
      - RNN, MultimodalRNN, Transformer, TCN, RETAIN, MultimodalRETAIN,
@@ -171,7 +171,8 @@ read:
      - One fixed-width vector per stay: each feature's last, mean, minimum and
        maximum of the ``jagged`` values and the fraction of hours measured,
        plus the static vector
-     - XGBoostModel, CaliForest, LogisticRegression, MLP
+     - XGBoostModel, CaliForest, LogisticRegression, MLP,
+       SequenceTransformerNetwork
    * - ``events``
      - One ``(time, code, value, unit)`` event per measured value, nothing imputed
      - HFEHRFoundationModel, CLMBR
