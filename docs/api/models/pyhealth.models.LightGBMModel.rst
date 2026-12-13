@@ -17,11 +17,13 @@ Install LightGBM first:
 
 .. code-block:: python
 
-    from pyhealth.datasets import get_dataloader
+    from pyhealth.datasets import VSACDataset, get_dataloader
     from pyhealth.models import LightGBMModel
     from pyhealth.tasks import ValueSetCompletion
     from pyhealth.trainer import Trainer
 
+    vsac = VSACDataset(root="vsac_data")
+    # "vsac_index" is the folder written by pyhealth.tasks.build_retrieval_index.
     train, val, test = vsac.set_task(
         ValueSetCompletion("vsac_index", k=10), split=vsac.manifest_split()
     )

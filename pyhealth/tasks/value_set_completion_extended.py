@@ -208,7 +208,10 @@ class ValueSetCompletionExtended(ValueSetCompletion):
        on the target's own expansion. The pool to match
        against is the index's candidate table, which holds the codes of
        every value set among some query's ``max_k`` neighbors; with the
-       real corpus and ``max_k=40`` that is nearly all of VSAC.
+       real corpus and ``max_k=40`` that is nearly all of VSAC. Each
+       target scores its title against the whole display-embedding table,
+       so building samples with title matching costs one full corpus scan
+       per target.
 
     Labels, ``max_codes_per_set``, ``min_codes`` and the metadata fields
     (``code``, ``system``, ``n_true_codes``) are as in the parent task, so

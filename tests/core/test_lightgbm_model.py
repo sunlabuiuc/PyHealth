@@ -21,7 +21,6 @@ import sys
 import tempfile
 import types
 import unittest
-from unittest import mock
 
 import numpy as np
 import torch
@@ -218,9 +217,19 @@ class TestLightGBMWrapper(unittest.TestCase):
         self.use_lightgbm(_fake_lightgbm())
 
     def use_lightgbm(self, module):
-        patcher = mock.patch.dict(sys.modules, {"lightgbm": module})
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        # Swap only the lightgbm entry: restoring all of sys.modules would
+        # also drop modules first imported during the test.
+        missing = object()
+        previous = sys.modules.get("lightgbm", missing)
+        sys.modules["lightgbm"] = module
+
+        def restore():
+            if previous is missing:
+                sys.modules.pop("lightgbm", None)
+            else:
+                sys.modules["lightgbm"] = previous
+
+        self.addCleanup(restore)
 
     def loader(self, dataset=None, batch_size: int = 32):
         return get_dataloader(dataset or self.dataset, batch_size=batch_size)
@@ -452,25 +461,44 @@ class TestLightGBMModel(unittest.TestCase):
         )
 
     def test_early_stopping_uses_best_iteration(self):
+        params = {"n_estimators": 200, "learning_rate": 0.3, "min_child_samples": 3}
         model = LightGBMModel(
             self.dataset,
-            n_estimators=200,
-            learning_rate=0.3,
-            min_child_samples=3,
             early_stopping_rounds=5,
             eval_metric="binary_logloss",
+            **params,
         )
-        # Validation labels are noise, so the validation loss soon stops
-        # improving while the training loss keeps falling.
-        rng = np.random.default_rng(1)
-        noisy = [
-            {**s, "label": int(rng.integers(2))} for s in _pair_samples(60, seed=1)
-        ]
-        val = create_sample_dataset(noisy, PAIR_SCHEMA, {"label": "binary"})
+        # With 120 training samples the trees soon overfit, so the loss on
+        # held-out samples stops improving long before 200 rounds.
+        val = create_sample_dataset(
+            _pair_samples(60, seed=1), PAIR_SCHEMA, {"label": "binary"}
+        )
         model.fit(self.loader(), self.loader(val))
         best = model.estimators_[0].best_iteration_
-        self.assertGreater(best, 0)
+        self.assertGreater(best, 1)
         self.assertLess(best, 200)
+
+        # forward uses the trees up to best_iteration only.
+        X = _matrix(self.dataset)
+        batch = next(iter(self.loader(batch_size=120)))
+        y_prob = model(**batch)["y_prob"]
+        booster = model.estimators_[0].booster_
+        np.testing.assert_allclose(
+            y_prob[:, 0].numpy(),
+            booster.predict(X, num_iteration=best),
+            rtol=1e-5,
+        )
+        full = LightGBMModel(self.dataset, **params).fit(self.loader())
+        self.assertFalse(np.allclose(y_prob.numpy(), full(**batch)["y_prob"].numpy()))
+
+        # A checkpoint keeps only the best iteration's trees.
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "model.ckpt")
+            Trainer(model=model, enable_logging=False).save_ckpt(path)
+            fresh = LightGBMModel(self.dataset)
+            Trainer(model=fresh, enable_logging=False).load_ckpt(path)
+        self.assertEqual(fresh.estimators_[0].num_trees(), best)
+        torch.testing.assert_close(fresh(**batch)["y_prob"].cpu(), y_prob.cpu())
 
     def test_early_stopping_needs_val_data(self):
         model = LightGBMModel(self.dataset, early_stopping_rounds=5, **SMALL)
@@ -486,6 +514,23 @@ class TestLightGBMModel(unittest.TestCase):
             total.numpy(), out["logit"][:, 0].numpy(), rtol=1e-4, atol=1e-4
         )
         self.assertEqual(out["attributions"]["title_embedding"].shape, (20, 4))
+
+    def test_contributions_add_up_for_multiclass_and_multilabel(self):
+        # Checks the (n, n_classes, n_columns + 1) reshape against real
+        # LightGBM's pred_contrib layout, not only the stand-in's.
+        for mode in ("multiclass", "multilabel"):
+            with self.subTest(mode=mode):
+                ds = create_sample_dataset(
+                    _mode_samples(mode), {"labs": "tensor"}, {"label": mode}
+                )
+                model = LightGBMModel(ds, **SMALL).fit(ds)
+                batch = next(iter(get_dataloader(ds, batch_size=30)))
+                out = model.explain(**batch)
+                self.assertEqual(out["attributions"]["labs"].shape, (30, 2, 3))
+                total = out["attributions"]["labs"].sum(1) + out["bias"]
+                np.testing.assert_allclose(
+                    total.numpy(), out["logit"].numpy(), rtol=1e-4, atol=1e-4
+                )
 
     def test_checkpoint_round_trip(self):
         for mode in ("binary", "multiclass"):
