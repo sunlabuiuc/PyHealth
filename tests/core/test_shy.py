@@ -12,9 +12,11 @@ milliseconds.
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import torch
 
+from pyhealth.benchmarks.robustness import masked_history_batches
 from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.models import SHy
 from pyhealth.models.shy import (
@@ -223,6 +225,132 @@ class TestSHy(unittest.TestCase):
         model = self.make_model().train()
         model.explain(**self.batch)
         self.assertTrue(model.training)
+
+    def test_masked_history_batches(self):
+        batch = {
+            "patient_id": ["p0", "p1"],
+            "conditions": torch.tensor(
+                [[[2, 3, 0], [4, 5, 6]], [[7, 8, 0], [9, 0, 0]]]
+            ),
+            "next_conditions": torch.tensor(
+                [[1.0, 0.0], [0.0, 1.0]]
+            ),
+        }
+
+        # Same seed should produce exactly the same corruption
+        first = next(
+            masked_history_batches([batch], mask_rate=0.25, seed=0)
+        )
+        second = next(
+            masked_history_batches([batch], mask_rate=0.25, seed=0)
+        )
+
+        torch.testing.assert_close(
+            first["conditions"],
+            second["conditions"],
+        )
+
+        # Masking should be stable across batch order and batch size
+        single_batches = [
+            {
+                "patient_id": ["p1"],
+                "conditions": batch["conditions"][1:2],
+                "next_conditions": batch["next_conditions"][1:2],
+            },
+            {
+                "patient_id": ["p0"],
+                "conditions": batch["conditions"][0:1],
+                "next_conditions": batch["next_conditions"][0:1],
+            },
+        ]
+
+        masked_single = list(
+            masked_history_batches(
+                single_batches,
+                mask_rate=0.25,
+                seed=0,
+            )
+        )
+
+        torch.testing.assert_close(
+            first["conditions"][0],
+            masked_single[1]["conditions"][0],
+        )
+        torch.testing.assert_close(
+            first["conditions"][1],
+            masked_single[0]["conditions"][0],
+        )
+
+        # Targets should never be modified
+        torch.testing.assert_close(
+            first["next_conditions"],
+            batch["next_conditions"],
+        )
+
+        # Existing padding must remain padding
+        padding = batch["conditions"] == 0
+        self.assertTrue(
+            bool((first["conditions"][padding] == 0).all())
+        )
+
+        # 0% keeps everything, 100% removes every real diagnosis
+        unmasked = next(
+            masked_history_batches([batch], mask_rate=0.0, seed=0)
+        )
+        fully_masked = next(
+            masked_history_batches([batch], mask_rate=1.0, seed=0)
+        )
+
+        torch.testing.assert_close(
+            unmasked["conditions"],
+            batch["conditions"],
+        )
+        self.assertEqual(
+            int((fully_masked["conditions"] > 0).sum()),
+            0,
+        )
+
+    def test_forward_with_fully_masked_history(self):
+        model = self.make_model(stochastic_eval=False, add_ratio=0.0)
+
+        batch = dict(self.batch)
+        batch["conditions"] = torch.zeros_like(self.batch["conditions"])
+
+        out = model(**batch)
+
+        self.assertTrue(torch.isfinite(out["loss"]))
+        self.assertTrue(bool(torch.isfinite(out["y_prob"]).all()))
+        self.assertEqual(out["y_prob"].shape, (3, self.num_labels))
+
+    def test_explanation_metrics(self):
+        model = self.make_model(stochastic_eval=False)
+
+        explanations = [
+            {
+                "phenotypes": [
+                    [
+                        (0, "4280", False),
+                        (1, "4019", False),
+                    ],
+                    [
+                        (0, "4280", True),
+                    ],
+                ]
+            },
+            {
+                "phenotypes": [],
+            },
+        ]
+
+        with patch.object(
+            model,
+            "explain",
+            return_value=explanations,
+        ):
+            metrics = model.explanation_metrics()
+
+        self.assertAlmostEqual(metrics["complexity"], 1.5)
+        self.assertAlmostEqual(metrics["distinctness"], 1.0 / 3.0)
 
     def test_loss_weights_zero_gives_prediction_loss(self):
         model = self.make_model(loss_weights=(0.0, 0.0, 0.0))

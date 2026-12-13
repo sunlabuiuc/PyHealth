@@ -12,6 +12,32 @@ Han, Goldstein and Ranganath, `Survival Mixture Density Networks
 <https://proceedings.mlr.press/v182/han22a.html>`_ (MLHC 2022).
 The exponential mapping supports a controlled ablation.
 
+The default ``weight_mode="patient"`` predicts mixture weights from features.
+``weight_mode="shared"`` learns one cohort-wide weight vector, and
+``weight_mode="uniform"`` holds all weights equal. All three modes predict
+component means and scales from patient features.
+
+Component families
+------------------
+
+Components are Gaussian by default. ``component_types`` selects the family of
+each component, for example ``component_types=["gaussian", "logistic",
+"gaussian"]`` for a heterogeneous mixture or ``["logistic"] * num_components``
+for an all-logistic one. The logistic component is the generalized logistic of
+Appendix C of the paper: its survival function is
+``S(z) = sigmoid(-z) ** alpha`` with ``z = (y - mu) / sigma``, so its log-density
+falls off like ``|y|`` in the tails instead of ``y**2``, and ``alpha > 0`` adds
+skewness. Logistic components add one output head for ``alpha`` (the forward
+pass then also returns ``mixture_alphas``); with the default ``None`` there is
+no extra parameter and the model is unchanged. ``alpha`` outputs that belong to
+Gaussian components are unused. Likelihoods are evaluated in log space, and the
+time transformation and Jacobian are shared by all component families.
+
+``examples/survival_mdn_component_types.py`` trains the three variants on
+synthetic data::
+
+    python examples/survival_mdn_component_types.py --epochs 30
+
 Inputs and outputs
 ------------------
 
@@ -50,6 +76,11 @@ The example compares softplus and exponential mappings under paired settings;
 results, limitations and complete commands are in
 ``examples/survival_mdn_results/README.md``. The historical experiments used the
 standalone core; companion validation documents native PyHealth checks.
+
+The mixture-weight comparison is described in
+``examples/survival_mdn_weight_ablation.md``. To check it with synthetic data::
+
+    python examples/support_time_to_event_survival_mdn.py --synthetic --epochs 2 --seeds 0 --hidden-sizes 32 --output-dir output/weight-smoke
 
 API
 ---

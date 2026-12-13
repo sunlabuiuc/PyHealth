@@ -1,0 +1,6 @@
+Source Table,ID,Variable Name,Unit,Additional information
+Observation,200,Heart rate,/min,
+Observation,201,Glucose,mmol/L,
+Observation,202,Lactate,mmol/L,
+Pharma,426,Dobutamine,mg,
+Pharma,427,Heparin,IU,

@@ -116,8 +116,17 @@ class PatientSplit(Split):
         object.__setattr__(self, "ratios", ratios)
 
     def to_dict(self) -> dict:
-        """JSON-serialisable description, used in cache keys and metadata."""
-        return {"kind": "patient", "ratios": list(self.ratios), "seed": int(self.seed)}
+        """JSON-serialisable description, used in cache keys and metadata.
+
+        ``cuts`` names the rule that turns ratios into part sizes, so a change
+        of rule changes the cache key.
+        """
+        return {
+            "kind": "patient",
+            "ratios": list(self.ratios),
+            "seed": int(self.seed),
+            "cuts": _CUT_RULE,
+        }
 
     def split_indices(
         self, patient_to_index: Mapping[str, Sequence[int]]
@@ -136,7 +145,7 @@ class PatientSplit(Split):
         patients = sorted(patient_to_index, key=str)
         order = np.random.default_rng(self.seed).permutation(len(patients))
         cuts = [
-            int(len(patients) * sum(self.ratios[: k + 1]))
+            _cut_index(len(patients), sum(self.ratios[: k + 1]))
             for k in range(len(self.ratios) - 1)
         ]
         parts = []
@@ -345,6 +354,42 @@ class SubjectSplit(Split):
         return parts
 
 
+# Name of the rule below, stored in ``PatientSplit.to_dict``. Change it
+# whenever the rule changes, so that cached splits are rebuilt.
+_CUT_RULE = "floor of n * fraction, snapped to an integer within 1e-12 relative"
+
+# Relative distance to an integer below which n * fraction is taken as that
+# integer. The float error of a sum of a few ratios times n is about 1e-15
+# relative at most. A ratio written with d decimals puts n * fraction at
+# least 10**-d away from any integer it does not reach, so it is never
+# snapped while n * 10**d < 10**12.
+_CUT_SNAP = 1e-12
+
+
+def _cut_index(n: int, fraction: float) -> int:
+    """Return how many of ``n`` items fall in the first ``fraction``.
+
+    The count is ``n * fraction`` rounded down. A product within a relative
+    ``1e-12`` of an integer is first taken as that integer, because sums and
+    products of decimal ratios are not exact in floating point: ``0.7 + 0.1``
+    is ``0.7999999999999999``, so truncating ``10 * (0.7 + 0.1)`` directly
+    gives 7 instead of 8. Products further from an integer are only rounded
+    down, so ``_cut_index(2, 0.4999999)`` is 0.
+
+    Args:
+        n: Number of items to split.
+        fraction: Cumulated ratio of the parts before the cut, in ``[0, 1]``.
+
+    Returns:
+        The index of the cut, between 0 and ``n``.
+    """
+    product = n * fraction
+    nearest = round(product)
+    if abs(product - nearest) <= _CUT_SNAP * max(1.0, abs(product)):
+        return int(nearest)
+    return math.floor(product)
+
+
 def _validate_ratios(ratios: object, expected_length: int) -> None:
     """Validate split proportions without changing the caller's values."""
     if not isinstance(ratios, (list, tuple, np.ndarray)):
@@ -509,11 +554,11 @@ def split_by_visit(
     rng = np.random.default_rng(seed)
     index = np.arange(len(dataset))
     rng.shuffle(index)
-    train_index = index[: int(len(dataset) * ratios[0])]
-    val_index = index[
-        int(len(dataset) * ratios[0]) : int(len(dataset) * (ratios[0] + ratios[1]))
-    ]
-    test_index = index[int(len(dataset) * (ratios[0] + ratios[1])) :]
+    train_end = _cut_index(len(dataset), ratios[0])
+    val_end = _cut_index(len(dataset), ratios[0] + ratios[1])
+    train_index = index[:train_end]
+    val_index = index[train_end:val_end]
+    test_index = index[val_end:]
     train_dataset = dataset.subset(train_index) # type: ignore
     val_dataset = dataset.subset(val_index) # type: ignore
     test_dataset = dataset.subset(test_index) # type: ignore
@@ -564,11 +609,11 @@ def split_by_patient(
     patient_indx = sorted(dataset.patient_to_index, key=str)
     num_patients = len(patient_indx)
     rng.shuffle(patient_indx)
-    train_patient_indx = patient_indx[: int(num_patients * ratios[0])]
-    val_patient_indx = patient_indx[
-        int(num_patients * ratios[0]) : int(num_patients * (ratios[0] + ratios[1]))
-    ]
-    test_patient_indx = patient_indx[int(num_patients * (ratios[0] + ratios[1])) :]
+    train_end = _cut_index(num_patients, ratios[0])
+    val_end = _cut_index(num_patients, ratios[0] + ratios[1])
+    train_patient_indx = patient_indx[:train_end]
+    val_patient_indx = patient_indx[train_end:val_end]
+    test_patient_indx = patient_indx[val_end:]
     train_index = list(
         chain(*[dataset.patient_to_index[i] for i in train_patient_indx])
     )
@@ -796,11 +841,11 @@ def split_by_sample(
     rng = np.random.default_rng(seed)
     index = np.arange(len(dataset))
     rng.shuffle(index)
-    train_index = index[: int(len(dataset) * ratios[0])]
-    val_index = index[
-        int(len(dataset) * ratios[0]) : int(len(dataset) * (ratios[0] + ratios[1]))
-    ]
-    test_index = index[int(len(dataset) * (ratios[0] + ratios[1])) :]
+    train_end = _cut_index(len(dataset), ratios[0])
+    val_end = _cut_index(len(dataset), ratios[0] + ratios[1])
+    train_index = index[:train_end]
+    val_index = index[train_end:val_end]
+    test_index = index[val_end:]
     train_dataset = dataset.subset(train_index) # type: ignore
     val_dataset = dataset.subset(val_index) # type: ignore
     test_dataset = dataset.subset(test_index) # type: ignore
@@ -860,9 +905,9 @@ def split_by_visit_conformal(
     rng.shuffle(index)
 
     # Calculate split points
-    train_end = int(len(dataset) * ratios[0])
-    val_end = int(len(dataset) * (ratios[0] + ratios[1]))
-    cal_end = int(len(dataset) * (ratios[0] + ratios[1] + ratios[2]))
+    train_end = _cut_index(len(dataset), ratios[0])
+    val_end = _cut_index(len(dataset), ratios[0] + ratios[1])
+    cal_end = _cut_index(len(dataset), ratios[0] + ratios[1] + ratios[2])
 
     train_index = index[:train_end]
     val_index = index[train_end:val_end]
@@ -924,9 +969,9 @@ def split_by_patient_conformal(
     rng.shuffle(patient_indx)
 
     # Calculate split points
-    train_end = int(num_patients * ratios[0])
-    val_end = int(num_patients * (ratios[0] + ratios[1]))
-    cal_end = int(num_patients * (ratios[0] + ratios[1] + ratios[2]))
+    train_end = _cut_index(num_patients, ratios[0])
+    val_end = _cut_index(num_patients, ratios[0] + ratios[1])
+    cal_end = _cut_index(num_patients, ratios[0] + ratios[1] + ratios[2])
 
     train_patient_indx = patient_indx[:train_end]
     val_patient_indx = patient_indx[train_end:val_end]
@@ -1030,8 +1075,8 @@ def split_by_patient_conformal_tuh(
     rng.shuffle(patient_ids)
 
     n = len(patient_ids)
-    train_end = int(n * ratios[0])
-    val_end = int(n * (ratios[0] + ratios[1]))
+    train_end = _cut_index(n, ratios[0])
+    val_end = _cut_index(n, ratios[0] + ratios[1])
 
     train_pids = patient_ids[:train_end]
     val_pids = patient_ids[train_end:val_end]
@@ -1122,8 +1167,8 @@ def split_by_sample_conformal_tuh(
 
     # Slice into train / val / cal.
     n = len(train_arr)
-    train_end = int(n * ratios[0])
-    val_end = int(n * (ratios[0] + ratios[1]))
+    train_end = _cut_index(n, ratios[0])
+    val_end = _cut_index(n, ratios[0] + ratios[1])
 
     train_index = train_arr[:train_end]
     val_index = train_arr[train_end:val_end]
@@ -1218,7 +1263,7 @@ def split_by_patient_tuh(
     rng.shuffle(patient_ids)
 
     n = len(patient_ids)
-    train_end = int(n * ratios[0])
+    train_end = _cut_index(n, ratios[0])
 
     train_pids = patient_ids[:train_end]
     val_pids = patient_ids[train_end:]
@@ -1311,7 +1356,7 @@ def split_by_sample_tuh(
     rng.shuffle(train_arr)
 
     n = len(train_arr)
-    train_end = int(n * ratios[0])
+    train_end = _cut_index(n, ratios[0])
 
     train_index = train_arr[:train_end]
     val_index = train_arr[train_end:]
@@ -1378,9 +1423,9 @@ def split_by_sample_conformal(
     rng.shuffle(index)
 
     # Calculate split points
-    train_end = int(len(dataset) * ratios[0])
-    val_end = int(len(dataset) * (ratios[0] + ratios[1]))
-    cal_end = int(len(dataset) * (ratios[0] + ratios[1] + ratios[2]))
+    train_end = _cut_index(len(dataset), ratios[0])
+    val_end = _cut_index(len(dataset), ratios[0] + ratios[1])
+    cal_end = _cut_index(len(dataset), ratios[0] + ratios[1] + ratios[2])
 
     train_index = index[:train_end]
     val_index = index[train_end:val_end]

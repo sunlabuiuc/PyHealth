@@ -76,8 +76,7 @@ def sleep_staging_isruc_fn(record, epoch_seconds=10, label_id=1):
     save_path = os.path.join(
         record["save_to_path"], f"{epoch_seconds}-{label_id}", record["subject_id"]
     )
-    if not os.path.isdir(save_path):
-        os.makedirs(save_path)
+    os.makedirs(save_path, exist_ok=True)
     data = mne.io.read_raw_edf(
         os.path.join(record["load_from_path"], record["signal_file"])
     ).to_data_frame()
@@ -97,13 +96,14 @@ def sleep_staging_isruc_fn(record, epoch_seconds=10, label_id=1):
     for i, epoch_label in enumerate(np.repeat(ann.values, 30 // epoch_seconds)):
         epoch_signal = data[i * sample_length : (i + 1) * sample_length].T
         save_file_path = os.path.join(save_path, f"{i}.pkl")
-        pickle.dump(
-            {
-                "signal": epoch_signal,
-                "label": epoch_label,
-            },
-            open(save_file_path, "wb"),
-        )
+        with open(save_file_path, "wb") as f:
+            pickle.dump(
+                {
+                    "signal": epoch_signal,
+                    "label": epoch_label,
+                },
+                f,
+            )
         samples.append(
             {
                 "record_id": f"{record['subject_id']}-{i}",
@@ -204,13 +204,14 @@ def sleep_staging_sleepedf_fn(record, epoch_seconds=30):
         epoch_label = labels[slice_index][-1]  # "W", "1", "2", "3", "R"
         save_file_path = os.path.join(save_path, f"{pid}-{slice_index}.pkl")
 
-        pickle.dump(
-            {
-                "signal": epoch_signal,
-                "label": epoch_label,
-            },
-            open(save_file_path, "wb"),
-        )
+        with open(save_file_path, "wb") as f:
+            pickle.dump(
+                {
+                    "signal": epoch_signal,
+                    "label": epoch_label,
+                },
+                f,
+            )
 
         samples.append(
             {
@@ -298,13 +299,14 @@ def sleep_staging_shhs_fn(record, epoch_seconds=30):
         epoch_label = Y[slice_index]
         save_file_path = os.path.join(save_path, f"{pid}-{slice_index}.pkl")
 
-        pickle.dump(
-            {
-                "signal": epoch_signal,
-                "label": epoch_label,
-            },
-            open(save_file_path, "wb"),
-        )
+        with open(save_file_path, "wb") as f:
+            pickle.dump(
+                {
+                    "signal": epoch_signal,
+                    "label": epoch_label,
+                },
+                f,
+            )
 
         samples.append(
             {

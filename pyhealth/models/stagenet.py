@@ -9,6 +9,7 @@ from pyhealth.models.utils import get_last_visit
 from pyhealth.interpret.api import Interpretable
 
 from .embedding import EmbeddingModel
+from pyhealth.utils import _warn_user
 
 
 class StageNetLayer(nn.Module):
@@ -433,8 +434,7 @@ class StageNet(BaseModel, Interpretable):
                 value = value.to(self.device)
                 
             if time is None:
-                import warnings
-                warnings.warn(
+                _warn_user(
                     f"Feature '{feature_key}' does not have time "
                     f"intervals. StageNet's temporal modeling "
                     f"capabilities will be limited. Consider using "
@@ -449,8 +449,7 @@ class StageNet(BaseModel, Interpretable):
                     time = time.unsqueeze(0)
             
             if mask is None:
-                import warnings
-                warnings.warn(
+                _warn_user(
                     f"Feature '{feature_key}' does not have mask "
                     f"information. Default mask will be created from "
                     f"embedded values. But it may not be accurate.",
