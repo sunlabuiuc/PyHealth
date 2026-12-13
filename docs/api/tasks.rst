@@ -244,6 +244,7 @@ Available Tasks
     Cardiology Detection <tasks/pyhealth.tasks.cardiology_detect>
     CPSC 2018 HeartLang Classification <tasks/pyhealth.tasks.CPSC2018HeartLangClassification>
     Clinical Presence Mortality (MIMIC-III) <tasks/pyhealth.tasks.ClinicalPresenceMortalityMIMIC3>
+    Hurtful Words ICU Mortality (MIMIC-III) <tasks/pyhealth.tasks.HurtfulWordsMortalityMIMIC3>
     COVID-19 CXR Classification <tasks/pyhealth.tasks.COVID19CXRClassification>
     COVID-19 CXR Image Generation <tasks/pyhealth.tasks.COVID19CXRImageGeneration>
     PTB-XL Multilabel Classification <tasks/pyhealth.tasks.PTBXLMultilabelClassification>

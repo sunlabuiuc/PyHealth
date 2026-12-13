@@ -185,6 +185,8 @@ tables:
       - "category"
       - "description"
       - "storetime"
+      - "iserror"
+      - "has_charttime"
 
   transfers:
     file_path: "TRANSFERS.csv.gz"
