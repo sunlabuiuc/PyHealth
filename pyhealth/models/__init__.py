@@ -132,6 +132,7 @@ from .surgical_aggregation import (
     SurgicalAggregationModel as SurgicalAggregationModel,
 )
 from .transformer import Transformer, TransformerLayer
+from .visit_transformer import VisitTransformer as VisitTransformer
 from .transformers_model import TransformersModel
 from .sirens import SIReNs as SIReNs
 from .rasc import RASCCrossEncoder as RASCCrossEncoder

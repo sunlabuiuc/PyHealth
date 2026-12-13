@@ -126,6 +126,7 @@ from .nsrr_sleep import NSRRSleepDataset as NSRRSleepDataset
 from .wesad import WESADDataset as WESADDataset
 from .bmd_hs import BMDHSDataset
 from .support2 import Support2Dataset
+from .tadpole import TADPOLEDataset as TADPOLEDataset
 from .synthea_csv import SyntheaCSVDataset as SyntheaCSVDataset
 from .tcga_prad import TCGAPRADDataset
 from .vsac import VSACDataset as VSACDataset
