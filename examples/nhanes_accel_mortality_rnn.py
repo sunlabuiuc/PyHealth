@@ -239,7 +239,12 @@ def _age(dataset: NHANESAccelDataset, patient_id: str) -> float:
         return float("nan")
 
 
-def run_once(dataset: NHANESAccelDataset, task_options: dict, args, seed: int) -> dict:
+def run_once(
+    dataset: NHANESAccelDataset,
+    task_options: dict,
+    args: argparse.Namespace,
+    seed: int,
+) -> dict:
     """Builds the samples, trains the RNN and scores the test participants."""
     task = NHANESAccelMortalityPrediction(
         seq_len=args.seq_len,

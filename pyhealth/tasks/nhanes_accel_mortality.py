@@ -13,6 +13,7 @@ Contributors:
 """
 
 import math
+from collections.abc import Iterator
 from typing import Any
 
 import numpy as np
@@ -266,7 +267,9 @@ class NHANESAccelMortalityPrediction(BaseTask):
             ]
         return np.stack(columns, axis=1), worn
 
-    def _windows(self, grid: np.ndarray, worn: np.ndarray):
+    def _windows(
+        self, grid: np.ndarray, worn: np.ndarray
+    ) -> Iterator[tuple[int, list[list[float]]]]:
         """Yields ``(start, rows)`` for each window with enough wear."""
         last_start = len(grid) - self.seq_len
         for start in range(0, last_start + 1, self.stride):
