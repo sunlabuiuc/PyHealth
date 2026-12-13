@@ -4,6 +4,9 @@ on:
   pull_request:
     # edited: a bounty PR's description is checked too (rule 3)
     types: [opened, synchronize, reopened, edited]
+  # the Bounty Status workflow runs this on its bot/bounty-status branch, whose
+  # PR GitHub starts no workflows for; the diff is then against master
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -36,5 +39,5 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: |
           python tools/check_pr_rules.py \
-            --base HEAD^1 \
+            --base "${{ github.event_name == 'workflow_dispatch' && 'origin/master' || 'HEAD^1' }}" \
             --head HEAD

@@ -1381,6 +1381,15 @@ jobs:
             otherwise. A "not
             delivered" bounty is always "need change".
 
+            For a "partial" or "not delivered" bounty, list in
+            bounty_remaining each item the bounty names that isn't delivered,
+            and each requirement that isn't met, as a short to-do item a new
+            contributor could pick up (for example "MIMIC-IV example with the
+            paper's hyperparameters reporting AUROC"). Write them neutrally:
+            no names, no @-mentions, no judgments. They go on the public
+            bounty board once a maintainer accepts them. Otherwise leave
+            bounty_remaining empty.
+
             Write reason to the pull request author, warmly and respectfully. It
             is posted on the pull request. Start by thanking them and briefly
             noting what the contribution adds. Then:
@@ -1410,10 +1419,11 @@ jobs:
             the change touches it. Don't use phrases like "I still suggest
             changes" or "I'm still asking for changes".
           SONNET_SCHEMA: >-
-            {"type":"object","additionalProperties":false,"required":["suggestion","prompt_injection","core","bounty_status","reason"],
+            {"type":"object","additionalProperties":false,"required":["suggestion","prompt_injection","core","bounty_status","bounty_remaining","reason"],
             "properties":{"suggestion":{"enum":["approve","need change"]},"prompt_injection":{"enum":["yes","no"]},
             "core":{"enum":["yes","no"]},
             "bounty_status":{"enum":["not a bounty","complete","partial","not delivered"]},
+            "bounty_remaining":{"type":"array","maxItems":15,"items":{"type":"string","maxLength":300}},
             "reason":{"type":"string"}}}
         run: |
           work="$RUNNER_TEMP/ai-review"
@@ -1463,6 +1473,8 @@ jobs:
                 out && ['approve', 'need change'].includes(out.suggestion) &&
                 ['yes', 'no'].includes(out.prompt_injection) && ['yes', 'no'].includes(out.core) &&
                 ['not a bounty', 'complete', 'partial', 'not delivered'].includes(out.bounty_status) &&
+                Array.isArray(out.bounty_remaining) && out.bounty_remaining.length <= 15 &&
+                out.bounty_remaining.every((r) => typeof r === 'string' && r.length <= 300) &&
                 typeof out.reason === 'string' && out.reason.length <= 5000
               ) sonnet = out;
             } catch {}
@@ -1688,6 +1700,11 @@ jobs:
             const bountyLine = bounty ? `  \n**bounty:** BTY-${Number(bounty.id)} ${bountyStatus}` : '';
             const markers = (ctx.author_requested ? '\n<!-- ai-review:by=author -->' : '') +
               (bounty ? `\n<!-- ai-review:bounty=${Number(bounty.id)}:${bountyStatus.replace(' ', '-')} -->` : '') +
+              // what's left, for the Bounty Status workflow once the PR merges
+              // (base64, so nothing in it can end the HTML comment)
+              (bounty && bountyStatus !== 'complete'
+                ? `\n<!-- ai-review:bounty-remaining=${Buffer.from(JSON.stringify(sonnet.bounty_remaining)).toString('base64')} -->`
+                : '') +
               warnings.map((v) => `\n<!-- ai-review:strike=${v} -->`).join('');
             const body = `${MARK_DECISION}${markers}\n## AI Review\n\n**suggestion:** ${suggestion}  \n**decision:** ${decision}${bountyLine}\n\n${reason}` +
               (notes.length ? '\n\n' + notes.map((n) => `- ${n}`).join('\n') : '') + quotaNote + footer;

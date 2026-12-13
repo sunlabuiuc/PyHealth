@@ -339,7 +339,10 @@ the Bounty section of the PR description. See \
 [bounty pull requests]({guide}#bounty-pull-requests).
 - Every bounty needs an implementation that follows the \
 [contribution guide]({guide}).
-- When it's ready, comment `/review` on your PR for an AI review, or ask in Discord.
+- When it's ready, ask a maintainer for a review in Discord. Bounty PRs are \
+reviewed by a maintainer, with an AI review that checks the code against the paper.
+- After your PR merges, a maintainer records the bounty as complete, or as \
+partial with what's left (listed here as open for remaining work).
 
 **Why contribute**
 Students in the DL4H course can earn extra credit. Contributors who complete a \

@@ -661,11 +661,18 @@ maintainer reviews it.
 
 You can deliver a bounty over several pull requests. A pull request that
 lists items under Not delivered can still be merged; the bounty then stays
-open for them. The AI review's decision gives the bounty's status: complete,
-partial or not delivered. Maintainers mark a bounty complete from that
-status, not from the merge alone, and a pull request whose method is not
-delivered (no citation, no description of the method, or code that doesn't
-implement it) is not approved.
+open for them. A pull request whose method is not delivered (no citation,
+no description of the method, or code that doesn't implement it) is not
+approved.
+
+**How a bounty is marked done.** Bounty pull requests are always reviewed by
+a maintainer. The AI review gives the bounty's status (complete, partial or
+not delivered) and, unless it is complete, lists what is still missing. When
+your pull request merges, that status goes into one "Record bounty status"
+pull request that updates ``bounty.yaml``: complete, with your GitHub handle
+and pull requests, or partial, with the missing items. Once a maintainer
+merges it, the bounty board and the website update on their own, and partial
+work shows as "open for remaining work" so anyone can pick up the rest.
 
 **Research bounties** (category ``research`` in ``bounty.yaml``) pose an
 open research question instead of a paper to port; see
