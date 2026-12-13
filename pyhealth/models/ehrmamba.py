@@ -1,4 +1,4 @@
-from typing import Any, Dict, Optional, Type, Union
+from typing import Any, Optional, Union
 
 import torch
 from torch import nn
@@ -217,10 +217,10 @@ class EHRMamba(BaseModel):
             x = x.unsqueeze(1)
         return x
 
-    def forward(self, **kwargs) -> Dict[str, torch.Tensor]:
+    def forward(self, **kwargs) -> dict[str, torch.Tensor]:
         patient_emb = []
-        embedding_inputs: Dict[str, torch.Tensor] = {}
-        masks: Dict[str, torch.Tensor] = {}
+        embedding_inputs: dict[str, torch.Tensor] = {}
+        masks: dict[str, torch.Tensor] = {}
 
         for feature_key in self.feature_keys:
             value, given_mask = unpack_feature(
@@ -267,11 +267,11 @@ if __name__ == "__main__":
         {"patient_id": "p0", "visit_id": "v0", "diagnoses": ["A", "B"], "procedures": ["X"], "label": 1},
         {"patient_id": "p1", "visit_id": "v0", "diagnoses": ["C"], "procedures": ["Y", "Z"], "label": 0},
     ]
-    input_schema: Dict[str, Union[str, Type[FeatureProcessor]]] = {
+    input_schema: dict[str, Union[str, type[FeatureProcessor]]] = {
         "diagnoses": "sequence",
         "procedures": "sequence",
     }
-    output_schema: Dict[str, Union[str, Type[FeatureProcessor]]] = {"label": "binary"}
+    output_schema: dict[str, Union[str, type[FeatureProcessor]]] = {"label": "binary"}
     dataset = create_sample_dataset(samples=samples, input_schema=input_schema, output_schema=output_schema, dataset_name="test")
     model = EHRMamba(dataset=dataset, embedding_dim=64, num_layers=2)
     loader = get_dataloader(dataset, batch_size=2, shuffle=True)
