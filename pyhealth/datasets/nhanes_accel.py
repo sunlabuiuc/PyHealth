@@ -2,8 +2,8 @@
 
 Contributors:
     Srihas (NetID: srao57)
-    NetID: dsali5
-    NetID: arjit2
+    Deepak Salian (NetID: dsali5)
+    Arjit Bose (NetID: arjit2)
 
 Paper (reproduced):
     Song, Yin, et al. "MotionAge: A Deep Learning Framework for Biological
