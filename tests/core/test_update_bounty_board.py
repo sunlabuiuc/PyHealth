@@ -1,10 +1,16 @@
 """Tests for tools/update_bounty_board.py: sections and the `remaining` field."""
 
+import contextlib
 import importlib.util
+import io
+import json
+import os
+import sys
 import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from unittest import mock
 
 _PATH = Path(__file__).resolve().parents[2] / "tools" / "update_bounty_board.py"
 _spec = importlib.util.spec_from_file_location("update_bounty_board", _PATH)
@@ -87,6 +93,40 @@ class TestBoard(unittest.TestCase):
             self.load(YAML.replace('- "C on MIMIC-IV"', "- 3"))
         with self.assertRaises(SystemExit):
             self.load(YAML.replace('complete: "#10"', 'complete: "#10"\n    remaining: ["x"]'))
+
+    def test_section_counts_and_header(self):
+        bounties = self.load(YAML)
+        claims, _ = board.link_prs(bounties, [pr(11, 2), pr(12, 4, "OPEN", "bob")])
+        counts = board.section_counts(bounties, claims)
+        self.assertEqual(
+            counts, {"Unclaimed": 1, "Open for remaining work": 1, "Claimed": 1}
+        )
+        header = board.render_header("o/r", 1, 1, 1)
+        self.assertIn(
+            "Open bounties: 3 (1 unclaimed, 1 open for remaining work, 1 claimed).",
+            header,
+        )
+
+    def test_cli_summary_line(self):
+        prs = [pr(11, 2), pr(12, 4, "OPEN", "bob"), pr(14, 3)]
+        with tempfile.TemporaryDirectory() as d:
+            yaml_path, prs_path = Path(d) / "bounty.yaml", Path(d) / "prs.json"
+            yaml_path.write_text(YAML)
+            prs_path.write_text(json.dumps(prs))
+            argv = ["x", "--bounty-file", str(yaml_path), "--repo", "o/r",
+                    "--prs-file", str(prs_path), "--dry-run"]
+            out = io.StringIO()
+            with mock.patch.object(sys, "argv", argv), \
+                    mock.patch.dict(os.environ, {"GITHUB_TOKEN": "", "GH_TOKEN": ""}), \
+                    contextlib.redirect_stdout(out):
+                board.main()
+        lines = out.getvalue().splitlines()
+        self.assertEqual(
+            lines[0],
+            "3 open bounties (1 claimed, 1 open for remaining work), "
+            "3 PRs scanned, 1 page(s).",
+        )
+        self.assertIn("::notice::PR #14 names BTY-3, which is not an open bounty.", lines)
 
 
 if __name__ == "__main__":

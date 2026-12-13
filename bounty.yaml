@@ -478,11 +478,11 @@ bounty:
   - id: 68
     priority: 3
     category: model
-    title: DescEmb Text-Based Code Embedding (MLHC 2022)
+    title: DescEmb Text-Based Code Embedding (CHIL 2022)
     description: "Implement DescEmb to embed medical codes from their text descriptions so a single model transfers across coding systems on MIMIC-III and eICU. [code](https://github.com/hoon9405/DescEmb)"
     complete: ~
     remaining:
-      - "Paper citation: Hur et al., CHIL 2022 (arXiv 2108.03625) in the module header, class docstring and docs page, with the upstream repo link"
+      - "Replace the citation in descemb.py and its docs page (currently arXiv 2208.06648, an unrelated paper) with the bounty's paper: Hur et al., Unifying Heterogeneous Electronic Health Records Systems via Text-Based Code Embedding, CHIL 2022 (arXiv 2108.03625), plus the upstream repo link"
       - "Forward pass that encodes each event's description text with a Bi-RNN or BERT-Tiny encoder trained end to end with the predictor"
       - "MIMIC-III task with description-text event sequences (first 150 events in 12 h, adult ICU stays > 12 h) for mortality, LOS > 3, LOS > 7, readmission and diagnosis"
       - "eICU task with the same inputs and labels"
@@ -515,7 +515,8 @@ bounty:
     complete: ~
     remaining:
       - "Mortality labels for TPC on eICU and MIMIC-IV"
-      - "Hourly remaining-LoS task matching the paper's protocol (prediction every hour from 5 h, per-stay MSLE)"
+      - "Connect TPC to the existing hourly eICU task TPCLengthOfStayEICU (it emits jagged inputs and timeseries_regression labels, which TPC rejects) so loss_reduction='per_stay' trains on every hour from hour 5"
+      - "MIMIC-IV hourly remaining-LoS task matching TPCLengthOfStayEICU"
       - "Full eICU and MIMIC-IV runs using these tasks"
   - id: 73
     priority: 4

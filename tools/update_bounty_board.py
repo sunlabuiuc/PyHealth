@@ -348,6 +348,14 @@ Open bounties: {total} ({unclaimed} unclaimed, {remaining} open for remaining wo
 {claimed} claimed)."""
 
 
+def section_counts(bounties, claims):
+    """Map section name -> number of open bounties shown in it."""
+    counts = dict.fromkeys(SECTIONS, 0)
+    for bid, bounty in bounties.items():
+        counts[section_of(bounty, claims.get(bid, []))] += 1
+    return counts
+
+
 def render_header(repo, n_claimed, n_unclaimed, n_remaining=0):
     legend = ", ".join(
         f"{PRIORITY_ICONS[p]} {PRIORITY_NAMES[p]}" for p in PRIORITY_ICONS
@@ -559,9 +567,7 @@ def main():
 
     claims, unmatched = link_prs(bounties, prs)
     sections = build_sections(bounties, claims)
-    counts = defaultdict(int)
-    for bid, bounty in bounties.items():
-        counts[section_of(bounty, claims.get(bid, []))] += 1
+    counts = section_counts(bounties, claims)
     n_claimed = counts["Claimed"]
     header = render_header(args.repo, n_claimed, counts["Unclaimed"],
                            counts["Open for remaining work"])
