@@ -671,8 +671,9 @@ not delivered) and, unless it is complete, lists what is still missing. When
 your pull request merges, that status goes into one "Record bounty status"
 pull request that updates ``bounty.yaml``: complete, with your GitHub handle
 and pull requests, or partial, with the missing items. Once a maintainer
-merges it, the bounty board and the website update on their own, and partial
-work shows as "open for remaining work" so anyone can pick up the rest.
+merges it, the bounty board updates right away and the website overnight,
+and partial work shows as "open for remaining work" so anyone can pick up the
+rest.
 
 **Research bounties** (category ``research`` in ``bounty.yaml``) pose an
 open research question instead of a paper to port; see

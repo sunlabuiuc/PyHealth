@@ -62,21 +62,3 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python tools/update_bounty_board.py
 
-      # The website (sunlabuiuc/pyhealth.github.io) rebuilds its bounty data
-      # when told to, and hourly otherwise. Telling it needs the repository
-      # secret SITE_SYNC_TOKEN: a fine-grained token for the website repository
-      # with "Contents: read and write". Without it this step does nothing.
-      - name: Tell the website to refresh its bounties
-        if: github.event_name != 'schedule'
-        env:
-          TOKEN: ${{ secrets.SITE_SYNC_TOKEN }}
-        run: |
-          if [ -z "$TOKEN" ]; then
-            echo "SITE_SYNC_TOKEN is not set; the website picks this up within the hour."
-            exit 0
-          fi
-          curl -fsS -X POST \
-            -H "Authorization: Bearer $TOKEN" \
-            -H "Accept: application/vnd.github+json" \
-            https://api.github.com/repos/sunlabuiuc/pyhealth.github.io/dispatches \
-            -d '{"event_type":"pyhealth-bounties"}'

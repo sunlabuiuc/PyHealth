@@ -6,7 +6,7 @@ When a bounty PR merges, .github/workflows/bounty_status.yml turns the AI
 review's bounty status (or a maintainer's `/bounty` command) into a decision
 and keeps every pending decision in one pull request that edits bounty.yaml.
 A maintainer merging that pull request is the one manual step: the board and
-the website then update on their own.
+the website (in its nightly sync) then update on their own.
 
 This script applies the decisions to bounty.yaml as text, so the file's
 comments and layout stay as they are. A decision is one of:

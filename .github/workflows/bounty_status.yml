@@ -19,8 +19,8 @@ name: Bounty Status
 #                                  the AI review's list)
 #        /bounty skip             (drop it from the status PR)
 # 5. Merging the status PR is the one manual approval. The push to master
-#    rebuilds the bounty board (bounty_board.yml), which tells the website to
-#    refresh its bounty data.
+#    rebuilds the bounty board (bounty_board.yml), and the website's nightly
+#    sync picks the day's changes up in one batch.
 #
 # The status PR is rebuilt from master on every run, from the decisions kept
 # (base64 JSON) in its description, so commits pushed to its branch by hand are
@@ -283,7 +283,7 @@ jobs:
             const body = [
               `<!-- bounty-status:pending=${Buffer.from(JSON.stringify(pending)).toString('base64')} -->`,
               'Records the status of merged bounty PRs in `bounty.yaml`, from their AI reviews or a maintainer\'s `/bounty` command.',
-              'Merging this updates the bounty board and the website.',
+              'Merging this updates the bounty board right away and the website overnight.',
               '',
               summary.trim(),
               '',
