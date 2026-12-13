@@ -217,9 +217,15 @@ each selected test and the import chain that selected it.
   affected by your branch relative to ``origin/master``, including
   uncommitted changes. ``python tools/select_tests.py --base origin/master``
   only lists them.
-- **Tests must import what they test.** A test that reaches your code only
-  through a string (a registry name, ``getattr``, a ``mock.patch`` target) or
-  a data file it doesn't name can be skipped, so import the class you test.
+- **Tests must import what they test.** Selection also follows full dotted
+  names in strings (``"pyhealth.models.RNN"``, ``mock.patch`` targets), code a
+  test runs with ``python -c``, files loaded by path, and helpers imported
+  from the test's own folder. A test that reaches your code only through a
+  short name (a registry key, ``getattr`` with a computed name) or a data file
+  it doesn't name can be skipped, so import the class you test.
+- **Untested code is still checked.** Whenever a PR changes code under
+  ``pyhealth/``, CI compiles the package and imports each changed module,
+  even if no test is selected.
 - **Everything runs** when you change build or CI configuration
   (``pyproject.toml``, ``pixi.lock``, the workflow), ``tests/base.py`` or a
   ``conftest.py``, or anything ``import pyhealth`` loads. A maintainer can

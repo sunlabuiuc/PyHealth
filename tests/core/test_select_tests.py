@@ -203,13 +203,68 @@ class SelectTestsTest(unittest.TestCase):
         self.graph = st.Graph(root=self.root)
         self.assertEqual(self.select("examples/bench/runner.py"), {"test_bench"})
 
+    def add(self, path: str, text: str) -> None:
+        """Add a file to the synthetic repo and rebuild the graph."""
+        (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.root / path).write_text(textwrap.dedent(text).lstrip())
+        self.graph = st.Graph(root=self.root)
+
+    def test_class_path_string_counts_as_an_import(self):
+        # e.g. a search space handing "pyhealth.models.CNN" to import_module
+        self.add("pyhealth/models/space.py", """
+            import importlib
+            SPACE = {"cnn": "pyhealth.models.CNN"}
+            def load(path):
+                return importlib.import_module(path)
+        """)
+        self.add("tests/core/test_space.py", "from pyhealth.models.space import SPACE\n")
+        self.assertIn("test_space", self.select("pyhealth/models/cnn.py"))
+        self.assertNotIn("test_space", self.select("pyhealth/models/rnn.py"))
+
+    def test_code_run_in_a_subprocess_counts(self):
+        self.add("tests/core/test_subprocess.py", """
+            import subprocess, sys
+            CODE = \"\"\"
+            import pyhealth.medcode
+            print(pyhealth.medcode.ICD)
+            \"\"\"
+            def test():
+                subprocess.run([sys.executable, "-c", CODE], check=True)
+        """)
+        self.assertIn("test_subprocess", self.select("pyhealth/medcode/icd.py"))
+
+    def test_sibling_imported_after_sys_path_insert(self):
+        self.add("tests/core/shared_world.py", "from pyhealth.models import RNN\n")
+        self.add("tests/core/test_sibling.py", """
+            import os, sys
+            sys.path.insert(0, os.path.dirname(__file__))
+            from shared_world import RNN
+        """)
+        self.assertEqual(self.select("tests/core/shared_world.py"), {"test_sibling"})
+        self.assertIn("test_sibling", self.select("pyhealth/models/rnn.py"))
+
+    def test_module_loaded_by_file_path(self):
+        self.add("tests/core/test_by_path.py", """
+            import importlib.util
+            from pathlib import Path
+            PATH = Path(__file__).parents[2] / "pyhealth/tasks/lazy.py"
+            spec = importlib.util.spec_from_file_location("lazy", PATH)
+        """)
+        self.add("tests/core/test_by_parts.py", """
+            from pathlib import Path
+            PATH = Path(__file__).parents[2] / "pyhealth" / "tasks" / "lazy.py"
+        """)
+        self.assertEqual(self.select("pyhealth/tasks/lazy.py"),
+                         {"test_lazy_inner", "test_by_path", "test_by_parts"})
+
     def test_tool_stem_matching_an_identifier_selects_nothing(self):
         self.assertEqual(self.select("tools/coverage_report.py"), set())
 
     def github_output(self, sel):
         out = self.root / "github_output"
         with unittest.mock.patch.dict("os.environ", {"GITHUB_OUTPUT": str(out)}):
-            st.github_output(sel, n_files=1, total=9)
+            st.github_output(sel, n_files=1, total=9,
+                             smoke=st.smoke_check(sel, self.graph))
         return dict(line.split("=", 1) for line in out.read_text().splitlines())
 
     def test_github_output_lists_selected_paths_per_suite(self):
@@ -217,6 +272,8 @@ class SelectTestsTest(unittest.TestCase):
         sel = st.select(["pyhealth/models/cnn.py"], self.graph)
         self.assertEqual(self.github_output(sel), {
             "mode": "some", "selected": "2", "suite_total": "9",
+            "smoke": "import pyhealth, pyhealth.datasets, pyhealth.medcode, "
+                     "pyhealth.models, pyhealth.tasks, pyhealth.models.cnn",
             "core": "tests/core/test_cnn.py tests/core/test_uses_helper.py",
             "nlp": "",
         })
@@ -227,8 +284,21 @@ class SelectTestsTest(unittest.TestCase):
                           everything["core"], everything["nlp"]),
                          ("all", "9", "tests/core", "tests/nlp"))
         nothing = self.github_output(st.select(["README.rst"], self.graph))
-        self.assertEqual((nothing["mode"], nothing["selected"], nothing["core"]),
-                         ("none", "0", ""))
+        self.assertEqual((nothing["mode"], nothing["selected"], nothing["core"],
+                          nothing["smoke"]), ("none", "0", "", ""))
+        self.assertEqual(everything["smoke"], "")  # the full run imports it all
+
+    def test_untested_source_change_still_gets_the_smoke_check(self):
+        # No test imports it, so a broken import would otherwise pass CI.
+        self.add("pyhealth/models/untested.py", "x = 1\n")
+        sel = st.select(["pyhealth/models/untested.py"], self.graph)
+        self.assertEqual(sel.mode, "none")
+        self.assertEqual(st.smoke_check(sel, self.graph),
+                         "import pyhealth, pyhealth.datasets, pyhealth.medcode, "
+                         "pyhealth.models, pyhealth.tasks, pyhealth.models.untested")
+        # A deleted module can still break its package's __init__.
+        deleted = st.select(["pyhealth/models/gone.py"], self.graph)
+        self.assertTrue(st.smoke_check(deleted, self.graph).startswith("import pyhealth, "))
 
     def test_any_all_wins(self):
         self.assertEqual(self.select("pyhealth/models/rnn.py", "pixi.lock"), st.ALL)

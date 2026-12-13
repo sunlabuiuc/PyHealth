@@ -19,6 +19,14 @@ What that gives up — an import-time error in an unrelated submodule still
 breaks ``import pyhealth.models`` for everyone — is covered by the smoke step
 ``--run`` performs first (compile everything, then import every subpackage
 the core tests use: all but ``pyhealth.nlp`` today, which the NLP job runs).
+It also imports each changed module in them, and it runs whenever pyhealth
+code changed, even with no test selected, so untested modules are checked.
+
+Beyond import statements, the graph follows what loads code in other ways:
+full dotted names in strings (``"pyhealth.models.RNN"`` handed to
+``import_module``, ``mock.patch`` targets), code in strings a test runs with
+``python -c``, files loaded by path (``spec_from_file_location``), and
+helpers imported from the importer's own folder after a ``sys.path`` insert.
 
 Fail-safe defaults: build/CI config, ``tests/base.py``, this script, and
 anything ``import pyhealth`` itself loads select ALL tests; so does any path
@@ -37,8 +45,10 @@ from __future__ import annotations
 import argparse
 import ast
 import os
+import re
 import subprocess
 import sys
+import textwrap
 import warnings
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
@@ -154,6 +164,28 @@ def _literal_dynamic_import(node: ast.Call) -> str | None:
     return None
 
 
+def _code_in_string(text: str):
+    """Imports in a string that is Python code, e.g. the program a test runs
+    with ``subprocess`` and ``python -c``. None if it doesn't parse."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            tree = ast.parse(textwrap.dedent(text))
+    except (SyntaxError, ValueError):
+        return None
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            found += [(alias.name, None) for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+            found += [(node.module, alias.name) for alias in node.names
+                      if alias.name != "*"]
+    return found
+
+
+_DOTTED = re.compile(r"^[A-Za-z_]\w*(\.[A-Za-z_]\w*)+$")
+
+
 class Graph:
     def __init__(self, root: Path = REPO_ROOT, package: str = PACKAGE,
                  tests: str = TESTS):
@@ -216,8 +248,25 @@ class Graph:
                 target = _literal_dynamic_import(node)
                 if target:
                     mod.imports.append((target, None, False))
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+                self._string_imports(mod, node.value)
         if plain:
             self._attribute_imports(mod, tree, plain)
+
+    def _string_imports(self, mod: Module, text: str) -> None:
+        """Strings that load code the AST can't see as an import:
+        ``"pyhealth.models.RNN"`` handed to ``importlib.import_module``, and
+        code a test runs in a subprocess."""
+        if _DOTTED.match(text) and text.split(".")[0] == self.package:
+            if text in self.modules:
+                mod.imports.append((text, None, False))
+            else:  # module.attribute, e.g. a class path
+                head, tail = text.rsplit(".", 1)
+                mod.imports.append((head, tail, False))
+        elif "import" in text and self.package in text:
+            for target, name in _code_in_string(text) or ():
+                if self.internal(target):
+                    mod.imports.append((target, name, False))
 
     def _attribute_imports(self, mod: Module, tree: ast.AST, plain: list) -> None:
         """``import pyhealth.medcode as medcode`` then ``medcode.InnerMap``:
@@ -309,8 +358,19 @@ class Graph:
             deep |= {target, sub}
         return shallow, deep
 
+    def _sibling(self, mod: Module, target: str) -> str:
+        """A top-level import that names a module next to the importer
+        (``sys.path.insert(0, dirname(__file__))``, then ``import helper``)."""
+        if self.internal(target):
+            return target
+        folder = mod.name if mod.is_pkg else mod.name.rpartition(".")[0]
+        if folder and f"{folder}.{target.split('.')[0]}" in self.modules:
+            return f"{folder}.{target}"
+        return target
+
     def _link(self, mod: Module) -> None:
         for target, name, star in mod.imports:
+            target = self._sibling(mod, target)
             if star:
                 shallow, deep = set(), ({target} if self.internal(target) else set())
             else:
@@ -395,6 +455,16 @@ class Graph:
                 for target, name, star in m.imports
                 if target == pkg and (star or name in names)}
 
+    def naming_file(self, path: str) -> set:
+        """Modules that name a source file by path, e.g. to load it with
+        ``spec_from_file_location``: ``tasks/x.py``, or ``"x.py"`` together
+        with its folder name."""
+        folder, name = path.split("/")[-2:]
+        quoted = (f'"{name}"', f"'{name}'")
+        return {m.name for m in self.modules.values() if m.path != path and (
+            f"{folder}/{name}" in m.source
+            or folder in m.source and any(q in m.source for q in quoted))}
+
     def referencing(self, *tokens: str) -> set:
         """Modules whose source contains every token."""
         return {m.name for m in self.modules.values()
@@ -406,6 +476,9 @@ class Selection:
     mode: str  # "none" | "some" | "all"
     tests: list = field(default_factory=list)  # dotted module names
     reasons: list = field(default_factory=list)
+    # pyhealth source files the change touched, deleted ones included; the
+    # smoke check runs whenever there are any, even if no test is selected.
+    source: list = field(default_factory=list)
 
     def suite(self, suite: str) -> list:
         """Selected test files of one suite, as paths pytest accepts."""
@@ -427,7 +500,9 @@ def _classify(path: str, graph: Graph):
         name = _module_name(path)
         if name in graph.root_modules:
             return ALL  # loaded by `import pyhealth` itself
-        return {name}
+        if parts[-1] == "__init__.py":
+            return {name}
+        return {name} | graph.naming_file(path)
     if parts[0] == graph.package and Path(path).suffix.lower() in DOC_SUFFIXES:
         return set()  # package READMEs etc.
     if path.startswith(REFERENCED_PREFIXES):
@@ -482,6 +557,8 @@ def select(paths: list, graph: Graph, base_source=None) -> Selection:
                     narrowed.add(name)
                     for user in graph.users_of(name, names):
                         changed.setdefault(user, f"{path} [re-exports changed]")
+    source = sorted(p for p in paths
+                    if p.startswith(f"{graph.package}/") and p.endswith(".py"))
     parent = graph.affected(set(changed), deep_only=narrowed)
     # A deleted or renamed test is a seed too; pytest can't run a missing file.
     tests = sorted(n for n in parent
@@ -494,7 +571,7 @@ def select(paths: list, graph: Graph, base_source=None) -> Selection:
             node = parent[node]
         reasons.append(f"{test}  <-  " + " <- ".join(chain[1:] + [changed[chain[-1]]])
                        if len(chain) > 1 else f"{test}  <-  {changed[test]}")
-    return Selection("some" if tests else "none", tests, reasons)
+    return Selection("some" if tests else "none", tests, reasons, source)
 
 
 # -- inputs / outputs ------------------------------------------------------
@@ -539,11 +616,12 @@ def report(sel: Selection, n_files: int, total: int, stream=sys.stderr) -> None:
             print(f"  {line}", file=stream)
 
 
-def github_output(sel: Selection, n_files: int, total: int) -> None:
+def github_output(sel: Selection, n_files: int, total: int, smoke: str = "") -> None:
     out = os.environ.get("GITHUB_OUTPUT")
     if out:
         with open(out, "a") as f:
             f.write(f"mode={sel.mode}\n")
+            f.write(f"smoke={smoke}\n")
             f.write(f"selected={total if sel.mode == ALL else len(sel.tests)}\n")
             f.write(f"suite_total={total}\n")
             for suite in SUITES:
@@ -562,9 +640,10 @@ def github_output(sel: Selection, n_files: int, total: int) -> None:
                 f.write("\n".join(sel.reasons) + "\n```\n")
 
 
-def smoke_imports(graph: Graph, suite: str = "core") -> str:
+def smoke_imports(graph: Graph, suite: str = "core", changed=()) -> str:
     """Import every top-level subpackage the suite's tests import, i.e. the
-    ones its environment is known to be able to import."""
+    ones its environment is known to be able to import, plus each changed
+    module inside those (an untested module is imported nowhere else)."""
     used = set()
     for name, mod in graph.modules.items():
         if graph.is_suite_test(name) and name.split(".")[1] == suite:
@@ -574,7 +653,19 @@ def smoke_imports(graph: Graph, suite: str = "core") -> str:
                     top = ".".join(parts[:2])
                     if top in graph.modules:
                         used.add(top)
-    return "import " + ", ".join([graph.package, *sorted(used)])
+    own = sorted(m for m in (graph.by_path[p].name for p in changed
+                             if p in graph.by_path)
+                 if ".".join(m.split(".")[:2]) in used and m not in used)
+    return "import " + ", ".join([graph.package, *sorted(used), *own])
+
+
+def smoke_check(sel: Selection, graph: Graph) -> str:
+    """The smoke check's import statement, or "" when it isn't needed: a full
+    run imports everything anyway, and a change outside pyhealth/ with no
+    selected tests can't break an import."""
+    if sel.mode == ALL or (sel.mode == "none" and not sel.source):
+        return ""
+    return smoke_imports(graph, changed=sel.source)
 
 
 def run(sel: Selection, graph: Graph, pytest_args=()) -> int:
@@ -582,14 +673,15 @@ def run(sel: Selection, graph: Graph, pytest_args=()) -> int:
         print("+ " + " ".join(cmd), flush=True)
         return subprocess.run(cmd, cwd=REPO_ROOT).returncode
 
-    if sel.mode == "none":
-        return 0
     # Symbol-level selection skips tests whose only link to a change is an
-    # eager __init__; catch import-time breakage everywhere instead.
-    for cmd in (("python", "-m", "compileall", "-q", PACKAGE),
-                ("python", "-c", smoke_imports(graph))):
-        if sh("pixi", "run", "-e", "test", *cmd):
-            return 1
+    # eager __init__, and untested modules have no test at all; catch
+    # import-time breakage everywhere instead.
+    smoke = smoke_check(sel, graph)
+    if smoke:
+        for cmd in (("python", "-m", "compileall", "-q", PACKAGE),
+                    ("python", "-c", smoke)):
+            if sh("pixi", "run", "-e", "test", *cmd):
+                return 1
     status = 0
     for suite, env in SUITES.items():  # same paths --github-output writes
         tests = [f"{TESTS}/{suite}"] if sel.mode == ALL else sel.suite(suite)
@@ -629,9 +721,9 @@ def main(argv=None) -> int:
     total = suite_total(graph)
     report(sel, len(files), total)
     if args.github_output:
-        github_output(sel, len(files), total)
+        github_output(sel, len(files), total, smoke_check(sel, graph))
     if args.smoke:
-        print(smoke_imports(graph))
+        print(smoke_imports(graph, changed=sel.source))
         return 0
     if args.run:
         return run(sel, graph)
