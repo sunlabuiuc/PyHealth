@@ -8,8 +8,8 @@ Built on :class:`~pyhealth.datasets.NHANESAccelDataset`.
 
 Contributors:
     Srihas (NetID: srao57)
-    NetID: dsali5
-    NetID: arjit2
+    Deepak Salian (NetID: dsali5)
+    Arjit Bose (NetID: arjit2)
 """
 
 import math
