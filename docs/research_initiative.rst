@@ -24,10 +24,11 @@ How It Works
    owner and its bounties.
 2. **Claim a bounty.** Open a pull request titled ``[BTY-<id>] ...`` (a draft is fine). The
    `bounty board <https://github.com/sunlabuiuc/PyHealth/issues/1489>`_ shows what is claimed.
-3. **Build, share results and present.** Your pull request delivers the code and your own results
-   (see the results contract below). To complete a bounty, present the work to the RQ owner: what
-   you built, how to run it, your results and what is left.
-4. **Write the paper.** When the lead track and enough sub-bounties are merged, maintainers complete
+3. **Build, share results and post a write-up.** Your pull request delivers the code and your own
+   results (see the results contract below). When it merges, post a short write-up on the
+   `PyHealth Discord <https://discord.gg/mpb835EHaX>`_ and tag the RQ owner: what you built, how to run it, your results
+   and what is left. No slides needed.
+4. **Write the paper.** When the main bounties and enough smaller ones are merged, maintainers complete
    the experiment grid and the authors write the paper together, aimed at the next research term.
 
 Authorship
@@ -37,11 +38,11 @@ Authorship is the main reward, and we are generous with it: see the papers below
 include contributors from this program. It is decided by the RQ owner on the quality of the work.
 We can promise authorship for good work, not acceptance at a venue.
 
-- **Lead track**: the critical path to the paper, split into steps of a few weeks each. Whoever
-  delivers its critical path **and stays through writing** is **first author**. If the lead's
-  contributor leaves after their steps merge, they stay on the paper as a co-author (co-first when
-  they delivered most of the lead track), and the owner or another contributor leads the writing.
-- **Sub-bounties**: protocols, metrics, models and result batches. Completing one earns
+- **Main bounties**: the core of the paper, done in order, a few weeks each. Whoever finishes
+  them **and helps write the paper** is **first author**. If that person leaves after their steps
+  merge, they stay on the paper as a co-author (co-first when they did most of the main bounties),
+  and the owner or another contributor leads the writing.
+- **Smaller bounties**: protocols, metrics, models and result batches. Completing one earns
   **co-authorship**.
 - **Partial work counts.** A merged step or a partly delivered bounty is credited, and so is work
   picked up after someone else's claim lapsed.
@@ -56,7 +57,7 @@ We can promise authorship for good work, not acceptance at a venue.
 Expectations
 ~~~~~~~~~~~~
 
-- **You don't need to stay for a whole research cycle.** Steps and sub-bounties take a few weeks,
+- **You don't need to stay for a whole research cycle.** Each bounty takes a few weeks,
   and merged work keeps its credit. Staying through writing is what earns first authorship.
 - **Claims lapse after 21 days** with no activity on the pull request (commits, comments or edits),
   so stalled work is freed for others. Any update renews the claim, and a lapsed bounty can be
@@ -66,9 +67,10 @@ Expectations
   ``leaderboard/research/rq<N>/``, the exact command and commit, and tests on demo or synthetic
   data. Run on any data you may use, public or credentialed under your own data use agreement.
   Maintainers rerun a subset to verify and complete the grid on credentialed data.
-- **Presentation.** A bounty is complete when its pull request merges and you have presented it to
-  the RQ owner, live or recorded: what you built, how to run it with one command, your results, and
-  what is left.
+- **Write-up on Discord.** A bounty is complete when its pull request merges and you have posted a
+  short write-up on the `PyHealth Discord <https://discord.gg/mpb835EHaX>`_, tagging the RQ owner: what you built, how to
+  run it with one command, your results, and what is left. No slides or call needed. The owner
+  replies there with questions or a sign-off.
 - **Data use.** Never send credentialed data (MIMIC, eICU and other PhysioNet datasets) to a
   third-party LLM API. Use an approved service or a local model, and stubs in tests.
 - **Review.** Research pull requests are reviewed against their RQ's protocol (see
@@ -87,8 +89,8 @@ All five are owned by John Wu for now.
 
    * - RQ
      - Question
-     - Lead track
-     - Sub-bounties
+     - Main bounties
+     - Smaller bounties
    * - 1
      - :doc:`Are EHR foundation models better than specialized and feature-engineered models? <research/rq1_foundation_models>`
      - BTY-77 to 79
@@ -118,7 +120,13 @@ Who Can Join
 ------------
 
 Anyone. We don't care about your title or institution; we ask that you write decent-quality code and
-are self-driven. There is no application to get started: claim a bounty.
+are self-driven. There is no application.
+
+- **Join the** `PyHealth Discord <https://discord.gg/mpb835EHaX>`_ **first** and introduce yourself. It is where questions,
+  check-ins, team-ups and bounty write-ups happen, and how we know who you are.
+- **You are officially a member** once your first research bounty (any main or smaller one) is
+  complete: post your merged pull request on Discord and tag a maintainer, and you get the Research
+  Initiative role.
 
 - **Past bounty contributors are already qualified.** If you have completed a bounty of either kind,
   you are welcome in PHRI; pick an RQ and claim a bounty.
@@ -129,7 +137,8 @@ are self-driven. There is no application to get started: claim a bounty.
 - **Industry collaboration.** If you are interested in working with our industry partners, also fill
   in the `application form <https://docs.google.com/forms/d/e/1FAIpQLSc96iNxjnQPaCWc8ml8eEsxFgZlIQI6XxkNslM9A8G9LILe_Q/viewform?usp=publish-editor>`_.
 
-**Format**: remote, through pull requests and Discord. **Time commitment**: whatever a bounty needs;
+**Format**: remote. Code goes through pull requests; everything else (questions, check-ins,
+write-ups, sign-offs) happens on the `PyHealth Discord <https://discord.gg/mpb835EHaX>`_. **Time commitment**: whatever a bounty needs;
 claims lapse after 21 days without activity.
 
 Research Terms
