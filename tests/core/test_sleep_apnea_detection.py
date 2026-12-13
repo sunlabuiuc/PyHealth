@@ -20,6 +20,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import mne
 import numpy as np
@@ -248,6 +249,25 @@ class TestSleepApneaDetection(unittest.TestCase):
 
         self.assertEqual({s["record_id"] for s in samples}, {"good"})
         self.assertIn("bad", logs.output[0])
+
+    def test_any_read_error_skips_only_that_study(self):
+        bad, good = self._study("bad"), self._study("good")
+        task = SleepApneaDetection(modalities=["eeg"], sampling_rate=SFREQ)
+        read = task.read_modalities
+
+        def flaky(signal_file):
+            if signal_file == bad["signal_file"]:
+                raise KeyError("unexpected")
+            return read(signal_file)
+
+        log = "pyhealth.tasks.sleep_apnea_detection"
+        with (
+            patch.object(task, "read_modalities", side_effect=flaky),
+            self.assertLogs(log, "WARNING"),
+        ):
+            samples = task(_patient(bad, good))
+
+        self.assertEqual({s["record_id"] for s in samples}, {"good"})
 
     def test_ecg_becomes_rr_interval_and_r_amplitude(self):
         sfreq, seconds = 128, 60

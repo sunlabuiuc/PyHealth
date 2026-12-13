@@ -41,7 +41,6 @@ import math
 from collections.abc import Sequence
 from fractions import Fraction
 from typing import Any, ClassVar
-from xml.etree.ElementTree import ParseError
 
 import mne
 import numpy as np
@@ -281,7 +280,13 @@ class SleepApneaDetection(BaseTask):
     and wake are those of
     :data:`~pyhealth.datasets.nch_sleep.NCH_APNEA_EVENTS`,
     :data:`~pyhealth.datasets.chat.CHAT_APNEA_EVENTS` and the matching
-    hypopnea and stage constants.
+    hypopnea and stage constants. The task serves both datasets, so it counts
+    the names of both sets on every study. The datasets' ``n_apnea``,
+    ``n_hypopnea`` and ``ahi`` count only their own set, so a study whose file
+    uses a name from the other dataset's set, such as ``"Obstructive apnea"``
+    in an NCH file, gets labels from it that its ``ahi`` does not count. CHAT
+    mixed apneas (``"Mixed apnea"``) are in neither set, so they are left out
+    of both, as in the original code.
 
     A study that lacks a channel of ``modalities`` is skipped with a
     warning, as in the original code. With ``fill_missing=True`` the
@@ -528,7 +533,7 @@ class SleepApneaDetection(BaseTask):
             # Reads NSRR XML, or the onset/duration/description TSV of NCH.
             annotations = read_chat_annotations(annotation_file)
             loaded = self.read_modalities(signal_file)
-        except (OSError, ValueError, RuntimeError, ParseError) as err:
+        except Exception as err:  # noqa: BLE001 - any unreadable file, as in the datasets
             logger.warning("Skipping %s, it cannot be read: %s", record_id, err)
             return []
         if loaded is None:
