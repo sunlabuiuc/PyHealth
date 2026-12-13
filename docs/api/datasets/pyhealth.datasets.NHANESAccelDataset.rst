@@ -10,11 +10,18 @@ files, as used by MotionAge to predict 5-year mortality from wearable
 activity. Participants wore an ActiGraph monitor for 7 days, which recorded
 one activity count per minute.
 
-All files are public. Download ``DEMO_C``/``DEMO_D``, ``BMX_C``/``BMX_D`` and
-``PAXRAW_C``/``PAXRAW_D`` (``.xpt``, or the zipped ``.xpt``) from the NHANES
-site, and ``NHANES_2003_2004_MORT_2019_PUBLIC.dat`` and
-``NHANES_2005_2006_MORT_2019_PUBLIC.dat`` from the NCHS linked mortality page,
-into one folder, and pass it as ``root``.
+Use :class:`~pyhealth.datasets.NHANESDataset` for the MotionAge pipeline
+that reads each participant's epochs from a separate Parquet file. Use
+``NHANESAccelDataset`` when a task needs timestamped activity events via
+``patient.get_events("activity")``. The two datasets share raw inputs but
+keep separate caches because the event tables and file paths are not
+interchangeable.
+
+Download ``DEMO_C``/``DEMO_D``, ``BMX_C``/``BMX_D`` and ``PAXRAW_C``/``PAXRAW_D``
+from NHANES as ``.xpt`` files or ``.zip`` archives containing one ``.xpt`` each.
+Add ``NHANES_2003_2004_MORT_2019_PUBLIC.dat`` and
+``NHANES_2005_2006_MORT_2019_PUBLIC.dat`` from the NCHS linked mortality page.
+Pass the folder containing these files as ``root``.
 
 On first use the dataset finds non-wear time with the Choi et al. (2011)
 algorithm and writes three tables under ``root/nhanes_accel/``: one

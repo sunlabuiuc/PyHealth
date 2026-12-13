@@ -9,6 +9,12 @@ All-cause mortality prediction for
 :class:`~pyhealth.datasets.NHANESAccelDataset`, the NHANES 2003-2006 hip
 accelerometer data in 5-minute epochs.
 
+Use :class:`~pyhealth.tasks.NHANESMortalityPrediction` with the file-backed
+dataset for MotionAge's separate intensity, hour, day and wear inputs.
+This task instead reads activity events and builds one multichannel
+``signal`` for PyHealth's RNN. It can vary the wear threshold at task time
+without rebuilding the dataset or changing the inputs expected by MotionAge.
+
 Each participant's epochs are placed on a regular grid, so epochs missing
 from the recording count as not worn, and cut into windows. A window with
 enough worn epochs becomes one sample. Its ``signal`` input has one row per

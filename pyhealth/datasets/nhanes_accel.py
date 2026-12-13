@@ -108,7 +108,7 @@ class NHANESAccelDataset(BaseDataset):
 
     Expected raw files, anywhere under ``root`` (names are case-insensitive;
     ``<s>`` is ``C`` for 2003-2004 and ``D`` for 2005-2006; each NHANES table
-    can be ``.xpt``, a ``.zip`` holding the ``.xpt``, or ``.csv``)::
+    can be ``.xpt``, a ``.zip`` containing only that ``.xpt``, or ``.csv``)::
 
         DEMO_<s>   BMX_<s>   PAXRAW_<s>
         NHANES_2003_2004_MORT_2019_PUBLIC.dat

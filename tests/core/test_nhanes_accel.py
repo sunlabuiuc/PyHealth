@@ -10,8 +10,8 @@ Paper (reproduced):
     Age Prediction from Wearable Activity." MLHC 2026.
     https://openreview.net/pdf?id=xGw1o9acWa
 
-All data is synthetic: small arrays built in memory, or CSV versions of the
-NHANES files plus a fixed-width mortality file for a handful of made-up
+All data is synthetic: small arrays built in memory, CSV and zipped XPORT
+files, and a fixed-width mortality file for a handful of made-up
 participants, written to a temporary folder. No real NHANES file is read.
 """
 
@@ -20,7 +20,6 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 import numpy as np
 import pandas as pd
@@ -29,6 +28,7 @@ from pyhealth.datasets import NHANESAccelDataset
 from pyhealth.datasets import nhanes_accel as na
 
 MINUTES_PER_DAY = 1440
+ZIP_FIXTURES = Path(__file__).resolve().parents[2] / "test-resources/core/nhanes-accel"
 
 
 def _minute_rows(
@@ -255,14 +255,20 @@ class TestRawFiles(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "RIAGENDR"):
             na._read_table(self.root / "DEMO_C.csv", na._DEMO_COLUMNS)
 
-    def test_xpt_is_read_as_sas(self) -> None:
-        frame = pd.DataFrame(
-            {"SEQN": [1.0], "RIDAGEYR": [50.0], "RIAGENDR": [5.397605e-79]}
-        )
-        with mock.patch.object(na.pd, "read_sas", return_value=frame) as read_sas:
-            out = na._read_table(self.root / "demo_c.xpt", na._DEMO_COLUMNS)
-        read_sas.assert_called_once()
-        self.assertEqual(out["RIAGENDR"].iat[0], 0.0)
+    def test_zipped_xpt_table(self) -> None:
+        shutil.copy(ZIP_FIXTURES / "DEMO_C.zip", self.root)
+        path = na._find_raw_files(self.root)["c"]["demo"]
+        self.assertEqual(path.name, "DEMO_C.zip")
+        frame = na._read_table(path, na._DEMO_COLUMNS)
+        self.assertEqual(frame.values.tolist(), [[1001, 65, 1], [1002, 45, 2]])
+
+    def test_zipped_xpt_across_chunks(self) -> None:
+        shutil.copy(ZIP_FIXTURES / "PAXRAW_C.zip", self.root)
+        path = na._find_raw_files(self.root)["c"]["paxraw"]
+        self.assertEqual(path.name, "PAXRAW_C.zip")
+        rows = na._iter_participant_minutes(path, {1001, 1002}, chunksize=2)
+        counts = [(seqn, frame["PAXINTEN"].tolist()) for seqn, frame in rows]
+        self.assertEqual(counts, [(1001, [0, 10, 20]), (1002, [30, 40])])
 
     def test_mortality(self) -> None:
         path = self.root / "NHANES_2003_2004_MORT_2019_PUBLIC.dat"

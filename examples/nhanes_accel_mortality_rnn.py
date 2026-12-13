@@ -53,6 +53,8 @@ Usage:
     python examples/nhanes_accel_mortality_rnn.py --seeds 0 1 2
     python examples/nhanes_accel_mortality_rnn.py --root /data/nhanes \\
         --seq-len 1008 --epochs 6 --batch-size 64 --min-age 40 --seeds 0 1 2
+    python examples/nhanes_accel_mortality_rnn.py --root /data/nhanes --demographics \\
+        --seq-len 1008 --epochs 6 --batch-size 64 --min-age 40 --seeds 0 1 2
 
 The tables below predate seeding the initial RNN weights.
 
