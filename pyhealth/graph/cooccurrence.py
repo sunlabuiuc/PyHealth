@@ -36,12 +36,15 @@ def _group_frequencies(
     frequencies: dict[int, int] = {}
     for code in codes:
         if not isinstance(code, str):
-            raise TypeError("group concepts must be strings")
+            raise TypeError(
+                f"group entry {group_number}: concepts must be strings, "
+                f"got {type(code).__name__}"
+            )
         try:
             position = axis_index[code]
         except KeyError:
             raise ValueError(
-                f"group concept {code!r} is not part of concept_ids"
+                f"group entry {group_number}: concept {code!r} is not part of concept_ids"
             ) from None
         if count_mode == "binary" and position in frequencies:
             raise ValueError(

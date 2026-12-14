@@ -301,9 +301,16 @@ def test_rejects_ambiguous_or_non_iterable_group_inputs(count_mode, group):
 
 @pytest.mark.parametrize("count_mode", ["binary", "occurrence"])
 @pytest.mark.parametrize("code", [None, 1, []])
-def test_rejects_non_string_group_concepts(count_mode, code):
-    with pytest.raises(TypeError, match="group concepts must be strings"):
-        build_cooccurrence([[code]], concept_ids=["A"], count_mode=count_mode)
+@pytest.mark.parametrize("layout", [torch.sparse_coo, torch.strided])
+def test_rejects_non_string_group_concepts(count_mode, code, layout):
+    message = f"group entry 3.*concepts must be strings.*{type(code).__name__}"
+    with pytest.raises(TypeError, match=message):
+        build_cooccurrence(
+            iter([["A"], [], [code]]),
+            concept_ids=["A"],
+            count_mode=count_mode,
+            layout=layout,
+        )
 
 
 @pytest.mark.parametrize("count_mode", ["binary", "occurrence"])
@@ -317,8 +324,9 @@ def test_axis_and_unknown_concept_validation_apply_to_both_modes(count_mode):
     with pytest.raises(ValueError, match="unique, nonempty IDs"):
         build_cooccurrence(cohort(), concept_ids=["A", "A"], count_mode=count_mode)
     assert visits == []
-    with pytest.raises(ValueError, match="is not part of concept_ids"):
-        build_cooccurrence([["unknown"]], concept_ids=["A"], count_mode=count_mode)
+    message = "group entry 2.*'unknown' is not part of concept_ids"
+    with pytest.raises(ValueError, match=message):
+        build_cooccurrence([[], ["unknown"]], concept_ids=["A"], count_mode=count_mode)
 
 
 @pytest.mark.parametrize("value", ["frequency", "Binary", "", None, 1, []])
