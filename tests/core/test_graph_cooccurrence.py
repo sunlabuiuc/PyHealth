@@ -282,6 +282,13 @@ def test_modes_preserve_single_pass_inputs_and_transform_order(
     torch.testing.assert_close(result.to_dense(), expected.to(torch.float64) / 3)
 
 
+@pytest.mark.parametrize("layout", [torch.sparse_coo, torch.strided])
+@pytest.mark.parametrize("groups", ["", b"", {}, {"id": ["A"]}, {("A",): ["B"]}])
+def test_rejects_ambiguous_outer_groups(groups, layout):
+    with pytest.raises(TypeError, match="iterable of groups"):
+        build_cooccurrence(groups, concept_ids=["A", "B"], layout=layout)
+
+
 @pytest.mark.parametrize("count_mode", ["binary", "occurrence"])
 @pytest.mark.parametrize("group", ["A", b"A", {"A": 2}, None, 1])
 def test_rejects_ambiguous_or_non_iterable_group_inputs(count_mode, group):

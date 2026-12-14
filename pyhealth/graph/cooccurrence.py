@@ -108,7 +108,8 @@ def build_cooccurrence(
     Args:
         patient_concepts: Single-pass iterable of concept iterables, one per
             group. Sets, lists, tuples and generators are supported. Each
-            entry is a separate group, even when entries are identical. The
+            entry is a separate group, even when entries are identical.
+            For mappings from IDs to groups, pass ``mapping.values()``. The
             parameter name is historical; groups need not represent patients.
         concept_ids: Ordered labels shared by the matrix rows and columns.
         count_mode: ``"binary"`` (default) counts group presence and requires
@@ -166,6 +167,10 @@ def build_cooccurrence(
         raise TypeError("include_diagonal must be a bool")
     if layout not in (torch.sparse_coo, torch.strided):
         raise ValueError("layout must be torch.sparse_coo or torch.strided")
+    if isinstance(patient_concepts, (str, bytes, Mapping)):
+        raise TypeError(
+            "expected an iterable of groups, not a string, bytes or mapping"
+        )
     if isinstance(concept_ids, (str, bytes)):
         raise TypeError("concept_ids must be a sequence of strings")
     axis_index: dict[str, int] = {}
