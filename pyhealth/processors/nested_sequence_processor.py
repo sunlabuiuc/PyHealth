@@ -235,7 +235,9 @@ class NestedFloatsProcessor(LegacyFeatureProcessor):
 
     Args:
         forward_fill: If True, applies forward fill for NaN values across
-            time steps and empty visits. If False, sets null values to 0.
+            time steps and empty visits, per feature. A missing value with
+            no earlier visit becomes 0.0; it is never filled from another
+            feature in the same visit. If False, sets null values to 0.
             Default is True.
         padding: Additional padding to add on top of the observed maximum inner
             sequence length. The actual padding length will be observed_max + padding.
@@ -266,6 +268,13 @@ class NestedFloatsProcessor(LegacyFeatureProcessor):
         self.forward_fill = forward_fill
         self._padding = padding  # Additional padding beyond observed max
         self._saw_values = False
+        # Bumped to 2 when the row-wise fill pass was removed (#1467).
+        # vars(processor) is part of the processed-sample cache key, so
+        # this makes caches built with the old behaviour rebuild instead
+        # of silently reusing cross-feature-filled values. Processors
+        # unpickled from before this attribute existed simply lack it
+        # (and likewise miss the old cache key); process() never reads it.
+        self._forward_fill_version = 2
 
     def fit(self, samples: Iterable[Dict[str, Any]], field: str) -> None:
         """Determine maximum inner sequence length.
@@ -328,10 +337,10 @@ class NestedFloatsProcessor(LegacyFeatureProcessor):
                     encoded_sequences.append(last_valid_values.copy())
                 elif self.forward_fill:
                     # No prior visit to fill from yet: use NaN, like every other
-                    # unresolved slot in forward_fill mode, so the column-wise and
-                    # within-visit fill passes below can still resolve it from a
-                    # later visit. A literal 0.0 here would look like a real
-                    # observation to those passes and get propagated forward.
+                    # unresolved slot in forward_fill mode, so the column-wise
+                    # fill pass below can still resolve it from a later visit.
+                    # A literal 0.0 here would look like a real
+                    # observation to that pass and get propagated forward.
                     encoded_sequences.append([float("nan")] * self._max_inner_len)
                 else:
                     # No forward fill, use zeros
@@ -373,13 +382,13 @@ class NestedFloatsProcessor(LegacyFeatureProcessor):
         # Convert to numpy array
         values_array = np.array(encoded_sequences, dtype=float)
 
-        # Apply forward fill for NaN values if enabled
-        # Forward fill happens in two passes:
-        # 1. Across visits (column-wise): missing values get previous visit
-        # 2. Within each visit (row-wise): pad positions get last valid value
+        # Apply forward fill for NaN values if enabled.
+        # Fill happens across visits, one feature at a time: a missing
+        # value takes the previous visit's value for the same feature.
+        # It is never filled from a neighbouring feature in the same
+        # visit, because positions in a visit are distinct measurements
+        # (e.g. sodium vs. potassium in a lab vector) (#1467).
         if self.forward_fill:
-            # First: forward fill across visits (column-wise)
-            # For each feature dimension, fill NaN with previous visit's value
             for feature_idx in range(values_array.shape[1]):
                 last_value = None
                 for visit_idx in range(values_array.shape[0]):
@@ -388,18 +397,8 @@ class NestedFloatsProcessor(LegacyFeatureProcessor):
                     elif last_value is not None:
                         values_array[visit_idx, feature_idx] = last_value
 
-            # Second: forward fill within each visit (row-wise)
-            # For padding positions, fill with last valid value in that visit
-            for visit_idx in range(values_array.shape[0]):
-                last_value = None
-                for feature_idx in range(values_array.shape[1]):
-                    if not np.isnan(values_array[visit_idx, feature_idx]):
-                        last_value = values_array[visit_idx, feature_idx]
-                    elif last_value is not None:
-                        values_array[visit_idx, feature_idx] = last_value
-
-            # Third: any remaining NaN values (first visit with no prior)
-            # are set to 0.0
+            # Any remaining NaN values (no earlier visit for that
+            # feature, including padding positions) are set to 0.0
             values_array = np.nan_to_num(values_array, nan=0.0)
 
         return torch.tensor(values_array, dtype=torch.float)
