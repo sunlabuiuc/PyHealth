@@ -162,7 +162,7 @@ bounty:
     category: task
     title: Add YAIB Benchmarks into PyHealth
     description: "Port the YAIB (Yet Another ICU Benchmark) cohorts and tasks (mortality, AKI, sepsis, kidney function, and length of stay) so PyHealth models can be scored against YAIB baselines on MIMIC-IV and eICU. [code](https://github.com/rvandewater/yaib)"
-    complete: ~
+    complete: "@Logiquo (#1338, #1417, #1423, #1390)"
   - id: 28
     priority: 1
     category: model
