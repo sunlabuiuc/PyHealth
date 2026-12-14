@@ -9,6 +9,7 @@ All tests use tiny synthetic patients and a 13-row CCS fixture: no MIMIC
 data, downloads or network calls (LLMs are plain Python functions).
 """
 
+import copy
 import os
 import pickle
 import tempfile
@@ -728,6 +729,14 @@ class TestHelpers(unittest.TestCase):
         self.assertEqual(merge_ranking(["b", "b"], ["a", "b", "c"]), ["b", "a", "c"])
 
 
+class _NamedGraph(CooccurrenceGraph):
+    __slots__ = ("name",)
+
+    def __init__(self, codes, counts, name):
+        super().__init__(codes, counts)
+        self.name = name
+
+
 class TestCooccurrenceGraph(unittest.TestCase):
     def setUp(self):
         self.patients = [["98", "108", "98"], ["98", "106"], ["106", "105"], ["98"]]
@@ -991,6 +1000,25 @@ class TestCooccurrenceGraph(unittest.TestCase):
                 self.assertEqual(restored.count("a", "a"), -1)
                 self.assertEqual(tensor[0, 0].item(), -1)
                 self.assertNotEqual(counts[0, 0].item(), -1)
+
+    def test_pickle_and_deepcopy_preserve_custom_graph_state(self):
+        graph = _NamedGraph(["a"], torch.ones(1, 1), "training")
+        graph.note = ["original"]
+        for restore in (copy.deepcopy, lambda g: pickle.loads(pickle.dumps(g))):
+            with self.subTest(restore=restore.__name__):
+                restored = restore(graph)
+                self.assertIsInstance(restored, _NamedGraph)
+                self.assertEqual(restored.name, "training")
+                self.assertEqual(restored.note, graph.note)
+                self.assertIsNot(restored.note, graph.note)
+                restored.counts[0, 0] = 5
+                self.assertEqual(restored.counts_tensor.item(), 5)
+                self.assertEqual(graph.count("a", "a"), 1)
+
+    def test_load_tensor_state_without_index(self):
+        graph = object.__new__(CooccurrenceGraph)
+        graph.__setstate__({"codes": ["a"], "counts": torch.tensor([[4]])})
+        self.assertEqual(graph.count("a", "a"), 4)
 
     def test_pickle_preserves_shared_views_and_loads_legacy_state(self):
         graph = pickle.loads(pickle.dumps(self.graph))

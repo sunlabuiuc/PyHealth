@@ -339,15 +339,32 @@ class CooccurrenceGraph:
         self._counts_tensor, self._numpy_counts = counts, numpy_counts
 
     def __getstate__(self):
-        counts = self._counts_tensor
+        # Python returns (attributes, slots) for subclasses with slots.
+        state = super().__getstate__()
+        attrs, slots = state if isinstance(state, tuple) else (state, None)
+        attrs = attrs.copy()
+        del attrs["_numpy_counts"]
+        counts = attrs.pop("_counts_tensor")
         # Pickle includes the entire storage, even for a contiguous slice.
-        if not counts.is_contiguous() or counts.untyped_storage().nbytes() != counts.nbytes:
+        if (
+            not counts.is_contiguous()
+            or counts.untyped_storage().nbytes() != counts.nbytes
+        ):
             counts = counts.clone(memory_format=torch.contiguous_format)
-        return {"codes": self.codes, "counts": counts}
+        attrs["counts"] = counts
+        return (attrs, slots) if slots else attrs
 
     def __setstate__(self, state):
-        # Also accepts historical states whose counts were NumPy arrays.
-        self.__init__(state["codes"], state["counts"])
+        attrs, slots = state if isinstance(state, tuple) else (state, {})
+        attrs = attrs.copy()
+        counts = attrs.pop("counts")
+        self.__dict__.update(attrs)
+        for name, value in slots.items():
+            setattr(self, name, value)
+        if "index" not in attrs:
+            self.index = {code: i for i, code in enumerate(self.codes)}
+        # Rebuild the shared view for both tensor and legacy NumPy states.
+        self.counts = counts
 
     @classmethod
     def fit(
