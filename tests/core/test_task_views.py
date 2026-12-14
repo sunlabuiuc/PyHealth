@@ -254,8 +254,9 @@ class TestYAIBViews(unittest.TestCase):
                         _without_widths(ours[key][1]), _without_widths(theirs[key][1])
                     )
 
-    def test_per_hour_tasks_offer_only_the_jagged_view(self):
-        """Per-hour labels need a per-step output, which only RNN_V2 has."""
+    def test_per_hour_tasks_offer_jagged_and_a_timed_dense_view(self):
+        """Per-hour labels need a per-step output: RNN_V2 on jagged, or
+        PerStep on a dense series that gives each hour's time."""
         from pyhealth import tasks
 
         for dataset in ("MIMIC4", "MIMIC3", "EICU"):
@@ -263,18 +264,22 @@ class TestYAIBViews(unittest.TestCase):
             for name in ("LengthOfStay", "AKI", "Sepsis"):
                 task = getattr(tasks, f"YAIB{name}{dataset}")
                 with self.subTest(task=task.__name__):
-                    self.assertEqual(task.views, {"jagged": per_stay.views["jagged"]})
+                    self.assertEqual(set(task.views), {"jagged", "dense"})
+                    self.assertEqual(task.views["jagged"], per_stay.views["jagged"])
+                    dense, timed = per_stay.views["dense"], task.views["dense"]
+                    self.assertEqual(timed["static"], dense["static"])
+                    self.assertEqual(
+                        timed["dynamic"],
+                        ("dense_series", {**dense["dynamic"][1], "time": True}),
+                    )
                     self.assertEqual(task(model=RNN_V2).view, "jagged")
+                    self.assertEqual(task(model=models.PerStep).view, "dense")
                     with self.assertRaisesRegex(
                         ValueError,
-                        r"No view fits both\. Its labels \('\w+'\) are per time "
-                        r"step, .* Models that fit: RNN_V2\.",
+                        r"has no view 'tabular'\. .* Its labels \('\w+'\) are per "
+                        r"time step, .* Models that fit: PerStep, RNN_V2\.",
                     ):
-                        task(model=RNN)
-                    with self.assertRaisesRegex(
-                        ValueError, r"has no view 'dense'.*Models that fit: RNN_V2\."
-                    ):
-                        task(view="dense")
+                        task(view="tabular")
 
     def test_view_overrides_change_settings_of_one_field(self):
         task = YAIBMortalityMIMIC4(
@@ -560,7 +565,9 @@ class TestDenseView(unittest.TestCase):
                 self.assertTrue(bool(torch.isfinite(output["loss"])))
 
     def test_declared_models_are_the_tested_ones(self):
-        self.assertEqual(_declaring("dense"), set(DENSE_MODELS))
+        # PerStep wraps these models for per-step labels; test_per_step.py
+        # runs it with each of them.
+        self.assertEqual(_declaring("dense") - {"PerStep"}, set(DENSE_MODELS))
 
     def test_models_that_accept_jagged_run_on_it(self):
         self.assertEqual(

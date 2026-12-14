@@ -51,6 +51,9 @@ routes each feature type automatically.
    * - ``RNN_V2``
      - Features are ``jagged`` fields (nested codes, values and timestamps); static values are a ``single`` level, one record per sample
      - Encodes each field bottom-up over packed records, without padding the hierarchy
+   * - :doc:`models/pyhealth.models.PerStep`
+     - Labels are per time step (``timeseries_*``, e.g. hourly AKI or sepsis) and you want a per-sample model of the ``dense`` view
+     - Runs the model on the steps up to each label, so no prediction sees a later step; one forward pass per label
    * - :doc:`models/pyhealth.models.SequenceTransformerNetwork`
      - Clinical time series with differences in timing, pace, or baseline values
      - Includes patient time warp and value shift or scale
@@ -334,6 +337,7 @@ API Reference
     models/pyhealth.models.camchex
     models/pyhealth.models.UNet
     models/pyhealth.models.RNN
+    models/pyhealth.models.PerStep
     models/pyhealth.models.GNN
     models/pyhealth.models.Transformer
     models/pyhealth.models.VisitTransformer

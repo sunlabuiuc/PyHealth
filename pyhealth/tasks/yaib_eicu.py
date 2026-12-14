@@ -1046,11 +1046,19 @@ class YAIBLengthOfStayEICU(_YAIBEICUTask):
     """
 
     task_name: str = "YAIBLengthOfStayEICU"
-    # Only models with a per-step output read the per-hour labels, and they
-    # read the jagged view (RNN_V2); the per-stay models of the other views
-    # cannot, so the task offers jagged alone.
+    # Per-hour labels need a per-step output: RNN_V2 on jagged, or PerStep on
+    # dense, which runs a per-stay model on the hours up to each label (the
+    # dense series carries each hour's time for that). Tabular summarizes the
+    # whole stay, so it is not offered.
     views: ClassVar[dict[str, dict[str, Any]]] = {
-        "jagged": _YAIBEICUTask.views["jagged"]
+        "jagged": _YAIBEICUTask.views["jagged"],
+        "dense": {
+            **_YAIBEICUTask.views["dense"],
+            "dynamic": (
+                "dense_series",
+                {**_YAIBEICUTask.views["dense"]["dynamic"][1], "time": True},
+            ),
+        },
     }
     output_schema: ClassVar[dict[str, Any]] = {
         "los": (
@@ -1139,11 +1147,19 @@ class YAIBAKIEICU(_YAIBEICUTask):
     """
 
     task_name: str = "YAIBAKIEICU"
-    # Only models with a per-step output read the per-hour labels, and they
-    # read the jagged view (RNN_V2); the per-stay models of the other views
-    # cannot, so the task offers jagged alone.
+    # Per-hour labels need a per-step output: RNN_V2 on jagged, or PerStep on
+    # dense, which runs a per-stay model on the hours up to each label (the
+    # dense series carries each hour's time for that). Tabular summarizes the
+    # whole stay, so it is not offered.
     views: ClassVar[dict[str, dict[str, Any]]] = {
-        "jagged": _YAIBEICUTask.views["jagged"]
+        "jagged": _YAIBEICUTask.views["jagged"],
+        "dense": {
+            **_YAIBEICUTask.views["dense"],
+            "dynamic": (
+                "dense_series",
+                {**_YAIBEICUTask.views["dense"]["dynamic"][1], "time": True},
+            ),
+        },
     }
     output_schema: ClassVar[dict[str, Any]] = {
         "aki": ("timeseries_binary", {"timeline": ["dynamic"]})
@@ -1437,11 +1453,19 @@ class YAIBSepsisEICU(_YAIBEICUTask):
     """
 
     task_name: str = "YAIBSepsisEICU"
-    # Only models with a per-step output read the per-hour labels, and they
-    # read the jagged view (RNN_V2); the per-stay models of the other views
-    # cannot, so the task offers jagged alone.
+    # Per-hour labels need a per-step output: RNN_V2 on jagged, or PerStep on
+    # dense, which runs a per-stay model on the hours up to each label (the
+    # dense series carries each hour's time for that). Tabular summarizes the
+    # whole stay, so it is not offered.
     views: ClassVar[dict[str, dict[str, Any]]] = {
-        "jagged": _YAIBEICUTask.views["jagged"]
+        "jagged": _YAIBEICUTask.views["jagged"],
+        "dense": {
+            **_YAIBEICUTask.views["dense"],
+            "dynamic": (
+                "dense_series",
+                {**_YAIBEICUTask.views["dense"]["dynamic"][1], "time": True},
+            ),
+        },
     }
     output_schema: ClassVar[dict[str, Any]] = {
         "sepsis": ("timeseries_binary", {"timeline": ["dynamic"]})

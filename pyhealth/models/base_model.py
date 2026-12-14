@@ -163,6 +163,12 @@ class BaseModel(ABC, nn.Module):
                 f"{', '.join(repr(k) for k in per_step)} is labelled per time "
                 f"step, which needs a prediction at every step. Models with a "
                 f"per-step output: {', '.join(fitting) or 'none'}."
+                + (
+                    f" To run {name} per step, wrap it: PerStep(dataset, "
+                    f"model={name}), on a dense series with time=True."
+                    if "dense" in accepted
+                    else ""
+                )
             )
 
     @property

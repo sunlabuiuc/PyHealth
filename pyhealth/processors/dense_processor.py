@@ -24,6 +24,7 @@ from typing import Any
 
 import numpy as np
 import torch
+from torch.nn.utils.rnn import pad_sequence
 
 from . import register_processor
 from .base_processor import LegacyFeatureProcessor
@@ -78,10 +79,16 @@ class _DenseNumeric(LegacyFeatureProcessor):
         self.jagged = JaggedFeatureProcessor(levels=[level])
         self.jagged.fit(samples, field)
 
-    def _tensor(self, value: Any) -> torch.Tensor:
-        """The ``[N, F']`` values, with the missing indicators appended."""
+    def _parts(self, value: Any) -> dict[str, torch.Tensor]:
+        """The inner jagged processor's output, by role."""
         roles = (role for _, role in self.jagged.schema())
-        parts = dict(zip(roles, self.jagged.process(value)))
+        return dict(zip(roles, self.jagged.process(value)))
+
+    def _tensor(
+        self, value: Any, parts: dict[str, torch.Tensor] | None = None
+    ) -> torch.Tensor:
+        """The ``[N, F']`` values, with the missing indicators appended."""
+        parts = self._parts(value) if parts is None else parts
         values = parts["values"].float()
         if self.missing_indicator:
             values = torch.cat([values, parts["mask"].float()], dim=-1)
@@ -120,6 +127,9 @@ class DenseSeriesProcessor(_DenseNumeric):
             standard deviation.
         missing_indicator: Append one "was not measured" flag per feature,
             doubling the width.
+        time: Also output each step's time, ``(value, mask, time [T])``, so
+            per-step labels can be matched to the steps at or before them
+            (see :class:`~pyhealth.models.PerStep`).
 
     Examples:
         >>> from pyhealth.processors import DenseSeriesProcessor
@@ -134,6 +144,10 @@ class DenseSeriesProcessor(_DenseNumeric):
                 [3., 0.]])
         >>> mask
         tensor([1., 1., 1.])
+        >>> timed = DenseSeriesProcessor(normalize=False, time=True)
+        >>> timed.fit(samples, "x")
+        >>> timed.process(samples[0]["x"])[2]
+        tensor([0., 1., 2.])
     """
 
     ordering = "series"
@@ -143,23 +157,42 @@ class DenseSeriesProcessor(_DenseNumeric):
         forward_fill: bool = True,
         normalize: bool = True,
         missing_indicator: bool = True,
+        time: bool = False,
     ) -> None:
         super().__init__(forward_fill, normalize, missing_indicator)
+        self.time = time
 
-    def process(self, value: Any) -> tuple[torch.Tensor, torch.Tensor]:
-        """Returns ``(value [T, F'], mask [T])`` for one series."""
-        tensor = self._tensor(value)
-        return tensor, torch.ones(tensor.shape[0], dtype=torch.float32)
+    def process(self, value: Any) -> tuple[torch.Tensor, ...]:
+        """Returns ``(value [T, F'], mask [T])``, and ``time [T]`` with ``time``."""
+        parts = self._parts(value)
+        tensor = self._tensor(value, parts)
+        mask = torch.ones(tensor.shape[0], dtype=torch.float32)
+        if not self.time:
+            return tensor, mask
+        return tensor, mask, parts["time"].float()
+
+    def collate(self, values: list[tuple[torch.Tensor, ...]]) -> tuple[torch.Tensor, ...]:
+        """Pads each part of a batch of series to its longest, with zeros.
+
+        Padded steps have mask 0 (and time 0).
+        """
+        return tuple(
+            pad_sequence([value[i] for value in values], batch_first=True)
+            for i in range(len(values[0]))
+        )
 
     def schema(self) -> tuple[str, ...]:
-        return ("value", "mask")
+        return ("value", "mask", "time") if self.time else ("value", "mask")
 
     def dim(self) -> tuple[int, ...]:
-        return (2, 1)
+        return (2, 1, 1) if self.time else (2, 1)
 
     def spatial(self) -> tuple[bool, ...]:
         # (time, feature): time is spatial, features are not.
         return (True, False)
+
+    def __repr__(self) -> str:
+        return f"{super().__repr__()[:-1]}, time={self.time})"
 
 
 @register_processor("dense_static")

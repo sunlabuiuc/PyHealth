@@ -150,8 +150,12 @@ requires ``split=`` for such a view.
 
 The per-stay YAIB tasks (mortality, kidney function) offer four views, one
 per input layout that model families read. The per-hour tasks (length of
-stay, AKI, sepsis) offer ``jagged`` alone: their labels need a per-step
-output, which only RNN_V2 has.
+stay, AKI, sepsis) offer ``jagged`` and ``dense``: their labels need a
+prediction per hour. RNN_V2 gives one on ``jagged``. On ``dense``, whose
+series also gives each hour's time, :class:`~pyhealth.models.PerStep` runs
+any ``dense`` model on the hours up to each label, e.g.
+``PerStep(dataset, model=Transformer)``. ``tabular`` summarizes the whole stay,
+so they do not offer it.
 
 .. list-table::
    :header-rows: 1

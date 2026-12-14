@@ -38,7 +38,8 @@ class TimeseriesLabelProcessor[B: LabelProcessor](LabelProcessor):
     its labels.
 
     A model predicts one output per label record, at its time, from the inputs
-    at or before it (see :class:`~pyhealth.models.RNN_V2`).
+    at or before it (see :class:`~pyhealth.models.RNN_V2`, and
+    :class:`~pyhealth.models.PerStep` for models that predict once per sample).
 
     Output:
         - ``(values, time)``: one row of ``values`` per label record (the
