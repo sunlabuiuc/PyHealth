@@ -257,7 +257,8 @@ class CooccurrenceGraph:
     Args:
         codes: The CCS vocabulary, in matrix order.
         counts: Dense real numeric NumPy array or PyTorch tensor of shape
-            ``(len(codes), len(codes))``. Tensor inputs retain their device.
+            ``(len(codes), len(codes))``. NumPy inputs are wrapped on CPU;
+            tensor inputs retain their device.
             ``counts_tensor`` exposes tensor storage; ``counts`` preserves
             the NumPy interface (a shared view on CPU, a CPU copy on GPU).
 
@@ -317,7 +318,7 @@ class CooccurrenceGraph:
             # Wrap writable, nonnegative-stride arrays; otherwise copy safely.
             if not array.flags.writeable or any(stride < 0 for stride in array.strides):
                 array = array.copy()
-            counts = torch.as_tensor(array)
+            counts = torch.from_numpy(array)
         if counts.shape != (len(self.codes), len(self.codes)):
             raise ValueError(
                 f"counts has shape {counts.shape}, expected "

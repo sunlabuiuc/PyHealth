@@ -834,6 +834,16 @@ class TestCooccurrenceGraph(unittest.TestCase):
         self.assertIs(graph.counts_tensor, replacement)
         self.assertEqual(graph.count("a", "a"), 7)
 
+    def test_numpy_input_stays_on_cpu_with_another_default_device(self):
+        counts = np.array([[2, 1], [1, 3]], dtype=np.int64)
+        with torch.device("meta"):
+            graph = CooccurrenceGraph(["a", "b"], counts)
+        self.assertEqual(graph.counts_tensor.device.type, "cpu")
+        self.assertTrue(np.shares_memory(counts, graph.counts))
+        self.assertEqual(graph.count("a", "b"), 1)
+        counts[0, 1] = 7
+        self.assertEqual(graph.counts_tensor[0, 1].item(), 7)
+
     def test_tensor_input_preserves_noncontiguous_storage(self):
         counts = torch.tensor([[2, 1], [1, 3]], dtype=torch.float64).T
         graph = CooccurrenceGraph(["a", "b"], counts)
