@@ -159,6 +159,8 @@ class EmbeddingModel(BaseModel):
         Linear(in_features=3, out_features=8, bias=True)
     """
 
+    building_block = True
+
     def __init__(
         self,
         dataset: SampleDataset,

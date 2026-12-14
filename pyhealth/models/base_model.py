@@ -84,6 +84,9 @@ class BaseModel(ABC, nn.Module):
     #: Whether the model predicts at every time step, as per-step
     #: (``timeseries_*``) labels need; see "Views" above.
     per_step_output: bool = False
+    #: A part of other models, built on their dataset (e.g. EmbeddingModel):
+    #: not a model a user pairs with a view, so a view is not checked.
+    building_block: bool = False
 
     def __init__(self, dataset: SampleDataset):
         """
@@ -124,7 +127,7 @@ class BaseModel(ABC, nn.Module):
         view = getattr(dataset, "view", None)
         accepted = cls.accepted_views
         task = getattr(dataset, "task_name", None)
-        if view is not None and view != "custom":
+        if view is not None and view != "custom" and not cls.building_block:
             fitting = ", ".join(models_reading([view])) or "none"
             if not accepted:
                 logger.warning(

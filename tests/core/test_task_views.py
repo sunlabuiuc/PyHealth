@@ -657,6 +657,15 @@ class TestDenseView(unittest.TestCase):
                 ):
                     getattr(models, name)(dataset)
 
+    def test_building_a_dense_model_does_not_warn(self):
+        """EmbeddingModel, a part of most models, is not checked as a model."""
+        self.dense.view = "dense"
+        try:
+            with self.assertNoLogs("pyhealth.models.base_model", "WARNING"):
+                models.RNN(self.dense)
+        finally:
+            self.dense.view = None
+
     def test_rnn_v2_gives_the_view_error(self):
         self.dense.view = "dense"
         try:
