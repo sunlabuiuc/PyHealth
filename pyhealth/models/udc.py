@@ -600,7 +600,7 @@ class UDC(BaseModel):
             if feat.dim() == 4:
                 mask = raw_masks.get(feature_key)
                 if mask is not None and mask.dim() == 3:
-                    code_mask = mask != 0
+                    code_mask = mask.to(feat.device) != 0
                 else:
                     code_mask = (feat != 0).any(dim=-1)
                 v_mask = code_mask.any(dim=-1)
@@ -614,7 +614,7 @@ class UDC(BaseModel):
             if v_mask is None:
                 mask = raw_masks.get(feature_key)
                 if mask is not None and mask.dim() == feat.dim() - 1:
-                    v_mask = mask != 0
+                    v_mask = mask.to(feat.device) != 0
                 else:
                     v_mask = (feat != 0).any(dim=-1)
             else:
