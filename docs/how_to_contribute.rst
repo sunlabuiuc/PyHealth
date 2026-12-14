@@ -659,6 +659,17 @@ matches the published paper's. If no arXiv version is available, or the one
 given doesn't match, the pull request can't be approved automatically and a
 maintainer reviews it.
 
+**The review compares your code with the paper's method.** It reads the
+paper's method section, equations and appendices, and lists every component
+of the method (modules, losses, training stages, inputs and labels, cohort,
+key hyperparameters and metrics) with where your code implements it. The
+review shows this table. A core component that is missing, or that differs
+from the paper without being listed under Deviations from the paper, blocks
+approval, and the bounty is recorded as complete only when every core
+component is implemented as the paper describes. List every difference you
+know of under Deviations from the paper, and anything you didn't build under
+Not delivered.
+
 You can deliver a bounty over several pull requests. A pull request that
 lists items under Not delivered can still be merged; the bounty then stays
 open for them. A pull request whose method is not delivered (no citation,
