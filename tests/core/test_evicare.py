@@ -879,12 +879,41 @@ class TestCooccurrenceGraph(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "dense"):
             CooccurrenceGraph(["a", "b"], torch.eye(2).to_sparse())
 
+    def test_unsigned_partner_queries_preserve_integer_precision(self):
+        for dtype in (torch.uint16, torch.uint32, torch.uint64):
+            maximum = torch.iinfo(dtype).max
+            counts = torch.tensor(
+                [[0, maximum - 1, maximum], [maximum - 1, 0, 0], [maximum, 0, 0]],
+                dtype=dtype,
+            )
+            for values in (counts, counts.numpy()):
+                with self.subTest(dtype=dtype, input_type=type(values).__name__):
+                    graph = CooccurrenceGraph(["a", "b", "c"], values)
+                    self.assertEqual(
+                        graph.best_partners(
+                            ["a", "unknown", "a", "b", "c"],
+                            ["unknown", "b", "c", "a", "c"],
+                        ),
+                        ["c", None, "c", "a", "a"],
+                    )
+                    self.assertEqual(
+                        relational_evidence(["a", "a", "unknown"], ["b", "c"], graph),
+                        [("c", "a"), ("c", "a")],
+                    )
+
     def _assert_batched_partners_match_cpu_queries(self, device):
         generator = torch.Generator().manual_seed(20261202)
         codes = [str(i) for i in range(8)]
         counts = torch.randint(0, 4, (8, 8), generator=generator)
         candidates = ["unknown", *codes, "2"]
-        for values in [counts, counts.to(torch.float64) + 0.75, counts - 2]:
+        for values in [
+            counts,
+            counts.to(torch.float64) + 0.75,
+            counts - 2,
+            counts.to(torch.uint16),
+            counts.to(torch.uint32),
+            counts.to(torch.uint64),
+        ]:
             reference = CooccurrenceGraph(codes, values)
             graph = CooccurrenceGraph(codes, values.to(device))
             for history in [

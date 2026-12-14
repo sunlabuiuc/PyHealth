@@ -426,6 +426,8 @@ class CooccurrenceGraph:
         first historical code. Floating counts are truncated before ranking.
         Candidate order and repetitions are preserved; unknown codes have
         no partner. Batched queries require finite real count values.
+        Unsigned 16-, 32- and 64-bit counts use scalar compatibility lookups
+        to preserve exact integer ordering without unsupported tensor comparisons.
 
         Examples:
             >>> graph = CooccurrenceGraph.fit([["a", "b"], ["a", "c"]])
@@ -436,6 +438,10 @@ class CooccurrenceGraph:
         known_history = [code for code in history if code in self.index]
         if not candidates or not known_history:
             return [None] * len(candidates)
+        if self._counts_tensor.dtype in (torch.uint16, torch.uint32, torch.uint64):
+            return [
+                self.best_partner(candidate, known_history) for candidate in candidates
+            ]
         device = self._counts_tensor.device
         rows = torch.tensor([self.index[c] for c in known_history], device=device)
         positions = [self.index.get(code, -1) for code in candidates]
