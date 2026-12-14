@@ -290,6 +290,7 @@ from .taskaug import (
     TaskAugPolicy as TaskAugPolicy,
     hyper_step as hyper_step,
     train_taskaug as train_taskaug,
+)
 from .multimodal_mimic import (
     CrossModalTransformerEncoder as CrossModalTransformerEncoder,
     GateMLP as GateMLP,
