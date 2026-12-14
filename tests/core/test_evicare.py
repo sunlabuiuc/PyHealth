@@ -975,6 +975,21 @@ class TestCooccurrenceGraph(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "finite"):
                     graph.best_partners(["c"], history)
 
+    def test_pickle_limits_storage_to_graph_counts(self):
+        source = torch.arange(100).reshape(10, 10)
+        for counts in (source[3, :4].reshape(2, 2), source[2:4, 3:5]):
+            with self.subTest(stride=counts.stride()):
+                graph = CooccurrenceGraph(["a", "b"], counts)
+                restored = pickle.loads(pickle.dumps(graph))
+                tensor = restored.counts_tensor
+                torch.testing.assert_close(tensor, counts)
+                self.assertEqual(tensor.untyped_storage().nbytes(), tensor.nbytes)
+                self.assertIs(graph.counts_tensor, counts)
+                restored.counts[0, 0] = -1
+                self.assertEqual(restored.count("a", "a"), -1)
+                self.assertEqual(tensor[0, 0].item(), -1)
+                self.assertNotEqual(counts[0, 0].item(), -1)
+
     def test_pickle_preserves_shared_views_and_loads_legacy_state(self):
         graph = pickle.loads(pickle.dumps(self.graph))
         self.assertEqual(graph.codes, self.graph.codes)

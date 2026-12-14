@@ -332,7 +332,11 @@ class CooccurrenceGraph:
         self._counts_tensor, self._numpy_counts = counts, numpy_counts
 
     def __getstate__(self):
-        return {"codes": self.codes, "counts": self._counts_tensor}
+        counts = self._counts_tensor
+        # Pickle includes the entire storage, even for a contiguous slice.
+        if not counts.is_contiguous() or counts.untyped_storage().nbytes() != counts.nbytes:
+            counts = counts.clone(memory_format=torch.contiguous_format)
+        return {"codes": self.codes, "counts": counts}
 
     def __setstate__(self, state):
         # Also accepts historical states whose counts were NumPy arrays.
