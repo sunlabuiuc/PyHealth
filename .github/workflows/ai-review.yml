@@ -20,6 +20,9 @@ name: AI Review
 # is described, what is and isn't delivered, deviations; its presence is
 # checked by PR Contribution Rules) is checked against the code. The
 # decision states the bounty's status: complete, partial or not delivered.
+# A bounty with no paper to check the code against (a research bounty, an
+# entry without a [paper] link, or an id bounty.yaml doesn't list) is still
+# reviewed, but switches to manual so a maintainer decides.
 #
 # Duplication is judged by component: a PR that adds a model, task or dataset
 # PyHealth already has is blocked, but code copied into a new component is
@@ -650,6 +653,14 @@ jobs:
             };
             const paperLink = link('paper');
             const paperBounty = Boolean(block && bounty.category !== 'research' && paperLink);
+            // a bounty with no paper to check the code against goes to a
+            // maintainer (post step): research questions, entries without a
+            // [paper] link and ids bounty.yaml doesn't list
+            if (!paperBounty) {
+              bounty.no_paper = !block ? "bounty.yaml doesn't list this bounty"
+                : bounty.category === 'research' ? 'a research bounty poses a question, not a paper to check against'
+                : "this bounty's bounty.yaml entry has no [paper] link";
+            }
             const authorArxiv = arxivId(/^\s*(?:[-*+]\s+)?(?:\*\*|__)?\s*arxiv version\s*(?:\*\*|__)?\s*:(.*)$/im.exec(ctx.body ?? '')?.[1]);
             let source = arxivId(paperLink) ? { id: arxivId(paperLink), from: "the bounty's paper link" }
               : arxivId(link('arxiv')) ? { id: arxivId(link('arxiv')), from: "the bounty's arXiv link" }
@@ -1742,6 +1753,14 @@ jobs:
                   `(${clean(bounty.paper_missing, 500)}), so a maintainer will review this PR. If the paper has an ` +
                   "arXiv version, give it as 'arXiv version:' in the Bounty section, or ask a maintainer to add it " +
                   'to bounty.yaml.');
+              }
+              decision = 'human review';
+            } else if (bounty?.no_paper) {
+              // no paper to compare with: the AI review still checks it and
+              // gives the bounty's status, but a maintainer decides
+              if (mode === LABEL_AUTO) {
+                await switchToManual();
+                notes.push(`Switched to \`${LABEL_MANUAL}\`: ${clean(bounty.no_paper, 200)}, so a maintainer reviews this PR.`);
               }
               decision = 'human review';
             }

@@ -707,7 +707,9 @@ they need:
   credentialed data (MIMIC, eICU and other PhysioNet datasets) to a
   third-party API such as an LLM service.
 
-Maintainers run the full experiments on credentialed data.
+Maintainers run the full experiments on credentialed data. A maintainer
+reviews every research bounty pull request: the AI review still checks it
+and gives the bounty's status, but doesn't approve it.
 
 Review Process
 --------------
@@ -729,6 +731,9 @@ A pull request switches to ``status: manual``:
 
 - right away, if the AI review finds text aimed at reviewers or AI models
   (prompt injection);
+- right away, if it claims a bounty the review has no paper to check against:
+  a research bounty, a bounty whose ``bounty.yaml`` entry has no paper link,
+  or one ``bounty.yaml`` doesn't list;
 - when you've used up your 10 AI reviews. The limit counts the reviews you
   request since the ``status: automatic`` label was last added; reviews a
   maintainer starts don't count;
