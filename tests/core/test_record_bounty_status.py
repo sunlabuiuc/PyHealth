@@ -9,7 +9,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 
-from record_bounty_status import apply_all, clean_items, format_credit, set_status  # noqa: E402
+from record_bounty_status import apply_all, clean_items, format_credit, merge_credit, set_status  # noqa: E402
 
 YAML = """# header comment
 bounty:
@@ -61,9 +61,27 @@ def test_partial_sets_remaining_and_cleans_items():
 
 
 def test_partial_on_last_entry_and_on_complete_entry():
-    out = set_status(YAML, {"id": 3, "status": "partial", "remaining": ['quote " and: colon']})
+    # an AI "partial" from a later PR leaves a finished bounty and its credit alone
+    ai = {"id": 3, "status": "partial", "remaining": ["more"]}
+    assert set_status(YAML, ai) == YAML
+    # a maintainer's /bounty partial reopens it
+    out = set_status(YAML, {**ai, "remaining": ['quote " and: colon'], "decided_by": "set by `m`"})
     e = entry(out, 3)
     assert e["complete"] is None and e["remaining"] == ['quote " and: colon']
+
+
+def test_complete_keeps_existing_credit():
+    d = {"id": 3, "status": "complete", "credit": [{"login": "y", "prs": [9]}, {"login": "x", "prs": [7]}]}
+    assert entry(set_status(YAML, d), 3)["complete"] == "@x (#5, #7), @y (#9)"
+
+
+def test_merge_credit():
+    # credit added by hand (PRs without a [BTY] tag) stays, in its order
+    assert merge_credit("@solarsys (#1383)", [{"login": "a", "prs": [1900]}]) == "@solarsys (#1383), @a (#1900)"
+    # an older note that isn't "@a (#1)" is kept as written
+    assert merge_credit("@L (l@x.edu)", [{"login": "L", "prs": [3]}]) == "@L (l@x.edu), @L (#3)"
+    assert merge_credit(None, [{"login": "a", "prs": [2, 1]}]) == "@a (#1, #2)"
+    assert merge_credit("@a (#1, #2)", [{"login": "a", "prs": [2]}]) == "@a (#1, #2)"
 
 
 def test_apply_all_drops_no_op_decisions():

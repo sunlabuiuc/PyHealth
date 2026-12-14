@@ -1714,7 +1714,7 @@ jobs:
             // the paper-method table, whatever the models concluded: a core
             // component missing or undocumented blocks approval, and one that
             // isn't implemented as the paper says keeps the bounty open
-            const method = bounty?.paper_text ? haiku.paper_method : [];
+            const method = bounty?.paper_text && Array.isArray(haiku.paper_method) ? haiku.paper_method : [];
             if (bounty?.paper_text && !method.length) {
               if (decision === 'approve') decision = 'need change';
               if (bountyStatus === 'complete') bountyStatus = 'partial';
@@ -1729,7 +1729,7 @@ jobs:
             }
             const coreOpen = method.filter((r) => r.core === 'yes' && r.status !== 'implemented');
             if (coreOpen.length && bountyStatus === 'complete') bountyStatus = 'partial';
-            const remainingItems = [...sonnet.bounty_remaining];
+            const remainingItems = [...(sonnet.bounty_remaining ?? [])];
             for (const r of coreOpen) {
               if (remainingItems.length >= 15) break;
               const item = `Implement ${r.component} as the paper specifies (${r.paper_ref})`.slice(0, 300);

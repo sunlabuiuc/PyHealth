@@ -14,8 +14,10 @@ comments and layout stay as they are. A decision is one of:
     {"id": 30, "status": "complete", "credit": [{"login": "a", "prs": [1, 2]}]}
     {"id": 30, "status": "partial", "remaining": ["item", ...]}
 
-"complete" sets `complete: "@a (#1, #2)"` and drops `remaining`; "partial"
-sets `complete: ~` and replaces `remaining`. Decisions that change nothing are
+"complete" sets `complete: "@a (#1, #2)"`, keeping any credit the entry
+already has, and drops `remaining`; "partial"
+sets `complete: ~` and replaces `remaining` (on a complete entry, only when a
+maintainer decided it). Decisions that change nothing are
 dropped from the output list, so the pull request lists only real changes.
 
 Usage:
@@ -47,6 +49,48 @@ def format_credit(credit):
         f"@{c['login']} ({', '.join(f'#{n}' for n in sorted(c['prs']))})"
         for c in credit
     )
+
+
+CREDIT_RE = re.compile(r"@([A-Za-z0-9][A-Za-z0-9-]*)(?:\s*\(([^)]*)\))?")
+
+
+def merge_credit(existing, credit):
+    """The entry's current `complete:` text with `credit` added.
+
+    Credit already recorded is never dropped: people credited by hand (for
+    PRs without a [BTY] tag) or by an earlier decision keep their place, and
+    new PRs are added to their author's list. Parts that aren't "@a (#1)"
+    (an older note such as "@a (email)") are kept as written.
+    """
+    parts = []  # ("raw", text) or ("login", login), in first-seen order
+    prs = {}
+    for m in CREDIT_RE.finditer(existing or ""):
+        numbers = [int(n) for n in re.findall(r"#(\d+)", m.group(2) or "")]
+        if not numbers:
+            parts.append(("raw", m.group(0)))
+            continue
+        if m.group(1) not in prs:
+            parts.append(("login", m.group(1)))
+            prs[m.group(1)] = set()
+        prs[m.group(1)].update(numbers)
+    for c in credit:
+        if c["login"] not in prs:
+            parts.append(("login", c["login"]))
+            prs[c["login"]] = set()
+        prs[c["login"]].update(int(n) for n in c["prs"])
+    return ", ".join(
+        value if kind == "raw" else format_credit([{"login": value, "prs": prs[value]}])
+        for kind, value in parts
+    )
+
+
+def current_complete(lines):
+    """The `complete:` value of an entry's lines, or None."""
+    for line in lines:
+        if line.startswith("    complete:"):
+            value = yaml.safe_load(line.split(":", 1)[1])
+            return value if isinstance(value, str) else None
+    return None
 
 
 def clean_items(items):
@@ -90,6 +134,11 @@ def set_status(text, decision):
     """Return bounty.yaml `text` with `decision` applied to its entry."""
     lines = text.splitlines(keepends=True)
     start, end = entry_span(lines, int(decision["id"]))
+    existing = current_complete(lines[start:end])
+    if decision["status"] == "partial" and existing and not decision.get("decided_by"):
+        # a later PR on a finished bounty: only a maintainer's `/bounty
+        # partial` reopens it, so its credit is never dropped by an AI status
+        return text
     kept, skipping = [], False
     for line in lines[start:end]:
         if line.startswith("    complete:"):
@@ -105,7 +154,7 @@ def set_status(text, decision):
     if kept and not kept[-1].endswith("\n"):
         kept[-1] += "\n"
     if decision["status"] == "complete":
-        kept.append(f"    complete: {_quote(format_credit(decision['credit']))}\n")
+        kept.append(f"    complete: {_quote(merge_credit(existing, decision['credit']))}\n")
     elif decision["status"] == "partial":
         kept.append("    complete: ~\n")
         items = clean_items(decision.get("remaining"))
@@ -131,7 +180,7 @@ def summarize(decisions, text):
         source = f" (from #{d['source_pr']})" if d.get("source_pr") else ""
         by = f", {d['decided_by']}" if d.get("decided_by") else ""
         if d["status"] == "complete":
-            line = f"- **BTY-{d['id']} {title}**: complete, credited to {format_credit(d['credit'])}{source}{by}."
+            line = f"- **BTY-{d['id']} {title}**: complete, credited to {entry.get('complete') or format_credit(d['credit'])}{source}{by}."
         else:
             items = clean_items(d.get("remaining"))
             line = f"- **BTY-{d['id']} {title}**: partial{source}{by}. Still needed:\n" + "\n".join(

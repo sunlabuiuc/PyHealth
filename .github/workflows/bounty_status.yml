@@ -174,7 +174,21 @@ jobs:
               return { status, remaining: Array.isArray(remaining) ? remaining.map(String) : [], commit: last.commit_id };
             };
 
-            // everyone whose merged PR claims `id`, in PR order
+            // master's bounty.yaml, read once: a partial entry's `remaining`
+            // items name the PRs without a [BTY] tag that delivered the rest
+            let yamlText = null;
+            const entryText = async (id) => {
+              if (yamlText === null) {
+                try {
+                  const { data } = await github.rest.repos.getContent({ ...repo, path: 'bounty.yaml', ref: context.payload.repository.default_branch });
+                  yamlText = Buffer.from(data.content, 'base64').toString('utf8');
+                } catch { yamlText = ''; }
+              }
+              return yamlText.split(/\n(?=  - id:)/).find((b) => new RegExp(`^\\s*- id:\\s*${id}\\s*$`, 'm').test(b)) ?? '';
+            };
+
+            // everyone whose merged PR claims `id`, in PR order, plus the merged
+            // PRs the entry's `remaining` items name (credit given by hand)
             const credit = async (id) => {
               const found = new Map();
               for (const term of [`BTY-${id}`, `Bounty-${id}`]) {
@@ -182,6 +196,15 @@ jobs:
                   q: `repo:${repo.owner}/${repo.repo} is:pr is:merged in:title "${term}"`, per_page: 100,
                 });
                 for (const it of items) if (ids(it.title).includes(id)) found.set(it.number, it.user?.login ?? 'ghost');
+              }
+              const remainingBlock = /\n    remaining:\n((?:      .*\n?)*)/.exec(await entryText(id))?.[1] ?? '';
+              const named = [...new Set([...remainingBlock.matchAll(/#(\d+)/g)].map((m) => Number(m[1])))].slice(0, 20);
+              for (const n of named) {
+                if (found.has(n)) continue;
+                try {
+                  const { data: p } = await github.rest.pulls.get({ ...repo, pull_number: n });
+                  if (p.merged_at) found.set(n, p.user?.login ?? 'ghost');
+                } catch {}  // an issue number or a deleted PR
               }
               const by = new Map();
               for (const n of [...found.keys()].sort((a, b) => a - b)) {
