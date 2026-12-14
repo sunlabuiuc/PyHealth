@@ -867,6 +867,8 @@ class TestCooccurrenceGraph(unittest.TestCase):
             (np.ones((2, 2), dtype=np.complex64), TypeError, "requires real"),
             (np.ones((2, 2), dtype=np.complex128), TypeError, "requires real"),
             (torch.ones((2, 2), dtype=torch.bfloat16), TypeError, "BFloat16"),
+            (torch.ones((2, 2), requires_grad=True), ValueError, "requires_grad"),
+            (torch.ones((2, 2), requires_grad=True) * 2, ValueError, "requires_grad"),
             (torch.ones((1, 1)), ValueError, "shape"),
             (torch.eye(2).to_sparse(), ValueError, "dense"),
         ]:

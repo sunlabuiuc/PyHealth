@@ -258,7 +258,9 @@ class CooccurrenceGraph:
         codes: The CCS vocabulary, in matrix order.
         counts: Dense real numeric NumPy array or PyTorch tensor of shape
             ``(len(codes), len(codes))``. NumPy inputs are wrapped on CPU;
-            tensor inputs retain their device.
+            tensor inputs retain their device and must have
+            ``requires_grad=False``. Use ``tensor.detach().clone()`` to isolate
+            counts from storage used by autograd.
             ``counts_tensor`` exposes tensor storage; ``counts`` preserves
             the NumPy interface (a shared view on CPU, a CPU copy on GPU).
 
@@ -294,7 +296,7 @@ class CooccurrenceGraph:
 
         CPU writes through either representation share storage. GPU exports
         are snapshots; update ``counts_tensor`` to change GPU-backed counts.
-        Assignments reject sparse or complex counts, incorrect shapes and
+        Assignments reject gradient-tracked, sparse or complex counts, incorrect shapes and
         CPU dtypes NumPy cannot represent. Rejected assignments preserve
         the existing tensor and view.
 
@@ -313,6 +315,11 @@ class CooccurrenceGraph:
             counts = value
             if counts.layout != torch.strided:
                 raise ValueError("CooccurrenceGraph requires a dense count tensor.")
+            if counts.requires_grad:
+                raise ValueError(
+                    "CooccurrenceGraph requires counts with requires_grad=False. "
+                    "Use counts.detach().clone() to isolate writable storage."
+                )
         else:
             array = np.asarray(value)
             # Wrap writable, nonnegative-stride arrays; otherwise copy safely.
