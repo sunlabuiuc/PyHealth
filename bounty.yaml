@@ -1,5 +1,6 @@
 # categories are research, infrastructure, dataset, task, model, interpretability, calibration. if you need to add a new category, metion here.
 # research bounties pose an open question instead of a paper to port. Title the main bounties (done in order) "RQ<N> lead, step k of n: ..." and the smaller ones "RQ<N>: ...", and link the RQ card in the description.
+# `remaining` lists work still to do on a partly delivered bounty. Set it only once some of the work has landed: the board then shows the bounty as partly delivered.
 bounty:
   - id: 1
     priority: 1
