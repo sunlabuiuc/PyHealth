@@ -236,6 +236,11 @@ from .evicare import (
     EviCare as EviCare,
     EviCarePrediction as EviCarePrediction,
 )
+from .ii_kea import (
+    IIKEA as IIKEA,
+    IIKEAPrediction as IIKEAPrediction,
+    KeywordRetriever as KeywordRetriever,
+)
 from .dearllm import (
     DearLLM as DearLLM,
     DearLLMGraphEncoder as DearLLMGraphEncoder,

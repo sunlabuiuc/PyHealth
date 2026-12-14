@@ -440,6 +440,7 @@ API Reference
     models/pyhealth.models.GAME
     models/pyhealth.models.MedTok
     models/pyhealth.models.EviCare
+    models/pyhealth.models.IIKEA
     models/pyhealth.models.QueryFocusedEHRModel
     models/pyhealth.models.HiCu
     models/pyhealth.models.WatchSleepNet
