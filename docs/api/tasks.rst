@@ -148,8 +148,10 @@ else may differ per view: imputation, scaling, encoding, layout. Whatever a
 view learns from data is learned on the training part, so ``set_task``
 requires ``split=`` for such a view.
 
-The YAIB tasks offer four views, one per input layout that model families
-read:
+The per-stay YAIB tasks (mortality, kidney function) offer four views, one
+per input layout that model families read. The per-hour tasks (length of
+stay, AKI, sepsis) offer ``jagged`` alone: their labels need a per-step
+output, which only RNN_V2 has.
 
 .. list-table::
    :header-rows: 1
@@ -160,7 +162,7 @@ read:
      - Read by
    * - ``jagged`` (default)
      - Record structures
-     - RNN_V2 (also for the per-hour labels), SequenceTransformerNetwork
+     - RNN_V2, SequenceTransformerNetwork
    * - ``dense``
      - Padded ``(value, mask)`` and a static vector, same values as ``jagged``
      - RNN, MultimodalRNN, Transformer, TCN, RETAIN, MultimodalRETAIN,

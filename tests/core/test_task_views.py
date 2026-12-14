@@ -232,6 +232,20 @@ class TestYAIBViews(unittest.TestCase):
                         _without_widths(ours[key][1]), _without_widths(theirs[key][1])
                     )
 
+    def test_per_hour_tasks_offer_only_the_jagged_view(self):
+        """Per-hour labels need a per-step output, which only RNN_V2 has."""
+        from pyhealth import tasks
+
+        for dataset in ("MIMIC4", "MIMIC3", "EICU"):
+            per_stay = getattr(tasks, f"YAIBMortality{dataset}")
+            for name in ("LengthOfStay", "AKI", "Sepsis"):
+                task = getattr(tasks, f"YAIB{name}{dataset}")
+                with self.subTest(task=task.__name__):
+                    self.assertEqual(task.views, {"jagged": per_stay.views["jagged"]})
+                    self.assertEqual(task(model=RNN_V2).view, "jagged")
+                    with self.assertRaisesRegex(ValueError, "No view fits both"):
+                        task(model=RNN)
+
     def test_view_overrides_change_settings_of_one_field(self):
         task = YAIBMortalityMIMIC4(
             view="dense", view_overrides={"dynamic": {"normalize": False}}

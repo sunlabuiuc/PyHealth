@@ -1046,6 +1046,12 @@ class YAIBLengthOfStayEICU(_YAIBEICUTask):
     """
 
     task_name: str = "YAIBLengthOfStayEICU"
+    # Only models with a per-step output read the per-hour labels, and they
+    # read the jagged view (RNN_V2); the per-stay models of the other views
+    # cannot, so the task offers jagged alone.
+    views: ClassVar[dict[str, dict[str, Any]]] = {
+        "jagged": _YAIBEICUTask.views["jagged"]
+    }
     output_schema: ClassVar[dict[str, Any]] = {
         "los": (
             "timeseries_regression",
@@ -1133,6 +1139,12 @@ class YAIBAKIEICU(_YAIBEICUTask):
     """
 
     task_name: str = "YAIBAKIEICU"
+    # Only models with a per-step output read the per-hour labels, and they
+    # read the jagged view (RNN_V2); the per-stay models of the other views
+    # cannot, so the task offers jagged alone.
+    views: ClassVar[dict[str, dict[str, Any]]] = {
+        "jagged": _YAIBEICUTask.views["jagged"]
+    }
     output_schema: ClassVar[dict[str, Any]] = {
         "aki": ("timeseries_binary", {"timeline": ["dynamic"]})
     }
@@ -1425,6 +1437,12 @@ class YAIBSepsisEICU(_YAIBEICUTask):
     """
 
     task_name: str = "YAIBSepsisEICU"
+    # Only models with a per-step output read the per-hour labels, and they
+    # read the jagged view (RNN_V2); the per-stay models of the other views
+    # cannot, so the task offers jagged alone.
+    views: ClassVar[dict[str, dict[str, Any]]] = {
+        "jagged": _YAIBEICUTask.views["jagged"]
+    }
     output_schema: ClassVar[dict[str, Any]] = {
         "sepsis": ("timeseries_binary", {"timeline": ["dynamic"]})
     }
