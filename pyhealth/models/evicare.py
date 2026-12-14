@@ -481,7 +481,11 @@ class CooccurrenceGraph:
         rows = torch.tensor([self.index[c] for c in known_history], device=device)
         positions = [self.index.get(code, -1) for code in candidates]
         columns = torch.tensor([max(i, 0) for i in positions], device=device)
-        scores = self._counts_tensor[rows[:, None], columns[None, :]]
+        # The owner of shared storage can enable gradients after assignment.
+        counts = self._counts_tensor
+        if counts.requires_grad:
+            counts = counts.detach()
+        scores = counts[rows[:, None], columns[None, :]]
         if scores.is_complex():
             raise TypeError("batched partner queries require real counts")
         valid = torch.tensor([i >= 0 for i in positions], device=device)

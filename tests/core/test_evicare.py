@@ -970,6 +970,19 @@ class TestCooccurrenceGraph(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "finite"):
             graph.best_partners(["c"], ["a"])
 
+    def test_partner_lookup_does_not_save_tensors_for_backward(self):
+        counts = torch.ones(2, 2)
+        graph = CooccurrenceGraph(["a", "b"], counts)
+        # An external owner can enable gradients after construction.
+        counts.requires_grad_()
+        saved = []
+        with torch.enable_grad(), torch.autograd.graph.saved_tensors_hooks(
+            saved.append, lambda tensor: tensor
+        ):
+            self.assertEqual(graph.best_partners(["b"], ["a"]), ["a"])
+        self.assertFalse(saved)
+        self.assertTrue(counts.requires_grad)
+
     def test_batched_partners_validate_only_queried_pairs(self):
         history = ["a", "b"]
         candidates = ["a", "unknown", "c"]
