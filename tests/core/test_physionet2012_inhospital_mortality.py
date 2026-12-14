@@ -13,11 +13,14 @@ import gc
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
+import polars as pl
 import torch
 
 from pyhealth.datasets import PhysioNet2012Dataset
+from pyhealth.datasets.base_dataset import BaseDataset
 from pyhealth.tasks import (
     PhysioNet2012InHospitalMortality,
     build_mortality_sample,
@@ -28,6 +31,7 @@ from pyhealth.tasks.physionet2012_inhospital_mortality import (
     MORTALITY_VARIABLES,
     VITAL_VARIABLES,
 )
+from pyhealth.tasks.physionet2012_forecasting import PhysioNet2012Forecasting, _hourly_means
 
 HEADER = "Time,Parameter,Value\n"
 
@@ -85,6 +89,70 @@ class TestBuildMortalitySample(unittest.TestCase):
                          [70.0, np.nan, 99.0, 99.0])
         np.testing.assert_allclose(out["measurements"][:, 0], [70.0, 0, 0, 0])
         np.testing.assert_array_equal(out["padding_mask"], [1, 0, 0, 0])
+
+    def test_physionet_missing_sentinel_does_not_count_as_observed(self):
+        out = self.build([10, 20, 30, 70], ["HR", "HR", "HR", "Lactate"],
+                         [-1.0, 0.0, 10.0, -1.0])
+        self.assertEqual(out["measurements"][0, 0], 5.0)
+        self.assertEqual(out["observed"][0, 0], 1.0)
+        self.assertEqual(out["event_types"].sum(), 0)
+        self.assertIsNone(self.build([10], ["HR"], [-1.0]))
+        zero = self.build([10], ["HR"], [0.0])
+        self.assertEqual(zero["observed"][0, 0], 1.0)
+
+    def test_normalization_excludes_sentinel_before_hourly_mean(self):
+        events = pl.DataFrame({
+            "event_type": ["events"] * 3,
+            "patient_id": ["1"] * 3,
+            "events/minutes": [10, 20, 30],
+            "events/parameter": ["HR"] * 3,
+            "events/value": [-1.0, 0.0, 10.0],
+        }).lazy()
+        center, scale = physionet2012_normalization(
+            SimpleNamespace(global_event_df=events), variables=["HR"]
+        )
+        self.assertEqual(center["HR"], 5.0)
+        self.assertEqual(scale["HR"], 0.0)
+        self.assertEqual(_hourly_means(events, ["HR"]).collect()["value"].to_list(), [5.0])
+
+    def test_static_cached_sentinel_uses_missing_defaults(self):
+        task = PhysioNet2012InHospitalMortality(height_fill=165.0)
+        info = SimpleNamespace(age=-1, gender=-1, icutype=-1, height=-1)
+        np.testing.assert_array_equal(task._static(info), [0, 0, 0, 0, 0, 0, 0, 165])
+
+    def test_task_reads_sentinel_from_prepared_events(self):
+        info = SimpleNamespace(
+            age=50, gender=0, icutype=1, height=170,
+            in_hospital_death=0, survival=-1,
+        )
+        events = pl.DataFrame({
+            "events/minutes": [10, 20],
+            "events/parameter": ["HR", "HR"],
+            "events/value": [-1.0, 0.0],
+        })
+
+        class Patient:
+            patient_id = "1"
+
+            def get_events(self, event_type, **kwargs):
+                return [info] if event_type == "patients" else events
+
+        sample, = PhysioNet2012InHospitalMortality()(Patient())
+        hr = MORTALITY_VARIABLES.index("HR")
+        self.assertEqual(sample["measurements"][0, hr], 0.0)
+        self.assertEqual(sample["observed"][0, hr], 1.0)
+        self.assertEqual(sample["mortality"], 0)
+
+    def test_tasks_use_new_processed_sample_cache_for_missing_values(self):
+        dataset = SimpleNamespace(cache_dir=Path("cache"))
+        for task_type in (PhysioNet2012Forecasting, PhysioNet2012InHospitalMortality):
+            with self.subTest(task=task_type.__name__):
+                old_task = task_type()
+                del old_task.cache_version
+                self.assertNotEqual(
+                    BaseDataset._task_cache_dir(dataset, old_task),
+                    BaseDataset._task_cache_dir(dataset, task_type()),
+                )
 
     def test_nothing_observed_gives_none(self):
         self.assertIsNone(self.build([], [], []))

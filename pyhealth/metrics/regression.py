@@ -4,6 +4,8 @@ from typing import Dict, List, Optional
 import numpy as np
 import sklearn.metrics as sklearn_metrics
 
+from pyhealth.metrics._timeseries import _pool_steps
+
 
 def regression_metrics_fn(
     x: np.ndarray,
@@ -92,6 +94,10 @@ def timeseries_regression_metrics_fn(
         Dictionary of metrics whose keys are the metric names and values are
             the metric values.
 
+    Raises:
+        ValueError: If the sample counts differ or a sample has a different
+            number of predictions and targets.
+
     Examples:
         >>> import numpy as np
         >>> from pyhealth.metrics import timeseries_regression_metrics_fn
@@ -101,8 +107,7 @@ def timeseries_regression_metrics_fn(
         {'mae': 0.6666666666666666}
     """
     return regression_metrics_fn(
-        np.concatenate([np.ravel(y) for y in y_true]),
-        np.concatenate([np.ravel(p) for p in y_pred]),
+        *_pool_steps(y_true, y_pred),
         metrics=metrics,
     )
 
