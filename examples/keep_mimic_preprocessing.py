@@ -1,5 +1,9 @@
 """Build KEEP inputs from MIMIC diagnoses.
 
+This example keeps ICD-10 codes with support across distinct admissions. Use
+``pyhealth.tasks.KeepConditionHistoryTask`` for diagnosis-preserving histories
+mapped to OMOP concepts and rolled up with diagnosis/admission support rules.
+
 Imports PyHealth at module load time. Install this checkout with
 ``pip install -e .`` before running or importing this example.
 """
