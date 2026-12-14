@@ -67,6 +67,31 @@ class TestBoard(unittest.TestCase):
             for name, cats in board.build_sections(bounties, claims)
         }
 
+    def test_research_category_is_listed_first(self):
+        text = YAML + (
+            "  - id: 5\n"
+            "    priority: 3\n"
+            "    category: research\n"
+            "    title: An open question\n"
+            '    description: "Answer Q."\n'
+            "    complete: ~\n"
+        )
+        bounties = self.load(text)
+        self.assertEqual(bounties[5]["category"], "research")
+        claims, _ = board.link_prs(bounties, [])
+        unclaimed = dict(board.build_sections(bounties, claims))["Unclaimed"]
+        self.assertEqual([title for title, _ in unclaimed], ["Research", "Task", "Model"])
+        self.assertIn("BTY-5", unclaimed[0][1][0])
+
+    def test_unknown_category_is_rejected(self):
+        with self.assertRaises(SystemExit):
+            self.load(YAML.replace("category: task", "category: survey"))
+
+    def test_header_explains_research_bounties(self):
+        header = board.render_header("o/r", 0, 1)
+        self.assertIn("*Research* bounties pose an open research question", header)
+        self.assertIn("Research bounties earn authorship", header)
+
     def test_complete_bounties_are_dropped(self):
         self.assertEqual(sorted(self.load(YAML)), [1, 2, 4])
 
