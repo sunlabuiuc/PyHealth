@@ -1708,8 +1708,9 @@ jobs:
             // a bounty PR is checked as one whatever Sonnet answered, and one
             // whose method isn't delivered is never approved
             const bounty = read('bounty.json');
+            // anything but a known status counts as "not delivered"
             let bountyStatus = bounty
-              ? (sonnet.bounty_status === 'not a bounty' ? 'not delivered' : sonnet.bounty_status)
+              ? (['complete', 'partial'].includes(sonnet.bounty_status) ? sonnet.bounty_status : 'not delivered')
               : null;
             // the paper-method table, whatever the models concluded: a core
             // component missing or undocumented blocks approval, and one that
