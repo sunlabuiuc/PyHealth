@@ -1430,7 +1430,9 @@ class BaseDataset(ABC):
                         input_processors=input_processors,
                         output_processors=output_processors,
                     )
-                    builder.view = task.view
+                    # Only a task with views names one; another task may use a
+                    # "view" attribute of its own (PH2: the image crop).
+                    builder.view = task.view if task.views else None
                     # A task with views is compared across models, so its
                     # processors may only learn from the training part.
                     builder.fit(dataset, split=split, require_split=bool(task.views))

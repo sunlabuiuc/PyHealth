@@ -364,6 +364,23 @@ class TestSetTaskWithViews(unittest.TestCase):
         self.assertEqual(scaled[0].view, "scaled")
         self.assertEqual(plain[0].view, "plain")
 
+    def test_a_view_attribute_of_a_task_without_views_is_not_a_view(self):
+        """PH2ArtifactClassification keeps its image crop in ``self.view``."""
+
+        class Cropped(ViewTask):
+            task_name = "cropped_task"
+            views = {}
+            input_schema = {"value": "raw"}
+
+            def __init__(self):
+                BaseTask.__init__(self)
+                self.keep_odd = True
+                self.view = "bbox70"
+
+        train, _, _ = self._set(Cropped())
+        self.assertIsNone(train.view)
+        ScaledModel(train)  # declares views, but this dataset has none
+
     def test_views_share_one_task_cache(self):
         self._set(ViewTask())
         self._set(ViewTask(view="scaled"))
@@ -743,6 +760,36 @@ class TestEventsView(unittest.TestCase):
         output = model(**batch)
         self.assertTrue(bool(torch.isfinite(output["loss"])))
         self.assertEqual(model.coverage_report()["coverage"], 1.0)
+
+    def test_clmbr_runs_on_the_events_view(self):
+        from pyhealth.models import CLMBR, CLMBRConfig
+
+        inf = float("inf")
+        dictionary = {"vocab": [
+            {"type": "numeric", "code_string": f"YAIB/{name}",
+             "val_start": low, "val_end": high}
+            for name in YAIBMortalityMIMIC4.DYNAMIC_FEATURES
+            for low, high in ((-inf, 0.0), (0.0, inf))
+        ]}
+        config = CLMBRConfig(
+            vocab_size=len(dictionary["vocab"]), hidden_size=16,
+            intermediate_size=24, n_heads=2, n_layers=1, attention_width=3,
+        )
+        torch.manual_seed(0)
+        model = CLMBR(
+            self.dataset, config=config, dictionary=dictionary, random_init=True
+        )
+        batch = next(iter(get_dataloader(self.dataset, batch_size=4)))
+        output = model(**batch)
+        self.assertTrue(bool(torch.isfinite(output["loss"])))
+        self.assertEqual(tuple(output["y_prob"].shape), (4, 1))
+
+    def test_declared_models_are_the_tested_ones(self):
+        # EHRFoundationModelBase is the foundation models' base class.
+        self.assertEqual(
+            _declaring("events"),
+            {"HFEHRFoundationModel", "CLMBR", "EHRFoundationModelBase"},
+        )
 
 
 if __name__ == "__main__":

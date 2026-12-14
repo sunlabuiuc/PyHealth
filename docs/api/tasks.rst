@@ -203,6 +203,8 @@ of settings swaps the processor:
 
 Event codes default to ``"YAIB/<feature>"``, which no pretrained vocabulary
 knows; ``model.coverage_report()`` shows how many events a model recognised.
+The birth time comes from the static ``age``; a stay without one has no birth
+time, and CLMBR then counts ages from the stay's first event.
 Pass a whole input schema as ``view`` for anything further, or subclass the
 task and extend ``views`` to name a view.
 
