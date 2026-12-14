@@ -1,7 +1,7 @@
 """
 PTB-XL binary ECG classification using PyHealth.
 
-This example demonstrates the use of the PTLXLBinary task
+This example demonstrates the use of the PTBXLBinary task
 with an existing PyHealth model to predict the presence or
 absence of a specified ECG diagnostic label.
 
@@ -36,12 +36,18 @@ Results:
     LBBB True record {'roc_auc': 0.7428571428571429, 'pr_auc': 0.8, 'loss': 1.0564333200454712}
 
 Findings:
-    The experiments with default settings achieved a perfect
-    roc_auc and pr_auc. Meanwhile, the record level standardization
-    lowered roc_auc and pr_auc as it removed the per-lead amplitude
-    cue which the synthetic classes rely on. The Baseline-wander
-    removal had no effect. Loss values varied with the target class
-    and the preprocessing settings.
+    With standardization disabled, every configuration reached a
+    perfect roc_auc and pr_auc, so neither the target class nor
+    baseline wander removal changed the outcome on its own.
+    The preprocessing effects only appeared once record level
+    standardization was applied, which removes the per lead
+    amplitude cue the synthetic classes rely on. Under
+    standardization alone, only LBBB degraded (1.00 to 0.54).
+    Adding baseline wander removal on top of standardization
+    lowered IMI (1.00 to 0.74) and LVH (1.00 to 0.92) but raised
+    LBBB (0.54 to 0.74), which suggests the two preprocessing
+    steps interact rather than acting independently. Loss values
+    varied with the target class and the preprocessing settings.
 
 Limitations:
     The results are based on a small dataset.
