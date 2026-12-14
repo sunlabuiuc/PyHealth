@@ -869,6 +869,20 @@ class TestCooccurrenceGraph(unittest.TestCase):
         graph.counts_tensor[0, 0] = 9
         self.assertEqual(readonly[0, 0], 2)
 
+    def test_numpy_view_tracks_rebound_and_transposed_tensor(self):
+        graph = CooccurrenceGraph.fit([["a", "b"]])
+        original = graph.counts
+        replacement = torch.tensor([[0, 0], [7, 0]])
+        graph.counts_tensor.set_(replacement)
+        self.assertEqual(graph.count("a", "b"), 0)
+        self.assertEqual(graph.best_partners(["b"], ["a"]), [None])
+        self.assertFalse(np.shares_memory(original, graph.counts))
+        graph.counts_tensor.t_()
+        self.assertEqual(graph.counts[0, 1], 7)
+        self.assertEqual(graph.best_partner("b", ["a"]), "a")
+        graph.counts[0, 1] = 3
+        self.assertEqual(replacement[1, 0].item(), 3)
+
     def test_numpy_non_native_byte_order_preserves_values(self):
         values = np.array([[0, 2**63 + 1], [4, 0]], dtype=np.dtype("u8").newbyteorder("S"))
         graph = CooccurrenceGraph(["a", "b"], values)

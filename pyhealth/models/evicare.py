@@ -283,6 +283,10 @@ class CooccurrenceGraph:
     def counts_tensor(self) -> torch.Tensor:
         """Dense tensor storage, preserving dtype and device.
 
+        Edit values in place. To replace storage, assign ``graph.counts``
+        and retrieve a fresh view. Previously returned arrays still refer
+        to the original storage.
+
         Examples:
             >>> graph = CooccurrenceGraph.fit([["a", "b"]])
             >>> graph.counts_tensor.tolist()
@@ -306,7 +310,13 @@ class CooccurrenceGraph:
             >>> graph.counts.dtype == np.int64
             True
         """
-        if self._numpy_counts is not None:
+        view = self._numpy_counts
+        if view is not None:
+            # set_ can replace storage and t_ can change strides in place.
+            # The tensor backing the NumPy view retains the old metadata.
+            base = view.base
+            if not isinstance(base, torch.Tensor) or not self._counts_tensor.is_set_to(base):
+                self.counts = self._counts_tensor
             return self._numpy_counts
         return self._counts_tensor.detach().cpu().numpy()
 
@@ -438,7 +448,7 @@ class CooccurrenceGraph:
         if i is None or j is None:
             return 0
         if self._numpy_counts is not None:
-            return int(self._numpy_counts[i, j])
+            return int(self.counts[i, j])
         return int(self._counts_tensor[i, j].item())
 
     def best_partner(self, candidate: str, history: Sequence[str]) -> str | None:
