@@ -5,6 +5,7 @@
 
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from itertools import combinations, combinations_with_replacement
 from typing import Literal
 
@@ -111,7 +112,8 @@ def build_cooccurrence(
             entry is a separate group, even when entries are identical.
             For mappings from IDs to groups, pass ``mapping.values()``. The
             parameter name is historical; groups need not represent patients.
-        concept_ids: Ordered labels shared by the matrix rows and columns.
+        concept_ids: Ordered labels shared by both axes. Pass an explicit
+            sequence of labels instead of a set or mapping.
         count_mode: ``"binary"`` (default) counts group presence and requires
             unique codes per group; repeated codes raise ValueError. Unique-code
             lists are accepted. In binary mode, explicitly use ``set(codes)``
@@ -171,8 +173,8 @@ def build_cooccurrence(
         raise TypeError(
             "expected an iterable of groups, not a string, bytes or mapping"
         )
-    if isinstance(concept_ids, (str, bytes)):
-        raise TypeError("concept_ids must be a sequence of strings")
+    if isinstance(concept_ids, (str, bytes, AbstractSet, Mapping)):
+        raise TypeError("concept_ids must be an ordered sequence of strings")
     axis_index: dict[str, int] = {}
     for position, code in enumerate(concept_ids):
         if not isinstance(code, str):

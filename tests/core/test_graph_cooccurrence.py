@@ -154,6 +154,9 @@ def test_rejects_non_boolean_diagonal(value):
     [
         ("A", TypeError),
         (b"A", TypeError),
+        ({"A", "B"}, TypeError),
+        (frozenset({"A"}), TypeError),
+        ({"A": 1, "B": 0}, TypeError),
         ([1], TypeError),
         ([""], ValueError),
         (["A", "A"], ValueError),
