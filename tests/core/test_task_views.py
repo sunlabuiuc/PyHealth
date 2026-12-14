@@ -19,7 +19,7 @@ from pyhealth.datasets import (
 )
 from pyhealth.models import BaseModel, RNN, RNN_V2
 from pyhealth.processors.base_processor import FeatureProcessor
-from pyhealth.tasks import BaseTask, YAIBMortalityMIMIC4
+from pyhealth.tasks import BaseTask, YAIBAKIMIMIC4, YAIBMortalityMIMIC4
 from pyhealth.tasks.survival_mimic4 import InHospitalSurvivalMIMIC4
 
 N_PATIENTS = 30
@@ -265,8 +265,16 @@ class TestYAIBViews(unittest.TestCase):
                 with self.subTest(task=task.__name__):
                     self.assertEqual(task.views, {"jagged": per_stay.views["jagged"]})
                     self.assertEqual(task(model=RNN_V2).view, "jagged")
-                    with self.assertRaisesRegex(ValueError, "No view fits both"):
+                    with self.assertRaisesRegex(
+                        ValueError,
+                        r"No view fits both\. Its labels \('\w+'\) are per time "
+                        r"step, .* Models that fit: RNN_V2\.",
+                    ):
                         task(model=RNN)
+                    with self.assertRaisesRegex(
+                        ValueError, r"has no view 'dense'.*Models that fit: RNN_V2\."
+                    ):
+                        task(view="dense")
 
     def test_view_overrides_change_settings_of_one_field(self):
         task = YAIBMortalityMIMIC4(
@@ -416,7 +424,10 @@ class TestSetTaskWithViews(unittest.TestCase):
         train, _, _ = self._set(ViewTask())
         with self.assertRaisesRegex(ValueError, "built with the view 'plain'"):
             ScaledModel(train)
-        UndeclaredModel(train)
+        # A model that declares no views still builds, with a warning.
+        with self.assertLogs("pyhealth.models.base_model", "WARNING") as logs:
+            UndeclaredModel(train)
+        self.assertIn("declares no accepted_views", logs.output[0])
         train, _, _ = self._set(ViewTask(model=ScaledModel))
         ScaledModel(train)
 
@@ -607,6 +618,44 @@ class TestDenseView(unittest.TestCase):
         model = models.ConCare(self.dense)
         self.assertEqual(model.static_key, "static")
         self.assertEqual(model.dynamic_feature_keys, ["dynamic"])
+
+    def test_a_wrong_view_error_names_the_models_that_read_it(self):
+        self.jagged.view = "jagged"
+        try:
+            with self.assertRaisesRegex(
+                ValueError,
+                r"model=Transformer to select a view Transformer reads, or use "
+                r"a model that reads 'jagged': RNN_V2, SequenceTransformerNetwork\.",
+            ):
+                models.Transformer(self.jagged)
+        finally:
+            self.jagged.view = None
+
+    def test_per_step_labels_need_a_per_step_model(self):
+        """A model that predicts once per stay refuses per-hour labels."""
+        task = YAIBAKIMIMIC4()
+        samples = []
+        for sample in self.samples[:4]:
+            hours = sample["dynamic"]["time"]
+            samples.append(
+                {
+                    "patient_id": sample["patient_id"],
+                    "dynamic": sample["dynamic"],
+                    "static": sample["static"],
+                    "aki": {"time": hours, "values": [[0.0] for _ in hours]},
+                }
+            )
+        dataset = create_sample_dataset(
+            samples, YAIBMortalityMIMIC4.views["dense"], task.output_schema
+        )
+        for name in ("RNN", "Transformer"):
+            with self.subTest(model=name):
+                with self.assertRaisesRegex(
+                    ValueError,
+                    r"one prediction per sample, but 'aki' is labelled per time "
+                    r"step.*RNN_V2 \(reads 'jagged'\)\.",
+                ):
+                    getattr(models, name)(dataset)
 
     def test_rnn_v2_gives_the_view_error(self):
         self.dense.view = "dense"

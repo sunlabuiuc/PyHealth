@@ -195,12 +195,13 @@ class BaseTask(ABC):
                 raise ValueError(
                     f"{model_name} reads the views "
                     f"{', '.join(repr(v) for v in accepted)}; {name} offers "
-                    f"{offered}. No view fits both."
+                    f"{offered}. No view fits both.{self._fitting_note()}"
                 )
         if isinstance(view, str):
             if view not in self.views:
                 raise ValueError(
-                    f"{name} has no view {view!r}. It offers {offered}."
+                    f"{name} has no view {view!r}. It offers "
+                    f"{offered}.{self._fitting_note()}"
                 )
             self.input_schema = self.views[view]
             self.view = view
@@ -211,6 +212,37 @@ class BaseTask(ABC):
             raise ValueError(
                 f"{name}: view must be a view name or an input schema, got {view!r}."
             )
+
+    def _per_step_labels(self) -> list[str]:
+        """The output keys labelled per time step (``timeseries_*``)."""
+        from ..processors import TimeseriesLabelProcessor
+
+        keys = []
+        for key, spec in self.output_schema.items():
+            kind = spec[0] if isinstance(spec, tuple) else spec
+            if isinstance(kind, str):
+                per_step = kind.startswith("timeseries_")
+            else:
+                per_step = isinstance(kind, type) and issubclass(
+                    kind, TimeseriesLabelProcessor
+                )
+            if per_step:
+                keys.append(key)
+        return keys
+
+    def _fitting_note(self) -> str:
+        """Names the models that fit this task, for the view errors."""
+        from ..models.utils import models_reading
+
+        per_step = self._per_step_labels()
+        fitting = ", ".join(models_reading(self.views, per_step=bool(per_step)))
+        note = ""
+        if per_step:
+            note = (
+                f" Its labels ({', '.join(repr(k) for k in per_step)}) are per "
+                "time step, so a model needs a prediction at every step."
+            )
+        return f"{note} Models that fit: {fitting or 'none'}."
 
     def _override_view(self, overrides: Mapping[str, Any]) -> None:
         """Applies ``view_overrides`` to a copy of the selected input schema."""

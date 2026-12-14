@@ -202,6 +202,40 @@ def get_last_visit(hidden_states, mask):
         return last_hidden_state
 
 
+def models_reading(views, per_step: bool = False) -> list[str]:
+    """Names of the exported models that read one of ``views``.
+
+    Used by the view errors to say which models fit instead.
+
+    Args:
+        views: View names, e.g. a task's offered views.
+        per_step: Keep only models with a per-step output, which per-step
+            (``timeseries_*``) labels need.
+
+    Returns:
+        The model class names, sorted.
+
+    Examples:
+        >>> from pyhealth.models.utils import models_reading
+        >>> models_reading(["jagged"], per_step=True)
+        ['RNN_V2']
+    """
+    import pyhealth.models as exported
+
+    from .base_model import BaseModel
+
+    wanted = set(views)
+    names = set()
+    for value in vars(exported).values():
+        if not (isinstance(value, type) and issubclass(value, BaseModel)):
+            continue
+        if wanted & set(value.accepted_views or ()) and (
+            value.per_step_output or not per_step
+        ):
+            names.add(value.__name__)
+    return sorted(names)
+
+
 def schema_names(processor) -> tuple[str, ...]:
     """The names of a processor's output parts, or ``()`` if it gives none.
 

@@ -909,6 +909,7 @@ class RNN_V2(BaseModel):
     """
 
     accepted_views = ("jagged",)
+    per_step_output = True
 
     def __init__(
         self,
