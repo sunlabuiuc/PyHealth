@@ -684,7 +684,9 @@ pull request that updates ``bounty.yaml``: complete, with your GitHub handle
 and pull requests, or partial, with the missing items. Once a maintainer
 merges it, the bounty board updates right away and the website overnight,
 and partial work shows as "open for remaining work" so anyone can pick up the
-rest.
+rest. Credit already recorded for a bounty is kept when a later pull request
+completes it. A maintainer can reopen a complete bounty with ``/bounty partial``,
+which clears its credit until it is completed again.
 
 **Research bounties** (category ``research`` in ``bounty.yaml``) pose an
 open research question instead of a paper to port; see
@@ -734,6 +736,10 @@ A pull request switches to ``status: manual``:
 - right away, if it claims a bounty the review has no paper to check against:
   a research bounty, a bounty whose ``bounty.yaml`` entry has no paper link,
   or one ``bounty.yaml`` doesn't list;
+- right away, if it claims a paper bounty and the review can't read the
+  paper's text from arXiv (no arXiv version, or one whose title doesn't match).
+  The AI review then records the bounty as partial at most, and a maintainer
+  records it complete after checking the code against the paper;
 - when you've used up your 10 AI reviews. The limit counts the reviews you
   request since the ``status: automatic`` label was last added; reviews a
   maintainer starts don't count;

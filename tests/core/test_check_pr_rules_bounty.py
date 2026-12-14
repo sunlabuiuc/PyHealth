@@ -164,6 +164,10 @@ class TestBountySection(unittest.TestCase):
         body = GOOD_BODY.replace("pyhealth.models.UDC.rst", "pyhealth.models.Missing.rst")
         self.assertTrue(any("don't exist" in p for p in self.check("[BTY-50] x", body)))
 
+    def test_method_path_ending_a_sentence(self):
+        body = GOOD_BODY.replace("`docs/api/models/pyhealth.models.UDC.rst`", "docs/api/models/pyhealth.models.UDC.rst.")
+        self.assertEqual(self.check("[BTY-50] x", body), [])
+
     def test_method_must_name_a_file(self):
         body = GOOD_BODY.replace("`docs/api/models/pyhealth.models.UDC.rst`", "the class docstring")
         self.assertTrue(any("names no file" in p for p in self.check("[BTY-50] x", body)))

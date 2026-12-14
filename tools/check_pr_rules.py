@@ -264,7 +264,7 @@ def check_bounty_section(title, body, base):
             )
 
     if fields.get("method"):
-        paths = [p.strip("`'\" ,;") for p in re.findall(r"[`'\"]?((?:docs|pyhealth)/[\w./-]+)", fields["method"])]
+        paths = [p.strip("`'\" ,;").rstrip(".") for p in re.findall(r"[`'\"]?((?:docs|pyhealth)/[\w./-]+)", fields["method"])]
         existing = [p for p in paths if (REPO_ROOT / p).is_file()]
         if not paths:
             problems.append(

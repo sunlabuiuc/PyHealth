@@ -1748,6 +1748,13 @@ jobs:
               notes.push(`The paper's text couldn't be fetched (${clean(bounty.paper_missing, 500)}), so this can't be ` +
                 'approved yet. Comment `/review` to try again.');
             } else if (bounty?.paper_missing) {
+              // never recorded complete without the paper check: a maintainer
+              // can still record it with /bounty complete
+              if (bountyStatus === 'complete') {
+                bountyStatus = 'partial';
+                remainingItems.unshift("A maintainer's check of the code against the paper, whose text the AI review couldn't read");
+                if (remainingItems.length > 15) remainingItems.length = 15;
+              }
               if (mode === LABEL_AUTO) {
                 await switchToManual();
                 notes.push(`Switched to \`${LABEL_MANUAL}\`: the review couldn't check the code against the paper ` +
