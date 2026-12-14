@@ -184,7 +184,11 @@ building it on another view raises an error naming the one to use. A model
 that reads a view takes each field's parts by the names in its processor's
 ``schema()`` (``pyhealth.models.utils.unpack_feature``), not by position:
 ``dense`` gives ``(value, mask)``, where the StageNet processors give
-``(time, value)``.
+``(time, value)``. The ``dense`` models leave padded steps out by that mask,
+so a stay's prediction does not depend on the padding its batch adds. Three
+are batch-dependent by design: GRASP clusters the patients of a batch, Agent
+samples its actions even in evaluation, and MAESTRO's sparse attention
+samples keys and downsamples over the padded length.
 
 **Your own version of a view.** Change settings field by field with
 ``view_overrides``. The given settings replace the processor's (a nested

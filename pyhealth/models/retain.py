@@ -280,7 +280,7 @@ class RETAIN(BaseModel):
                 - embed (optional): patient embeddings if requested.
         """
         patient_emb = []
-        embedded = self.embedding_model(kwargs)
+        embedded, emb_masks = self.embedding_model(kwargs, output_mask=True)
 
         for feature_key in self.feature_keys:
             x = embedded[feature_key]
@@ -309,10 +309,16 @@ class RETAIN(BaseModel):
                     f"Unexpected tensor shape {x.shape} for feature " f"{feature_key}"
                 )
 
-            # Create mask: non-padding entries are valid
-            # Check if all values in embedding dimension are zero (padding)
-            # (batch_size, num_visits)
-            mask = (x.abs().sum(dim=-1) > 0).float()
+            # Mask of the unembedded input (or the processor's own step mask):
+            # a padded numeric step embeds to the layer's bias, so the
+            # embedding cannot tell it from data. (batch_size, num_visits)
+            mask = emb_masks.get(feature_key)
+            if mask is not None:
+                while mask.dim() > 2:
+                    mask = mask.any(dim=-1)
+            if mask is None or mask.shape != x.shape[:2]:
+                mask = x.abs().sum(dim=-1) > 0
+            mask = mask.to(device=x.device).float()
 
             x = self.retain[feature_key](x, mask)
             patient_emb.append(x)

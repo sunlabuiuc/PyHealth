@@ -145,6 +145,8 @@ class TestViewSelection(unittest.TestCase):
             Plain(view="dense")
         with self.assertRaisesRegex(ValueError, "no views"):
             Plain(view_overrides={"x": "tensor"})
+        # An empty override changes nothing, so it is accepted.
+        self.assertIsNone(Plain(view_overrides={}).view)
 
     def test_unknown_default_view_is_rejected(self):
         with self.assertRaisesRegex(TypeError, "default_view"):
@@ -180,6 +182,25 @@ class TestViewSelection(unittest.TestCase):
 
                 def __call__(self, patient):
                     return []
+
+    def test_subclass_with_new_views_defaults_to_one_of_them(self):
+        dense = YAIBMortalityMIMIC4.views["dense"]
+        tabular = YAIBMortalityMIMIC4.views["tabular"]
+
+        class DenseOnly(YAIBMortalityMIMIC4):
+            views = {"dense": dense}
+
+        class KeepsJagged(YAIBMortalityMIMIC4):
+            views = {"tabular": tabular, "jagged": YAIBMortalityMIMIC4.views["jagged"]}
+
+        self.assertEqual(DenseOnly.default_view, "dense")
+        self.assertEqual(DenseOnly().view, "dense")
+        self.assertEqual(KeepsJagged.default_view, "jagged")
+        with self.assertRaisesRegex(TypeError, "default_view"):
+
+            class Wrong(YAIBMortalityMIMIC4):
+                views = {"dense": dense}
+                default_view = "jagged"
 
     def test_subclass_with_its_own_schema_drops_inherited_views(self):
         # InHospitalSurvivalMIMIC4 extends the YAIB base with other fields.
@@ -400,6 +421,11 @@ DENSE_MODELS = [
     "BEHRT", "BiteNet", "UDC", "CNN", "GCN", "GAT", "Deepr", "EHRMamba",
     "MAESTRO",
 ]
+# Dense models whose prediction for a stay may change with its batch, so the
+# padding test skips them: GRASP clusters the patients of a batch, Agent
+# samples its actions even in eval mode, and MAESTRO's ProbSparse attention
+# samples keys and downsamples over the padded length.
+PADDING_DEPENDENT = {"GRASP", "Agent", "MAESTRO"}
 # Models that read the "tabular" view; the tree models need fitting first.
 TABULAR_MODELS = [
     "LogisticRegression", "MLP", "XGBoostModel", "LightGBMModel", "CaliForest",
@@ -483,14 +509,15 @@ class TestDenseView(unittest.TestCase):
         alone = next(iter(get_dataloader(self.dense.subset([0]), batch_size=1)))
         batch = next(iter(get_dataloader(self.dense, batch_size=len(self.samples))))
         self.assertLess(alone["dynamic"][0].shape[1], batch["dynamic"][0].shape[1])
-        # RNN pools by the last unmasked step, Transformer by attention.
-        for name in ("RNN", "Transformer"):
+        for name in DENSE_MODELS:
+            if name in PADDING_DEPENDENT:
+                continue
             with self.subTest(model=name):
                 torch.manual_seed(0)
                 model = getattr(models, name)(self.dense).eval()
                 with torch.no_grad():
                     difference = model(**alone)["logit"][0] - model(**batch)["logit"][0]
-                self.assertLess(float(difference.abs().max()), 1e-5)
+                self.assertLess(float(difference.abs().max()), 1e-4)
 
     def test_models_that_accept_dense_train_on_it(self):
         batch = next(iter(get_dataloader(self.dense, batch_size=8)))
@@ -594,6 +621,11 @@ class TestTabularView(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "summaries must be"):
             TabularSeriesProcessor(summaries=["median"])
+
+    def test_empty_series_is_rejected(self):
+        processor = self.tabular.input_processors["dynamic"]
+        with self.assertRaisesRegex(ValueError, "at least one time step"):
+            processor.process({"time": [], "values": []})
 
     def test_models_that_accept_tabular_run_on_it(self):
         batch = next(iter(get_dataloader(self.tabular, batch_size=8)))

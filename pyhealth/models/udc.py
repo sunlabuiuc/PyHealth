@@ -539,9 +539,11 @@ class UDC(BaseModel):
                 )
                 if (
                     schema is not None
-                    and "time" in schema
                     and "value" in schema
+                    and ("time" in schema or len(schema) == len(val))
                 ):
+                    # Parts named by the processor, e.g. (time, value) or the
+                    # dense series' (value, mask), whose mask marks padding.
                     value = val[schema.index("value")]
                     mask = val[schema.index("mask")] if "mask" in schema else None
                 elif len(val) == 2:

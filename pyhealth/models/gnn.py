@@ -110,6 +110,32 @@ def _prepare_visit_adj(
     return padded
 
 
+def _visit_mask(
+    step_masks: dict[str, torch.Tensor | None],
+    batch_size: int,
+    num_visits: int,
+    like: torch.Tensor,
+) -> torch.Tensor | None:
+    """``[batch_size, num_visits]`` mask of the real steps, or None.
+
+    A step is real if any feature with a step mask of shape
+    ``[batch_size, steps]`` marks it; such a feature has at most
+    ``num_visits`` steps (shorter ones are padded, as their embeddings are).
+    None when no feature gives a step mask.
+    """
+    visit_mask = None
+    for mask in step_masks.values():
+        if mask is None or mask.dim() != 2 or mask.size(0) != batch_size:
+            continue
+        if mask.size(1) > num_visits:
+            continue
+        mask = mask.to(device=like.device, dtype=like.dtype)
+        if mask.size(1) < num_visits:
+            mask = F.pad(mask, (0, num_visits - mask.size(1)))
+        visit_mask = mask if visit_mask is None else torch.maximum(visit_mask, mask)
+    return visit_mask
+
+
 def _align_visit_embeddings(feature_embs: List[torch.Tensor]) -> tuple[List[torch.Tensor], int]:
     """Aligns feature embeddings to share the same visit dimension.
 
@@ -438,8 +464,9 @@ class GCN(BaseModel):
         patient_embs = []
         embedding_inputs: Dict[str, torch.Tensor] = {}
 
+        step_masks: dict[str, torch.Tensor | None] = {}
         for feature_key in self.feature_keys:
-            value, _ = unpack_feature(
+            value, step_masks[feature_key] = unpack_feature(
                 self.feature_processors[feature_key], kwargs[feature_key]
             )
             value_tensor = self._ensure_tensor(feature_key, value)
@@ -476,6 +503,12 @@ class GCN(BaseModel):
             device=visit_emb.device,
             dtype=visit_emb.dtype,
         )
+        # Real steps from the processors' step masks (dense series): without a
+        # given visit graph, only real steps are connected and pooled, so a
+        # prediction does not depend on the padding its batch adds.
+        visit_mask = _visit_mask(step_masks, batch_size, num_visits, visit_emb)
+        if visit_mask is not None and kwargs.get("visit_adj") is None:
+            visit_adj = visit_mask.unsqueeze(2) * visit_mask.unsqueeze(1)
 
         x = visit_emb
         for i, gcn_layer in enumerate(self.gcn_layers):
@@ -484,7 +517,11 @@ class GCN(BaseModel):
                 x = F.relu(x)
                 x = F.dropout(x, self.dropout, training=self.training)
 
-        logits = x.mean(dim=1)
+        if visit_mask is None:
+            logits = x.mean(dim=1)
+        else:
+            count = visit_mask.sum(dim=1, keepdim=True).clamp(min=1.0)
+            logits = (x * visit_mask.unsqueeze(-1)).sum(dim=1) / count
         y_true = kwargs[self.label_key].to(self.device)
         loss = self.label_processor.loss(logits, y_true)
         y_prob = self.label_processor.activation(logits)
@@ -626,8 +663,9 @@ class GAT(BaseModel):
         patient_embs = []
         embedding_inputs: Dict[str, torch.Tensor] = {}
 
+        step_masks: dict[str, torch.Tensor | None] = {}
         for feature_key in self.feature_keys:
-            value, _ = unpack_feature(
+            value, step_masks[feature_key] = unpack_feature(
                 self.feature_processors[feature_key], kwargs[feature_key]
             )
             value_tensor = self._ensure_tensor(feature_key, value)
@@ -664,6 +702,12 @@ class GAT(BaseModel):
             device=visit_emb.device,
             dtype=visit_emb.dtype,
         )
+        # Real steps from the processors' step masks (dense series): without a
+        # given visit graph, only real steps are connected and pooled, so a
+        # prediction does not depend on the padding its batch adds.
+        visit_mask = _visit_mask(step_masks, batch_size, num_visits, visit_emb)
+        if visit_mask is not None and kwargs.get("visit_adj") is None:
+            visit_adj = visit_mask.unsqueeze(2) * visit_mask.unsqueeze(1)
 
         x = F.dropout(visit_emb, self.dropout, training=self.training)
         for i, gat_layer in enumerate(self.gat_layers):
@@ -671,7 +715,11 @@ class GAT(BaseModel):
             if i < len(self.gat_layers) - 1:
                 x = F.dropout(F.elu(x), self.dropout, training=self.training)
 
-        logits = x.mean(dim=1)
+        if visit_mask is None:
+            logits = x.mean(dim=1)
+        else:
+            count = visit_mask.sum(dim=1, keepdim=True).clamp(min=1.0)
+            logits = (x * visit_mask.unsqueeze(-1)).sum(dim=1) / count
         y_true = kwargs[self.label_key].to(self.device)
         loss = self.label_processor.loss(logits, y_true)
         y_prob = self.label_processor.activation(logits)
