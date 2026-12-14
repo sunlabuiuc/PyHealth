@@ -23,6 +23,7 @@ from ..processors import (
     DeepNestedFloatsProcessor,
 )
 from .base_model import BaseModel
+from .utils import schema_names
 
 
 def _iter_text_vectors(
@@ -313,8 +314,9 @@ class EmbeddingModel(BaseModel):
             # named by schema(): embed its "value", and use its "mask", when
             # it has one, instead of a mask guessed from zeros (a standardized
             # value can be 0).
-            if isinstance(tensor, (tuple, list)) and hasattr(processor, "schema"):
-                parts = dict(zip(processor.schema(), tensor))
+            names = schema_names(processor)
+            if isinstance(tensor, (tuple, list)) and names:
+                parts = dict(zip(names, tensor))
                 if "value" in parts:
                     tensor = parts["value"]
                     if parts.get("mask") is not None and (

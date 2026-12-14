@@ -58,6 +58,7 @@ from torch.utils.data import DataLoader
 
 from pyhealth.datasets import SampleDataset
 from pyhealth.models.base_model import BaseModel
+from pyhealth.models.utils import schema_names
 
 __all__ = [
     "ConditionKnowledgeGraph",
@@ -575,8 +576,7 @@ class KnowRare(BaseModel):
         """
         value, mask = batch[self.temporal_key], None
         processor = self.dataset.input_processors.get(self.temporal_key)
-        schema = getattr(processor, "schema", None)
-        names = tuple(schema()) if callable(schema) else ()
+        names = schema_names(processor)
         if isinstance(value, tuple) and len(names) == len(value) and "mask" in names:
             mask = torch.as_tensor(value[names.index("mask")], device=self.device)
             value = value[names.index("value")]

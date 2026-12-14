@@ -589,6 +589,23 @@ class TestDenseView(unittest.TestCase):
             self.dense.view = None
 
 
+class TestUnpackFeature(unittest.TestCase):
+    def test_a_processor_without_schema_gives_time_and_value(self):
+        from pyhealth.models.utils import schema_names, unpack_feature
+
+        class Legacy(FeatureProcessor):
+            """Returns (time, value) and does not implement schema()."""
+
+            def process(self, value):
+                return value
+
+        time, value = torch.arange(3), torch.ones(2, 3, 4)
+        self.assertEqual(schema_names(Legacy()), ())
+        got, mask = unpack_feature(Legacy(), (time, value))
+        self.assertIs(got, value)
+        self.assertIsNone(mask)
+
+
 def _declaring(view):
     """Names of the exported models that declare ``view``."""
     return {

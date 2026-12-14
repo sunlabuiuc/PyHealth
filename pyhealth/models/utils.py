@@ -202,6 +202,28 @@ def get_last_visit(hidden_states, mask):
         return last_hidden_state
 
 
+def schema_names(processor) -> tuple[str, ...]:
+    """The names of a processor's output parts, or ``()`` if it gives none.
+
+    A processor that does not implement :meth:`schema` (the base class raises
+    ``NotImplementedError``) gives none, as does an object without one.
+
+    Examples:
+        >>> from pyhealth.processors import DenseSeriesProcessor
+        >>> schema_names(DenseSeriesProcessor())
+        ('value', 'mask')
+        >>> schema_names(None)
+        ()
+    """
+    schema = getattr(processor, "schema", None)
+    if not callable(schema):
+        return ()
+    try:
+        return tuple(schema())
+    except NotImplementedError:
+        return ()
+
+
 def unpack_feature(processor, feature):
     """The value and the mask of one batched input field.
 
@@ -230,8 +252,7 @@ def unpack_feature(processor, feature):
     """
     if not isinstance(feature, (tuple, list)):
         return feature, None
-    schema = getattr(processor, "schema", None)
-    names = tuple(schema()) if callable(schema) else ()
+    names = schema_names(processor)
     if len(names) == len(feature) and "value" in names:
         parts = dict(zip(names, feature))
         return parts["value"], parts.get("mask")

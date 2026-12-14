@@ -47,7 +47,7 @@ from torch import nn
 from pyhealth.datasets import SampleDataset
 from pyhealth.models.base_model import BaseModel
 from pyhealth.models.embedding import EmbeddingModel
-from pyhealth.models.utils import get_last_visit
+from pyhealth.models.utils import get_last_visit, schema_names
 
 
 class ResidualVectorQuantizer(nn.Module):
@@ -529,17 +529,11 @@ class UDC(BaseModel):
         raw_masks: dict[str, torch.Tensor | None] = {}
         for key, val in kwargs.items():
             if isinstance(val, tuple):
-                schema = (
-                    self.dataset.input_processors[key].schema()
-                    if (
-                        hasattr(self.dataset, "input_processors")
-                        and key in self.dataset.input_processors
-                    )
-                    else None
+                schema = schema_names(
+                    getattr(self.dataset, "input_processors", {}).get(key)
                 )
                 if (
-                    schema is not None
-                    and "value" in schema
+                    "value" in schema
                     and ("time" in schema or len(schema) == len(val))
                 ):
                     # Parts named by the processor, e.g. (time, value) or the
