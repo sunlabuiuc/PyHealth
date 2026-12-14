@@ -212,7 +212,7 @@ bounty:
     description: "Add long-context EHR foundation models (Mamba, Hyena, Llama, GPT) from Context Clues and evaluate them head-to-head against PyHealth's EHRMamba on EHRSHOT and OMOP. [code](https://github.com/som-shahlab/hf_ehr), [paper](https://arxiv.org/abs/2412.16178)"
     complete: ~
     remaining:
-      - "Head-to-head evaluation of the Context Clues models against PyHealth's EHRMamba on EHRSHOT and OMOP, as the bounty asks"
+      - "Head-to-head evaluation of the Context Clues models against PyHealth's EHRMamba on EHRSHOT and OMOP, as the bounty asks (#1554 delivered HFEHRFoundationModel and EHRFoundationModelTask)"
   - id: 34
     priority: 1
     category: model
