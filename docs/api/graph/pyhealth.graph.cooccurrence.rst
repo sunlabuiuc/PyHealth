@@ -5,83 +5,49 @@
 Co-occurrence matrices
 ======================
 
-:func:`~pyhealth.graph.cooccurrence.build_cooccurrence` counts concepts within
-caller-defined groups, such as patients. By default it returns a symmetric,
-coalesced PyTorch sparse COO int64 tensor. Each input entry is a separate group, even
-when two entries contain identical concepts.
+Use :func:`~pyhealth.graph.cooccurrence.build_cooccurrence` to count pairs
+within groups. Choose how repeated IDs contribute before counting.
 
-Counting modes
---------------
-
-Choose what repetitions mean before counting. With the diagonal included:
-
-.. list-table::
-   :header-rows: 1
-   :widths: 18 42 40
-
-   * - ``count_mode``
-     - Contribution from one group
-     - Diagonal
-   * - ``"binary"`` (default)
-     - One per pair of present concepts; repeated IDs raise ``ValueError``
-     - Number of groups containing the concept
-   * - ``"occurrence"``
-     - Product of the two within-group concept frequencies
-     - Sum of squared within-group frequencies
-
-For patient histories, explicitly convert codes to sets when presence is
-intended. Mapping several diagnoses to one vocabulary concept can introduce
-repetitions; the counter does not silently choose to discard them.
+* **Binary** (default) counts each pair once per group. Repeated IDs raise
+  ``ValueError``. Use ``set(codes)`` to count presence. The diagonal counts
+  groups containing each ID.
+* **Occurrence** multiplies the two frequencies in each group and sums
+  across groups. An ID seen three times in one group adds nine to its
+  diagonal entry.
 
 .. code-block:: python
 
     from pyhealth.graph.cooccurrence import build_cooccurrence
 
-    histories = [["A", "A", "B"], ["A"], []]
+    groups = [["A", "A", "B"], ["A"], []]
     counts = build_cooccurrence(
-        (set(codes) for codes in histories), concept_ids=["A", "B"]
+        (set(codes) for codes in groups), concept_ids=["A", "B"]
     )
     assert counts.to_dense().tolist() == [[2, 1], [1, 1]]
 
     occurrences = build_cooccurrence(
-        histories, concept_ids=["A", "B"], count_mode="occurrence"
+        groups, concept_ids=["A", "B"], count_mode="occurrence"
     )
     assert occurrences.to_dense().tolist() == [[5, 2], [2, 1]]
 
-Binary mode computes ``B.T @ B`` for binary group-by-concept incidence B.
-Occurrence mode computes ``X.T @ X`` for within-group frequencies X. It does
-not count temporally adjacent events or distinct unordered event pairs.
-In particular, a concept repeated n times contributes ``n ** 2`` on its
-diagonal, rather than patient prevalence or ``n * (n - 1) / 2``.
+Inputs and output
+-----------------
 
-Input and output contract
--------------------------
+Pass unique, nonempty strings in ``concept_ids`` in the order you want on
+both axes. Unobserved IDs keep zero rows and columns. Unknown IDs raise
+``ValueError``. For a mapping from group IDs to codes, pass its ``values()``.
 
-``concept_ids`` supplies the exact order of both axes, including zero rows
-for unobserved concepts. IDs must be unique, nonempty strings; unknown input
-concepts raise ``ValueError``. Each group may be a set, list, tuple or
-generator. Binary inputs must contain unique IDs. Bare strings, bytes and
-mappings are rejected as groups. Both the groups and their contents are
-consumed once; empty groups still count toward the cohort size.
+Counting runs once over the groups on CPU. The default output is a
+symmetric, coalesced ``torch.sparse_coo`` int64 tensor. Use
+``layout=torch.strided`` for a dense matrix, ``device`` to place the result
+and ``include_diagonal=False`` to zero the diagonal in either mode.
 
-Counting runs on CPU and requires no CUDA. ``device`` selects the output
-tensor's device. ``include_diagonal=False`` removes all same-concept entries
-in either mode, including contributions from repeated occurrences.
+Transforms
+----------
 
-``layout=torch.strided`` selects vectorized PyTorch accumulation into a full
-dense CPU int64 tensor. The default remains
-``torch.sparse_coo`` for sparse accumulation and output. Both paths share
-input validation, counting modes and axis order; dense counting does not
-construct a sparse intermediate.
-
-Transforming counts
--------------------
-
-``transform`` receives the requested layout after diagonal selection and the
-number of groups, including empty groups. It runs once on the output device;
-COO input is coalesced. Transforms using COO accessors require the default
-layout; dense output requires a transform accepting a dense tensor.
-For example, divide by the group count to obtain mean per-group contributions:
+``transform(counts, group_count)`` runs once after diagonal selection on
+the requested device and layout. It must preserve shape and axis order.
+The group count includes empty groups when computing the mean below.
 
 .. code-block:: python
 
@@ -97,9 +63,7 @@ For example, divide by the group count to obtain mean per-group contributions:
     )
     assert means.to_dense().tolist() == [[2 / 3, 1 / 3], [1 / 3, 1 / 3]]
 
-Prevalence-based transforms such as patient PPMI require binary counts with
-the diagonal retained. Occurrence diagonals are not patient prevalences.
-Transforms must preserve the matrix shape and axis order.
+For prevalence-based transforms, use binary counts with the diagonal retained.
 
 Examples and integrations
 -------------------------
