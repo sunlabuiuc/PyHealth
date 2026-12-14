@@ -1014,6 +1014,31 @@ class TestCooccurrenceGraph(unittest.TestCase):
         snapshot[0, 0] = 99
         self.assertEqual(graph.count("a", "a"), 2)
 
+    def test_partner_queries_honor_scalar_overrides(self):
+        class CustomCount(CooccurrenceGraph):
+            def count(self, a, b):
+                return 2 if a == "b" else 1
+
+        class CustomPartner(CooccurrenceGraph):
+            def best_partner(self, candidate, history):
+                return history[-1]
+
+        for cls in (CustomCount, CustomPartner):
+            with self.subTest(graph=cls.__name__):
+                graph = cls(["a", "b", "c"], torch.ones(3, 3))
+                history = ["a", "b"]
+                self.assertEqual(graph.best_partner("c", history), "b")
+                self.assertEqual(graph.best_partners(["c"], history), ["b"])
+                self.assertEqual(
+                    relational_evidence(["a", "c"], history, graph), [("b", "c")]
+                )
+
+    def test_relational_evidence_accepts_scalar_only_graph(self):
+        graph = SimpleNamespace(best_partner=lambda candidate, history: history[-1])
+        self.assertEqual(
+            relational_evidence(["c", "b"], ["a", "b"], graph), [("b", "c")]
+        )
+
     def test_relational_evidence(self):
         links = relational_evidence(
             ["98", "108", "105", "157"], history=["98", "106"], graph=self.graph

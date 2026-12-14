@@ -447,6 +447,12 @@ class CooccurrenceGraph:
             ['a', 'a', None]
         """
         candidates = list(candidates)
+        # Direct tensor indexing would bypass custom scalar lookup rules.
+        if (
+            type(self).best_partner is not CooccurrenceGraph.best_partner
+            or type(self).count is not CooccurrenceGraph.count
+        ):
+            return [self.best_partner(candidate, history) for candidate in candidates]
         known_history = [code for code in history if code in self.index]
         if not candidates or not known_history:
             return [None] * len(candidates)
@@ -498,9 +504,15 @@ def relational_evidence(
     """
     seen = set(history)
     novel = [candidate for candidate in candidates if candidate not in seen]
+    batch_lookup = getattr(graph, "best_partners", None)
+    partners = (
+        batch_lookup(novel, history)
+        if batch_lookup is not None
+        else [graph.best_partner(candidate, history) for candidate in novel]
+    )
     return [
         (partner, candidate)
-        for candidate, partner in zip(novel, graph.best_partners(novel, history))
+        for candidate, partner in zip(novel, partners)
         if partner is not None
     ]
 
