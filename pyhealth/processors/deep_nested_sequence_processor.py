@@ -242,7 +242,9 @@ class DeepNestedFloatsProcessor(LegacyFeatureProcessor):
 
     Args:
         forward_fill: If True, applies forward fill for NaN values across
-            time steps (visits) and within visits. If False, sets null values
+            time steps (visits), per feature. A missing value with no
+            earlier visit becomes 0.0; it is never filled from another
+            feature in the same visit. If False, sets null values
             to 0. Default is True.
 
     Examples:
@@ -266,6 +268,10 @@ class DeepNestedFloatsProcessor(LegacyFeatureProcessor):
         self._max_inner_len = 1   # Maximum length of inner sequences (values per visit)
         self.forward_fill = forward_fill
         self._saw_values = False
+        # Bumped to 2 when the row-wise fill pass was removed (#1467);
+        # part of vars(processor), hence of the processed-sample cache
+        # key, so old caches rebuild. See NestedFloatsProcessor.
+        self._forward_fill_version = 2
 
     def fit(self, samples: Iterable[Dict[str, Any]], field: str) -> None:
         """Determine maximum sequence lengths.
@@ -384,7 +390,11 @@ class DeepNestedFloatsProcessor(LegacyFeatureProcessor):
         if self.forward_fill:
             num_groups, max_middle, max_inner = values_array.shape
 
-            # 1) Forward fill across visits within each group (column-wise)
+            # 1) Forward fill across visits within each group, per feature.
+            # A missing value takes the previous visit's value for the same
+            # feature; it is never filled from a neighbouring feature in
+            # the same visit, because positions in a visit are distinct
+            # measurements (#1467, as in NestedFloatsProcessor).
             for g_idx in range(num_groups):
                 for feature_idx in range(max_inner):
                     last_value = None
@@ -395,17 +405,8 @@ class DeepNestedFloatsProcessor(LegacyFeatureProcessor):
                         elif last_value is not None:
                             values_array[g_idx, visit_idx, feature_idx] = last_value
 
-                # 2) Forward fill within each visit (row-wise)
-                for visit_idx in range(max_middle):
-                    last_value = None
-                    for feature_idx in range(max_inner):
-                        v = values_array[g_idx, visit_idx, feature_idx]
-                        if not np.isnan(v):
-                            last_value = v
-                        elif last_value is not None:
-                            values_array[g_idx, visit_idx, feature_idx] = last_value
-
-            # 3) Any remaining NaN values are set to 0.0
+            # 2) Any remaining NaN values (no earlier visit for that
+            # feature, including padding positions) are set to 0.0
             values_array = np.nan_to_num(values_array, nan=0.0)
 
         return torch.tensor(values_array, dtype=torch.float)
