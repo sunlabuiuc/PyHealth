@@ -426,7 +426,7 @@ class CooccurrenceGraph:
         self-links and nonpositive counts are excluded, and ties favor the
         first historical code. Floating counts are truncated before ranking.
         Candidate order and repetitions are preserved; unknown codes have
-        no partner. Batched queries require finite real count values.
+        no partner. Only queried, non-self pairs require finite counts.
         Unsigned 16-, 32- and 64-bit counts use scalar compatibility lookups
         to preserve exact integer ordering without unsupported tensor comparisons.
 
@@ -450,13 +450,13 @@ class CooccurrenceGraph:
         scores = self._counts_tensor[rows[:, None], columns[None, :]]
         if scores.is_complex():
             raise TypeError("batched partner queries require real counts")
+        valid = torch.tensor([i >= 0 for i in positions], device=device)
+        eligible = (rows[:, None] != columns[None, :]) & valid
+        scores = scores.masked_fill(~eligible, 0)
         if scores.is_floating_point():
             if not torch.isfinite(scores).all():
                 raise ValueError("batched partner queries require finite counts")
             scores = scores.trunc()
-        valid = torch.tensor([i >= 0 for i in positions], device=device)
-        eligible = (rows[:, None] != columns[None, :]) & valid & (scores > 0)
-        scores = scores.masked_fill(~eligible, 0)
         values, indices = scores.max(dim=0)
         indices = indices.masked_fill(values <= 0, -1).tolist()
         return [known_history[i] if i >= 0 else None for i in indices]

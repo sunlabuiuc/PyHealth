@@ -959,6 +959,22 @@ class TestCooccurrenceGraph(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "finite"):
             graph.best_partners(["c"], ["a"])
 
+    def test_batched_partners_validate_only_queried_pairs(self):
+        history = ["a", "b"]
+        candidates = ["a", "unknown", "c"]
+        for value in (float("nan"), float("inf"), -float("inf")):
+            with self.subTest(value=value):
+                counts = torch.tensor([[value, 2., 0.5], [2., 0., 3.], [0.5, 3., 0.]])
+                graph = CooccurrenceGraph(["a", "b", "c"], counts)
+                self.assertEqual(graph.best_partners(candidates, history),
+                                 ["b", None, "b"])
+                self.assertEqual(relational_evidence(candidates, history, graph),
+                                 [("b", "c")])
+                self.assertEqual(graph.best_partners(["c"], ["a"]), [None])
+                counts[1, 2] = value
+                with self.assertRaisesRegex(ValueError, "finite"):
+                    graph.best_partners(["c"], history)
+
     def test_pickle_preserves_shared_views_and_loads_legacy_state(self):
         graph = pickle.loads(pickle.dumps(self.graph))
         self.assertEqual(graph.codes, self.graph.codes)
