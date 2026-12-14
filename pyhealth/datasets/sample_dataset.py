@@ -307,27 +307,21 @@ class SampleBuilder:
 
         # Fit a processor for every schema field that has none. Supplied
         # (pre-fitted) processors are used as they are, never refitted.
-        learned_on_all = []
-        for schema, processors in (
-            (self.input_schema, self._input_processors),
-            (self.output_schema, self._output_processors),
-        ):
-            for key, spec in schema.items():
-                if key not in processors:
-                    processor = self._get_processor_instance(spec)
-                    processor.fit(fit_samples, key)
-                    if (
-                        split is not None
-                        and isinstance(processor, LabelProcessor)
-                        and processor.need_fit_test
-                    ):
-                        # The label vocabulary covers every split, test
-                        # included; fit_test learns nothing else from them.
-                        # Without a split, fit already saw every label.
-                        processor.fit_test(samples, key)
-                    processors[key] = processor
-                    if split is None and getattr(processor, "learns_statistics", False):
-                        learned_on_all.append(key)
+        new = [
+            (processors, key, self._get_processor_instance(spec))
+            for schema, processors in (
+                (self.input_schema, self._input_processors),
+                (self.output_schema, self._output_processors),
+            )
+            for key, spec in schema.items()
+            if key not in processors
+        ]
+        learned_on_all = [
+            key
+            for _, key, processor in new
+            if split is None and getattr(processor, "learns_statistics", False)
+        ]
+        # Checked before fitting, which can take long on a full cohort.
         if learned_on_all and require_split:
             raise ValueError(
                 f"Processors for {', '.join(learned_on_all)} learn statistics "
@@ -336,6 +330,18 @@ class SampleBuilder:
                 "patients only. Pass a split: "
                 "set_task(task, split=PatientSplit(...))."
             )
+        for processors, key, processor in new:
+            processor.fit(fit_samples, key)
+            if (
+                split is not None
+                and isinstance(processor, LabelProcessor)
+                and processor.need_fit_test
+            ):
+                # The label vocabulary covers every split, test included;
+                # fit_test learns nothing else from them. Without a split,
+                # fit already saw every label.
+                processor.fit_test(samples, key)
+            processors[key] = processor
         if learned_on_all:
             logger.warning(
                 "Processors for %s learn statistics from the data and were fitted "

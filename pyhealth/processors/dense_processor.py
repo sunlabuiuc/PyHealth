@@ -260,6 +260,11 @@ class TabularSeriesProcessor(_DenseNumeric):
     def process(self, value: Any) -> torch.Tensor:
         """Returns the ``[S * F]`` summary vector of one series."""
         series = self._tensor(value)  # [T, F] values, then [T, F] flags if kept
+        if series.shape[0] == 0:
+            raise ValueError(
+                "TabularSeriesProcessor needs at least one time step to "
+                "summarize; leave a sample with an empty series out of the task."
+            )
         f = self.n_features
         values = series[:, :f]
         blocks = []

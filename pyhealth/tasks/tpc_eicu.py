@@ -326,7 +326,11 @@ class TPCLengthOfStayEICU(YAIBLengthOfStayEICU):
         ...         "nursecharting",
         ...     ],
         ... )
-        >>> samples = dataset.set_task(task)  # doctest: +SKIP
+        >>> from pyhealth.datasets import PatientSplit
+        >>> # The processors learn statistics, so fit them on training patients.
+        >>> train, val, test = dataset.set_task(  # doctest: +SKIP
+        ...     task, split=PatientSplit((0.7, 0.15, 0.15), seed=42)
+        ... )
     """
 
     task_name: str = "TPCLengthOfStayEICU"

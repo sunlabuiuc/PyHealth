@@ -47,7 +47,9 @@ class BaseTask(ABC):
               views = {**MyTask.views, "mine": {...}}
 
     Each version is cached separately; all of them read the task's one
-    cache of samples (a subclass, being another task, has its own).
+    cache of samples. That cache is keyed by ``task_name``, so a subclass
+    that changes the samples (for example by overriding ``__call__``) needs
+    its own ``task_name``.
 
     Examples:
         >>> class Mortality(BaseTask):
@@ -87,9 +89,13 @@ class BaseTask(ABC):
         if not views:
             if own.get("default_view") is not None:
                 raise TypeError(f"{cls.__name__} sets default_view but has no views.")
+            cls.default_view = None
+            cls.view = None
             return
         default = cls.default_view
-        if default is None:
+        if default is None or ("default_view" not in own and default not in views):
+            # No default given: the first view, unless the inherited default
+            # is still one of the views.
             default = next(iter(views))
             cls.default_view = default
         if default not in views:
@@ -167,7 +173,7 @@ class BaseTask(ABC):
         name = type(self).__name__
         if view is not None and model is not None:
             raise ValueError(f"{name}: give view or model, not both.")
-        if not self.views and (view, model, overrides) != (None, None, None):
+        if not self.views and (view is not None or model is not None or overrides):
             raise ValueError(
                 f"{name} has a single input schema and no views, so view=, "
                 "model= and view_overrides= do not apply."
