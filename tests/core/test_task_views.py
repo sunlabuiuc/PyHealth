@@ -388,10 +388,11 @@ DENSE_MODELS = [
 ]
 # Models that read the "tabular" view; the tree models need fitting first.
 TABULAR_MODELS = [
-    "LogisticRegression", "MLP", "XGBoostModel", "CaliForest",
+    "LogisticRegression", "MLP", "XGBoostModel", "LightGBMModel", "CaliForest",
     "SequenceTransformerNetwork",
 ]
-HAS_XGBOOST = importlib.util.find_spec("xgboost") is not None
+# Tree models whose package is an optional extra.
+TREE_PACKAGES = {"XGBoostModel": "xgboost", "LightGBMModel": "lightgbm"}
 
 
 def _yaib_samples(n=16):
@@ -584,15 +585,16 @@ class TestTabularView(unittest.TestCase):
         batch = next(iter(get_dataloader(self.tabular, batch_size=8)))
         for name in TABULAR_MODELS:
             with self.subTest(model=name):
-                if name == "XGBoostModel" and not HAS_XGBOOST:
-                    self.skipTest("xgboost is not installed")
+                package = TREE_PACKAGES.get(name)
+                if package and importlib.util.find_spec(package) is None:
+                    self.skipTest(f"{package} is not installed")
                 model_class = getattr(models, name)
-                if name in ("XGBoostModel", "CaliForest"):
+                if package or name == "CaliForest":
                     self.assertEqual(YAIBMortalityMIMIC4(model=model_class).view, "tabular")
                 torch.manual_seed(0)
                 model = model_class(self.tabular)
                 loader = get_dataloader(self.tabular, batch_size=8)
-                if name == "XGBoostModel":
+                if package:
                     model.fit(loader, loader)
                 elif name == "CaliForest":
                     model.fit(loader)

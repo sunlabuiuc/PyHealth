@@ -171,7 +171,7 @@ read:
      - One fixed-width vector per stay: each feature's last, mean, minimum and
        maximum of the ``jagged`` values and the fraction of hours measured,
        plus the static vector
-     - XGBoostModel, CaliForest, LogisticRegression, MLP,
+     - XGBoostModel, LightGBMModel, CaliForest, LogisticRegression, MLP,
        SequenceTransformerNetwork
    * - ``events``
      - One ``(time, code, value, unit)`` event per measured value, nothing imputed
