@@ -26,6 +26,7 @@ Usage:
 """
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -215,8 +216,15 @@ def main():
     path = Path(args.bounty_file)
     decisions = json.loads(Path(args.decisions).read_text(encoding="utf-8"))
     text, applied = apply_all(path.read_text(encoding="utf-8"), decisions)
-    path.write_text(text, encoding="utf-8")
-    load_bounties(path)  # exits if the result is invalid
+    # validate a copy first, so an invalid result never replaces bounty.yaml
+    tmp = path.with_name(path.name + ".new")
+    tmp.write_text(text, encoding="utf-8")
+    try:
+        load_bounties(tmp)  # exits if the result is invalid
+    except BaseException:
+        tmp.unlink()
+        raise
+    os.replace(tmp, path)
     Path(args.decisions).write_text(json.dumps(applied, indent=1), encoding="utf-8")
     if args.summary:
         Path(args.summary).write_text(summarize(applied, text) + "\n", encoding="utf-8")

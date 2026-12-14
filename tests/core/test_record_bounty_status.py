@@ -128,3 +128,26 @@ def test_cli_on_real_bounty_yaml(tmp_path):
             assert old == new
     assert f"BTY-{target['id']}" in summary.read_text()
     assert len(json.loads(decisions.read_text())) == 1
+
+
+def test_invalid_result_leaves_bounty_yaml_untouched(tmp_path, monkeypatch):
+    import record_bounty_status as rbs
+
+    path = tmp_path / "bounty.yaml"
+    path.write_text(YAML, encoding="utf-8")
+    decisions = tmp_path / "d.json"
+    decisions.write_text(json.dumps([{"id": 2, "status": "partial", "remaining": ["item"]}]))
+
+    def reject(_path):
+        raise SystemExit("invalid")
+
+    monkeypatch.setattr(rbs, "load_bounties", reject)
+    monkeypatch.setattr(sys, "argv", ["x", "--decisions", str(decisions), "--bounty-file", str(path)])
+    try:
+        rbs.main()
+    except SystemExit:
+        pass
+    else:
+        raise AssertionError("expected SystemExit")
+    assert path.read_text(encoding="utf-8") == YAML
+    assert not (tmp_path / "bounty.yaml.new").exists()

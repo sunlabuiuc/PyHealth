@@ -152,7 +152,7 @@ class TestBountySection(unittest.TestCase):
         body = GOOD_BODY.replace("https://arxiv.org/abs/2501.16373", "https://arxiv.org/pdf/2501.16373v3")
         self.assertEqual(self.check("[BTY-50] x", body), [])
 
-    def test_bounty_without_paper_link_accepts_any_link(self):
+    def test_docs_must_cite_the_paper_given(self):
         body = GOOD_BODY.replace("2501.16373", "2007.09483").replace(
             "`docs/api/models/pyhealth.models.UDC.rst`", "docs/api/models/pyhealth.models.UDC.rst")
         problems = self.check("[BTY-72] x", body)
