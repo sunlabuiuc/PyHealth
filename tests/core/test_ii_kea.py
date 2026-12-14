@@ -11,6 +11,7 @@ LLMs and retrievers: no MIMIC data, downloads or network calls.
 
 import math
 import unittest
+from typing import ClassVar
 
 import numpy as np
 import torch
@@ -101,8 +102,12 @@ class ScriptedLLM:
 
 
 class TestMatrices(unittest.TestCase):
-    sequences = [[["A"], ["B"]], [["A"], ["A", "C"]], [["B"], ["C"], ["C"]]]
-    codes = ["A", "B", "C"]
+    sequences: ClassVar[list] = [
+        [["A"], ["B"]],
+        [["A"], ["A", "C"]],
+        [["B"], ["C"], ["C"]],
+    ]
+    codes: ClassVar[list] = ["A", "B", "C"]
 
     def test_transition_matrix(self):
         a_t = transition_matrix(self.sequences, self.codes)
@@ -227,7 +232,7 @@ class TestParsing(unittest.TestCase):
 
 
 class TestPrompts(unittest.TestCase):
-    names = {"4019": "Hypertension", "4280": "Heart failure"}
+    names: ClassVar[dict] = {"4019": "Hypertension", "4280": "Heart failure"}
 
     def test_prompts_mention_inputs(self):
         self.assertIn(

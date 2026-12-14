@@ -42,6 +42,7 @@ import logging
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from itertools import pairwise
 from typing import Any
 
 import numpy as np
@@ -135,7 +136,7 @@ def transition_matrix(
     counts = np.zeros((len(codes), len(codes)), dtype=np.float64)
     totals = np.zeros(len(codes), dtype=np.float64)
     for visits in visit_sequences:
-        for current, following in zip(visits[:-1], visits[1:]):
+        for current, following in pairwise(visits):
             rows = sorted({index[c] for c in current if c in index})
             cols = sorted({index[c] for c in (*current, *following) if c in index})
             if not rows:
