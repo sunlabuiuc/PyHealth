@@ -850,24 +850,30 @@ class TestCooccurrenceGraph(unittest.TestCase):
         graph.counts_tensor[0, 0] = 9
         self.assertEqual(readonly[0, 0], 2)
 
-    def test_complex_counts_are_rejected_without_replacing_storage(self):
-        for counts in [
-            torch.ones((2, 2), dtype=torch.complex64),
-            torch.ones((2, 2), dtype=torch.complex128),
-            np.ones((2, 2), dtype=np.complex64),
-            np.ones((2, 2), dtype=np.complex128),
+    def test_invalid_counts_are_rejected_without_replacing_storage(self):
+        for counts, error, message in [
+            (torch.ones((2, 2), dtype=torch.complex64), TypeError, "requires real"),
+            (torch.ones((2, 2), dtype=torch.complex128), TypeError, "requires real"),
+            (np.ones((2, 2), dtype=np.complex64), TypeError, "requires real"),
+            (np.ones((2, 2), dtype=np.complex128), TypeError, "requires real"),
+            (torch.ones((2, 2), dtype=torch.bfloat16), TypeError, "BFloat16"),
+            (torch.ones((1, 1)), ValueError, "shape"),
+            (torch.eye(2).to_sparse(), ValueError, "dense"),
         ]:
             with self.subTest(dtype=counts.dtype):
-                with self.assertRaisesRegex(TypeError, "requires real counts"):
+                with self.assertRaisesRegex(error, message):
                     CooccurrenceGraph(["a", "b"], counts)
                 graph = CooccurrenceGraph.fit([["a", "b"]])
                 original_tensor = graph.counts_tensor
                 original_view = graph.counts
-                with self.assertRaisesRegex(TypeError, "requires real counts"):
+                with self.assertRaisesRegex(error, message):
                     graph.counts = counts
                 self.assertIs(graph.counts_tensor, original_tensor)
                 self.assertIs(graph.counts, original_view)
                 self.assertEqual(graph.count("a", "b"), 1)
+                self.assertEqual(graph.best_partners(["b"], ["a"]), ["a"])
+                graph.counts[0, 1] = 3
+                self.assertEqual(original_tensor[0, 1].item(), 3)
 
     def test_sparse_tensor_input_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "dense"):

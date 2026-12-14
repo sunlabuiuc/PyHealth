@@ -293,6 +293,9 @@ class CooccurrenceGraph:
 
         CPU writes through either representation share storage. GPU exports
         are snapshots; update ``counts_tensor`` to change GPU-backed counts.
+        Assignments reject sparse or complex counts, incorrect shapes and
+        CPU dtypes NumPy cannot represent. Rejected assignments preserve
+        the existing tensor and view.
 
         Examples:
             >>> graph = CooccurrenceGraph.fit([["a"]])
@@ -322,10 +325,10 @@ class CooccurrenceGraph:
             )
         if counts.is_complex():
             raise TypeError("CooccurrenceGraph requires real counts.")
-        self._counts_tensor = counts
-        self._numpy_counts = (
+        numpy_counts = (
             counts.detach().numpy() if counts.device.type == "cpu" else None
         )
+        self._counts_tensor, self._numpy_counts = counts, numpy_counts
 
     def __getstate__(self):
         return {"codes": self.codes, "counts": self._counts_tensor}
@@ -412,7 +415,6 @@ class CooccurrenceGraph:
             if value > best_count:
                 best, best_count = code, value
         return best
-
 
     def best_partners(
         self, candidates: Sequence[str], history: Sequence[str]
