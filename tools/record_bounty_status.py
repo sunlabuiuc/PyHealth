@@ -28,6 +28,9 @@ import re
 import sys
 from pathlib import Path
 
+# Shared on purpose: bounty.yaml has one validator, the board's loader. This
+# tool re-checks its own output with it, so it can never write a file the
+# board would then reject.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from update_bounty_board import load_bounties  # noqa: E402
 

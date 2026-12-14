@@ -484,7 +484,7 @@ bounty:
   - id: 68
     priority: 3
     category: model
-    title: DescEmb Text-Based Code Embedding (MLHC 2022)
+    title: DescEmb Text-Based Code Embedding (CHIL 2022)
     description: "Implement DescEmb to embed medical codes from their text descriptions so a single model transfers across coding systems on MIMIC-III and eICU. [code](https://github.com/hoon9405/DescEmb), [paper](https://arxiv.org/abs/2108.03625)"
     complete: ~
     remaining:

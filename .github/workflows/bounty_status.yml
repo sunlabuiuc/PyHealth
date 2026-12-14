@@ -116,8 +116,20 @@ jobs:
             // the PRs this run is about
             const targets = [];
             if (context.eventName === 'push') {
-              for (const c of context.payload.commits ?? []) {
-                const { data } = await github.rest.repos.listPullRequestsAssociatedWithCommit({ ...repo, commit_sha: c.id });
+              // the push payload lists at most 20 commits, so read the full range
+              const { before, after } = context.payload;
+              let shas = (context.payload.commits ?? []).map((c) => c.id);
+              if (before && !/^0+$/.test(before)) {
+                shas = [];
+                for (let page = 1; ; page++) {
+                  const { data } = await github.rest.repos.compareCommitsWithBasehead({
+                    ...repo, basehead: `${before}...${after}`, per_page: 100, page });
+                  shas.push(...data.commits.map((c) => c.sha));
+                  if (data.commits.length < 100) break;
+                }
+              }
+              for (const sha of shas) {
+                const { data } = await github.rest.repos.listPullRequestsAssociatedWithCommit({ ...repo, commit_sha: sha });
                 for (const pr of data) if (pr.merged_at) targets.push({ number: pr.number });
               }
             } else if (context.eventName === 'issue_comment') {
@@ -188,8 +200,8 @@ jobs:
               if (!pr.merged_at) { if (t.command) await reply(t, 'Bounty status is recorded once the PR merges.'); continue; }
               touched = true;
               for (const id of bountyIds) {
-                pending = pending.filter((d) => d.id !== id);
-                if (t.command?.status === 'skip') continue;
+                // an earlier decision for this bounty stays unless this run replaces it
+                if (t.command?.status === 'skip') { pending = pending.filter((d) => d.id !== id); continue; }
                 const ai = await aiStatus(pr.number, id);
                 let status = t.command?.status ?? ai?.status;
                 let remaining = t.command?.items?.length ? t.command.items : (ai?.remaining ?? []);
@@ -213,6 +225,7 @@ jobs:
                 if (t.command) decision.decided_by = `set by \`${t.actor}\``;
                 else if (ai.commit !== pr.head.sha) decision.note = "The AI status comes from a review of an earlier commit than the one merged.";
                 if (status === 'complete' && !decision.credit.length) decision.credit = [{ login: pr.user.login, prs: [pr.number] }];
+                pending = pending.filter((d) => d.id !== id);
                 pending.push(decision);
               }
               if (t.comment) {
