@@ -22,6 +22,7 @@ missingness, decay, temporal leakage prevention, and stay isolation.
 """
 
 import math
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -32,7 +33,8 @@ from examples.eicu_hourly_los_lstm import (
     train_and_evaluate,
 )
 from pyhealth.tasks import TPCLengthOfStayEICU
-from tests.core.tpc_fixtures import _lab, _labels, _patient
+from pyhealth.tasks.tpc_eicu import select_tpc_eicu_labs
+from tests.core.tpc_fixtures import _event, _frame, _lab, _labels, _patient, _stay_rows
 
 
 @pytest.mark.parametrize(
@@ -574,3 +576,210 @@ def test_train_and_evaluate_synthetic_smoke():
         assert row["n_test_hours"] > 0
         for name in metric_names:
             assert math.isfinite(row["metrics"][name])
+
+
+def _exam(minute, path, text=None, value=None, stay_id=10):
+    return _event(
+        "physicalexam",
+        patientunitstayid=stay_id,
+        physicalexamoffset=minute,
+        physicalexampath=path,
+        physicalexamtext=text,
+        physicalexamvalue=value,
+    )
+
+
+def test_select_tpc_eicu_labs_prevalence_and_frequency():
+    """Verify paper-style lab prevalence selection, ranking, and split isolation."""
+    import polars as pl
+
+    rows_p1 = _stay_rows(stay_id=1, hours=24.5, age="50", hr_hours=[]) + [
+        _lab(m * 60, "creatinine", 1.1, stay_id=1) for m in range(5)
+    ] + [
+        _lab(m * 60, "potassium", 4.1, stay_id=1) for m in range(4)
+    ] + [
+        _lab(m * 60, "lactate", 2.0, stay_id=1) for m in range(2)
+    ] + [
+        # Out-of-window labs (<0 or >= completed floor(hours)*60 = 24*60) must not count
+        _lab(-30, "glucose", 100.0, stay_id=1),
+        _lab(24 * 60 + 10, "glucose", 100.0, stay_id=1),
+    ]
+    rows_p2 = _stay_rows(stay_id=2, hours=24, age="> 89", hr_hours=[]) + [
+        _lab(m * 60, "creatinine", 1.2, stay_id=2) for m in range(4)
+    ] + [
+        _lab(m * 60, "potassium", 4.2, stay_id=2) for m in range(3)
+    ] + [
+        # Unstripped labname should be preserved verbatim without stripping
+        _lab(m * 60, " bicarbonate ", 24.0, stay_id=2) for m in range(7)
+    ]
+    # Pediatric / short stays should be excluded from the denominator
+    rows_ped = _stay_rows(stay_id=3, hours=24, age="16", hr_hours=[]) + [
+        _lab(m * 60, "lactate", 2.5, stay_id=3) for m in range(10)
+    ]
+    rows_short = _stay_rows(stay_id=4, hours=4.0, age="45", hr_hours=[])
+    # Test patient with high-count rare lab must be ignored when filtering train_patient_ids
+    rows_test = _stay_rows(stay_id=5, hours=24, age="60", hr_hours=[]) + [
+        _lab(m * 30, "troponin", 0.5, stay_id=5) for m in range(12)
+    ]
+
+    df = pl.concat(
+        [
+            _frame(rows_p1, "p1"),
+            _frame(rows_p2, "p2"),
+            _frame(rows_ped, "p3"),
+            _frame(rows_short, "p4"),
+            _frame(rows_test, "p5"),
+        ],
+        how="diagonal_relaxed",
+    ).lazy()
+    ds = SimpleNamespace(global_event_df=df)
+
+    # Across p1 + p2 (2 eligible adult stays):
+    # - creatinine: 2/2 prev=1.0, avg=4.5 -> qualifies
+    # - potassium: 2/2 prev=1.0, avg=3.5 -> qualifies
+    # - lactate: 1/2 prev=0.5, avg=1.0 (<=3.0) -> excluded
+    selected = select_tpc_eicu_labs(ds, train_patient_ids={"p1", "p2"})
+    assert selected == ["creatinine", "potassium", " bicarbonate "]
+    assert select_tpc_eicu_labs(ds, train_patient_ids={"p1", "p2"}, max_labs=1) == [
+        "creatinine"
+    ]
+    assert select_tpc_eicu_labs(ds, train_patient_ids=set()) == []
+    assert select_tpc_eicu_labs(ds, train_patient_ids={"p4"}) == []
+
+    # Without train_patient_ids, p5 is included -> total 3 stays, troponin has 1/3 >= 0.25 and 12/3 > 3.0
+    with_all = select_tpc_eicu_labs(ds, min_avg_obs=1.5)
+    assert "troponin" in with_all
+
+    # Validation errors
+    for invoke in (
+        lambda: select_tpc_eicu_labs(ds, min_prevalence=1.5),
+        lambda: select_tpc_eicu_labs(ds, min_avg_obs=-1.0),
+        lambda: select_tpc_eicu_labs(ds, max_labs=0),
+        lambda: select_tpc_eicu_labs(ds, min_stay_hours=-1.0),
+        lambda: select_tpc_eicu_labs(ds, min_stay_hours=10.0, max_stay_hours=5),
+        lambda: select_tpc_eicu_labs(SimpleNamespace(global_event_df=None)),
+        lambda: select_tpc_eicu_labs(
+            SimpleNamespace(global_event_df=pl.DataFrame({"patient_id": ["p1"]}))
+        ),
+    ):
+        with pytest.raises(ValueError):
+            invoke()
+
+
+def test_selected_labs_option_schema_prefilter_and_values():
+    """Verify selected_labs updates schemas, pre_filter, dynamic, and decay."""
+    task = TPCLengthOfStayEICU(
+        selected_labs=["creatinine", "potassium", "creatinine"],
+        include_decay=True,
+    )
+    assert task.selected_labs == ("creatinine", "potassium")
+    assert len(task.DYNAMIC_FEATURES) == 11  # 9 non-lab-only + 2 selected labs
+    assert task.input_schema["dynamic"][1]["levels"][0]["values"] == [11]
+    assert task.input_schema["decay"][1]["levels"][0]["values"] == [11]
+    assert len(TPCLengthOfStayEICU().DYNAMIC_FEATURES) == 48
+
+    patient = _patient(
+        hours=8,
+        extra=(
+            _lab(60, "creatinine", 1.4),
+            _lab(120, "potassium", 4.3),
+            _lab(120, "lactate", 3.1),
+            # Lab items from YAIB mixed features (fio2, o2sat) must be dropped
+            _lab(60, "FiO2", 50.0),
+            _lab(60, "O2 Sat (%)", 95.0),
+        ),
+    )
+    sample = task(patient)[0]
+    assert sample["dynamic"]["values"].shape == (8, 11)
+    assert sample["decay"]["values"].shape == (8, 11)
+
+    crea_idx = task.DYNAMIC_FEATURES.index("lab:creatinine")
+    k_idx = task.DYNAMIC_FEATURES.index("lab:potassium")
+    fio2_idx = task.DYNAMIC_FEATURES.index("fio2")
+    o2sat_idx = task.DYNAMIC_FEATURES.index("o2sat")
+    assert sample["dynamic"]["values"][1, crea_idx] == pytest.approx(1.4)
+    assert sample["dynamic"]["values"][2, k_idx] == pytest.approx(4.3)
+    assert np.isnan(sample["dynamic"]["values"][1, fio2_idx])
+    assert np.isnan(sample["dynamic"]["values"][1, o2sat_idx])
+    assert sample["decay"]["values"][1, crea_idx] == pytest.approx(1.0)
+    assert sample["decay"]["values"][2, crea_idx] == pytest.approx(0.75)
+
+    # pre_filter drops unselected lab rows (including FiO2 / O2 Sat (%))
+    filtered = task.pre_filter(patient.data_source.lazy()).collect()
+    lab_names = set(
+        filtered.filter(filtered["event_type"] == "lab")["lab/labname"].to_list()
+    )
+    assert lab_names == {"creatinine", "potassium"}
+
+    # Unstripped labname with surrounding whitespace is preserved verbatim
+    ws_task = TPCLengthOfStayEICU(selected_labs=[" bicarbonate "])
+    assert ws_task.selected_labs == (" bicarbonate ",)
+    ws_patient = _patient(hours=6, extra=(_lab(60, " bicarbonate ", 23.5),))
+    ws_sample = ws_task(ws_patient)[0]
+    bicar_idx = ws_task.DYNAMIC_FEATURES.index("lab: bicarbonate ")
+    assert ws_sample["dynamic"]["values"][1, bicar_idx] == pytest.approx(23.5)
+
+    for bad in ([], [""], [123]):
+        with pytest.raises(ValueError):
+            TPCLengthOfStayEICU(selected_labs=bad)
+
+
+def test_physical_exam_statics_option():
+    """Verify admission-window GCS statics from physicalexam table and pre_filter."""
+    task = TPCLengthOfStayEICU(
+        selected_labs=["creatinine"],
+        include_physical_exam_statics=True,
+        include_decay=True,
+        normalize_labels=False,
+    )
+    assert len(task.STATIC_FEATURES) == 7
+    assert task.STATIC_FEATURES[-3:] == ["gcs_eyes", "gcs_motor", "gcs_verbal"]
+    assert task.input_schema["static"][1]["levels"][0]["values"] == [7]
+
+    patient = _patient(
+        hours=8,
+        extra=(
+            _lab(60, "creatinine", 1.2),
+            # Closest to admission (offset=-5) beats offset=60; out-of-window 300 & -1441 ignored
+            _exam(-1441, "notes/GCS/Eyes Score", text="1"),
+            _exam(60, "notes/GCS/Eyes Score", text="2"),
+            _exam(-5, "notes/GCS/Eyes Score", text="4"),
+            _exam(300, "notes/GCS/Eyes Score", text="1"),
+            # Exact boundary offset=300 belongs to hour [5, 6), so excluded from hour 5 statics
+            _exam(300, "notes/GCS/Motor Score", text="3"),
+            # Falls back to physicalexamvalue when physicalexamtext is non-numeric/None
+            _exam(15, "notes/GCS/Motor Score", text=None, value="6"),
+            # Out-of-bounds Verbal Score (9 > 5) is rejected -> NaN
+            _exam(10, "notes/GCS/Verbal Score", text="9"),
+            # Unrelated physicalexam row should be dropped by pre_filter
+            _exam(10, "notes/Other/Heart", text="normal"),
+        ),
+    )
+    sample = task(patient)[0]
+    static_vals = sample["static"]["values"][0]
+    assert len(static_vals) == 7
+    assert static_vals[:4] == [60.0, 1.0, 180.0, 80.0]
+    assert static_vals[4] == pytest.approx(4.0)
+    assert static_vals[5] == pytest.approx(6.0)
+    assert np.isnan(static_vals[6])
+
+    # pre_filter retains GCS rows and drops unrelated physicalexam rows
+    filtered = task.pre_filter(patient.data_source.lazy()).collect()
+    pe_paths = filtered.filter(filtered["event_type"] == "physicalexam")[
+        "physicalexam/physicalexampath"
+    ].to_list()
+    assert "notes/Other/Heart" not in pe_paths
+    assert len(pe_paths) == 7
+
+    # Missing physicalexam columns trigger clear ValueError in pre_filter
+    no_pe_df = patient.data_source.drop(
+        [c for c in patient.data_source.columns if c.startswith("physicalexam/")]
+    ).lazy()
+    with pytest.raises(ValueError, match="physicalexam"):
+        task.pre_filter(no_pe_df)
+
+    # Empty physicalexam events still yield 7 static features (GCS filled with NaN)
+    empty_pe_patient = _patient(hours=8)
+    empty_sample = task(empty_pe_patient)[0]
+    assert len(empty_sample["static"]["values"][0]) == 7
+    assert np.isnan(empty_sample["static"]["values"][0][4:]).all()

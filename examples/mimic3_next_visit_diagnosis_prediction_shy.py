@@ -27,13 +27,18 @@ Experimental setup
   and SHy are still improving, so shorter budgets understate both.
 * Metrics: Recall@k and nDCG@k (k = 10, 20), as in the paper.
 
-Ablations and extensions (none of them is in the paper)
+Ablations, reproduction checks and extensions
 -------------------------------------------------------
 ``--experiments`` selects any of:
 
 * ``baseline``  RETAIN (already in PyHealth) vs SHy with the paper's settings.
 * ``recovery``  false-negative recovery: ``add_ratio`` in {0, 0.1, 0.2, 0.4},
   plus a control that adds the same number of *random* links at 0.2.
+* ``robustness`` incomplete-EHR evaluation: independently hides 25% or 75%
+  of historical diagnoses at test time and compares Recall@10/20 and
+  nDCG@10/20. It evaluates SHy across ``add_ratio`` in {0, 0.1, 0.2, 0.4}
+  and RobustSHy with 25% training-time history dropout. Complexity and
+  Distinctness are reported for both SHy variants.
 * ``hierarchy`` hierarchical ICD-9 embeddings vs a flat embedding table.
 * ``phenotypes`` number of phenotypes K in {3, 5, 8} (the paper only
   compares K = 1 and 5). Not run on MIMIC-III.
@@ -76,12 +81,90 @@ from typing import Any
 import torch
 
 from pyhealth.datasets import MIMIC3Dataset, get_dataloader, split_by_patient
-from pyhealth.models import RETAIN, SHy
+from pyhealth.models import RETAIN, RobustSHy, SHy
 from pyhealth.tasks import NextVisitDiagnosisPredictionMIMIC3
 from pyhealth.trainer import Trainer
+from pyhealth.benchmarks.robustness import masked_history_batches
 
 SYNTHETIC_ROOT = "https://storage.googleapis.com/pyhealth/Synthetic_MIMIC-III"
 METRICS = ["recall@10", "recall@20", "ndcg@10", "ndcg@20"]
+
+def evaluate_masked_history(
+    trainer: Trainer,
+    test,
+    batch_size: int,
+    mask_rate: float,
+    seed: int,
+) -> dict[str, float]:
+    """Evaluates a trained model after hiding historical diagnoses.
+
+    Args:
+        trainer: Trainer containing the trained model.
+        test: Test split.
+        batch_size: Evaluation batch size.
+        mask_rate: Probability of hiding each historical diagnosis.
+        seed: Random seed controlling the corruption.
+
+    Returns:
+        Evaluation metrics on the masked test histories.
+    """
+    loader = get_dataloader(
+        test,
+        batch_size=batch_size,
+        shuffle=False,
+    )
+    masked_loader = masked_history_batches(
+        loader,
+        mask_rate=mask_rate,
+        seed=seed,
+    )
+    return trainer.evaluate(masked_loader)
+
+def evaluate_explanations(
+    model: SHy,
+    test,
+    batch_size: int,
+    seed: int,
+) -> dict[str, float]:
+    """Evaluates SHy explanation complexity and distinctness.
+
+    Args:
+        model: Trained SHy model
+        test: Test split
+        batch_size: Evaluation batch size
+        seed: Random seed for reproducible phenotype sampling
+
+    Returns:
+        Mean explanation complexity and distinctness across patients
+    """
+    loader = get_dataloader(
+        test,
+        batch_size=batch_size,
+        shuffle=False,
+    )
+
+    torch.manual_seed(seed)
+
+    total_complexity = 0.0
+    total_distinctness = 0.0
+    total_patients = 0
+
+    for batch in loader:
+        metrics = model.explanation_metrics(**batch)
+        batch_size_actual = batch["conditions"].shape[0]
+
+        total_complexity += (
+            metrics["complexity"] * batch_size_actual
+        )
+        total_distinctness += (
+            metrics["distinctness"] * batch_size_actual
+        )
+        total_patients += batch_size_actual
+
+    return {
+        "complexity": total_complexity / total_patients,
+        "distinctness": total_distinctness / total_patients,
+    }
 
 # Paper settings (README of the authors' code, MIMIC-III column), except that
 # the alpha-loss weight follows their training command (0), see ``omega``.
@@ -154,6 +237,30 @@ def experiment_configs(name: str, shy: dict[str, Any], lr: float) -> list[Config
             )
         )
         return runs
+    if name == "robustness":
+        runs = [
+            (
+                f"SHy robustness add_ratio={p}",
+                "SHy",
+                variant(add_ratio=p),
+                {},
+                lr,
+            )
+            for p in (0.0, 0.1, 0.2, 0.4)
+        ]
+        runs.append(
+            (
+                "RobustSHy history_dropout=0.25",
+                "RobustSHy",
+                variant(
+                    add_ratio=0.2,
+                    history_dropout=0.25,
+                ),
+                {},
+                lr,
+            )
+        )
+        return runs
     if name == "hierarchy":
         return [
             ("SHy hierarchical emb.", "SHy", shy, {}, lr),
@@ -212,6 +319,7 @@ def run(
     config: Config,
     args: argparse.Namespace,
     cache: dict[str, Any],
+    experiment: str,
 ) -> dict[str, Any]:
     """Trains one configuration and evaluates it on the test split.
 
@@ -220,6 +328,8 @@ def run(
         config: ``(label, model, model_kwargs, task_kwargs, lr)``.
         args: Command-line arguments.
         cache: Splits already built, keyed by task configuration.
+        experiment: Selected experiment name; robustness enables masked history
+        and explanation evaluation.
 
     Returns:
         A result row with the label, the test metrics and the run time.
@@ -244,6 +354,8 @@ def run(
     torch.manual_seed(args.seed)
     if model_name == "RETAIN":
         model = RETAIN(train)
+    elif model_name == "RobustSHy":
+        model = RobustSHy(train, **model_kwargs)
     else:
         model = SHy(train, **model_kwargs)
 
@@ -264,8 +376,51 @@ def run(
         monitor_criterion="max",
         patience=args.patience,
     )
-    scores = trainer.evaluate(get_dataloader(test, args.batch_size, shuffle=False))
+    torch.manual_seed(args.seed)
+    scores = trainer.evaluate(
+        get_dataloader(test, args.batch_size, shuffle=False)
+    )
+    masked_25 = None
+    masked_75 = None
+    explanation_scores = {
+        "complexity": None,
+        "distinctness": None,
+    }
+    if experiment == "robustness":
+        torch.manual_seed(args.seed)
+        masked_25 = evaluate_masked_history(
+            trainer,
+            test,
+            batch_size=args.batch_size,
+            mask_rate=0.25,
+            seed=args.seed,
+        )
+        torch.manual_seed(args.seed)
+        masked_75 = evaluate_masked_history(
+            trainer,
+            test,
+            batch_size=args.batch_size,
+            mask_rate=0.75,
+            seed=args.seed,
+        )
+        if isinstance(model, SHy):
+            explanation_scores = evaluate_explanations(
+                model,
+                test,
+                batch_size=args.batch_size,
+                seed=args.seed,
+            )
     row = {"configuration": label, **{m: scores[m] for m in METRICS}}
+    row["complexity"] = explanation_scores["complexity"]
+    row["distinctness"] = explanation_scores["distinctness"]
+
+    for metric in METRICS:
+        row[f"masked25_{metric}"] = (
+            masked_25[metric] if masked_25 is not None else None
+        )
+        row[f"masked75_{metric}"] = (
+            masked_75[metric] if masked_75 is not None else None
+        )
     row["minutes"] = (time.time() - start) / 60
     print(
         f"{label:<28}"
@@ -287,6 +442,7 @@ def main() -> None:
         choices=[
             "baseline",
             "recovery",
+            "robustness",
             "hierarchy",
             "phenotypes",
             "omega",
@@ -316,6 +472,7 @@ def main() -> None:
         names = [
             "baseline",
             "recovery",
+            "robustness",
             "hierarchy",
             "phenotypes",
             "omega",
@@ -340,13 +497,27 @@ def main() -> None:
     rows = []
     for name in names:
         for config in experiment_configs(name, shy, args.lr):
-            rows.append(dict(run(dataset, config, args, cache), experiment=name))
-
+            rows.append(
+                dict(
+                    run(dataset, config, args, cache, experiment=name),
+                    experiment=name,
+                )
+            )
     os.makedirs(args.output, exist_ok=True)
     path = os.path.join(args.output, "results.csv")
     with open(path, "w", newline="") as f:
         writer = csv.DictWriter(
-            f, fieldnames=["experiment", "configuration", *METRICS, "minutes"]
+            f,
+            fieldnames=[
+                "experiment",
+                "configuration",
+                "complexity",
+                "distinctness",
+                *METRICS,
+                *[f"masked25_{m}" for m in METRICS],
+                *[f"masked75_{m}" for m in METRICS],
+                "minutes",
+            ],
         )
         writer.writeheader()
         writer.writerows(rows)

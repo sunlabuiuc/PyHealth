@@ -21,6 +21,13 @@ from .competing_risks import (
 from .detection import box_iou, detection_metrics_fn
 from .drug_recommendation import ddi_rate_score
 from .fairness import fairness_metrics_fn
+from .gwas_discovery import (
+    correlation_decomposition,
+    discovery_metrics,
+    expected_discovery_bounds,
+    marginal_association_pvalues,
+)
+from .group_fairness import group_fairness_metrics_fn
 from .generative import (
     calc_membership_inference,
     calc_nnaar,
@@ -103,12 +110,17 @@ __all__ = [
     "evaluate_attribution",
     "evaluate_synthetic_ehr",
     "fairness_metrics_fn",
+    "group_fairness_metrics_fn",
     "integrated_binomial_loglik_td",
     "integrated_brier_score_td",
     "iou_score",
     "ipcw_brier_score",
     "multiclass_metrics_fn",
     "multilabel_metrics_fn",
+    "correlation_decomposition",
+    "discovery_metrics",
+    "expected_discovery_bounds",
+    "marginal_association_pvalues",
     "multilabel_ranking_at_k",
     "net_benefit",
     "paired_bootstrap_diff",

@@ -100,10 +100,12 @@ class TemperatureScaling(PostHocCalibrator):
         if self.num_classes is None:
             self.num_classes = _cal_data["logit"].shape[1]
         if self.mode == "multilabel" and mult_temp:
-            self.temperature = torch.tensor(
-                [1.5 for _ in range(self.num_classes)],
-                dtype=torch.float32,
-                device=self.device,
+            self.temperature = torch.nn.Parameter(
+                torch.tensor(
+                    [1.5 for _ in range(self.num_classes)],
+                    dtype=torch.float32,
+                    device=self.device,
+                ),
                 requires_grad=True,
             )
         optimizer = optim.LBFGS([self.temperature], lr=lr, max_iter=max_iter)
@@ -137,37 +139,7 @@ class TemperatureScaling(PostHocCalibrator):
         ret = self.model(**kwargs)
         ret["logit"] = ret["logit"] / self.temperature
         ret["y_prob"] = self.model.label_processor.activation(ret["logit"])
-        criterion = self.model.label_processor.loss
-        ret["loss"] = criterion(ret["logit"], ret["y_true"])
+        if "y_true" in ret:
+            criterion = self.model.label_processor.loss
+            ret["loss"] = criterion(ret["logit"], ret["y_true"])
         return ret
-
-
-if __name__ == "__main__":
-    from pyhealth.calib.calibration import TemperatureScaling
-    from pyhealth.datasets import (ISRUCDataset, get_dataloader,
-                                   split_by_patient)
-    from pyhealth.models import SparcNet
-    from pyhealth.tasks import sleep_staging_isruc_fn
-
-    sleep_ds = ISRUCDataset(
-        root="/srv/local/data/trash/",
-        dev=True,
-    ).set_task(sleep_staging_isruc_fn)
-    train_data, val_data, test_data = split_by_patient(sleep_ds, [0.6, 0.2, 0.2])
-    model = SparcNet(
-        dataset=sleep_ds,
-        feature_keys=["signal"],
-        label_key="label",
-        mode="multiclass",
-    )
-    # ... Train the model here ...
-    # Calibrate
-    cal_model = TemperatureScaling(model)
-    cal_model.calibrate(cal_dataset=val_data)
-    # Evaluate
-    from pyhealth.trainer import Trainer
-
-    test_dl = get_dataloader(test_data, batch_size=32, shuffle=False)
-    print(
-        Trainer(model=cal_model, metrics=["cwECEt_adapt", "accuracy"]).evaluate(test_dl)
-    )
