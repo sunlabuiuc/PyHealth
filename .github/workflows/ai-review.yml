@@ -712,6 +712,9 @@ jobs:
                 fs.writeFileSync(`tree/${PAPER}`,
                   `<!-- arXiv ${source.id}, from ${source.from}, fetched by the review workflow -->\n\n${text}\n`);
                 bounty.paper_text = `arXiv ${source.id}, from ${source.from}`;
+                // the author chose this preprint, and its text decides the
+                // paper-method gate: a maintainer confirms it (post step)
+                if (source.verify) bounty.paper_from_author = true;
                 paperNote = `The paper's text (arXiv ${source.id}, from ${source.from}; without references, with appendices) is in ${PAPER}: ` +
                   'read its method section, its equations and its appendices, fill paper_method with every component of the method, and check the code against each.' +
                   (source.verify ? ' It is a preprint: where it differs from the published paper, say so instead of reporting the code.' : '');
@@ -1771,6 +1774,15 @@ jobs:
                   `(${clean(bounty.paper_missing, 500)}), so a maintainer will review this PR. If the paper has an ` +
                   "arXiv version, give it as 'arXiv version:' in the Bounty section, or ask a maintainer to add it " +
                   'to bounty.yaml.');
+              }
+              decision = 'human review';
+            } else if (bounty?.paper_from_author) {
+              // the review read a preprint the author picked: its text is
+              // author-controlled, so a maintainer decides
+              if (mode === LABEL_AUTO) {
+                await switchToManual();
+                notes.push(`Switched to \`${LABEL_MANUAL}\`: the review read the arXiv version given in the description, ` +
+                  'so a maintainer confirms it is the paper and reviews this PR.');
               }
               decision = 'human review';
             } else if (bounty?.no_paper) {

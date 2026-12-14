@@ -248,6 +248,9 @@ jobs:
                 if (t.command) decision.decided_by = `set by \`${t.actor}\``;
                 else if (ai.commit !== pr.head.sha) decision.note = "The AI status comes from a review of an earlier commit than the one merged.";
                 if (status === 'complete' && !decision.credit.length) decision.credit = [{ login: pr.user.login, prs: [pr.number] }];
+                // an AI "partial" from a later PR never replaces a pending
+                // "complete" (or its credit); a maintainer's command does
+                if (!t.command && status === 'partial' && pending.some((d) => d.id === id && d.status === 'complete')) continue;
                 pending = pending.filter((d) => d.id !== id);
                 pending.push(decision);
               }

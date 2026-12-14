@@ -655,9 +655,12 @@ arXiv HTML page: the ``[paper]`` link in ``bounty.yaml`` if it is on arXiv,
 otherwise its ``[arxiv]`` link. If the paper was published elsewhere (AAAI,
 Nature and so on) and ``bounty.yaml`` lists no arXiv version, give one as
 ``arXiv version:`` in the Bounty section; the review checks that its title
-matches the published paper's. If no arXiv version is available, or the one
-given doesn't match, the pull request can't be approved automatically and a
-maintainer reviews it.
+matches the published paper's, which it looks up from the DOI in the
+``[paper]`` link (or a Nature article link). The review then reads that
+version, and a maintainer reviews the pull request and confirms it is the
+paper. If no arXiv version is available, the one given doesn't match, or the
+``[paper]`` link has no DOI to check it against, the pull request can't be
+approved automatically and a maintainer reviews it.
 
 **The review compares your code with the paper's method.** It reads the
 paper's method section, equations and appendices, and lists every component
@@ -740,6 +743,8 @@ A pull request switches to ``status: manual``:
   paper's text from arXiv (no arXiv version, or one whose title doesn't match).
   The AI review then records the bounty as partial at most, and a maintainer
   records it complete after checking the code against the paper;
+- right away, if the review read the ``arXiv version:`` you gave, so a
+  maintainer can confirm it is the paper;
 - when you've used up your 10 AI reviews. The limit counts the reviews you
   request since the ``status: automatic`` label was last added; reviews a
   maintainer starts don't count;
