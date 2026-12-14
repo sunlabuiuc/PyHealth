@@ -264,11 +264,12 @@ def _by_author(prs):
 
 def section_of(bounty, claim_prs):
     """Unclaimed, Open for remaining work (partly delivered, nobody on the
-    rest), or Claimed."""
-    if not claim_prs:
-        return "Unclaimed"
+    rest), or Claimed. A bounty with remaining work but no claim PRs was
+    delivered by PRs without a [BTY] tag, so it is partly delivered too."""
     if bounty["remaining"] and not any(p["state"] == "OPEN" for p in claim_prs):
         return "Open for remaining work"
+    if not claim_prs:
+        return "Unclaimed"
     return "Claimed"
 
 
@@ -300,7 +301,9 @@ def render_entry(bounty, claim_prs, lapsed_prs=()):
     heading = f"#### {icon} · BTY-{bounty['id']} · {bounty['title']}"
     section = section_of(bounty, claim_prs)
     if section == "Open for remaining work":
-        heading += f" · Partly delivered by {_by_author(claim_prs)} · Open for the remaining work"
+        # a bounty delivered by PRs without a [BTY] tag has no claim PRs
+        by = _by_author(claim_prs)
+        heading += f" · Partly delivered{' by ' + by if by else ''} · Open for the remaining work"
     elif claim_prs:
         heading += f" · Claimed by {_by_author(claim_prs)}"
     else:
