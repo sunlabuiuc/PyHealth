@@ -177,6 +177,73 @@ class TestClinicalMetrics(unittest.TestCase):
         self.assertAlmostEqual(s["prevalence"], 40 / 300)
         self.assertTrue(s["net_benefit"])
 
+    def test_alert_rate_zero_flags_nobody(self):
+        y = [1, 0, 1, 0, 0, 0, 0, 0, 0, 0]
+        p = [0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0.0]
+        row = alert_rate_metrics(y, p, rates=(0.0,), min_count=0)["top 0%"]
+        self.assertEqual(row["n_flagged"], 0)
+        self.assertEqual(row["sensitivity"], 0.0)
+        self.assertTrue(math.isnan(row["ppv"]))
+        self.assertEqual(row["nne"], math.inf)
+        # with the default small-cell rule the empty flag set is withheld
+        self.assertEqual(
+            alert_rate_metrics(y, p, rates=(0.0,))["top 0%"],
+            {"rate": 0.0, "suppressed": True},
+        )
+
+    def test_invalid_rates_and_thresholds_raise(self):
+        y = [1, 0] * 10
+        p = np.linspace(0, 1, 20)
+        for rate in (-0.1, 1.5):
+            with self.subTest(rate=rate), self.assertRaises(ValueError):
+                alert_rate_metrics(y, p, rates=(rate,), min_count=0)
+        for pt in (-0.1, 1.0, 1.5):
+            with self.subTest(pt=pt), self.assertRaises(ValueError):
+                net_benefit(y, p, thresholds=(pt,), min_count=0)
+        # pt = 0 is valid: acting on everyone
+        row = net_benefit(y, p, thresholds=(0.0,), min_count=0)[0]
+        self.assertAlmostEqual(row["model"], row["treat_all"])
+        with self.assertRaises(ValueError):
+            clinical_summary(y, p, thresholds=(1.0,))
+        with self.assertRaises(ValueError):
+            clinical_summary(y, p, rates=(1.5,))
+        with self.assertRaises(ValueError):
+            calibration_bins(y, p, n_bins=0)
+
+    def test_empty_inputs_do_not_crash(self):
+        row = alert_rate_metrics([], [], rates=(0.2,), min_count=0)["top 20%"]
+        self.assertEqual(row["n_flagged"], 0)
+        self.assertTrue(math.isnan(row["sensitivity"]))
+        self.assertTrue(math.isnan(row["ppv"]))
+        self.assertEqual(
+            alert_rate_metrics([], [], rates=(0.2,))["top 20%"],
+            {"rate": 0.2, "suppressed": True},
+        )
+        row = net_benefit([], [], thresholds=(0.5,), min_count=0)[0]
+        self.assertTrue(math.isnan(row["model"]))
+        self.assertTrue(math.isnan(row["treat_all"]))
+        self.assertEqual(calibration_bins([], []), [])
+        with self.assertRaises(ValueError):
+            clinical_summary([], [])
+
+    def test_mismatched_lengths_raise(self):
+        y = [1, 0]
+        p = [0.9, 0.8, 0.7]
+        with self.assertRaises(ValueError):
+            alert_rate_metrics(y, p, min_count=0)
+        with self.assertRaises(ValueError):
+            net_benefit(y, p, min_count=0)
+        with self.assertRaises(ValueError):
+            calibration_bins(y, p, min_count=0)
+        with self.assertRaises(ValueError):
+            subgroup_metrics(y, p, {"sex": ["F", "M"]})
+        with self.assertRaises(ValueError):
+            subgroup_metrics([1, 0, 1], p, {"sex": ["F", "M"]})
+        with self.assertRaises(ValueError):
+            clinical_summary(y, p)
+        with self.assertRaises(ValueError):
+            alert_rate_metrics([1, 0, 1], p, min_count=0, groups=["a", "b"])
+
     def test_summary_has_every_part(self):
         rng = np.random.default_rng(2)
         y = rng.integers(0, 2, 300)
