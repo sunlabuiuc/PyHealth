@@ -18,7 +18,7 @@ Foundation models win when labels are scarce and the task resembles their pretra
 What is compared
 ----------------
 
-- **Foundation models**: ``CLMBR``, ``HFEHRFoundationModel`` and ``LLMEHREncoder``, frozen and finetuned (``pyhealth/models/ehr_fm.py``).
+- **Foundation models**: ``CLMBR`` (``pyhealth/models/clmbr.py``) and ``HFEHRFoundationModel`` (``pyhealth/models/ehr_fm.py``), frozen and finetuned; ``LLMEHREncoder`` (``pyhealth/models/llm_ehr_encoder.py``), a linear head on a frozen LLM, so frozen only.
 - **Specialized models**: ``RNN_V2``, ``Transformer``, ``RETAIN``, ``StageNet``.
 - **Feature-engineered models**: the configuration ``AutoImprover`` selects (``pyhealth/autoimprove``).
 
@@ -47,6 +47,8 @@ Bounties
 The **main bounties** build the paper's core, in order, a few weeks each.
 The **smaller bounties** add protocols, metrics, models and results, and can be
 done in any order.
+Each bounty id links to the `bounty board <https://github.com/sunlabuiuc/PyHealth/issues/1489>`_
+(issue #1489), which lists every open bounty and who has claimed it.
 
 .. list-table::
    :widths: 14 26 60
@@ -118,4 +120,4 @@ Builds on
 - ``pyhealth/benchmarks/model.py`` and ``leaderboard/model/run.py``
 - ``EHRFoundationModelBase`` in ``pyhealth/models/ehr_fm.py`` and ``EHRFoundationModelTask``
 - ``AutoImprover.evaluate_on_test`` in ``pyhealth/autoimprove/improver.py``
-- the task views PR (#1590), which lets one task feed every arm
+- the task views PR (#1590, not merged yet), which lets one task feed every arm

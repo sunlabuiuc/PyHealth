@@ -47,6 +47,8 @@ Bounties
 The **main bounties** build the paper's core, in order, a few weeks each.
 The **smaller bounties** add protocols, metrics, models and results, and can be
 done in any order.
+Each bounty id links to the `bounty board <https://github.com/sunlabuiuc/PyHealth/issues/1489>`_
+(issue #1489), which lists every open bounty and who has claimed it.
 
 .. list-table::
    :widths: 14 26 60
@@ -121,7 +123,7 @@ straight into the paper and counts toward author order.
 Builds on
 ---------
 
-- the task views PR (#1590), which lets one task definition feed every model family
+- the task views PR (#1590, not merged yet), which lets one task definition feed every model family
 - ``DKAPredictionMIMIC4`` in ``pyhealth/tasks/dka.py``, the first task to revamp
 - the YAIB tasks (``pyhealth/tasks/yaib_mimic4.py``) and ``EDDispositionMIMIC4`` (MIMIC-IV ED)
 - ``pyhealth/benchmarks/model.py``, ``leaderboard/model/run.py`` and ``alert_rate_metrics`` in ``pyhealth/metrics/clinical.py``

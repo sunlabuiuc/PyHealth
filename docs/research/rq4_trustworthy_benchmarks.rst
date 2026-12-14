@@ -46,6 +46,8 @@ Bounties
 The **main bounties** build the paper's core, in order, a few weeks each.
 The **smaller bounties** add protocols, metrics, models and results, and can be
 done in any order.
+Each bounty id links to the `bounty board <https://github.com/sunlabuiuc/PyHealth/issues/1489>`_
+(issue #1489), which lists every open bounty and who has claimed it.
 
 .. list-table::
    :widths: 14 26 60
