@@ -1139,8 +1139,9 @@ jobs:
                       path: f.path, line: f.line, severity: f.severity,
                       title: cut(f.title, 200), body: cut(f.body, 2000),
                     })),
-                  // the paper-method table; a row with a broken structure is dropped
-                  paper_method: (Array.isArray(out.paper_method) ? out.paper_method : []).slice(0, 40)
+                  // the paper-method table; a row with a broken structure is
+                  // dropped, and a table over 40 rows is cut and flagged
+                  paper_method: (Array.isArray(out.paper_method) ? out.paper_method : [])
                     .filter((r) =>
                       r && typeof r.component === 'string' && typeof r.paper_ref === 'string' &&
                       ['yes', 'no'].includes(r.core) && typeof r.code === 'string' && typeof r.note === 'string' &&
@@ -1150,6 +1151,8 @@ jobs:
                       status: r.status, code: cut(r.code, 200), note: cut(r.note, 400),
                     })),
                 };
+                haiku.paper_method_cut = haiku.paper_method.length > 40;
+                haiku.paper_method = haiku.paper_method.slice(0, 40);
               }
             } catch {}
             if (!haiku) {
@@ -1721,6 +1724,12 @@ jobs:
               if (bountyStatus === 'complete') bountyStatus = 'partial';
               notes.push("The review didn't compare the code with the paper's method component by component, so this " +
                 "can't be approved or recorded as complete. Comment `/review` to try again.");
+            } else if (bounty?.paper_text && haiku.paper_method_cut) {
+              // rows past 40 never reach the checks below
+              if (decision === 'approve') decision = 'need change';
+              if (bountyStatus === 'complete') bountyStatus = 'partial';
+              notes.push("The review's comparison with the paper's method had more than 40 components and was cut " +
+                "to 40, so this can't be approved or recorded as complete. A maintainer checks the rest.");
             }
             const gaps = method.filter((r) => r.core === 'yes' && ['missing', 'undocumented deviation'].includes(r.status));
             if (gaps.length && decision === 'approve') {
@@ -1743,18 +1752,19 @@ jobs:
             // a paper bounty is checked against the paper's text: without it
             // (no arXiv version known, or one that doesn't match) a maintainer
             // reviews the PR; a fetch that may work next time only blocks
+            // never recorded complete without the paper check, whether the
+            // fetch may work next time or not: a maintainer can still record
+            // it with /bounty complete
+            if (bounty?.paper_missing && bountyStatus === 'complete') {
+              bountyStatus = 'partial';
+              remainingItems.unshift("A maintainer's check of the code against the paper, whose text the AI review couldn't read");
+              if (remainingItems.length > 15) remainingItems.length = 15;
+            }
             if (bounty?.paper_missing && bounty.paper_retry) {
               if (decision === 'approve') decision = 'need change';
               notes.push(`The paper's text couldn't be fetched (${clean(bounty.paper_missing, 500)}), so this can't be ` +
                 'approved yet. Comment `/review` to try again.');
             } else if (bounty?.paper_missing) {
-              // never recorded complete without the paper check: a maintainer
-              // can still record it with /bounty complete
-              if (bountyStatus === 'complete') {
-                bountyStatus = 'partial';
-                remainingItems.unshift("A maintainer's check of the code against the paper, whose text the AI review couldn't read");
-                if (remainingItems.length > 15) remainingItems.length = 15;
-              }
               if (mode === LABEL_AUTO) {
                 await switchToManual();
                 notes.push(`Switched to \`${LABEL_MANUAL}\`: the review couldn't check the code against the paper ` +
