@@ -869,13 +869,25 @@ class TestCooccurrenceGraph(unittest.TestCase):
         graph.counts_tensor[0, 0] = 9
         self.assertEqual(readonly[0, 0], 2)
 
+    def test_numpy_non_native_byte_order_preserves_values(self):
+        values = np.array([[0, 2**63 + 1], [4, 0]], dtype=np.dtype("u8").newbyteorder("S"))
+        graph = CooccurrenceGraph(["a", "b"], values)
+        self.assertEqual(graph.count("a", "b"), 2**63 + 1)
+        self.assertEqual(graph.counts_tensor.dtype, torch.uint64)
+        self.assertTrue(graph.counts.dtype.isnative)
+        self.assertFalse(np.shares_memory(values, graph.counts))
+        graph.counts[1, 0] = 7
+        self.assertEqual(graph.counts_tensor[1, 0].item(), 7)
+
     def test_invalid_counts_are_rejected_without_replacing_storage(self):
         for counts, error, message in [
             (torch.ones((2, 2), dtype=torch.complex64), TypeError, "requires real"),
             (torch.ones((2, 2), dtype=torch.complex128), TypeError, "requires real"),
             (np.ones((2, 2), dtype=np.complex64), TypeError, "requires real"),
             (np.ones((2, 2), dtype=np.complex128), TypeError, "requires real"),
-            (torch.ones((2, 2), dtype=torch.bfloat16), TypeError, "BFloat16"),
+            (torch.ones((2, 2), dtype=torch.bfloat16), TypeError, "bfloat16"),
+            (np.ones((2, 2), dtype=object), TypeError, "CooccurrenceGraph"),
+            (torch.empty((2, 2), device="meta"), ValueError, "meta"),
             (torch.ones((2, 2), requires_grad=True), ValueError, "requires_grad"),
             (torch.ones((2, 2), requires_grad=True) * 2, ValueError, "requires_grad"),
             (torch.ones((1, 1)), ValueError, "shape"),
@@ -1046,6 +1058,8 @@ class TestCooccurrenceGraph(unittest.TestCase):
 
     @unittest.skipUnless(torch.cuda.is_available(), "CUDA is unavailable")
     def test_gpu_tensor_queries_and_numpy_snapshot(self):
+        with self.assertRaisesRegex(TypeError, "bfloat16"):
+            CooccurrenceGraph(["a"], torch.ones(1, 1, dtype=torch.bfloat16, device="cuda"))
         counts = torch.tensor([[2, 1], [1, 3]], device="cuda")
         graph = CooccurrenceGraph(["a", "b"], counts)
         self.assertIs(graph.counts_tensor, counts)

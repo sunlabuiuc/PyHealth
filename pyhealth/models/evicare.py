@@ -296,9 +296,10 @@ class CooccurrenceGraph:
 
         CPU writes through either representation share storage. GPU exports
         are snapshots; update ``counts_tensor`` to change GPU-backed counts.
-        Assignments reject gradient-tracked, sparse or complex counts, incorrect shapes and
-        CPU dtypes NumPy cannot represent. Rejected assignments preserve
-        the existing tensor and view.
+        Counts must be materialized, dense and gradient-free. Supported types
+        are booleans, signed and unsigned 8/16/32/64-bit integers and
+        float16/32/64. Non-native NumPy byte order is converted by copying.
+        Rejected assignments preserve the existing tensor and view.
 
         Examples:
             >>> graph = CooccurrenceGraph.fit([["a"]])
@@ -313,6 +314,8 @@ class CooccurrenceGraph:
     def counts(self, value: np.ndarray | torch.Tensor) -> None:
         if isinstance(value, torch.Tensor):
             counts = value
+            if counts.is_meta:
+                raise ValueError("CooccurrenceGraph cannot read meta tensors.")
             if counts.layout != torch.strided:
                 raise ValueError("CooccurrenceGraph requires a dense count tensor.")
             if counts.requires_grad:
@@ -322,10 +325,17 @@ class CooccurrenceGraph:
                 )
         else:
             array = np.asarray(value)
-            # Wrap writable, nonnegative-stride arrays; otherwise copy safely.
-            if not array.flags.writeable or any(stride < 0 for stride in array.strides):
+            if not array.dtype.isnative:
+                array = array.astype(array.dtype.newbyteorder("="))
+            elif not array.flags.writeable or any(s < 0 for s in array.strides):
                 array = array.copy()
-            counts = torch.from_numpy(array)
+            try:
+                counts = torch.from_numpy(array)
+            except TypeError as error:
+                raise TypeError(
+                    f"CooccurrenceGraph cannot represent NumPy dtype {array.dtype}. "
+                    "Use a boolean, 8/16/32/64-bit integer or float16/32/64."
+                ) from error
         if counts.shape != (len(self.codes), len(self.codes)):
             raise ValueError(
                 f"counts has shape {counts.shape}, expected "
@@ -333,6 +343,16 @@ class CooccurrenceGraph:
             )
         if counts.is_complex():
             raise TypeError("CooccurrenceGraph requires real counts.")
+        # GPU snapshots must support the same NumPy interface as CPU views.
+        if counts.dtype not in (
+            torch.bool, torch.uint8, torch.uint16, torch.uint32, torch.uint64,
+            torch.int8, torch.int16, torch.int32, torch.int64,
+            torch.float16, torch.float32, torch.float64,
+        ):
+            raise TypeError(
+                f"CooccurrenceGraph cannot export {counts.dtype} to NumPy. "
+                "Use a boolean, 8/16/32/64-bit integer or float16/32/64."
+            )
         numpy_counts = (
             counts.detach().numpy() if counts.device.type == "cpu" else None
         )
