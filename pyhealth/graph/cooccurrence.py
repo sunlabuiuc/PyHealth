@@ -139,7 +139,8 @@ def build_cooccurrence(
             layout; dense output requires a transform accepting dense tensors.
 
     Raises:
-        TypeError: If input entries have invalid types, or axis IDs or group
+        TypeError: If a supplied transform is not callable, input entries
+            have invalid types, or axis IDs or group
             concepts are not strings (including unmatched non-string codes).
         ValueError: If a mode or axis is invalid, a group concept is outside
             the axes, or a group repeats a concept in binary mode.
@@ -169,6 +170,8 @@ def build_cooccurrence(
         raise TypeError("include_diagonal must be a bool")
     if layout not in (torch.sparse_coo, torch.strided):
         raise ValueError("layout must be torch.sparse_coo or torch.strided")
+    if transform is not None and not callable(transform):
+        raise TypeError("transform must be callable or None")
     if isinstance(patient_concepts, (str, bytes, Mapping)):
         raise TypeError(
             "expected an iterable of groups, not a string, bytes or mapping"

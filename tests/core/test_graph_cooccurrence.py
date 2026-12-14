@@ -334,6 +334,14 @@ def test_rejects_invalid_count_mode_before_consuming_groups(value):
     assert visits == []
 
 
+@pytest.mark.parametrize("layout", [torch.sparse_coo, torch.strided])
+def test_invalid_transform_preserves_single_pass_groups(layout):
+    groups = iter([["A"]])
+    with pytest.raises(TypeError, match="transform must be callable"):
+        build_cooccurrence(groups, concept_ids=["A"], layout=layout, transform=False)
+    assert next(groups) == ["A"]
+
+
 @pytest.mark.parametrize("value", [None, "dense", torch.sparse_csr, torch.sparse_csc])
 def test_rejects_invalid_layout_before_consuming_groups(value):
     def groups():
