@@ -1,6 +1,7 @@
 """Task views: several input schemas over the same samples, labels and split."""
 
 import importlib.util
+import math
 import tempfile
 import unittest
 from pathlib import Path
@@ -551,21 +552,48 @@ class TestDenseView(unittest.TestCase):
         self.assertEqual(_declaring("dense"), set(DENSE_MODELS))
 
     def test_models_that_accept_jagged_run_on_it(self):
-        # RNN_V2 is covered by the jagged view's own tests above.
         self.assertEqual(
             _declaring("jagged"), {"RNN_V2", "SequenceTransformerNetwork"}
         )
+        widths = {"dynamic": [{"values": 8}], "static": [{"values": 8}]}
+        builders = {
+            "RNN_V2": lambda: RNN_V2(self.jagged, embedding_dim=widths),
+            "SequenceTransformerNetwork": lambda: models.SequenceTransformerNetwork(
+                self.jagged
+            ),
+        }
         self.jagged.view = "jagged"
         try:
-            torch.manual_seed(0)
-            model = models.SequenceTransformerNetwork(self.jagged)
             batch = next(iter(get_dataloader(self.jagged, batch_size=8)))
-            output = model(**batch)
-            output["loss"].backward()
-            self.assertTrue(bool(torch.isfinite(output["loss"])))
-            self.assertEqual(tuple(output["y_prob"].shape), (8, 1))
+            for name, build in builders.items():
+                with self.subTest(model=name):
+                    torch.manual_seed(0)
+                    output = build()(**batch)
+                    output["loss"].backward()
+                    self.assertTrue(bool(torch.isfinite(output["loss"])))
+                    self.assertEqual(tuple(output["y_prob"].shape), (8, 1))
         finally:
             self.jagged.view = None
+
+    def test_knowrare_pretraining_leaves_padded_steps_out(self):
+        """Padded next steps are no targets: a padded batch's loss is the
+        per-step mean over each stay's real steps."""
+        torch.manual_seed(0)
+        model = models.KnowRare(self.dense).eval()
+        lengths = [len(self.samples[i]["dynamic"]["time"]) for i in (0, 1)]
+        self.assertNotEqual(lengths[0], lengths[1])
+        with torch.no_grad():
+            alone = [
+                float(model.pretrain_loss(**next(iter(get_dataloader(
+                    self.dense.subset([i]), batch_size=1)))))
+                for i in (0, 1)
+            ]
+            padded = float(model.pretrain_loss(**next(iter(get_dataloader(
+                self.dense.subset([0, 1]), batch_size=2)))))
+        targets = [n - 1 for n in lengths]
+        expected = sum(t * loss for t, loss in zip(targets, alone)) / sum(targets)
+        self.assertTrue(math.isfinite(padded))
+        self.assertAlmostEqual(padded, expected, places=5)
 
     def test_multimodal_models_run_the_series_through_their_sequence_layer(self):
         """The dense series is sequential, not mean-pooled like a static vector."""
