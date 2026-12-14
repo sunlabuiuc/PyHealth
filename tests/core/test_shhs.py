@@ -565,7 +565,10 @@ class TestGzipAndCustomNameDiscovery(unittest.TestCase):
             self.assertIn("shhs1/signal_file", df.columns)
             self.assertIn("shhs2/signal_file", df.columns)
             # And both patients are present (patient_id is the shared join key).
-            pids = sorted({str(x) for x in df["patient_id"].compute().tolist()})
+            mat = df.compute() if hasattr(df, "compute") else df.collect()
+            if hasattr(mat, "to_pandas"):
+                mat = mat.to_pandas()
+            pids = sorted({str(x) for x in mat["patient_id"].tolist()})
             self.assertEqual(pids, ["100001", "200002"])
 
     def test_custom_table_names_via_config_path(self):
@@ -603,7 +606,10 @@ class TestGzipAndCustomNameDiscovery(unittest.TestCase):
             self.assertIn("shhs1/signal_file", df.columns)
             self.assertIn("shhs2/signal_file", df.columns)
             # And both patients are present (patient_id is the shared join key).
-            pids = sorted({str(x) for x in df["patient_id"].compute().tolist()})
+            mat = df.compute() if hasattr(df, "compute") else df.collect()
+            if hasattr(mat, "to_pandas"):
+                mat = mat.to_pandas()
+            pids = sorted({str(x) for x in mat["patient_id"].tolist()})
             self.assertEqual(pids, ["100001", "200002"])
 
 
