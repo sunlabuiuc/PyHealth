@@ -368,6 +368,11 @@ def split_by_label(
         be filled and is returned empty with a ``logging`` warning. A split
         requested with an explicit ``0.0`` fraction always stays empty: the
         rounding remainder goes to the last split with a positive fraction.
+        Per-stratum rounding can also make a mid split larger than the last
+        one: with ten labels of 15 rows each and 80/10/10 ratios, every
+        stratum gives ``ceil(15 * 0.1) == 2`` rows to ``val`` (20 rows in
+        total) and ``val`` keeps the stratum remainder, so ``test`` ends up
+        with 10 rows — ``val`` (20) is larger than ``test`` (10).
 
     Raises:
         ImportError: If the Hugging Face ``datasets`` package is missing.
@@ -466,6 +471,9 @@ def _iterstrat_parts(
     pool = np.arange(len(labels_by_row))
     for name, fraction in order[:-1]:
         count = int(len(labels_by_row) * fraction)
+        if count == 0:
+            parts[name] = np.array([], dtype=pool.dtype)
+            continue
         splitter = MultilabelStratifiedShuffleSplit(
             n_splits=1, test_size=count, random_state=seed
         )
@@ -658,9 +666,11 @@ def split_by_multilabel(
         except ImportError:
             if engine == "iterstrat":
                 raise ImportError(
-                    "engine='iterstrat' requires the `iterstrat` package "
+                    "engine='iterstrat' requires the `iterstrat` module, "
+                    "shipped by the PyPI package `iterative-stratification` "
                     "(scikit-multilearn); install it with "
-                    "`pip install iterstrat` or use engine='powerset'."
+                    "`pip install iterative-stratification` "
+                    "or use engine='powerset'."
                 )
 
     if use_iterstrat:

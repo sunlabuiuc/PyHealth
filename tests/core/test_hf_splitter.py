@@ -420,6 +420,24 @@ class TestSplitByMultilabel(unittest.TestCase):
             with self.assertRaises(ImportError):
                 split_by_multilabel(self.ds, engine="iterstrat")
 
+    def test_zero_fraction_kept_empty_by_iterstrat_engine(self):
+        try:
+            import iterstrat  # noqa: F401
+        except ImportError:
+            self.skipTest("the `iterstrat` module is not installed")
+        ratios = {"train": 0.8, "val": 0.2, "test": 0.0}
+        for engine in ("iterstrat", "auto"):
+            with self.subTest(engine=engine):
+                parts = split_by_multilabel(
+                    self.ds, ratios, engine=engine, seed=3, get_index=True
+                )
+                self.assertEqual(
+                    [len(parts[n]) for n in ("train", "val", "test")],
+                    [39, 9, 0],
+                )
+                merged = sorted(int(i) for part in parts.values() for i in part)
+                self.assertEqual(merged, list(range(48)))
+
     def test_invalid_options(self):
         bad_pref: Any = "trainval"
         with self.assertRaises(ValueError):
