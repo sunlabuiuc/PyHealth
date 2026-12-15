@@ -4,9 +4,9 @@
 This module implements Survival MDN from Han, Goldstein, and Ranganath,
 "Survival Mixture Density Networks" (MLHC 2022). The implementation is
 written from the paper's equations; it is not copied from the authors' repository.
-The native PyHealth model is covered by synthetic unit tests and has undergone
-short SUPPORT integration checks. Recorded SUPPORT reproduction and ablation
-results were generated with a separate standalone core, not this native model.
+The native PyHealth model is covered by synthetic unit tests and a SUPPORT
+mixture-weight ablation. The earlier time-transformation study used a separate
+standalone core.
 
 Paper: https://proceedings.mlr.press/v182/han22a.html
 """
@@ -209,6 +209,7 @@ class _SurvivalMDNNetwork(nn.Module):
         num_hidden_layers: int,
         min_scale: float,
         time_transform: TimeTransform,
+        weight_mode: Literal["patient", "shared", "uniform"],
     ) -> None:
         super().__init__()
         if input_dim <= 0:
@@ -221,6 +222,8 @@ class _SurvivalMDNNetwork(nn.Module):
             raise ValueError("num_hidden_layers must be positive")
         if not math.isfinite(min_scale) or min_scale <= 0:
             raise ValueError("min_scale must be positive")
+        if weight_mode not in ("patient", "shared", "uniform"):
+            raise ValueError("weight_mode must be 'patient', 'shared' or 'uniform'")
 
         layers: list[nn.Module] = []
         width = input_dim
@@ -234,7 +237,13 @@ class _SurvivalMDNNetwork(nn.Module):
             )
             width = hidden_dim
         self.feature_net = nn.Sequential(*layers)
-        self.weight_head = nn.Linear(hidden_dim, num_components)
+        # Consume the same draws so the other heads initialize identically.
+        weight_head = nn.Linear(hidden_dim, num_components)
+        if weight_mode == "patient":
+            self.weight_head = weight_head
+        elif weight_mode == "shared":
+            self.shared_weight_logits = nn.Parameter(torch.zeros(num_components))
+        self.weight_mode = weight_mode
         self.mean_head = nn.Linear(hidden_dim, num_components)
         self.scale_head = nn.Linear(hidden_dim, num_components)
         self.log_softmax = nn.LogSoftmax(dim=-1)
@@ -251,10 +260,11 @@ class _SurvivalMDNNetwork(nn.Module):
         logits. Hidden-layer parameters retain PyTorch's standard initialization.
         """
         with torch.no_grad():
-            self.weight_head.weight.zero_()
+            if self.weight_mode == "patient":
+                self.weight_head.weight.zero_()
+                self.weight_head.bias.zero_()
             self.mean_head.weight.zero_()
             self.scale_head.weight.zero_()
-            self.weight_head.bias.zero_()
             self.mean_head.bias.copy_(
                 torch.linspace(
                     -3.0,
@@ -269,7 +279,12 @@ class _SurvivalMDNNetwork(nn.Module):
     def mixture_parameters(self, features: Tensor) -> _MDNParameters:
         """Compute latent Gaussian-mixture parameters."""
         hidden = self.feature_net(features)
-        weight_logits = self.weight_head(hidden)
+        if self.weight_mode == "patient":
+            weight_logits = self.weight_head(hidden)
+        elif self.weight_mode == "shared":
+            weight_logits = self.shared_weight_logits.expand(hidden.shape[0], -1)
+        else:
+            weight_logits = hidden.new_zeros((hidden.shape[0], self.num_components))
         means = self.mean_head(hidden)
         raw_scales = self.scale_head(hidden)
         scales = self.scale_softplus(raw_scales).clamp_min(self.min_scale)
@@ -371,6 +386,10 @@ class SurvivalMDN(BaseModel):
         reference_initialization: If ``True``, initialize the three mixture
             heads to the reference SUPPORT configuration used in the project
             reproduction.
+        weight_mode: ``"patient"`` predicts a mixture for each patient's
+            features. ``"shared"`` learns one weight vector for the cohort and
+            ``"uniform"`` fixes all weights to the same value. Component means
+            and scales depend on patient features in all three modes.
 
     Examples:
         >>> from pyhealth.datasets import create_sample_dataset
@@ -423,6 +442,7 @@ class SurvivalMDN(BaseModel):
         time_grid: Tensor | None = None,
         include_jacobian: bool = True,
         reference_initialization: bool = True,
+        weight_mode: Literal["patient", "shared", "uniform"] = "patient",
     ) -> None:
         super().__init__(dataset)
         self.feature_key = feature_key
@@ -431,6 +451,7 @@ class SurvivalMDN(BaseModel):
         self.include_jacobian = bool(include_jacobian)
         self.num_components = int(num_components)
         self.time_transform = time_transform
+        self.weight_mode = weight_mode
 
         if feature_key not in dataset.input_schema:
             raise ValueError(
@@ -450,6 +471,7 @@ class SurvivalMDN(BaseModel):
             num_hidden_layers=num_hidden_layers,
             min_scale=min_scale,
             time_transform=time_transform,
+            weight_mode=weight_mode,
         )
         if reference_initialization:
             self.network.initialize_reference_heads()
