@@ -21,6 +21,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock
 
 import numpy as np
 import polars as pl
@@ -102,7 +103,16 @@ class TestBMDHSBinaryClassification(unittest.TestCase):
 
     def test_na_diagnosis_is_excluded(self):
         task = BMDHSBinaryClassification(other_disease_policy="negative")
-        self.assertEqual(task(self._patient("p22", ["N/A"] * 5)), [])
+        self.assertEqual(task(self._patient("missing", ["N/A"] * 5)), [])
+
+    def test_missing_diagnosis_event(self):
+        patient = Mock(spec=Patient)
+        patient.get_events.side_effect = lambda event_type: (
+            [] if event_type == "diagnoses" else [{"recording_1": "rec_a.wav"}]
+        )
+        for policy in ("exclude", "negative"):
+            task = BMDHSBinaryClassification(other_disease_policy=policy)
+            self.assertEqual(task(patient), [])
 
     def test_missing_recordings_are_skipped(self):
         task = BMDHSBinaryClassification()
