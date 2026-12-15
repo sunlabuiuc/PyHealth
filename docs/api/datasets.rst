@@ -39,10 +39,15 @@ tables read. Editing the YAML or rewriting a source file (even at the same path)
 therefore builds a fresh cache instead of silently reusing a stale one. Old cache
 folders are left in place; delete them to reclaim disk space.
 
-Temporary files (converted source tables, Dask scratch space) go to folders
+Temporary files (such as downloaded remote source tables) go to folders
 under ``tmp/`` in the cache directory. Each dataset removes only the folders it
 created, so a job that finishes does not delete the temporary files of another
 job using the same ``cache_dir``.
+
+Event-table building runs in-process with Polars's thread pool rather than
+``num_workers`` (which controls ``set_task()`` multiprocessing workers). On
+large datasets, set ``POLARS_MAX_THREADS`` before importing ``pyhealth`` (for
+example, ``POLARS_MAX_THREADS=4``) to cap memory usage.
 
 Task caches and when to clear them
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -181,8 +186,8 @@ Initialization Parameters
 - **tables** — the table names you want to load, e.g.
   ``["diagnoses_icd", "labevents"]``. Only these tables will be accessible in
   patient queries downstream.
-- **config_path** — path to your ``config.yaml``; needed for custom datasets.
-  Native datasets have this built in and ignore the parameter.
+- **config_path** — path to the YAML configuration file. Some built-in
+  datasets, such as MIMIC-III, let you supply your own file with ``config_path``.
 - **cache_dir** — where to store the cached Parquet and LitData files. PyHealth
   appends a UUID derived from your configuration, so different setups never
   overwrite each other. If you leave it out, PyHealth uses your user cache
@@ -400,6 +405,16 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `Sanger <https://cancer.sanger.ac.uk/cosmic/download>`__
      - No
      - —
+   * - :doc:`GWAS Proxy Simulation <datasets/pyhealth.datasets.GWASProxySimDataset>`
+     - Simulated
+     - `Mukherjee et al. 2025 <https://proceedings.mlr.press/v287/mukherjee25a.html>`__
+     - Yes (simulates on first use)
+     - —
+   * - :doc:`Risk Progression Simulation <datasets/pyhealth.datasets.RiskProgressionSimDataset>`
+     - Simulated
+     - `Noroozizadeh et al. 2023 <https://proceedings.mlr.press/v225/noroozizadeh23a.html>`__
+     - Yes (simulates on first use)
+     - —
    * - :doc:`VSAC <datasets/pyhealth.datasets.VSACDataset>`
      - Free UMLS license
      - `NLM <https://vsac.nlm.nih.gov>`__
@@ -430,6 +445,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `Kaggle <https://www.kaggle.com/datasets/tboyle10/medicaltranscriptions>`__
      - No
      - —
+   * - :doc:`MedLingo <datasets/pyhealth.datasets.MedLingoDataset>`
+     - Open (no license; not redistributed)
+     - `GitHub <https://github.com/Flora-jia-jfr/diagnosing_our_datasets>`__
+     - No
+     - —
    * - :doc:`PhysioNet/CinC 2020 (Cardiology) <datasets/pyhealth.datasets.CardiologyDataset>`
      - Open
      - `PhysioNet <https://physionet.org/content/challenge-2020/1.0.2/>`__
@@ -438,6 +458,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
    * - :doc:`PhysioNet/CinC 2012 <datasets/pyhealth.datasets.PhysioNet2012Dataset>`
      - Open
      - `PhysioNet <https://physionet.org/content/challenge-2012/1.0.0/>`__
+     - Yes
+     - —
+   * - :doc:`PhysioNet/CinC 2019 (Sepsis) <datasets/pyhealth.datasets.PhysioNet2019Dataset>`
+     - Open
+     - `PhysioNet <https://physionet.org/content/challenge-2019/1.0.0/>`__
      - Yes
      - —
    * - :doc:`MIT-BIH Arrhythmia <datasets/pyhealth.datasets.MITBIHDataset>`
@@ -485,6 +510,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `BNCI Horizon <https://bnci-horizon-2020.eu/database/data-sets>`__
      - Yes
      - —
+   * - :doc:`HBN-EEG (100 Hz releases) <datasets/pyhealth.datasets.HBNEEGDataset>`
+     - Open (CC-BY-SA 4.0)
+     - `EEG Challenge 2025 <https://eeg2025.github.io/data/>`__
+     - Yes (mini releases)
+     - Mini releases, 20 participants each
    * - :doc:`HUP iEEG (epilepsy surgery) <datasets/pyhealth.datasets.HUPiEEGDataset>`
      - Open
      - `OpenNeuro <https://openneuro.org/datasets/ds004100>`__
@@ -663,16 +693,21 @@ Available Datasets
     datasets/pyhealth.datasets.MIMIC4EDDataset
     datasets/pyhealth.datasets.KiTS23Dataset
     datasets/pyhealth.datasets.MIMIC4ImaGenomeDataset
+    datasets/pyhealth.datasets.MedModMIMIC4Dataset
     datasets/pyhealth.datasets.BrainTumorMRIDataset
     datasets/pyhealth.datasets.FHIRDataset
     datasets/pyhealth.datasets.MEDSDataset
     datasets/pyhealth.datasets.MIMIC4FHIR
     datasets/pyhealth.datasets.MedicalTranscriptionsDataset
+    datasets/pyhealth.datasets.MedLingoDataset
     datasets/pyhealth.datasets.CardiologyDataset
+    datasets/pyhealth.datasets.HIRIDDataset
     datasets/pyhealth.datasets.ChapmanShaoxingDataset
     datasets/pyhealth.datasets.eICUDataset
+    datasets/pyhealth.datasets.SEERDataset
     datasets/pyhealth.datasets.ISRUCDataset
     datasets/pyhealth.datasets.HMCDataset
+    datasets/pyhealth.datasets.HBNEEGDataset
     datasets/pyhealth.datasets.HUPiEEGDataset
     datasets/pyhealth.datasets.MIMICExtractDataset
     datasets/pyhealth.datasets.OMOPDataset
@@ -685,6 +720,7 @@ Available Datasets
     datasets/pyhealth.datasets.WESADDataset
     datasets/pyhealth.datasets.EHRShotDataset
     datasets/pyhealth.datasets.Support2Dataset
+    datasets/pyhealth.datasets.TADPOLEDataset
     datasets/pyhealth.datasets.MetabricDataset
     datasets/pyhealth.datasets.GBSGDataset
     datasets/pyhealth.datasets.RotterdamDataset
@@ -693,6 +729,7 @@ Available Datasets
     datasets/pyhealth.datasets.ISIC2019Dataset
     datasets/pyhealth.datasets.ChestXray14Dataset
     datasets/pyhealth.datasets.COVIDBLUESDataset
+    datasets/pyhealth.datasets.tmed2
     datasets/pyhealth.datasets.ChestImaGenomeDataset
     datasets/pyhealth.datasets.HAM10000Dataset
     datasets/pyhealth.datasets.PH2Dataset
@@ -704,6 +741,7 @@ Available Datasets
     MIT-BIH Arrhythmia Dataset <datasets/pyhealth.datasets.MITBIHDataset>
     PTB-XL Dataset <datasets/pyhealth.datasets.PTBXLDataset>
     PhysioNet 2012 Dataset <datasets/pyhealth.datasets.PhysioNet2012Dataset>
+    PhysioNet 2019 Dataset <datasets/pyhealth.datasets.PhysioNet2019Dataset>
     datasets/pyhealth.datasets.TUABDataset
     datasets/pyhealth.datasets.TUEVDataset
     datasets/pyhealth.datasets.CHBMITDataset
@@ -713,8 +751,11 @@ Available Datasets
     datasets/pyhealth.datasets.IIICDataset
     datasets/pyhealth.datasets.ClinVarDataset
     datasets/pyhealth.datasets.COSMICDataset
+    datasets/pyhealth.datasets.GWASProxySimDataset
+    datasets/pyhealth.datasets.RiskProgressionSimDataset
     datasets/pyhealth.datasets.TCGAPRADDataset
     datasets/pyhealth.datasets.VSACDataset
+    datasets/pyhealth.datasets.CCEPECoGDataset
     datasets/pyhealth.datasets.splitter
     datasets/pyhealth.datasets.GoldTestSplit
     datasets/pyhealth.datasets.utils

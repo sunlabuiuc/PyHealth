@@ -1,0 +1,19 @@
+version: "1.0"  # simulated, see pyhealth/datasets/risk_progression_sim.py
+tables:
+  visits:
+    # One row per visit, written by RiskProgressionSimDataset.
+    file_path: "risk-progression-sim-visits.csv"
+    patient_id: "patient_id"
+    timestamp: "visit_time"
+    timestamp_format: "%Y-%m-%d %H:%M:%S"
+    attributes:
+      - "step"
+      - "features"
+      - "state"
+  patients:
+    file_path: "risk-progression-sim-patients.csv"
+    patient_id: "patient_id"
+    timestamp: null
+    attributes:
+      - "pattern"
+      - "outcome"

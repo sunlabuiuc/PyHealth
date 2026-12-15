@@ -63,17 +63,18 @@ import pandas as pd
 import yaml
 
 from pyhealth.autoimprove import (
-    DEFAULT_MODELS,
-    TRAIN_PARAMS,
     AutoImprover,
     ClaudeLLM,
+    DEFAULT_MODELS,
     GeminiLLM,
     LLMProposer,
     OpenAILLM,
     Param,
     PipelineConfig,
     RandomProposer,
+    RunConfig,
     SearchSpace,
+    TRAIN_PARAMS,
     check_models,
     with_xgboost,
 )
@@ -235,6 +236,7 @@ VITAL_TABLES = {
     ),
 }
 TABLES = ["lab", "medication", "diagnosis", *VITAL_TABLES]
+CONFIG = Path(__file__).parent / "configs" / "autoimprove" / "eicu_ihm48.yaml"
 
 
 def write_config(path: Path) -> Path:
@@ -549,13 +551,11 @@ def main():
     parser.add_argument("--root", required=True, help="eICU demo folder")
     parser.add_argument("--view", choices=list(SPACES), default="tabular")
     parser.add_argument(
-        "--llm", choices=["none", "claude", "openai", "gemini"], default="none"
+        "--llm", choices=["none", "claude", "openai", "gemini"], default=None,
+        help="proposer backend override (default: use the config's proposer)",
     )
-    parser.add_argument("--agents", type=int, default=3)
-    parser.add_argument("--cycles", type=int, default=6)
-    parser.add_argument("--patience", type=int, default=3)
-    parser.add_argument("--cv-folds", type=int, default=5)
-    parser.add_argument("--time-budget", type=float, default=5400)
+    parser.add_argument("--config", default=str(CONFIG),
+                        help="the run's YAML settings (rounds, agents, folds...)")
     parser.add_argument("--run-dir", default="runs/ihm48_eicu")
     parser.add_argument("--cache-dir", default=None)
     parser.add_argument("--check-space", action="store_true",
@@ -564,7 +564,11 @@ def main():
     logging.basicConfig(level=logging.WARNING)
     logging.getLogger("pyhealth.autoimprove").setLevel(logging.INFO)
 
-    run_dir = Path(args.run_dir) / f"{args.llm}_{args.view}"
+    config = RunConfig.from_yaml(args.config)
+    llm_label = args.llm or (
+        config.proposer.backend if config.proposer.type == "llm" else "none"
+    )
+    run_dir = Path(args.run_dir) / f"{llm_label}_{args.view}"
     config_path = write_config(Path(args.run_dir) / "eicu_t1.yaml")
     dataset = eICUDataset(root=args.root, tables=TABLES, config_path=str(config_path),
                           cache_dir=args.cache_dir)
@@ -586,17 +590,20 @@ def main():
         return
 
     llms = {"claude": ClaudeLLM, "openai": OpenAILLM, "gemini": GeminiLLM}
-    proposer = (
-        LLMProposer(llms[args.llm]()) if args.llm != "none" else RandomProposer(0)
+    proposer = None
+    if args.llm == "none":
+        proposer = RandomProposer(0)
+    elif args.llm is not None:
+        proposer = LLMProposer(llms[args.llm]())
+    config = config.with_overrides(
+        baseline=BASELINES[args.view],
+        output={
+            "run_dir": str(run_dir),
+            "lessons_path": str(run_dir / "lessons_shared.json"),
+        },
     )
-    improver = AutoImprover(
-        train, val, proposer, baseline=BASELINES[args.view], space=space,
-        metric="pr_auc", report_metrics=["roc_auc"], n_agents=args.agents,
-        n_cycles=args.cycles, patience=args.patience, time_budget=args.time_budget,
-        seed=0, device="cpu", run_dir=str(run_dir),
-        lessons_path=str(run_dir / "lessons_shared.json"), cv_folds=args.cv_folds,
-        task_card=task_card(args.view),
-    )
+    improver = AutoImprover(train, val, config, proposer=proposer, space=space,
+                            task=task_card(args.view))
     start = time.time()
     result = improver.run()
     print(f"\n{len(result.trials)} trials in {time.time() - start:.0f}s")

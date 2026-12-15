@@ -220,8 +220,8 @@ class ChestXray14Dataset(BaseDataset):
             download_file(link, fn)
 
             logger.info(f"Checking MD5 checksum for {fn}...")
-            with open(fn, 'rb') as f:
-                file_md5 = hashlib.md5(f.read()).hexdigest()
+            with open(fn, "rb") as f:
+                file_md5 = hashlib.file_digest(f, "md5").hexdigest()
 
             if file_md5 != md5_checksums[idx]:
                 msg = "Invalid MD5 checksum!"
