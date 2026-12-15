@@ -1017,6 +1017,12 @@ class EviCare(BaseModel):
        baseline).
     3. :meth:`evaluate` computes visit-level P@k and code-level Acc@k.
 
+    :meth:`~pyhealth.models.CooccurrenceGraph.fit` uses
+    :func:`~pyhealth.graph.cooccurrence.build_cooccurrence` so EviCare and
+    KEEP count each code pair once per patient. Changes to that binary
+    counting rule can change which historical codes appear as relational
+    evidence in the prompt.
+
     The dataset must come from
     :class:`~pyhealth.tasks.EviCareDiagnosisPredictionMIMIC3` or
     :class:`~pyhealth.tasks.EviCareDiagnosisPredictionMIMIC4` (or have the
