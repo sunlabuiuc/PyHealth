@@ -19,7 +19,7 @@ layers of 25 or 50 units for hidden_dims and survival_dims. The search trains th
 --draws of the paper's 100 configurations and keeps the one with the lowest loss on the
 selection part. With seed 0 the folds, the parts and the configurations are those of
 the authors' code. The horizons are the quartiles of the observed event times of both
-causes: 2153.75, 4589.5 and 6620.75 days.
+causes: 2,153.75, 4,589.5 and 6,620.75 days.
 
 Three things differ from the authors' code. CompetingRisksPreprocessor is fitted on the
 fitting part, while the authors impute and scale on all rows. The PyHealth Trainer runs
@@ -45,9 +45,10 @@ Table 2. With paper scoring the C-index of CVD at the three horizons is 0.873, 0
 paper) the C-index is 0.742, 0.713, 0.713 against 0.745, 0.717, 0.713 and the Brier
 score is 0.027, 0.070, 0.112 in both. The gaps are at most 0.004 for the C-index and
 0.001 for the Brier score (twice that with seed 1), below the SD over folds (0.019 to
-0.066 and 0.003 to 0.009). The search has the paper's size, so the rest comes from the
-Trainer loop and the preprocessing. The scoring matters more: PyHealth scoring gives
-death a C-index of 0.729, 0.693, 0.687 and a Brier score of 0.025, 0.066, 0.103.
+0.066 and 0.003 to 0.009). The search has the paper's size. The Trainer loop and the
+preprocessing are the likely sources of the rest; no run separates the two. The scoring
+matters more: PyHealth scoring gives death a C-index of 0.729, 0.693, 0.687 and a Brier
+score of 0.025, 0.066, 0.103.
 
 Table 3. The paper reports worse CVD scores for its noncompeting model: C-index 0.862,
 0.807, 0.780 and Brier score 0.053, 0.099, 0.129. That difference is not reproduced.
@@ -308,7 +309,10 @@ class CrossValidation:
         seed: int,
         run: Callable[..., Any] = map,
     ) -> None:
-        self.dataset, self.epochs, self.seed, self.run = dataset, epochs, seed, run
+        self.dataset = dataset
+        self.epochs = epochs
+        self.seed = seed
+        self.run = run
         samples = load_samples(dataset)
         self.ids = sorted(samples)
         self.times = np.array([samples[key]["time"] for key in self.ids])
@@ -541,7 +545,8 @@ def run_studies(
     source: Table = {}
     prevalence: Table = {}
     for risk, cause in CAUSES.items():
-        later, first = cv.score(competing, risk), cv.score(first_exam, risk)
+        later = cv.score(competing, risk)
+        first = cv.score(first_exam, risk)
         source[f"fill_from_later_exams=True, {cause}"] = later
         source[f"fill_from_later_exams=False, {cause}"] = first
         source[f"False minus True, {cause}"] = first - later
