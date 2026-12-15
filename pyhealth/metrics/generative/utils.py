@@ -113,10 +113,11 @@ def calculate_hamming_distance_cutoff(
         if dist >= cutoff:
             return cutoff
 
-    if len1 > min_len:
-        dist += sum(len(v) for v in v1[min_len:])
-    elif len2 > min_len:
-        dist += sum(len(v) for v in v2[min_len:])
+    tail = v1[min_len:] if len1 > min_len else v2[min_len:]
+    for visit in tail:
+        dist += len(visit)
+        if dist >= cutoff:
+            return cutoff
     return dist
 
 
