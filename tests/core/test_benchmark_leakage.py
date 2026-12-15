@@ -25,6 +25,7 @@ from pyhealth.benchmarks import (
     check_task,
     yaib_mimic4_predictions,
 )
+from pyhealth.benchmarks.leakage import _same
 from pyhealth.data import Patient
 from pyhealth.datasets import BaseDataset, PatientSplit, Split
 from pyhealth.datasets.sample_dataset import SampleBuilder
@@ -354,9 +355,42 @@ class TestCheckTask(unittest.TestCase):
         )
         self.assertIn("skipped", report.notes[0])
 
+    def test_future_check_can_sample_patients(self):
+        split = PatientSplit((0.6, 0.2, 0.2), seed=0)
+        report = check_task(
+            self.dataset, LabTask(), split, _at_cut_lab, n_patients=3, seed=1
+        )
+        self.assertTrue(report.passed, report.to_dict())
+        future = [f for f in report.findings if f.check == "future_inputs"]
+        self.assertTrue(future)
+        self.assertTrue(all(f.n_checked <= 3 for f in future))
+
+    def test_part_names_must_match_the_split(self):
+        split = PatientSplit((0.6, 0.2, 0.2), seed=0)
+        with self.assertRaisesRegex(ValueError, "part_names"):
+            check_task(self.dataset, LabTask(), split, part_names=("train", "test"))
+
 
 def _at_cut_lab(patient, sample):
     yield Prediction("only", CUT, {"lab": sample["lab"]})
+
+
+class TestSame(unittest.TestCase):
+    """Value comparison used by the future check."""
+
+    def test_tensor_against_array(self):
+        self.assertTrue(_same(np.array([1.0, 2.0]), torch.tensor([1.0, 2.0])))
+
+    def test_mappings_compare_keys_and_values(self):
+        self.assertTrue(_same({"a": [1, 2]}, {"a": (1, 2)}))
+        self.assertFalse(_same({"a": 1}, {"b": 1}))
+        self.assertFalse(_same({"a": 1.0}, {"a": 2.0}))
+
+    def test_shape_change_differs(self):
+        self.assertFalse(_same(np.zeros(2), np.zeros(3)))
+
+    def test_float_against_none_differs(self):
+        self.assertFalse(_same(1.0, None))
 
 
 class TestReport(unittest.TestCase):
