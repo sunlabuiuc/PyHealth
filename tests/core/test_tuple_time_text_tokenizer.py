@@ -126,6 +126,7 @@ def test_processor_with_a_tokenizer_has_a_cache_key():
     assert tiny != key()
 
 
+@pytest.mark.skipif(not TRANSFORMERS_AVAILABLE, reason="Transformers not installed")
 def test_tokenizer_integration_in_pyhealth_workflow():
     """Smoke test: fit() and process() don't raise for the tokenized path."""
     proc = TupleTimeTextProcessor(tokenizer_model="prajjwal1/bert-tiny")
