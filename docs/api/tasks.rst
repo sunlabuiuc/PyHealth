@@ -273,9 +273,12 @@ Available Tasks
     LabTOP Lab Value Prediction (HiRID) <tasks/pyhealth.tasks.labtop_hirid>
     Length of Stay Prediction <tasks/pyhealth.tasks.length_of_stay_prediction>
     Length of Stay Prediction (StageNet MIMIC-IV) <tasks/pyhealth.tasks.length_of_stay_stagenet_mimic4>
+    MedMod In-Hospital Mortality (MIMIC-IV + CXR) <tasks/pyhealth.tasks.MedModInHospitalMortality>
     Medical Transcriptions Classification <tasks/pyhealth.tasks.MedicalTranscriptionsClassification>
+    Clinical Jargon Expansion (MedLingo) <tasks/pyhealth.tasks.ClinicalJargonExpansion>
     MPF Clinical Prediction (FHIR) <tasks/pyhealth.tasks.mpf_clinical_prediction>
     Mortality Prediction (Next Visit) <tasks/pyhealth.tasks.mortality_prediction>
+    Diagnosis Evidence Retrieval (MIMIC-III) <tasks/pyhealth.tasks.diagnosis_evidence_retrieval>
     Mortality Prediction (StageNet MIMIC-IV) <tasks/pyhealth.tasks.mortality_prediction_stagenet_mimic4>
     Next-Visit Diagnosis Prediction <tasks/pyhealth.tasks.next_visit_diagnosis_prediction>
     Patient Linkage (MIMIC-III, legacy) <tasks/pyhealth.tasks.patient_linkage_mimic3_fn>
@@ -342,6 +345,7 @@ Available Tasks
     LNDb Texture Classification <tasks/pyhealth.tasks.LNDbTextureClassification>
     Cancer Survival Prediction (TCGA) <tasks/pyhealth.tasks.CancerSurvivalPrediction>
     In-Hospital Survival (MIMIC-IV) <tasks/pyhealth.tasks.InHospitalSurvivalMIMIC4>
+    First-Day ICU Survival (MIMIC-IV) <tasks/pyhealth.tasks.FirstDayICUSurvivalMIMIC4>
     BCSS Tile Classification <tasks/pyhealth.tasks.BCSSTileClassification>
     BCSS Tissue Segmentation <tasks/pyhealth.tasks.BCSSTissueSegmentation>
     METABRIC Survival Prediction <tasks/pyhealth.tasks.MetabricSurvivalPrediction>
@@ -359,14 +363,16 @@ Available Tasks
     ICU Acuity and Therapies (MIMIC-IV) <tasks/pyhealth.tasks.ICUAcuityMIMIC4>
     Brain Tumor MRI Classification <tasks/pyhealth.tasks.BrainTumorMRIClassification>
     Cancer Mutation Burden (TCGA) <tasks/pyhealth.tasks.CancerMutationBurden>
+    Alzheimer's Disease Progression (TADPOLE) <tasks/pyhealth.tasks.ADProgressionPrediction>
     SPES Seizure Onset Zone Localization <tasks/pyhealth.tasks.SPESSOZLocalization>
-    KEEP ancestor roll-up factory <tasks/pyhealth.tasks.keep>
+    KEEP clinical histories and co-occurrence <tasks/pyhealth.tasks.keep>
     Survival Preprocessing (SUPPORT2) <tasks/pyhealth.tasks.SurvivalPreprocessSupport2>
     YAIB Tasks (MIMIC-IV) <tasks/pyhealth.tasks.yaib_mimic4>
     YAIB Tasks (MIMIC-III) <tasks/pyhealth.tasks.yaib_mimic3>
     YAIB Tasks (eICU) <tasks/pyhealth.tasks.yaib_eicu>
     TPC Day-One Length of Stay (eICU/MIMIC-IV) <tasks/pyhealth.tasks.tpc_day_one>
     Value Set Completion (VSAC) <tasks/pyhealth.tasks.ValueSetCompletion>
+    Value Set Completion, Extended (VSAC) <tasks/pyhealth.tasks.ValueSetCompletionExtended>
     Value Set Pair Classification (VSAC) <tasks/pyhealth.tasks.ValueSetPairClassification>
     Time-to-event survival (GBSG and SUPPORT) <tasks/pyhealth.tasks.survival_time_to_event>
     Discrete-Time Survival (SUPPORT2) <tasks/pyhealth.tasks.DiscreteTimeSurvivalSupport2>

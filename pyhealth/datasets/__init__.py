@@ -95,6 +95,7 @@ from .hirid import HIRIDDataset as HIRIDDataset
 from .isruc import ISRUCDataset
 from .hmc import HMCDataset as HMCDataset
 from .medical_transcriptions import MedicalTranscriptionsDataset
+from .medlingo import MedLingoDataset as MedLingoDataset
 from .msd import (
     MSDHippocampusDataset as MSDHippocampusDataset,
     MSDProstateDataset as MSDProstateDataset,
@@ -126,6 +127,7 @@ from .nsrr_sleep import NSRRSleepDataset as NSRRSleepDataset
 from .wesad import WESADDataset as WESADDataset
 from .bmd_hs import BMDHSDataset
 from .support2 import Support2Dataset
+from .tadpole import TADPOLEDataset as TADPOLEDataset
 from .synthea_csv import SyntheaCSVDataset as SyntheaCSVDataset
 from .tcga_prad import TCGAPRADDataset
 from .vsac import VSACDataset as VSACDataset
@@ -153,6 +155,11 @@ from .hf_splitter import (
 )
 from .gold_test_split import GoldTestSplit as GoldTestSplit
 from .mimic4_imagenome import MIMIC4ImaGenomeDataset as MIMIC4ImaGenomeDataset
+from .medmod_mimic4 import (
+    MedModMIMIC4Dataset as MedModMIMIC4Dataset,
+    MedModSplit as MedModSplit,
+    split_by_medmod as split_by_medmod,
+)
 from .eegbci import EEGBCIDataset as EEGBCIDataset  # noqa: E402
 from .ahepa_dementia import AHEPADementiaDataset as AHEPADementiaDataset
 from .bciiv2a import BCICompetitionIV2aDataset as BCICompetitionIV2aDataset

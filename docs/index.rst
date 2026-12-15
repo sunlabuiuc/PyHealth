@@ -154,7 +154,7 @@ Quick Navigation
 
      - **Research Initiative**
 
-       Join our year round research program and contribute
+       Answer open research questions in pyhealth.benchmarks and earn authorship
 
        :doc:`View Projects → <research_initiative>`
 
@@ -254,6 +254,7 @@ Quick Navigation
 
    how_to_contribute
    research_initiative
+   research/index
    newsletter
    live
    log

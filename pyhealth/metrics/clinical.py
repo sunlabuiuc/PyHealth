@@ -49,6 +49,28 @@ MIN_CELL = 11
 """Smallest count shown in a summary (the HIPAA / CMS small-cell convention)."""
 
 
+def _checked_inputs(
+    y_true: Sequence[float],
+    y_prob: Sequence[float],
+    groups: Sequence[Any] | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
+    """``y_true``/``y_prob`` (and patient ids) as arrays of matching length."""
+    y_true = np.asarray(y_true, dtype=float).ravel()
+    y_prob = np.asarray(y_prob, dtype=float).ravel()
+    if len(y_true) != len(y_prob):
+        raise ValueError(
+            f"y_true and y_prob must have the same length, "
+            f"got {len(y_true)} and {len(y_prob)}"
+        )
+    ids = None if groups is None else np.asarray(groups)
+    if ids is not None and len(ids) != len(y_true):
+        raise ValueError(
+            f"groups must have one patient id per sample, "
+            f"got {len(ids)} for {len(y_true)} samples"
+        )
+    return y_true, y_prob, ids
+
+
 def alert_rate_metrics(
     y_true: Sequence[float],
     y_prob: Sequence[float],
@@ -85,6 +107,10 @@ def alert_rate_metrics(
         of flags that are positive (PPV), and the number needed to evaluate,
         1 / PPV, the flags per true case.
 
+    Raises:
+        ValueError: If ``y_true``, ``y_prob`` and ``groups`` do not have the
+            same length, or a rate is outside ``[0, 1]``.
+
     Examples:
         >>> out = alert_rate_metrics([1, 0, 1, 0, 0, 0, 0, 0, 0, 0],
         ...                          [.9, .8, .7, .6, .5, .4, .3, .2, .1, .0], [0.2],
@@ -92,9 +118,7 @@ def alert_rate_metrics(
         >>> out["top 20%"]["sensitivity"], out["top 20%"]["ppv"], out["top 20%"]["nne"]
         (0.5, 0.5, 2.0)
     """
-    y_true = np.asarray(y_true, dtype=float).ravel()
-    y_prob = np.asarray(y_prob, dtype=float).ravel()
-    ids = None if groups is None else np.asarray(groups)
+    y_true, y_prob, ids = _checked_inputs(y_true, y_prob, groups)
     order = np.argsort(-y_prob, kind="stable")
     positives = y_true.sum()
 
@@ -103,9 +127,11 @@ def alert_rate_metrics(
 
     out = {}
     for rate in rates:
+        if not 0 <= rate <= 1:
+            raise ValueError(f"alert rates must be in [0, 1], got {rate}")
         key = f"top {rate * 100:g}%"
         # round away float error (0.07 * 100 == 7.000000000000001) before ceil
-        k = max(1, math.ceil(round(float(rate * len(y_true)), 9)))
+        k = math.ceil(round(float(rate * len(y_true)), 9))
         flagged = order[:k]
         caught = y_true[flagged].sum()
         hit = flagged[y_true[flagged] == 1]
@@ -113,9 +139,13 @@ def alert_rate_metrics(
         if min(count(flagged), count(hit), count(miss)) < min_count:
             out[key] = {"rate": float(rate), "suppressed": True}
             continue
-        ppv = caught / k
-        lowest = y_prob[order[k - 1]]
-        threshold = (lowest + y_prob[order[k]]) / 2 if k < len(y_prob) else 0.0
+        ppv = caught / k if k else float("nan")
+        if k == 0:  # flagging nobody: any cutoff above every risk does that
+            threshold = float("inf")
+        elif k < len(y_prob):
+            threshold = (y_prob[order[k - 1]] + y_prob[order[k]]) / 2
+        else:
+            threshold = 0.0
         out[key] = {
             "rate": float(rate),
             "n_flagged": int(k),
@@ -159,28 +189,36 @@ def net_benefit(
         One dict per threshold: ``threshold``, ``model`` (or
         ``suppressed``), ``treat_all``.
 
+    Raises:
+        ValueError: If ``y_true``, ``y_prob`` and ``groups`` do not have the
+            same length, or a threshold is outside ``[0, 1)`` (at
+            ``pt = 1`` the odds ``pt / (1 - pt)`` are undefined).
+
     Examples:
         >>> nb = net_benefit([1, 0, 0, 0], [0.9, 0.6, 0.1, 0.1], [0.5],
         ...                  min_count=0)[0]
         >>> round(nb["model"], 3), round(nb["treat_all"], 3)
         (0.0, -0.5)
     """
-    y_true = np.asarray(y_true, dtype=float).ravel()
-    y_prob = np.asarray(y_prob, dtype=float).ravel()
-    ids = None if groups is None else np.asarray(groups)
-    n, prevalence = len(y_true), y_true.mean()
+    y_true, y_prob, ids = _checked_inputs(y_true, y_prob, groups)
+    n = len(y_true)
+    prevalence = float(y_true.mean()) if n else float("nan")
 
     def count(mask: np.ndarray) -> int:
         return int(mask.sum()) if ids is None else len(set(ids[mask].tolist()))
 
     out = []
     for pt in thresholds:
+        if not 0 <= pt < 1:
+            raise ValueError(f"net benefit thresholds must be in [0, 1), got {pt}")
         weight = pt / (1 - pt)
         act = y_prob >= pt
         hit, miss = act & (y_true == 1), act & (y_true == 0)
         row: dict[str, Any] = {"threshold": float(pt)}
         if min(count(hit), count(miss)) < min_count:
             row["suppressed"] = True
+        elif n == 0:
+            row["model"] = float("nan")
         else:
             row["model"] = float(hit.sum() / n - miss.sum() / n * weight)
         row["treat_all"] = float(prevalence - (1 - prevalence) * weight)
@@ -207,15 +245,19 @@ def calibration_bins(
         One dict per bin, lowest risk first: ``mean_predicted``,
         ``observed`` and ``n`` (samples, or distinct ``groups``).
 
+    Raises:
+        ValueError: If ``y_true``, ``y_prob`` and ``groups`` do not have the
+            same length, or ``n_bins`` is below 1.
+
     Examples:
         >>> y = [0] * 15 + [1] * 5 + [0] * 5 + [1] * 15
         >>> bins = calibration_bins(y, [0.2] * 20 + [0.8] * 20, 2, min_count=5)
         >>> [(round(b["mean_predicted"], 2), b["observed"], b["n"]) for b in bins]
         [(0.2, 0.25, 20), (0.8, 0.75, 20)]
     """
-    y_true = np.asarray(y_true, dtype=float).ravel()
-    y_prob = np.asarray(y_prob, dtype=float).ravel()
-    ids = None if groups is None else np.asarray(groups)
+    if n_bins < 1:
+        raise ValueError(f"n_bins must be at least 1, got {n_bins}")
+    y_true, y_prob, ids = _checked_inputs(y_true, y_prob, groups)
     order = np.argsort(y_prob, kind="stable")
     edges = np.linspace(0, len(order), n_bins + 1).round().astype(int)
     chunks = [order[a:b] for a, b in itertools.pairwise(edges) if b > a]
@@ -269,6 +311,10 @@ def subgroup_metrics(
         "max_gap": {metric: gap}}}``. Withheld counts are ``None``; a group
         without enough positives and negatives has no metrics.
 
+    Raises:
+        ValueError: If ``y_true``, ``y_prob``, ``groups`` and any
+            ``subgroups`` labels do not have the same length.
+
     Examples:
         >>> y = [0, 1] * 25
         >>> p = [0.2, 0.8] * 25
@@ -276,12 +322,15 @@ def subgroup_metrics(
         >>> out["sex"]["groups"]["F"]["roc_auc"], out["sex"]["groups"]["M"]["n"]
         (1.0, 26)
     """
-    y_true = np.asarray(y_true, dtype=float).ravel()
-    y_prob = np.asarray(y_prob, dtype=float).ravel()
-    ids = None if groups is None else np.asarray(groups)
+    y_true, y_prob, ids = _checked_inputs(y_true, y_prob, groups)
     out = {}
     for attribute, labels in subgroups.items():
         labels = np.asarray(labels)
+        if len(labels) != len(y_true):
+            raise ValueError(
+                f"subgroups[{attribute!r}] must have one label per sample, "
+                f"got {len(labels)} for {len(y_true)} samples"
+            )
         table: dict[str, dict[str, Any]] = {}
         for value in sorted(set(labels.tolist()), key=str):
             idx = labels == value
@@ -335,22 +384,33 @@ def clinical_summary(
     ``positives``, ``calibration`` and ``subgroups`` are given (see the
     module docstring).
 
+    Raises:
+        ValueError: If ``y_true``, ``y_prob`` and ``groups`` do not have the
+            same length, the inputs are empty, a threshold is outside
+            ``[0, 1)``, or a rate is outside ``[0, 1]``.
+
     Examples:
         >>> s = clinical_summary([0, 1] * 30, [0.3, 0.6] * 30)
         >>> sorted(s)  # doctest: +NORMALIZE_WHITESPACE
         ['alerts', 'calibration', 'calibration_bins', 'n', 'net_benefit',
          'positives', 'prevalence', 'subgroups']
     """
-    y_true = np.asarray(y_true, dtype=float).ravel()
-    y_prob = np.asarray(y_prob, dtype=float).ravel()
+    y_true, y_prob, ids = _checked_inputs(y_true, y_prob, groups)
+    if len(y_true) == 0:
+        raise ValueError("clinical_summary needs at least one sample")
     prevalence = float(y_true.mean())
     if thresholds is None:
         thresholds = sorted({round(min(0.95, f * prevalence), 3) for f in (0.5, 1, 2)})
+    for pt in thresholds:
+        if not 0 <= pt < 1:
+            raise ValueError(f"net benefit thresholds must be in [0, 1), got {pt}")
+    for rate in rates:
+        if not 0 <= rate <= 1:
+            raise ValueError(f"alert rates must be in [0, 1], got {rate}")
     calibration = binary_metrics_fn(
         y_true, y_prob,
         metrics=["brier", "oe_ratio", "calibration_slope", "calibration_intercept"],
     )
-    ids = None if groups is None else np.asarray(groups)
 
     def count(mask: np.ndarray) -> int:
         return int(mask.sum()) if ids is None else len(set(ids[mask].tolist()))
