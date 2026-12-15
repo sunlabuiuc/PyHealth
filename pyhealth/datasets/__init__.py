@@ -56,6 +56,7 @@ from .base_dataset import BaseDataset
 from .cdc_covid import CDCCOVIDDataset as CDCCOVIDDataset
 from .tmed2 import TMED2Dataset as TMED2Dataset
 from .pbc import PBCDataset as PBCDataset
+from .mgus2 import MGUS2Dataset as MGUS2Dataset
 from .imaging.patches import PatchDataset as PatchDataset
 from .imaging.stats import (
     compute_foreground_intensity_stats as compute_foreground_intensity_stats,

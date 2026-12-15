@@ -605,6 +605,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `R survival <https://stat.ethz.ch/R-manual/R-devel/library/survival/html/rotterdam.html>`__
      - No
      - —
+   * - :doc:`MGUS2 <datasets/pyhealth.datasets.MGUS2Dataset>`
+     - Open, no account (LGPL)
+     - `R survival <https://cran.r-project.org/package=survival>`__, `Rdatasets CSV <https://vincentarelbundock.github.io/Rdatasets/csv/survival/mgus2.csv>`__
+     - No
+     - Not needed (one 57 KB CSV)
    * - :doc:`TCGA-PRAD <datasets/pyhealth.datasets.TCGAPRADDataset>`
      - Open
      - `GDC <https://portal.gdc.cancer.gov/projects/TCGA-PRAD>`__
@@ -670,6 +675,7 @@ Available Datasets
     datasets/pyhealth.datasets.BaseDataset
     datasets/pyhealth.datasets.CDCCOVIDDataset
     datasets/pyhealth.datasets.PBCDataset
+    datasets/pyhealth.datasets.MGUS2Dataset
     datasets/pyhealth.datasets.SampleDataset
     datasets/pyhealth.datasets.PatchDataset
     MSD Base Loader <datasets/pyhealth.datasets.MSDSegmentationDataset>
