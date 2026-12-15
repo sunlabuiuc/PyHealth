@@ -199,6 +199,7 @@ def fit_fold(
         months that the model reads as time 1.
     """
     parts = [[samples[position] for position in index] for index in fold]
+    # Imputation and scaling are fitted on the fitting part only.
     processor = CompetingRisksPreprocessor().fit(parts[0])
     train, validation, test = (processor.transform(part) for part in parts)
     schemas = task.input_schema, task.output_schema
@@ -415,12 +416,14 @@ def label_study(cv: CrossValidation) -> tuple[Table, Table]:
         patients, and the progression scores under both label definitions.
     """
     risks, scores = {}, {}
+    # Train once with death as a competing event and once with death as censoring.
     for censoring in (False, True):
         label = f"death_as_censoring={censoring}"
         predictions = cv.predict(RISK_HORIZONS, death_as_censoring=censoring)
         means = np.array([incidence[:, :, 0].mean(axis=0) for incidence in predictions])
         risks[f"NeuralFineGray, {label}"] = dict(zip(RISK_HORIZONS, means.T))
         scores[label] = cv.evaluate(1, death_as_censoring=censoring)
+    # Reference estimates without a model, on the same test patients.
     references = {
         "Aalen-Johansen": cv.events,
         "1 minus Kaplan-Meier": (cv.events == 1).astype(int),
@@ -475,12 +478,17 @@ def run_studies(
         print(f"Quartile horizons for {cause} in months: {months}")
     risks, scores = label_study(cv)
     tables = {
+        # Study 1 changes only the covariates that the task returns.
         "Study 1. Feature set": compare(cv, "feature_set", FEATURE_SETS),
+        # Study 2 changes only how a death without progression is labeled.
         "Study 2. Label definition, mean progression risk": risks,
         "Study 2. Label definition, progression scores": scores,
+        # Study 3 censors the training labels at 60, 120 or 240 months and scores
+        # every model at the same two early horizons.
         "Study 3. Observation window": compare(
             cv, "max_followup", WINDOWS, WINDOW_HORIZONS
         ),
+        # Study 4 swaps the model and keeps the default task.
         "Study 4. Model": compare(cv, "model_name", MODELS),
     }
     for title, table in tables.items():

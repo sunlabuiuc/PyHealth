@@ -523,14 +523,20 @@ def run_studies(
         print("Horizons in days:", *(f"{value:g}" for value in cv.horizons.values()))
         print(f"Random search: {len(cv.configs)} of {SEARCH_SIZE} draws per fold")
         everything = [list(range(len(cv.configs)))] * num_folds
+        # Table 2: the paper's search on competing risks labels.
         chosen, competing = cv.select(everything, **filled)
         print("Selected draw per fold, competing risks labels:", *chosen)
+        # Table 3: the same search with death treated as censoring.
         chosen_single, single = cv.select(everything, **filled, death_as_censoring=True)
         print("Selected draw per fold, death as censoring:", *chosen_single)
+        # Both studies refit the configuration selected for each fold above.
         again = [[draw] for draw in chosen]
+        # Study 1: covariates from the baseline exam only, without the later fill.
         first_exam = cv.select(again)[1]
+        # Study 2: train without the participants who have CVD at baseline.
         incident = cv.select(again, **filled, include_prevalent=False)[1]
     tables = reproduce_tables(cv, competing, single)
+    # Study 2 also scores the Table 2 models on the incident participants alone.
     subset = [rows[~prevalent[fold[3]]] for rows, fold in zip(competing, cv.folds)]
     source: Table = {}
     prevalence: Table = {}
