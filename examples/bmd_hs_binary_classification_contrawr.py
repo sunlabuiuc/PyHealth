@@ -62,10 +62,10 @@ import numpy as np
 from pyhealth.datasets import (
     BMDHSDataset,
     get_dataloader,
-    split_by_patient_fixed_test,
 )
 from pyhealth.models import ContraWR
 from pyhealth.tasks import BMDHSBinaryClassification
+from pyhealth.tasks.bmd_hs_binary_classification import split_by_patient_fixed_test
 from pyhealth.trainer import Trainer
 
 # Each setting changes one task argument from the AS/exclude baseline.

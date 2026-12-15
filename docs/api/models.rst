@@ -33,9 +33,18 @@ routes each feature type automatically.
    * - :doc:`models/pyhealth.models.Transformer`
      - You have longer code histories and want attention to capture long-range dependencies
      - Self-attention across the sequence; tends to work well when visit order matters
+   * - :doc:`models/pyhealth.models.StepWiseTransformer`
+     - You have dense per-time-step measurements with a missingness mask (e.g. PhysioNet 2012 vitals and labs)
+     - Step-wise embeddings (``backbone``, ``raw``, ``direct`` or ``grouped``, optionally with a shared group encoder); static features as a separate branch
    * - :doc:`models/pyhealth.models.MLP`
      - Features are static numeric vectors (aggregated lab values, demographics)
      - Fully connected; no notion of sequence order
+   * - :doc:`models/pyhealth.models.RASCMLP`
+     - Features are fixed-length vectors to score jointly (e.g. ``ValueSetCompletion`` pairs)
+     - One MLP over the concatenated inputs, with BatchNorm and dropout
+   * - :doc:`models/pyhealth.models.CausalGatedImputer`
+     - You impute a phenotype from biomarkers for a GWAS and want to avoid false discoveries from bypass variants
+     - Gated linear regressor with a genetic leakage penalty; needs genotypes once, before training
    * - ``MultimodalRNN``
      - Features mix sequential codes with static tensors or multi-hot encodings
      - Auto-routes sequential features to RNN layers and non-sequential features to linear layers; good default for EHR
@@ -60,9 +69,15 @@ routes each feature type automatically.
    * - :doc:`models/pyhealth.models.XGBoostModel`
      - Features are tabular (engineered labs, demographics) or bags of codes; you want the standard strong baseline
      - Gradient-boosted trees; fit with ``model.fit`` (not ``Trainer.train``); exact TreeSHAP; needs ``pip install "pyhealth[xgboost]"``
+   * - :doc:`models/pyhealth.models.LightGBMModel`
+     - Same uses as XGBoost, or you are reproducing the RASC value set completion baselines
+     - LightGBM gradient-boosted trees on the same base class; fit with ``model.fit``; needs ``pip install lightgbm``
    * - :doc:`models/pyhealth.models.cnn2d_lstm`
      - You are classifying multichannel EEG windows, such as seizure vs. non-seizure activity
      - Three-stage CNN2D encoder followed by a configurable LSTM for temporal EEG classification
+   * - :doc:`models/pyhealth.models.survival_moe`
+     - You want discrete-time survival predictions with right-censoring
+     - Fixed experts with optional top-k routing; use PersonalizedSurvivalMoE for personalized experts or a single-head baseline
    * - :doc:`models/pyhealth.models.td_cnn_lstm`
      - You want real-time ICU mortality risk for each measurement-time state of irregular event streams
      - Temporal-difference training needs paired ``next_*`` successor states and a custom loop that calls ``model.update_target()`` after each optimizer step
@@ -305,6 +320,7 @@ API Reference
     models/pyhealth.models.BaseModel
     models/pyhealth.models.NeuralFineGray
     models/pyhealth.models.DeepHit
+    models/pyhealth.models.DeepCoxPH
     models/pyhealth.models.LogisticRegression
     models/pyhealth.models.GA2M
     models/pyhealth.models.ConceptBottleneckModel
@@ -312,20 +328,26 @@ API Reference
     models/pyhealth.models.LogisticRegressionWithSummaries
     models/pyhealth.models.LSTMNextStateBaseline
     models/pyhealth.models.MLP
+    models/pyhealth.models.RASCMLP
+    models/pyhealth.models.CausalGatedImputer
     models/pyhealth.models.CNN
     models/pyhealth.models.camchex
     models/pyhealth.models.UNet
     models/pyhealth.models.RNN
     models/pyhealth.models.GNN
     models/pyhealth.models.Transformer
+    models/pyhealth.models.VisitTransformer
+    models/pyhealth.models.StepWiseTransformer
     models/pyhealth.models.BEHRT
     models/pyhealth.models.BiteNet
     models/pyhealth.models.TransformersModel
+    models/pyhealth.models.SIReNs
     models/pyhealth.models.RASCCrossEncoder
     models/pyhealth.models.LLMEHREncoder
     models/pyhealth.models.HFEHRFoundationModel
     models/pyhealth.models.CLMBR
     models/pyhealth.models.MEME
+    models/pyhealth.models.MotionAge
     models/pyhealth.models.TransformerDeID
     models/pyhealth.models.RETAIN
     models/pyhealth.models.GAMENet
@@ -333,22 +355,31 @@ API Reference
     models/pyhealth.models.KEEP
     models/pyhealth.models.MICRON
     models/pyhealth.models.SafeDrug
+    models/pyhealth.models.GiantMed
     models/pyhealth.models.SHy
+    models/pyhealth.models.RobustSHy
     models/pyhealth.models.MoleRec
     models/pyhealth.models.ARMR
     models/pyhealth.models.Deepr
     models/pyhealth.models.EHRMamba
     models/pyhealth.models.EHRMambaCEHR
     models/pyhealth.models.ETHOS
+    models/pyhealth.models.CEHRGPT
+    models/pyhealth.models.FedWeight
     models/pyhealth.models.Delphi
+    models/pyhealth.models.EBCL
+    models/pyhealth.models.TemporalSCL
     models/pyhealth.models.ECGJEPA
     models/pyhealth.models.JambaEHR
     models/pyhealth.models.ContraWR
     models/pyhealth.models.CLIPStress
     models/pyhealth.models.EEGNet
     models/pyhealth.models.DeepSleepNet
+    models/pyhealth.models.Wav2Sleep
+    models/pyhealth.models.SalientSleepNet
     models/pyhealth.models.SleepKD
     models/pyhealth.models.SparcNet
+    models/pyhealth.models.samil
     models/pyhealth.models.StageNet
     models/pyhealth.models.StageAttentionNet
     models/pyhealth.models.AdaCare
@@ -356,6 +387,7 @@ API Reference
     models/pyhealth.models.Agent
     models/pyhealth.models.GRASP
     models/pyhealth.models.MedFuse
+    models/pyhealth.models.MedPatch
     models/pyhealth.models.EHRCXREarlyFusion
     models/pyhealth.models.ConVIRT
     models/pyhealth.models.MAESTRO
@@ -365,6 +397,8 @@ API Reference
     models/pyhealth.models.TCN
     models/pyhealth.models.SequenceTransformerNetwork
     models/pyhealth.models.TFMTokenizer
+    models/pyhealth.models.T3A
+    models/pyhealth.models.labtop
     models/pyhealth.models.GAN
     models/pyhealth.models.VAE
     models/pyhealth.models.HALO
@@ -375,22 +409,33 @@ API Reference
     models/pyhealth.models.TarDiff
     models/pyhealth.models.Synthea
     models/pyhealth.models.SDOH
+    models/pyhealth.models.JargonExpansionLLM
+    models/pyhealth.models.SurgicalAggregation
     models/pyhealth.models.SequenceEmbeddingModel
     models/pyhealth.models.VisionEmbeddingModel
     models/pyhealth.models.TextEmbedding
     models/pyhealth.models.BIOT
+    models/pyhealth.models.LaBraM
+    models/pyhealth.models.BrainNetworkTransformer
     models/pyhealth.models.unified_multimodal_embedding_docs
     models/pyhealth.models.califorest
     models/pyhealth.models.XGBoostModel
+    models/pyhealth.models.SPESCNNTransformer
+    models/pyhealth.models.LightGBMModel
     models/pyhealth.models.survival_mdn
+    models/pyhealth.models.heterogeneous_survival_mdn
+    models/pyhealth.models.DKAFT
     models/pyhealth.models.personalized_survival_moe
+    models/pyhealth.models.adjustable_survival_moe
     models/pyhealth.models.MENSA
+    models/pyhealth.models.survival_moe
     models/pyhealth.models.cet
     models/pyhealth.models.TrajSurv
     models/pyhealth.models.KnowRare
     models/pyhealth.models.APRICOTM
     models/pyhealth.models.ProtoECGNet
     models/pyhealth.models.ECGBranchResNet
+    models/pyhealth.models.ProtoECGNetH1
     models/pyhealth.models.HeartLang
     models/pyhealth.models.APN
     models/pyhealth.models.tpc
@@ -411,5 +456,9 @@ API Reference
     models/pyhealth.models.QueryFocusedEHRModel
     models/pyhealth.models.HiCu
     models/pyhealth.models.WatchSleepNet
-
-    models/pyhealth.models.ResNet1D
+    models/pyhealth.models.DuETT
+    models/pyhealth.models.LLMCodeTransfer
+    models/pyhealth.models.apex_gp
+    models/pyhealth.models.Diffmv
+    models/pyhealth.models.MultimodalMIMIC
+    models/pyhealth.models.ECGResNet

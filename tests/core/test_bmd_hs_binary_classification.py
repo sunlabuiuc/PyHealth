@@ -27,9 +27,10 @@ import polars as pl
 import soundfile as sf
 
 from pyhealth.data import Patient
-from pyhealth.datasets import create_sample_dataset, split_by_patient_fixed_test
+from pyhealth.datasets import create_sample_dataset
 from pyhealth.processors import AudioProcessor
 from pyhealth.tasks import BMDHSBinaryClassification
+from pyhealth.tasks.bmd_hs_binary_classification import split_by_patient_fixed_test
 
 try:
     import torchaudio  # noqa: F401
@@ -76,6 +77,13 @@ class TestBMDHSBinaryClassification(unittest.TestCase):
         self.assertEqual([s["label"] for s in normal], [0, 0])
         self.assertEqual([s["label"] for s in sick], [1, 1])
         self.assertTrue(all(s["patient_id"] == "as" for s in sick))
+
+    def test_each_target(self):
+        for disease in FLAGS[:-1]:
+            with self.subTest(disease=disease):
+                flags = [int(flag == disease) for flag in FLAGS]
+                task = BMDHSBinaryClassification(disease=disease)
+                self.assertEqual(task(self._patient("p", flags))[0]["label"], 1)
 
     def test_multi_disease_is_positive(self):
         task = BMDHSBinaryClassification(disease="AS")
@@ -145,6 +153,21 @@ class TestSplitByPatientFixedTest(unittest.TestCase):
         splits = [split_by_patient_fixed_test(self.dataset, seed=s) for s in (0, 1)]
         self.assertEqual(self._patients(splits[0][2]), self._patients(splits[1][2]))
         self.assertNotEqual(self._patients(splits[0][0]), self._patients(splits[1][0]))
+
+    def test_original_seeded_memberships(self):
+        # Frozen from the submitted splitter with two recordings per patient.
+        for _ in range(2):
+            train, val, test = split_by_patient_fixed_test(
+                self.dataset, seed=3, test_seed=42
+            )
+            self.assertEqual(self._patients(test), {"p5", "p17", "p4", "p15"})
+            self.assertEqual(self._patients(val), {"p3", "p9", "p19"})
+            self.assertEqual([len(train), len(val), len(test)], [26, 6, 8])
+            self.assertTrue(
+                self._patients(train).isdisjoint(
+                    self._patients(val) | self._patients(test)
+                )
+            )
 
     def test_parts_are_disjoint_and_sized(self):
         train, val, test = split_by_patient_fixed_test(self.dataset, seed=0)

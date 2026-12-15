@@ -12,3 +12,12 @@ match the paper's synthetic phonocardiograms.
 .. autoclass:: pyhealth.tasks.BMDHSBinaryClassification
     :members:
     :show-inheritance:
+
+Fixed test cohort
+-----------------
+
+This optional helper shuffles patients without stratification. It keeps all
+recordings from a patient together. The published SynPCG experiments instead
+use frozen, label-stratified assignments.
+
+.. autofunction:: pyhealth.tasks.bmd_hs_binary_classification.split_by_patient_fixed_test

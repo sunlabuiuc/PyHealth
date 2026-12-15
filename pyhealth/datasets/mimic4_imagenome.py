@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-import dask.dataframe as dd
+import polars as pl
 
 from .base_dataset import BaseDataset
 from .chest_imagenome import ChestImaGenomeDataset
@@ -129,11 +129,13 @@ class MIMIC4ImaGenomeDataset(BaseDataset):
             ),
         }
 
-    def load_data(self) -> dd.DataFrame:
+    def load_data(self) -> pl.LazyFrame:
         """Combines the events of both datasets.
 
         Returns:
             The events of the MIMIC-IV parts and of Chest ImaGenome.
         """
         frames = [dataset.load_data() for dataset in self.sub_datasets.values()]
-        return dd.concat(frames, axis=0, join="outer")
+        if len(frames) == 1:
+            return frames[0]
+        return pl.concat(frames, how="diagonal_relaxed")

@@ -119,6 +119,18 @@ class TestStageNetMHA(unittest.TestCase):
         self.assertIn("y_prob", ret)
         self.assertEqual(ret["y_prob"].shape[0], 2)
 
+    def test_layer_handles_tensor_and_none_time_identically(self):
+        """StageNetMHALayer accepts both a multi-element time tensor and None."""
+        layer = next(iter(self.model.stagenet.values()))
+        x = torch.randn(2, 4, layer.input_dim)
+        ones_time = torch.ones(2, 4)
+        layer.eval()
+        with torch.no_grad():
+            last_none, all_none, _ = layer(x, time=None)
+            last_ones, all_ones, _ = layer(x, time=ones_time)
+        torch.testing.assert_close(last_none, last_ones)
+        torch.testing.assert_close(all_none, all_ones)
+
     def test_attention_hook_records_map_and_grad(self):
         """Attention hook exposes maps and gradients for each feature."""
         loader = get_dataloader(self.dataset, batch_size=2, shuffle=False)
