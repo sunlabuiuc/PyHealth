@@ -147,7 +147,7 @@ class BMDHSBinaryClassification(BaseTask):
             1 if the chosen disease is present, 0 if Normal, otherwise 0 for
             ``other_disease_policy="negative"`` or ``None`` (exclude) for
             ``other_disease_policy="exclude"``. Patients whose flags are
-            ``"N/A"`` (patient 22, mitral valve prolapse) are always excluded.
+            ``"N/A"`` are always excluded.
         """
         if str(diagnosis["N"]).strip().upper() == "N/A":
             return None
@@ -220,8 +220,8 @@ def split_by_patient_fixed_test(
 
     The test patients are drawn once with ``test_seed``; ``seed`` then only
     reshuffles the remaining patients into train and validation. This gives
-    repeated runs (e.g. mean and SD over 5 seeds) one shared test set, which
-    :func:`~pyhealth.datasets.split_by_patient` does not, since its ``seed`` moves every part.
+    repeated runs (e.g. mean and SD over 5 seeds) one shared test set.
+    :func:~pyhealth.datasets.split_by_patient reshuffles all partitions.
 
     Args:
         dataset: A ``SampleDataset`` with ``patient_to_index``.
