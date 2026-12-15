@@ -151,6 +151,42 @@ class TestPhysioNet2012Dataset(unittest.TestCase):
         self.assertEqual(test[0]["patient_id"], "132540")  # the last RecordID
         self.assertTrue(torch.isnan(samples[0]["y"]).any())  # NaN kept for the mask
 
+    def test_missing_sentinel_excluded_from_forecasting_and_statistics(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "p12"
+            (root / "set-a").mkdir(parents=True)
+            (root / "set-a" / "132550.txt").write_text(
+                _record(
+                    132550,
+                    [
+                        "00:10,HR,-1\n",
+                        "00:20,HR,60\n",
+                        "01:00,HR,-1\n",
+                        "02:00,Urine,0\n",
+                        "37:00,HR,80\n",
+                    ],
+                )
+            )
+            (root / "Outcomes-a.txt").write_text(
+                "RecordID,SAPS-I,SOFA,Length_of_stay,Survival,In-hospital_death\n"
+                "132550,6,1,5,-1,0\n"
+            )
+            ds = PhysioNet2012Dataset(
+                root=str(root), sets=["a"], cache_dir=Path(tmp) / "cache"
+            )
+            mean, std = physionet2012_statistics(ds, variables=["HR", "Urine"])
+            self.assertAlmostEqual(mean["HR"], 70.0, places=5)
+            self.assertAlmostEqual(std["HR"], 10.0, places=5)
+            self.assertAlmostEqual(mean["Urine"], 0.0, places=5)
+            self.assertAlmostEqual(std["Urine"], 1.0, places=5)
+
+            task = PhysioNet2012Forecasting(variables=["HR", "Urine"])
+            (sample,) = task(ds.get_patient("132550"))
+            self.assertAlmostEqual(float(sample["x"][0, 0]), 60.0)
+            self.assertTrue(np.isnan(sample["x"][1, 0]))
+            self.assertAlmostEqual(float(sample["x"][2, 1]), 0.0)
+            self.assertAlmostEqual(float(sample["y"][0, 0]), 80.0)
+
 
 def _fake_tarball(records: dict[str, str]) -> bytes:
     """A gzipped tar holding ``set-a/<id>.txt`` for each record."""
@@ -183,30 +219,33 @@ class TestPhysioNet2012Download(unittest.TestCase):
             "Outcomes-a.txt": self.OUTCOMES.encode(),
         }
         self.calls = []
+        self.timeouts = []
         self.failures = {}  # filename -> attempts that fail before success
         sleep = mock.patch("pyhealth.datasets.physionet2012.time.sleep")
         self.sleep = sleep.start()
         self.addCleanup(sleep.stop)
 
-    def _urlretrieve(self, url, filename):
+    def _download_file(self, url, filename, *, timeout):
         name = url.removeprefix(PHYSIONET2012_URL)
         self.calls.append(name)
+        self.timeouts.append(timeout)
         if self.failures.get(name, 0) > 0:
             self.failures[name] -= 1
-            Path(filename).write_bytes(b"partial")  # a half-written file
             raise OSError("connection reset")
         Path(filename).write_bytes(self.files[name])
-        return filename, None
+        return filename
 
     def _download(self, **kwargs):
         with mock.patch(
-            "urllib.request.urlretrieve", side_effect=self._urlretrieve
+            "pyhealth.datasets.physionet2012.download_file",
+            side_effect=self._download_file,
         ):
             download_physionet2012(self.root, sets=["a"], **kwargs)
 
     def test_download_and_extract(self):
-        self._download()
+        self._download(timeout=30.0)
         self.assertEqual(self.calls, ["set-a.tar.gz", "Outcomes-a.txt"])
+        self.assertEqual(self.timeouts, [30.0, 30.0])
         self.assertEqual((self.root / "Outcomes-a.txt").read_text(), self.OUTCOMES)
         record_id, _, events = read_record(self.root / "set-a/132539.txt")
         self.assertEqual((record_id, events), ("132539", [(10, "HR", 70.0),
@@ -223,7 +262,8 @@ class TestPhysioNet2012Download(unittest.TestCase):
 
     def test_dataset_download(self):
         with mock.patch(
-            "urllib.request.urlretrieve", side_effect=self._urlretrieve
+            "pyhealth.datasets.physionet2012.download_file",
+            side_effect=self._download_file,
         ):
             dataset = PhysioNet2012Dataset(
                 root=str(self.root),

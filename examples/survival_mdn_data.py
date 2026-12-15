@@ -8,6 +8,8 @@ All scaling is fitted on training patients only. No data are downloaded.
 
 from __future__ import annotations
 
+import hashlib
+import io
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -15,6 +17,7 @@ from tempfile import TemporaryDirectory
 import numpy as np
 import pandas as pd
 from sklearn.preprocessing import StandardScaler
+
 from pyhealth.datasets import SampleDataset, Support2Dataset, create_sample_dataset
 
 FEATURES = [
@@ -76,6 +79,37 @@ class Bundle:
     train: Split
     valid: Split
     test: Split
+
+
+def load_released_support(root: Path) -> tuple[Bundle, dict[str, str]]:
+    """Load the authors' split 1 without resplitting or refitting its features."""
+    splits, hashes = {}, {}
+    for phase in ("train", "valid", "test"):
+        path = root / f"{phase}_1.npz"
+        data = path.read_bytes()
+        with np.load(io.BytesIO(data), allow_pickle=False) as archive:
+            x, labels = archive["arr_0"], archive["arr_1"]
+        if (
+            x.ndim != 2
+            or x.shape[1] != len(FEATURES)
+            or len(x) == 0
+            or labels.shape != (len(x), 2)
+            or x.dtype.kind not in "iuf"
+            or labels.dtype.kind not in "iuf"
+            or not np.isfinite(labels).all()
+            or not np.isin(labels[:, 1], (0, 1)).all()
+            or (labels[:, 0] < 0).any()
+        ):
+            raise ValueError(f"{path}: invalid SUPPORT feature or label array")
+        with np.errstate(over="ignore"):
+            features = x.astype(np.float32)
+            duration = (labels[:, 0] + 0.001).astype(np.float32)
+        if not np.isfinite(features).all() or not np.isfinite(duration).all():
+            raise ValueError(f"{path}: features or durations overflow float32")
+        ids = np.array([f"{phase}-{i}" for i in range(len(features))])
+        splits[phase] = Split(features, duration, labels[:, 1].astype(np.float32), ids)
+        hashes[path.name] = hashlib.sha256(data).hexdigest()
+    return Bundle(**splits), hashes
 
 
 def encode(frame: pd.DataFrame) -> pd.DataFrame:

@@ -4,9 +4,9 @@
 This module implements Survival MDN from Han, Goldstein, and Ranganath,
 "Survival Mixture Density Networks" (MLHC 2022). The implementation is
 written from the paper's equations; it is not copied from the authors' repository.
-The native PyHealth model is covered by synthetic unit tests and has undergone
-short SUPPORT integration checks. Recorded SUPPORT reproduction and ablation
-results were generated with a separate standalone core, not this native model.
+The native PyHealth model is covered by synthetic unit tests and a SUPPORT
+mixture-weight ablation. The earlier time-transformation study used a separate
+standalone core.
 
 Paper: https://proceedings.mlr.press/v182/han22a.html
 """
@@ -14,6 +14,7 @@ Paper: https://proceedings.mlr.press/v182/han22a.html
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -27,18 +28,27 @@ from pyhealth.processors import LabelProcessor
 __all__ = ["SurvivalMDN"]
 
 TimeTransform = Literal["softplus", "exp"]
+ComponentType = Literal["gaussian", "logistic"]
+_COMPONENT_TYPES = ("gaussian", "logistic")
 Reduction = Literal["mean", "sum", "none"]
 
 
 @dataclass
 class _MDNParameters:
-    """Latent Gaussian-mixture parameters for one batch."""
+    """Latent mixture parameters for one batch.
+
+    ``alphas`` holds the shape parameter of each generalized-logistic component
+    and is ``None`` when every component is Gaussian. Entries of ``alphas`` that
+    belong to Gaussian components are unused.
+    """
 
     log_weights: Tensor
     means: Tensor
     scales: Tensor
     raw_weight_logits: Tensor
     raw_scales: Tensor
+    alphas: Tensor | None = None
+    raw_alphas: Tensor | None = None
 
     @property
     def weights(self) -> Tensor:
@@ -106,6 +116,31 @@ def _validate_positive_time(time: Tensor) -> None:
         )
 
 
+def _log1mexp(log_x: Tensor) -> Tensor:
+    """Return ``log(1 - exp(log_x))`` for ``log_x <= 0`` without cancellation."""
+    log_x = log_x.clamp(max=-1e-12)
+    return torch.where(
+        log_x > -math.log(2.0),
+        torch.log(-torch.expm1(log_x)),
+        torch.log1p(-torch.exp(log_x)),
+    )
+
+
+def _validate_component_types(
+    component_types: Sequence[str] | None, num_components: int
+) -> tuple[str, ...]:
+    """Return a validated tuple with one family name per mixture component."""
+    if component_types is None:
+        return ("gaussian",) * num_components
+    types = tuple(component_types)
+    if len(types) != num_components:
+        raise ValueError("component_types must have one entry per mixture component")
+    for name in types:
+        if name not in _COMPONENT_TYPES:
+            raise ValueError("component_types entries must be 'gaussian' or 'logistic'")
+    return types
+
+
 def _make_time_transform(name: TimeTransform) -> _PositiveTimeTransform:
     if name == "softplus":
         return _SoftplusTimeTransform()
@@ -152,9 +187,25 @@ class _SurvivalMDNDistribution:
         self,
         params: _MDNParameters,
         time_transform: _PositiveTimeTransform,
+        component_types: Sequence[str] | None = None,
     ) -> None:
         self.params = params
         self.time_transform = time_transform
+        num_components = params.means.shape[-1]
+        self.component_types = _validate_component_types(
+            component_types, num_components
+        )
+        self._has_logistic = "logistic" in self.component_types
+        if self._has_logistic and params.alphas is None:
+            raise ValueError("logistic components require params.alphas")
+
+    def _is_logistic(self, like: Tensor) -> Tensor:
+        """Boolean mask over components, broadcastable to ``like``."""
+        return torch.tensor(
+            [name == "logistic" for name in self.component_types],
+            dtype=torch.bool,
+            device=like.device,
+        )
 
     def _standardized_latent(self, time: Tensor) -> Tensor:
         latent = self.time_transform.inverse(time)
@@ -167,6 +218,17 @@ class _SurvivalMDNDistribution:
         component_log_pdf = (
             -0.5 * z.square() - torch.log(self.params.scales) - 0.5 * self._LOG_2PI
         )
+        if self._has_logistic:
+            alphas = self.params.alphas
+            logistic_log_pdf = (
+                torch.log(alphas)
+                - torch.log(self.params.scales)
+                + alphas * torch.nn.functional.logsigmoid(-z)
+                + torch.nn.functional.logsigmoid(z)
+            )
+            component_log_pdf = torch.where(
+                self._is_logistic(z), logistic_log_pdf, component_log_pdf
+            )
         result = torch.logsumexp(
             self.params.log_weights + component_log_pdf,
             dim=-1,
@@ -179,6 +241,13 @@ class _SurvivalMDNDistribution:
         """Return the stable log CDF."""
         z = self._standardized_latent(time)
         component_log_cdf = torch.special.log_ndtr(z)
+        if self._has_logistic:
+            logistic_log_cdf = _log1mexp(
+                self.params.alphas * torch.nn.functional.logsigmoid(-z)
+            )
+            component_log_cdf = torch.where(
+                self._is_logistic(z), logistic_log_cdf, component_log_cdf
+            )
         return torch.logsumexp(
             self.params.log_weights + component_log_cdf,
             dim=-1,
@@ -188,6 +257,13 @@ class _SurvivalMDNDistribution:
         """Return stable ``log S(time | x)`` without ``1 - CDF`` cancellation."""
         z = self._standardized_latent(time)
         component_log_survival = torch.special.log_ndtr(-z)
+        if self._has_logistic:
+            logistic_log_survival = self.params.alphas * torch.nn.functional.logsigmoid(
+                -z
+            )
+            component_log_survival = torch.where(
+                self._is_logistic(z), logistic_log_survival, component_log_survival
+            )
         return torch.logsumexp(
             self.params.log_weights + component_log_survival,
             dim=-1,
@@ -209,6 +285,8 @@ class _SurvivalMDNNetwork(nn.Module):
         num_hidden_layers: int,
         min_scale: float,
         time_transform: TimeTransform,
+        weight_mode: Literal["patient", "shared", "uniform"],
+        component_types: Sequence[str] | None = None,
     ) -> None:
         super().__init__()
         if input_dim <= 0:
@@ -221,6 +299,8 @@ class _SurvivalMDNNetwork(nn.Module):
             raise ValueError("num_hidden_layers must be positive")
         if not math.isfinite(min_scale) or min_scale <= 0:
             raise ValueError("min_scale must be positive")
+        if weight_mode not in ("patient", "shared", "uniform"):
+            raise ValueError("weight_mode must be 'patient', 'shared' or 'uniform'")
 
         layers: list[nn.Module] = []
         width = input_dim
@@ -234,7 +314,13 @@ class _SurvivalMDNNetwork(nn.Module):
             )
             width = hidden_dim
         self.feature_net = nn.Sequential(*layers)
-        self.weight_head = nn.Linear(hidden_dim, num_components)
+        # Consume the same draws so the other heads initialize identically.
+        weight_head = nn.Linear(hidden_dim, num_components)
+        if weight_mode == "patient":
+            self.weight_head = weight_head
+        elif weight_mode == "shared":
+            self.shared_weight_logits = nn.Parameter(torch.zeros(num_components))
+        self.weight_mode = weight_mode
         self.mean_head = nn.Linear(hidden_dim, num_components)
         self.scale_head = nn.Linear(hidden_dim, num_components)
         self.log_softmax = nn.LogSoftmax(dim=-1)
@@ -242,6 +328,13 @@ class _SurvivalMDNNetwork(nn.Module):
         self.time_transform = _make_time_transform(time_transform)
         self.min_scale = float(min_scale)
         self.num_components = int(num_components)
+        self.component_types = _validate_component_types(
+            component_types, self.num_components
+        )
+        # Created last so Gaussian-only models initialize exactly as before.
+        if "logistic" in self.component_types:
+            self.alpha_head = nn.Linear(hidden_dim, num_components)
+            self.alpha_softplus = nn.Softplus()
 
     def initialize_reference_heads(self) -> None:
         """Initialize mixture heads to the reference SUPPORT configuration.
@@ -251,10 +344,11 @@ class _SurvivalMDNNetwork(nn.Module):
         logits. Hidden-layer parameters retain PyTorch's standard initialization.
         """
         with torch.no_grad():
-            self.weight_head.weight.zero_()
+            if self.weight_mode == "patient":
+                self.weight_head.weight.zero_()
+                self.weight_head.bias.zero_()
             self.mean_head.weight.zero_()
             self.scale_head.weight.zero_()
-            self.weight_head.bias.zero_()
             self.mean_head.bias.copy_(
                 torch.linspace(
                     -3.0,
@@ -265,20 +359,35 @@ class _SurvivalMDNNetwork(nn.Module):
                 )
             )
             self.scale_head.bias.fill_(0.5)
+            if hasattr(self, "alpha_head"):
+                # softplus(log(e - 1)) = 1: start from the standard logistic.
+                self.alpha_head.weight.zero_()
+                self.alpha_head.bias.fill_(math.log(math.e - 1.0))
 
     def mixture_parameters(self, features: Tensor) -> _MDNParameters:
         """Compute latent Gaussian-mixture parameters."""
         hidden = self.feature_net(features)
-        weight_logits = self.weight_head(hidden)
+        if self.weight_mode == "patient":
+            weight_logits = self.weight_head(hidden)
+        elif self.weight_mode == "shared":
+            weight_logits = self.shared_weight_logits.expand(hidden.shape[0], -1)
+        else:
+            weight_logits = hidden.new_zeros((hidden.shape[0], self.num_components))
         means = self.mean_head(hidden)
         raw_scales = self.scale_head(hidden)
         scales = self.scale_softplus(raw_scales).clamp_min(self.min_scale)
+        alphas = raw_alphas = None
+        if hasattr(self, "alpha_head"):
+            raw_alphas = self.alpha_head(hidden)
+            alphas = self.alpha_softplus(raw_alphas) + 1e-6
         return _MDNParameters(
             log_weights=self.log_softmax(weight_logits),
             means=means,
             scales=scales,
             raw_weight_logits=weight_logits,
             raw_scales=raw_scales,
+            alphas=alphas,
+            raw_alphas=raw_alphas,
         )
 
     def censored_nll(
@@ -299,7 +408,9 @@ class _SurvivalMDNNetwork(nn.Module):
         if torch.any((event != 0) & (event != 1)):
             raise ValueError("event must contain only 0/1 indicators")
 
-        distribution = _SurvivalMDNDistribution(params, self.time_transform)
+        distribution = _SurvivalMDNDistribution(
+            params, self.time_transform, self.component_types
+        )
         log_pdf = distribution.log_prob(
             duration,
             include_jacobian=include_jacobian,
@@ -331,10 +442,15 @@ class _SurvivalMDNNetwork(nn.Module):
             scales=params.scales.unsqueeze(1),
             raw_weight_logits=params.raw_weight_logits.unsqueeze(1),
             raw_scales=params.raw_scales.unsqueeze(1),
+            alphas=None if params.alphas is None else params.alphas.unsqueeze(1),
+            raw_alphas=(
+                None if params.raw_alphas is None else params.raw_alphas.unsqueeze(1)
+            ),
         )
         distribution = _SurvivalMDNDistribution(
             expanded,
             self.time_transform,
+            self.component_types,
         )
         grid = times.unsqueeze(0).expand(batch_size, -1)
         return distribution.survival(grid)
@@ -343,10 +459,12 @@ class _SurvivalMDNNetwork(nn.Module):
 class SurvivalMDN(BaseModel):
     """Mixture-density network for right-censored continuous survival.
 
-    Survival MDN models a Gaussian mixture in unconstrained latent time and
-    maps that distribution to positive event time. Training maximizes the
-    usual right-censored likelihood: observed events contribute a density
-    term and censored records contribute a survival-probability term.
+    Survival MDN models a mixture in unconstrained latent time and maps that
+    distribution to positive event time. Components are Gaussian by default;
+    each component can instead be a generalized logistic (paper, Appendix C),
+    which has heavier tails and an extra shape parameter ``alpha``. Training
+    maximizes the usual right-censored likelihood: observed events contribute a
+    density term and censored records contribute a survival-probability term.
 
     Args:
         dataset: Fitted PyHealth ``SampleDataset``. The model expects one dense
@@ -358,7 +476,7 @@ class SurvivalMDN(BaseModel):
         input_dim: Width of the dense input vector. If omitted, the model
             infers it from the first processed sample.
         hidden_dim: Width of each shared hidden layer.
-        num_components: Number of Gaussian mixture components.
+        num_components: Number of mixture components.
         num_hidden_layers: Number of Linear-BatchNorm-PReLU hidden blocks.
         time_transform: Positive-time transformation. ``"softplus"`` is the
             paper baseline; ``"exp"`` is supported for ablation studies.
@@ -371,6 +489,17 @@ class SurvivalMDN(BaseModel):
         reference_initialization: If ``True``, initialize the three mixture
             heads to the reference SUPPORT configuration used in the project
             reproduction.
+        component_types: Family of each component, a sequence of
+            ``"gaussian"`` or ``"logistic"`` with one entry per component.
+            ``None`` (default) means all Gaussian, which reproduces the
+            original model exactly. Mixing families gives a heterogeneous
+            mixture. Logistic components add one output head for the shape
+            parameter ``alpha`` (a softplus output, so ``alpha > 0``);
+            ``alpha`` outputs of Gaussian components are unused.
+        weight_mode: ``"patient"`` predicts a mixture for each patient's
+            features. ``"shared"`` learns one weight vector for the cohort and
+            ``"uniform"`` fixes all weights to the same value. Component means
+            and scales depend on patient features in all three modes.
 
     Examples:
         >>> from pyhealth.datasets import create_sample_dataset
@@ -423,6 +552,8 @@ class SurvivalMDN(BaseModel):
         time_grid: Tensor | None = None,
         include_jacobian: bool = True,
         reference_initialization: bool = True,
+        weight_mode: Literal["patient", "shared", "uniform"] = "patient",
+        component_types: Sequence[ComponentType] | None = None,
     ) -> None:
         super().__init__(dataset)
         self.feature_key = feature_key
@@ -431,6 +562,10 @@ class SurvivalMDN(BaseModel):
         self.include_jacobian = bool(include_jacobian)
         self.num_components = int(num_components)
         self.time_transform = time_transform
+        self.weight_mode = weight_mode
+        self.component_types = _validate_component_types(
+            component_types, self.num_components
+        )
 
         if feature_key not in dataset.input_schema:
             raise ValueError(
@@ -450,6 +585,8 @@ class SurvivalMDN(BaseModel):
             num_hidden_layers=num_hidden_layers,
             min_scale=min_scale,
             time_transform=time_transform,
+            weight_mode=weight_mode,
+            component_types=self.component_types,
         )
         if reference_initialization:
             self.network.initialize_reference_heads()
@@ -472,7 +609,8 @@ class SurvivalMDN(BaseModel):
 
         Returns:
             Dictionary containing ``loss``, ``logit``, ``y_prob``, ``y_true``,
-            and the fitted mixture weights, means, and scales. ``y_prob`` is
+            and the fitted mixture weights, means, and scales (plus
+            ``mixture_alphas`` when any component is logistic). ``y_prob`` is
             the survival curve evaluated on ``self.time_grid``.
         """
         missing = [
@@ -520,15 +658,11 @@ class SurvivalMDN(BaseModel):
         )
         y_prob = self.network.survival_at(params, self.time_grid)
         y_true = torch.stack([duration, event], dim=-1)
-        logit = torch.cat(
-            [
-                params.raw_weight_logits,
-                params.means,
-                params.raw_scales,
-            ],
-            dim=-1,
-        )
-        return {
+        logit_parts = [params.raw_weight_logits, params.means, params.raw_scales]
+        if params.raw_alphas is not None:
+            logit_parts.append(params.raw_alphas)
+        logit = torch.cat(logit_parts, dim=-1)
+        outputs = {
             "loss": loss,
             "logit": logit,
             "y_prob": y_prob,
@@ -537,6 +671,9 @@ class SurvivalMDN(BaseModel):
             "mixture_means": params.means,
             "mixture_scales": params.scales,
         }
+        if params.alphas is not None:
+            outputs["mixture_alphas"] = params.alphas
+        return outputs
 
     def forward_from_embedding(
         self,

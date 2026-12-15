@@ -118,8 +118,7 @@ def _load_events(patient: Any) -> pl.DataFrame | None:
     events = patient.get_events(event_type="meds", return_df=True)
     if events.height == 0:
         return None
-    # Nulls promote hadm_id to float through the Dask/pandas pipeline; cast it
-    # back so stays join cleanly and emitted ids stay integral.
+    # Ensure hadm_id is integral so stays join cleanly and emitted ids stay integral.
     return events.with_columns(
         pl.col("meds/hadm_id").cast(pl.Int64, strict=False).alias("_hadm")
     )
@@ -275,6 +274,8 @@ def _next_outcome_time(
 
 class ICUAdmissionMEDS(BaseTask):
     """ICU admission prediction at hospital admission for MEDS datasets.
+
+    Works with :class:`~pyhealth.datasets.MEDSDataset`.
 
     One sample per completed stay. The input is the patient's history up to
     and including the admission event, and the binary label is whether the
@@ -473,6 +474,8 @@ class HospitalReadmissionMEDS(BaseTask):
 
 class ProlongedLengthOfStayMEDS(BaseTask):
     """Prolonged length of stay prediction at admission for MEDS datasets.
+
+    Works with :class:`~pyhealth.datasets.MEDSDataset`.
 
     One sample per completed stay, including stays that ended in death. The
     input is the patient's history up to and including the admission event,
