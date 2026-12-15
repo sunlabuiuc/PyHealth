@@ -18,11 +18,11 @@ Installing PyHealth
 
 **Python Version Requirement**
 
-PyHealth 2.0 requires **Python 3.12 or higher**. Verify your version:
+PyHealth 2.x requires **Python 3.11, 3.12 or 3.13**. Verify your version:
 
 .. code-block:: bash
 
-   python --version  # Should be 3.12.x or 3.13.x
+   python --version  # Should be 3.11.x, 3.12.x or 3.13.x
 
 **Latest Release (Recommended)**
 

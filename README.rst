@@ -95,7 +95,7 @@ Pointing ``root`` at your own MIMIC copy uses real data. You can also swap in ``
 1. Installation :rocket:
 ----------------------------
 
-**Python version:** PyHealth 2.x requires **Python 3.12 or 3.13** (``>=3.12,<3.14``).
+**Python version:** PyHealth 2.x requires **Python 3.11, 3.12 or 3.13** (``>=3.11,<3.14``).
 
 Install the latest release from PyPI. This also installs PyTorch and the other deep learning dependencies:
 

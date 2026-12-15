@@ -3,12 +3,12 @@ Installation
 
 **Python Version Requirement**
 
-PyHealth 2.0 requires **Python 3.12 or higher** (up to Python 3.13). This is a hard requirement due to dependencies on modern Python features for parallel processing and memory management.
+PyHealth 2.x requires **Python 3.11, 3.12 or 3.13**. Python 3.10 and older are not supported, because PyTorch 2.10 and newer ship no wheels for them.
 
 .. code-block:: bash
 
    # Verify your Python version
-   python --version  # Should be 3.12.x or 3.13.x
+   python --version  # Should be 3.11.x, 3.12.x or 3.13.x
 
 **Recommended Installation (Latest Release)**
 

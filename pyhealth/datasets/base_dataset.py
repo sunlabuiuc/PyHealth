@@ -339,7 +339,7 @@ def _task_transform_fn(
         writer = BinaryWriter(cache_dir=str(output_dir), chunk_bytes="64MB")
 
         write_index = 0
-        batches = itertools.batched(patient_ids, BATCH_SIZE)
+        batches = more_itertools.batched(patient_ids, BATCH_SIZE)
         for batch in batches:
             complete = 0
             patients = (
@@ -1174,7 +1174,7 @@ class BaseDataset(ABC):
                         output_dir,
                     )
                     for worker_id, pids in enumerate(
-                        itertools.batched(
+                        more_itertools.batched(
                             patient_ids, len(patient_ids) // num_workers + 1
                         )
                     )
