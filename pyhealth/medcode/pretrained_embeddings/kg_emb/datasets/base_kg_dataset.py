@@ -246,6 +246,8 @@ def _stored_triples(
     Returns:
         One list of ``(head, relation, tail)`` per part read, in sample order.
     """
+    # split.npz, its arr_k keys and region_of_interest are internals of
+    # BaseDataset.set_task and litdata, not a public format: keep in step.
     path = Path(parts[0].path)
     unsplit = SampleDataset(path=str(path))
     if split is None:

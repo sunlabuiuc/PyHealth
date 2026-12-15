@@ -2,8 +2,9 @@
 
 The example is self-contained: it writes a small synthetic graph with a
 learnable structure to a temporary directory instead of downloading UMLS.
-Its filtered test metrics should end well above those of a random ranking
-(mean rank about 30 for 60 entities); they say nothing about real graphs.
+Its filtered test metrics should end well ahead of a random ranking: a mean
+rank well below 30 for 60 entities (lower is better) and a higher MRR. They
+say nothing about real graphs.
 Steps:
 
 1. :class:`BaseKGDataset` reads one ``triples`` table (``head``,

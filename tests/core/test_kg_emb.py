@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import io
 import logging
 import tempfile
 import unittest
@@ -285,6 +286,63 @@ class TestScoringReferenceValues(unittest.TestCase):
         eighth_turn = [model.r_emb_range.item() / 4]
         rotated = complex(1, 2) * cmath.exp(1j * math.pi / 4)
         self.check(model, [1.0, 2.0], eighth_turn, [3.0, -1.0], 24.0 - abs(rotated - complex(3, -1)))
+
+
+class TestInferenceAndPretrained(unittest.TestCase):
+    """``inference``, ``from_pretrained`` and the L2 penalty, worked by hand."""
+
+    def model(self, name: str = "ComplEx", dim: int = 2, **kwargs):
+        from pyhealth.medcode.pretrained_embeddings.kg_emb import models
+
+        return getattr(models, name)(processor_dataset(3, 2), e_dim=dim, r_dim=dim, **kwargs)
+
+    def complex_model(self):
+        model = self.model()
+        with torch.no_grad():
+            # Entities 1 + 2i, 7 + 11i, -1 + 0i; relations 1 + 0i, 3 + 5i.
+            model.E_emb.copy_(torch.tensor([[1.0, 2.0], [7.0, 11.0], [-1.0, 0.0]]))
+            model.R_emb.copy_(torch.tensor([[1.0, 0.0], [3.0, 5.0]]))
+        return model
+
+    def test_inference_scores_a_triple(self) -> None:
+        # Re(h * r * conj(t)), as in TestScoringReferenceValues.test_complex.
+        score = self.complex_model().inference(head=[0], relation=[1], tail=[1])
+        self.assertEqual(score, [[72.0]])
+
+    def test_inference_ranks_tails_and_heads(self) -> None:
+        model = self.complex_model()
+        # h * r = -7 + 11i, so the tails 0, 1, 2 score 15, 72 and 7.
+        self.assertEqual(model.inference(head=[0], relation=[1], top_k=3), [1, 0, 2])
+        # r * conj(t) = 76 + 2i, so the heads 0, 1, 2 score 72, 510 and -76.
+        self.assertEqual(model.inference(relation=[1], tail=[1], top_k=3), [1, 0, 2])
+        self.assertEqual(model.inference(relation=[1], tail=[1]), [1])
+
+    def test_inference_needs_two_of_the_three_fields(self) -> None:
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertIsNone(self.complex_model().inference(head=[0]))
+        self.assertIn("At least 2", out.getvalue())
+
+    def test_from_pretrained_takes_the_saved_embedding_size(self) -> None:
+        saved = self.model(dim=4)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "model.pt"
+            torch.save(saved.state_dict(), path)
+            loaded = self.model(dim=2)
+            loaded.from_pretrained(path)
+        self.assertEqual((loaded.e_dim, loaded.r_dim), (4, 4))
+        for name, value in saved.state_dict().items():
+            self.assertTrue(torch.equal(loaded.state_dict()[name], value), name)
+
+    def test_l2_regularization(self) -> None:
+        # Mean squares of h = (1, 2), r = (3, 5), t = (7, 11): 2.5, 17 and 85.
+        triple = torch.tensor([[0, 1, 1]])
+        for name in ("ComplEx", "DistMult"):
+            with self.subTest(model=name):
+                model = self.model(name)
+                model.load_state_dict(self.complex_model().state_dict())
+                self.assertAlmostEqual(
+                    model.regularization(triple).item(), (2.5 + 17 + 85) / 3, places=4
+                )
 
 
 def fit_through_builder(samples, split=None):
