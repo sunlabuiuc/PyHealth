@@ -73,7 +73,7 @@ def _infer_output_size(dataset, label_key: str, mode: str) -> int:
             mapping = getattr(proc, attr, None)
             if mapping is not None:
                 try:
-                    return int(len(mapping))
+                    return len(mapping)
                 except TypeError:
                     pass
         num_classes = getattr(proc, "num_classes", None)
