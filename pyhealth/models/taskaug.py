@@ -73,7 +73,7 @@ def _infer_output_size(dataset, label_key: str, mode: str) -> int:
             mapping = getattr(proc, attr, None)
             if mapping is not None:
                 try:
-                    return len(mapping)
+                    return int(len(mapping))
                 except TypeError:
                     pass
         num_classes = getattr(proc, "num_classes", None)
@@ -118,10 +118,13 @@ class TaskAug(BaseModel):
 
     >>> import torch
     >>> from pyhealth.models import TaskAug
-    >>> samples = [
+    >>> class _Samples(list):
+    ...     input_schema = {"signal": "tensor"}
+    ...     output_schema = {"labels": "multilabel"}
+    >>> samples = _Samples([
     ...     {"signal": torch.randn(12, 200), "labels": torch.tensor([1.0, 0.0, 0.0])},
     ...     {"signal": torch.randn(12, 200), "labels": torch.tensor([0.0, 1.0, 0.0])},
-    ... ]
+    ... ])
     >>> model = TaskAug(
     ...     dataset=samples,
     ...     feature_keys=["signal"],
@@ -185,7 +188,9 @@ class TaskAug(BaseModel):
 
         # 1D ResNet-18 style encoder for 12-lead ECG waveforms (batch, 12, length)
         self.in_channels = 64
-        self.conv1 = nn.Conv1d(12, 64, kernel_size=15, stride=2, padding=7, bias=False)
+        self.conv1 = nn.Conv1d(
+            12, 64, kernel_size=15, stride=2, padding=7, bias=False
+        )
         self.bn1 = nn.BatchNorm1d(64)
 
         self.layer1 = self._make_layer(64, 2, stride=1)
@@ -299,7 +304,9 @@ class TaskAug(BaseModel):
 
         return aug_x
 
-    def compute_loss(self, logits: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
+    def compute_loss(
+        self, logits: torch.Tensor, y: torch.Tensor
+    ) -> torch.Tensor:
         """Computes classification loss for multilabel or multiclass targets."""
         if self.model_mode == "multilabel":
             return F.binary_cross_entropy_with_logits(logits, y.float())

@@ -10,7 +10,12 @@ from pyhealth.tasks.base_task import BaseTask
 
 
 def parse_scp_codes(raw_codes: Any) -> dict[str, float]:
-    """Parse SCP code dictionaries from in-memory dicts or serialized strings."""
+    """Parse SCP code dictionaries from in-memory dicts or serialized strings.
+
+    >>> from pyhealth.tasks.ptbxl_71_scp import parse_scp_codes
+    >>> parse_scp_codes("{'NORM': 100.0, 'IMI': 80.0}")
+    {'NORM': 100.0, 'IMI': 80.0}
+    """
     if isinstance(raw_codes, dict):
         return {str(k).strip(): float(v) for k, v in raw_codes.items()}
     if isinstance(raw_codes, str) and raw_codes.strip():
@@ -29,6 +34,25 @@ class PTBXLDiagnosticSCPClassification(BaseTask):
 
     Filters `scp_statements.csv` to rows where `diagnostic == 1` rather than
     grouping solely into high-level diagnostic superclasses.
+
+    >>> import tempfile
+    >>> from pathlib import Path
+    >>> from types import SimpleNamespace
+    >>> import pandas as pd
+    >>> from pyhealth.tasks.ptbxl_71_scp import PTBXLDiagnosticSCPClassification
+    >>> with tempfile.TemporaryDirectory() as tmp_dir:
+    ...     csv_path = Path(tmp_dir) / "scp_statements.csv"
+    ...     pd.DataFrame({"diagnostic": [1, 0]}, index=["NORM", "ART"]).to_csv(csv_path)
+    ...     task = PTBXLDiagnosticSCPClassification(scp_statements_path=str(csv_path))
+    ...     patient = SimpleNamespace(
+    ...         patient_id="p1",
+    ...         get_events=lambda event_type="records": [
+    ...             SimpleNamespace(record_id=1, signal=[0.0], scp_codes={"NORM": 100.0})
+    ...         ],
+    ...     )
+    ...     samples = task(patient)
+    ...     samples[0]["labels"]
+    ['NORM']
     """
 
     task_name: str = "PTBXLDiagnosticSCPClassification"
