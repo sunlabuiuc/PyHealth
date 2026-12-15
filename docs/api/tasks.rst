@@ -197,8 +197,8 @@ What counts as the same configuration?
 Each task configuration gets its own cache directory, named after a
 fingerprint of everything that determines the generated samples:
 
-- the state your task's ``__init__`` leaves on the instance, rather than the
-  arguments as passed -- ``MyTask()`` and
+- the task's attributes when ``set_task()`` is called, normally the state its
+  ``__init__`` leaves on the instance, rather than the arguments as passed -- ``MyTask()`` and
   ``MyTask(window=timedelta(days=15))`` share a cache when 15 days is the
   default, and so do two spellings that ``__init__`` normalises to the same
   value;
@@ -211,6 +211,12 @@ Attributes that do not affect the output are ignored, so changing
 
     class MyTask(BaseTask):
         fingerprint_exclude = frozenset({"debug_dir"})
+
+An attribute changed after ``__init__`` counts too. If ``__call__`` stores
+results on ``self``, such as a memo, the same instance has another fingerprint
+after ``set_task()``: calling ``set_task()`` again rebuilds the samples, and
+``clear_task_cache()`` does not find the first cache. List such an attribute in
+``fingerprint_exclude``, or pass a new task built with the same arguments.
 
 The fingerprint is a digest, so the directory name alone does not tell you
 which parameter changed. Each cache directory therefore contains a

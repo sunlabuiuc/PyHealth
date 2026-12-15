@@ -993,6 +993,22 @@ class TestMetadataSidecar(unittest.TestCase):
             unwritable = Path(tmp) / "does" / "not" / "exist"
             self.assertIsNotNone(write_task_metadata(unwritable, Readmission()))
 
+    def test_an_unreadable_directory_is_not_fatal(self):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(Path, "exists", side_effect=PermissionError),
+        ):
+            path = write_task_metadata(Path(tmp), Readmission())
+        self.assertEqual(path.name, "task_meta.json")
+
+    def test_an_unfingerprintable_task_raises_and_writes_nothing(self):
+        task = Readmission()
+        task.stream = iter([1])
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(UnfingerprintableError):
+                write_task_metadata(Path(tmp), task)
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
 
 class TestSidecarDigest(unittest.TestCase):
     def test_sidecar_fingerprint_is_the_task_fingerprint(self):

@@ -246,6 +246,31 @@ class TestCachingFunctionality(BaseTestCase):
             self.assertEqual(len(rebuilt), 4)
         self.assertTrue(path1.exists())
 
+    def test_clear_task_cache_uses_the_current_attributes_of_the_task(self):
+        task = MockTask(param=1)
+        self.dataset.set_task(task).close()
+        path = self.dataset._task_cache_dir(task)
+
+        task.memo = {"p1": 0}  # as a __call__ that stores results on self would
+        self.assertFalse(self.dataset.clear_task_cache(task))
+        self.assertTrue(path.exists())
+
+        # A new task with the same arguments finds it, as documented.
+        self.assertTrue(self.dataset.clear_task_cache(MockTask(param=1)))
+        self.assertFalse(path.exists())
+
+    def test_an_excluded_attribute_can_change_after_set_task(self):
+        class MemoTask(MockTask):
+            fingerprint_exclude = frozenset({"memo"})
+
+        task = MemoTask(param=1)
+        self.dataset.set_task(task).close()
+        path = self.dataset._task_cache_dir(task)
+
+        task.memo = {"p1": 0}
+        self.assertTrue(self.dataset.clear_task_cache(task))
+        self.assertFalse(path.exists())
+
     def test_clear_task_cache_needs_a_task(self):
         with self.assertRaises(ValueError):
             self.dataset.clear_task_cache()

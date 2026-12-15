@@ -16,7 +16,7 @@ Design goals
    key that is either unstable (permanent cache misses) or colliding (silently
    stale samples).
 4. **Complete**: covers effective instance state (after ``__init__``
-   normalisation), class-level configuration, schemas and an explicit task
+   normalisation, read when the fingerprint is computed), class-level configuration, schemas and an explicit task
    ``version``. Raw ``__init__`` arguments are deliberately left out: some
    tasks normalise them so that equivalent spellings share a cache (e.g.
    ``SeizureDetectionCHBMIT`` stores ``subjects`` as a sorted tuple of
@@ -861,8 +861,11 @@ def write_task_metadata(
     Answers the second half of issue #916: an opaque digest tells nobody which
     parameter changed. ``task_meta.json`` does.
 
-    The sidecar is purely diagnostic, so this function never raises: failing to
-    write a comment must not abort a multi-hour build. It is also skipped when
+    The sidecar is purely diagnostic, so an ``OSError`` while checking for or
+    writing the file is logged, not raised: failing to write a comment must not
+    abort a multi-hour build. A task that cannot be fingerprinted still raises
+    ``UnfingerprintableError`` in strict mode, but ``set_task`` has already
+    raised it by then, when naming the directory. The write is skipped when
     the file already exists -- the directory name *is* the fingerprint, so an
     existing sidecar necessarily describes the same configuration, and
     rewriting it on every cache hit would turn ``created_at`` into a
@@ -879,7 +882,11 @@ def write_task_metadata(
         'task_meta.json'
     """
     path = Path(cache_dir) / "task_meta.json"
-    if path.exists() and not overwrite:
+    try:
+        if path.exists() and not overwrite:
+            return path
+    except OSError as exc:  # e.g. no permission to search the directory
+        logger.debug("Could not check for task metadata at %s: %s", path, exc)
         return path
 
     try:

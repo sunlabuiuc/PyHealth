@@ -72,7 +72,9 @@ your code or in PyHealth, gives a new cache. Bump the task's
     dataset.clear_task_cache(task)   # this task's samples only
     dataset.clear_cache()            # the event table and every task's samples
 
-``clear_task_cache()`` returns ``False`` when there was nothing to delete.
+``clear_task_cache()`` returns ``False`` when there was nothing to delete. It
+looks for the cache of the task as it is now, so pass a new task if its
+attributes changed since ``set_task()``.
 Both delete only the cache of this dataset configuration; other
 configurations, and other datasets sharing ``cache_dir``, keep theirs. Close
 any :class:`~pyhealth.datasets.SampleDataset` built from the deleted cache

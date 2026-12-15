@@ -645,6 +645,10 @@ class BaseDataset(ABC):
         :class:`~pyhealth.datasets.SampleDataset` already returned for this
         task reads from the deleted directory, so close it first.
 
+        The cache is found from the attributes ``task`` has now. If they changed
+        since :meth:`set_task`, for example because ``__call__`` stores results
+        on ``self``, pass a new task built with the same arguments.
+
         Args:
             task: The task whose cache to delete. Defaults to the dataset's
                 ``default_task``.
