@@ -448,6 +448,8 @@ PyHealth does not ship any data: you download each dataset from its source and p
    * - :doc:`MedLingo <datasets/pyhealth.datasets.MedLingoDataset>`
      - Open (no license; not redistributed)
      - `GitHub <https://github.com/Flora-jia-jfr/diagnosing_our_datasets>`__
+     - No
+     - —
    * - :doc:`MedNLI <datasets/pyhealth.datasets.MedNLIDataset>`
      - Credentialed
      - `PhysioNet <https://physionet.org/content/mednli/1.0.0/>`__
