@@ -12,8 +12,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import dask.dataframe as dd
-import pandas as pd
+import polars as pl
 
 from pyhealth.datasets.base_dataset import REQUIRE_CACHE_DIR_ENV, BaseDataset
 
@@ -23,12 +22,13 @@ LOGGER = "pyhealth.datasets.base_dataset"
 class MockDataset(BaseDataset):
     """Dataset that bypasses file loading for tests."""
 
-    def load_data(self) -> dd.DataFrame:
-        return dd.from_pandas(
-            pd.DataFrame(
-                {"patient_id": ["1"], "event_type": ["t"], "timestamp": [None]}
-            ),
-            npartitions=1,
+    def load_data(self) -> pl.LazyFrame:
+        return pl.LazyFrame(
+            {
+                "patient_id": ["1"],
+                "event_type": ["t"],
+                "timestamp": pl.Series([None], dtype=pl.Datetime("ms")),
+            }
         )
 
 

@@ -138,8 +138,8 @@ Notes:
      - ✓
    * - ``nested_sequence_floats``
      - ``nn.Linear``
-     - ✗
-     - ✗
+     - ✓
+     - ✓
      - ✓
      - ✗
      - ✓
@@ -168,8 +168,8 @@ Notes:
      - ✓
    * - ``timeseries``
      - ``nn.Linear``
-     - ✗
-     - ✗
+     - ✓
+     - ✓
      - ✓
      - ✓
      - ✓
@@ -198,7 +198,7 @@ Notes:
      - ✗
    * - ``stagenet``
      - ``nn.Embedding``
-     - ✗
+     - ✓
      - ✓
      - ✓
      - ✓
@@ -213,8 +213,8 @@ Notes:
      - ✓
    * - ``stagenet_tensor``
      - ``nn.Linear``
-     - ✗
-     - ✗
+     - ✓
+     - ✓
      - ✓
      - ✓
      - ✓

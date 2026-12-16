@@ -239,6 +239,8 @@ def _true_label_ranks(y_true: np.ndarray, y_prob: np.ndarray) -> np.ndarray:
 
 def _hits_at_k(ranking: np.ndarray, k: int) -> float:
     """Fraction of samples whose true class is ranked within the top ``k``."""
+    if len(ranking) == 0:
+        return float("nan")
     return np.count_nonzero(ranking <= k) / len(ranking)
 
 

@@ -66,7 +66,43 @@ class Test2D(unittest.TestCase):
             self.tokenizer.batch_encode_2d(tokens, max_length=3),
             [[9, 10, 11], [12, 1, 1]],
             msg="batch_encode_2d function - set max length failed"
-        )   
+        )
+
+    def test_encode_empty_batch(self):
+        # An empty batch has nothing to pad: it used to raise
+        # ValueError: max() iterable argument is empty.
+        self.assertEqual(
+            self.tokenizer.batch_encode_2d([]),
+            [],
+            msg="batch_encode_2d function - empty batch failed",
+        )
+        self.assertEqual(
+            self.tokenizer.batch_encode_2d([], padding=False),
+            [],
+            msg="batch_encode_2d function - empty batch without padding failed",
+        )
+        # A visit with no codes pads to all-<pad>, like any short sequence.
+        self.assertEqual(
+            self.tokenizer.batch_encode_2d([[], ["A01A"]]),
+            [[0], [2]],
+            msg="batch_encode_2d function - empty sequence failed",
+        )
+
+    def test_encode_max_length_zero(self):
+        # max_length=0 keeps zero tokens. tokens[-0:] is tokens[0:], the
+        # whole list, because -0 == 0, so this used to return everything.
+        self.assertEqual(
+            self.tokenizer.batch_encode_2d(
+                [["A03C", "A03D"]], max_length=0, padding=False
+            ),
+            [[]],
+            msg="batch_encode_2d function - max_length=0 failed",
+        )
+        self.assertEqual(
+            self.tokenizer.batch_encode_2d([["A03C", "A03D"]], max_length=0),
+            [[]],
+            msg="batch_encode_2d function - max_length=0 with padding failed",
+        )
 
     def test_decode(self):
         indices = [
@@ -130,6 +166,73 @@ class Test3D(unittest.TestCase):
             self.tokenizer.batch_encode_3d(tokens, max_length=(2,2)),
             [[[10, 11], [24, 25]], [[1, 1], [0, 0]]],
             msg="batch_encode_3d function (truncation) failed"
+        )
+
+    def test_encode_empty_batch(self):
+        # An empty batch has nothing to pad: it used to raise
+        # ValueError: max() iterable argument is empty.
+        self.assertEqual(
+            self.tokenizer.batch_encode_3d([]),
+            [],
+            msg="batch_encode_3d function - empty batch failed",
+        )
+        self.assertEqual(
+            self.tokenizer.batch_encode_3d([], padding=(False, False)),
+            [],
+            msg="batch_encode_3d function - empty batch without padding failed",
+        )
+
+    def test_encode_zero_visit_patient(self):
+        # A patient with zero visits is legitimate EHR input (e.g. no
+        # recorded visits in the window). With visit-count padding off,
+        # the patient stays empty; with it on, the patient is padded like
+        # any short patient, and batch_decode_3d drops the all-<pad> visit.
+        self.assertEqual(
+            self.tokenizer.batch_encode_3d(
+                [[], [["A03C"]]], padding=(False, True)
+            ),
+            [[], [[8]]],
+            msg="batch_encode_3d function - zero-visit patient failed",
+        )
+        self.assertEqual(
+            self.tokenizer.batch_encode_3d(
+                [[], [["A03C"]]], padding=(False, False)
+            ),
+            [[], [[8]]],
+            msg="batch_encode_3d function - zero-visit patient without padding failed",
+        )
+        self.assertEqual(
+            self.tokenizer.batch_encode_3d([[], [["A03C"]]]),
+            [[[0]], [[8]]],
+            msg="batch_encode_3d function - zero-visit patient with padding failed",
+        )
+        self.assertEqual(
+            self.tokenizer.batch_decode_3d([[[0]], [[8]]]),
+            [[], [["A03C"]]],
+            msg="batch_decode_3d function - phantom all-pad visit failed",
+        )
+
+    def test_encode_max_length_zero(self):
+        # max_length=0 keeps zero visits / zero tokens. tokens[-0:] is
+        # tokens[0:], the whole list, because -0 == 0, so this used to
+        # return everything untruncated.
+        self.assertEqual(
+            self.tokenizer.batch_encode_3d(
+                [[["A01A", "A02A"], ["A03C"]]],
+                max_length=(0, 2),
+                padding=(False, False),
+            ),
+            [[]],
+            msg="batch_encode_3d function - max_length=(0, 2) failed",
+        )
+        self.assertEqual(
+            self.tokenizer.batch_encode_3d(
+                [[["A01A", "A02A"], ["A03C"]]],
+                max_length=(2, 0),
+                padding=(False, False),
+            ),
+            [[[], []]],
+            msg="batch_encode_3d function - max_length=(2, 0) failed",
         )
 
     def test_decode(self):

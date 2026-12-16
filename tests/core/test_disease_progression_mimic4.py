@@ -4,9 +4,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-import dask.dataframe as dd
 import numpy as np
-import pandas as pd
 import polars as pl
 import torch
 from PIL import Image
@@ -732,15 +730,15 @@ class TestComposite(unittest.TestCase):
 
     def test_load_data_combines_both(self):
         dataset, mimic4, imagenome = self._dataset(imagenome_root="genome")
-        frames = [
-            pd.DataFrame({"patient_id": ["p1"], "event_type": ["metadata"]}),
-            pd.DataFrame({"patient_id": ["p1"], "event_type": ["silver_images"]}),
-        ]
-        mimic4.return_value.load_data.return_value = dd.from_pandas(frames[0])
-        imagenome.return_value.load_data.return_value = dd.from_pandas(frames[1])
-        combined = dataset.load_data().compute()
+        mimic4.return_value.load_data.return_value = pl.LazyFrame(
+            {"patient_id": ["p1"], "event_type": ["metadata"]}
+        )
+        imagenome.return_value.load_data.return_value = pl.LazyFrame(
+            {"patient_id": ["p1"], "event_type": ["silver_images"]}
+        )
+        combined = dataset.load_data().collect()
         self.assertEqual(
-            sorted(combined["event_type"]), ["metadata", "silver_images"]
+            sorted(combined["event_type"].to_list()), ["metadata", "silver_images"]
         )
 
     def test_gold_subjects(self):

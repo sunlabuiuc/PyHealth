@@ -11,6 +11,7 @@ import pandas as pd
 from pyhealth.tasks import sleep_staging
 from pyhealth.tasks.sleep_staging import (
     sleep_staging_isruc_fn,
+    sleep_staging_shhs_fn,
     sleep_staging_sleepedf_fn,
 )
 
@@ -78,6 +79,36 @@ class TestSleepStagingISRUC(unittest.TestCase):
         # channel order is F3, F4, C3, C4, O1, O2
         np.testing.assert_array_equal(epoch["signal"][:, 0], [0, 3, 1, 4, 2, 5])
 
+    def test_closes_all_epoch_pickle_file_handles(self):
+        """Every epoch .pkl file handle is closed before returning."""
+        num_rows = 3 * 30 * 200
+        eeg = ["F3-A2", "C3-A2", "O1-A2", "F4-A1", "C4-A1", "O2-A1"]
+        frame = pd.DataFrame(
+            {c: np.full(num_rows, float(i)) for i, c in enumerate(eeg)}
+        )
+        opened_handles = []
+        real_open = open
+
+        def tracking_open(path, mode="r", *args, **kwargs):
+            handle = real_open(path, mode, *args, **kwargs)
+            if "w" in mode and str(path).endswith(".pkl"):
+                opened_handles.append(handle)
+            return handle
+
+        with (
+            mock.patch.object(
+                sleep_staging.mne.io,
+                "read_raw_edf",
+                return_value=_FakeRawEDF(frame=frame),
+            ),
+            mock.patch("builtins.open", side_effect=tracking_open),
+        ):
+            samples = sleep_staging_isruc_fn(self.record, epoch_seconds=30)
+
+        self.assertEqual(len(samples), 3)
+        self.assertEqual(len(opened_handles), 3)
+        self.assertTrue(all(h.closed for h in opened_handles))
+
 
 class TestSleepStagingSleepEDF(unittest.TestCase):
     """Test cases for sleep_staging_sleepedf_fn."""
@@ -120,6 +151,52 @@ class TestSleepStagingSleepEDF(unittest.TestCase):
             with open(samples[0]["epoch_path"], "rb") as f:
                 epoch = pickle.load(f)
             self.assertEqual(epoch["signal"].shape, (2, 3000))
+
+
+class TestSleepStagingSHHS(unittest.TestCase):
+    """Test cases for sleep_staging_shhs_fn."""
+
+    def test_slices_epochs_and_closes_pickle_file_handles(self):
+        """SHHS epochs are exported cleanly and every .pkl handle is closed."""
+        with tempfile.TemporaryDirectory() as tmp:
+            xml_path = os.path.join(tmp, "shhs1-200001-profusion.xml")
+            with open(xml_path, "w") as f:
+                f.write(
+                    "<CMPStudyConfig><SleepStages>"
+                    "<SleepStage>0</SleepStage><SleepStage>2</SleepStage>"
+                    "</SleepStages></CMPStudyConfig>"
+                )
+            record = [
+                {
+                    "load_from_path": tmp,
+                    "signal_file": "shhs1-200001.edf",
+                    "label_file": "shhs1-200001-profusion.xml",
+                    "save_to_path": tmp,
+                }
+            ]
+            signal = np.zeros((16, 2 * 30 * 125), dtype=np.float32)
+            opened_handles = []
+            real_open = open
+
+            def tracking_open(path, mode="r", *args, **kwargs):
+                handle = real_open(path, mode, *args, **kwargs)
+                if "w" in mode and str(path).endswith(".pkl"):
+                    opened_handles.append(handle)
+                return handle
+
+            with (
+                mock.patch.object(
+                    sleep_staging.mne.io,
+                    "read_raw_edf",
+                    return_value=_FakeRawEDF(data=signal),
+                ),
+                mock.patch("builtins.open", side_effect=tracking_open),
+            ):
+                samples = sleep_staging_shhs_fn(record, epoch_seconds=30)
+
+            self.assertEqual([s["label"] for s in samples], ["0", "2"])
+            self.assertEqual(len(opened_handles), 2)
+            self.assertTrue(all(h.closed for h in opened_handles))
 
 
 if __name__ == "__main__":

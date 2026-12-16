@@ -30,7 +30,8 @@ class MultiHotProcessor(LegacyFeatureProcessor):
         1. During fit(): builds vocabulary by collecting all unique categorical values
            across the dataset and mapping each to a unique index
         2. During process(): converts a list of tokens into a 1D binary tensor where
-           positions corresponding to present categories are set to 1.0, others to 0.0
+           positions corresponding to present categories are set to 1.0, others to 0.0.
+           Tokens absent from the fitted vocabulary are skipped.
 
     Output:
         - torch.Tensor of shape (num_categories,) with dtype float32
@@ -91,7 +92,9 @@ class MultiHotProcessor(LegacyFeatureProcessor):
             )
         encoded = torch.zeros(len(self.label_vocab), dtype=torch.float32)
         for token in value:
-            encoded[self.label_vocab[token]] = 1.0
+            idx = self.label_vocab.get(token)
+            if idx is not None:
+                encoded[idx] = 1.0
         return encoded
 
     def size(self):
