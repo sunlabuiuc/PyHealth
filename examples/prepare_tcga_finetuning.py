@@ -84,11 +84,15 @@ def candidates(s: requests.Session, projects: list[str]) -> list[tuple[str, str,
     return [unique[k] for k in sorted(unique)]
 
 
-def extract_tpm(raw: bytes, genes: list[str]) -> tuple[np.ndarray, int]:
+def extract_tpm(
+    raw: bytes,
+    genes: list[str],
+    min_overlap: int = 18_000,
+) -> tuple[np.ndarray, int]:
     """Strip ordinary Ensembl versions, align TPMs, and zero-fill missing genes.
 
-    Match the authors' preprocessing convention: require at least 18,000
-    overlapping genes and exclude nonstandard version suffixes such as PAR_Y.
+    Require at least min_overlap overlapping genes (18,000 by default)
+    and exclude nonstandard version suffixes such as PAR_Y.
     """
     frame = pd.read_csv(io.BytesIO(raw), sep="\t", comment="#")
     valid = frame["gene_id"].astype(str).str.fullmatch(r"ENSG\d+(\.\d+)?")
@@ -99,8 +103,10 @@ def extract_tpm(raw: bytes, genes: list[str]) -> tuple[np.ndarray, int]:
         raise ValueError("Duplicate reference genes in a GDC profile.")
     values = frame.set_index("gene_id")["tpm_unstranded"]
     overlap = len(values)
-    if overlap < 18_000:
-        raise ValueError(f"Only {overlap} reference genes overlap; expected >=18000.")
+    if overlap < min_overlap:
+        raise ValueError(
+            f"Only {overlap} reference genes overlap; expected >={min_overlap}."
+        )
     tpm = values.reindex(genes, fill_value=0.0).to_numpy(dtype=np.float32)
     if not np.isfinite(tpm).all() or (tpm < 0).any():
         raise ValueError("Invalid TPM values.")

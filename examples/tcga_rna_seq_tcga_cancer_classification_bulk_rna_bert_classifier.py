@@ -235,7 +235,12 @@ class TinyEncoder(nn.Module):
 
 def make_dataset(ids: np.ndarray, labels: np.ndarray, patients: np.ndarray,
                  indices: np.ndarray, classes: list[str]):
-    """Create PyHealth samples with a fixed, common label vocabulary."""
+    """Create raw-token samples with a fixed, common label vocabulary.
+
+    This path constructs samples directly and bypasses set_task().
+    The registered TCGACancerClassification task uses cached embeddings,
+    and no registered task currently supplies raw tokens to BulkRNABertClassifier.
+    """
     samples = [{"patient_id": str(patients[i]), "input_ids": ids[i].tolist(),
                 "cancer_type": str(labels[i])} for i in indices]
     return create_sample_dataset(

@@ -70,11 +70,18 @@ def efficient_attention(
 
 class BulkRNABertClassifier(BaseModel):
     """Classify cancer types from ordered, binned RNA-seq gene expressions.
+    The SDPA attention replacement uses zero attention dropout and
+    default scaling. Numerical equivalence is tested against a synthetic
+    reference attention calculation. Parity with the original pretrained
+    checkpoint attention has not been independently validated, and its
+    original training-time attention dropout has not been verified.
 
     Args:
         dataset: PyHealth sample dataset with ``input_ids`` and ``cancer_type``.
         finetune_mode: ``last_block``, ``full``, or ``frozen`` (head only).
-        revision: Hugging Face checkpoint revision; use a commit for experiments.
+        revision: Reviewed Hugging Face checkpoint commit. Loading the
+            pretrained encoder executes remote repository code, so only
+            trusted and reviewed commit revisions should be used.
         encoder: Optional compatible encoder for offline synthetic tests.
         hidden_dim: Width of the downstream classification head.
 
