@@ -461,6 +461,7 @@ We are the `SunLab <http://sunlab.org/>`_ healthcare research team at UIUC.
 **Get in Touch:**
 
 - `Discord Community <https://discord.gg/mpb835EHaX>`_ (fastest response)
+- `Bounty board <https://github.com/sunlabuiuc/PyHealth/issues/1489>`_ (open bounties and how to claim one)
 - `GitHub Issues <https://github.com/sunlabuiuc/PyHealth/issues>`_
 - `Mailing List <https://docs.google.com/forms/d/e/1FAIpQLSfpJB5tdkI7BccTCReoszV9cyyX2rF99SgznzwlOepi5v-xLw/viewform?usp=header>`_
 
