@@ -11,9 +11,11 @@ dataset directory is not writable. ``signal_file`` and ``label_file`` are
 stored as **absolute** paths so downstream tasks can open them directly
 regardless of the working directory (see ``chbmit.py``).
 
-``dev`` mode is handled by ``BaseDataset`` (it caps the number of patients
-loaded); the metadata CSV always contains the full patient set, so a dev run
-followed by a full run both see every patient.
+``dev`` mode is handled by ``BaseDataset``: it caps the patient set at
+**1000 patients** when building the event table that ``set_task()`` / sample
+generation reads (``BaseDataset.global_event_df``). ``load_data()`` still
+returns the full per-visit metadata, and the metadata CSV always contains the
+full patient set, so a dev run followed by a full run both see every patient.
 
 The default task is :class:`~pyhealth.tasks.SHHSMultimodalSleepStaging`, which
 reads ``event.signal_file`` / ``event.label_file`` directly, so
@@ -202,7 +204,9 @@ class SHHSDataset(BaseDataset):
             raw files, discarding any existing CSV (in ``root`` or the home
             cache). Defaults to False, in which case an existing CSV is reused.
         **kwargs: Forwarded to :class:`~pyhealth.datasets.BaseDataset`
-            (``dev``, ``cache_dir``, ``num_workers``).
+            (``dev``, ``cache_dir``, ``num_workers``). ``dev=True`` caps the
+            event table used by ``set_task()`` at 1000 patients; see the class
+            docstring.
 
     Examples:
         >>> from pyhealth.datasets import SHHSDataset
