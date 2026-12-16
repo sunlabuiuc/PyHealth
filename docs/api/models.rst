@@ -69,9 +69,15 @@ routes each feature type automatically.
    * - :doc:`models/pyhealth.models.XGBoostModel`
      - Features are tabular (engineered labs, demographics) or bags of codes; you want the standard strong baseline
      - Gradient-boosted trees; fit with ``model.fit`` (not ``Trainer.train``); exact TreeSHAP; needs ``pip install "pyhealth[xgboost]"``
+   * - :doc:`models/pyhealth.models.LightGBMModel`
+     - Same uses as XGBoost, or you are reproducing the RASC value set completion baselines
+     - LightGBM gradient-boosted trees on the same base class; fit with ``model.fit``; needs ``pip install lightgbm``
    * - :doc:`models/pyhealth.models.cnn2d_lstm`
      - You are classifying multichannel EEG windows, such as seizure vs. non-seizure activity
      - Three-stage CNN2D encoder followed by a configurable LSTM for temporal EEG classification
+   * - :doc:`models/pyhealth.models.survival_moe`
+     - You want discrete-time survival predictions with right-censoring
+     - Fixed experts with optional top-k routing; use PersonalizedSurvivalMoE for personalized experts or a single-head baseline
    * - :doc:`models/pyhealth.models.td_cnn_lstm`
      - You want real-time ICU mortality risk for each measurement-time state of irregular event streams
      - Temporal-difference training needs paired ``next_*`` successor states and a custom loop that calls ``model.update_target()`` after each optimizer step
@@ -330,10 +336,12 @@ API Reference
     models/pyhealth.models.RNN
     models/pyhealth.models.GNN
     models/pyhealth.models.Transformer
+    models/pyhealth.models.VisitTransformer
     models/pyhealth.models.StepWiseTransformer
     models/pyhealth.models.BEHRT
     models/pyhealth.models.BiteNet
     models/pyhealth.models.TransformersModel
+    models/pyhealth.models.SIReNs
     models/pyhealth.models.RASCCrossEncoder
     models/pyhealth.models.LLMEHREncoder
     models/pyhealth.models.HFEHRFoundationModel
@@ -379,6 +387,7 @@ API Reference
     models/pyhealth.models.Agent
     models/pyhealth.models.GRASP
     models/pyhealth.models.MedFuse
+    models/pyhealth.models.MedPatch
     models/pyhealth.models.EHRCXREarlyFusion
     models/pyhealth.models.ConVIRT
     models/pyhealth.models.MAESTRO
@@ -400,6 +409,7 @@ API Reference
     models/pyhealth.models.TarDiff
     models/pyhealth.models.Synthea
     models/pyhealth.models.SDOH
+    models/pyhealth.models.JargonExpansionLLM
     models/pyhealth.models.SurgicalAggregation
     models/pyhealth.models.SequenceEmbeddingModel
     models/pyhealth.models.VisionEmbeddingModel
@@ -411,11 +421,14 @@ API Reference
     models/pyhealth.models.califorest
     models/pyhealth.models.XGBoostModel
     models/pyhealth.models.SPESCNNTransformer
+    models/pyhealth.models.LightGBMModel
     models/pyhealth.models.survival_mdn
+    models/pyhealth.models.heterogeneous_survival_mdn
     models/pyhealth.models.DKAFT
     models/pyhealth.models.personalized_survival_moe
     models/pyhealth.models.adjustable_survival_moe
     models/pyhealth.models.MENSA
+    models/pyhealth.models.survival_moe
     models/pyhealth.models.cet
     models/pyhealth.models.TrajSurv
     models/pyhealth.models.KnowRare
@@ -448,3 +461,4 @@ API Reference
     models/pyhealth.models.apex_gp
     models/pyhealth.models.Diffmv
     models/pyhealth.models.MultimodalMIMIC
+    models/pyhealth.models.ECGResNet

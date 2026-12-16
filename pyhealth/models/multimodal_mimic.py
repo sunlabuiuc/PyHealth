@@ -42,10 +42,12 @@ def forward_fill_impute(
 ) -> torch.Tensor:
     """Impute irregular time series onto a regular grid via forward fill.
 
-    Matches ``F_impute`` in the official MultimodalMIMIC implementation:
+    Follows the official MultimodalMIMIC ``F_impute`` for chronological input:
     observations are placed into integer time bins ``0 .. tt_max - 1``,
     missing slots carry forward the previous bin's value, and the binary
-    observation mask is concatenated along the feature dimension.
+    observation mask is concatenated along the feature dimension. Within each
+    bin the latest observed value per feature wins; equal timestamps retain
+    their input order.
 
     Args:
         x_ts: Irregular time-series values of shape ``[batch, seq_len, n_features]``.
@@ -84,6 +86,12 @@ def forward_fill_impute(
         (batch_size, tt_max, n_features), device=device, dtype=dtype
     )
 
+    order = torch.argsort(ts_tt, dim=1, stable=True)
+    ts_tt = ts_tt.gather(1, order)
+    feature_order = order.unsqueeze(-1).expand(-1, -1, n_features)
+    x_ts = x_ts.gather(1, feature_order)
+    ts_mask = ts_mask.gather(1, feature_order)
+
     scaled_tt = ts_tt * tt_max if normalized_time else ts_tt
     bin_idx = scaled_tt.long()
     if normalized_time:
@@ -92,8 +100,7 @@ def forward_fill_impute(
     valid_bin = (bin_idx >= 0) & (bin_idx < tt_max)
 
     # Place observed values into their corresponding regular time bins.
-    # Later observations in the same bin overwrite earlier ones, matching
-    # the sequential loop in the reference implementation.
+    # Later observations in the same bin overwrite earlier ones.
     for step in range(seq_len):
         b_idx = bin_idx[:, step]
         step_valid = valid_bin[:, step]

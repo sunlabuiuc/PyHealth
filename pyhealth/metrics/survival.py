@@ -37,9 +37,12 @@ def concordance_index(duration, event, risk, chunk_size: int = 2048) -> float:
     """Harrell's concordance index of risk scores.
 
     A pair ``(i, j)`` is comparable when ``i`` had an observed event before
-    ``j``'s time (``duration[i] < duration[j]`` and ``event[i] == 1``). It is
-    concordant when ``risk[i] > risk[j]``; tied risks count one half. Higher
-    risk should mean earlier events.
+    ``j``'s time (``duration[i] < duration[j]`` and ``event[i] == 1``), or
+    at the time ``j`` was censored (``duration[i] == duration[j]``,
+    ``event[i] == 1`` and ``event[j] == 0``), as in Harrell's C, R's
+    ``survival::concordance`` and lifelines. It is concordant when
+    ``risk[i] > risk[j]``; tied risks count one half. Higher risk should
+    mean earlier events.
 
     Args:
         duration: Observed times, shape ``[n]``.
@@ -65,7 +68,9 @@ def concordance_index(duration, event, risk, chunk_size: int = 2048) -> float:
     cases = np.flatnonzero(event)
     for start in range(0, len(cases), chunk_size):
         rows = cases[start : start + chunk_size]
-        later = duration[None, :] > duration[rows, None]
+        later = (duration[None, :] > duration[rows, None]) | (
+            (duration[None, :] == duration[rows, None]) & ~event[None, :]
+        )
         diff = risk[rows, None] - risk[None, :]
         comparable += int(later.sum())
         concordant += float(((diff > 0) & later).sum())
@@ -80,11 +85,20 @@ def _censoring_survival(duration: np.ndarray, event: np.ndarray):
     limit ``G(t-)``.
     """
     times = np.unique(duration)
-    at_risk = np.array([(duration >= t).sum() for t in times], dtype=float)
+    # Events tied with a censoring time happen first, so they leave the
+    # censoring risk set before the censoring jump (reverse Kaplan-Meier,
+    # as in R's prodlim / pec / riskRegression).
+    at_risk = np.array(
+        [((duration > t) | ((duration == t) & ~event)).sum() for t in times],
+        dtype=float,
+    )
     censored = np.array(
         [((duration == t) & ~event).sum() for t in times], dtype=float
     )
-    surv = np.cumprod(1.0 - censored / at_risk)
+    jump = np.divide(
+        censored, at_risk, out=np.zeros_like(censored), where=at_risk > 0
+    )
+    surv = np.cumprod(1.0 - jump)
 
     def g(t: np.ndarray, left: bool = False) -> np.ndarray:
         idx = np.searchsorted(times, t, side="left" if left else "right") - 1

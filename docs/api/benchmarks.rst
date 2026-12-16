@@ -19,3 +19,55 @@ evaluation.
 .. autoclass:: pyhealth.benchmarks.Benchmark
     :members:
     :private-members: _evaluate
+
+Label-Efficiency Protocol
+-------------------------
+
+:class:`~pyhealth.benchmarks.LabelEfficiencySplit` and
+:class:`~pyhealth.benchmarks.LabelEfficiencyBenchmark` implement the RQ1
+label-efficiency protocol (:doc:`../research/rq1_foundation_models`), training
+models on 1%, 5%, 10%, 25% and 100% of training patients with a fixed nested
+subsample per seed while keeping validation and test splits unchanged and
+fitting feature processors strictly on the subsampled training patients.
+
+.. autoclass:: pyhealth.benchmarks.LabelEfficiencySplit
+    :members:
+
+.. autoclass:: pyhealth.benchmarks.LabelEfficiencyBenchmark
+    :members:
+
+.. autofunction:: pyhealth.benchmarks.subsample_training_patients
+
+.. autofunction:: pyhealth.benchmarks.subsample_patient_count
+
+.. autofunction:: pyhealth.benchmarks.format_fraction_tag
+
+Leakage checks
+--------------
+
+:mod:`pyhealth.benchmarks.leakage` checks a task for inputs recorded at or
+after the prediction time, patients shared across splits and processors fitted
+on non-training data. :func:`~pyhealth.benchmarks.check_task` runs all three.
+To run it on every MIMIC-IV leaderboard task:
+
+.. code-block:: bash
+
+    python examples/leakage_checks_leaderboard.py --input-dir /path/to/data
+
+.. autofunction:: pyhealth.benchmarks.check_task
+
+.. autofunction:: pyhealth.benchmarks.check_future_inputs
+
+.. autofunction:: pyhealth.benchmarks.check_patient_overlap
+
+.. autofunction:: pyhealth.benchmarks.check_processor_fit
+
+.. autofunction:: pyhealth.benchmarks.yaib_mimic4_predictions
+
+.. autoclass:: pyhealth.benchmarks.Prediction
+
+.. autoclass:: pyhealth.benchmarks.LeakageReport
+    :members:
+
+.. autoclass:: pyhealth.benchmarks.LeakageFinding
+    :members:

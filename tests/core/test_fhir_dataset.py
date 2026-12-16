@@ -821,13 +821,10 @@ class TestFHIRSharedWorkflow(unittest.TestCase):
 
 class TestFHIRNullPatientIdUniqueAcrossPartitions(unittest.TestCase):
     """Regression test: FHIRDataset.load_table must give every row a globally
-    unique patient_id for a ``patient_id: null`` table across multiple Dask
-    partitions (same per-partition reset_index bug as BaseDataset)."""
+    unique patient_id for a ``patient_id: null`` table."""
 
     def test_patient_ids_unique_across_partitions(self):
         import tempfile
-        import pandas as pd
-        import dask.dataframe as dd
         from unittest.mock import patch
         from pyhealth.datasets.fhir.base import FHIRDataset
         from pyhealth.datasets.configs.config import DatasetConfig
@@ -849,12 +846,153 @@ class TestFHIRNullPatientIdUniqueAcrossPartitions(unittest.TestCase):
                 tables={"t": {"file_path": "t.csv", "attributes": ["value"]}},
             )
             ds = _NullPatientFHIR(config, d)
-            frame = dd.from_pandas(pd.DataFrame({"value": list(range(6))}), npartitions=3)
+            frame = pl.LazyFrame({"value": list(range(6))})
             with patch.object(ds, "_read_flat_table", return_value=frame):
-                out = ds.load_table("t").compute()
+                out = ds.load_table("t").collect()
             self.assertEqual(len(out), 6)
-            self.assertEqual(out["patient_id"].nunique(), 6)
-            self.assertEqual(sorted(out["patient_id"].tolist()), [str(i) for i in range(6)])
+            self.assertEqual(out["patient_id"].n_unique(), 6)
+            self.assertEqual(sorted(out["patient_id"].to_list()), [str(i) for i in range(6)])
+
+    def test_fhir_outer_join(self):
+        """FHIRDataset.load_table supports outer joins and assigns -1 to unmatched rows."""
+        import tempfile
+        from pyhealth.datasets.base_dataset import SOURCE_ROW
+        from pyhealth.datasets.configs.config import DatasetConfig
+        from pyhealth.datasets.fhir.base import FHIRDataset
+
+        class _JoinFHIR(FHIRDataset):
+            def __init__(self, config, prepared_dir):
+                self.config = config
+                self._prepared = Path(prepared_dir)
+                self.output_format = "csv"
+
+            @property
+            def prepared_tables_dir(self):
+                return self._prepared
+
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "cond.csv").write_text(
+                "subject_id,code,recorded_date\np1,c1,2020-01-01T00:00:00Z\n"
+            )
+            (Path(d) / "lookup.csv").write_text(
+                "code,label\nc1,label1\nc2,unused\n"
+            )
+            config = DatasetConfig(
+                version="1.0",
+                tables={
+                    "cond": {
+                        "file_path": "cond.csv",
+                        "patient_id": "subject_id",
+                        "timestamp": "recorded_date",
+                        "attributes": ["code", "label"],
+                        "join": [
+                            {
+                                "file_path": "lookup.csv",
+                                "on": "code",
+                                "how": "outer",
+                                "columns": ["label"],
+                            }
+                        ],
+                    }
+                },
+            )
+            ds = _JoinFHIR(config, d)
+            out = ds.load_table("cond").collect()
+            # Unmatched row from lookup has null subject_id and is dropped by FHIRDataset;
+            # matched row retains its source row and joined label.
+            self.assertEqual(len(out), 1)
+            self.assertEqual(out["patient_id"][0], "p1")
+            self.assertEqual(out["cond/code"][0], "c1")
+            self.assertEqual(out["cond/label"][0], "label1")
+            self.assertEqual(out[SOURCE_ROW][0], 0)
+
+    def test_fhir_partial_dates_parsed(self):
+        """FHIRDataset.load_table parses FHIR partial dates (YYYY and YYYY-MM)."""
+        import tempfile
+        from datetime import datetime
+        from pyhealth.datasets.configs.config import DatasetConfig
+        from pyhealth.datasets.fhir.base import FHIRDataset
+
+        class _PartialDateFHIR(FHIRDataset):
+            def __init__(self, config, prepared_dir):
+                self.config = config
+                self._prepared = Path(prepared_dir)
+                self.output_format = "csv"
+
+            @property
+            def prepared_tables_dir(self):
+                return self._prepared
+
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "patient.csv").write_text(
+                "patient_id,birth_date\n"
+                "p1,1990\n"
+                "p2,1990-05\n"
+                "p3,1990-05-12\n"
+                "p4,2020-01-05T12:00:00-05:00\n"
+                "p5,not-a-date\n"
+            )
+            config = DatasetConfig(
+                version="1.0",
+                tables={
+                    "patient": {
+                        "file_path": "patient.csv",
+                        "patient_id": "patient_id",
+                        "timestamp": "birth_date",
+                        "attributes": ["birth_date"],
+                    }
+                },
+            )
+            ds = _PartialDateFHIR(config, d)
+            out = ds.load_table("patient").collect()
+            self.assertEqual(
+                out["timestamp"].to_list(),
+                [
+                    datetime(1990, 1, 1, 0, 0),
+                    datetime(1990, 5, 1, 0, 0),
+                    datetime(1990, 5, 12, 0, 0),
+                    datetime(2020, 1, 5, 17, 0),
+                    None,
+                ],
+            )
+
+    def test_fhir_csv_multiline_and_invalid_utf8(self):
+        """FHIRDataset CSV reading preserves quoted newlines and replaces invalid UTF-8."""
+        import tempfile
+        from pyhealth.datasets.configs.config import DatasetConfig
+        from pyhealth.datasets.fhir.base import FHIRDataset
+
+        class _NotesFHIR(FHIRDataset):
+            def __init__(self, config, prepared_dir):
+                self.config = config
+                self._prepared = Path(prepared_dir)
+                self.output_format = "csv"
+
+            @property
+            def prepared_tables_dir(self):
+                return self._prepared
+
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "notes.csv").write_bytes(
+                b"patient_id,text\n"
+                b'p1,"first line\nsecond line"\n'
+                b"p2,bad\xffbyte\n"
+            )
+            config = DatasetConfig(
+                version="1.0",
+                tables={
+                    "notes": {
+                        "file_path": "notes.csv",
+                        "patient_id": "patient_id",
+                        "attributes": ["text"],
+                    }
+                },
+            )
+            ds = _NotesFHIR(config, d)
+            out = ds.load_table("notes").collect()
+            self.assertEqual(out["patient_id"].to_list(), ["p1", "p2"])
+            self.assertEqual(out["notes/text"][0], "first line\nsecond line")
+            self.assertEqual(out["notes/text"][1], "bad\ufffdbyte")
 
 
 

@@ -265,15 +265,20 @@ Available Tasks
     Drug Recommendation <tasks/pyhealth.tasks.drug_recommendation>
     EHR + CXR In-Hospital Mortality (MIMIC-IV) <tasks/pyhealth.tasks.EHRCXRMortalityMIMIC4>
     EHR + CXR Phenotyping (MIMIC-IV) <tasks/pyhealth.tasks.EHRCXRPhenotypingMIMIC4>
+    EHR + CXR + Notes In-Hospital Mortality (MIMIC-IV, MedPatch) <tasks/pyhealth.tasks.MedPatchMortalityMIMIC4>
+    EHR + CXR + Notes Phenotyping (MIMIC-IV, MedPatch) <tasks/pyhealth.tasks.MedPatchPhenotypingMIMIC4>
     Prior-Exam Preference Editing (MIMIC-CXR) <tasks/pyhealth.tasks.PriorExamPreferenceTask>
     EHR + CXR Decompensation (MIMIC-IV, MedMod) <tasks/pyhealth.tasks.MedModDecompensationMIMIC4>
     EHR Generation <tasks/pyhealth.tasks.generate_ehr>
     LabTOP Lab Value Prediction (HiRID) <tasks/pyhealth.tasks.labtop_hirid>
     Length of Stay Prediction <tasks/pyhealth.tasks.length_of_stay_prediction>
     Length of Stay Prediction (StageNet MIMIC-IV) <tasks/pyhealth.tasks.length_of_stay_stagenet_mimic4>
+    MedMod In-Hospital Mortality (MIMIC-IV + CXR) <tasks/pyhealth.tasks.MedModInHospitalMortality>
     Medical Transcriptions Classification <tasks/pyhealth.tasks.MedicalTranscriptionsClassification>
+    Clinical Jargon Expansion (MedLingo) <tasks/pyhealth.tasks.ClinicalJargonExpansion>
     MPF Clinical Prediction (FHIR) <tasks/pyhealth.tasks.mpf_clinical_prediction>
     Mortality Prediction (Next Visit) <tasks/pyhealth.tasks.mortality_prediction>
+    Diagnosis Evidence Retrieval (MIMIC-III) <tasks/pyhealth.tasks.diagnosis_evidence_retrieval>
     Mortality Prediction (StageNet MIMIC-IV) <tasks/pyhealth.tasks.mortality_prediction_stagenet_mimic4>
     Next-Visit Diagnosis Prediction <tasks/pyhealth.tasks.next_visit_diagnosis_prediction>
     Patient Linkage (MIMIC-III, legacy) <tasks/pyhealth.tasks.patient_linkage_mimic3_fn>
@@ -340,11 +345,14 @@ Available Tasks
     LNDb Texture Classification <tasks/pyhealth.tasks.LNDbTextureClassification>
     Cancer Survival Prediction (TCGA) <tasks/pyhealth.tasks.CancerSurvivalPrediction>
     In-Hospital Survival (MIMIC-IV) <tasks/pyhealth.tasks.InHospitalSurvivalMIMIC4>
+    First-Day ICU Survival (MIMIC-IV) <tasks/pyhealth.tasks.FirstDayICUSurvivalMIMIC4>
     BCSS Tile Classification <tasks/pyhealth.tasks.BCSSTileClassification>
     BCSS Tissue Segmentation <tasks/pyhealth.tasks.BCSSTissueSegmentation>
     METABRIC Survival Prediction <tasks/pyhealth.tasks.MetabricSurvivalPrediction>
     ABIDE Autism Classification <tasks/pyhealth.tasks.ABIDEAutismClassification>
     Rare-Condition ICU Mortality (KnowRare, MIMIC-IV) <tasks/pyhealth.tasks.KnowRareICUMortalityMIMIC4>
+    Rare-Condition ICU Mortality (KnowRare, MIMIC-III) <tasks/pyhealth.tasks.KnowRareICUMortalityMIMIC3>
+    Rare-Condition ICU Mortality (KnowRare, eICU) <tasks/pyhealth.tasks.KnowRareICUMortalityEICU>
     KiTS23 Malignancy Classification <tasks/pyhealth.tasks.KiTS23MalignancyClassification>
     KiTS23 Segmentation <tasks/pyhealth.tasks.KiTS23Segmentation>
     Lab Nowcasting (MIMIC-III/IV) <tasks/pyhealth.tasks.LabNowcasting>
@@ -355,14 +363,16 @@ Available Tasks
     ICU Acuity and Therapies (MIMIC-IV) <tasks/pyhealth.tasks.ICUAcuityMIMIC4>
     Brain Tumor MRI Classification <tasks/pyhealth.tasks.BrainTumorMRIClassification>
     Cancer Mutation Burden (TCGA) <tasks/pyhealth.tasks.CancerMutationBurden>
+    Alzheimer's Disease Progression (TADPOLE) <tasks/pyhealth.tasks.ADProgressionPrediction>
     SPES Seizure Onset Zone Localization <tasks/pyhealth.tasks.SPESSOZLocalization>
-    KEEP ancestor roll-up factory <tasks/pyhealth.tasks.keep>
+    KEEP clinical histories and co-occurrence <tasks/pyhealth.tasks.keep>
     Survival Preprocessing (SUPPORT2) <tasks/pyhealth.tasks.SurvivalPreprocessSupport2>
     YAIB Tasks (MIMIC-IV) <tasks/pyhealth.tasks.yaib_mimic4>
     YAIB Tasks (MIMIC-III) <tasks/pyhealth.tasks.yaib_mimic3>
     YAIB Tasks (eICU) <tasks/pyhealth.tasks.yaib_eicu>
     TPC Day-One Length of Stay (eICU/MIMIC-IV) <tasks/pyhealth.tasks.tpc_day_one>
     Value Set Completion (VSAC) <tasks/pyhealth.tasks.ValueSetCompletion>
+    Value Set Completion, Extended (VSAC) <tasks/pyhealth.tasks.ValueSetCompletionExtended>
     Value Set Pair Classification (VSAC) <tasks/pyhealth.tasks.ValueSetPairClassification>
     Time-to-event survival (GBSG and SUPPORT) <tasks/pyhealth.tasks.survival_time_to_event>
     Discrete-Time Survival (SUPPORT2) <tasks/pyhealth.tasks.DiscreteTimeSurvivalSupport2>

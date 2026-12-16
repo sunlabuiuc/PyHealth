@@ -19,6 +19,8 @@ import polars as pl
 from .base_task import BaseTask
 from .physionet2012_forecasting import TIME_SERIES_VARIABLES
 
+_MISSING_SENTINEL_CACHE_VERSION = "drop_missing_sentinel_v1"
+
 if TYPE_CHECKING:
     from ..datasets import BaseDataset, SampleDataset
 
@@ -90,6 +92,7 @@ class PhysioNet2012Mortality(BaseTask):
         outlier_sd: float | None = None,
     ) -> None:
         super().__init__()
+        self.cache_version = _MISSING_SENTINEL_CACHE_VERSION
         if (mean is None) != (std is None):
             raise ValueError("Give both mean and std, or neither.")
         self.variables = list(variables)
@@ -150,7 +153,8 @@ def _observations(
     """Mean value per (``by`` columns, minute since admission, variable).
 
     Shared by the task and :func:`physionet2012_mortality_statistics` so both
-    see the same observations.
+    see the same observations. PhysioNet's -1 missing sentinel is removed
+    before averaging; zero remains an observed value.
     """
     keys = [*by, "minutes", "parameter"]
     return (
@@ -163,6 +167,7 @@ def _observations(
         .filter(
             pl.col("parameter").is_in(list(variables))
             & (pl.col("minutes") < total_hours * 60)
+            & (pl.col("value") != -1)
         )
         .group_by(keys)
         .agg(pl.col("value").mean())

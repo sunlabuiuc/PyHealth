@@ -75,6 +75,26 @@ def _make_multimodal_samples(multilabel: bool = False, include_reg_ts: bool = Fa
 class TestMultimodalMIMICComponents(unittest.TestCase):
     """Tests for individual MultimodalMIMIC building blocks."""
 
+    def test_forward_fill_uses_chronological_order_with_stable_ties(self):
+        values = torch.tensor(
+            [
+                [[20.0, 2.0], [10.0, 1.0], [30.0, 3.0]],
+                [[10.0, 1.0], [20.0, 2.0], [30.0, 3.0]],
+            ]
+        )
+        times = torch.tensor([[0.2, 0.1, 0.2], [0.1, 0.2, 0.2]])
+        mask = torch.tensor(
+            [
+                [[1.0, 1.0], [1.0, 1.0], [1.0, 0.0]],
+                [[1.0, 1.0], [1.0, 1.0], [1.0, 0.0]],
+            ]
+        )
+        result = forward_fill_impute(values, times, mask, tt_max=4)
+        expected = torch.tensor([30.0, 2.0, 1.0, 1.0])
+        torch.testing.assert_close(result[0, 0], expected)
+        torch.testing.assert_close(result[1, 0], expected)
+        torch.testing.assert_close(result[0], result[1])
+
     def test_forward_fill_impute(self):
         x_ts = torch.tensor([[[1.5, 0.0], [0.0, 2.5], [3.0, 4.0]]])
         ts_mask = torch.tensor([[[1.0, 0.0], [0.0, 1.0], [1.0, 1.0]]])

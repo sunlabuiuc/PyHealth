@@ -8,7 +8,7 @@ authors:
 repository-code: "https://github.com/sunlabuiuc/PyHealth"
 url: "https://pyhealth.dev"
 version: "2.2.0"
-date-released: "2026-12-10"
+date-released: "2026-12-16"
 keywords:
   - healthcare
   - deep learning

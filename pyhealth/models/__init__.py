@@ -52,6 +52,7 @@ from .deepr import Deepr, DeeprLayer
 from .delphi import Delphi as Delphi
 from .ebcl import EBCL as EBCL
 from .ecg_jepa import ECGJEPA as ECGJEPA, ECGJEPAEncoder as ECGJEPAEncoder
+from .ecg_resnet import ECGResNet as ECGResNet
 from .eegnet import EEGNet as EEGNet
 from .embedding import EmbeddingModel
 from .sequence_embedding import (
@@ -131,7 +132,9 @@ from .surgical_aggregation import (
     SurgicalAggregationModel as SurgicalAggregationModel,
 )
 from .transformer import Transformer, TransformerLayer
+from .visit_transformer import VisitTransformer as VisitTransformer
 from .transformers_model import TransformersModel
+from .sirens import SIReNs as SIReNs
 from .rasc import RASCCrossEncoder as RASCCrossEncoder
 from .llm_ehr_encoder import LLMEHREncoder as LLMEHREncoder
 from .ehr_fm import (
@@ -152,11 +155,13 @@ from .vae import VAE
 from .vision_embedding import VisionEmbeddingModel
 from .text_embedding import TextEmbedding
 from .sdoh import SdohClassifier
+from .jargon_expansion_llm import JargonExpansionLLM as JargonExpansionLLM
 from .medlink import MedLink
 from .unified_embedding import UnifiedMultimodalEmbeddingModel, SinusoidalTimeEmbedding
 from .califorest import CaliForest
 from .gradient_boosted_trees import GradientBoostedTreeModel as GradientBoostedTreeModel
 from .xgboost_model import XGBoostModel as XGBoostModel
+from .lightgbm_model import LightGBMModel as LightGBMModel
 from .protoecgnet import (
     PTBXL_BRANCH_KWARGS as PTBXL_BRANCH_KWARGS,
     PTBXL_BRANCH_LABELS as PTBXL_BRANCH_LABELS,
@@ -179,8 +184,13 @@ from .generators.synthea import Synthea as Synthea
 from .generators.corgan import CorGAN as CorGAN
 from .generators.tardiff import TarDiff as TarDiff
 from .survival_mdn import SurvivalMDN as SurvivalMDN
+from .heterogeneous_survival_mdn import HeterogeneousSurvivalMDN as HeterogeneousSurvivalMDN
 from .mensa import MENSA as MENSA
 from .personalized_survival_moe import PersonalizedSurvivalMoE as PersonalizedSurvivalMoE
+from .survival_moe import (
+    SurvivalMoE as SurvivalMoE,
+    SurvivalMoEModel as SurvivalMoEModel,
+)
 from .adjustable_survival_moe import AdjustableSurvivalMoE as AdjustableSurvivalMoE
 from .cet import CET as CET
 from .trajsurv import TrajSurv as TrajSurv
@@ -297,3 +307,4 @@ from .multimodal_mimic import (
     UnimodalTransformerEncoder as UnimodalTransformerEncoder,
     forward_fill_impute as forward_fill_impute,
 )
+from .medpatch import MedPatch as MedPatch
