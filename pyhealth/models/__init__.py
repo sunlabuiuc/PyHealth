@@ -59,6 +59,7 @@ from .sequence_embedding import (
     LevelEmbedding as LevelEmbedding,
     PretrainedEmbedding as PretrainedEmbedding,
     SequenceEmbeddingModel as SequenceEmbeddingModel,
+    level_embeddings as level_embeddings,
 )
 from .armr import ARMR as ARMR
 from .ga2m import GA2M as GA2M
