@@ -372,8 +372,8 @@ def split_by_label(
         Per-stratum rounding can also make a mid split larger than the last
         one: with ten labels of 15 rows each and 80/10/10 ratios, every
         stratum gives ``ceil(15 * 0.1) == 2`` rows to ``val`` (20 rows in
-        total) and ``val`` keeps the stratum remainder, so ``test`` ends up
-        with 10 rows — ``val`` (20) is larger than ``test`` (10).
+        total) and ``test`` keeps the stratum remainder (1 row per
+        stratum), so ``val`` (20) is larger than ``test`` (10).
 
     Raises:
         ImportError: If the Hugging Face ``datasets`` package is missing.
@@ -545,7 +545,7 @@ def split_by_multilabel(
     move_portion: float = 0.5,
     min_source_occurrences: int = 0,
     min_combination: int = 2,
-    engine: str = "auto",
+    engine: str = "powerset",
     get_index: bool = False,
 ) -> datasets.DatasetDict | dict[str, np.ndarray]:
     """Split an HF ``Dataset`` whose ``label_key`` column lists per-row labels.
@@ -553,10 +553,11 @@ def split_by_multilabel(
     Each row's label is a sequence of labels (e.g. ``["fever", "cough"]``).
     Rows are stratified on their label combination (label powerset);
     combinations seen fewer than ``min_combination`` times are merged into
-    an ``__other__`` stratum. With ``engine="auto"`` (default),
-    ``iterstrat.MultilabelStratifiedShuffleSplit`` is used when installed
-    (the stratifier of ``zensols.deeplearn``'s multilabel splitter), and
-    the powerset + rare-combination merge is used otherwise.
+    an ``__other__`` stratum. The default ``engine="powerset"`` keeps
+    results independent of optional installed packages;
+    ``iterstrat.MultilabelStratifiedShuffleSplit`` (the stratifier of
+    ``zensols.deeplearn``'s multilabel splitter) is used only when
+    explicitly requested via ``engine="iterstrat"`` or ``engine="auto"``.
 
     Args:
         dataset: a Hugging Face ``datasets.Dataset``.
@@ -570,7 +571,8 @@ def split_by_multilabel(
             ``("test", "val")``: labels occurring at most
             ``min_source_occurrences`` times in ``"test"`` get rows moved
             into it from ``"val"`` (then any further sources). ``None``
-            (default) disables rebalancing.
+            (default) disables rebalancing. Moved rows shift split sizes
+            away from the requested ``ratios``.
         move_portion: fraction (per label, per source split) of rows to
             move while rebalancing. Must be in [0, 1].
         min_source_occurrences: a label triggers moves only when its count
@@ -578,9 +580,14 @@ def split_by_multilabel(
             labels missing from the preferred split only).
         min_combination: label combinations seen fewer than this many
             times are merged into one ``__other__`` stratum. Use 1 to
-            disable merging.
-        engine: ``"auto"`` (iterstrat when importable, else powerset),
-            ``"iterstrat"`` (require iterstrat), or ``"powerset"``.
+            disable merging. Only honoured by the ``powerset`` engine;
+            ``iterstrat`` stratifies the raw combinations.
+        engine: ``"powerset"`` (default; no optional dependencies,
+            results depend only on ``seed``), ``"iterstrat"`` (require
+            the optional ``iterstrat`` module), or ``"auto"`` (iterstrat
+            when importable, else powerset — the split then depends on
+            which optional packages are installed, so prefer an explicit
+            engine for reproducible results).
         get_index: if True, return the ``{split_name: np.ndarray}`` index
             mapping instead of a ``DatasetDict``.
 
@@ -612,7 +619,7 @@ def split_by_multilabel(
         ...     dataset, {"train": 0.5, "val": 0.25, "test": 0.25},
         ...     split_preference=("test", "val"), seed=7)
         >>> [len(part) for part in splits.values()]
-        [5, 3, 4]
+        [6, 3, 3]
         >>> all("c" in {l for row in part["label"] for l in row}
         ...     for part in splits.values())
         True

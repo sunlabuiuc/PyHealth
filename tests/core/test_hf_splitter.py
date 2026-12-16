@@ -18,6 +18,17 @@ except ImportError:  # pragma: no cover
 from pyhealth.datasets import split_by_label, split_by_multilabel
 
 
+def load_tests(loader, tests, pattern):
+    """Run the hf_splitter module doctests alongside the unit tests."""
+    if HAS_DATASETS:
+        import doctest
+
+        from pyhealth.datasets import hf_splitter
+
+        tests.addTests(doctest.DocTestSuite(hf_splitter))
+    return tests
+
+
 @unittest.skipUnless(HAS_DATASETS, "the `datasets` package is not installed")
 class TestSplitByLabel(unittest.TestCase):
     def setUp(self):
