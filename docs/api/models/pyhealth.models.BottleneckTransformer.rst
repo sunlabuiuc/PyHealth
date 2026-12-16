@@ -4,7 +4,7 @@ pyhealth.models.BottleneckTransformer
 
 The shared bottleneck encoder and the complete Bottleneck Transformer model.
 
-.. autoclass:: pyhealth.models.MultimodalBottleneckTransformerEncoder
+.. autoclass:: pyhealth.models.bottleneck_transformer.MultimodalBottleneckTransformerEncoder
     :members:
     :undoc-members:
     :show-inheritance:
