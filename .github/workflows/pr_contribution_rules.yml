@@ -40,13 +40,18 @@ jobs:
       # Only people listed in .github/bounty_proposers.yml may add bounties.
       # A run without a pull request goes by whoever started it: for the bot's
       # "New bounties" branch, the bot, which has checked who accepted them.
+      # This runs master's copy of the checker, so a PR can't loosen the rule it
+      # is held to; the fallback is for before the checker is on master.
       - name: Check added bounties
         if: ${{ !cancelled() }}
         env:
           PR_AUTHOR: ${{ github.event.pull_request.user.login || github.actor }}
         run: |
           pip install 'pyyaml~=6.0'
-          python tools/check_bounty_additions.py \
+          checker="$RUNNER_TEMP/check_bounty_additions.py"
+          git show HEAD^1:tools/check_bounty_additions.py > "$checker" ||
+            cp tools/check_bounty_additions.py "$checker"
+          python "$checker" \
             --base HEAD^1 \
             --head HEAD \
             --author "$PR_AUTHOR"

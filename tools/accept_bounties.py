@@ -41,6 +41,8 @@ import re
 import sys
 import tempfile
 
+# Shared on purpose: the bot's additions are held to the rules CI applies to a
+# person's pull request, and to the one loader that decides what the board accepts.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_bounty_additions import BOT, BOUNTIES, PROPOSERS, check, entries, proposers  # noqa: E402
 from update_bounty_board import (  # noqa: E402

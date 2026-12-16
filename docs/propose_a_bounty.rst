@@ -163,5 +163,6 @@ Accepted bounties wait in one pull request, titled "New bounties", that a mainta
 merges. The bot rebuilds it on every change, so use the commands rather than editing its branch.
 Closing it without merging drops every bounty in it.
 
-You can also edit ``bounty.yaml`` in a pull request of your own. Either way, CI checks that the id is
-new, that no existing bounty changed, and that a clinical bounty links its issue.
+You can also add bounties to ``bounty.yaml`` in a pull request of your own. Either way, CI checks that
+a pull request that adds a bounty uses a new id, leaves existing bounties unchanged and, for a clinical
+bounty, links its issue. It is still up to the maintainer who reviews it to judge the bounty itself.
