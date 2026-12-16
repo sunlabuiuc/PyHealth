@@ -8,8 +8,9 @@ named splits (the HF-native analogue of ``dataset.subset`` views).
 
 Split names are configured through the ``ratios`` mapping keys (e.g.
 ``{"train": 0.8, "validate": 0.1, "test": 0.1}``); a plain sequence of
-fractions is accepted for brevity and receives the default names
-``("train", "val", "test", "cal")``.
+fractions is accepted for brevity and receives the length-matched names
+from :data:`SEQUENCE_SPLIT_NAMES` — 2 values become ``("train", "test")``,
+3 become ``("train", "val", "test")`` and 4 add ``"cal"``.
 
 ``split_by_label`` stratifies single-label datasets on one label column
 (``label_key``). ``split_by_multilabel`` stratifies datasets whose label
@@ -611,7 +612,7 @@ def split_by_multilabel(
         ...     dataset, {"train": 0.5, "val": 0.25, "test": 0.25},
         ...     split_preference=("test", "val"), seed=7)
         >>> [len(part) for part in splits.values()]
-        [7, 2, 3]
+        [5, 3, 4]
         >>> all("c" in {l for row in part["label"] for l in row}
         ...     for part in splits.values())
         True

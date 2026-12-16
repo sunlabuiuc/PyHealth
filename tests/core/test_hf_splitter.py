@@ -392,13 +392,21 @@ class TestSplitByMultilabel(unittest.TestCase):
         labels = (
             [["a"]] * 10
             + [["b"]] * 10
-            + [["a", "z"]] * 8
-            + [["b"]] * 12
+            + [["b"]] * 19
+            + [["a", "z"]]
         )
         ds = Dataset.from_dict(
             {"text": [f"t{i}" for i in range(40)], "label": labels}
         )
-        splits = split_by_multilabel(
+        baseline = split_by_multilabel(
+            ds,
+            {"train": 0.6, "val": 0.2, "test": 0.2},
+            min_combination=1,
+            seed=2,
+        )
+        self.assertIn("z", self._labels(baseline["train"]))
+        self.assertNotIn("z", self._labels(baseline["test"]))
+        balanced = split_by_multilabel(
             ds,
             {"train": 0.6, "val": 0.2, "test": 0.2},
             split_preference=("test", "val", "train"),
@@ -406,10 +414,10 @@ class TestSplitByMultilabel(unittest.TestCase):
             min_combination=1,
             seed=2,
         )
-        for part in splits.values():
-            self.assertIn("z", self._labels(part))
+        self.assertIn("z", self._labels(balanced["test"]))
+        self.assertNotIn("z", self._labels(balanced["train"]))
         rows = []
-        for part in splits.values():
+        for part in balanced.values():
             rows.extend(part["text"])
         self.assertEqual(sorted(rows), sorted(ds["text"]))
 
