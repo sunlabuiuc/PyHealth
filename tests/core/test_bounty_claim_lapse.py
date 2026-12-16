@@ -60,6 +60,20 @@ class TestClaimLapse(unittest.TestCase):
         self.assertIn("claim through #5 lapsed: no activity since 2026-11-01", unclaimed)
         self.assertEqual(sections["Claimed"], [])
 
+    def test_lapsed_claim_on_partly_delivered_bounty(self):
+        # remaining work and only a lapsed claim: still open for the
+        # remaining work, and the heading says the claim lapsed
+        bounties = {**BOUNTIES, 79: {**BOUNTIES[78], "id": 79, "title": "RQ1 part",
+                                     "remaining": ["the second cohort"]}}
+        claims, _ = board.link_prs(bounties, [pr(6, 79, updated="2026-11-01T00:00:00Z")])
+        active, lapsed = board.split_lapsed(claims, now=NOW)
+        sections = dict(board.build_sections(bounties, active, lapsed))
+        remaining = "\n".join(e for _, entries in sections["Open for remaining work"] for e in entries)
+        self.assertIn("BTY-79 · RQ1 part · Partly delivered · Open for the remaining work"
+                      " (claim through #6 lapsed: no activity since 2026-11-01)", remaining)
+        self.assertNotIn("BTY-79", "\n".join(e for _, entries in sections["Unclaimed"] for e in entries))
+        self.assertEqual(sections["Claimed"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

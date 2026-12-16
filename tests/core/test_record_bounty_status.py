@@ -112,10 +112,11 @@ def test_cli_on_real_bounty_yaml(tmp_path):
     original = (ROOT / "bounty.yaml").read_text(encoding="utf-8")
     path.write_text(original, encoding="utf-8")
     first = yaml.safe_load(original)["bounty"]
-    target = next(e for e in first if e.get("remaining"))
+    target = first[-1]  # any entry will do; don't depend on one having `remaining`
     decisions = tmp_path / "d.json"
     decisions.write_text(json.dumps([{"id": target["id"], "status": "complete", "source_pr": 1,
-                                      "credit": [{"login": "someone", "prs": [1]}]}]))
+                                      "credit": [{"login": "someone", "prs": [1]}],
+                                      "decided_by": "set by a maintainer"}]))
     summary = tmp_path / "s.md"
     subprocess.run([sys.executable, str(ROOT / "tools" / "record_bounty_status.py"),
                     "--decisions", str(decisions), "--bounty-file", str(path), "--summary", str(summary)],
@@ -123,7 +124,7 @@ def test_cli_on_real_bounty_yaml(tmp_path):
     after = yaml.safe_load(path.read_text(encoding="utf-8"))["bounty"]
     for old, new in zip(first, after):
         if old["id"] == target["id"]:
-            assert new["complete"] == "@someone (#1)" and "remaining" not in new
+            assert "@someone (#1)" in new["complete"] and "remaining" not in new
         else:
             assert old == new
     assert f"BTY-{target['id']}" in summary.read_text()

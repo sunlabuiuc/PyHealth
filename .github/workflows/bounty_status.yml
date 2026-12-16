@@ -51,10 +51,6 @@ env:
   LABEL_AUTO: 'status: automatic'
   LABEL_MANUAL: 'status: manual'
 
-concurrency:
-  group: bounty-status
-  cancel-in-progress: false
-
 jobs:
   # Every open bounty PR is reviewed by a maintainer.
   label:
@@ -88,6 +84,12 @@ jobs:
       github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
        github.event.comment.user.type != 'Bot' && startsWith(github.event.comment.body, '/bounty'))
+    # One at a time, on this job only: GitHub keeps a single waiting run per
+    # group, so ordinary comments must not join it. A push run that is still
+    # replaced while waiting is covered by the next one (see the push range).
+    concurrency:
+      group: bounty-status
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       actions: write
@@ -117,7 +119,16 @@ jobs:
             const targets = [];
             if (context.eventName === 'push') {
               // the push payload lists at most 20 commits, so read the full range
-              const { before, after } = context.payload;
+              const { after } = context.payload;
+              let { before } = context.payload;
+              // start from the last push this workflow finished, so merges whose
+              // run failed, or was replaced while waiting, are read again
+              try {
+                const { data } = await github.rest.actions.listWorkflowRuns({
+                  ...repo, workflow_id: 'bounty_status.yml', event: 'push', status: 'success',
+                  branch: context.payload.repository.default_branch, per_page: 1 });
+                before = data.workflow_runs[0]?.head_sha ?? before;
+              } catch (e) { core.warning(`using this push's own range: ${e.message}`); }
               let shas = (context.payload.commits ?? []).map((c) => c.id);
               if (before && !/^0+$/.test(before)) {
                 shas = [];

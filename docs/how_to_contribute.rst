@@ -603,7 +603,7 @@ your code as that paper's method, so bounty pull requests are held to a
 stricter bar than other contributions, and every claim must be traceable to
 the paper. Put the bounty's ID in the title, like ``[BTY-50] Add UDC``.
 
-**Required, or the pull request is rejected:**
+**Required before the pull request can be approved:**
 
 - **Citation.** The paper's title and link (arXiv, DOI or an open PDF), and
   the official code's link if there is one, in the module header and in the

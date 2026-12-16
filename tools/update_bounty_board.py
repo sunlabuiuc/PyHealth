@@ -11,7 +11,9 @@ Each run rebuilds the board from scratch:
        within each, one subsection per category (alphabetical, only if
        non-empty); within each, id order. A bounty whose `remaining` field
        lists work still to do, and that has no open PR, is open for that work
-       even if earlier PRs merged.
+       even if earlier PRs merged. Set `remaining` only once some of the work
+       has landed: the board shows such a bounty as partly delivered, even
+       when the delivering PRs carry no [BTY] tag.
     4. Find the board issue (created by the bot, hidden marker in the body),
        creating it if missing; keep it open, locked and pinned.
     5. Write the board into the issue body and, when it is longer than one
@@ -264,11 +266,12 @@ def _by_author(prs):
 
 def section_of(bounty, claim_prs):
     """Unclaimed, Open for remaining work (partly delivered, nobody on the
-    rest), or Claimed."""
-    if not claim_prs:
-        return "Unclaimed"
+    rest), or Claimed. A bounty with remaining work but no claim PRs was
+    delivered by PRs without a [BTY] tag, so it is partly delivered too."""
     if bounty["remaining"] and not any(p["state"] == "OPEN" for p in claim_prs):
         return "Open for remaining work"
+    if not claim_prs:
+        return "Unclaimed"
     return "Claimed"
 
 
@@ -295,20 +298,28 @@ def split_lapsed(claims, now=None, days=CLAIM_LAPSE_DAYS):
     return active, lapsed
 
 
+def _lapse_note(lapsed_prs):
+    """' (claim through #N lapsed: no activity since <date>)', or ''."""
+    if not lapsed_prs:
+        return ""
+    last = max(p["updated_at"] for p in lapsed_prs)[:10]
+    prs = " and ".join(f"#{p['number']}" for p in lapsed_prs)
+    return f" (claim through {prs} lapsed: no activity since {last})"
+
+
 def render_entry(bounty, claim_prs, lapsed_prs=()):
     icon = PRIORITY_ICONS[bounty["priority"]]
     heading = f"#### {icon} · BTY-{bounty['id']} · {bounty['title']}"
     section = section_of(bounty, claim_prs)
     if section == "Open for remaining work":
-        heading += f" · Partly delivered by {_by_author(claim_prs)} · Open for the remaining work"
+        # a bounty delivered by PRs without a [BTY] tag has no claim PRs
+        by = _by_author(claim_prs)
+        heading += f" · Partly delivered{' by ' + by if by else ''} · Open for the remaining work"
+        heading += _lapse_note(lapsed_prs)
     elif claim_prs:
         heading += f" · Claimed by {_by_author(claim_prs)}"
     else:
-        heading += " · To be claimed"
-        if lapsed_prs:
-            last = max(p["updated_at"] for p in lapsed_prs)[:10]
-            prs = " and ".join(f"#{p['number']}" for p in lapsed_prs)
-            heading += f" (claim through {prs} lapsed: no activity since {last})"
+        heading += " · To be claimed" + _lapse_note(lapsed_prs)
     text = f"{heading}\n\n{bounty['description']}"
     if bounty["remaining"]:
         text += "\n\n**Remaining:**\n" + "\n".join(f"- {r}" for r in bounty["remaining"])
