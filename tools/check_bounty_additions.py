@@ -6,7 +6,8 @@ Usage (CI runs this on GitHub's test merge, whose first parent is master):
 A pull request that adds no bounty id always passes. One that adds an id must:
 
   1. come from someone listed in .github/bounty_proposers.yml, read from the
-     base commit so a pull request can't add its own author;
+     base commit so a pull request can't add its own author, or from the bot
+     that collects the proposals they accepted (tools/accept_bounties.py);
   2. use ids above every existing one, and leave existing bounties unchanged;
   3. add the bounty as open: `complete` empty and no `remaining`;
   4. for category "clinical", link the GitHub issue that holds the brief and the
@@ -23,6 +24,7 @@ import sys
 import yaml
 
 BOUNTIES = "bounty.yaml"
+BOT = "github-actions[bot]"
 PROPOSERS = ".github/bounty_proposers.yml"
 ISSUE_RE = re.compile(r"https://github\.com/sunlabuiuc/PyHealth/issues/\d+\b", re.I)
 
@@ -60,7 +62,7 @@ def check(base_text, head_text, proposers_text, author):
     if not added:
         return []
     errors = []
-    if author.lower() not in proposers(proposers_text):
+    if author != BOT and author.lower() not in proposers(proposers_text):
         errors.append(
             f"{author or 'the author'} isn't listed in {PROPOSERS}. Propose the "
             "bounty in an issue instead, and a listed person will add it: "

@@ -13,14 +13,15 @@ PyHealth community can build it with you. You don't need to write any code yours
 How It Works
 ============
 
-1. **Propose.** Fill in the form. It opens a public GitHub issue, which is where everyone works on
-   the bounty together.
+1. **Propose.** Answer three questions in the form. It opens a public GitHub issue, which is where
+   everyone works on the bounty together.
 2. **Refine.** Maintainers and contributors ask questions on the issue, and you edit your proposal
-   until a programmer could start from it. A maintainer then accepts it, or says why it isn't a fit.
-3. **Publish.** Someone on the approved list adds it to the
-   `bounty board <https://github.com/sunlabuiuc/PyHealth/issues/1489>`_ by pull request, linking your
-   issue, and a maintainer reviews that pull request.
-4. **Build and try, in rounds.** A contributor builds a first version on fake data and posts it on
+   until a programmer could start from it.
+3. **Accept.** Someone on the approved list comments ``/accept``. A bot gives the bounty its ID and
+   adds it to a pull request, and a maintainer reviews and merges that.
+4. **Publish.** The `bounty board <https://github.com/sunlabuiuc/PyHealth/issues/1489>`_ updates within
+   minutes and `pyhealth.dev <https://pyhealth.dev/bounties.html>`_ overnight. Both link to your issue.
+5. **Build and try, in rounds.** A contributor builds a first version on fake data and posts it on
    the issue. You try it, say what is wrong or missing, and they improve it. Expect several rounds.
 
 Keep questions and decisions on the issue, so people can reply in their own time and newcomers can
@@ -46,47 +47,24 @@ Writing Your Proposal
 =====================
 
 You are writing for volunteers from the technical community, many of whom have little clinical
-knowledge, so use plain language. The form has these sections, shown here with one worked example.
+knowledge, so use plain language. The form asks three questions, shown here with one worked example.
 
-**The Problem.** The clinical reality behind the bounty, in one factual and compelling sentence.
+**What is the problem, and why does it matter?** The clinical reality behind the bounty.
 
-   *Every year, thousands of children in the US are hospitalized with diabetic ketoacidosis (DKA).*
+   *Every year, thousands of children in the US are hospitalized with diabetic ketoacidosis (DKA),
+   often when they are first diagnosed with type 1 diabetes. We start insulin on a weight-based dose
+   and adjust it to the measured glucose. This can take days and is fairly subjective.*
 
-**The Known.** The background a reader needs.
+**What would you like built, and how would you know it works?** If you want to improve something,
+say how you would measure it. The bounty's description on the board comes from this answer.
 
-   *DKA occurs in patients with type 1 diabetes, who must take insulin, by injection or a pump, to
-   regulate their blood glucose. When glucose gets too high it can lead to DKA, a life-threatening
-   complication with high glucose, acidosis and dehydration. Children are often diagnosed with type 1
-   diabetes when they first arrive at the hospital in DKA.*
+   *Something that learns from health records and continuous glucose monitoring to suggest a starting
+   insulin plan. It works if fewer glucose values fall below 100 or above 300, and we get there
+   sooner.*
 
-**The Unknown.** What we don't know today, and why it matters.
-
-   *We don't always know the right insulin dose for a newly diagnosed child. We start with a
-   weight-based protocol and adjust it to the measured glucose. This can take days, is fairly
-   subjective, and often continues after discharge.*
-
-**The Need.** A question, a goal or a tentative solution. If you want to improve something, say how
-you would measure it.
-
-   *Can we develop an insulin regimen for a new patient that controls glucose better (fewer values
-   below 100 or above 300) and gets there sooner?*
-
-**The Request.** What you want contributors to build.
-
-   *Something that learns from electronic health records and continuous glucose monitoring to inform
-   the initial insulin regimen.*
-
-**The Result.** The ideal outcome, and how you would use it.
-
-   *The insights help us design a new way to set the initial regimen, which we can then study and
-   validate prospectively.*
-
-**The Concepts.** Relevant clinical concepts, guidelines and papers, with links.
-
-   *An overview of DKA:* https://www.ncbi.nlm.nih.gov/books/NBK525983/
-
-**The Data.** A data dictionary that matches the form of your files: the name of each field, its
-type or format, what it means, and a made-up example.
+**What does your data look like?** The name of each field, what it means and a made-up example, then
+one or two complete records in the same form. A table, CSV or JSON is fine. Make the records up from
+scratch; don't edit real ones.
 
 .. list-table::
    :header-rows: 1
@@ -117,9 +95,6 @@ type or format, what it means, and a made-up example.
      - Lab results from the visit
      - ``["Glucose", 412, "mg/dL"]``
 
-**Fake data.** One or two complete records in the same form, made up from scratch rather than edited
-from real ones.
-
 .. code-block:: json
 
    {
@@ -132,6 +107,10 @@ from real ones.
        }
      }
    }
+
+Contributors will ask for the rest as they need it. It helps to have ready: what is already known and
+done today, what isn't known, how you would use the result, and guidelines or papers that explain the
+concepts, such as `this overview of DKA <https://www.ncbi.nlm.nih.gov/books/NBK525983/>`_.
 
 Bounties produce research code. It isn't a medical device, and it needs its own validation before
 anyone uses it in care.
@@ -151,23 +130,38 @@ See :doc:`how_to_contribute` for what every pull request needs.
 
 .. _add_a_bounty:
 
-Adding a Bounty by Pull Request
-===============================
+Accepting Proposals
+===================
 
-Only people listed in
-`.github/bounty_proposers.yml <https://github.com/sunlabuiuc/PyHealth/blob/master/.github/bounty_proposers.yml>`_
-can add bounties, of any category, to ``bounty.yaml``. To be added to the list, ask a maintainer on your issue once
-a proposal of yours has been accepted. If you'd rather not open pull requests, someone on the list will
-add your bounty for you.
+This part is for the people listed in
+`.github/bounty_proposers.yml <https://github.com/sunlabuiuc/PyHealth/blob/master/.github/bounty_proposers.yml>`_.
+Only they can add bounties, of any category. To be added to the list, ask a maintainer on your issue
+once a proposal of yours has been accepted.
 
-.. code-block:: yaml
+Comment on the issue, starting with the command:
 
-   - id: 200            # the next free id
-     priority: 3        # 1 (highest) to 5; the reviewing maintainer may change it
-     category: clinical
-     title: Initial insulin regimen for new type 1 diabetes
-     description: "One or two sentences on what to build. [brief and discussion](https://github.com/sunlabuiuc/PyHealth/issues/<number>)"
-     complete: ~
+.. list-table::
+   :widths: 35 65
 
-CI checks that you are on the list, that the id is new, that no existing bounty changed, and that a
-clinical bounty links its issue. A maintainer then reviews the pull request before it merges.
+   * - ``/accept``
+     - Adds the issue as a bounty. Comment it again after the issue changes, to refresh the text.
+   * - ``/accept priority: 2``
+     - Also sets the priority, from 1 (highest) to 5. It is 3 otherwise.
+   * - ``/unaccept``
+     - Takes the bounty out again, as long as the pull request hasn't merged.
+
+``/accept`` works on any issue, not only clinical proposals. An issue that didn't come from the form
+also needs a category and a summary, each on its own line. ``title:`` is optional:
+
+.. code-block:: text
+
+   /accept
+   category: model
+   summary: Port the model from this paper, with a MIMIC-IV example.
+
+Accepted bounties wait in one pull request, titled "New bounties", that a maintainer reviews and
+merges. The bot rebuilds it on every change, so use the commands rather than editing its branch.
+Closing it without merging drops every bounty in it.
+
+You can also edit ``bounty.yaml`` in a pull request of your own. Either way, CI checks that the id is
+new, that no existing bounty changed, and that a clinical bounty links its issue.

@@ -17,8 +17,13 @@ Each run rebuilds the board from scratch:
     4. Find the board issue (created by the bot, hidden marker in the body),
        creating it if missing; keep it open, locked and pinned.
     5. Write the board into the issue body and, when it is longer than one
-       body allows, into follow-up bot comments. A bounty entry is never split
-       across two pages. Only pages whose text changed are edited.
+       body allows, into follow-up bot comments. Only pages whose text changed
+       are edited.
+
+The board is an index, so it stays short as bounties are added: one line per
+bounty, folded by category, under a few of the highest-priority open ones.
+Descriptions are on the website's searchable list, or on the
+bounty's own issue when it has one.
 
 Usage:
     python tools/update_bounty_board.py                 # needs GITHUB_TOKEN, GITHUB_REPOSITORY
@@ -52,10 +57,18 @@ CONTINUED_FOOTER = "\n\n---\n_Continued in the comments below._"
 GITHUB_MAX_CHARS = 65536
 PAGE_BUDGET = 60000
 
+# Lines per collapsed block; a longer category is split into several.
+FOLD_SIZE = 100
+
 # An open PR with no activity for this long no longer holds its claim.
 CLAIM_LAPSE_DAYS = 21
 
 TITLE_TAG_RE = re.compile(r"\[\s*(?:bounty|bty)\s*-\s*(\d+)\s*\]", re.IGNORECASE)
+
+# How tools/accept_bounties.py links a bounty to the issue it was proposed in.
+ISSUE_LINK_RE = re.compile(
+    r"\[brief and discussion\]\((https://github\.com/[\w.-]+/[\w.-]+/issues/\d+)\)", re.I
+)
 
 SECTIONS = ("Unclaimed", "Open for remaining work", "Claimed")
 
@@ -307,9 +320,17 @@ def _lapse_note(lapsed_prs):
     return f" (claim through {prs} lapsed: no activity since {last})"
 
 
+def bounty_url(bounty):
+    """The bounty's own issue when its description links one, else its place on
+    the website's list."""
+    issue = ISSUE_LINK_RE.search(bounty["description"])
+    return issue.group(1) if issue else f"{SITE_URL}#BTY-{bounty['id']}"
+
+
 def render_entry(bounty, claim_prs, lapsed_prs=()):
+    """One line: priority, linked id, title and status."""
     icon = PRIORITY_ICONS[bounty["priority"]]
-    heading = f"#### {icon} · BTY-{bounty['id']} · {bounty['title']}"
+    heading = f"- {icon} · [BTY-{bounty['id']}]({bounty_url(bounty)}) · {bounty['title']}"
     section = section_of(bounty, claim_prs)
     if section == "Open for remaining work":
         # a bounty delivered by PRs without a [BTY] tag has no claim PRs
@@ -320,10 +341,40 @@ def render_entry(bounty, claim_prs, lapsed_prs=()):
         heading += f" · Claimed by {_by_author(claim_prs)}"
     else:
         heading += " · To be claimed" + _lapse_note(lapsed_prs)
-    text = f"{heading}\n\n{bounty['description']}"
-    if bounty["remaining"]:
-        text += "\n\n**Remaining:**\n" + "\n".join(f"- {r}" for r in bounty["remaining"])
-    return text
+    return heading
+
+
+def top_picks(bounties, claims, limit=8, per_category=4):
+    """Up to `limit` unclaimed bounties of priority 1 or 2, highest first, with
+    at most `per_category` from one category so that none fills the list."""
+    picks, taken = [], defaultdict(int)
+    for bounty in sorted(bounties.values(), key=lambda b: (b["priority"], b["id"])):
+        category = bounty["category"]
+        if (bounty["priority"] > 2 or taken[category] == per_category
+                or section_of(bounty, claims.get(bounty["id"], [])) != "Unclaimed"):
+            continue
+        taken[category] += 1
+        picks.append(f"- [BTY-{bounty['id']}]({bounty_url(bounty)}) · "
+                     f"{bounty['title']} · {category_title(category)}")
+    return "\n".join(picks[:limit]) or "_None right now._"
+
+
+def fold(sections, size=FOLD_SIZE):
+    """Fold each category's lines into collapsed blocks of at most `size`."""
+    folded = []
+    for section, categories in sections:
+        blocks = []
+        for category, entries in categories:
+            for start in range(0, len(entries), size):
+                part = entries[start:start + size]
+                span = (f" ({start + 1} to {start + len(part)})"
+                        if len(entries) > size else "")
+                blocks.append(
+                    f"<details><summary><b>{category}</b>: {len(entries)}{span}</summary>"
+                    "\n\n" + "\n".join(part) + "\n\n</details>"
+                )
+        folded.append((section, [(None, blocks)] if blocks else []))
+    return folded
 
 
 def build_sections(bounties, claims, lapsed=None):
@@ -349,12 +400,28 @@ def build_sections(bounties, claims, lapsed=None):
 
 
 DISCORD_URL = "https://discord.gg/mpb835EHaX"
+SITE_URL = "https://pyhealth.dev/bounties.html"
 GUIDE_URL = "https://pyhealth.readthedocs.io/en/latest/how_to_contribute.html"
 PROPOSE_URL = "https://pyhealth.readthedocs.io/en/latest/propose_a_bounty.html"
 
 HEADER_TEMPLATE = """\
 Welcome! These are the open PyHealth bounties: models, datasets, tasks and \
 tools we'd love help adding. Anyone can take one on.
+
+Open bounties: {total} ({unclaimed} unclaimed, {remaining} open for remaining work, \
+{claimed} claimed).
+
+**[Search all bounties and read what each one asks for]({site})** (updated nightly) · \
+[Propose a bounty]({propose}) · [Ask on Discord]({discord})
+
+To claim one, open a pull request (a draft is fine) with its ID in the title, like \
+`[BTY-<id>] <short description>`.
+
+## Highest priority, unclaimed
+
+{picks}
+
+<details><summary><b>How to pick, claim and build a bounty</b></summary>
 
 **Before you start**
 1. Join the [PyHealth Discord]({discord}). Ask questions and request reviews there.
@@ -363,7 +430,7 @@ tools we'd love help adding. Anyone can take one on.
 **Pick a bounty**
 - Choose the highest-priority bounty you can take on. Priority: {legend}.
 - Pick one marked *To be claimed*, or one *Open for the remaining work*: an \
-earlier PR delivered part of it, and only the items under **Remaining** are \
+earlier PR delivered part of it, and its entry on the website lists what is \
 left. To help with a claimed one, ask in Discord.
 - Check that it isn't already in PyHealth or in an \
 [open pull request](https://github.com/{repo}/pulls).
@@ -395,11 +462,10 @@ partners. Research bounties earn authorship on the research question's paper, de
 owner on the quality of the work: first author for whoever delivers the lead track and \
 stays through writing, co-author for sub-bounties and partial work. Teams are welcome.
 
-*This board is generated from [`bounty.yaml`]({yaml_url}) and updated when a tagged PR changes. \
-Edits made here are overwritten.*
+</details>
 
-Open bounties: {total} ({unclaimed} unclaimed, {remaining} open for remaining work, \
-{claimed} claimed)."""
+*This board is generated from [`bounty.yaml`]({yaml_url}) and updated when a tagged PR changes. \
+Edits made here are overwritten.*"""
 
 
 def section_counts(bounties, claims):
@@ -410,7 +476,7 @@ def section_counts(bounties, claims):
     return counts
 
 
-def render_header(repo, n_claimed, n_unclaimed, n_remaining=0):
+def render_header(repo, n_claimed, n_unclaimed, n_remaining=0, picks=""):
     legend = ", ".join(
         f"{PRIORITY_ICONS[p]} {PRIORITY_NAMES[p]}" for p in PRIORITY_ICONS
     )
@@ -418,6 +484,8 @@ def render_header(repo, n_claimed, n_unclaimed, n_remaining=0):
         discord=DISCORD_URL,
         guide=GUIDE_URL,
         propose=PROPOSE_URL,
+        site=SITE_URL,
+        picks=picks,
         legend=legend,
         lapse=CLAIM_LAPSE_DAYS,
         repo=repo,
@@ -628,8 +696,9 @@ def main():
     counts = section_counts(bounties, claims)
     n_claimed = counts["Claimed"]
     header = render_header(args.repo, n_claimed, counts["Unclaimed"],
-                           counts["Open for remaining work"])
-    body, comments = finalize_pages(paginate(header, sections, args.page_budget))
+                           counts["Open for remaining work"],
+                           picks=top_picks(bounties, claims))
+    body, comments = finalize_pages(paginate(header, fold(sections), args.page_budget))
 
     print(f"{len(bounties)} open bounties ({n_claimed} claimed, "
           f"{counts['Open for remaining work']} open for remaining work), "

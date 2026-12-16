@@ -3,6 +3,9 @@ name: PR Contribution Rules
 on:
   pull_request:
     types: [opened, synchronize, reopened]
+  # GitHub starts no workflows for a bot's pull request, so the Bounty Proposals
+  # workflow runs this on its branch, which is always one commit on master
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -35,11 +38,12 @@ jobs:
             --head HEAD
 
       # Only people listed in .github/bounty_proposers.yml may add bounties.
-      # There is no PR author when the workflow runs without a pull request.
+      # A run without a pull request goes by whoever started it: for the bot's
+      # "New bounties" branch, the bot, which has checked who accepted them.
       - name: Check added bounties
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        if: ${{ !cancelled() }}
         env:
-          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login || github.actor }}
         run: |
           pip install 'pyyaml~=6.0'
           python tools/check_bounty_additions.py \

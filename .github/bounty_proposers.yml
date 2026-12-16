@@ -1,6 +1,7 @@
-# GitHub users who may add bounties to bounty.yaml by pull request.
+# GitHub users who may add bounties: by commenting /accept on a proposal issue
+# (tools/accept_bounties.py), or by a pull request that edits bounty.yaml.
 #
-# tools/check_bounty_additions.py reads this file from master, so a pull request
+# Both tools/accept_bounties.py and tools/check_bounty_additions.py read this file from master, so a pull request
 # can't add its own author. Maintainers add people here, usually after a proposal
 # of theirs was accepted. Anyone can propose a bounty without being listed: see
 # docs/propose_a_bounty.rst.

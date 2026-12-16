@@ -1,80 +1,39 @@
 name: Propose a clinical bounty
-description: Pose a clinical question for PyHealth contributors to build code for.
+description: Describe a clinical problem for PyHealth contributors to build code for.
 title: "[Bounty proposal] "
 labels: ["bounty"]
 body:
   - type: markdown
     attributes:
       value: |
-        This form is for clinical experts. You are writing for volunteer programmers, many of whom have little clinical knowledge, so please use plain language. The [guide](https://pyhealth.readthedocs.io/en/latest/propose_a_bounty.html) has a worked example of every section.
+        Three questions, in plain language. You don't need to write code, and a rough first draft is fine: contributors will ask about the rest here. Give the issue a short title after `[Bounty proposal]`. The [guide](https://pyhealth.readthedocs.io/en/latest/propose_a_bounty.html) has a worked example.
 
-        **This issue is public, and it is where you and the contributors will work together.** Your first draft doesn't need to be perfect: expect questions, and edit it as you go. **Never post real patient data here.**
+        **This issue is public. Never post real patient data here, even de-identified.**
+  # tools/accept_bounties.py finds the answers by these labels; change both together
   - type: textarea
     id: problem
     attributes:
-      label: The Problem
-      description: The clinical reality behind this bounty, in one factual and compelling sentence.
+      label: What is the problem, and why does it matter?
+      description: Assume the reader isn't a clinician.
+      placeholder: Children with new type 1 diabetes start insulin on a weight-based dose. We then adjust it for days by trial and error.
     validations:
       required: true
   - type: textarea
-    id: known
+    id: build
     attributes:
-      label: The Known
-      description: The background someone without clinical training needs to understand the problem.
-    validations:
-      required: true
-  - type: textarea
-    id: unknown
-    attributes:
-      label: The Unknown
-      description: What we don't know or can't do well today, and why that matters.
-    validations:
-      required: true
-  - type: textarea
-    id: need
-    attributes:
-      label: The Need
-      description: A question, a goal or a tentative solution. If you want to "improve" something, say how you would measure it.
-    validations:
-      required: true
-  - type: textarea
-    id: request
-    attributes:
-      label: The Request
-      description: What you want contributors to build.
-    validations:
-      required: true
-  - type: textarea
-    id: result
-    attributes:
-      label: The Result
-      description: The ideal outcome if your request is met, and how you would use it.
-    validations:
-      required: true
-  - type: textarea
-    id: concepts
-    attributes:
-      label: The Concepts
-      description: Clinical concepts, guidelines and papers that are relevant. Links are welcome.
+      label: What would you like built, and how would you know it works?
+      placeholder: Something that suggests a starting insulin plan. It works if fewer glucose readings fall below 100 or above 300.
     validations:
       required: true
   - type: textarea
     id: data
     attributes:
-      label: The Data
-      description: A data dictionary that matches the form of your files. For each column or field, give its name, its type or format, what it means and a made-up example value.
+      label: What does your data look like?
+      description: List the columns, then make up a row or two from scratch. Contributors generate more fake data from these.
       placeholder: |
-        | Field | Type | Description | Made-up example |
-        | --- | --- | --- | --- |
-        | patient_id | string | Study identifier | "SYNTH_001" |
-        | glucose | number, mg/dL | Serum glucose | 412 |
-    validations:
-      required: true
-  - type: textarea
-    id: fake_data
-    attributes:
-      label: Fake data
-      description: One or two complete fake records in the same form as your files. Make them up from scratch; don't edit or de-identify real ones. Contributors will generate more from these to build and test their code.
+        patient_id, time, glucose (mg/dL), insulin (units)
+        FAKE_01, 2024-03-15 08:00, 312, 4
+        FAKE_01, 2024-03-15 12:00, 188, 3
     validations:
       required: true
   - type: checkboxes
@@ -82,7 +41,5 @@ body:
     attributes:
       label: Before you submit
       options:
-        - label: Every example and record here is made up. Nothing comes from a real patient.
-          required: true
-        - label: I can answer contributors' questions on this issue and try their code when it's ready.
+        - label: Everything here is made up. Nothing comes from a real patient.
           required: true
