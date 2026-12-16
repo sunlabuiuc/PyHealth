@@ -1,0 +1,10 @@
+version: "1.0"
+tables:
+  individuals:
+    file_path: "gwas-proxy-sim-pyhealth.csv"
+    patient_id: "individual_id"
+    timestamp: null
+    attributes:
+    - "cohort"
+    - "biomarkers"
+    - "phenotype"

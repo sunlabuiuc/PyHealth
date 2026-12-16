@@ -1,0 +1,6 @@
+patientid,admissiontime,sex,age,discharge_status
+1,2150-01-01 22:00:00,F,40,alive
+2,2150-01-02 22:00:00,M,45,alive
+3,2150-01-03 22:00:00,F,50,alive
+4,2150-01-04 22:00:00,M,55,alive
+5,2150-01-05 22:00:00,F,60,alive

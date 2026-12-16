@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from typing import Any, ClassVar
 
 import mne
@@ -165,12 +166,14 @@ class SleepStagingSequenceSleepEDF(BaseTask):
 
     Works with :class:`~pyhealth.datasets.SleepEDFDataset`.
 
-    Each sample is ``seq_len`` consecutive 30 s epochs of one EEG channel,
+    Each sample is ``seq_len`` consecutive 30 s epochs of one channel,
     labeled with the AASM stage of every epoch: W=0, N1=1, N2=2, N3=3, REM=4.
     The Rechtschaffen and Kales stages 3 and 4 are merged into N3. This is the
     input of sequence models such as DeepSleepNet and SalientSleepNet, and of
     SleepKD (Liang et al., IJCAI 2023), which use 20-epoch sequences of
-    Fpz-Cz at 100 Hz.
+    Fpz-Cz at 100 Hz. ``channel`` can also list several channels, stacked in
+    that order: ``["EEG Fpz-Cz", "EOG horizontal"]`` is the EEG and EOG input
+    of the two-stream SalientSleepNet.
 
     Epochs scored "Sleep stage ?" or "Movement time" are not used, and a
     window never spans one: windows are cut from runs of consecutive scored
@@ -185,7 +188,8 @@ class SleepStagingSequenceSleepEDF(BaseTask):
     Attributes:
         task_name (str): The name of the task, "SleepStagingSequence".
         input_schema (dict[str, str]): ``{"signal": "tensor"}``, a float array
-            of shape ``(seq_len, 1, 30 * sfreq)``.
+            of shape ``(seq_len, n_channels, 30 * sfreq)``, with one channel
+            unless ``channel`` lists several.
         output_schema (dict[str, Any]): ``{"label": "tensor"}`` (``torch.long``),
             the ``(seq_len,)`` stage of each epoch. The labels are a tensor rather than a
             ``timeseries_multiclass`` label because sequence models such as
@@ -222,7 +226,7 @@ class SleepStagingSequenceSleepEDF(BaseTask):
         self,
         seq_len: int = 20,
         stride: int | None = None,
-        channel: str = "EEG Fpz-Cz",
+        channel: str | Sequence[str] = "EEG Fpz-Cz",
         wake_edge_minutes: float | None = 30.0,
     ):
         """Initializes the SleepStagingSequenceSleepEDF task.
@@ -231,8 +235,10 @@ class SleepStagingSequenceSleepEDF(BaseTask):
             seq_len (int): Number of 30 s epochs in a sample. Default is 20.
             stride (int | None): Number of epochs between the starts of two
                 windows. Default is ``seq_len`` (non-overlapping windows).
-            channel (str): The EEG channel to use. Default is "EEG Fpz-Cz";
-                the cassette subset also has "EEG Pz-Oz".
+            channel (str | Sequence[str]): The channel to use, or a list of
+                channels to stack in that order. Default is "EEG Fpz-Cz";
+                the cassette subset also has "EEG Pz-Oz" and "EOG
+                horizontal", all at 100 Hz.
             wake_edge_minutes (float | None): Wake kept before the first and
                 after the last sleep epoch of a night, in minutes. ``None``
                 keeps the whole recording. Default is 30.
@@ -244,6 +250,11 @@ class SleepStagingSequenceSleepEDF(BaseTask):
             raise ValueError(f"stride must be at least 1, got {stride}.")
         self.seq_len = seq_len
         self.stride = stride
+        if not isinstance(channel, str):
+            channel = list(channel)
+            if not channel:
+                raise ValueError("channel must name at least one channel.")
+        # A list, not a tuple, so that the cache key (from vars) is stable.
         self.channel = channel
         self.wake_edge_minutes = wake_edge_minutes
         super().__init__()
@@ -258,14 +269,15 @@ class SleepStagingSequenceSleepEDF(BaseTask):
             samples: a list of samples, each a dict with patient_id, night,
                 start (the onset of the window in the recording, in
                 seconds), signal (a ``numpy.ndarray`` of shape
-                ``(seq_len, 1, 30 * sfreq)``) and label (a ``numpy.ndarray``
-                of ``seq_len`` stage codes).
+                ``(seq_len, n_channels, 30 * sfreq)``) and label (a
+                ``numpy.ndarray`` of ``seq_len`` stage codes).
         """
+        channels = [self.channel] if isinstance(self.channel, str) else self.channel
         samples = []
         for event in patient.get_events():
             data = mne.io.read_raw_edf(
                 event.signal_file,
-                include=[self.channel],
+                include=channels,
                 preload=True,
                 verbose="error",
             )
@@ -298,15 +310,15 @@ class SleepStagingSequenceSleepEDF(BaseTask):
                 keep = (starts >= lo) & (starts <= hi)
                 starts, labels = starts[keep], labels[keep]
 
-            signal = data.get_data(picks=[self.channel])[0] * 1e6  # V -> uV
+            signal = data.get_data(picks=channels) * 1e6  # V -> uV
             # Runs of consecutive epochs: a gap means an unscored epoch.
             breaks = np.flatnonzero(np.diff(starts) != epoch_len) + 1
             for run in np.split(np.arange(len(starts)), breaks):
                 for i in range(0, len(run) - self.seq_len + 1, self.stride):
                     idx = run[i : i + self.seq_len]
-                    window = np.stack([signal[s : s + epoch_len] for s in starts[idx]])[
-                        :, None, :
-                    ].astype(np.float32)
+                    window = np.stack(
+                        [signal[:, s : s + epoch_len] for s in starts[idx]]
+                    ).astype(np.float32)
                     samples.append(
                         {
                             "patient_id": patient.patient_id,

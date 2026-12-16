@@ -5,6 +5,7 @@ in-memory DataFrames, because reading ``.xls`` needs ``xlrd``, which PyHealth
 does not install. EDF reads are replaced by small MNE objects.
 """
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -185,13 +186,14 @@ def _run_task(descriptions, chunk_duration=30.0, task=None, n_epochs=None):
     """Run a task on one synthetic night scored with ``descriptions``.
 
     Each description covers one 30 s epoch, in order. Every sample of epoch
-    ``i`` holds the value ``i``, so a test can tell which epoch a signal came
+    ``i`` holds the value ``i`` plus 100 times the index of its channel in
+    ``CHANNELS``, so a test can tell which epoch and channel a signal came
     from. ``n_epochs`` shortens the recording below the scored epochs.
     """
     n_epochs = len(descriptions) if n_epochs is None else n_epochs
     values = np.repeat(np.arange(n_epochs, dtype=float), SFREQ * 30)
     raw = mne.io.RawArray(
-        np.tile(values, (len(CHANNELS), 1)),
+        values + 100.0 * np.arange(len(CHANNELS))[:, None],
         mne.create_info(CHANNELS, SFREQ, TYPES),
         verbose="error",
     )
@@ -322,7 +324,25 @@ class TestSleepStagingSequenceSleepEDF(unittest.TestCase):
         self.assertEqual(item["label"].dtype, torch.long)
         self.assertEqual(tuple(item["signal"].shape), (3, 1, 30 * SFREQ))
 
+    def test_channels_are_stacked_in_the_order_given(self):
+        # EOG horizontal is channel 2 of CHANNELS, so it holds 200 + epoch.
+        samples = _run_sequence(
+            [N2, N2, N2], seq_len=3, channel=("EOG horizontal", "EEG Fpz-Cz")
+        )
+        signal = samples[0]["signal"]
+        self.assertEqual(signal.shape, (3, 2, 30 * SFREQ))
+        self.assertEqual((signal[:, :, 0] / 1e6).tolist(), [[200, 0], [201, 1], [202, 2]])
+
+    def test_channel_list_is_kept_json_serializable(self):
+        # set_task's cache key is the JSON of vars(task).
+        task = SleepStagingSequenceSleepEDF(channel=("EEG Fpz-Cz", "EOG horizontal"))
+        self.assertEqual(task.channel, ["EEG Fpz-Cz", "EOG horizontal"])
+        json.dumps(vars(task))
+        self.assertEqual(SleepStagingSequenceSleepEDF().channel, "EEG Fpz-Cz")
+
     def test_rejects_bad_window_sizes(self):
+        with self.assertRaises(ValueError):
+            SleepStagingSequenceSleepEDF(channel=[])
         with self.assertRaises(ValueError):
             SleepStagingSequenceSleepEDF(seq_len=0)
         with self.assertRaises(ValueError):

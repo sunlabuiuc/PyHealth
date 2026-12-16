@@ -271,9 +271,16 @@ class CovariateLabel(SetPredictor):
         score_type: Conformity score to use: "threshold" (default,
             conformity score = p(true class), Sadinle, Lei, and Wasserman
             2019) or "aps" (Adaptive Prediction Sets, Romano, Sesia, and
-            Candes 2020). See :mod:`pyhealth.calib.predictionset.scores`.
+            Candes 2020) or "raps" (Regularized Adaptive Prediction Sets,
+            Angelopoulos et al. 2021). See
+            :mod:`pyhealth.calib.predictionset.scores`.
+        raps_lambda: Penalty weight for score_type="raps"
+            (Angelopoulos et al. 2021); default 0.1. Ignored for other
+            score types.
+        raps_kreg: Ranks above k_reg are penalized for
+            score_type="raps"; default 1. Ignored for other score types.
         random_state: Optional int seed for the RNG used by
-            score_type="aps". Ignored for score_type="threshold".
+            score_type="aps" and score_type="raps". Ignored for score_type="threshold".
         debug: Whether to use debug mode (processes fewer samples for
             faster iteration)
 
@@ -358,6 +365,8 @@ class CovariateLabel(SetPredictor):
         score_type: str = "threshold",
         random_state: int | None = None,
         debug: bool = False,
+        raps_lambda: float = 0.1,
+        raps_kreg: int = 1,
         **kwargs,
     ) -> None:
         super().__init__(model, **kwargs)
@@ -382,6 +391,8 @@ class CovariateLabel(SetPredictor):
         self.device = model.device
         self.debug = debug
         self.score_type = score_type
+        self.raps_lambda = raps_lambda
+        self.raps_kreg = raps_kreg
         self.rng = np.random.default_rng(random_state)
 
         # Store alpha
@@ -513,7 +524,12 @@ class CovariateLabel(SetPredictor):
 
         # Extract conformity scores (higher = more conforming)
         conformity_scores = true_class_conformity_scores(
-            y_prob, y_true, score_type=self.score_type, rng=self.rng
+            y_prob,
+            y_true,
+            score_type=self.score_type,
+            rng=self.rng,
+            raps_lambda=self.raps_lambda,
+            raps_kreg=self.raps_kreg,
         )
 
         # Compute weighted quantile thresholds
@@ -554,7 +570,11 @@ class CovariateLabel(SetPredictor):
         # Construct prediction set by thresholding conformity scores
         y_prob = pred["y_prob"].detach().cpu().numpy()
         conformity_scores = all_class_conformity_scores(
-            y_prob, score_type=self.score_type, rng=self.rng
+            y_prob,
+            score_type=self.score_type,
+            rng=self.rng,
+            raps_lambda=self.raps_lambda,
+            raps_kreg=self.raps_kreg,
         )
         conformity_scores = torch.as_tensor(
             conformity_scores, device=pred["y_prob"].device, dtype=pred["y_prob"].dtype
