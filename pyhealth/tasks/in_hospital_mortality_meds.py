@@ -197,10 +197,8 @@ class InHospitalMortalityMEDS(BaseTask):
         if events.height == 0:
             return []
 
-        # A nullable integer id is promoted to float through the Dask/pandas
-        # pipeline whenever the column carries nulls (e.g. lab events and the
-        # MEDS_DEATH sentinel). Cast back to a nullable integer so stays join
-        # cleanly and emitted ids stay integral rather than "555.0".
+        # Cast hadm_id to a nullable integer so stays join cleanly and emitted
+        # ids stay integral rather than float strings like "555.0".
         events = events.with_columns(
             pl.col("meds/hadm_id").cast(pl.Int64, strict=False).alias("_hadm")
         )
