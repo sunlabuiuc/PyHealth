@@ -78,7 +78,7 @@ s1_none_retrieval      0.38 (0.29-0.48)   0.23   0.62     0.45
 =====================  =================  =====  =======  =======
 
 Reproduction: after adjudicating the 60 answers string match marked wrong
-(LLM-assisted, reviewed by the author), ``s1_sentence`` reaches 0.55
+(procedure in the project report), ``s1_sentence`` reaches 0.55
 (0.45-0.64), consistent with the paper's 0.54. The other rows are not
 adjudicated; compare them with each other, not with the paper.
 
