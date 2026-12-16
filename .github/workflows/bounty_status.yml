@@ -190,18 +190,18 @@ jobs:
             let yamlText = null;
             const entryText = async (id) => {
               if (yamlText === null) {
-                try {
-                  const { data } = await github.rest.repos.getContent({ ...repo, path: 'bounty.yaml', ref: context.payload.repository.default_branch });
-                  yamlText = Buffer.from(data.content, 'base64').toString('utf8');
-                } catch { yamlText = ''; }
+                // a failed read fails the run, and the next push reads this range again
+                const { data } = await github.rest.repos.getContent({ ...repo, path: 'bounty.yaml', ref: context.payload.repository.default_branch });
+                yamlText = Buffer.from(data.content, 'base64').toString('utf8');
               }
               return yamlText.split(/\n(?=  - id:)/).find((b) => new RegExp(`^\\s*- id:\\s*${id}\\s*$`, 'm').test(b)) ?? '';
             };
 
-            // everyone whose merged PR claims `id`, in PR order, plus the merged
+            // `pr`'s author (search can lag a fresh merge) and everyone else
+            // whose merged PR claims `id`, in PR order, plus the merged
             // PRs the entry's `remaining` items name (credit given by hand)
-            const credit = async (id) => {
-              const found = new Map();
+            const credit = async (id, pr) => {
+              const found = new Map([[pr.number, pr.user?.login ?? 'ghost']]);
               for (const term of [`BTY-${id}`, `Bounty-${id}`]) {
                 const items = await github.paginate(github.rest.search.issuesAndPullRequests, {
                   q: `repo:${repo.owner}/${repo.repo} is:pr is:merged in:title "${term}"`, per_page: 100,
@@ -227,6 +227,11 @@ jobs:
 
             let touched = false;
             const reply = (t, text) => github.rest.issues.createComment({ ...repo, issue_number: t.number, body: text });
+            // ask about `id` on the merged PR, once unless a maintainer is deciding now
+            const askOnce = async (t, pr, id, text) => {
+              const comments = await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: pr.number, per_page: 100 });
+              if (t.command || !comments.some((c) => (c.body ?? '').includes(ASKED(id)))) await reply(t, `${ASKED(id)}\n${text}`);
+            };
             for (const t of todo) {
               const { data: pr } = await github.rest.pulls.get({ ...repo, pull_number: t.number });
               const bountyIds = ids(pr.title);
@@ -236,29 +241,32 @@ jobs:
               for (const id of bountyIds) {
                 // an earlier decision for this bounty stays unless this run replaces it
                 if (t.command?.status === 'skip') { pending = pending.filter((d) => d.id !== id); continue; }
+                if (!(await entryText(id))) {
+                  // a mistyped id must not stop the other bounties from being recorded
+                  await askOnce(t, pr, id, `bounty.yaml has no BTY-${id}, so nothing was recorded for it. ` +
+                    'If the id in the title is a typo, a maintainer can correct the title and comment `/bounty complete` or `/bounty partial`.');
+                  continue;
+                }
                 const ai = await aiStatus(pr.number, id);
                 let status = t.command?.status ?? ai?.status;
                 let remaining = t.command?.items?.length ? t.command.items : (ai?.remaining ?? []);
                 if (status === 'partial' && !remaining.length) {
-                  if (t.command) await reply(t, `BTY-${id}: list what's still needed, one \`- item\` per line under \`/bounty partial\`.`);
+                  await askOnce(t, pr, id, `BTY-${id} is partial, but nothing says what is left. A maintainer can list it: ` +
+                    'comment `/bounty partial`, then one `- item` line for each thing still needed.');
                   continue;
                 }
                 if (status !== 'complete' && status !== 'partial') {
-                  // no usable AI status: ask once, unless a maintainer is deciding now
-                  const comments = await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: pr.number, per_page: 100 });
-                  if (!t.command && !comments.some((c) => (c.body ?? '').includes(ASKED(id)))) {
-                    await reply(t, `${ASKED(id)}\nThis PR merged, but its AI review gave BTY-${id} no status to record ` +
-                      `(${ai ? `"${ai.status}"` : 'no review'}). A maintainer can record it by commenting ` +
-                      '`/bounty complete`, or `/bounty partial` followed by a `- item` line for each thing still needed.');
-                  }
+                  // no usable AI status
+                  await askOnce(t, pr, id, `This PR merged, but its AI review gave BTY-${id} no status to record ` +
+                    `(${ai ? `"${ai.status}"` : 'no review'}). A maintainer can record it by commenting ` +
+                    '`/bounty complete`, or `/bounty partial` followed by a `- item` line for each thing still needed.');
                   continue;
                 }
                 const decision = { id, status, source_pr: pr.number };
-                if (status === 'complete') decision.credit = await credit(id);
+                if (status === 'complete') decision.credit = await credit(id, pr);
                 else decision.remaining = remaining;
                 if (t.command) decision.decided_by = `set by \`${t.actor}\``;
                 else if (ai.commit !== pr.head.sha) decision.note = "The AI status comes from a review of an earlier commit than the one merged.";
-                if (status === 'complete' && !decision.credit.length) decision.credit = [{ login: pr.user.login, prs: [pr.number] }];
                 // an AI "partial" from a later PR never replaces a pending
                 // "complete" (or its credit); a maintainer's command does
                 if (!t.command && status === 'partial' && pending.some((d) => d.id === id && d.status === 'complete')) continue;

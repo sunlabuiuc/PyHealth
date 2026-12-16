@@ -680,16 +680,11 @@ no description of the method, or code that doesn't implement it) is not
 approved.
 
 **How a bounty is marked done.** Bounty pull requests are always reviewed by
-a maintainer. The AI review gives the bounty's status (complete, partial or
-not delivered) and, unless it is complete, lists what is still missing. When
-your pull request merges, that status goes into one "Record bounty status"
-pull request that updates ``bounty.yaml``: complete, with your GitHub handle
-and pull requests, or partial, with the missing items. Once a maintainer
-merges it, the bounty board updates right away and the website overnight,
-and partial work shows as "open for remaining work" so anyone can pick up the
-rest. Credit already recorded for a bounty is kept when a later pull request
-completes it. A maintainer can reopen a complete bounty with ``/bounty partial``,
-which clears its credit until it is completed again.
+a maintainer. When yours merges, the status from its AI review (complete, or
+partial with what is still missing) is recorded in ``bounty.yaml`` with your
+credit, through a pull request a maintainer merges. A maintainer can change the
+status with ``/bounty complete`` or ``/bounty partial``; ``/bounty partial`` on a
+complete bounty reopens it and clears its credit until it is completed again.
 
 **Research bounties** (category ``research`` in ``bounty.yaml``) pose an
 open research question instead of a paper to port; see

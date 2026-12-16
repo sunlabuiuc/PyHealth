@@ -198,7 +198,12 @@ def apply_all(text, decisions):
     """(new text, decisions that changed something), in id order."""
     applied = []
     for d in sorted(decisions, key=lambda d: int(d["id"])):
-        new = set_status(text, d)
+        try:
+            new = set_status(text, d)
+        except KeyError as e:
+            # removed from bounty.yaml while it waited: don't hold up the rest
+            print(f"::warning::skipped: {e.args[0]}")
+            continue
         if new != text:
             applied.append(d)
             text = new

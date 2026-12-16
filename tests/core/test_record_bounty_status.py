@@ -106,6 +106,12 @@ def test_helpers():
     assert len(clean_items([str(i) for i in range(30)])) == 15
 
 
+def test_unknown_bounty_does_not_stop_the_others():
+    known = {"id": 2, "status": "partial", "remaining": ["x"]}
+    text, applied = apply_all(YAML, [{"id": 99, "status": "partial", "remaining": ["y"]}, known])
+    assert applied == [known] and entry(text, 2)["remaining"] == ["x"]
+
+
 def test_cli_on_real_bounty_yaml(tmp_path):
     """The real file keeps every other entry unchanged and still validates."""
     path = tmp_path / "bounty.yaml"
