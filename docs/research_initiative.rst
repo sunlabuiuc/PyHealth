@@ -4,44 +4,155 @@ PyHealth Research Initiative
 Overview
 --------
 
-The PyHealth Research Initiative is a year-round, open research program that brings together talented 
-individuals from diverse backgrounds—including students, engineers, researchers, and healthcare professionals—to 
-conduct cutting-edge research in healthcare artificial intelligence. This inclusive program welcomes anyone passionate 
-about advancing computational healthcare, regardless of their career stage or institutional affiliation. Through this program, 
-participants work on innovative projects that advance the field of computational healthcare, contributing 
-to publications, open-source software, and the broader healthcare AI community.
+The PyHealth Research Initiative (PHRI) is an open research program that answers real questions about
+how well healthcare AI works, and builds the answers into PyHealth. Every project is a **research
+question (RQ)** that is planned as one paper before anyone writes code: the question, the hypothesis,
+the datasets, tasks and models compared, the protocol, and the paper's main table and figure. The work
+is split into **research bounties** that anyone can claim, and all of it is built in
+``pyhealth.benchmarks``, so the code behind the paper is already in PyHealth when the paper is written.
 
-Our goals are to build:
+Our goals are:
 
-1. **Easily accessible and reproducible research** — Making healthcare AI research transparent and replicable
-2. **Solutions to real-world healthcare problems** — Tackling important clinical challenges with practical impact
-3. **Connections with healthcare professionals** — Bridging the gap between AI researchers and clinical practitioners
+1. **Better, more accessible evaluations**: benchmarks that anyone can rerun, on public data where possible
+2. **Real answers**: questions whose answer changes how people build or deploy clinical models
+3. **Papers that ship with their code**: no separate, unmerged research code at the end of a project
 
-The initiative provides participants with hands-on experience in:
+How It Works
+------------
 
-- **Healthcare AI Research**: Working on real-world healthcare problems using electronic health records (EHRs) and clinical data
-- **Machine Learning Development**: Implementing and evaluating state-of-the-art deep learning models
-- **Open-Source Contribution**: Contributing to the PyHealth library and ecosystem
-- **Academic Publishing**: Co-authoring research papers and presenting findings
-- **Collaborative Research**: Working alongside researchers and industry partners
+1. **Pick a research question.** Each RQ has a card under :doc:`research/index` with its plan, its
+   owner and its bounties.
+2. **Claim a bounty.** Open a pull request titled ``[BTY-<id>] ...`` (a draft is fine). The
+   `bounty board <https://github.com/sunlabuiuc/PyHealth/issues/1489>`_ shows what is claimed.
+3. **Build, share results and post a write-up.** Your pull request delivers the code and your own
+   results (see the results contract below). When it merges, post a short write-up on the
+   `PyHealth Discord <https://discord.gg/mpb835EHaX>`_ and tag the RQ owner: what you built, how to run it, your results
+   and what is left. No slides needed.
+4. **Write the paper.** When the main bounties and enough smaller ones are merged, maintainers complete
+   the experiment grid and the authors write the paper together, aimed at the next research term.
 
-Program Logistics
------------------
+Authorship
+~~~~~~~~~~
 
-**Format**: Remote
+Authorship is the main reward, and we are generous with it: see the papers below, whose authors
+include contributors from this program. It is decided by the RQ owner on the quality of the work.
+We can promise authorship for good work, not acceptance at a venue.
 
-**Time Commitment**: 10–20 hours per week during active research cycles
+- **Main bounties**: the core of the paper, done in order, a few weeks each. Whoever finishes
+  them **and helps write the paper** is **first author**. If that person leaves after their steps
+  merge, they stay on the paper as a co-author (co-first when they did most of the main bounties),
+  and the owner or another contributor leads the writing.
+- **Smaller bounties**: protocols, metrics, models and result batches. Completing one earns
+  **co-authorship**.
+- **Partial work counts.** A merged step or a partly delivered bounty is credited, and so is work
+  picked up after someone else's claim lapsed.
+- **Work together.** Several people can claim one bounty as a team (list everyone in the pull
+  request); the credit is shared.
+- **Your own compute counts.** Running the full experiments on your own compute or credentialed
+  data puts your results straight into the paper and counts toward author order. Without it,
+  maintainers run them; that is a known limitation.
+- **RQ owner**: the maintainer who defined the RQ, reviews its pull requests, carries the paper to
+  submission and is its senior author. Each paper has a contribution statement saying who did what.
 
-**Eligibility**: Open to anyone! We welcome people from all backgrounds—students, engineers, researchers,
-and healthcare professionals. We don't care about your title or institution. We only ask that you have the
-ability to write decent-quality code and are self-driven to work hard on healthcare problems.
-See `How to Apply`_ to get started.
+Expectations
+~~~~~~~~~~~~
 
-**Open Projects**: Browse available research projects and find one that matches your interests:
-`Open Projects List <https://docs.google.com/spreadsheets/d/1DLDpjBi40esOqaDWUvHTvCEEEoixyORTDisemIOkMBo/edit?usp=sharing>`_
+- **You don't need to stay for a whole research cycle.** Each bounty takes a few weeks,
+  and merged work keeps its credit. Staying through writing is what earns first authorship.
+- **Claims lapse after 21 days** with no activity on the pull request (commits, comments or edits),
+  so stalled work is freed for others. Any update renews the claim, and a lapsed bounty can be
+  claimed again.
+- **Results contract.** Each pull request delivers the harness's aggregate ``result.json`` files
+  (means and standard deviations over seeds, no per-patient outputs) under
+  ``leaderboard/research/rq<N>/``, the exact command and commit, and tests on demo or synthetic
+  data. Run on any data you may use, public or credentialed under your own data use agreement.
+  Maintainers rerun a subset to verify and complete the grid on credentialed data.
+- **Write-up on Discord.** A bounty is complete when its pull request merges and you have posted a
+  short write-up on the `PyHealth Discord <https://discord.gg/mpb835EHaX>`_, tagging the RQ owner: what you built, how to
+  run it with one command, your results, and what is left. No slides or call needed. The owner
+  replies there with questions or a sign-off.
+- **Data use.** Never send credentialed data (MIMIC, eICU and other PhysioNet datasets) to a
+  third-party LLM API. Use an approved service or a local model, and stubs in tests.
+- **Review.** Research pull requests are reviewed against their RQ's protocol (see
+  :doc:`how_to_contribute`): a documented protocol, runnable experiments, the same splits and seeds
+  for every method, and no leakage.
 
-The program runs on a rolling, year-round basis with recurring terms aligned to major healthcare AI
-conference cycles. Each term culminates in a submission to a top-tier venue.
+Open Research Questions
+-----------------------
+
+All seven are owned by John Wu for now.
+
+.. list-table::
+   :widths: 8 56 18 18
+   :header-rows: 1
+   :class: research-table
+
+   * - RQ
+     - Question
+     - Main bounties
+     - Smaller bounties
+   * - 1
+     - :doc:`Are EHR foundation models better than specialized and feature-engineered models? <research/rq1_foundation_models>`
+     - BTY-77 to 79
+     - BTY-80 to 83
+   * - 2
+     - :doc:`Can an LLM with coding tools out-interpret existing feature-attribution methods? <research/rq2_llm_interpreters>`
+     - BTY-84 to 86
+     - BTY-87 to 89
+   * - 3
+     - :doc:`Do clinical models hold up across hospitals, time and datasets? <research/rq3_shift_transfer>`
+     - BTY-90 to 92
+     - BTY-93 to 95
+   * - 4
+     - :doc:`Can we trust benchmark rankings? <research/rq4_trustworthy_benchmarks>`
+     - BTY-96 to 98
+     - BTY-99 to 103
+   * - 5
+     - :doc:`Do PyHealth's paper ports reproduce their papers? <research/rq5_port_reproducibility>`
+     - BTY-104 to 105
+     - BTY-106 to 109
+   * - 6
+     - :doc:`Do learned models beat the clinical scores clinicians already use? <research/rq6_clinical_scores>`
+     - BTY-110 to 111
+     - BTY-112 to 115
+   * - 7
+     - :doc:`Do existing clinical benchmark tasks translate to newer ones? <research/rq7_clinical_tasks>`
+     - BTY-116, 117 and 124
+     - BTY-118 to 123
+
+Have a question that fits ``pyhealth.benchmarks``? Propose it on
+`Discord <https://discord.gg/mpb835EHaX>`_ as an RQ card: question, hypothesis, protocol and the
+paper's main table.
+
+Who Can Join
+------------
+
+Anyone. We don't care about your title or institution; we ask that you write decent-quality code and
+are self-driven. You apply by doing research with us: your first research bounty is your application.
+
+- **Join the** `PyHealth Discord <https://discord.gg/mpb835EHaX>`_ **first** and introduce yourself. It is where questions,
+  check-ins, team-ups and bounty write-ups happen, and how we know who you are.
+- **You are officially a member** once your first research bounty (any main or smaller one) is
+  complete: post your merged pull request on Discord and tag a maintainer, and you get the Research
+  Initiative role.
+
+- **Past bounty contributors are already qualified.** If you have completed a bounty of either kind,
+  you are welcome in PHRI; pick an RQ and claim a bounty.
+- **Two kinds of bounties.** *Research bounties* (category ``research``) are PHRI and earn
+  authorship for good work. *Contribution bounties* (paper ports, datasets, tasks) are credited on
+  `pyhealth.dev <https://pyhealth.dev/bounties.html>`_ and in the DL4H course, without an authorship
+  promise; they remain a good way to learn the codebase.
+- **Industry collaboration.** If you are interested in working with our industry partners, also fill
+  in the `application form <https://docs.google.com/forms/d/e/1FAIpQLSc96iNxjnQPaCWc8ml8eEsxFgZlIQI6XxkNslM9A8G9LILe_Q/viewform?usp=publish-editor>`_.
+
+**Format**: remote. Code goes through pull requests; everything else (questions, check-ins,
+write-ups, sign-offs) happens on the `PyHealth Discord <https://discord.gg/mpb835EHaX>`_. **Time commitment**: whatever a bounty needs;
+claims lapse after 21 days without activity.
+
+Research Terms
+--------------
+
+Papers are aimed at the conference cycles below. Each RQ's owner picks the term its paper targets.
 
 .. list-table:: Upcoming Research Terms
    :widths: 20 25 30 25
@@ -52,10 +163,6 @@ conference cycles. Each term culminates in a submission to a top-tier venue.
      - Period
      - Target Conference
      - Est. Submission Deadline
-   * - Summer Term
-     - Apr – Aug 2026
-     - `ML4H 2026 <https://ml4h.cc>`_
-     - ~Sep 2026
    * - Fall Term
      - Sep – Dec 2026
      - `CHIL 2027 <https://chilconference.org>`_
@@ -64,15 +171,17 @@ conference cycles. Each term culminates in a submission to a top-tier venue.
      - Jan – Apr 2027
      - `MLHC 2027 <https://www.mlforhc.org>`_
      - ~May 2027
+   * - Summer Term
+     - Apr – Aug 2027
+     - `ML4H 2027 <https://ml4h.cc>`_
+     - ~Sep 2027
 
 Research Contributions
 ----------------------
 
-Below is a comprehensive list of research contributions from PyHealth Research Initiative participants 
-over the years. These projects span various topics including clinical prediction, model interpretability, 
-drug recommendation, and healthcare AI infrastructure.
+Papers from PyHealth Research Initiative participants:
 
-.. list-table:: PyHealth Research Initiative Projects
+.. list-table:: PyHealth Research Initiative Papers
    :widths: 10 25 35 15 15
    :header-rows: 1
    :class: research-table
@@ -83,10 +192,25 @@ drug recommendation, and healthcare AI infrastructure.
      - Venue
      - Links
    * - 2026
+     - Jalen Jiang, Chufan Gao, Ethan Rasmussen, Stephen Z. Xie, Jimeng Sun
+     - Accelerating Reproducible Research in Synthetic EHR Generation
+     - arXiv
+     - `Paper <https://arxiv.org/abs/2606.06990>`_
+   * - 2026
      - Arjun Chatterjee, Sayeed Sajjad Razin
      - Making Conformal Predictors Robust in Healthcare Settings: a Case Study on EEG Classification
-     - Under Review at AIME
+     - AIME 2026
      - `Paper <https://arxiv.org/abs/2602.19483>`_
+   * - 2026
+     - Gabriel Jason Lee, Jathurshan Pradeepkumar, Jimeng Sun
+     - Test-Time Adaptation for EEG Foundation Models: A Systematic Study under Real-World Distribution Shifts
+     - MLHC 2026
+     - `Paper <https://arxiv.org/abs/2604.16926>`_
+   * - 2026
+     - Yongda Fan, John Wu, Andrea Fitzpatrick, Naveen Baskaran, Jimeng Sun, Adam Cross
+     - A Practical Guide Towards Interpreting Time-Series Deep Clinical Predictive Models: A Reproducibility Study
+     - arXiv
+     - `Paper <https://arxiv.org/html/2603.24828v1>`_
    * - 2025
      - Zilal Eiz Al Din
      - MIMIC-RD: Can LLMs differentially diagnose rare diseases in real-world clinical settings?
@@ -103,94 +227,14 @@ drug recommendation, and healthcare AI infrastructure.
      - ML4H 2025
      - `Paper <https://openreview.net/forum?id=gMpzlCnq66>`_
 
-.. note::
-   
-   This table is continuously updated as new research is published. 
-   
-   **Latest from ML4H 2025**: Our first cohort successfully published three papers at ML4H, covering rare diseases, 
-   social determinants of health, and prostate cancer genomics—all at the forefront of healthcare and AI research!
-
-Research Areas
---------------
-
-PyHealth Research Initiative projects span a wide range of healthcare AI domains, including but not limited to:
-
-Healthcare Data Modalities
-~~~~~~~~~~~~~~~~~~~~~~~~~~~
-- Electronic health records (EHRs) and clinical notes
-- Medical imaging (X-rays, MRI, CT scans)
-- Physiological signals (EEG, ECG, biosensors)
-- Genomic and molecular data
-- Multi-modal healthcare data integration
-
-Model Development
-~~~~~~~~~~~~~~~~~
-- Novel deep learning architectures for healthcare
-- Foundation models and transfer learning
-- Interpretable and explainable AI methods
-- Uncertainty quantification and calibration
-- Survival analysis and time-to-event modeling
-
-Real-World Applications
-~~~~~~~~~~~~~~~~~~~~~~~
-- Clinical decision support systems
-- Drug discovery and repurposing
-- Patient risk stratification
-- Healthcare resource optimization
-- Personalized treatment recommendations
-
-How to Apply
-------------
-
-Interested in participating in the PyHealth Research Initiative? Here's the three-step application process:
-
-**Step 1: Join the PyHealth Discord**
-
-Join our `Discord server <https://discord.gg/mpb835EHaX>`_ — This is where all official announcements and 
-communication happen. It's the best way to connect with the team, ask questions, and stay updated.
-
-**Step 2: Submit an Application Form**
-
-Especially important for those interested in industry collaborations: 
-`Application Form <https://docs.google.com/forms/d/e/1FAIpQLSc96iNxjnQPaCWc8ml8eEsxFgZlIQI6XxkNslM9A8G9LILe_Q/viewform?usp=publish-editor>`_
-
-**Step 3: Submit a High-Quality Pull Request to PyHealth**
-
-Applications are evaluated based on your contributions to PyHealth. Submit a high-quality pull request (PR) to the 
-`PyHealth repository <https://github.com/sunlabuiuc/PyHealth>`_. Strong PRs that demonstrate understanding of the codebase, 
-good software engineering practices, and meaningful contributions will be considered for the program.
-
-Need ideas for contributions?
-
-- **Bounty List**: Check our curated list of contribution opportunities: `Bounty List <https://docs.google.com/spreadsheets/d/1ruzKu-sTUnGZ3i9JPXzvjVCvxRFn6QJv2YLtVdXsmuE/edit?usp=sharing>`_
-- **Contribution Guide**: Learn how to contribute: :doc:`how_to_contribute`
-- **GitHub Issues**: Browse open issues in the repository for contribution ideas
-
 What You'll Gain
 ----------------
 
-By participating in the PyHealth Research Initiative, you'll gain:
-
-1. **Publication**: A peer-reviewed paper published at a respectable venue, establishing you as a credible researcher in the field
-2. **Hands-on Experience**: Direct experience working on real-world healthcare AI problems
-3. **Open-Source Impact**: Code merged into PyHealth that can be leveraged for other career goals
-4. **Mentorship**: Direct mentorship from experts across a wide variety of healthcare disciplines
-5. **Collaborations**: Potential industry and academic collaborations
-6. **Challenging Problems**: Work on interesting and impactful healthcare challenges
-
-Past Participants
------------------
-
-The PyHealth Research Initiative has brought together participants from diverse backgrounds and institutions 
-around the world, including:
-
-- University of Illinois Urbana-Champaign
-- Georgia Tech
-- Industry professionals and independent researchers
-- And many more...
-
-Participants and alumni of the program have gone on to pursue graduate studies, research positions, and careers in 
-healthcare AI at leading institutions and companies.
+1. **Authorship**: on a paper planned from day one, decided by the RQ owner on the quality of your work
+2. **Merged, cited code**: your benchmark lives in PyHealth, where others use and cite it
+3. **Review from the RQ owner**: regular check-ins and code review from the maintainer who owns the question
+4. **Real answers**: work on questions that change how clinical AI is evaluated
+5. **Collaborations**: potential industry and academic collaborations
 
 Stay Connected
 --------------
@@ -216,6 +260,6 @@ The PyHealth Research Initiative is made possible through the support of:
 - National Science Foundation (NSF)
 - Industry partners and collaborators
 
-We are grateful to all mentors, participants, and collaborators who have contributed to the success 
+We are grateful to all RQ owners, contributors, and collaborators who have contributed to the success 
 of this program.
 

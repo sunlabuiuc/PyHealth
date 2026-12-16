@@ -11,8 +11,13 @@ import polars as pl
 from pyhealth.data import Patient
 from pyhealth.datasets import MIMIC4FHIR
 from pyhealth.datasets.fhir.utils import (
+    Col,
+    ResourceSpec,
     flatten_resource,
+    iter_resources_from_ndjson_obj,
     load_resource_specs_from_yaml,
+    sorted_patient_ids_from_flat_tables,
+    stream_fhir_ndjson_to_flat_tables,
 )
 from pyhealth.processors.cehr_processor import ConceptVocab
 from pyhealth.tasks.mpf_clinical_prediction import (
@@ -816,13 +821,10 @@ class TestFHIRSharedWorkflow(unittest.TestCase):
 
 class TestFHIRNullPatientIdUniqueAcrossPartitions(unittest.TestCase):
     """Regression test: FHIRDataset.load_table must give every row a globally
-    unique patient_id for a ``patient_id: null`` table across multiple Dask
-    partitions (same per-partition reset_index bug as BaseDataset)."""
+    unique patient_id for a ``patient_id: null`` table."""
 
     def test_patient_ids_unique_across_partitions(self):
         import tempfile
-        import pandas as pd
-        import dask.dataframe as dd
         from unittest.mock import patch
         from pyhealth.datasets.fhir.base import FHIRDataset
         from pyhealth.datasets.configs.config import DatasetConfig
@@ -844,13 +846,298 @@ class TestFHIRNullPatientIdUniqueAcrossPartitions(unittest.TestCase):
                 tables={"t": {"file_path": "t.csv", "attributes": ["value"]}},
             )
             ds = _NullPatientFHIR(config, d)
-            frame = dd.from_pandas(pd.DataFrame({"value": list(range(6))}), npartitions=3)
+            frame = pl.LazyFrame({"value": list(range(6))})
             with patch.object(ds, "_read_flat_table", return_value=frame):
-                out = ds.load_table("t").compute()
+                out = ds.load_table("t").collect()
             self.assertEqual(len(out), 6)
-            self.assertEqual(out["patient_id"].nunique(), 6)
-            self.assertEqual(sorted(out["patient_id"].tolist()), [str(i) for i in range(6)])
+            self.assertEqual(out["patient_id"].n_unique(), 6)
+            self.assertEqual(sorted(out["patient_id"].to_list()), [str(i) for i in range(6)])
 
+    def test_fhir_outer_join(self):
+        """FHIRDataset.load_table supports outer joins and assigns -1 to unmatched rows."""
+        import tempfile
+        from pyhealth.datasets.base_dataset import SOURCE_ROW
+        from pyhealth.datasets.configs.config import DatasetConfig
+        from pyhealth.datasets.fhir.base import FHIRDataset
+
+        class _JoinFHIR(FHIRDataset):
+            def __init__(self, config, prepared_dir):
+                self.config = config
+                self._prepared = Path(prepared_dir)
+                self.output_format = "csv"
+
+            @property
+            def prepared_tables_dir(self):
+                return self._prepared
+
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "cond.csv").write_text(
+                "subject_id,code,recorded_date\np1,c1,2020-01-01T00:00:00Z\n"
+            )
+            (Path(d) / "lookup.csv").write_text(
+                "code,label\nc1,label1\nc2,unused\n"
+            )
+            config = DatasetConfig(
+                version="1.0",
+                tables={
+                    "cond": {
+                        "file_path": "cond.csv",
+                        "patient_id": "subject_id",
+                        "timestamp": "recorded_date",
+                        "attributes": ["code", "label"],
+                        "join": [
+                            {
+                                "file_path": "lookup.csv",
+                                "on": "code",
+                                "how": "outer",
+                                "columns": ["label"],
+                            }
+                        ],
+                    }
+                },
+            )
+            ds = _JoinFHIR(config, d)
+            out = ds.load_table("cond").collect()
+            # Unmatched row from lookup has null subject_id and is dropped by FHIRDataset;
+            # matched row retains its source row and joined label.
+            self.assertEqual(len(out), 1)
+            self.assertEqual(out["patient_id"][0], "p1")
+            self.assertEqual(out["cond/code"][0], "c1")
+            self.assertEqual(out["cond/label"][0], "label1")
+            self.assertEqual(out[SOURCE_ROW][0], 0)
+
+    def test_fhir_partial_dates_parsed(self):
+        """FHIRDataset.load_table parses FHIR partial dates (YYYY and YYYY-MM)."""
+        import tempfile
+        from datetime import datetime
+        from pyhealth.datasets.configs.config import DatasetConfig
+        from pyhealth.datasets.fhir.base import FHIRDataset
+
+        class _PartialDateFHIR(FHIRDataset):
+            def __init__(self, config, prepared_dir):
+                self.config = config
+                self._prepared = Path(prepared_dir)
+                self.output_format = "csv"
+
+            @property
+            def prepared_tables_dir(self):
+                return self._prepared
+
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "patient.csv").write_text(
+                "patient_id,birth_date\n"
+                "p1,1990\n"
+                "p2,1990-05\n"
+                "p3,1990-05-12\n"
+                "p4,2020-01-05T12:00:00-05:00\n"
+                "p5,not-a-date\n"
+            )
+            config = DatasetConfig(
+                version="1.0",
+                tables={
+                    "patient": {
+                        "file_path": "patient.csv",
+                        "patient_id": "patient_id",
+                        "timestamp": "birth_date",
+                        "attributes": ["birth_date"],
+                    }
+                },
+            )
+            ds = _PartialDateFHIR(config, d)
+            out = ds.load_table("patient").collect()
+            self.assertEqual(
+                out["timestamp"].to_list(),
+                [
+                    datetime(1990, 1, 1, 0, 0),
+                    datetime(1990, 5, 1, 0, 0),
+                    datetime(1990, 5, 12, 0, 0),
+                    datetime(2020, 1, 5, 17, 0),
+                    None,
+                ],
+            )
+
+    def test_fhir_csv_multiline_and_invalid_utf8(self):
+        """FHIRDataset CSV reading preserves quoted newlines and replaces invalid UTF-8."""
+        import tempfile
+        from pyhealth.datasets.configs.config import DatasetConfig
+        from pyhealth.datasets.fhir.base import FHIRDataset
+
+        class _NotesFHIR(FHIRDataset):
+            def __init__(self, config, prepared_dir):
+                self.config = config
+                self._prepared = Path(prepared_dir)
+                self.output_format = "csv"
+
+            @property
+            def prepared_tables_dir(self):
+                return self._prepared
+
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "notes.csv").write_bytes(
+                b"patient_id,text\n"
+                b'p1,"first line\nsecond line"\n'
+                b"p2,bad\xffbyte\n"
+            )
+            config = DatasetConfig(
+                version="1.0",
+                tables={
+                    "notes": {
+                        "file_path": "notes.csv",
+                        "patient_id": "patient_id",
+                        "attributes": ["text"],
+                    }
+                },
+            )
+            ds = _NotesFHIR(config, d)
+            out = ds.load_table("notes").collect()
+            self.assertEqual(out["patient_id"].to_list(), ["p1", "p2"])
+            self.assertEqual(out["notes/text"][0], "first line\nsecond line")
+            self.assertEqual(out["notes/text"][1], "bad\ufffdbyte")
+
+
+
+class TestFHIRUtilsEdgeCases(unittest.TestCase):
+    """Regression tests for FHIR flattening, bundle iteration, and patient ID scanning."""
+
+    def test_required_column_dropped_when_transform_returns_none_or_empty(self) -> None:
+        specs = {
+            "Observation": ResourceSpec(
+                table="observation",
+                columns={
+                    "patient_id": Col(
+                        locate=("subject.reference", "subject"),
+                        transform="ref_id",
+                        required=True,
+                    ),
+                    "code": Col(locate=("code",), transform="coding_key", required=True),
+                },
+            )
+        }
+        # subject has no "reference" key -> raw is a dict, _ref_id returns None
+        obs_no_ref = {
+            "resourceType": "Observation",
+            "subject": {"display": "Jane Doe"},
+            "code": {"coding": [{"system": "http://loinc.org", "code": "1234-5"}]},
+        }
+        self.assertIsNone(flatten_resource(obs_no_ref, specs))
+
+        # subject.reference is empty string -> _ref_id returns None
+        obs_empty_ref = {
+            "resourceType": "Observation",
+            "subject": {"reference": ""},
+            "code": {"coding": [{"system": "http://loinc.org", "code": "1234-5"}]},
+        }
+        self.assertIsNone(flatten_resource(obs_empty_ref, specs))
+
+        # code has empty coding list -> _first_coding returns None
+        obs_empty_code = {
+            "resourceType": "Observation",
+            "subject": {"reference": "Patient/p1"},
+            "code": {"coding": []},
+        }
+        self.assertIsNone(flatten_resource(obs_empty_code, specs))
+
+        # Valid resource still flattens normally
+        obs_valid = {
+            "resourceType": "Observation",
+            "subject": {"reference": "Patient/p1"},
+            "code": {"coding": [{"system": "http://loinc.org", "code": "1234-5"}]},
+        }
+        self.assertEqual(
+            flatten_resource(obs_valid, specs),
+            ("observation", {"patient_id": "p1", "code": "http://loinc.org|1234-5"}),
+        )
+
+    def test_required_identity_empty_string_dropped(self) -> None:
+        row = _flatten_resource_to_table_row({"resourceType": "Patient", "id": ""})
+        self.assertIsNone(row)
+
+    def test_iter_resources_from_ndjson_obj_skips_malformed_bundle_entries(self) -> None:
+        bundle = {
+            "resourceType": "Bundle",
+            "entry": [
+                None,
+                "not-a-dict",
+                {"resource": "not-a-dict"},
+                {"resource": {"resourceType": "Patient", "id": "p1"}},
+            ],
+        }
+        self.assertEqual(
+            list(iter_resources_from_ndjson_obj(bundle)),
+            [{"resourceType": "Patient", "id": "p1"}],
+        )
+        self.assertEqual(list(iter_resources_from_ndjson_obj({"entry": "bad"})), [])
+
+    def test_sorted_patient_ids_handles_empty_or_missing_tables(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            self.assertEqual(
+                sorted_patient_ids_from_flat_tables(tmp_path, [], "parquet"), []
+            )
+            self.assertEqual(
+                sorted_patient_ids_from_flat_tables(
+                    tmp_path, ["encounter", "observation"], "parquet"
+                ),
+                [],
+            )
+
+    def test_patient_table_takes_precedence_and_excludes_nulls(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            table_dir = Path(tmp)
+            pl.DataFrame({"patient_id": ["p2", None, "p1", "p2"]}).write_parquet(
+                table_dir / "patient.parquet"
+            )
+            pl.DataFrame({"patient_id": ["p3"]}).write_parquet(
+                table_dir / "encounter.parquet"
+            )
+            self.assertEqual(
+                sorted_patient_ids_from_flat_tables(
+                    table_dir, ["patient", "encounter"]
+                ),
+                ["p1", "p2"],
+            )
+
+    def test_fallback_tables_exclude_null_patient_ids(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            table_dir = Path(tmp)
+            pl.DataFrame({"patient_id": ["003", None, "001"]}).write_csv(
+                table_dir / "encounter.tsv", separator="\t"
+            )
+            pl.DataFrame({"patient_id": ["002", "003", None]}).write_csv(
+                table_dir / "observation.tsv", separator="\t"
+            )
+            self.assertEqual(
+                sorted_patient_ids_from_flat_tables(
+                    table_dir, ["patient", "encounter", "missing", "observation"], "tsv"
+                ),
+                ["001", "002", "003"],
+            )
+
+    def test_stream_counts_drops_for_unresolvable_required_fields(self) -> None:
+        specs = {"Encounter": _MIMIC4_SPECS["Encounter"]}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "input.ndjson").write_text(
+                "\n{invalid JSON}\n[]\n"
+                '{"resourceType":"Patient","id":"p1"}\n'
+                '{"resourceType":"Encounter","id":"e1","subject":{"display":"Patient"}}\n'
+                '{"resourceType":"Encounter","id":"e2","subject":{"reference":"Patient/p1"}}\n',
+                encoding="utf-8",
+            )
+            output_dir = root / "flat"
+            with self.assertLogs("pyhealth.datasets.fhir.utils", level="INFO") as logs:
+                stream_fhir_ndjson_to_flat_tables(
+                    root, "*.ndjson", output_dir, specs, "csv"
+                )
+
+            table = pl.read_csv(output_dir / "encounter.csv")
+            self.assertEqual(
+                table.select("encounter_id", "patient_id").rows(), [("e2", "p1")]
+            )
+            messages = "\n".join(logs.output)
+            self.assertIn("Skipping invalid JSON line", messages)
+            self.assertIn("dropped 1 Encounter resource(s) missing a required field", messages)
+            self.assertIn("skipped 1 resource(s) of 1 unconfigured type(s)", messages)
 
 
 if __name__ == "__main__":

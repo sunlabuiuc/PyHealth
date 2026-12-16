@@ -1,5 +1,6 @@
 import os
 import shutil
+import subprocess
 import tempfile
 import unittest
 import zipfile
@@ -484,7 +485,16 @@ exporter.ccda.export = false
 
     @unittest.skipUnless(shutil.which("java"), "requires Java on PATH")
     def test_real_java_version_is_detected(self):
-        version = Synthea._java_major_version(Path(shutil.which("java")))
+        java = Path(shutil.which("java"))
+        try:
+            probe = subprocess.run(
+                [str(java), "-version"], capture_output=True, timeout=10, check=False
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            self.skipTest("Java launcher could not run")
+        if probe.returncode != 0:
+            self.skipTest("Java launcher has no working runtime")
+        version = Synthea._java_major_version(java)
 
         self.assertIsInstance(version, int)
 
@@ -495,6 +505,39 @@ exporter.ccda.export = false
 
         with self.assertRaises(FileNotFoundError):
             self.generator(jar_path=self.tmp / "missing.jar")._resolve_jar()
+
+    def test_auto_download_uses_timeout_and_verifies_sha256(self):
+        cache_root = self.tmp / "user_cache"
+        timeouts = []
+
+        def fake_download(_url, dest, *, timeout):
+            timeouts.append(timeout)
+            Path(dest).write_bytes(b"fake-synthea-jar")
+            return dest
+
+        with (
+            mock.patch(
+                "pyhealth.models.generators.synthea.platformdirs.user_cache_dir",
+                return_value=str(cache_root),
+            ),
+            mock.patch(
+                "pyhealth.models.generators.synthea.download_file",
+                side_effect=fake_download,
+            ),
+        ):
+            # Mismatched SHA256 raises RuntimeError and removes partial file
+            with self.assertRaisesRegex(RuntimeError, "SHA256"):
+                Synthea._resolve_jar_path(None, auto_download=True)
+            self.assertEqual(timeouts, [60.0])
+            self.assertEqual(list((cache_root / "synthea").glob("*.part")), [])
+
+            # Matching SHA256 caches the jar
+            with mock.patch.object(
+                Synthea, "_sha256", return_value=Synthea._resolve_jar_path.__globals__["_RELEASE"].sha256
+            ):
+                jar = Synthea._resolve_jar_path(None, auto_download=True)
+            self.assertTrue(jar.is_file())
+            self.assertEqual(timeouts, [60.0, 60.0])
 
 
 class TestSyntheaDatasets(unittest.TestCase):
