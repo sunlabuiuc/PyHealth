@@ -61,7 +61,7 @@ SECTIONS = ("Unclaimed", "Open for remaining work", "Claimed")
 
 # Subsection order; a category outside this list is rejected.
 CATEGORIES = (
-    "research", "infrastructure", "dataset", "task", "model", "interpretability",
+    "research", "clinical", "infrastructure", "dataset", "task", "model", "interpretability",
     "calibration",
 )
 
@@ -350,6 +350,7 @@ def build_sections(bounties, claims, lapsed=None):
 
 DISCORD_URL = "https://discord.gg/mpb835EHaX"
 GUIDE_URL = "https://pyhealth.readthedocs.io/en/latest/how_to_contribute.html"
+PROPOSE_URL = "https://pyhealth.readthedocs.io/en/latest/propose_a_bounty.html"
 
 HEADER_TEMPLATE = """\
 Welcome! These are the open PyHealth bounties: models, datasets, tasks and \
@@ -367,6 +368,7 @@ left. To help with a claimed one, ask in Discord.
 - Check that it isn't already in PyHealth or in an \
 [open pull request](https://github.com/{repo}/pulls).
 - Know a paper with public code that would fit PyHealth? Suggest it in Discord.
+- Have a clinical question you'd like code for? [Propose a bounty]({propose}).
 
 **Claim and build**
 - Claim a bounty by opening a pull request (a draft is fine) with its ID in the \
@@ -382,6 +384,8 @@ where possible, and aim to reproduce the paper's results.
 - *Research* bounties pose an open research question instead of a paper to \
 port. You build the code that answers it and test it on demo or synthetic data; \
 maintainers run the full experiments on credentialed data.
+- *Clinical* bounties come from a clinician. Read the linked issue first, ask your \
+questions there, and build and test on fake data you generate from its data dictionary.
 - When it's ready, comment `/review` on your PR for an AI review, or ask in Discord.
 
 **Why contribute**
@@ -413,6 +417,7 @@ def render_header(repo, n_claimed, n_unclaimed, n_remaining=0):
     return HEADER_TEMPLATE.format(
         discord=DISCORD_URL,
         guide=GUIDE_URL,
+        propose=PROPOSE_URL,
         legend=legend,
         lapse=CLAIM_LAPSE_DAYS,
         repo=repo,

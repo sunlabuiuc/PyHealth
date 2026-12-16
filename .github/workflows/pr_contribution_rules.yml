@@ -33,3 +33,16 @@ jobs:
           python tools/check_pr_rules.py \
             --base HEAD^1 \
             --head HEAD
+
+      # Only people listed in .github/bounty_proposers.yml may add bounties.
+      # There is no PR author when the workflow runs without a pull request.
+      - name: Check added bounties
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          pip install 'pyyaml~=6.0'
+          python tools/check_bounty_additions.py \
+            --base HEAD^1 \
+            --head HEAD \
+            --author "$PR_AUTHOR"
