@@ -355,6 +355,27 @@ class TestCheckTask(unittest.TestCase):
         )
         self.assertIn("skipped", report.notes[0])
 
+    def _assert_only_the_future_is_unchecked(self, report):
+        others = [f for f in report.findings if f.check != "future_inputs"]
+        self.assertEqual(
+            {f.check for f in others}, {"patient_overlap", "processor_fit"}
+        )
+        self.assertEqual({f.status for f in others}, {"pass"})
+        self.assertFalse(report.passed)
+        future = [f for f in report.findings if f.check == "future_inputs"]
+        self.assertEqual([f.status for f in future], ["not_checked"])
+
+    def test_skipped_future_check_is_not_a_pass(self):
+        split = PatientSplit((0.6, 0.2, 0.2), seed=0)
+        report = check_task(self.dataset, LabTask(), split, predictions=None)
+        self._assert_only_the_future_is_unchecked(report)
+        self.assertIn("skipped", report.notes[0])
+
+    def test_future_check_without_any_prediction_is_not_a_pass(self):
+        split = PatientSplit((0.6, 0.2, 0.2), seed=0)
+        report = check_task(self.dataset, LabTask(), split, lambda p, s: [])
+        self._assert_only_the_future_is_unchecked(report)
+
     def test_future_check_can_sample_patients(self):
         split = PatientSplit((0.6, 0.2, 0.2), seed=0)
         report = check_task(

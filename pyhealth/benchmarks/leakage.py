@@ -76,7 +76,8 @@ class LeakageFinding:
 
     Attributes:
         check: The check.
-        field: The input, processor field or pair of split parts checked.
+        field: The input, processor field or pair of split parts checked, or
+            ``"*"`` for all inputs if the future check had none to compare.
         n_checked: Comparisons made (predictions, patients or samples).
         n_leaking: How many of them leak.
 
@@ -557,7 +558,8 @@ def check_task(
         task: The task.
         split: The :class:`~pyhealth.datasets.Split`, training part first.
         predictions: See :func:`check_future_inputs`. Without it that check is
-            skipped, and the report notes it.
+            skipped: the report notes it, has a ``"not_checked"`` finding for
+            the field ``"*"`` and does not pass.
         value_columns: See :func:`check_future_inputs`.
         part_names: Names of the split's parts, in order.
         n_patients: Random patients for the future check, or None for all. A
@@ -590,11 +592,8 @@ def check_task(
             f"The split has {len(parts)} parts but part_names has {len(part_names)}."
         )
 
-    reports = []
     if predictions is None:
-        reports.append(
-            LeakageReport([], ["future_inputs: skipped, no predictions given"])
-        )
+        future = LeakageReport([], ["future_inputs: skipped, no predictions given"])
     else:
         events = task.pre_filter(dataset.global_event_df)
         ids = (
@@ -607,13 +606,19 @@ def check_task(
                 .tolist()
             )
         patients = _load_patients(events, ids)
-        reports.append(check_future_inputs(task, patients, predictions, value_columns))
+        future = check_future_inputs(task, patients, predictions, value_columns)
+    if not future.findings:
+        # Without a finding, the other checks alone would decide `passed`.
+        future = LeakageReport(
+            [LeakageFinding("future_inputs", "*", 0, 0)], future.notes
+        )
 
-    reports.append(
+    reports = [
+        future,
         check_patient_overlap(
             {name: part.patient_to_index for name, part in zip(part_names, parts)}
-        )
-    )
+        ),
+    ]
 
     # The raw samples that set_task cached next to the processed ones.
     processed = Path(parts[0].path)

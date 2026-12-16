@@ -6,6 +6,10 @@ Reads the task files in ``leaderboard/model`` and checks each task on the same
 dataset and the same splits as the leaderboard. Writes one ``leakage.json`` per
 task. The reports hold field names and counts only, no patient data.
 
+The splits are always ``PatientSplit``, which every MIMIC-IV YAIB task file
+uses. Only ``ratios`` and ``seeds`` are read from a file's ``split`` section;
+its ``target`` and any other setting are ignored.
+
 Usage:
     python examples/leakage_checks_leaderboard.py --input-dir /path/to/data
     python examples/leakage_checks_leaderboard.py --input-dir /path/to/data --dev
