@@ -13,7 +13,7 @@ from torch.utils.data import DataLoader
 
 from pyhealth import BASE_CACHE_PATH
 from pyhealth.utils import create_directory
-from pyhealth.datasets.collate import _pad_stack
+from pyhealth.datasets.collate import pad_stack
 
 MODULE_CACHE_PATH = os.path.join(BASE_CACHE_PATH, "datasets")
 create_directory(MODULE_CACHE_PATH)
@@ -310,8 +310,10 @@ def collate_fn_dict_with_padding(
                         # Scalars
                         stacked.append(torch.stack(elems))
                     else:
-                        # Same shape stacks; ragged pads every dimension
-                        stacked.append(_pad_stack(elems))
+                        # Same shape stacks; ragged pads every dimension.
+                        # If every sample is empty, keep one padded step:
+                        # sequence models cannot run on zero steps.
+                        stacked.append(pad_stack(elems, min_length=1))
                 else:
                     # Non-tensor positions (e.g. the text type tag) stay lists
                     stacked.append(elems)
@@ -329,12 +331,14 @@ def collate_fn_dict_with_padding(
                     all(isinstance(e, torch.Tensor) for e in elems)
                     and elems[0].dim() > 0
                 ):
-                    if not all(e.shape == elems[0].shape for e in elems):
-                        event_lengths = [e.shape[0] for e in elems]
+                    lengths = [e.shape[0] for e in elems]
+                    ragged = any(e.shape != elems[0].shape for e in elems)
+                    if ragged or max(lengths) == 0:
+                        event_lengths = lengths
                     break
             if event_lengths is not None:
                 lengths = torch.tensor(event_lengths)
-                width = int(lengths.max())
+                width = max(int(lengths.max()), 1)
                 collated[f"{key}{PAD_MASK_SUFFIX}"] = (
                     torch.arange(width)[None, :] < lengths[:, None]
                 )
@@ -354,7 +358,7 @@ def collate_fn_dict_with_padding(
                     # Scalars, treat as stackable
                     collated[key] = torch.stack(values)
                 elif values[0].dim() >= 1:
-                    collated[key] = _pad_stack(values)
+                    collated[key] = pad_stack(values)
                 else:
                     raise ValueError(f"Unsupported tensor shape: {values[0].shape}")
         else:
