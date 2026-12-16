@@ -1,0 +1,9 @@
+{
+  "syn2real_absolute_improvement": 0.10537109374999998,
+  "syn2real_relative_improvement_pct": 12.655406990382357,
+  "mixed_absolute_improvement": 0.05810546875,
+  "mixed_relative_improvement_pct": 6.9786535303776684,
+  "syn2real_vs_mixed_absolute": 0.04726562499999998,
+  "frozen_sha256": "5d349a3b3eb1d004e9dc08d41ade87bcd8bf8790b79472a4ae693871bd3775e4",
+  "comparison_note": "Different cohort/splits/preprocessing and no augmentation; descriptive comparison, not an exact paper reproduction."
+}
