@@ -385,6 +385,7 @@ API Reference
     models/pyhealth.models.GRASP
     models/pyhealth.models.MedFuse
     models/pyhealth.models.MedPatch
+    models/pyhealth.models.ClinicalJargonLLM
     models/pyhealth.models.EHRCXREarlyFusion
     models/pyhealth.models.ConVIRT
     models/pyhealth.models.MAESTRO
