@@ -1,0 +1,31 @@
+version: "1.0"
+tables:
+  demographics:
+    file_path: "nhanes_accel-demographics.csv"
+    patient_id: "seqn"
+    timestamp: null
+    attributes:
+      - "cycle"
+      - "age"
+      - "sex"
+      - "bmi"
+  mortality:
+    file_path: "nhanes_accel-mortality.csv"
+    patient_id: "seqn"
+    timestamp: null
+    attributes:
+      - "eligstat"
+      - "mortstat"
+      - "permth_int"
+      - "permth_exm"
+  activity:
+    file_path: "nhanes_accel-activity.parquet"
+    patient_id: "seqn"
+    timestamp: "timestamp"
+    attributes:
+      - "epoch"
+      - "day_of_week"
+      - "hour"
+      - "activity"
+      - "wear_minutes"
+      - "wear_fraction"

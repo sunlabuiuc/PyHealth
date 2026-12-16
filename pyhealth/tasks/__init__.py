@@ -398,6 +398,9 @@ from .sleep_staging_dreamt import (
 from .nhanes_mortality_prediction import (
     NHANESMortalityPrediction as NHANESMortalityPrediction,
 )
+from .nhanes_accel_mortality import (
+    NHANESAccelMortalityPrediction as NHANESAccelMortalityPrediction,
+)
 from .eegbci import (
     EEGBCIPatternDiscovery as EEGBCIPatternDiscovery,
     EEGMotorImageryEEGBCI as EEGMotorImageryEEGBCI,
