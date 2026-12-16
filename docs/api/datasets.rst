@@ -758,5 +758,6 @@ Available Datasets
     datasets/pyhealth.datasets.CCEPECoGDataset
     datasets/pyhealth.datasets.splitter
     datasets/pyhealth.datasets.GoldTestSplit
+    datasets/pyhealth.datasets.ShiftSplit
     datasets/pyhealth.datasets.utils
     datasets/pyhealth.datasets.TCGARNASeqDataset
