@@ -74,7 +74,7 @@ class TimeImageProcessor(TemporalFeatureProcessor):
         max_images: Maximum number of images per patient. If a
             patient has more images, the most recent (by timestamp)
             are kept. If None, all images are kept. Defaults to
-            None.
+            None. Must be a positive integer if set.
         padding: Sentinel string that marks a missing image. When
             a path equals this value, a zero tensor of shape
             (C, H, W) is returned instead of loading from disk.
@@ -84,6 +84,7 @@ class TimeImageProcessor(TemporalFeatureProcessor):
     Raises:
         ValueError: If normalize is True but mean or std is missing.
         ValueError: If mean/std are provided but normalize is False.
+        ValueError: If max_images is not None and less than 1.
 
     Example:
         >>> proc = TimeImageProcessor(
@@ -139,6 +140,8 @@ class TimeImageProcessor(TemporalFeatureProcessor):
                 "to False. Either provide normalize=True, or "
                 "remove mean and std."
             )
+        if max_images is not None and max_images < 1:
+            raise ValueError("max_images must be at least 1.")
 
         self.transform = self._build_transform()
 
@@ -176,7 +179,8 @@ class TimeImageProcessor(TemporalFeatureProcessor):
     def _zero_image_tensor(self) -> torch.Tensor:
         """Return a zero tensor matching the expected image shape (C, H, W).
 
-        Used as a placeholder when an image path is an empty string.
+        Used as a placeholder when an image path equals the ``padding``
+        sentinel.
         Channel count is inferred from self.n_channels if available,
         otherwise derived from self.mode ("L"->1, "RGBA"->4, else 3).
 

@@ -159,10 +159,16 @@ class UnifiedMultimodalEmbeddingModel(nn.Module):
         time_embedding: ``"sinusoidal"`` (default) or ``"learned"``.
         max_time_hours: Longest wavelength of the time embedding, in hours.
             Defaults to 87600 (10 years). Shortest wavelength is 1 hour.
-        image_size: Image size (H=W) assumed for IMAGE fields when using
-            PatchEmbedding. Defaults to 224.
+        image_size: Image size (H=W) assumed for IMAGE fields whose processor
+            has no ``image_size``. Defaults to 224.
         image_channels: Number of input channels for IMAGE fields. Defaults to 3.
-        patch_size: Patch size for IMAGE PatchEmbedding encoder. Defaults to 16.
+        patch_size: Patch size of the IMAGE encoder, ``PatchEmbedding`` (shared
+            with ``VisionEmbeddingModel``) followed by ``image_pool``. This
+            CHANGES the default versus the previous torchvision ResNet-18: the
+            image size must now be divisible by ``patch_size``, or construction
+            raises ``ValueError``. For another backbone, pass a
+            ``VisionEmbeddingModel`` through ``field_embeddings``. Defaults
+            to 16.
         image_pool: Pooling strategy applied to IMAGE patch tokens to produce
             one vector per image event. Only ``"mean"`` (global mean pooling)
             is currently implemented. Defaults to ``"mean"``.
@@ -170,7 +176,9 @@ class UnifiedMultimodalEmbeddingModel(nn.Module):
             embedding models (``EmbeddingModel``, ``VisionEmbeddingModel``, or
             ``TextEmbedding``). The core encoder module is extracted from each
             pre-built model; fields not present here use internally-built
-            encoders. Defaults to None.
+            encoders. Modules are shared, not copied, so
+            ``freeze_text_encoder=True`` also freezes the ``TextEmbedding``
+            passed here. Defaults to None.
         freeze_text_encoder: If True, freeze TEXT encoder weights
             (``requires_grad=False``) so notes encode deterministically.
             Defaults to False.
@@ -183,7 +191,9 @@ class UnifiedMultimodalEmbeddingModel(nn.Module):
             magnitude is an accident of feature scaling, not a modelling
             decision.
         cache_frozen_text: If True, reuse frozen ``[CLS]`` vectors across
-            forwards instead of re-running the text encoder. Defaults to True.
+            forwards instead of re-running the text encoder. The cache is not
+            cleared by ``load_state_dict``: after loading different text
+            encoder weights, build a new model. Defaults to True.
         max_frozen_text_cache: Maximum cached ``[CLS]`` vectors
             (``None`` or ``<= 0`` means no cap). Rows past the cap are
             re-encoded each forward; notes are never dropped. The cap is a

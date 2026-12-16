@@ -1,12 +1,15 @@
 """Calibration metrics in binary_metrics_fn, and patient-clustered bootstrap CIs."""
 
 import unittest
+from unittest import mock
 
 import numpy as np
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import brier_score_loss, roc_auc_score
 
+from pyhealth.metrics import binary as binary_module
 from pyhealth.metrics import binary_metrics_fn
+from pyhealth.metrics.binary import _fit_logistic
 from pyhealth.metrics.bootstrap import bootstrap_ci, paired_bootstrap_diff
 
 
@@ -67,6 +70,128 @@ class TestCalibrationMetrics(unittest.TestCase):
         out = binary_metrics_fn(y, noisy, metrics=["calibration_slope"])
         self.assertAlmostEqual(out["calibration_slope"], lr.coef_[0][0], places=4)
 
+    def test_calibration_intercept_extreme_constant_probabilities(self):
+        for y, p, expected in (
+            (np.array([0, 1]), np.full(2, 0.01), np.log(99)),
+            (np.array([0, 0, 0, 1]), np.full(4, 0.9), -np.log(27)),
+        ):
+            with self.subTest(probability=p[0]):
+                out = binary_metrics_fn(y, p, metrics=["calibration_intercept"])
+                self.assertAlmostEqual(out["calibration_intercept"], expected, delta=1e-8)
+
+    def test_calibration_balanced_logit_groups(self):
+        y = np.array([0, 0, 1, 1])
+        p = np.array([0.01, 0.02, 0.01, 0.02])
+        out = binary_metrics_fn(y, p, metrics=["calibration_slope", "calibration_intercept"])
+        self.assertAlmostEqual(out["calibration_slope"], 0.0, delta=1e-8)
+        self.assertAlmostEqual(out["calibration_intercept"], 0.5 * np.log(99 * 49), delta=1e-8)
+
+    def test_calibration_separated_logit_groups(self):
+        y = np.array([0, 1, 0, 1])
+        p = np.array([0.01, 0.02, 0.01, 0.02])
+        out = binary_metrics_fn(y, p, metrics=["calibration_slope", "calibration_intercept"])
+        self.assertTrue(np.isnan(out["calibration_slope"]))
+        self.assertAlmostEqual(out["calibration_intercept"], 0.5 * np.log(99 * 49), delta=1e-8)
+
+        y = np.array([0, 0, 1, 1])
+        p = np.array([0.1, 0.5, 0.5, 0.9])
+        out = binary_metrics_fn(y, p, metrics=["calibration_slope"])
+        self.assertTrue(np.isnan(out["calibration_slope"]))
+
+    def test_calibration_slope_nearly_equal_distinct_predictions(self):
+        # Distinct but nearly equal logits: the slope is finite and equals the
+        # difference of the group log-odds over the difference of predicted log-odds.
+        y = np.array([0, 0, 0, 1, 0, 1, 1, 1])
+        p = np.repeat([0.9, 0.9000000001], 4)
+        out = binary_metrics_fn(y, p, metrics=["calibration_slope"])
+        logit_gap = _logit(p[-1:])[0] - _logit(p[:1])[0]
+        expected = (np.log(3) - np.log(1 / 3)) / logit_gap
+        self.assertTrue(np.isfinite(out["calibration_slope"]))
+        self.assertAlmostEqual(out["calibration_slope"] / expected, 1.0, places=4)
+
+    def test_calibration_constant_logit_slope(self):
+        y = np.array([0, 1])
+        p = np.array([0.01, 0.01])
+        out = binary_metrics_fn(y, p, metrics=["calibration_slope"])
+        self.assertTrue(np.isnan(out["calibration_slope"]))
+
+    def test_calibration_single_class(self):
+        p = np.array([0.1, 0.9])
+        for label in (0, 1):
+            with self.subTest(label=label):
+                y = np.full(2, label)
+                out = binary_metrics_fn(
+                    y, p, metrics=["calibration_slope", "calibration_intercept"]
+                )
+                self.assertTrue(np.isnan(out["calibration_slope"]))
+                self.assertTrue(np.isnan(out["calibration_intercept"]))
+
+    def test_fit_logistic_returns_last_iterate_when_not_converged(self):
+        y = np.array([0.0, 0.0, 0.0, 1.0])
+        x = np.ones((4, 1))
+        offset = np.zeros(4)
+        # One Newton step from 0: grad = -1, hess = 1, step = -1. It improves
+        # the likelihood, so it is taken in full and returned unconverged.
+        np.testing.assert_allclose(_fit_logistic(x, y, offset, iters=1), [-1.0])
+        np.testing.assert_allclose(
+            _fit_logistic(x, y, offset), [-np.log(3)], rtol=0, atol=1e-12
+        )
+
+    def _fit_with_stalled_likelihood(self, offset):
+        # The first call (starting likelihood) is real; every trial step is
+        # rejected, so halving runs until it can no longer change beta.
+        real = binary_module._log_likelihood
+        calls = []
+
+        def stalled(sign, eta):
+            calls.append(1)
+            return real(sign, eta) if len(calls) == 1 else -np.inf
+
+        with mock.patch.object(binary_module, "_log_likelihood", side_effect=stalled):
+            return _fit_logistic(np.ones((2, 1)), np.array([0.0, 1.0]), offset)
+
+    def test_fit_logistic_stalled_small_step_returns_current_beta(self):
+        # The optimum is -1e-8, so the full Newton step is about 1e-8: above
+        # the 1e-10 tolerance and below the 1e-6 fallback.
+        beta = self._fit_with_stalled_likelihood(np.full(2, 1e-8))
+        np.testing.assert_array_equal(beta, [0.0])
+
+    def test_fit_logistic_stalled_large_step_returns_nan(self):
+        # The optimum is -1, so the full Newton step is about 1.18.
+        beta = self._fit_with_stalled_likelihood(np.full(2, 1.0))
+        self.assertTrue(np.isnan(beta).all())
+
+    def test_fit_logistic_singular_hessian_returns_nan(self):
+        # Two identical columns make the Hessian exactly singular.
+        x = np.ones((4, 2))
+        y = np.array([0.0, 1.0, 0.0, 1.0])
+        beta = _fit_logistic(x, y, np.zeros(4))
+        self.assertTrue(np.isnan(beta).all())
+
+    def test_fit_logistic_non_finite_step_returns_nan(self):
+        x = np.ones((2, 1))
+        y = np.array([0.0, 1.0])
+        with mock.patch.object(
+            binary_module.np.linalg, "solve", return_value=np.array([np.inf])
+        ):
+            beta = _fit_logistic(x, y, np.zeros(2))
+        self.assertTrue(np.isnan(beta).all())
+
+    def test_fit_logistic_separation_check_only_on_requested_column(self):
+        y = np.array([0.0, 0.0, 1.0, 1.0])
+        x = np.column_stack([np.ones(4), [0.0, 1.0, 0.0, 1.0]])
+        offset = np.zeros(4)
+        # Column 1 does not separate y, so the fit is finite either way.
+        np.testing.assert_allclose(
+            _fit_logistic(x, y, offset, separation_column=1),
+            [0.0, 0.0],
+            atol=1e-12,
+        )
+        separated = np.column_stack([np.ones(4), [0.0, 0.0, 1.0, 1.0]])
+        self.assertTrue(
+            np.isnan(_fit_logistic(separated, y, offset, separation_column=1)).all()
+        )
+
 
 class TestBootstrap(unittest.TestCase):
     def setUp(self):
@@ -107,6 +232,57 @@ class TestBootstrap(unittest.TestCase):
         out = bootstrap_ci(y, p, "roc_auc", n_boot=300, seed=0)
         self.assertGreater(out["n_skipped"], 0)
         self.assertEqual(out["n_boot"] + out["n_skipped"], 300)
+
+    def test_nonfinite_resamples_are_skipped_and_counted(self):
+        y = np.array([0, 0, 1])
+        p = np.array([0.1, 0.2, 0.8])
+        q = np.array([0.4, 0.5, 0.6])
+        n_boot = 100
+        seed = 0
+
+        draws = np.random.default_rng(seed).integers(0, 3, size=(n_boot, 3))
+        positives = y[draws].sum(axis=1)
+        n_single_class = np.count_nonzero((positives == 0) | (positives == 3))
+        n_nonfinite = np.count_nonzero(positives == 2)
+        used = draws[positives == 1]
+        q_means = q[used].mean(axis=1)
+        cases = (
+            (bootstrap_ci, (q,), q.mean(), q_means),
+            (
+                paired_bootstrap_diff,
+                (p, q),
+                p.mean() - q.mean(),
+                p[used].mean(axis=1) - q_means,
+            ),
+        )
+
+        for bootstrap, probs, estimate, expected_stats in cases:
+            for invalid in (np.nan, np.inf, -np.inf):
+
+                def metric(labels, scores, bad=invalid):
+                    if np.all(scores < 0.7) and labels.sum() == 2:
+                        return bad
+                    return float(np.mean(scores))
+
+                with self.subTest(bootstrap=bootstrap.__name__, invalid=invalid):
+                    out = bootstrap(y, *probs, metric, n_boot=n_boot, seed=seed)
+                    self.assertEqual(out["n_boot"], len(used))
+                    self.assertEqual(out["n_skipped"], n_single_class + n_nonfinite)
+                    self.assertEqual(out["n_nonfinite"], n_nonfinite)
+                    self.assertEqual(out["n_boot"] + out["n_skipped"], n_boot)
+                    self.assertAlmostEqual(out["estimate"], estimate)
+                    lower, upper = np.quantile(expected_stats, [0.025, 0.975])
+                    self.assertAlmostEqual(out["lower"], lower)
+                    self.assertAlmostEqual(out["upper"], upper)
+
+            with self.subTest(bootstrap=bootstrap.__name__, all_invalid=True):
+                out = bootstrap(y, *probs, lambda *_: np.nan, n_boot=n_boot, seed=seed)
+                self.assertEqual(out["n_boot"], 0)
+                self.assertEqual(out["n_skipped"], n_boot)
+                self.assertEqual(out["n_nonfinite"], n_boot - n_single_class)
+                self.assertTrue(np.isnan(out["estimate"]))
+                self.assertTrue(np.isnan(out["lower"]))
+                self.assertTrue(np.isnan(out["upper"]))
 
     def test_paired_difference_uses_identical_resamples(self):
         same = paired_bootstrap_diff(self.y, self.p, self.p, "roc_auc", n_boot=100, seed=0)

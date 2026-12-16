@@ -182,7 +182,7 @@ class TupleTimeTextProcessor(TemporalFeatureProcessor):
         """
         if self.tokenizer is None:
             return list(values)
-        from pyhealth.datasets.collate import _pad_stack
+        from pyhealth.datasets.collate import pad_stack
 
         stacked: list[Any] = []
         for elems in zip(*values):
@@ -190,7 +190,7 @@ class TupleTimeTextProcessor(TemporalFeatureProcessor):
                 if elems[0].dim() == 0:
                     stacked.append(torch.stack(elems))
                 else:
-                    stacked.append(_pad_stack(list(elems)))
+                    stacked.append(pad_stack(list(elems)))
             else:
                 stacked.append(list(elems))
         return tuple(stacked)

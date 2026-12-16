@@ -127,7 +127,6 @@ def _build_base_dataset(args: argparse.Namespace) -> MIMIC4Dataset:
         cache_dir=args.cache_dir,
         dev=args.dev if args.dev else False,
         num_workers=args.num_workers,
-        use_dask_distributed=args.use_dask_distributed,
     )
 
 
@@ -768,16 +767,6 @@ def parse_args(argv: Optional[list] = None) -> argparse.Namespace:
         help="Gradient accumulation steps (default 1, no accumulation).",
     )
     parser.add_argument("--num-workers", type=int, default=1)
-    parser.add_argument(
-        "--no-dask-distributed",
-        dest="use_dask_distributed",
-        action="store_false",
-        default=True,
-        help=(
-            "Skip the Dask distributed cluster for event caching and use "
-            "the local scheduler instead."
-        ),
-    )
     parser.add_argument(
         "--pin-memory",
         action="store_true",

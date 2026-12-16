@@ -1,10 +1,9 @@
 import logging
 import os
-import warnings
 from typing import List, Optional
 
 import pandas as pd
-import dask.dataframe as dd
+import polars as pl
 
 try:
     import psutil
@@ -14,6 +13,7 @@ except ImportError:
     HAS_PSUTIL = False
 
 from .base_dataset import BaseDataset
+from pyhealth.utils import _warn_user
 
 logger = logging.getLogger(__name__)
 
@@ -139,13 +139,13 @@ class MIMIC4NoteDataset(BaseDataset):
             )
             logger.info(f"Using default note config: {config_path}")
         if "discharge" in tables:
-            warnings.warn(
+            _warn_user(
                 "Events from discharge table only have date timestamp (no specific time). "
                 "This may affect temporal ordering of events.",
                 UserWarning,
             )
         if "discharge_detail" in tables:
-            warnings.warn(
+            _warn_user(
                 "Events from discharge_detail table only have date timestamp (no specific time). "
                 "This may affect temporal ordering of events.",
                 UserWarning,
@@ -373,9 +373,6 @@ class MIMIC4Dataset(BaseDataset):
         ed_config_path: Path to the ED config file
         dataset_name: Name of the dataset
         dev: Whether to enable dev mode (limit to 1000 patients)
-        use_dask_distributed: Whether event caching uses the Dask
-            distributed cluster. ``False`` takes the local-scheduler path.
-            It does not affect the cache key.
 
     Examples:
         >>> from pyhealth.datasets import MIMIC4Dataset
@@ -425,7 +422,6 @@ class MIMIC4Dataset(BaseDataset):
         ed_root: str | None = None,
         ed_tables: list[str] | None = None,
         ed_config_path: str | None = None,
-        use_dask_distributed: bool = True,
     ):
         log_memory_usage("Starting MIMIC4Dataset init")
 
@@ -455,7 +451,6 @@ class MIMIC4Dataset(BaseDataset):
             dev=dev,
             cache_dir=cache_dir,
             num_workers=num_workers,
-            use_dask_distributed=use_dask_distributed,
         )
 
         # Initialize child datasets
@@ -473,7 +468,6 @@ class MIMIC4Dataset(BaseDataset):
                 cache_dir=str(self.cache_dir),
                 dev=dev,
                 num_workers=num_workers,
-                use_dask_distributed=use_dask_distributed,
             )
             log_memory_usage("After EHR dataset initialization")
 
@@ -489,7 +483,6 @@ class MIMIC4Dataset(BaseDataset):
                 cache_dir=str(self.cache_dir),
                 dev=dev,
                 num_workers=num_workers,
-                use_dask_distributed=use_dask_distributed,
             )
             log_memory_usage("After Note dataset initialization")
 
@@ -505,7 +498,6 @@ class MIMIC4Dataset(BaseDataset):
                 cache_dir=str(self.cache_dir),
                 dev=dev,
                 num_workers=num_workers,
-                use_dask_distributed=use_dask_distributed,
             )
             log_memory_usage("After CXR dataset initialization")
 
@@ -520,13 +512,12 @@ class MIMIC4Dataset(BaseDataset):
                 cache_dir=str(self.cache_dir),
                 dev=dev,
                 num_workers=num_workers,
-                use_dask_distributed=use_dask_distributed,
             )
             log_memory_usage("After ED dataset initialization")
 
         log_memory_usage("Completed MIMIC4Dataset init")
 
-    def load_data(self) -> dd.DataFrame:
+    def load_data(self) -> pl.LazyFrame:
         """
         Combines data from all initialized sub-datasets into a unified global event dataframe.
 
@@ -545,4 +536,4 @@ class MIMIC4Dataset(BaseDataset):
         if len(frames) == 1:
             return frames[0]
         else:
-            return dd.concat(frames, axis=0, join="outer")
+            return pl.concat(frames, how="diagonal_relaxed")

@@ -1,0 +1,37 @@
+version: "1.0.0"  # PhysioNet/CinC Challenge 2019, open access (CC BY 4.0)
+tables:
+  events:
+    # Non-NaN hourly vital-sign and laboratory observations only.
+    file_path: "physionet2019-pyhealth-events.csv"
+    patient_id: "patient_id"
+    # TIME_ORIGIN plus elapsed ICU hours (ICULOS)
+    timestamp: "time"
+    timestamp_format: "%Y-%m-%d %H:%M:%S"
+    attributes:
+      - "hour"
+      - "parameter"
+      - "value"
+  labels:
+    # One row per patient-hour; preserves hours where all dynamic vars are NaN.
+    file_path: "physionet2019-pyhealth-labels.csv"
+    patient_id: "patient_id"
+    timestamp: "time"
+    timestamp_format: "%Y-%m-%d %H:%M:%S"
+    attributes:
+      - "hour"
+      - "sepsis_label"
+  patients:
+    # One row per ICU stay with static descriptors, hospital ID, and outcomes.
+    file_path: "physionet2019-pyhealth-patients.csv"
+    patient_id: "patient_id"
+    timestamp: null
+    attributes:
+      - "hospital"
+      - "age"
+      - "gender"
+      - "unit1"
+      - "unit2"
+      - "hosp_adm_time"
+      - "num_hours"
+      - "sepsis"
+      - "first_sepsis_hour"

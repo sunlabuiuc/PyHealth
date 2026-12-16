@@ -154,6 +154,12 @@ class TestStaticDetails(unittest.TestCase):
             processor.fit([{"y": ["a"]}, {"y": []}], "y")
         self.assertEqual(processor.weight.tolist(), [1.0, 1.0])
 
+    def test_balanced_warns_on_a_label_without_negatives(self):
+        processor = MultiLabelProcessor(labels=["a", "b"], pos_weight="balanced")
+        with self.assertLogs("pyhealth.processors.label_processor", "WARNING"):
+            processor.fit([{"y": ["a"]}, {"y": ["a", "b"]}, {"y": ["a"]}], "y")
+        self.assertEqual(processor.weight.tolist(), [1.0, 2.0])
+
     def test_fixed_multilabel_labels_are_checked_in_fit(self):
         with self.assertRaisesRegex(ValueError, "Unknown label 'c'"):
             MultiLabelProcessor(labels=["a", "b"]).fit([{"y": ["a", "c"]}], "y")

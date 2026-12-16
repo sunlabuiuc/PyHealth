@@ -430,7 +430,12 @@ class BottleneckTransformer(BaseModel):
                     mask = mask.any(dim=-1)
             else:
                 mask = self._mask_from_embeddings(value)
-            
+                # A numeric embedding has a bias, so a padded step is not zero
+                # there; the collator's mask says which steps are padding.
+                pad_mask = kwargs.get(f"{feature_key}{PAD_MASK_SUFFIX}")
+                if pad_mask is not None:
+                    mask = mask & pad_mask.to(self.device)
+
             # Prepend Modality CLS token
             batch_size = value.size(0)
             cls_token = self.cls_token_per_modality[idx].expand(batch_size, -1, -1)
@@ -486,55 +491,3 @@ class BottleneckTransformer(BaseModel):
             results["y_true"] = y_true
 
         return results
-
-if __name__ == "__main__":
-    from pyhealth.datasets import create_sample_dataset, get_dataloader
-
-    samples = [
-        {
-            "patient_id": "patient-0",
-            "visit_id": "visit-0",
-            "conditions": ["A", "B", "C"],
-            "procedures": ["X", "Y"],
-            "label": 1,
-        },
-        {
-            "patient_id": "patient-1",
-            "visit_id": "visit-0",
-            "conditions": ["D"],
-            "procedures": ["Z", "Y"],
-            "label": 0,
-        },
-    ]
-
-    input_schema = {
-        "conditions": "sequence",
-        "procedures": "sequence",
-    }
-    output_schema = {"label": "binary"}
-
-    dataset = create_sample_dataset(
-        samples=samples,
-        input_schema=input_schema,
-        output_schema=output_schema,
-        dataset_name="test",
-    )
-
-    train_loader = get_dataloader(dataset, batch_size=2, shuffle=True)
-
-    model = BottleneckTransformer(
-        dataset=dataset, 
-        embedding_dim=64, 
-        bottlenecks_n=2, 
-        fusion_startidx=1, 
-        num_layers=3, 
-        heads=2
-    )
-
-    data_batch = next(iter(train_loader))
-
-    result = model(**data_batch)
-    print(result)
-
-    result["loss"].backward()
-    print("Test completed successfully.")

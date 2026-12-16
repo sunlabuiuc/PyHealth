@@ -20,17 +20,36 @@ import torch
 import torch.nn.functional as F
 
 
-def _pad_stack(tensors: list[torch.Tensor]) -> torch.Tensor:
+def pad_stack(tensors: list[torch.Tensor], min_length: int = 0) -> torch.Tensor:
     """Right-pad same-rank tensors to the per-dimension max, then stack.
 
     ``pad_sequence`` only pads dimension 0 and requires every trailing dimension
     to already match. Tokenized notes are ``(n_notes, seq_len)`` and, once the
     text processor pads to the longest note in a sample rather than to a fixed
     ``max_length``, BOTH dimensions vary across samples.
+
+    The dataset collator and ``TupleTimeTextProcessor.collate`` share this
+    helper, so text and numeric fields are padded the same way.
+
+    Args:
+        tensors: Tensors of the same rank, at least 1.
+        min_length: Smallest size of dimension 0 in the result. ``1`` gives a
+            batch in which every sample is empty one padded step.
+
+    Returns:
+        The zero-padded tensors stacked along a new first dimension.
+
+    Example:
+        >>> import torch
+        >>> pad_stack([torch.ones(2), torch.ones(1)]).tolist()
+        [[1.0, 1.0], [1.0, 0.0]]
+        >>> pad_stack([torch.ones(0), torch.ones(0)], min_length=1).tolist()
+        [[0.0], [0.0]]
     """
     if len({t.dim() for t in tensors}) != 1:
         raise ValueError("cannot pad tensors of differing rank")
     target = [max(t.shape[d] for t in tensors) for d in range(tensors[0].dim())]
+    target[0] = max(target[0], min_length)
     padded = []
     for t in tensors:
         spec: list[int] = []
@@ -44,7 +63,7 @@ def _stack_or_pad(tensors: list[torch.Tensor]) -> torch.Tensor:
     """Stack if all shapes match; pad every ragged dimension otherwise."""
     if all(t.shape == tensors[0].shape for t in tensors):
         return torch.stack(tensors)
-    return _pad_stack(tensors)
+    return pad_stack(tensors)
 
 
 def _pad_mask(tensors: list[torch.Tensor]) -> torch.Tensor:
