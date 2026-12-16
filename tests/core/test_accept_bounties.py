@@ -168,6 +168,15 @@ class TestAcceptBounties(unittest.TestCase):
         self.assertEqual(self.gh.prs[0]["state"], "closed")
         self.assertEqual(self.gh.issues[50]["title"], "[Bounty proposal] Insulin plan")
 
+    def test_unaccept_gives_an_ordinary_issue_its_title_back(self):
+        self.gh.issue(51, title="Port a model", body="free text")
+        self.gh.comment(51, "/accept category: model\nsummary: Port it.")
+        self.run_bot()
+        self.assertEqual(self.gh.issues[51]["title"], "[BTY-2] Port a model")
+        self.gh.comment(51, "/unaccept")
+        self.run_bot()
+        self.assertEqual(self.gh.issues[51]["title"], "Port a model")
+
     def test_id_taken_on_master_is_replaced(self):
         self.gh.comment(50, "/accept")
         self.run_bot()

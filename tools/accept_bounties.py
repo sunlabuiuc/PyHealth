@@ -208,7 +208,8 @@ def pr_text(pending):
         f"{rows}\n\n"
         "To change one, comment on its issue: `/accept priority: 1` (also `category:`, "
         "`title:` and `summary:`), or `/unaccept` to take it out. This branch is rebuilt "
-        "on every change, so don't push to it. Closing this without merging drops every "
+        "on every change and the list is kept in this description, so don't edit either by "
+        "hand. Closing this without merging drops every "
         "bounty listed here."
     )
 
@@ -348,7 +349,10 @@ class Sync:
 
     def retitle(self, number, issue, bid):
         issue = issue or self.gh.rest("GET", f"{self.root}/issues/{number}")
-        tag = f"[BTY-{bid}]" if bid else "[Bounty proposal]"
+        if bid:
+            tag = f"[BTY-{bid}]"
+        else:  # taken out again: only issues from the form had a prefix
+            tag = "[Bounty proposal]" if answer(issue.get("body"), BUILD_HEADING) else ""
         title = f"{tag} {strip_tags(issue['title'])}".strip()
         if title != issue["title"]:
             self.gh.rest("PATCH", f"{self.root}/issues/{number}", {"title": title})

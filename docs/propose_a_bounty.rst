@@ -160,7 +160,8 @@ also needs a category and a summary, each on its own line. ``title:`` is optiona
    summary: Port the model from this paper, with a MIMIC-IV example.
 
 Accepted bounties wait in one pull request, titled "New bounties", that a maintainer reviews and
-merges. The bot rebuilds it on every change, so use the commands rather than editing its branch.
+merges. The bot rebuilds it on every change, so use the commands rather than editing its branch or
+description. If the bot doesn't answer a command within a few minutes, comment it again.
 Closing it without merging drops every bounty in it.
 
 You can also add bounties to ``bounty.yaml`` in a pull request of your own. Either way, CI checks that
