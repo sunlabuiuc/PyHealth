@@ -1,5 +1,6 @@
 # categories are research, infrastructure, dataset, task, model, interpretability, calibration. if you need to add a new category, metion here.
 # research bounties pose an open question instead of a paper to port. Title the main bounties (done in order) "RQ<N> lead, step k of n: ..." and the smaller ones "RQ<N>: ...", and link the RQ card in the description.
+# `remaining` lists work still to do on a partly delivered bounty. Set it only once some of the work has landed: the board then shows the bounty as partly delivered.
 bounty:
   - id: 1
     priority: 1
@@ -132,7 +133,7 @@ bounty:
     category: model
     title: VAE PyHealth 2.0 Migration
     description: "Port pyhealth/models/vae.py to the PyHealth 2.0 BaseModel and SampleDataset API so it trains through the standard Trainer, with unit tests and an example notebook. [code](https://github.com/sunlabuiuc/PyHealth/blob/master/pyhealth/models/vae.py)"
-    complete: ~
+    complete: "@samehaisaa (#1351)"
   - id: 23
     priority: 1
     category: dataset
@@ -162,7 +163,7 @@ bounty:
     category: task
     title: Add YAIB Benchmarks into PyHealth
     description: "Port the YAIB (Yet Another ICU Benchmark) cohorts and tasks (mortality, AKI, sepsis, kidney function, and length of stay) so PyHealth models can be scored against YAIB baselines on MIMIC-IV and eICU. [code](https://github.com/rvandewater/yaib)"
-    complete: ~
+    complete: "@Logiquo (#1338, #1417, #1423, #1390)"
   - id: 28
     priority: 1
     category: model
@@ -211,6 +212,8 @@ bounty:
     title: Context Clues Long-Context EHR Foundation Models (ICLR 2025)
     description: "Add long-context EHR foundation models (Mamba, Hyena, Llama, GPT) from Context Clues and evaluate them head-to-head against PyHealth's EHRMamba on EHRSHOT and OMOP. [code](https://github.com/som-shahlab/hf_ehr), [paper](https://arxiv.org/abs/2412.16178)"
     complete: ~
+    remaining:
+      - "Head-to-head evaluation of the Context Clues models against PyHealth's EHRMamba on EHRSHOT and OMOP, as the bounty asks (#1554 delivered HFEHRFoundationModel and EHRFoundationModelTask)"
   - id: 34
     priority: 1
     category: model
@@ -272,7 +275,7 @@ bounty:
     category: model
     title: DiPro (NeurIPS 2025)
     description: "Implement DiPro for longitudinal EHR and sequential chest X-ray disease-progression modeling on MIMIC-IV and MIMIC-CXR. [code](https://github.com/Chenliu-svg/DiPro), [paper](https://arxiv.org/abs/2510.11112)"
-    complete: ~
+    complete: "@jhnwu3 (#1396, #1398)"
   - id: 41
     priority: 1
     category: model
@@ -285,12 +288,14 @@ bounty:
     title: APN Irregular Time-Series Forecasting (AAAI 2025)
     description: "Add APN as a simple baseline model alongside an irregular clinical time-series forecasting task on PhysioNet 2012 and MIMIC. [code](https://github.com/decisionintelligence/APN), [paper](https://arxiv.org/abs/2505.11250)"
     complete: ~
+    remaining:
+      - "Irregular forecasting task on MIMIC for APN (#1373 delivered APN, the PhysioNet 2012 dataset and its forecasting task; #1610 is open for the MIMIC-III task)"
   - id: 43
     priority: 1
     category: model
     title: ARMR (IJCAI 2025)
     description: "Implement ARMR (Adaptively Responsive Network) for PyHealth's MIMIC-III and MIMIC-IV medication-recommendation tasks. [code](https://github.com/seucoin/armr2), [paper](https://arxiv.org/abs/2507.04428)"
-    complete: ~
+    complete: "@solarsys (#1371)"
   - id: 44
     priority: 1
     category: model
@@ -369,6 +374,8 @@ bounty:
     title: APRICOT-M (Nature Communications 2025)
     description: "Implement the APRICOT-M state-space model and real-time ICU acuity and therapy-requirement prediction tasks on eICU and MIMIC-IV. [code](https://github.com/iheallab/apricotM), [paper](https://doi.org/10.1038/s41467-025-62121-1)"
     complete: ~
+    remaining:
+      - "Real-time ICU acuity and therapy-requirement task on eICU, with an example (#1383 delivered APRICOT-M and the MIMIC-IV task)"
   - id: 53
     priority: 1
     category: model
@@ -380,19 +387,21 @@ bounty:
     category: model
     title: LLMs as EHR Encoders (npj Digital Medicine 2025)
     description: "Add the LLM-embedding EHR encoder baseline (serialize EHR events, embed with an LLM, and fit a linear head) on EHRSHOT and MIMIC tasks. [code](https://github.com/stefanhgm/ehrshot-benchmark), [paper](https://arxiv.org/abs/2502.17403)"
-    complete: ~
+    complete: "@solarsys (#1369)"
   - id: 55
     priority: 1
     category: model
     title: MEME Pseudo-Notes EHR Model (npj Digital Medicine 2025)
     description: "Implement the MEME multiple-embedding model (EHR-to-pseudo-notes) and MIMIC-IV-ED disposition and decompensation tasks on MIMIC-IV and EHRSHOT. [code](https://github.com/Simonlee711/MEME), [paper](https://doi.org/10.1038/s41746-025-01777-x)"
     complete: ~
+    remaining:
+      - "MEME on EHRSHOT: pseudo-notes from EHRSHOT's OMOP events and a task with an example (#1384 and #1399 delivered MEME and the MIMIC-IV-ED disposition and outcome tasks)"
   - id: 56
     priority: 1
     category: task
     title: TRACE Intra-Visit Lab Nowcasting (WWW 2025)
     description: "Add the intra-visit lab-value nowcasting task on MIMIC-III and MIMIC-IV along with the TRACE patient-trajectory encoder. [code](https://github.com/Amehi/TRACE), [paper](https://arxiv.org/abs/2503.23072)"
-    complete: ~
+    complete: "@solarsys (#1382)"
   - id: 57
     priority: 2
     category: model
@@ -404,7 +413,7 @@ bounty:
     category: model
     title: ETHOS-ARES (GigaScience 2025)
     description: "Implement the ETHOS generative timeline model and MEDS-based hospital outcome tasks (mortality, ICU admission, readmission, and length of stay) on MIMIC-IV using PyHealth's MEDSDataset. [code](https://github.com/ipolharvard/ethos-ares), [paper](https://arxiv.org/abs/2502.06124)"
-    complete: ~
+    complete: "@jhnwu3 (#1393, #1395, #1397)"
   - id: 59
     priority: 2
     category: model
@@ -417,6 +426,8 @@ bounty:
     title: TrajSurv (MLHC 2025)
     description: "Implement the TrajSurv continuous-trajectory survival model and survival prediction tasks on MIMIC-III and eICU. [code](https://github.com/zengsihang/TrajSurv), [paper](https://arxiv.org/abs/2508.00657)"
     complete: ~
+    remaining:
+      - "Survival tasks on MIMIC-III (MetaVision stays) and eICU, as in the paper, with an example (#1368 delivered TrajSurv and the same setting on MIMIC-IV)"
   - id: 61
     priority: 2
     category: model
@@ -495,7 +506,7 @@ bounty:
     category: model
     title: HiCu Curriculum ICD Coding (MLHC 2022)
     description: "Add HiCu curriculum learning over the ICD hierarchy to PyHealth's automated medical-coding task on MIMIC-III clinical notes. [code](https://github.com/wren93/HiCu-ICD)"
-    complete: ~
+    complete: "@ellyly0112 (#1649)"
   - id: 70
     priority: 4
     category: model
