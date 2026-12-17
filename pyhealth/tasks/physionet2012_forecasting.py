@@ -18,6 +18,8 @@ import polars as pl
 
 from .base_task import BaseTask
 
+_MISSING_SENTINEL_CACHE_VERSION = "drop_missing_sentinel_v1"
+
 if TYPE_CHECKING:
     from ..datasets import BaseDataset, SampleDataset
 
@@ -103,6 +105,8 @@ class PhysioNet2012Forecasting(BaseTask):
         total_hours: float = 48.0,
     ) -> None:
         super().__init__()
+        # Rebuild processed samples that may have included the missing sentinel.
+        self.cache_version = _MISSING_SENTINEL_CACHE_VERSION
         if (mean is None) != (std is None):
             raise ValueError("Give both mean and std, or neither.")
         self.variables = list(variables)
@@ -166,7 +170,8 @@ def _hourly_means(
     """Mean value per (``by`` columns, hour since admission, variable).
 
     Shared by the task and :func:`physionet2012_statistics` so both bin the
-    same way. Works on an eager or a lazy frame of ``events`` rows.
+    same way. PhysioNet's -1 missing sentinel is dropped before averaging.
+    Works on an eager or a lazy frame of ``events`` rows.
     """
     keys = [*by, "hour", "parameter"]
     return (
@@ -176,7 +181,7 @@ def _hourly_means(
             pl.col("events/parameter").alias("parameter"),
             pl.col("events/value").cast(pl.Float64).alias("value"),
         )
-        .filter(pl.col("parameter").is_in(list(variables)))
+        .filter(pl.col("parameter").is_in(list(variables)) & (pl.col("value") != -1))
         .group_by(keys)
         .agg(pl.col("value").mean())
     )

@@ -1,4 +1,6 @@
+import math
 import unittest
+import warnings
 
 import numpy as np
 
@@ -48,6 +50,27 @@ class TestMulticlassRankingMetrics(unittest.TestCase):
         self.assertAlmostEqual(
             result["mean_reciprocal_rank"], np.mean([1, 1 / 2, 1 / 3, 1 / 4])
         )
+
+    def test_hits_at_k_empty_batch_returns_nan(self):
+        # Empty batches return NaN per the multiclass_metrics_fn docstring,
+        # with no warning (pre-fix: ZeroDivisionError on NumPy 1.x,
+        # RuntimeWarning on NumPy 2.x).
+        y_true = np.array([], dtype=int)
+        y_prob = np.empty((0, 3))
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            result = multiclass_metrics_fn(y_true, y_prob, metrics=["hits@3"])
+        self.assertTrue(math.isnan(result["HITS@3"]))
+
+    def test_hits_at_n_empty_batch_returns_nan(self):
+        y_true = np.array([], dtype=int)
+        y_prob = np.empty((0, 3))
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            result = multiclass_metrics_fn(y_true, y_prob, metrics=["hits@n"])
+        self.assertEqual(set(result), {"HITS@1", "HITS@5", "HITS@10"})
+        for value in result.values():
+            self.assertTrue(math.isnan(value))
 
     def test_out_of_range_label_raises(self):
         y_true = np.array([2])

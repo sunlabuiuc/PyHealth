@@ -134,5 +134,5 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    # BaseDataset spawns Dask worker processes; keep the main-module guard.
+    # BaseDataset.set_task spawns worker processes; keep the main-module guard.
     main()
