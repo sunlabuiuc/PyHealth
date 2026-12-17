@@ -51,6 +51,11 @@ them (about 14% deaths) fall in the authors' train / val / test patients::
     no_aug_mask       0.593        0.581         0.886
     lr=3e-4           0.601        0.571         0.882
 
+These runs used the recipe's pre-training input dropout target
+(``"unobserved"``, the reverse of the authors' code; it made no difference
+on PhysioNet 2012) and one duplicated ``insurance=OTHER`` static column
+that has since been removed.
+
 Unlike on PhysioNet 2012, pre-training helps on MIMIC-IV (+0.021 test
 PR-AUC, one seed), which has about three times as many training stays. The two
 fine-tuning changes that helped on PhysioNet 2012 are within noise here.

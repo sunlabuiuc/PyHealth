@@ -67,7 +67,8 @@ the split is the same for all seeds, so the spread is training noise
 only)::
 
     config               test PR-AUC    test ROC-AUC
-    base (paper recipe)  0.502 ± 0.005  0.840 ± 0.002
+    base (see below)     0.502 ± 0.005  0.840 ± 0.002
+    authors_input_dropout 0.501 ± 0.005 0.840 ± 0.002
     no_ssl               0.505 ± 0.003  0.839 ± 0.001
     no_aug_mask          0.530 ± 0.009  0.845 ± 0.001
     lr=3e-4              0.525 ± 0.002  0.843 ± 0.002
@@ -82,6 +83,13 @@ only)::
     d_embedding=16       0.487          0.835
     d_embedding=32       0.511          0.839
 
+``base`` is the authors' recipe except for one detail of pre-training
+input dropout: it drops only event types *not* observed in the masked bin,
+the reverse of the authors' code (``pretrain_input_dropout_target``).
+``authors_input_dropout`` uses the authors' version; it was run later, on
+the same seeds, together with a rerun of ``base`` that gave 0.500 ± 0.005
+(0.840 ± 0.002), within noise of the original.
+
 Findings:
 
 - Time-bin masking (``aug_mask``), a fine-tuning augmentation in the code
@@ -90,8 +98,9 @@ Findings:
   deviation. A higher fine-tuning learning rate (3e-4 instead of 1e-4)
   gains about as much. Both suggest that the paper's regularization is
   tuned for 50 fine-tuning epochs, not 20.
-- Pre-training input dropout makes no difference (0.495 vs. 0.497 with
-  one seed); removing both tricks equals removing only the time-bin
+- Pre-training input dropout makes no difference: removing it (0.495 vs.
+  0.497 with one seed) or switching to the authors' target (0.501 vs.
+  0.500 over three seeds) leaves PR-AUC unchanged. Removing both tricks equals removing only the time-bin
   masking.
 - 16 to 32 bins are best; 64 bins is worse and twice as slow. The
   16-bin gain seen with one seed was not there with three.
