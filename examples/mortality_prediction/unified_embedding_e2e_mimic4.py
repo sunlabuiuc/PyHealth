@@ -41,14 +41,26 @@ from __future__ import annotations
 
 import argparse
 import csv
+import gc
 import json
 import logging
+import math
+import os
+import resource
+import sys
+import threading
 import time
 import warnings
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
+import torch
+
+try:
+    import psutil
+except ImportError:  # pragma: no cover - psutil ships with wandb
+    psutil = None
 
 from pyhealth.datasets import (
     MIMIC4Dataset,
@@ -105,9 +117,48 @@ class WandbLogger:
         if self.enabled:
             self._run.log(data, step=step)
 
+    def summary(self, data: Dict[str, Any]) -> None:
+        """Set once-per-run values as run-table columns, not a history series.
+
+        Example:
+            >>> WandbLogger(False, "p", None, "r", [], {}).summary({"a": 1})
+        """
+        if self.enabled:
+            self._run.summary.update(data)
+
     def finish(self) -> None:
         if self.enabled:
             self._run.finish()
+
+
+def _require_build_workers(
+    args: argparse.Namespace, sample_dataset: Any = None
+) -> None:
+    """Refuse ``--num-workers < 1`` when the runner builds the dataset itself.
+
+    A zero-worker distributed cluster never computes (no workers run the
+    tasks), so the build hangs; the local-scheduler path avoids the hang
+    but ``set_task`` then divides the patient list by the worker count.
+    A negative count fails even earlier inside the Dask/torch loader
+    construction, with an error that never names the flag. Either way
+    fewer than one worker cannot build. Zero is still fine for loading
+    a prebuilt ``sample_dataset`` (plain main-process torch loading).
+
+    Example:
+        >>> _require_build_workers(
+        ...     argparse.Namespace(num_workers=1), sample_dataset=None)
+        >>> _require_build_workers(
+        ...     argparse.Namespace(num_workers=0), sample_dataset=object())
+    """
+    if sample_dataset is None and args.num_workers < 1:
+        raise RuntimeError(
+            f"--num-workers {args.num_workers} cannot build the dataset: "
+            "the distributed Dask cluster would start with no workers and "
+            "never compute, and the local-scheduler path "
+            "(--no-dask-distributed) still divides by the worker count in "
+            "set_task. Pass --num-workers 1 or more when the runner builds "
+            "the dataset itself."
+        )
 
 
 def _build_base_dataset(args: argparse.Namespace) -> MIMIC4Dataset:
@@ -200,14 +251,69 @@ def _nondefault_inert_flags(args: argparse.Namespace) -> List[str]:
     return set_flags
 
 
+# Modality -> task input fields removed at the model stage. Siblings drop
+# together: labs goes with its observation mask, notes with the single
+# admission-note field that carries both text and note times.
+_DROP_MODALITY_FIELDS = {
+    "labs": ("labs", "labs_mask"),
+    "notes": ("admission_note_times",),
+}
+
+
+def _check_drop_modality(args: argparse.Namespace) -> None:
+    """Refuse a ``--drop-modality`` combination that drops nothing or all.
+
+    Needs only ``task`` and ``drop_modality``, so the experiment driver
+    uses it to refuse bad ablations before running anything. Raises
+    ``ValueError``; the CLI turns it into a parse error.
+
+    Example:
+        >>> _check_drop_modality(
+        ...     argparse.Namespace(task="notes_labs", drop_modality=["notes"]))
+        >>> _check_drop_modality(
+        ...     argparse.Namespace(task="labs", drop_modality=["labs"]))
+        Traceback (most recent call last):
+        ...
+        ValueError: --drop-modality ['labs'] leaves no input modality: ...
+    """
+    drop = args.drop_modality or []
+    if len(set(drop)) != len(drop):
+        raise ValueError(f"--drop-modality contains duplicates: {drop}.")
+    available = {
+        "labs": {"labs", "labs_mask"},
+        "notes_labs": {"admission_note_times", "labs", "labs_mask"},
+    }[args.task]
+    dropped = {f for m in drop for f in _DROP_MODALITY_FIELDS[m]}
+    if dropped - available:
+        raise ValueError(
+            f"--drop-modality {drop} has no fields to remove for --task "
+            f"{args.task}: it only has {sorted(available)}."
+        )
+    if not (set(available) - dropped) & {"labs", "admission_note_times"}:
+        raise ValueError(
+            f"--drop-modality {drop} leaves no input modality: dropping "
+            "everything is refused."
+        )
+
+
 def _build_task(args: argparse.Namespace):
     if args.task == "notes_labs":
-        return NotesLabsMIMIC4(
+        task = NotesLabsMIMIC4(
             window_hours=args.observation_window_hours,
         )
-    if args.task == "labs":
-        return LabsMIMIC4(window_hours=args.observation_window_hours)
-    raise ValueError(f"Unknown task: {args.task}")
+    elif args.task == "labs":
+        task = LabsMIMIC4(window_hours=args.observation_window_hours)
+    else:
+        raise ValueError(f"Unknown task: {args.task}")
+    drop = getattr(args, "drop_modality", None) or []
+    if drop:
+        dropped = {f for m in drop for f in _DROP_MODALITY_FIELDS[m]}
+        task.input_schema = {
+            key: value
+            for key, value in task.input_schema.items()
+            if key not in dropped
+        }
+    return task
 
 
 def _is_mortality_task(task: str) -> bool:
@@ -303,6 +409,78 @@ def _select_inference_loader(test_loader, val_loader, train_loader):
         stacklevel=2,
     )
     return train_loader, "train"
+
+
+def _peak_rss_mb() -> float:
+    """Peak resident set size of this process so far, in MiB.
+
+    ``ru_maxrss`` is in bytes on macOS and in KiB on Linux.
+
+    Example:
+        >>> isinstance(_peak_rss_mb(), float)
+        True
+    """
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return round(peak / 2**20 if sys.platform == "darwin" else peak / 2**10, 1)
+
+
+class _PeakPss:
+    """Sample the process tree's PSS every ``interval_s`` and keep the peak.
+
+    PSS needs ``memory_full_info().pss`` from psutil, which Linux has and
+    macOS does not; there ``peak_mb`` stays ``None``. Children are summed
+    so dataloader workers count, with shared pages split between them.
+    """
+
+    def __init__(self, interval_s: float = 0.2) -> None:
+        self.interval_s = interval_s
+        self.peak_mb = None
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._sample, daemon=True)
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._thread.join()
+
+    def _sample(self) -> None:
+        if psutil is None:
+            return
+        try:
+            proc = psutil.Process()
+            while True:
+                total = 0
+                for p in [proc, *proc.children(recursive=True)]:
+                    try:
+                        total += p.memory_full_info().pss
+                    except psutil.NoSuchProcess:
+                        continue
+                mb = round(total / 2**20, 1)
+                if self.peak_mb is None or mb > self.peak_mb:
+                    self.peak_mb = mb
+                if self._stop.wait(self.interval_s):
+                    return
+        except (AttributeError, psutil.Error):
+            return
+
+
+def _positive_rate(samples: Any, label_key: str) -> Optional[float]:
+    """Fraction of positive labels over every sample, to 4 decimals.
+
+    The runner counts the whole cohort before the train/val/test split, so
+    this is the cohort rate, not a split rate.
+
+    Example:
+        >>> _positive_rate([{"y": 1}, {"y": 0}, {"y": 0}, {"y": 0}], "y")
+        0.25
+    """
+    total = len(samples)
+    if total == 0:
+        return None
+    positives = sum(float(samples[i][label_key]) for i in range(total))
+    return round(positives / total, 4)
 
 
 def _build_unified_embedding(
@@ -469,6 +647,72 @@ class _EpochTimedLoader:
         ]
 
 
+def _reset_cuda_peak_stats(device=None) -> None:
+    """Reset CUDA peak counters so this run owns its VRAM peaks.
+
+    The experiment driver runs several arms in one process, so the peaks
+    must be reset at the start of each run: without this, the second arm
+    would inherit the first arm's maxima.
+
+    Args:
+        device: The run's ``--device`` flag. The peaks are reset on
+            that device; ``None`` (or a non-CUDA flag) keeps the
+            current device.
+    """
+    if torch.cuda.is_available():
+        if device is None or str(device).split(":")[0] == "cuda":
+            cuda_device = device
+        else:
+            cuda_device = None
+        torch.cuda.reset_peak_memory_stats(cuda_device)
+
+
+def _collect_hardware(device: Optional[str]) -> Dict[str, Any]:
+    """Record GPU identity, thread pinning, and peak VRAM for this run.
+
+    Args:
+        device: The runner's ``--device`` flag. ``None`` means the
+            Trainer picks cuda when available, cpu otherwise.
+
+    Returns:
+        A ``hardware`` mapping for ``metrics.json``: ``gpu_model`` (the
+        device name from torch, or ``"cpu"``), ``gpu_count`` (1 on GPU, 0
+        on CPU — the run uses one device, not every visible one),
+        ``thread_pinning`` (the ``OMP_NUM_THREADS`` value, or
+        ``"unset"``), and the CUDA allocated/reserved peaks in MB (null
+        on CPU). Peaks come from ``torch.cuda`` counters, never
+        nvidia-smi.
+
+    Example:
+        >>> hw = _collect_hardware("cpu")
+        >>> (hw["gpu_model"], hw["gpu_count"], hw["vram_allocated_peak_mb"])
+        ('cpu', 0, None)
+    """
+    thread_pinning = os.environ.get("OMP_NUM_THREADS", "unset")
+    use_cuda = torch.cuda.is_available() and (
+        device is None or str(device).split(":")[0] == "cuda"
+    )
+    if not use_cuda:
+        return {
+            "gpu_model": "cpu",
+            "gpu_count": 0,
+            "thread_pinning": thread_pinning,
+            "vram_allocated_peak_mb": None,
+            "vram_reserved_peak_mb": None,
+        }
+    return {
+        "gpu_model": torch.cuda.get_device_name(device),
+        "gpu_count": 1,
+        "thread_pinning": thread_pinning,
+        "vram_allocated_peak_mb": round(
+            torch.cuda.max_memory_allocated(device) / 2**20, 2
+        ),
+        "vram_reserved_peak_mb": round(
+            torch.cuda.max_memory_reserved(device) / 2**20, 2
+        ),
+    }
+
+
 def run(args: argparse.Namespace, sample_dataset: Any = None) -> Path:
     """Run the end-to-end protocol and write predictions + metrics.
 
@@ -491,6 +735,14 @@ def run(args: argparse.Namespace, sample_dataset: Any = None) -> Path:
             args.task,
         )
     set_seed(args.seed)
+    _require_build_workers(args, sample_dataset)
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+    _reset_cuda_peak_stats(args.device)
+    # Record "no drop" as an empty list (not null) so collected rows can
+    # compare on it; the driver full arm already means it this way.
+    args.drop_modality = args.drop_modality or []
 
     if sample_dataset is None:
         base_dataset = _build_base_dataset(args)
@@ -551,13 +803,15 @@ def run(args: argparse.Namespace, sample_dataset: Any = None) -> Path:
     # suffixes they would collide with the full run.
     dev_suffix = f"_dev{args.dev}" if args.dev else ""
     window_suffix = _window_suffix(args.observation_window_hours)
+    drop = getattr(args, "drop_modality", None) or []
+    drop_suffix = "".join(f"_no{m}" for m in sorted(drop))
     # The flag marks the config, not the outcome: a run that splits
     # cleanly by patient keeps the suffix, so the opt-in stays visible
     # in the directory name.
     leaky_suffix = "_allow_leaky" if args.allow_leaky_split else ""
     exp_name = (
         f"{args.task}_{args.model}_seed{args.seed}"
-        f"{dev_suffix}{window_suffix}{leaky_suffix}"
+        f"{dev_suffix}{window_suffix}{drop_suffix}{leaky_suffix}"
     )
     output_dir = Path(args.output_dir)
 
@@ -602,6 +856,9 @@ def run(args: argparse.Namespace, sample_dataset: Any = None) -> Path:
 
     epoch_train_seconds: List[float] = []
     epoch_train_cpu_seconds: List[Any] = []
+    val_pr_auc_best = None
+    pss = _PeakPss()
+    pss.start()
     if args.epochs > 0 and len(train_ds) > 0:
         trainer.train(
             train_dataloader=timed_train_loader,
@@ -619,6 +876,8 @@ def run(args: argparse.Namespace, sample_dataset: Any = None) -> Path:
         )
         epoch_train_seconds = timed_train_loader.epoch_seconds()
         epoch_train_cpu_seconds = timed_train_loader.epoch_cpu_seconds()
+        if math.isfinite(trainer.best_score):
+            val_pr_auc_best = trainer.best_score
 
     train_cpu_seconds = (
         round(sum(v for v in epoch_train_cpu_seconds if v is not None), 2)
@@ -644,6 +903,7 @@ def run(args: argparse.Namespace, sample_dataset: Any = None) -> Path:
         inference_loader, return_patient_ids=True
     )
     inference_seconds = time.perf_counter() - inference_start
+    pss.stop()
 
     # metrics.json carries validation only, so without this the test numbers
     # worth reporting live nowhere on disk: only in stdout and W&B, and
@@ -656,8 +916,19 @@ def run(args: argparse.Namespace, sample_dataset: Any = None) -> Path:
     output_csv = output_dir / exp_name / f"predictions_{args.model}.csv"
     _write_predictions(output_csv, patient_ids, y_true, y_prob, eval_split)
 
+    note_processor = sample_dataset.input_processors.get("admission_note_times")
+    label_key = next(iter(sample_dataset.output_processors))
     metrics = {
         "config": vars(args),
+        "hardware": {
+            **_collect_hardware(args.device),
+            "peak_rss_mb": _peak_rss_mb(),
+            "peak_pss_mb": pss.peak_mb,
+        },
+        "note_length": getattr(note_processor, "max_length", None),
+        "text_encoder": getattr(note_processor, "tokenizer_model", None),
+        "positive_rate": _positive_rate(sample_dataset, label_key),
+        "val_pr_auc_best": val_pr_auc_best,
         "split": {
             "train": len(train_ds),
             "val": len(val_ds),
@@ -688,6 +959,11 @@ def run(args: argparse.Namespace, sample_dataset: Any = None) -> Path:
         f"frozen_text_cache={metrics['frozen_text_cache']}"
     )
 
+    # Hardware peaks go to the W&B run summary too, so runs can be sorted
+    # and filtered by peak VRAM in the runs table, not only in metrics.json.
+    wandb_logger.summary(
+        {f"hardware/{k}": v for k, v in metrics["hardware"].items()}
+    )
     wandb_logger.finish()
 
     return output_csv
@@ -766,7 +1042,18 @@ def parse_args(argv: Optional[list] = None) -> argparse.Namespace:
         default=1,
         help="Gradient accumulation steps (default 1, no accumulation).",
     )
-    parser.add_argument("--num-workers", type=int, default=1)
+    parser.add_argument(
+        "--num-workers",
+        type=int,
+        default=1,
+        help=(
+            "Dask build workers and loader workers. Below 1 is refused "
+            "when the runner builds the dataset itself (a zero-worker "
+            "build hangs or divides by zero; a negative count dies "
+            "inside loader construction); a prebuilt sample dataset may "
+            "still load with 0."
+        ),
+    )
     parser.add_argument(
         "--pin-memory",
         action="store_true",
@@ -806,9 +1093,11 @@ def parse_args(argv: Optional[list] = None) -> argparse.Namespace:
         const=1000,
         default=0,
         help=(
-            "Dev mode: limit dataset to N patients for fast iteration. "
-            "--dev (no value) defaults to 1000 patients. "
-            "--dev 5000 limits to 5000. Omit for full dataset."
+            "Dev mode: cap the cohort at 1000 patients for fast iteration "
+            "(bare --dev means 1000). Only 0 (off, full dataset) and 1000 "
+            "are accepted: the dataset treats dev as a flag and always "
+            "caps at 1000, so any other value would silently behave as "
+            "1000. Omit for the full dataset."
         ),
     )
     parser.add_argument(
@@ -818,6 +1107,23 @@ def parse_args(argv: Optional[list] = None) -> argparse.Namespace:
         help=(
             "Hours from each admission to collect labs/radiology notes. "
             "Default 0 means no cap: full stay through discharge."
+        ),
+    )
+    parser.add_argument(
+        "--drop-modality",
+        action="append",
+        choices=["labs", "notes"],
+        default=None,
+        help=(
+            "Drop a modality's input fields at the model stage; repeat for "
+            "both (but dropping everything is refused). labs removes labs "
+            "and labs_mask, notes removes admission_note_times. Same task, "
+            "same samples, same split, same seed: the cohort keeps every "
+            "patient, and a patient with nothing left in the remaining "
+            "modality stays as an empty sequence. Cohort selection, time "
+            "origin, and splits are unchanged -- the task still reads every "
+            "table -- so dropping notes still needs --note-root for --task "
+            "notes_labs, and discharge timing still bounds the windows."
         ),
     )
     parser.add_argument(
@@ -922,6 +1228,25 @@ def parse_args(argv: Optional[list] = None) -> argparse.Namespace:
         )
     if args.amp_dtype is None:
         args.amp_dtype = "bf16"
+
+    # The dataset treats dev as a flag and hardcodes the 1000-patient cap,
+    # so any other value would silently behave as --dev 1000. Refuse
+    # rather than mislead; the dataset itself is left alone.
+    if args.dev not in (0, 1000):
+        parser.error(
+            f"--dev {args.dev} is not supported. Only 0 (off, full "
+            "dataset) and 1000 are accepted: the dataset caps at 1000 "
+            "patients whatever positive value it gets, so any other value "
+            "would silently behave as --dev 1000."
+        )
+
+    # A modality ablation must keep at least one input modality and may
+    # only drop fields the task has. Checked here so a bad combination
+    # fails before any dataset build.
+    try:
+        _check_drop_modality(args)
+    except ValueError as exc:
+        parser.error(str(exc))
 
     return args
 
