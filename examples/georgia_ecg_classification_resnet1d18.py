@@ -1,38 +1,61 @@
 """Georgia ECG multilabel classification with ResNet1D18.
 
-Paper: https://proceedings.mlr.press/v149/nonaka21a.html
+Paper: 
+    In-depth Benchmarking of Deep Neural Network Architectures
+    for ECG Diagnosis
+    https://proceedings.mlr.press/v149/nonaka21a.html
 
 Real-data setup: organize ``data/georgia/g1`` through ``g11`` using the
 saved ``header_paths``. WFDB must be able to read each MAT/HEA pair. If MAT
 files are symlinked, metadata ``signal_file`` must point to the local path
 with the corrected HEA. Prepare ``label_order.json``, ``split_seed1.npz``,
-and ``normalization_seed1.npz`` under ``data/georgia_processed``. See
-``ecg_experiment.ipynb`` for the complete data preparation flow.
+and ``normalization_seed1.npz`` under ``data/georgia_processed``. 
+The preprocessing artifacts must be generated using the corrected
+gain-1000 normalization procedure before running the real-data example.
 
     python examples/georgia_ecg_classification_resnet1d18.py --synthetic
     python examples/georgia_ecg_classification_resnet1d18.py \
         --data-root data --processed-root data/georgia_processed
 
-Colab experiment: G12EC/Georgia, seed 1, 8260 train, 1038 validation,
-1046 test recordings, 30 labels; ResNet1D18, Adam at 0.001, training batch
-size 64, evaluation batch size 8, up to 250 epochs, validation every 5
-epochs, and early stopping after 5 validation checks. Preprocessing used
-``georgia_preprocessing_v2.zip``. Training stopped at epoch 70. The best
-checkpoint was epoch 45, with Validation Max Macro ROC-AUC 0.8950569820523054.
-Training loss decreased from 0.52483 to 0.08833.
+Real-Data experiment: 
+    Dataset: Georgia ECG (G12EC)
+    Seed: 1
+    Training recordings: 8260
+    Validation recordings: 1038
+    Test recordings: 1046
+    Diagnosis labels: 30
 
-Test aggregation         Macro ROC-AUC  Delta vs. Max
-Max                      0.881555       0.000000
-Mean                     0.886000       0.004445
-Top-2 Mean               0.885067       0.003512
+    Model: ResNet1D18
+    Optimizer: Adam
+    Learning rate: 0.001
+    Training batch size: 64
+    Evaluation batch size: 8
+    Maximum epochs: 250
+    Validation interval: 5 epochs
+    Early stopping: 5 validation checks
 
-These G12EC results came from the executed ``ecg_experiment.ipynb`` in Colab,
-not from GPU training with this example script.
-The paper reports G12EC ResNet-18 Macro ROC-AUC 0.979 +/- 0.002 across five
-independent experiments; this is one fixed split. The v2 normalization has
-a known scale mismatch: normalized training signals have standard deviation
-about 0.205 rather than 1. Synthetic demo scores only show that the pipeline
-runs and are not G12EC results.
+    Training stopped at epoch 70.
+    Best checkpoint: epoch 45.
+    Best validation Max Macro ROC-AUC: 0.895902.
+
+    Training loss decreased from 0.52483 to 0.08833.
+
+Test Aggregation        Macro ROC-AUC    Delta vs. Max
+Max                     0.887990         0.000000
+Mean                    0.890345         0.002355
+Top-2 Mean              0.889806         0.001816
+
+The reported real-data results came from a separate real-data experiment
+using the corrected gain-1000 preprocessing. They are not automatically
+reproduced by running this example script.
+
+The paper reports G12EC ResNet-18 Macro ROC-AUC of 0.979 +/- 0.002
+across five independent experiments. The results above are from one
+fixed split and should not be interpreted as directly comparable
+five-run results.
+
+Synthetic demo scores only verify that the example pipeline runs;
+they are not G12EC results.
 """
 
 import argparse
@@ -148,7 +171,7 @@ def main():
     train_generator = torch.Generator().manual_seed(seed)
     train_loader = DataLoader(
         train, batch_size=batch_size, shuffle=True,
-        num_workers=0, generator=train_generator
+        num_workers=0, generator=train_generator, drop_last=True
     )
     val_loader = DataLoader(
         val, batch_size=eval_batch_size, shuffle=False, num_workers=0

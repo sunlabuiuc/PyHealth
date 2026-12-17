@@ -10,13 +10,18 @@ for ECG Diagnosis
 https://proceedings.mlr.press/v149/nonaka21a.html
 """
 
+import json
+import tempfile
+from pathlib import Path
 import unittest
-from types import SimpleNamespace
 from unittest.mock import Mock, patch
-
+from torch.utils.data import Subset
+from pyhealth.tasks.georgia_ecg import load_georgia_data
+from types import SimpleNamespace
 import numpy as np
 import torch
 
+import pyhealth.tasks.georgia_ecg as georgia_module
 from pyhealth.tasks.georgia_ecg import (
     GeorgiaECGClassification,
     GeorgiaEvaluationDataset,
@@ -254,6 +259,189 @@ class TestGeorgiaECG(unittest.TestCase):
 
         self.assertEqual(original["signal"].shape, (12, 5000))
         self.assertTrue(torch.all(original["signal"] == 1))
+
+
+class TestLoadGeorgiaData(unittest.TestCase):
+    """Test the Georgia data loader using mocked recordings and metadata."""
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
+
+        self.root = Path(self.temp_dir.name)
+        self.processed_root = self.root / "processed"
+        self.processed_root.mkdir()
+
+        self.record_ids = np.array(
+            ["record_0", "record_1", "record_2",
+             "record_3", "record_4", "record_5"]
+        )
+
+        # Saved split positions:
+        # train: record_0, record_1
+        # val:   record_2, record_3
+        # test:  record_4, record_5
+        self.train_idx = np.array([0, 1])
+        self.val_idx = np.array([2, 3])
+        self.test_idx = np.array([4, 5])
+
+        self.codes = CODES.copy()
+
+        (self.processed_root / "label_order.json").write_text(
+            json.dumps(self.codes)
+        )
+
+        np.savez(
+            self.processed_root / "split_seed1.npz",
+            record_ids=self.record_ids,
+            train_idx=self.train_idx,
+            val_idx=self.val_idx,
+            test_idx=self.test_idx,
+        )
+
+        np.savez(
+            self.processed_root / "normalization_seed1.npz",
+            train_idx=self.train_idx,
+            mean=np.zeros(12),
+            std=np.ones(12),
+            lead_names=np.array(LEADS),
+        )
+
+        # Intentionally use a different order from record_ids.
+        # This verifies that the loader matches by record ID,
+        # rather than assuming that dataset order equals saved order.
+        self.mock_samples = [
+            self.make_sample("record_4"),
+            self.make_sample("record_1"),
+            self.make_sample("record_5"),
+            self.make_sample("record_0"),
+            self.make_sample("record_3"),
+            self.make_sample("record_2"),
+        ]
+
+        self.mock_dataset = Mock()
+        self.mock_dataset.set_task.return_value = self.mock_samples
+
+    @staticmethod
+    def make_sample(record_id):
+        """Create a synthetic recording sample."""
+        return {
+            "patient_id": f"patient_{record_id}",
+            "record_id": record_id,
+            "signal": torch.zeros(12, 5000),
+            "labels": torch.zeros(len(CODES)),
+        }
+
+    def run_loader(self):
+        """Run the loader with CardiologyDataset replaced by a mock."""
+        with patch.object(
+            georgia_module,
+            "CardiologyDataset",
+            return_value=self.mock_dataset,
+        ) as dataset_constructor:
+            result = load_georgia_data(
+                data_root=str(self.root),
+                processed_root=str(self.processed_root),
+                seed=1,
+            )
+
+        dataset_constructor.assert_called_once()
+        self.mock_dataset.set_task.assert_called_once()
+
+        return result
+
+    def test_loads_and_matches_recordings_by_id(self):
+        """Saved splits should map to the correct dataset positions."""
+        train, val, test, codes, samples = self.run_loader()
+
+        self.assertEqual(codes, self.codes)
+        self.assertIs(samples, self.mock_samples)
+
+        # Original sample positions:
+        # record_4 -> 0
+        # record_1 -> 1
+        # record_5 -> 2
+        # record_0 -> 3
+        # record_3 -> 4
+        # record_2 -> 5
+
+        self.assertIsInstance(train, GeorgiaTrainingDataset)
+        self.assertIsInstance(val, GeorgiaEvaluationDataset)
+        self.assertIsInstance(test, GeorgiaEvaluationDataset)
+
+        self.assertIsInstance(train.samples, Subset)
+        self.assertIsInstance(val.samples, Subset)
+        self.assertIsInstance(test.samples, Subset)
+
+        self.assertEqual(train.samples.indices, [3, 1])
+        self.assertEqual(val.samples.indices, [5, 4])
+        self.assertEqual(test.samples.indices, [0, 2])
+
+    def test_training_and_evaluation_samples_work(self):
+        """Returned wrappers should produce the expected window shapes."""
+        train, val, test, _, _ = self.run_loader()
+
+        train_sample = train[0]
+        val_sample = val[0]
+        test_sample = test[0]
+
+        self.assertEqual(tuple(train_sample["signal"].shape), (12, 1250))
+        self.assertEqual(tuple(val_sample["signal"].shape), (8, 12, 1250))
+        self.assertEqual(tuple(test_sample["signal"].shape), (8, 12, 1250))
+
+    def test_rejects_mismatched_normalization_split(self):
+        """Normalization statistics must use the saved training split."""
+        np.savez(
+            self.processed_root / "normalization_seed1.npz",
+            train_idx=np.array([0, 2]),
+            mean=np.zeros(12),
+            std=np.ones(12),
+            lead_names=np.array(LEADS),
+        )
+
+        with self.assertRaisesRegex(
+            ValueError,
+            "normalization and training split not match",
+        ):
+            self.run_loader()
+
+    def test_rejects_overlapping_splits(self):
+        """A recording cannot belong to multiple saved splits."""
+        np.savez(
+            self.processed_root / "split_seed1.npz",
+            record_ids=self.record_ids,
+            train_idx=np.array([0, 1]),
+            val_idx=np.array([1, 3]),
+            test_idx=np.array([4, 5]),
+        )
+
+        with self.assertRaisesRegex(
+            ValueError,
+            "saved splits overlap or have missing recordings",
+        ):
+            self.run_loader()
+
+    def test_rejects_missing_recording(self):
+        """Every saved recording must exist in CardiologyDataset."""
+        self.mock_dataset.set_task.return_value = self.mock_samples[:-1]
+
+        with self.assertRaisesRegex(
+            ValueError,
+            "dataset recordings do not match saved split",
+        ):
+            self.run_loader()
+
+    def test_rejects_duplicate_recording_id(self):
+        """Loaded samples must have unique recording IDs."""
+        self.mock_dataset.set_task.return_value = (
+            self.mock_samples + [self.make_sample("record_0")]
+        )
+
+        with self.assertRaisesRegex(
+            ValueError,
+            "Duplicate recording",
+        ):
+            self.run_loader()
 
 
 if __name__ == "__main__":
