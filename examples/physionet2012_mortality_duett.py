@@ -108,6 +108,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import hashlib
 import json
 import math
 import time
@@ -330,6 +331,23 @@ def to_tensors(samples: Any) -> dict[str, torch.Tensor]:
     return {k: v for k, v in batch.items() if isinstance(v, torch.Tensor)}
 
 
+def fingerprint(*splits: dict[str, torch.Tensor]) -> str:
+    """Short hash of the exact tensors in ``splits``.
+
+    It identifies the data a cached encoder or a saved result came from, so a
+    different split file, random split, ``--dev`` or ``--prefilter`` run never
+    reuses an encoder pretrained on other patients (who may be in this run's
+    validation or test set).
+    """
+    digest = hashlib.sha256()
+    for split in splits:
+        for key in sorted(split):
+            tensor = split[key].detach().cpu().contiguous()
+            digest.update(f"{key}{tuple(tensor.shape)}{tensor.dtype}".encode())
+            digest.update(tensor.numpy().tobytes())
+    return digest.hexdigest()[:12]
+
+
 def batches(
     data: dict[str, torch.Tensor], size: int, generator: torch.Generator | None = None
 ) -> Iterator[dict[str, torch.Tensor]]:
@@ -393,8 +411,8 @@ def pretrain(
 ) -> dict[str, torch.Tensor]:
     """Pre-trains an encoder (or loads the cached one) and returns its weights."""
     path = (
-        Path(args.output)
-        / f"pretrain_{config.pretrain_key()}_ep{args.pretrain_epochs}_seed{args.seed}.pt"
+        Path(args.output) / f"pretrain_{config.pretrain_key()}_ep{args.pretrain_epochs}"
+        f"_seed{args.seed}_data{fingerprint(train, val)}.pt"
     )
     if path.exists():
         return torch.load(path, map_location=DEVICE)
@@ -496,6 +514,7 @@ def fine_tune(
         "minutes": round((time.time() - start) / 60, 1),
         "data": "synthetic" if args.root is None else "physionet2012",
         "epochs": [args.pretrain_epochs, args.finetune_epochs],
+        "data_id": fingerprint(train, val, test),
     }
 
 
@@ -564,14 +583,15 @@ def main() -> None:
     names = list(ABLATIONS) if args.ablation == "all" else [args.ablation]
     configs = list({c: None for n in names for c in ABLATIONS[n]})  # dedupe
     log = output / "results.jsonl"
-    epochs = [args.pretrain_epochs, args.finetune_epochs]
+    epochs = (args.pretrain_epochs, args.finetune_epochs)
+    data_id = fingerprint(train, val, test)
     done = {
-        (r["name"], r["seed"], r.get("data"), tuple(r.get("epochs", ()))): r
+        (r["name"], r["seed"], r.get("data_id"), tuple(r.get("epochs", ()))): r
         for r in map(json.loads, log.read_text().splitlines() if log.exists() else [])
     }
     results = []
     for config in configs:
-        key = (config.name, args.seed, data_source, tuple(epochs))
+        key = (config.name, args.seed, data_id, epochs)
         if key in done:  # resume an interrupted run with the same data and budget
             results.append(done[key])
             continue

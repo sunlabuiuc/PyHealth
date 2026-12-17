@@ -266,3 +266,54 @@ class TestDuETTMortalityMIMIC4(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPrefilterMIMIC(unittest.TestCase):
+    """``prefilter_mimic`` from the MIMIC-IV example, on tiny fake tables."""
+
+    def test_keeps_only_task_items_inside_the_window(self):
+        import csv
+        import gzip
+        import sys
+        import tempfile
+        from pathlib import Path
+
+        examples = Path(__file__).resolve().parents[2] / "examples"
+        sys.path.insert(0, str(examples))
+        try:
+            import mimic4_icu_mortality_duett as example
+        finally:
+            sys.path.remove(str(examples))
+
+        def rows(path):
+            with gzip.open(path, "rt", newline="") as f:
+                return list(csv.DictReader(f))
+
+        fmt = "%Y-%m-%d %H:%M:%S"
+        with tempfile.TemporaryDirectory() as tmp:
+            root, out = Path(tmp) / "raw", Path(tmp) / "small"
+            example.write_synthetic_mimic(root, n_patients=12)
+            example.prefilter_mimic(root, out)
+            windows = {}
+            for stay in rows(root / "icu" / "icustays.csv.gz"):
+                start = datetime.strptime(stay["intime"], fmt)
+                if datetime.strptime(stay["outtime"], fmt) - start >= timedelta(
+                    hours=48
+                ):
+                    windows[stay["stay_id"]] = (start, start + timedelta(hours=48))
+            items = {str(i) for v in TASK.variables for i in v.itemids}
+            before = rows(root / "icu" / "chartevents.csv.gz")
+            after = rows(out / "icu" / "chartevents.csv.gz")
+            self.assertTrue(0 < len(after) < len(before))
+            for row in after:
+                self.assertIn(row["itemid"], items)
+                start, end = windows[row["stay_id"]]
+                self.assertTrue(start <= datetime.strptime(row["charttime"], fmt) < end)
+            kept = {(r["stay_id"], r["itemid"], r["charttime"]) for r in after}
+            for row in before:  # nothing the task needs was dropped
+                if row["itemid"] in items and row["stay_id"] in windows:
+                    start, end = windows[row["stay_id"]]
+                    if start <= datetime.strptime(row["charttime"], fmt) < end:
+                        key = (row["stay_id"], row["itemid"], row["charttime"])
+                        self.assertIn(key, kept)
+            self.assertTrue((out / "hosp" / "labevents.csv.gz").exists())
