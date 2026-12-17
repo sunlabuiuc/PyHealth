@@ -117,6 +117,15 @@ class WandbLogger:
         if self.enabled:
             self._run.log(data, step=step)
 
+    def summary(self, data: Dict[str, Any]) -> None:
+        """Set once-per-run values as run-table columns, not a history series.
+
+        Example:
+            >>> WandbLogger(False, "p", None, "r", [], {}).summary({"a": 1})
+        """
+        if self.enabled:
+            self._run.summary.update(data)
+
     def finish(self) -> None:
         if self.enabled:
             self._run.finish()
@@ -951,6 +960,11 @@ def run(args: argparse.Namespace, sample_dataset: Any = None) -> Path:
         f"frozen_text_cache={metrics['frozen_text_cache']}"
     )
 
+    # Hardware peaks go to the W&B run summary too, so runs can be sorted
+    # and filtered by peak VRAM in the runs table, not only in metrics.json.
+    wandb_logger.summary(
+        {f"hardware/{k}": v for k, v in metrics["hardware"].items()}
+    )
     wandb_logger.finish()
 
     return output_csv
