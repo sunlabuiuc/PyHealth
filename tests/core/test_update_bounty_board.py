@@ -103,6 +103,13 @@ class TestBoard(unittest.TestCase):
         self.assertTrue(any("BTY-4" in h for h in s["Claimed"]))
         self.assertTrue(any("BTY-1" in h for h in s["Unclaimed"]))
 
+    def test_partly_delivered_without_tagged_prs_names_nobody(self):
+        # delivered by PRs without a [BTY] tag: no empty "by" in the heading
+        s = self.sections([])
+        self.assertEqual(len(s["Open for remaining work"]), 1)
+        self.assertIn("Partly delivered · Open for the remaining work", s["Open for remaining work"][0])
+        self.assertNotIn("by ·", s["Open for remaining work"][0])
+
     def test_open_pr_on_remaining_work_claims_it(self):
         s = self.sections([pr(11, 2), pr(13, 2, "OPEN", "bob")])
         self.assertEqual(s["Open for remaining work"], [])

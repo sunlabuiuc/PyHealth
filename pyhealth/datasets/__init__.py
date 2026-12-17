@@ -149,6 +149,10 @@ from .splitter import (
     split_by_visit,
     split_by_visit_conformal,
 )
+from .hf_splitter import (
+    split_by_label as split_by_label,
+    split_by_multilabel as split_by_multilabel,
+)
 from .gold_test_split import GoldTestSplit as GoldTestSplit
 from .mimic4_imagenome import MIMIC4ImaGenomeDataset as MIMIC4ImaGenomeDataset
 from .medmod_mimic4 import (
