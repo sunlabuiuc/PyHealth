@@ -15,10 +15,14 @@ Usage:
 """
 
 import argparse
+import inspect
 import json
 import logging
+import math
 import os
 import sys
+from collections.abc import Mapping, Sequence
+from numbers import Real
 from pathlib import Path
 from typing import Any
 
@@ -45,14 +49,59 @@ def check_leaderboards(leaderboards: list[dict], tasks: dict[str, dict]) -> None
                 )
 
 
+def _expand_metric_aliases(metrics: Sequence[str]) -> list[str]:
+    expanded: list[str] = []
+    for name in metrics:
+        if name == "hits@n":
+            expanded.extend(("HITS@1", "HITS@5", "HITS@10"))
+        elif isinstance(name, str) and name.startswith("hits@"):
+            cutoff = name.split("@", 1)[1]
+            expanded.append(f"HITS@{int(cutoff)}" if cutoff.isdigit() else name)
+        elif name == "mean_rank":
+            expanded.extend(("mean_rank", "mean_reciprocal_rank"))
+        else:
+            expanded.append(str(name))
+    return list(dict.fromkeys(expanded))
+
+
+def _extract_public_metric(entry: Any) -> dict[str, float] | None:
+    if not isinstance(entry, Mapping):
+        return None
+    mean, std = entry.get("mean"), entry.get("std")
+    if (
+        isinstance(mean, bool)
+        or isinstance(std, bool)
+        or not isinstance(mean, Real)
+        or not isinstance(std, Real)
+    ):
+        return None
+    mean_f, std_f = float(mean), float(std)
+    if not (math.isfinite(mean_f) and math.isfinite(std_f)):
+        return None
+    return {"mean": mean_f, "std": std_f}
+
+
+def _load_saved_result(benchmark: Any, ev: Any, output_dir: Path | None) -> Any:
+    saved_fn = benchmark.saved
+    try:
+        params = inspect.signature(saved_fn).parameters
+    except (TypeError, ValueError):
+        params = {}
+    if "match_config" in params:
+        return saved_fn(ev, output_dir, match_config=True)
+    return saved_fn(ev, output_dir)
+
+
 def build_leaderboards(
     leaderboards: list[dict], tasks: dict[str, dict], benchmark: Any, output_dir: Path | None
 ) -> list[dict]:
     """One leaderboard object per entry of leaderboard.yaml.
 
     Each column carries its task's ``training.metrics`` (the second header
-    row); each model maps every column's task id to its saved result, or to
-    None when it has no task file entry or no result of its current version.
+    row, expanding multi-key aliases or inferring from saved results when
+    ``training.metrics`` is omitted/``None``); each model maps every column's
+    task id to its saved result, or to None when it has no task file entry or
+    no matching result of its current version and evaluation configuration.
     """
     evaluations = {(ev.params["task_id"], ev.params["model_id"]): ev for ev in benchmark.run_configs}
     built = []
@@ -61,15 +110,33 @@ def build_leaderboards(
         for column in board["columns"]:
             task_id = column["task"]
             task = tasks[task_id]
-            metrics = list(task["training"]["metrics"])
-            columns.append({"task": task_id, "label": column["label"], "metrics": metrics})
+            saved_rows = []
             for model in task["models"]:
-                entry = models.setdefault(model["id"], {"id": model["id"], "name": model["name"], "results": {}})
                 ev = evaluations[(task_id, model["id"])]
-                result = benchmark.saved(ev, output_dir)  # None if missing or of an older version
+                saved_rows.append((model, ev, _load_saved_result(benchmark, ev, output_dir)))
+
+            raw_metrics = task.get("training", {}).get("metrics")
+            if raw_metrics is not None:
+                metrics = _expand_metric_aliases(raw_metrics)
+            else:
+                inferred: list[str] = []
+                for _, _, result in saved_rows:
+                    if result is None:
+                        continue
+                    for key in result.metrics:
+                        if key != "loss" and key not in inferred:
+                            inferred.append(key)
+                metrics = inferred
+
+            columns.append({"task": task_id, "label": column["label"], "metrics": metrics})
+            for model, ev, result in saved_rows:
+                entry = models.setdefault(model["id"], {"id": model["id"], "name": model["name"], "results": {}})
                 entry["results"][task_id] = None if result is None else {
                     "version": ev.params["version"],
-                    "metrics": {name: result.metrics.get(name) for name in metrics},
+                    "metrics": {
+                        name: _extract_public_metric(result.metrics.get(name))
+                        for name in metrics
+                    },
                 }
         for entry in models.values():  # a model absent from a column's task file
             entry["results"] = {c["task"]: entry["results"].get(c["task"]) for c in columns}
