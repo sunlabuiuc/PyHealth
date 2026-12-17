@@ -147,6 +147,10 @@ class Config:
     d_embedding: int = 24
     presence_loss_weight: float = 0.2
     pretrain_input_dropout: float = 0.5
+    # The authors' code drops only event types observed in the masked bin
+    # ("observed"). Every reported run except ``authors_input_dropout`` used
+    # the reverse, so it stays the default here to keep them reproducible.
+    pretrain_input_dropout_target: str = "unobserved"
     aug_mask: float = 0.5
     dropout: float = 0.5
     lr: float = 1e-4
@@ -156,6 +160,7 @@ class Config:
         return (
             f"nt{self.n_time_bins}_d{self.d_embedding}_"
             f"a{self.presence_loss_weight}_in{self.pretrain_input_dropout}"
+            f"{self.pretrain_input_dropout_target[0]}"
         )
 
 
@@ -176,6 +181,11 @@ ABLATIONS: dict[str, list[Config]] = {
     "regularization": [
         BASE,
         dataclasses.replace(BASE, name="no_input_dropout", pretrain_input_dropout=0.0),
+        dataclasses.replace(
+            BASE,
+            name="authors_input_dropout",
+            pretrain_input_dropout_target="observed",
+        ),
         dataclasses.replace(BASE, name="no_aug_mask", aug_mask=0.0),
         dataclasses.replace(
             BASE, name="neither", pretrain_input_dropout=0.0, aug_mask=0.0
@@ -188,10 +198,24 @@ ABLATIONS: dict[str, list[Config]] = {
         for d in (16, 32)
     ],
 }
+ABLATIONS["input_dropout_target"] = [
+    BASE,
+    dataclasses.replace(
+        BASE, name="authors_input_dropout", pretrain_input_dropout_target="observed"
+    ),
+]
 # The configs worth re-running with more seeds.
 _BY_NAME = {c.name: c for group in ABLATIONS.values() for c in group}
 ABLATIONS["seeds"] = [
-    _BY_NAME[n] for n in ("base", "no_ssl", "no_aug_mask", "lr=0.0003", "n_bins=16")
+    _BY_NAME[n]
+    for n in (
+        "base",
+        "no_ssl",
+        "no_aug_mask",
+        "lr=0.0003",
+        "n_bins=16",
+        "authors_input_dropout",
+    )
 ]
 
 
@@ -387,6 +411,7 @@ def make_model(samples: Any, config: Config, **overrides: Any) -> DuETTSSL:
         "d_embedding": config.d_embedding,
         "presence_loss_weight": config.presence_loss_weight,
         "pretrain_input_dropout": config.pretrain_input_dropout,
+        "pretrain_input_dropout_target": config.pretrain_input_dropout_target,
         "aug_mask": config.aug_mask,
         "dropout": config.dropout,
     }

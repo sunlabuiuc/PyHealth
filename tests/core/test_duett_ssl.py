@@ -209,6 +209,35 @@ class TestDuETT(unittest.TestCase):
         self.assertIsNotNone(model.event_presence_proj.weight.grad)
         self.assertIsNone(model.head[0].weight.grad)  # head unused in SSL
 
+    def test_pretrain_input_dropout_target(self):
+        for target in ("observed", "unobserved"):
+            with self.subTest(target=target):
+                model = self._model(
+                    pretrain_input_dropout=1.0,
+                    pretrain_input_dropout_target=target,
+                )
+                seen = {}
+                encode = model.encode
+
+                def spy(values, counts, times, static=None, **kwargs):
+                    seen.update(counts=counts, time_mask=kwargs["time_mask"])
+                    return encode(values, counts, times, static, **kwargs)
+
+                model.encode = spy
+                model.pretrain_forward(**self.batch)
+                counts = model.grid(**self.batch)[1]
+                in_bin = (counts * seen["time_mask"].unsqueeze(-1)).sum(1) > 0
+                droppable = in_bin if target == "observed" else ~in_bin
+                kept = seen["counts"].sum(1) > 0
+                had = counts.sum(1) > 0
+                # With p = 1 every droppable event type is gone, the rest stay.
+                self.assertFalse((kept & droppable).any())
+                torch.testing.assert_close(kept, had & ~droppable)
+
+    def test_bad_input_dropout_target(self):
+        with self.assertRaises(ValueError):
+            self._model(pretrain_input_dropout_target="all")
+
     def test_presence_loss_weight(self):
         torch.manual_seed(1)
         out = self._model(presence_loss_weight=1.0).pretrain_forward(**self.batch)

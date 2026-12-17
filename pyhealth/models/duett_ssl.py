@@ -310,9 +310,12 @@ class DuETTSSL(BaseModel):
       layer) and the count is embedded as one learned scalar per count.
     - ``d_embedding=24``, 2 heads, feed-forward width 512 and ScaleNorm
       pre-norm are the code's defaults; the paper does not state them.
-    - Pre-training drops each event type with probability
-      ``pretrain_input_dropout`` (0.5 in the code), except the ones observed
-      in the masked bin; fine-tuning replaces each time bin with [MASK] with
+    - Pre-training input dropout (0.5 in the code): each event type observed
+      in the masked time bin is dropped from every bin with probability
+      ``pretrain_input_dropout``, so its hidden value must be inferred from
+      the other event types; event types not observed there are always kept.
+      ``pretrain_input_dropout_target="unobserved"`` flips this (only event
+      types not observed in the masked bin can be dropped). Fine-tuning replaces each time bin with [MASK] with
       probability ``aug_mask`` (0.5 in the code). Neither is in the paper.
     - The paper never gives the presence-loss weight; the code uses 0.2.
     - The paper's value loss averages over observed cells, the code's over
@@ -342,6 +345,9 @@ class DuETTSSL(BaseModel):
         pretrain_dropout: Transformer dropout in :meth:`pretrain_forward`.
         pretrain_input_dropout: Probability of dropping an event type in
             :meth:`pretrain_forward`.
+        pretrain_input_dropout_target: Which event types input dropout may
+            drop: ``"observed"`` (the authors' code) drops only those observed
+            in the masked time bin; ``"unobserved"`` only those that are not.
         presence_loss_weight: Weight ``alpha`` of the presence BCE losses.
         pretrain_loss_observed_only: Average the value MSE over observed
             cells only (the paper) instead of over all cells (the code).
@@ -389,6 +395,7 @@ class DuETTSSL(BaseModel):
         aug_mask: float = 0.5,
         pretrain_dropout: float = 0.0,
         pretrain_input_dropout: float = 0.5,
+        pretrain_input_dropout_target: str = "observed",
         presence_loss_weight: float = 0.2,
         pretrain_loss_observed_only: bool = False,
         bin_window: float | None = None,
@@ -410,6 +417,10 @@ class DuETTSSL(BaseModel):
         ):
             if not 0.0 <= p <= 1.0:
                 raise ValueError(f"{name} must be in [0, 1].")
+        if pretrain_input_dropout_target not in ("observed", "unobserved"):
+            raise ValueError(
+                "pretrain_input_dropout_target must be 'observed' or 'unobserved'."
+            )
         self.label_key = self.label_keys[0]
         self.value_key, self.time_key = value_key, time_key
         self.count_key, self.static_key = count_key, static_key
@@ -433,6 +444,7 @@ class DuETTSSL(BaseModel):
         self.aug_mask = aug_mask
         self.pretrain_dropout = pretrain_dropout
         self.pretrain_input_dropout = pretrain_input_dropout
+        self.pretrain_input_dropout_target = pretrain_input_dropout_target
         self.presence_loss_weight = presence_loss_weight
         self.pretrain_loss_observed_only = pretrain_loss_observed_only
         self.bin_window = bin_window
@@ -630,8 +642,13 @@ class DuETTSSL(BaseModel):
         event_presence = observed[rows, :, event_index]
 
         if self.pretrain_input_dropout > 0:
+            # Only event types on the targeted side of the masked bin may be
+            # dropped (from every bin); the rest are always kept.
+            droppable = time_presence.bool()
+            if self.pretrain_input_dropout_target == "unobserved":
+                droppable = ~droppable
             keep = torch.rand(batch, n_vars, device=self.device)
-            keep = (keep >= self.pretrain_input_dropout) | time_presence.bool()
+            keep = (keep >= self.pretrain_input_dropout) | ~droppable
             keep = keep.unsqueeze(1).to(values.dtype)
             values, counts = values * keep, counts * keep
 
