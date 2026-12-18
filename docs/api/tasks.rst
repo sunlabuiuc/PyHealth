@@ -333,6 +333,7 @@ Available Tasks
     RSNA Pneumonia Classification <tasks/pyhealth.tasks.RSNAPneumoniaClassification>
     PAD-UFES-20 Skin Lesion Classification <tasks/pyhealth.tasks.PADUFES20Classification>
     ISIC 2020 Melanoma Classification <tasks/pyhealth.tasks.ISIC2020MelanomaClassification>
+    ISIC 2020 Embeddings <tasks/pyhealth.tasks.ISIC2020Embeddings>
     CBIS-DDSM Mammography Classification <tasks/pyhealth.tasks.cbis_ddsm_classification>
     CBIS-DDSM Abnormality Type Classification <tasks/pyhealth.tasks.CBISDDSMAbnormalityClassification>
     CBIS-DDSM Breast Density Classification <tasks/pyhealth.tasks.CBISDDSMDensityClassification>
