@@ -105,6 +105,15 @@ class TestSleepStagingSHHS(unittest.TestCase):
             (num_channels, 1),
         )
 
+    def test_scored_epoch_length_agrees_with_the_dataset(self):
+        """The task and the dataset each hold the 30 s constant; keep them in step."""
+        from pyhealth.datasets.shhs import SCORED_EPOCH_SECONDS
+
+        self.assertEqual(
+            task_module._SCORED_EPOCH_SECONDS,
+            SCORED_EPOCH_SECONDS,
+        )
+
     def test_epochs_are_labelled_from_the_xml(self):
         samples = self._run(self._data(4))
 
