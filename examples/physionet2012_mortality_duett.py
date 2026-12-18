@@ -201,7 +201,10 @@ ABLATIONS: dict[str, list[Config]] = {
         ),
     ],
     "hparams": [BASE]
-    + [dataclasses.replace(BASE, name=f"lr={lr}", lr=lr) for lr in (3e-5, 3e-4)]
+    + [
+        dataclasses.replace(BASE, name=f"lr={label}", lr=lr)
+        for label, lr in (("3e-5", 3e-5), ("3e-4", 3e-4))
+    ]
     + [
         dataclasses.replace(BASE, name=f"d_embedding={d}", d_embedding=d)
         for d in (16, 32)
@@ -221,7 +224,7 @@ ABLATIONS["seeds"] = [
         "base",
         "no_ssl",
         "no_aug_mask",
-        "lr=0.0003",
+        "lr=3e-4",
         "n_bins=16",
         "authors_input_dropout",
     )

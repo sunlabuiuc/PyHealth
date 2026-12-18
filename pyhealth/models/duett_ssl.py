@@ -212,6 +212,37 @@ class DuETTEncoderLayer(nn.Module):
         return self.final_norm(x)
 
 
+class _BatchNorm1d(nn.BatchNorm1d):
+    """``BatchNorm1d`` that also accepts a one-row batch in training mode.
+
+    Batch statistics are undefined for a single row, so such a batch is
+    normalized with the running statistics (which it does not update)
+    instead of raising. This lets :class:`~pyhealth.trainer.Trainer` train on
+    a dataset whose size leaves a last batch of one sample. Parameters and
+    buffers are those of ``BatchNorm1d``, so checkpoints are unchanged.
+
+    Examples:
+        >>> import torch
+        >>> norm = _BatchNorm1d(4).train()
+        >>> norm(torch.randn(1, 4)).shape
+        torch.Size([1, 4])
+    """
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Normalizes ``x``; see the class docstring for one-row batches."""
+        if self.training and x.shape[0] == 1:
+            return F.batch_norm(
+                x,
+                self.running_mean,
+                self.running_var,
+                self.weight,
+                self.bias,
+                training=False,
+                eps=self.eps,
+            )
+        return super().forward(x)
+
+
 class PerVariableEmbedding(nn.Module):
     """One small MLP per event type: ``[value, count] -> d_embedding``.
 
@@ -236,7 +267,7 @@ class PerVariableEmbedding(nn.Module):
         self.w1 = nn.Parameter(torch.empty(n_vars, 2, d_hidden))
         self.b1 = nn.Parameter(torch.empty(n_vars, d_hidden))
         self.act = nn.ReLU()
-        self.norm = nn.BatchNorm1d(n_vars * d_hidden)
+        self.norm = _BatchNorm1d(n_vars * d_hidden)
         self.w2 = nn.Parameter(torch.empty(n_vars, d_hidden, d_embedding))
         self.b2 = nn.Parameter(torch.empty(n_vars, d_embedding))
         for weight, bias, fan_in in (
@@ -261,7 +292,7 @@ def _mlp(d_in: int, d_hidden: int, d_out: int) -> nn.Sequential:
     return nn.Sequential(
         nn.Linear(d_in, d_hidden),
         nn.ReLU(),
-        nn.BatchNorm1d(d_hidden),
+        _BatchNorm1d(d_hidden),
         nn.Linear(d_hidden, d_out),
     )
 
@@ -466,7 +497,7 @@ class DuETTSSL(BaseModel):
         self.time_embedding = nn.Sequential(
             nn.Linear(1, d_cve),
             nn.Tanh(),
-            nn.BatchNorm1d(d_cve),
+            _BatchNorm1d(d_cve),
             nn.Linear(d_cve, time_dim),
         )
         self.rep_time_embedding = nn.Parameter(torch.randn(time_dim))
@@ -614,9 +645,12 @@ class DuETTSSL(BaseModel):
         """Self-supervised loss: predict one masked time bin and event type.
 
         For each sample, one random time bin and one random event type are
-        replaced by [MASK] and every event type is dropped (values and counts
-        zeroed in all bins) with probability ``pretrain_input_dropout``,
-        except the ones observed in the masked bin. The masked bin's values
+        replaced by [MASK]. With the default
+        ``pretrain_input_dropout_target="observed"``, each event type observed
+        in the masked bin is also dropped (values and counts zeroed in all
+        bins) with probability ``pretrain_input_dropout``, as in the authors'
+        code; with ``"unobserved"``, the event types not observed in the
+        masked bin are the ones that may be dropped. The masked bin's values
         and presence are predicted from its output column, and the masked
         event type's from its output row. Labels are not used. The masking
         and input dropout are random in evaluation mode too, as in the

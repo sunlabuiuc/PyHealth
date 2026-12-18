@@ -339,6 +339,28 @@ class TestDuETTPreBinned(unittest.TestCase):
                 self.assertIsNotNone(model.static_encoder[0].weight.grad)
                 self.assertTrue(torch.isfinite(model.pretrain_forward(**batch)["loss"]))
 
+    def test_batch_of_one_trains(self):
+        dataset = self._dataset(4)
+        model = DuETTSSL(
+            dataset,
+            n_time_bins=4,
+            value_key="values",
+            time_key="times",
+            count_key="counts",
+            static_key="static",
+            **TINY,
+        ).train()
+        batch = next(iter(get_dataloader(dataset, batch_size=1)))
+        out = model(**batch)
+        self.assertEqual(out["y_prob"].shape, (1, 1))
+        out["loss"].backward()
+        self.assertTrue(torch.isfinite(model.head[0].weight.grad).all())
+        self.assertTrue(torch.isfinite(model.pretrain_forward(**batch)["loss"]))
+        with tempfile.TemporaryDirectory() as tmp:  # 4 % 3 == 1: last batch of one
+            trainer = Trainer(model=model, output_path=tmp, enable_logging=False)
+            loader = get_dataloader(dataset, batch_size=3)
+            trainer.train(loader, epochs=1)
+
     def test_bin_count_mismatch_raises(self):
         with self.assertRaises(ValueError):
             DuETTSSL(

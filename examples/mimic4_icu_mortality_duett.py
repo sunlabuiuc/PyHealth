@@ -15,6 +15,13 @@ pre-training and fine-tuning -> test PR-AUC / ROC-AUC. The training recipe
 and the ablations are those of ``physionet2012_mortality_duett.py`` (see
 its docstring), imported from it.
 
+This differs from ``mimic4_mortality_duett.py``, which compares supervised
+configurations of :class:`~pyhealth.models.DuETT` (a prior-visit model
+trained from scratch on preprocessed ``.npz`` splits). This example builds
+the cohort from the raw MIMIC-IV tables with a PyHealth task and follows the
+paper's recipe: self-supervised pre-training of
+:class:`~pyhealth.models.DuETTSSL`, then fine-tuning.
+
 Usage::
 
     # About a minute, no data needed: synthetic MIMIC-IV tables written to a

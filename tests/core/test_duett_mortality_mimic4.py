@@ -264,12 +264,14 @@ class TestDuETTMortalityMIMIC4(unittest.TestCase):
         out["loss"].backward()
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestPrefilterMIMIC(unittest.TestCase):
-    """``prefilter_mimic`` from the MIMIC-IV example, on tiny fake tables."""
+    """``prefilter_mimic`` from the MIMIC-IV example, on tiny fake tables.
+
+    This imports ``examples/mimic4_icu_mortality_duett.py`` on purpose: the
+    prefilter is a data-preparation step of that example (it shrinks the
+    MIMIC-IV CSVs before the dataset is built), not a library component, and
+    a wrong cut would silently remove data the task needs.
+    """
 
     def test_keeps_only_task_items_inside_the_window(self):
         import csv
@@ -317,3 +319,7 @@ class TestPrefilterMIMIC(unittest.TestCase):
                         key = (row["stay_id"], row["itemid"], row["charttime"])
                         self.assertIn(key, kept)
             self.assertTrue((out / "hosp" / "labevents.csv.gz").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
