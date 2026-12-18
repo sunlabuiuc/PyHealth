@@ -8,10 +8,18 @@ import torch.nn as nn
 
 from ..datasets import SampleDataset
 from ..processors import (
+    AudioProcessor,
+    GraphProcessor,
+    IgnoreProcessor,
+    ImageProcessor,
+    JaggedFeatureProcessor,
     MultiHotProcessor,
     NestedFloatsProcessor,
+    NestedMultiHotProcessor,
     NestedSequenceProcessor,
+    RawProcessor,
     SequenceProcessor,
+    SignalProcessor,
     StageNetProcessor,
     StageNetTensorProcessor,
     TensorProcessor,
@@ -20,6 +28,28 @@ from ..processors import (
     DeepNestedFloatsProcessor,
 )
 from .base_model import BaseModel
+
+# Processors EmbeddingModel deliberately does not embed: their fields are
+# passed through unchanged in forward() (see the "no embedding layer"
+# passthrough there). RawProcessor values are read directly by models as
+# Python objects (e.g. BEHRT's age/segment) and IgnoreProcessor fields are
+# dropped; image/signal/audio/graph and jagged fields are read by the
+# models built for those modalities (e.g. CNN reads ImageProcessor
+# tensors itself), following the classification in
+# docs/api/processors/compatibility.rst. NestedMultiHotProcessor output is
+# consumed at vocabulary width, not embedding_dim, by models such as
+# ConCare/GRASP, so it also passes through. Every other processor that
+# reaches the final else-branch in __init__ is unsupported and raises.
+_PASSTHROUGH_PROCESSORS = (
+    RawProcessor,
+    IgnoreProcessor,
+    ImageProcessor,
+    SignalProcessor,
+    AudioProcessor,
+    GraphProcessor,
+    JaggedFeatureProcessor,
+    NestedMultiHotProcessor,
+)
 
 
 def _iter_text_vectors(
@@ -137,6 +167,14 @@ class EmbeddingModel(BaseModel):
         sample (or the processor's ``size()``); ``process()`` is not re-run
 
     - MultiHotProcessor: nn.Linear over multi-hot vector
+
+    Fields whose processor is RawProcessor or IgnoreProcessor, a modality
+    processor (image, signal, audio, graph, jagged), or
+    NestedMultiHotProcessor get no embedding layer and are passed through
+    unchanged; models built for those fields read them directly. Any other
+    unsupported processor raises a ValueError at construction naming the
+    field and processor, instead of failing later inside a downstream
+    model with a shape or type error.
 
     Examples:
         >>> from pyhealth.datasets import create_sample_dataset
@@ -277,9 +315,26 @@ class EmbeddingModel(BaseModel):
                     )
 
             else:
-                print(
-                    "Warning: No embedding created for field due to lack of compatible processor:",
-                    field_name,
+                if isinstance(processor, _PASSTHROUGH_PROCESSORS):
+                    # Intentionally unembedded: forward() passes the
+                    # field through unchanged (see _PASSTHROUGH_PROCESSORS).
+                    continue
+                raise ValueError(
+                    f"EmbeddingModel cannot build an embedding layer for "
+                    f"field {field_name!r}: processor "
+                    f"{type(processor).__name__} is not supported. "
+                    f"Supported processors are SequenceProcessor, "
+                    f"StageNetProcessor, NestedSequenceProcessor and "
+                    f"DeepNestedSequenceProcessor (nn.Embedding); "
+                    f"TimeseriesProcessor, StageNetTensorProcessor, "
+                    f"NestedFloatsProcessor, DeepNestedFloatsProcessor, "
+                    f"TensorProcessor and MultiHotProcessor (nn.Linear); "
+                    f"and token processors (is_token()), which use a "
+                    f"transformer. To pass a field through unembedded for "
+                    f"a model that reads it directly, use RawProcessor; "
+                    f"to drop the field, use IgnoreProcessor. See "
+                    f"docs/api/processors/compatibility.rst for the "
+                    f"processor/model compatibility table."
                 )
 
     def forward(
