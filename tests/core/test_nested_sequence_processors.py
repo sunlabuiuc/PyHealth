@@ -158,11 +158,17 @@ class TestNestedSequenceFloatsProcessor(unittest.TestCase):
         # Check values
         self.assertEqual(result[0, 0].item(), 1.0)
         self.assertEqual(result[0, 1].item(), 2.0)
-        # Check padding is NaN initially, but forward-filled to 2.0
-        self.assertEqual(result[0, 2].item(), 2.0)
+        # Check padding is not filled from a neighbouring feature (#1467):
+        # position 2 has no earlier visit, so it falls back to 0.0
+        self.assertEqual(result[0, 2].item(), 0.0)
 
-    def test_forward_fill_within_features(self):
-        """Test forward fill for NaN values within feature dimensions."""
+    def test_forward_fill_does_not_cross_features(self):
+        """Missing values are only filled from earlier visits, per feature.
+
+        Regression test for #1467: forward fill must never copy a value
+        from a neighbouring feature in the same visit. A feature with no
+        earlier visit falls back to 0.0, as with forward_fill=False.
+        """
         processor = NestedFloatsProcessor(padding=0)
         samples = [{"values": [[1.0, 2.0, 3.0]]}]
         processor.fit(samples, "values")
@@ -170,15 +176,37 @@ class TestNestedSequenceFloatsProcessor(unittest.TestCase):
         # Process with NaN values
         result = processor.process([[1.0, None, 3.0], [None, 5.0, 6.0]])
 
-        # First visit: None at position 1 should be forward-filled to 1.0
+        # First visit: None at position 1 has no earlier value for that
+        # feature, so it is 0.0 -- not filled from position 0 (1.0)
         self.assertEqual(result[0, 0].item(), 1.0)
-        self.assertEqual(result[0, 1].item(), 1.0)  # Forward filled
+        self.assertEqual(result[0, 1].item(), 0.0)
         self.assertEqual(result[0, 2].item(), 3.0)
 
-        # Second visit: None at position 0 should be forward-filled to 1.0
-        self.assertEqual(result[1, 0].item(), 1.0)  # Forward filled
+        # Second visit: None at position 0 is filled from the first visit
+        # (temporal fill within the same feature)
+        self.assertEqual(result[1, 0].item(), 1.0)
         self.assertEqual(result[1, 1].item(), 5.0)
         self.assertEqual(result[1, 2].item(), 6.0)
+
+    def test_missing_lab_not_filled_from_neighbouring_lab(self):
+        """Regression test for #1467 using the reported lab-vector example."""
+        processor = NestedFloatsProcessor()
+        # sodium, potassium, chloride
+        processor.fit([{"labs": [[140.0, 4.0, 100.0]]}], "labs")
+
+        result = processor.process([[140.0, None, 100.0]])
+
+        # Potassium is missing and has no earlier visit: 0.0, not sodium's 140.0
+        self.assertEqual(result.tolist(), [[140.0, 0.0, 100.0]])
+
+    def test_temporal_fill_still_applies_per_feature(self):
+        """Forward fill across visits still works after removing pass 2."""
+        processor = NestedFloatsProcessor()
+        processor.fit([{"values": [[1.0, 2.0, 3.0]]}], "values")
+
+        result = processor.process([[1.0, 2.0, 3.0], [None, 5.0, None]])
+
+        self.assertEqual(result.tolist(), [[1.0, 2.0, 3.0], [1.0, 5.0, 3.0]])
 
     def test_forward_fill_empty_visits(self):
         """Test forward fill for empty visits."""
@@ -219,11 +247,12 @@ class TestNestedSequenceFloatsProcessor(unittest.TestCase):
         self.assertEqual(result[0, 0].item(), 0.0)
         self.assertEqual(result[0, 1].item(), 0.0)
 
-        # Regression: a leading empty visit must not stop the later, real
-        # visit from being within-visit forward-filled for its own padding.
-        # [3.0] should become [3.0, 3.0], not [3.0, 0.0].
+        # Regression (#1467): a leading empty visit must not change the
+        # later, real visit. Its padding position has no earlier visit for
+        # that feature, so it is 0.0 -- it is not filled from [3.0]'s own
+        # first feature.
         self.assertEqual(result[1, 0].item(), 3.0)
-        self.assertEqual(result[1, 1].item(), 3.0)
+        self.assertEqual(result[1, 1].item(), 0.0)
 
     def test_none_first_visit(self):
         """Test when first visit is None (no prior history)."""
@@ -238,10 +267,10 @@ class TestNestedSequenceFloatsProcessor(unittest.TestCase):
         self.assertEqual(result[0, 0].item(), 0.0)
         self.assertEqual(result[0, 1].item(), 0.0)
 
-        # Regression: a leading None visit must not stop the later, real
-        # visit from being within-visit forward-filled for its own padding.
+        # Regression (#1467): as in test_empty_first_visit, the later real
+        # visit's padding position is 0.0, not filled across features.
         self.assertEqual(result[1, 0].item(), 3.0)
-        self.assertEqual(result[1, 1].item(), 3.0)
+        self.assertEqual(result[1, 1].item(), 0.0)
 
     def test_empty_sequence(self):
         """Test processing completely empty sequence."""
@@ -264,8 +293,8 @@ class TestNestedSequenceFloatsProcessor(unittest.TestCase):
         self.assertEqual(result.shape, (1, 3))
         self.assertEqual(result[0, 0].item(), 1.0)
         self.assertEqual(result[0, 1].item(), 2.0)
-        # Position 2 is padded NaN, then forward filled to 2.0
-        self.assertEqual(result[0, 2].item(), 2.0)
+        # Position 2 is padded and has no earlier visit: 0.0 (#1467)
+        self.assertEqual(result[0, 2].item(), 0.0)
 
     def test_all_none_values(self):
         """Test handling when all values in a visit are None."""
@@ -295,8 +324,9 @@ class TestNestedSequenceFloatsProcessor(unittest.TestCase):
 
         # First visit
         self.assertEqual(result[0, 0].item(), 1.0)
-        # "invalid" should be NaN, then forward filled to 1.0
-        self.assertEqual(result[0, 1].item(), 1.0)
+        # "invalid" should be NaN; with no earlier visit for feature 1 it
+        # falls back to 0.0, not the neighbouring feature's 1.0 (#1467)
+        self.assertEqual(result[0, 1].item(), 0.0)
 
         # Second visit
         # None should be forward filled to 1.0 from previous visit
@@ -488,10 +518,10 @@ class TestNestedFloatsPaddingFeature(unittest.TestCase):
         # Check shape
         self.assertEqual(result.shape, (2, 7))
 
-        # Check forward fill is applied
-        # First visit: [1.0, None] -> None filled to 1.0, then padded
+        # First visit: feature 1 is missing with no earlier visit, so it
+        # is 0.0 -- not filled from feature 0 (#1467)
         self.assertAlmostEqual(result[0, 0].item(), 1.0, places=5)
-        self.assertAlmostEqual(result[0, 1].item(), 1.0, places=5)  # Forward filled
+        self.assertAlmostEqual(result[0, 1].item(), 0.0, places=5)
 
     def test_nested_floats_padding_without_forward_fill(self):
         """Test padding without forward_fill."""

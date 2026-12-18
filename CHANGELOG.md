@@ -27,6 +27,20 @@ corresponding tags and wheels.
   (for example, `.collect()` instead of `.compute()`). Custom `preprocess_*`
   hooks continue to receive a `narwhals` `LazyFrame` (`nw.LazyFrame`), now
   backed by Polars instead of Dask.
+- **`NestedFloatsProcessor` and `DeepNestedFloatsProcessor` forward fill no
+  longer copies values across features.** With `forward_fill=True` (the
+  default), a missing value was filled first from earlier visits of the same
+  feature, then — if no earlier visit had that feature — from the last value
+  to its left *within the same visit*. For fixed-width feature vectors (e.g.
+  `MultimodalMortalityPredictionMIMIC4`'s lab values) that put one
+  measurement's value into another's slot: a missing potassium was filled
+  with the neighbouring sodium. The within-visit pass is removed: a missing
+  value now falls back to `0.0` when no earlier visit has that feature, as
+  with `forward_fill=False`, and padding positions likewise become `0.0`
+  instead of repeating the visit's last value. This changes model inputs for
+  affected samples and may change published metrics. Processed caches built
+  with the old behaviour are rebuilt automatically: both processors now
+  carry `_forward_fill_version = 2`, which is part of the cache key.
 
 ## 2.1.0 — 2026-10-16
 
