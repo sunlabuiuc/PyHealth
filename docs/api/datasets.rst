@@ -615,6 +615,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `GitHub <https://github.com/SartajBhuvaji/Brain-Tumor-Classification-DataSet>`__, `Kaggle <https://www.kaggle.com/datasets/sartajbhuvaji/brain-tumor-classification-mri>`__
      - No (``git clone`` or ``kaggle datasets download``)
      - —
+   * - :doc:`WILLIE Wound <datasets/pyhealth.datasets.WillieWoundDataset>`
+     - Open (dataset licences follow AZH / Medetec / FUSeg)
+     - `Hugging Face <https://huggingface.co/datasets/QianGroup/willie-benchmark>`__, `GitHub <https://github.com/Qian-Group-HRI/Willie>`__
+     - No (download ``data.tar.gz`` + manifests)
+     - —
    * - :doc:`ClinVar <datasets/pyhealth.datasets.ClinVarDataset>`
      - Open
      - `NCBI <https://ftp.ncbi.nlm.nih.gov/pub/clinvar/>`__
@@ -695,6 +700,7 @@ Available Datasets
     datasets/pyhealth.datasets.MIMIC4ImaGenomeDataset
     datasets/pyhealth.datasets.MedModMIMIC4Dataset
     datasets/pyhealth.datasets.BrainTumorMRIDataset
+    datasets/pyhealth.datasets.WillieWoundDataset
     datasets/pyhealth.datasets.FHIRDataset
     datasets/pyhealth.datasets.MEDSDataset
     datasets/pyhealth.datasets.MIMIC4FHIR

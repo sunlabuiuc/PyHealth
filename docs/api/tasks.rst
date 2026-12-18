@@ -362,6 +362,8 @@ Available Tasks
     TMED-2 Aortic Stenosis Severity <tasks/pyhealth.tasks.tmed2_as>
     ICU Acuity and Therapies (MIMIC-IV) <tasks/pyhealth.tasks.ICUAcuityMIMIC4>
     Brain Tumor MRI Classification <tasks/pyhealth.tasks.BrainTumorMRIClassification>
+    WILLIE Wound Classification <tasks/pyhealth.tasks.WillieWoundClassification>
+    WILLIE Wound Segmentation <tasks/pyhealth.tasks.WillieWoundSegmentation>
     Cancer Mutation Burden (TCGA) <tasks/pyhealth.tasks.CancerMutationBurden>
     Alzheimer's Disease Progression (TADPOLE) <tasks/pyhealth.tasks.ADProgressionPrediction>
     SPES Seizure Onset Zone Localization <tasks/pyhealth.tasks.SPESSOZLocalization>
