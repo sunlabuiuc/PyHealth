@@ -493,6 +493,10 @@ from .medmod_mortality_mimic4 import (
 )
 
 
+from .tcga_cancer_classification import (
+    TCGACancerClassification as TCGACancerClassification,
+)
+
 def __getattr__(name: str):
     if name == "MPFClinicalPredictionTask":
         from .mpf_clinical_prediction import MPFClinicalPredictionTask
