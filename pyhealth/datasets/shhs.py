@@ -40,9 +40,18 @@ _CSV_TEMPLATE = "{visit}-pyhealth.csv"
 # accepted, in this order, so either release works.
 _ANNOTATION_SUBDIRS = ("{visit}", "label")
 
+#: Length of one scored epoch in the Profusion annotations, in seconds. The
+#: reading centre scored every 30 s; a file that says otherwise cannot be lined
+#: up with 30 s signal windows and is rejected.
+SCORED_EPOCH_SECONDS = 30
+
 # Stage codes written by the SHHS reading centre: wake, N1-N4 and REM. Code 9
 # marks movement/unscored epochs and is not a class, so it is dropped.
 VALID_SLEEP_STAGES = frozenset({0, 1, 2, 3, 4, 5})
+
+# Roots and visits whose legacy 'label/' directory has already been warned
+# about, so a release laid out that way logs once instead of once per night.
+_warned_legacy_label_dirs: set[tuple[str, str]] = set()
 
 
 def parse_patient_id(file_name: str | Path) -> str:
@@ -82,7 +91,9 @@ def parse_patient_id(file_name: str | Path) -> str:
 def read_sleep_stages(annotation_file: str | Path) -> list[int]:
     """Read the per-epoch sleep-stage codes from a Profusion XML file.
 
-    Each ``SleepStage`` element is one 30 s epoch, in recording order.
+    Each ``SleepStage`` element is one 30 s epoch, in recording order. The
+    ``EpochLength`` element is checked when present: an annotation scored at
+    another length would be paired with the wrong signal windows.
 
     Args:
         annotation_file: Path to ``<visit>-<participant>-profusion.xml``.
@@ -91,8 +102,8 @@ def read_sleep_stages(annotation_file: str | Path) -> list[int]:
         One integer stage code per scored epoch.
 
     Raises:
-        ValueError: If the document has no ``SleepStages`` element or a stage
-            is not an integer.
+        ValueError: If the document has no ``SleepStages`` element, an
+            ``EpochLength`` other than 30 s, or a stage that is not an integer.
         xml.etree.ElementTree.ParseError: If the file is not well-formed XML,
             for example a truncated download or an HTML error page. Callers
             that iterate a dataset should catch this alongside ``ValueError``
@@ -111,6 +122,19 @@ def read_sleep_stages(annotation_file: str | Path) -> list[int]:
         [0, 2]
     """
     root = ET.parse(annotation_file).getroot()
+    length_text = (root.findtext("EpochLength") or "").strip()
+    if length_text:
+        try:
+            epoch_length = int(length_text)
+        except ValueError as error:
+            raise ValueError(
+                f"Non-integer EpochLength {length_text!r} in {annotation_file}"
+            ) from error
+        if epoch_length != SCORED_EPOCH_SECONDS:
+            raise ValueError(
+                f"{annotation_file}: expected {SCORED_EPOCH_SECONDS} s epochs, "
+                f"got {epoch_length}"
+            )
     stages = root.find("SleepStages")
     if stages is None:
         raise ValueError(f"No SleepStages element in {annotation_file}")
@@ -154,12 +178,15 @@ def _annotation_path(root: Path, visit: str, patient_id: str) -> Path | None:
         candidate = base / subdir.format(visit=visit) / name
         if candidate.is_file():
             if subdir == "label":
-                logger.warning(
-                    "Found %s under the legacy 'label/' directory; the released "
-                    "NSRR layout uses '%s/'.",
-                    name,
-                    visit,
-                )
+                key = (str(root), visit)
+                if key not in _warned_legacy_label_dirs:
+                    _warned_legacy_label_dirs.add(key)
+                    logger.warning(
+                        "Found %s annotations under the legacy 'label/' "
+                        "directory; the released NSRR layout uses '%s/'.",
+                        visit,
+                        visit,
+                    )
             return candidate
     return None
 
