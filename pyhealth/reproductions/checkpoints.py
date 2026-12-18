@@ -1,12 +1,19 @@
 """Evaluate validation-selected weights from a trusted private reproduction run."""
 
+import hashlib
 import json
+from functools import cached_property
 from pathlib import Path
 
 from pyhealth.benchmarks._serialization import _resolve
-from pyhealth.datasets import SampleDataset, get_dataloader
+from pyhealth.datasets import PatientSplit, SampleDataset, get_dataloader
 from pyhealth.trainer import Trainer
 from pyhealth.utils import set_seed
+
+
+def _digest(path: Path) -> bytes:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").digest()
 
 
 class SavedRun:
@@ -32,6 +39,8 @@ class SavedRun:
             raise ValueError("Saved models differ from the requested experiment")
         self.training_commit = report["commit"]
         self.training_modified = report.get("local_source_changes")
+        self.ratios = plan["split"]["params"]["ratios"]
+        self.dataset = plan["task"]["dataset"]["target"].split(".")[-1]
         self.task = plan["task"]["id"]
         self.seeds = plan["split"]["params"]["seeds"]
         self.metrics = plan["training"]["metrics"]
@@ -46,6 +55,38 @@ class SavedRun:
         if role not in self.models or seed not in self.seeds:
             raise ValueError(f"Unknown role or seed: {role} seed {seed}")
         return self.root / self.task / role / f"seed{seed}"
+
+    @cached_property
+    def _schemas(self) -> dict[bytes, list[Path]]:
+        # ModelBenchmark copies each fitted schema verbatim to processors.pkl.
+        # Index once so moving a complete run does not invalidate its paths.
+        schemas = {}
+        for path in (self.root / "cache").rglob("schema.pkl"):
+            schemas.setdefault(_digest(path), []).append(path.parent)
+        return schemas
+
+    def samples(self, seed: int) -> SampleDataset:
+        """Open the original processed samples, without fitting new processors.
+
+        Only use trusted private runs. SampleDataset loads pickled processors.
+        """
+        digests = {
+            _digest(self.seed_dir(role, seed) / "processors.pkl")
+            for role in self.models
+        }
+        if len(digests) != 1:
+            raise ValueError(f"Seed {seed}: fitted processors differ across roles")
+        paths = self._schemas.get(digests.pop(), [])
+        if len(paths) != 1 or not (paths[0] / "index.json").is_file():
+            raise ValueError(
+                f"Seed {seed}: expected one matching processed sample cache"
+            )
+        samples = SampleDataset(
+            str(paths[0]), dataset_name=self.dataset, task_name=self.task
+        )
+        if samples.fit_split != PatientSplit(ratios=self.ratios, seed=seed).to_dict():
+            raise ValueError(f"Seed {seed}: processors fitted on a different split")
+        return samples
 
     def evaluate(
         self,

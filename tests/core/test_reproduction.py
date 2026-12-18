@@ -679,3 +679,15 @@ tables:
                         run / "SyntheticOutcome" / role / f"seed{seed}" / "best.ckpt"
                     )
                     self.assertTrue(checkpoint.is_file())
+
+            saved = SavedRun(run, report["configuration"])
+            for seed in (42, 1337):
+                samples = saved.samples(seed)
+                self.assertEqual(samples.fit_split["seed"], seed)
+                self.assertIn("codes", samples.input_processors)
+                self.assertIn("label", samples.output_processors)
+                self.assertEqual(len(samples), 20)
+            processors = saved.seed_dir("baseline", 42) / "processors.pkl"
+            processors.write_bytes(b"wrong processors")
+            with self.assertRaisesRegex(ValueError, "processors differ"):
+                saved.samples(42)
