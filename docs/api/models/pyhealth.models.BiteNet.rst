@@ -6,6 +6,7 @@ The AttentionPooling, BiteNetTemporalEncoding, BiteNetEncoder, and BiteNet model
 Paper: Chen, Xueping, et al. "BiteNet: Bidirectional Temporal Encoder Network to Predict Medical Outcomes."
 IEEE International Conference on Data Mining (ICDM 2020): 412-421.
 Paper link: https://ieeexplore.ieee.org/document/9378278
+Official implementation: https://github.com/Xueping/BiteNet
 
 Temporal Interval Features:
 - ``interval`` or ``time``: Inter-visit time intervals in days or integer timestamps (tensor of shape ``[batch_size, seq_len]`` or ``[batch_size]``).
