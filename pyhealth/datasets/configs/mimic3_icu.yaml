@@ -1,0 +1,108 @@
+# MIMIC-III v1.4 ICU tables for MIMIC3ICUDataset (pyhealth/datasets/mimic3_icu.py).
+# Column names follow https://mimic.mit.edu/docs/iii/tables/ (lower-cased on load).
+# Files may be .csv.gz (full MIMIC-III) or .csv (the open demo).
+version: "1.4"
+tables:
+  patients:
+    file_path: "PATIENTS.csv.gz"
+    patient_id: "subject_id"
+    timestamp: null
+    attributes:
+      - "gender"
+      - "dob"
+      - "dod"
+      - "dod_hosp"
+      - "dod_ssn"
+      - "expire_flag"
+
+  admissions:
+    file_path: "ADMISSIONS.csv.gz"
+    patient_id: "subject_id"
+    timestamp: "admittime"
+    attributes:
+      - "hadm_id"
+      - "admission_type"
+      - "admission_location"
+      - "discharge_location"
+      - "insurance"
+      - "ethnicity"
+      - "dischtime"
+      - "deathtime"
+      - "hospital_expire_flag"
+
+  # first/last ward IDs and LOS are needed for the MIMIC-III benchmark cohort
+  # (ICU stays without transfers).
+  icustays:
+    file_path: "ICUSTAYS.csv.gz"
+    patient_id: "subject_id"
+    timestamp: "intime"
+    attributes:
+      - "hadm_id"
+      - "icustay_id"
+      - "dbsource"
+      - "first_careunit"
+      - "last_careunit"
+      - "first_wardid"
+      - "last_wardid"
+      - "outtime"
+      - "los"
+
+  # Vital signs and other charted items (CareVue and MetaVision). ERROR is 1
+  # for values marked as errors in MetaVision.
+  chartevents:
+    file_path: "CHARTEVENTS.csv.gz"
+    patient_id: "subject_id"
+    timestamp: "charttime"
+    attributes:
+      - "hadm_id"
+      - "icustay_id"
+      - "itemid"
+      - "value"
+      - "valuenum"
+      - "valueuom"
+      - "error"
+
+  labevents:
+    file_path: "LABEVENTS.csv.gz"
+    patient_id: "subject_id"
+    timestamp: "charttime"
+    attributes:
+      - "hadm_id"
+      - "itemid"
+      - "value"
+      - "valuenum"
+      - "valueuom"
+      - "flag"
+
+  # MetaVision infusions (e.g. vasopressors), timestamped at their start.
+  inputevents_mv:
+    file_path: "INPUTEVENTS_MV.csv.gz"
+    patient_id: "subject_id"
+    timestamp: "starttime"
+    attributes:
+      - "hadm_id"
+      - "icustay_id"
+      - "itemid"
+      - "endtime"
+      - "amount"
+      - "amountuom"
+      - "rate"
+      - "rateuom"
+      - "patientweight"
+      - "ordercategoryname"
+      - "statusdescription"
+
+  # MetaVision procedures (e.g. ventilation), timestamped at their start.
+  procedureevents_mv:
+    file_path: "PROCEDUREEVENTS_MV.csv.gz"
+    patient_id: "subject_id"
+    timestamp: "starttime"
+    attributes:
+      - "hadm_id"
+      - "icustay_id"
+      - "itemid"
+      - "endtime"
+      - "value"
+      - "valueuom"
+      - "ordercategoryname"
+      - "statusdescription"
