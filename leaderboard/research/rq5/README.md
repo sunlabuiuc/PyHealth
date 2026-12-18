@@ -1,4 +1,4 @@
-# Validate an RQ5 reproduction experiment
+# Validate and run an RQ5 reproduction experiment
 
 Use one YAML file per cited experiment. Group metrics only when they describe
 the same cohort, task, split and fitted checkpoint. From a checkout with
@@ -9,7 +9,7 @@ python -m pyhealth.reproductions experiment.yaml --validate-only
 ```
 
 Only validate trusted files. Resolving a model path imports Python code.
-The command prints the paper title and exits with status zero when the binary
+The command prints the paper title and exits with status zero when the
 preflight passes. An invalid file or unsupported output returns a nonzero status.
 
 ## Validation example
@@ -77,10 +77,94 @@ converted to the corresponding fraction for a scorer returning fractions.
 
 ## What a pass means
 
-The validator resolves the targets, inspects a single binary task output and
+The validator resolves the targets, inspects a single binary, multiclass,
+multilabel or regression output and
 calls the registered scorer on synthetic labels and probabilities. Both roles
 share the metric names in paper order. Probe scores are discarded.
 
-This version only supports validation. It does not load the cohort, instantiate
-models, train or write benchmark results. Model input compatibility, split
-membership and agreement with the paper still require separate checks.
+`--validate-only` prints the resolved plan without loading the cohort, building
+models, training or creating a run directory. It cannot establish model input
+compatibility or the availability of both classes in a real split. Metrics
+requiring model-specific context, such as the drug interaction matrix for
+`ddi`, are unsupported.
+
+## Inspect a plan in Python
+
+`load_experiment` checks the YAML structure. Constructing a `Reproduction`
+resolves the targets and checks the scorer. You can inspect the plan without
+starting a run.
+
+```python
+from pathlib import Path
+from pyhealth.reproductions import Reproduction, load_experiment
+
+experiment = load_experiment(Path("experiment.yaml"))
+reproduction = Reproduction(experiment)
+print(reproduction.plan())
+```
+
+For a prepared experiment, `reproduction.run(data_root=Path("data"),
+output_dir=Path("runs"))` returns the aggregate report. Use the CLI to record
+a portable invocation and optionally export to the RQ5 leaderboard directory.
+
+## Run a comparison
+
+From a Git checkout with PyHealth installed in editable mode, supply a trusted
+experiment, a prepared local dataset root and a private directory for runs.
+The example above is for validation only. For training, the dataset must accept
+`root`, `dev` and `cache_dir` without additional required settings. Both models
+must accept the same task samples and support construction with `dataset=train`
+and the indicated baseline parameters.
+
+```sh
+python -m pyhealth.reproductions "$EXPERIMENT" \
+  --data-root "$DATA_ROOT" --output-dir "$OUTPUT_DIR" --device cpu
+```
+
+`--data-root` defaults to `PYHEALTH_DATA_ROOT`. The output parent defaults to
+`~/.pyhealth/rq5/runs`. Relative paths start at the caller's working directory.
+Each invocation creates and prints a unique private run directory. Keep the
+entire directory private, including caches, patient splits, logs, processors
+and checkpoints. Keep it outside the checkout. The default device is CPU.
+CUDA and MPS are optional.
+
+Both roles train once per seed for all requested metrics. The shared protocol
+uses 10 epochs, batches of 64, AdamW with learning rate 0.001, weight decay 0
+and maximum gradient norm 5. Trainer restores the checkpoint with the lowest
+validation loss before test scoring. The reproduction runner requires
+a saved best checkpoint before scoring. It reuses ModelBenchmark for dataset
+loading, splitting and per-seed evaluation. The leaderboard's ModelBenchmark
+keeps its own training behavior.
+
+## Interpret and export results
+
+The runner checks that train, validation and test patient groups are nonempty,
+disjoint and identical across roles for each seed. Both roles must return a
+finite score for every requested metric on exactly the requested seeds.
+Failed checks prevent the combined report. Private per-model artifacts can
+still exist after a failure.
+
+The combined `result.json` in the private run root contains the citation,
+reported values, deviations, configuration, commit, portable command,
+per-seed scores and arithmetic means. Each summary row shows the port mean
+minus the paper value and the port mean minus the baseline mean. Use
+`--exclude-paper-gap pr_auc` to withhold a gap when definitions differ.
+Repeat for additional metrics and record the reasons in `controls.deviations`.
+
+| Metrics | Preferred mean |
+| --- | --- |
+| `roc_auc`, `pr_auc`, `roc_auc_macro` | Higher |
+| `brier`, `mae`, `mse` | Lower |
+| `calibration_slope`, `oe_ratio` | Closest to 1 |
+| `calibration_intercept` | Closest to 0 |
+
+Differences in preference within 1e-12 count as ties. Other keys have
+unspecified direction and no winner. These are descriptive comparisons.
+
+Add `--export` to also write the combined report under
+`leaderboard/research/rq5/<dataset>/<task>/<fully-qualified-port>/result.json`.
+An existing export is preserved. Review all free text for private information
+before exporting. Use committed PyHealth sources for publication and check
+`local_source_changes`. The recorded revision identifies the checkout, so
+document external model versions separately if applicable. The command uses
+the portable variables above in place of local paths.

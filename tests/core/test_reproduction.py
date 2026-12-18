@@ -1,20 +1,30 @@
-"""Synthetic RQ5 configuration and binary preflight tests."""
+"""Synthetic tests for reproduction configuration, scoring and execution."""
 
 import io
+import json
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from typing import ClassVar
 from unittest.mock import patch
 
 import yaml
 
-from pyhealth.benchmarks import ModelBenchmark
+from pyhealth.benchmarks import ModelBenchmark, Result
 from pyhealth.benchmarks._serialization import _resolve
-from pyhealth.datasets import PhysioNet2012Dataset
+from pyhealth.datasets import BaseDataset, PhysioNet2012Dataset
 from pyhealth.models import RNN, LogisticRegression
-from pyhealth.reproductions import rq5
-from pyhealth.tasks import PhysioNet2012Mortality
+from pyhealth.reproductions import (
+    ModelReproduction,
+    Reproduction,
+    load_experiment,
+    validation,
+)
+from pyhealth.reproductions import __main__ as cli
+from pyhealth.reproductions.results import collect_scores, compare
+from pyhealth.tasks import BaseTask, PhysioNet2012Mortality
+from pyhealth.trainer import Trainer
 
 
 class TestReproduction(unittest.TestCase):
@@ -46,7 +56,19 @@ class TestReproduction(unittest.TestCase):
 
     def load(self):
         self.path.write_text(yaml.safe_dump(self.config), encoding="utf-8")
-        return rq5.load_experiment(self.path)
+        return load_experiment(self.path)
+
+    def test_python_plan_is_independent_of_execution_paths(self):
+        reproduction = Reproduction(self.load())
+        plan = reproduction.plan("revision")
+        self.assertEqual(plan["training"]["metrics"], ["roc_auc", "pr_auc"])
+        self.assertEqual(
+            [model["version"] for model in plan["models"]], ["revision"] * 2
+        )
+        plan["task"]["dataset"]["root"] = "private"
+        self.assertNotIn("root", reproduction.plan()["task"]["dataset"])
+        with self.assertRaisesRegex(ValueError, "paper metrics"):
+            Reproduction(self.load(), exclude_paper_gap=["unknown"])
 
     def test_validate_only(self):
         experiment = self.load()
@@ -57,10 +79,12 @@ class TestReproduction(unittest.TestCase):
             patch.object(RNN, "__init__") as port,
             patch.object(LogisticRegression, "__init__") as baseline,
             patch.object(ModelBenchmark, "run") as run,
-            patch.object(rq5, "get_metrics_fn", wraps=rq5.get_metrics_fn) as scorer,
+            patch.object(
+                validation, "get_metrics_fn", wraps=validation.get_metrics_fn
+            ) as scorer,
             redirect_stdout(output),
         ):
-            rq5.main([str(self.path), "--validate-only"])
+            cli.main([str(self.path), "--validate-only"])
         scorer.assert_called_once_with("binary")
         for method in (data, port, baseline, run):
             method.assert_not_called()
@@ -77,7 +101,7 @@ class TestReproduction(unittest.TestCase):
             experiment.baseline.benchmark_config(),
             {"target": "pyhealth.models.RNN", "params": {"rnn_type": "GRU"}},
         )
-        rq5.preflight(experiment)
+        validation.preflight(experiment)
 
     def test_split_translation(self):
         controls = self.config["controls"]
@@ -200,7 +224,7 @@ class TestReproduction(unittest.TestCase):
                     ValueError, f"unique string key at line .*{key}"
                 ),
             ):
-                rq5.load_experiment(self.path)
+                load_experiment(self.path)
 
     def test_invalid_targets(self):
         for section, field, value in [
@@ -217,30 +241,30 @@ class TestReproduction(unittest.TestCase):
                 patch.dict(self.config[section], {field: value}),
                 self.assertRaisesRegex(ValueError, f"{section}.{field}"),
             ):
-                rq5.preflight(self.load())
+                validation.preflight(self.load())
 
     def test_binary_processor_options(self):
         schema = {"label": ("binary", {"pos_weight": "balanced"})}
         with patch.object(PhysioNet2012Mortality, "output_schema", schema):
-            rq5.preflight(self.load())
+            validation.preflight(self.load())
 
     def test_probe_context_error(self):
-        with patch.object(rq5, "get_metrics_fn") as get_scorer:
+        with patch.object(validation, "get_metrics_fn") as get_scorer:
             get_scorer.return_value.side_effect = RuntimeError("missing model context")
             with self.assertRaisesRegex(
                 ValueError, "binary preflight unsupported: missing model context"
             ) as error:
-                rq5.preflight(self.load())
+                validation.preflight(self.load())
             self.assertIsInstance(error.exception.__cause__, RuntimeError)
 
     def test_unsupported_output(self):
-        for schema in [{}, {"a": "multilabel"}, {"a": "binary", "b": "binary"}]:
+        for schema in [{}, {"a": "tensor"}, {"a": "binary", "b": "binary"}]:
             with (
                 self.subTest(schema=schema),
                 patch.object(PhysioNet2012Mortality, "output_schema", schema),
                 self.assertRaisesRegex(ValueError, "unsupported output"),
             ):
-                rq5.preflight(self.load())
+                validation.preflight(self.load())
 
     def test_invalid_metric_exits_before_benchmark(self):
         self.config["paper"]["metrics"][1]["name"] = "roc_auc_macro"
@@ -251,7 +275,7 @@ class TestReproduction(unittest.TestCase):
             redirect_stderr(errors),
             self.assertRaises(SystemExit) as caught,
         ):
-            rq5.main([str(self.path), "--validate-only"])
+            cli.main([str(self.path), "--validate-only"])
         run.assert_not_called()
         self.assertNotEqual(caught.exception.code, 0)
         self.assertIn("paper.metrics[1].name", errors.getvalue())
@@ -260,8 +284,365 @@ class TestReproduction(unittest.TestCase):
         )
 
     def test_missing_score(self):
-        with patch.object(rq5, "get_metrics_fn") as get_scorer:
+        with patch.object(validation, "get_metrics_fn") as get_scorer:
             get_scorer.return_value.return_value = {"roc_auc": 0.75}
             with self.assertRaisesRegex(ValueError, "omitted 'pr_auc'"):
-                rq5.preflight(self.load())
+                validation.preflight(self.load())
             get_scorer.return_value.assert_called_once()
+
+    def test_no_output_on_validation_or_invalid_parent(self):
+        self.load()
+        output = self.path.parent / "runs"
+        args = [
+            str(self.path),
+            "--data-root",
+            str(self.path.parent),
+            "--output-dir",
+            str(output),
+        ]
+        with (
+            patch.object(ModelBenchmark, "run") as run,
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(io.StringIO()),
+        ):
+            cli.main(args + ["--validate-only"])
+            self.assertFalse(output.exists())
+            output.write_text("existing file")
+            with self.assertRaises(SystemExit):
+                cli.main(args)
+            self.assertEqual(output.read_text(), "existing file")
+            run.assert_not_called()
+
+    def test_checkpoint_required_only_for_reproduction(self):
+        task = Reproduction(self.load()).plan("version")
+        args = (task, task["models"][0], 42, (None, None, None), self.path.parent)
+        with (
+            patch("pyhealth.datasets.get_dataloader"),
+            patch("pyhealth.trainer.Trainer") as trainer,
+            patch("pyhealth.reproductions.model._resolve"),
+            patch("pyhealth.benchmarks.model._resolve"),
+        ):
+            model = trainer.return_value
+            model.evaluate.return_value = {"roc_auc": 0.9}
+            with self.assertRaisesRegex(ValueError, "best.ckpt"):
+                ModelReproduction({}, [task])._train_and_test(*args)
+            model.evaluate.assert_not_called()
+            self.assertEqual(
+                ModelBenchmark({}, [task])._train_and_test(*args), {"roc_auc": 0.9}
+            )
+
+    def test_modes(self):
+        for mode, valid, invalid in [
+            ("multiclass", "roc_auc_macro_ovr", "mse"),
+            ("multilabel", "roc_auc_macro", "mae"),
+            ("regression", "mae", "roc_auc"),
+        ]:
+            with (
+                self.subTest(mode=mode),
+                patch.object(PhysioNet2012Mortality, "output_schema", {"label": mode}),
+            ):
+                self.config["paper"]["metrics"] = [
+                    {"name": valid, "reported_value": 0.7}
+                ]
+                validation.preflight(self.load())
+                self.config["paper"]["metrics"][0]["name"] = invalid
+                with self.assertRaisesRegex(ValueError, "Unknown metric"):
+                    validation.preflight(self.load())
+        with self.assertRaisesRegex(ValueError, "requires model-specific"):
+            validation._probe("multilabel", ["ddi"])
+
+    def test_comparisons(self):
+        scores = {
+            "reproduction": {
+                "42": {
+                    "roc_auc": 0.75,
+                    "brier": 0.2,
+                    "oe_ratio": 0.9,
+                    "calibration_intercept": -0.1,
+                    "accuracy": 0.6,
+                }
+            },
+            "baseline": {
+                "42": {
+                    "accuracy": 0.4,
+                    "calibration_intercept": 0.1,
+                    "oe_ratio": 1.3,
+                    "brier": 0.1,
+                    "roc_auc": 0.5,
+                }
+            },
+        }
+        rows = compare(
+            scores, dict.fromkeys(scores["reproduction"]["42"], 0.8), {"accuracy"}
+        )
+        self.assertEqual(rows["roc_auc"]["winner"], "reproduction")
+        self.assertAlmostEqual(rows["roc_auc"]["port_minus_paper"], -0.05)
+        self.assertAlmostEqual(rows["brier"]["port_minus_baseline"], 0.1)
+        self.assertEqual(rows["brier"]["winner"], "baseline")
+        self.assertEqual(rows["oe_ratio"]["winner"], "reproduction")
+        self.assertEqual(rows["calibration_intercept"]["winner"], "tie")
+        self.assertIsNone(rows["accuracy"]["winner"])
+        self.assertIsNone(rows["accuracy"]["port_minus_paper"])
+
+    def test_incomplete_scores(self):
+        task = Reproduction(self.load()).plan("version")
+        bench = ModelBenchmark({}, [task])
+        port, baseline = bench.run_configs
+
+        def success():
+            return Result(
+                "success",
+                {"roc_auc": {"mean": 0.7}},
+                {
+                    "seeds": {
+                        str(s): {"metrics": {"pr_auc": 0.4, "roc_auc": 0.7}}
+                        for s in (42, 1337)
+                    }
+                },
+            )
+
+        for value in [None, False, float("nan"), float("inf"), "0.4"]:
+            results = {port: success(), baseline: success()}
+            results[baseline].metadata["seeds"]["1337"]["metrics"]["roc_auc"] = value
+            with (
+                self.subTest(value=value),
+                self.assertRaisesRegex(ValueError, "baseline seed 1337.*roc_auc"),
+            ):
+                collect_scores(results, task, self.path.parent)
+        results = {port: success(), baseline: success()}
+        del results[baseline].metadata["seeds"]["42"]["metrics"]["pr_auc"]
+        with self.assertRaisesRegex(ValueError, "baseline seed 42.*pr_auc"):
+            collect_scores(results, task, self.path.parent)
+        del results[baseline].metadata["seeds"]["42"]
+        with self.assertRaisesRegex(ValueError, "expected seeds"):
+            collect_scores(results, task, self.path.parent)
+        results[baseline] = Result(
+            "failed", {}, {"error_type": "RuntimeError", "error": "original error"}
+        )
+        with self.assertRaisesRegex(
+            ValueError, "baseline: RuntimeError: original error"
+        ):
+            collect_scores(results, task, self.path.parent)
+        del results[baseline]
+        with self.assertRaisesRegex(ValueError, "baseline: expected exactly one"):
+            collect_scores(results, task, self.path.parent)
+
+    def test_cached_partial_mean_is_rejected(self):
+        task = Reproduction(self.load()).plan("unchanged")
+        root = self.path.parent
+        bench = ModelBenchmark({"paths": {"output_dir": str(root)}}, [task])
+        for ev in bench.run_configs:
+            folder = bench.run_output_dir(ev, root)
+            folder.mkdir(parents=True)
+            partial = ev.params["model_id"] == "baseline"
+            cached = {
+                "version": "unchanged",
+                "metrics": {"roc_auc": {"mean": 0.7, "std": 0}},
+                "metadata": {
+                    "seeds": {
+                        "42": {"metrics": {"roc_auc": 0.7, "pr_auc": 0.5}},
+                        "1337": {
+                            "metrics": {
+                                "roc_auc": None if partial else 0.7,
+                                "pr_auc": 0.5,
+                            }
+                        },
+                    }
+                },
+            }
+            (folder / "result.json").write_text(json.dumps(cached))
+        with patch.object(bench, "_load_dataset") as load:
+            results = bench.run()
+        load.assert_not_called()
+        with self.assertRaisesRegex(ValueError, "baseline seed 1337.*roc_auc"):
+            collect_scores(results, task, root)
+
+    def test_isolated_runs_and_export(self):
+        self.load()
+        base = self.path.parent
+        args = [
+            str(self.path),
+            "--data-root",
+            str(base),
+            "--output-dir",
+            str(base / "runs"),
+        ]
+        partitions = {"train": ["private1"], "val": ["private2"], "test": ["private3"]}
+        bad_score = False
+
+        def fake_run(bench):
+            results = {}
+            for ev, (task, model) in bench.run_configs.items():
+                out = bench.run_output_dir(ev, Path(bench.env["paths"]["output_dir"]))
+                seeds = {}
+                for seed in task["split"]["params"]["seeds"]:
+                    folder = out / f"seed{seed}"
+                    folder.mkdir(parents=True)
+                    groups = (
+                        partitions
+                        if model["id"] == "baseline"
+                        else {
+                            "train": ["private1"],
+                            "val": ["private2"],
+                            "test": ["private3"],
+                        }
+                    )
+                    (folder / "split.json").write_text(json.dumps(groups))
+                    score = 0.75 if seed == 42 else 0.5
+                    if bad_score and model["id"] == "baseline" and seed == 1337:
+                        score = None
+                    seeds[str(seed)] = {
+                        "metrics": {"pr_auc": 0.2, "roc_auc": score, "loss": 123}
+                    }
+                results[ev] = Result(
+                    "success", {}, {"seeds": seeds, "secret": "private1"}
+                )
+            return results
+
+        export = base / "export"
+        with (
+            patch.object(ModelBenchmark, "run", fake_run),
+            patch.object(cli, "EXPORT_ROOT", export),
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(io.StringIO()),
+        ):
+            cli.main(args)
+            (first,) = (base / "runs").iterdir()
+            original = (first / "result.json").read_text()
+            self.assertEqual(
+                json.loads(original)["summary"]["roc_auc"]["reproduction"], 0.625
+            )
+            bad_score = True
+            with self.assertRaises(SystemExit):
+                cli.main(args + ["--export"])
+            bad_score = False
+            for ids in [[], ["private1"], ["other"]]:
+                partitions["test"] = ids
+                with self.assertRaises(SystemExit):
+                    cli.main(args + ["--export"])
+            self.assertFalse(export.exists())
+            partitions["test"] = ["private3"]
+            self.config["controls"]["seeds"] = [42]
+            self.load()
+            cli.main(args)
+            self.assertEqual(len(list((base / "runs").iterdir())), 6)
+            self.assertEqual((first / "result.json").read_text(), original)
+            self.config["controls"]["seeds"] = [42, 1337]
+            self.load()
+            args[-1] = str(base / "other")
+            cli.main(args + ["--export", "--exclude-paper-gap", "pr_auc"])
+            (path,) = export.rglob("result.json")
+            report = json.loads(path.read_text())
+            self.assertEqual(
+                json.loads(original)["configuration"], report["configuration"]
+            )
+            self.assertIsNone(report["summary"]["pr_auc"]["port_minus_paper"])
+            self.assertNotIn(str(base), path.read_text())
+            self.assertNotIn("private1", path.read_text())
+            self.assertEqual(
+                set(report["scores"]["baseline"]["42"]), {"pr_auc", "roc_auc"}
+            )
+
+
+class SyntheticCohort(BaseDataset):
+    def __init__(self, root, **kwargs):
+        super().__init__(
+            root=root,
+            tables=["events"],
+            dataset_name="SyntheticCohort",
+            config_path=str(Path(root) / "config.yaml"),
+            num_workers=1,
+            **kwargs,
+        )
+
+
+class SyntheticOutcome(BaseTask):
+    task_name = "synthetic_outcome"
+    input_schema: ClassVar = {"codes": "sequence"}
+    output_schema: ClassVar = {"label": "binary"}
+
+    def __call__(self, patient):
+        return [
+            {
+                "patient_id": patient.patient_id,
+                "visit_id": event["visit_id"],
+                "codes": [event["code"]],
+                "label": int(event["label"]),
+            }
+            for event in patient.get_events("events")
+        ]
+
+
+class TestRun(unittest.TestCase):
+    def test_cpu_training(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "config.yaml").write_text("""version: "1.0"
+tables:
+  events:
+    file_path: events.csv
+    patient_id: patient_id
+    timestamp: timestamp
+    attributes: [visit_id, code, label]
+""")
+            rows = ["patient_id,timestamp,visit_id,code,label"]
+            for i in range(10):
+                for label in (0, 1):
+                    rows.append(
+                        f"private{i},2024-01-01 00:00:00,v{i}_{label},code{label},{label}"
+                    )
+            (root / "events.csv").write_text("\n".join(rows) + "\n")
+            config = {
+                "paper": {
+                    "title": "Test",
+                    "citation": "Synthetic",
+                    "dataset": "Synthetic",
+                    "task": "Test",
+                    "metrics": [
+                        {"name": "roc_auc", "reported_value": 0.9},
+                        {"name": "pr_auc", "reported_value": 0.8},
+                    ],
+                },
+                "controls": {
+                    "dataset": "SyntheticCohort",
+                    "task": "SyntheticOutcome",
+                    "split": {"strategy": "patient", "ratios": [0.6, 0.2, 0.2]},
+                    "seeds": [42, 1337],
+                },
+                "reproduction": {"model": "pyhealth.models.RNN"},
+                "baseline": {"model": "logistic_regression"},
+            }
+            path = root / "test.yaml"
+            path.write_text(yaml.safe_dump(config))
+            output = root / "runs"
+            with (
+                patch.object(
+                    Trainer, "load_ckpt", autospec=True, side_effect=Trainer.load_ckpt
+                ) as restore,
+                patch(
+                    "pyhealth.datasets.SyntheticCohort", SyntheticCohort, create=True
+                ),
+                patch("pyhealth.tasks.SyntheticOutcome", SyntheticOutcome, create=True),
+            ):
+                cli.main([str(path), "--data-root", tmp, "--output-dir", str(output)])
+            self.assertEqual(restore.call_count, 4)
+            self.assertTrue(
+                all(
+                    Path(call.args[1]).name == "best.ckpt"
+                    for call in restore.call_args_list
+                )
+            )
+            (run,) = output.iterdir()
+            report = json.loads((run / "result.json").read_text())
+            self.assertNotIn("private0", json.dumps(report))
+            self.assertNotIn(tmp, json.dumps(report))
+            for role in ("reproduction", "baseline"):
+                self.assertEqual(set(report["scores"][role]), {"42", "1337"})
+                for seed in ("42", "1337"):
+                    self.assertEqual(
+                        set(report["scores"][role][seed]), {"roc_auc", "pr_auc"}
+                    )
+                    checkpoint = (
+                        run / "SyntheticOutcome" / role / f"seed{seed}" / "best.ckpt"
+                    )
+                    self.assertTrue(checkpoint.is_file())

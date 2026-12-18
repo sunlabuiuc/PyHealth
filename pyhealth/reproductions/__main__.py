@@ -1,6 +1,113 @@
-"""Command-line entry point for reproduction experiments."""
+"""Validate or run a trusted reproduction experiment.
 
-from .rq5 import main
+Target resolution imports Python modules. Only use configurations you trust.
+"""
+
+import argparse
+import json
+import os
+import shlex
+import subprocess
+from pathlib import Path
+
+import yaml
+
+from pyhealth.benchmarks.model import _write_json
+
+from .base import Reproduction
+from .config import load_experiment
+
+EXPORT_ROOT = Path(__file__).resolve().parents[2] / "leaderboard" / "research" / "rq5"
+
+
+def _portable_command(args: argparse.Namespace) -> str:
+    """Record the CLI invocation without local paths."""
+    command = (
+        'python -m pyhealth.reproductions "$EXPERIMENT" '
+        '--data-root "$DATA_ROOT" --output-dir "$OUTPUT_DIR" '
+        f"--device {shlex.quote(args.device)}"
+    )
+    for key in args.exclude_paper_gap:
+        command += f" --exclude-paper-gap {shlex.quote(key)}"
+    return command + (" --export" if args.export else "")
+
+
+def _announce(root: Path) -> None:
+    print(f"Private run: {root}", flush=True)
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Preflight the experiment before any data access or training."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("experiment", type=Path)
+    actions = parser.add_mutually_exclusive_group()
+    actions.add_argument(
+        "--validate-only", action="store_true", help="Check the plan without training."
+    )
+    actions.add_argument(
+        "--export",
+        action="store_true",
+        help="Also write aggregate results to the leaderboard tree.",
+    )
+    parser.add_argument(
+        "--data-root", type=Path, default=os.getenv("PYHEALTH_DATA_ROOT")
+    )
+    parser.add_argument("--output-dir", type=Path, default=Path("~/.pyhealth/rq5/runs"))
+    parser.add_argument("--device", default="cpu", choices=["cpu", "cuda", "mps"])
+    parser.add_argument(
+        "--exclude-paper-gap",
+        action="append",
+        default=[],
+        metavar="METRIC",
+        help="Withhold the paper gap for an incompatible metric. Repeat as needed.",
+    )
+    args = parser.parse_args(argv)
+    try:
+        experiment = load_experiment(args.experiment)
+        print(experiment.paper.title, flush=True)
+        reproduction = Reproduction(
+            experiment, device=args.device, exclude_paper_gap=args.exclude_paper_gap
+        )
+        print(json.dumps(reproduction.plan(), indent=2))
+        print(f"Device: {args.device}")
+        for key in args.exclude_paper_gap:
+            print(f"Withholding paper gap: {key}")
+        for deviation in experiment.controls.deviations:
+            print(f"Deviation: {deviation}")
+        if args.validate_only:
+            print("Preflight passed. No models trained.")
+            return
+        if args.data_root is None:
+            raise ValueError(
+                "Provide --data-root or set PYHEALTH_DATA_ROOT for training"
+            )
+        report = reproduction.run(
+            data_root=args.data_root,
+            output_dir=args.output_dir,
+            command=_portable_command(args),
+            on_start=_announce,
+        )
+        if report["local_source_changes"]:
+            print("Warning: local PyHealth changes are not captured by the commit.")
+        print(json.dumps(report["summary"], indent=2))
+        controls = experiment.controls
+        if args.export:
+            destination = (
+                EXPORT_ROOT
+                / controls.dataset
+                / controls.task
+                / experiment.reproduction.model
+                / "result.json"
+            )
+            if destination.exists():
+                raise ValueError(
+                    f"Export already exists: {destination}. Private result preserved."
+                )
+            _write_json(destination, report)
+            print(f"Aggregate export: {destination}")
+    except (OSError, ValueError, yaml.YAMLError, subprocess.CalledProcessError) as exc:
+        parser.error(f"{args.experiment}: {exc}")
+
 
 if __name__ == "__main__":
     main()
