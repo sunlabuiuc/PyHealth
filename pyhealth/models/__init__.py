@@ -193,6 +193,7 @@ from .survival_moe import (
 )
 from .adjustable_survival_moe import AdjustableSurvivalMoE as AdjustableSurvivalMoE
 from .cet import CET as CET
+from .graft import GRAFT as GRAFT
 from .trajsurv import TrajSurv as TrajSurv
 from .temporalscl import (
     TemporalSCL as TemporalSCL,
