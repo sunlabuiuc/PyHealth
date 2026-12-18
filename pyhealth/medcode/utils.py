@@ -5,11 +5,10 @@ from urllib.parse import urljoin
 import pandas as pd
 
 from pyhealth import BASE_CACHE_PATH
-from pyhealth.utils import create_directory, download_file, load_pickle, load_json
+from pyhealth.utils import download_file, load_json, load_pickle
 
 BASE_URL = "https://storage.googleapis.com/pyhealth/resource/"
 MODULE_CACHE_PATH = os.path.join(BASE_CACHE_PATH, "medcode")
-create_directory(MODULE_CACHE_PATH)
 
 logger = logging.getLogger(__name__)
 
@@ -44,13 +43,6 @@ def download_and_read_csv(filename: str, refresh_cache: bool = False) -> pd.Data
 
 embedding_types = ['KG/transe', 'LM/clinicalbert', 'LM/gpt3', 'LM/biogpt', 'LM/sapbert']
 features = ['conditions', 'procedures', 'drugs']
-for embedding_type in embedding_types:
-    for feature in features:
-        MODULE_CACHE_PATH_TMP = os.path.join(BASE_CACHE_PATH, "medcode", "embeddings", embedding_type, feature)
-        create_directory(MODULE_CACHE_PATH_TMP)
-
-    MODULE_CACHE_PATH_TMP = os.path.join(BASE_CACHE_PATH, "medcode", "embeddings", embedding_type, "special_tokens")
-    create_directory(MODULE_CACHE_PATH_TMP)
 
 
 def download_and_read_pkl(filename: str, refresh_cache: bool = False):
