@@ -163,6 +163,8 @@ from .medmod_mimic4 import (
 )
 from .eegbci import EEGBCIDataset as EEGBCIDataset  # noqa: E402
 from .ahepa_dementia import AHEPADementiaDataset as AHEPADementiaDataset
+from .nch_sleep import NCHSleepDataset as NCHSleepDataset
+from .chat import CHATDataset as CHATDataset
 from .bciiv2a import BCICompetitionIV2aDataset as BCICompetitionIV2aDataset
 from .hbn_eeg import HBNEEGDataset as HBNEEGDataset
 from .hup_ieeg import HUPiEEGDataset as HUPiEEGDataset
