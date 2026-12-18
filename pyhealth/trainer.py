@@ -431,16 +431,18 @@ class Trainer:
                         additional_outputs[key].append(output[key].cpu().numpy())
             if return_patient_ids:
                 patient_ids.extend(data["patient_id"])
-        loss_mean = sum(loss_all) / len(loss_all)
+        loss_mean = sum(loss_all) / len(loss_all) if loss_all else 0.0
         if label is not None:
             y_true_all, y_prob_all = label.gather(y_true_all, y_prob_all)
         else:
-            y_true_all = np.concatenate(y_true_all, axis=0)
-            y_prob_all = np.concatenate(y_prob_all, axis=0)
+            y_true_all = np.concatenate(y_true_all, axis=0) if y_true_all else np.empty((0,))
+            y_prob_all = np.concatenate(y_prob_all, axis=0) if y_prob_all else np.empty((0,))
         outputs = [y_true_all, y_prob_all, loss_mean]
         if additional_outputs is not None:
-            additional_outputs = {key: np.concatenate(val)
-                                  for key, val in additional_outputs.items()}
+            additional_outputs = {
+                key: np.concatenate(val) if val else np.empty((0,))
+                for key, val in additional_outputs.items()
+            }
             outputs.append(additional_outputs)
         if return_patient_ids:
             outputs.append(patient_ids)
@@ -473,7 +475,7 @@ class Trainer:
                     output = self.model(**data)
                     loss = output["loss"]
                     loss_all.append(loss.item())
-            loss_mean = sum(loss_all) / len(loss_all)
+            loss_mean = sum(loss_all) / len(loss_all) if loss_all else 0.0
             scores = {"loss": loss_mean}
         return scores
 
