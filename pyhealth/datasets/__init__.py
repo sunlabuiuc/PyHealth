@@ -130,6 +130,7 @@ from .support2 import Support2Dataset
 from .tadpole import TADPOLEDataset as TADPOLEDataset
 from .synthea_csv import SyntheaCSVDataset as SyntheaCSVDataset
 from .tcga_prad import TCGAPRADDataset
+from .tcga_pancancer import TCGAPanCancerDataset as TCGAPanCancerDataset
 from .vsac import VSACDataset as VSACDataset
 from .splitter import (
     PatientSplit as PatientSplit,
