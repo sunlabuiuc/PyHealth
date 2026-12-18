@@ -89,6 +89,7 @@ pixels through the processor's ``collate`` method.
 - ``IgnoreProcessor``: A special feature processor that marks a feature to be ignored.
 - ``AncestorRollupProcessor``: For depth-limited ancestor roll-up over a condition hierarchy.
 - ``GraphProcessor``: For knowledge graph subgraph extraction (e.g., GraphCare, G-BERT)
+- ``KGTripleProcessor``: For knowledge graph triples; keeps training-graph dicts for KG embedding models
 
 **Temporal Multimodal Processors (** :class:`~pyhealth.processors.TemporalFeatureProcessor` **subclasses):**
 
@@ -408,6 +409,7 @@ Common string keys for automatic processor selection:
 - ``"tensor"``: For pre-processed tensors
 - ``"raw"``: For raw/unprocessed data
 - ``"graph"``: For knowledge graph subgraphs
+- ``"kg_triple"``: For knowledge graph triples, with the training-graph dicts of the KG embedding models
 
 Writing Custom FeatureProcessors
 ---------------------------------
@@ -630,6 +632,7 @@ API Reference
     processors/pyhealth.processors.StageNetTensorProcessor
     processors/pyhealth.processors.GraphProcessor
     processors/pyhealth.processors.AncestorRollupProcessor
+    processors/pyhealth.processors.KGTripleProcessor
     processors/pyhealth.processors.utils
     processors/pyhealth.processors.BandPowerProcessor
     processors/pyhealth.processors.ViTEmbeddingProcessor
