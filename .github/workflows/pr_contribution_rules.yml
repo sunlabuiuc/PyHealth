@@ -2,7 +2,11 @@ name: PR Contribution Rules
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
+    # edited: a bounty PR's description is checked too (rule 3)
+    types: [opened, synchronize, reopened, edited]
+  # the Bounty Status workflow runs this on its bot/bounty-status branch, whose
+  # PR GitHub starts no workflows for; the diff is then against master
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -26,10 +30,14 @@ jobs:
           python-version: '3.13'
 
       - name: Install ruff
-        run: pip install 'ruff~=0.15'
+        run: pip install 'ruff~=0.15' 'pyyaml~=6.0'
 
       - name: Check PR contribution rules
+        # passed through the environment, never into the script's text
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
         run: |
           python tools/check_pr_rules.py \
-            --base HEAD^1 \
+            --base "${{ github.event_name == 'workflow_dispatch' && 'origin/master' || 'HEAD^1' }}" \
             --head HEAD
