@@ -9,7 +9,7 @@ PyHealth Webinar 4/9/25
 
  **YouTube**: `Recorded Live Sessions <https://www.youtube.com/playlist?list=PLR3CNIF8DDHJUl8RLhyOVpX_kT4bxulEV>`_
 
- **User/Developer Discord**: `Click to join <https://discord.gg/Fkj7Wn23>`_
+ **User/Developer Discord**: `Click to join <https://discord.gg/mpb835EHaX>`_
 
 Past Scheduled Videos
 ^^^^^^^^^^^^^^

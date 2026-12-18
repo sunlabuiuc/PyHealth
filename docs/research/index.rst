@@ -4,6 +4,9 @@ Research Questions
 Each research question below is planned as one paper and owned by a maintainer.
 See :doc:`../research_initiative` for how the program works.
 
+To talk about a question, join the `PyHealth Discord <https://discord.gg/mpb835EHaX>`_. To see which
+bounties are open, see the `bounty board <https://github.com/sunlabuiuc/PyHealth/issues/1489>`_ on GitHub.
+
 .. toctree::
    :maxdepth: 1
 
