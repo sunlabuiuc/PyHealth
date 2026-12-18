@@ -66,6 +66,44 @@ preprocessing          mask_channel 0.659 +/- 0.018 0.455 +/- 0.013 0.361 +/- 0.
     normalizing IBI values per night led to a higher accuracy score of 0.729,
     compared to the baseline accuracy 0.708. The improvements are suggestive, though
     not conclusive with only 3 seeds.
+
+Optional extension ablations
+----------------------------
+Run from the repository root:
+
+    python examples/dreamt_sleep_staging_watchsleepnet.py \
+        --synthetic --groups residual_attention
+
+For the context-aware preprocessing comparison, install NeuroKit2:
+
+    pip install neurokit2
+
+    python examples/dreamt_sleep_staging_watchsleepnet.py \
+        --synthetic --groups ibi_context
+
+The residual attention comparison changes only the residual connection.
+The IBI context comparison uses the same NeuroKit2 backend with zero
+or five seconds of surrounding BVP context. Positive context uses
+future samples and is intended for retrospective sleep staging.
+
+Synthetic results demonstrate functionality, not clinical performance
+or reproduction of the published WatchSleepNet metrics.
+
+Observed synthetic smoke-test results
+-------------------------------------
+Six synthetic participants, two training epochs, CPU:
+
+Configuration                 Accuracy  Macro F1  REM F1  Kappa
+baseline                         0.583     0.246   0.000  0.000
+residual_attention=True          0.583     0.246   0.000  0.000
+neurokit2_context=0s             0.583     0.246   0.000  0.000
+neurokit2_context=5s             0.583     0.246   0.000  0.000
+
+All four configurations completed training and evaluation with
+identical reported classification metrics, including zero REM F1.
+These smoke tests verify that the extension switches work, not that
+either extension improves performance.
+Real-data performance requires a separate controlled evaluation.
 """
 
 import argparse
@@ -249,6 +287,26 @@ def build_configs(args: argparse.Namespace) -> list[dict[str, Any]]:
             for d in (0.0, 0.4)
             for lr in (1e-3, 3e-4)
         ]
+    if "residual_attention" in g:
+        configs.append(
+            cfg(
+                "residual_attention",
+                "residual_attention=True",
+                model={"residual_attention": True},
+            )
+        )
+    if "ibi_context" in g:
+        configs += [
+            cfg(
+                "ibi_context",
+                f"neurokit2_context={seconds}s",
+                task={
+                    "bvp_backend": "neurokit2",
+                    "context_seconds": seconds,
+                },
+            )
+            for seconds in (0, 5)
+        ]
     return configs
 
 
@@ -380,7 +438,16 @@ def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--root", type=str, help="DREAMT version folder")
     p.add_argument("--synthetic", action="store_true", help="tiny fake data run")
-    p.add_argument("--groups", nargs="+", default=groups)
+    p.add_argument(
+        "--groups",
+        nargs="+",
+        default=groups,
+        choices=groups + ["residual_attention", "ibi_context"],
+        help=(
+            "Ablation groups. Optional extensions: residual_attention "
+            "and ibi_context (requires NeuroKit2)."
+        ),
+    )
     p.add_argument("--max-patients", type=int, default=None)
     p.add_argument("--seeds", type=int, default=3)
     p.add_argument("--epochs", type=int, default=20)
@@ -413,7 +480,10 @@ def main() -> None:
         if args.synthetic:
             make_synthetic_dreamt(Path(tmp) / "dreamt", n_epochs=args.max_epochs)
             root = str(Path(tmp) / "dreamt")
-        runner = Runner(DREAMTDataset(root=root), args)
+        runner = Runner(
+            DREAMTDataset(root=root, cache_dir=str(Path(tmp) / "cache")),
+            args,
+        )
 
         rows: list[dict[str, str]] = []
         for cfg in build_configs(args):
