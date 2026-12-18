@@ -136,6 +136,36 @@ a saved best checkpoint before scoring. It reuses ModelBenchmark for dataset
 loading, splitting and per-seed evaluation. The leaderboard's ModelBenchmark
 keeps its own training behavior.
 
+## Evaluate saved weights
+
+Point `SAVED_RUN` at the complete private directory printed by a training run.
+Only use runs you trust. The sample cache contains pickled Python objects.
+Keep the cache, root report and both model directories together when moving
+a run. An aggregate export or a standalone checkpoint is insufficient.
+
+```sh
+python -m pyhealth.reproductions "$EXPERIMENT" \
+  --evaluate-from "$SAVED_RUN" --output-dir "$OUTPUT_DIR" --device cpu
+```
+
+In Python, use `reproduction.run(evaluate_from=Path("saved-run"),
+output_dir=Path("runs"))`. Choose an output parent outside the saved run.
+The runner writes a fresh report and leaves the training run in place.
+Use the original training directory again for each subsequent evaluation.
+
+Keep the dataset, task, patient split, seeds and model pair unchanged. You
+can add cited metrics supported by the same fitted checkpoints. For each seed
+the runner matches both processor snapshots to one cached schema, verifies
+the saved sample indices and patient groups, and loads each role's
+`best.ckpt`. It scores the original test samples without loading raw data,
+refitting processors or training. Missing or inconsistent artifacts stop the
+comparison. Use a compatible checkout and dependencies. The runner does not
+verify code equivalence across revisions or restore optimizer state.
+
+The report records the scoring revision and metrics alongside the original
+training revision and metric names. The portable command uses `$SAVED_RUN`
+in place of the private path.
+
 ## Interpret and export results
 
 The runner checks that train, validation and test patient groups are nonempty,

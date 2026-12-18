@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
+from pyhealth.benchmarks import Evaluation, Result
 from pyhealth.benchmarks._serialization import _resolve
 from pyhealth.datasets import PatientSplit, SampleDataset, get_dataloader
 from pyhealth.trainer import Trainer
@@ -39,6 +40,17 @@ class SavedRun:
         expected = [{**model, "version": report["commit"]} for model in plan["models"]]
         if saved.get("models") != expected:
             raise ValueError("Saved models differ from the requested experiment")
+        if report.get("mode") == "evaluation":
+            raise ValueError("Select the original training run, not a rescore")
+        training = saved.get("training")
+        metrics = training.get("metrics") if isinstance(training, dict) else None
+        if (
+            not metrics
+            or not isinstance(metrics, list)
+            or not all(isinstance(key, str) for key in metrics)
+        ):
+            raise ValueError("Missing saved training metrics")
+        self.training_metrics = metrics
         self.training_commit = report["commit"]
         self.training_modified = report.get("local_source_changes")
         self.ratios = plan["split"]["params"]["ratios"]
@@ -148,3 +160,22 @@ class SavedRun:
             return {key: float(value) for key, value in scores.items()}
         except Exception as exc:
             raise ValueError(f"{self.task}/{role} seed {seed}: {exc}") from exc
+
+    def rescore(self, device: str) -> dict[Evaluation, Result]:
+        """Score both roles on the same held-out samples for each saved seed."""
+        runs = {role: {} for role in self.models}
+        for seed in self.seeds:
+            train, _, test = self.partitions(seed)
+            for role in self.models:
+                metrics = self.evaluate(role, seed, train, test, device)
+                runs[role][str(seed)] = {"metrics": metrics}
+        return {
+            Evaluation(
+                {
+                    "task_id": self.task,
+                    "model_id": role,
+                    "version": self.training_commit,
+                }
+            ): Result("success", {}, {"seeds": seeds})
+            for role, seeds in runs.items()
+        }

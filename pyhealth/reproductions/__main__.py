@@ -22,9 +22,14 @@ EXPORT_ROOT = Path(__file__).resolve().parents[2] / "leaderboard" / "research" /
 
 def _portable_command(args: argparse.Namespace) -> str:
     """Record the CLI invocation without local paths."""
+    source = (
+        '--evaluate-from "$SAVED_RUN"'
+        if args.evaluate_from
+        else '--data-root "$DATA_ROOT"'
+    )
     command = (
         'python -m pyhealth.reproductions "$EXPERIMENT" '
-        '--data-root "$DATA_ROOT" --output-dir "$OUTPUT_DIR" '
+        f'{source} --output-dir "$OUTPUT_DIR" '
         f"--device {shlex.quote(args.device)}"
     )
     for key in args.exclude_paper_gap:
@@ -49,8 +54,12 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="Also write aggregate results to the leaderboard tree.",
     )
-    parser.add_argument(
-        "--data-root", type=Path, default=os.getenv("PYHEALTH_DATA_ROOT")
+    inputs = parser.add_mutually_exclusive_group()
+    inputs.add_argument("--data-root", type=Path)
+    inputs.add_argument(
+        "--evaluate-from",
+        type=Path,
+        help="Rescore a trusted private training run without retraining.",
     )
     parser.add_argument("--output-dir", type=Path, default=Path("~/.pyhealth/rq5/runs"))
     parser.add_argument("--device", default="cpu", choices=["cpu", "cuda", "mps"])
@@ -62,6 +71,8 @@ def main(argv: list[str] | None = None) -> None:
         help="Withhold the paper gap for an incompatible metric. Repeat as needed.",
     )
     args = parser.parse_args(argv)
+    if args.validate_only and args.evaluate_from:
+        parser.error("--validate-only checks the YAML only. Omit --evaluate-from.")
     try:
         experiment = load_experiment(args.experiment)
         print(experiment.paper.title, flush=True)
@@ -77,12 +88,19 @@ def main(argv: list[str] | None = None) -> None:
         if args.validate_only:
             print("Preflight passed. No models trained.")
             return
-        if args.data_root is None:
+        if (
+            args.evaluate_from is None
+            and args.data_root is None
+            and os.getenv("PYHEALTH_DATA_ROOT")
+        ):
+            args.data_root = Path(os.environ["PYHEALTH_DATA_ROOT"])
+        if args.data_root is None and args.evaluate_from is None:
             raise ValueError(
                 "Provide --data-root or set PYHEALTH_DATA_ROOT for training"
             )
         report = reproduction.run(
             data_root=args.data_root,
+            evaluate_from=args.evaluate_from,
             output_dir=args.output_dir,
             command=_portable_command(args),
             on_start=_announce,

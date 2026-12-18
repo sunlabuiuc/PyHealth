@@ -92,6 +92,20 @@ class TestReproduction(unittest.TestCase):
         ):
             SavedRun(root, plan)
 
+    def test_evaluation_input_is_exclusive(self):
+        experiment = Reproduction(self.load())
+        root = self.path.parent
+        with self.assertRaisesRegex(ValueError, "exactly one"):
+            experiment.run(data_root=root, evaluate_from=root, output_dir=root)
+        for option in [["--data-root", str(root)], ["--validate-only"]]:
+            with (
+                self.subTest(option=option),
+                redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit) as error,
+            ):
+                cli.main([str(self.path), "--evaluate-from", str(root), *option])
+            self.assertEqual(error.exception.code, 2)
+
     def test_python_plan_is_independent_of_execution_paths(self):
         reproduction = Reproduction(self.load())
         plan = reproduction.plan("revision")
@@ -681,6 +695,63 @@ tables:
                     )
                     self.assertTrue(checkpoint.is_file())
 
+            run = run.rename(root / "moved-run")
+
+            def snapshot():
+                return {
+                    f.relative_to(run): (f.stat().st_size, f.stat().st_mtime_ns)
+                    for f in run.rglob("*")
+                    if f.is_file()
+                }
+
+            original = snapshot()
+            config["paper"]["metrics"].append({"name": "brier", "reported_value": 0.15})
+            path.write_text(yaml.safe_dump(config))
+            with (
+                patch(
+                    "pyhealth.datasets.SyntheticCohort", SyntheticCohort, create=True
+                ),
+                patch("pyhealth.tasks.SyntheticOutcome", SyntheticOutcome, create=True),
+                patch.object(
+                    Trainer, "train", side_effect=AssertionError("unexpected training")
+                ),
+                patch.object(
+                    SyntheticCohort,
+                    "__init__",
+                    side_effect=AssertionError("raw dataset loaded"),
+                ),
+                patch.object(
+                    Trainer, "load_ckpt", autospec=True, side_effect=Trainer.load_ckpt
+                ) as reload_weights,
+            ):
+                cli.main(
+                    [
+                        str(path),
+                        "--evaluate-from",
+                        str(run),
+                        "--output-dir",
+                        str(output),
+                    ]
+                )
+            self.assertEqual(reload_weights.call_count, 4)
+            self.assertEqual(snapshot(), original)
+            (rescored,) = output.iterdir()
+            replay = json.loads((rescored / "result.json").read_text())
+            self.assertEqual(replay["mode"], "evaluation")
+            self.assertEqual(replay["training_metrics"], ["roc_auc", "pr_auc"])
+            self.assertEqual(
+                replay["configuration"]["training"]["metrics"],
+                ["roc_auc", "pr_auc", "brier"],
+            )
+            self.assertIn('--evaluate-from "$SAVED_RUN"', replay["command"])
+            self.assertNotIn(tmp, json.dumps(replay))
+            self.assertEqual(replay["training_commit"], report["commit"])
+            for role, seeds in report["scores"].items():
+                for seed, metrics in seeds.items():
+                    actual = replay["scores"][role][seed]
+                    self.assertIn("brier", actual)
+                    for key, value in metrics.items():
+                        self.assertAlmostEqual(actual[key], value)
             saved = SavedRun(run, report["configuration"])
             for seed in (42, 1337):
                 samples = saved.samples(seed)

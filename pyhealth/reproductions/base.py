@@ -8,6 +8,7 @@ from pathlib import Path
 
 from pyhealth.benchmarks.model import _write_json
 
+from .checkpoints import SavedRun
 from .config import Experiment
 from .model import ModelReproduction
 from .results import collect_scores, compare
@@ -72,16 +73,23 @@ class Reproduction:
     def run(
         self,
         *,
-        data_root: Path,
+        data_root: Path | None = None,
+        evaluate_from: Path | None = None,
         output_dir: Path,
         command: str | None = None,
         on_start: Callable[[Path], None] | None = None,
     ) -> dict:
         """Run in a fresh private directory and return the complete aggregate report."""
         experiment = self.experiment
-        data_root = data_root.expanduser().resolve()
-        if not data_root.is_dir():
-            raise ValueError(f"Dataset root is not a directory: {data_root}")
+        if (evaluate_from is None) == (data_root is None):
+            raise ValueError("Choose exactly one of data_root or evaluate_from")
+        if data_root is not None:
+            data_root = data_root.expanduser().resolve()
+            if not data_root.is_dir():
+                raise ValueError(f"Dataset root is not a directory: {data_root}")
+        saved = (
+            SavedRun(evaluate_from, self.plan()) if evaluate_from is not None else None
+        )
         repo = Path(__file__).resolve().parents[2]
         commit = subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=repo, text=True
@@ -93,24 +101,31 @@ class Reproduction:
         )
         controls = experiment.controls
         parent = output_dir.expanduser().resolve()
+        if saved and parent.is_relative_to(saved.root):
+            raise ValueError("Choose an output parent outside the saved training run")
         parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         root = Path(tempfile.mkdtemp(prefix="reproduction-", dir=parent))
         if on_start is not None:
             on_start(root)
-        env = {
-            "compute": {"device": self.device},
-            "paths": {"output_dir": str(root), "cache_dir": str(root / "cache")},
-        }
-        task = self.plan(commit)
-        task["task"]["dataset"]["root"] = str(data_root)
-        results = ModelReproduction(env, [task]).run()
-        scores = collect_scores(results, task, root)
+        task = self.plan(saved.training_commit if saved else commit)
+        if saved:
+            results = saved.rescore(self.device)
+            scores = collect_scores(results, task, saved.root)
+        else:
+            env = {
+                "compute": {"device": self.device},
+                "paths": {"output_dir": str(root), "cache_dir": str(root / "cache")},
+            }
+            task["task"]["dataset"]["root"] = str(data_root)
+            results = ModelReproduction(env, [task]).run()
+            scores = collect_scores(results, task, root)
         reported = {m.name: m.reported_value for m in experiment.paper.metrics}
         rows = compare(scores, reported, self.excluded)
         report = {
             "paper": experiment.paper.model_dump(),
             "deviations": controls.deviations,
-            "configuration": self.plan(commit),
+            "configuration": self.plan(saved.training_commit if saved else commit),
+            "mode": "evaluation" if saved else "training",
             "device": self.device,
             "commit": commit,
             "local_source_changes": modified,
@@ -118,6 +133,10 @@ class Reproduction:
             "scores": scores,
             "summary": rows,
         }
+        if saved:
+            report["training_commit"] = saved.training_commit
+            report["training_metrics"] = saved.training_metrics
+            report["training_local_source_changes"] = saved.training_modified
         # Never copy benchmark directories or arbitrary Result metadata into exports.
         # Reject non-finite derived gaps before writing.
         json.dumps(rows, allow_nan=False)
