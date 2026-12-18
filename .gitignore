@@ -159,3 +159,6 @@ test-resources/meds_demo/
 # Generated Synthea outputs and dataset caches
 .artifacts/
 examples/.artifacts/
+
+# Local clinical datasets and processed patient-level data
+/data/
