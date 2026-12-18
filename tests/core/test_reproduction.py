@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import ClassVar
 from unittest.mock import patch
 
+import numpy as np
 import yaml
 
 from pyhealth.benchmarks import ModelBenchmark, Result
@@ -687,6 +688,21 @@ tables:
                 self.assertIn("codes", samples.input_processors)
                 self.assertIn("label", samples.output_processors)
                 self.assertEqual(len(samples), 20)
+            train, val, test = saved.partitions(42)
+            self.assertEqual([len(train), len(val), len(test)], [12, 4, 4])
+            self.assertTrue(
+                set(train.patient_to_index).isdisjoint(test.patient_to_index)
+            )
+            membership = saved.seed_dir("baseline", 1337) / "split.json"
+            membership.write_text("{}")
+            with self.assertRaisesRegex(ValueError, "baseline seed 1337.*membership"):
+                saved.partitions(1337)
+            archive = Path(train.path) / "split.npz"
+            with np.load(archive) as parts:
+                indices = [parts[f"arr_{i}"] for i in range(3)]
+            np.savez(archive, indices[0], indices[2], indices[1])
+            with self.assertRaisesRegex(ValueError, "inconsistent saved partition"):
+                saved.partitions(42)
             processors = saved.seed_dir("baseline", 42) / "processors.pkl"
             processors.write_bytes(b"wrong processors")
             with self.assertRaisesRegex(ValueError, "processors differ"):

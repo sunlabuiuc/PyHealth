@@ -5,6 +5,8 @@ import json
 from functools import cached_property
 from pathlib import Path
 
+import numpy as np
+
 from pyhealth.benchmarks._serialization import _resolve
 from pyhealth.datasets import PatientSplit, SampleDataset, get_dataloader
 from pyhealth.trainer import Trainer
@@ -87,6 +89,38 @@ class SavedRun:
         if samples.fit_split != PatientSplit(ratios=self.ratios, seed=seed).to_dict():
             raise ValueError(f"Seed {seed}: processors fitted on a different split")
         return samples
+
+    def partitions(
+        self, seed: int
+    ) -> tuple[SampleDataset, SampleDataset, SampleDataset]:
+        """Restore exact sample indices and verify the patients recorded by both roles."""
+        samples = self.samples(seed)
+        split = PatientSplit(ratios=self.ratios, seed=seed)
+        expected = split.split_indices(samples.patient_to_index)
+        with np.load(Path(samples.path) / "split.npz", allow_pickle=False) as archive:
+            if set(archive.files) != {"arr_0", "arr_1", "arr_2"}:
+                raise ValueError(f"Seed {seed}: expected three saved partitions")
+            indices = [archive[f"arr_{i}"] for i in range(3)]
+        for actual, original in zip(indices, expected, strict=True):
+            if (
+                not actual.size
+                or actual.dtype.kind not in "iu"
+                or not np.array_equal(actual, original)
+            ):
+                raise ValueError(f"Seed {seed}: empty or inconsistent saved partition")
+        train, val, test = (samples.subset(idx) for idx in indices)
+        groups = {
+            "train": sorted(train.patient_to_index),
+            "val": sorted(val.patient_to_index),
+            "test": sorted(test.patient_to_index),
+        }
+        for role in self.models:
+            path = self.seed_dir(role, seed) / "split.json"
+            if json.loads(path.read_text(encoding="utf-8")) != groups:
+                raise ValueError(
+                    f"{role} seed {seed}: saved patient membership differs"
+                )
+        return train, val, test
 
     def evaluate(
         self,
