@@ -614,32 +614,30 @@ class Agent(BaseModel):
         patient_emb = torch.cat(patient_emb, dim=1)
         logits = self.fc(patient_emb)
 
-        # Compute task loss
-        y_true = kwargs[self.label_key]
-        if not isinstance(y_true, torch.Tensor):
-            y_true = torch.tensor(y_true, device=self.device)
-        y_true = y_true.to(self.device)
-        loss_task = self.label_processor.loss(logits, y_true)
-
-        # Compute RL loss for each agent
-        loss_rl = torch.tensor(0.0, device=self.device)
-        for feature_key in self.seq_feature_keys:
-            loss_rl = loss_rl + self._compute_rl_loss(
-                self.agent[feature_key],
-                logits,
-                y_true,
-                mask_dict[feature_key],
-            )
-
-        loss = loss_task + loss_rl
-        y_prob = self.label_processor.activation(logits)
-
         results = {
-            "loss": loss,
-            "y_prob": y_prob,
-            "y_true": y_true,
+            "y_prob": self.label_processor.activation(logits),
             "logit": logits,
         }
+        # Inference batches may come without labels; loss needs them.
+        if self.label_key in kwargs:
+            y_true = kwargs[self.label_key]
+            if not isinstance(y_true, torch.Tensor):
+                y_true = torch.tensor(y_true, device=self.device)
+            y_true = y_true.to(self.device)
+            loss_task = self.label_processor.loss(logits, y_true)
+
+            # Compute RL loss for each agent
+            loss_rl = torch.tensor(0.0, device=self.device)
+            for feature_key in self.seq_feature_keys:
+                loss_rl = loss_rl + self._compute_rl_loss(
+                    self.agent[feature_key],
+                    logits,
+                    y_true,
+                    mask_dict[feature_key],
+                )
+
+            results["loss"] = loss_task + loss_rl
+            results["y_true"] = y_true
         if kwargs.get("embed", False):
             results["embed"] = patient_emb
 

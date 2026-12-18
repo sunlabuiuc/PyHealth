@@ -761,3 +761,20 @@ class TestTraining(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRNNV2WithoutLabels(unittest.TestCase):
+    def test_runs_without_labels(self):
+        """Inference batches carry no label: the model returns the outputs without a loss."""
+        from pyhealth.datasets import create_sample_dataset, get_dataloader
+
+        samples = [{"patient_id": f"p{i}", "age": {"values": [[50.0 + i]]}, "label": i % 2} for i in range(4)]
+        dataset = create_sample_dataset(samples, {"age": ("jagged", {"levels": [{"ordering": "single", "values": [1]}]})}, {"label": "binary"})
+        model = RNN_V2(dataset, embedding_dim={"age": [{"values": 4}]}, hidden_dim=8).eval()
+        batch = next(iter(get_dataloader(dataset, batch_size=4)))
+        labelled = model(**batch)
+        unlabelled = model(**{k: v for k, v in batch.items() if k != "label"})
+        self.assertIn("loss", labelled)
+        self.assertNotIn("loss", unlabelled)
+        self.assertNotIn("y_true", unlabelled)
+        self.assertTrue(torch.allclose(labelled["y_prob"], unlabelled["y_prob"]))
