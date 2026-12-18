@@ -58,6 +58,7 @@ from torch.utils.data import DataLoader
 
 from pyhealth.datasets import SampleDataset
 from pyhealth.models.base_model import BaseModel
+from pyhealth.models.utils import schema_names
 
 __all__ = [
     "ConditionKnowledgeGraph",
@@ -516,6 +517,8 @@ class KnowRare(BaseModel):
         ['a', 'b']
     """
 
+    accepted_views = ("dense",)
+
     def __init__(
         self,
         dataset: SampleDataset,
@@ -565,6 +568,23 @@ class KnowRare(BaseModel):
         self._condition_weights: dict[str, float] = {}
 
     # ------------------------------------------------------------- encoding
+    def _series(self, batch: dict[str, Any]) -> tuple[Tensor, Tensor | None]:
+        """The ``[B, T, F]`` series and its ``[B, T]`` step mask, if given.
+
+        A processor whose ``schema()`` names a ``"mask"`` (the dense series)
+        marks its padded steps; without one, every step counts.
+        """
+        value, mask = batch[self.temporal_key], None
+        processor = self.dataset.input_processors.get(self.temporal_key)
+        names = schema_names(processor)
+        if isinstance(value, tuple) and len(names) == len(value) and "mask" in names:
+            mask = torch.as_tensor(value[names.index("mask")], device=self.device)
+            value = value[names.index("value")]
+        series = _dense(value, self.device)
+        if mask is not None and mask.shape != series.shape[:2]:
+            mask = None
+        return series, None if mask is None else mask.bool()
+
     def _static(self, batch: dict[str, Any], length: int) -> Tensor | None:
         if self.static_encoder is None:
             return None
@@ -589,8 +609,16 @@ class KnowRare(BaseModel):
         Returns:
             The static embedding concatenated with the last LSTM state.
         """
-        series = _dense(batch[self.temporal_key], self.device)
-        _, (last, _) = self.temporal_encoder(series)
+        series, mask = self._series(batch)
+        if mask is None:
+            _, (last, _) = self.temporal_encoder(series)
+        else:
+            # Run each series to its own last step, not over the padding.
+            lengths = mask.sum(dim=1).clamp(min=1).cpu()
+            packed = nn.utils.rnn.pack_padded_sequence(
+                series, lengths, batch_first=True, enforce_sorted=False
+            )
+            _, (last, _) = self.temporal_encoder(packed)
         return self._latent(last[-1], self._static(batch, series.shape[0]))
 
     # -------------------------------------------------------------- domains
@@ -709,12 +737,17 @@ class KnowRare(BaseModel):
         Returns:
             A scalar loss.
         """
-        series = _dense(batch[self.temporal_key], self.device)
+        series, mask = self._series(batch)
         if series.shape[1] < 2:
             raise ValueError("pre-training needs series of at least 2 steps")
         states, _ = self.temporal_encoder(series[:, :-1])
         hidden = self._latent(states, self._static(batch, series.shape[0]))
-        return F.mse_loss(self.decoder(hidden), series[:, 1:])
+        if mask is None:
+            return F.mse_loss(self.decoder(hidden), series[:, 1:])
+        # Only real next steps are targets; padded ones are not.
+        error = (self.decoder(hidden) - series[:, 1:]).pow(2).mean(dim=-1)
+        valid = mask[:, 1:].to(error.dtype)
+        return (error * valid).sum() / valid.sum().clamp(min=1.0)
 
     def pretrain(
         self,

@@ -372,6 +372,8 @@ class Agent(BaseModel):
         >>> output["loss"].backward()
     """
 
+    accepted_views = ("dense",)
+
     def __init__(
         self,
         dataset: SampleDataset,
@@ -586,7 +588,7 @@ class Agent(BaseModel):
                 )
 
         # Get embeddings for sequence features
-        embedded = self.embedding_model(kwargs)
+        embedded, emb_masks = self.embedding_model(kwargs, output_mask=True)
 
         # Process each sequence feature through its agent
         for feature_key in self.seq_feature_keys:
@@ -600,11 +602,20 @@ class Agent(BaseModel):
             if x.dim() == 2:
                 # One vector per patient (multi_hot, tensor): a single step.
                 x = x.unsqueeze(1)
-                #Compute visit-level mask (non-zero entries are valid)
-            mask=x.abs().sum(dim=-1)> 0
-            mask_dict[feature_key]= mask
-            
-        
+                mask = torch.ones(x.shape[:2], dtype=torch.bool, device=x.device)
+            else:
+                # Visit mask of the unembedded input (or the processor's own
+                # step mask): a padded numeric step embeds to the layer's
+                # bias, so the embedding cannot tell it from data.
+                mask = emb_masks.get(feature_key)
+                if mask is not None:
+                    while mask.dim() > 2:
+                        mask = mask.any(dim=-1)
+                if mask is None or mask.shape != x.shape[:2]:
+                    mask = x.abs().sum(dim=-1) > 0
+                mask = mask.to(device=x.device).bool()
+            mask_dict[feature_key] = mask
+
 
             # Forward through agent layer
             out, _ = self.agent[feature_key](x, static=static, mask=mask)

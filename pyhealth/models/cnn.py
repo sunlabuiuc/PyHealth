@@ -11,7 +11,10 @@ from pyhealth.datasets import SampleDataset
 from pyhealth.models import BaseModel
 
 from pyhealth.models.embedding import EmbeddingModel
+from pyhealth.models.utils import unpack_feature
 from pyhealth.processors import (
+    DenseSeriesProcessor,
+    DenseStaticProcessor,
     ImageProcessor,
     MultiHotProcessor,
     SequenceProcessor,
@@ -86,22 +89,33 @@ class CNNBlock(nn.Module):
                 x = layer(x)
         return x
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(
+        self, x: torch.Tensor, mask: torch.Tensor | None = None
+    ) -> torch.Tensor:
         """Forward propagation.
 
         Args:
             x: input tensor of shape [batch size, in_channels, *].
+            mask: optional ``[batch size, 1, *]`` tensor, 1 for real positions
+                and 0 for padding. Padded positions are zeroed before each
+                convolution, so they act like the convolution's own zero
+                padding and a sample's output does not depend on the padding
+                its batch adds.
 
         Returns:
             output tensor of shape [batch size, out_channels, *].
         """
         residual = x
         out = self._apply_layers(self.conv1, x)
+        if mask is not None:
+            out = out * mask
         out = self._apply_layers(self.conv2, out)
         if self.downsample is not None:
             residual = self._apply_layers(self.downsample, x)
         out += residual
         out = self.relu(out)
+        if mask is not None:
+            out = out * mask
         return out
 
 
@@ -116,6 +130,23 @@ class CNNLayer(nn.Module):
         hidden_size: hidden feature size.
         num_layers: number of convolutional layers. Default is 1.
         spatial_dim: spatial dimensionality (1, 2, or 3).
+
+    Examples:
+        >>> import torch
+        >>> from pyhealth.models.cnn import CNNLayer
+        >>> layer = CNNLayer(input_size=4, hidden_size=8).eval()
+        >>> x = torch.randn(2, 4, 6)
+        >>> outputs, pooled = layer(x)
+        >>> tuple(outputs.shape), tuple(pooled.shape)
+        ((2, 8, 6), (2, 8))
+
+        With a mask, padded positions are left out, so a series padded to a
+        longer length pools to the same vector:
+
+        >>> padded = torch.cat([x, torch.zeros(2, 4, 3)], dim=2)
+        >>> mask = torch.cat([torch.ones(2, 6), torch.zeros(2, 3)], dim=1)
+        >>> torch.allclose(layer(padded, mask)[1], pooled, atol=1e-5)
+        True
     """
 
     def __init__(
@@ -147,21 +178,35 @@ class CNNLayer(nn.Module):
         }[spatial_dim]
         self.pooling = pool_cls(1)
 
-    def forward(self, x: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+    def forward(
+        self, x: torch.Tensor, mask: torch.Tensor | None = None
+    ) -> tuple[torch.Tensor, torch.Tensor]:
         """Forward propagation.
 
         Args:
             x: a tensor of shape [batch size, input channels, *spatial_dims].
+            mask: optional ``[batch size, *spatial_dims]`` tensor, 1 for real
+                positions and 0 for padding. Padding is then left out of every
+                convolution and of the average pooling.
 
         Returns:
             outputs: a tensor of shape [batch size, hidden size, *spatial_dims].
             pooled_outputs: a tensor of shape [batch size, hidden size], containing
                 the pooled output features.
         """
+        if mask is not None:
+            mask = mask.to(device=x.device, dtype=x.dtype).unsqueeze(1)
+            x = x * mask
         for block in self.cnn:
-            x = block(x)
+            x = block(x, mask)
 
-        pooled_outputs = self.pooling(x).reshape(x.size(0), -1)
+        if mask is None:
+            pooled_outputs = self.pooling(x).reshape(x.size(0), -1)
+        else:
+            # Mean over the real positions only.
+            dims = tuple(range(2, x.dim()))
+            count = mask.sum(dim=dims).clamp(min=1.0)
+            pooled_outputs = (x * mask).sum(dim=dims) / count
 
         outputs = x
         return outputs, pooled_outputs
@@ -209,6 +254,8 @@ class CNN(BaseModel):
         ... )
         >>> model = CNN(dataset)
     """
+
+    accepted_views = ("dense",)
 
     def __init__(
         self,
@@ -273,6 +320,8 @@ class CNN(BaseModel):
                 TensorProcessor,
                 TimeseriesProcessor,
                 MultiHotProcessor,
+                DenseSeriesProcessor,
+                DenseStaticProcessor,
             ),
         ):
             return 1
@@ -340,10 +389,11 @@ class CNN(BaseModel):
         """Forward propagation."""
         patient_emb = []
 
-        embed_inputs = {
-            feature_key: self._extract_feature_tensor(kwargs[feature_key])
-            for feature_key in self.feature_keys
-        }
+        embed_inputs, step_masks = {}, {}
+        for feature_key in self.feature_keys:
+            embed_inputs[feature_key], step_masks[feature_key] = unpack_feature(
+                self.dataset.input_processors[feature_key], kwargs[feature_key]
+            )
         embedded = self.embedding_model(embed_inputs)
 
         for feature_key in self.feature_keys:
@@ -367,7 +417,14 @@ class CNN(BaseModel):
                 x = x.permute(0, 2, 1)
 
             x = x.float()
-            _, pooled = self.cnn[feature_key](x)
+            # The processor's step mask (dense series), so padded steps, which
+            # embed to the layer's bias, are left out.
+            mask = step_masks[feature_key]
+            if mask is not None and tuple(mask.shape) != (x.size(0), x.size(-1)):
+                mask = None
+            if spatial_dim != 1:
+                mask = None
+            _, pooled = self.cnn[feature_key](x, mask)
             patient_emb.append(pooled)
 
         patient_emb = torch.cat(patient_emb, dim=1)

@@ -86,6 +86,8 @@ class LogisticRegression(BaseModel):
 
     """
 
+    accepted_views = ("dense", "tabular")
+
     def __init__(
         self,
         dataset: SampleDataset,

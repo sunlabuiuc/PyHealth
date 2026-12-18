@@ -16,10 +16,14 @@ from ..processors import (
     StageNetTensorProcessor,
     TensorProcessor,
     TimeseriesProcessor,
+    DenseSeriesProcessor,
+    DenseStaticProcessor,
+    TabularSeriesProcessor,
     DeepNestedSequenceProcessor,
     DeepNestedFloatsProcessor,
 )
 from .base_model import BaseModel
+from .utils import schema_names
 
 
 def _iter_text_vectors(
@@ -155,6 +159,8 @@ class EmbeddingModel(BaseModel):
         Linear(in_features=3, out_features=8, bias=True)
     """
 
+    building_block = True
+
     def __init__(
         self,
         dataset: SampleDataset,
@@ -218,6 +224,9 @@ class EmbeddingModel(BaseModel):
                 processor,
                 (
                     TimeseriesProcessor,
+                    DenseSeriesProcessor,
+                    DenseStaticProcessor,
+                    TabularSeriesProcessor,
                     StageNetTensorProcessor,
                     NestedFloatsProcessor,
                     DeepNestedFloatsProcessor,
@@ -299,9 +308,23 @@ class EmbeddingModel(BaseModel):
             processor = self.dataset.input_processors.get(field_name, None)
 
             if field_name not in self.embedding_layers:
-                # No embedding layer -> passthrough
+                # No embedding layer -> passthrough, tuples whole
                 embedded[field_name] = tensor
                 continue
+
+            # A field to embed may arrive as its processor's whole tuple,
+            # named by schema(): embed its "value", and use its "mask", when
+            # it has one, instead of a mask guessed from zeros (a standardized
+            # value can be 0).
+            names = schema_names(processor)
+            if isinstance(tensor, (tuple, list)) and names:
+                parts = dict(zip(names, tensor))
+                if "value" in parts:
+                    tensor = parts["value"]
+                    if parts.get("mask") is not None and (
+                        masks is None or field_name not in masks
+                    ):
+                        masks = {**(masks or {}), field_name: parts["mask"]}
 
             # Check if it's a transformer model
             layer = self.embedding_layers[field_name]
@@ -317,10 +340,10 @@ class EmbeddingModel(BaseModel):
                     mask = masks[field_name].to(self.device)
 
                 # Handle 3D input (Batch, Num_Notes, Seq_Len)
-                is_3d = inputs[field_name].dim() == 3
+                is_3d = tensor.dim() == 3
 
                 if is_3d:
-                    b, n, l = inputs[field_name].shape
+                    b, n, l = tensor.shape
                     tensor = tensor.view(b * n, l)
                     if mask is not None:
                         mask = mask.view(b * n, l)

@@ -312,8 +312,10 @@ class MAESTRO(BaseModel):
 
     Every dataset input feature is treated as one modality. Each feature must be
     a tensor of shape ``(time, variates)`` per sample, and all modalities must
-    share the same ``time`` length. Missing modalities can be expressed by
-    passing zeros for that feature.
+    share the same ``time`` length. A per-sample vector of shape
+    ``(variates,)``, such as the static record of the ``"dense"`` task view,
+    is repeated at every time step of the other modalities. Missing
+    modalities can be expressed by passing zeros for that feature.
 
     Paper:
         Mohapatra et al. (2025). MAESTRO: Adaptive Sparse Attention and Robust
@@ -364,6 +366,8 @@ class MAESTRO(BaseModel):
         >>> output["y_prob"].shape
         torch.Size([2, 1])
     """
+
+    accepted_views = ("dense",)
 
     def __init__(
         self,
@@ -460,10 +464,10 @@ class MAESTRO(BaseModel):
     def _infer_variates(self, feature_key: str) -> int:
         """Infer the number of variates of a modality from its first sample."""
         value = self._extract_feature_value(feature_key, self.dataset[0][feature_key])
-        if value.dim() != 2:
+        if value.dim() not in (1, 2):
             raise ValueError(
-                f"Modality '{feature_key}' must have shape (time, variates); "
-                f"got {tuple(value.shape)}."
+                f"Modality '{feature_key}' must have shape (time, variates) or "
+                f"(variates,); got {tuple(value.shape)}."
             )
         return int(value.shape[-1])
 
@@ -489,12 +493,20 @@ class MAESTRO(BaseModel):
             value = self._extract_feature_value(
                 key, cast(torch.Tensor | tuple[torch.Tensor, ...], kwargs[key])
             ).to(self.device).float()
-            if value.dim() != 3 or value.shape[-1] != self.variates[key]:
+            if value.dim() not in (2, 3) or value.shape[-1] != self.variates[key]:
                 raise ValueError(
                     f"Modality '{key}' must have shape "
-                    f"(batch, time, {self.variates[key]})."
+                    f"(batch, time, {self.variates[key]}) or "
+                    f"(batch, {self.variates[key]})."
                 )
             inputs[key] = value
+
+        # A per-sample vector is repeated at every step of the series.
+        series_lengths = {v.shape[1] for v in inputs.values() if v.dim() == 3}
+        steps = max(series_lengths) if series_lengths else 1
+        for key, value in inputs.items():
+            if value.dim() == 2:
+                inputs[key] = value.unsqueeze(1).expand(-1, steps, -1)
 
         lengths = {value.shape[1] for value in inputs.values()}
         batch_sizes = {value.shape[0] for value in inputs.values()}

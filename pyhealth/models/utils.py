@@ -202,6 +202,99 @@ def get_last_visit(hidden_states, mask):
         return last_hidden_state
 
 
+def models_reading(views, per_step: bool = False) -> list[str]:
+    """Names of the exported models that read one of ``views``.
+
+    Used by the view errors to say which models fit instead.
+
+    Args:
+        views: View names, e.g. a task's offered views.
+        per_step: Keep only models with a per-step output, which per-step
+            (``timeseries_*``) labels need.
+
+    Returns:
+        The model class names, sorted.
+
+    Examples:
+        >>> from pyhealth.models.utils import models_reading
+        >>> models_reading(["jagged"], per_step=True)
+        ['RNN_V2']
+    """
+    import pyhealth.models as exported
+
+    from .base_model import BaseModel
+
+    wanted = set(views)
+    names = set()
+    for value in vars(exported).values():
+        if not (isinstance(value, type) and issubclass(value, BaseModel)):
+            continue
+        if wanted & set(value.accepted_views or ()) and (
+            value.per_step_output or not per_step
+        ):
+            names.add(value.__name__)
+    return sorted(names)
+
+
+def schema_names(processor) -> tuple[str, ...]:
+    """The names of a processor's output parts, or ``()`` if it gives none.
+
+    A processor that does not implement :meth:`schema` (the base class raises
+    ``NotImplementedError``) gives none, as does an object without one.
+
+    Examples:
+        >>> from pyhealth.processors import DenseSeriesProcessor
+        >>> schema_names(DenseSeriesProcessor())
+        ('value', 'mask')
+        >>> schema_names(None)
+        ()
+    """
+    schema = getattr(processor, "schema", None)
+    if not callable(schema):
+        return ()
+    try:
+        return tuple(schema())
+    except NotImplementedError:
+        return ()
+
+
+def unpack_feature(processor, feature):
+    """The value and the mask of one batched input field.
+
+    A processor may return a tuple; :meth:`schema` names its parts, e.g.
+    ``("time", "value")`` for the StageNet processors or ``("value", "mask")``
+    for :class:`~pyhealth.processors.DenseSeriesProcessor`. Read the parts by
+    name, not by position, so a model works with either layout. A tuple from
+    a processor without ``schema()`` is taken as ``(time, value)``, the layout
+    such models assumed before.
+
+    Args:
+        processor: The field's input processor.
+        feature: The batched field: a tensor or its processor's tuple.
+
+    Returns:
+        ``(value, mask)``; ``mask`` is None when the processor gives none.
+
+    Examples:
+        >>> from pyhealth.processors import DenseSeriesProcessor
+        >>> value, mask = torch.zeros(2, 3, 4), torch.ones(2, 3)
+        >>> got = unpack_feature(DenseSeriesProcessor(), (value, mask))
+        >>> got[0] is value and got[1] is mask
+        True
+        >>> unpack_feature(None, (torch.arange(3), value))[0] is value
+        True
+    """
+    if not isinstance(feature, (tuple, list)):
+        return feature, None
+    names = schema_names(processor)
+    if len(names) == len(feature) and "value" in names:
+        parts = dict(zip(names, feature))
+        return parts["value"], parts.get("mask")
+    if len(feature) == 2:
+        return feature[1], None
+    return feature, None
+
+
 def get_step_mask(x: torch.Tensor) -> torch.Tensor:
     """Marks the steps of a zero-padded numeric sequence that hold data.
 
