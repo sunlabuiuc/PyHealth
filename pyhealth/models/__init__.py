@@ -99,6 +99,7 @@ from .molerec import MoleRec, MoleRecLayer
 from .retain import MultimodalRETAIN, RETAIN, RETAINLayer
 from .rnn import MultimodalRNN, RNN, RNNLayer
 from .rnn import RNN_V2 as RNN_V2
+from .mixlstm import MixLSTM as MixLSTM, MixLSTMLayer as MixLSTMLayer
 from .safedrug import SafeDrug, SafeDrugLayer
 from .salientsleepnet import SalientSleepNet as SalientSleepNet
 from .sequence_transformer import (
