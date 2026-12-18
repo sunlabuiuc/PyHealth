@@ -36,6 +36,7 @@ reference includes the ECE definition and formula used by these helpers.
     metrics/pyhealth.metrics.fairness_selection
     metrics/pyhealth.metrics.interpretability
     metrics/pyhealth.metrics.generative
+    metrics/pyhealth.metrics.report_generation
     metrics/pyhealth.metrics.survival
     metrics/pyhealth.metrics.survival_curve
     metrics/pyhealth.metrics.anomaly_detection

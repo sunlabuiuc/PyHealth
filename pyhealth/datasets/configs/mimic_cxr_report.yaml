@@ -1,0 +1,15 @@
+version: "2.1.0"
+tables:
+  reports:
+    file_path: "mimic-cxr-report-pyhealth.csv"
+    patient_id: "subject_id"
+    timestamp:
+      - "studydate"
+      - "studytime"
+    timestamp_format: "%Y%m%d%H%M%S"
+    attributes:
+      - "study_id"
+      - "dicom_id"
+      - "viewposition"
+      - "image_path"
+      - "findings"

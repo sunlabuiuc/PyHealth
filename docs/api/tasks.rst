@@ -246,6 +246,7 @@ Available Tasks
     Clinical Presence Mortality (MIMIC-III) <tasks/pyhealth.tasks.ClinicalPresenceMortalityMIMIC3>
     COVID-19 CXR Classification <tasks/pyhealth.tasks.COVID19CXRClassification>
     COVID-19 CXR Image Generation <tasks/pyhealth.tasks.COVID19CXRImageGeneration>
+    Chest X-Ray Report Generation (MIMIC-CXR) <tasks/pyhealth.tasks.CXRReportGeneration>
     PTB-XL Multilabel Classification <tasks/pyhealth.tasks.PTBXLMultilabelClassification>
     PTB-XL Label-Group Classification <tasks/pyhealth.tasks.PTBXLLabelGroupClassification>
     PTB-XL Reduced-Lead Rhythm Classification <tasks/pyhealth.tasks.PTBXLReducedLeadRhythm>
