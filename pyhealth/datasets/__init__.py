@@ -131,6 +131,7 @@ from .tadpole import TADPOLEDataset as TADPOLEDataset
 from .synthea_csv import SyntheaCSVDataset as SyntheaCSVDataset
 from .tcga_prad import TCGAPRADDataset
 from .vsac import VSACDataset as VSACDataset
+from .willie import WILLIEDataset as WILLIEDataset
 from .splitter import (
     PatientSplit as PatientSplit,
     Split as Split,

@@ -1,0 +1,15 @@
+version: "1.0"
+tables:
+  willie:
+    file_path: "willie-metadata-pyhealth.csv"
+    patient_id: null
+    timestamp: null
+    attributes:
+    - "image"
+    - "mask"
+    - "label"
+    - "label_name"
+    - "source"
+    - "split"
+    - "cv_fold"
+    - "kind"
