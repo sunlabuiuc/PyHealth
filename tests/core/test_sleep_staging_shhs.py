@@ -163,6 +163,15 @@ class TestSleepStagingSHHS(unittest.TestCase):
         self.assertTrue(any("matches" in message for message in logs.output))
         np.testing.assert_array_equal(samples[0]["signal"][:, 0], [0])
 
+    def test_duplicate_channel_names_in_the_file_warn_and_keep_the_first(self):
+        channels = ["EEG", "EEG", "EMG"]
+        with self.assertLogs(task_module.logger, level="WARNING") as logs:
+            samples = self._run(
+                self._data(4, num_channels=3), ch_names=channels, channels=["EEG"]
+            )
+        self.assertTrue(any("matches" in message for message in logs.output))
+        np.testing.assert_array_equal(samples[0]["signal"][:, 0], [0])
+
     def test_missing_channel_drops_the_recording(self):
         with self.assertLogs(task_module.logger, level="WARNING") as logs:
             samples = self._run(self._data(4), channels=["iEEG"])
@@ -231,6 +240,39 @@ class TestSleepStagingSHHS(unittest.TestCase):
             samples = self._run(self._data(4), label_file=label_file)
         self.assertEqual(samples, [])
         self.assertTrue(any("No scored epochs" in m for m in logs.output))
+
+    def test_unexpected_epoch_length_drops_the_recording(self):
+        # A 60 s annotation cannot label 30 s windows, so the night is dropped
+        # and counted rather than mislabelled.
+        label_file = self.root / "sixty.xml"
+        label_file.write_text(
+            "<PSGAnnotation><EpochLength>60</EpochLength><SleepStages>"
+            "<SleepStage>0</SleepStage><SleepStage>2</SleepStage>"
+            "</SleepStages></PSGAnnotation>"
+        )
+        with self.assertLogs(task_module.logger, level="WARNING") as logs:
+            samples = self._run(self._data(4), label_file=label_file)
+        self.assertEqual(samples, [])
+        self.assertTrue(any("expected 30 s epochs" in m for m in logs.output))
+
+    def test_nan_epochs_are_dropped_and_warned(self):
+        data = self._data(4)
+        data[:, :_SAMPLES_PER_SCORE] = np.nan
+        with self.assertLogs(task_module.logger, level="WARNING") as logs:
+            samples = self._run(data)
+        self.assertEqual([s["label"] for s in samples], [4, 2, 1])
+        self.assertEqual([s["epoch_index"] for s in samples], [1, 2, 3])
+        self.assertTrue(any("NaN" in m for m in logs.output))
+
+    def test_event_without_file_paths_is_skipped_with_a_warning(self):
+        task = SleepStagingSHHS()
+        event = SimpleNamespace(
+            visit="shhs1", record_id="shhs1-200001", signal_file="", annotation_file=""
+        )
+        with self.assertLogs(task_module.logger, level="WARNING") as logs:
+            samples = task._samples_from_event("200001", event)
+        self.assertEqual(samples, [])
+        self.assertTrue(any("signal_file" in m for m in logs.output))
 
     def test_annotation_is_read_before_the_recording(self):
         # A night that is going to be dropped should not pay for its EDF.

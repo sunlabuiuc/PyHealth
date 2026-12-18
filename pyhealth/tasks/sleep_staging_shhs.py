@@ -40,7 +40,9 @@ SHHS_SAMPLE_RATE = 125
 
 #: Length of one epoch in the released annotations, in seconds. The reading
 #: centre scored every 30 s, so ``epoch_seconds`` has to divide this evenly for
-#: a score to line up with a whole number of signal windows.
+#: a score to line up with a whole number of signal windows. Kept in step with
+#: the dataset-side ``SCORED_EPOCH_SECONDS``, which rejects annotations scored
+#: at another length.
 _SCORED_EPOCH_SECONDS = 30
 
 #: Channels the 1.x loader took positionally when it could not match names.
@@ -255,7 +257,7 @@ class SleepStagingSHHS(BaseTask):
             if not match:
                 logger.warning("Channel %r not found in %s", wanted, source)
                 return None
-            if not exact and len(match) > 1:
+            if len(match) > 1:
                 logger.warning(
                     "Channel %r matches %s in %s; keeping the first.",
                     wanted,
@@ -282,6 +284,11 @@ class SleepStagingSHHS(BaseTask):
         signal_file = str(getattr(event, "signal_file", "") or "").strip()
         annotation_file = str(getattr(event, "annotation_file", "") or "").strip()
         if not signal_file or not annotation_file:
+            logger.warning(
+                "Skipping participant %s: event has no signal_file or "
+                "annotation_file.",
+                patient_id,
+            )
             return []
 
         visit = (
@@ -330,6 +337,7 @@ class SleepStagingSHHS(BaseTask):
 
         samples: list[dict[str, Any]] = []
         unscored = 0
+        dropped_nan = 0
         for scored_index in range(n_scored):
             label = labels[scored_index]
             if label not in valid:
@@ -348,6 +356,7 @@ class SleepStagingSHHS(BaseTask):
                 if epoch.shape[1] != epoch_len:
                     continue
                 if np.isnan(epoch).any():
+                    dropped_nan += 1
                     continue
                 epoch = normalize_signal(epoch, self.normalization)
                 samples.append(
@@ -361,6 +370,12 @@ class SleepStagingSHHS(BaseTask):
                     }
                 )
 
+        if dropped_nan:
+            logger.warning(
+                "Dropped %d epochs containing NaN in %s",
+                dropped_nan,
+                signal_file,
+            )
         if unscored:
             logger.debug(
                 "Dropped %d of %d scored epochs without a valid stage in %s",

@@ -79,6 +79,21 @@ class TestSHHSDatasetMetadata(unittest.TestCase):
             df = pd.read_csv(root / "shhs2-pyhealth.csv", dtype=str)
             self.assertEqual(len(df), 1)
 
+    def test_legacy_label_layout_warns_once_per_root_and_visit(self):
+        """A whole release laid out under ``label/`` logs one line, not one per night."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_recording(root, "shhs2", "200001", annotation_dir="label")
+            _write_recording(root, "shhs2", "200002", annotation_dir="label")
+            with self.assertLogs("pyhealth.datasets.shhs", level="WARNING") as logs:
+                self._prepare(root, visits=("shhs2",))
+            self.assertEqual(
+                len([m for m in logs.output if "label/" in m]),
+                1,
+            )
+            df = pd.read_csv(root / "shhs2-pyhealth.csv", dtype=str)
+            self.assertEqual(len(df), 2)
+
     def test_recordings_without_annotation_are_skipped(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -173,6 +188,33 @@ class TestSHHSModuleHelpers(unittest.TestCase):
             xml.write_text("<PSGAnnotation/>")
             with self.assertRaises(ValueError):
                 read_sleep_stages(xml)
+
+    def test_read_sleep_stages_rejects_other_epoch_lengths(self):
+        """A 60 s annotation would be paired with the wrong signal windows."""
+        from pyhealth.datasets.shhs import read_sleep_stages
+
+        with tempfile.TemporaryDirectory() as tmp:
+            xml = Path(tmp) / "sixty.xml"
+            xml.write_text(
+                "<PSGAnnotation><EpochLength>60</EpochLength><SleepStages>"
+                "<SleepStage>0</SleepStage>"
+                "</SleepStages></PSGAnnotation>"
+            )
+            with self.assertRaises(ValueError) as ctx:
+                read_sleep_stages(xml)
+            self.assertIn("expected 30 s epochs", str(ctx.exception))
+
+    def test_read_sleep_stages_accepts_thirty_second_epochs(self):
+        from pyhealth.datasets.shhs import read_sleep_stages
+
+        with tempfile.TemporaryDirectory() as tmp:
+            xml = Path(tmp) / "thirty.xml"
+            xml.write_text(
+                "<PSGAnnotation><EpochLength>30</EpochLength><SleepStages>"
+                "<SleepStage>2</SleepStage>"
+                "</SleepStages></PSGAnnotation>"
+            )
+            self.assertEqual(read_sleep_stages(xml), [2])
 
     def test_rem_is_a_valid_stage_and_movement_is_not(self):
         from pyhealth.datasets.shhs import VALID_SLEEP_STAGES
