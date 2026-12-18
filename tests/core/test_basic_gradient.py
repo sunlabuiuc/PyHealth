@@ -183,6 +183,22 @@ class TestBasicGradient(unittest.TestCase):
         except Exception as e:
             self.fail(f"Visualization method raised an exception: {e}")
     
+    def test_visualization_imagenet_normalized_input_not_darkened(self):
+        """ImageNet-normalized RGB (max ~2.6) must not be rescaled as if 0-255."""
+        mean = torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1)
+        std = torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1)
+        images = (torch.rand(2, 3, 32, 32) - mean) / std
+        self.assertGreater(images.max().item(), 1.0)
+        self.assertLess(images.max().item(), 255.0)
+        batch = {'image': images, 'disease': torch.randint(0, 2, (2,))}
+
+        saliency = BasicGradientSaliencyMaps(self.model, input_batch=batch)
+        fig = plt.figure()
+        saliency.visualize_saliency_map(plt, image_index=0)
+        shown = plt.gca().images[0].get_array()
+        self.assertAlmostEqual(float(shown.max()), 1.0, places=3)
+        plt.close(fig)
+
     def test_visualization_with_different_indices(self):
         """Test visualization with different image indices."""
         batch = {

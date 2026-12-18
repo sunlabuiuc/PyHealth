@@ -29,7 +29,10 @@ class Evaluator:
             Default: [1, 5, 10, 20, 50].
         ablation_strategy: How to ablate features. Options:
             - 'zero': Set ablated features to 0
-            - 'mean': Set ablated features to feature mean across batch
+            - 'mean': Set ablated features to the mean across the batch. With
+              batch_size=1 the batch mean is the sample itself, so each
+              sample's mean over its own feature dimensions is used instead
+              (a RuntimeWarning is emitted).
             - 'noise': Add Gaussian noise to ablated features
             Default: 'zero'.
         sample_filter: A callable that classifies each sample for evaluation.
@@ -433,7 +436,10 @@ def evaluate_attribution(
             Default: [1, 5, 10, 20, 50].
         ablation_strategy: How to ablate features. Options:
             - 'zero': Set ablated features to 0
-            - 'mean': Set ablated features to feature mean across batch
+            - 'mean': Set ablated features to the mean across the batch. With
+              batch_size=1 the batch mean is the sample itself, so each
+              sample's mean over its own feature dimensions is used instead
+              (a RuntimeWarning is emitted).
             - 'noise': Add Gaussian noise to ablated features
             Default: 'zero'.
         sample_filter: A callable that classifies each sample for

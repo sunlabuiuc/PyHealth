@@ -85,6 +85,7 @@ Attribution Methods
     interpret/pyhealth.interpret.methods.raw_attention
     interpret/pyhealth.interpret.methods.grad_cam
     interpret/pyhealth.interpret.methods.deeplift
+    interpret/pyhealth.interpret.methods.lrp
     interpret/pyhealth.interpret.methods.integrated_gradients
     interpret/pyhealth.interpret.methods.shap
     interpret/pyhealth.interpret.methods.lime

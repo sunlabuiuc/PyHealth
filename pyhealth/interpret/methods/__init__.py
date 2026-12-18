@@ -15,9 +15,11 @@ from pyhealth.interpret.methods.tree_shap import TreeSHAP
 from pyhealth.interpret.methods.ensemble_crh import CrhEnsemble
 from pyhealth.interpret.methods.ensemble_avg import AvgEnsemble
 from pyhealth.interpret.methods.ensemble_var import VarEnsemble
+from pyhealth.interpret.methods.lrp import LayerwiseRelevancePropagation
 
 __all__ = [
     "BaseInterpreter",
+    "BasicGradientSaliencyMaps",
     "CheferRelevance",
     "AttentionRollout",
     "RawAttention",
@@ -26,12 +28,12 @@ __all__ = [
     "GradCAM",
     "IntegratedGradientGIM",
     "IntegratedGradients",
-    "BasicGradientSaliencyMaps",
     "RandomBaseline",
+    "LayerwiseRelevancePropagation",
     "ShapExplainer",
     "LimeExplainer",
     "TreeSHAP",
     "CrhEnsemble",
     "AvgEnsemble",
-    "VarEnsemble"
+    "VarEnsemble",
 ]

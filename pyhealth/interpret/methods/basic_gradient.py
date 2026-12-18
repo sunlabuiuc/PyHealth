@@ -1,7 +1,7 @@
 import torch
-import numpy as np
-from typing import Dict
+
 from pyhealth.interpret.methods.base_interpreter import BaseInterpreter
+
 
 class BasicGradientSaliencyMaps(BaseInterpreter):
     """Compute gradient-based saliency maps for image classification models.
@@ -114,7 +114,7 @@ class BasicGradientSaliencyMaps(BaseInterpreter):
         if input_batch is not None:
             self._compute_saliency_maps()
     
-    def attribute(self, save_to_batch=False, **data) -> Dict[str, torch.Tensor]:
+    def attribute(self, save_to_batch=False, **data) -> dict[str, torch.Tensor]:
         """Compute attribution scores for input features.
         
         This method implements the BaseInterpreter interface by computing
@@ -225,6 +225,9 @@ class BasicGradientSaliencyMaps(BaseInterpreter):
     def visualize_saliency_map(self, plt, *, image_index, title=None, id2label=None, alpha=0.3):
         """Display an image with its saliency map overlay.
         
+        This method renders through ``visualize_image_attr`` and adds model
+        prediction information to the visualization.
+        
         Args:
             plt: matplotlib.pyplot instance
             image_index: Index of image within batch
@@ -232,6 +235,8 @@ class BasicGradientSaliencyMaps(BaseInterpreter):
             id2label: Optional dictionary mapping class indices to labels
             alpha: Transparency of saliency overlay (default: 0.3)
         """
+        from pyhealth.interpret.utils import visualize_image_attr
+        
         if plt is None:
             import matplotlib.pyplot as plt
 
@@ -273,26 +278,15 @@ class BasicGradientSaliencyMaps(BaseInterpreter):
                 title = f"True: {true_label_str}, Predicted: {pred_label_str}"
             else:
                 title = f"{title} - True: {true_label_str}, Predicted: {pred_label_str}"
-
-        # Convert image to numpy for display
-        if img_tensor.dim() == 4:
-            img_tensor = img_tensor[0]
-        img_np = img_tensor.detach().cpu().numpy()
-        if img_np.shape[0] in [1, 3]:  # CHW to HWC
-            img_np = np.transpose(img_np, (1, 2, 0))
-        if img_np.shape[-1] == 1:
-            img_np = img_np.squeeze(-1)
-            
-        # Convert saliency to numpy
-        if saliency.dim() > 2:
-            saliency = saliency[0]
-        saliency_np = saliency.detach().cpu().numpy()
         
-        # Create visualization
+        # The image is min-max rescaled, so normalized inputs display correctly.
+        image, attr_map, _ = visualize_image_attr(img_tensor[0], saliency[0])
+
         plt.figure(figsize=(15, 7))
         plt.axis('off')
-        plt.imshow(img_np, cmap='gray')
-        plt.imshow(saliency_np, cmap='hot', alpha=alpha)
+        plt.imshow(image, cmap='gray' if image.ndim == 2 else None)
+        plt.imshow(attr_map, cmap='hot', alpha=alpha)
         if title:
-            plt.title(title)
+            plt.title(title, fontsize=14)
+        plt.colorbar(label='Attribution Magnitude', fraction=0.046, pad=0.04)
         plt.show()
