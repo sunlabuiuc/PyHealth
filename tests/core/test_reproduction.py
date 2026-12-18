@@ -22,6 +22,7 @@ from pyhealth.reproductions import (
     validation,
 )
 from pyhealth.reproductions import __main__ as cli
+from pyhealth.reproductions.checkpoints import SavedRun
 from pyhealth.reproductions.results import collect_scores, compare
 from pyhealth.tasks import BaseTask, PhysioNet2012Mortality
 from pyhealth.trainer import Trainer
@@ -57,6 +58,38 @@ class TestReproduction(unittest.TestCase):
     def load(self):
         self.path.write_text(yaml.safe_dump(self.config), encoding="utf-8")
         return load_experiment(self.path)
+
+    def test_saved_run_requires_each_best_checkpoint(self):
+        plan = Reproduction(self.load()).plan("revision")
+        root = self.path.parent
+        (root / "result.json").write_text(
+            json.dumps({"configuration": plan, "commit": "revision"})
+        )
+        for role in ["reproduction", "baseline"]:
+            for seed in [42, 1337]:
+                folder = root / "PhysioNet2012Mortality" / role / f"seed{seed}"
+                folder.mkdir(parents=True)
+                (folder / "best.ckpt").touch()
+        saved = SavedRun(root, plan)
+        with (
+            patch("pyhealth.reproductions.checkpoints.Trainer") as trainer,
+            patch("pyhealth.reproductions.checkpoints.get_dataloader"),
+            patch("pyhealth.reproductions.checkpoints._resolve"),
+        ):
+            trainer.return_value.evaluate.return_value = {"roc_auc": 0.8}
+            self.assertEqual(
+                saved.evaluate("baseline", 42, None, None, "cpu"), {"roc_auc": 0.8}
+            )
+            trainer.return_value.train.assert_not_called()
+            self.assertEqual(
+                Path(trainer.call_args.kwargs["checkpoint_path"]),
+                saved.seed_dir("baseline", 42) / "best.ckpt",
+            )
+        (folder / "best.ckpt").rename(folder / "last.ckpt")
+        with self.assertRaisesRegex(
+            ValueError, "baseline seed 1337: missing best.ckpt"
+        ):
+            SavedRun(root, plan)
 
     def test_python_plan_is_independent_of_execution_paths(self):
         reproduction = Reproduction(self.load())
