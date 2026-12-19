@@ -26,6 +26,7 @@ Available Methods
    :nosignatures:
 
    pyhealth.calib.predictionset.BaseConformal
+   pyhealth.calib.predictionset.OrdinalAPS
    pyhealth.calib.predictionset.LABEL
    pyhealth.calib.predictionset.SCRIB
    pyhealth.calib.predictionset.FavMac
@@ -168,6 +169,13 @@ GroupConditionalConformal (Fair / Group-Conditional Conformal Prediction)
 .. autoclass:: pyhealth.calib.predictionset.GroupConditionalConformal
    :members:
    :undoc-members:
+   :show-inheritance:
+
+OrdinalAPS
+----------
+
+.. autoclass:: pyhealth.calib.predictionset.OrdinalAPS
+   :members:
    :show-inheritance:
 
 Helper Functions
