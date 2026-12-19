@@ -15,6 +15,23 @@ course of a hospital stay. ``num_mixtures=1`` is a plain LSTM and
 complete model, which is a drop-in alternative to :doc:`pyhealth.models.RNN`
 for sequence and time-series inputs.
 
+Two things to know before swapping it in for ``RNN``:
+
+* ``MixLSTM`` is one recurrent layer in one direction, so ``num_layers`` and
+  ``bidirectional`` are not accepted (they raise a ``ValueError``);
+  ``rnn_type`` works as an alias of ``cell``.
+* With ``mixing="time"``, ``time_kind`` must say what each feature's time
+  stamps hold. ``StageNetProcessor`` gives gaps since the previous visit
+  (``"gap"``, the default); ``StageNetTensorProcessor`` gives the time since
+  the start of each admission and needs ``"offset"``, e.g.
+  ``time_kind={"icd_codes": "gap", "labs": "offset"}`` for
+  ``MortalityPredictionStageNetMIMIC4``. Leaving such a feature on the default
+  raises a warning.
+
+The ablation script ``examples/mimic4_mortality_mixlstm.py`` reports results
+on the 100-patient MIMIC-IV demo; with two or three deaths per test split,
+means below 0.5 there are seed noise, not a property of a configuration.
+
 .. autoclass:: pyhealth.models.MixLSTMLayer
     :members:
     :undoc-members:

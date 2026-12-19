@@ -27,6 +27,7 @@ driven by the real elapsed time between visits.
 """
 
 import math
+import warnings
 from typing import Literal
 
 import torch
@@ -34,7 +35,7 @@ from torch import nn
 
 from pyhealth.datasets import SampleDataset
 from pyhealth.models import BaseModel
-from pyhealth.processors import TimeseriesLabelProcessor
+from pyhealth.processors import StageNetTensorProcessor, TimeseriesLabelProcessor
 
 from .embedding import EmbeddingModel
 from .utils import mask_lengths
@@ -454,7 +455,8 @@ class MixLSTM(BaseModel):
     task come from ``StageNetTensorProcessor`` with hours since the start of
     each admission, so they need ``"offset"``. A feature with no ``time``
     tensor, or one set to ``"ignore"``, uses unit intervals, i.e. the step
-    index.
+    index. Leaving a ``StageNetTensorProcessor`` feature on the default
+    ``"gap"`` with ``mixing="time"`` raises a ``UserWarning``.
 
     Args:
         dataset (SampleDataset): the dataset to train the model. It is used to
@@ -564,6 +566,7 @@ class MixLSTM(BaseModel):
 
         self.embedding_model = EmbeddingModel(dataset, embedding_dim)
 
+        explicit_kinds = set(time_kind) if isinstance(time_kind, dict) else set()
         if isinstance(time_kind, str):
             time_kind = dict.fromkeys(self.dataset.input_processors, time_kind)
         self.time_kind: dict[str, str] = {
@@ -574,6 +577,26 @@ class MixLSTM(BaseModel):
                 raise ValueError(
                     f"time_kind for '{key}' must be one of "
                     f"{_FEATURE_TIME_KINDS}, got {kind}"
+                )
+        if mixing == "time":
+            # StageNetTensorProcessor stamps each step with the time since the
+            # start of its admission, which the default "gap" would misread.
+            unset = [
+                key
+                for key, processor in self.dataset.input_processors.items()
+                if isinstance(processor, StageNetTensorProcessor)
+                and key not in explicit_kinds
+                and self.time_kind[key] == "gap"
+            ]
+            if unset:
+                warnings.warn(
+                    f"mixing='time' reads the time stamps of {unset} as gaps "
+                    "since the previous step, but StageNetTensorProcessor "
+                    "provides the time since the start of each admission. Pass "
+                    "time_kind={key: 'offset'} for these features (or 'gap' "
+                    "explicitly if the stamps really are gaps).",
+                    UserWarning,
+                    stacklevel=2,
                 )
 
         self.mixlstm = nn.ModuleDict()

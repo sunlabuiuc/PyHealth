@@ -11,6 +11,7 @@ All tests use tiny synthetic data and run in milliseconds.
 import os
 import tempfile
 import unittest
+import warnings
 
 import torch
 
@@ -175,6 +176,80 @@ class TestMixLSTMLayer(unittest.TestCase):
         expected, _ = ref(x)
         outputs, _ = layer(x)
         self.assertTrue(torch.allclose(outputs, expected, atol=1e-6))
+
+    def test_hard_mixing_matches_switched_torch_lstm(self):
+        """K = 2 'hard' mixing equals two torch LSTMCells switched mid-sequence.
+
+        Weight set 0 is copied into one cell and set 1 into another; the
+        reference runs the first half of the steps with the first cell and
+        the rest with the second, carrying the state across the switch.
+        """
+        torch.manual_seed(0)
+        layer = MixLSTMLayer(
+            5, 4, num_mixtures=2, mixing="hard", max_steps=6, dropout=0.0
+        )
+        layer.eval()
+        cells = [torch.nn.LSTMCell(5, 4) for _ in range(2)]
+        with torch.no_grad():
+            for k, cell in enumerate(cells):
+                cell.weight_ih.copy_(layer.weight_ih[k])
+                cell.weight_hh.copy_(layer.weight_hh[k])
+                cell.bias_ih.copy_(layer.bias_ih[k])
+                cell.bias_hh.copy_(layer.bias_hh[k])
+        x = torch.randn(3, 6, 5)
+        h = torch.zeros(3, 4)
+        c = torch.zeros(3, 4)
+        expected = []
+        for t in range(6):
+            h, c = cells[0 if t < 3 else 1](x[:, t], (h, c))
+            expected.append(h)
+        expected = torch.stack(expected, dim=1)
+        outputs, last = layer(x)
+        self.assertTrue(torch.allclose(outputs, expected, atol=1e-6))
+        self.assertTrue(torch.allclose(last, expected[:, -1], atol=1e-6))
+        # The switch matters: a single cell does not reproduce the output.
+        h = torch.zeros(3, 4)
+        c = torch.zeros(3, 4)
+        for t in range(6):
+            h, c = cells[0](x[:, t], (h, c))
+        self.assertFalse(torch.allclose(outputs[:, -1], h, atol=1e-4))
+
+    def test_free_mixing_matches_explicitly_mixed_weights(self):
+        """K = 3 'free' mixing equals a cell whose weights are mixed per step.
+
+        Checks the pre-activation trick used in ``forward``: mixing the
+        pre-activations with ``lambda_t`` is the same as running a standard
+        cell with ``W_t = sum_k lambda_tk W_k`` and ``b_t = sum_k lambda_tk b_k``,
+        for both the LSTM and the GRU cell.
+        """
+        torch.manual_seed(0)
+        for cell_type, ref_cell in (("LSTM", torch.nn.LSTMCell), ("GRU", torch.nn.GRUCell)):
+            layer = MixLSTMLayer(
+                5, 4, num_mixtures=3, mixing="free", max_steps=7, cell=cell_type, dropout=0.0
+            )
+            layer.eval()
+            schedule = layer.mixing_schedule(7)  # [T, K], rows sum to one
+            ref = ref_cell(5, 4)
+            x = torch.randn(2, 7, 5)
+            h = torch.zeros(2, 4)
+            c = torch.zeros(2, 4)
+            expected = []
+            for t in range(7):
+                lam = schedule[t]
+                with torch.no_grad():
+                    ref.weight_ih.copy_(torch.einsum("k,kgi->gi", lam, layer.weight_ih))
+                    ref.weight_hh.copy_(torch.einsum("k,kgh->gh", lam, layer.weight_hh))
+                    ref.bias_ih.copy_(lam @ layer.bias_ih)
+                    ref.bias_hh.copy_(lam @ layer.bias_hh)
+                if cell_type == "LSTM":
+                    h, c = ref(x[:, t], (h, c))
+                else:
+                    h = ref(x[:, t], h)
+                expected.append(h)
+            expected = torch.stack(expected, dim=1)
+            outputs, last = layer(x)
+            self.assertTrue(torch.allclose(outputs, expected, atol=1e-6), cell_type)
+            self.assertTrue(torch.allclose(last, expected[:, -1], atol=1e-6), cell_type)
 
     def test_padding_does_not_change_state(self):
         """Padded steps leave the hidden state and last output unchanged."""
@@ -438,6 +513,23 @@ class TestMixLSTM(unittest.TestCase):
         self.assertEqual(model.time_kind, {"codes": "gap"})
         with self.assertRaises(ValueError):
             MixLSTM(dataset=dataset, embedding_dim=8, time_kind="minutes")
+
+    def test_warns_when_stagenet_tensor_left_on_gap(self):
+        """mixing='time' warns if a stagenet_tensor feature keeps the default."""
+        dataset = _lab_dataset()
+        with self.assertWarns(UserWarning):
+            MixLSTM(dataset=dataset, embedding_dim=8, hidden_dim=8, mixing="time")
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            MixLSTM(
+                dataset=dataset,
+                embedding_dim=8,
+                hidden_dim=8,
+                mixing="time",
+                time_kind={"labs": "offset"},
+            )
+            # Other mixing modes never read the time stamps, so no warning.
+            MixLSTM(dataset=dataset, embedding_dim=8, hidden_dim=8, mixing="free")
 
     def test_drop_in_kwargs(self):
         """rnn_type is an alias of cell; RNN-only kwargs fail loudly."""

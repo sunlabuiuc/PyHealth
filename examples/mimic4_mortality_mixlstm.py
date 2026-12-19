@@ -21,9 +21,13 @@ training recipe:
 * ``mix_input_K2``   extension: mixing weights from the input and hidden state.
 * ``mix_pos_K2``     extension: mixing weights from a sinusoidal step encoding.
 * ``mix_time_K2``    extension: mixing weights from the real elapsed time
-                     (gap since the previous step and time since the start);
-                     only ``stagenet_mortality`` provides time stamps, on the
-                     other tasks it falls back to the step index.
+                     (gap since the previous step and time since the start).
+                     Only ``stagenet_mortality`` passes time stamps to the
+                     model. ``ihm48``'s task emits them, but its ``timeseries``
+                     processor keeps the values only, and the code-sequence
+                     tasks have none; there ``mix_time`` runs on the step
+                     index (unit gaps), i.e. a positional encoding, so those
+                     rows are not time-aware results.
 * ``mixgru_free_K2`` extension: the same relaxation on a GRU cell.
 
 ``K=2`` is the value the paper selected for in-hospital mortality; change it
@@ -120,6 +124,10 @@ from that table:
     | mix_time_K2    | 0.598 +/- 0.174 | 0.146 +/- 0.078 |
     | mixgru_free_K2 | 0.335 +/- 0.274 | 0.123 +/- 0.122 |
 
+    (``mix_time_K2`` runs on the step index here: the ``timeseries``
+    processor drops the lab time stamps. Means below 0.5 are seed noise from
+    test splits with two or three deaths; see "Reading" below.)
+
     readmission (code sequences, 15-day window):
 
     | config         | AUROC           | AUPRC           |
@@ -148,6 +156,9 @@ from that table:
     | mix_pos_K2     | 0.510 +/- 0.114 | 0.182 +/- 0.059 |
     | mix_time_K2    | 0.512 +/- 0.244 | 0.340 +/- 0.337 |
     | mixgru_free_K2 | 0.449 +/- 0.282 | 0.197 +/- 0.126 |
+
+    (code sequences carry no time stamps, so ``mix_time_K2`` runs on the
+    step index here as well.)
 
     stagenet_mortality (visits with real gaps; mix_time uses them):
 
