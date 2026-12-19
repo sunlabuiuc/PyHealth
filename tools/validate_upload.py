@@ -93,27 +93,14 @@ def is_next_version(current: str, proposed: str) -> bool:
             if cur_major == prop_major and cur_minor == prop_minor and prop_patch == 0:
                 return True
 
-        # For release to release (patch increment)
+        # For release to release: next patch, next minor, or next major
         elif cur_pre_type is None and prop_pre_type is None:
-            if (
-                cur_major == prop_major
-                and cur_minor == prop_minor
-                and prop_patch == cur_patch + 1
+            prop = (prop_major, prop_minor, prop_patch)
+            if prop in (
+                (cur_major, cur_minor, cur_patch + 1),
+                (cur_major, cur_minor + 1, 0),
+                (cur_major + 1, 0, 0),
             ):
-                return True
-
-        # For minor version bump
-        elif cur_pre_type is None and prop_pre_type is None:
-            if (
-                cur_major == prop_major
-                and prop_minor == cur_minor + 1
-                and prop_patch == 0
-            ):
-                return True
-
-        # For major version bump
-        elif cur_pre_type is None and prop_pre_type is None:
-            if prop_major == cur_major + 1 and prop_minor == 0 and prop_patch == 0:
                 return True
 
         return False

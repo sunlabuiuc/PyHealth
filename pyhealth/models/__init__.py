@@ -136,6 +136,7 @@ from .transformer import Transformer, TransformerLayer
 from .visit_transformer import VisitTransformer as VisitTransformer
 from .transformers_model import TransformersModel
 from .sirens import SIReNs as SIReNs
+from .t5_nli import T5NLI as T5NLI
 from .rasc import RASCCrossEncoder as RASCCrossEncoder
 from .llm_ehr_encoder import LLMEHREncoder as LLMEHREncoder
 from .ehr_fm import (
@@ -246,6 +247,11 @@ from .evicare import (
     CooccurrenceGraph as CooccurrenceGraph,
     EviCare as EviCare,
     EviCarePrediction as EviCarePrediction,
+)
+from .ii_kea import (
+    IIKEA as IIKEA,
+    IIKEAPrediction as IIKEAPrediction,
+    KeywordRetriever as KeywordRetriever,
 )
 from .dearllm import (
     DearLLM as DearLLM,
