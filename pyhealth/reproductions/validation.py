@@ -2,15 +2,14 @@
 
 import inspect
 
-import numpy as np
-
 from pyhealth.benchmarks._serialization import _resolve
 from pyhealth.datasets import BaseDataset
 from pyhealth.models import BaseModel as PyHealthModel
+from pyhealth.processors import PROCESSOR_REGISTRY, LabelProcessor
 from pyhealth.tasks import BaseTask
-from pyhealth.trainer import get_metrics_fn
 
 from .config import Experiment
+from .metrics import _probe
 
 
 def _target(field: str, name: str, base: type, module: str | None = None) -> type:
@@ -27,52 +26,6 @@ def _target(field: str, name: str, base: type, module: str | None = None) -> typ
     ):
         raise ValueError(f"{field}: {path} must be a concrete {base.__name__} subclass")
     return target
-
-
-def _probe(mode: str, names: list[str]) -> None:
-    if mode == "binary":
-        labels = np.array([0, 0, 1, 1])
-        probabilities = np.array([0.1, 0.6, 0.4, 0.8])
-    elif mode == "multiclass":
-        labels = np.array([0, 1, 2, 0, 1, 2])
-        probabilities = np.array(
-            [
-                [0.7, 0.2, 0.1],
-                [0.2, 0.6, 0.2],
-                [0.1, 0.2, 0.7],
-                [0.3, 0.5, 0.2],
-                [0.2, 0.7, 0.1],
-                [0.4, 0.3, 0.3],
-            ]
-        )
-    elif mode == "multilabel":
-        if "ddi" in names:
-            raise ValueError(
-                f"paper.metrics[{names.index('ddi')}].name: ddi requires model-specific adjacency"
-            )
-        labels = np.array([[1, 0, 1], [0, 1, 0], [1, 1, 0], [0, 0, 1]])
-        probabilities = np.array(
-            [[0.7, 0.3, 0.6], [0.2, 0.6, 0.4], [0.8, 0.4, 0.1], [0.6, 0.1, 0.9]]
-        )
-    else:
-        labels = np.array([1.0, 2.0, 3.0, 4.0])
-        probabilities = np.array([0.9, 2.2, 2.7, 4.1])
-    scorer = get_metrics_fn(mode)
-    try:
-        scores = scorer(labels, probabilities, metrics=names)
-    except Exception as exc:
-        # Only retry on failure. A scorer may need additional model context.
-        for index, name in enumerate(names):
-            try:
-                scorer(labels, probabilities, metrics=[name])
-            except Exception as cause:
-                raise ValueError(
-                    f"paper.metrics[{index}].name ({name}): {mode} preflight unsupported: {cause}"
-                ) from cause
-        raise ValueError(f"paper.metrics: {mode} preflight unsupported: {exc}") from exc
-    for index, name in enumerate(names):
-        if name not in scores:
-            raise ValueError(f"paper.metrics[{index}].name: scorer omitted {name!r}")
 
 
 def preflight(experiment: Experiment) -> None:
@@ -113,9 +66,19 @@ def preflight(experiment: Experiment) -> None:
     # Processor specifications may include constructor options.
     if isinstance(output, tuple) and len(output) == 2 and isinstance(output[1], dict):
         output = output[0]
-    if output not in ("binary", "multiclass", "multilabel", "regression"):
+    processor = PROCESSOR_REGISTRY.get(output) if isinstance(output, str) else output
+    if not inspect.isclass(processor) or not issubclass(processor, LabelProcessor):
         raise ValueError(
-            f"controls.task: unsupported output for {task.__name__}, "
-            "expected a single binary, multiclass, multilabel or regression label"
+            f"controls.task: unsupported output for {task.__name__}, expected one label processor"
         )
-    _probe(output, experiment.metric_names)
+    mode = getattr(processor, "mode", None)
+    if mode not in (
+        "binary",
+        "multiclass",
+        "multilabel",
+        "regression",
+        "timeseries_binary",
+        "timeseries_regression",
+    ):
+        raise ValueError(f"controls.task: unsupported output mode {mode!r}")
+    _probe(mode, experiment.metric_names)

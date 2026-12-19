@@ -7,18 +7,9 @@ from statistics import fmean
 
 from pyhealth.benchmarks import Evaluation, Result
 
+from .metrics import DIRECTIONS
+
 ROLES = ("reproduction", "baseline")
-DIRECTIONS = {
-    "roc_auc": "higher",
-    "pr_auc": "higher",
-    "roc_auc_macro": "higher",
-    "brier": "lower",
-    "mae": "lower",
-    "mse": "lower",
-    "calibration_slope": "closest to 1",
-    "oe_ratio": "closest to 1",
-    "calibration_intercept": "closest to 0",
-}
 
 
 def _partition(path: Path) -> dict:

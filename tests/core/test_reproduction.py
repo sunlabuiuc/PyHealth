@@ -23,6 +23,9 @@ from pyhealth.reproductions import (
     validation,
 )
 from pyhealth.reproductions import __main__ as cli
+from pyhealth.reproductions import (
+    metrics as scoring,
+)
 from pyhealth.reproductions.checkpoints import SavedRun
 from pyhealth.reproductions.results import collect_scores, compare
 from pyhealth.tasks import BaseTask, PhysioNet2012Mortality
@@ -131,7 +134,7 @@ class TestReproduction(unittest.TestCase):
             patch.object(LogisticRegression, "__init__") as baseline,
             patch.object(ModelBenchmark, "run") as run,
             patch.object(
-                validation, "get_metrics_fn", wraps=validation.get_metrics_fn
+                scoring, "get_metrics_fn", wraps=scoring.get_metrics_fn
             ) as scorer,
             redirect_stdout(output),
         ):
@@ -328,7 +331,7 @@ class TestReproduction(unittest.TestCase):
             validation.preflight(self.load())
 
     def test_probe_context_error(self):
-        with patch.object(validation, "get_metrics_fn") as get_scorer:
+        with patch.object(scoring, "get_metrics_fn") as get_scorer:
             get_scorer.return_value.side_effect = RuntimeError("missing model context")
             with self.assertRaisesRegex(
                 ValueError, "binary preflight unsupported: missing model context"
@@ -363,7 +366,7 @@ class TestReproduction(unittest.TestCase):
         )
 
     def test_missing_score(self):
-        with patch.object(validation, "get_metrics_fn") as get_scorer:
+        with patch.object(scoring, "get_metrics_fn") as get_scorer:
             get_scorer.return_value.return_value = {"roc_auc": 0.75}
             with self.assertRaisesRegex(ValueError, "omitted 'pr_auc'"):
                 validation.preflight(self.load())
@@ -410,6 +413,25 @@ class TestReproduction(unittest.TestCase):
                 ModelBenchmark({}, [task])._train_and_test(*args), {"roc_auc": 0.9}
             )
 
+    def test_processor_class_and_sequences(self):
+        from pyhealth.processors import MultiLabelProcessor
+
+        for mode, key in [
+            (MultiLabelProcessor, "roc_auc_macro"),
+            ("timeseries_binary", "f1"),
+            ("timeseries_regression", "mae"),
+        ]:
+            with (
+                self.subTest(mode=mode),
+                patch.object(PhysioNet2012Mortality, "output_schema", {"y": mode}),
+            ):
+                self.config["paper"]["metrics"] = [{"name": key, "reported_value": 0.7}]
+                validation.preflight(self.load())
+                self.assertIn(key, scoring.DIRECTIONS)
+                self.config["paper"]["metrics"][0]["name"] = "unsupported"
+                with self.assertRaisesRegex(ValueError, "Unknown metric"):
+                    validation.preflight(self.load())
+
     def test_modes(self):
         for mode, valid, invalid in [
             ("multiclass", "roc_auc_macro_ovr", "mse"),
@@ -428,7 +450,7 @@ class TestReproduction(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Unknown metric"):
                     validation.preflight(self.load())
         with self.assertRaisesRegex(ValueError, "requires model-specific"):
-            validation._probe("multilabel", ["ddi"])
+            scoring._probe("multilabel", ["ddi"])
 
     def test_comparisons(self):
         scores = {
@@ -460,7 +482,7 @@ class TestReproduction(unittest.TestCase):
         self.assertEqual(rows["brier"]["winner"], "baseline")
         self.assertEqual(rows["oe_ratio"]["winner"], "reproduction")
         self.assertEqual(rows["calibration_intercept"]["winner"], "tie")
-        self.assertIsNone(rows["accuracy"]["winner"])
+        self.assertEqual(rows["accuracy"]["winner"], "reproduction")
         self.assertIsNone(rows["accuracy"]["port_minus_paper"])
 
     def test_incomplete_scores(self):
