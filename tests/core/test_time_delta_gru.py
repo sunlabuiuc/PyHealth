@@ -136,6 +136,58 @@ class TestTimeDeltaGRULayer(unittest.TestCase):
         self.assertEqual(pool_e.shape, (2, 6))
         self.assertTrue(torch.allclose(pool_e, torch.zeros(2, 6)))
 
+    def test_masked_non_finite_placeholders_preserve_gradients(self):
+        """A packed empty-sequence placeholder must not reach the GRU as NaN/Inf."""
+        clean = torch.tensor([[[1.0, 2.0], [3.0, 4.0]], [[0.0, 0.0], [0.0, 0.0]]])
+        dirty = clean.clone()
+        dirty[1, 0] = torch.tensor([float("nan"), float("inf")])
+        mask = torch.tensor([[True, True], [False, False]])
+        for bidirectional in (False, True):
+            with self.subTest(bidirectional=bidirectional):
+                layer = TimeDeltaGRULayer(
+                    input_size=2, hidden_size=3, bidirectional=bidirectional, dropout=0.0
+                )
+                expected_out, expected_pool = layer(clean, mask=mask)
+                expected_pool[0].sum().backward()
+                expected_grad = [p.grad.clone() for p in layer.parameters()]
+                layer.zero_grad(set_to_none=True)
+
+                out, pool = layer(dirty, mask=mask)
+                pool[0].sum().backward()
+                for p, grad in zip(layer.parameters(), expected_grad, strict=True):
+                    self.assertTrue(torch.isfinite(p.grad).all())
+                    torch.testing.assert_close(p.grad, grad)
+                torch.testing.assert_close(out, expected_out)
+                torch.testing.assert_close(pool, expected_pool)
+
+    def test_backward_gru_receives_reversed_events_and_gaps(self):
+        """Check packed backward inputs with ties and a noncontiguous mask."""
+        x = torch.tensor([[[1.0], [2.0], [99.0], [3.0], [4.0]]])
+        mask = torch.tensor([[True, True, False, True, True]])
+        for mode, times in (
+            ("elapsed_before_end", [[48.0, 24.0, 999.0, 24.0, 6.0]]),
+            ("elapsed_since_start", [[0.0, 24.0, 999.0, 24.0, 42.0]]),
+        ):
+            with self.subTest(mode=mode):
+                layer = TimeDeltaGRULayer(
+                    input_size=1, hidden_size=2, dropout=0.0, time_mode=mode
+                )
+                observed = []
+                handle = layer.gru_bw.register_forward_pre_hook(
+                    lambda _module, inputs, observed=observed: observed.append(
+                        inputs[0].data.detach()
+                    )
+                )
+                try:
+                    layer(x, torch.tensor(times), mask)
+                finally:
+                    handle.remove()
+                self.assertEqual(len(observed), 1)
+                torch.testing.assert_close(
+                    observed[0], torch.tensor([[4.0, 0.0], [3.0, 18.0],
+                                                [2.0, 0.0], [1.0, 24.0]])
+                )
+
     def test_non_contiguous_mask_compaction_and_restoration(self):
         """Interleaved masked positions are skipped cleanly and zeroed in output."""
         layer = TimeDeltaGRULayer(

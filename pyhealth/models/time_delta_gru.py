@@ -119,7 +119,7 @@ class TimeDeltaGRULayer(nn.Module):
         hidden_size: GRU hidden size ``H`` per direction.
         num_layers: Number of stacked GRU layers. Default is 1.
         bidirectional: Whether to use a bidirectional GRU. Default is True.
-        dropout: Dropout probability applied to inputs/outputs (and between
+        dropout: Dropout probability applied to GRU inputs (and between
             GRU layers when ``num_layers > 1``). Default is 0.5.
         time_mode: Timestamp convention passed to
             :func:`elapsed_time_to_delta`. Default is ``"elapsed_before_end"``.
@@ -237,7 +237,9 @@ class TimeDeltaGRULayer(nn.Module):
                     if times is not None:
                         compacted_t_buf[idx, :cnt] = compacted_t[idx, pos]
         else:
-            compacted_x = x
+            # Packing clamps empty rows to length one. Ensure that placeholder
+            # is zero before recurrence; masking outputs cannot undo NaN gradients.
+            compacted_x = x.masked_fill(~has_valid[:, None, None], 0)
             if times is not None:
                 compacted_t_buf = compacted_t
 
@@ -350,12 +352,21 @@ class TimeDeltaGRU(BaseModel):
             ``embedding_dim``).
         num_layers: Number of GRU layers. Default is 1.
         bidirectional: Whether to use bidirectional GRUs. Default is True.
+            Provide only events available at the prediction cutoff; this model
+            encodes the entire supplied sequence.
         dropout: Dropout probability. Default is 0.5.
         stream_proj_dim: Output dimension of each temporal stream's linear
             projection before final fusion (``1`` matches the paper).
             Default is 1.
-        time_mode: Timestamp convention for inter-event deltas. Default is
-            ``"elapsed_before_end"``.
+        time_mode: Timestamp convention for inter-event deltas. Use
+            ``"elapsed_before_end"`` (default) for decreasing offsets to
+            a common endpoint, such as ICU discharge, or
+            ``"elapsed_since_start"`` for increasing offsets from a common
+            origin. ``StageNetProcessor`` preserves the values it receives;
+            this model expects timestamps, not precomputed per-event gaps.
+            For StageNet inputs containing gaps such as ``[0, 2, 1.3]``,
+            take the cumulative sum (``[0, 2, 3.3]``) before creating
+            the dataset and select ``"elapsed_since_start"``.
 
     Examples:
         >>> import torch

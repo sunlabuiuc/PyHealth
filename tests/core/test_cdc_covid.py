@@ -133,9 +133,7 @@ class TestCDCCOVID(unittest.TestCase):
                 writer.writeheader()
                 writer.writerows(rows)
             dataset = CDCCOVIDDataset(directory, cache_dir=Path(directory) / "cache")
-            frame = pl.from_pandas(
-                dataset.load_table("cases").compute(scheduler="synchronous")
-            )
+            frame = dataset.load_table("cases").collect()
             self.assertEqual(frame["patient_id"].n_unique(), 2)
             self.assertEqual(frame["timestamp"].dt.month().to_list(), [1, 2])
             samples = []

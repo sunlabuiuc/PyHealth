@@ -2,117 +2,77 @@
 
 .. _patient-cooccurrence:
 
-Patient co-occurrence matrices
-==============================
+Co-occurrence matrices
+======================
 
-A patient co-occurrence matrix summarizes which concepts appear together
-across a cohort. Each patient contributes a set of present concepts.
-Entry ``C[i, j]`` counts patients whose sets contain both concepts.
-The diagonal ``C[i, i]`` gives the number of patients with concept ``i``.
-For example, a pair count of 10 can be interpreted alongside each
-concept's prevalence, or used to weight an edge or train concept embeddings.
+Use :func:`~pyhealth.graph.cooccurrence.build_cooccurrence` to count pairs
+within groups. Choose how repeated IDs contribute before counting.
 
-Choose a single order for the concepts and use it for both axes. A row for a
-concept absent from the cohort still has a position in that order. The
-matrix is symmetric and uses sparse COO storage, which records the nonzero
-counts with their row and column indices. The caller defines patient
-presence and applies any code filtering or occurrence threshold before
-passing sets to the counter.
-
-Counting patient sets
----------------------
-
-This example adapts an in-memory Polars frame with one row per patient.
-The first patient contributes one count to A, B, and their pair. The
-second contributes one count to A. The third has no present concepts.
+* **Binary** (default) counts each pair once per group. Repeated IDs raise
+  ``ValueError``. Use ``set(codes)`` to count presence. The diagonal counts
+  groups containing each ID.
+* **Occurrence** multiplies the two frequencies in each group and sums
+  across groups. An ID seen three times in one group adds nine to its
+  diagonal entry.
 
 .. code-block:: python
 
-    import polars as pl
-
     from pyhealth.graph.cooccurrence import build_cooccurrence
 
-    patients = pl.DataFrame({"concepts": [["A", "B"], ["A"], []]})
-    patient_sets = (set(codes) for (codes,) in patients.select("concepts").iter_rows())
-    counts = build_cooccurrence(patient_sets, concept_ids=["B", "Z", "A"])
-    counts.to_dense().tolist()
-    # [[1, 0, 1], [0, 0, 0], [1, 0, 2]]
+    groups = [["A", "A", "B"], ["A"], []]
+    counts = build_cooccurrence(
+        (set(codes) for codes in groups), concept_ids=["A", "B"]
+    )
+    assert counts.to_dense().tolist() == [[2, 1], [1, 1]]
 
-Yield one complete set per patient; convert code lists with ``set(codes)``
-to remove duplicates. The builder consumes the iterable once. Pair counting
-runs on CPU and requires no CUDA; ``device`` selects the output tensor's
-device only.
+    occurrences = build_cooccurrence(
+        groups, concept_ids=["A", "B"], count_mode="occurrence"
+    )
+    assert occurrences.to_dense().tolist() == [[5, 2], [2, 1]]
 
-Transforming the counts
------------------------
+Inputs and output
+-----------------
 
-Use ``transform`` to derive weights from the coalesced count tensor and
-cohort size. The callable runs once, on the requested device, after
-counting. The cohort size includes patients with empty concept sets.
+Pass unique, nonempty strings in ``concept_ids`` in the order you want on
+both axes. Unobserved IDs keep zero rows and columns. Unknown IDs raise
+``ValueError``. For a mapping from group IDs to codes, pass its ``values()``.
 
-For positive pointwise mutual information (PPMI), compare the observed
-joint prevalence with the prevalence expected under independence. For
-an observed pair, its weight is
-``max(0, log(N * C[i, j] / (C[i, i] * C[j, j])))``, where ``N``
-is the cohort size. This example drops weights that clip to zero.
+Counting runs once over the groups on CPU. The default output is a
+symmetric, coalesced ``torch.sparse_coo`` int64 tensor. Use
+``layout=torch.strided`` for a dense matrix, ``device`` to place the result
+and ``include_diagonal=False`` to zero the diagonal in either mode.
+
+Transforms
+----------
+
+``transform(counts, group_count)`` runs once after diagonal selection on
+the requested device and layout. It must preserve shape and axis order.
+The group count includes empty groups when computing the mean below.
 
 .. code-block:: python
 
     import torch
 
-    def ppmi(counts, patient_count):
-        rows, cols = counts.indices()
-        joint = counts.values().to(torch.float64)
-        marginal_counts = joint.new_zeros(counts.size(0))
-        diagonal = rows == cols
-        marginal_counts[rows[diagonal]] = joint[diagonal]
-        denominator = marginal_counts[rows] * marginal_counts[cols]
-        weights = (patient_count * joint / denominator).log()
-        positive = weights > 0
-        return torch.sparse_coo_tensor(
-            counts.indices()[:, positive],
-            weights[positive],
-            counts.shape,
-            device=counts.device,
-            is_coalesced=True,
-        )
+    def mean_contribution(counts, group_count):
+        return counts.to(torch.float64) / max(group_count, 1)
 
-    weights = build_cooccurrence(
-        iter([{"A", "B"}, {"A"}, set()]),
-        concept_ids=["A", "B"],
-        transform=ppmi,
-    )
-
-Selecting the diagonal
-----------------------
-
-The default ``include_diagonal=True`` retains patient prevalence. Set it to
-``False`` for a symmetric matrix containing only distinct-concept pairs:
-
-.. code-block:: python
-
-    counts = build_cooccurrence(
+    means = build_cooccurrence(
         [{"A", "B"}, {"A"}, set()],
-        concept_ids=["B", "Z", "A"],
-        include_diagonal=False,
+        concept_ids=["A", "B"],
+        transform=mean_contribution,
     )
-    counts.to_dense().tolist()
-    # [[0, 0, 1], [0, 0, 0], [1, 0, 0]]
+    assert means.to_dense().tolist() == [[2 / 3, 1 / 3], [1 / 3, 1 / 3]]
 
-The transform receives counts after diagonal selection. Prevalence-based
-transforms such as the PPMI example above require the default diagonal.
-With the diagonal excluded, each patient contributes ``k * (k - 1) / 2``
-unordered pairs, mirrored in the output.
+For prevalence-based transforms, use binary counts with the diagonal retained.
 
-``examples/keep_mimic_preprocessing.py`` uses this option and converts the
-CPU sparse COO result to SciPy CSR float32. It keeps its sorted observed
-ICD-10 vocabulary and admission-based presence rule: a code must occur in
-at least two distinct admissions for a patient. That filtering belongs to
-the example; the generic counter accepts already selected patient sets.
-The example imports PyHealth at module load time, so install this checkout
-with ``pip install -e .`` before running or importing it.
+Examples and integrations
+-------------------------
 
-API Reference
+See the `KEEP preprocessing example <https://github.com/sunlabuiuc/PyHealth/blob/master/examples/keep_mimic_preprocessing.py>`_
+for patient-history preparation and :doc:`../models/pyhealth.models.EviCare`
+for relational-evidence integration.
+
+API reference
 -------------
 
 .. autofunction:: pyhealth.graph.cooccurrence.build_cooccurrence
