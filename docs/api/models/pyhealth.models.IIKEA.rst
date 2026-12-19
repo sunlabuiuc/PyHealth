@@ -32,11 +32,21 @@ a clinician can steer the decision with a free-text comment.
 Every reply is parsed defensively: codes are matched to the vocabulary with or
 without dots, unknown codes are dropped, cycles in a proposed graph are
 broken (:func:`~pyhealth.models.ii_kea.make_acyclic`), and a failed or
-malformed step falls back to the transition-matrix ranking. The LLM is any
+malformed step degrades instead of failing: a decision reply that fails or
+names no known code keeps the transition-matrix baseline (``predicted_codes``
+and ``ranking``), a causal-graph reply that fails or cannot be parsed gives a
+graph without edges, and a failed retrieval or summary gives no knowledge.
+The LLM is any
 callable ``llm(system, prompt) -> str``, such as
 :class:`~pyhealth.autoimprove.utils.llm.ClaudeLLM`,
 :class:`~pyhealth.autoimprove.utils.llm.OpenAILLM` (also for vLLM and other
 OpenAI-compatible servers) or a plain function.
+
+II-KEA differs from :class:`~pyhealth.models.EviCare`, the other LLM-based
+next-visit predictor: EviCare needs a trained deep model to pick and order
+the candidates (CCS categories), while II-KEA is training-free, picks ICD-9
+candidates from transition counts and adds retrieved knowledge and an
+explicit causal graph to each prediction.
 
 Usage
 -----

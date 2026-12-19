@@ -36,8 +36,10 @@ Description:
     The LLM is any callable ``llm(system, prompt) -> str``, such as
     :class:`~pyhealth.autoimprove.utils.llm.ClaudeLLM` or
     :class:`~pyhealth.autoimprove.utils.llm.OpenAILLM`. Every reply is parsed
-    defensively, and a failed or malformed step falls back to the transition
-    matrix ranking, so a prediction always exists.
+    defensively, so a prediction always exists: a failed or malformed
+    decision reply keeps the transition baseline (``predicted_codes`` and
+    ``ranking``), a failed or malformed causal-graph reply gives a graph
+    without edges, and a failed retrieval or summary step gives no knowledge.
 """
 
 import json
@@ -677,8 +679,9 @@ class IIKEAPrediction:
             order).
         candidates: The candidate diseases shown to the agents.
         ranking: LLM-predicted codes first, then the transition ranking.
-        predicted_codes: The decision agent's codes (the transition baseline
-            set without an LLM).
+        predicted_codes: The decision agent's codes. The transition baseline
+            set without an LLM, or when the decision reply fails or names no
+            known code.
         targets: The true codes, if the sample has labels.
         knowledge: The knowledge summaries.
         causal_graph: The chosen causal graph (code -> causes): the
@@ -922,6 +925,8 @@ class IIKEA(BaseModel):
 
         Historical codes come first (score 1, as ``A_T[a, a] = 1``), then the
         other codes by their highest transition probability from the history.
+        A new code whose transition probability is also 1 still ranks after
+        every historical code; ties keep the vocabulary order.
 
         Args:
             history: The patient's historical codes.
@@ -931,7 +936,11 @@ class IIKEA(BaseModel):
         """
         self._check_fitted()
         scores = self._scores(history)
-        order = sorted(np.flatnonzero(scores > 0), key=lambda j: (-scores[j], j))
+        seen = {self.code_index[c] for c in history if c in self.code_index}
+        order = sorted(
+            np.flatnonzero(scores > 0),
+            key=lambda j: (j not in seen, -scores[j], j),
+        )
         return [self.codes[j] for j in order]
 
     # -- forward (transition baseline) ---------------------------------------
@@ -988,7 +997,9 @@ class IIKEA(BaseModel):
         query = self._ask(
             llm,
             query_prompt(
-                state.history, state.candidates, self.code_names,
+                state.history,
+                state.candidates,
+                self.code_names,
                 self.knowledge_description,
             ),
             state,
@@ -1050,14 +1061,23 @@ class IIKEA(BaseModel):
         reply = self._ask(
             llm,
             decision_prompt(
-                state.history, state.candidates, self.code_names, state.knowledge,
-                state.causal_graph, clinician_comment,
+                state.history,
+                state.candidates,
+                self.code_names,
+                state.knowledge,
+                state.causal_graph,
+                clinician_comment,
             ),
             state,
         )
         if not reply:
             return
         predicted, explanation = parse_decision(reply, self.codes)
+        if not predicted:
+            # A reply that names no known code is malformed: keep the
+            # transition baseline in predicted_codes and ranking.
+            logger.warning("Decision reply named no known code; keeping baseline")
+            return
         state.predicted_codes = predicted
         state.explanation = explanation
         state.ranking = merge_ranking(predicted, state.ranking)
@@ -1236,4 +1256,3 @@ def weighted_f1(
     denom = y_true.sum(axis=0) + y_pred.sum(axis=0)
     f1 = np.divide(2 * tp, denom, out=np.zeros(len(codes)), where=denom > 0)
     return float((f1 * support).sum() / support.sum())
-

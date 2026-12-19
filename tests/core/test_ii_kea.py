@@ -342,6 +342,14 @@ class TestIIKEA(unittest.TestCase):
             model.fallback_ranking(["25000", "4019"]), ["25000", "4019", "4280"]
         )
 
+    def test_history_ranks_before_certain_transitions(self):
+        model = IIKEA(self.dataset)
+        # 5853 is always followed by 25000, so A_T[5853, 25000] = 1, and
+        # 25000 comes first in the vocabulary; the history still ranks first.
+        model.fit([[["5853"], ["25000"]]])
+        self.assertEqual(model.a_t[model.code_index["5853"]].max(), 1.0)
+        self.assertEqual(model.fallback_ranking(["5853"]), ["5853", "25000"])
+
     def test_forward_scores_labels(self):
         batch = next(iter(get_dataloader(self.dataset, batch_size=4, shuffle=False)))
         out = self.model(**batch)
@@ -433,7 +441,9 @@ class TestIIKEA(unittest.TestCase):
         llm = ScriptedLLM(dag="not json", decision="I cannot tell.")
         result = self.model.predict_history(["4019"], llm=llm)
         self.assertTrue(all(not parents for parents in result.causal_graph.values()))
-        self.assertEqual(result.predicted_codes, [])
+        baseline = self.model.predict_history(["4019"], llm=None)
+        self.assertEqual(result.predicted_codes, baseline.predicted_codes)
+        self.assertTrue(result.predicted_codes)
         self.assertEqual(result.ranking, self.model.fallback_ranking(["4019"]))
 
     def test_predict_and_evaluate(self):
