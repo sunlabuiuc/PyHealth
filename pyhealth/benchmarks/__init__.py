@@ -23,6 +23,12 @@ from .leakage import (
 )
 from .model import ModelBenchmark
 from .robustness import masked_history_batches
+from .uncertainty import (
+    evaluate_binary_uncertainty,
+    evaluate_prediction_uncertainty,
+    pool_binary_predictions,
+    summarize_bootstrap_cis,
+)
 
 __all__ = [
     "LABEL_EFFICIENCY_FRACTIONS",
@@ -41,9 +47,13 @@ __all__ = [
     "check_patient_overlap",
     "check_processor_fit",
     "check_task",
+    "evaluate_binary_uncertainty",
+    "evaluate_prediction_uncertainty",
     "format_fraction_tag",
     "masked_history_batches",
+    "pool_binary_predictions",
     "subsample_patient_count",
     "subsample_training_patients",
+    "summarize_bootstrap_cis",
     "yaib_mimic4_predictions",
 ]

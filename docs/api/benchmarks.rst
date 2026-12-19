@@ -71,3 +71,23 @@ To run it on every MIMIC-IV leaderboard task:
 
 .. autoclass:: pyhealth.benchmarks.LeakageFinding
     :members:
+
+Model Benchmark & Uncertainty
+-----------------------------
+
+:class:`~pyhealth.benchmarks.ModelBenchmark` runs standardized model
+evaluations across splits and seeds and writes aggregate ``result.json``
+summaries containing calibration scores (``ECE`` and ``brier`` for binary
+tasks; ``ECE`` and ``brier_top1``—top-1 confidence Brier—for multiclass tasks)
+and per-seed clustered percentile bootstrap confidence intervals.
+
+.. autoclass:: pyhealth.benchmarks.ModelBenchmark
+    :members:
+
+.. autofunction:: pyhealth.benchmarks.evaluate_prediction_uncertainty
+
+.. autofunction:: pyhealth.benchmarks.evaluate_binary_uncertainty
+
+.. autofunction:: pyhealth.benchmarks.pool_binary_predictions
+
+.. autofunction:: pyhealth.benchmarks.summarize_bootstrap_cis
