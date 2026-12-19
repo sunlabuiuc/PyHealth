@@ -423,7 +423,12 @@ def _build_selected_config(
         raise ValueError("AutoImprover finished with no successful trial to select.")
 
     best_holdout = holdout_out.get("best") or {}
-    raw_test_summary: dict[str, Any] = {"metric": str(holdout_out.get("metric", ""))}
+    # The headline score uses all selected features, including those still
+    # awaiting review. Keep their names alongside the reported estimate.
+    raw_test_summary: dict[str, Any] = {
+        "metric": str(holdout_out.get("metric", "")),
+        "held_back": list(holdout_out.get("held_back", [])),
+    }
     for key in _TEST_SUMMARY_KEYS:
         if key in best_holdout:
             raw_test_summary[key] = best_holdout[key]
@@ -482,7 +487,9 @@ def run_autoimprove_seed(
           ``task["training"]["metrics"]`` (whereas standard PyTorch arms always
           include ``"loss"`` from :meth:`~pyhealth.trainer.Trainer.evaluate`).
           An explicit empty or loss-only list raises :class:`ValueError`
-          before the search. Omit the list to use mode defaults.
+          before the search. In mixed tasks, keep the task-level metrics
+          for standard arms and set ``training.metrics`` to ``None`` on the
+          AutoImprover entry to use mode defaults.
         - Metrics requiring extra model-specific state not exposed by
           ``evaluate_on_test`` (specifically ``"ddi"``, which requires
           ``model.ddi_adj_matrix``) raise :class:`ValueError`.

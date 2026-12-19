@@ -226,12 +226,15 @@ def main() -> None:
             if mlp_split != auto_split:
                 raise AssertionError(f"Split mismatch on seed {seed}")
             sel = saved_result["metadata"]["seeds"][str(seed)]["selected_config"]
+            score = sel["selection_score"]
+            score_text = "N/A" if score is None else f"{score:.4f}"
             print(
                 f"  seed {seed}: trial=#{sel['trial_id']} model={sel['model']} "
                 f"model_params={sel['model_params']} "
                 f"train_params={sel['train_params']} "
-                f"val_{sel['selection_metric']}={sel['selection_score']:.4f} "
-                f"(n_trials={sel['n_trials']})"
+                f"val_{sel['selection_metric']}={score_text} "
+                f"(n_trials={sel['n_trials']}) "
+                f"held_back={sel['test_summary']['held_back']}"
             )
         print(
             "\nVerified: split.json is byte-for-byte identical across arms "

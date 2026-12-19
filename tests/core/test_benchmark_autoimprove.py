@@ -378,6 +378,7 @@ class TestBenchmarkAutoImprove(unittest.TestCase):
             self.assertEqual(sel["selection_metric"], "roc_auc")
             self.assertEqual(sel["n_trials"], 3)  # baseline + 2 proposals
             self.assertEqual(sel["test_summary"]["metric"], "roc_auc")
+            self.assertIsInstance(sel["test_summary"]["held_back"], list)
 
             sel_path = auto_dir / f"seed{seed}" / "selected_config.json"
             sel_text = sel_path.read_text(encoding="utf-8")
@@ -631,6 +632,7 @@ class TestBenchmarkAutoImprove(unittest.TestCase):
         fake_result = SimpleNamespace(best=trial, trials=[trial])
         fake_holdout = {
             "metric": "roc_auc",
+            "held_back": ["unreviewed_feature"],
             "best": {
                 "estimate": float("nan"),
                 "lower": float("-inf"),
@@ -644,11 +646,18 @@ class TestBenchmarkAutoImprove(unittest.TestCase):
         )
         encoded = json.dumps(summary, allow_nan=False)
         self.assertNotIn("SYN_PT_000", encoded)
+        self.assertEqual(summary["test_summary"]["held_back"], ["unreviewed_feature"])
         self.assertIsNone(summary["selection_score"])
         self.assertIsNone(summary["test_summary"]["estimate"])
         self.assertIsNone(summary["test_summary"]["lower"])
         self.assertIsNone(summary["test_summary"]["upper"])
         self.assertEqual(summary["code_sha"], code_cfg.code_sha)
+
+        del fake_holdout["held_back"]
+        unflagged = autoimprove_bench_mod._build_selected_config(
+            fake_improver, fake_result, fake_holdout
+        )
+        self.assertEqual(unflagged["test_summary"]["held_back"], [])
 
         with self.assertRaises(ValueError):
             run_autoimprove_seed({}, {}, 42, ("only_train", "only_val"))
@@ -838,6 +847,11 @@ class TestBenchmarkAutoImprove(unittest.TestCase):
                 },
                 {
                     **auto_arm,
+                    "id": "auto_defaults",
+                    "training": {"metrics": None},
+                },
+                {
+                    **auto_arm,
                     "id": "auto_only_loss",
                     "training": {"metrics": ["loss"]},
                 },
@@ -860,6 +874,10 @@ class TestBenchmarkAutoImprove(unittest.TestCase):
         by_model = {ev.params["model_id"]: res for ev, res in results.items()}
         self.assertEqual(by_model["mlp_loss"].status, "success")
         self.assertEqual(by_model["auto_loss"].status, "success")
+        self.assertEqual(by_model["auto_defaults"].status, "success")
+        self.assertEqual(
+            set(by_model["auto_defaults"].metrics), {"roc_auc", "pr_auc", "f1"}
+        )
         for arm in ("auto_only_loss", "auto_empty"):
             with self.subTest(arm=arm):
                 failed = by_model[arm]
