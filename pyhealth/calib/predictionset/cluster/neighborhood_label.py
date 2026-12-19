@@ -69,16 +69,21 @@ class NeighborhoodLabel(SetPredictor):
         score_type: Conformity score to use: "threshold" (default,
             conformity score = p(true class), Sadinle, Lei, and Wasserman
             2019) or "aps" (Adaptive Prediction Sets, Romano, Sesia, and
-            Candes 2020) or "raps" (Regularized Adaptive Prediction Sets,
-            Angelopoulos et al. 2021). See
+            Candes 2020), "raps" (Regularized Adaptive Prediction Sets,
+            Angelopoulos et al. 2021), or "saps" (Sorted Adaptive
+            Prediction Sets, Huang et al. 2024). See
             :mod:`pyhealth.calib.predictionset.scores`.
         raps_lambda: Penalty weight for score_type="raps"
             (Angelopoulos et al. 2021); default 0.1. Ignored for other
             score types.
         raps_kreg: Ranks above k_reg are penalized for
             score_type="raps"; default 1. Ignored for other score types.
+        saps_lambda: Ranking-weight hyperparameter for score_type="saps"
+            (Huang et al. 2024); default 0.1. Ignored for other score
+            types.
         random_state: Optional int seed for the RNG used by
-            score_type="aps" and score_type="raps". Ignored for score_type="threshold".
+            score_type="aps", score_type="raps", and score_type="saps".
+            Ignored for score_type="threshold".
         debug: If True, process fewer samples for faster iteration.
 
     Examples:
@@ -125,6 +130,7 @@ class NeighborhoodLabel(SetPredictor):
         debug: bool = False,
         raps_lambda: float = 0.1,
         raps_kreg: int = 1,
+        saps_lambda: float = 0.1,
         **kwargs,
     ) -> None:
         super().__init__(model, **kwargs)
@@ -150,6 +156,7 @@ class NeighborhoodLabel(SetPredictor):
         self.score_type = score_type
         self.raps_lambda = raps_lambda
         self.raps_kreg = raps_kreg
+        self.saps_lambda = saps_lambda
         self.rng = np.random.default_rng(random_state)
 
         if not (0.0 < alpha < 1.0):
@@ -219,6 +226,7 @@ class NeighborhoodLabel(SetPredictor):
             rng=self.rng,
             raps_lambda=self.raps_lambda,
             raps_kreg=self.raps_kreg,
+            saps_lambda=self.saps_lambda,
         )
 
         k = min(self.k_neighbors, N)
@@ -344,6 +352,7 @@ class NeighborhoodLabel(SetPredictor):
             rng=self.rng,
             raps_lambda=self.raps_lambda,
             raps_kreg=self.raps_kreg,
+            saps_lambda=self.saps_lambda,
         )
         conformity_scores = torch.as_tensor(
             conformity_scores, device=pred["y_prob"].device, dtype=pred["y_prob"].dtype
