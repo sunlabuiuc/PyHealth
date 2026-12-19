@@ -52,7 +52,7 @@ import threading
 import time
 import warnings
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 import torch
@@ -125,6 +125,52 @@ class WandbLogger:
         """
         if self.enabled:
             self._run.summary.update(data)
+
+    def log_memory_snapshot(self, path: Path, html_max_mb: float = 50.0) -> None:
+        """Attach a CUDA memory snapshot to the run.
+
+        The pickle is always uploaded as a ``memory-snapshot`` artifact (open
+        it at https://pytorch.org/memory_viz). An interactive HTML timeline
+        is also logged under ``vram/memory_timeline`` when the pickle is at
+        most ``html_max_mb``: larger pages are too heavy for the W&B UI.
+        The timeline uses the private ``torch.cuda._memory_viz`` module, so
+        any failure here only warns; the run's results are already saved.
+        """
+        if not self.enabled:
+            return
+        import wandb
+
+        path = Path(path)
+        try:
+            artifact = wandb.Artifact(
+                f"vram-snapshot-{self._run.id}", type="memory-snapshot"
+            )
+            artifact.add_file(str(path))
+            self._run.log_artifact(artifact)
+        except Exception as exc:  # never fail a finished run over an upload
+            logger.warning("Could not upload memory snapshot %s: %s", path, exc)
+        size_mb = path.stat().st_size / 2**20
+        if size_mb > html_max_mb:
+            logger.warning(
+                "Memory snapshot is %.0f MB (over %.0f MB): uploaded as an "
+                "artifact only, no inline timeline. Lower "
+                "--memory-snapshot-batches for an inline one.",
+                size_mb,
+                html_max_mb,
+            )
+            return
+        try:
+            import pickle
+
+            from torch.cuda import _memory_viz
+
+            with open(path, "rb") as handle:
+                snapshot = pickle.load(handle)
+            self._run.log(
+                {"vram/memory_timeline": wandb.Html(_memory_viz.trace_plot(snapshot))}
+            )
+        except Exception as exc:
+            logger.warning("Could not render memory timeline: %s", exc)
 
     def finish(self) -> None:
         if self.enabled:
@@ -614,12 +660,19 @@ class _EpochTimedLoader:
     again each time the iterator is exhausted), so each ``__iter__`` call
     marks an epoch boundary. Everything else delegates to the wrapped
     loader, so shuffling and seeding behavior is unchanged.
+
+    Each hook in ``batch_hooks`` is called with the running batch count
+    (1-based, across epochs) and the batch, just before the batch is handed
+    to the Trainer. Being called with ``n`` therefore means ``n - 1``
+    training steps have completed.
     """
 
     def __init__(self, loader: Any) -> None:
         self._loader = loader
         self.epoch_boundaries: List[float] = []
         self.cpu_boundaries: List[Any] = []
+        self.batch_hooks: List[Callable[[int, Any], None]] = []
+        self.batches_fetched = 0
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._loader, name)
@@ -630,7 +683,16 @@ class _EpochTimedLoader:
     def __iter__(self):
         self.epoch_boundaries.append(time.perf_counter())
         self.cpu_boundaries.append(_cpu_seconds())
-        return iter(self._loader)
+        if not self.batch_hooks:
+            return iter(self._loader)
+        return self._counted(iter(self._loader))
+
+    def _counted(self, batches):
+        for batch in batches:
+            self.batches_fetched += 1
+            for hook in self.batch_hooks:
+                hook(self.batches_fetched, batch)
+            yield batch
 
     def epoch_seconds(self) -> List[float]:
         """Per-epoch durations; the last epoch ends when training returns."""
@@ -712,6 +774,177 @@ def _collect_hardware(device: Optional[str]) -> Dict[str, Any]:
             torch.cuda.max_memory_reserved(device) / 2**20, 2
         ),
     }
+
+
+class _MemorySnapshot:
+    """Record every CUDA allocation for the first N training batches.
+
+    Uses PyTorch's allocator history: each allocation and free is kept with
+    its size and Python stack, and :meth:`dump` writes them to a pickle that
+    https://pytorch.org/memory_viz renders as a timeline. Recording starts
+    before the Trainer moves the model to the device, so weights, gradients,
+    optimizer state, and activations all carry stack traces. It stops once
+    ``batches`` training steps have run (see :meth:`on_batch`), or when
+    training ends sooner.
+
+    Recording is best effort: on CPU, or if the allocator API is missing or
+    fails, it only warns and the run continues unrecorded.
+
+    Args:
+        path: Where to write the pickle.
+        batches: Training batches to record.
+        max_entries: Allocator events kept. When a recording has more, the
+            oldest events are dropped first.
+
+    Example:
+        >>> snap = _MemorySnapshot(Path("vram.pickle"), batches=2)
+        >>> snap.start("cpu")  # warns: no CUDA device
+        >>> (snap.active, snap.saved)
+        (False, None)
+    """
+
+    def __init__(self, path: Path, batches: int, max_entries: int = 200_000) -> None:
+        self.path = Path(path)
+        self.batches = batches
+        self.max_entries = max_entries
+        self.active = False
+        self.saved: Optional[Path] = None
+
+    def start(self, device: Optional[str]) -> None:
+        if not (
+            torch.cuda.is_available()
+            and (device is None or str(device).split(":")[0] == "cuda")
+        ):
+            logger.warning(
+                "--memory-snapshot records CUDA allocations, but this run "
+                "is not on a CUDA device. No snapshot will be written."
+            )
+            return
+        try:
+            torch.cuda.memory._record_memory_history(
+                max_entries=self.max_entries, stacks="python"
+            )
+        except Exception as exc:
+            logger.warning("Could not start CUDA memory recording: %s", exc)
+            return
+        self.active = True
+
+    def on_batch(self, n_fetched: int, batch: Any = None) -> None:
+        """Dump once batch ``batches + 1`` is fetched: ``batches`` steps ran."""
+        if self.active and n_fetched > self.batches:
+            self.dump()
+
+    def dump(self) -> None:
+        """Write the pickle and stop recording. Does nothing if not recording."""
+        if not self.active:
+            return
+        self.active = False
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            torch.cuda.memory._dump_snapshot(str(self.path))
+            self.saved = self.path
+            logger.info("Saved CUDA memory snapshot to %s", self.path)
+        except Exception as exc:
+            logger.warning("Could not write memory snapshot: %s", exc)
+        finally:
+            try:
+                torch.cuda.memory._record_memory_history(enabled=None)
+            except Exception:
+                pass
+
+
+def _batch_size(batch: Any) -> Optional[int]:
+    """Samples in a collated batch: the length of its first sized field.
+
+    Example:
+        >>> _batch_size({"patient_id": ["a", "b", "c"], "label": None})
+        3
+        >>> _batch_size(None) is None
+        True
+    """
+    if isinstance(batch, dict):
+        for value in batch.values():
+            try:
+                return len(value)
+            except TypeError:
+                continue
+    return None
+
+
+class _StepFlops:
+    """Count the FLOPs of the first training step.
+
+    Uses ``torch.utils.flop_counter.FlopCounterMode`` from just before
+    batch 1 reaches the Trainer until batch 2 is fetched, so the count
+    covers that step's forward, backward, and optimizer update (the
+    optimizer adds next to nothing: its elementwise ops are not counted).
+    Only one step is counted because the counter slows every op it sees,
+    and counting it never touches RNG or the data order.
+
+    What is counted: matmuls, linear layers, convolutions, and attention
+    (including SDPA). Not counted: elementwise ops and anything without a
+    FLOP formula, notably cuDNN RNN kernels, so ``--model rnn`` on CUDA
+    reads low; on CPU its GRU/LSTM decomposes into counted matmuls. The
+    first step also sees an empty frozen-text cache, so with
+    ``--freeze-encoder`` it includes the full text-encoder forward that
+    later epochs skip on cache hits.
+
+    Counting is best effort: if the counter is missing or fails, it warns
+    and the values stay ``None``.
+
+    Example:
+        >>> flops = _StepFlops()
+        >>> flops.stop()  # nothing started: a no-op
+        >>> flops.summary()["train_step_flops"] is None
+        True
+    """
+
+    def __init__(self) -> None:
+        self._mode: Any = None
+        self.step_flops: Optional[int] = None
+        self.batch_size: Optional[int] = None
+
+    def on_batch(self, n_fetched: int, batch: Any = None) -> None:
+        if n_fetched == 1:
+            self._start(batch)
+        else:
+            self.stop()
+
+    def _start(self, batch: Any) -> None:
+        try:
+            from torch.utils.flop_counter import FlopCounterMode
+
+            mode = FlopCounterMode(display=False)
+            mode.__enter__()
+        except Exception as exc:
+            logger.warning("Could not start the FLOP counter: %s", exc)
+            return
+        self._mode = mode
+        self.batch_size = _batch_size(batch)
+
+    def stop(self) -> None:
+        """Stop counting and keep the total. Does nothing if not counting."""
+        if self._mode is None:
+            return
+        mode, self._mode = self._mode, None
+        try:
+            mode.__exit__(None, None, None)
+            self.step_flops = int(mode.get_total_flops())
+        except Exception as exc:
+            logger.warning("Could not read the FLOP counter: %s", exc)
+
+    def summary(self) -> Dict[str, Any]:
+        """The ``compute`` mapping for ``metrics.json`` and W&B."""
+        per_sample = (
+            round(self.step_flops / self.batch_size)
+            if self.step_flops is not None and self.batch_size
+            else None
+        )
+        return {
+            "train_step_flops": self.step_flops,
+            "train_step_batch_size": self.batch_size,
+            "train_flops_per_sample": per_sample,
+        }
 
 
 def run(args: argparse.Namespace, sample_dataset: Any = None) -> Path:
@@ -829,6 +1062,27 @@ def run(args: argparse.Namespace, sample_dataset: Any = None) -> Path:
         job_type=args.model,
     )
 
+    # Start before the Trainer exists: it moves the model to the device,
+    # and allocations made before recording starts have no stack trace.
+    snapshot: Optional[_MemorySnapshot] = None
+    if getattr(args, "memory_snapshot", False):
+        snapshot = _MemorySnapshot(
+            output_dir / exp_name / "vram_snapshot.pickle",
+            batches=args.memory_snapshot_batches,
+        )
+        snapshot.start(args.device)
+        timed_train_loader.batch_hooks.append(snapshot.on_batch)
+    step_flops = _StepFlops()
+    timed_train_loader.batch_hooks.append(step_flops.on_batch)
+    if args.model == "rnn" and (
+        torch.cuda.is_available()
+        and (args.device is None or str(args.device).split(":")[0] == "cuda")
+    ):
+        logger.warning(
+            "FLOP counts miss cuDNN RNN kernels: train_step_flops for "
+            "--model rnn on CUDA covers only the non-recurrent layers."
+        )
+
     trainer = Trainer(
         model=model,
         metrics=["pr_auc", "roc_auc", "f1", "accuracy"],
@@ -861,24 +1115,34 @@ def run(args: argparse.Namespace, sample_dataset: Any = None) -> Path:
     pss = _PeakPss()
     pss.start()
     if args.epochs > 0 and len(train_ds) > 0:
-        trainer.train(
-            train_dataloader=timed_train_loader,
-            val_dataloader=val_loader,
-            epochs=args.epochs,
-            optimizer_params=optimizer_params,
-            weight_decay=args.weight_decay,
-            max_grad_norm=effective_max_grad_norm,
-            monitor="pr_auc",
-            load_best_model_at_last=True,
-            patience=args.patience,
-            accumulation_steps=args.accumulation_steps,
-            use_amp=args.use_amp,
-            amp_dtype=args.amp_dtype,
-        )
+        try:
+            trainer.train(
+                train_dataloader=timed_train_loader,
+                val_dataloader=val_loader,
+                epochs=args.epochs,
+                optimizer_params=optimizer_params,
+                weight_decay=args.weight_decay,
+                max_grad_norm=effective_max_grad_norm,
+                monitor="pr_auc",
+                load_best_model_at_last=True,
+                patience=args.patience,
+                accumulation_steps=args.accumulation_steps,
+                use_amp=args.use_amp,
+                amp_dtype=args.amp_dtype,
+            )
+        finally:
+            # A one-batch run never fetches batch 2; and a counter left
+            # active would slow every later arm in the same process.
+            step_flops.stop()
         epoch_train_seconds = timed_train_loader.epoch_seconds()
         epoch_train_cpu_seconds = timed_train_loader.epoch_cpu_seconds()
         if math.isfinite(trainer.best_score):
             val_pr_auc_best = trainer.best_score
+    # Training ran out before the batch budget did (or never ran): save what
+    # was recorded rather than nothing.
+    if snapshot is not None:
+        snapshot.dump()
+    timed_train_loader.batch_hooks.clear()
 
     train_cpu_seconds = (
         round(sum(v for v in epoch_train_cpu_seconds if v is not None), 2)
@@ -926,6 +1190,7 @@ def run(args: argparse.Namespace, sample_dataset: Any = None) -> Path:
             "peak_rss_mb": _peak_rss_mb(),
             "peak_pss_mb": pss.peak_mb,
         },
+        "compute": step_flops.summary(),
         "note_length": getattr(note_processor, "max_length", None),
         "text_encoder": getattr(note_processor, "tokenizer_model", None),
         "positive_rate": _positive_rate(sample_dataset, label_key),
@@ -957,14 +1222,21 @@ def run(args: argparse.Namespace, sample_dataset: Any = None) -> Path:
         f"train_cpu_util_pct={train_cpu_util_pct} "
         f"eval_seconds={eval_seconds:.3f} "
         f"inference_seconds={inference_seconds:.3f} "
-        f"frozen_text_cache={metrics['frozen_text_cache']}"
+        f"frozen_text_cache={metrics['frozen_text_cache']} "
+        f"train_step_flops={metrics['compute']['train_step_flops']}"
     )
 
-    # Hardware peaks go to the W&B run summary too, so runs can be sorted
-    # and filtered by peak VRAM in the runs table, not only in metrics.json.
+    # Hardware peaks and FLOPs go to the W&B run summary too, so runs can be
+    # sorted and filtered by them in the runs table, not only in metrics.json.
     wandb_logger.summary(
-        {f"hardware/{k}": v for k, v in metrics["hardware"].items()}
+        {
+            **{f"hardware/{k}": v for k, v in metrics["hardware"].items()},
+            **{f"compute/{k}": v for k, v in metrics["compute"].items()},
+        }
     )
+    if snapshot is not None and snapshot.saved is not None:
+        print(f"Saved CUDA memory snapshot to: {snapshot.saved}")
+        wandb_logger.log_memory_snapshot(snapshot.saved)
     wandb_logger.finish()
 
     return output_csv
@@ -1035,6 +1307,27 @@ def parse_args(argv: Optional[list] = None) -> argparse.Namespace:
         help=(
             "AMP dtype. Requires --use-amp; passing this alone is an error "
             "rather than a silently fp32 run. Defaults to bf16 with --use-amp."
+        ),
+    )
+    parser.add_argument(
+        "--memory-snapshot",
+        action="store_true",
+        help=(
+            "Record every CUDA allocation (size and Python stack) for the "
+            "first --memory-snapshot-batches training batches and save it "
+            "to vram_snapshot.pickle in the run directory. Open it at "
+            "https://pytorch.org/memory_viz. With --wandb it is also "
+            "uploaded as an artifact. CUDA only."
+        ),
+    )
+    parser.add_argument(
+        "--memory-snapshot-batches",
+        type=int,
+        default=20,
+        help=(
+            "Training batches the memory snapshot covers (default 20). The "
+            "peak usually appears within the first few steps; more batches "
+            "make a larger pickle."
         ),
     )
     parser.add_argument(
@@ -1239,6 +1532,12 @@ def parse_args(argv: Optional[list] = None) -> argparse.Namespace:
         )
     if args.amp_dtype is None:
         args.amp_dtype = "bf16"
+
+    if args.memory_snapshot_batches < 1:
+        parser.error(
+            f"--memory-snapshot-batches {args.memory_snapshot_batches} must "
+            "be 1 or more."
+        )
 
     # The dataset treats dev as a flag and hardcodes the 1000-patient cap,
     # so any other value would silently behave as --dev 1000. Refuse

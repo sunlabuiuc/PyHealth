@@ -211,11 +211,28 @@ class TestUnifiedE2ERunner(unittest.TestCase):
                     "hidden_dim": 8,
                 }
             )
-            output_csv = runner.run(args, sample_dataset=dataset)
+            summaries = []
+            with mock.patch.object(
+                runner.WandbLogger, "summary", lambda self, d: summaries.append(d)
+            ):
+                output_csv = runner.run(args, sample_dataset=dataset)
             self.assertTrue(Path(output_csv).is_file())
             metrics_path = Path(output_csv).parent / "metrics.json"
             self.assertTrue(metrics_path.is_file())
             metrics = json.loads(metrics_path.read_text())
+            # FLOPs of the first training step reach metrics.json and the
+            # W&B summary.
+            compute = metrics["compute"]
+            self.assertGreater(compute["train_step_flops"], 0)
+            self.assertEqual(compute["train_step_batch_size"], 4)
+            self.assertEqual(
+                compute["train_flops_per_sample"],
+                round(compute["train_step_flops"] / 4),
+            )
+            logged = {k: v for d in summaries for k, v in d.items()}
+            self.assertEqual(
+                logged["compute/train_step_flops"], compute["train_step_flops"]
+            )
             for key in (
                 "config",
                 "split",
@@ -247,6 +264,7 @@ DEMO_ROOT = (
 _EXPECTED_METRICS_KEYS = (
     "config",
     "hardware",
+    "compute",
     "split",
     "epoch_train_seconds",
     "epoch_train_cpu_seconds",
