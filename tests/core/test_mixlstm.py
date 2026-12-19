@@ -69,6 +69,33 @@ def _visit_dataset():
     )
 
 
+def _lab_dataset():
+    """Two patients with lab vectors and hours-since-admission time stamps."""
+    samples = [
+        {
+            "patient_id": "patient-0",
+            "visit_id": "visit-0",
+            "labs": (
+                [0.0, 6.0, 30.0, 2.0],
+                [[1.0, 0.5], [1.2, 0.4], [0.9, 0.6], [1.1, 0.5]],
+            ),
+            "label": 1,
+        },
+        {
+            "patient_id": "patient-1",
+            "visit_id": "visit-1",
+            "labs": ([0.0, 12.0], [[0.8, 0.7], [0.7, 0.9]]),
+            "label": 0,
+        },
+    ]
+    return create_sample_dataset(
+        samples=samples,
+        input_schema={"labs": "stagenet_tensor"},
+        output_schema={"label": "binary"},
+        dataset_name="test_mixlstm_labs",
+    )
+
+
 class TestMixLSTMLayer(unittest.TestCase):
     """Tests for the standalone MixLSTMLayer."""
 
@@ -198,6 +225,28 @@ class TestMixLSTMLayer(unittest.TestCase):
         self.assertEqual(schedule.shape, (4, 3))
         self.assertTrue(torch.all(schedule >= 0))
         self.assertTrue(torch.allclose(schedule.sum(dim=-1), torch.ones(4)))
+
+    def test_offset_times_match_equivalent_gaps(self):
+        """time_kind='offset' gives the same features as the equivalent gaps."""
+        torch.manual_seed(0)
+        gap_layer = MixLSTMLayer(5, 4, num_mixtures=3, mixing="time", dropout=0.0)
+        offset_layer = MixLSTMLayer(
+            5, 4, num_mixtures=3, mixing="time", dropout=0.0, time_kind="offset"
+        )
+        offset_layer.load_state_dict(gap_layer.state_dict())
+        gap_layer.eval()
+        offset_layer.eval()
+        x = torch.randn(1, 4, 5)
+        gaps = torch.tensor([[0.0, 1.0, 30.0, 400.0]])
+        offsets = torch.cumsum(gaps, dim=1)
+        out_gap, _ = gap_layer(x, time=gaps)
+        out_offset, _ = offset_layer(x, time=offsets)
+        self.assertTrue(torch.allclose(out_gap, out_offset, atol=1e-6))
+        # A drop in the offset (a new admission) counts as a gap of zero.
+        restart = torch.tensor([[0.0, 1.0, 31.0, 2.0]])
+        self.assertEqual(offset_layer(x, time=restart)[0].shape, (1, 4, 4))
+        with self.assertRaises(ValueError):
+            MixLSTMLayer(5, 4, mixing="time", time_kind="minutes")
 
     def test_time_gate_receives_gradients(self):
         """The time gate is trained end to end."""
@@ -334,6 +383,71 @@ class TestMixLSTM(unittest.TestCase):
             self.assertIsNotNone(model.mixlstm["codes"].weight_ih.grad, mixing)
         # The time gate saw the gaps: its weights received gradient.
         self.assertIsNotNone(model.mixlstm["codes"].mixing_gate.weight.grad)
+
+    def test_padded_timeseries_matches_unpadded(self):
+        """Zero padding of a numeric series does not change its output."""
+        dataset = padded_series()
+        model = MixLSTM(
+            dataset=dataset, embedding_dim=8, hidden_dim=4, num_mixtures=2
+        )
+        model.eval()
+        batch = next(iter(get_dataloader(dataset, batch_size=3, shuffle=False)))
+        padded = model(**batch)["y_prob"]
+        # Patient 0 has 2 real steps and is padded to 5 in the batch.
+        alone = model(
+            vitals=batch["vitals"][:1, :2], label=batch["label"][:1]
+        )["y_prob"]
+        self.assertTrue(torch.allclose(padded[:1], alone, atol=1e-6))
+
+    def test_padded_stagenet_tensor_matches_unpadded(self):
+        """Padding a stagenet_tensor feature does not change its output."""
+        dataset = _lab_dataset()
+        self.assertEqual(dataset.input_processors["labs"].schema(), ("time", "value"))
+        model = MixLSTM(
+            dataset=dataset,
+            embedding_dim=8,
+            hidden_dim=4,
+            num_mixtures=2,
+            mixing="time",
+            time_kind={"labs": "offset"},
+        )
+        model.eval()
+        batch = next(iter(get_dataloader(dataset, batch_size=2, shuffle=False)))
+        padded = model(**batch)["y_prob"]
+        time, value = batch["labs"]
+        # Patient 1 has 2 real steps and is padded to 4 in the batch.
+        alone = model(
+            labs=(time[1:, :2], value[1:, :2]), label=batch["label"][1:]
+        )["y_prob"]
+        self.assertTrue(torch.allclose(padded[1:], alone, atol=1e-6))
+
+    def test_time_kind_per_feature(self):
+        """time_kind maps feature keys to gap / offset / ignore."""
+        dataset = _visit_dataset()
+        batch = next(iter(get_dataloader(dataset, batch_size=2, shuffle=False)))
+        model = MixLSTM(
+            dataset=dataset,
+            embedding_dim=8,
+            hidden_dim=4,
+            mixing="time",
+            time_kind={"codes": "ignore"},
+        )
+        self.assertEqual(model.time_kind, {"codes": "ignore"})
+        self.assertEqual(model(**batch)["y_prob"].shape, (2, 1))
+        model = MixLSTM(dataset=dataset, embedding_dim=8, hidden_dim=4)
+        self.assertEqual(model.time_kind, {"codes": "gap"})
+        with self.assertRaises(ValueError):
+            MixLSTM(dataset=dataset, embedding_dim=8, time_kind="minutes")
+
+    def test_drop_in_kwargs(self):
+        """rnn_type is an alias of cell; RNN-only kwargs fail loudly."""
+        model = MixLSTM(
+            dataset=self.dataset, embedding_dim=8, hidden_dim=4, rnn_type="GRU"
+        )
+        self.assertEqual(model.mixlstm["conditions"].cell, "GRU")
+        for name in ("num_layers", "bidirectional"):
+            with self.assertRaises(ValueError):
+                MixLSTM(dataset=self.dataset, embedding_dim=8, **{name: 2})
 
     def test_rejects_layer_size_kwargs(self):
         """input_size / hidden_size come from the model dims."""

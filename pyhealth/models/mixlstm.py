@@ -40,9 +40,12 @@ from .embedding import EmbeddingModel
 from .utils import mask_lengths
 
 MixingMode = Literal["free", "hard", "input", "positional", "time"]
+TimeKind = Literal["gap", "offset"]
 CellType = Literal["LSTM", "GRU"]
 
 _MIXING_MODES = ("free", "hard", "input", "positional", "time")
+_TIME_KINDS = ("gap", "offset")
+_FEATURE_TIME_KINDS = ("gap", "offset", "ignore")
 _CELL_TYPES = ("LSTM", "GRU")
 
 
@@ -69,23 +72,39 @@ def _sinusoidal_encoding(values: torch.Tensor, dim: int) -> torch.Tensor:
     return encoding
 
 
-def _time_features(intervals: torch.Tensor, dim: int) -> torch.Tensor:
-    """Features for the ``"time"`` mixing mode from per-step intervals.
+def _time_features(
+    times: torch.Tensor, dim: int, kind: TimeKind = "gap"
+) -> torch.Tensor:
+    """Features for the ``"time"`` mixing mode from per-step times.
 
-    Encodes both the gap since the previous step and the cumulative elapsed
-    time, each on a ``log1p`` scale so hours and days share one range.
+    Encodes both the gap since the previous step and the elapsed time since
+    the start, each on a ``log1p`` scale so hours and days share one range.
 
     Args:
-        intervals: tensor of shape ``[batch size, sequence len]`` with the
-            elapsed time since the previous step (the first entry is the time
-            since the start). Negative values are clamped to zero.
+        times: tensor of shape ``[batch size, sequence len]``. With
+            ``kind="gap"`` each entry is the time since the previous step
+            (the first entry is the time since the start) and elapsed time is
+            their cumulative sum. With ``kind="offset"`` each entry is the
+            time since a reference start (e.g. hours since admission) and
+            gaps are the differences between consecutive entries; a drop in
+            the offset (a new admission) gives a gap of zero. Negative values
+            are clamped to zero.
         dim: size of each of the two sinusoidal encodings.
+        kind: ``"gap"`` or ``"offset"``.
 
     Returns:
         A tensor of shape ``[batch size, sequence len, 2 * dim]``.
     """
-    gaps = torch.clamp(intervals.to(torch.float32), min=0.0)
-    elapsed = torch.cumsum(gaps, dim=1)
+    if kind not in _TIME_KINDS:
+        raise ValueError(f"kind must be one of {_TIME_KINDS}, got {kind}")
+    values = torch.clamp(times.to(torch.float32), min=0.0)
+    if kind == "gap":
+        gaps = values
+        elapsed = torch.cumsum(gaps, dim=1)
+    else:
+        elapsed = values
+        previous = torch.cat([torch.zeros_like(values[:, :1]), values[:, :-1]], 1)
+        gaps = torch.clamp(values - previous, min=0.0)
     return torch.cat(
         [
             _sinusoidal_encoding(torch.log1p(gaps), dim),
@@ -130,8 +149,8 @@ class MixLSTMLayer(nn.Module):
         input_size: input feature size.
         hidden_size: hidden feature size.
         num_mixtures: number of weight sets ``K``. Default is 2.
-        mixing: one of ``"free"``, ``"hard"``, ``"input"``, ``"positional"``.
-            Default is ``"free"``.
+        mixing: one of ``"free"``, ``"hard"``, ``"input"``, ``"positional"``,
+            ``"time"``. Default is ``"free"``.
         max_steps: length of the learned (``"free"``) or fixed (``"hard"``)
             schedule, e.g. 48 for hourly ICU data over two days. Default 48.
         cell: ``"LSTM"`` or ``"GRU"``. Default is ``"LSTM"``.
@@ -139,6 +158,10 @@ class MixLSTMLayer(nn.Module):
             Default is 0.5.
         positional_dim: size of the sinusoidal encoding used by the
             ``"positional"`` and ``"time"`` modes. Default is 16.
+        time_kind: what the ``time`` tensor passed to :meth:`forward` holds
+            in the ``"time"`` mode: ``"gap"`` (time since the previous step,
+            the default) or ``"offset"`` (time since a reference start, such
+            as hours since admission). See :func:`_time_features`.
 
     Examples:
         >>> import torch
@@ -164,12 +187,17 @@ class MixLSTMLayer(nn.Module):
         cell: CellType = "LSTM",
         dropout: float = 0.5,
         positional_dim: int = 16,
+        time_kind: TimeKind = "gap",
     ):
         super().__init__()
         if num_mixtures < 1:
             raise ValueError("num_mixtures must be at least 1")
         if mixing not in _MIXING_MODES:
             raise ValueError(f"mixing must be one of {_MIXING_MODES}, got {mixing}")
+        if time_kind not in _TIME_KINDS:
+            raise ValueError(
+                f"time_kind must be one of {_TIME_KINDS}, got {time_kind}"
+            )
         if cell not in _CELL_TYPES:
             raise ValueError(f"cell must be one of {_CELL_TYPES}, got {cell}")
         if max_steps < 1:
@@ -185,6 +213,7 @@ class MixLSTMLayer(nn.Module):
         self.cell = cell
         self.dropout = dropout
         self.positional_dim = positional_dim
+        self.time_kind = time_kind
         self.num_gates = 4 if cell == "LSTM" else 3
 
         gate_size = self.num_gates * hidden_size
@@ -283,7 +312,9 @@ class MixLSTMLayer(nn.Module):
         if self.mixing == "time":
             if time is None:
                 time = torch.ones(batch_size, num_steps, device=device)
-            return _time_features(time.to(device), self.positional_dim)
+            return _time_features(
+                time.to(device), self.positional_dim, self.time_kind
+            )
         return None
 
     def mixing_schedule(
@@ -335,8 +366,10 @@ class MixLSTMLayer(nn.Module):
                 the hidden state unchanged. Samples with all-zero masks are
                 treated as length 1.
             time: an optional tensor of shape [batch size, sequence len] with
-                the elapsed time since the previous step (e.g. days between
-                visits). Used only by the ``"time"`` mixing mode.
+                the time of each step: the gap since the previous step (e.g.
+                hours between visits) when ``time_kind="gap"``, or the time
+                since a reference start when ``time_kind="offset"``. Used only
+                by the ``"time"`` mixing mode.
 
         Returns:
             outputs: a tensor of shape [batch size, sequence len, hidden size],
@@ -406,6 +439,23 @@ class MixLSTM(BaseModel):
       ``(batch_size, sequence_length, num_features)``; each step is one
       sampling interval, matching the paper's 48-hour ICU setting.
 
+    Differences from ``RNN``: the model is a single recurrent layer in one
+    direction, so ``num_layers`` and ``bidirectional`` are not accepted, and
+    the cell is chosen with ``cell`` (``rnn_type`` is accepted as an alias).
+    For numeric inputs (``timeseries``, ``stagenet_tensor``, ``tensor``)
+    whose processor provides no mask, padded steps are detected from the raw
+    values before embedding, so right-padding never changes a result.
+
+    Time conventions for ``mixing="time"``: each feature whose processor
+    provides a ``time`` tensor uses it, and ``time_kind`` says what it holds.
+    ``StageNetProcessor`` (``stagenet``, e.g. the ``icd_codes`` of
+    :class:`~pyhealth.tasks.MortalityPredictionStageNetMIMIC4`) gives the gap
+    since the previous visit, so ``"gap"`` is right. The ``labs`` of the same
+    task come from ``StageNetTensorProcessor`` with hours since the start of
+    each admission, so they need ``"offset"``. A feature with no ``time``
+    tensor, or one set to ``"ignore"``, uses unit intervals, i.e. the step
+    index.
+
     Args:
         dataset (SampleDataset): the dataset to train the model. It is used to
             query certain information such as the set of all tokens.
@@ -421,6 +471,13 @@ class MixLSTM(BaseModel):
             Default is 48.
         cell (str): ``"LSTM"`` or ``"GRU"``. Default is ``"LSTM"``.
         dropout (float): input dropout of each layer. Default is 0.5.
+        time_kind (str or dict): for ``mixing="time"``, what each feature's
+            ``time`` tensor holds: ``"gap"`` (since the previous step),
+            ``"offset"`` (since a reference start) or ``"ignore"``. A string
+            applies to every feature; a dict maps feature keys to kinds, with
+            ``"gap"`` for keys left out. Default is ``"gap"``.
+        rnn_type (str, optional): alias of ``cell`` for drop-in use in place
+            of ``RNN``. Default is None.
         **kwargs: other parameters for :class:`MixLSTMLayer`
             (e.g. ``positional_dim``).
 
@@ -474,9 +531,19 @@ class MixLSTM(BaseModel):
         max_steps: int = 48,
         cell: CellType = "LSTM",
         dropout: float = 0.5,
+        time_kind: str | dict[str, str] = "gap",
+        rnn_type: str | None = None,
         **kwargs,
     ):
         super().__init__(dataset=dataset)
+        if rnn_type is not None:
+            cell = rnn_type
+        for name in ("num_layers", "bidirectional"):
+            if name in kwargs:
+                raise ValueError(
+                    f"MixLSTM does not support {name}: it is a single "
+                    "recurrent layer in one direction"
+                )
         self.embedding_dim = embedding_dim
         self.hidden_dim = hidden_dim
         self.num_mixtures = num_mixtures
@@ -497,8 +564,21 @@ class MixLSTM(BaseModel):
 
         self.embedding_model = EmbeddingModel(dataset, embedding_dim)
 
+        if isinstance(time_kind, str):
+            time_kind = dict.fromkeys(self.dataset.input_processors, time_kind)
+        self.time_kind: dict[str, str] = {
+            key: time_kind.get(key, "gap") for key in self.dataset.input_processors
+        }
+        for key, kind in self.time_kind.items():
+            if kind not in _FEATURE_TIME_KINDS:
+                raise ValueError(
+                    f"time_kind for '{key}' must be one of "
+                    f"{_FEATURE_TIME_KINDS}, got {kind}"
+                )
+
         self.mixlstm = nn.ModuleDict()
         for feature_key in self.dataset.input_processors:
+            kind = self.time_kind[feature_key]
             self.mixlstm[feature_key] = MixLSTMLayer(
                 input_size=embedding_dim,
                 hidden_size=hidden_dim,
@@ -507,6 +587,7 @@ class MixLSTM(BaseModel):
                 max_steps=max_steps,
                 cell=cell,
                 dropout=dropout,
+                time_kind="offset" if kind == "offset" else "gap",
                 **kwargs,
             )
         output_size = self.label_processor.output_size()
@@ -541,10 +622,20 @@ class MixLSTM(BaseModel):
                 raise ValueError(
                     f"Feature '{feature_key}' must contain 'value' in the schema."
                 )
-            inputs[feature_key] = feature[schema.index("value")]
+            value = feature[schema.index("value")]
+            inputs[feature_key] = value
             if "mask" in schema:
                 masks[feature_key] = feature[schema.index("mask")]
-            if "time" in schema and feature[schema.index("time")] is not None:
+            elif value.dim() >= 3 and value.is_floating_point():
+                # Numeric inputs are embedded by a biased linear layer, which
+                # maps zero padding to a nonzero vector, so read the padding
+                # off the raw values instead of the embedding.
+                masks[feature_key] = value.ne(0).any(dim=-1)
+            if (
+                "time" in schema
+                and feature[schema.index("time")] is not None
+                and self.time_kind[feature_key] != "ignore"
+            ):
                 times[feature_key] = feature[schema.index("time")].to(self.device)
 
         embedded = self.embedding_model(inputs, masks=masks)

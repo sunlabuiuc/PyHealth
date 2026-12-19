@@ -21,8 +21,8 @@ training recipe:
 * ``mix_input_K2``   extension: mixing weights from the input and hidden state.
 * ``mix_pos_K2``     extension: mixing weights from a sinusoidal step encoding.
 * ``mix_time_K2``    extension: mixing weights from the real elapsed time
-                     (gap since the previous visit and time since the first);
-                     only ``stagenet_mortality`` provides visit times, on the
+                     (gap since the previous step and time since the start);
+                     only ``stagenet_mortality`` provides time stamps, on the
                      other tasks it falls back to the step index.
 * ``mixgru_free_K2`` extension: the same relaxation on a GRU cell.
 
@@ -38,9 +38,13 @@ Tasks (``--task``)
                   code sequences of the admission; one step per code.
 * ``readmission`` ``ReadmissionPredictionMIMIC4`` (15-day window): same inputs.
 * ``stagenet_mortality`` ``MortalityPredictionStageNetMIMIC4``: diagnosis and
-                  procedure codes nested *by visit* across a patient's history,
-                  plus labs, each with the real interval between visits; one
-                  step per visit. This is the irregular, visit-level regime.
+                  procedure codes nested *by visit* across a patient's history
+                  (``icd_codes``, time = hours since the previous admission)
+                  plus lab vectors (``labs``, time = hours since the start of
+                  the admission they belong to). ``mix_time`` is built with
+                  ``time_kind={"icd_codes": "gap", "labs": "offset"}`` so each
+                  feature's time stamps are read the way the task wrote them.
+                  This is the irregular, visit-level regime.
 * ``synthetic``   An in-memory time series with a planted temporal conditional
                   shift (the predictive feature switches at the midpoint). Runs
                   anywhere in under a minute; default when no ``--root`` is set.
@@ -93,22 +97,28 @@ variant trails at this budget. The paper's effect is strongest with limited
 data (its Fig. 4), so ``--synthetic-patients 150`` is a harder setting.
 
 MIMIC-IV demo (v2.2, 100 patients, open access), 3 seeds, 10 epochs, hidden
-32, CPU, as written by ``--output``. The ``ihm48`` and ``readmission`` runs
-predate the ``mix_time`` configuration, so it is absent from those tables:
+32, CPU, as written by ``--output``. ``ihm48`` and ``stagenet_mortality``
+were rerun after the padding-mask and ``time_kind`` fixes: both have
+variable-length numeric inputs, so every MixLSTM row moved, while
+``rnn_lstm`` reproduced its earlier numbers exactly. ``readmission`` and
+``mortality`` take code sequences, which the fixes do not touch; the
+``readmission`` run predates the ``mix_time`` configuration, so it is absent
+from that table:
 
     ihm48 (48-hour labs -> in-hospital mortality):
 
     | config         | AUROC           | AUPRC           |
     | -------------- | --------------- | --------------- |
     | rnn_lstm       | 0.326 +/- 0.072 | 0.070 +/- 0.027 |
-    | mix_free_K1    | 0.441 +/- 0.169 | 0.099 +/- 0.055 |
-    | mix_free_K2    | 0.441 +/- 0.018 | 0.108 +/- 0.016 |
-    | mix_free_K3    | 0.543 +/- 0.074 | 0.206 +/- 0.193 |
-    | mix_free_K4    | 0.530 +/- 0.100 | 0.121 +/- 0.029 |
-    | shift_hard_K2  | 0.466 +/- 0.137 | 0.099 +/- 0.023 |
-    | mix_input_K2   | 0.500 +/- 0.129 | 0.127 +/- 0.056 |
-    | mix_pos_K2     | 0.449 +/- 0.236 | 0.191 +/- 0.203 |
-    | mixgru_free_K2 | 0.469 +/- 0.199 | 0.112 +/- 0.068 |
+    | mix_free_K1    | 0.400 +/- 0.098 | 0.099 +/- 0.051 |
+    | mix_free_K2    | 0.450 +/- 0.109 | 0.117 +/- 0.082 |
+    | mix_free_K3    | 0.478 +/- 0.273 | 0.158 +/- 0.164 |
+    | mix_free_K4    | 0.588 +/- 0.230 | 0.231 +/- 0.200 |
+    | shift_hard_K2  | 0.513 +/- 0.237 | 0.107 +/- 0.060 |
+    | mix_input_K2   | 0.548 +/- 0.120 | 0.133 +/- 0.089 |
+    | mix_pos_K2     | 0.491 +/- 0.161 | 0.138 +/- 0.111 |
+    | mix_time_K2    | 0.598 +/- 0.174 | 0.146 +/- 0.078 |
+    | mixgru_free_K2 | 0.335 +/- 0.274 | 0.123 +/- 0.122 |
 
     readmission (code sequences, 15-day window):
 
@@ -144,20 +154,23 @@ predate the ``mix_time`` configuration, so it is absent from those tables:
     | config         | AUROC           | AUPRC           |
     | -------------- | --------------- | --------------- |
     | rnn_lstm       | 0.660 +/- 0.032 | 0.534 +/- 0.128 |
-    | mix_free_K1    | 0.431 +/- 0.237 | 0.337 +/- 0.023 |
-    | mix_free_K2    | 0.562 +/- 0.108 | 0.408 +/- 0.141 |
-    | mix_free_K3    | 0.319 +/- 0.237 | 0.282 +/- 0.168 |
-    | mix_free_K4    | 0.389 +/- 0.192 | 0.395 +/- 0.179 |
-    | shift_hard_K2  | 0.667 +/- 0.036 | 0.484 +/- 0.116 |
-    | mix_input_K2   | 0.528 +/- 0.134 | 0.425 +/- 0.247 |
-    | mix_pos_K2     | 0.694 +/- 0.277 | 0.593 +/- 0.358 |
-    | mix_time_K2    | 0.646 +/- 0.308 | 0.642 +/- 0.330 |
-    | mixgru_free_K2 | 0.312 +/- 0.348 | 0.380 +/- 0.246 |
+    | mix_free_K1    | 0.479 +/- 0.219 | 0.477 +/- 0.176 |
+    | mix_free_K2    | 0.722 +/- 0.244 | 0.640 +/- 0.337 |
+    | mix_free_K3    | 0.583 +/- 0.072 | 0.409 +/- 0.126 |
+    | mix_free_K4    | 0.569 +/- 0.115 | 0.512 +/- 0.128 |
+    | shift_hard_K2  | 0.556 +/- 0.064 | 0.448 +/- 0.179 |
+    | mix_input_K2   | 0.646 +/- 0.219 | 0.517 +/- 0.241 |
+    | mix_pos_K2     | 0.729 +/- 0.253 | 0.666 +/- 0.301 |
+    | mix_time_K2    | 0.778 +/- 0.277 | 0.739 +/- 0.163 |
+    | mixgru_free_K2 | 0.708 +/- 0.260 | 0.618 +/- 0.333 |
 
 Reading: the demo is two orders of magnitude smaller than the paper's
 cohort (21,139 ICU stays), each test split holds a few dozen admissions with
 a handful of deaths, and the standard deviations are 0.1-0.3 AUROC, so no
 configuration is distinguishable from another and several sit below chance.
+A below-chance mean such as ``rnn_lstm`` at 0.326 on ``ihm48`` is not a
+property of the model: with two or three positives in a test split, one
+mis-ranked death moves AUROC by tenths, and the three seeds straddle 0.5.
 On ``stagenet_mortality`` the time-aware modes (``mix_pos``, ``mix_time``)
 have the highest means but also the widest spread, which is consistent with
 the paper's claim that time-varying weights help and with far too little
@@ -278,6 +291,12 @@ def load_mimic4_task(task_name: str, root: str) -> SampleDataset:
     return dataset.set_task(getattr(tasks, class_name)())
 
 
+# What the ``time`` tensor of each feature holds, per task, for mix_time.
+TIME_KINDS = {
+    "stagenet_mortality": {"icd_codes": "gap", "labs": "offset"},
+}
+
+
 def build_model(name: str, dataset: SampleDataset, args: argparse.Namespace):
     """Instantiate one ablation configuration by name.
 
@@ -303,6 +322,8 @@ def build_model(name: str, dataset: SampleDataset, args: argparse.Namespace):
     }
     if name == "rnn_lstm":
         return RNN(rnn_type="LSTM", **common)
+    # Each task says what its features' time stamps mean (gaps or offsets).
+    time_kind = TIME_KINDS.get(getattr(args, "task", ""), "gap")
     # Names are "<kind>_<mixing>_K<num_mixtures>", e.g. "mix_free_K3" or
     # "mixgru_time_K2"; kind selects the cell, mixing the lambda scheme.
     kind, mixing, k = name.split("_")
@@ -315,7 +336,13 @@ def build_model(name: str, dataset: SampleDataset, args: argparse.Namespace):
         "pos": "positional",
         "time": "time",
     }[mixing]
-    return MixLSTM(num_mixtures=num_mixtures, mixing=mixing, cell=cell, **common)
+    return MixLSTM(
+        num_mixtures=num_mixtures,
+        mixing=mixing,
+        cell=cell,
+        time_kind=time_kind,
+        **common,
+    )
 
 
 def run_one(
