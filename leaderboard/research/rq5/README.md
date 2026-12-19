@@ -14,6 +14,8 @@ preflight passes. An invalid file or unsupported output returns a nonzero status
 
 ## Validation example
 
+A ready-to-validate copy is available in [example.yaml](example.yaml).
+
 Save this synthetic configuration as `experiment.yaml`. The citation and scores
 are fictional. The real class names let you check the configuration without
 downloading data.
@@ -58,13 +60,21 @@ All four sections are required. Use unique keys and nonblank text.
 | `paper.locator` | Optional table, row or figure identifying the claim. |
 | `paper.dataset`, `paper.task` | Descriptions from the paper. |
 | `paper.metrics` | Nonempty list of mappings, each with a unique PyHealth `name` and finite numeric `reported_value` on the scorer’s scale. |
-| `controls.dataset`, `controls.task` | Public class names exported by `pyhealth.datasets` and `pyhealth.tasks`. The task must support construction without arguments. |
+| `controls.dataset`, `controls.task` | Public class names exported by `pyhealth.datasets` and `pyhealth.tasks`. Use a name or a mapping with `name` and `params`. |
 | `controls.split.strategy` | Required. Only `patient` is supported. |
 | `controls.split.ratios` | Exactly three finite positive fractions in train, validation, test order. Their sum must be within 0.000001 of 1. |
 | `controls.deviations` | Optional list of nonblank descriptions of differences from the paper. An empty or omitted list means no deviations were recorded. |
 | `controls.seeds` | Nonempty list of distinct integers from 0 through 4294967295. |
 | `reproduction.model` | Fully qualified public class path to a PyHealth BaseModel subclass. |
 | `baseline.model` | `logistic_regression` for LogisticRegression or `gru` for RNN with `rnn_type` set to `GRU`. |
+
+Set constructor arguments directly using `params`. For example, use
+`dataset: {name: MIMIC3Dataset, params: {tables: [DIAGNOSES_ICD]}}` in controls,
+or add `params: {hidden_dim: 64}` alongside the RNN model. Both model roles
+accept optional parameters. Use only public scalar values or lists of scalars.
+Never put paths, credentials or patient information in these fields. Parameters
+are included in reports. The runner owns the dataset root, device, seeds,
+split and training settings. The GRU shortcut fixes `rnn_type`.
 
 The validator rejects scalar splits, missing ratios and unknown fields. Keep
 local paths and device settings outside the YAML. If a study specifies official
@@ -78,7 +88,7 @@ converted to the corresponding fraction for a scorer returning fractions.
 ## What a pass means
 
 The validator resolves the targets, inspects a single binary, multiclass,
-multilabel or regression output and
+multilabel, regression, time-series binary or time-series regression output and
 calls the registered scorer on synthetic labels and probabilities. Both roles
 share the metric names in paper order. Probe scores are discarded.
 
@@ -112,7 +122,7 @@ a portable invocation and optionally export to the RQ5 leaderboard directory.
 From a Git checkout with PyHealth installed in editable mode, supply a trusted
 experiment, a prepared local dataset root and a private directory for runs.
 The example above is for validation only. For training, the dataset must accept
-`root`, `dev` and `cache_dir` without additional required settings. Both models
+`root`, `dev` and `cache_dir` alongside any supplied parameters. Both models
 must accept the same task samples and support construction with `dataset=train`
 and the indicated baseline parameters.
 
@@ -162,7 +172,8 @@ refitting processors or training. Missing or inconsistent artifacts stop the
 comparison. Use a compatible checkout and dependencies. The runner does not
 verify code equivalence across revisions or restore optimizer state.
 
-The report records the scoring revision and metrics alongside the original
+The report preserves the original training settings and lists the requested
+scoring keys in `evaluation_metrics`. It records the scoring revision and metrics alongside the original
 training revision and metric names. The portable command uses `$SAVED_RUN`
 in place of the private path.
 
@@ -183,8 +194,8 @@ Repeat for additional metrics and record the reasons in `controls.deviations`.
 
 | Metrics | Preferred mean |
 | --- | --- |
-| `roc_auc`, `pr_auc`, `roc_auc_macro` | Higher |
-| `brier`, `mae`, `mse` | Lower |
+| AUROC and average precision variants, accuracy, balanced accuracy, precision, recall, F1, Jaccard and Cohen’s kappa | Higher |
+| Brier scores, MAE, MSE, Hamming loss, KL divergence and calibration errors | Lower |
 | `calibration_slope`, `oe_ratio` | Closest to 1 |
 | `calibration_intercept` | Closest to 0 |
 

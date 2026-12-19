@@ -21,7 +21,14 @@ def _digest(path: Path) -> bytes:
 
 
 class SavedRun:
-    """Locate a completed run by its root, independently of its original location."""
+    """Open a trusted private training directory for held-out evaluation.
+
+    The original processed cache contains pickled objects. Keep it together
+    with the training report, per-seed processor snapshots, splits and weights.
+
+    Examples:
+        >>> saved = SavedRun(Path("private-run"), plan)  # doctest: +SKIP
+    """
 
     def __init__(self, root: Path, plan: dict):
         self.root = root.expanduser().resolve()

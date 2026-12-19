@@ -34,7 +34,11 @@ def _partition(path: Path) -> dict:
 
 
 def collect_scores(results: dict[Evaluation, Result], task: dict, root: Path) -> dict:
-    """Select requested scores only. ModelBenchmark means can omit failed seeds."""
+    """Require complete per-seed metrics and matching patient partitions.
+
+    Examples:
+        >>> scores = collect_scores(results, task, root)  # doctest: +SKIP
+    """
     task_id = task["task"]["id"]
     seeds = [str(seed) for seed in task["split"]["params"]["seeds"]]
     scores = {}
@@ -79,7 +83,13 @@ def collect_scores(results: dict[Evaluation, Result], task: dict, root: Path) ->
 
 
 def compare(scores: dict, reported: dict[str, float], excluded: set[str]) -> dict:
-    """Compute signed differences independently of the ranking criterion."""
+    """Compare role means with each other and the cited values by metric key.
+
+    Examples:
+        >>> scores = {"reproduction": {"42": {"mae": 1.0}}, "baseline": {"42": {"mae": 2.0}}}
+        >>> compare(scores, {"mae": 1.5}, set())["mae"]["winner"]
+        'reproduction'
+    """
     rows = {}
     for key, paper in reported.items():
         port, baseline = (

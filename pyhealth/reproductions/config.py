@@ -32,11 +32,25 @@ class _Config(BaseModel):
 
 
 class Metric(_Config):
+    """A scorer key and the published value on the same scale.
+
+    Examples:
+        >>> Metric(name="roc_auc", reported_value=0.84).name
+        'roc_auc'
+    """
+
     name: str
     reported_value: FiniteFloat
 
 
 class Paper(_Config):
+    """Citation, cohort, outcome and metrics from a single fitted checkpoint.
+
+    Examples:
+        >>> paper = Paper(title="Study", citation="Example, 2025", dataset="Cohort",
+        ...               task="Mortality", metrics=[Metric(name="roc_auc", reported_value=0.84)])
+    """
+
     title: str
     citation: str
     locator: str | None = None
@@ -59,7 +73,11 @@ def _public_name(name: str) -> str:
 
 
 class PatientSplitConfig(_Config):
-    """Reproduction requires all three partitions, even though PatientSplit allows fewer."""
+    """Positive fractions in train, validation and test order.
+
+    Examples:
+        >>> split = PatientSplitConfig(strategy="patient", ratios=[0.8, 0.1, 0.1])
+    """
 
     strategy: Literal["patient"]
     ratios: list[Annotated[FiniteFloat, Field(gt=0, lt=1)]] = Field(
@@ -124,6 +142,13 @@ class _Component(_Parameterized):
 
 
 class Controls(_Config):
+    """Dataset, task and patient assignments shared by both roles.
+
+    Examples:
+        >>> controls = Controls(dataset="PhysioNet2012Dataset", task="PhysioNet2012Mortality",
+        ...                     split={"strategy": "patient", "ratios": [0.8, 0.1, 0.1]}, seeds=[42])
+    """
+
     dataset: _Component
     task: _Component
     split: PatientSplitConfig
@@ -151,6 +176,12 @@ class Controls(_Config):
 
 
 class Port(_Parameterized):
+    """Public model path and portable constructor arguments.
+
+    Examples:
+        >>> port = Port(model="pyhealth.models.RNN", params={"hidden_dim": 64})
+    """
+
     model: str
 
     @field_validator("model")
@@ -164,6 +195,13 @@ class Port(_Parameterized):
 
 
 class Baseline(_Parameterized):
+    """Simple comparison model with optional constructor arguments.
+
+    Examples:
+        >>> Baseline(model="gru").benchmark_config()["params"]
+        {'rnn_type': 'GRU'}
+    """
+
     model: Literal["logistic_regression", "gru"]
 
     def benchmark_config(self) -> dict:
@@ -180,6 +218,14 @@ class Baseline(_Parameterized):
 
 
 class Experiment(_Config):
+    """One cited outcome and the shared conditions for a paired comparison.
+
+    Examples:
+        >>> from pathlib import Path
+        >>> path = Path("leaderboard/research/rq5/example.yaml")
+        >>> experiment = Experiment.model_validate(yaml.safe_load(path.read_text()))
+    """
+
     paper: Paper
     controls: Controls
     reproduction: Port
@@ -192,6 +238,23 @@ class Experiment(_Config):
 
 
 def load_experiment(path: Path) -> Experiment:
-    """Parse the four sections without importing targets from the file."""
+    """Read and validate an experiment before resolving any targets.
+
+    Args:
+        path: UTF-8 YAML file with paper, controls, reproduction and baseline.
+
+    Returns:
+        A structurally validated experiment.
+
+    Raises:
+        ValueError: Duplicate fields or invalid configuration.
+        yaml.YAMLError: Malformed YAML.
+
+    Examples:
+        >>> from pathlib import Path
+        >>> path = Path("leaderboard/research/rq5/example.yaml")
+        >>> load_experiment(path).metric_names
+        ['roc_auc', 'pr_auc']
+    """
     with path.open(encoding="utf-8") as stream:
         return Experiment.model_validate(yaml.load(stream, Loader=_Loader))

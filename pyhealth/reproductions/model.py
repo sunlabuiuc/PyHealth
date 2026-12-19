@@ -9,10 +9,18 @@ from pyhealth.benchmarks._serialization import _resolve
 
 
 class ModelReproduction(ModelBenchmark):
-    """Use the shared evaluation loop with validation-selected weights only.
+    """Execute a paired task through the ModelBenchmark evaluation loop.
 
-    Both roles use task-level settings. Per-model training overrides and
-    scoring the final epoch without a validation checkpoint are unsupported.
+    Use :class:`~pyhealth.reproductions.Reproduction` for the complete workflow.
+    This lower-level runner requires shared training settings and restores the
+    best validation checkpoint before scoring.
+
+    Args:
+        env: Device and private output and cache directories.
+        tasks: Resolved tasks including both models and dataset roots.
+
+    Examples:
+        >>> runner = ModelReproduction({"compute": {"device": "cpu"}}, [])
     """
 
     @override

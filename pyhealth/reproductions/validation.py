@@ -29,7 +29,21 @@ def _target(field: str, name: str, base: type, module: str | None = None) -> typ
 
 
 def preflight(experiment: Experiment) -> None:
-    """Resolve targets and check shared scoring without data or model instances."""
+    """Check the constructor signatures and probe the registered task scorer.
+
+    Args:
+        experiment: Trusted experiment. Resolving targets imports Python modules
+            and constructs the task without loading a cohort.
+
+    Raises:
+        ValueError: Unsupported targets, label mode or scoring keys.
+
+    Examples:
+        >>> from pathlib import Path
+        >>> path = Path("leaderboard/research/rq5/example.yaml")
+        >>> from pyhealth.reproductions import load_experiment
+        >>> preflight(load_experiment(path))
+    """
     controls = experiment.controls
     dataset = _target(
         "controls.dataset", controls.dataset.name, BaseDataset, "pyhealth.datasets"

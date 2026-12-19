@@ -43,7 +43,12 @@ def _announce(root: Path) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
-    """Preflight the experiment before any data access or training."""
+    """Validate, train or rescore a trusted reproduction experiment.
+
+    Examples:
+        >>> main(["leaderboard/research/rq5/example.yaml", "--validate-only"])  # doctest: +ELLIPSIS
+        Synthetic binary study...
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("experiment", type=Path)
     actions = parser.add_mutually_exclusive_group()

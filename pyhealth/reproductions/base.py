@@ -16,7 +16,24 @@ from .validation import preflight
 
 
 class Reproduction:
-    """A preflighted experiment pairing a port with a simple baseline."""
+    """Compare a published claim with a PyHealth port and a baseline.
+
+    Construction runs :func:`~pyhealth.reproductions.preflight` on trusted input.
+
+    Args:
+        experiment: Parsed experiment with the paper and both models.
+        device: PyTorch device used by both models.
+        exclude_paper_gap: Metrics whose published definitions are incompatible.
+            These still receive a baseline comparison.
+
+    Examples:
+        >>> from pathlib import Path
+        >>> path = Path("leaderboard/research/rq5/example.yaml")
+        >>> from pyhealth.reproductions import load_experiment
+        >>> run = Reproduction(load_experiment(path))
+        >>> run.plan()["training"]["epochs"]
+        10
+    """
 
     def __init__(
         self,
@@ -33,7 +50,11 @@ class Reproduction:
         preflight(experiment)
 
     def plan(self, version: str = "HEAD") -> dict:
-        """Return the portable task configuration for both roles."""
+        """Return the portable task configuration for both roles.
+
+        Args:
+            version: Source revision used to identify both model configurations.
+        """
         experiment = self.experiment
         controls = experiment.controls
         return {
@@ -92,7 +113,21 @@ class Reproduction:
         command: str | None = None,
         on_start: Callable[[Path], None] | None = None,
     ) -> dict:
-        """Run in a fresh private directory and return the complete aggregate report."""
+        """Train or rescore both models and write a private aggregate report.
+
+        Args:
+            data_root: Prepared local cohort for training.
+            evaluate_from: Trusted training run to rescore instead of training.
+            output_dir: Parent for a new run outside the checkout.
+            command: Portable invocation to record in the report.
+            on_start: Optional callback receiving the new private directory.
+
+        Returns:
+            Report with configuration, provenance, per-seed scores and summary.
+
+        Raises:
+            ValueError: Invalid inputs, incompatible artifacts or incomplete scores.
+        """
         experiment = self.experiment
         if (evaluate_from is None) == (data_root is None):
             raise ValueError("Choose exactly one of data_root or evaluate_from")
