@@ -32,6 +32,9 @@ from pyhealth.benchmarks import (
 from pyhealth.metrics.clinical import MIN_CELL
 from pyhealth.tasks import APPENDICITIS_TARGETS
 
+_DEFAULT_REAL_OUTPUT_DIR = Path("leaderboard/research/rq6")
+_DEFAULT_SYNTHETIC_OUTPUT_DIR = Path("leaderboard/research/rq6_synthetic")
+
 
 def build_synthetic_regensburg_cohort(
     root: Path,
@@ -245,7 +248,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--output-dir",
         type=Path,
-        default=Path("leaderboard/research/rq6"),
+        default=None,
+        help=(
+            "Output directory (defaults to leaderboard/research/rq6, or "
+            "leaderboard/research/rq6_synthetic with --synthetic)."
+        ),
     )
     return parser.parse_args(argv)
 
@@ -254,6 +261,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
     if not args.synthetic and args.root is None:
         raise SystemExit("Pass --root <dir> (with optional --download) or --synthetic.")
+    if args.output_dir is None:
+        output_dir = (
+            _DEFAULT_SYNTHETIC_OUTPUT_DIR
+            if args.synthetic
+            else _DEFAULT_REAL_OUTPUT_DIR
+        )
+    else:
+        output_dir = args.output_dir
+        if args.synthetic and (
+            output_dir.expanduser().resolve()
+            == _DEFAULT_REAL_OUTPUT_DIR.resolve()
+        ):
+            raise SystemExit(
+                "--synthetic refuses to write into leaderboard/research/rq6; "
+                "pass a separate --output-dir."
+            )
 
     with tempfile.TemporaryDirectory(prefix="pyhealth_rq6_") as tmp:
         tmp_path = Path(tmp)
@@ -304,8 +327,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             device=args.device,
             download=args.download,
             download_ultrasound=args.download_ultrasound,
+            cohort=(
+                "synthetic_regensburg"
+                if args.synthetic
+                else "regensburg_pediatric_appendicitis"
+            ),
         )
-        results = bench.run(cache_dir=cache_dir, output_dir=args.output_dir)
+        results = bench.run(cache_dir=cache_dir, output_dir=output_dir)
 
     cohort_tag = "synthetic" if args.synthetic else "regensburg_uci938"
     header = (

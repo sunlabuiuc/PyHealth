@@ -586,7 +586,9 @@ def test_score_models_metrics_gbm_and_fusion() -> None:
     assert f_rn(ultrasound=torch.ones(2, 2, 3, 16, 16))["y_prob"].shape == (2, 1)
 
 
-def test_benchmark_runner_and_cli_synthetic(tmp_path: Path) -> None:
+def test_benchmark_runner_and_cli_synthetic(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
     assert _json_sanitize({"a": np.float64("nan"), "b": np.bool_(True)}) == {
         "a": None,
         "b": True,
@@ -604,6 +606,7 @@ def test_benchmark_runner_and_cli_synthetic(tmp_path: Path) -> None:
         {"seeds": [True]},
         {"split_ratios": (0.5, 0.5)},
         {"management_scheme": "bad"},
+        {"cohort": "../bad"},
     ):
         with pytest.raises(ValueError):
             PediatricAppendicitisBenchmark(tmp_path, **bad_kw)  # type: ignore[arg-type]
@@ -663,9 +666,61 @@ def test_benchmark_runner_and_cli_synthetic(tmp_path: Path) -> None:
         raw_txt = r_file.read_text(encoding="utf-8")
         parsed = json.loads(raw_txt)
         assert "patient_id" not in raw_txt and "patient_ids" not in raw_txt
+        assert str(root) not in raw_txt
         assert parsed["status"] == "success"
     res2 = bench.run(cache_dir=cache_dir, output_dir=out_dir)
     assert [r.metrics for r in res2.values()] == [r.metrics for r in res1.values()]
+
+    root_alt = _make_synthetic_root(tmp_path / "bench_root_alt", n_rows=28)
+    alt_csv = root_alt / "data.csv"
+    alt_df = pd.read_csv(alt_csv)
+    alt_df["Alvarado_Score"] = 10.0 - alt_df["Alvarado_Score"]
+    alt_df.to_csv(alt_csv, index=False)
+    bench_cohort = PediatricAppendicitisBenchmark(
+        dataset_root=root_alt,
+        targets=("diagnosis",),
+        models=models[:1],
+        seeds=(42, 1337),
+        n_boot=10,
+        min_count=2,
+        cohort="synthetic_alt",
+    )
+    res_cohort = bench_cohort.run(
+        cache_dir=tmp_path / "cache_cohort", output_dir=out_dir
+    )
+    assert next(iter(res_cohort.values())).status == "success"
+    assert (out_dir / "synthetic_alt").is_dir()
+    assert bench.saved(next(iter(bench.run_configs)), out_dir) is not None
+
+    bench_alt = PediatricAppendicitisBenchmark(
+        dataset_root=root_alt,
+        targets=("diagnosis",),
+        models=models[:1],
+        seeds=(42, 1337),
+        n_boot=10,
+        min_count=2,
+    )
+    assert bench_alt.data_fingerprint != bench.data_fingerprint
+    ev_alt = next(iter(bench_alt.run_configs))
+    assert bench_alt.saved(ev_alt, out_dir) is None
+    res_alt = bench_alt.run(
+        cache_dir=tmp_path / "cache_alt", output_dir=out_dir
+    )
+    alv_m1 = next(iter(res1.values())).metrics["roc_auc"]["mean"]
+    alv_malt = res_alt[ev_alt].metrics["roc_auc"]["mean"]
+    assert alv_malt != alv_m1
+
+    bench_remote = PediatricAppendicitisBenchmark(
+        dataset_root=tmp_path / "remote_stub",
+        targets=("diagnosis",),
+        models=models[:1],
+        download=True,
+        download_ultrasound=True,
+    )
+    assert (
+        bench_remote.data_fingerprint
+        == "tab=remote:uci938_csv|us=remote:zenodo_us"
+    )
 
     bench_mc = PediatricAppendicitisBenchmark(
         dataset_root=root,
@@ -700,10 +755,15 @@ def test_benchmark_runner_and_cli_synthetic(tmp_path: Path) -> None:
     assert spec is not None and spec.loader is not None
     cli_mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(cli_mod)
+    monkeypatch.chdir(tmp_path)
     with pytest.raises(SystemExit):
         cli_mod.main([])
     with pytest.raises(SystemExit):
         cli_mod.main(["--synthetic", "--models", "no_such_model"])
+    with pytest.raises(SystemExit):
+        cli_mod.main(
+            ["--synthetic", "--output-dir", "leaderboard/research/rq6"]
+        )
     rc = cli_mod.main(
         [
             "--synthetic",
@@ -724,8 +784,14 @@ def test_benchmark_runner_and_cli_synthetic(tmp_path: Path) -> None:
             "2",
             "--device",
             "cpu",
-            "--output-dir",
-            str(tmp_path / "cli_out"),
         ]
     )
     assert rc == 0
+    assert (
+        tmp_path
+        / "leaderboard"
+        / "research"
+        / "rq6_synthetic"
+        / "synthetic_regensburg"
+    ).is_dir()
+    assert not (tmp_path / "leaderboard" / "research" / "rq6").exists()

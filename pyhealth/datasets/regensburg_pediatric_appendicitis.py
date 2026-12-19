@@ -251,10 +251,11 @@ class RegensburgPediatricAppendicitisDataset(BaseDataset):
     in ``US_Pictures/`` (1-15 views per imaged patient).
 
     Each admission row becomes one ``appendicitis`` event. When ``US_Number``
-    is present, ``patient_id`` is ``us_<US_Number>`` so any duplicate
+    is present, ``patient_id`` is zero-padded to four digits as
+    ``us_<US_Number:04d>`` (for example ``us_0101``) so any duplicate
     examination numbers stay in the same split under
     :class:`~pyhealth.datasets.PatientSplit`; rows without ``US_Number``
-    receive ``row_<index>``. The raw Excel typo
+    receive ``row_<index:04d>`` (for example ``row_0000``). The raw Excel typo
     ``Paedriatic_Appendicitis_Score`` is normalized to
     ``Pediatric_Appendicitis_Score``. Derived metadata is written only to
     ``metadata_dir`` under the PyHealth cache, never into ``root``.

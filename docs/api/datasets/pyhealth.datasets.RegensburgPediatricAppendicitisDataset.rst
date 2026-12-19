@@ -11,7 +11,9 @@ clinical signs, routine blood and urine laboratory tests, clinician-recorded
 Alvarado and Pediatric Appendicitis Score (PAS) totals, structured ultrasound
 findings, three outcome targets (``Diagnosis``, ``Management`` and
 ``Severity``), and optional multi-view abdominal ultrasound images in
-``US_Pictures/``.
+``US_Pictures/``. Patient identifiers are zero-padded as
+``us_<US_Number:04d>`` (for example ``us_0101``) when ``US_Number`` is
+present, and ``row_<index:04d>`` (for example ``row_0000``) otherwise.
 
 Getting the data
 ----------------

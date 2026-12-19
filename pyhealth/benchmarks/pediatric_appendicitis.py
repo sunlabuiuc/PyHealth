@@ -26,10 +26,13 @@ Citations:
 from __future__ import annotations
 
 import gc
+import hashlib
 import inspect
 import json
 import logging
 import math
+import os
+import re
 import shutil
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
@@ -182,10 +185,11 @@ def compute_pas_score(items: Mapping[str, Any]) -> float:
         https://doi.org/10.1053/jpsu.2002.32893
 
     Points: cough/percussion/hopping RLQ tenderness (+2), anorexia (+1),
-    pyrexia ``>= 38.0`` C (+1), nausea/emesis (+1), RLQ tenderness (+2),
-    WBC ``> 10.0`` x 10^3/uL (+1), polymorphonuclear neutrophilia ``>= 75%``
-    (+1), and migration of pain (+1). Returns ``NaN`` only when all criteria
-    are missing.
+    pyrexia ``>= 38.0`` C (+1; Samuel, 2002, Table 2, matching Regensburg's
+    clinician-recorded ``Pediatric_Appendicitis_Score`` at ``38.0`` C),
+    nausea/emesis (+1), RLQ tenderness (+2), WBC ``> 10.0`` x 10^3/uL (+1),
+    polymorphonuclear neutrophilia ``>= 75%`` (+1), and migration of pain
+    (+1). Returns ``NaN`` only when all criteria are missing.
 
     Examples:
         >>> from pyhealth.benchmarks import compute_pas_score
@@ -1019,7 +1023,11 @@ class TabularHistGBM(BaseModel):
     Wraps :class:`sklearn.ensemble.HistGradientBoostingClassifier` (a core
     PyHealth dependency) inside :mod:`pyhealth.benchmarks.pediatric_appendicitis`
     so histogram gradient boosting runs out of the box without optional
-    third-party tree libraries.
+    third-party tree libraries. Defined as a standalone :class:`BaseModel`
+    rather than subclassing :class:`~pyhealth.models.GradientBoostedTreeModel`
+    because that base expects XGBoost/LightGBM booster byte serialization,
+    native TreeSHAP hooks, and multi-field bag-of-codes layouts rather than a
+    single tabular ``features`` tensor.
 
     Examples:
         >>> from pyhealth.benchmarks import TabularHistGBM
@@ -1279,6 +1287,51 @@ def _collect_loader_predictions(
     return y_all, p_all, mean_loss, pids, ages, sexes
 
 
+_COHORT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+def _compute_data_fingerprint(
+    root: Path,
+    *,
+    download: bool = False,
+    download_ultrasound: bool = False,
+) -> str:
+    """Build a path-free SHA-256 cohort fingerprint for cache isolation."""
+    resolved = root.expanduser().resolve()
+    tab_sig = ""
+    for fname in ("app_data.xlsx", "data.csv"):
+        cand = resolved / fname
+        if cand.is_file():
+            digest = hashlib.sha256(cand.read_bytes()).hexdigest()[:16]
+            tab_sig = f"{fname}:{digest}"
+            break
+    if not tab_sig:
+        if download:
+            tab_sig = "remote:uci938_csv"
+        else:
+            loc = hashlib.sha256(str(resolved).encode("utf-8")).hexdigest()[:16]
+            tab_sig = f"missing:{loc}"
+    us_dir = resolved / "US_Pictures"
+    us_entries: list[str] = []
+    if us_dir.is_dir():
+        for dirpath, _, filenames in os.walk(us_dir):
+            for fname in filenames:
+                if fname.lower().endswith((".bmp", ".png", ".jpg", ".jpeg")):
+                    fp = Path(dirpath) / fname
+                    rel = fp.relative_to(us_dir).as_posix()
+                    us_entries.append(f"{rel}:{fp.stat().st_size}")
+    if us_entries:
+        us_digest = hashlib.sha256(
+            "\n".join(sorted(us_entries)).encode("utf-8")
+        ).hexdigest()[:16]
+        us_sig = f"{len(us_entries)}:{us_digest}"
+    elif download and download_ultrasound:
+        us_sig = "remote:zenodo_us"
+    else:
+        us_sig = "none"
+    return f"tab={tab_sig}|us={us_sig}"
+
+
 class PediatricAppendicitisBenchmark(Benchmark):
     """RQ6 benchmark comparing Alvarado and PAS against learned models.
 
@@ -1330,6 +1383,7 @@ class PediatricAppendicitisBenchmark(Benchmark):
         device: str = "cpu",
         download: bool = False,
         download_ultrasound: bool = False,
+        cohort: str = "regensburg_pediatric_appendicitis",
         version: str = "v1",
     ) -> None:
         if not targets or any(t not in APPENDICITIS_TARGETS for t in targets):
@@ -1355,6 +1409,11 @@ class PediatricAppendicitisBenchmark(Benchmark):
                 "management_scheme must be 'binary' or 'multiclass', "
                 f"got {management_scheme!r}."
             )
+        if not cohort or not _COHORT_RE.fullmatch(cohort):
+            raise ValueError(
+                "cohort must match [A-Za-z0-9._-]+, "
+                f"got {cohort!r}."
+            )
         self.dataset_root = Path(dataset_root).expanduser()
         self.targets = tuple(str(t) for t in targets)
         self.models = tuple(dict(m) for m in models)
@@ -1374,6 +1433,12 @@ class PediatricAppendicitisBenchmark(Benchmark):
         self.device = str(device)
         self.download = bool(download)
         self.download_ultrasound = bool(download_ultrasound)
+        self.cohort = str(cohort)
+        self.data_fingerprint = _compute_data_fingerprint(
+            self.dataset_root,
+            download=self.download,
+            download_ultrasound=self.download_ultrasound,
+        )
         self.version = str(version)
         self.run_configs = self._build_run_configs()
 
@@ -1396,7 +1461,8 @@ class PediatricAppendicitisBenchmark(Benchmark):
                     continue
                 ev = Evaluation(
                     {
-                        "dataset": "regensburg_pediatric_appendicitis",
+                        "dataset": self.cohort,
+                        "data_fingerprint": self.data_fingerprint,
                         "target": target,
                         "management_scheme": (
                             self.management_scheme
@@ -1472,7 +1538,7 @@ class PediatricAppendicitisBenchmark(Benchmark):
         )
         return (
             output_dir
-            / "regensburg_pediatric_appendicitis"
+            / str(ev.params["dataset"])
             / task_dir
             / str(ev.params["model_id"])
         )
@@ -1747,7 +1813,7 @@ class PediatricAppendicitisBenchmark(Benchmark):
         }
         meta = _json_sanitize(
             {
-                "dataset": "regensburg_pediatric_appendicitis",
+                "dataset": str(ev.params["dataset"]),
                 "target": target,
                 "task_id": f"pediatric_appendicitis_{target}",
                 "model_id": str(model_cfg["id"]),
