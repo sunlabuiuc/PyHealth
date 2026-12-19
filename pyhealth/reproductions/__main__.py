@@ -8,6 +8,7 @@ import json
 import os
 import shlex
 import subprocess
+import tempfile
 from pathlib import Path
 
 import yaml
@@ -98,16 +99,6 @@ def main(argv: list[str] | None = None) -> None:
             raise ValueError(
                 "Provide --data-root or set PYHEALTH_DATA_ROOT for training"
             )
-        report = reproduction.run(
-            data_root=args.data_root,
-            evaluate_from=args.evaluate_from,
-            output_dir=args.output_dir,
-            command=_portable_command(args),
-            on_start=_announce,
-        )
-        if report["local_source_changes"]:
-            print("Warning: local PyHealth changes are not captured by the commit.")
-        print(json.dumps(report["summary"], indent=2))
         controls = experiment.controls
         if args.export:
             destination = (
@@ -118,10 +109,23 @@ def main(argv: list[str] | None = None) -> None:
                 / "result.json"
             )
             if destination.exists():
-                raise ValueError(
-                    f"Export already exists: {destination}. Private result preserved."
-                )
-            _write_json(destination, report)
+                raise ValueError(f"Export already exists: {destination}.")
+        report = reproduction.run(
+            data_root=args.data_root,
+            evaluate_from=args.evaluate_from,
+            output_dir=args.output_dir,
+            command=_portable_command(args),
+            on_start=_announce,
+        )
+        if report["local_source_changes"]:
+            print("Warning: local PyHealth changes are not captured by the commit.")
+        print(json.dumps(report["summary"], indent=2))
+        if args.export:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
+                staged = Path(temp) / "result.json"
+                _write_json(staged, report)
+                os.link(staged, destination)
             print(f"Aggregate export: {destination}")
     except (OSError, ValueError, yaml.YAMLError, subprocess.CalledProcessError) as exc:
         parser.error(f"{args.experiment}: {exc}")

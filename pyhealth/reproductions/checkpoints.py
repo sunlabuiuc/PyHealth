@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import zipfile
 from functools import cached_property
 from pathlib import Path
 
@@ -27,7 +28,8 @@ class SavedRun:
         report = json.loads((self.root / "result.json").read_text(encoding="utf-8"))
         if (
             not isinstance(report, dict)
-            or not report.get("commit")
+            or not isinstance(report.get("commit"), str)
+            or not report["commit"].strip()
             or not isinstance(report.get("configuration"), dict)
         ):
             raise ValueError("Expected a completed reproduction report")
@@ -40,7 +42,7 @@ class SavedRun:
         expected = [{**model, "version": report["commit"]} for model in plan["models"]]
         if saved.get("models") != expected:
             raise ValueError("Saved models differ from the requested experiment")
-        if report.get("mode") == "evaluation":
+        if report.get("mode", "training") != "training":
             raise ValueError("Select the original training run, not a rescore")
         training = saved.get("training")
         metrics = training.get("metrics") if isinstance(training, dict) else None
@@ -50,6 +52,16 @@ class SavedRun:
             or not all(isinstance(key, str) for key in metrics)
         ):
             raise ValueError("Missing saved training metrics")
+        if (
+            training.keys() != plan["training"].keys()
+            or not all(
+                type(training[k]) is int and training[k] > 0
+                for k in ("epochs", "batch_size")
+            )
+            or not all(isinstance(training[k], dict) for k in ("optimizer", "trainer"))
+        ):
+            raise ValueError("Invalid saved training configuration")
+        self.training = training
         self.training_metrics = metrics
         self.training_commit = report["commit"]
         self.training_modified = report.get("local_source_changes")
@@ -58,11 +70,14 @@ class SavedRun:
         self.task = plan["task"]["id"]
         self.seeds = plan["split"]["params"]["seeds"]
         self.metrics = plan["training"]["metrics"]
-        self.batch_size = plan["training"]["batch_size"]
+        self.batch_size = training["batch_size"]
+        if not (self.root / "cache").is_dir():
+            raise ValueError("Missing processed sample cache")
         for role in self.models:
             for seed in self.seeds:
-                if not (self.seed_dir(role, seed) / "best.ckpt").is_file():
-                    raise ValueError(f"{role} seed {seed}: missing best.ckpt")
+                for artifact in ("best.ckpt", "processors.pkl", "split.json"):
+                    if not (self.seed_dir(role, seed) / artifact).is_file():
+                        raise ValueError(f"{role} seed {seed}: missing {artifact}")
 
     def seed_dir(self, role: str, seed: int) -> Path:
         """Return the private artifact directory for one fitted model."""
@@ -109,10 +124,15 @@ class SavedRun:
         samples = self.samples(seed)
         split = PatientSplit(ratios=self.ratios, seed=seed)
         expected = split.split_indices(samples.patient_to_index)
-        with np.load(Path(samples.path) / "split.npz", allow_pickle=False) as archive:
-            if set(archive.files) != {"arr_0", "arr_1", "arr_2"}:
-                raise ValueError(f"Seed {seed}: expected three saved partitions")
-            indices = [archive[f"arr_{i}"] for i in range(3)]
+        try:
+            with np.load(
+                Path(samples.path) / "split.npz", allow_pickle=False
+            ) as archive:
+                if set(archive.files) != {"arr_0", "arr_1", "arr_2"}:
+                    raise ValueError(f"Seed {seed}: expected three saved partitions")
+                indices = [archive[f"arr_{i}"] for i in range(3)]
+        except (OSError, ValueError, TypeError, EOFError, zipfile.BadZipFile) as exc:
+            raise ValueError(f"Seed {seed}: invalid split.npz: {exc}") from exc
         for actual, original in zip(indices, expected, strict=True):
             if (
                 not actual.size

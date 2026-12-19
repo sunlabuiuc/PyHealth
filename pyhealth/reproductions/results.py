@@ -28,8 +28,16 @@ def _partition(path: Path) -> dict:
         raise ValueError(f"Invalid patient split in {path}")
     seen = set()
     for ids in groups.values():
-        if not isinstance(ids, list) or not ids or seen.intersection(ids):
-            raise ValueError(f"Empty or overlapping patient partitions in {path}")
+        if (
+            not isinstance(ids, list)
+            or not ids
+            or any(type(pid) not in (str, int) for pid in ids)
+            or len(set(ids)) != len(ids)
+            or seen.intersection(ids)
+        ):
+            raise ValueError(
+                f"Invalid, empty or overlapping patient partitions in {path}"
+            )
         seen.update(ids)
     return groups
 

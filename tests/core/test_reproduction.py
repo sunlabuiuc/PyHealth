@@ -71,6 +71,9 @@ class TestReproduction(unittest.TestCase):
                 folder = root / "PhysioNet2012Mortality" / role / f"seed{seed}"
                 folder.mkdir(parents=True)
                 (folder / "best.ckpt").touch()
+                (folder / "processors.pkl").touch()
+                (folder / "split.json").touch()
+        (root / "cache").mkdir()
         saved = SavedRun(root, plan)
         with (
             patch("pyhealth.reproductions.checkpoints.Trainer") as trainer,
@@ -704,6 +707,8 @@ tables:
                     if f.is_file()
                 }
 
+            report["configuration"]["training"]["epochs"] = 17
+            (run / "result.json").write_text(json.dumps(report))
             original = snapshot()
             config["paper"]["metrics"].append({"name": "brier", "reported_value": 0.15})
             path.write_text(yaml.safe_dump(config))
@@ -737,10 +742,13 @@ tables:
             self.assertEqual(snapshot(), original)
             (rescored,) = output.iterdir()
             replay = json.loads((rescored / "result.json").read_text())
+            self.assertEqual(
+                replay["configuration"]["training"], report["configuration"]["training"]
+            )
             self.assertEqual(replay["mode"], "evaluation")
             self.assertEqual(replay["training_metrics"], ["roc_auc", "pr_auc"])
             self.assertEqual(
-                replay["configuration"]["training"]["metrics"],
+                replay["evaluation_metrics"],
                 ["roc_auc", "pr_auc", "brier"],
             )
             self.assertIn('--evaluate-from "$SAVED_RUN"', replay["command"])

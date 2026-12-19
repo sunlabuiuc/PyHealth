@@ -91,16 +91,30 @@ class Reproduction:
             SavedRun(evaluate_from, self.plan()) if evaluate_from is not None else None
         )
         repo = Path(__file__).resolve().parents[2]
-        commit = subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], cwd=repo, text=True
-        ).strip()
-        modified = bool(
-            subprocess.check_output(
-                ["git", "status", "--porcelain", "--", "pyhealth"], cwd=repo, text=True
+        try:
+            git_root = Path(
+                subprocess.check_output(
+                    ["git", "rev-parse", "--show-toplevel"], cwd=repo, text=True
+                ).strip()
+            )
+            if git_root.resolve() != repo or not (repo / "pyproject.toml").is_file():
+                raise ValueError("Run from an editable PyHealth Git checkout")
+            commit = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=repo, text=True
             ).strip()
-        )
+            modified = bool(
+                subprocess.check_output(
+                    ["git", "status", "--porcelain", "--", "pyhealth"],
+                    cwd=repo,
+                    text=True,
+                ).strip()
+            )
+        except (OSError, subprocess.CalledProcessError) as exc:
+            raise ValueError("Run from an editable PyHealth Git checkout") from exc
         controls = experiment.controls
         parent = output_dir.expanduser().resolve()
+        if parent.is_relative_to(repo):
+            raise ValueError("Keep private outputs outside the PyHealth checkout")
         if saved and parent.is_relative_to(saved.root):
             raise ValueError("Choose an output parent outside the saved training run")
         parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -134,11 +148,13 @@ class Reproduction:
             "summary": rows,
         }
         if saved:
+            report["configuration"]["training"] = saved.training
+            report["evaluation_metrics"] = saved.metrics
             report["training_commit"] = saved.training_commit
             report["training_metrics"] = saved.training_metrics
             report["training_local_source_changes"] = saved.training_modified
         # Never copy benchmark directories or arbitrary Result metadata into exports.
         # Reject non-finite derived gaps before writing.
-        json.dumps(rows, allow_nan=False)
+        json.dumps(report, allow_nan=False)
         _write_json(root / "result.json", report)
         return report
