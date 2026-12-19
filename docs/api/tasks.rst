@@ -276,6 +276,7 @@ Available Tasks
     MedMod In-Hospital Mortality (MIMIC-IV + CXR) <tasks/pyhealth.tasks.MedModInHospitalMortality>
     Medical Transcriptions Classification <tasks/pyhealth.tasks.MedicalTranscriptionsClassification>
     Clinical Jargon Expansion (MedLingo) <tasks/pyhealth.tasks.ClinicalJargonExpansion>
+    MedNLI Classification <tasks/pyhealth.tasks.MedNLIClassification>
     MPF Clinical Prediction (FHIR) <tasks/pyhealth.tasks.mpf_clinical_prediction>
     Mortality Prediction (Next Visit) <tasks/pyhealth.tasks.mortality_prediction>
     Diagnosis Evidence Retrieval (MIMIC-III) <tasks/pyhealth.tasks.diagnosis_evidence_retrieval>

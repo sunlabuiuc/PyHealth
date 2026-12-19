@@ -450,6 +450,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `GitHub <https://github.com/Flora-jia-jfr/diagnosing_our_datasets>`__
      - No
      - —
+   * - :doc:`MedNLI <datasets/pyhealth.datasets.MedNLIDataset>`
+     - Credentialed
+     - `PhysioNet <https://physionet.org/content/mednli/1.0.0/>`__
+     - No
+     - —
    * - :doc:`PhysioNet/CinC 2020 (Cardiology) <datasets/pyhealth.datasets.CardiologyDataset>`
      - Open
      - `PhysioNet <https://physionet.org/content/challenge-2020/1.0.2/>`__
@@ -706,6 +711,7 @@ Available Datasets
     datasets/pyhealth.datasets.MIMIC4FHIR
     datasets/pyhealth.datasets.MedicalTranscriptionsDataset
     datasets/pyhealth.datasets.MedLingoDataset
+    datasets/pyhealth.datasets.MedNLIDataset
     datasets/pyhealth.datasets.CardiologyDataset
     datasets/pyhealth.datasets.HIRIDDataset
     datasets/pyhealth.datasets.ChapmanShaoxingDataset

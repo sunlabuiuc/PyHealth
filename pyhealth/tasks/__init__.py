@@ -251,6 +251,7 @@ from .medical_transcriptions_classification import MedicalTranscriptionsClassifi
 from .clinical_jargon_expansion import (
     ClinicalJargonExpansion as ClinicalJargonExpansion,
 )
+from .mednli_classification import MedNLIClassification as MedNLIClassification
 from .mortality_prediction import (
     MortalityPredictionEICU,
     MortalityPredictionEICU2,
