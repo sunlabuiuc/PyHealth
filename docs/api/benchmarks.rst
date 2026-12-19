@@ -13,15 +13,14 @@ evaluation.
 :class:`~pyhealth.benchmarks.ModelBenchmark` trains and evaluates PyHealth
 models across split seeds from task configuration mappings, including
 :class:`~pyhealth.autoimprove.AutoImprover` arms built with
-:func:`~pyhealth.benchmarks.autoimprove_model_entry`. For standard PyTorch
-arms, each seed entry under ``result.metadata["seeds"][str(seed)]`` contains
-``{"metrics"}`` (including ``"loss"`` from :meth:`~pyhealth.trainer.Trainer.evaluate`);
-for ``AutoImprover`` arms, each seed entry contains
-``{"metrics", "selected_config"}`` (scoring prediction-based task metrics while
-omitting batch training ``"loss"`` and rejecting model-state metrics such as
-``"ddi"``), and only ``training.metrics`` and ``trainer.monitor`` are read from
-the task's ``training`` block because ``AutoImprover`` draws its own
-``train_params`` from its ``RunConfig`` and ``SearchSpace``.
+:func:`~pyhealth.benchmarks.autoimprove_model_entry`. For these arms,
+omit ``training.metrics`` to use mode defaults. Mixed lists omit ``"loss"``.
+An empty or loss-only list raises ``ValueError`` before the search, as does
+``"ddi"``, which requires model-specific state. The selection metric is
+never substituted for a requested test metric.
+
+:class:`~pyhealth.benchmarks.ModelBenchmark` supports these arms directly.
+``LabelEfficiencyBenchmark`` currently supports standard model arms only.
 
 .. autoclass:: pyhealth.benchmarks.Evaluation
     :members:

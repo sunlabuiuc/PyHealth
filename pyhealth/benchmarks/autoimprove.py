@@ -481,6 +481,8 @@ def run_autoimprove_seed(
           is omitted from ``test_metrics`` even if listed in
           ``task["training"]["metrics"]`` (whereas standard PyTorch arms always
           include ``"loss"`` from :meth:`~pyhealth.trainer.Trainer.evaluate`).
+          An explicit empty or loss-only list raises :class:`ValueError`
+          before the search. Omit the list to use mode defaults.
         - Metrics requiring extra model-specific state not exposed by
           ``evaluate_on_test`` (specifically ``"ddi"``, which requires
           ``model.ddi_adj_matrix``) raise :class:`ValueError`.
@@ -555,6 +557,26 @@ def run_autoimprove_seed(
         )
 
     training = deep_merge(task.get("training", {}), model.get("training", {}))
+    # Validate the merged request before spending a search budget on this arm.
+    raw_metrics = training.get("metrics")
+    metric_names = None
+    if raw_metrics is not None:
+        requested = [str(m) for m in raw_metrics]
+        if "ddi" in requested:
+            raise ValueError(
+                "Metric 'ddi' requires a model-specific 'ddi_adj' adjacency "
+                "matrix that is not exposed by AutoImprover.evaluate_on_test; "
+                "remove 'ddi' from task['training']['metrics'] or override "
+                "model['training']['metrics'] for the AutoImprover arm."
+            )
+        metric_names = [m for m in requested if m != "loss"]
+        if not metric_names:
+            raise ValueError(
+                "AutoImprover requires at least one prediction metric when "
+                "training.metrics is specified. Training 'loss' is unavailable "
+                "from held-out predictions."
+            )
+
     resolved_config = _resolve_run_config(
         params.get("config"),
         seed=seed,
@@ -596,22 +618,10 @@ def run_autoimprove_seed(
     y_prob = predictions["best"]
     mode = improver.state.mode
 
-    raw_metrics = training.get("metrics")
-    if raw_metrics is None:
+    if metric_names is None:
         values = get_metrics_fn(mode)(y_true, y_prob, metrics=None)
         test_metrics = {k: float(v) for k, v in values.items()}
     else:
-        requested = [str(m) for m in raw_metrics]
-        if "ddi" in requested:
-            raise ValueError(
-                "Metric 'ddi' requires a model-specific 'ddi_adj' adjacency "
-                "matrix that is not exposed by AutoImprover.evaluate_on_test; "
-                "remove 'ddi' from task['training']['metrics'] or override "
-                "model['training']['metrics'] for the AutoImprover arm."
-            )
-        metric_names = [m for m in requested if m != "loss"]
-        if not metric_names:
-            metric_names = [improver.metric]
         test_metrics = score_predictions(y_true, y_prob, mode, metric_names)
 
     selected_config = _build_selected_config(improver, improve_result, holdout_out)

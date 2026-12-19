@@ -805,8 +805,7 @@ class TestBenchmarkAutoImprove(unittest.TestCase):
             },
             n_boot=10,
         )
-        # 1. Even if 'loss' is explicitly listed in metrics for an AutoImprover arm
-        # (or only 'loss' is listed), run_autoimprove_seed strips 'loss' cleanly.
+        # Mixed lists keep prediction metrics. A loss-only override has none.
         task_with_loss = {
             "task": {
                 "id": "syn_loss_check",
@@ -842,6 +841,11 @@ class TestBenchmarkAutoImprove(unittest.TestCase):
                     "id": "auto_only_loss",
                     "training": {"metrics": ["loss"]},
                 },
+                {
+                    **auto_arm,
+                    "id": "auto_empty",
+                    "training": {"metrics": []},
+                },
             ],
         }
         env = {
@@ -856,7 +860,14 @@ class TestBenchmarkAutoImprove(unittest.TestCase):
         by_model = {ev.params["model_id"]: res for ev, res in results.items()}
         self.assertEqual(by_model["mlp_loss"].status, "success")
         self.assertEqual(by_model["auto_loss"].status, "success")
-        self.assertEqual(by_model["auto_only_loss"].status, "success")
+        for arm in ("auto_only_loss", "auto_empty"):
+            with self.subTest(arm=arm):
+                failed = by_model[arm]
+                self.assertEqual(failed.status, "failed")
+                self.assertEqual(failed.metadata["error_type"], "ValueError")
+                self.assertIn("prediction metric", failed.metadata["error"])
+                self.assertIn("loss", failed.metadata["error"])
+                self.assertFalse(failed.metrics)
         self.assertEqual(
             set(by_model["mlp_loss"].metrics),
             {"roc_auc", "pr_auc", "loss"},
@@ -864,10 +875,6 @@ class TestBenchmarkAutoImprove(unittest.TestCase):
         self.assertEqual(
             set(by_model["auto_loss"].metrics),
             {"roc_auc", "pr_auc"},
-        )
-        self.assertEqual(
-            set(by_model["auto_only_loss"].metrics),
-            {"pr_auc"},
         )
 
         # 2. Requesting 'ddi' on an AutoImprover arm fails fast with a clear ValueError.
