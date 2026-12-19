@@ -466,3 +466,110 @@ def test_stagenet_tuples_and_multiclass_targets() -> None:
         mask_ranks={"codes": 3},
     )
     assert out["n_total_samples"] == 3 and math.isfinite(out["comprehensiveness"])
+
+
+class _SymmetricSumModel(BaseModel):
+    def __init__(self, dataset: Any, bias: float) -> None:
+        super().__init__(dataset=dataset)
+        self.bias = nn.Parameter(torch.tensor([bias], dtype=torch.float32))
+
+    def forward(self, **kwargs: Any) -> dict[str, Tensor]:
+        logits = kwargs["x"].sum(dim=1, keepdim=True) + self.bias
+        return {"logit": logits, "y_prob": torch.sigmoid(logits)}
+
+
+class _ConstantInterpreter(BaseInterpreter):
+    def __init__(self, model: BaseModel, val: float = 0.0) -> None:
+        super().__init__(model)
+        self.val = val
+
+    def attribute(self, **kwargs: Any) -> dict[str, Tensor]:
+        return {"x": torch.full_like(kwargs["x"], self.val)}
+
+
+@pytest.mark.parametrize(
+    ("length", "pos_sets", "bias", "pct"),
+    [
+        (4, [(0,), (1,), (2,), (3,)], -1.0, 25.0),
+        (4, [(0, 1), (0, 2), (1, 3), (2, 3)], -3.0, 50.0),
+        (37, [(0,), (18,), (36,)], -1.0, 25.0),
+    ],
+)
+def test_constant_attributions_position_invariant(
+    length: int, pos_sets: list[tuple[int, ...]], bias: float, pct: float
+) -> None:
+    rows = [
+        {"patient_id": "p0", "x": [0.0] * length, "label": 1},
+        {"patient_id": "p1", "x": [0.0] * length, "label": 0},
+    ]
+    ds = create_sample_dataset(rows, {"x": "tensor"}, {"label": "binary"})
+    mdl = _SymmetricSumModel(ds, bias=bias)
+    interp = _ConstantInterpreter(mdl, val=0.0)
+    comp_vals: list[float] = []
+    suff_vals: list[float] = []
+    rec_vals: list[float] = []
+    for active_pos in pos_sets:
+        vec = torch.zeros(1, length, dtype=torch.float32)
+        gt = torch.zeros(1, length, dtype=torch.bool)
+        for idx in active_pos:
+            vec[0, idx] = 2.0
+            gt[0, idx] = True
+        out = evaluate_feature_recovery(
+            mdl,
+            [{"x": vec, "planted_feature_mask": gt}],
+            interp,
+            ks=(len(active_pos),),
+            include_faithfulness=True,
+            percentages=(pct,),
+        )
+        comp_vals.append(out["comprehensiveness"])
+        suff_vals.append(out["sufficiency"])
+        rec_vals.append(out[f"recall@{len(active_pos)}"])
+    assert comp_vals[0] > 0.0
+    for val in comp_vals[1:]:
+        assert math.isclose(val, comp_vals[0], abs_tol=1e-6)
+    for val in suff_vals[1:]:
+        assert math.isclose(val, suff_vals[0], abs_tol=1e-6)
+    for val in rec_vals[1:]:
+        assert math.isclose(val, rec_vals[0], abs_tol=1e-6)
+
+
+def test_perturbation_ensemble_trims_ragged_padding() -> None:
+    torch.manual_seed(11)
+    rows = [
+        {
+            "patient_id": "p0",
+            "codes": ["C1", "C2"],
+            "label": 1,
+            "planted_feature_mask": torch.tensor([False, True]),
+        },
+        {
+            "patient_id": "p1",
+            "codes": ["C1", "C2", "C3", "C4"],
+            "label": 0,
+            "planted_feature_mask": torch.tensor([False, False, False, True]),
+        },
+    ]
+    ds = create_sample_dataset(rows, {"codes": "sequence"}, {"label": "binary"})
+    mdl = Transformer(dataset=ds, embedding_dim=8, heads=2, num_layers=1)
+    shap_exp = ShapExplainer(
+        mdl, use_embeddings=True, n_background_samples=2, max_coalitions=6
+    )
+    seen_widths: list[int] = []
+    orig_attr = shap_exp.attribute
+    shap_exp.attribute = lambda **kw: (  # type: ignore[method-assign]
+        seen_widths.append(int(kw["codes"].shape[1])) or orig_attr(**kw)
+    )
+    ens = AvgEnsemble(
+        mdl,
+        [
+            shap_exp,
+            IntegratedGradients(mdl, use_embeddings=True, steps=2),
+            DeepLift(mdl, use_embeddings=True),
+        ],
+    )
+    res = evaluate_feature_recovery(
+        mdl, get_dataloader(ds, batch_size=2, shuffle=False), ens, ks=(1,)
+    )
+    assert seen_widths == [2, 4]
+    assert res["n_evaluated_samples"] == 2

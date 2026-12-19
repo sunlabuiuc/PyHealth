@@ -7,6 +7,7 @@ import contextlib
 import copy
 import functools
 import io
+import itertools
 import math
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -15,7 +16,6 @@ from typing import TYPE_CHECKING, Any
 import torch
 from torch import Tensor, nn
 
-from ...models import BaseModel
 from .base import _ablate_codes, _is_discrete
 from .evaluator import Evaluator
 from .utils import (
@@ -27,6 +27,7 @@ from .utils import (
 
 if TYPE_CHECKING:
     from ...interpret.methods.base_interpreter import BaseInterpreter
+    from ...models.base_model import BaseModel
 
 DEFAULT_RECOVERY_KS: tuple[int, ...] = (1, 3, 5, 10)
 _AttributionInput = Tensor | tuple[Any, ...] | Mapping[str, Any]
@@ -846,6 +847,8 @@ def _interpreter_nodes(interpreter: Any) -> list[Any]:
 @contextlib.contextmanager
 def _blind_interpreter_context(interpreter: Any):
     """Temporarily binds ``interpreter`` (and child experts) to blinded model clones."""
+    from ...models.base_model import BaseModel
+
     saved_models: list[tuple[Any, Any]] = []
     memo: dict[int, BaseModel] = {}
     try:
@@ -948,8 +951,9 @@ def _invoke_interpreter(
 ) -> tuple[Any, bool]:
     """Runs ``interpreter.attribute`` with blinding and ragged-perturbation safety."""
     attr_fn = getattr(interpreter, "attribute", interpreter)
-    is_perturbation = hasattr(interpreter, "max_coalitions") or hasattr(
-        interpreter, "n_samples"
+    is_perturbation = any(
+        hasattr(node, "max_coalitions") or hasattr(node, "n_samples")
+        for node in _interpreter_nodes(interpreter)
     )
     row_lengths = (
         _collect_row_lengths(clean_inputs, valid_map, processors, model)
@@ -1022,34 +1026,92 @@ def _invoke_interpreter(
 
 
 def _select_valid_top_masks(
-    scores_map: Mapping[str, Tensor], valid_map: Mapping[str, Tensor], percentage: float
-) -> dict[str, Tensor]:
-    """Selects top ``percentage``% of valid features per sample and modality."""
-    selected: dict[str, Tensor] = {}
-    quantile = 1.0 - (float(percentage) / 100.0)
+    scores_map: Mapping[str, Tensor],
+    valid_map: Mapping[str, Tensor],
+    percentage: float,
+    faith_mask: Tensor,
+) -> tuple[list[dict[str, Tensor]], list[int]]:
+    """Builds position-neutral top-percentage valid masks averaged across ties."""
+    keys = list(scores_map)
+    batch_size = int(scores_map[keys[0]].shape[0])
+    quantile = min(max(1.0 - (float(percentage) / 100.0), 0.0), 1.0)
+    per_mod: dict[str, list[list[Tensor]]] = {k: [] for k in keys}
     for key, scores in scores_map.items():
         valid = valid_map[key]
-        batch_size = scores.shape[0]
-        out_mask = torch.zeros_like(valid, dtype=torch.bool)
         for idx in range(batch_size):
             row_valid = valid[idx].flatten()
-            if not bool(row_valid.any()):
+            if not bool(faith_mask[idx]) or not bool(row_valid.any()):
+                per_mod[key].append([torch.zeros_like(valid[idx], dtype=torch.bool)])
                 continue
             valid_vals = torch.nan_to_num(
                 scores[idx].flatten()[row_valid], nan=_NEG_INF, neginf=_NEG_INF
             )
-            if bool(valid_vals.min() == valid_vals.max()):
-                count = max(1, int(valid_vals.numel() * float(percentage) / 100.0))
-                chosen = torch.zeros_like(valid_vals, dtype=torch.bool)
-                chosen[:count] = True
+            num_valid = int(valid_vals.numel())
+            count = min(
+                num_valid, max(1, num_valid - math.ceil(quantile * (num_valid - 1)))
+            )
+            sorted_vals, _ = torch.sort(valid_vals, descending=True)
+            thresh = sorted_vals[count - 1]
+            above = valid_vals > thresh
+            tied = valid_vals == thresh
+            rem = count - int(above.sum().item())
+            num_tied = int(tied.sum().item())
+            if rem == num_tied:
+                chosen_list = [above | tied]
             else:
-                thresh = torch.quantile(valid_vals, quantile, interpolation="higher")
-                chosen = valid_vals >= thresh
-            flat_mask = torch.zeros_like(row_valid)
-            flat_mask[row_valid] = chosen
-            out_mask[idx] = flat_mask.reshape(valid[idx].shape)
-        selected[key] = out_mask
-    return selected
+                tied_idx = tied.nonzero(as_tuple=False).squeeze(-1)
+                if math.comb(num_tied, rem) <= 16:
+                    combos = list(itertools.combinations(range(num_tied), rem))
+                elif num_tied <= 64:
+                    combos = [
+                        tuple((m + j) % num_tied for j in range(rem))
+                        for m in range(num_tied)
+                    ]
+                else:
+                    gen = torch.Generator(device="cpu")
+                    gen.manual_seed(17 + num_tied * 131 + rem)
+                    combos = [
+                        tuple(torch.randperm(num_tied, generator=gen)[:rem].tolist())
+                        for _ in range(16)
+                    ]
+                chosen_list = []
+                for combo in combos:
+                    chosen = above.clone()
+                    chosen[tied_idx[list(combo)]] = True
+                    chosen_list.append(chosen)
+            row_masks: list[Tensor] = []
+            for chosen in chosen_list:
+                flat_mask = torch.zeros_like(row_valid)
+                flat_mask[row_valid] = chosen
+                row_masks.append(flat_mask.reshape(valid[idx].shape))
+            per_mod[key].append(row_masks)
+    sample_dicts: list[list[dict[str, Tensor]]] = []
+    for idx in range(batch_size):
+        lists = [per_mod[k][idx] for k in keys]
+        if math.prod(len(x) for x in lists) <= 16:
+            sample_dicts.append(
+                [dict(zip(keys, prod)) for prod in itertools.product(*lists)]
+            )
+        else:
+            n_d = max(len(x) for x in lists)
+            sample_dicts.append(
+                [
+                    {k: per_mod[k][idx][d % len(per_mod[k][idx])] for k in keys}
+                    for d in range(n_d)
+                ]
+            )
+    counts = [len(sd) for sd in sample_dicts]
+    batch_draws = [
+        {
+            k: torch.stack(
+                [sample_dicts[i][min(d, counts[i] - 1)][k] for i in range(batch_size)],
+                dim=0,
+            )
+            for k in keys
+        }
+        for d in range(max(counts))
+    ]
+    return batch_draws, counts
 
 
 def _compute_float_stats(
@@ -1171,28 +1233,41 @@ def _evaluate_faithfulness_batch(
     }
     orig_signed = torch.where(neg_rows, -orig_probs, orig_probs)
     for pct in percentages:
-        top_masks = _select_valid_top_masks(ranked_attrs, valid_map, pct)
-        suff_masks = {k: (~top_masks[k]) & valid_map[k] for k in top_masks}
-        for m_name, rem_masks in (
-            ("comprehensiveness", top_masks),
-            ("sufficiency", suff_masks),
-        ):
-            ablated_in = _apply_valid_ablation(
-                clean_inputs, rem_masks, valid_map, float_stats, processors, strategy
+        top_draws, draw_counts = _select_valid_top_masks(
+            ranked_attrs, valid_map, pct, faith_mask
+        )
+        count_t = torch.tensor(draw_counts, dtype=torch.long, device=device)
+        for m_name in metric_names:
+            acc_drops = torch.zeros(batch_size, dtype=torch.float32, device=device)
+            for draw_idx, top_masks in enumerate(top_draws):
+                rem_masks = (
+                    top_masks
+                    if m_name == "comprehensiveness"
+                    else {k: (~top_masks[k]) & valid_map[k] for k in top_masks}
+                )
+                ablated_in = _apply_valid_ablation(
+                    clean_inputs,
+                    rem_masks,
+                    valid_map,
+                    float_stats,
+                    processors,
+                    strategy,
+                )
+                abl_probs, _, _ = get_model_predictions(
+                    model=eval_model,
+                    inputs=ablated_in,
+                    target_class_idx=resolved_tgt,
+                    sample_class=sample_cls,
+                    classifier_type=classifier_type,
+                )
+                abl_signed = torch.where(neg_rows, -abl_probs, abl_probs)
+                active = faith_mask & (count_t > draw_idx)
+                acc_drops[active] += (
+                    orig_signed[active] - abl_signed[active]
+                ).float()
+            per_pct[m_name][pct] = torch.where(
+                faith_mask, acc_drops / count_t.float(), acc_drops
             )
-            abl_probs, _, _ = get_model_predictions(
-                model=eval_model,
-                inputs=ablated_in,
-                target_class_idx=resolved_tgt,
-                sample_class=sample_cls,
-                classifier_type=classifier_type,
-            )
-            abl_signed = torch.where(neg_rows, -abl_probs, abl_probs)
-            drops = torch.zeros(batch_size, dtype=torch.float32, device=device)
-            drops[faith_mask] = (
-                orig_signed[faith_mask] - abl_signed[faith_mask]
-            ).float()
-            per_pct[m_name][pct] = drops
     avg = {
         m: torch.stack([per_pct[m][p] for p in percentages]).mean(0)
         for m in metric_names
@@ -1242,6 +1317,14 @@ def evaluate_feature_recovery(
     mask_ranks: Mapping[str, int] | None = None,
 ) -> dict[str, Any]:
     """Evaluates dataset-wide planted-feature recovery and valid-only faithfulness.
+
+    Note:
+        Ties at the top-``k`` or top-percentage cutoff are broken without
+        position bias: recovery uses proportional expected overlap, and
+        faithfulness averages ablation drops uniformly across boundary-tied
+        valid positions. Interpreters (or ensemble members) may optionally
+        expose ``last_usage`` (per-call) or ``token_usage`` (cumulative)
+        ``Mapping[str, float]`` attributes to record token totals.
 
     Examples:
         >>> import torch

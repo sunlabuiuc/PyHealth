@@ -57,6 +57,9 @@ across seeds ``(42, 1337, 2024)`` with `Input x Gradient <https://arxiv.org/abs/
 .. autoclass:: pyhealth.benchmarks.PlantedSignalBenchmark
     :members:
 
+``InputXGradient`` is defined as a benchmark-local baseline in
+:mod:`pyhealth.benchmarks` rather than :mod:`pyhealth.interpret.methods`.
+
 .. autoclass:: pyhealth.benchmarks.InputXGradient
     :members:
 
