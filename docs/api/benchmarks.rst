@@ -42,6 +42,34 @@ fitting feature processors strictly on the subsampled training patients.
 
 .. autofunction:: pyhealth.benchmarks.format_fraction_tag
 
+Clinical scores
+---------------
+
+Published bedside scores run in :class:`~pyhealth.benchmarks.ModelBenchmark`
+as rule-based models (:doc:`../research/rq6_clinical_scores`), on the same
+splits, seeds and metrics as learned models. They have nothing to train, so
+give them ``epochs: 0``:
+
+.. code-block:: yaml
+
+    models:
+      - id: alvarado
+        name: Alvarado score
+        version: <commit SHA>
+        target: pyhealth.benchmarks.AlvaradoScore
+        params:
+          feature_keys: {wbc_count: WBC_Count}
+        training: {epochs: 0}
+
+.. autoclass:: pyhealth.benchmarks.AlvaradoScore
+    :members:
+
+.. autoclass:: pyhealth.benchmarks.ClinicalScore
+    :members:
+
+.. autoclass:: pyhealth.benchmarks.ScoreItem
+    :members:
+
 Leakage checks
 --------------
 

@@ -1,6 +1,7 @@
 """Base abstractions for defining and executing PyHealth benchmarks."""
 
 from .base import Benchmark, Evaluation, Result
+from .clinical_scores import AlvaradoScore, ClinicalScore, ScoreItem
 from .label_efficiency import (
     LABEL_EFFICIENCY_FRACTIONS,
     LABEL_EFFICIENCY_SEEDS,
@@ -28,7 +29,9 @@ __all__ = [
     "LABEL_EFFICIENCY_FRACTIONS",
     "LABEL_EFFICIENCY_SEEDS",
     "YAIB_VALUE_COLUMNS",
+    "AlvaradoScore",
     "Benchmark",
+    "ClinicalScore",
     "Evaluation",
     "LabelEfficiencyBenchmark",
     "LabelEfficiencySplit",
@@ -37,6 +40,7 @@ __all__ = [
     "ModelBenchmark",
     "Prediction",
     "Result",
+    "ScoreItem",
     "check_future_inputs",
     "check_patient_overlap",
     "check_processor_fit",
