@@ -25,7 +25,7 @@ def _portable_command(args: argparse.Namespace) -> str:
     """Record the CLI invocation without local paths."""
     source = (
         '--evaluate-from "$SAVED_RUN"'
-        if args.evaluate_from
+        if args.evaluate_from is not None
         else '--data-root "$DATA_ROOT"'
     )
     command = (
@@ -56,13 +56,22 @@ def main(argv: list[str] | None = None) -> None:
         help="Also write aggregate results to the leaderboard tree.",
     )
     inputs = parser.add_mutually_exclusive_group()
-    inputs.add_argument("--data-root", type=Path)
+    inputs.add_argument(
+        "--data-root",
+        help="Prepared dataset directory (defaults to PYHEALTH_DATA_ROOT).",
+        type=Path,
+    )
     inputs.add_argument(
         "--evaluate-from",
         type=Path,
         help="Rescore a trusted private training run without retraining.",
     )
-    parser.add_argument("--output-dir", type=Path, default=Path("~/.pyhealth/rq5/runs"))
+    parser.add_argument(
+        "--output-dir",
+        help="Parent for fresh private runs, outside the checkout.",
+        type=Path,
+        default=Path("~/.pyhealth/rq5/runs"),
+    )
     parser.add_argument("--device", default="cpu", choices=["cpu", "cuda", "mps"])
     parser.add_argument(
         "--exclude-paper-gap",
@@ -72,8 +81,13 @@ def main(argv: list[str] | None = None) -> None:
         help="Withhold the paper gap for an incompatible metric. Repeat as needed.",
     )
     args = parser.parse_args(argv)
-    if args.validate_only and args.evaluate_from:
-        parser.error("--validate-only checks the YAML only. Omit --evaluate-from.")
+    args.exclude_paper_gap = list(dict.fromkeys(args.exclude_paper_gap))
+    if args.validate_only and (
+        args.evaluate_from is not None or args.data_root is not None
+    ):
+        parser.error(
+            "--validate-only checks the YAML only. Omit --data-root and --evaluate-from."
+        )
     try:
         experiment = load_experiment(args.experiment)
         print(experiment.paper.title, flush=True)
@@ -97,7 +111,7 @@ def main(argv: list[str] | None = None) -> None:
             args.data_root = Path(os.environ["PYHEALTH_DATA_ROOT"])
         if args.data_root is None and args.evaluate_from is None:
             raise ValueError(
-                "Provide --data-root or set PYHEALTH_DATA_ROOT for training"
+                "Provide --data-root or set PYHEALTH_DATA_ROOT for training, or use --evaluate-from for rescoring"
             )
         controls = experiment.controls
         if args.export:

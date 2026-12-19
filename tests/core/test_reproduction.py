@@ -77,6 +77,25 @@ class TestReproduction(unittest.TestCase):
                 (folder / "processors.pkl").touch()
                 (folder / "split.json").touch()
         (root / "cache").mkdir()
+        for key, invalid in [
+            ("commit", True),
+            ("commit", " "),
+            ("mode", "draft"),
+            ("mode", "evaluation"),
+        ]:
+            (root / "result.json").write_text(
+                json.dumps({"commit": "revision", "configuration": plan, key: invalid})
+            )
+            with self.subTest(key=key, value=invalid), self.assertRaises(ValueError):
+                SavedRun(root, plan)
+        (root / "result.json").write_text(
+            json.dumps({"commit": "revision", "configuration": plan})
+        )
+        for name in ("processors.pkl", "split.json"):
+            (folder / name).unlink()
+            with self.assertRaisesRegex(ValueError, name):
+                SavedRun(root, plan)
+            (folder / name).touch()
         saved = SavedRun(root, plan)
         with (
             patch("pyhealth.reproductions.checkpoints.Trainer") as trainer,
@@ -387,13 +406,47 @@ class TestReproduction(unittest.TestCase):
             redirect_stdout(io.StringIO()),
             redirect_stderr(io.StringIO()),
         ):
-            cli.main(args + ["--validate-only"])
+            cli.main([str(self.path), "--output-dir", str(output), "--validate-only"])
+            with self.assertRaises(SystemExit):
+                cli.main(args + ["--validate-only"])
             self.assertFalse(output.exists())
             output.write_text("existing file")
             with self.assertRaises(SystemExit):
                 cli.main(args)
             self.assertEqual(output.read_text(), "existing file")
             run.assert_not_called()
+
+    def test_existing_export_stops_before_training(self):
+        self.load()
+        destination = (
+            self.path.parent
+            / "PhysioNet2012Dataset"
+            / "PhysioNet2012Mortality"
+            / "pyhealth.models.rnn.RNN"
+            / "result.json"
+        )
+        destination.parent.mkdir(parents=True)
+        destination.write_text("existing")
+        with (
+            patch.object(cli, "EXPORT_ROOT", self.path.parent),
+            patch.object(Reproduction, "run") as run,
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(io.StringIO()),
+            self.assertRaises(SystemExit),
+        ):
+            cli.main([str(self.path), "--export", "--data-root", str(self.path.parent)])
+        run.assert_not_called()
+        self.assertEqual(destination.read_text(), "existing")
+
+    def test_invalid_membership(self):
+        from pyhealth.reproductions.results import _partition
+
+        for ids in [["p", "p"], [True], [{}], [[]]]:
+            self.path.write_text(
+                json.dumps({"train": ids, "val": ["v"], "test": ["t"]})
+            )
+            with self.subTest(ids=ids), self.assertRaises(ValueError):
+                _partition(self.path)
 
     def test_checkpoint_required_only_for_reproduction(self):
         task = Reproduction(self.load()).plan("version")
@@ -831,6 +884,9 @@ tables:
                 indices = [parts[f"arr_{i}"] for i in range(3)]
             np.savez(archive, indices[0], indices[2], indices[1])
             with self.assertRaisesRegex(ValueError, "inconsistent saved partition"):
+                saved.partitions(42)
+            archive.write_bytes(b"PK\x03\x04truncated")
+            with self.assertRaisesRegex(ValueError, "invalid split.npz"):
                 saved.partitions(42)
             processors = saved.seed_dir("baseline", 42) / "processors.pkl"
             processors.write_bytes(b"wrong processors")
