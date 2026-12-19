@@ -387,12 +387,16 @@ def fingerprint(*splits: dict[str, torch.Tensor]) -> str:
 def batches(
     data: dict[str, torch.Tensor], size: int, generator: torch.Generator | None = None
 ) -> Iterator[dict[str, torch.Tensor]]:
-    """Mini-batches, shuffled with ``generator`` if given."""
+    """Mini-batches, shuffled with ``generator`` if given.
+
+    With a ``generator`` (training), a last batch of one sample is skipped, as
+    in the reported runs. Without one (evaluation), every sample is kept.
+    """
     n = len(data["mortality"])
     order = torch.randperm(n, generator=generator) if generator else torch.arange(n)
     for start in range(0, n, size):
         index = order[start : start + size]
-        if len(index) > 1:  # BatchNorm needs two samples
+        if generator is None or len(index) > 1:
             yield {k: v[index] for k, v in data.items()}
 
 

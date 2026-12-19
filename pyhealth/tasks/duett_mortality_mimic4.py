@@ -322,6 +322,11 @@ class DuETTMortalityMIMIC4(BaseTask):
     - Text-valued chart items (alarms, flags, "Ambulatory aid", ...) have no
       ``valuenum``; such events have value 1, so they carry presence and
       counts.
+    - Lab events are placed at ``charttime`` (when the sample was drawn), as
+      for chart events and in the Harutyunyan et al. benchmark, so a lab
+      drawn inside the window counts even if its result was stored after
+      it. :class:`~pyhealth.tasks.InHospitalMortalityMIMIC4` instead cuts
+      labs on ``storetime``.
     - Events at the same time each count; the last value is the last event
       in time order (ties in dataset order).
     - The paper's 10 listed static variables (the text says 9) include the
