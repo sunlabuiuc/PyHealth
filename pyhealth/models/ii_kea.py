@@ -39,7 +39,8 @@ Description:
     defensively, so a prediction always exists: a failed or malformed
     decision reply keeps the transition baseline (``predicted_codes`` and
     ``ranking``), a failed or malformed causal-graph reply gives a graph
-    without edges, and a failed retrieval or summary step gives no knowledge.
+    without edges, a failed query or retrieval gives no knowledge, and a
+    failed summary drops only that document.
 """
 
 import json

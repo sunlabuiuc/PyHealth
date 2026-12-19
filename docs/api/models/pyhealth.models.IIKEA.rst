@@ -35,7 +35,8 @@ broken (:func:`~pyhealth.models.ii_kea.make_acyclic`), and a failed or
 malformed step degrades instead of failing: a decision reply that fails or
 names no known code keeps the transition-matrix baseline (``predicted_codes``
 and ``ranking``), a causal-graph reply that fails or cannot be parsed gives a
-graph without edges, and a failed retrieval or summary gives no knowledge.
+graph without edges, a failed query or retrieval gives no knowledge, and a
+failed summary drops only that document.
 The LLM is any
 callable ``llm(system, prompt) -> str``, such as
 :class:`~pyhealth.autoimprove.utils.llm.ClaudeLLM`,
@@ -64,7 +65,10 @@ admissions but the last as history, the last as label).
    model = IIKEA(samples, retriever=my_retriever, code_names=icd9_names)
    model.fit(train)                          # A_T and A_D, training only
    baseline = model.predict(test)            # transition ranking, no LLM
-   iikea = model.predict(test, llm=OpenAILLM(model="gpt-4o-mini"))
+   # Credentialed MIMIC records must stay on this machine: serve the LLM
+   # locally (here vLLM's OpenAI-compatible server), not a hosted API.
+   llm = OpenAILLM(model="Qwen/Qwen3-8B", base_url="http://localhost:8000/v1")
+   iikea = model.predict(test, llm=llm)
    model.evaluate(iikea, ks=(10, 20))        # w-F1, R@10, R@20
 
    # Interaction: rerun one patient with a clinician comment.
@@ -76,6 +80,15 @@ label code, so the model also works as a non-LLM baseline with PyHealth's
 usual evaluation code. See ``examples/diagnosis_prediction/ii_kea_mimic3.py``
 for the full pipeline, including an offline fake-LLM mode.
 
+.. warning::
+
+   The PhysioNet credentialed data use agreement does not allow sending MIMIC
+   records to third-party online services, and every LLM call includes the
+   patient's diagnosis codes. Use a model served on your own machine for
+   credentialed data. The example script enforces this: with ``--root`` it
+   only calls ``localhost`` endpoints unless ``--allow-remote-llm`` is given
+   for data you may share.
+
 Metrics follow the paper: ``w-F1`` is the support-weighted F1 of the decision
 agent's code set over the code vocabulary, and ``R@k`` is the mean share of
 true codes in the top ``k`` of the ranking (LLM codes first, then the
@@ -83,7 +96,10 @@ transition ranking).
 They equal ``f1_weighted`` and ``recall@k`` of
 :func:`~pyhealth.metrics.multilabel_metrics_fn` on in-vocabulary codes (a test
 checks this); the local versions take code lists, as the agents return sets
-and partial rankings of codes rather than a probability per label.
+and partial rankings of codes rather than a probability per label. Converting
+them to multi-hot arrays would need a made-up score for every code the LLM
+did not rank, and would drop true codes outside the label vocabulary, which
+``R@k`` counts as misses.
 
 .. note::
 
