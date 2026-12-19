@@ -26,6 +26,7 @@ Available Methods
    :nosignatures:
 
    pyhealth.calib.predictionset.BaseConformal
+   pyhealth.calib.predictionset.LearnThenTest
    pyhealth.calib.predictionset.LABEL
    pyhealth.calib.predictionset.SCRIB
    pyhealth.calib.predictionset.FavMac
@@ -166,6 +167,14 @@ GroupConditionalConformal (Fair / Group-Conditional Conformal Prediction)
 --------------------------------------------------------------------------
 
 .. autoclass:: pyhealth.calib.predictionset.GroupConditionalConformal
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+LearnThenTest (Learn then Test)
+-------------------------------
+
+.. autoclass:: pyhealth.calib.predictionset.LearnThenTest
    :members:
    :undoc-members:
    :show-inheritance:
