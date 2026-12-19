@@ -22,11 +22,26 @@ from .leakage import (
     yaib_mimic4_predictions,
 )
 from .model import ModelBenchmark
-from .robustness import masked_history_batches
+from .robustness import (
+    MISSING_HISTORY_CURVE_RATES,
+    MISSING_HISTORY_RATES,
+    MISSING_HISTORY_SEEDS,
+    MissingHistoryBenchmark,
+    MissingHistoryReport,
+    evaluate_missing_history,
+    format_mask_rate_tag,
+    historical_feature_keys,
+    kendall_tau_b,
+    masked_history_batches,
+    rank_stability_report,
+)
 
 __all__ = [
     "LABEL_EFFICIENCY_FRACTIONS",
     "LABEL_EFFICIENCY_SEEDS",
+    "MISSING_HISTORY_CURVE_RATES",
+    "MISSING_HISTORY_RATES",
+    "MISSING_HISTORY_SEEDS",
     "YAIB_VALUE_COLUMNS",
     "Benchmark",
     "Evaluation",
@@ -34,6 +49,8 @@ __all__ = [
     "LabelEfficiencySplit",
     "LeakageFinding",
     "LeakageReport",
+    "MissingHistoryBenchmark",
+    "MissingHistoryReport",
     "ModelBenchmark",
     "Prediction",
     "Result",
@@ -41,8 +58,13 @@ __all__ = [
     "check_patient_overlap",
     "check_processor_fit",
     "check_task",
+    "evaluate_missing_history",
     "format_fraction_tag",
+    "format_mask_rate_tag",
+    "historical_feature_keys",
+    "kendall_tau_b",
     "masked_history_batches",
+    "rank_stability_report",
     "subsample_patient_count",
     "subsample_training_patients",
     "yaib_mimic4_predictions",
