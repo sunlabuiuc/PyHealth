@@ -42,6 +42,50 @@ fitting feature processors strictly on the subsampled training patients.
 
 .. autofunction:: pyhealth.benchmarks.format_fraction_tag
 
+Pediatric Appendicitis Clinical-Score Benchmark
+-----------------------------------------------
+
+:class:`~pyhealth.benchmarks.PediatricAppendicitisBenchmark` implements the RQ6
+pediatric appendicitis protocol (:doc:`../research/rq6_clinical_scores`,
+``examples/clinical_scores/pediatric_appendicitis_benchmark.py``) on
+:class:`~pyhealth.datasets.RegensburgPediatricAppendicitisDataset` (`UCI 938
+<https://archive.ics.uci.edu/dataset/938/regensburg+pediatric+appendicitis>`_,
+`Zenodo 10.5281/zenodo.7711412 <https://doi.org/10.5281/zenodo.7711412>`_),
+comparing clinician-recorded and rule-computed `Alvarado (1986)
+<https://doi.org/10.1016/S0196-0644(86)80993-3>`_ and `Pediatric Appendicitis
+Score (Samuel, 2002) <https://doi.org/10.1053/jpsu.2002.32893>`_ models against
+logistic regression, histogram gradient boosting, MLP and multi-view ultrasound
+fusion across shared ``(0.7, 0.1, 0.2)`` :class:`~pyhealth.datasets.PatientSplit`
+seeds ``(42, 1337, 2024)``.
+
+.. autoclass:: pyhealth.benchmarks.PediatricAppendicitisBenchmark
+    :members:
+
+.. autoclass:: pyhealth.benchmarks.AlvaradoScoreModel
+    :members:
+
+.. autoclass:: pyhealth.benchmarks.PediatricAppendicitisScoreModel
+    :members:
+
+.. autoclass:: pyhealth.benchmarks.TabularHistGBM
+    :members:
+
+.. autoclass:: pyhealth.benchmarks.TabularUltrasoundFusion
+    :members:
+
+.. autofunction:: pyhealth.benchmarks.compute_alvarado_score
+
+.. autofunction:: pyhealth.benchmarks.compute_pas_score
+
+.. autofunction:: pyhealth.benchmarks.pediatric_appendicitis.cutoff_operating_metrics
+
+.. autofunction:: pyhealth.benchmarks.pediatric_appendicitis.compare_appendicitis_models
+
+.. autofunction:: pyhealth.benchmarks.pediatric_appendicitis.evaluate_appendicitis_predictions
+
+.. autodata:: pyhealth.benchmarks.DEFAULT_APPENDICITIS_MODELS
+.. autodata:: pyhealth.benchmarks.APPENDICITIS_BENCHMARK_SEEDS
+
 Leakage checks
 --------------
 
