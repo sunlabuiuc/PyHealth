@@ -38,9 +38,17 @@ class Reproduction:
         controls = experiment.controls
         return {
             "task": {
-                "id": controls.task,
-                "target": f"pyhealth.tasks.{controls.task}",
-                "dataset": {"target": f"pyhealth.datasets.{controls.dataset}"},
+                "id": controls.task.name,
+                "target": f"pyhealth.tasks.{controls.task.name}",
+                "dataset": {
+                    "target": f"pyhealth.datasets.{controls.dataset.name}",
+                    **controls.dataset.params,
+                },
+                **(
+                    {"params": controls.task.params.copy()}
+                    if controls.task.params
+                    else {}
+                ),
             },
             "split": controls.benchmark_split(),
             "training": {
@@ -61,6 +69,11 @@ class Reproduction:
                     "id": "reproduction",
                     "version": version,
                     "target": experiment.reproduction.model,
+                    **(
+                        {"params": experiment.reproduction.params.copy()}
+                        if experiment.reproduction.params
+                        else {}
+                    ),
                 },
                 {
                     "id": "baseline",

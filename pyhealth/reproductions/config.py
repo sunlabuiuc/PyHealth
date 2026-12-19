@@ -74,17 +74,66 @@ class PatientSplitConfig(_Config):
         return ratios
 
 
+_Scalar = str | bool | int | FiniteFloat
+
+
+class _Parameterized(_Config):
+    params: dict[str, _Scalar | list[_Scalar]] = Field(default_factory=dict)
+
+    @field_validator("params")
+    @classmethod
+    def check_params(cls, params):
+        for key, value in params.items():
+            _public_name(key)
+            if key in {
+                "dataset",
+                "target",
+                "dev",
+                "device",
+                "seed",
+                "seeds",
+                "split",
+                "training",
+                "rnn_type",
+            } or key.lower().endswith(
+                (
+                    "root",
+                    "path",
+                    "dir",
+                    "password",
+                    "secret",
+                    "api_key",
+                    "token",
+                    "credentials",
+                )
+            ):
+                raise ValueError(f"Reserved or local argument: {key}")
+            for item in value if isinstance(value, list) else [value]:
+                if isinstance(item, str) and ("/" in item or chr(92) in item):
+                    raise ValueError(f"Paths are not supported in params: {key}")
+        return params
+
+
+class _Component(_Parameterized):
+    name: str
+
+    @field_validator("name")
+    @classmethod
+    def check_name(cls, name: str) -> str:
+        return _public_name(name)
+
+
 class Controls(_Config):
-    dataset: str
-    task: str
+    dataset: _Component
+    task: _Component
     split: PatientSplitConfig
     seeds: list[Annotated[int, Field(ge=0, lt=2**32)]] = Field(min_length=1)
     deviations: list[str] = Field(default_factory=list)
 
-    @field_validator("dataset", "task")
+    @field_validator("dataset", "task", mode="before")
     @classmethod
-    def check_name(cls, name: str) -> str:
-        return _public_name(name)
+    def named_component(cls, value):
+        return {"name": value} if isinstance(value, str) else value
 
     @field_validator("seeds")
     @classmethod
@@ -101,7 +150,7 @@ class Controls(_Config):
         }
 
 
-class Port(_Config):
+class Port(_Parameterized):
     model: str
 
     @field_validator("model")
@@ -114,14 +163,20 @@ class Port(_Config):
         return path
 
 
-class Baseline(_Config):
+class Baseline(_Parameterized):
     model: Literal["logistic_regression", "gru"]
 
     def benchmark_config(self) -> dict:
         """Expand the shortcut into a ModelBenchmark model specification."""
         if self.model == "gru":
-            return {"target": "pyhealth.models.RNN", "params": {"rnn_type": "GRU"}}
-        return {"target": "pyhealth.models.LogisticRegression"}
+            return {
+                "target": "pyhealth.models.RNN",
+                "params": {"rnn_type": "GRU", **self.params},
+            }
+        return {
+            "target": "pyhealth.models.LogisticRegression",
+            **({"params": self.params.copy()} if self.params else {}),
+        }
 
 
 class Experiment(_Config):

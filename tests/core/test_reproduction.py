@@ -143,6 +143,34 @@ class TestReproduction(unittest.TestCase):
         self.assertIn("passed", output.getvalue())
         self.assertEqual(list(self.path.parent.iterdir()), [self.path])
 
+    def test_constructor_settings(self):
+        controls = self.config["controls"]
+        controls["dataset"] = {
+            "name": controls["dataset"],
+            "params": {"tables": ["events"]},
+        }
+        controls["task"] = {"name": controls["task"], "params": {"total_hours": 24}}
+        self.config["reproduction"]["params"] = {"hidden_dim": 32}
+        self.config["baseline"]["params"] = {"embedding_dim": 16}
+        plan = Reproduction(self.load()).plan()
+        self.assertEqual(plan["task"]["dataset"]["tables"], ["events"])
+        self.assertEqual(plan["task"]["params"], {"total_hours": 24})
+        self.assertEqual(plan["models"][0]["params"], {"hidden_dim": 32})
+        self.assertEqual(plan["models"][1]["params"], {"embedding_dim": 16})
+        for key in [
+            "dataset",
+            "root",
+            "dev",
+            "cache_dir",
+            "target",
+            "device",
+            "rnn_type",
+            "_private",
+        ]:
+            self.config["baseline"]["params"] = {key: "override"}
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                self.load()
+
     def test_one_metric_and_gru(self):
         self.config["paper"]["metrics"].pop()
         self.config["reproduction"]["model"] = "pyhealth.models.LogisticRegression"

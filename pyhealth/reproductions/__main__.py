@@ -103,8 +103,8 @@ def main(argv: list[str] | None = None) -> None:
         if args.export:
             destination = (
                 EXPORT_ROOT
-                / controls.dataset
-                / controls.task
+                / controls.dataset.name
+                / controls.task.name
                 / experiment.reproduction.model
                 / "result.json"
             )

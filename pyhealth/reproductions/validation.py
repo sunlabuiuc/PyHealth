@@ -78,15 +78,30 @@ def _probe(mode: str, names: list[str]) -> None:
 def preflight(experiment: Experiment) -> None:
     """Resolve targets and check shared scoring without data or model instances."""
     controls = experiment.controls
-    _target("controls.dataset", controls.dataset, BaseDataset, "pyhealth.datasets")
-    task = _target("controls.task", controls.task, BaseTask, "pyhealth.tasks")
-    _target("reproduction.model", experiment.reproduction.model, PyHealthModel)
+    dataset = _target(
+        "controls.dataset", controls.dataset.name, BaseDataset, "pyhealth.datasets"
+    )
+    task = _target("controls.task", controls.task.name, BaseTask, "pyhealth.tasks")
+    port = _target("reproduction.model", experiment.reproduction.model, PyHealthModel)
     baseline = experiment.baseline.benchmark_config()
-    _target("baseline.model", baseline["target"], PyHealthModel)
+    simple = _target("baseline.model", baseline["target"], PyHealthModel)
+    for field, target, params in (
+        (
+            "controls.dataset",
+            dataset,
+            dict(root=None, dev=False, cache_dir=None, **controls.dataset.params),
+        ),
+        ("reproduction", port, dict(dataset=None, **experiment.reproduction.params)),
+        ("baseline", simple, dict(dataset=None, **baseline.get("params", {}))),
+    ):
+        try:
+            inspect.signature(target).bind(**params)
+        except TypeError as exc:
+            raise ValueError(f"{field}.params: {exc}") from exc
 
     try:
-        schema = task().output_schema
-    except (TypeError, ValueError, AttributeError) as exc:
+        schema = task(**controls.task.params).output_schema
+    except (TypeError, ValueError, AttributeError, ImportError) as exc:
         raise ValueError(
             f"controls.task: unsupported preflight for {task.__name__}: {exc}"
         ) from exc
