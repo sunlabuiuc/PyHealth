@@ -308,7 +308,10 @@ class ChestXray14Dataset(BaseDataset):
             ValueError: If no matching image files are found in the CSV.
         """
         df = pd.read_csv(self._label_path)
-        image_names = [f.name for f in Path(self._image_path).iterdir() if f.is_file()]
+        # scandir reads each entry's type with the listing; a stat per file takes
+        # over half an hour for the 112,120 images on a network drive
+        with os.scandir(self._image_path) as entries:
+            image_names = {entry.name for entry in entries if entry.is_file()}
         df = df[df["Image Index"].isin(image_names)]
 
         for _class in self.classes:
@@ -326,6 +329,15 @@ class ChestXray14Dataset(BaseDataset):
                            'OriginalImagePixelSpacing[x': 'original_image_pixel_spacing_x',
                            'y]': 'original_image_pixel_spacing_y'}, inplace=True)
         df['path'] = df['path'].apply(lambda p: os.path.join(self._image_path, p))
-        df.to_csv(os.path.join(root, "chestxray14-metadata-pyhealth.csv"), index=False)
+        # leave an up-to-date index alone: the root may be a shared copy of the data
+        index_path = os.path.join(root, "chestxray14-metadata-pyhealth.csv")
+        text = df.to_csv(index=False)
+        current = None
+        if os.path.exists(index_path):
+            with open(index_path, newline="") as file:
+                current = file.read()
+        if current != text:
+            with open(index_path, "w", newline="") as file:
+                file.write(text)
 
         return df
