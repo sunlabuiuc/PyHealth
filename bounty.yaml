@@ -1,5 +1,6 @@
-# categories are research, infrastructure, dataset, task, model, interpretability, calibration. if you need to add a new category, metion here.
+# categories are research, clinical, infrastructure, dataset, task, model, interpretability, calibration. if you need to add a new category, metion here.
 # research bounties pose an open question instead of a paper to port. Title the main bounties (done in order) "RQ<N> lead, step k of n: ..." and the smaller ones "RQ<N>: ...", and link the RQ card in the description.
+# clinical bounties come from a clinician: the description links the GitHub issue that holds the brief and the discussion. Only people in .github/bounty_proposers.yml may add bounties; see docs/propose_a_bounty.rst.
 # `remaining` lists work still to do on a partly delivered bounty. Set it only once some of the work has landed: the board then shows the bounty as partly delivered.
 bounty:
   - id: 1

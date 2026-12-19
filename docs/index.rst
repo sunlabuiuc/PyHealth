@@ -253,6 +253,7 @@ Quick Navigation
    :caption: Additional Information
 
    how_to_contribute
+   propose_a_bounty
    research_initiative
    research/index
    newsletter

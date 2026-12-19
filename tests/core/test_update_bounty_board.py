@@ -115,10 +115,45 @@ class TestBoard(unittest.TestCase):
         self.assertEqual(s["Open for remaining work"], [])
         self.assertTrue(any("BTY-2" in h and "@bob through #13" in h for h in s["Claimed"]))
 
-    def test_remaining_items_are_listed(self):
+    def test_entry_is_one_line_that_links_to_the_details(self):
+        bounty = self.load(YAML)[1]
+        self.assertEqual(
+            board.render_entry(bounty, []).split(" · ", 1)[1],
+            "[BTY-1](https://pyhealth.dev/bounties.html#BTY-1) · Unclaimed one · To be claimed",
+        )
+        issue = "https://github.com/o/r/issues/7"
+        bounty["description"] += f" [brief and discussion]({issue})"
+        self.assertIn(f"[BTY-1]({issue})", board.render_entry(bounty, []))
+
+    def test_top_picks_are_unclaimed_and_highest_first(self):
         bounties = self.load(YAML)
-        text = board.render_entry(bounties[2], [pr(11, 2)])
-        self.assertIn("**Remaining:**\n- C on MIMIC-IV", text)
+        self.assertEqual(
+            [line.split(" · ")[1] for line in board.top_picks(bounties, {}).splitlines()],
+            ["Unclaimed one", "In progress"],
+        )
+        self.assertEqual(len(board.top_picks(bounties, {}, limit=1).splitlines()), 1)
+        self.assertEqual(board.top_picks({1: {**bounties[1], "priority": 3}}, {}), "_None right now._")
+        claims, _ = board.link_prs(bounties, [pr(12, 4, "OPEN"), pr(13, 1, "OPEN")])
+        self.assertEqual(board.top_picks(bounties, claims), "_None right now._")
+
+    def test_fold_splits_long_categories_and_keeps_every_line(self):
+        lines = [f"- {n}" for n in range(5)]
+        folded = dict(board.fold([("Unclaimed", [("Model", lines)]), ("Claimed", [])], size=2))
+        blocks = folded["Unclaimed"][0][1]
+        self.assertEqual([b.split("</summary>")[0].split("</b>")[1] for b in blocks],
+                         [": 5 (1 to 2)", ": 5 (3 to 4)", ": 5 (5 to 5)"])
+        self.assertEqual([x for b in blocks for x in b.splitlines() if x.startswith("- ")], lines)
+        self.assertEqual(folded["Claimed"], [])
+
+    def test_a_board_of_300_bounties_fits_on_one_page(self):
+        bounties = {
+            n: {"id": n, "priority": 3, "category": "model", "title": "A bounty title " * 3,
+                "description": "x" * 900, "remaining": []}
+            for n in range(300)
+        }
+        header = board.render_header("o/r", 0, 300, picks=board.top_picks(bounties, {}))
+        pages = board.paginate(header, board.fold(board.build_sections(bounties, {})))
+        self.assertEqual(len(pages), 1)
 
     def test_remaining_must_be_a_list_of_strings(self):
         with self.assertRaises(SystemExit):
