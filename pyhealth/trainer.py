@@ -463,14 +463,16 @@ class Trainer:
             dataloader: Dataloader for evaluation.
 
         Returns:
-            scores: a dictionary of scores. When ``dataloader`` is empty,
-                returns ``{"loss": 0.0}``.
+            scores: a dictionary of scores.
+
+        Raises:
+            ValueError: If ``dataloader`` is empty.
         """
         label = _label_processor(self.model)
         if label is not None:
             y_true_all, y_prob_all, loss_mean = self.inference(dataloader)
             if len(y_true_all) == 0:
-                return {"loss": loss_mean}
+                raise ValueError("Cannot evaluate on an empty dataloader.")
             scores = label.metrics_fn(
                 y_true_all,
                 y_prob_all,
@@ -486,7 +488,9 @@ class Trainer:
                     output = self.model(**data)
                     loss = output["loss"]
                     loss_all.append(loss.item())
-            loss_mean = sum(loss_all) / len(loss_all) if loss_all else 0.0
+            if not loss_all:
+                raise ValueError("Cannot evaluate on an empty dataloader.")
+            loss_mean = sum(loss_all) / len(loss_all)
             scores = {"loss": loss_mean}
         return scores
 

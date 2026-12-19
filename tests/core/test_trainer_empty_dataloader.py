@@ -1,6 +1,5 @@
-from types import SimpleNamespace
-
 import numpy as np
+import pytest
 import torch
 import torch.nn as nn
 
@@ -12,12 +11,8 @@ class _StubModel(nn.Module):
     def __init__(self, label_processor=None):
         super().__init__()
         self.param = nn.Parameter(torch.zeros(1))
-        self.label_key = "label"
-        self.dataset = SimpleNamespace(
-            output_processors={"label": label_processor}
-            if label_processor is not None
-            else {}
-        )
+        if label_processor is not None:
+            self.label_processors = {"label": label_processor}
 
     def forward(self, **kwargs):
         return {
@@ -41,8 +36,8 @@ def test_trainer_inference_and_evaluate_empty_dataloader_without_label():
     assert extra["emb"].shape == (0,)
     assert pids == []
 
-    scores = trainer.evaluate([])
-    assert scores == {"loss": 0.0}
+    with pytest.raises(ValueError, match="empty dataloader"):
+        trainer.evaluate([])
 
 
 def test_trainer_inference_and_evaluate_empty_dataloader_with_label():
@@ -57,5 +52,5 @@ def test_trainer_inference_and_evaluate_empty_dataloader_with_label():
     assert isinstance(y_prob, np.ndarray) and y_prob.shape == (0,)
     assert loss_mean == 0.0
 
-    scores = trainer.evaluate([])
-    assert scores == {"loss": 0.0}
+    with pytest.raises(ValueError, match="empty dataloader"):
+        trainer.evaluate([])
