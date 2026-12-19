@@ -70,6 +70,10 @@ Metrics follow the paper: ``w-F1`` is the support-weighted F1 of the decision
 agent's code set over the code vocabulary, and ``R@k`` is the mean share of
 true codes in the top ``k`` of the ranking (LLM codes first, then the
 transition ranking).
+They equal ``f1_weighted`` and ``recall@k`` of
+:func:`~pyhealth.metrics.multilabel_metrics_fn` on in-vocabulary codes (a test
+checks this); the local versions take code lists, as the agents return sets
+and partial rankings of codes rather than a probability per label.
 
 .. note::
 
@@ -78,7 +82,11 @@ transition ranking).
    <https://github.com/hanxiaoxue114/II-KEA_HealthcareAgent>`_):
 
    - The official repository has no license file, so this is an independent
-     re-implementation; the prompt wording is paraphrased from the paper.
+     re-implementation. The method follows the paper; the official code was
+     read only to check how the counts of Eqs. 1-2 are implemented (the
+     transition rule of :func:`~pyhealth.models.ii_kea.transition_matrix`).
+     No code or prompt text was copied; the prompts are paraphrased from the
+     paper's templates.
    - The knowledge base is pluggable: the paper searches Wikipedia pages of
      ICD-9 diseases with Sentence-BERT and ChromaDB, which needs scraping
      and is not bundled. Pass any ``retriever(query, k)``;
@@ -93,8 +101,9 @@ transition ranking).
      codes above ``epsilon``. Set ``max_candidates=None`` for that.
    - The decision agent may also predict historical codes, since MIMIC
      next-visit labels often repeat them.
-   - Graphs are made acyclic before scoring, and the returned graph is
-     always one that was scored.
+   - Graphs are made acyclic before scoring, and the returned graph is the
+     highest-scoring graph of the loop (the earliest one on ties), since the
+     unpenalised likelihood does not always favour the last amendment.
    - The paper's numbers are not reproduced here (no credentialed MIMIC data
      were available while writing it).
 

@@ -11,12 +11,16 @@ LLMs and retrievers: no MIMIC data, downloads or network calls.
 
 import math
 import unittest
+from datetime import UTC, datetime
 from typing import ClassVar
 
 import numpy as np
+import polars as pl
 import torch
 
+from pyhealth.data import Patient
 from pyhealth.datasets import create_sample_dataset, get_dataloader
+from pyhealth.metrics import multilabel_metrics_fn
 from pyhealth.models import IIKEA, IIKEAPrediction, KeywordRetriever
 from pyhealth.models.ii_kea import (
     SEP_TOKEN,
@@ -40,6 +44,7 @@ from pyhealth.models.ii_kea import (
     transition_scores,
     weighted_f1,
 )
+from pyhealth.tasks import NextVisitDiagnosisPredictionMIMIC3
 
 # Hypertension (4019), heart failure (4280), diabetes (25000), acute kidney
 # failure (5849), chronic kidney disease (5853).
@@ -222,6 +227,31 @@ class TestParsing(unittest.TestCase):
     def test_merge_ranking(self):
         self.assertEqual(merge_ranking(["C", "C"], ["A", "C", "B"]), ["C", "A", "B"])
 
+    def test_metrics_match_pyhealth_multilabel_metrics(self):
+        codes = ["A", "B", "C", "D"]
+        targets = [["A", "C"], ["B"], ["C", "D"]]
+        predicted = [["A"], ["B", "D"], ["C", "D", "A"]]
+        rankings = [["A", "B", "C"], ["D", "B", "A"], ["C", "A", "D"]]
+
+        def multi_hot(rows, scores=False):
+            out = np.zeros((len(rows), len(codes)))
+            for r, row in enumerate(rows):
+                for rank, code in enumerate(row):
+                    out[r, codes.index(code)] = 1.0 / (rank + 1) if scores else 1
+            return out
+
+        y_true = multi_hot(targets)
+        reference = multilabel_metrics_fn(
+            y_true, multi_hot(predicted), metrics=["f1_weighted"]
+        )
+        self.assertAlmostEqual(
+            weighted_f1(targets, predicted, codes), reference["f1_weighted"]
+        )
+        reference = multilabel_metrics_fn(
+            y_true, multi_hot(rankings, scores=True), metrics=["recall@2"]
+        )
+        self.assertAlmostEqual(recall_at_k(targets, rankings, 2), reference["recall@2"])
+
     def test_metrics(self):
         self.assertAlmostEqual(recall_at_k([["A", "B"]], [["B", "C", "A"]], 2), 0.5)
         self.assertEqual(recall_at_k([[]], [["A"]], 1), 0.0)
@@ -376,6 +406,15 @@ class TestIIKEA(unittest.TestCase):
         # The graph scores are recorded in the next amendment prompt.
         self.assertIn("log_likelihood", llm.calls[2][1])
 
+    def test_returns_best_scoring_graph(self):
+        # The amendment drops the helpful edge 4019 -> 4280, which fits worse,
+        # so the first graph is kept.
+        llm = ScriptedLLM(dag='{"4280": ["4019"]}', amendments=["{}", "{}"])
+        result = self.model.predict_history(["4019"], llm=llm)
+        self.assertEqual(len(result.graph_scores), 2)
+        self.assertGreater(result.graph_scores[0], result.graph_scores[1])
+        self.assertEqual(result.causal_graph["4280"], ["4019"])
+
     def test_clinician_comment_reaches_decision(self):
         llm = ScriptedLLM()
         self.model.predict_history(["4019"], llm=llm, clinician_comment="Renal focus.")
@@ -414,6 +453,67 @@ class TestIIKEA(unittest.TestCase):
         result = self.model.predict_history(["V9999"], llm=None)
         self.assertEqual(result.candidates, [])
         self.assertEqual(result.ranking, [])
+
+
+def make_patient(patient_id, visits):
+    """A synthetic MIMIC-III patient with admissions and diagnoses_icd events."""
+    rows = []
+    for hadm_id, admittime, codes in visits:
+        rows.append(
+            {
+                "event_type": "admissions",
+                "timestamp": admittime,
+                "admissions/hadm_id": hadm_id,
+            }
+        )
+        for code in codes:
+            rows.append(
+                {
+                    "event_type": "diagnoses_icd",
+                    "timestamp": admittime,
+                    "diagnoses_icd/hadm_id": hadm_id,
+                    "diagnoses_icd/icd9_code": code,
+                }
+            )
+    return Patient(patient_id=patient_id, data_source=pl.DataFrame(rows))
+
+
+class TestIIKEAWithNextVisitTask(unittest.TestCase):
+    """Runs II-KEA on samples made by the real MIMIC-III next-visit task."""
+
+    def test_task_samples_end_to_end(self):
+        t1, t2, t3 = (datetime(2100, m, 1, tzinfo=UTC) for m in (1, 2, 3))
+        patients = [
+            make_patient("p1", [("h1", t1, ["4019"]), ("h2", t2, ["4019", "4280"])]),
+            make_patient(
+                "p2",
+                [
+                    ("h3", t1, ["4019"]),
+                    ("h4", t2, ["25000"]),
+                    ("h5", t3, ["25000", "5849"]),
+                ],
+            ),
+            make_patient("p3", [("h6", t1, ["25000"]), ("h7", t2, ["5853"])]),
+        ]
+        task = NextVisitDiagnosisPredictionMIMIC3()
+        samples = [s for patient in patients for s in task(patient)]
+        self.assertEqual(len(samples), 3)
+        dataset = create_sample_dataset(
+            samples=samples,
+            input_schema=task.input_schema,
+            output_schema=task.output_schema,
+            dataset_name="ii_kea_task_test",
+        )
+        model = IIKEA(dataset)
+        model.fit(dataset)
+        llm = ScriptedLLM(decision=f'["428.0", "584.9"] {SEP_TOKEN} ok')
+        predictions = model.predict(dataset, llm=llm)
+        by_patient = {p.patient_id: p for p in predictions}
+        self.assertEqual(by_patient["p2"].history, ["4019", "25000"])
+        self.assertEqual(sorted(by_patient["p2"].targets), ["25000", "5849"])
+        self.assertEqual(by_patient["p1"].predicted_codes, ["4280", "5849"])
+        scores = model.evaluate(predictions, ks=(2,))
+        self.assertGreater(scores["R@2"], 0.0)
 
 
 if __name__ == "__main__":

@@ -8,8 +8,11 @@ Knowledge-Enhanced Agentic Causal Discovery." EMNLP 2025.
 https://arxiv.org/abs/2505.16288
 
 Official code: https://github.com/hanxiaoxue114/II-KEA_HealthcareAgent (no
-license file; this is an independent re-implementation written from the
-paper, and the prompt wording is paraphrased).
+license file). This is an independent re-implementation: the method follows
+the paper, and the official code was read only to check how the paper's
+counts are implemented (the transition rule in :func:`transition_matrix`).
+No code or prompt text was copied from it; the prompts are paraphrased from
+the paper's prompt templates.
 
 Description:
     II-KEA predicts the ICD-9 diagnosis codes of a patient's next visit with
@@ -113,8 +116,10 @@ def transition_matrix(
 
     For every pair of consecutive visits ``(D_i, D_{i+1})`` of a patient and
     every code ``a`` in ``D_i``, the denominator of row ``a`` grows by one
-    and ``N_ab`` grows by one for every ``b`` in ``D_i`` or ``D_{i+1}``, as
-    in the official code. Hence ``A_T[a, b]`` is the share of ``a``'s visits
+    and ``N_ab`` grows by one for every ``b`` in ``D_i`` or ``D_{i+1}``. This
+    reading of Eqs. 1-2 matches the official implementation, which was
+    consulted for it (see the module docstring on provenance). Hence
+    ``A_T[a, b]`` is the share of ``a``'s visits
     that are followed by (or share the visit with) ``b``, and
     ``A_T[a, a] = 1`` for every code with a next visit.
 
@@ -676,7 +681,8 @@ class IIKEAPrediction:
             set without an LLM).
         targets: The true codes, if the sample has labels.
         knowledge: The knowledge summaries.
-        causal_graph: The final causal graph (code -> causes).
+        causal_graph: The chosen causal graph (code -> causes): the
+            highest-scoring graph of the loop, the earliest one on ties.
         graph_scores: The log-likelihood of each scored graph, in order.
         explanation: The decision agent's explanation.
         n_llm_calls: The number of LLM calls made.
@@ -1031,7 +1037,11 @@ class IIKEA(BaseModel):
                 (amended, dag_log_likelihood(amended, self.a_d, self.code_index))
             )
         state.graph_scores = [score for _, score in memory]
-        return memory[-1][0]
+        # The likelihood has no complexity penalty, so later (denser) graphs
+        # do not always fit better: keep the best-scoring one, and the
+        # earliest (simplest) of equally good graphs.
+        best = max(range(len(memory)), key=lambda i: (memory[i][1], -i))
+        return memory[best][0]
 
     def _decide(
         self, llm: LLM, state: IIKEAPrediction, clinician_comment: str | None
@@ -1174,7 +1184,11 @@ def recall_at_k(
 ) -> float:
     """Mean share of true codes found in the top ``k`` of each ranking.
 
-    Samples without targets are skipped.
+    Samples without targets are skipped. This is the paper's R@k and equals
+    ``recall@k`` of :func:`~pyhealth.metrics.multilabel_metrics_fn` on
+    in-vocabulary codes; it works on code lists, so rankings that hold only
+    some codes (with no scores for the rest) need no probability matrix, and
+    true codes outside the vocabulary still count as misses.
 
     Examples:
         >>> recall_at_k([["A", "B"], []], [["A", "C"], ["A"]], 1)
@@ -1195,7 +1209,10 @@ def weighted_f1(
 ) -> float:
     """Support-weighted F1 over a code vocabulary (multi-label).
 
-    Codes outside ``codes`` are ignored.
+    Codes outside ``codes`` are ignored. This equals ``f1_weighted`` of
+    :func:`~pyhealth.metrics.multilabel_metrics_fn` on the multi-hot code
+    sets; it takes code lists directly because the decision agent returns a
+    set of codes, not a probability per label to threshold.
 
     Examples:
         >>> weighted_f1([["A"], ["B"]], [["A"], ["A"]], ["A", "B"])
