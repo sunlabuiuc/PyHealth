@@ -528,6 +528,7 @@ class TestLLMAgentInterpreter(unittest.TestCase):
                                     "feature": "unknown_key",
                                     "indices": [0],
                                 },
+                                None,
                             ]
                         },
                     }
@@ -558,6 +559,9 @@ class TestLLMAgentInterpreter(unittest.TestCase):
         self.assertEqual(results[2]["error"], "InvalidIndicesError")
         self.assertFalse(results[3]["ok"])
         self.assertEqual(results[3]["error"], "InvalidFeatureError")
+        self.assertEqual(len(results), 5)
+        self.assertFalse(results[4]["ok"])
+        self.assertEqual(results[4]["error"], "InvalidArgsError")
 
     def test_tool_read_gradients_single_multistep_and_subset(self) -> None:
         obs_log: list[dict[str, Any]] = []
@@ -990,6 +994,44 @@ def analyze(context):
     # ------------------------------------------------------------------
     # 4. Credentialed-data privacy guard & identifier stripping
     # ------------------------------------------------------------------
+    def test_provider_subclasses_and_unresolved_openai_fail_closed(self) -> None:
+        class ExternalClaude(ClaudeLLM):
+            pass
+
+        class ExternalGemini(GeminiLLM):
+            pass
+
+        class ExternalOpenAI(OpenAILLM):
+            is_third_party = False
+
+        client, _ = _make_mock_openai_client(
+            reply_text="", base_url="https://proxy.example.org/v1"
+        )
+        # The injected client exposes no URL. The wrapper only uses the
+        # constructor URL to choose a token parameter, not to route this client.
+        unresolved = OpenAILLM(
+            model="test", client=SimpleNamespace(), base_url="http://localhost:8000/v1"
+        )
+        for backend in (
+            ExternalClaude(client=_make_mock_claude_client(reply_text="")),
+            ExternalGemini(client=_make_mock_gemini_client(reply_text="")),
+            ExternalOpenAI(model="test", client=client),
+            unresolved,
+        ):
+            with self.subTest(provider=type(backend).__name__), self.assertRaises(
+                PermissionError
+            ):
+                LLMAgentInterpreter(self.mlp_model, backend)
+
+    def test_pic_names_and_invalid_local_urls(self) -> None:
+        from pyhealth.interpret.methods import llm_agent as llm_agent_mod
+
+        for name in ("PICDataset", "/data/PIC/v1", "pic_2019"):
+            self.assertTrue(llm_agent_mod._matches_credentialed_name(name))
+        self.assertFalse(llm_agent_mod._matches_credentialed_name("Epic"))
+        for url in ("http://[::1", "http://localhost:bad", "file://localhost"):
+            self.assertFalse(llm_agent_mod._is_loopback_url(url))
+
     def test_privacy_guard_blocks_third_party_llms_on_credentialed_data(self) -> None:
         from pyhealth.interpret.methods import llm_agent as llm_agent_mod
 
@@ -1118,9 +1160,9 @@ def analyze(context):
             base_url="http://localhost:8000/v1",
         )
 
-        # Localhost client where base_url is passed only to OpenAILLM(..., base_url=...)
+        # A second client exposes a loopback IP directly.
         local_client_2, calls_2 = _make_mock_openai_client(
-            reply_text=final_reply, base_url=None
+            reply_text=final_reply, base_url="http://127.0.0.1:11434/v1"
         )
         local_oai_2 = OpenAILLM(
             model="local-model",

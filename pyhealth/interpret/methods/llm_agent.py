@@ -38,23 +38,16 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_SANDBOX_PRELOAD_REGISTERED = False
-
 
 def _get_sandbox_api() -> tuple[Any, ...]:
     """Lazily import sandbox utilities so importing ``pyhealth.interpret`` stays light."""
-    global _SANDBOX_PRELOAD_REGISTERED
     from pyhealth.autoimprove.utils.sandbox import (
         ContractError,
         SandboxError,
-        register_preload,
         run_sandboxed,
         static_check,
     )
 
-    if not _SANDBOX_PRELOAD_REGISTERED:
-        register_preload(__name__)
-        _SANDBOX_PRELOAD_REGISTERED = True
     return ContractError, SandboxError, run_sandboxed, static_check
 
 DEFAULT_AGENT_TOOLS: tuple[str, ...] = (
@@ -71,7 +64,6 @@ _CREDENTIALED_DATASET_TOKENS: tuple[str, ...] = (
     "ehrshot",
     "physionet",
     "nwicu",
-    "pic",
     "hirid",
     "amsterdamumcdb",
 )
@@ -137,26 +129,22 @@ class _SampleWorkspace:
 
 def _is_loopback_url(url: str) -> bool:
     """Return True when ``url`` points strictly to ``localhost`` or a loopback IP."""
-    parsed = urllib.parse.urlparse(url)
-    host = (parsed.hostname or "").strip().lower()
-    if not host:
-        return False
-    if host == "localhost":
-        return True
     try:
-        return ipaddress.ip_address(host).is_loopback
+        parsed = urllib.parse.urlparse(url)
+        if parsed.scheme not in {"http", "https"} or parsed.username is not None:
+            return False
+        # Reading port also rejects malformed or out-of-range ports.
+        _ = parsed.port
+        host = parsed.hostname or ""
+        return host == "localhost" or ipaddress.ip_address(host).is_loopback
     except ValueError:
         return False
 
 
 def _is_third_party_llm(llm: Any) -> bool:
-    """Return True when ``llm`` sends prompts to a non-local third-party API."""
-    explicit = getattr(llm, "is_third_party", None)
-    if explicit is not None:
-        return bool(explicit)
-    llm_mod = getattr(type(llm), "__module__", "") or ""
-    if not llm_mod.startswith("pyhealth.autoimprove"):
-        return False
+    """Classify known providers and subclasses before trusting a local callable."""
+    if getattr(llm, "is_third_party", False):
+        return True
     from pyhealth.autoimprove.utils.llm import ClaudeLLM, GeminiLLM, OpenAILLM
 
     if isinstance(llm, (ClaudeLLM, GeminiLLM)):
@@ -166,17 +154,17 @@ def _is_third_party_llm(llm: Any) -> bool:
         client_url = getattr(client, "base_url", None) if client is not None else None
         llm_url = getattr(llm, "base_url", None)
         resolved = str(client_url or llm_url or "").strip()
-        if resolved:
-            return not _is_loopback_url(resolved)
-        return getattr(llm, "_token_key", "max_completion_tokens") == (
-            "max_completion_tokens"
-        )
+        # Token parameter names give no assurance about where prompts go.
+        return not _is_loopback_url(resolved)
     return False
 
 
 def _matches_credentialed_name(text: str) -> bool:
     lowered = text.lower()
-    return any(tok in lowered for tok in _CREDENTIALED_DATASET_TOKENS)
+    # PIC is also a substring of unrelated names such as Epic.
+    return any(tok in lowered for tok in _CREDENTIALED_DATASET_TOKENS) or bool(
+        re.search(r"(?<![a-z0-9])pic(?:dataset)?(?![a-z])", lowered)
+    )
 
 
 def _detect_credentialed_dataset(
@@ -446,7 +434,8 @@ class LLMAgentInterpreter(BaseInterpreter):
 
     **Credentialed-Data Privacy Guard:**
     Non-local third-party cloud LLM backends (:class:`ClaudeLLM`,
-    :class:`GeminiLLM`, non-loopback :class:`OpenAILLM`, and callables setting
+    :class:`GeminiLLM`, :class:`OpenAILLM` without a verifiable loopback URL,
+    including subclasses of these providers, and callables setting
     ``llm.is_third_party = True``) fail closed by default: when
     ``credentialed_data=None``, initialization and :meth:`attribute` raise
     :class:`PermissionError` unless the caller explicitly passes
@@ -1278,8 +1267,13 @@ class LLMAgentInterpreter(BaseInterpreter):
                 }
             results = [
                 self._run_single_perturbation(spec, workspace)
-                for spec in batch_specs
                 if isinstance(spec, dict)
+                else {
+                    "ok": False,
+                    "error": "InvalidArgsError",
+                    "detail": "Each perturbation must be an object",
+                }
+                for spec in batch_specs
             ]
             return {
                 "ok": True,
