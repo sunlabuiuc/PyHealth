@@ -12,6 +12,10 @@ from .task_card import (
 )
 from .competing_risks import CompetingRisksPreprocessor as CompetingRisksPreprocessor
 from .competing_risks_pbc import CompetingRisksPBC as CompetingRisksPBC
+from .competing_risks_mgus2 import CompetingRisksMGUS2 as CompetingRisksMGUS2
+from .competing_risks_framingham import (
+    CompetingRisksFramingham as CompetingRisksFramingham,
+)
 from .seer_survival import SEERSurvivalPrediction as SEERSurvivalPrediction
 from .seer_temporal_survival import (
     SEERTemporalSurvivalPrediction as SEERTemporalSurvivalPrediction,
