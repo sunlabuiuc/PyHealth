@@ -23,6 +23,7 @@ import time
 import urllib.parse
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -143,19 +144,27 @@ def _is_loopback_url(url: str) -> bool:
 
 def _is_third_party_llm(llm: Any) -> bool:
     """Classify known providers and subclasses before trusting a local callable."""
-    if getattr(llm, "is_third_party", False):
-        return True
     from pyhealth.autoimprove.utils.llm import ClaudeLLM, GeminiLLM, OpenAILLM
+
+    # Follow transparent wrappers only. Preserve an explicit remote marker
+    # at any level, including on a partial around a custom callable.
+    while True:
+        if getattr(llm, "is_third_party", False):
+            return True
+        if isinstance(llm, partial):
+            llm = llm.func
+        elif inspect.ismethod(llm) or inspect.ismethodwrapper(llm):
+            llm = llm.__self__
+        else:
+            break
 
     if isinstance(llm, (ClaudeLLM, GeminiLLM)):
         return True
     if isinstance(llm, OpenAILLM):
         client = getattr(llm, "client", None)
-        client_url = getattr(client, "base_url", None) if client is not None else None
-        llm_url = getattr(llm, "base_url", None)
-        resolved = str(client_url or llm_url or "").strip()
-        # Token parameter names give no assurance about where prompts go.
-        return not _is_loopback_url(resolved)
+        # An injected client controls routing regardless of the wrapper arguments.
+        client_url = getattr(client, "base_url", None)
+        return not _is_loopback_url(str(client_url or "").strip())
     return False
 
 
@@ -442,6 +451,9 @@ class LLMAgentInterpreter(BaseInterpreter):
     ``credentialed_data=False`` to confirm open/synthetic data, and name/path
     detection for known credentialed datasets (MIMIC, eICU, EHRSHOT, PhysioNet,
     etc.) blocks third-party cloud APIs even if ``credentialed_data=False``.
+    The guard follows bound methods and :class:`functools.partial` wrappers.
+    For :class:`OpenAILLM`, only the client's ``base_url`` establishes a local
+    endpoint. An absent or unparseable client URL is treated as remote.
     Plain Python callables without ``is_third_party=True`` are treated as local
     in-process backends and cannot be inspected for hidden outbound network
     calls; callers wrapping a cloud SDK in a custom function must set
@@ -621,9 +633,11 @@ class LLMAgentInterpreter(BaseInterpreter):
             with the exact same shape as the input value tensor.
 
         Raises:
-            PermissionError: If credentialed clinical data is paired with a
-                non-local third-party LLM backend.
-            ValueError: If required feature keys are missing from ``data``.
+            PermissionError: If a third-party backend is used with credentialed
+                data or with ``credentialed_data=None``.
+            ValueError: If required feature keys are missing from ``data``, or
+                discrete token features require an embedding model with
+                ``use_embeddings=True`` and the model does not provide one.
         """
         t_start = time.perf_counter()
         self._enforce_privacy_guard(batch_kwargs=data)
@@ -1950,11 +1964,14 @@ class LLMAgentInterpreter(BaseInterpreter):
         for key in workspace.feature_keys:
             if key in raw_out:
                 t = raw_out[key].detach()
-                if t.shape[0] == 1 and t.shape[1:] == workspace.shapes[key]:
-                    t = t.squeeze(0)
-                sample_attrs[key] = self._reshape_to_sample(
-                    t, workspace.shapes[key]
-                ).to(device=workspace.device, dtype=torch.float32)
+                shape = workspace.shapes[key]
+                # BasicGradientSaliencyMaps reduces channels by max, returning
+                # one spatial map per image. Restore channels for this tool only.
+                if canonical == "basic_gradient" and t.shape == (1, *shape[1:]):
+                    t = t.expand(shape).clone()
+                sample_attrs[key] = self._reshape_to_sample(t, shape).to(
+                    device=workspace.device, dtype=torch.float32
+                )
             else:
                 sample_attrs[key] = torch.zeros(
                     workspace.shapes[key],
@@ -2238,18 +2255,10 @@ class LLMAgentInterpreter(BaseInterpreter):
         expected_numel = int(math.prod(expected_shape)) if expected_shape else 1
         if tensor.numel() == expected_numel:
             return tensor.reshape(expected_shape).float()
-        reshaped = tensor.float()
-        while reshaped.dim() < len(expected_shape):
-            reshaped = reshaped.unsqueeze(-1)
-        if tuple(reshaped.shape) == expected_shape:
-            return reshaped
-        try:
-            return reshaped.expand(expected_shape).clone()
-        except RuntimeError as exc:
-            raise ValueError(
-                f"Cannot reshape attribution of shape {tuple(tensor.shape)} "
-                f"to expected sample shape {expected_shape}"
-            ) from exc
+        raise ValueError(
+            f"Cannot reshape attribution of shape {tuple(tensor.shape)} "
+            f"to expected sample shape {expected_shape}"
+        )
 
     def _fallback_attributions(
         self, workspace: _SampleWorkspace

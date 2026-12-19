@@ -9,6 +9,7 @@ import json
 import math
 import random
 import unittest
+from functools import partial
 from types import SimpleNamespace
 from typing import Any
 
@@ -1023,6 +1024,29 @@ def analyze(context):
             ):
                 LLMAgentInterpreter(self.mlp_model, backend)
 
+    def test_privacy_guard_unwraps_partial_and_bound_providers(self) -> None:
+        claude = ClaudeLLM(client=_make_mock_claude_client(reply_text=""))
+        gemini = GeminiLLM(client=_make_mock_gemini_client(reply_text=""))
+        client, calls = _make_mock_openai_client(
+            reply_text="", base_url="https://proxy.example.org/v1"
+        )
+        remote = OpenAILLM(model="test", client=client)
+        for backend in (
+            partial(claude),
+            claude.__call__,
+            partial(gemini.__call__),
+            partial(remote).__call__,
+        ):
+            with self.subTest(backend=backend), self.assertRaises(PermissionError):
+                LLMAgentInterpreter(self.mlp_model, backend)
+        self.assertEqual(calls, [])
+
+        local, _ = _make_mock_openai_client(
+            reply_text="", base_url="http://localhost:8000/v1"
+        )
+        wrapped = partial(OpenAILLM(model="test", client=local).__call__)
+        LLMAgentInterpreter(self.mlp_model, wrapped, credentialed_data=True)
+
     def test_pic_names_and_invalid_local_urls(self) -> None:
         from pyhealth.interpret.methods import llm_agent as llm_agent_mod
 
@@ -1409,6 +1433,7 @@ def analyze(context):
                 "tool": "run_python",
                 "args": {"code": "   "},
             },
+            {"action": "final", "attributions": {"labs": 0.5}},
             {
                 "action": "final",
                 "weights": {"gradients": "not_a_float"},
@@ -1439,8 +1464,10 @@ def analyze(context):
         self.assertAlmostEqual(float(out["conditions"][0, 0].item()), 0.4, places=5)
         self.assertAlmostEqual(float(out["labs"][0, 0].item()), 0.8, places=5)
         self.assertEqual(len(observed_errors), len(bad_actions))
-        for entry in observed_errors[:-1]:
+        for entry in observed_errors[:-2]:
             self.assertFalse(entry["observation"]["ok"])
+        self.assertIn("FinalAttributionError", observed_errors[-2]["error"])
+        self.assertIn("shape", observed_errors[-2]["error"])
         self.assertIn("FinalAttributionError", observed_errors[-1]["error"])
 
         # Double RuntimeError during perturbation forward returns ModelForwardError
@@ -1611,8 +1638,11 @@ def analyze(context):
         )
         squeezed = LLMAgentInterpreter._reshape_to_sample(torch.ones((1, 4)), (4,))
         self.assertEqual(squeezed.shape, (4,))
-        expanded = LLMAgentInterpreter._reshape_to_sample(torch.ones((3,)), (3, 2))
-        self.assertEqual(expanded.shape, (3, 2))
+        flat = LLMAgentInterpreter._reshape_to_sample(torch.arange(6), (3, 2))
+        self.assertEqual(flat.tolist(), [[0, 1], [2, 3], [4, 5]])
+        for malformed in (torch.tensor(1.0), torch.ones(3), torch.ones(3, 1)):
+            with self.assertRaisesRegex(ValueError, "shape"):
+                LLMAgentInterpreter._reshape_to_sample(malformed, (3, 2))
         with self.assertRaises(ValueError):
             LLMAgentInterpreter._reshape_to_sample(torch.ones((2, 3)), (4, 5))
 

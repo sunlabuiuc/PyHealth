@@ -160,7 +160,7 @@ def main() -> None:
     methods = {
         "random_baseline": RandomBaseline(model, random_seed=42),
         "integrated_gradients": IntegratedGradients(model, steps=16),
-        "llm_agent": agent,
+        "leave-one-out oracle": agent,
     }
 
     rows: list[tuple[str, float, float, float]] = []
@@ -194,6 +194,8 @@ def main() -> None:
         print(f"{name:<24} {comp:>14.4f} {suff:>14.4f} {elapsed:>12.3f}")
     print("-" * 72)
 
+    print("The scripted oracle reuses the model's logit drops to demonstrate tool use.")
+
     total_llm_calls = sum(u["llm_calls"] for u in agent.usage_history)
     total_tokens = sum(u["total_tokens_est"] for u in agent.usage_history)
     agg_tools: dict[str, int] = {}
@@ -201,7 +203,7 @@ def main() -> None:
         for t_name, cnt in u["tool_calls"].items():
             agg_tools[t_name] = agg_tools.get(t_name, 0) + cnt
     print(
-        f"Agent telemetry across {len(agent.usage_history)} batches: "
+        f"Scripted oracle telemetry across {len(agent.usage_history)} batches: "
         f"llm_calls={total_llm_calls}, tool_calls={agg_tools}, "
         f"total_tokens_est={total_tokens}"
     )

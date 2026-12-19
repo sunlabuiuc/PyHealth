@@ -72,7 +72,10 @@ New to interpretability in PyHealth? Check out these complete examples:
 
 **LLM-Agent Interpreter Example:**
 
-- ``examples/interpretability/llm_agent_interpret_synthetic.py`` - Trains an ``MLP`` on a synthetic planted-signal EHR dataset and compares ``LLMAgentInterpreter`` (with a deterministic tool-using stub LLM) against ``IntegratedGradients`` and ``RandomBaseline`` on comprehensiveness, sufficiency, tool calls, and wall-clock runtime.
+- ``examples/interpretability/llm_agent_interpret_synthetic.py`` demonstrates
+  ``LLMAgentInterpreter`` on synthetic EHR data. The scripted leave-one-out
+  oracle uses the model's own perturbation scores as attributions. Its row
+  illustrates tool use and cannot establish LLM reasoning quality.
 
 These examples provide end-to-end workflows from loading data to interpreting and evaluating attributions.
 
