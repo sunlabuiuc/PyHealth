@@ -315,3 +315,8 @@ from .multimodal_mimic import (
     forward_fill_impute as forward_fill_impute,
 )
 from .medpatch import MedPatch as MedPatch
+from .time_delta_gru import (
+    TimeDeltaGRU as TimeDeltaGRU,
+    TimeDeltaGRULayer as TimeDeltaGRULayer,
+    elapsed_time_to_delta as elapsed_time_to_delta,
+)

@@ -465,3 +465,4 @@ API Reference
     models/pyhealth.models.Diffmv
     models/pyhealth.models.MultimodalMIMIC
     models/pyhealth.models.ECGResNet
+    models/pyhealth.models.TimeDeltaGRU
