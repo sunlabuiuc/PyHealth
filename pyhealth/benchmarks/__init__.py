@@ -23,6 +23,7 @@ from .leakage import (
 )
 from .model import ModelBenchmark
 from .robustness import masked_history_batches
+from .score_report import ScoreReport, build_score_report, score_comparison_details
 
 __all__ = [
     "LABEL_EFFICIENCY_FRACTIONS",
@@ -37,12 +38,15 @@ __all__ = [
     "ModelBenchmark",
     "Prediction",
     "Result",
+    "ScoreReport",
+    "build_score_report",
     "check_future_inputs",
     "check_patient_overlap",
     "check_processor_fit",
     "check_task",
     "format_fraction_tag",
     "masked_history_batches",
+    "score_comparison_details",
     "subsample_patient_count",
     "subsample_training_patients",
     "yaib_mimic4_predictions",

@@ -1,0 +1,21 @@
+# Tasks of the RQ6 main table. See pyhealth.benchmarks.build_score_report.
+# dir is relative to --results; each model below it has its own result.json.
+tasks:
+  - name: "Pediatric appendicitis: diagnosis"
+    dir: regensburg/pediatric_appendicitis_diagnosis
+    threshold: 0.3
+    scores:
+      - id: alvarado_score
+        name: Alvarado
+        cutoff: 0.7
+        cutoff_label: ">= 7"
+        calibrated: alvarado_platt
+      - id: pas_score
+        name: PAS
+        cutoff: 0.6
+        cutoff_label: ">= 6"
+        calibrated: pas_platt
+    note: >-
+      partly circular. Patients managed without surgery were labelled as having
+      appendicitis if their Alvarado score or PAS was at least 4 and the appendix
+      diameter at least 6 mm.

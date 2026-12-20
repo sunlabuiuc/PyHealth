@@ -42,6 +42,23 @@ fitting feature processors strictly on the subsampled training patients.
 
 .. autofunction:: pyhealth.benchmarks.format_fraction_tag
 
+Clinical scores against learned models
+--------------------------------------
+
+The main table and decision curves of :doc:`../research/rq6_clinical_scores`,
+built from saved ``result.json`` files:
+
+.. code-block:: bash
+
+    python examples/clinical_scores/rq6_report.py --results leaderboard/research/rq6
+
+.. autofunction:: pyhealth.benchmarks.build_score_report
+
+.. autofunction:: pyhealth.benchmarks.score_comparison_details
+
+.. autoclass:: pyhealth.benchmarks.ScoreReport
+    :members:
+
 Leakage checks
 --------------
 
