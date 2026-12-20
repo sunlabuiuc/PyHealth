@@ -27,10 +27,16 @@ Two things to know before swapping it in for ``RNN``:
   ``time_kind={"icd_codes": "gap", "labs": "offset"}`` for
   ``MortalityPredictionStageNetMIMIC4``. Leaving such a feature on the default
   raises a warning.
+* For numeric inputs without a processor mask, padded steps are read off the
+  raw values, so an all-zero step counts as padding. Pass a right-padded
+  boolean ``<feature_key>_mask`` of shape ``[B, T]`` to ``forward`` to keep
+  such steps, as with ``RNN``.
 
 The ablation script ``examples/mimic4_mortality_mixlstm.py`` reports results
-on the 100-patient MIMIC-IV demo; with two or three deaths per test split,
-means below 0.5 there are seed noise, not a property of a configuration.
+on the 100-patient MIMIC-IV demo in
+``examples/mimic4_mortality_mixlstm_results.md``; with two or three deaths per
+test split, means below 0.5 there are seed noise, not a property of a
+configuration.
 
 .. autoclass:: pyhealth.models.MixLSTMLayer
     :members:

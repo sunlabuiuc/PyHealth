@@ -445,7 +445,10 @@ class MixLSTM(BaseModel):
     the cell is chosen with ``cell`` (``rnn_type`` is accepted as an alias).
     For numeric inputs (``timeseries``, ``stagenet_tensor``, ``tensor``)
     whose processor provides no mask, padded steps are detected from the raw
-    values before embedding, so right-padding never changes a result.
+    values before embedding, so right-padding never changes a result. A step
+    whose values are all zero therefore counts as padding; to keep such a
+    step, pass a boolean ``<feature_key>_mask`` of shape ``[B, T]``
+    (right-padded) to ``forward``, as with ``RNN``.
 
     Time conventions for ``mixing="time"``: each feature whose processor
     provides a ``time`` tensor uses it, and ``time_kind`` says what it holds.
@@ -623,7 +626,10 @@ class MixLSTM(BaseModel):
 
         Args:
             **kwargs: keyword arguments for the model. The keys must contain
-                all the feature keys and, for training, the label key.
+                all the feature keys and, for training, the label key. A
+                numeric feature may come with ``<feature_key>_mask``, a
+                right-padded boolean tensor of shape ``[B, T]`` marking its
+                valid steps; without it, all-zero steps count as padding.
 
         Returns:
             dict[str, torch.Tensor]: A dictionary with the following keys:
@@ -647,8 +653,18 @@ class MixLSTM(BaseModel):
                 )
             value = feature[schema.index("value")]
             inputs[feature_key] = value
+            mask_key = f"{feature_key}_mask"
             if "mask" in schema:
                 masks[feature_key] = feature[schema.index("mask")]
+            elif mask_key in kwargs:
+                mask = torch.as_tensor(
+                    kwargs[mask_key], device=value.device, dtype=torch.bool
+                )
+                if value.dim() != 3 or mask.shape != value.shape[:2]:
+                    raise ValueError(f"{mask_key} must have shape [B, T]")
+                if ((~mask[:, :-1]) & mask[:, 1:]).any():
+                    raise ValueError(f"{mask_key} must be right-padded")
+                masks[feature_key] = mask
             elif value.dim() >= 3 and value.is_floating_point():
                 # Numeric inputs are embedded by a biased linear layer, which
                 # maps zero padding to a nonzero vector, so read the padding

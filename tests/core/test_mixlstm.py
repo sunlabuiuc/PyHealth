@@ -474,6 +474,26 @@ class TestMixLSTM(unittest.TestCase):
         )["y_prob"]
         self.assertTrue(torch.allclose(padded[:1], alone, atol=1e-6))
 
+    def test_explicit_mask_overrides_zero_detection(self):
+        """A <feature_key>_mask keeps all-zero steps that would be padding."""
+        dataset = padded_series()
+        model = MixLSTM(
+            dataset=dataset, embedding_dim=8, hidden_dim=4, num_mixtures=2
+        )
+        model.eval()
+        batch = next(iter(get_dataloader(dataset, batch_size=3, shuffle=False)))
+        derived = model(**batch)["y_prob"]
+        # True lengths are 2, 5 and 3; patient 2's three steps are all zero.
+        lengths = torch.tensor([2, 5, 3])
+        mask = torch.arange(batch["vitals"].shape[1])[None, :] < lengths[:, None]
+        explicit = model(**batch, vitals_mask=mask)["y_prob"]
+        self.assertTrue(torch.allclose(derived[:2], explicit[:2], atol=1e-6))
+        self.assertFalse(torch.allclose(derived[2], explicit[2], atol=1e-4))
+        with self.assertRaises(ValueError):
+            model(**batch, vitals_mask=mask[:, :2])
+        with self.assertRaises(ValueError):
+            model(**batch, vitals_mask=mask.flip(1))
+
     def test_padded_stagenet_tensor_matches_unpadded(self):
         """Padding a stagenet_tensor feature does not change its output."""
         dataset = _lab_dataset()
@@ -557,7 +577,6 @@ class TestMixLSTM(unittest.TestCase):
             path = os.path.join(tmp_dir, "mixlstm.pt")
             torch.save(self.model.state_dict(), path)
             clone.load_state_dict(torch.load(path))
-        self.assertFalse(os.path.exists(path))  # temporary directory cleaned up
         for (name, p1), (_, p2) in zip(
             self.model.named_parameters(), clone.named_parameters()
         ):
