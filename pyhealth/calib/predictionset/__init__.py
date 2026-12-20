@@ -7,6 +7,7 @@ from pyhealth.calib.predictionset.favmac import FavMac
 from pyhealth.calib.predictionset.group_conditional import GroupConditionalConformal
 from pyhealth.calib.predictionset.label import LABEL
 from pyhealth.calib.predictionset.label_shift import LabelShift, bbse, em
+from pyhealth.calib.predictionset.pac_conformal import PACConformal
 from pyhealth.calib.predictionset.rc3p import RC3P
 from pyhealth.calib.predictionset.scrib import SCRIB
 
@@ -21,6 +22,7 @@ __all__ = [
     "GroupConditionalConformal",
     "LabelShift",
     "NeighborhoodLabel",
+    "PACConformal",
     "bbse",
     "em",
 ]
