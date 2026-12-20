@@ -521,3 +521,6 @@ from .temporal_outcome_prediction_mimic4 import (
 )
 from .diffmv_eicu import DiffmvLengthOfStayEICU as DiffmvLengthOfStayEICU
 from .icu_readmission import ICUReadmissionMIMIC3 as ICUReadmissionMIMIC3
+from .ptbxl_71_scp import (
+    PTBXLDiagnosticSCPClassification as PTBXLDiagnosticSCPClassification,
+)
