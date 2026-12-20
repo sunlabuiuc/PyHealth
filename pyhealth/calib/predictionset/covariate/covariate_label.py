@@ -644,8 +644,10 @@ class CovariateLabel(SetPredictor):
                 "Conformal Prediction Under Covariate Shift" (NeurIPS 2019,
                 https://arxiv.org/abs/1904.06019).
 
-                Not available after ``calibrate(cal_weights=...)``, which
-                raises ValueError: the weights are on a different scale.
+                If :meth:`calibrate` was given ``cal_weights``, passing
+                ``test_embeddings`` here raises ValueError (``calibrate`` itself
+                does not): the weights are on a different scale than the KDE
+                ratios used for test points.
 
                 When omitted, falls back to the single threshold computed
                 during :meth:`calibrate` using the *mean* calibration

@@ -63,6 +63,9 @@ This example shows the complete pipeline from model training to uncertainty-awar
    paper's guarantee (a ``UserWarning`` is raised when this fallback is
    used).
 
+   Because the earlier finite-sample correction under-covered, prediction
+   sets from earlier releases can differ from the ones produced now.
+
 Quick Links
 -----------
 

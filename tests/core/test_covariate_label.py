@@ -593,7 +593,8 @@ class TestCovariateLabel(unittest.TestCase):
 
     def test_custom_cal_weights_reject_test_embeddings(self):
         """Pre-fitted KDE ratios and custom cal_weights are on different
-        scales, so combining them must raise instead of returning sets."""
+        scales. calibrate(cal_weights=...) itself succeeds; the later
+        forward(test_embeddings=...) must raise instead of returning sets."""
         cal_model, test_dataset, test_embeddings, _, _ = self._build_pointwise_setup()
         cal_dataset, cal_embeddings = self._pointwise_cal
         test_loader = get_dataloader(test_dataset, batch_size=30, shuffle=False)
@@ -686,6 +687,7 @@ class TestCovariateLabel(unittest.TestCase):
         np.testing.assert_allclose(kde_test(query), mean_kernel(query, test, 0.5), rtol=1e-5)
         # a single embedding and a tensor are accepted too
         np.testing.assert_allclose(kde_cal(query[0]), mean_kernel(query[:1], cal, 0.5), rtol=1e-5)
+        np.testing.assert_allclose(kde_test(query[0]), mean_kernel(query[:1], test, 0.5), rtol=1e-5)
         np.testing.assert_allclose(
             kde_test(torch.from_numpy(query)), mean_kernel(query, test, 0.5), rtol=1e-5
         )
@@ -721,6 +723,43 @@ class TestCovariateLabel(unittest.TestCase):
         with torch.no_grad():
             out = cal_model(test_embeddings=test_embeddings, **next(iter(test_loader)))
         self.assertEqual(tuple(out["y_predset"].shape), (30, 3))
+
+    def test_weighted_quantile_edge_cases(self):
+        from pyhealth.calib.predictionset.covariate.covariate_label import (
+            _query_weighted_quantile,
+        )
+
+        scores = np.array([3.0, 1.0, 2.0])
+        # no weight at all: no finite threshold exists
+        self.assertEqual(_query_weighted_quantile(scores, 0.5, np.zeros(3), 0.0), -np.inf)
+        # a level of 1 keeps every score, so the threshold is the smallest one
+        self.assertEqual(_query_weighted_quantile(scores, 1.0, np.ones(3), 1.0), 3.0)
+
+    def test_calibrate_checks_its_inputs(self):
+        cal_model, _, _, _, _ = self._build_pointwise_setup()
+        cal_dataset, _ = self._pointwise_cal
+        with self.assertRaisesRegex(ValueError, "cal_weights must have length"):
+            cal_model.calibrate(cal_dataset=cal_dataset, cal_weights=np.ones(5))
+        bare = CovariateLabel(model=cal_model.model, alpha=0.4)
+        with self.assertRaises(ValueError):  # no weights, densities or embeddings
+            bare.calibrate(cal_dataset=cal_dataset)
+        with self.assertRaises(NotImplementedError):  # densities, but no embeddings
+            cal_model.calibrate(cal_dataset=cal_dataset)
+        with self.assertRaises(ValueError):
+            CovariateLabel(model=cal_model.model, alpha=0.4, score_type="bogus")
+
+    def test_forward_checks_calibration_and_embedding_rows(self):
+        cal_model, test_dataset, test_embeddings, kde_test, kde_cal = (
+            self._build_pointwise_setup()
+        )
+        batch = next(iter(get_dataloader(test_dataset, batch_size=30, shuffle=False)))
+        with self.assertRaisesRegex(ValueError, "rows but the batch has"):
+            cal_model(test_embeddings=test_embeddings[:5], **batch)
+        fresh = CovariateLabel(
+            model=cal_model.model, alpha=0.4, kde_test=kde_test, kde_cal=kde_cal
+        )
+        with self.assertRaisesRegex(RuntimeError, "calibrate"):
+            fresh(test_embeddings=test_embeddings, **batch)
 
     def test_weighted_quantile_function(self):
         """Test the weighted quantile helper function."""
