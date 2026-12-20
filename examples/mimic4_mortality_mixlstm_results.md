@@ -23,8 +23,8 @@ printed by `python examples/mimic4_mortality_mixlstm.py --seeds 0 1 2`:
 | mix_pos_K2     | 0.878 +/- 0.030 | 0.881 +/- 0.040 |
 | mixgru_free_K2 | 0.744 +/- 0.018 | 0.754 +/- 0.026 |
 
-Reading: `mix_free_K1` matches `rnn_lstm` (sanity check: K=1 is an
-LSTM). With 600 patients every LSTM variant learns the planted shift and the
+Reading: `mix_free_K1` tracks `rnn_lstm` within seed noise (sanity check:
+K=1 is a plain LSTM; the exact match with `torch.nn.LSTM` is a unit test). With 600 patients every LSTM variant learns the planted shift and the
 differences are within seed variance; `K=4` is nominally best. The GRU
 variant trails at this budget. The paper's effect is strongest with limited
 data (its Fig. 4), so `--synthetic-patients 150` is a harder setting.
@@ -33,8 +33,8 @@ data (its Fig. 4), so `--synthetic-patients 150` is a harder setting.
 
 MIMIC-IV demo v2.2 (100 patients, open access), 3 seeds, 10 epochs, hidden
 32, CPU, as written by `--output`. `ihm48` and `stagenet_mortality`
-were rerun after the padding-mask and `time_kind` fixes of PR #1882: both
-have variable-length numeric inputs, so every MixLSTM row moved, while
+were rerun after the padding-mask and `time_kind` fixes made during review:
+both have variable-length numeric inputs, so every MixLSTM row moved, while
 `rnn_lstm` reproduced its earlier numbers exactly. `readmission` and
 `mortality` take code sequences, which the fixes do not touch; the
 `readmission` run predates the `mix_time` configuration, so it is absent

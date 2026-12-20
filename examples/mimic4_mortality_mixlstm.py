@@ -80,8 +80,9 @@ Results
 -------
 Full tables for the synthetic data and the four MIMIC-IV demo tasks are in
 ``examples/mimic4_mortality_mixlstm_results.md``. In short: on synthetic data
-with a planted temporal shift, ``mix_free_K1`` matches ``rnn_lstm`` (K=1 is
-an LSTM) and every variant learns the shift, with differences inside seed
+with a planted temporal shift, ``mix_free_K1`` tracks ``rnn_lstm`` within
+seed noise (K=1 is a plain LSTM; the exact match with ``torch.nn.LSTM`` is
+tested) and every variant learns the shift, with differences inside seed
 variance. On the 100-patient MIMIC-IV demo each test split holds a handful
 of deaths, standard deviations are 0.1-0.3 AUROC, several means sit below
 0.5 (seed noise, not a property of a configuration), and no configuration is

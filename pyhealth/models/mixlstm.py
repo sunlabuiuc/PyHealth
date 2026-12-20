@@ -88,8 +88,11 @@ def _time_features(
             their cumulative sum. With ``kind="offset"`` each entry is the
             time since a reference start (e.g. hours since admission) and
             gaps are the differences between consecutive entries; a drop in
-            the offset (a new admission) gives a gap of zero. Negative values
-            are clamped to zero.
+            the offset (a new admission) gives a gap of zero. A new admission
+            is only recognised by such a drop: if it starts at a larger offset
+            than the previous one ended, the interval between the two is read
+            as an ordinary in-admission gap. Negative values are clamped to
+            zero.
         dim: size of each of the two sinusoidal encodings.
         kind: ``"gap"`` or ``"offset"``.
 
@@ -456,8 +459,11 @@ class MixLSTM(BaseModel):
     :class:`~pyhealth.tasks.MortalityPredictionStageNetMIMIC4`) gives the gap
     since the previous visit, so ``"gap"`` is right. The ``labs`` of the same
     task come from ``StageNetTensorProcessor`` with hours since the start of
-    each admission, so they need ``"offset"``. A feature with no ``time``
-    tensor, or one set to ``"ignore"``, uses unit intervals, i.e. the step
+    each admission, so they need ``"offset"``; with offsets, a new admission
+    is recognised only when the offset drops, so an admission that starts at
+    a larger offset than the previous one ended reads as one long gap. A
+    feature with no ``time`` tensor, or one set to ``"ignore"``, uses unit
+    intervals, i.e. the step
     index. Leaving a ``StageNetTensorProcessor`` feature on the default
     ``"gap"`` with ``mixing="time"`` raises a ``UserWarning``.
 
