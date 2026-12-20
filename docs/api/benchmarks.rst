@@ -64,6 +64,9 @@ give them ``epochs: 0``:
 .. autoclass:: pyhealth.benchmarks.AlvaradoScore
     :members:
 
+.. autoclass:: pyhealth.benchmarks.PediatricAppendicitisScore
+    :members:
+
 .. autoclass:: pyhealth.benchmarks.ClinicalScore
     :members:
 
