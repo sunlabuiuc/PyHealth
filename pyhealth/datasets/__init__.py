@@ -96,6 +96,8 @@ from .isruc import ISRUCDataset
 from .hmc import HMCDataset as HMCDataset
 from .medical_transcriptions import MedicalTranscriptionsDataset
 from .medlingo import MedLingoDataset as MedLingoDataset
+from .mednli import MedNLIDataset as MedNLIDataset
+from .mednli import MedNLIOfficialSplit as MedNLIOfficialSplit
 from .msd import (
     MSDHippocampusDataset as MSDHippocampusDataset,
     MSDProstateDataset as MSDProstateDataset,

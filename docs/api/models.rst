@@ -343,6 +343,7 @@ API Reference
     models/pyhealth.models.BiteNet
     models/pyhealth.models.TransformersModel
     models/pyhealth.models.SIReNs
+    models/pyhealth.models.T5NLI
     models/pyhealth.models.RASCCrossEncoder
     models/pyhealth.models.LLMEHREncoder
     models/pyhealth.models.HFEHRFoundationModel
@@ -454,6 +455,7 @@ API Reference
     models/pyhealth.models.GAME
     models/pyhealth.models.MedTok
     models/pyhealth.models.EviCare
+    models/pyhealth.models.IIKEA
     models/pyhealth.models.QueryFocusedEHRModel
     models/pyhealth.models.HiCu
     models/pyhealth.models.WatchSleepNet
@@ -463,3 +465,4 @@ API Reference
     models/pyhealth.models.Diffmv
     models/pyhealth.models.MultimodalMIMIC
     models/pyhealth.models.ECGResNet
+    models/pyhealth.models.TimeDeltaGRU

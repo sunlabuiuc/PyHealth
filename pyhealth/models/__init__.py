@@ -136,6 +136,7 @@ from .transformer import Transformer, TransformerLayer
 from .visit_transformer import VisitTransformer as VisitTransformer
 from .transformers_model import TransformersModel
 from .sirens import SIReNs as SIReNs
+from .t5_nli import T5NLI as T5NLI
 from .rasc import RASCCrossEncoder as RASCCrossEncoder
 from .llm_ehr_encoder import LLMEHREncoder as LLMEHREncoder
 from .ehr_fm import (
@@ -247,6 +248,11 @@ from .evicare import (
     EviCare as EviCare,
     EviCarePrediction as EviCarePrediction,
 )
+from .ii_kea import (
+    IIKEA as IIKEA,
+    IIKEAPrediction as IIKEAPrediction,
+    KeywordRetriever as KeywordRetriever,
+)
 from .dearllm import (
     DearLLM as DearLLM,
     DearLLMGraphEncoder as DearLLMGraphEncoder,
@@ -309,3 +315,8 @@ from .multimodal_mimic import (
     forward_fill_impute as forward_fill_impute,
 )
 from .medpatch import MedPatch as MedPatch
+from .time_delta_gru import (
+    TimeDeltaGRU as TimeDeltaGRU,
+    TimeDeltaGRULayer as TimeDeltaGRULayer,
+    elapsed_time_to_delta as elapsed_time_to_delta,
+)
