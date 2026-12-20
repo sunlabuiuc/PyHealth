@@ -450,6 +450,7 @@ class TestCovariateLabel(unittest.TestCase):
             cal_embeddings=cal_embeddings,
             test_embeddings=test_embeddings,
         )
+        self._pointwise_cal = (cal_dataset, cal_embeddings)
         return cal_model, test_dataset, test_embeddings, kde_test, kde_cal
 
     def test_forward_without_embeddings_warns_and_uses_fixed_threshold(self):
@@ -556,6 +557,66 @@ class TestCovariateLabel(unittest.TestCase):
         with self.assertRaises(ValueError):
             with torch.no_grad():
                 cal_model(test_embeddings=test_embeddings, **batch)
+
+    def test_forward_with_embeddings_builds_sets_from_per_point_thresholds(self):
+        """y_predset must follow each test point's own threshold. A point with
+        a huge weight holds more than alpha of the mass, so every class is kept;
+        a point with a negligible weight gets the calibration-only threshold."""
+        alpha = 0.4
+        cal_model, test_dataset, test_embeddings, _, _ = self._build_pointwise_setup(
+            alpha=alpha
+        )
+        test_loader = get_dataloader(test_dataset, batch_size=30, shuffle=False)
+        batch = next(iter(test_loader))
+        n = len(test_embeddings)
+        weights = np.where(np.arange(n) % 2 == 0, 1e9, 1e-9)
+        cal_model.kde_test = lambda data: weights
+        cal_model.kde_cal = lambda data: np.ones(len(data))
+
+        with torch.no_grad():
+            out = cal_model(test_embeddings=test_embeddings, **batch)
+
+        # threshold for a negligible test weight, computed independently: the
+        # largest calibration score with at most alpha of the weight below it
+        scores = cal_model._cal_conformity_scores
+        cal_w = cal_model._cal_likelihood_ratios
+        threshold = max(
+            s for s in scores if cal_w[scores < s].sum() / cal_w.sum() <= alpha
+        )
+        predset = out["y_predset"].cpu().numpy()
+        probs = out["y_prob"].cpu().numpy()
+        self.assertTrue(predset[0::2].all())
+        np.testing.assert_array_equal(
+            predset[1::2], probs[1::2] >= np.float32(threshold)
+        )
+        self.assertLess(predset[1::2].sum(), predset[1::2].size)
+
+    def test_custom_cal_weights_reject_test_embeddings(self):
+        """Pre-fitted KDE ratios and custom cal_weights are on different
+        scales, so combining them must raise instead of returning sets."""
+        cal_model, test_dataset, test_embeddings, _, _ = self._build_pointwise_setup()
+        cal_dataset, cal_embeddings = self._pointwise_cal
+        test_loader = get_dataloader(test_dataset, batch_size=30, shuffle=False)
+        batch = next(iter(test_loader))
+
+        cal_model.calibrate(cal_dataset=cal_dataset, cal_weights=np.ones(30))
+        with self.assertRaisesRegex(ValueError, "cal_weights"):
+            with torch.no_grad():
+                cal_model(test_embeddings=test_embeddings, **batch)
+
+        # the fixed-threshold path still works, without advising embeddings
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            with torch.no_grad():
+                cal_model(**batch)
+        messages = " ".join(str(w.message) for w in caught)
+        self.assertIn("approximation of Corollary 1", messages)
+        self.assertNotIn("pass test_embeddings", messages)
+
+        # calibrating again from the KDEs makes per-point thresholds available
+        cal_model.calibrate(cal_dataset=cal_dataset, cal_embeddings=cal_embeddings)
+        with torch.no_grad():
+            cal_model(test_embeddings=test_embeddings, **batch)
 
     def test_weighted_quantile_function(self):
         """Test the weighted quantile helper function."""

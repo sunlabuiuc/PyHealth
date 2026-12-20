@@ -458,6 +458,9 @@ class CovariateLabel(SetPredictor):
         self._cal_class_scores = None
         self._cal_class_weights = None
         self._warned_fixed_threshold = False
+        # True after calibrate(cal_weights=...): such weights are not on the
+        # scale of the KDE ratios forward() would compute for test points.
+        self._custom_cal_weights = False
 
     def calibrate(
         self,
@@ -587,6 +590,7 @@ class CovariateLabel(SetPredictor):
         # mean-weight approximation computed below.
         self._cal_conformity_scores = conformity_scores
         self._cal_likelihood_ratios = likelihood_ratios
+        self._custom_cal_weights = cal_weights is not None
         if not isinstance(self.alpha, float):
             self._cal_class_scores = [
                 conformity_scores[y_true == k] for k in range(K)
@@ -640,6 +644,9 @@ class CovariateLabel(SetPredictor):
                 "Conformal Prediction Under Covariate Shift" (NeurIPS 2019,
                 https://arxiv.org/abs/1904.06019).
 
+                Not available after ``calibrate(cal_weights=...)``, which
+                raises ValueError: the weights are on a different scale.
+
                 When omitted, falls back to the single threshold computed
                 during :meth:`calibrate` using the *mean* calibration
                 likelihood ratio as a stand-in for w(x). That fallback is
@@ -670,14 +677,19 @@ class CovariateLabel(SetPredictor):
         N, K = conformity_scores.shape
 
         if test_embeddings is not None:
+            if self._custom_cal_weights:
+                raise ValueError(
+                    "test_embeddings cannot be used after calibrate(cal_weights=...): "
+                    "KDE likelihood ratios for test points are not on the same "
+                    "scale as custom calibration weights. Call forward() without "
+                    "test_embeddings, or calibrate without cal_weights."
+                )
             if self.kde_test is None or self.kde_cal is None:
                 raise ValueError(
-                    "test_embeddings was provided but no KDEs are available "
-                    "(calibrate() was called with custom cal_weights, which "
-                    "has no way to score a new test point's likelihood "
-                    "ratio). Per-test-point thresholding requires calibrate() "
-                    "to have been called with cal_embeddings/test_embeddings "
-                    "or pre-fitted kde_test/kde_cal."
+                    "test_embeddings was provided but no KDEs are available. "
+                    "Per-test-point thresholding requires calibrate() to have "
+                    "been called with cal_embeddings/test_embeddings or with "
+                    "pre-fitted kde_test/kde_cal."
                 )
             if self._cal_conformity_scores is None:
                 raise RuntimeError("Must call calibrate() before forward().")
@@ -720,6 +732,16 @@ class CovariateLabel(SetPredictor):
             )
         else:
             if not self._warned_fixed_threshold:
+                if self._custom_cal_weights:
+                    advice = (
+                        "custom cal_weights give no likelihood ratio for a test "
+                        "point, so the paper's per-point guarantee does not apply."
+                    )
+                else:
+                    advice = (
+                        "pass test_embeddings to get the paper's exact "
+                        "finite-sample coverage guarantee."
+                    )
                 warnings.warn(
                     "CovariateLabel.forward() was called without "
                     "test_embeddings: falling back to a single fixed "
@@ -727,8 +749,7 @@ class CovariateLabel(SetPredictor):
                     "likelihood ratio. This is only an approximation of "
                     "Corollary 1 of Tibshirani et al. (2019), which defines "
                     "the threshold per test point using that point's own "
-                    "likelihood ratio w(x); pass test_embeddings to get the "
-                    "paper's exact finite-sample coverage guarantee.",
+                    f"likelihood ratio w(x); {advice}",
                     UserWarning,
                     stacklevel=2,
                 )
