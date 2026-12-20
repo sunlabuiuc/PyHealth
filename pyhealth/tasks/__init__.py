@@ -1,4 +1,5 @@
 from .base_task import BaseTask
+from .retinamnist_grading import RetinaMNISTGrading as RetinaMNISTGrading
 from .ad_progression import ADProgressionPrediction as ADProgressionPrediction
 from .labtop import LabTOPHiRIDTask as LabTOPHiRIDTask
 from .cdc_covid_mortality import (
