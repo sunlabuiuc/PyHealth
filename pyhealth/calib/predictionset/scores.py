@@ -47,6 +47,8 @@ Supported score types:
       default to 0.1 and 1 as convenience defaults and are settable via
       the ``raps_lambda`` and ``raps_kreg`` arguments of the score
       functions (and of the predictors that accept ``score_type``).
+      Unlike APS, whose scores never exceed 1, the penalty term can push
+      RAPS scores above 1 for low-ranked classes.
 
     - "saps" (Sorted Adaptive Prediction Sets, Huang, Xi, Zhang, Yao, Qiu,
       and Wei 2024, "Conformal Prediction for Deep Classifier via Label
@@ -65,8 +67,6 @@ Supported score types:
       defaults to 0.1 as a convenience default and is settable via the
       ``saps_lambda`` argument of the score functions (and of the
       predictors that accept ``score_type``).
-      Unlike APS, whose scores never exceed 1, the penalty term can push
-      RAPS scores above 1 for low-ranked classes.
 
 All scores are computed here in *nonconformity* convention (higher = less
 conforming, i.e. 1 minus a probability-like quantity) since that's the
