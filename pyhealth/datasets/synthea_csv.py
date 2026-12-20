@@ -35,6 +35,21 @@ class SyntheaCSVDataset(BaseDataset):
     codes are SNOMED-CT, RxNorm, LOINC, and CVX rather than ICD and NDC, so
     MIMIC tasks and ICD code mappings do not apply directly.
 
+    Getting the data:
+        - Source: https://github.com/synthetichealth/synthea (prebuilt sample
+          CSVs: https://synthea.mitre.org/downloads)
+        - Access: open, synthetic data; no account or credentialing needed.
+        - Download: generate it with :class:`~pyhealth.models.Synthea`, or unzip
+          one of the sample CSV archives.
+        - If running Synthea separately, enable CSV output with
+          ``exporter.csv.export=true``; it is disabled by default.
+        - ``root``: the CSV output folder holding ``patients.csv``,
+          ``conditions.csv``, and so on, or the extracted sample CSV folder.
+
+    When ``tables`` is omitted or empty, the loader skips default tables whose
+    CSV files are absent. If ``tables`` explicitly names a missing file,
+    loading raises ``RuntimeError``.
+
     Examples:
         >>> from pyhealth.datasets import SyntheaCSVDataset
         >>> from pyhealth.models import Synthea
@@ -84,7 +99,7 @@ class SyntheaCSVDataset(BaseDataset):
         treated as an error.
 
         Returns:
-            dd.DataFrame: Concatenated lazy Dask DataFrame for the selected
+            pl.LazyFrame: Concatenated Polars LazyFrame for the selected
             tables.
 
         Raises:

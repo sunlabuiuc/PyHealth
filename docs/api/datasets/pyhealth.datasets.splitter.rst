@@ -24,7 +24,9 @@ training patients only, let ``set_task`` do the split:
     train, val, test = dataset.set_task(
         task, split=PatientSplit(ratios=(0.7, 0.1, 0.2), seed=42)
     )
-    train.fit_split   # {'kind': 'patient', 'ratios': [0.7, 0.1, 0.2], 'seed': 42}
+    train.fit_split
+    # {'kind': 'patient', 'ratios': [0.7, 0.1, 0.2], 'seed': 42,
+    #  'cuts': 'floor of n * fraction, snapped to an integer within 1e-12 relative'}
 
 - Every processor is fitted on the training patients; validation and test samples
   are processed with those frozen processors, so a code seen only in test maps to
@@ -46,6 +48,25 @@ training patients only, let ``set_task`` do the split:
 
 The default, ``set_task(task)`` without ``split``, is unchanged: it fits on all
 samples and returns one dataset.
+
+Splitting by a list of subjects
+-------------------------------
+
+:class:`SubjectSplit` places each subject in a part you name. Nothing is
+shuffled, and a subject you leave off the lists is left out of every part.
+Pass it to ``set_task`` so processors are fitted on the training subjects
+only. :func:`split_by_subject` does the same cut on a dataset that has
+already been processed.
+
+.. code-block:: python
+
+    from pyhealth.datasets import SubjectSplit
+
+    train_subjects = [f"chb{i:02d}" for i in range(1, 21)]
+    split = SubjectSplit((train_subjects, ["chb21", "chb22"], ["chb23", "chb24"]))
+    train, val, test = dataset.set_task(task, split=split)
+
+``CHBMITDataset.default_subject_split()`` returns that CHB-MIT split.
 
 Writing your own split
 ----------------------
@@ -83,13 +104,60 @@ For example, holding out a fixed set of patients:
     train, test = dataset.set_task(task, split=HoldoutSplit(["patient-a", "patient-b"]))
 
 
+Auditing a custom patient split
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+For a patient-disjoint evaluation, check the patient IDs represented by the
+indices in each part. Comparing the index lists alone can miss leakage when
+different visits from the same patient land in different parts.
+
+The example below takes the same ``patient_to_index`` mapping that the custom
+``Split.split_indices()`` method receives and the sample indices returned by
+that method, with a name for each part. The report lists patients shared
+between parts, patients with no assigned visits, and omitted sample indices.
+Review omissions against your study design, since a custom split may
+intentionally exclude some patients or visits.
+
+The complete synthetic holdout reports no overlap or omissions. The second
+case puts separate visits from patient ``p01`` in training and validation
+and leaves patient ``p03`` out. Run the example with
+``python examples/audit_custom_patient_split.py``.
+
+.. literalinclude:: ../../../examples/audit_custom_patient_split.py
+   :language: python
+
+
+Ratio requirements for split_by_* functions
+-------------------------------------------
+
+Ratios must be provided as a list, tuple, or one-dimensional NumPy array.
+`split_by_visit`, `split_by_patient`, and `split_by_sample` require three
+values. Their conformal variants require four values, ordered as
+train / validation / calibration / test. `split_by_patient_tuh` and
+`split_by_sample_tuh` require two values; their conformal variants require
+three. Every value must be a finite real number in the inclusive range
+`[0, 1]`.
+
+The generic splitters use ratios for the returned partitions in the order
+described above. TUH splitters use ratios to divide the official training
+pool; the official evaluation pool remains the returned test partition.
+
+Ratios must sum to `1.0` within an absolute tolerance of `1e-6`. Values are
+not normalized. Negative, greater-than-one, NaN, or infinite values and
+incorrect totals raise `ValueError`. Unsupported ratio containers or
+non-real elements raise `TypeError`. Validation runs before the dataset is
+accessed and uses explicit exceptions, so it remains active when Python runs
+with optimization enabled.
+
+Zero ratios are allowed, and integer rounding can produce empty partitions
+for small datasets. The splitter assigns any trailing remainder according to
+its existing partition logic. Patient-level splitting keeps each patient in
+one partition; sample-level splitting does not provide that patient-level
+separation.
+
+See `examples/split_ratio_validation.py` for a runnable synthetic example.
+
 .. automodule:: pyhealth.datasets.splitter
     :members:
     :undoc-members:
     :show-inheritance:
-
-   
-
-   
-   
-   

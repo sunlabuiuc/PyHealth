@@ -68,6 +68,12 @@ Install it with the optional extra:
 
    pip install "pyhealth[xgboost]"
 
+DICOM, NIfTI and segmentation support (UNet, Dice/IoU) is also optional:
+
+.. code-block:: bash
+
+   pip install "pyhealth[imaging]"
+
 On macOS, XGBoost needs an OpenMP runtime (``brew install libomp``). PyTorch
 bundles its own ``libomp.dylib``, and two copies in one process can crash
 multithreaded XGBoost fits. See :doc:`api/models/pyhealth.models.XGBoostModel`
@@ -92,7 +98,10 @@ For example, if you use NVIDIA RTX A6000 as your GPU for training, you should in
 
 **Windows Subsystem for Linux (WSL)**
 
-When using PyHealth on WSL, you **may need to** disable swap memory due to a bug in how Dask interacts with WSL's memory management when memory runs out. This prevents performance issues and potential crashes.
+In PyHealth 2.1.0 and earlier (which used Dask for event-table builds), WSL users
+**may have needed** to disable swap memory due to how Dask interacted with WSL's
+memory management under memory pressure. Newer versions use Polars and do not
+require disabling swap, though on older versions you can configure:
 
 **Method 1: Using WSL Settings App (Windows 11)**
 
@@ -126,6 +135,13 @@ the shell before running:
 .. code-block:: bash
 
     ulimit -n 8192
+
+**Jupyter notebooks (including VS Code and Cursor)**
+
+In PyHealth 2.0.0 to 2.1.0, building a dataset in a notebook without
+``ipywidgets`` failed with ``ModuleNotFoundError: No module named 'ipywidgets'``
+due to the Dask progress bar. Installing ``ipywidgets`` works around it on those
+versions; newer versions use Polars and do not require ``ipywidgets``.
 
 **Other Platforms**
 

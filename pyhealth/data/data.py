@@ -130,10 +130,37 @@ class Event:
 class Patient:
     """Patient class representing a sequence of events.
 
+    Events are ordered by timestamp. Events that share a timestamp are grouped
+    by table, sorted by ``event_type``, and within a table keep the order of
+    their rows in the source file (for example all diagnoses of a MIMIC
+    admission, which carry its discharge time), using the ``_source_row``
+    column that dataset loading adds. Rows that still tie, such as the copies
+    of one row that a one-to-many ``join`` in the dataset config makes, are
+    ordered by their other columns. The order is the same on every cache
+    build.
+
     Attributes:
         patient_id (str): Unique patient identifier.
-        data_source (pl.DataFrame): DataFrame containing all events, sorted by timestamp.
+        data_source (pl.DataFrame): DataFrame containing all events, sorted by
+            timestamp. It keeps the ``_source_row`` column, which is not an
+            event attribute.
         event_type_partitions (Dict[str, pl.DataFrame]): Dictionary mapping event types to their respective DataFrame partitions.
+
+    Examples:
+        >>> from datetime import datetime
+        >>> import polars as pl
+        >>> from pyhealth.data import Patient
+        >>> t = datetime(2020, 1, 1)
+        >>> events = pl.DataFrame({
+        ...     "patient_id": ["p1"] * 3,
+        ...     "event_type": ["diagnoses"] * 3,
+        ...     "timestamp": [t, t, t],
+        ...     "_source_row": [2, 0, 1],
+        ...     "diagnoses/code": ["c", "a", "b"],
+        ... })
+        >>> patient = Patient(patient_id="p1", data_source=events)
+        >>> [e.code for e in patient.get_events(event_type="diagnoses")]
+        ['a', 'b', 'c']
     """
 
     def __init__(self, patient_id: str, data_source: pl.DataFrame) -> None:
@@ -145,7 +172,27 @@ class Patient:
             data_source (pl.DataFrame): DataFrame containing all events.
         """
         self.patient_id = patient_id
-        self.data_source = data_source.sort("timestamp")
+        # Events that share a timestamp are ordered by table and then by their
+        # row in the source file, so the order does not depend on how the cache
+        # was built. Copies of one source row (from a one-to-many join or a
+        # hook that duplicates rows) share all three keys, so the remaining
+        # columns break those ties; no stable sort is needed. A Patient built
+        # by hand or by MIMICExtractDataset has no source-row column (caches
+        # written before it are rebuilt, not read); there the existing row
+        # order is kept, which needs a stable sort.
+        if "_source_row" in data_source.columns:
+            keys = ["timestamp", "event_type", "_source_row"]
+            rest = [
+                name
+                for name, dtype in data_source.schema.items()
+                if name not in keys and not dtype.is_nested() and dtype != pl.Object
+            ]
+            # A typical patient's few hundred events sort faster on one thread.
+            self.data_source = data_source.sort(
+                keys + rest, multithreaded=data_source.height > 2_000
+            )
+        else:
+            self.data_source = data_source.sort("timestamp", maintain_order=True)
         self.event_type_partitions = self.data_source.partition_by("event_type", maintain_order=True, as_dict=True)
 
     def _filter_by_time_range_regular(self, df: pl.DataFrame, start: Optional[datetime], end: Optional[datetime]) -> pl.DataFrame:
@@ -162,12 +209,77 @@ class Patient:
             return df
         df = df.filter(pl.col("timestamp").is_not_null())
         ts_col = df["timestamp"].to_numpy()
+        # An all-null column is pl.Null. Dropping those rows leaves an empty
+        # non-datetime array, and datetime_data would raise.
+        if ts_col.size == 0:
+            return df
+        if not np.issubdtype(ts_col.dtype, np.datetime64):
+            raise TypeError(
+                f"timestamp column must be a datetime type, got {df.schema['timestamp']}"
+            )
+        # Bound unit must be the column's (us, ns, or ms). Hardcoding "ms"
+        # truncates sub-millisecond starts and ends.
+        unit = np.datetime_data(ts_col.dtype)[0]
+        if unit not in ("ms", "us", "ns"):
+            # A pl.Date column is datetime64[D]. Casting the bound to days
+            # would drop its time of day, so keep master's millisecond cast.
+            unit = "ms"
+
+        # NaT is the most negative int64, so the first ns instant is one later.
+        ns_min = np.iinfo(np.int64).min + 1
+        ns_max = np.iinfo(np.int64).max
+        unit_to_ns = {"ns": 1, "us": 1_000, "ms": 1_000_000, "s": 1_000_000_000}
+
+        def epoch_ns(bound: datetime) -> int | None:
+            """Nanoseconds since the Unix epoch, when ``bound`` can be counted."""
+            if isinstance(bound, np.datetime64):
+                src, step = np.datetime_data(bound)
+                scale = unit_to_ns.get(src)
+                if scale is None:
+                    return None
+                raw = int(np.asarray(bound).astype(np.int64))
+                if raw == np.iinfo(np.int64).min:
+                    return None
+                return raw * scale * int(step)
+            if getattr(bound, "tzinfo", None) is not None:
+                return None
+            delta = bound - datetime(1970, 1, 1)
+            return (
+                (delta.days * 86_400 + delta.seconds) * 1_000_000 + delta.microseconds
+            ) * 1_000
+
+        def index_for(bound: datetime, side: str) -> tuple[int, bool]:
+            # pandas.Timestamp is a datetime, but np.datetime64(bound, unit)
+            # keeps only microseconds. to_datetime64() keeps nanoseconds.
+            to_datetime64 = getattr(bound, "to_datetime64", None)
+            if to_datetime64 is not None:
+                bound = to_datetime64()
+            # datetime64[ns] stops around 1677..2262. The cast wraps in int64,
+            # so searchsorted would keep the wrong rows, and a window spanning
+            # that gap raises OverflowError in slice. A bound below the span is
+            # before every stored timestamp; one above it is after every one.
+            if unit == "ns":
+                counted = epoch_ns(bound)
+                if counted is not None and counted < ns_min:
+                    return 0, True
+                if counted is not None and counted > ns_max:
+                    return len(ts_col), True
+            found = np.searchsorted(ts_col, np.datetime64(bound, unit), side=side)
+            return found, False
+
         start_idx = 0
         end_idx = len(ts_col)
+        start_outside = False
+        end_outside = False
         if start is not None:
-            start_idx = np.searchsorted(ts_col, np.datetime64(start, "ms"), side="left")
+            start_idx, start_outside = index_for(start, "left")
         if end is not None:
-            end_idx = np.searchsorted(ts_col, np.datetime64(end, "ms"), side="right")
+            end_idx, end_outside = index_for(end, "right")
+        # An in-range start after its end still reaches slice and raises, as
+        # on master. A bound outside the ns span can cross the other index
+        # even though the window is simply empty.
+        if end_idx < start_idx and (start_outside or end_outside):
+            return df.slice(0, 0)
         return df.slice(start_idx, end_idx - start_idx)
 
     def _filter_by_event_type_regular(self, df: pl.DataFrame, event_type: Optional[str]) -> pl.DataFrame:
