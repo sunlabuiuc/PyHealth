@@ -1,0 +1,25 @@
+pyhealth.calib.predictioninterval
+=================================
+
+Prediction intervals for regression and survival.
+
+SplitConformalRegressor
+-----------------------
+
+.. autoclass:: pyhealth.calib.predictioninterval.SplitConformalRegressor
+   :members:
+   :show-inheritance:
+
+NormalizedResidualRegressor
+---------------------------
+
+.. autoclass:: pyhealth.calib.predictioninterval.NormalizedResidualRegressor
+   :members:
+   :show-inheritance:
+
+ConformalizedQuantileRegressor
+------------------------------
+
+.. autoclass:: pyhealth.calib.predictioninterval.ConformalizedQuantileRegressor
+   :members:
+   :show-inheritance:
