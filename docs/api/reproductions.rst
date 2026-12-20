@@ -60,6 +60,24 @@ comparing means. A positive port-minus-baseline difference favors the port
 for AUROC but favors the baseline for mean absolute error. Check the reported
 direction and winner. An unspecified direction leaves the winner unset.
 
+How the runner uses ModelBenchmark
+----------------------------------
+
+``ModelReproduction`` inherits dataset loading, patient splitting and per-seed
+evaluation from ``ModelBenchmark``. It overrides ``_train_and_test`` to enforce
+shared training settings and restore the best validation checkpoint before
+scoring. Replay reads the saved splits, processors and checkpoints from the
+same per-seed directories.
+
+Two private benchmark helpers keep the workflows consistent.
+
+* ``pyhealth.benchmarks._serialization._resolve`` looks up Python targets during
+  preflight, training and replay so the same dotted name resolves the same way.
+* ``pyhealth.benchmarks.model._write_json`` writes private reports and stages
+  CLI exports using a temporary file and atomic rename. Readers see only
+  complete JSON. The CLI then links the staged file into the leaderboard
+  without overwriting an existing result.
+
 API reference
 -------------
 

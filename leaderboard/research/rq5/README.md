@@ -74,7 +74,9 @@ or add `params: {hidden_dim: 64}` alongside the RNN model. Both model roles
 accept optional parameters. Use only public scalar values or lists of scalars.
 Never put paths, credentials or patient information in these fields. Parameters
 are included in reports. The runner owns the dataset root, device, seeds,
-split and training settings. The GRU shortcut fixes `rnn_type`.
+split and training settings. An RNN port can set `params: {rnn_type: GRU}`
+under `reproduction`. Baseline shortcuts reserve `rnn_type` so that `gru`
+always constructs a GRU.
 
 The validator rejects scalar splits, missing ratios and unknown fields. Keep
 local paths and device settings outside the YAML. If a study specifies official
@@ -144,7 +146,8 @@ and maximum gradient norm 5. Trainer restores the checkpoint with the lowest
 validation loss before test scoring. The reproduction runner requires
 a saved best checkpoint before scoring. It reuses ModelBenchmark for dataset
 loading, splitting and per-seed evaluation. The leaderboard's ModelBenchmark
-keeps its own training behavior.
+keeps its own training behavior. The [API guide](../../../docs/api/reproductions.rst#how-the-runner-uses-modelbenchmark)
+describes the shared target resolver and atomic JSON writer.
 
 ## Evaluate saved weights
 
@@ -205,7 +208,11 @@ unspecified direction and no winner. These are descriptive comparisons.
 Add `--export` to also write the combined report under
 `leaderboard/research/rq5/<dataset>/<task>/<fully-qualified-port>/result.json`.
 An existing export is preserved. Review all free text for private information
-before exporting. Use committed PyHealth sources for publication and check
-`local_source_changes`. The recorded revision identifies the checkout, so
-document external model versions separately if applicable. The command uses
-the portable variables above in place of local paths.
+before exporting. Export requires a clean `pyhealth/` tree, including untracked
+source files. If the revision changes or the tree is dirty at the end of the
+run, results stay private. Rescoring for export also requires an original
+training report with `local_source_changes: false`.
+
+The runner records the Git commit from the checkout automatically. Keep the
+experiment YAML reusable across revisions and document external model versions
+separately. The command uses the portable variables above in place of local paths.

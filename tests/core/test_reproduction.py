@@ -63,6 +63,26 @@ class TestReproduction(unittest.TestCase):
         self.path.write_text(yaml.safe_dump(self.config), encoding="utf-8")
         return load_experiment(self.path)
 
+    def test_saved_run_rejects_incompatible_experiment(self):
+        run = Reproduction(self.load())
+        root = self.path.parent
+        (root / "result.json").write_text(
+            json.dumps({"configuration": run.plan("revision"), "commit": "revision"})
+        )
+        for field in ("task", "split", "models"):
+            requested = run.plan()
+            if field == "task":
+                requested["task"]["params"] = {"total_hours": 24}
+            elif field == "split":
+                requested["split"]["params"]["seeds"] = [42]
+            else:
+                requested["models"][0]["params"] = {"hidden_dim": 32}
+            with (
+                self.subTest(field=field),
+                self.assertRaisesRegex(ValueError, f"Saved {field} differ"),
+            ):
+                SavedRun(root, requested)
+
     def test_saved_run_requires_each_best_checkpoint(self):
         plan = Reproduction(self.load()).plan("revision")
         root = self.path.parent
@@ -203,6 +223,9 @@ class TestReproduction(unittest.TestCase):
             {"target": "pyhealth.models.RNN", "params": {"rnn_type": "GRU"}},
         )
         validation.preflight(experiment)
+        self.config["baseline"]["params"] = {"rnn_type": "LSTM"}
+        with self.assertRaisesRegex(ValueError, "rnn_type"):
+            self.load()
 
     def test_split_translation(self):
         controls = self.config["controls"]
@@ -415,6 +438,33 @@ class TestReproduction(unittest.TestCase):
                 cli.main(args)
             self.assertEqual(output.read_text(), "existing file")
             run.assert_not_called()
+
+    def test_export_requires_clean_training_and_evaluation_sources(self):
+        self.load()
+        root = self.path.parent
+        args = [str(self.path), "--export", "--output-dir", str(root / "runs")]
+        with (
+            patch.object(cli, "EXPORT_ROOT", root / "export"),
+            patch("pyhealth.reproductions.base._source_revision") as revision,
+            patch("pyhealth.reproductions.base.SavedRun") as saved,
+            patch.object(ModelBenchmark, "run") as train,
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(io.StringIO()) as errors,
+        ):
+            revision.return_value = ("revision", True)
+            with self.assertRaises(SystemExit):
+                cli.main(args + ["--data-root", str(root)])
+            self.assertIn("clean pyhealth/", errors.getvalue())
+            revision.return_value = ("revision", False)
+            for modified in (True, None):
+                saved.return_value.training_modified = modified
+                with self.subTest(modified=modified), self.assertRaises(SystemExit):
+                    cli.main(args + ["--evaluate-from", str(root / "saved")])
+            self.assertIn("trained with clean", errors.getvalue())
+            train.assert_not_called()
+            saved.return_value.rescore.assert_not_called()
+            self.assertFalse((root / "runs").exists())
+            self.assertFalse((root / "export").exists())
 
     def test_existing_export_stops_before_training(self):
         self.load()
@@ -657,6 +707,10 @@ class TestReproduction(unittest.TestCase):
         with (
             patch.object(ModelBenchmark, "run", fake_run),
             patch.object(cli, "EXPORT_ROOT", export),
+            patch(
+                "pyhealth.reproductions.base._source_revision",
+                return_value=("revision", False),
+            ) as revision,
             redirect_stdout(io.StringIO()),
             redirect_stderr(io.StringIO()),
         ):
@@ -683,6 +737,15 @@ class TestReproduction(unittest.TestCase):
             self.assertEqual((first / "result.json").read_text(), original)
             self.config["controls"]["seeds"] = [42, 1337]
             self.load()
+            for final_state in (("revision", True), ("other_revision", False)):
+                revision.side_effect = [("revision", False), final_state]
+                with (
+                    self.subTest(final_state=final_state),
+                    self.assertRaises(SystemExit),
+                ):
+                    cli.main(args + ["--export"])
+                self.assertFalse(export.exists())
+            revision.side_effect = None
             args[-1] = str(base / "other")
             cli.main(args + ["--export", "--exclude-paper-gap", "pr_auc"])
             (path,) = export.rglob("result.json")
@@ -763,7 +826,10 @@ tables:
                     "split": {"strategy": "patient", "ratios": [0.6, 0.2, 0.2]},
                     "seeds": [42, 1337],
                 },
-                "reproduction": {"model": "pyhealth.models.RNN"},
+                "reproduction": {
+                    "model": "pyhealth.models.RNN",
+                    "params": {"rnn_type": "GRU"},
+                },
                 "baseline": {"model": "logistic_regression"},
             }
             path = root / "test.yaml"
@@ -788,6 +854,9 @@ tables:
             )
             (run,) = output.iterdir()
             report = json.loads((run / "result.json").read_text())
+            self.assertEqual(
+                report["configuration"]["models"][0]["params"]["rnn_type"], "GRU"
+            )
             self.assertNotIn("private0", json.dumps(report))
             self.assertNotIn(tmp, json.dumps(report))
             for role in ("reproduction", "baseline"):

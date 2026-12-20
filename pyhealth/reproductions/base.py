@@ -15,6 +15,38 @@ from .results import collect_scores, compare
 from .validation import preflight
 
 
+def _source_revision(repo: Path) -> tuple[str, bool]:
+    """Read the checkout revision and any local changes under pyhealth/."""
+    try:
+        git_root = Path(
+            subprocess.check_output(
+                ["git", "rev-parse", "--show-toplevel"], cwd=repo, text=True
+            ).strip()
+        )
+        if git_root.resolve() != repo or not (repo / "pyproject.toml").is_file():
+            raise ValueError("Run from an editable PyHealth Git checkout")
+        commit = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=repo, text=True
+        ).strip()
+        modified = bool(
+            subprocess.check_output(
+                [
+                    "git",
+                    "status",
+                    "--porcelain",
+                    "--untracked-files=normal",
+                    "--",
+                    "pyhealth",
+                ],
+                cwd=repo,
+                text=True,
+            ).strip()
+        )
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise ValueError("Run from an editable PyHealth Git checkout") from exc
+    return commit, modified
+
+
 class Reproduction:
     """Compare a published claim with a PyHealth port and a baseline.
 
@@ -112,6 +144,7 @@ class Reproduction:
         output_dir: Path,
         command: str | None = None,
         on_start: Callable[[Path], None] | None = None,
+        require_clean_source: bool = False,
     ) -> dict:
         """Train or rescore both models and write a private aggregate report.
 
@@ -121,6 +154,8 @@ class Reproduction:
             output_dir: Parent for a new run outside the checkout.
             command: Portable invocation to record in the report.
             on_start: Optional callback receiving the new private directory.
+            require_clean_source: Reject local source changes and saved runs
+                without a clean training revision before starting an export.
 
         Returns:
             Report with configuration, provenance, per-seed scores and summary.
@@ -139,26 +174,14 @@ class Reproduction:
             SavedRun(evaluate_from, self.plan()) if evaluate_from is not None else None
         )
         repo = Path(__file__).resolve().parents[2]
-        try:
-            git_root = Path(
-                subprocess.check_output(
-                    ["git", "rev-parse", "--show-toplevel"], cwd=repo, text=True
-                ).strip()
-            )
-            if git_root.resolve() != repo or not (repo / "pyproject.toml").is_file():
-                raise ValueError("Run from an editable PyHealth Git checkout")
-            commit = subprocess.check_output(
-                ["git", "rev-parse", "HEAD"], cwd=repo, text=True
-            ).strip()
-            modified = bool(
-                subprocess.check_output(
-                    ["git", "status", "--porcelain", "--", "pyhealth"],
-                    cwd=repo,
-                    text=True,
-                ).strip()
-            )
-        except (OSError, subprocess.CalledProcessError) as exc:
-            raise ValueError("Run from an editable PyHealth Git checkout") from exc
+        commit, modified = _source_revision(repo)
+        if require_clean_source:
+            if modified:
+                raise ValueError("Export requires a clean pyhealth/ source tree")
+            if saved and saved.training_modified is not False:
+                raise ValueError(
+                    "Export requires a saved run trained with clean PyHealth sources"
+                )
         controls = experiment.controls
         parent = output_dir.expanduser().resolve()
         if parent.is_relative_to(repo):
@@ -183,6 +206,8 @@ class Reproduction:
             scores = collect_scores(results, task, root)
         reported = {m.name: m.reported_value for m in experiment.paper.metrics}
         rows = compare(scores, reported, self.excluded)
+        # Training can span a checkout change. Keep that run private on replay too.
+        modified = modified or _source_revision(repo) != (commit, False)
         report = {
             "paper": experiment.paper.model_dump(),
             "deviations": controls.deviations,

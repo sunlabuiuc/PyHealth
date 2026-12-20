@@ -112,7 +112,6 @@ class _Parameterized(_Config):
                 "seeds",
                 "split",
                 "training",
-                "rnn_type",
             } or key.lower().endswith(
                 (
                     "root",
@@ -204,12 +203,19 @@ class Baseline(_Parameterized):
 
     model: Literal["logistic_regression", "gru"]
 
+    @field_validator("params")
+    @classmethod
+    def check_baseline_params(cls, params):
+        if "rnn_type" in params:
+            raise ValueError("Baseline shortcuts do not accept an rnn_type override")
+        return params
+
     def benchmark_config(self) -> dict:
         """Expand the shortcut into a ModelBenchmark model specification."""
         if self.model == "gru":
             return {
                 "target": "pyhealth.models.RNN",
-                "params": {"rnn_type": "GRU", **self.params},
+                "params": {**self.params, "rnn_type": "GRU"},
             }
         return {
             "target": "pyhealth.models.LogisticRegression",

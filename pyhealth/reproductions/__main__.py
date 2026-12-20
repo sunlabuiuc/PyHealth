@@ -58,7 +58,7 @@ def main(argv: list[str] | None = None) -> None:
     actions.add_argument(
         "--export",
         action="store_true",
-        help="Also write aggregate results to the leaderboard tree.",
+        help="Write aggregate results to the leaderboard tree. Requires clean PyHealth sources.",
     )
     inputs = parser.add_mutually_exclusive_group()
     inputs.add_argument(
@@ -135,8 +135,13 @@ def main(argv: list[str] | None = None) -> None:
             output_dir=args.output_dir,
             command=_portable_command(args),
             on_start=_announce,
+            require_clean_source=args.export,
         )
         if report["local_source_changes"]:
+            if args.export:
+                raise ValueError(
+                    "PyHealth sources changed during the run. Kept results private."
+                )
             print("Warning: local PyHealth changes are not captured by the commit.")
         print(json.dumps(report["summary"], indent=2))
         if args.export:
