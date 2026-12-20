@@ -94,3 +94,33 @@ To run it on every MIMIC-IV leaderboard task:
 
 .. autoclass:: pyhealth.benchmarks.LeakageFinding
     :members:
+
+StageNet Attribution & Cost Benchmark (RQ2)
+-------------------------------------------
+
+:class:`~pyhealth.benchmarks.StageNetAttributionBenchmark` and its companion
+helpers implement step 2 of the RQ2 interpretability protocol
+(:doc:`../research/rq2_llm_interpreters`), scoring every StageNet-compatible
+attribution method—including
+:class:`~pyhealth.interpret.methods.LLMAgentInterpreter`—with
+:func:`~pyhealth.metrics.interpretability.evaluate_attribution`
+(comprehensiveness and sufficiency at 1%, 5%, 10%, 20% and 50%) on
+:class:`~pyhealth.models.StageNet` for MIMIC-IV in-hospital mortality while
+reporting LLM token usage and wall-clock time.
+
+.. autoclass:: pyhealth.benchmarks.StageNetAttributionBenchmark
+    :members:
+
+.. autofunction:: pyhealth.benchmarks.build_stagenet_interpreters
+
+.. autofunction:: pyhealth.benchmarks.evaluate_interpreter_faithfulness_and_cost
+
+.. autofunction:: pyhealth.benchmarks.make_attribution_sample_filter
+
+.. autofunction:: pyhealth.benchmarks.make_scripted_probing_llm
+
+.. autofunction:: pyhealth.benchmarks.normalize_stagenet_interpreter_name
+
+.. autofunction:: pyhealth.benchmarks.build_synthetic_stagenet_mortality_samples
+
+.. autofunction:: pyhealth.benchmarks.split_synthetic_stagenet_mortality
