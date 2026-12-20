@@ -56,9 +56,23 @@ Ablations, reproduction checks and extensions
   this script the test Recall@20). Only for comparison with the
   ``baseline`` rows; the test score is optimistic by construction.
 
-``omega`` and ``protocol`` compare against the ``baseline`` rows. Every other
-group retrains its control row (the ``baseline`` configuration) so it is
-self-contained; the repeated runs double as a run-to-run noise estimate.
+* ``retain_tuned`` RETAIN with tuned settings instead of PyHealth's
+  defaults at the script's learning rate and batch size. Two rows: the
+  recommended setting (``RETAIN_TUNED``: embedding 128, dropout 0.6,
+  learning rate 5e-4, batch 23) and the best-scoring one (learning rate
+  2e-4, batch 12), which scores slightly higher but takes more than twice
+  as long. Both may train for up to ``RETAIN_TUNED_EPOCHS`` (500) epochs
+  unless ``--epochs`` is given, because small batches at a low learning
+  rate can still be improving at 300.
+* ``retain_hparams`` the grid those settings were chosen from: learning rate
+  x batch size (5 x 7) at dropout 0.6, then the embedding size. Choose on
+  the ``val_recall@20`` column of ``results.csv``, never on the test
+  columns. Not part of ``all`` (37 runs, about 2 GPU days); ask for it by
+  name.
+``omega``, ``protocol`` and ``retain_tuned`` compare against the ``baseline``
+rows. Every other group retrains its control row (the ``baseline``
+configuration) so it is self-contained; the repeated runs double as a
+run-to-run noise estimate.
 
 Results
 -------
@@ -70,6 +84,8 @@ Usage:
     python examples/mimic3_next_visit_diagnosis_prediction_shy.py --quick
     python examples/mimic3_next_visit_diagnosis_prediction_shy.py \\
         --root /path/to/mimic-iii/1.4 --experiments baseline recovery
+    python examples/mimic3_next_visit_diagnosis_prediction_shy.py \\
+        --root /path/to/mimic-iii/1.4 --experiments baseline retain_tuned
 """
 
 import argparse
@@ -197,8 +213,26 @@ SHY_QUICK = dict(
     num_attention_heads=4,
 )
 
+# RETAIN settings chosen on validation Recall@20 (mean of seeds 0, 1 and 2)
+# in the ``retain_hparams`` grid. The embedding size is PyHealth's default;
+# the gain comes from the learning rate, the small batch and the dropout.
+RETAIN_TUNED = {"embedding_dim": 128, "dropout": 0.6}
+# Recommended: the fastest setting within 0.003 validation Recall@20 of the
+# best grid cell.
+RETAIN_TUNED_LR = 5e-4
+RETAIN_TUNED_BATCH = 23
+# The best grid cell: slightly higher scores, more than twice the time.
+RETAIN_BEST_LR = 2e-4
+RETAIN_BEST_BATCH = 12
+# Epoch cap for the tuned RETAIN runs. Only two grid runs reached it, both at
+# learning rate 1e-4 (batch 23 and 32).
+RETAIN_TUNED_EPOCHS = 500
+
 # (name, model, model kwargs, task kwargs, learning rate). The task kwargs may
-# carry the special key ``_protocol`` ("validation", default, or "authors").
+# carry three special keys that are not passed to the task: ``_protocol``
+# ("validation", default, or "authors"), ``_batch_size`` (overrides
+# ``--batch-size`` for this run) and ``_epochs`` (epoch cap for this run
+# unless ``--epochs`` or ``--quick`` is given).
 Config = tuple[str, str, dict[str, Any], dict[str, Any], float]
 
 
@@ -305,6 +339,47 @@ def experiment_configs(name: str, shy: dict[str, Any], lr: float) -> list[Config
             ("RETAIN max_visits=1", "RETAIN", {}, {"max_visits": 1}, lr),
             ("RETAIN 3-digit codes", "RETAIN", {}, {"code_level": "3digit"}, lr),
         ]
+    if name == "retain_tuned":
+        return [
+            (
+                "RETAIN tuned",
+                "RETAIN",
+                RETAIN_TUNED,
+                {"_batch_size": RETAIN_TUNED_BATCH, "_epochs": RETAIN_TUNED_EPOCHS},
+                RETAIN_TUNED_LR,
+            ),
+            (
+                "RETAIN tuned, best score",
+                "RETAIN",
+                RETAIN_TUNED,
+                {"_batch_size": RETAIN_BEST_BATCH, "_epochs": RETAIN_TUNED_EPOCHS},
+                RETAIN_BEST_LR,
+            ),
+        ]
+    if name == "retain_hparams":
+        runs = [
+            (
+                f"RETAIN lr={x} batch={b}",
+                "RETAIN",
+                RETAIN_TUNED,
+                {"_batch_size": b, "_epochs": RETAIN_TUNED_EPOCHS},
+                x,
+            )
+            for x in (1e-4, 2e-4, 3e-4, 5e-4, 1e-3)
+            for b in (4, 6, 8, 12, 16, 23, 32)
+        ]
+        best = {"_batch_size": RETAIN_BEST_BATCH, "_epochs": RETAIN_TUNED_EPOCHS}
+        runs += [
+            (
+                f"RETAIN best cell, embedding={e}",
+                "RETAIN",
+                dict(RETAIN_TUNED, embedding_dim=e),
+                best,
+                RETAIN_BEST_LR,
+            )
+            for e in (90, 180)
+        ]
+        return runs
     if name == "protocol":
         authors = {"_protocol": "authors"}
         return [
@@ -337,6 +412,10 @@ def run(
     label, model_name, model_kwargs, task_kwargs, lr = config
     task_kwargs = dict(task_kwargs)
     protocol = task_kwargs.pop("_protocol", "validation")
+    batch_size = task_kwargs.pop("_batch_size", args.batch_size)
+    epochs = task_kwargs.pop("_epochs", args.epochs)
+    if args.epochs_given:
+        epochs = args.epochs
     key = repr((protocol, sorted(task_kwargs.items())))
     if key not in cache:
         # Processors (code and label vocabularies) are fit on all samples so
@@ -353,7 +432,7 @@ def run(
 
     torch.manual_seed(args.seed)
     if model_name == "RETAIN":
-        model = RETAIN(train)
+        model = RETAIN(train, **model_kwargs)
     elif model_name == "RobustSHy":
         model = RobustSHy(train, **model_kwargs)
     else:
@@ -368,18 +447,20 @@ def run(
     )
     start = time.time()
     trainer.train(
-        train_dataloader=get_dataloader(train, args.batch_size, shuffle=True),
-        val_dataloader=get_dataloader(val, args.batch_size, shuffle=False),
-        epochs=args.epochs,
+        train_dataloader=get_dataloader(train, batch_size, shuffle=True),
+        val_dataloader=get_dataloader(val, batch_size, shuffle=False),
+        epochs=epochs,
         optimizer_params={"lr": lr},
         monitor="recall@20",
         monitor_criterion="max",
         patience=args.patience,
     )
+    # Validation score of the chosen checkpoint, for choosing between runs
+    # (``retain_hparams``, ``hparams``) without looking at the test split.
     torch.manual_seed(args.seed)
-    scores = trainer.evaluate(
-        get_dataloader(test, args.batch_size, shuffle=False)
-    )
+    val_scores = trainer.evaluate(get_dataloader(val, batch_size, shuffle=False))
+    torch.manual_seed(args.seed)
+    scores = trainer.evaluate(get_dataloader(test, batch_size, shuffle=False))
     masked_25 = None
     masked_75 = None
     explanation_scores = {
@@ -411,6 +492,7 @@ def run(
                 seed=args.seed,
             )
     row = {"configuration": label, **{m: scores[m] for m in METRICS}}
+    row["val_recall@20"] = val_scores["recall@20"]
     row["complexity"] = explanation_scores["complexity"]
     row["distinctness"] = explanation_scores["distinctness"]
 
@@ -450,11 +532,13 @@ def main() -> None:
             "time_gaps",
             "task",
             "protocol",
+            "retain_tuned",
+            "retain_hparams",
             "all",
         ],
     )
     parser.add_argument("--quick", action="store_true", help="small model, 2 epochs")
-    parser.add_argument("--epochs", type=int, default=300)
+    parser.add_argument("--epochs", type=int, default=None, help="default 300")
     parser.add_argument("--patience", type=int, default=25)
     parser.add_argument("--batch-size", type=int, default=128)
     parser.add_argument("--lr", type=float, default=1e-4)
@@ -463,6 +547,9 @@ def main() -> None:
     parser.add_argument("--output", default="./output/shy_mimic3")
     parser.add_argument("--cache-dir", default=None)
     args = parser.parse_args()
+    args.epochs_given = args.epochs is not None or args.quick
+    if args.epochs is None:
+        args.epochs = 300
 
     shy = SHY_PAPER
     if args.quick:
@@ -480,6 +567,7 @@ def main() -> None:
             "time_gaps",
             "task",
             "protocol",
+            "retain_tuned",
         ]
 
     dataset = MIMIC3Dataset(
@@ -514,6 +602,7 @@ def main() -> None:
                 "complexity",
                 "distinctness",
                 *METRICS,
+                "val_recall@20",
                 *[f"masked25_{m}" for m in METRICS],
                 *[f"masked75_{m}" for m in METRICS],
                 "minutes",
