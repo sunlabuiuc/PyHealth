@@ -10,6 +10,7 @@ from .apn import (
 )
 from .apex_gp import APExGP as APExGP
 from .base_model import BaseModel
+from .samil import SAMIL as SAMIL
 from .behrt import (
     BEHRT as BEHRT,
     BEHRTEmbedding as BEHRTEmbedding,
@@ -31,6 +32,7 @@ from .unet import (
     evaluate_segmentation as evaluate_segmentation,
     sliding_window_inference as sliding_window_inference,
 )
+from .clip_word_probe import CLIPWordProbe as CLIPWordProbe
 from .clip_stress import CLIPStress as CLIPStress
 from .transformer_deid import TransformerDeID
 from .biot import BIOT
@@ -40,11 +42,18 @@ from .camchex import CaMCheXSingleView as CaMCheXSingleView
 from .cnn import CNN, CNNLayer
 from .concare import ConCare, ConCareLayer
 from .contrawr import ContraWR, ResBlock2D
+from .spes_cnn_transformer import (
+    ResBlock1D as ResBlock1D,
+    SPESCNNTransformer as SPESCNNTransformer,
+    SPESTokenEncoder as SPESTokenEncoder,
+)
 from .deepsleepnet import DeepSleepNet as DeepSleepNet
+from .wav2sleep import Wav2Sleep as Wav2Sleep
 from .deepr import Deepr, DeeprLayer
 from .delphi import Delphi as Delphi
 from .ebcl import EBCL as EBCL
 from .ecg_jepa import ECGJEPA as ECGJEPA, ECGJEPAEncoder as ECGJEPAEncoder
+from .ecg_resnet import ECGResNet as ECGResNet
 from .eegnet import EEGNet as EEGNet
 from .embedding import EmbeddingModel
 from .sequence_embedding import (
@@ -126,6 +135,8 @@ from .surgical_aggregation import (
 from .transformer import Transformer, TransformerLayer
 from .visit_transformer import VisitTransformer as VisitTransformer
 from .transformers_model import TransformersModel
+from .sirens import SIReNs as SIReNs
+from .t5_nli import T5NLI as T5NLI
 from .rasc import RASCCrossEncoder as RASCCrossEncoder
 from .llm_ehr_encoder import LLMEHREncoder as LLMEHREncoder
 from .ehr_fm import (
@@ -146,11 +157,13 @@ from .vae import VAE
 from .vision_embedding import VisionEmbeddingModel
 from .text_embedding import TextEmbedding
 from .sdoh import SdohClassifier
+from .jargon_expansion_llm import JargonExpansionLLM as JargonExpansionLLM
 from .medlink import MedLink
 from .unified_embedding import UnifiedMultimodalEmbeddingModel, SinusoidalTimeEmbedding
 from .califorest import CaliForest
 from .gradient_boosted_trees import GradientBoostedTreeModel as GradientBoostedTreeModel
 from .xgboost_model import XGBoostModel as XGBoostModel
+from .lightgbm_model import LightGBMModel as LightGBMModel
 from .protoecgnet import (
     PTBXL_BRANCH_KWARGS as PTBXL_BRANCH_KWARGS,
     PTBXL_BRANCH_LABELS as PTBXL_BRANCH_LABELS,
@@ -173,8 +186,14 @@ from .generators.synthea import Synthea as Synthea
 from .generators.corgan import CorGAN as CorGAN
 from .generators.tardiff import TarDiff as TarDiff
 from .survival_mdn import SurvivalMDN as SurvivalMDN
+from .heterogeneous_survival_mdn import HeterogeneousSurvivalMDN as HeterogeneousSurvivalMDN
 from .mensa import MENSA as MENSA
 from .personalized_survival_moe import PersonalizedSurvivalMoE as PersonalizedSurvivalMoE
+from .survival_moe import (
+    SurvivalMoE as SurvivalMoE,
+    SurvivalMoEModel as SurvivalMoEModel,
+)
+from .adjustable_survival_moe import AdjustableSurvivalMoE as AdjustableSurvivalMoE
 from .cet import CET as CET
 from .trajsurv import TrajSurv as TrajSurv
 from .temporalscl import (
@@ -229,6 +248,11 @@ from .evicare import (
     EviCare as EviCare,
     EviCarePrediction as EviCarePrediction,
 )
+from .ii_kea import (
+    IIKEA as IIKEA,
+    IIKEAPrediction as IIKEAPrediction,
+    KeywordRetriever as KeywordRetriever,
+)
 from .dearllm import (
     DearLLM as DearLLM,
     DearLLMGraphEncoder as DearLLMGraphEncoder,
@@ -277,3 +301,22 @@ from .llm_code_transfer import (
     load_llm_code_embeddings as load_llm_code_embeddings,
 )
 from .causal_gated_imputer import CausalGatedImputer as CausalGatedImputer
+from .diffmv import Diffmv as Diffmv
+from .multimodal_mimic import (
+    CrossModalTransformerEncoder as CrossModalTransformerEncoder,
+    GateMLP as GateMLP,
+    MAGGate as MAGGate,
+    MultimodalMIMIC as MultimodalMIMIC,
+    MultimodalMIMICLayer as MultimodalMIMICLayer,
+    MultiTimeAttention as MultiTimeAttention,
+    OuterFusion as OuterFusion,
+    TimeEmbedding as TimeEmbedding,
+    UnimodalTransformerEncoder as UnimodalTransformerEncoder,
+    forward_fill_impute as forward_fill_impute,
+)
+from .medpatch import MedPatch as MedPatch
+from .time_delta_gru import (
+    TimeDeltaGRU as TimeDeltaGRU,
+    TimeDeltaGRULayer as TimeDeltaGRULayer,
+    elapsed_time_to_delta as elapsed_time_to_delta,
+)

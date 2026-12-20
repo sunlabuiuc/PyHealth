@@ -338,10 +338,11 @@ class TestSplitBuilder(unittest.TestCase):
         self.assertEqual(out["cls"].label_vocab, {"a": 0, "b": 1, "c": 2})
         self.assertEqual(out["drugs"].label_vocab, {"a": 0, "b": 1, "c": 2})
         self.assertEqual(out["label"].label_vocab, {0: 0, 1: 1})
-        # Statistics still come from the training part (p0-p3) only: "c"
-        # never occurs there, so its weight is 1, and the binary weight is
-        # 3 negatives / 1 positive (all samples would give 3 / 3).
-        self.assertEqual(out["drugs"].weight.tolist(), [0.0, 1.0, 1.0])
+        # Statistics still come from the training part (p0-p3) only: "a"
+        # occurs in every sample there and "c" in none, so both weights are 1,
+        # and the binary weight is 3 negatives / 1 positive (all samples
+        # would give 3 / 3).
+        self.assertEqual(out["drugs"].weight.tolist(), [1.0, 1.0, 1.0])
         self.assertEqual(out["label"].weight.tolist(), [3.0])
 
     def test_label_vocabulary_does_not_depend_on_the_split(self):

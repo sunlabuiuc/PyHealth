@@ -54,6 +54,7 @@ SampleSignalDataset = _removed_1x_class(
 
 from .base_dataset import BaseDataset
 from .cdc_covid import CDCCOVIDDataset as CDCCOVIDDataset
+from .tmed2 import TMED2Dataset as TMED2Dataset
 from .pbc import PBCDataset as PBCDataset
 from .imaging.patches import PatchDataset as PatchDataset
 from .imaging.stats import (
@@ -61,6 +62,7 @@ from .imaging.stats import (
 )
 from .bcss import BCSSDataset as BCSSDataset
 from .cardiology import CardiologyDataset
+from .ccep_ecog import CCEPECoGDataset as CCEPECoGDataset
 from .brain_tumor_mri import BrainTumorMRIDataset as BrainTumorMRIDataset
 from .chaos import CHAOSDataset as CHAOSDataset
 from .chest_imagenome import ChestImaGenomeDataset as ChestImaGenomeDataset
@@ -74,12 +76,16 @@ from .polyp import (
 from .clinvar import ClinVarDataset
 from .cosmic import COSMICDataset
 from .gwas_proxy_sim import GWASProxySimDataset as GWASProxySimDataset
+from .risk_progression_sim import (
+    RiskProgressionSimDataset as RiskProgressionSimDataset,
+)
 from .covid19_cxr import COVID19CXRDataset
 from .isic2019 import ISIC2019Dataset as ISIC2019Dataset
 from .ptbxl import PTBXLDataset as PTBXLDataset
 from .covid_blues import COVIDBLUESDataset as COVIDBLUESDataset
 from .chapman_shaoxing import ChapmanShaoxingDataset as ChapmanShaoxingDataset
 from .physionet2012 import PhysioNet2012Dataset as PhysioNet2012Dataset
+from .physionet2019 import PhysioNet2019Dataset as PhysioNet2019Dataset
 from .pmdata import PMDataDataset as PMDataDataset
 from .dreamt import DREAMTDataset
 from .ehrshot import EHRShotDataset
@@ -89,6 +95,9 @@ from .hirid import HIRIDDataset as HIRIDDataset
 from .isruc import ISRUCDataset
 from .hmc import HMCDataset as HMCDataset
 from .medical_transcriptions import MedicalTranscriptionsDataset
+from .medlingo import MedLingoDataset as MedLingoDataset
+from .mednli import MedNLIDataset as MedNLIDataset
+from .mednli import MedNLIOfficialSplit as MedNLIOfficialSplit
 from .msd import (
     MSDHippocampusDataset as MSDHippocampusDataset,
     MSDProstateDataset as MSDProstateDataset,
@@ -112,6 +121,7 @@ from .jichi import JichiDRDataset as JichiDRDataset
 from .rsna_pneumonia import RSNAPneumoniaDataset as RSNAPneumoniaDataset
 from .cbis_ddsm import CBISDDSMDataset as CBISDDSMDataset
 from .isic2020 import ISIC2020Dataset as ISIC2020Dataset
+from .cmmd import CMMDDataset as CMMDDataset
 from .sample_dataset import SampleBuilder, SampleDataset, create_sample_dataset
 from .abide import ABIDEDataset as ABIDEDataset
 from .shhs import SHHSDataset
@@ -142,8 +152,17 @@ from .splitter import (
     split_by_visit,
     split_by_visit_conformal,
 )
+from .hf_splitter import (
+    split_by_label as split_by_label,
+    split_by_multilabel as split_by_multilabel,
+)
 from .gold_test_split import GoldTestSplit as GoldTestSplit
 from .mimic4_imagenome import MIMIC4ImaGenomeDataset as MIMIC4ImaGenomeDataset
+from .medmod_mimic4 import (
+    MedModMIMIC4Dataset as MedModMIMIC4Dataset,
+    MedModSplit as MedModSplit,
+    split_by_medmod as split_by_medmod,
+)
 from .eegbci import EEGBCIDataset as EEGBCIDataset  # noqa: E402
 from .ahepa_dementia import AHEPADementiaDataset as AHEPADementiaDataset
 from .bciiv2a import BCICompetitionIV2aDataset as BCICompetitionIV2aDataset

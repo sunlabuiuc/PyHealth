@@ -195,17 +195,8 @@ class FakeModel:
         return SimpleNamespace(last_hidden_state=state)
 
 
-# BaseDataset builds the event table on a Dask cluster of worker processes
-# (about 1 s to start); the threaded cluster it uses in notebooks keeps the
-# whole module setup under 1 s.
-_THREADED_DASK = mock.patch(
-    "pyhealth.datasets.base_dataset.in_notebook", return_value=True
-)
-
-
 def setUpModule() -> None:
     """Builds the dataset and retrieval index once for every test class."""
-    _THREADED_DASK.start()
     tmp = Path(tempfile.mkdtemp())
     _SHARED["tmp"] = tmp
     write_fixture(tmp / "vsac")
@@ -221,8 +212,7 @@ def setUpModule() -> None:
 
 
 def tearDownModule() -> None:
-    """Removes the temporary directory and restores process-based Dask."""
-    _THREADED_DASK.stop()
+    """Removes the temporary directory."""
     shutil.rmtree(_SHARED["tmp"], ignore_errors=True)
 
 

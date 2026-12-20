@@ -21,9 +21,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-import dask.dataframe as dd
 import numpy as np
 import pandas as pd
+import polars as pl
 
 from .base_dataset import BaseDataset
 from .splitter import Split
@@ -245,6 +245,12 @@ class MITBIHDataset(BaseDataset):
     rate, lead names, abnormal-beat ratio and header comments. Waveforms are
     loaded lazily by the task.
 
+    These patient IDs identify recordings.
+    PhysioNet reports that records ``201`` and ``202`` come from the same
+    subject (https://physionet.org/content/mitdb/1.0.0/). When both records
+    are included in a subject-disjoint evaluation, group them in the same
+    partition. The supplied anomaly-ratio split works at the recording level.
+
     The CSV is written to ``metadata_cache_dir``, so the data directory may
     be read-only. A hash of its content is part of the dataset name, so
     changing the records in ``root`` never reuses a stale event cache.
@@ -380,17 +386,17 @@ class MITBIHDataset(BaseDataset):
             os.replace(tmp_path, csv_path)
         return hashlib.sha1(content.encode("utf-8")).hexdigest()[:10]
 
-    def load_table(self, table_name: str) -> dd.DataFrame:
+    def load_table(self, table_name: str) -> pl.LazyFrame:
         """Loads a table from ``metadata_cache_dir`` instead of ``root``.
 
         Args:
             table_name: Table name from the YAML config (``"records"``).
 
         Returns:
-            dd.DataFrame: The table loaded by :meth:`BaseDataset.load_table`.
+            pl.LazyFrame: The table loaded by :meth:`BaseDataset.load_table`.
 
         Examples:
-            >>> ds.load_table("records").compute()  # doctest: +SKIP
+            >>> ds.load_table("records").collect()  # doctest: +SKIP
         """
         data_root = self.root
         self.root = str(self.metadata_cache_dir)

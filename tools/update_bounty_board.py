@@ -7,8 +7,13 @@ Each run rebuilds the board from scratch:
     2. Link every open or merged PR whose title carries `[BTY-<id>]` or
        `[Bounty-<id>]` (case-insensitive) to that bounty. PRs closed without
        merging are ignored.
-    3. Render the board: Unclaimed, then Claimed; within each, one subsection
-       per category (alphabetical, only if non-empty); within each, id order.
+    3. Render the board: Unclaimed, Open for remaining work, then Claimed;
+       within each, one subsection per category (alphabetical, only if
+       non-empty); within each, id order. A bounty whose `remaining` field
+       lists work still to do, and that has no open PR, is open for that work
+       even if earlier PRs merged. Set `remaining` only once some of the work
+       has landed: the board shows such a bounty as partly delivered, even
+       when the delivering PRs carry no [BTY] tag.
     4. Find the board issue (created by the bot, hidden marker in the body),
        creating it if missing; keep it open, locked and pinned.
     5. Write the board into the issue body and, when it is longer than one
@@ -21,6 +26,7 @@ Usage:
     python tools/update_bounty_board.py --dry-run --prs-file prs.json
 """
 import argparse
+from datetime import datetime, timedelta, timezone
 import json
 import os
 import re
@@ -46,13 +52,17 @@ CONTINUED_FOOTER = "\n\n---\n_Continued in the comments below._"
 GITHUB_MAX_CHARS = 65536
 PAGE_BUDGET = 60000
 
+# An open PR with no activity for this long no longer holds its claim.
+CLAIM_LAPSE_DAYS = 21
+
 TITLE_TAG_RE = re.compile(r"\[\s*(?:bounty|bty)\s*-\s*(\d+)\s*\]", re.IGNORECASE)
 
-SECTIONS = ("Unclaimed", "Claimed")
+SECTIONS = ("Unclaimed", "Open for remaining work", "Claimed")
 
 # Subsection order; a category outside this list is rejected.
 CATEGORIES = (
-    "infrastructure", "dataset", "task", "model", "interpretability", "calibration",
+    "research", "infrastructure", "dataset", "task", "model", "interpretability",
+    "calibration",
 )
 
 # Priority 1 is the highest. U+FE0E keeps the double arrows in text style
@@ -102,7 +112,17 @@ def load_bounties(path):
             errors.append(
                 f"{where}: `priority` must be an integer from 1 (highest) to 5"
             )
+        remaining = entry.get("remaining")
+        if remaining is None:
+            remaining = []
+        if not isinstance(remaining, list) or not all(
+            isinstance(r, str) and r.strip() for r in remaining
+        ):
+            errors.append(f"{where}: `remaining` must be a list of non-empty strings")
+            remaining = []
         if entry.get("complete") is not None:
+            if remaining:
+                errors.append(f"{where}: a complete bounty can't list `remaining` work")
             continue
         bounties[bid] = {
             "id": bid,
@@ -110,6 +130,7 @@ def load_bounties(path):
             "title": str(entry.get("title", "")).strip(),
             "category": category,
             "description": str(entry.get("description", "")).strip(),
+            "remaining": [r.strip() for r in remaining],
         }
     if errors:
         raise SystemExit("bounty.yaml is invalid:\n  " + "\n  ".join(errors))
@@ -185,7 +206,7 @@ query($owner: String!, $name: String!, $cursor: String) {
   repository(owner: $owner, name: $name) {
     pullRequests(states: [OPEN, MERGED], first: 100, after: $cursor) {
       pageInfo { hasNextPage endCursor }
-      nodes { number title state author { login } }
+      nodes { number title state updatedAt author { login } }
     }
   }
 }
@@ -193,7 +214,7 @@ query($owner: String!, $name: String!, $cursor: String) {
 
 
 def fetch_prs(gh):
-    """All open and merged PRs as [{number, title, state, author}]."""
+    """All open and merged PRs as [{number, title, state, updated_at, author}]."""
     owner, name = gh.owner_name
     prs, cursor = [], None
     while True:
@@ -204,6 +225,7 @@ def fetch_prs(gh):
                 "number": node["number"],
                 "title": node["title"],
                 "state": node["state"],
+                "updated_at": node.get("updatedAt"),
                 "author": (node["author"] or {}).get("login") or "ghost",
             })
         if not conn["pageInfo"]["hasNextPage"]:
@@ -232,31 +254,86 @@ def link_prs(bounties, prs):
     return claims, unmatched
 
 
-def render_entry(bounty, claim_prs):
+def _by_author(prs):
+    by_author = defaultdict(list)  # insertion order = first PR number
+    for p in prs:
+        by_author[p["author"]].append(f"#{p['number']}")
+    return ", ".join(
+        f"@{author} through {' and '.join(numbers)}"
+        for author, numbers in by_author.items()
+    )
+
+
+def section_of(bounty, claim_prs):
+    """Unclaimed, Open for remaining work (partly delivered, nobody on the
+    rest), or Claimed. A bounty with remaining work but no claim PRs was
+    delivered by PRs without a [BTY] tag, so it is partly delivered too."""
+    if bounty["remaining"] and not any(p["state"] == "OPEN" for p in claim_prs):
+        return "Open for remaining work"
+    if not claim_prs:
+        return "Unclaimed"
+    return "Claimed"
+
+
+def split_lapsed(claims, now=None, days=CLAIM_LAPSE_DAYS):
+    """Split claims into active ones and lapsed ones.
+
+    A claim lapses when every PR holding it is open and none has been updated
+    in ``days`` days. A merged PR always holds its claim, and a PR with no
+    ``updated_at`` (e.g. from an old --prs-file) is treated as active.
+    """
+    now = now or datetime.now(timezone.utc)
+    active, lapsed = {}, {}
+    for bid, prs in claims.items():
+        def stale(pr):
+            ts = pr.get("updated_at")
+            if pr["state"] != "OPEN" or not ts:
+                return False
+            updated = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+            return now - updated > timedelta(days=days)
+        if prs and all(stale(pr) for pr in prs):
+            lapsed[bid] = prs
+        else:
+            active[bid] = prs
+    return active, lapsed
+
+
+def _lapse_note(lapsed_prs):
+    """' (claim through #N lapsed: no activity since <date>)', or ''."""
+    if not lapsed_prs:
+        return ""
+    last = max(p["updated_at"] for p in lapsed_prs)[:10]
+    prs = " and ".join(f"#{p['number']}" for p in lapsed_prs)
+    return f" (claim through {prs} lapsed: no activity since {last})"
+
+
+def render_entry(bounty, claim_prs, lapsed_prs=()):
     icon = PRIORITY_ICONS[bounty["priority"]]
     heading = f"#### {icon} · BTY-{bounty['id']} · {bounty['title']}"
-    if claim_prs:
-        by_author = defaultdict(list)  # insertion order = first PR number
-        for p in claim_prs:
-            by_author[p["author"]].append(f"#{p['number']}")
-        who = ", ".join(
-            f"@{author} through {' and '.join(prs)}"
-            for author, prs in by_author.items()
-        )
-        heading += f" · Claimed by {who}"
+    section = section_of(bounty, claim_prs)
+    if section == "Open for remaining work":
+        # a bounty delivered by PRs without a [BTY] tag has no claim PRs
+        by = _by_author(claim_prs)
+        heading += f" · Partly delivered{' by ' + by if by else ''} · Open for the remaining work"
+        heading += _lapse_note(lapsed_prs)
+    elif claim_prs:
+        heading += f" · Claimed by {_by_author(claim_prs)}"
     else:
-        heading += " · To be claimed"
-    return f"{heading}\n\n{bounty['description']}"
+        heading += " · To be claimed" + _lapse_note(lapsed_prs)
+    text = f"{heading}\n\n{bounty['description']}"
+    if bounty["remaining"]:
+        text += "\n\n**Remaining:**\n" + "\n".join(f"- {r}" for r in bounty["remaining"])
+    return text
 
 
-def build_sections(bounties, claims):
+def build_sections(bounties, claims, lapsed=None):
     """[(section, [(category title, [entry text, ...]), ...]), ...]"""
     grouped = {s: defaultdict(list) for s in SECTIONS}
     for bounty in sorted(bounties.values(), key=lambda b: (b["priority"], b["id"])):
         bid = bounty["id"]
-        section = "Claimed" if claims.get(bid) else "Unclaimed"
+        section = section_of(bounty, claims.get(bid, []))
         grouped[section][bounty["category"]].append(
-            render_entry(bounty, claims.get(bid, []))
+            render_entry(bounty, claims.get(bid, []), (lapsed or {}).get(bid, ()))
         )
     return [
         (
@@ -284,7 +361,9 @@ tools we'd love help adding. Anyone can take one on.
 
 **Pick a bounty**
 - Choose the highest-priority bounty you can take on. Priority: {legend}.
-- Pick one marked *To be claimed*. To help with a claimed one, ask in Discord.
+- Pick one marked *To be claimed*, or one *Open for the remaining work*: an \
+earlier PR delivered part of it, and only the items under **Remaining** are \
+left. To help with a claimed one, ask in Discord.
 - Check that it isn't already in PyHealth or in an \
 [open pull request](https://github.com/{repo}/pulls).
 - Know a paper with public code that would fit PyHealth? Suggest it in Discord.
@@ -294,25 +373,40 @@ tools we'd love help adding. Anyone can take one on.
 title, like `[BTY-<id>] <short description>`. `[Bounty-<id>]` works too. This \
 board usually updates within a few minutes.
 - Your claim holds while the PR is open and after it merges. Closing it without \
-merging releases the bounty.
+merging releases the bounty, and so does {lapse} days with no activity on an \
+open PR (commits, comments or edits). Any update renews it.
 - Build from the paper's official code, use datasets PyHealth already loads \
 where possible, and aim to reproduce the paper's results.
 - Every bounty needs an implementation that follows the \
 [contribution guide]({guide}).
+- *Research* bounties pose an open research question instead of a paper to \
+port. You build the code that answers it and test it on demo or synthetic data; \
+maintainers run the full experiments on credentialed data.
 - When it's ready, comment `/review` on your PR for an AI review, or ask in Discord.
 
 **Why contribute**
 Students in the DL4H course can earn extra credit. Contributors who complete a \
 bounty may get the chance to join a research paper and work with our industry \
-partners.
+partners. Research bounties earn authorship on the research question's paper, decided by its \
+owner on the quality of the work: first author for whoever delivers the lead track and \
+stays through writing, co-author for sub-bounties and partial work. Teams are welcome.
 
 *This board is generated from [`bounty.yaml`]({yaml_url}) and updated when a tagged PR changes. \
 Edits made here are overwritten.*
 
-Open bounties: {total} ({claimed} claimed, {unclaimed} unclaimed)."""
+Open bounties: {total} ({unclaimed} unclaimed, {remaining} open for remaining work, \
+{claimed} claimed)."""
 
 
-def render_header(repo, n_claimed, n_unclaimed):
+def section_counts(bounties, claims):
+    """Map section name -> number of open bounties shown in it."""
+    counts = dict.fromkeys(SECTIONS, 0)
+    for bid, bounty in bounties.items():
+        counts[section_of(bounty, claims.get(bid, []))] += 1
+    return counts
+
+
+def render_header(repo, n_claimed, n_unclaimed, n_remaining=0):
     legend = ", ".join(
         f"{PRIORITY_ICONS[p]} {PRIORITY_NAMES[p]}" for p in PRIORITY_ICONS
     )
@@ -320,11 +414,13 @@ def render_header(repo, n_claimed, n_unclaimed):
         discord=DISCORD_URL,
         guide=GUIDE_URL,
         legend=legend,
+        lapse=CLAIM_LAPSE_DAYS,
         repo=repo,
         yaml_url=f"https://github.com/{repo}/blob/HEAD/bounty.yaml",
-        total=n_claimed + n_unclaimed,
+        total=n_claimed + n_unclaimed + n_remaining,
         claimed=n_claimed,
         unclaimed=n_unclaimed,
+        remaining=n_remaining,
     )
 
 
@@ -496,7 +592,8 @@ def main():
                         help="Print the rendered pages instead of writing them.")
     parser.add_argument("--prs-file",
                         help="Read PRs from a JSON file instead of the API "
-                             "(list of {number, title, state, author}).")
+                             "(list of {number, title, state, author}, "
+                             "optionally updated_at).")
     parser.add_argument("--page-budget", type=int, default=PAGE_BUDGET,
                         help=argparse.SUPPRESS)
     args = parser.parse_args()
@@ -521,12 +618,16 @@ def main():
         parser.error("GITHUB_TOKEN is required unless --prs-file is given")
 
     claims, unmatched = link_prs(bounties, prs)
-    sections = build_sections(bounties, claims)
-    n_claimed = sum(1 for bid in bounties if claims.get(bid))
-    header = render_header(args.repo, n_claimed, len(bounties) - n_claimed)
+    claims, lapsed = split_lapsed(claims)
+    sections = build_sections(bounties, claims, lapsed)
+    counts = section_counts(bounties, claims)
+    n_claimed = counts["Claimed"]
+    header = render_header(args.repo, n_claimed, counts["Unclaimed"],
+                           counts["Open for remaining work"])
     body, comments = finalize_pages(paginate(header, sections, args.page_budget))
 
-    print(f"{len(bounties)} open bounties ({n_claimed} claimed), "
+    print(f"{len(bounties)} open bounties ({n_claimed} claimed, "
+          f"{counts['Open for remaining work']} open for remaining work), "
           f"{len(prs)} PRs scanned, {1 + len(comments)} page(s).")
     for bid, pr in unmatched:
         print(f"::notice::PR #{pr['number']} names BTY-{bid}, "

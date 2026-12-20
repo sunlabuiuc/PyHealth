@@ -128,9 +128,7 @@ class TestPBC(unittest.TestCase):
                 writer.writeheader()
                 writer.writerows(rows)
             cohort = PBCDataset(directory, cache_dir=Path(directory) / "cache")
-            frame = pl.from_pandas(
-                cohort.load_table("pbc").compute(scheduler="synchronous")
-            )
+            frame = cohort.load_table("pbc").collect()
             samples = []
             for key, partition in frame.partition_by(
                 "patient_id", as_dict=True
