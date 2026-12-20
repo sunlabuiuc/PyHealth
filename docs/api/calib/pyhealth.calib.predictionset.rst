@@ -33,6 +33,7 @@ Available Methods
    pyhealth.calib.predictionset.SCRIB
    pyhealth.calib.predictionset.FavMac
    pyhealth.calib.predictionset.CovariateLabel
+   pyhealth.calib.predictionset.KMMCP
    pyhealth.calib.predictionset.LabelShift
    pyhealth.calib.predictionset.RC3P
    pyhealth.calib.predictionset.ClusterLabel
@@ -120,6 +121,14 @@ CovariateLabel (Covariate Shift Adaptive)
    :undoc-members:
    :show-inheritance:
 
+KMMCP (Covariate Shift, kernel mean matching)
+---------------------------------------------
+
+.. autoclass:: pyhealth.calib.predictionset.KMMCP
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 LabelShift (Label Shift Adaptive)
 ---------------------------------
 
@@ -177,6 +186,8 @@ Helper Functions
 ----------------
 
 .. autofunction:: pyhealth.calib.predictionset.covariate.fit_kde
+.. autofunction:: pyhealth.calib.predictionset.covariate.kmm_weights
+.. autofunction:: pyhealth.calib.predictionset.covariate.kmm_cp_weights
 .. autofunction:: pyhealth.calib.predictionset.bbse
 .. autofunction:: pyhealth.calib.predictionset.em
 
