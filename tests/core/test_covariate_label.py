@@ -618,6 +618,110 @@ class TestCovariateLabel(unittest.TestCase):
         with torch.no_grad():
             cal_model(test_embeddings=test_embeddings, **batch)
 
+    def test_forward_with_embeddings_per_class_alpha(self):
+        """With one alpha per class, each (test point, class) threshold comes
+        from that class's calibration scores and that point's weight. A class
+        with no calibration example is always included."""
+        alpha = [0.1, 0.4, 0.4]
+        cal_model, test_dataset, test_embeddings, _, _ = self._build_pointwise_setup(
+            alpha=alpha
+        )
+        cal_dataset, cal_embeddings = self._pointwise_cal
+        labels = np.array([int(sample["label"]) for sample in cal_dataset])
+        test_loader = get_dataloader(test_dataset, batch_size=30, shuffle=False)
+        batch = next(iter(test_loader))
+        weights = np.resize([1e-9, 3.3, 1e9], len(test_embeddings))
+        cal_model.kde_test = lambda data: weights
+        cal_model.kde_cal = lambda data: np.ones(len(data))
+
+        with torch.no_grad():
+            out = cal_model(test_embeddings=test_embeddings, **batch)
+        probs = out["y_prob"].cpu().numpy()
+        predset = out["y_predset"].cpu().numpy()
+
+        def threshold(scores, cal_w, test_w, level):
+            total = cal_w.sum() + test_w
+            if test_w / total > level:
+                return -np.inf
+            return max(
+                s for s in scores
+                if (test_w + cal_w[scores < s].sum()) / total <= level
+            )
+
+        expected = np.zeros_like(predset)
+        for k in range(3):
+            scores = cal_model._cal_conformity_scores[labels == k]
+            cal_w = cal_model._cal_likelihood_ratios[labels == k]
+            for i, test_w in enumerate(weights):
+                t = threshold(scores, cal_w, test_w, alpha[k])
+                expected[i, k] = probs[i, k] >= np.float32(t)
+        np.testing.assert_array_equal(predset, expected)
+        self.assertLess(predset.sum(), predset.size)
+
+        # no calibration example of class 2: it cannot be excluded
+        keep = [i for i, label in enumerate(labels) if label != 2]
+        cal_model.kde_test = lambda data: np.ones(len(data))
+        cal_model.calibrate(
+            cal_dataset=cal_dataset.subset(keep),
+            cal_embeddings=cal_embeddings[keep],
+        )
+        with torch.no_grad():
+            out = cal_model(test_embeddings=test_embeddings, **batch)
+        self.assertTrue(out["y_predset"][:, 2].all())
+
+    def test_fit_kde_and_calibrate_from_embeddings(self):
+        """fit_kde returns the mean kernel value over each embedding set, and
+        calibrate() builds its likelihood ratios from those two densities."""
+        rng = np.random.default_rng(0)
+        cal = rng.normal(size=(20, 4)).astype(np.float32)
+        test = rng.normal(0.5, 1.0, size=(12, 4)).astype(np.float32)
+        query = rng.normal(size=(5, 4)).astype(np.float32)
+
+        def mean_kernel(x, reference, h):
+            squared = ((x[:, None, :] - reference[None, :, :]) ** 2).sum(axis=-1)
+            return np.exp(-squared / (reference.shape[1] * h)).mean(axis=1)
+
+        kde_cal, kde_test = fit_kde(cal, test, bandwidth=0.5)
+        np.testing.assert_allclose(kde_cal(query), mean_kernel(query, cal, 0.5), rtol=1e-5)
+        np.testing.assert_allclose(kde_test(query), mean_kernel(query, test, 0.5), rtol=1e-5)
+        # a single embedding and a tensor are accepted too
+        np.testing.assert_allclose(kde_cal(query[0]), mean_kernel(query[:1], cal, 0.5), rtol=1e-5)
+        np.testing.assert_allclose(
+            kde_test(torch.from_numpy(query)), mean_kernel(query, test, 0.5), rtol=1e-5
+        )
+
+        # default "scott" bandwidth: n ** (-1 / (d + 4)), from each set's own size
+        kde_cal, kde_test = fit_kde(cal, test)
+        np.testing.assert_allclose(
+            kde_cal(query), mean_kernel(query, cal, 20 ** (-1 / 8)), rtol=1e-5
+        )
+        np.testing.assert_allclose(
+            kde_test(query), mean_kernel(query, test, 12 ** (-1 / 8)), rtol=1e-5
+        )
+        with self.assertRaisesRegex(ValueError, "rbf"):
+            fit_kde(cal, test, kernel="laplacian")
+        with self.assertRaisesRegex(ValueError, "bandwidth"):
+            fit_kde(cal, test, bandwidth="silverman")
+
+        setup_model, test_dataset, test_embeddings, _, _ = self._build_pointwise_setup()
+        cal_dataset, cal_embeddings = self._pointwise_cal
+        cal_model = CovariateLabel(model=setup_model.model, alpha=0.4, random_state=0)
+        cal_model.calibrate(
+            cal_dataset=cal_dataset,
+            cal_embeddings=cal_embeddings,
+            test_embeddings=test_embeddings,
+        )
+        kde_cal, kde_test = fit_kde(cal_embeddings, test_embeddings)
+        np.testing.assert_allclose(
+            cal_model._cal_likelihood_ratios,
+            kde_test(cal_embeddings) / (kde_cal(cal_embeddings) + 1e-10),
+            rtol=1e-5,
+        )
+        test_loader = get_dataloader(test_dataset, batch_size=30, shuffle=False)
+        with torch.no_grad():
+            out = cal_model(test_embeddings=test_embeddings, **next(iter(test_loader)))
+        self.assertEqual(tuple(out["y_predset"].shape), (30, 3))
+
     def test_weighted_quantile_function(self):
         """Test the weighted quantile helper function."""
         from pyhealth.calib.predictionset.covariate.covariate_label import (
