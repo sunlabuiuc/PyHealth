@@ -55,6 +55,7 @@ import torch
 from torch import nn
 
 from ..datasets import SampleDataset, get_dataloader
+from ..graph.cooccurrence import build_cooccurrence
 from .base_model import BaseModel
 from .retain import RETAIN
 
@@ -255,7 +256,13 @@ class CooccurrenceGraph:
 
     Args:
         codes: The CCS vocabulary, in matrix order.
-        counts: The ``len(codes) x len(codes)`` count matrix.
+        counts: Dense real numeric NumPy array or PyTorch tensor of shape
+            ``(len(codes), len(codes))``. NumPy inputs are wrapped on CPU;
+            tensor inputs retain their device and must have
+            ``requires_grad=False``. Use ``tensor.detach().clone()`` to isolate
+            counts from storage used by autograd.
+            ``counts_tensor`` exposes tensor storage; ``counts`` preserves
+            the NumPy interface (a shared view on CPU, a CPU copy on GPU).
 
     Examples:
         >>> graph = CooccurrenceGraph.fit([["98", "108"], ["98", "106"], ["98"]])
@@ -265,15 +272,128 @@ class CooccurrenceGraph:
         '98'
     """
 
-    def __init__(self, codes: Sequence[str], counts: np.ndarray) -> None:
-        counts = np.asarray(counts)
-        if counts.shape != (len(codes), len(codes)):
-            raise ValueError(
-                f"counts has shape {counts.shape}, expected "
-                f"({len(codes)}, {len(codes)})."
-            )
+    def __init__(
+        self, codes: Sequence[str], counts: np.ndarray | torch.Tensor
+    ) -> None:
         self.codes = list(codes)
         self.index = {code: i for i, code in enumerate(self.codes)}
+        self.counts = counts
+
+    @property
+    def counts_tensor(self) -> torch.Tensor:
+        """Dense tensor storage, preserving dtype and device.
+
+        Edit values in place. To replace storage, assign ``graph.counts``
+        and retrieve a fresh view. Previously returned arrays still refer
+        to the original storage.
+
+        Examples:
+            >>> graph = CooccurrenceGraph.fit([["a", "b"]])
+            >>> graph.counts_tensor.tolist()
+            [[1, 1], [1, 1]]
+        """
+        return self._counts_tensor
+
+    @property
+    def counts(self) -> np.ndarray:
+        """NumPy compatibility view on CPU; detached CPU copy for GPU tensors.
+
+        CPU writes through either representation share storage. GPU exports
+        are snapshots; update ``counts_tensor`` to change GPU-backed counts.
+        Counts must be materialized, dense and gradient-free. Supported types
+        are booleans, signed and unsigned 8/16/32/64-bit integers and
+        float16/32/64. Non-native NumPy byte order is converted by copying.
+        Rejected assignments preserve the existing tensor and view.
+
+        Examples:
+            >>> graph = CooccurrenceGraph.fit([["a"]])
+            >>> graph.counts.dtype == np.int64
+            True
+        """
+        view = self._numpy_counts
+        if view is not None:
+            # set_ can replace storage and t_ can change strides in place.
+            # The tensor backing the NumPy view retains the old metadata.
+            base = view.base
+            if not isinstance(base, torch.Tensor) or not self._counts_tensor.is_set_to(base):
+                self.counts = self._counts_tensor
+            return self._numpy_counts
+        return self._counts_tensor.detach().cpu().numpy()
+
+    @counts.setter
+    def counts(self, value: np.ndarray | torch.Tensor) -> None:
+        if isinstance(value, torch.Tensor):
+            counts = value
+            if counts.is_meta:
+                raise ValueError("CooccurrenceGraph cannot read meta tensors.")
+            if counts.layout != torch.strided:
+                raise ValueError("CooccurrenceGraph requires a dense count tensor.")
+            if counts.requires_grad:
+                raise ValueError(
+                    "CooccurrenceGraph requires counts with requires_grad=False. "
+                    "Use counts.detach().clone() to isolate writable storage."
+                )
+        else:
+            array = np.asarray(value)
+            if not array.dtype.isnative:
+                array = array.astype(array.dtype.newbyteorder("="))
+            elif not array.flags.writeable or any(s < 0 for s in array.strides):
+                array = array.copy()
+            try:
+                counts = torch.from_numpy(array)
+            except TypeError as error:
+                raise TypeError(
+                    f"CooccurrenceGraph cannot represent NumPy dtype {array.dtype}. "
+                    "Use a boolean, 8/16/32/64-bit integer or float16/32/64."
+                ) from error
+        if counts.shape != (len(self.codes), len(self.codes)):
+            raise ValueError(
+                f"counts has shape {counts.shape}, expected "
+                f"({len(self.codes)}, {len(self.codes)})."
+            )
+        if counts.is_complex():
+            raise TypeError("CooccurrenceGraph requires real counts.")
+        # GPU snapshots must support the same NumPy interface as CPU views.
+        if counts.dtype not in (
+            torch.bool, torch.uint8, torch.uint16, torch.uint32, torch.uint64,
+            torch.int8, torch.int16, torch.int32, torch.int64,
+            torch.float16, torch.float32, torch.float64,
+        ):
+            raise TypeError(
+                f"CooccurrenceGraph cannot export {counts.dtype} to NumPy. "
+                "Use a boolean, 8/16/32/64-bit integer or float16/32/64."
+            )
+        numpy_counts = (
+            counts.detach().numpy() if counts.device.type == "cpu" else None
+        )
+        self._counts_tensor, self._numpy_counts = counts, numpy_counts
+
+    def __getstate__(self):
+        # Python returns (attributes, slots) for subclasses with slots.
+        state = super().__getstate__()
+        attrs, slots = state if isinstance(state, tuple) else (state, None)
+        attrs = attrs.copy()
+        del attrs["_numpy_counts"]
+        counts = attrs.pop("_counts_tensor")
+        # Pickle includes the entire storage, even for a contiguous slice.
+        if (
+            not counts.is_contiguous()
+            or counts.untyped_storage().nbytes() != counts.nbytes
+        ):
+            counts = counts.clone(memory_format=torch.contiguous_format)
+        attrs["counts"] = counts
+        return (attrs, slots) if slots else attrs
+
+    def __setstate__(self, state):
+        attrs, slots = state if isinstance(state, tuple) else (state, {})
+        attrs = attrs.copy()
+        counts = attrs.pop("counts")
+        self.__dict__.update(attrs)
+        for name, value in slots.items():
+            setattr(self, name, value)
+        if "index" not in attrs:
+            self.index = {code: i for i, code in enumerate(self.codes)}
+        # Rebuild the shared view for both tensor and legacy NumPy states.
         self.counts = counts
 
     @classmethod
@@ -283,6 +403,11 @@ class CooccurrenceGraph:
         vocab: Iterable[str] | None = None,
     ) -> "CooccurrenceGraph":
         """Counts co-occurrences over patients.
+
+        Deduplicates each patient's codes and uses the generic counter's
+        vectorized dense binary path. The graph retains the returned PyTorch
+        int64 tensor and exposes a shared NumPy view on CPU, with patient
+        prevalence on the diagonal and no normalization.
 
         Args:
             patients: For each patient, all of their CCS codes over all of
@@ -304,11 +429,17 @@ class CooccurrenceGraph:
         """
         code_sets = [set(codes) for codes in patients]
         vocab = sorted(set(vocab or ()).union(*code_sets))
-        index = {code: i for i, code in enumerate(vocab)}
-        counts = np.zeros((len(vocab), len(vocab)), dtype=np.int64)
-        for codes in code_sets:
-            idx = np.fromiter((index[c] for c in codes), dtype=np.int64)
-            counts[np.ix_(idx, idx)] += 1
+        # Use positional IDs to preserve EviCare's existing label acceptance;
+        # the generic counter requires nonempty string axis IDs.
+        axis_ids = [str(i) for i in range(len(vocab))]
+        code_to_axis = dict(zip(vocab, axis_ids))
+        patient_axes = ({code_to_axis[code] for code in codes} for codes in code_sets)
+        counts = build_cooccurrence(
+            patient_axes,
+            concept_ids=axis_ids,
+            count_mode="binary",
+            layout=torch.strided,
+        )
         return cls(vocab, counts)
 
     def count(self, a: str, b: str) -> int:
@@ -316,7 +447,9 @@ class CooccurrenceGraph:
         i, j = self.index.get(a), self.index.get(b)
         if i is None or j is None:
             return 0
-        return int(self.counts[i, j])
+        if self._numpy_counts is not None:
+            return int(self.counts[i, j])
+        return int(self._counts_tensor[i, j].item())
 
     def best_partner(self, candidate: str, history: Sequence[str]) -> str | None:
         """Returns the historical code that co-occurs most with ``candidate``.
@@ -341,6 +474,60 @@ class CooccurrenceGraph:
             if value > best_count:
                 best, best_count = code, value
         return best
+
+    def best_partners(
+        self, candidates: Sequence[str], history: Sequence[str]
+    ) -> list[str | None]:
+        """Select partners for a candidate batch with tensor indexing.
+
+        Uses the same integer count lookup semantics as ``best_partner``:
+        self-links and nonpositive counts are excluded, and ties favor the
+        first historical code. Floating counts are truncated before ranking.
+        Candidate order and repetitions are preserved; unknown codes have
+        no partner. Only queried, non-self pairs require finite counts.
+        Unsigned 16-, 32- and 64-bit counts use scalar compatibility lookups
+        to preserve exact integer ordering without unsupported tensor comparisons.
+
+        Examples:
+            >>> graph = CooccurrenceGraph.fit([["a", "b"], ["a", "c"]])
+            >>> graph.best_partners(["b", "c", "unknown"], ["a"])
+            ['a', 'a', None]
+        """
+        candidates = list(candidates)
+        # Direct tensor indexing would bypass custom scalar lookup rules.
+        if (
+            type(self).best_partner is not CooccurrenceGraph.best_partner
+            or type(self).count is not CooccurrenceGraph.count
+        ):
+            return [self.best_partner(candidate, history) for candidate in candidates]
+        known_history = [code for code in history if code in self.index]
+        if not candidates or not known_history:
+            return [None] * len(candidates)
+        if self._counts_tensor.dtype in (torch.uint16, torch.uint32, torch.uint64):
+            return [
+                self.best_partner(candidate, known_history) for candidate in candidates
+            ]
+        device = self._counts_tensor.device
+        rows = torch.tensor([self.index[c] for c in known_history], device=device)
+        positions = [self.index.get(code, -1) for code in candidates]
+        columns = torch.tensor([max(i, 0) for i in positions], device=device)
+        # The owner of shared storage can enable gradients after assignment.
+        counts = self._counts_tensor
+        if counts.requires_grad:
+            counts = counts.detach()
+        scores = counts[rows[:, None], columns[None, :]]
+        if scores.is_complex():
+            raise TypeError("batched partner queries require real counts")
+        valid = torch.tensor([i >= 0 for i in positions], device=device)
+        eligible = (rows[:, None] != columns[None, :]) & valid
+        scores = scores.masked_fill(~eligible, 0)
+        if scores.is_floating_point():
+            if not torch.isfinite(scores).all():
+                raise ValueError("batched partner queries require finite counts")
+            scores = scores.trunc()
+        values, indices = scores.max(dim=0)
+        indices = indices.masked_fill(values <= 0, -1).tolist()
+        return [known_history[i] if i >= 0 else None for i in indices]
 
 
 def relational_evidence(
@@ -367,14 +554,18 @@ def relational_evidence(
         [('98', '108'), ('106', '105')]
     """
     seen = set(history)
-    links = []
-    for candidate in candidates:
-        if candidate in seen:
-            continue
-        partner = graph.best_partner(candidate, history)
-        if partner is not None:
-            links.append((partner, candidate))
-    return links
+    novel = [candidate for candidate in candidates if candidate not in seen]
+    batch_lookup = getattr(graph, "best_partners", None)
+    partners = (
+        batch_lookup(novel, history)
+        if batch_lookup is not None
+        else [graph.best_partner(candidate, history) for candidate in novel]
+    )
+    return [
+        (partner, candidate)
+        for candidate, partner in zip(novel, partners)
+        if partner is not None
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -825,6 +1016,12 @@ class EviCare(BaseModel):
        Without an LLM it returns the guide's ranking (the deep-model
        baseline).
     3. :meth:`evaluate` computes visit-level P@k and code-level Acc@k.
+
+    :meth:`~pyhealth.models.CooccurrenceGraph.fit` uses
+    :func:`~pyhealth.graph.cooccurrence.build_cooccurrence` so EviCare and
+    KEEP count each code pair once per patient. Changes to that binary
+    counting rule can change which historical codes appear as relational
+    evidence in the prompt.
 
     The dataset must come from
     :class:`~pyhealth.tasks.EviCareDiagnosisPredictionMIMIC3` or

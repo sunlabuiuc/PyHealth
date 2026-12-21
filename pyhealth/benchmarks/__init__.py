@@ -1,5 +1,11 @@
 """Base abstractions for defining and executing PyHealth benchmarks."""
 
+from .autoimprove import (
+    AUTOIMPROVE_TARGET,
+    autoimprove_model_entry,
+    is_autoimprove_target,
+    run_autoimprove_seed,
+)
 from .base import Benchmark, Evaluation, Result
 from .label_efficiency import (
     LABEL_EFFICIENCY_FRACTIONS,
@@ -37,6 +43,7 @@ from .robustness import (
 )
 
 __all__ = [
+    "AUTOIMPROVE_TARGET",
     "LABEL_EFFICIENCY_FRACTIONS",
     "LABEL_EFFICIENCY_SEEDS",
     "MISSING_HISTORY_CURVE_RATES",
@@ -54,6 +61,7 @@ __all__ = [
     "ModelBenchmark",
     "Prediction",
     "Result",
+    "autoimprove_model_entry",
     "check_future_inputs",
     "check_patient_overlap",
     "check_processor_fit",
@@ -62,9 +70,11 @@ __all__ = [
     "format_fraction_tag",
     "format_mask_rate_tag",
     "historical_feature_keys",
+    "is_autoimprove_target",
     "kendall_tau_b",
     "masked_history_batches",
     "rank_stability_report",
+    "run_autoimprove_seed",
     "subsample_patient_count",
     "subsample_training_patients",
     "yaib_mimic4_predictions",

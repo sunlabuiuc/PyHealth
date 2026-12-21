@@ -69,19 +69,21 @@ evidence and are not seen by the guide. See
 ``examples/diagnosis_prediction/evicare_mimic3.py`` for the full pipeline,
 including the paper's decoding settings and an offline fake-LLM mode.
 
-**Fitting G.** :meth:`~pyhealth.models.EviCare.fit_cooccurrence` takes
-patient-level code sets, not samples.
+**Fitting G.** Split patients by ID and pass only training patients' code
+sets to :meth:`~pyhealth.models.EviCare.fit_cooccurrence`. Use
 :meth:`~pyhealth.tasks.EviCareDiagnosisPredictionMIMIC3.patient_code_sets`
-reads them from the patients themselves: every CCS code of every usable
-admission, for each patient with at least ``min_visits`` of them. The result
-is the same for both settings and both sample modes. The samples cannot
-stand in for it: in the ``"novel"`` setting a label keeps only codes new to
-the patient, and a patient whose admissions repeat earlier codes gives no
-sample at all, yet still belongs in ``A``. To keep such patients in the
-training set, split the patients (the keys of ``patient_code_sets``) rather
-than the samples, as the example script does. The graph's vocabulary is the
-guide's label codes plus every code of the training patients, so every
-candidate has a row (zeros if no training patient has it).
+to collect all CCS codes across eligible admissions. In ``"novel"`` mode,
+samples omit repeat diagnoses and can exclude patients with no new codes.
+
+The :func:`shared counter <pyhealth.graph.cooccurrence.build_cooccurrence>`
+counts each pair once per patient. The diagonal gives patient prevalence.
+The graph includes all training codes and guide labels, with zero rows for
+unseen labels.
+
+``graph.counts_tensor`` holds the dense PyTorch int64 matrix.
+``graph.counts`` returns a writable NumPy view on CPU and a snapshot for
+GPU tensors. Use ``graph.best_partners(candidates, history)`` to query
+several candidates at once. Ties favor the first code in the history.
 
 **LLM endpoints.** The example script sends ``top_k`` and Qwen3's
 ``chat_template_kwargs`` in the request body, as vLLM and SGLang accept them.

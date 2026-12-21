@@ -99,6 +99,8 @@ Older examples that no longer run, or that duplicated a maintained one, are in
 | `patient_linkage_mimic3_medlink.py` | MedLink record linkage (needs `pytrec_eval`) |
 | `physionet_deid_ner_transformer_deid.py` | Transformer de-identification (PhysioNet, credentialed) |
 | `mimic4_mortality_medfuse.py` | MedFuse ablation (synthetic data) |
+| `mimic4_medmod_ihm_early_fusion.py` | MedMod Early Fusion for in-hospital mortality |
+| `mimic4_medmod_convirt.py` | MedMod ConVIRT pretraining + linear probe for in-hospital mortality |
 | `mimic4_decompensation_daft.py` | DAFT on MedMod decompensation and mortality, with ablations (synthetic data by default) |
 | `physionet2012_mortality_stepwise_embedding.py` | Step-wise embedding ablation (backbone, raw, direct, grouped and grouped_shared encoders) on PhysioNet 2012 mortality (synthetic data with `--synthetic`) |
 | `support_survival_survival_mdn.py` (with `survival_mdn_data.py`, `survival_mdn_metrics.py`, results in `survival_mdn_results/`) | Survival mixture density network on SUPPORT |

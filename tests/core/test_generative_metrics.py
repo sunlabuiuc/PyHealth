@@ -19,7 +19,9 @@ from pyhealth.metrics.generative import (
     evaluate_synthetic_ehr,
 )
 from pyhealth.metrics.generative.utils import (
+    calculate_hamming_distance_cutoff,
     convert_cols_to_multihot,
+    find_nearest_neighbor_dist,
     train_lstm_model,
     train_sklearn_model,
 )
@@ -466,6 +468,32 @@ class TestMetricsBehavior(unittest.TestCase):
         self.assertGreaterEqual(ratio["exact"], ratio["similar"])
         self.assertGreater(ratio["similar"], ratio["different"])
         self.assertLess(ratio["different"], 1.0)
+
+
+class TestHammingDistanceCutoff(unittest.TestCase):
+    """The cutoff must cap the differing-length tail penalty too."""
+
+    def test_tail_penalty_capped_at_cutoff(self):
+        v1 = [{1, 2}]
+        v2 = [{1, 2}, {3, 4, 5, 6, 7}]
+        # Length penalty 1 + tail 5 = 6 uncapped; the documented cap is 3.
+        self.assertEqual(calculate_hamming_distance_cutoff(v1, v2, 3), 3)
+        self.assertEqual(calculate_hamming_distance_cutoff(v2, v1, 3), 3)
+
+    def test_exact_distance_below_cutoff_unchanged(self):
+        v1 = [{1, 2}]
+        v2 = [{1, 2}, {3, 4, 5, 6, 7}]
+        self.assertEqual(calculate_hamming_distance_cutoff(v1, v2, 100), 6)
+
+    def test_aligned_distance_still_capped(self):
+        v1 = [{1, 2, 3, 4, 5}]
+        v2 = [{6, 7, 8, 9, 10}]
+        self.assertEqual(calculate_hamming_distance_cutoff(v1, v2, 4), 4)
+
+    def test_nearest_neighbor_unaffected(self):
+        query = [{1, 2}]
+        refs = [[{1, 2}, {3, 4, 5, 6, 7}], [{1, 3}]]
+        self.assertEqual(find_nearest_neighbor_dist(query, refs), 2)
 
 
 if __name__ == "__main__":
