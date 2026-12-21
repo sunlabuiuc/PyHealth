@@ -44,7 +44,6 @@ models and tasks.
 
 ### Upgrading from 2.1.0
 
-
 - **`BaseModel.set_pos_weight` and the label helpers are removed.** Label handling
   now lives on the label processor. `BaseModel.set_pos_weight()`, `get_output_size()`,
   `prepare_y_prob()` and `get_loss_function()` no longer exist, and calling them raises
@@ -614,44 +613,6 @@ All new models train with `Trainer` unless noted.
   [#1841](https://github.com/sunlabuiuc/PyHealth/pull/1841))
 - Not user-facing: the 2.1.0 release commit ([#1306](https://github.com/sunlabuiuc/PyHealth/pull/1306)), type hints ([#1493](https://github.com/sunlabuiuc/PyHealth/pull/1493)), a MedMod file
   header ([#1652](https://github.com/sunlabuiuc/PyHealth/pull/1652)), and a NutriSighT label helper with no public API yet ([#1784](https://github.com/sunlabuiuc/PyHealth/pull/1784)).
-
-- **Polars 2.2 replaces Dask.** Event table building now runs on Polars 2.2
-  (`polars~=2.2.0`) using streaming `LazyFrame` execution instead of Dask, and
-  `dask[complete]` has been removed from dependencies. Users pinned to Polars
-  1.x will need to upgrade to Polars 2.2.
-- **`num_workers` and build parallelism.** `BaseDataset(num_workers=...)` now
-  controls only `set_task()` multiprocessing workers; it no longer controls
-  event-table build parallelism. Event-table building uses Polars's thread
-  pool, which can be capped before importing `pyhealth` or `polars` via
-  `POLARS_MAX_THREADS` (for example, `POLARS_MAX_THREADS=4` to limit peak
-  memory on large datasets).
-- **`load_data()` and `load_table()` return `pl.LazyFrame`.**
-  `BaseDataset.load_data()`, `BaseDataset.load_table()`, and all dataset
-  subclass overrides now return a Polars `LazyFrame` instead of a Dask
-  `DataFrame`. Subclasses or user code that called `.compute()` or used
-  pandas/Dask APIs on these frames must migrate to Polars `LazyFrame` methods
-  (for example, `.collect()` instead of `.compute()`). Custom `preprocess_*`
-  hooks continue to receive a `narwhals` `LazyFrame` (`nw.LazyFrame`), now
-  backed by Polars instead of Dask.
-- **`NestedFloatsProcessor` and `DeepNestedFloatsProcessor` forward fill no
-  longer copies values across features.** With `forward_fill=True` (the
-  default), a missing value was filled first from earlier visits of the same
-  feature, then — if no earlier visit had that feature — from the last value
-  to its left *within the same visit*. For fixed-width feature vectors (e.g.
-  `MultimodalMortalityPredictionMIMIC4`'s lab values) that put one
-  measurement's value into another's slot: a missing potassium was filled
-  with the neighbouring sodium. The within-visit pass is removed: a missing
-  value now falls back to `0.0` when no earlier visit has that feature, as
-  with `forward_fill=False`, and padding positions likewise become `0.0`
-  instead of repeating the visit's last value. This changes model inputs for
-  affected samples and may change published metrics. Processed caches built
-  with the old behaviour are rebuilt automatically: both processors now
-  carry `_forward_fill_version = 2`, which is part of the cache key.
-  Processors pickled before this change lack that attribute; unpickling them
-  now defaults `_forward_fill_version` to `1` via `__setstate__`, so their
-  `vars()`-based cache key differs from new processors and they do not
-  silently reuse stale cross-feature-filled caches.
-
 
 ## 2.1.0 — 2026-10-16
 

@@ -8,8 +8,15 @@ Tests cover:
 - Edge cases (empty sequences, single visits, etc.)
 """
 
+import pickle
+import tempfile
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
 import torch
+from pyhealth.datasets.base_dataset import BaseDataset
 from pyhealth.processors import (
     DeepNestedFloatsProcessor,
     NestedSequenceProcessor,
@@ -619,8 +626,6 @@ class TestForwardFillVersion(unittest.TestCase):
         not match the new cache key, otherwise stale caches built with the
         cross-feature-fill behaviour could be silently reused.
         """
-        import pickle
-
         processor = NestedFloatsProcessor()
         # Simulate an old pickle that never recorded _forward_fill_version.
         state = {k: v for k, v in processor.__dict__.items()
@@ -631,32 +636,52 @@ class TestForwardFillVersion(unittest.TestCase):
 
     def test_setstate_keeps_existing_version(self):
         """__setstate__ preserves an already-present _forward_fill_version."""
-        import pickle
-
         processor = NestedFloatsProcessor()
-        state = dict(processor.__dict__)
         # Round-trip through pickle to exercise __setstate__ on a modern pickle.
         restored = pickle.loads(pickle.dumps(processor))
         self.assertEqual(restored._forward_fill_version, 2)
 
-    def test_version_changes_vars_key(self):
-        """A version-1 processor produces a different vars()-based key than v2."""
-        import json
+    def test_legacy_processor_uses_distinct_set_task_cache(self):
+        """set_task must not reuse processed samples cached with the old processor."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            dataset = BaseDataset.__new__(BaseDataset)
+            dataset.cache_dir = Path(temp_dir)
+            dataset.dataset_name = "test"
+            dataset.num_workers = 1
+            task = SimpleNamespace(
+                task_name="test", input_schema={}, output_schema={}
+            )
 
-        v1 = NestedFloatsProcessor.__new__(NestedFloatsProcessor)
-        v1.__dict__.update(
-            _max_inner_len=3,
-            forward_fill=True,
-            _padding=0,
-            _saw_values=True,
-            _forward_fill_version=1,
-        )
-        v2 = NestedFloatsProcessor()
-        v2.fit([{"values": [[1.0, 2.0]]}], "values")
-        self.assertNotEqual(
-            json.dumps(vars(v1), sort_keys=True, default=str),
-            json.dumps(vars(v2), sort_keys=True, default=str),
-        )
+            def sample_cache_path(processor):
+                path_exists = Path.exists
+
+                def cache_exists(path):
+                    return path.name == "index.json" or path_exists(path)
+
+                with (
+                    patch.object(BaseDataset, "_main_guard"),
+                    patch(
+                        "pyhealth.datasets.base_dataset.SampleDataset",
+                        side_effect=lambda **kwargs: kwargs["path"],
+                    ),
+                    patch("pathlib.Path.exists", cache_exists),
+                ):
+                    return dataset.set_task(
+                        task, input_processors={"values": processor}
+                    )
+
+            current = NestedFloatsProcessor()
+            legacy = NestedFloatsProcessor.__new__(NestedFloatsProcessor)
+            legacy_state = {
+                key: value
+                for key, value in current.__dict__.items()
+                if key != "_forward_fill_version"
+            }
+            legacy.__setstate__(legacy_state)
+
+            self.assertNotEqual(
+                sample_cache_path(current), sample_cache_path(legacy)
+            )
 
 
 class TestDeepForwardFillVersion(unittest.TestCase):
@@ -667,8 +692,6 @@ class TestDeepForwardFillVersion(unittest.TestCase):
         self.assertEqual(processor._forward_fill_version, 2)
 
     def test_setstate_defaults_old_pickle_to_version_1(self):
-        import pickle
-
         processor = DeepNestedFloatsProcessor()
         state = {k: v for k, v in processor.__dict__.items()
                  if k != "_forward_fill_version"}

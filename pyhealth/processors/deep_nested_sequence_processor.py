@@ -274,14 +274,7 @@ class DeepNestedFloatsProcessor(LegacyFeatureProcessor):
         self._forward_fill_version = 2
 
     def __setstate__(self, state):
-        """Restore pickled state, defaulting the cache-key version for old pickles.
-
-        Processors pickled before `_forward_fill_version` existed have no such
-        key in their ``__dict__``. Without this default, their ``vars()`` would
-        match the old cache key and they could silently reuse caches built with
-        the cross-feature-fill behaviour. Defaulting to 1 (the pre-change
-        version) makes them key differently from new processors (version 2).
-        """
+        """Restore current or legacy pickles, assigning legacy cache keys version 1."""
         self.__dict__.update(state)
         self.__dict__.setdefault("_forward_fill_version", 1)
 
