@@ -36,7 +36,6 @@ import logging
 import math
 import pickle
 import random
-import shutil
 import time
 from collections.abc import Callable, Mapping, Sequence
 from numbers import Real
@@ -1625,7 +1624,9 @@ class StageNetAttributionBenchmark(Benchmark):
             try:
                 run_dir = self.run_output_dir(ev, output_dir) if output_dir else None
                 if run_dir is not None:
-                    shutil.rmtree(run_dir, ignore_errors=True)
+                    # Only clear stale result.json; preserve existing checkpoints
+                    # so --ckpt-dir may safely point inside run_dir (e.g. seed<N>/).
+                    (run_dir / "result.json").unlink(missing_ok=True)
                 result, observed_pids = self._evaluate_one(run_cfg, cache_dir, run_dir)
                 payload = {
                     "version": ev.params["version"],
@@ -1873,12 +1874,15 @@ class StageNetAttributionBenchmark(Benchmark):
             try:
                 set_seed(seed)
                 model = model_target(dataset=train_ds, **model_params)
+                write_train_logs = bool(
+                    save_artifacts and run_dir is not None and seed_ckpt_dir is None
+                )
                 trainer = Trainer(
                     model=model,
                     metrics=pred_metrics,
                     device=self.device,
-                    enable_logging=bool(save_artifacts and run_dir is not None),
-                    output_path=str(run_dir) if (save_artifacts and run_dir) else None,
+                    enable_logging=write_train_logs,
+                    output_path=str(run_dir) if write_train_logs else None,
                     exp_name=f"seed{seed}",
                 )
                 if seed_ckpt_dir is not None:

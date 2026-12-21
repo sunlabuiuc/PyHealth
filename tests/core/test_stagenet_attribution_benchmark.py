@@ -635,37 +635,31 @@ class TestStageNetAttributionBenchmarkEndToEnd(unittest.TestCase):
             _, res = next(iter(bench.run().items()))
             self.assertEqual(res.status, "success")
 
-            seed_artifact_dir = (
-                out_dir / "mimic4_demo" / "mortality_stagenet" / "stagenet" / "seed42"
-            )
+            run_dir = out_dir / "mimic4_demo" / "mortality_stagenet" / "stagenet"
+            seed_artifact_dir = run_dir / "seed42"
             self.assertTrue((seed_artifact_dir / "processors.pkl").is_file())
             self.assertTrue((seed_artifact_dir / "best.ckpt").is_file())
 
-            # Copy seed42 artifacts outside out_dir so loading pre-trained checkpoints
-            # works even after _evaluate cleans the target run_dir.
-            saved_ckpt_root = tmp_path / "saved_ckpts"
-            (saved_ckpt_root / "seed42").mkdir(parents=True)
-            for fname in ("processors.pkl", "best.ckpt"):
-                (saved_ckpt_root / "seed42" / fname).write_bytes(
-                    (seed_artifact_dir / fname).read_bytes()
-                )
-
+            # Point ckpt_dir directly at run_dir (which contains seed42/):
+            # _evaluate must preserve in-place checkpoints instead of wiping run_dir.
             ckpt_cfg = {
                 **base_cfg,
                 "save_seed_artifacts": False,
-                "data": {**base_cfg["data"], "ckpt_dir": str(saved_ckpt_root)},
+                "data": {**base_cfg["data"], "ckpt_dir": str(run_dir)},
                 "model": {**base_cfg["model"], "version": "demo-ckpt-v1"},
                 "protocol": {"methods": ["random", "deeplift"], "percentages": [20.0]},
             }
             bench_ckpt = StageNetAttributionBenchmark(env, [ckpt_cfg])
             _, ckpt_res = next(iter(bench_ckpt.run().items()))
             self.assertEqual(ckpt_res.status, "success")
+            self.assertTrue((seed_artifact_dir / "processors.pkl").is_file())
+            self.assertTrue((seed_artifact_dir / "best.ckpt").is_file())
 
             # Also verify input_processors.pkl + output_processors.pkl format AND
             # rejection of single unseeded ckpt_dir across multiple seeds.
             legacy_ckpt_dir = tmp_path / "legacy_ckpt"
             legacy_ckpt_dir.mkdir(parents=True)
-            with open(saved_ckpt_root / "seed42" / "processors.pkl", "rb") as f:
+            with open(seed_artifact_dir / "processors.pkl", "rb") as f:
                 schema = pickle.load(f)
             dummy_ds = create_sample_dataset(
                 samples=build_synthetic_stagenet_mortality_samples(n_patients=8, seed=1),
@@ -676,7 +670,7 @@ class TestStageNetAttributionBenchmarkEndToEnd(unittest.TestCase):
             dummy_ds.output_processors = schema["output_processors"]
             save_processors(dummy_ds, str(legacy_ckpt_dir))
             (legacy_ckpt_dir / "best.ckpt").write_bytes(
-                (saved_ckpt_root / "seed42" / "best.ckpt").read_bytes()
+                (seed_artifact_dir / "best.ckpt").read_bytes()
             )
 
             legacy_single_cfg = {
