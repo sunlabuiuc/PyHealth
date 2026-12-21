@@ -61,6 +61,10 @@ class SetPredictor(ABC, torch.nn.Module):
     overrides forward() instead of _predict() supports only multiclass and
     multilabel models; wrapping a binary model raises NotImplementedError.
 
+    For a binary model, ``self.model`` is the internal two-class wrapper, so the
+    predictor's ``state_dict`` keys carry one extra ``model.`` prefix compared
+    with the raw model's (``model.model.<name>`` instead of ``model.<name>``).
+
     Examples:
         >>> model = torch.nn.Linear(2, 1)
         >>> model.mode = "binary"

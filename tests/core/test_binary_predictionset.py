@@ -447,3 +447,12 @@ def test_forward_override_rejects_binary_models_with_a_clear_error():
         Custom(_ProbabilityModel("binary"))
 
     assert Custom(_ProbabilityModel("multiclass")).mode == "multiclass"
+
+
+def test_binary_predictor_state_dict_keys_carry_the_wrapper_prefix():
+    binary = _predictor(LABEL, "binary").state_dict()
+    plain = _predictor(LABEL, "multiclass").state_dict()
+
+    assert {key.replace("model.model.", "model.", 1) for key in binary} == set(plain)
+    assert all(key.startswith("model.model.") for key in binary)
+    assert all(not key.startswith("model.model.") for key in plain)
