@@ -184,7 +184,7 @@ class HistogramBinning(PostHocCalibrator):
 
         :param cal_dataset: Calibration set.
         :type cal_dataset: Subset
-        :param nbins: number of bins to use, defaults to 15
+        :param nbins: number of bins to use for each class, defaults to 15
         :type nbins: int, optional
         """
         _cal_data = prepare_numpy_dataset(
@@ -205,7 +205,7 @@ class HistogramBinning(PostHocCalibrator):
                 y_true = one_hot_np(y_true, self.num_classes)
             for k in range(self.num_classes):
                 self.calib.append(
-                    HB_binary().fit(_cal_data["y_prob"][:, k], y_true[:, k])
+                    HB_binary(nbins).fit(_cal_data["y_prob"][:, k], y_true[:, k])
                 )
 
     def forward(self, normalization="sum", **kwargs) -> Dict[str, torch.Tensor]:
@@ -219,23 +219,32 @@ class HistogramBinning(PostHocCalibrator):
         :return:  A dictionary with all results from the base model, with the following modified:
 
             ``y_prob``: calibrated predicted probabilities.
-            ``loss``: Cross entropy loss  with the new y_prob.
+            ``loss``: Cross entropy loss with the new ``y_prob`` (only computed
+            when ``y_true`` is present in the base model's output).
+            ``logit`` is removed if present.
         :rtype: Dict[str, torch.Tensor]
         """
         assert normalization is None or normalization == "sum"
         ret = self.model(**kwargs)
-        y_prob = ret["y_prob"].cpu().numpy()
+        y_prob = ret["y_prob"].detach().cpu().numpy().copy()
         for k in range(self.num_classes):
             y_prob[:, k] = self.calib[k].predict_proba(y_prob[:, k])
         if normalization == "sum" and self.mode == "multiclass":
-            y_prob = y_prob / y_prob.sum(1)[:, np.newaxis]
+            row_sums = y_prob.sum(axis=1, keepdims=True)
+            y_prob = np.divide(
+                y_prob,
+                row_sums,
+                out=np.full_like(y_prob, 1.0 / self.num_classes),
+                where=row_sums > 0,
+            )
         ret["y_prob"] = torch.tensor(y_prob, dtype=torch.float, device=self.device)
-        if self.mode == "multiclass":
-            criterion = LogLoss()
-        else:
-            criterion = torch.nn.functional.binary_cross_entropy
-        ret["loss"] = criterion(ret["y_prob"], ret["y_true"])
-        ret.pop("logit")
+        if "y_true" in ret:
+            if self.mode == "multiclass":
+                criterion = LogLoss()
+            else:
+                criterion = torch.nn.functional.binary_cross_entropy
+            ret["loss"] = criterion(ret["y_prob"], ret["y_true"])
+        ret.pop("logit", None)
         return ret
 
 

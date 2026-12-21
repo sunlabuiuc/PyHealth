@@ -5,8 +5,13 @@ Author:
     Eric Schrock (ejs9@illinois.edu)
 """
 from pathlib import Path
+import hashlib
+import io
+import tarfile
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 from PIL import Image
@@ -14,6 +19,21 @@ from PIL import Image
 from pyhealth.datasets import ChestXray14Dataset
 from pyhealth.tasks import ChestXray14BinaryClassification
 from pyhealth.tasks import ChestXray14MultilabelClassification
+
+
+class TestChestXray14BinaryTask(unittest.TestCase):
+    def test_samples_include_patient_id_for_patient_level_splitting(self):
+        patient = SimpleNamespace(
+            patient_id="patient-1",
+            get_events=lambda event_type: [
+                {"path": "image.png", "infiltration": "1"}
+            ],
+        )
+        samples = ChestXray14BinaryClassification("infiltration")(patient)
+        self.assertEqual(
+            samples,
+            [{"patient_id": "patient-1", "image": "image.png", "label": 1}],
+        )
 
 class TestChestXray14Dataset(unittest.TestCase):
     @classmethod
@@ -125,6 +145,9 @@ class TestChestXray14Dataset(unittest.TestCase):
     def test_task_classify_cardiomegaly(self):
         self.assertEqual(len(self.samples_cardiomegaly), 10)
         self.assertEqual(sum(sample["label"] for sample in self.samples_cardiomegaly), 3)
+        self.assertTrue(
+            all(sample["patient_id"] for sample in self.samples_cardiomegaly)
+        )
 
     def test_task_classify_hernia(self):
         self.assertEqual(len(self.samples_hernia), 10)
@@ -149,6 +172,87 @@ class TestChestXray14Dataset(unittest.TestCase):
         ]
 
         self.assertCountEqual(actual_labels, expected_labels)
+
+
+class TestChestXray14Download(unittest.TestCase):
+    def test_download_data_streams_md5_with_file_digest_and_rejects_mismatch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ds = ChestXray14Dataset.__new__(ChestXray14Dataset)
+            ds._label_path = str(Path(tmp) / "Data_Entry_2017_v2020.csv")
+            ds._image_path = str(Path(tmp) / "images")
+
+            fake_response = MagicMock()
+            fake_response.content = b"Image Index,Finding Labels\n"
+
+            def fake_download(_url, dest):
+                Path(dest).write_bytes(b"corrupted archive bytes")
+                return dest
+
+            with (
+                patch(
+                    "pyhealth.datasets.chestxray14.requests.get",
+                    return_value=fake_response,
+                ),
+                patch(
+                    "pyhealth.datasets.chestxray14.download_file",
+                    side_effect=fake_download,
+                ),
+                patch(
+                    "pyhealth.datasets.chestxray14.hashlib.file_digest",
+                    wraps=hashlib.file_digest,
+                ) as spy_digest,
+                patch("pyhealth.datasets.chestxray14.hashlib.md5") as mock_md5,
+            ):
+                with self.assertRaisesRegex(ValueError, "Invalid MD5 checksum"):
+                    ds._download(tmp, partial=True)
+
+            spy_digest.assert_called_once()
+            self.assertEqual(spy_digest.call_args.args[1], "md5")
+            mock_md5.assert_not_called()
+
+    def test_download_data_extracts_archive_after_valid_md5(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ds = ChestXray14Dataset.__new__(ChestXray14Dataset)
+            ds._label_path = str(Path(tmp) / "Data_Entry_2017_v2020.csv")
+            ds._image_path = str(Path(tmp) / "images")
+
+            fake_response = MagicMock()
+            fake_response.content = b"Image Index,Finding Labels\n"
+
+            def fake_download(_url, dest):
+                with tarfile.open(dest, "w:gz") as tar:
+                    info = tarfile.TarInfo(name="images/00000001_000.png")
+                    payload = b"pngdata"
+                    info.size = len(payload)
+                    tar.addfile(info, io.BytesIO(payload))
+                return dest
+
+            matching_digest = MagicMock()
+            matching_digest.hexdigest.return_value = "fe8ed0a6961412fddcbb3603c11b3698"
+
+            with (
+                patch(
+                    "pyhealth.datasets.chestxray14.requests.get",
+                    return_value=fake_response,
+                ),
+                patch(
+                    "pyhealth.datasets.chestxray14.download_file",
+                    side_effect=fake_download,
+                ),
+                patch(
+                    "pyhealth.datasets.chestxray14.hashlib.file_digest",
+                    return_value=matching_digest,
+                ) as mock_digest,
+            ):
+                # Expects 4999 images for partial=True, so verify extraction happened
+                # before the final count check raises.
+                with self.assertRaisesRegex(ValueError, "Expected 4999 images"):
+                    ds._download(tmp, partial=True)
+
+            mock_digest.assert_called_once()
+            self.assertTrue((Path(tmp) / "images" / "00000001_000.png").is_file())
+            self.assertFalse((Path(tmp) / "images_01.tar.gz").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

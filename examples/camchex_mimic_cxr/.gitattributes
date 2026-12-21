@@ -1,0 +1,3 @@
+# Keep shell scripts with LF endings on Windows checkouts, or bash fails with
+# "$'\r': command not found".
+*.sh text eol=lf

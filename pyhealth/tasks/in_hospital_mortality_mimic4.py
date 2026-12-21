@@ -9,6 +9,8 @@ from .base_task import BaseTask
 class InHospitalMortalityMIMIC4(BaseTask):
     """Task for predicting in-hospital mortality using MIMIC-IV dataset.
 
+    Works with :class:`~pyhealth.datasets.MIMIC4EHRDataset`.
+
     This task leverages lab results to predict the likelihood of in-hospital
     mortality.
 
@@ -108,7 +110,7 @@ class InHospitalMortalityMIMIC4(BaseTask):
             )
             labevents_df = labevents_df.pivot(
                 index="timestamp",
-                columns="labevents/itemid",
+                on="labevents/itemid",
                 values="labevents/valuenum",
                 # in case of multiple values for the same timestamp
                 aggregate_function="first",
