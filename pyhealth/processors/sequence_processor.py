@@ -54,7 +54,7 @@ class SequenceProcessor(LegacyFeatureProcessor, TokenProcessorInterface):
 
         A bare string value is a single token, and a bare empty
         string means no tokens. List inputs keep their existing
-        semantics; None values are skipped.
+        semantics; None elements inside a list are skipped.
 
         Args:
             samples: iterable of sample dicts.
@@ -80,7 +80,8 @@ class SequenceProcessor(LegacyFeatureProcessor, TokenProcessorInterface):
 
         A bare string is a single token, and a bare empty string
         means no tokens and returns an empty tensor. List inputs
-        keep their existing semantics; None values are skipped.
+        keep their existing semantics; None elements inside a
+        list are skipped.
 
         Args:
             value: Raw token string or list of token strings.
