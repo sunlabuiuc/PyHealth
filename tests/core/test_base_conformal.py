@@ -1,17 +1,9 @@
 """Tests for BaseConformal, standard split conformal prediction for
 multiclass classification (Vovk, Gammerman, and Shafer 2005).
 
-BaseConformal's default score_type ("threshold") is Sadinle, Lei, and
-Wasserman's (2019) LAC score, matching every other score-then-quantile
-class in this package (LABEL, ClusterLabel, CovariateLabel,
-NeighborhoodLabel) for consistency. BaseConformal additionally supports
-score_type="margin", the nonconformity measure Papadopoulos, Vovk, and
-Gammerman defined for neural-network classifiers ("Conformal prediction
-with neural networks," 19th IEEE ICTAI 2007, vol. 2, pp. 388-395) for
-anyone who specifically wants that paper's own method. These tests verify
-both score types work correctly, that coverage validity holds for both
-(as it must for any nonconformity score), and that "margin" is a real,
-distinct option rather than a no-op alias for "threshold".
+The default score_type is "threshold" (Sadinle, Lei, and Wasserman 2019), like
+every other score-based class. These tests check that "margin" (Papadopoulos,
+Vovk, and Gammerman 2007) also works, keeps coverage, and differs from "threshold".
 """
 
 import unittest

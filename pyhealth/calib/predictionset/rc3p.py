@@ -142,8 +142,9 @@ class RC3P(LABEL):
         the LAC score, NC score = 1 - p(true class)), "aps"
         (Adaptive Prediction Sets, Romano, Sesia, and Candes 2020),
         "raps" (Regularized Adaptive Prediction Sets, Angelopoulos et
-        al. 2021), or "saps" (Sorted Adaptive Prediction Sets, Huang
-        et al. 2024). See :mod:`pyhealth.calib.predictionset.scores`
+        al. 2021), "saps" (Sorted Adaptive Prediction Sets, Huang
+        et al. 2024), or "margin" (Papadopoulos, Vovk, and Gammerman
+        2007). See :mod:`pyhealth.calib.predictionset.scores`
         for the exact formulas.
     :type score_type: str
     :param random_state: Optional int seed for the RNG used for the

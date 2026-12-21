@@ -1422,3 +1422,26 @@ class TestPredictorSAPSForwarding(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class TestMarginScoreMatchesBruteForce(unittest.TestCase):
+    def test_vectorised_margin_equals_the_definition_on_random_and_tied_rows(self):
+        from pyhealth.calib.predictionset.scores import all_class_nc_scores
+
+        rng = np.random.default_rng(0)
+        for _ in range(500):
+            k = int(rng.integers(2, 7))
+            # Small integer weights make exact ties between classes common.
+            raw = rng.integers(0, 4, size=(6, k)).astype(float)
+            raw[raw.sum(axis=1) == 0] = 1.0
+            probabilities = raw / raw.sum(axis=1, keepdims=True)
+
+            expected = np.array([
+                [max(row[j] for j in range(k) if j != c) - row[c] for c in range(k)]
+                for row in probabilities
+            ])
+            np.testing.assert_allclose(
+                all_class_nc_scores(probabilities, score_type="margin"),
+                expected, atol=1e-12,
+            )

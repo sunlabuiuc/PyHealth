@@ -111,7 +111,7 @@ def test_margin_score_keeps_marginal_coverage(method):
     assert coverage <= 1 - ALPHA + 0.08, (method.__name__, coverage)
 
 
-@pytest.mark.parametrize("method", [LABEL, BaseConformal], ids=lambda m: m.__name__)
+@pytest.mark.parametrize("method", METHODS, ids=lambda m: m.__name__)
 def test_margin_score_builds_different_sets_than_threshold(method):
     calibration, test = _samples(1, 1500), _samples(2, 1500)
     margin, threshold = _build(method, "margin"), _build(method, "threshold")
@@ -119,3 +119,31 @@ def test_margin_score_builds_different_sets_than_threshold(method):
     _calibrate(threshold, calibration)
 
     assert (_predict_sets(margin, test) != _predict_sets(threshold, test)).any()
+
+
+def test_group_conditional_margin_keeps_coverage_and_differs_from_threshold():
+    from pyhealth.calib.predictionset import GroupConditionalConformal
+
+    def prepare(seed):
+        samples = _samples(seed, 3000)
+        probabilities = np.array([[s["p0"], s["p1"], s["p2"]] for s in samples])
+        labels = np.array([s["label"] for s in samples])
+        groups = np.array(["A", "B", "C"])[np.arange(len(samples)) % 3]
+        return probabilities, labels, groups
+
+    cal_prob, cal_labels, cal_groups = prepare(1)
+    test_prob, test_labels, test_groups = prepare(2)
+    sets = {}
+    for score_type in ("margin", "threshold"):
+        predictor = GroupConditionalConformal(
+            _SoftmaxModel(), alpha=ALPHA, score_type=score_type, random_state=7
+        )
+        predictor.calibrate(scores=cal_prob, labels=cal_labels, groups=cal_groups)
+        with torch.no_grad():
+            out = predictor(y_prob=torch.tensor(test_prob), subgroup=list(test_groups))
+        sets[score_type] = out["y_predset"].numpy().astype(bool)
+
+    covered = sets["margin"][np.arange(len(test_labels)), test_labels]
+    for group in ("A", "B", "C"):
+        assert covered[test_groups == group].mean() >= 1 - ALPHA - 0.05, group
+    assert (sets["margin"] != sets["threshold"]).any()
