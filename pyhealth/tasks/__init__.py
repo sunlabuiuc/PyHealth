@@ -269,6 +269,7 @@ from .survival_first_day_mimic4 import (
     FirstDayICUSurvivalMIMIC4 as FirstDayICUSurvivalMIMIC4,
 )
 from .acuity_mimic4 import ICUAcuityMIMIC4 as ICUAcuityMIMIC4
+from .ptbxl_age_regression import PTBXLAgeRegression as PTBXLAgeRegression
 from .survival_preprocess_support2 import SurvivalPreprocessSupport2
 from .survival_time_to_event import (
     SurvivalTimeToEventGBSG as SurvivalTimeToEventGBSG,
