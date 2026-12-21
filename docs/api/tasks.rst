@@ -392,3 +392,4 @@ Available Tasks
     Diffmv Length of Stay (eICU) <tasks/pyhealth.tasks.DiffmvLengthOfStayEICU>
     ICU Readmission Prediction (MIMIC-III) <tasks/pyhealth.tasks.ICUReadmissionMIMIC3>
     Planted-Signal Attribution Benchmark <tasks/pyhealth.tasks.planted_signal>
+    Pediatric Appendicitis Prediction (UCI 938) <tasks/pyhealth.tasks.PediatricAppendicitisTask>
