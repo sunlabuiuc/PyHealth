@@ -769,5 +769,40 @@ class TestDefaultTaskEndToEnd(unittest.TestCase):
                 self.assertIn("ecg", samples[0])
                 self.assertIn("availability_mask", samples[0])
 
+
+
+class TestSetTask(unittest.TestCase):
+    def test_set_task_default_task_on_synthetic_root(self):
+        # The real set_task() path: event-table construction, task
+        # transformation and sample generation, with the default task.
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            root = Path(tmp) / "root"
+            cache = Path(tmp) / "cache"
+            _write_synthetic_edf(root / "edfs" / "shhs1" / "shhs1-200001.edf")
+            _write_synthetic_xml(
+                _label_path(root, "shhs1", "200001"), codes=(0, 3)
+            )
+
+            ds = SHHSDataset(root=str(root), cache_dir=str(cache))
+            samples = ds.set_task(num_workers=1)
+
+            self.assertEqual(len(samples), 2)
+            self.assertEqual([s["label"].item() for s in samples], [0, 2])
+            self.assertEqual(
+                [int(s["epoch_index"]) for s in samples], [0, 1]
+            )
+            self.assertEqual(
+                {s["patient_id"] for s in samples}, {"200001"}
+            )
+            self.assertEqual(
+                {s["recording_id"] for s in samples}, {"shhs1-200001"}
+            )
+            self.assertEqual(tuple(samples[0]["ecg"].shape), (1024,))
+            self.assertEqual(tuple(samples[0]["abd"].shape), (256,))
+            self.assertEqual(tuple(samples[0]["thx"].shape), (256,))
+            self.assertEqual(
+                tuple(samples[0]["availability_mask"].shape), (3,)
+            )
+
 if __name__ == "__main__":
     unittest.main()
