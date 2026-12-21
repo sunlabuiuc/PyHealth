@@ -137,7 +137,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "Optional pre-trained StageNet checkpoint directory "
-            "(either <ckpt-dir>/seed<N>/best.ckpt or single-seed <ckpt-dir>/best.ckpt)."
+            "(<ckpt-dir>/seed<N>/best.ckpt or single-seed <ckpt-dir>/best.ckpt). "
+            "Verified against split.json when present; otherwise --split-ratios and "
+            "--seeds must match checkpoint training."
         ),
     )
     parser.add_argument(
@@ -186,6 +188,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
         type=str,
         default=",".join(str(s) for s in RQ2_SEEDS),
         help="Comma-separated PatientSplit integer seeds (default: 42,1337,2024).",
+    )
+    parser.add_argument(
+        "--split-ratios",
+        type=str,
+        default="0.7,0.15,0.15",
+        help="Comma-separated train,val,test PatientSplit ratios summing to 1.0 (default: 0.7,0.15,0.15).",
     )
     parser.add_argument(
         "--percentages",
@@ -434,6 +442,12 @@ def main(argv: list[str] | None = None) -> int:
         else _parse_csv_strings(args.methods)
     )
     seeds = [int(s) for s in _parse_csv_strings(args.seeds)]
+    try:
+        split_ratios = [float(r) for r in _parse_csv_strings(args.split_ratios)]
+    except ValueError:
+        parser.error("--split-ratios must be three comma-separated floats.")
+    if len(split_ratios) != 3 or any(r <= 0 for r in split_ratios) or abs(sum(split_ratios) - 1.0) > 1e-6:
+        parser.error("--split-ratios must be three positive floats summing to 1.0.")
     percentages = [float(p) for p in _parse_csv_strings(args.percentages)]
     agent_tools = (
         _parse_csv_strings(args.agent_tools) if args.agent_tools is not None else None
@@ -485,7 +499,7 @@ def main(argv: list[str] | None = None) -> int:
         "is_smoke_test": bool(not args.synthetic and is_demo),
         "data": data_cfg,
         "split": {
-            "ratios": [0.7, 0.15, 0.15],
+            "ratios": split_ratios,
             "seeds": seeds,
         },
         "model": {

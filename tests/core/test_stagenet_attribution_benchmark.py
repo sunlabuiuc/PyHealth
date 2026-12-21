@@ -491,6 +491,19 @@ class TestStageNetAttributionBenchmarkEndToEnd(unittest.TestCase):
                 ],
                 agent_llm=None,
             )
+        with self.assertRaises(ValueError):
+            StageNetAttributionBenchmark(
+                {},
+                [
+                    {
+                        "dataset_id": "d",
+                        "task_id": "t",
+                        "model": {"id": "stagenet", "version": "v1"},
+                        "data": {"mode": "synthetic", "ckpt_dir": "/tmp/unused"},
+                        "protocol": {"methods": ["random"]},
+                    }
+                ],
+            )
 
     def test_synthetic_multiseed_benchmark_and_version_cache(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -545,6 +558,10 @@ class TestStageNetAttributionBenchmarkEndToEnd(unittest.TestCase):
                 saved_json["metadata"]["protocol"]["agent_llm_kind"],
                 "scripted_probing_stub",
             )
+            self.assertEqual(
+                saved_json["metadata"]["protocol"]["agent_stub_max_probes"],
+                4,
+            )
             self.assertIn("llm_agent", saved_json["metadata"]["methods"])
             self.assertGreater(
                 saved_json["metadata"]["methods"]["llm_agent"]["total_tokens"]["mean"],
@@ -555,6 +572,12 @@ class TestStageNetAttributionBenchmarkEndToEnd(unittest.TestCase):
             cached_res = bench.run()[ev]
             self.assertEqual(cached_res.status, "success")
             self.assertEqual(cached_res.metrics, res.metrics)
+
+            # Changing stub max_probes at the same version invalidates cache.
+            bench_diff_probes = StageNetAttributionBenchmark(
+                env, [run_cfg], agent_llm=make_scripted_probing_llm(max_probes=8)
+            )
+            self.assertIsNone(bench_diff_probes.saved(ev, out_dir))
 
             # Same version with different protocol flags must invalidate cache
             # rather than silently returning stale results.
@@ -638,6 +661,7 @@ class TestStageNetAttributionBenchmarkEndToEnd(unittest.TestCase):
             run_dir = out_dir / "mimic4_demo" / "mortality_stagenet" / "stagenet"
             seed_artifact_dir = run_dir / "seed42"
             self.assertTrue((seed_artifact_dir / "processors.pkl").is_file())
+            self.assertTrue((seed_artifact_dir / "split.json").is_file())
             self.assertTrue((seed_artifact_dir / "best.ckpt").is_file())
 
             # Point ckpt_dir directly at run_dir (which contains seed42/):
@@ -654,6 +678,19 @@ class TestStageNetAttributionBenchmarkEndToEnd(unittest.TestCase):
             self.assertEqual(ckpt_res.status, "success")
             self.assertTrue((seed_artifact_dir / "processors.pkl").is_file())
             self.assertTrue((seed_artifact_dir / "best.ckpt").is_file())
+
+            # Mismatched ratios or seed against saved split.json fails closed.
+            mismatch_cfg = {
+                **ckpt_cfg,
+                "split": {"ratios": [0.5, 0.25, 0.25], "seeds": [42]},
+                "model": {**base_cfg["model"], "version": "demo-ckpt-mismatch"},
+            }
+            _, mismatch_res = next(
+                iter(StageNetAttributionBenchmark(env, [mismatch_cfg]).run().items())
+            )
+            self.assertEqual(mismatch_res.status, "failed")
+            self.assertEqual(mismatch_res.metadata["error_type"], "ValueError")
+            self.assertIn("split.json", mismatch_res.metadata["error"])
 
             # Also verify input_processors.pkl + output_processors.pkl format AND
             # rejection of single unseeded ckpt_dir across multiple seeds.
@@ -872,6 +909,9 @@ class TestStageNetAttributionBenchmarkEndToEnd(unittest.TestCase):
         with self.assertRaises(SystemExit) as cm:
             main(["--synthetic", "--ckpt-dir", "/tmp/unused"])
         self.assertEqual(cm.exception.code, 2)
+        with self.assertRaises(SystemExit) as cm2:
+            main(["--synthetic", "--split-ratios", "0.5,0.5"])
+        self.assertEqual(cm2.exception.code, 2)
 
 
 if __name__ == "__main__":

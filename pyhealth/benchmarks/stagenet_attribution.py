@@ -18,7 +18,10 @@ Privacy and leakage guarantees:
       processor fitting on synthetic cohorts) so vocabularies and imputers fit strictly on
       each seed's training patients. When evaluating a pre-trained ``ckpt_dir``, saved
       train-fitted processors are loaded from the checkpoint directory and the matching
-      patient split is reconstructed via :func:`~pyhealth.datasets.split_by_patient`.
+      patient split is reconstructed via :func:`~pyhealth.datasets.split_by_patient`; if
+      ``split.json`` is present in the checkpoint directory, train/val/test patient IDs
+      are verified against it fail-closed (otherwise callers must match training ratios
+      and seeds).
     - Third-party cloud LLM endpoints are blocked fail-closed on credentialed MIMIC-IV data
       by :class:`~pyhealth.interpret.methods.LLMAgentInterpreter`.
     - Aggregate ``result.json`` files are recursively audited prior to disk write to ensure
@@ -503,7 +506,10 @@ def make_scripted_probing_llm(
         return json.dumps({"action": "final", "attributions": sparse_fallback})
 
     _scripted_probing_policy.is_scripted_stub = True  # type: ignore[attr-defined]
-    _scripted_probing_policy.policy_name = "scripted_probing_stub"  # type: ignore[attr-defined]
+    _scripted_probing_policy.max_probes = probe_budget  # type: ignore[attr-defined]
+    _scripted_probing_policy.policy_name = (  # type: ignore[attr-defined]
+        f"scripted_probing_stub(max_probes={probe_budget})"
+    )
     return _scripted_probing_policy
 
 
@@ -888,7 +894,9 @@ def evaluate_interpreter_faithfulness_and_cost(
         ``eval_wall_time_seconds`` (full ``evaluate_attribution`` wall time including
         perturbation/ablation passes), ``llm_calls``, ``llm_calls_per_sample``,
         ``prompt_tokens``, ``completion_tokens``, ``total_tokens``, ``tokens_per_sample``,
-        ``token_count_source`` (``"provider"``, ``"char_div_4_estimate"``, or ``"none"``),
+        ``token_count_source`` (``"provider"`` when ``interpreter`` or ``interpreter.llm``
+        populates ``usage_history``, ``"char_div_4_estimate"`` otherwise—including the
+        shipped ``pyhealth.autoimprove.utils.llm`` backends—or ``"none"``),
         ``tool_calls``, ``fallback_samples``, and aggregate sample counts.
 
     Raises:
@@ -1301,6 +1309,26 @@ def _load_saved_processors_from_dir(ckpt_dir: Path) -> tuple[dict[str, Any], dic
     )
 
 
+def _verify_ckpt_split(seed_ckpt_dir: Path, parts: tuple[Any, Any, Any]) -> None:
+    """Verifies reconstructed splits against ``split.json`` when present."""
+    split_file = seed_ckpt_dir / "split.json"
+    if not split_file.is_file():
+        logger.warning(
+            "No split.json in %s; ensure split ratios and seed match checkpoint training.",
+            seed_ckpt_dir,
+        )
+        return
+    saved = json.loads(split_file.read_text(encoding="utf-8"))
+    for name, part in zip(("train", "val", "test"), parts):
+        expected = sorted(str(pid) for pid in saved.get(name, ()))
+        actual = sorted(str(pid) for pid in part.patient_to_index)
+        if actual != expected:
+            raise ValueError(
+                f"Reconstructed {name!r} patient split does not match {split_file}; "
+                "pass matching split ratios and seed to prevent train/test leakage."
+            )
+
+
 class StageNetAttributionBenchmark(Benchmark):
     """RQ2 StageNet mortality attribution faithfulness and cost benchmark (BTY-85).
 
@@ -1385,6 +1413,12 @@ class StageNetAttributionBenchmark(Benchmark):
             for req in ("dataset_id", "task_id", "model"):
                 if req not in cfg:
                     raise ValueError(f"runs[{idx}] is missing required key {req!r}.")
+            data_cfg = cfg.get("data", {})
+            mode = str(data_cfg.get("mode", "mimic4")).strip().lower()
+            if mode == "synthetic" and data_cfg.get("ckpt_dir"):
+                raise ValueError(
+                    f"runs[{idx}] cannot combine data.mode='synthetic' with data.ckpt_dir."
+                )
             split_cfg = cfg.get("split", {})
             seeds = split_cfg.get("seeds", RQ2_SEEDS)
             if isinstance(seeds, (str, bytes)) or not isinstance(seeds, Sequence):
@@ -1473,15 +1507,19 @@ class StageNetAttributionBenchmark(Benchmark):
 
     def _agent_llm_identity(
         self, canonical_methods: Sequence[str]
-    ) -> tuple[str, str | None]:
-        """Returns ``(agent_llm_kind, agent_llm_name)`` for metadata and cache hashing."""
+    ) -> tuple[str, str | None, int | None]:
+        """Returns ``(agent_llm_kind, agent_llm_name, stub_max_probes)``."""
         if "llm_agent" not in canonical_methods or self.agent_llm is None:
-            return "none", None
+            return "none", None, None
         if getattr(self.agent_llm, "is_scripted_stub", False):
-            return (
-                "scripted_probing_stub",
-                str(getattr(self.agent_llm, "policy_name", "scripted_probing_stub")),
+            raw_probes = getattr(self.agent_llm, "max_probes", None)
+            max_probes = int(raw_probes) if raw_probes is not None else None
+            base_name = str(
+                getattr(self.agent_llm, "policy_name", "scripted_probing_stub")
             )
+            if max_probes is not None and "max_probes=" not in base_name:
+                base_name = f"{base_name}(max_probes={max_probes})"
+            return "scripted_probing_stub", base_name, max_probes
         return (
             "live_llm",
             str(
@@ -1491,6 +1529,7 @@ class StageNetAttributionBenchmark(Benchmark):
                     type(self.agent_llm).__qualname__,
                 )
             ),
+            None,
         )
 
     def _config_hash_for_run(self, run_cfg: Mapping[str, Any]) -> str:
@@ -1506,7 +1545,9 @@ class StageNetAttributionBenchmark(Benchmark):
         canonical_methods = list(
             dict.fromkeys(normalize_stagenet_interpreter_name(m) for m in raw_methods)
         )
-        agent_llm_kind, agent_llm_name = self._agent_llm_identity(canonical_methods)
+        agent_llm_kind, agent_llm_name, stub_max_probes = self._agent_llm_identity(
+            canonical_methods
+        )
         normalized_data: dict[str, Any] = {"mode": mode}
         for key, val in sorted(data_cfg.items()):
             if key == "mode":
@@ -1556,6 +1597,7 @@ class StageNetAttributionBenchmark(Benchmark):
                 "agent_max_steps": int(protocol.get("agent_max_steps", 5)),
                 "agent_llm_kind": agent_llm_kind,
                 "agent_llm_name": agent_llm_name,
+                "agent_stub_max_probes": stub_max_probes,
             },
             "is_smoke_test": bool(run_cfg.get("is_smoke_test", False)),
         }
@@ -1818,7 +1860,6 @@ class StageNetAttributionBenchmark(Benchmark):
         )
 
         observed_patient_ids: set[str] = set()
-        flat_seed_metrics: list[dict[str, float]] = []
         pred_seed_runs: list[dict[str, float]] = []
         method_seed_runs: dict[str, list[dict[str, float]]] = {
             m: [] for m in canonical_methods
@@ -1854,6 +1895,7 @@ class StageNetAttributionBenchmark(Benchmark):
                 train_ds, val_ds, test_ds = split_by_patient(
                     full_sample_ds, list(ratios), seed=seed
                 )
+                _verify_ckpt_split(seed_ckpt_dir, (train_ds, val_ds, test_ds))
             else:
                 split = PatientSplit(ratios=ratios, seed=seed)
                 train_ds, val_ds, test_ds = base_dataset.set_task(
@@ -1975,10 +2017,6 @@ class StageNetAttributionBenchmark(Benchmark):
                     model, test_loader, sample_filter
                 )
 
-            flat_row: dict[str, float] = {
-                f"predictive/{k}": v for k, v in pred_scores.items()
-            }
-
             for method_key, interp in interpreters.items():
                 report = evaluate_interpreter_faithfulness_and_cost(
                     model,
@@ -2012,10 +2050,6 @@ class StageNetAttributionBenchmark(Benchmark):
                     )
                 method_fallback_samples[method_key] += int(report["fallback_samples"])
 
-                for m_name, m_val in numeric_method_metrics.items():
-                    flat_row[f"{method_key}/{m_name}"] = m_val
-
-            flat_seed_metrics.append(flat_row)
             seeds_metadata[str(seed)] = {
                 "split_counts": split_counts,
                 "evaluation_sample_counts": precomputed_counts,
@@ -2058,7 +2092,9 @@ class StageNetAttributionBenchmark(Benchmark):
                 )
             methods_summary[method_key] = summarized_entry
 
-        agent_llm_kind, agent_llm_name = self._agent_llm_identity(canonical_methods)
+        agent_llm_kind, agent_llm_name, stub_max_probes = self._agent_llm_identity(
+            canonical_methods
+        )
         config_hash = self._config_hash_for_run(run_cfg)
         is_smoke_test = bool(
             run_cfg.get(
@@ -2066,6 +2102,16 @@ class StageNetAttributionBenchmark(Benchmark):
                 "demo" in str(run_cfg["dataset_id"]).lower(),
             )
         )
+
+        pred_summary = summarize(pred_seed_runs)
+        flat_metrics: dict[str, dict[str, float]] = {
+            f"predictive/{k}": v for k, v in pred_summary.items()
+        }
+        for method_key, entry in methods_summary.items():
+            for m_name, m_val in entry.items():
+                if isinstance(m_val, Mapping) and "mean" in m_val and "std" in m_val:
+                    flat_metrics[f"{method_key}/{m_name}"] = dict(m_val)
+        flat_metrics = dict(sorted(flat_metrics.items()))
 
         metadata: dict[str, Any] = {
             "benchmark": self.name,
@@ -2094,9 +2140,10 @@ class StageNetAttributionBenchmark(Benchmark):
                 "agent_max_steps": int(protocol.get("agent_max_steps", 5)),
                 "agent_llm_kind": agent_llm_kind,
                 "agent_llm_name": agent_llm_name,
+                "agent_stub_max_probes": stub_max_probes,
             },
-            "predictive_metrics": summarize(pred_seed_runs),
+            "predictive_metrics": pred_summary,
             "methods": methods_summary,
             "seeds": seeds_metadata,
         }
-        return Result("success", summarize(flat_seed_metrics), metadata), observed_patient_ids
+        return Result("success", flat_metrics, metadata), observed_patient_ids
