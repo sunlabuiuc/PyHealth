@@ -13,6 +13,12 @@ ones with enough worn epochs. Each window is one sample, labeled 1 if the
 participant died within ``followup_months`` of the NHANES interview.
 Survivors with shorter follow-up are skipped.
 
+With ``cause`` set to one of the NCHS leading causes of death (for example
+``"heart"`` or ``"cancer"``), only deaths whose underlying cause
+(``ucod_leading`` in the linked mortality file) is that cause are labeled 1.
+Deaths from other causes within the horizon are labeled 0, and deaths within
+the horizon that have no cause data are skipped.
+
 All windows from a participant share one label. Split by participant with
 ``set_task(task, split=PatientSplit(...))``, and average each participant's
 window probabilities to get one prediction per person.
@@ -29,6 +35,8 @@ Task parameters:
 - covariate_set: ``"clinical"`` (age, BMI, waist, blood pressure, sex,
   income), ``"age_sex"``, or None for activity only; default="clinical"
 - wear_aware: bool, default=True
+- cause: str or None, default=None (all-cause mortality); a key of
+  ``LEADING_CAUSES`` for one cause
 
 .. autoclass:: pyhealth.tasks.NHANESMortalityPrediction
     :members:

@@ -1,4 +1,4 @@
-"""Tests for BaseConformal, standard split conformal prediction for
+"""Tests for BaseConformal, standard split conformal prediction for binary and
 multiclass classification (Vovk, Gammerman, and Shafer 2005).
 
 The default score_type is "threshold" (Sadinle, Lei, and Wasserman 2019), like
@@ -76,37 +76,52 @@ class TestBaseConformal(unittest.TestCase):
         self.assertIsInstance(base_model.alpha, np.ndarray)
         np.testing.assert_array_equal(base_model.alpha, alpha_per_class)
 
-    def test_initialization_non_multiclass_raises_error(self):
-        binary_samples = [
+    def _binary_dataset(self):
+        samples = [
             {
-                "patient_id": "patient-0",
-                "visit_id": "visit-0",
-                "conditions": ["cond-1"],
-                "procedures": [1.0],
-                "label": 0,
-            },
-            {
-                "patient_id": "patient-1",
-                "visit_id": "visit-1",
-                "conditions": ["cond-2"],
-                "procedures": [2.0],
-                "label": 1,
-            },
+                "patient_id": f"patient-{i}",
+                "visit_id": f"visit-{i}",
+                "conditions": [f"cond-{i % 3}"],
+                "procedures": [float(i % 4)],
+                "label": i % 2,
+            }
+            for i in range(20)
         ]
-        binary_dataset = create_sample_dataset(
-            samples=binary_samples,
+        return create_sample_dataset(
+            samples=samples,
             input_schema={"conditions": "sequence", "procedures": "tensor"},
             output_schema={"label": "binary"},
-            dataset_name="test",
+            dataset_name="test_binary",
         )
-        binary_model = MLP(
-            dataset=binary_dataset,
-            feature_keys=["conditions"],
-            label_key="label",
-            mode="binary",
+
+    def test_binary_model_works_with_every_score_used_here(self):
+        dataset = self._binary_dataset()
+        for score_type in ("threshold", "margin"):
+            model = MLP(dataset=dataset, feature_keys=["conditions"],
+                        label_key="label", mode="binary")
+            predictor = BaseConformal(model=model, alpha=0.3, score_type=score_type)
+            predictor.calibrate(cal_dataset=dataset)
+            batch = next(iter(get_dataloader(dataset, batch_size=8, shuffle=False)))
+            with torch.no_grad():
+                out = predictor(**batch)
+            self.assertEqual(tuple(out["y_predset"].shape), (8, 2), score_type)
+            self.assertEqual(tuple(out["y_prob"].shape), (8, 1), score_type)
+
+    def test_initialization_with_a_multilabel_model_raises_error(self):
+        dataset = create_sample_dataset(
+            samples=[
+                {"patient_id": f"p{i}", "visit_id": f"v{i}",
+                 "conditions": [f"cond-{i}"], "label": ["a", "b"][: 1 + i % 2]}
+                for i in range(4)
+            ],
+            input_schema={"conditions": "sequence"},
+            output_schema={"label": "multilabel"},
+            dataset_name="test_multilabel",
         )
+        model = MLP(dataset=dataset)
+        self.assertEqual(model.mode, "multilabel")
         with self.assertRaises(NotImplementedError):
-            BaseConformal(model=binary_model, alpha=0.1)
+            BaseConformal(model=model, alpha=0.1)
 
     def test_invalid_score_type_raises(self):
         with self.assertRaises(ValueError):
