@@ -254,6 +254,7 @@ Available Tasks
     PTB-XL Forecasting <tasks/pyhealth.tasks.PTBXLForecasting>
     Chapman-Shaoxing ECG Classification <tasks/pyhealth.tasks.ChapmanShaoxingSuperclassClassification>
     Chapman-Shaoxing HeartLang Classification <tasks/pyhealth.tasks.ChapmanShaoxingHeartLangClassification>
+    Cross Site Next Admission Mortality <tasks/pyhealth.tasks.CrossSiteNextAdmissionMortality>
     CLIMB ECG Classification <tasks/pyhealth.tasks.CLIMBECGClassification>
     PhysioNet 2012 Forecasting <tasks/pyhealth.tasks.PhysioNet2012Forecasting>
     PhysioNet 2012 In-Hospital Mortality <tasks/pyhealth.tasks.PhysioNet2012InHospitalMortality>
