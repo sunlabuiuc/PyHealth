@@ -188,6 +188,8 @@ from .generators.tardiff import TarDiff as TarDiff
 from .survival_mdn import SurvivalMDN as SurvivalMDN
 from .heterogeneous_survival_mdn import HeterogeneousSurvivalMDN as HeterogeneousSurvivalMDN
 from .mensa import MENSA as MENSA
+from .discrete_survival import DeepHitSingleRisk as DeepHitSingleRisk
+from .discrete_survival import LogisticHazard as LogisticHazard
 from .personalized_survival_moe import PersonalizedSurvivalMoE as PersonalizedSurvivalMoE
 from .survival_moe import (
     SurvivalMoE as SurvivalMoE,

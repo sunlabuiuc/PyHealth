@@ -413,6 +413,7 @@ API Reference
     models/pyhealth.models.SDOH
     models/pyhealth.models.JargonExpansionLLM
     models/pyhealth.models.SurgicalAggregation
+    models/pyhealth.models.LogisticHazard
     models/pyhealth.models.SequenceEmbeddingModel
     models/pyhealth.models.VisionEmbeddingModel
     models/pyhealth.models.TextEmbedding
