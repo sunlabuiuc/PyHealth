@@ -615,22 +615,92 @@ class TestClusterLabelPerClusterCoverage(unittest.TestCase):
     def test_too_few_training_embeddings_for_n_clusters_raises(self):
         calibration, calibration_embedding, _ = _cluster_samples(1, 50)
         predictor = ClusterLabel(_ClusterStubModel(), alpha=0.1, n_clusters=5)
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "needs at least n_clusters"):
             predictor.calibrate(
                 calibration, train_embeddings=calibration_embedding[:3],
                 cal_embeddings=calibration_embedding,
             )
 
 
+class TestClusterLabelValidationAndBranches(unittest.TestCase):
+    def setUp(self):
+        self.train, self.train_emb, _ = _cluster_samples(0, 300)
+        self.cal, self.cal_emb, _ = _cluster_samples(1, 600)
+
+    def _calibrated(self, **params):
+        predictor = ClusterLabel(
+            _ClusterStubModel(), n_clusters=3, random_state=0, **params
+        )
+        predictor.calibrate(
+            self.cal, train_embeddings=self.train_emb, cal_embeddings=self.cal_emb
+        )
+        return predictor
+
+    def test_unknown_score_type_raises(self):
+        with self.assertRaises(ValueError):
+            ClusterLabel(_ClusterStubModel(), alpha=0.1, score_type="nope")
+
+    def test_missing_train_embeddings_raises(self):
+        predictor = ClusterLabel(_ClusterStubModel(), alpha=0.1, n_clusters=3)
+        with self.assertRaisesRegex(ValueError, "train_embeddings must be provided"):
+            predictor.calibrate(self.cal, cal_embeddings=self.cal_emb)
+
+    def test_class_conditional_alpha_of_the_wrong_length_raises(self):
+        predictor = ClusterLabel(
+            _ClusterStubModel(), alpha=np.array([0.1, 0.1]), n_clusters=3
+        )
+        with self.assertRaisesRegex(ValueError, "alpha must have length 3"):
+            predictor.calibrate(
+                self.cal, train_embeddings=self.train_emb, cal_embeddings=self.cal_emb
+            )
+
+    def test_class_conditional_alpha_gives_one_threshold_per_class_and_cluster(self):
+        predictor = self._calibrated(alpha=np.array([0.1, 0.2, 0.3]))
+        self.assertEqual(sorted(predictor.cluster_thresholds), [0, 1, 2])
+        for threshold in predictor.cluster_thresholds.values():
+            self.assertEqual(np.shape(threshold), (3,))
+
+    def test_a_class_missing_from_a_cluster_gets_an_infinite_threshold(self):
+        keep = [i for i, s in enumerate(self.cal) if s["label"] != 2]
+        cal = [self.cal[i] for i in keep]
+        predictor = ClusterLabel(
+            _ClusterStubModel(), alpha=np.array([0.1, 0.1, 0.1]), n_clusters=3,
+            random_state=0,
+        )
+        predictor.calibrate(
+            cal, train_embeddings=self.train_emb, cal_embeddings=self.cal_emb[keep]
+        )
+        self.assertTrue(
+            all(np.isinf(t[2]) for t in predictor.cluster_thresholds.values())
+        )
+
+    def test_calibrate_extracts_embeddings_when_none_are_given(self):
+        predictor = ClusterLabel(_ClusterStubModel(), alpha=0.1, n_clusters=3,
+                                 random_state=0)
+        predictor.calibrate(self.cal, train_embeddings=self.train_emb)
+        self.assertEqual(sorted(predictor.cluster_thresholds), [0, 1, 2])
+
+    def test_forward_before_calibrate_raises(self):
+        predictor = ClusterLabel(_ClusterStubModel(), alpha=0.1, n_clusters=3)
+        with self.assertRaises(RuntimeError):
+            predictor(p0=[0.5], p1=[0.3], p2=[0.2], e0=[0.0], e1=[0.0])
+
+    def test_forward_requires_a_model_that_returns_embeddings(self):
+        predictor = self._calibrated(alpha=0.1)
+
+        class NoEmbed(_ClusterStubModel):
+            def forward(self, *args, **kwargs):
+                kwargs["embed"] = False
+                return super().forward(*args, **kwargs)
+
+        predictor.model = NoEmbed()
+        with self.assertRaisesRegex(ValueError, "does not return embeddings"):
+            predictor(p0=[0.5], p1=[0.3], p2=[0.2], e0=[0.0], e1=[0.0])
+
+
 class TestClusterLabelKMeansFitIsOutOfSample(unittest.TestCase):
-    """Regression test: calibrate() must not let calibration data influence
-    the K-means cluster boundaries used to assign calibration points' own
-    thresholds. K-means must be fit on train_embeddings only, and
-    calibration points assigned via out-of-sample .predict() -- the
-    Mondrian conformal guarantee (Vovk, Lindsay, Nouretdinov, and Gammerman
-    2003) requires the category function to be independent of the
-    calibration data it's later evaluated against.
-    """
+    """K-means is fitted on train_embeddings only; calibration points are assigned
+    out-of-sample with predict()."""
 
     def setUp(self):
         np.random.seed(0)

@@ -291,14 +291,15 @@ class ClusterLabel(SetPredictor):
         else:
             train_embeddings = np.asarray(train_embeddings)
 
-        # Fit K-means on training embeddings only. Calibration points must
-        # not influence the cluster boundaries used to assign their own
-        # threshold -- the Mondrian conformal guarantee (Vovk, Lindsay,
-        # Nouretdinov, and Gammerman 2003) requires the category function
-        # (here, K-means cluster membership) to be independent of the
-        # calibration data. Calibration (and test) points are then assigned
-        # out-of-sample via .predict(), exactly mirroring how a real test
-        # point is assigned at inference time.
+        if len(train_embeddings) < self.n_clusters:
+            raise ValueError(
+                f"train_embeddings has {len(train_embeddings)} rows but n_clusters "
+                f"is {self.n_clusters}: K-means needs at least n_clusters training "
+                "embeddings."
+            )
+
+        # Fit on training embeddings only; calibration and test points are assigned
+        # out-of-sample (see the class Note for why).
         print(f"Fitting K-means with {self.n_clusters} clusters on training embeddings...")
         self.kmeans_model = KMeans(
             n_clusters=self.n_clusters,
