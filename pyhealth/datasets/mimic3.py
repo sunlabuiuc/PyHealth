@@ -1,11 +1,11 @@
 import logging
-import warnings
 from pathlib import Path
 from typing import List, Optional
 
 import narwhals as pl
 
 from .base_dataset import BaseDataset
+from pyhealth.utils import _warn_user
 
 logger = logging.getLogger(__name__)
 
@@ -16,6 +16,19 @@ class MIMIC3Dataset(BaseDataset):
 
     This class is responsible for loading and managing the MIMIC-III dataset,
     which includes tables such as patients, admissions, and icustays.
+
+    Getting the data:
+        - Source: https://physionet.org/content/mimiciii/1.4/
+        - Access: credentialed. Create a PhysioNet account, complete
+          credentialing (https://physionet.org/settings/credentialing/) and
+          the CITI "Data or Specimens Only Research" course, then sign the
+          data use agreement on the dataset page.
+        - Download: ``wget -r -N -c -np --user <username> --ask-password
+          https://physionet.org/files/mimiciii/1.4/``
+        - ``root``: the folder holding ``PATIENTS.csv.gz``,
+          ``ADMISSIONS.csv.gz``, and so on (``.csv`` files also work).
+        - No access yet? The open 100-patient demo works with this class:
+          https://physionet.org/content/mimiciii-demo/1.4/
 
     Attributes:
         root (str): The root directory where the dataset is stored.
@@ -56,7 +69,7 @@ class MIMIC3Dataset(BaseDataset):
         default_tables = ["patients", "admissions", "icustays"]
         tables = default_tables + tables
         if "prescriptions" in tables:
-            warnings.warn(
+            _warn_user(
                 "Events from prescriptions table only have date timestamp (no specific time). "
                 "This may affect temporal ordering of events.",
                 UserWarning,
@@ -70,23 +83,37 @@ class MIMIC3Dataset(BaseDataset):
         )
         return
 
+
+
     def preprocess_noteevents(self, df: pl.LazyFrame) -> pl.LazyFrame:
-        """
-        Table-specific preprocess function which will be called by BaseDataset.load_table().
+        """Preprocess clinical notes while preserving timestamp provenance.
 
-        Preprocesses the noteevents table by ensuring that the charttime column
-        is populated. If charttime is null, it uses chartdate with a default
-        time of 00:00:00.
-
+        Missing chart times are replaced with midnight on the chart date,
+        preserving the existing dataset behavior. A separate indicator
+        allows downstream tasks to distinguish recorded timestamps from
+        imputed timestamps and apply conservative temporal filtering.
         See: https://mimic.mit.edu/docs/iii/tables/noteevents/#chartdate-charttime-storetime.
 
         Args:
-            df (pl.LazyFrame): The input dataframe containing noteevents data.
+            df: Lazy frame containing MIMIC-III clinical notes.
 
         Returns:
-            pl.LazyFrame: The processed dataframe with updated charttime
-            values.
+            The processed frame with chart times and an indicator of
+            whether the original chart time was missing.
         """
+        # Preserve compatibility with note tables that omit ISERROR.
+        if "iserror" not in df.collect_schema().names():
+            df = df.with_columns(
+                pl.lit(None, dtype=pl.String).alias("iserror")
+            )
+
+        df = df.with_columns(
+            pl.when(pl.col("charttime").is_null())
+            .then(pl.lit("true"))
+            .otherwise(pl.lit("false"))
+            .alias("charttime_missing")
+        )
+
         df = df.with_columns(
             pl.when(pl.col("charttime").is_null())
             .then(pl.col("chartdate") + pl.lit(" 00:00:00"))
@@ -94,3 +121,4 @@ class MIMIC3Dataset(BaseDataset):
             .alias("charttime")
         )
         return df
+

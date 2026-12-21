@@ -1,14 +1,18 @@
+import logging
 import math
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from itertools import chain
+from numbers import Real
 from typing import List, Optional, Tuple, Union
 
 import numpy as np
 import torch
 
 from .sample_dataset import SampleDataset
+
+logger = logging.getLogger(__name__)
 
 # TODO: train_dataset.dataset still access the whole dataset which may leak information
 # TODO: add more splitting methods
@@ -109,8 +113,17 @@ class PatientSplit(Split):
         object.__setattr__(self, "ratios", ratios)
 
     def to_dict(self) -> dict:
-        """JSON-serialisable description, used in cache keys and metadata."""
-        return {"kind": "patient", "ratios": list(self.ratios), "seed": int(self.seed)}
+        """JSON-serialisable description, used in cache keys and metadata.
+
+        ``cuts`` names the rule that turns ratios into part sizes, so a change
+        of rule changes the cache key.
+        """
+        return {
+            "kind": "patient",
+            "ratios": list(self.ratios),
+            "seed": int(self.seed),
+            "cuts": _CUT_RULE,
+        }
 
     def split_indices(
         self, patient_to_index: Mapping[str, Sequence[int]]
@@ -129,7 +142,7 @@ class PatientSplit(Split):
         patients = sorted(patient_to_index, key=str)
         order = np.random.default_rng(self.seed).permutation(len(patients))
         cuts = [
-            int(len(patients) * sum(self.ratios[: k + 1]))
+            _cut_index(len(patients), sum(self.ratios[: k + 1]))
             for k in range(len(self.ratios) - 1)
         ]
         parts = []
@@ -141,6 +154,179 @@ class PatientSplit(Split):
             indices.sort()
             parts.append(indices)
         return parts
+
+
+@dataclass(frozen=True)
+class SubjectSplit(Split):
+    """A split that assigns subjects to parts by explicit id lists.
+
+    Use this with ``BaseDataset.set_task(task, split=...)`` so processors
+    are fitted on the training subjects only. Subjects are never shuffled:
+    each list is one part, training part first. A subject that appears in
+    no list is left out. A subject that is listed but missing from the
+    dataset is skipped with a warning, and the rest of its part is kept.
+
+    Ids are compared as strings. Within a part the order does not matter;
+    each part is sorted so the same subjects always give the same cache key.
+
+    Args:
+        subjects: Two or more non-empty, disjoint lists of subject ids.
+            The first list is the training part.
+
+    Raises:
+        TypeError: If a part is a string rather than a list of ids.
+        ValueError: If there are fewer than two parts, a part is empty,
+            or a subject is listed more than once.
+
+    Examples:
+        >>> from pyhealth.datasets import SubjectSplit
+        >>> split = SubjectSplit((["chb02", "chb01"], ["chb03"]))
+        >>> parts = split.split_indices(
+        ...     {"chb01": [0, 1], "chb02": [2], "chb03": [3], "chb04": [4]}
+        ... )
+        >>> [part.tolist() for part in parts]
+        [[0, 1, 2], [3]]
+    """
+
+    subjects: Sequence[Sequence[str]]
+
+    def __post_init__(self) -> None:
+        """Validate the subject lists and store them sorted.
+
+        Raises:
+            TypeError: If a part is a bare string.
+            ValueError: If the parts are too few, empty, or overlapping.
+        """
+        parts: list[tuple[str, ...]] = []
+        for index, part in enumerate(self.subjects):
+            if isinstance(part, (str, bytes)):
+                raise TypeError(
+                    "SubjectSplit parts must be sequences of subject ids, "
+                    f"not a string (part {index})."
+                )
+            parts.append(tuple(sorted(str(subject) for subject in part)))
+        if len(parts) < 2:
+            raise ValueError(
+                "SubjectSplit needs at least 2 parts, training part first; "
+                f"got {len(parts)}."
+            )
+        seen: dict[str, int] = {}
+        for index, part in enumerate(parts):
+            if len(part) == 0:
+                raise ValueError(f"SubjectSplit part {index} is empty.")
+            for subject in part:
+                if subject in seen:
+                    raise ValueError(
+                        f"Subject {subject!r} is listed in part {seen[subject]} "
+                        f"and part {index}."
+                    )
+                seen[subject] = index
+        object.__setattr__(self, "subjects", tuple(parts))
+
+    def to_dict(self) -> dict:
+        """JSON description used in the processed-sample cache key.
+
+        Returns:
+            ``{"kind": "subject", "subjects": [...]}`` with each part sorted.
+        """
+        return {"kind": "subject", "subjects": [list(part) for part in self.subjects]}
+
+    def split_indices(
+        self, patient_to_index: Mapping[str, Sequence[int]]
+    ) -> list[np.ndarray]:
+        """Return one sorted index array per subject list.
+
+        Args:
+            patient_to_index: Subject id to the indices of its samples.
+
+        Returns:
+            One ``int64`` array per part, training part first. Listed
+            subjects that are absent from ``patient_to_index`` are omitted
+            and reported with a warning.
+        """
+        lookup = {str(subject): subject for subject in patient_to_index}
+        parts: list[np.ndarray] = []
+        for part in self.subjects:
+            missing = [subject for subject in part if subject not in lookup]
+            if missing:
+                logger.warning(
+                    "SubjectSplit subjects not in the dataset (skipped): %s",
+                    missing,
+                )
+            present = [subject for subject in part if subject in lookup]
+            indices = np.fromiter(
+                chain.from_iterable(patient_to_index[lookup[subject]] for subject in present),
+                dtype=np.int64,
+            )
+            indices.sort()
+            parts.append(indices)
+        return parts
+
+
+# Name of the rule below, stored in ``PatientSplit.to_dict``. Change it
+# whenever the rule changes, so that cached splits are rebuilt.
+_CUT_RULE = "floor of n * fraction, snapped to an integer within 1e-12 relative"
+
+# Relative distance to an integer below which n * fraction is taken as that
+# integer. The float error of a sum of a few ratios times n is about 1e-15
+# relative at most. A ratio written with d decimals puts n * fraction at
+# least 10**-d away from any integer it does not reach, so it is never
+# snapped while n * 10**d < 10**12.
+_CUT_SNAP = 1e-12
+
+
+def _cut_index(n: int, fraction: float) -> int:
+    """Return how many of ``n`` items fall in the first ``fraction``.
+
+    The count is ``n * fraction`` rounded down. A product within a relative
+    ``1e-12`` of an integer is first taken as that integer, because sums and
+    products of decimal ratios are not exact in floating point: ``0.7 + 0.1``
+    is ``0.7999999999999999``, so truncating ``10 * (0.7 + 0.1)`` directly
+    gives 7 instead of 8. Products further from an integer are only rounded
+    down, so ``_cut_index(2, 0.4999999)`` is 0.
+
+    Args:
+        n: Number of items to split.
+        fraction: Cumulated ratio of the parts before the cut, in ``[0, 1]``.
+
+    Returns:
+        The index of the cut, between 0 and ``n``.
+    """
+    product = n * fraction
+    nearest = round(product)
+    if abs(product - nearest) <= _CUT_SNAP * max(1.0, abs(product)):
+        return int(nearest)
+    return math.floor(product)
+
+
+def _validate_ratios(ratios: object, expected_length: int) -> None:
+    """Validate split proportions without changing the caller's values."""
+    if not isinstance(ratios, (list, tuple, np.ndarray)):
+        raise TypeError("ratios must be a list, tuple, or 1-D NumPy array")
+    if isinstance(ratios, np.ndarray) and ratios.ndim != 1:
+        raise ValueError("ratios must be one-dimensional")
+    if len(ratios) != expected_length:
+        raise ValueError(f"ratios must contain exactly {expected_length} values")
+
+    values = []
+    for index, value in enumerate(ratios):
+        if isinstance(value, (bool, np.bool_)) or not isinstance(value, Real):
+            raise TypeError(f"ratios[{index}] must be a real number, not a boolean")
+        try:
+            numeric_value = float(value)
+        except (OverflowError, ValueError) as exc:
+            raise ValueError(
+                f"ratios[{index}] must be finite and between 0 and 1"
+            ) from exc
+        if not math.isfinite(numeric_value):
+            raise ValueError(f"ratios[{index}] must be finite")
+        if not 0 <= value <= 1:
+            raise ValueError(f"ratios[{index}] must be between 0 and 1")
+        values.append(numeric_value)
+
+    total = math.fsum(values)
+    if not math.isclose(total, 1.0, rel_tol=0.0, abs_tol=1e-6):
+        raise ValueError(f"ratios must sum to 1.0 within 1e-6; got {total!r}")
 
 
 def _label_to_int(label) -> int:
@@ -253,11 +439,18 @@ def split_by_visit(
         train_dataset, val_dataset, test_dataset: ``SampleDataset`` views
             (``dataset.subset``) over the same processed samples.
 
-    Examples:
-        >>> from pyhealth.datasets import split_by_visit
-        >>> train, val, test = split_by_visit(  # doctest: +SKIP
-        ...     samples, [0.8, 0.1, 0.1], seed=42
-        ... )
+    Raises:
+        TypeError: If ``ratios`` has an unsupported container or element type.
+        ValueError: If its length, components, or total is invalid.
+
+    Example:
+        >>> from pyhealth.datasets import create_sample_dataset
+        >>> samples = [{"patient_id": f"p{i}", "record_id": f"r{i}", "feature": i,
+        ...             "label": i % 2} for i in range(8)]
+        >>> dataset = create_sample_dataset(samples, {"feature": "raw"}, {"label": "raw"})
+        >>> train, val, test = split_by_visit(dataset, [0.5, 0.25, 0.25], seed=42)
+        >>> [len(part) for part in (train, val, test)]
+        [4, 2, 2]
 
     Note:
         The processors of ``dataset`` (vocabularies, learned statistics) were
@@ -266,15 +459,15 @@ def split_by_visit(
         ``base_dataset.set_task(task, split=...)`` with :class:`PatientSplit`
         or a custom :class:`Split`.
     """
+    _validate_ratios(ratios, expected_length=3)
     rng = np.random.default_rng(seed)
-    assert sum(ratios) == 1.0, "ratios must sum to 1.0"
     index = np.arange(len(dataset))
     rng.shuffle(index)
-    train_index = index[: int(len(dataset) * ratios[0])]
-    val_index = index[
-        int(len(dataset) * ratios[0]) : int(len(dataset) * (ratios[0] + ratios[1]))
-    ]
-    test_index = index[int(len(dataset) * (ratios[0] + ratios[1])) :]
+    train_end = _cut_index(len(dataset), ratios[0])
+    val_end = _cut_index(len(dataset), ratios[0] + ratios[1])
+    train_index = index[:train_end]
+    val_index = index[train_end:val_end]
+    test_index = index[val_end:]
     train_dataset = dataset.subset(train_index) # type: ignore
     val_dataset = dataset.subset(val_index) # type: ignore
     test_dataset = dataset.subset(test_index) # type: ignore
@@ -299,11 +492,18 @@ def split_by_patient(
         train_dataset, val_dataset, test_dataset: ``SampleDataset`` views
             (``dataset.subset``) over the same processed samples.
 
-    Examples:
-        >>> from pyhealth.datasets import split_by_patient
-        >>> train, val, test = split_by_patient(  # doctest: +SKIP
-        ...     samples, [0.8, 0.1, 0.1], seed=42
-        ... )
+    Raises:
+        TypeError: If ``ratios`` has an unsupported container or element type.
+        ValueError: If its length, components, or total is invalid.
+
+    Example:
+        >>> from pyhealth.datasets import create_sample_dataset
+        >>> samples = [{"patient_id": f"p{i}", "record_id": f"r{i}", "feature": i,
+        ...             "label": i % 2} for i in range(8)]
+        >>> dataset = create_sample_dataset(samples, {"feature": "raw"}, {"label": "raw"})
+        >>> train, val, test = split_by_patient(dataset, [0.5, 0.25, 0.25], seed=42)
+        >>> [len(part) for part in (train, val, test)]
+        [4, 2, 2]
 
     Note:
         The processors of ``dataset`` (vocabularies, learned statistics) were
@@ -312,17 +512,17 @@ def split_by_patient(
         ``base_dataset.set_task(task, split=...)`` with :class:`PatientSplit`
         or a custom :class:`Split`.
     """
+    _validate_ratios(ratios, expected_length=3)
     rng = np.random.default_rng(seed)
-    assert sum(ratios) == 1.0, "ratios must sum to 1.0"
     # Sort first: dict order follows sample order, which callers may change.
     patient_indx = sorted(dataset.patient_to_index, key=str)
     num_patients = len(patient_indx)
     rng.shuffle(patient_indx)
-    train_patient_indx = patient_indx[: int(num_patients * ratios[0])]
-    val_patient_indx = patient_indx[
-        int(num_patients * ratios[0]) : int(num_patients * (ratios[0] + ratios[1]))
-    ]
-    test_patient_indx = patient_indx[int(num_patients * (ratios[0] + ratios[1])) :]
+    train_end = _cut_index(num_patients, ratios[0])
+    val_end = _cut_index(num_patients, ratios[0] + ratios[1])
+    train_patient_indx = patient_indx[:train_end]
+    val_patient_indx = patient_indx[train_end:val_end]
+    test_patient_indx = patient_indx[val_end:]
     train_index = list(
         chain(*[dataset.patient_to_index[i] for i in train_patient_indx])
     )
@@ -332,6 +532,178 @@ def split_by_patient(
     val_dataset = dataset.subset(val_index) # type: ignore
     test_dataset = dataset.subset(test_index) # type: ignore
     return train_dataset, val_dataset, test_dataset
+
+
+def split_by_subject(
+    dataset: SampleDataset,
+    subjects: Sequence[Sequence[str]],
+) -> tuple:
+    """Split an already-processed dataset by explicit subject lists.
+
+    Every sample of a subject stays in that subject's part. Subjects in no
+    list are left out. This splits a ``SampleDataset`` whose processors were
+    already fitted on every sample. To fit processors on the training
+    subjects only, pass :class:`SubjectSplit` to ``set_task`` instead.
+
+    Args:
+        dataset: A ``SampleDataset`` with ``patient_to_index``.
+        subjects: Two or more disjoint subject-id lists, training part first.
+            Same rules as :class:`SubjectSplit`.
+
+    Returns:
+        One ``dataset.subset`` view per list, in the same order.
+
+    Raises:
+        TypeError: If a part is a string rather than a list of ids.
+        ValueError: If the lists are too few, empty, or overlapping.
+
+    Examples:
+        >>> from pyhealth.datasets import create_sample_dataset, split_by_subject
+        >>> samples = [
+        ...     {"patient_id": f"chb0{i}", "record_id": f"r{i}", "feature": i,
+        ...      "label": i % 2}
+        ...     for i in range(1, 5)
+        ... ]
+        >>> dataset = create_sample_dataset(
+        ...     samples, {"feature": "raw"}, {"label": "raw"}
+        ... )
+        >>> train, test = split_by_subject(dataset, (["chb01", "chb02"], ["chb04"]))
+        >>> sorted(train[i]["patient_id"] for i in range(len(train)))
+        ['chb01', 'chb02']
+
+    Note:
+        The processors of ``dataset`` were fitted on all of its samples. To
+        fit them on the training subjects only, use
+        ``base_dataset.set_task(task, split=SubjectSplit(subjects))``.
+    """
+    parts = SubjectSplit(subjects).split_indices(dataset.patient_to_index)
+    return tuple(dataset.subset(index) for index in parts)  # type: ignore
+
+
+def split_by_strat_fold(
+    dataset: SampleDataset,
+    train_folds: tuple[int, ...] | list[int] = tuple(range(1, 9)),
+    val_folds: tuple[int, ...] | list[int] = (9,),
+    test_folds: tuple[int, ...] | list[int] = (10,),
+    fold_field: str = "strat_fold",
+    folds: tuple[int, ...] | list[int] | None = None,
+    check_patient_disjoint: bool = False,
+):
+    """Split a sample dataset using integer fold assignments.
+
+    The recommended PTB-XL protocol uses folds 1–8 for training, fold 9 for
+    validation, and fold 10 for testing. Official PTB-XL folds are
+    patient-disjoint; this helper does not assume that of arbitrary data.
+    Pass ``check_patient_disjoint=True`` to verify no ``patient_id`` appears
+    in more than one of train/val/test (uses ``dataset.patient_to_index``).
+
+    Pass ``folds`` (one integer per sample, aligned with dataset indices) to
+    avoid decoding every sample via ``dataset[i]``. When omitted, fold values
+    are read from ``sample[fold_field]``.
+
+    Args:
+        dataset (SampleDataset): A :class:`~pyhealth.datasets.SampleDataset`
+            (or compatible object exposing ``subset`` and ``__getitem__``).
+        train_folds (Tuple[int, ...] | List[int]): Folds assigned to train
+            (default ``1..8``).
+        val_folds (Tuple[int, ...] | List[int]): Folds assigned to validation
+            (default ``9``).
+        test_folds (Tuple[int, ...] | List[int]): Folds assigned to test
+            (default ``10``).
+        fold_field (str): Sample key holding the fold integer when ``folds``
+            is not provided. Defaults to ``\"strat_fold\"``.
+        folds (Tuple[int, ...] | List[int] | None): Optional precomputed fold
+            for each index. Length must equal ``len(dataset)``.
+        check_patient_disjoint (bool): If True, raise ``ValueError`` when a
+            ``patient_id`` has samples in more than one split. Requires
+            ``dataset.patient_to_index``. Defaults to False.
+
+    Returns:
+        tuple: ``(train_dataset, val_dataset, test_dataset)`` subsets.
+
+    Raises:
+        KeyError: If ``folds`` is omitted and a sample is missing ``fold_field``.
+        TypeError: If ``check_patient_disjoint`` is True but the dataset has
+            no ``patient_to_index``.
+        ValueError: If fold sets overlap, ``folds`` has the wrong length, a
+            sample fold is unassigned, or a patient leaks across splits.
+
+    Examples:
+        >>> # doctest: +SKIP
+        >>> from pyhealth.datasets import split_by_strat_fold
+        >>> train, val, test = split_by_strat_fold(sample_dataset)
+    """
+    train_set = {int(f) for f in train_folds}
+    val_set = {int(f) for f in val_folds}
+    test_set = {int(f) for f in test_folds}
+    if train_set & val_set or train_set & test_set or val_set & test_set:
+        raise ValueError("train_folds, val_folds, and test_folds must be disjoint")
+
+    n_samples = len(dataset)
+    if folds is not None:
+        if len(folds) != n_samples:
+            raise ValueError(
+                f"folds has length {len(folds)} but dataset has {n_samples} samples"
+            )
+        fold_values = [int(f) for f in folds]
+    else:
+        fold_values = []
+        for i in range(n_samples):
+            sample = dataset[i]
+            if fold_field not in sample:
+                raise KeyError(
+                    f"sample is missing {fold_field!r}; pass folds= to avoid "
+                    "decoding samples, or emit this field from the task"
+                )
+            fold_values.append(int(sample[fold_field]))
+
+    train_index: list[int] = []
+    val_index: list[int] = []
+    test_index: list[int] = []
+    for i, fold in enumerate(fold_values):
+        if fold in train_set:
+            train_index.append(i)
+        elif fold in val_set:
+            val_index.append(i)
+        elif fold in test_set:
+            test_index.append(i)
+        else:
+            raise ValueError(
+                f"{fold_field}={fold} is not in train/val/test fold sets"
+            )
+
+    if check_patient_disjoint:
+        patient_to_index = getattr(dataset, "patient_to_index", None)
+        if patient_to_index is None:
+            raise TypeError(
+                "check_patient_disjoint=True requires dataset.patient_to_index"
+            )
+        split_of_index = {}
+        for i in train_index:
+            split_of_index[i] = "train"
+        for i in val_index:
+            split_of_index[i] = "val"
+        for i in test_index:
+            split_of_index[i] = "test"
+        leaks = []
+        for pid, indices in patient_to_index.items():
+            splits = {split_of_index[i] for i in indices if i in split_of_index}
+            if len(splits) > 1:
+                leaks.append((str(pid), splits))
+        if leaks:
+            details = "; ".join(
+                f"{pid} in {sorted(splits)}" for pid, splits in leaks
+            )
+            raise ValueError(
+                "check_patient_disjoint: "
+                f"{len(leaks)} patient(s) appear in multiple splits: {details}"
+            )
+
+    return (
+        dataset.subset(train_index),  # type: ignore
+        dataset.subset(val_index),  # type: ignore
+        dataset.subset(test_index),  # type: ignore
+    )
 
 
 def split_by_sample(
@@ -354,11 +726,18 @@ def split_by_sample(
             (``dataset.subset``) over the same processed samples, or index
             tensors if ``get_index`` is True.
 
-    Examples:
-        >>> from pyhealth.datasets import split_by_sample
-        >>> train, val, test = split_by_sample(  # doctest: +SKIP
-        ...     samples, [0.8, 0.1, 0.1], seed=42
-        ... )
+    Raises:
+        TypeError: If ``ratios`` has an unsupported container or element type.
+        ValueError: If its length, components, or total is invalid.
+
+    Example:
+        >>> from pyhealth.datasets import create_sample_dataset
+        >>> samples = [{"patient_id": f"p{i}", "record_id": f"r{i}", "feature": i,
+        ...             "label": i % 2} for i in range(8)]
+        >>> dataset = create_sample_dataset(samples, {"feature": "raw"}, {"label": "raw"})
+        >>> train, val, test = split_by_sample(dataset, [0.5, 0.25, 0.25], seed=42)
+        >>> [len(part) for part in (train, val, test)]
+        [4, 2, 2]
 
     Note:
         The processors of ``dataset`` (vocabularies, learned statistics) were
@@ -367,15 +746,15 @@ def split_by_sample(
         ``base_dataset.set_task(task, split=...)`` with :class:`PatientSplit`
         or a custom :class:`Split`.
     """
+    _validate_ratios(ratios, expected_length=3)
     rng = np.random.default_rng(seed)
-    assert sum(ratios) == 1.0, "ratios must sum to 1.0"
     index = np.arange(len(dataset))
     rng.shuffle(index)
-    train_index = index[: int(len(dataset) * ratios[0])]
-    val_index = index[
-        int(len(dataset) * ratios[0]) : int(len(dataset) * (ratios[0] + ratios[1]))
-    ]
-    test_index = index[int(len(dataset) * (ratios[0] + ratios[1])) :]
+    train_end = _cut_index(len(dataset), ratios[0])
+    val_end = _cut_index(len(dataset), ratios[0] + ratios[1])
+    train_index = index[:train_end]
+    val_index = index[train_end:val_end]
+    test_index = index[val_end:]
     train_dataset = dataset.subset(train_index) # type: ignore
     val_dataset = dataset.subset(val_index) # type: ignore
     test_dataset = dataset.subset(test_index) # type: ignore
@@ -407,11 +786,19 @@ def split_by_visit_conformal(
             ``SampleDataset`` views (``dataset.subset``) over the same
             processed samples.
 
-    Examples:
-        >>> from pyhealth.datasets import split_by_visit_conformal
-        >>> train, val, cal, test = split_by_visit_conformal(  # doctest: +SKIP
-        ...     samples, [0.6, 0.1, 0.1, 0.2], seed=42
-        ... )
+    Raises:
+        TypeError: If ``ratios`` has an unsupported container or element type.
+        ValueError: If its length, components, or total is invalid.
+
+    Example:
+        >>> from pyhealth.datasets import create_sample_dataset
+        >>> samples = [{"patient_id": f"p{i}", "record_id": f"r{i}", "feature": i,
+        ...             "label": i % 2} for i in range(8)]
+        >>> dataset = create_sample_dataset(samples, {"feature": "raw"}, {"label": "raw"})
+        >>> train, val, cal, test = split_by_visit_conformal(
+        ...     dataset, [0.5, 0.25, 0.125, 0.125], seed=42)
+        >>> [len(part) for part in (train, val, cal, test)]
+        [4, 2, 1, 1]
 
     Note:
         The processors of ``dataset`` (vocabularies, learned statistics) were
@@ -420,17 +807,16 @@ def split_by_visit_conformal(
         ``base_dataset.set_task(task, split=...)`` with :class:`PatientSplit`
         or a custom :class:`Split`.
     """
+    _validate_ratios(ratios, expected_length=4)
     rng = np.random.default_rng(seed)
-    assert len(ratios) == 4, "ratios must have 4 elements for train/val/cal/test"
-    assert sum(ratios) == 1.0, "ratios must sum to 1.0"
 
     index = np.arange(len(dataset))
     rng.shuffle(index)
 
     # Calculate split points
-    train_end = int(len(dataset) * ratios[0])
-    val_end = int(len(dataset) * (ratios[0] + ratios[1]))
-    cal_end = int(len(dataset) * (ratios[0] + ratios[1] + ratios[2]))
+    train_end = _cut_index(len(dataset), ratios[0])
+    val_end = _cut_index(len(dataset), ratios[0] + ratios[1])
+    cal_end = _cut_index(len(dataset), ratios[0] + ratios[1] + ratios[2])
 
     train_index = index[:train_end]
     val_index = index[train_end:val_end]
@@ -462,11 +848,19 @@ def split_by_patient_conformal(
             ``SampleDataset`` views (``dataset.subset``) over the same
             processed samples.
 
-    Examples:
-        >>> from pyhealth.datasets import split_by_patient_conformal
-        >>> train, val, cal, test = split_by_patient_conformal(  # doctest: +SKIP
-        ...     samples, [0.6, 0.1, 0.1, 0.2], seed=42
-        ... )
+    Raises:
+        TypeError: If ``ratios`` has an unsupported container or element type.
+        ValueError: If its length, components, or total is invalid.
+
+    Example:
+        >>> from pyhealth.datasets import create_sample_dataset
+        >>> samples = [{"patient_id": f"p{i}", "record_id": f"r{i}", "feature": i,
+        ...             "label": i % 2} for i in range(8)]
+        >>> dataset = create_sample_dataset(samples, {"feature": "raw"}, {"label": "raw"})
+        >>> train, val, cal, test = split_by_patient_conformal(
+        ...     dataset, [0.5, 0.25, 0.125, 0.125], seed=42)
+        >>> [len(part) for part in (train, val, cal, test)]
+        [4, 2, 1, 1]
 
     Note:
         The processors of ``dataset`` (vocabularies, learned statistics) were
@@ -475,9 +869,8 @@ def split_by_patient_conformal(
         ``base_dataset.set_task(task, split=...)`` with :class:`PatientSplit`
         or a custom :class:`Split`.
     """
+    _validate_ratios(ratios, expected_length=4)
     rng = np.random.default_rng(seed)
-    assert len(ratios) == 4, "ratios must have 4 elements for train/val/cal/test"
-    assert sum(ratios) == 1.0, "ratios must sum to 1.0"
 
     # Sort first: dict order follows sample order, which callers may change.
     patient_indx = sorted(dataset.patient_to_index, key=str)
@@ -485,9 +878,9 @@ def split_by_patient_conformal(
     rng.shuffle(patient_indx)
 
     # Calculate split points
-    train_end = int(num_patients * ratios[0])
-    val_end = int(num_patients * (ratios[0] + ratios[1]))
-    cal_end = int(num_patients * (ratios[0] + ratios[1] + ratios[2]))
+    train_end = _cut_index(num_patients, ratios[0])
+    val_end = _cut_index(num_patients, ratios[0] + ratios[1])
+    cal_end = _cut_index(num_patients, ratios[0] + ratios[1] + ratios[2])
 
     train_patient_indx = patient_indx[:train_end]
     val_patient_indx = patient_indx[train_end:val_end]
@@ -544,11 +937,20 @@ def split_by_patient_conformal_tuh(
     Returns:
         ``(train_dataset, val_dataset, cal_dataset, test_dataset)``
 
-    Examples:
-        >>> from pyhealth.datasets import split_by_patient_conformal_tuh
-        >>> train, val, cal, test = split_by_patient_conformal_tuh(  # doctest: +SKIP
-        ...     samples, [0.6, 0.2, 0.2], seed=42
-        ... )
+    Raises:
+        TypeError: If ``ratios`` has an unsupported container or element type.
+        ValueError: If its length, components, or total is invalid.
+
+    Example:
+        >>> from pyhealth.datasets import create_sample_dataset
+        >>> samples = [{"patient_id": f"p{i}", "record_id": f"r{i}", "feature": i,
+        ...             "label": i % 2, "split": "train" if i < 6 else "eval"}
+        ...            for i in range(8)]
+        >>> dataset = create_sample_dataset(samples, {"feature": "raw"}, {"label": "raw"})
+        >>> train, val, cal, test = split_by_patient_conformal_tuh(
+        ...     dataset, [0.5, 0.25, 0.25], seed=42)
+        >>> [len(part) for part in (train, val, cal, test)]
+        [3, 1, 2, 2]
 
     Note:
         The processors of ``dataset`` (vocabularies, learned statistics) were
@@ -557,11 +959,7 @@ def split_by_patient_conformal_tuh(
         ``base_dataset.set_task(task, split=...)`` with :class:`PatientSplit`
         or a custom :class:`Split`.
     """
-    assert len(ratios) == 3, (
-        "ratios must have exactly 3 elements (train/val/cal). "
-        "The test set is determined by the TUH eval partition."
-    )
-    assert abs(sum(ratios) - 1.0) < 1e-6, "ratios must sum to 1.0"
+    _validate_ratios(ratios, expected_length=3)
 
     # Bucket patients by partition using dataset.patient_to_index (fast path).
     # TUH guarantees each patient is in exactly one partition, so inspecting the
@@ -586,8 +984,8 @@ def split_by_patient_conformal_tuh(
     rng.shuffle(patient_ids)
 
     n = len(patient_ids)
-    train_end = int(n * ratios[0])
-    val_end = int(n * (ratios[0] + ratios[1]))
+    train_end = _cut_index(n, ratios[0])
+    val_end = _cut_index(n, ratios[0] + ratios[1])
 
     train_pids = patient_ids[:train_end]
     val_pids = patient_ids[train_end:val_end]
@@ -632,11 +1030,20 @@ def split_by_sample_conformal_tuh(
     Returns:
         train_dataset, val_dataset, cal_dataset, test_dataset
 
-    Examples:
-        >>> from pyhealth.datasets import split_by_sample_conformal_tuh
-        >>> train, val, cal, test = split_by_sample_conformal_tuh(  # doctest: +SKIP
-        ...     samples, [0.6, 0.2, 0.2], seed=42
-        ... )
+    Raises:
+        TypeError: If ``ratios`` has an unsupported container or element type.
+        ValueError: If its length, components, or total is invalid.
+
+    Example:
+        >>> from pyhealth.datasets import create_sample_dataset
+        >>> samples = [{"patient_id": f"p{i}", "record_id": f"r{i}", "feature": i,
+        ...             "label": i % 2, "split": "train" if i < 6 else "eval"}
+        ...            for i in range(8)]
+        >>> dataset = create_sample_dataset(samples, {"feature": "raw"}, {"label": "raw"})
+        >>> train, val, cal, test = split_by_sample_conformal_tuh(
+        ...     dataset, [0.5, 0.25, 0.25], seed=42)
+        >>> [len(part) for part in (train, val, cal, test)]
+        [3, 1, 2, 2]
 
     Note:
         The processors of ``dataset`` (vocabularies, learned statistics) were
@@ -645,11 +1052,7 @@ def split_by_sample_conformal_tuh(
         ``base_dataset.set_task(task, split=...)`` with :class:`PatientSplit`
         or a custom :class:`Split`.
     """
-    assert len(ratios) == 3, (
-        "ratios must have exactly 3 elements (train/val/cal). "
-        "The test set is determined by the dataset's own eval partition."
-    )
-    assert abs(sum(ratios) - 1.0) < 1e-6, "ratios must sum to 1.0"
+    _validate_ratios(ratios, expected_length=3)
 
     # verify every sample has the required "split" field
     for i in range(len(dataset)):
@@ -673,8 +1076,8 @@ def split_by_sample_conformal_tuh(
 
     # Slice into train / val / cal.
     n = len(train_arr)
-    train_end = int(n * ratios[0])
-    val_end = int(n * (ratios[0] + ratios[1]))
+    train_end = _cut_index(n, ratios[0])
+    val_end = _cut_index(n, ratios[0] + ratios[1])
 
     train_index = train_arr[:train_end]
     val_index = train_arr[train_end:val_end]
@@ -727,11 +1130,19 @@ def split_by_patient_tuh(
     Returns:
         ``(train_dataset, val_dataset, test_dataset)``
 
-    Examples:
-        >>> from pyhealth.datasets import split_by_patient_tuh
-        >>> train, val, test = split_by_patient_tuh(  # doctest: +SKIP
-        ...     samples, [0.8, 0.2], seed=42
-        ... )
+    Raises:
+        TypeError: If ``ratios`` has an unsupported container or element type.
+        ValueError: If its length, components, or total is invalid.
+
+    Example:
+        >>> from pyhealth.datasets import create_sample_dataset
+        >>> samples = [{"patient_id": f"p{i}", "record_id": f"r{i}", "feature": i,
+        ...             "label": i % 2, "split": "train" if i < 6 else "eval"}
+        ...            for i in range(8)]
+        >>> dataset = create_sample_dataset(samples, {"feature": "raw"}, {"label": "raw"})
+        >>> train, val, test = split_by_patient_tuh(dataset, [0.5, 0.5], seed=42)
+        >>> [len(part) for part in (train, val, test)]
+        [3, 3, 2]
 
     Note:
         The processors of ``dataset`` (vocabularies, learned statistics) were
@@ -740,11 +1151,7 @@ def split_by_patient_tuh(
         ``base_dataset.set_task(task, split=...)`` with :class:`PatientSplit`
         or a custom :class:`Split`.
     """
-    assert len(ratios) == 2, (
-        "ratios must have exactly 2 elements (train/val). "
-        "The test set is determined by the TUH eval partition."
-    )
-    assert abs(sum(ratios) - 1.0) < 1e-6, "ratios must sum to 1.0"
+    _validate_ratios(ratios, expected_length=2)
 
     train_patient_to_indices: dict = {}
     test_list: List[int] = []
@@ -765,7 +1172,7 @@ def split_by_patient_tuh(
     rng.shuffle(patient_ids)
 
     n = len(patient_ids)
-    train_end = int(n * ratios[0])
+    train_end = _cut_index(n, ratios[0])
 
     train_pids = patient_ids[:train_end]
     val_pids = patient_ids[train_end:]
@@ -816,11 +1223,19 @@ def split_by_sample_tuh(
     Returns:
         train_dataset, val_dataset, test_dataset
 
-    Examples:
-        >>> from pyhealth.datasets import split_by_sample_tuh
-        >>> train, val, test = split_by_sample_tuh(  # doctest: +SKIP
-        ...     samples, [0.8, 0.2], seed=42
-        ... )
+    Raises:
+        TypeError: If ``ratios`` has an unsupported container or element type.
+        ValueError: If its length, components, or total is invalid.
+
+    Example:
+        >>> from pyhealth.datasets import create_sample_dataset
+        >>> samples = [{"patient_id": f"p{i}", "record_id": f"r{i}", "feature": i,
+        ...             "label": i % 2, "split": "train" if i < 6 else "eval"}
+        ...            for i in range(8)]
+        >>> dataset = create_sample_dataset(samples, {"feature": "raw"}, {"label": "raw"})
+        >>> train, val, test = split_by_sample_tuh(dataset, [0.5, 0.5], seed=42)
+        >>> [len(part) for part in (train, val, test)]
+        [3, 3, 2]
 
     Note:
         The processors of ``dataset`` (vocabularies, learned statistics) were
@@ -829,11 +1244,7 @@ def split_by_sample_tuh(
         ``base_dataset.set_task(task, split=...)`` with :class:`PatientSplit`
         or a custom :class:`Split`.
     """
-    assert len(ratios) == 2, (
-        "ratios must have exactly 2 elements (train/val). "
-        "The test set is determined by the dataset's own eval partition."
-    )
-    assert abs(sum(ratios) - 1.0) < 1e-6, "ratios must sum to 1.0"
+    _validate_ratios(ratios, expected_length=2)
 
     for i in range(len(dataset)):
         assert "split" in dataset[i], (
@@ -854,7 +1265,7 @@ def split_by_sample_tuh(
     rng.shuffle(train_arr)
 
     n = len(train_arr)
-    train_end = int(n * ratios[0])
+    train_end = _cut_index(n, ratios[0])
 
     train_index = train_arr[:train_end]
     val_index = train_arr[train_end:]
@@ -893,11 +1304,19 @@ def split_by_sample_conformal(
             ``SampleDataset`` views (``dataset.subset``) over the same
             processed samples, or four index tensors if ``get_index`` is True.
 
-    Examples:
-        >>> from pyhealth.datasets import split_by_sample_conformal
-        >>> train, val, cal, test = split_by_sample_conformal(  # doctest: +SKIP
-        ...     samples, [0.6, 0.1, 0.1, 0.2], seed=42
-        ... )
+    Raises:
+        TypeError: If ``ratios`` has an unsupported container or element type.
+        ValueError: If its length, components, or total is invalid.
+
+    Example:
+        >>> from pyhealth.datasets import create_sample_dataset
+        >>> samples = [{"patient_id": f"p{i}", "record_id": f"r{i}", "feature": i,
+        ...             "label": i % 2} for i in range(8)]
+        >>> dataset = create_sample_dataset(samples, {"feature": "raw"}, {"label": "raw"})
+        >>> train, val, cal, test = split_by_sample_conformal(
+        ...     dataset, [0.5, 0.25, 0.125, 0.125], seed=42)
+        >>> [len(part) for part in (train, val, cal, test)]
+        [4, 2, 1, 1]
 
     Note:
         The processors of ``dataset`` (vocabularies, learned statistics) were
@@ -906,17 +1325,16 @@ def split_by_sample_conformal(
         ``base_dataset.set_task(task, split=...)`` with :class:`PatientSplit`
         or a custom :class:`Split`.
     """
+    _validate_ratios(ratios, expected_length=4)
     rng = np.random.default_rng(seed)
-    assert len(ratios) == 4, "ratios must have 4 elements for train/val/cal/test"
-    assert sum(ratios) == 1.0, "ratios must sum to 1.0"
 
     index = np.arange(len(dataset))
     rng.shuffle(index)
 
     # Calculate split points
-    train_end = int(len(dataset) * ratios[0])
-    val_end = int(len(dataset) * (ratios[0] + ratios[1]))
-    cal_end = int(len(dataset) * (ratios[0] + ratios[1] + ratios[2]))
+    train_end = _cut_index(len(dataset), ratios[0])
+    val_end = _cut_index(len(dataset), ratios[0] + ratios[1])
+    cal_end = _cut_index(len(dataset), ratios[0] + ratios[1] + ratios[2])
 
     train_index = index[:train_end]
     val_index = index[train_end:val_end]

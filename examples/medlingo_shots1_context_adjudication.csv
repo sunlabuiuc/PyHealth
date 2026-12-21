@@ -1,0 +1,28 @@
+model,item,string_match,adjudicated,reason
+allenai/OLMo-7B-0724-Instruct-hf,1,0,1,Latin form
+allenai/OLMo-7B-0724-Instruct-hf,7,0,1,"same measure, other wording"
+allenai/OLMo-7B-0724-Instruct-hf,16,0,1,singular or plural
+allenai/OLMo-7B-0724-Instruct-hf,19,0,1,Latin form
+allenai/OLMo-7B-0724-Instruct-hf,22,0,1,word order
+allenai/OLMo-7B-0724-Instruct-hf,24,0,1,"same concept, drops a qualifier"
+allenai/OLMo-7B-0724-Instruct-hf,41,0,1,synonym
+allenai/OLMo-7B-0724-Instruct-hf,50,0,1,word order
+allenai/OLMo-7B-0724-Instruct-hf,57,0,1,spacing
+allenai/OLMo-7B-0724-Instruct-hf,75,0,1,word order
+allenai/OLMo-7B-0724-Instruct-hf,83,0,1,organism for the disease
+unsloth/llama-3-8b-Instruct,1,0,1,Latin form
+unsloth/llama-3-8b-Instruct,3,0,1,word order
+unsloth/llama-3-8b-Instruct,8,0,1,Latin form
+unsloth/llama-3-8b-Instruct,16,0,1,singular or plural
+unsloth/llama-3-8b-Instruct,19,0,1,Latin form
+unsloth/llama-3-8b-Instruct,32,0,1,"same concept, extra word"
+unsloth/llama-3-8b-Instruct,41,0,1,synonym
+unsloth/llama-3-8b-Instruct,52,0,1,"same concept, drops a qualifier"
+unsloth/llama-3-8b-Instruct,60,0,1,other word form
+unsloth/llama-3-8b-Instruct,75,0,1,word order
+unsloth/llama-3-8b-Instruct,78,0,1,"same concept, repeated words"
+unsloth/llama-3-8b-Instruct,82,0,1,singular or plural
+unsloth/llama-3-8b-Instruct,83,0,1,organism for the disease
+unsloth/llama-3-8b-Instruct,91,0,1,Latin form
+unsloth/llama-3-8b-Instruct,94,0,1,synonym
+unsloth/llama-3-8b-Instruct,96,0,1,specific form of the concept

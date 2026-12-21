@@ -514,68 +514,112 @@ class TestClusterLabel(unittest.TestCase):
             self.assertEqual(output["y_predset"].device.type, device.type)
 
 
-class TestClusterLabelCoverage(unittest.TestCase):
-    """Monte Carlo verification of ClusterLabel's core statistical claim:
-    per-cluster (Mondrian) coverage, at scale a full trained-model pipeline
-    can't practically reach. Exercises the same calibration logic
-    ClusterLabel.calibrate()/forward() use (KMeans + _query_quantile),
-    directly, the same way test_scores.py's TestScoresCoverage does for
-    the shared score module.
-    """
+class _ClusterStubModel(torch.nn.Module):
+    """Return known probabilities and cluster-informative embeddings."""
 
-    def _run_trial(self, rng, n_train, n_cal, n_test, n_kmeans_clusters, alpha):
-        from sklearn.cluster import KMeans
-        from pyhealth.calib.predictionset.base_conformal import _query_quantile
+    mode = "multiclass"
 
-        n_true_clusters = 3
-        embed_dim = 5
-        centers = rng.normal(scale=8.0, size=(n_true_clusters, embed_dim))
-        beta_params = [(2, 8), (5, 5), (8, 2)]
+    def __init__(self):
+        super().__init__()
+        self.register_buffer("_device", torch.empty(0))
 
-        def sample(n):
-            true_c = rng.integers(0, n_true_clusters, size=n)
-            emb = centers[true_c] + rng.normal(scale=1.0, size=(n, embed_dim))
-            scores = np.array([rng.beta(*beta_params[c]) for c in true_c])
-            return emb, scores
+    @property
+    def device(self):
+        return self._device.device
 
-        train_emb, _ = sample(n_train)
-        cal_emb, cal_scores = sample(n_cal)
-        test_emb, test_scores = sample(n_test)
+    def forward(self, p0, p1, p2, e0, e1, label=None, embed=False):
+        def column(values):
+            return torch.as_tensor(values, dtype=torch.float64, device=self.device)
 
-        # Mirrors ClusterLabel.calibrate(): fit K-means on training
-        # embeddings only, assign calibration/test points out-of-sample.
-        km = KMeans(n_clusters=n_kmeans_clusters, random_state=0, n_init=10)
-        km.fit(train_emb)
-        cal_cluster = km.predict(cal_emb)
-        test_cluster = km.predict(test_emb)
+        result = {"y_prob": torch.stack([column(p0), column(p1), column(p2)], dim=1)}
+        if label is not None:
+            result["y_true"] = torch.as_tensor(label, device=self.device).long()
+        if embed:
+            result["embed"] = torch.stack([column(e0), column(e1)], dim=1)
+        return result
 
-        thresholds = {}
-        for c in range(n_kmeans_clusters):
-            mask = cal_cluster == c
-            thresholds[c] = (
-                _query_quantile(cal_scores[mask], alpha) if mask.sum() > 0 else np.inf
-            )
-        t_test = np.array([thresholds[c] for c in test_cluster])
-        return (test_scores <= t_test).mean()
 
-    def test_per_cluster_coverage_matches_target(self):
-        """The core claim: ClusterLabel's calibration logic (K-means fit on
-        training embeddings only, calibration points assigned via
-        .predict()) should achieve approximately the target 1-alpha
-        coverage, matching the standard split-conformal quantile guarantee
-        applied within each Mondrian category (cluster)."""
-        rng = np.random.default_rng(42)
-        alpha = 0.1
-        coverages = [
-            self._run_trial(rng, n_train=600, n_cal=300, n_test=2000,
-                             n_kmeans_clusters=3, alpha=alpha)
-            for _ in range(30)
-        ]
-        mean_coverage = np.mean(coverages)
-        self.assertGreaterEqual(
-            mean_coverage, 1 - alpha - 0.03,
-            f"Mean coverage {mean_coverage:.4f} too far below target {1 - alpha}",
+CLUSTER_CENTERS = np.array([[0.0, 0.0], [10.0, 0.0], [0.0, 10.0]])
+# Share of labels drawn uniformly instead of from the model's probabilities.
+# Cluster 2's model is far less reliable than cluster 0's, so one global threshold
+# cannot give every cluster its target coverage.
+CLUSTER_LABEL_NOISE = (0.0, 0.3, 0.8)
+
+
+def _cluster_samples(seed, count):
+    rng = np.random.default_rng(seed)
+    cluster = rng.integers(0, 3, size=count)
+    embedding = CLUSTER_CENTERS[cluster] + rng.normal(scale=0.5, size=(count, 2))
+    probabilities = rng.dirichlet(np.full(3, 0.5), size=count)
+    labels = np.empty(count, dtype=int)
+    for i, c in enumerate(cluster):
+        if rng.random() < CLUSTER_LABEL_NOISE[c]:
+            labels[i] = rng.integers(0, 3)
+        else:
+            labels[i] = rng.choice(3, p=probabilities[i])
+    samples = [
+        {"p0": p[0], "p1": p[1], "p2": p[2], "e0": e[0], "e1": e[1], "label": int(y)}
+        for p, e, y in zip(probabilities, embedding, labels)
+    ]
+    return samples, embedding, labels
+
+
+class TestClusterLabelPerClusterCoverage(unittest.TestCase):
+    """Per-cluster (Mondrian) coverage through ClusterLabel.calibrate() and forward()."""
+
+    ALPHA = 0.1
+
+    def _per_cluster_coverage(self, sets, labels, clusters):
+        covered = sets[np.arange(len(labels)), labels]
+        return [covered[clusters == c].mean() for c in range(3)]
+
+    def test_every_cluster_reaches_its_target_coverage(self):
+        train, train_embedding, _ = _cluster_samples(0, 600)
+        calibration, calibration_embedding, _ = _cluster_samples(1, 3000)
+        test, test_embedding, test_labels = _cluster_samples(2, 6000)
+
+        predictor = ClusterLabel(
+            _ClusterStubModel(), alpha=self.ALPHA, n_clusters=3, random_state=0
         )
+        predictor.calibrate(
+            calibration, train_embeddings=train_embedding,
+            cal_embeddings=calibration_embedding,
+        )
+        batch = next(iter(get_dataloader(test, batch_size=len(test), shuffle=False)))
+        with torch.no_grad():
+            sets = predictor(**batch)["y_predset"].numpy().astype(bool)
+        clusters = predictor.kmeans_model.predict(test_embedding)
+
+        self.assertEqual(sorted(set(clusters)), [0, 1, 2])
+        coverage = self._per_cluster_coverage(sets, test_labels, clusters)
+        self.assertGreaterEqual(min(coverage), 1 - self.ALPHA - 0.03, coverage)
+
+    def test_one_global_threshold_does_not_cover_every_cluster(self):
+        """The same data defeats a single threshold, so the test above is not vacuous."""
+        from pyhealth.calib.predictionset import BaseConformal
+
+        calibration, _, _ = _cluster_samples(1, 3000)
+        test, test_embedding, test_labels = _cluster_samples(2, 6000)
+        predictor = BaseConformal(_ClusterStubModel(), alpha=self.ALPHA)
+        predictor.calibrate(calibration)
+        batch = next(iter(get_dataloader(test, batch_size=len(test), shuffle=False)))
+        with torch.no_grad():
+            sets = predictor(**batch)["y_predset"].numpy().astype(bool)
+        clusters = np.argmin(
+            ((test_embedding[:, None, :] - CLUSTER_CENTERS[None]) ** 2).sum(-1), axis=1
+        )
+
+        coverage = self._per_cluster_coverage(sets, test_labels, clusters)
+        self.assertLess(min(coverage), 1 - self.ALPHA - 0.05, coverage)
+
+    def test_too_few_training_embeddings_for_n_clusters_raises(self):
+        calibration, calibration_embedding, _ = _cluster_samples(1, 50)
+        predictor = ClusterLabel(_ClusterStubModel(), alpha=0.1, n_clusters=5)
+        with self.assertRaises(ValueError):
+            predictor.calibrate(
+                calibration, train_embeddings=calibration_embedding[:3],
+                cal_embeddings=calibration_embedding,
+            )
 
 
 class TestClusterLabelKMeansFitIsOutOfSample(unittest.TestCase):

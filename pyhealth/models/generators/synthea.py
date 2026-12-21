@@ -10,7 +10,6 @@ import re
 import secrets
 import shutil
 import subprocess
-import urllib.request
 import zipfile
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
@@ -18,6 +17,8 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 
 import platformdirs
+
+from pyhealth.utils import download_file
 
 from ..base_model import BaseModel
 
@@ -448,7 +449,7 @@ class Synthea(BaseModel):
         cache.mkdir(parents=True, exist_ok=True)
         partial = jar.with_suffix(".jar.part")
         try:
-            urllib.request.urlretrieve(_RELEASE.url, partial)
+            download_file(_RELEASE.url, str(partial), timeout=60.0)
             if cls._sha256(partial) != _RELEASE.sha256:
                 raise RuntimeError("downloaded Synthea jar failed SHA256 verification")
             partial.replace(jar)

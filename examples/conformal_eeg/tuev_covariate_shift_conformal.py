@@ -19,6 +19,17 @@ Multi-seed usage (recommended for papers):
 Notes:
 - CovariateLabel requires access to test embeddings to estimate density ratios.
 - Test embeddings are recomputed each seed since the model changes.
+- CovariateLabel's finite-sample correction implements Corollary 1 of
+  Tibshirani, Barber, Candes, and Ramdas (NeurIPS 2019, arXiv:1904.06019);
+  see docs/api/calib.rst for details.
+
+Data: TUEV v2.0.x (TUH EEG Events) from the Temple University EEG Corpus,
+https://isip.piconepress.com/projects/nedc/html/tuh_eeg/ (free, registration
+required). Pass its edf/ folder (with train/ and eval/) as --root. The full
+run trains on CPU or GPU (--device); --quick-test caps the data at 2000
+samples and 2 epochs for a check that finishes in minutes.
+--model tfm skips training and needs the released TFM-Tokenizer checkpoints
+(--tokenizer-weights and --weights-dir).
 """
 
 from __future__ import annotations
@@ -55,6 +66,7 @@ from pyhealth.calib.utils import extract_embeddings
 from pyhealth.datasets import TUEVDataset, get_dataloader, split_by_patient_conformal_tuh, split_by_sample_conformal_tuh, split_by_sample_conformal
 from pyhealth.models import ContraWR, TFMTokenizer
 from pyhealth.tasks import EEGEventsTUEV
+from pyhealth.metrics import multiclass_metrics_fn
 from pyhealth.trainer import Trainer, get_metrics_fn
 
 
@@ -176,6 +188,36 @@ def set_seed(seed: int) -> None:
         torch.cuda.manual_seed_all(seed)
 
 
+def _inference_with_pointwise_threshold(cov_predictor, test_loader, test_embeddings):
+    """Run CovariateLabel inference with each test point's own threshold.
+
+    Trainer.inference() calls model(**batch) with no way to also pass a
+    per-batch test_embeddings slice, so routing through it would silently
+    fall back to CovariateLabel's approximate mean-weight threshold for
+    every point (defeating the whole point of this example -- exercising
+    Corollary 1's exact per-test-point construction). This loop mirrors
+    Trainer.inference()'s logic directly, slicing test_embeddings in the
+    same fixed order test_loader yields batches in (shuffle=False).
+    """
+    y_true_all, y_prob_all, y_predset_all = [], [], []
+    cov_predictor.eval()
+    offset = 0
+    with torch.no_grad():
+        for batch in test_loader:
+            batch_size = len(batch["patient_id"])
+            batch_embeddings = test_embeddings[offset : offset + batch_size]
+            offset += batch_size
+            output = cov_predictor(test_embeddings=batch_embeddings, **batch)
+            y_true_all.append(output["y_true"].cpu().numpy())
+            y_prob_all.append(output["y_prob"].cpu().numpy())
+            y_predset_all.append(output["y_predset"].cpu().numpy())
+    return (
+        np.concatenate(y_true_all, axis=0),
+        np.concatenate(y_prob_all, axis=0),
+        {"y_predset": np.concatenate(y_predset_all, axis=0)},
+    )
+
+
 def _run_one_seed(
     args,
     sample_dataset,
@@ -246,12 +288,12 @@ def _run_one_seed(
             test_embeddings=test_embeddings,
         )
 
-        y_true, y_prob, _, extra = Trainer(model=cov_predictor).inference(
-            test_loader, additional_outputs=["y_predset"]
+        y_true, y_prob, extra = _inference_with_pointwise_threshold(
+            cov_predictor, test_loader, test_embeddings
         )
-        conf_metrics = get_metrics_fn("multiclass")(
+        conf_metrics = multiclass_metrics_fn(
             y_true, y_prob,
-            metrics=["accuracy", "miscoverage_ps"],
+            metrics=["accuracy", "miscoverage_mean_ps"],
             y_predset=extra["y_predset"],
         )
 
@@ -259,11 +301,7 @@ def _run_one_seed(
         predset_t = torch.tensor(predset) if isinstance(predset, np.ndarray) else predset
         avg_set_size = predset_t.float().sum(dim=1).mean().item()
 
-        miscoverage = conf_metrics["miscoverage_ps"]
-        if isinstance(miscoverage, np.ndarray):
-            miscoverage = float(miscoverage.item() if miscoverage.size == 1 else miscoverage.mean())
-        else:
-            miscoverage = float(miscoverage)
+        miscoverage = float(conf_metrics["miscoverage_mean_ps"])
 
         results[alpha] = {
             "accuracy":    float(base_metrics["accuracy"]),
