@@ -38,7 +38,7 @@ from .base_dataset import BaseDataset, _csv_tsv_gz_path
 from .configs import load_yaml_config
 from .metadata_csv import (
     metadata_cache_dir,
-    metadata_csv_exists,
+    metadata_csv_exists_gz_aware,
     write_metadata_csv,
 )
 
@@ -46,6 +46,11 @@ logger = logging.getLogger(__name__)
 
 # Profusion annotation sub-folder per visit. SHHS1 annotations live under
 # ``annotations-events-profusion/shhs1/``; SHHS2 under ``.../label/``.
+# This is the layout the 1.x ``SHHSDataset`` used. The NSRR download does
+# not guarantee that sub-folder (other tooling, e.g. NSRRSleepDataset and
+# torch_ecg, discovers ``*-profusion.xml`` recursively), so
+# ``_label_candidates`` also tries the other visit's sub-folder as a
+# fallback instead of silently skipping every recording of that visit.
 _LABEL_SUBDIR = {"shhs1": "shhs1", "shhs2": "label"}
 _VISITS = ("shhs1", "shhs2")
 
@@ -82,6 +87,22 @@ def _label_rel_path(visit: str, patient_id: str) -> str:
     )
 
 
+def _label_candidates(visit: str, patient_id: str) -> list[str]:
+    """Return candidate Profusion annotation paths, most likely first.
+
+    The primary candidate is the 1.x layout (``_label_rel_path``); the
+    fallback is the other visit's sub-folder, so a download that places
+    SHHS2 annotations under ``shhs2/`` (or SHHS1 under ``label/``) is
+    still indexed instead of every recording being skipped with a warning.
+    """
+    primary = _LABEL_SUBDIR[visit]
+    other = "label" if primary == "shhs1" else "shhs1"
+    return [
+        f"annotations-events-profusion/{primary}/{visit}-{patient_id}-profusion.xml",
+        f"annotations-events-profusion/{other}/{visit}-{patient_id}-profusion.xml",
+    ]
+
+
 def _default_names() -> dict:
     """Map each visit to its default metadata CSV file name."""
     return {v: _csv_name(v) for v in _VISITS}
@@ -116,8 +137,10 @@ def _unify_metadata_root(root: str, names: dict | None = None) -> str:
     visits = list(names.keys())
     raw = Path(root)
     cache = metadata_cache_dir(root, "shhs")
-    raw_has = [v for v in visits if (raw / names[v]).exists()]
-    cache_has = [v for v in visits if (cache / names[v]).exists()]
+    # Presence is checked the way the base loader reads the table
+    # (``.csv`` <-> ``.csv.gz``), so a gz-only table is seen here too.
+    raw_has = [v for v in visits if _visit_table_present(raw, names[v])]
+    cache_has = [v for v in visits if _visit_table_present(cache, names[v])]
 
     # A location that already holds a table for every visit is complete, so it
     # wins untouched: nothing to stage and the original raw bytes are preserved
@@ -132,24 +155,46 @@ def _unify_metadata_root(root: str, names: dict | None = None) -> str:
     # directory. Prefer the raw root when it is writable, otherwise the cache.
     if raw_has and os.access(str(raw), os.W_OK):
         for visit in visits:
-            src = cache / names[visit]
-            if visit not in raw_has and src.exists():
-                shutil.copy2(src, raw / names[visit])
+            if visit in raw_has:
+                continue
+            src = _existing_table_path(cache, names[visit])
+            if src is not None:
+                shutil.copy2(src, raw / src.name)
         logger.info("Staged SHHS metadata into raw root %s", raw)
         return str(raw)
 
     if cache_has:
         cache.mkdir(parents=True, exist_ok=True)
         for visit in visits:
-            src = raw / names[visit]
-            if visit not in cache_has and src.exists():
-                shutil.copy2(src, cache / names[visit])
+            if visit in cache_has:
+                continue
+            src = _existing_table_path(raw, names[visit])
+            if src is not None:
+                shutil.copy2(src, cache / src.name)
         logger.info("Staged SHHS metadata into cache %s", cache)
         return str(cache)
 
     if raw_has:
         return str(raw)
     return str(cache)
+
+
+def _existing_table_path(location: Path, file_path: str) -> Path | None:
+    """Return the table file that actually exists under ``location``.
+
+    Tries the plain name first, then the ``.csv.gz`` twin (and vice versa),
+    matching how ``BaseDataset.load_table`` resolves the table.
+    """
+    plain = location / file_path
+    if plain.exists():
+        return plain
+    if file_path.endswith(".csv.gz"):
+        twin = location / file_path[:-3]
+    elif file_path.endswith(".csv"):
+        twin = location / (file_path + ".gz")
+    else:
+        return None
+    return twin if twin.exists() else None
 
 
 def _visit_table_present(root: Path, file_path: str) -> bool:
@@ -286,11 +331,17 @@ class SHHSDataset(BaseDataset):
         cache = metadata_cache_dir(self.root, "shhs")
         for visit in _VISITS:
             csv_name = names.get(visit, _csv_name(visit))
+            variants = [csv_name]
+            if csv_name.endswith(".csv.gz"):
+                variants.append(csv_name[:-3])
+            elif csv_name.endswith(".csv"):
+                variants.append(csv_name + ".gz")
             for location in (root, cache):
-                csv_path = location / csv_name
-                if csv_path.exists():
-                    csv_path.unlink()
-                    logger.info("Removed metadata for refresh: %s", csv_path)
+                for variant in variants:
+                    csv_path = location / variant
+                    if csv_path.exists():
+                        csv_path.unlink()
+                        logger.info("Removed metadata for refresh: %s", csv_path)
 
     def prepare_metadata(self, names: dict | None = None) -> None:
         """Build and save per-visit metadata CSVs for SHHS1 and SHHS2.
@@ -316,7 +367,9 @@ class SHHSDataset(BaseDataset):
         root = Path(self.root)
         for visit in _VISITS:
             csv_name = names.get(visit, _csv_name(visit))
-            if metadata_csv_exists(root, "shhs", csv_name):
+            # Gzip-aware: a table stored only as ``.csv.gz`` already exists,
+            # so do not rebuild it and shadow it with a plain ``.csv``.
+            if metadata_csv_exists_gz_aware(root, "shhs", csv_name):
                 continue
 
             edf_dir = root / "edfs" / visit
@@ -327,9 +380,15 @@ class SHHSDataset(BaseDataset):
             rows: list[dict] = []
             for edf_path in sorted(edf_dir.glob("*.edf")):
                 patient_id = _parse_patient_id(edf_path.name)
-                label_rel = _label_rel_path(visit, patient_id)
-                label_path = root / label_rel
-                if not label_path.is_file():
+                label_path = next(
+                    (
+                        root / candidate
+                        for candidate in _label_candidates(visit, patient_id)
+                        if (root / candidate).is_file()
+                    ),
+                    None,
+                )
+                if label_path is None:
                     logger.warning(
                         "No Profusion annotation for %s; skipped", edf_path.name
                     )

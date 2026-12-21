@@ -21,9 +21,11 @@ from pathlib import Path
 from unittest import mock
 
 import pandas as pd
+import polars as pl
 
 from pyhealth.datasets.shhs import (
     SHHSDataset,
+    _label_candidates,
     _label_rel_path,
     _parse_patient_id,
 )
@@ -279,6 +281,7 @@ class TestConfigYaml(unittest.TestCase):
 import numpy as np
 
 from pyhealth.datasets.shhs import _unify_metadata_root
+from pyhealth.data import Patient
 from pyhealth.datasets.metadata_csv import metadata_cache_dir
 from pyhealth.tasks import SHHSMultimodalSleepStaging
 
@@ -612,6 +615,156 @@ class TestGzipAndCustomNameDiscovery(unittest.TestCase):
             pids = sorted({str(x) for x in mat["patient_id"].tolist()})
             self.assertEqual(pids, ["100001", "200002"])
 
+
+
+
+class TestLabelCandidates(unittest.TestCase):
+    def test_primary_layout_first(self):
+        self.assertEqual(
+            _label_candidates("shhs1", "200001")[0],
+            "annotations-events-profusion/shhs1/shhs1-200001-profusion.xml",
+        )
+        self.assertEqual(
+            _label_candidates("shhs2", "200001")[0],
+            "annotations-events-profusion/label/shhs2-200001-profusion.xml",
+        )
+
+    def test_fallback_is_the_other_subdir(self):
+        self.assertEqual(
+            _label_candidates("shhs2", "200001")[1],
+            "annotations-events-profusion/shhs1/shhs2-200001-profusion.xml",
+        )
+        self.assertEqual(
+            _label_candidates("shhs1", "200001")[1],
+            "annotations-events-profusion/label/shhs1-200001-profusion.xml",
+        )
+
+    def test_shhs2_annotation_in_shhs1_subdir_is_indexed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _touch(root / "edfs" / "shhs2" / "shhs2-100001.edf")
+            fallback = root / "annotations-events-profusion" / "shhs1" / (
+                "shhs2-100001-profusion.xml"
+            )
+            _touch(fallback)
+
+            ds = SHHSDataset.__new__(SHHSDataset)
+            ds.root = str(root)
+            ds.prepare_metadata()
+
+            df = pd.read_csv(root / "shhs-shhs2-pyhealth.csv")
+            self.assertEqual(len(df), 1)
+            self.assertEqual(str(df.loc[0, "patient_id"]), "100001")
+            self.assertTrue(str(df.loc[0, "label_file"]).endswith(
+                "annotations-events-profusion/shhs1/shhs2-100001-profusion.xml"
+            ))
+
+
+class TestGzipOnlyMetadataExists(unittest.TestCase):
+    def _row(self, pid: str, visit: str, root: Path) -> dict:
+        return {
+            "patient_id": pid,
+            "signal_file": str(root / "edfs" / visit / f"{visit}-{pid}.edf"),
+            "label_file": str(_label_path(root, visit, pid)),
+        }
+
+    def test_gz_only_table_in_root_is_not_shadowed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_shhs_layout(root, n_shhs1=1, n_shhs2=0)
+            pd.DataFrame([self._row("100001", "shhs1", root)]).to_csv(
+                root / "shhs-shhs1-pyhealth.csv.gz", index=False
+            )
+            self.assertFalse((root / "shhs-shhs1-pyhealth.csv").exists())
+
+            ds = SHHSDataset(root=str(root))
+            self.assertEqual(ds.tables, ["shhs1"])
+            self.assertTrue((root / "shhs-shhs1-pyhealth.csv.gz").exists())
+            self.assertFalse((root / "shhs-shhs1-pyhealth.csv").exists())
+
+            df = ds.load_data()
+            mat = df.compute() if hasattr(df, "compute") else df.collect()
+            if hasattr(mat, "to_pandas"):
+                mat = mat.to_pandas()
+            self.assertEqual(
+                sorted({str(x) for x in mat["patient_id"].tolist()}), ["100001"]
+            )
+
+    def test_gz_only_table_in_cache_is_reused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_shhs_layout(root, n_shhs1=1, n_shhs2=0)
+            with mock.patch.dict(os.environ, {"HOME": tmp}):
+                cache_dir = metadata_cache_dir(str(root), "shhs")
+                cache_dir.mkdir(parents=True, exist_ok=True)
+                pd.DataFrame([self._row("100001", "shhs1", root)]).to_csv(
+                    cache_dir / "shhs-shhs1-pyhealth.csv.gz", index=False
+                )
+
+                ds = SHHSDataset(root=str(root))
+                self.assertEqual(str(ds.root), str(cache_dir))
+                self.assertFalse((root / "shhs-shhs1-pyhealth.csv").exists())
+                self.assertFalse((root / "shhs-shhs1-pyhealth.csv.gz").exists())
+
+    def test_refresh_cache_removes_gz_only_table(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_shhs_layout(root, n_shhs1=1, n_shhs2=0)
+            pd.DataFrame([self._row("100001", "shhs1", root)]).to_csv(
+                root / "shhs-shhs1-pyhealth.csv.gz", index=False
+            )
+            ds = SHHSDataset(root=str(root), refresh_cache=True)
+            self.assertEqual(ds.tables, ["shhs1"])
+            self.assertFalse((root / "shhs-shhs1-pyhealth.csv.gz").exists())
+            self.assertTrue((root / "shhs-shhs1-pyhealth.csv").exists())
+            self.assertEqual(
+                len(pd.read_csv(root / "shhs-shhs1-pyhealth.csv")), 1
+            )
+
+
+class TestDefaultTaskEndToEnd(unittest.TestCase):
+    def test_set_task_path_via_real_patient_from_load_data(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for visit, pid in (("shhs1", "200001"), ("shhs2", "200002")):
+                _write_synthetic_edf(root / "edfs" / visit / f"{visit}-{pid}.edf")
+                _write_synthetic_xml(
+                    _label_path(root, visit, pid), codes=(0, 3)
+                )
+
+            ds = SHHSDataset(root=str(root))
+            self.assertEqual(ds.tables, ["shhs1", "shhs2"])
+
+            mat = ds.load_data().compute()
+            pdf = pl.from_pandas(mat)
+            self.assertIn("shhs1/signal_file", pdf.columns)
+            self.assertIn("shhs2/signal_file", pdf.columns)
+
+            for pid, visit in (("200001", "shhs1"), ("200002", "shhs2")):
+                patient = Patient(
+                    patient_id=pid,
+                    data_source=pdf.filter(pl.col("patient_id") == pid),
+                )
+                events = patient.get_events()
+                self.assertEqual(len(events), 1)
+                self.assertEqual(events[0].event_type, visit)
+                self.assertTrue(events[0].signal_file.endswith(f"{visit}-{pid}.edf"))
+                self.assertTrue(
+                    events[0].label_file.endswith(f"{visit}-{pid}-profusion.xml")
+                )
+
+                samples = ds.default_task(patient)
+                self.assertEqual(len(samples), 2)
+                self.assertEqual([s["label"] for s in samples], [0, 2])
+                self.assertEqual([s["epoch_index"] for s in samples], [0, 1])
+                self.assertEqual(
+                    {s["patient_id"] for s in samples}, {pid}
+                )
+                self.assertEqual(
+                    {s["recording_id"] for s in samples}, {f"{visit}-{pid}"}
+                )
+                self.assertIn("ecg", samples[0])
+                self.assertIn("availability_mask", samples[0])
 
 if __name__ == "__main__":
     unittest.main()
