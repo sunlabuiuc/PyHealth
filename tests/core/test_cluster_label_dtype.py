@@ -73,7 +73,7 @@ class TestEmbeddingDtype(unittest.TestCase):
         xt, _ = data(2, 40)
         self.assertEqual(tuple(method(x=torch.tensor(xt))["y_predset"].shape), (40, 3))
 
-    def test_the_dtype_of_the_inputs_does_not_change_the_sets(self):
+    def test_the_dtype_of_the_inputs_barely_changes_the_sets(self):
         xt, _ = data(2, 60)
         sets = [
             self.calibrated(a, b)(x=torch.tensor(xt))["y_predset"].numpy()

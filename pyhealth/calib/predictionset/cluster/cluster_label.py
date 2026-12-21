@@ -244,9 +244,10 @@ class ClusterLabel(SetPredictor):
 
         Args:
             cal_dataset: Calibration set
-            train_embeddings: Optional pre-computed training embeddings
-                of shape (n_train, embedding_dim). If not provided, will
-                be extracted from the model (requires train_dataset parameter).
+            train_embeddings: Required. Training embeddings of shape
+                (n_train, embedding_dim), for example from
+                ``extract_embeddings()``. The default of None exists only
+                to raise a clear error when they are missing.
             cal_embeddings: Optional pre-computed calibration embeddings
                 of shape (n_cal, embedding_dim). If not provided, will be
                 extracted from cal_dataset.
