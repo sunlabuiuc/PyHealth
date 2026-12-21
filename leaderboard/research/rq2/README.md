@@ -12,7 +12,7 @@ Each `result.json` scores all 11 StageNet-compatible attribution methods in
 seeds (`42, 1337, 2024`), and records LLM call counts, token usage, and
 wall-clock time.
 
-- **Implementation commit**: `a3fd3b5b1f060b092f33e3672cf2fa5fca7188f8`
+- **Implementation commit**: `3ea1677fd6a6db48968f008a31980f7b40b31642`
 
 ## Committed Credential-Free Aggregate Results
 
