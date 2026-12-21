@@ -54,3 +54,23 @@ def test_trainer_inference_and_evaluate_empty_dataloader_with_label():
 
     with pytest.raises(ValueError, match="empty dataloader"):
         trainer.evaluate([])
+
+
+def test_trainer_train_raises_on_empty_val_or_test_dataloader():
+    trainer = Trainer(model=_StubModel(), device="cpu")
+    train_loader = [{"x": torch.zeros(1)}]
+
+    with pytest.raises(ValueError, match="empty dataloader"):
+        trainer.train(
+            train_dataloader=train_loader,
+            val_dataloader=[],
+            epochs=1,
+            monitor=None,
+        )
+
+    with pytest.raises(ValueError, match="empty dataloader"):
+        trainer.train(
+            train_dataloader=train_loader,
+            test_dataloader=[],
+            epochs=1,
+        )
