@@ -243,9 +243,10 @@ class DeepNestedFloatsProcessor(LegacyFeatureProcessor):
     Args:
         forward_fill: If True, applies forward fill for NaN values across
             time steps (visits), per feature. A missing value with no
-            earlier visit becomes 0.0; it is never filled from another
-            feature in the same visit. If False, sets null values
-            to 0. Default is True.
+            earlier value for that feature becomes 0.0; it is never filled
+            from another feature in the same visit. If False, sets null values
+            to 0. Default is True. An entirely empty input still returns NaN
+            padding when forward_fill=True.
 
     Examples:
         >>> processor = DeepNestedFloatsProcessor()
@@ -312,6 +313,7 @@ class DeepNestedFloatsProcessor(LegacyFeatureProcessor):
         For missing values (None or empty visits/groups):
         - If forward_fill=True: uses forward fill within each group
         - If forward_fill=False: sets null values to 0.0 (for masking)
+        An entirely empty input returns NaN padding when forward_fill=True.
 
         Args:
             value: Deep nested list of floats [[[1.0, 2.0], [3.0]], ...]

@@ -236,9 +236,10 @@ class NestedFloatsProcessor(LegacyFeatureProcessor):
     Args:
         forward_fill: If True, applies forward fill for NaN values across
             time steps and empty visits, per feature. A missing value with
-            no earlier visit becomes 0.0; it is never filled from another
-            feature in the same visit. If False, sets null values to 0.
-            Default is True.
+            no earlier value for that feature becomes 0.0; it is never filled
+            from another feature in the same visit. If False, sets null values
+            to 0. Default is True. An entirely empty input still returns NaN
+            padding when forward_fill=True.
         padding: Additional padding to add on top of the observed maximum inner
             sequence length. The actual padding length will be observed_max + padding.
             Inner sequences longer than this are truncated to it (keeping the first
@@ -314,6 +315,7 @@ class NestedFloatsProcessor(LegacyFeatureProcessor):
         For missing values (None or empty visits):
         - If forward_fill=True: uses forward fill from last valid visit
         - If forward_fill=False: sets null values to 0.0 (for masking)
+        An entirely empty input returns NaN padding when forward_fill=True.
 
         Args:
             value: Nested list of floats [[1.0, 2.0], [3.0], ...]

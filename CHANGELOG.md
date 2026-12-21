@@ -7,6 +7,8 @@ corresponding tags and wheels.
 
 ## Unreleased
 
+### Upgrading from 2.1.0
+
 - **`NestedFloatsProcessor` and `DeepNestedFloatsProcessor` forward fill no
   longer copies values across features.** With `forward_fill=True` (the
   default), a missing value was filled first from earlier visits of the same
@@ -15,12 +17,14 @@ corresponding tags and wheels.
   `MultimodalMortalityPredictionMIMIC4`'s lab values) that put one
   measurement's value into another's slot: a missing potassium was filled
   with the neighbouring sodium. The within-visit pass is removed: a missing
-  value now falls back to `0.0` when no earlier visit has that feature, as
-  with `forward_fill=False`, and padding positions likewise become `0.0`
-  instead of repeating the visit's last value. This changes model inputs for
-  affected samples and may change published metrics. Processed caches built
-  with the old behaviour are rebuilt automatically: both processors now
-  carry `_forward_fill_version = 2`, which is part of the cache key.
+  value now falls back to `0.0` when no earlier visit has a value for that
+  feature, as with `forward_fill=False`. A padding position also becomes
+  `0.0` only when no earlier visit has a value for that feature; otherwise
+  temporal forward-fill is unchanged. An entirely empty input still returns
+  NaN padding when `forward_fill=True`. This changes model inputs for affected
+  samples and may change published metrics. Processed caches built with the old
+  behaviour are rebuilt automatically: both processors now carry
+  `_forward_fill_version = 2`, which is part of the cache key.
   Processors pickled before this change lack that attribute; unpickling them
   now defaults `_forward_fill_version` to `1` via `__setstate__`, so their
   `vars()`-based cache key differs from new processors and they do not
