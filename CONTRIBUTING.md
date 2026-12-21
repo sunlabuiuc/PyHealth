@@ -94,6 +94,20 @@ which runs `tools/check_pr_rules.py`. You can run the same check locally:
 python tools/check_pr_rules.py --base <base_sha> --head HEAD
 ```
 
+## Releasing (maintainers)
+
+1. Open a "Release X.Y.Z" PR that bumps the version with
+   `python tools/bump_version.py --minor` (next patch) or `--major` (next
+   minor), updates the version and date in `CITATION.cff`, and adds the
+   `CHANGELOG.md` entry and a `docs/log.rst` summary.
+2. After it merges, publish a GitHub release tagged `vX.Y.Z` on the merge
+   commit. `.github/workflows/publish.yml` builds the wheel, checks it with
+   `tools/validate_upload.py`, and uploads it to PyPI by trusted publishing.
+
+To try the upload first, run the "Publish to PyPI" workflow by hand with
+target `testpypi`. `make upload` is the manual fallback and needs PyPI
+credentials.
+
 ## Community
 
 Join our

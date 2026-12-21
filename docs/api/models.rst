@@ -30,6 +30,9 @@ routes each feature type automatically.
    * - :doc:`models/pyhealth.models.RNN`
      - Your features are sequences of medical codes (diagnoses, procedures, drugs) across visits
      - One RNN per feature, hidden states concatenated; ``rnn_type`` can be ``"GRU"`` (default) or ``"LSTM"``
+   * - :doc:`models/pyhealth.models.MixLSTM`
+     - The relationship between inputs and outcome changes over the stay (temporal conditional shift), e.g. early vs. late ICU risk factors
+     - ``RNN`` drop-in whose LSTM/GRU weights are a learned, time-varying mix of ``num_mixtures`` weight sets (Oh et al., MLHC 2019); ``num_mixtures=1`` is a plain LSTM
    * - :doc:`models/pyhealth.models.Transformer`
      - You have longer code histories and want attention to capture long-range dependencies
      - Self-attention across the sequence; tends to work well when visit order matters
@@ -322,6 +325,7 @@ API Reference
     models/pyhealth.models.DeepHit
     models/pyhealth.models.DeepCoxPH
     models/pyhealth.models.LogisticRegression
+    models/pyhealth.models.CLIPWordProbe
     models/pyhealth.models.GA2M
     models/pyhealth.models.ConceptBottleneckModel
     models/pyhealth.models.SummaryEncoder
@@ -334,6 +338,7 @@ API Reference
     models/pyhealth.models.camchex
     models/pyhealth.models.UNet
     models/pyhealth.models.RNN
+    models/pyhealth.models.MixLSTM
     models/pyhealth.models.GNN
     models/pyhealth.models.Transformer
     models/pyhealth.models.VisitTransformer
@@ -342,6 +347,7 @@ API Reference
     models/pyhealth.models.BiteNet
     models/pyhealth.models.TransformersModel
     models/pyhealth.models.SIReNs
+    models/pyhealth.models.T5NLI
     models/pyhealth.models.RASCCrossEncoder
     models/pyhealth.models.LLMEHREncoder
     models/pyhealth.models.HFEHRFoundationModel
@@ -437,6 +443,7 @@ API Reference
     models/pyhealth.models.ECGBranchResNet
     models/pyhealth.models.ProtoECGNetH1
     models/pyhealth.models.HeartLang
+    models/pyhealth.models.TaskAug
     models/pyhealth.models.APN
     models/pyhealth.models.tpc
     models/pyhealth.models.JointSeqImage
@@ -453,6 +460,7 @@ API Reference
     models/pyhealth.models.GAME
     models/pyhealth.models.MedTok
     models/pyhealth.models.EviCare
+    models/pyhealth.models.IIKEA
     models/pyhealth.models.QueryFocusedEHRModel
     models/pyhealth.models.HiCu
     models/pyhealth.models.WatchSleepNet
@@ -462,3 +470,4 @@ API Reference
     models/pyhealth.models.Diffmv
     models/pyhealth.models.MultimodalMIMIC
     models/pyhealth.models.ECGResNet
+    models/pyhealth.models.TimeDeltaGRU
