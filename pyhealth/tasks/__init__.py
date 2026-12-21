@@ -497,6 +497,12 @@ from .vasopressor_onset_mimic4 import VasopressorOnsetMIMIC4 as VasopressorOnset
 from .short_term_survival import (
     ShortTermSurvivalMIMIC3 as ShortTermSurvivalMIMIC3,
 )
+from .planted_signal import (
+    PLANTED_SIGNAL_COMPLEXITIES as PLANTED_SIGNAL_COMPLEXITIES,
+    PlantedSignalTask as PlantedSignalTask,
+    create_planted_signal_dataset as create_planted_signal_dataset,
+    generate_planted_signal_ehr as generate_planted_signal_ehr,
+)
 from .regensburg_pediatric_appendicitis import (
     ALL_TABULAR_FEATURES as ALL_TABULAR_FEATURES,
     APPENDICITIS_FEATURE_SETS as APPENDICITIS_FEATURE_SETS,

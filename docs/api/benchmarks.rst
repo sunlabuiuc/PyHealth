@@ -65,6 +65,34 @@ fitting feature processors strictly on the subsampled training patients.
 
 .. autofunction:: pyhealth.benchmarks.format_fraction_tag
 
+Planted-Signal Attribution Benchmark
+------------------------------------
+
+RQ2 planted-signal runner (:doc:`../research/rq2_llm_interpreters`,
+``examples/interpretability/planted_signal_benchmark.py``) pairing shared
+``(0.7, 0.15, 0.15)`` :class:`~pyhealth.datasets.PatientSplit` ``MLP`` and
+``Transformer`` (`Vaswani et al. <https://arxiv.org/abs/1706.03762>`_) models
+across seeds ``(42, 1337, 2024)`` with `Input x Gradient <https://arxiv.org/abs/1605.01713>`_,
+`IG <https://arxiv.org/abs/1703.01365>`_, `DeepLIFT <https://arxiv.org/abs/1704.02685>`_,
+`GIM/IG-GIM <https://arxiv.org/abs/2505.17630>`_, `SHAP <https://arxiv.org/abs/1705.07874>`_,
+`LIME <https://arxiv.org/abs/1602.04938>`_, and `AvgEnsemble <https://arxiv.org/abs/1903.00519>`_.
+
+.. autoclass:: pyhealth.benchmarks.PlantedSignalBenchmark
+    :members:
+
+``InputXGradient`` is defined as a benchmark-local baseline in
+:mod:`pyhealth.benchmarks` rather than :mod:`pyhealth.interpret.methods`.
+
+.. autoclass:: pyhealth.benchmarks.InputXGradient
+    :members:
+
+.. autofunction:: pyhealth.benchmarks.build_interpreter
+.. autodata:: pyhealth.benchmarks.DEFAULT_INTERPRETER_SPECS
+.. autodata:: pyhealth.benchmarks.DEFAULT_MODEL_SPECS
+.. autodata:: pyhealth.benchmarks.PLANTED_SIGNAL_SEEDS
+.. autodata:: pyhealth.benchmarks.PLANTED_SIGNAL_KS
+.. autodata:: pyhealth.benchmarks.PLANTED_SIGNAL_PERCENTAGES
+
 Pediatric Appendicitis Clinical-Score Benchmark
 -----------------------------------------------
 
