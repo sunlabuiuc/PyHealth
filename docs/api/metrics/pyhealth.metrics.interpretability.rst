@@ -67,6 +67,40 @@ Sufficiency
    :undoc-members:
    :show-inheritance:
 
+Ground-Truth Feature Recovery
+-----------------------------
+
+Ground-truth feature recovery and valid-only ERASER faithfulness
+(`DeYoung et al., 2020 <https://arxiv.org/abs/1911.03429>`_) aligned with
+:class:`~pyhealth.metrics.interpretability.Evaluator`:
+
+- **Ranking**: Tie-aware, padding-safe ``Precision@k``/``Recall@k``/``F1@k``
+  with proportional tie-breaking across tied boundary scores
+  (``DEFAULT_RECOVERY_KS = (1, 3, 5, 10)``; ``PLANTED_SIGNAL_KS = (1, 2, 3, 5)`` in
+  :class:`~pyhealth.benchmarks.PlantedSignalBenchmark`).
+- **Faithfulness**: Filters eligible samples via ``sample_filter`` (default
+  ``y_prob >= 0.5``), ablates integer code IDs to ``0`` while keeping the first valid
+  token if all are removed, computes ``"mean"`` float baselines independently per
+  feature coordinate over valid entries, and breaks top-percentage score ties
+  uniformly across valid positions so tied or constant attributions do not depend
+  on array order.
+- **Padding behavior**: Matches unpadded
+  :func:`~pyhealth.metrics.interpretability.evaluate_attribution` absent explicit
+  validity or valid all-zero step masks, excludes right-padding on ragged batches
+  (including ensembles wrapping perturbation explainers), and aggregates optional
+  ``last_usage`` / ``token_usage`` token dictionaries exposed by interpreters.
+
+.. currentmodule:: pyhealth.metrics.interpretability.feature_recovery
+
+.. autoclass:: FeatureRecoveryMetric
+   :members:
+
+.. autofunction:: evaluate_feature_recovery
+.. autofunction:: clean_eval_model
+.. autofunction:: precision_at_k
+.. autofunction:: recall_at_k
+.. autofunction:: f1_at_k
+
 Utility Functions
 -----------------
 

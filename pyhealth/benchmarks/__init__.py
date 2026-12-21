@@ -28,6 +28,16 @@ from .leakage import (
     yaib_mimic4_predictions,
 )
 from .model import ModelBenchmark
+from .planted_signal import (
+    DEFAULT_INTERPRETER_SPECS,
+    DEFAULT_MODEL_SPECS,
+    PLANTED_SIGNAL_KS,
+    PLANTED_SIGNAL_PERCENTAGES,
+    PLANTED_SIGNAL_SEEDS,
+    InputXGradient,
+    PlantedSignalBenchmark,
+    build_interpreter,
+)
 from .robustness import (
     MISSING_HISTORY_CURVE_RATES,
     MISSING_HISTORY_RATES,
@@ -44,14 +54,20 @@ from .robustness import (
 
 __all__ = [
     "AUTOIMPROVE_TARGET",
+    "DEFAULT_INTERPRETER_SPECS",
+    "DEFAULT_MODEL_SPECS",
     "LABEL_EFFICIENCY_FRACTIONS",
     "LABEL_EFFICIENCY_SEEDS",
     "MISSING_HISTORY_CURVE_RATES",
     "MISSING_HISTORY_RATES",
     "MISSING_HISTORY_SEEDS",
+    "PLANTED_SIGNAL_KS",
+    "PLANTED_SIGNAL_PERCENTAGES",
+    "PLANTED_SIGNAL_SEEDS",
     "YAIB_VALUE_COLUMNS",
     "Benchmark",
     "Evaluation",
+    "InputXGradient",
     "LabelEfficiencyBenchmark",
     "LabelEfficiencySplit",
     "LeakageFinding",
@@ -59,9 +75,11 @@ __all__ = [
     "MissingHistoryBenchmark",
     "MissingHistoryReport",
     "ModelBenchmark",
+    "PlantedSignalBenchmark",
     "Prediction",
     "Result",
     "autoimprove_model_entry",
+    "build_interpreter",
     "check_future_inputs",
     "check_patient_overlap",
     "check_processor_fit",

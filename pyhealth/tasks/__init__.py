@@ -497,6 +497,12 @@ from .vasopressor_onset_mimic4 import VasopressorOnsetMIMIC4 as VasopressorOnset
 from .short_term_survival import (
     ShortTermSurvivalMIMIC3 as ShortTermSurvivalMIMIC3,
 )
+from .planted_signal import (
+    PLANTED_SIGNAL_COMPLEXITIES as PLANTED_SIGNAL_COMPLEXITIES,
+    PlantedSignalTask as PlantedSignalTask,
+    create_planted_signal_dataset as create_planted_signal_dataset,
+    generate_planted_signal_ehr as generate_planted_signal_ehr,
+)
 
 # Imported last: this task imports pyhealth.datasets, which imports the tasks
 # above, so they must already be defined.
