@@ -16,6 +16,7 @@ No patient-level value is written or read.
 
 import json
 import math
+import warnings
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -275,7 +276,12 @@ class _Saved:
 
 
 def _check_same_patients(task: str, models: Sequence[_Saved]) -> None:
-    """Fails unless the models share seeds and each seed's outcome rate."""
+    """Fails unless the models share seeds and each seed's outcome rate.
+
+    The outcome rate is read from the net benefit of treating everyone, so it
+    can only be compared where both results saved net benefit details at a
+    common threshold. Where it cannot, a warning names the model and seeds.
+    """
 
     def treat_all(seed: Mapping[str, Any]) -> dict[float, float]:
         points = (seed.get("details") or {}).get("net_benefit") or []
@@ -288,17 +294,28 @@ def _check_same_patients(task: str, models: Sequence[_Saved]) -> None:
                 f"{task}: {other.id} has seeds {sorted(other.seeds)} but "
                 f"{first.id} has {sorted(first.seeds)}."
             )
+        unchecked = []
         for seed, result in first.seeds.items():
             # Net benefit of treating everyone depends only on the outcome rate.
             ours, theirs = treat_all(result), treat_all(other.seeds[seed])
-            if any(
-                not math.isclose(ours[pt], theirs[pt], abs_tol=1e-9)
-                for pt in ours.keys() & theirs.keys()
+            shared = ours.keys() & theirs.keys()
+            if not shared:
+                unchecked.append(seed)
+            elif any(
+                not math.isclose(ours[pt], theirs[pt], abs_tol=1e-9) for pt in shared
             ):
                 raise ValueError(
-                    f"{task}: {other.id} and {first.id} were not tested on the same "
-                    f"patients (seed {seed} has different outcome rates)."
+                    f"{task}: {other.id} and {first.id} have different outcome "
+                    f"rates in seed {seed}, so they were not tested on the same "
+                    "patients."
                 )
+        if unchecked:
+            warnings.warn(
+                f"{task}: could not check that {other.id} and {first.id} have the "
+                f"same outcome rate in seeds {sorted(unchecked)}, because their "
+                "results lack net benefit details at a common threshold.",
+                stacklevel=3,
+            )
 
 
 def build_score_report(

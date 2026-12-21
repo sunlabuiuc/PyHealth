@@ -191,7 +191,9 @@ class TestReport(ReportCase):
         self.save("alvarado", {"1": {"metrics": {"roc_auc": 0.7, "pr_auc": None}}})
         self.save("lr", {"1": {"metrics": {"roc_auc": 0.8}, "bootstrap_ci": interval}})
         scores = [{**self.task["scores"][0], "calibrated": None}]
-        report = self.build(scores=scores)
+        # Without net benefit details the outcome rates cannot be compared.
+        with self.assertWarnsRegex(UserWarning, r"alvarado and lr .* seeds \['1'\]"):
+            report = self.build(scores=scores)
         self.assertAlmostEqual(report.main[0]["gain_roc_auc"], 0.1)
         self.assertEqual(report.main[0]["learned_roc_auc_lower"], 0.7)
         self.assertIsNone(report.main[0]["gain_pr_auc"])
@@ -223,7 +225,7 @@ class TestReport(ReportCase):
         )
         moved = {"metrics": {"roc_auc": 0.99}, "details": other}
         self.save("good", {**results["good"], "42": moved})
-        with self.assertRaisesRegex(ValueError, "same patients"):
+        with self.assertRaisesRegex(ValueError, "different outcome rates in seed 42"):
             self.build()
         with self.assertRaises(FileNotFoundError):
             self.build(learned="absent")
