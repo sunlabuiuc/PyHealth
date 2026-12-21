@@ -275,6 +275,7 @@ Available Tasks
     Length of Stay Prediction (StageNet MIMIC-IV) <tasks/pyhealth.tasks.length_of_stay_stagenet_mimic4>
     MedMod In-Hospital Mortality (MIMIC-IV + CXR) <tasks/pyhealth.tasks.MedModInHospitalMortality>
     Medical Transcriptions Classification <tasks/pyhealth.tasks.MedicalTranscriptionsClassification>
+    Ehrshot Guo Icu <tasks/pyhealth.tasks.EHRShotGuoICU>
     Clinical Jargon Expansion (MedLingo) <tasks/pyhealth.tasks.ClinicalJargonExpansion>
     MedNLI Classification <tasks/pyhealth.tasks.MedNLIClassification>
     MPF Clinical Prediction (FHIR) <tasks/pyhealth.tasks.mpf_clinical_prediction>
@@ -282,6 +283,7 @@ Available Tasks
     Diagnosis Evidence Retrieval (MIMIC-III) <tasks/pyhealth.tasks.diagnosis_evidence_retrieval>
     Mortality Prediction (StageNet MIMIC-IV) <tasks/pyhealth.tasks.mortality_prediction_stagenet_mimic4>
     Next-Visit Diagnosis Prediction <tasks/pyhealth.tasks.next_visit_diagnosis_prediction>
+    Ehrshot Guo Los <tasks/pyhealth.tasks.EHRShotGuoLOS>
     Patient Linkage (MIMIC-III, legacy) <tasks/pyhealth.tasks.patient_linkage_mimic3_fn>
     Patient Linkage (MIMIC-III) <tasks/pyhealth.tasks.patient_linkage_mimic3>
     Readmission Prediction <tasks/pyhealth.tasks.readmission_prediction>
@@ -289,6 +291,7 @@ Available Tasks
     Sleep Staging <tasks/pyhealth.tasks.sleep_staging>
     Sleep Staging (SleepEDF) <tasks/pyhealth.tasks.SleepStagingSleepEDF>
     Sleep-EDF Forecasting <tasks/pyhealth.tasks.SleepEDFForecasting>
+    Ehrshot Guo Readmission <tasks/pyhealth.tasks.EHRShotGuoReadmission>
     Sleep Staging (Cardio-Respiratory, NSRR) <tasks/pyhealth.tasks.SleepStagingCardioRespiratory>
     Sleep Staging Sequences (SleepEDF) <tasks/pyhealth.tasks.SleepStagingSequenceSleepEDF>
     Multi-Signal Sleep Staging (NSRR) <tasks/pyhealth.tasks.MultiSignalSleepStaging>
@@ -296,6 +299,7 @@ Available Tasks
     Sleep Staging Sequences (ISRUC) <tasks/pyhealth.tasks.SleepStagingSequenceISRUC>
     Sleep Staging (HMC) <tasks/pyhealth.tasks.SleepStagingHMC>
     Psychopathology Regression (HBN-EEG) <tasks/pyhealth.tasks.HBNPsychopathologyRegression>
+    Ehrshot Lab Anemia <tasks/pyhealth.tasks.EHRShotLabAnemia>
     Response Time Regression (HBN-EEG) <tasks/pyhealth.tasks.HBNResponseTimeRegression>
     Seizure Onset Zone Localization (HUP iEEG) <tasks/pyhealth.tasks.SOZLocalizationHUP>
     Sleep Staging (DREAMT) <tasks/pyhealth.tasks.SleepStagingDREAMT>
@@ -303,6 +307,7 @@ Available Tasks
     Temple University EEG Tasks (referential channels) <tasks/pyhealth.tasks.tuh_referential_tasks>
     CHB-MIT Seizure Detection <tasks/pyhealth.tasks.SeizureDetectionCHBMIT>
     Helsinki Neonatal Seizure Detection <tasks/pyhealth.tasks.SeizureDetectionHelsinki>
+    Ehrshot New Hyperlipidemia <tasks/pyhealth.tasks.EHRShotNewHyperlipidemia>
     Ear-EEG Sleep Staging (EESM23) <tasks/pyhealth.tasks.SleepStagingEarEEG>
     NHANES 5-Year Mortality Prediction <tasks/pyhealth.tasks.NHANESMortalityPrediction>
     IIIC Seizure Classification <tasks/pyhealth.tasks.iiic_seizure_classification>
@@ -310,6 +315,7 @@ Available Tasks
     AHEPA Dementia Classification <tasks/pyhealth.tasks.DementiaClassificationAHEPA>
     BCI Competition IV 2a Motor Imagery <tasks/pyhealth.tasks.BCIIV2aMotorImageryClassification>
     BCI Competition IV 2a Left vs Right Hand <tasks/pyhealth.tasks.BCIIV2aLeftRightImagery>
+    Ehrshot New Hypertension <tasks/pyhealth.tasks.EHRShotNewHypertension>
     MIT-BIH ECG Anomaly Detection <tasks/pyhealth.tasks.mitbih>
     PTB-XL Tasks <tasks/pyhealth.tasks.ptbxl>
     WESAD Stress Classification <tasks/pyhealth.tasks.wesad>

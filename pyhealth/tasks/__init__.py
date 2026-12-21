@@ -120,6 +120,14 @@ from .physionet2012_stepwise_mortality import (
     group_indices as group_indices,
 )
 from .deid_ner import DeIDNERTask
+from .ehrshot_benchmark_tasks import (
+    EHRShotGuoLOS as EHRShotGuoLOS,
+    EHRShotGuoReadmission as EHRShotGuoReadmission,
+    EHRShotGuoICU as EHRShotGuoICU,
+    EHRShotNewHypertension as EHRShotNewHypertension,
+    EHRShotNewHyperlipidemia as EHRShotNewHyperlipidemia,
+    EHRShotLabAnemia as EHRShotLabAnemia,
+)
 from .dka import DKAPredictionMIMIC4, T1DDKAPredictionMIMIC4
 # New exports must use the redundant `X as X` form: this module has no
 # __all__, and the PR lint gate flags F401 on newly added import lines.
