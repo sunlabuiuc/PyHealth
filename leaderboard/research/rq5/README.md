@@ -166,6 +166,12 @@ output_dir=Path("runs"))`. Choose an output parent outside the saved run.
 The runner writes a fresh report and leaves the training run in place.
 Use the original training directory again for each subsequent evaluation.
 
+Each rescore takes deviations from the current YAML and withheld paper gaps
+from the current command. Check the original `result.json` before rescoring.
+Copy any still-applicable deviations into `controls.deviations` and repeat
+`--exclude-paper-gap` for each metric that remains incomparable. Omitting a
+flag restores that comparison in the new report.
+
 Keep the dataset, task, patient split, seeds and model pair unchanged. You
 can add cited metrics supported by the same fitted checkpoints. For each seed
 the runner matches both processor snapshots to one cached schema, verifies
@@ -207,7 +213,12 @@ unspecified direction and no winner. These are descriptive comparisons.
 
 Add `--export` to also write the combined report under
 `leaderboard/research/rq5/<dataset>/<task>/<fully-qualified-port>/result.json`.
-An existing export is preserved. Review all free text for private information
+Only one export can occupy each dataset, task and port path. Changing the
+paper, split or model parameters still targets the same file. If it exists,
+the CLI refuses to start. Omit `--export` to keep additional runs in separate
+private directories.
+
+Review all free text for private information
 before exporting. Export requires a clean `pyhealth/` tree, including untracked
 source files. If the revision changes or the tree is dirty at the end of the
 run, results stay private. Rescoring for export also requires an original

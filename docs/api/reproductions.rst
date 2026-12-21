@@ -4,9 +4,17 @@ Reproductions
 Use :mod:`pyhealth.reproductions` to compare one published experiment with
 a PyHealth implementation and a simple baseline. The runner uses
 :doc:`benchmarks` to evaluate both roles on the same patient partitions.
-For each metric it reports the paper value, both test means and the signed
-differences from the port. See :doc:`../research/rq5_port_reproducibility`
-for the research question.
+For each metric, the runner averages each model's test scores across seeds.
+It then reports two signed differences.
+
+* ``port_minus_paper`` subtracts the published value from the PyHealth port's
+  mean score. This field is null when the paper comparison is withheld.
+* ``port_minus_baseline`` subtracts the baseline's mean score from the port's
+  mean score.
+
+For example, if the port averages 0.82 AUROC, the paper reports 0.84 and
+the baseline averages 0.78, the differences are −0.02 and +0.04, respectively.
+See :doc:`../research/rq5_port_reproducibility` for the research question.
 
 Validate an experiment
 ----------------------
