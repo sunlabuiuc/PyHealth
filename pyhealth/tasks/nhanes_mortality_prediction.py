@@ -66,12 +66,19 @@ class NHANESMortalityPrediction(BaseTask):
     With ``cause`` set, the label is 1 only for a death within the horizon
     whose underlying cause (``ucod_leading``) is that cause. Deaths from
     other causes within the horizon are labeled 0, the same as survivors.
-    Every participant kept is followed to the horizon, so the share of
-    participants labeled 1 estimates the cumulative incidence of that cause
-    at the horizon, the quantity Austin, Lee and Fine recommend for
-    estimating incidence when other causes of death compete (Circulation
-    2016, https://doi.org/10.1161/CIRCULATIONAHA.115.017719).
-    Deaths within the horizon with no cause code are skipped.
+    Deaths within the horizon with no cause code are skipped. The valid
+    names are the keys of ``LEADING_CAUSES`` in this module.
+
+    The cumulative incidence function is the quantity Austin, Lee and Fine
+    recommend for estimating incidence when other causes of death compete
+    (Circulation 2016, https://doi.org/10.1161/CIRCULATIONAHA.115.017719).
+    When no participant is censored before the horizon, its nonparametric
+    estimate at the horizon is the share of participants labeled 1. In the
+    2003-2004 and 2005-2006 linked mortality files every eligible survivor
+    is followed for at least 155 months, so no survivor is skipped and the
+    share is that estimate for any ``followup_months`` up to 155. With a
+    longer horizon, survivors followed for less are skipped, and the share
+    overstates the cumulative incidence.
 
     Sample fields:
 
