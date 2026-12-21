@@ -236,6 +236,11 @@ from .cehrgpt_omop import (
     decode_cehrgpt_timeline as decode_cehrgpt_timeline,
 )
 from .fedweight_eicu import FedWeightMortalityEICU as FedWeightMortalityEICU
+from .in_hospital_mortality_eicu import InHospitalMortality24hEICU as InHospitalMortality24hEICU
+from .in_hospital_mortality_eicu import InHospitalMortality6hEICU as InHospitalMortality6hEICU
+from .in_hospital_mortality_eicu import InHospitalMortality12hEICU as InHospitalMortality12hEICU
+from .in_hospital_mortality_eicu import InHospitalMortality48hEICU as InHospitalMortality48hEICU
+from .in_hospital_mortality_eicu import InHospitalMortality72hEICU as InHospitalMortality72hEICU
 from .fedweight_mimic3 import FedWeightMortalityMIMIC3 as FedWeightMortalityMIMIC3
 from .evicare_diagnosis import (
     CCSMapping as CCSMapping,
