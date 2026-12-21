@@ -1667,6 +1667,10 @@ class StageNetAttributionBenchmark(Benchmark):
             m: [] for m in canonical_methods
         }
         method_token_sources: dict[str, str] = {}
+        method_tool_calls: dict[str, dict[str, int]] = {
+            m: {} for m in canonical_methods
+        }
+        method_fallback_samples: dict[str, int] = {m: 0 for m in canonical_methods}
         seeds_metadata: dict[str, Any] = {}
 
         for seed in seeds:
@@ -1814,7 +1818,6 @@ class StageNetAttributionBenchmark(Benchmark):
             flat_row: dict[str, float] = {
                 f"predictive/{k}": v for k, v in pred_scores.items()
             }
-            seed_methods_meta: dict[str, Any] = {}
 
             for method_key, interp in interpreters.items():
                 report = evaluate_interpreter_faithfulness_and_cost(
@@ -1843,35 +1846,14 @@ class StageNetAttributionBenchmark(Benchmark):
                 }
                 method_seed_runs[method_key].append(numeric_method_metrics)
                 method_token_sources[method_key] = str(report["token_count_source"])
+                for tool_name, count in report["tool_calls"].items():
+                    method_tool_calls[method_key][tool_name] = (
+                        method_tool_calls[method_key].get(tool_name, 0) + int(count)
+                    )
+                method_fallback_samples[method_key] += int(report["fallback_samples"])
 
                 for m_name, m_val in numeric_method_metrics.items():
                     flat_row[f"{method_key}/{m_name}"] = m_val
-
-                seed_methods_meta[method_key] = {
-                    "comprehensiveness": _clean_json_float(
-                        report["comprehensiveness"]
-                    ),
-                    "sufficiency": _clean_json_float(report["sufficiency"]),
-                    "wall_time_seconds": _clean_json_float(
-                        report["wall_time_seconds"]
-                    ),
-                    "wall_time_per_sample_seconds": _clean_json_float(
-                        report["wall_time_per_sample_seconds"]
-                    ),
-                    "llm_calls": int(report["llm_calls"]),
-                    "llm_calls_per_sample": _clean_json_float(
-                        report["llm_calls_per_sample"]
-                    ),
-                    "prompt_tokens": int(report["prompt_tokens"]),
-                    "completion_tokens": int(report["completion_tokens"]),
-                    "total_tokens": int(report["total_tokens"]),
-                    "tokens_per_sample": _clean_json_float(
-                        report["tokens_per_sample"]
-                    ),
-                    "token_count_source": report["token_count_source"],
-                    "tool_calls": dict(report["tool_calls"]),
-                    "fallback_samples": int(report["fallback_samples"]),
-                }
 
             flat_seed_metrics.append(flat_row)
             seeds_metadata[str(seed)] = {
@@ -1880,7 +1862,6 @@ class StageNetAttributionBenchmark(Benchmark):
                 "predictive_metrics": {
                     k: _clean_json_float(v) for k, v in pred_scores.items()
                 },
-                "methods": seed_methods_meta,
             }
             for part in (train_ds, val_ds, test_ds):
                 close_fn = getattr(part, "close", None)
@@ -1888,13 +1869,33 @@ class StageNetAttributionBenchmark(Benchmark):
                     close_fn()
             gc.collect()
 
+        _llm_cost_keys = {
+            "llm_calls",
+            "llm_calls_per_sample",
+            "prompt_tokens",
+            "completion_tokens",
+            "total_tokens",
+            "tokens_per_sample",
+        }
         methods_summary: dict[str, Any] = {}
         for method_key in canonical_methods:
             summarized = summarize(method_seed_runs[method_key])
-            summarized_entry: dict[str, Any] = dict(summarized)
-            summarized_entry["token_count_source"] = method_token_sources.get(
-                method_key, "none"
+            token_src = method_token_sources.get(method_key, "none")
+            has_llm_usage = token_src != "none" or any(
+                summarized.get(k, {}).get("mean", 0.0) > 0.0 for k in _llm_cost_keys
             )
+            summarized_entry: dict[str, Any] = {
+                k: v
+                for k, v in summarized.items()
+                if has_llm_usage or k not in _llm_cost_keys
+            }
+            summarized_entry["token_count_source"] = token_src
+            if method_tool_calls[method_key]:
+                summarized_entry["tool_calls"] = dict(method_tool_calls[method_key])
+            if method_fallback_samples[method_key] > 0:
+                summarized_entry["fallback_samples"] = int(
+                    method_fallback_samples[method_key]
+                )
             methods_summary[method_key] = summarized_entry
 
         agent_llm_kind = "none"
