@@ -1,5 +1,5 @@
 {
-  "version": "3ea1677fd6a6db48968f008a31980f7b40b31642",
+  "version": "19dd0fb7dd2db358c0e6b5537f29607996834690",
   "metrics": {
     "avg_ensemble/completion_tokens": {
       "mean": 0.0,
@@ -34,12 +34,12 @@
       "std": 0.0
     },
     "avg_ensemble/wall_time_per_sample_seconds": {
-      "mean": 0.050675556,
-      "std": 0.0037101609
+      "mean": 0.034319375,
+      "std": 0.0018212236
     },
     "avg_ensemble/wall_time_seconds": {
-      "mean": 0.050675556,
-      "std": 0.0037101609
+      "mean": 0.034319375,
+      "std": 0.0018212236
     },
     "crh_ensemble/completion_tokens": {
       "mean": 0.0,
@@ -74,12 +74,12 @@
       "std": 0.0
     },
     "crh_ensemble/wall_time_per_sample_seconds": {
-      "mean": 0.0506441528,
-      "std": 0.0003061202
+      "mean": 0.0346504584,
+      "std": 0.0040909095
     },
     "crh_ensemble/wall_time_seconds": {
-      "mean": 0.0506441528,
-      "std": 0.0003061202
+      "mean": 0.0346504584,
+      "std": 0.0040909095
     },
     "deeplift/completion_tokens": {
       "mean": 0.0,
@@ -114,12 +114,12 @@
       "std": 0.0
     },
     "deeplift/wall_time_per_sample_seconds": {
-      "mean": 0.0145028336,
-      "std": 0.00239492
+      "mean": 0.0042884024,
+      "std": 0.0005681956
     },
     "deeplift/wall_time_seconds": {
-      "mean": 0.0145028336,
-      "std": 0.00239492
+      "mean": 0.0042884024,
+      "std": 0.0005681956
     },
     "gim/completion_tokens": {
       "mean": 0.0,
@@ -154,12 +154,12 @@
       "std": 0.0
     },
     "gim/wall_time_per_sample_seconds": {
-      "mean": 0.0138756664,
-      "std": 0.0019276817
+      "mean": 0.0027714722,
+      "std": 0.0004522034
     },
     "gim/wall_time_seconds": {
-      "mean": 0.0138756664,
-      "std": 0.0019276817
+      "mean": 0.0027714722,
+      "std": 0.0004522034
     },
     "ig/completion_tokens": {
       "mean": 0.0,
@@ -194,12 +194,12 @@
       "std": 0.0
     },
     "ig/wall_time_per_sample_seconds": {
-      "mean": 0.0406982497,
-      "std": 6.6339e-05
+      "mean": 0.030253111,
+      "std": 0.0029437013
     },
     "ig/wall_time_seconds": {
-      "mean": 0.0406982497,
-      "std": 6.6339e-05
+      "mean": 0.030253111,
+      "std": 0.0029437013
     },
     "ig_gim/completion_tokens": {
       "mean": 0.0,
@@ -234,12 +234,12 @@
       "std": 0.0
     },
     "ig_gim/wall_time_per_sample_seconds": {
-      "mean": 0.0478216387,
-      "std": 0.0021776371
+      "mean": 0.0293973053,
+      "std": 0.0026135155
     },
     "ig_gim/wall_time_seconds": {
-      "mean": 0.0478216387,
-      "std": 0.0021776371
+      "mean": 0.0293973053,
+      "std": 0.0026135155
     },
     "lime/completion_tokens": {
       "mean": 0.0,
@@ -274,12 +274,12 @@
       "std": 0.0
     },
     "lime/wall_time_per_sample_seconds": {
-      "mean": 0.060941,
-      "std": 0.0034631133
+      "mean": 0.040070736,
+      "std": 0.0032320596
     },
     "lime/wall_time_seconds": {
-      "mean": 0.060941,
-      "std": 0.0034631133
+      "mean": 0.040070736,
+      "std": 0.0032320596
     },
     "llm_agent/completion_tokens": {
       "mean": 397.3333333333,
@@ -314,12 +314,12 @@
       "std": 33.3199973323
     },
     "llm_agent/wall_time_per_sample_seconds": {
-      "mean": 0.0798562224,
-      "std": 0.001491181
+      "mean": 0.0537053333,
+      "std": 0.0018672272
     },
     "llm_agent/wall_time_seconds": {
-      "mean": 0.0798562224,
-      "std": 0.001491181
+      "mean": 0.0537053333,
+      "std": 0.0018672272
     },
     "predictive/loss": {
       "mean": 0.7822912534,
@@ -362,12 +362,12 @@
       "std": 0.0
     },
     "random/wall_time_per_sample_seconds": {
-      "mean": 0.0084534581,
-      "std": 0.0005579143
+      "mean": 0.0004503747,
+      "std": 0.0001909973
     },
     "random/wall_time_seconds": {
-      "mean": 0.0084534581,
-      "std": 0.0005579143
+      "mean": 0.0004503747,
+      "std": 0.0001909973
     },
     "shap/completion_tokens": {
       "mean": 0.0,
@@ -402,12 +402,12 @@
       "std": 0.0
     },
     "shap/wall_time_per_sample_seconds": {
-      "mean": 0.0221833057,
-      "std": 0.0002414492
+      "mean": 0.01056175,
+      "std": 0.0006021045
     },
     "shap/wall_time_seconds": {
-      "mean": 0.0221833057,
-      "std": 0.0002414492
+      "mean": 0.01056175,
+      "std": 0.0006021045
     },
     "var_ensemble/completion_tokens": {
       "mean": 0.0,
@@ -442,21 +442,24 @@
       "std": 0.0
     },
     "var_ensemble/wall_time_per_sample_seconds": {
-      "mean": 0.0585711529,
-      "std": 0.0099931372
+      "mean": 0.0341555136,
+      "std": 0.0023455831
     },
     "var_ensemble/wall_time_seconds": {
-      "mean": 0.0585711529,
-      "std": 0.0099931372
+      "mean": 0.0341555136,
+      "std": 0.0023455831
     }
   },
   "metadata": {
     "benchmark": "rq2_stagenet_attribution",
+    "config_hash": "ae7cebd917c65c89",
     "dataset_id": "mimic4_demo",
     "task_id": "mortality_stagenet",
     "model_id": "stagenet",
     "data_mode": "mimic4",
     "credentialed_data": true,
+    "is_smoke_test": true,
+    "wall_time_scope": "interpreter_attribute_only",
     "protocol": {
       "percentages": [
         1.0,
@@ -518,12 +521,12 @@
           "std": 0.0404642325
         },
         "wall_time_per_sample_seconds": {
-          "mean": 0.0084534581,
-          "std": 0.0005579143
+          "mean": 0.0004503747,
+          "std": 0.0001909973
         },
         "wall_time_seconds": {
-          "mean": 0.0084534581,
-          "std": 0.0005579143
+          "mean": 0.0004503747,
+          "std": 0.0001909973
         },
         "token_count_source": "none"
       },
@@ -537,12 +540,12 @@
           "std": 0.0328158812
         },
         "wall_time_per_sample_seconds": {
-          "mean": 0.0406982497,
-          "std": 6.6339e-05
+          "mean": 0.030253111,
+          "std": 0.0029437013
         },
         "wall_time_seconds": {
-          "mean": 0.0406982497,
-          "std": 6.6339e-05
+          "mean": 0.030253111,
+          "std": 0.0029437013
         },
         "token_count_source": "none"
       },
@@ -556,12 +559,12 @@
           "std": 0.0554789722
         },
         "wall_time_per_sample_seconds": {
-          "mean": 0.0145028336,
-          "std": 0.00239492
+          "mean": 0.0042884024,
+          "std": 0.0005681956
         },
         "wall_time_seconds": {
-          "mean": 0.0145028336,
-          "std": 0.00239492
+          "mean": 0.0042884024,
+          "std": 0.0005681956
         },
         "token_count_source": "none"
       },
@@ -575,12 +578,12 @@
           "std": 0.0295876284
         },
         "wall_time_per_sample_seconds": {
-          "mean": 0.0138756664,
-          "std": 0.0019276817
+          "mean": 0.0027714722,
+          "std": 0.0004522034
         },
         "wall_time_seconds": {
-          "mean": 0.0138756664,
-          "std": 0.0019276817
+          "mean": 0.0027714722,
+          "std": 0.0004522034
         },
         "token_count_source": "none"
       },
@@ -594,12 +597,12 @@
           "std": 0.0328158812
         },
         "wall_time_per_sample_seconds": {
-          "mean": 0.0478216387,
-          "std": 0.0021776371
+          "mean": 0.0293973053,
+          "std": 0.0026135155
         },
         "wall_time_seconds": {
-          "mean": 0.0478216387,
-          "std": 0.0021776371
+          "mean": 0.0293973053,
+          "std": 0.0026135155
         },
         "token_count_source": "none"
       },
@@ -613,12 +616,12 @@
           "std": 0.0333987548
         },
         "wall_time_per_sample_seconds": {
-          "mean": 0.0221833057,
-          "std": 0.0002414492
+          "mean": 0.01056175,
+          "std": 0.0006021045
         },
         "wall_time_seconds": {
-          "mean": 0.0221833057,
-          "std": 0.0002414492
+          "mean": 0.01056175,
+          "std": 0.0006021045
         },
         "token_count_source": "none"
       },
@@ -632,12 +635,12 @@
           "std": 0.0334474335
         },
         "wall_time_per_sample_seconds": {
-          "mean": 0.060941,
-          "std": 0.0034631133
+          "mean": 0.040070736,
+          "std": 0.0032320596
         },
         "wall_time_seconds": {
-          "mean": 0.060941,
-          "std": 0.0034631133
+          "mean": 0.040070736,
+          "std": 0.0032320596
         },
         "token_count_source": "none"
       },
@@ -651,12 +654,12 @@
           "std": 0.0329667263
         },
         "wall_time_per_sample_seconds": {
-          "mean": 0.050675556,
-          "std": 0.0037101609
+          "mean": 0.034319375,
+          "std": 0.0018212236
         },
         "wall_time_seconds": {
-          "mean": 0.050675556,
-          "std": 0.0037101609
+          "mean": 0.034319375,
+          "std": 0.0018212236
         },
         "token_count_source": "none"
       },
@@ -670,12 +673,12 @@
           "std": 0.0397699626
         },
         "wall_time_per_sample_seconds": {
-          "mean": 0.0506441528,
-          "std": 0.0003061202
+          "mean": 0.0346504584,
+          "std": 0.0040909095
         },
         "wall_time_seconds": {
-          "mean": 0.0506441528,
-          "std": 0.0003061202
+          "mean": 0.0346504584,
+          "std": 0.0040909095
         },
         "token_count_source": "none"
       },
@@ -689,12 +692,12 @@
           "std": 0.0446792385
         },
         "wall_time_per_sample_seconds": {
-          "mean": 0.0585711529,
-          "std": 0.0099931372
+          "mean": 0.0341555136,
+          "std": 0.0023455831
         },
         "wall_time_seconds": {
-          "mean": 0.0585711529,
-          "std": 0.0099931372
+          "mean": 0.0341555136,
+          "std": 0.0023455831
         },
         "token_count_source": "none"
       },
@@ -732,12 +735,12 @@
           "std": 33.3199973323
         },
         "wall_time_per_sample_seconds": {
-          "mean": 0.0798562224,
-          "std": 0.001491181
+          "mean": 0.0537053333,
+          "std": 0.0018672272
         },
         "wall_time_seconds": {
-          "mean": 0.0798562224,
-          "std": 0.001491181
+          "mean": 0.0537053333,
+          "std": 0.0018672272
         },
         "token_count_source": "char_div_4_estimate",
         "tool_calls": {

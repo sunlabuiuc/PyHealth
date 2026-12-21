@@ -12,7 +12,7 @@ Each `result.json` scores all 11 StageNet-compatible attribution methods in
 seeds (`42, 1337, 2024`), and records LLM call counts, token usage, and
 wall-clock time.
 
-- **Implementation commit**: `3ea1677fd6a6db48968f008a31980f7b40b31642`
+- **Implementation commit**: `19dd0fb7dd2db358c0e6b5537f29607996834690`
 
 ## Committed Credential-Free Aggregate Results
 
@@ -23,15 +23,26 @@ wall-clock time.
 - `mimic4_demo/mortality_stagenet/stagenet/result.json`: end-to-end smoke
   run on `test-resources/core/mimic4demo` (`MIMIC4EHRDataset` +
   `MortalityPredictionStageNetMIMIC4`, 5 eligible adult patients split
-  `3 / 1 / 1` per seed; pipeline verification only, sample size too small
-  for statistical comparison).
+  `3 / 1 / 1` per seed; flagged `"is_smoke_test": true` in JSON metadata —
+  pipeline verification only, sample size too small for statistical comparison).
 
-> **Note on `llm_agent` in committed `result.json` files:** Both committed
-> credential-free runs use `--llm-backend stub`
-> (`metadata.protocol.agent_llm_kind = "scripted_probing_stub"`), a
-> deterministic offline tool-probing policy (`make_scripted_probing_llm`)
-> that exercises `read_gradients`, `call_interpreter`, and `perturb_inputs`
-> without API keys rather than evaluating live language-model reasoning.
+> **Notes on committed `result.json` metrics:**
+> - **`llm_agent` backend:** Both committed credential-free runs use
+>   `--llm-backend stub` (`metadata.protocol.agent_llm_kind = "scripted_probing_stub"`),
+>   a deterministic offline tool-probing policy (`make_scripted_probing_llm`)
+>   that exercises `read_gradients`, `call_interpreter`, and `perturb_inputs`
+>   without API keys rather than evaluating live language-model reasoning.
+> - **Wall-time scope (`wall_time_scope = "interpreter_attribute_only"`):**
+>   `wall_time_seconds` and `wall_time_per_sample_seconds` measure **pure
+>   `interpreter.attribute(...)` wall time**, excluding the perturbation and
+>   ablation forward passes inside `evaluate_attribution`.
+> - **Why `ig` and `ig_gim` match on StageNet:** `ig` (`IntegratedGradients`)
+>   and `ig_gim` (`IntegratedGradientGIM`) are distinct interpreter classes, but
+>   PyHealth's `_GIMSwapContext` (`pyhealth/interpret/methods/gim.py`) only
+>   rewrites `MultiHeadedAttention` and `nn.LayerNorm` modules. Because
+>   `StageNet` contains neither module type, `ig_gim` produces identical
+>   path-integral attributions to `ig` on StageNet while remaining distinct on
+>   attention/LayerNorm architectures such as `Transformer`.
 
 ## Reproduce
 
