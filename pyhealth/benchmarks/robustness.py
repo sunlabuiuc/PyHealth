@@ -241,13 +241,16 @@ def historical_feature_keys(
 ) -> tuple[str, ...]:
     """Selects sequential or temporal patient-history fields from processors.
 
-    Static or unranked feature processors (such as
-    :class:`~pyhealth.processors.MultiHotProcessor`,
+    Selection is based on processor class: sequential and temporal processors
+    are included while :class:`~pyhealth.processors.MultiHotProcessor`,
     :class:`~pyhealth.processors.TensorProcessor`, and
     :class:`~pyhealth.processors.JaggedFeatureProcessor` with a single
-    ``"single"`` level) are excluded so demographics and baseline attributes
-    remain intact; pass ``feature_keys`` explicitly to mask sequential
-    :class:`~pyhealth.processors.TensorProcessor` fields.
+    ``"single"`` level are excluded so standard demographics and baseline
+    attributes remain intact. When a task encodes a static token list with
+    :class:`~pyhealth.processors.SequenceProcessor` or sequential history with
+    :class:`~pyhealth.processors.TensorProcessor`, pass ``feature_keys`` (or
+    ``task["task"]["missing_history_fields"]``) explicitly to override the
+    masked field list.
 
     Args:
         processors: Mapping from feature key to fitted PyHealth processor
@@ -953,7 +956,9 @@ def evaluate_missing_history(
             batch iterable / ``DataLoader``.
         mask_rates: Positive missing-history rates in ``(0, 1]``. Defaults to
             :data:`MISSING_HISTORY_RATES` ``(0.1, 0.2, 0.3, 0.4, 0.5)``.
-        seed: Deterministic corruption seed.
+        seed: Deterministic corruption seed. Calls ``torch.manual_seed(seed)``
+            before clean and per-rate evaluations (resetting PyTorch's global
+            RNG state).
         batch_size: Evaluation batch size when ``data`` is a dataset.
         feature_keys: Optional explicit sequence of historical fields to mask.
         processors: Optional processor mapping overriding dataset processors.
@@ -1344,6 +1349,33 @@ def _save_seed_artifacts(parts: Sequence[Any], seed_dir: Path) -> None:
     )
 
 
+def _normalize_missing_history_fields(
+    task: Mapping[str, Any],
+) -> list[str] | None:
+    """Validates and normalizes optional ``task.missing_history_fields``."""
+    task_meta = task.get("task", {})
+    raw = task_meta.get("missing_history_fields")
+    if raw is None:
+        return None
+    task_id = task_meta.get("id", "<unknown>")
+    if isinstance(raw, (str, bytes)) or not isinstance(raw, Sequence):
+        raise TypeError(
+            f"Task {task_id!r} task.missing_history_fields must be a sequence "
+            "of non-empty field names, not a string."
+        )
+    if any(not isinstance(item, str) for item in raw):
+        raise TypeError(
+            f"Task {task_id!r} task.missing_history_fields entries must be strings."
+        )
+    cleaned = [item for item in raw if item]
+    if not cleaned or len(cleaned) != len(raw):
+        raise ValueError(
+            f"Task {task_id!r} task.missing_history_fields must contain "
+            "at least one non-empty field name."
+        )
+    return cleaned
+
+
 class MissingHistoryBenchmark(ModelBenchmark):
     """Evaluates models across 0% and 10%--50% missing patient history (RQ4).
 
@@ -1352,8 +1384,9 @@ class MissingHistoryBenchmark(ModelBenchmark):
     patient-split seed on clean training data (fitting all feature processors
     on ``train`` only) and scores the unchanged ``test`` split at ``0%`` plus
     ``mask_rates`` (default ``10%`` to ``50%``) without retraining. A saved
-    ``result.json`` is reused when its ``version``, ``mask_rates``, and split
-    ``seeds`` match.
+    ``result.json`` is reused when its ``version``, ``mask_rates``,
+    ``corruption_seed_offset``, ``missing_history_fields``, and split ``seeds``
+    match.
 
     Outputs in ``<output_dir>[/dev]/[<dataset_id>/]<task_id>/<model_id>/``:
         - ``result.json``: aggregate mean/std over seeds for clean metrics,
@@ -1415,6 +1448,7 @@ class MissingHistoryBenchmark(ModelBenchmark):
     def _validate_tasks(tasks: Sequence[Mapping[str, Any]]) -> None:
         """Validates split targets and seed lists on configured tasks."""
         for task in tasks:
+            _normalize_missing_history_fields(task)
             if "split" not in task:
                 continue
             task_id = task.get("task", {}).get("id", "<unknown>")
@@ -1492,7 +1526,7 @@ class MissingHistoryBenchmark(ModelBenchmark):
 
     @override
     def saved(self, ev: Evaluation, output_dir: Path | None) -> Result | None:
-        """Returns cached result if ``version``, ``mask_rates``, and ``seeds`` match."""
+        """Returns cached result if version, mask settings, fields, and seeds match."""
         if output_dir is None:
             return None
         path = self.run_output_dir(ev, output_dir) / "result.json"
@@ -1505,7 +1539,10 @@ class MissingHistoryBenchmark(ModelBenchmark):
                 f"[new version] {path}: {data.get('version')} -> {ev.params['version']}"
             )
             return None
-        saved_rates = data.get("metadata", {}).get("mask_rates")
+        metadata = data.get("metadata")
+        if not isinstance(metadata, Mapping):
+            return None
+        saved_rates = metadata.get("mask_rates")
         if not isinstance(saved_rates, list) or len(saved_rates) != len(
             self.mask_rates
         ):
@@ -1520,20 +1557,44 @@ class MissingHistoryBenchmark(ModelBenchmark):
                 f"[new mask_rates] {path}: {saved_rates} -> {list(self.mask_rates)}"
             )
             return None
-        if ev in self.run_configs and "split" in self.run_configs[ev][0]:
-            expected_seeds = [
-                str(_validate_seed(s))
-                for s in self.run_configs[ev][0]["split"]["params"]["seeds"]
-            ]
-            saved_seeds = data.get("metadata", {}).get("seeds")
-            if (
-                not isinstance(saved_seeds, Mapping)
-                or list(saved_seeds.keys()) != expected_seeds
-            ):
-                logger.info(f"[new seeds] {path}: -> {expected_seeds}")
+        saved_offset = metadata.get("corruption_seed_offset")
+        if (
+            isinstance(saved_offset, bool)
+            or not isinstance(saved_offset, Integral)
+            or int(saved_offset) != self.corruption_seed_offset
+        ):
+            logger.info(
+                f"[new corruption_seed_offset] {path}: "
+                f"{saved_offset} -> {self.corruption_seed_offset}"
+            )
+            return None
+        if "missing_history_fields" not in metadata:
+            return None
+        if ev in self.run_configs:
+            task_cfg = self.run_configs[ev][0]
+            expected_fields = _normalize_missing_history_fields(task_cfg)
+            if metadata.get("missing_history_fields") != expected_fields:
+                logger.info(
+                    f"[new missing_history_fields] {path}: "
+                    f"{metadata.get('missing_history_fields')} -> {expected_fields}"
+                )
                 return None
-        return Result("success", data["metrics"], data["metadata"])
+            if "split" in task_cfg:
+                expected_seeds = [
+                    str(_validate_seed(s))
+                    for s in task_cfg["split"]["params"]["seeds"]
+                ]
+                saved_seeds = metadata.get("seeds")
+                if (
+                    not isinstance(saved_seeds, Mapping)
+                    or list(saved_seeds.keys()) != expected_seeds
+                ):
+                    logger.info(f"[new seeds] {path}: -> {expected_seeds}")
+                    return None
+        return Result("success", data["metrics"], dict(metadata))
 
+    # Overrides ModelBenchmark._evaluate so cache hits validate missing-history
+    # metadata in saved() and each task writes rank_stability.json across models.
     @override
     def _evaluate(
         self,
@@ -1625,6 +1686,8 @@ class MissingHistoryBenchmark(ModelBenchmark):
             "task_id": str(task["task"]["id"]),
             "dataset_id": task["task"].get("dataset_id"),
             "mask_rates": list(self.mask_rates),
+            "corruption_seed_offset": self.corruption_seed_offset,
+            "missing_history_fields": _normalize_missing_history_fields(task),
             "models": sorted(task_results),
             "metrics": {
                 m: rank_stability_report(
@@ -1704,6 +1767,8 @@ class MissingHistoryBenchmark(ModelBenchmark):
                 "dataset_id": task_cfg.get("dataset_id"),
                 "model_id": str(model["id"]),
                 "mask_rates": list(self.mask_rates),
+                "corruption_seed_offset": self.corruption_seed_offset,
+                "missing_history_fields": _normalize_missing_history_fields(task),
                 "curve_rates": [0.0, *self.mask_rates],
                 "feature_keys": list(used_features),
                 "seeds": seed_metadata,
@@ -1727,7 +1792,7 @@ class MissingHistoryBenchmark(ModelBenchmark):
         training = deep_merge(task["training"], model.get("training", {}))
         optimizer = training.get("optimizer", {})
         batch_size = int(training["batch_size"])
-        field_override = task["task"].get("missing_history_fields")
+        field_override = _normalize_missing_history_fields(task)
 
         trainer_logger = logging.getLogger(Trainer.__module__)
         handlers = list(trainer_logger.handlers)

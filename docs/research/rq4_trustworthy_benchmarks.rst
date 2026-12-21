@@ -154,16 +154,26 @@ RQ4 protocol:
   validation loss, and missing-history evaluation runs on ``test`` without
   retraining.
 - **Corruption and metrics**: ``historical_feature_keys`` and
-  ``masked_history_batches``, seeded by ``(seed, patient_id, field)``, remove
-  ``10%``, ``20%``, ``30%``, ``40%``, and ``50%`` (``MISSING_HISTORY_RATES``)
-  of each test patient's historical observations while keeping static features
-  and labels unchanged. ``evaluate_missing_history`` and
+  ``masked_history_batches``, seeded by ``(seed, patient_id, field)``, hide
+  each historical observation via an independent Bernoulli draw at rates
+  ``10%``, ``20%``, ``30%``, ``40%``, and ``50%`` (``MISSING_HISTORY_RATES``).
+  Automatic field detection selects sequential and temporal processor types
+  while leaving ``MultiHotProcessor``, ``TensorProcessor``, single-level
+  ``"single"`` ``JaggedFeatureProcessor`` fields, and labels unchanged; pass
+  ``feature_keys`` or ``task.missing_history_fields`` when a task encodes a
+  static token list with ``SequenceProcessor`` or sequential history with
+  ``TensorProcessor``. ``evaluate_missing_history`` and
   ``MissingHistoryBenchmark`` report clean and per-rate ``roc_auc``, ``pr_auc``
   and ``accuracy``, ``corrupted_mean``, normalized trapezoidal
   ``au_missing_curve``, ``mean_drop``, and ``max_drop`` in aggregate
   ``result.json``, plus Kendall's tau-b (`Kendall, 1945
   <https://doi.org/10.1093/biomet/33.3.239>`_) and pairwise rank inversions in
   ``rank_stability.json`` via ``kendall_tau_b`` and ``rank_stability_report``.
+  ``MissingHistoryBenchmark`` defaults to ``save_artifacts=True`` in Python
+  (matching ``ModelBenchmark``), while ``examples/missing_history_robustness.py``
+  defaults to ``--no-save-artifacts`` (``False``) so CLI runs into
+  ``leaderboard/research/rq4`` write only aggregate JSON files unless
+  ``--save-artifacts`` is passed.
 - **One-command reproduction**:
 
 .. code-block:: bash

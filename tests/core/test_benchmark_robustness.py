@@ -708,6 +708,36 @@ class TestMissingHistoryBenchmark(unittest.TestCase):
                     }
                 ],
             )
+        with self.assertRaises(TypeError):
+            MissingHistoryBenchmark(
+                {},
+                [
+                    {
+                        **base_task,
+                        "task": {"id": "t", "missing_history_fields": "conditions"},
+                    }
+                ],
+            )
+        with self.assertRaises(TypeError):
+            MissingHistoryBenchmark(
+                {},
+                [
+                    {
+                        **base_task,
+                        "task": {"id": "t", "missing_history_fields": [123]},
+                    }
+                ],
+            )
+        with self.assertRaises(ValueError):
+            MissingHistoryBenchmark(
+                {},
+                [
+                    {
+                        **base_task,
+                        "task": {"id": "t", "missing_history_fields": []},
+                    }
+                ],
+            )
 
     def test_end_to_end_caching_artifacts_leakage_and_isolation(self) -> None:
         mod = _SyntheticBenchTask.__module__
@@ -793,8 +823,10 @@ class TestMissingHistoryBenchmark(unittest.TestCase):
             self.assertNotIn("pt_", raw_txt)
             self.assertNotIn("patient_id", raw_txt)
             self.assertEqual(by_m["mlp"].metadata["feature_keys"], ["conditions"])
+            self.assertEqual(by_m["mlp"].metadata["corruption_seed_offset"], 0)
+            self.assertIsNone(by_m["mlp"].metadata["missing_history_fields"])
 
-            # Cache hit with same version & mask_rates; invalidation on mask_rates.
+            # Cache hit on matching metadata; miss when offset/fields/seeds/rates vary.
             ev_mlp = next(
                 ev for ev in bench.run_configs if ev.params["model_id"] == "mlp"
             )
@@ -810,6 +842,27 @@ class TestMissingHistoryBenchmark(unittest.TestCase):
                 env=env, tasks=[task_diff_seeds], mask_rates=(0.2, 0.5)
             )
             self.assertIsNone(bench_diff_seeds.saved(ev_mlp, out_dir))
+            bench_diff_offset = MissingHistoryBenchmark(
+                env=env,
+                tasks=[task_cfg],
+                mask_rates=(0.2, 0.5),
+                corruption_seed_offset=7,
+            )
+            self.assertIsNone(bench_diff_offset.saved(ev_mlp, out_dir))
+            task_diff_fields = {
+                **task_cfg,
+                "task": {
+                    **task_cfg["task"],
+                    "missing_history_fields": ["conditions"],
+                },
+            }
+            bench_diff_fields = MissingHistoryBenchmark(
+                env=env, tasks=[task_diff_fields], mask_rates=(0.2, 0.5)
+            )
+            self.assertIsNone(bench_diff_fields.saved(ev_mlp, out_dir))
+            inc_fields = bench_diff_fields.evaluate([ev_mlp], cache_dir, out_dir)
+            self.assertEqual(inc_fields[ev_mlp].status, "success")
+            self.assertIsNotNone(bench_diff_fields.saved(ev_mlp, out_dir))
             bench_diff_rates = MissingHistoryBenchmark(
                 env=env, tasks=[task_cfg], mask_rates=(0.1, 0.5), save_artifacts=True
             )

@@ -104,7 +104,14 @@ once per patient-split seed on clean training data (fitting processors on
 ``train`` only) and evaluated without retraining at 0% and 10%--50% missing
 patient history, with Kendall's tau-b (`Kendall, 1945
 <https://doi.org/10.1093/biomet/33.3.239>`_) measuring rank stability against
-the clean ranking. To run the synthetic and bundled MIMIC-III demo suites:
+the clean ranking. Historical fields are detected by processor class (override
+with ``feature_keys`` or ``task.missing_history_fields`` when a static token
+list uses ``SequenceProcessor`` or sequential inputs use ``TensorProcessor``).
+:class:`~pyhealth.benchmarks.MissingHistoryBenchmark` defaults to
+``save_artifacts=True`` in Python, whereas the CLI defaults to
+``--no-save-artifacts`` so leaderboard runs emit only aggregate JSONs unless
+``--save-artifacts`` is requested. To run the synthetic and bundled MIMIC-III
+demo suites:
 
 .. code-block:: bash
 
