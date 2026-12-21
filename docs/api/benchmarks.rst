@@ -180,9 +180,9 @@ the clean ranking. Historical fields are detected by processor class (override
 with ``feature_keys`` or ``task.missing_history_fields`` when a static token
 list uses ``SequenceProcessor`` or sequential inputs use ``TensorProcessor``).
 :class:`~pyhealth.benchmarks.MissingHistoryBenchmark` defaults to
-``save_artifacts=True`` in Python, whereas the CLI defaults to
-``--no-save-artifacts`` so leaderboard runs emit only aggregate JSONs unless
-``--save-artifacts`` is requested. To run the synthetic and bundled MIMIC-III
+``save_artifacts=True`` in Python, whereas the CLI leaves per-seed artifacts
+off by default so leaderboard runs emit only aggregate JSONs unless
+``--save-artifacts`` is passed. To run the synthetic and bundled MIMIC-III
 demo suites:
 
 .. code-block:: bash

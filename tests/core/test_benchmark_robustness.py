@@ -7,6 +7,7 @@ import math
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -218,6 +219,7 @@ class TestMaskingPrimitivesAndModalities(unittest.TestCase):
             "dseq": DeepNestedSequenceProcessor(),
             "nmh": NestedMultiHotProcessor(),
             "ts_ind": TimeseriesProcessor(missing_indicators=True),
+            "ts_ind_m": TimeseriesProcessor(missing_indicators=True),
             "ts_plain": TimeseriesProcessor(missing_indicators=False),
             "dnf": DeepNestedFloatsProcessor(),
             "sn_code": StageNetProcessor(),
@@ -233,6 +235,23 @@ class TestMaskingPrimitivesAndModalities(unittest.TestCase):
                     [[1.5, -0.5, 0.0, 0.0], [2.0, 0.5, 0.0, 0.0]],
                     [[0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0]],
                 ]
+            ),
+            "ts_ind_m": torch.tensor(
+                [
+                    [
+                        [1.5, -0.5, 0.0, 0.0],
+                        [2.0, 0.5, 0.0, 1.0],
+                        [0.0, 0.0, 0.0, 0.0],
+                    ],
+                    [
+                        [0.5, -1.0, 1.0, 0.0],
+                        [0.0, 0.0, 0.0, 0.0],
+                        [0.0, 0.0, 0.0, 0.0],
+                    ],
+                ]
+            ),
+            "ts_ind_m_mask": torch.tensor(
+                [[True, True, False], [True, False, False]]
             ),
             "ts_plain": torch.tensor(
                 [
@@ -278,6 +297,27 @@ class TestMaskingPrimitivesAndModalities(unittest.TestCase):
             out["ts_ind"][0], torch.tensor([[0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 1.0, 1.0]])
         )
         torch.testing.assert_close(out["ts_ind"][1], batch["ts_ind"][1])
+        torch.testing.assert_close(
+            out["ts_ind_m"][0],
+            torch.tensor(
+                [
+                    [0.0, 0.0, 1.0, 1.0],
+                    [0.0, 0.0, 1.0, 1.0],
+                    [0.0, 0.0, 0.0, 0.0],
+                ]
+            ),
+        )
+        torch.testing.assert_close(
+            out["ts_ind_m"][1],
+            torch.tensor(
+                [
+                    [0.0, 0.0, 1.0, 1.0],
+                    [0.0, 0.0, 0.0, 0.0],
+                    [0.0, 0.0, 0.0, 0.0],
+                ]
+            ),
+        )
+        torch.testing.assert_close(out["ts_ind_m_mask"], batch["ts_ind_m_mask"])
         self.assertEqual(float(out["ts_plain"].abs().sum()), 0.0)
         self.assertFalse(bool(out["ts_plain_mask"].any()))
         self.assertEqual(float(out["dnf"].abs().sum()), 0.0)
@@ -338,6 +378,79 @@ class TestMaskingPrimitivesAndModalities(unittest.TestCase):
             rnn_out = rnn_model(**masked_rnn)
             self.assertEqual(rnn_out["y_prob"].shape, (2, 1))
             self.assertTrue(bool(torch.isfinite(rnn_out["loss"])))
+
+        # TimeseriesProcessor(missing_indicators=True) + collated <field>_mask + RNN.
+        t0 = datetime(2024, 1, 1, 8, 0, 0)
+        ind_samples = [
+            {
+                "patient_id": "p0",
+                "vitals_ind": (
+                    [t0 + timedelta(hours=h) for h in range(6)],
+                    np.asarray(
+                        [[float(h + 1), float(h + 2)] for h in range(6)],
+                        dtype=np.float32,
+                    ),
+                ),
+                "y": 1,
+            },
+            {
+                "patient_id": "p1",
+                "vitals_ind": (
+                    [t0 + timedelta(hours=h) for h in range(3)],
+                    np.asarray(
+                        [[float(h + 3), float(h + 4)] for h in range(3)],
+                        dtype=np.float32,
+                    ),
+                ),
+                "y": 0,
+            },
+        ]
+        ds_ind = create_sample_dataset(
+            samples=ind_samples,
+            input_schema={
+                "vitals_ind": (
+                    "timeseries",
+                    {
+                        "sampling_rate": timedelta(hours=1),
+                        "missing_indicators": True,
+                    },
+                )
+            },
+            output_schema={"y": "binary"},
+            dataset_name="ts_ind_mask_test",
+        )
+        rnn_ind = RNN(dataset=ds_ind, embedding_dim=8, hidden_dim=8)
+        ind_loader = get_dataloader(ds_ind, batch_size=2)
+        clean_ind = dict(next(iter(ind_loader)))
+        clean_ind["vitals_ind_mask"] = torch.tensor(
+            [
+                [True, True, True, True, True, True],
+                [True, True, True, False, False, False],
+            ]
+        )
+        masked_ind = next(
+            masked_history_batches(
+                [clean_ind],
+                mask_rate=0.5,
+                seed=0,
+                processors=ds_ind.input_processors,
+            )
+        )
+        torch.testing.assert_close(
+            masked_ind["vitals_ind_mask"], clean_ind["vitals_ind_mask"]
+        )
+        valid_pos = clean_ind["vitals_ind_mask"]
+        changed = (masked_ind["vitals_ind"] != clean_ind["vitals_ind"]).any(dim=-1)
+        self.assertTrue(bool((changed & valid_pos).any()))
+        self.assertTrue(bool((~changed & valid_pos).any()))
+        self.assertFalse(bool((changed & ~valid_pos).any()))
+        torch.testing.assert_close(
+            masked_ind["vitals_ind"][changed],
+            torch.tensor([0.0, 0.0, 1.0, 1.0]).expand(int(changed.sum()), 4),
+        )
+        ind_out = rnn_ind(**masked_ind)
+        self.assertEqual(ind_out["y_prob"].shape, (2, 1))
+        self.assertTrue(bool(torch.isfinite(ind_out["loss"])))
 
     def test_jagged_feature_processor_depths_and_yaib_rnn_v2(self) -> None:
         # 2-level nested visits of set codes + 3-level with top single header.
@@ -1016,6 +1129,35 @@ class TestMissingHistoryBenchmark(unittest.TestCase):
             yaml_txt = yaml_summary.read_text(encoding="utf-8")
             self.assertIn("yaml_ds/yaml_outcome", yaml_txt)
             self.assertIn("seeds=[42], epochs=1", yaml_txt)
+            self.assertNotIn("smoke test", yaml_txt)
+
+            # Smoke-test note appears on mimic3_demo summary headers.
+            loaded_yaml = yaml.safe_load(task_yaml.read_text(encoding="utf-8"))
+            demo_cfg = {
+                **loaded_yaml,
+                "task": {
+                    **loaded_yaml["task"],
+                    "dataset_id": "mimic3_demo",
+                    "id": "readmission_mimic3",
+                },
+            }
+            demo_bench = MissingHistoryBenchmark(
+                env={"paths": {"input_dir": str(tmp_p)}, "dev": False},
+                tasks=[demo_cfg],
+                mask_rates=(0.25,),
+            )
+            demo_res = {
+                ev: Result(status="failed", metrics={}, metadata={"error": "skip"})
+                for ev in demo_bench.run_configs
+            }
+            demo_txt = missing_history_robustness.render_summary(
+                demo_bench, demo_res, yaml_out, "header"
+            )
+            self.assertIn(
+                "Task: mimic3_demo/readmission_mimic3 (primary metric: roc_auc) "
+                "[smoke test: 2 test patients/seed]",
+                demo_txt,
+            )
 
 
 if __name__ == "__main__":

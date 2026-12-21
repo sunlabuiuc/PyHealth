@@ -390,6 +390,9 @@ def _mask_continuous_steps(
             out[row, g_idx[hide], v_idx[hide]] = 0.0
         return out
 
+    use_indicators = (
+        missing_indicators and out.dim() == 3 and out.shape[-1] % 2 == 0
+    )
     has_step_mask = (
         isinstance(step_mask, torch.Tensor)
         and step_mask.dim() == 2
@@ -413,17 +416,20 @@ def _mask_continuous_steps(
             hide = _draw_mask(
                 valid_count, mask_rate, seed, patient_id, field, out.device
             )
-            kept = nz[~hide]
-            k = int(kept.numel())
-            out[row].zero_()
-            if k > 0:
-                out[row, :k] = tensor[row, kept]
-            masked_step_mask[row].zero_()
-            if k > 0:
-                masked_step_mask[row, :k] = (
-                    True if masked_step_mask.dtype == torch.bool else 1
-                )
-            continue
+            if use_indicators:
+                sel = nz[hide]
+            else:
+                kept = nz[~hide]
+                k = int(kept.numel())
+                out[row].zero_()
+                if k > 0:
+                    out[row, :k] = tensor[row, kept]
+                masked_step_mask[row].zero_()
+                if k > 0:
+                    masked_step_mask[row, :k] = (
+                        True if masked_step_mask.dtype == torch.bool else 1
+                    )
+                continue
         elif out.dim() >= 3:
             active = ((out[row] != 0) | torch.isnan(out[row])).any(dim=-1)
             nz = active.nonzero(as_tuple=False).reshape(-1)
@@ -446,7 +452,7 @@ def _mask_continuous_steps(
             sel = hide.nonzero(as_tuple=False).reshape(-1)
         if len(sel) == 0:
             continue
-        if missing_indicators and out.dim() == 3 and out.shape[-1] % 2 == 0:
+        if use_indicators:
             half = out.shape[-1] // 2
             out[row, sel, :half] = 0.0
             out[row, sel, half:] = 1.0

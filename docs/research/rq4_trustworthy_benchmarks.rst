@@ -171,7 +171,7 @@ RQ4 protocol:
   ``rank_stability.json`` via ``kendall_tau_b`` and ``rank_stability_report``.
   ``MissingHistoryBenchmark`` defaults to ``save_artifacts=True`` in Python
   (matching ``ModelBenchmark``), while ``examples/missing_history_robustness.py``
-  defaults to ``--no-save-artifacts`` (``False``) so CLI runs into
+  leaves per-seed artifacts off by default so CLI runs into
   ``leaderboard/research/rq4`` write only aggregate JSON files unless
   ``--save-artifacts`` is passed.
 - **One-command reproduction**:

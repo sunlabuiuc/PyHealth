@@ -412,7 +412,14 @@ def render_summary(
             f"Mask {tag:<8}" for tag in rate_tags
         ] + ["AU-Curve     ", "MeanDrop     "]
         sep = "-" * (len(" | ".join(cols)))
-        out_lines.extend(["", f"Task: {prefix} (primary metric: {metric})", sep])
+        smoke_note = (
+            " [smoke test: 2 test patients/seed]"
+            if ds_id == "mimic3_demo"
+            else ""
+        )
+        out_lines.extend(
+            ["", f"Task: {prefix} (primary metric: {metric}){smoke_note}", sep]
+        )
         out_lines.append(" | ".join(cols))
         out_lines.append(sep)
         for model in task["models"]:
