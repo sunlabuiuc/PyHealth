@@ -14,6 +14,7 @@ except ImportError:  # pragma: no cover - test env installs the extra
     nib = None
 
 from pyhealth.datasets import MSDHippocampusDataset, get_dataloader
+from pyhealth.tasks import MSDSegmentationTask
 
 
 @unittest.skipUnless(nib is not None, "nibabel is not installed")
@@ -84,6 +85,29 @@ class TestMSDSegmentationTask(unittest.TestCase):
         batch = next(iter(loader))
         self.assertEqual(tuple(batch["image"].shape), (1, 1, 6, 5, 4))
         self.assertEqual(tuple(batch["mask"].shape), (1, 1, 6, 5, 4))
+
+
+class TestSchemaOptions(unittest.TestCase):
+    def test_no_arguments_keep_the_class_schema(self):
+        task = MSDSegmentationTask()
+        self.assertIs(task.input_schema, MSDSegmentationTask.input_schema)
+        self.assertIs(task.output_schema, MSDSegmentationTask.output_schema)
+
+    def test_normalize_and_classes_as_before(self):
+        task = MSDSegmentationTask(normalize="ct", num_classes=3)
+        self.assertEqual(task.input_schema["image"][1], {"lazy": True, "normalize": "ct"})
+        self.assertEqual(task.output_schema["mask"][1], {"lazy": True, "is_mask": True, "num_classes": 3})
+
+    def test_target_shape_goes_to_image_and_mask(self):
+        task = MSDSegmentationTask(normalize="ct", target_shape=[8, 16, 16])
+        self.assertEqual(task.input_schema["image"][1]["target_shape"], (8, 16, 16))
+        self.assertEqual(task.output_schema["mask"][1]["target_shape"], (8, 16, 16))
+        self.assertTrue(task.output_schema["mask"][1]["is_mask"])
+
+    def test_bad_target_shape_raises(self):
+        for bad in ([8, 16], [8, 0, 4]):
+            with self.assertRaises(ValueError):
+                MSDSegmentationTask(target_shape=bad)
 
 
 if __name__ == "__main__":

@@ -686,6 +686,11 @@ Available Datasets
     datasets/pyhealth.datasets.MSDHippocampusDataset
     datasets/pyhealth.datasets.MSDProstateDataset
     datasets/pyhealth.datasets.MSDSpleenDataset
+    datasets/pyhealth.datasets.MSDBrainTumourDataset
+    datasets/pyhealth.datasets.MSDHeartDataset
+    datasets/pyhealth.datasets.MSDLiverDataset
+    datasets/pyhealth.datasets.MSDLungDataset
+    datasets/pyhealth.datasets.MSDPancreasDataset
     datasets/pyhealth.datasets.CHAOSDataset
     datasets/pyhealth.datasets.RSNAPneumoniaDataset
     datasets/pyhealth.datasets.PADUFES20Dataset
