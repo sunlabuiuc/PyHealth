@@ -93,7 +93,6 @@ IGNORE_PREFIXES = (
 REFERENCED_PREFIXES = ("docs/", "examples/")
 IGNORE_FILES = {
     "README.rst", "LICENSE", "LICENSE.md", ".gitignore", "readthedocs.yml",
-    "bounty.yaml",  # bounty board data, read only by its own workflow
 }
 DOC_SUFFIXES = {".md", ".rst", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".pdf"}
 

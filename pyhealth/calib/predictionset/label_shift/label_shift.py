@@ -238,7 +238,7 @@ class LabelShift(BaseConformal):
             a single float in (0, 1): P(Y not in C(X)) <= alpha for
             (X, Y) drawn from Q.
         score_type: Type of nonconformity score to use: "threshold"
-            (default), "aps", or "raps". See
+            (default), "aps", "raps", or "saps". See
             :mod:`pyhealth.calib.predictionset.scores` for the exact
             formulas.
         raps_lambda: Penalty weight for score_type="raps"
@@ -246,8 +246,12 @@ class LabelShift(BaseConformal):
             score types.
         raps_kreg: Ranks above k_reg are penalized for
             score_type="raps"; default 1. Ignored for other score types.
+        saps_lambda: Ranking-weight hyperparameter for score_type="saps"
+            (Huang et al. 2024); default 0.1. Ignored for other score
+            types.
         random_state: Optional int seed for the RNG used by
-            score_type="aps" and score_type="raps". Ignored for score_type="threshold".
+            score_type="aps", score_type="raps", and score_type="saps".
+            Ignored for score_type="threshold".
         debug: Whether to use debug mode (processes fewer samples).
 
     Examples:
@@ -290,6 +294,7 @@ class LabelShift(BaseConformal):
         debug: bool = False,
         raps_lambda: float = 0.1,
         raps_kreg: int = 1,
+        saps_lambda: float = 0.1,
         **kwargs,
     ) -> None:
         if model.mode != "multiclass":
@@ -306,6 +311,7 @@ class LabelShift(BaseConformal):
             model,
             alpha,
             score_type=score_type,
+            saps_lambda=saps_lambda,
             random_state=random_state,
             debug=debug,
             raps_lambda=raps_lambda,
@@ -398,6 +404,7 @@ class LabelShift(BaseConformal):
             rng=self.rng,
             raps_lambda=self.raps_lambda,
             raps_kreg=self.raps_kreg,
+            saps_lambda=self.saps_lambda,
         )
 
         thresholds, label_ratios = _compute_label_shift_thresholds(
