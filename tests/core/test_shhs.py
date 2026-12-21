@@ -735,7 +735,10 @@ class TestDefaultTaskEndToEnd(unittest.TestCase):
             ds = SHHSDataset(root=str(root))
             self.assertEqual(ds.tables, ["shhs1", "shhs2"])
 
-            mat = ds.load_data().compute()
+            loaded = ds.load_data()
+            mat = loaded.compute() if hasattr(loaded, "compute") else loaded.collect()
+            if hasattr(mat, "to_pandas"):
+                mat = mat.to_pandas()
             pdf = pl.from_pandas(mat)
             self.assertIn("shhs1/signal_file", pdf.columns)
             self.assertIn("shhs2/signal_file", pdf.columns)
