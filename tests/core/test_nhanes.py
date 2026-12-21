@@ -21,7 +21,10 @@ from examples.nhanes_synthetic import (
 )
 from pyhealth.datasets import nhanes
 from pyhealth.datasets.nhanes import NHANESDataset
-from pyhealth.tasks.nhanes_mortality_prediction import NHANESMortalityPrediction
+from pyhealth.tasks.nhanes_mortality_prediction import (
+    LEADING_CAUSES,
+    NHANESMortalityPrediction,
+)
 from tests.core.survival_test_utils import threaded_csv_loading
 
 
@@ -482,6 +485,17 @@ class TestNHANESDataset(unittest.TestCase):
                 self.assertTrue(row[list(columns)].isna().all())
         died = self.table.loc[self.seqn("died_within_5y")]
         self.assertFalse(np.isnan(died.ucod_leading))
+
+    def test_cause_specific_task_on_dataset_patients(self):
+        """With cause set, a death counts only for its own underlying cause."""
+        seqn = self.seqn("died_within_5y")
+        code = int(self.table.loc[seqn, "ucod_leading"])
+        names = {number: name for name, number in LEADING_CAUSES.items()}
+        patient = self.dataset.get_patient(str(seqn))
+        same = NHANESMortalityPrediction(seq_len=288, cause=names[code])
+        other = NHANESMortalityPrediction(seq_len=288, cause=names[code % 10 + 1])
+        self.assertEqual({s["mortality"] for s in same(patient)}, {1})
+        self.assertEqual({s["mortality"] for s in other(patient)}, {0})
 
 
 class TestPreparedFolders(unittest.TestCase):
