@@ -52,6 +52,10 @@ class SequenceProcessor(LegacyFeatureProcessor, TokenProcessorInterface):
     def fit(self, samples: Iterable[Dict[str, Any]], field: str) -> None:
         """Build vocabulary from samples, applying code mapping if set.
 
+        A bare string value is a single token. Empty strings and None
+        values are skipped, so an empty value adds nothing to the
+        vocabulary.
+
         Args:
             samples: iterable of sample dicts.
             field: key whose values are token lists.
@@ -62,8 +66,8 @@ class SequenceProcessor(LegacyFeatureProcessor, TokenProcessorInterface):
             # characters (process() documents the same contract).
             tokens = [value] if isinstance(value, str) else value
             for token in tokens:
-                if token is None:
-                    continue  # skip missing values
+                if token is None or token == "":
+                    continue  # skip missing and empty values
                 for mapped in self._map(token):
                     if mapped not in self.code_vocab:
                         self.code_vocab[mapped] = self._next_index
@@ -71,6 +75,10 @@ class SequenceProcessor(LegacyFeatureProcessor, TokenProcessorInterface):
 
     def process(self, value: Any) -> torch.Tensor:
         """Process token value(s) into tensor of indices.
+
+        A bare string is a single token. An empty string means no
+        tokens and returns an empty tensor; empty strings and None
+        values inside a list are skipped.
 
         Args:
             value: Raw token string or list of token strings.
@@ -82,8 +90,8 @@ class SequenceProcessor(LegacyFeatureProcessor, TokenProcessorInterface):
         # A bare string is a single token, not a sequence of characters.
         tokens = [value] if isinstance(value, str) else value
         for token in tokens:
-            if token is None:
-                continue  # skip missing values, consistent with fit()
+            if token is None or token == "":
+                continue  # skip missing and empty values, consistent with fit()
             for mapped in self._map(token):
                 if mapped in self.code_vocab:
                     indices.append(self.code_vocab[mapped])

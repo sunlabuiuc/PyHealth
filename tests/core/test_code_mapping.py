@@ -79,6 +79,16 @@ class TestCodeMappingSequenceProcessor(unittest.TestCase):
         result = proc.process("428.0")
         self.assertEqual(result.tolist(), [proc.code_vocab["108"]])
 
+    def test_empty_string_means_no_tokens(self):
+        """An empty string adds no token in fit or process."""
+        proc = SequenceProcessor()
+        proc.fit([{"codes": ""}, {"codes": ["", "428.0"]}], "codes")
+
+        self.assertNotIn("", proc.code_vocab)
+        self.assertEqual(proc.process("").tolist(), [])
+        result = proc.process(["", "428.0"])
+        self.assertEqual(result.tolist(), [proc.code_vocab["428.0"]])
+
     # -- With code_mapping --
 
     def _make_mock_crossmap(self, mapping_dict):
