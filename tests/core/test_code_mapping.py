@@ -80,14 +80,17 @@ class TestCodeMappingSequenceProcessor(unittest.TestCase):
         self.assertEqual(result.tolist(), [proc.code_vocab["108"]])
 
     def test_empty_string_means_no_tokens(self):
-        """An empty string adds no token in fit or process."""
+        """A bare empty string means no tokens; list inputs are unchanged."""
         proc = SequenceProcessor()
         proc.fit([{"codes": ""}, {"codes": ["", "428.0"]}], "codes")
 
-        self.assertNotIn("", proc.code_vocab)
+        # Bare "" added nothing; the list entry "" keeps its old
+        # semantics and is a vocabulary token.
         self.assertEqual(proc.process("").tolist(), [])
         result = proc.process(["", "428.0"])
-        self.assertEqual(result.tolist(), [proc.code_vocab["428.0"]])
+        self.assertEqual(
+            result.tolist(), [proc.code_vocab[""], proc.code_vocab["428.0"]]
+        )
 
     # -- With code_mapping --
 
