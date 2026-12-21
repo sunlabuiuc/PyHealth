@@ -57,7 +57,11 @@ class SequenceProcessor(LegacyFeatureProcessor, TokenProcessorInterface):
             field: key whose values are token lists.
         """
         for sample in samples:
-            for token in sample[field]:
+            value = sample[field]
+            # A bare string is a single token, not a sequence of
+            # characters (process() documents the same contract).
+            tokens = [value] if isinstance(value, str) else value
+            for token in tokens:
                 if token is None:
                     continue  # skip missing values
                 for mapped in self._map(token):
@@ -75,7 +79,9 @@ class SequenceProcessor(LegacyFeatureProcessor, TokenProcessorInterface):
             Tensor of indices.
         """
         indices = []
-        for token in value:
+        # A bare string is a single token, not a sequence of characters.
+        tokens = [value] if isinstance(value, str) else value
+        for token in tokens:
             if token is None:
                 continue  # skip missing values, consistent with fit()
             for mapped in self._map(token):

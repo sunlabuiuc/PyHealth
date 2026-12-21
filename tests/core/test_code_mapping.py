@@ -46,6 +46,39 @@ class TestCodeMappingSequenceProcessor(unittest.TestCase):
         result = proc.process(["A", "UNKNOWN"])
         self.assertEqual(result[1].item(), proc.code_vocab["<unk>"])
 
+    def test_process_single_token_string(self):
+        """A bare token string is one token, not a sequence of characters."""
+        proc = SequenceProcessor()
+        proc.fit([{"codes": ["428.0", "250.00"]}], "codes")
+
+        result = proc.process("428.0")
+        self.assertEqual(result.tolist(), [proc.code_vocab["428.0"]])
+
+    def test_fit_single_token_string_round_trip(self):
+        """fit on a bare-string field learns the code itself, not its characters."""
+        proc = SequenceProcessor()
+        proc.fit([{"codes": "428.0"}], "codes")
+
+        self.assertIn("428.0", proc.code_vocab)
+        self.assertNotIn("4", proc.code_vocab)
+        result = proc.process(["428.0"])
+        self.assertEqual(result.tolist(), [proc.code_vocab["428.0"]])
+        result = proc.process("428.0")
+        self.assertEqual(result.tolist(), [proc.code_vocab["428.0"]])
+
+    def test_process_single_token_string_with_mapping(self):
+        """A bare token string is mapped as one code under code_mapping."""
+        mapping = {"428.0": ["108"]}
+        with patch(
+            "pyhealth.medcode.CrossMap"
+        ) as MockCrossMap:
+            MockCrossMap.load.return_value = self._make_mock_crossmap(mapping)
+            proc = SequenceProcessor(code_mapping=("ICD9CM", "CCSCM"))
+
+        proc.fit([{"codes": ["428.0"]}], "codes")
+        result = proc.process("428.0")
+        self.assertEqual(result.tolist(), [proc.code_vocab["108"]])
+
     # -- With code_mapping --
 
     def _make_mock_crossmap(self, mapping_dict):
