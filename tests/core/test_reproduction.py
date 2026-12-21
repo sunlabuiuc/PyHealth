@@ -1,20 +1,21 @@
 """Synthetic tests for reproduction configuration, scoring and execution."""
 
+import copy
 import io
 import json
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
-from typing import ClassVar
 from unittest.mock import patch
 
 import numpy as np
+import torch
 import yaml
 
 from pyhealth.benchmarks import ModelBenchmark, Result
 from pyhealth.benchmarks._serialization import _resolve
-from pyhealth.datasets import BaseDataset, PhysioNet2012Dataset
+from pyhealth.datasets import PhysioNet2012Dataset
 from pyhealth.models import RNN, LogisticRegression
 from pyhealth.reproductions import (
     ModelReproduction,
@@ -27,9 +28,15 @@ from pyhealth.reproductions import (
     metrics as scoring,
 )
 from pyhealth.reproductions.checkpoints import SavedRun
+from pyhealth.reproductions.config import PaperTraining
 from pyhealth.reproductions.results import collect_scores, compare
-from pyhealth.tasks import BaseTask, PhysioNet2012Mortality
+from pyhealth.tasks import PhysioNet2012Mortality
 from pyhealth.trainer import Trainer
+from tests.core.reproduction_test_utils import (
+    SyntheticCohort,
+    synthetic_classes,
+    synthetic_cohort,
+)
 
 
 class TestReproduction(unittest.TestCase):
@@ -526,16 +533,60 @@ class TestReproduction(unittest.TestCase):
             with self.subTest(ids=ids), self.assertRaises(ValueError):
                 _partition(self.path)
 
+    def test_missing_role_does_not_use_shared_plan(self):
+        from pyhealth.reproductions.model import _plan
+
+        plan = Reproduction(self.load()).plan()
+        model = plan["models"][0]
+        del plan["training_by_role"][model["id"]]
+        with self.assertRaisesRegex(ValueError, "training_by_role.*reproduction"):
+            _plan(plan, model)
+        del plan["training_by_role"]
+        self.assertEqual(_plan(plan, model), plan["training"])
+
+    def test_selection_separates_tasks_with_the_same_role_and_seed(self):
+        task = Reproduction(self.load()).plan()
+        other = copy.deepcopy(task)
+        other["task"]["id"] = "second"
+        runner = ModelReproduction({}, [task, other])
+        with (
+            patch("pyhealth.datasets.get_dataloader"),
+            patch("pyhealth.reproductions.model._SelectionTrainer") as trainer,
+            patch("pyhealth.reproductions.model._resolve"),
+        ):
+            trainer.return_value.evaluate.return_value = {"roc_auc": 0.9}
+            for epoch, current in enumerate((task, other)):
+                trainer.return_value.evidence = {"best_epoch": epoch}
+                output = self.path.parent / current["task"]["id"]
+
+                def save(output=output, **kwargs):
+                    (output / "seed42").mkdir(parents=True)
+                    (output / "seed42" / "best.ckpt").touch()
+
+                trainer.return_value.train.side_effect = save
+                runner._train_and_test(
+                    current, current["models"][0], 42, (None, None, None), output
+                )
+        self.assertEqual(
+            runner.selection,
+            {
+                ("PhysioNet2012Mortality", "reproduction", 42): {"best_epoch": 0},
+                ("second", "reproduction", 42): {"best_epoch": 1},
+            },
+        )
+
     def test_checkpoint_required_only_for_reproduction(self):
         task = Reproduction(self.load()).plan("version")
         args = (task, task["models"][0], 42, (None, None, None), self.path.parent)
         with (
             patch("pyhealth.datasets.get_dataloader"),
             patch("pyhealth.trainer.Trainer") as trainer,
+            patch("pyhealth.reproductions.model._SelectionTrainer") as observed,
             patch("pyhealth.reproductions.model._resolve"),
             patch("pyhealth.benchmarks.model._resolve"),
         ):
             model = trainer.return_value
+            observed.return_value = model
             model.evaluate.return_value = {"roc_auc": 0.9}
             with self.assertRaisesRegex(ValueError, "best.ckpt"):
                 ModelReproduction({}, [task])._train_and_test(*args)
@@ -689,6 +740,548 @@ class TestReproduction(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "baseline seed 1337.*roc_auc"):
             collect_scores(results, task, root)
 
+    def test_training_plans(self):
+        controls = self.config["controls"]
+        before = Reproduction(self.load()).plan()
+        controls["training"] = {
+            "epochs": 50,
+            "optimizer": {"params": {"lr": 0.001, "betas": [0.9, 0.99]}},
+        }
+        self.config["baseline"]["controls_override"] = {
+            "training": {"optimizer": {"params": {"lr": 0.0005}}}
+        }
+        experiment = self.load()
+        plan = Reproduction(experiment).plan()
+        shared, roles = plan["training"], plan["training_by_role"]
+        self.assertEqual(shared["epochs"], 50)
+        self.assertEqual(
+            shared["optimizer"]["params"], {"lr": 0.001, "betas": [0.9, 0.99]}
+        )
+        # A partial override inherits the shared epochs, optimizer class and betas.
+        self.assertEqual(roles["reproduction"], shared)
+        self.assertEqual(
+            roles["baseline"],
+            {
+                **shared,
+                "optimizer": {
+                    "target": "torch.optim.AdamW",
+                    "params": {"lr": 0.0005, "betas": [0.9, 0.99]},
+                },
+            },
+        )
+        for role in roles:
+            self.assertIsNot(
+                roles[role]["optimizer"]["params"], shared["optimizer"]["params"]
+            )
+        self.assertIsNot(
+            roles["reproduction"]["optimizer"]["params"],
+            roles["baseline"]["optimizer"]["params"],
+        )
+        self.assertEqual(
+            plan["training_by_role"]["reproduction"]["trainer"]["max_grad_norm"], 5.0
+        )
+        self.assertEqual(before["training_by_role"]["reproduction"]["epochs"], 10)
+
+        shared["optimizer"]["params"]["betas"][0] = 0.5
+        self.assertEqual(experiment.controls.training.optimizer.params["betas"][0], 0.9)
+        for role in roles:
+            self.assertEqual(roles[role]["optimizer"]["params"]["betas"][0], 0.9)
+
+        # Paper metadata is a record. It never changes a training plan.
+        self.config["paper"]["training"] = {
+            "epochs": 50,
+            "optimizer": "Adam",
+            "comment": "Section 4.2 reports 50 epochs.",
+        }
+        self.load()
+        del controls["training"]["epochs"]
+        experiment = self.load()
+        plan = Reproduction(experiment).plan()
+        self.assertEqual(plan["training"]["epochs"], 10)
+        self.assertEqual(experiment.paper.training.epochs, 50)
+        self.assertEqual(
+            experiment.paper.training.comment, "Section 4.2 reports 50 epochs."
+        )
+        self.assertEqual(
+            experiment.paper.model_dump()["training"],
+            {
+                "comment": "Section 4.2 reports 50 epochs.",
+                "epochs": 50,
+                "optimizer": "Adam",
+            },
+        )
+
+        # Naming a different optimizer class starts a fresh parameter set.
+        self.config["reproduction"]["controls_override"] = {
+            "training": {
+                "optimizer": {"target": "torch.optim.SGD", "params": {"lr": 0.1}}
+            }
+        }
+        roles = Reproduction(self.load()).plan()["training_by_role"]
+        self.assertEqual(
+            roles["reproduction"]["optimizer"],
+            {"target": "torch.optim.SGD", "params": {"lr": 0.1}},
+        )
+        self.assertEqual(
+            roles["baseline"]["optimizer"],
+            {
+                "target": "torch.optim.AdamW",
+                "params": {"lr": 0.0005, "betas": [0.9, 0.99]},
+            },
+        )
+
+    def test_clipping_options(self):
+        trainer = Reproduction(self.load()).plan()["training"]["trainer"]
+        self.assertEqual(trainer["max_grad_norm"], 5.0)
+        self.config["controls"]["training"] = {"trainer": {"max_grad_norm": None}}
+        self.assertIsNone(
+            Reproduction(self.load()).plan()["training"]["trainer"]["max_grad_norm"]
+        )
+        self.config["reproduction"]["controls_override"] = {
+            "training": {"trainer": {"max_grad_norm": 1.5}}
+        }
+        roles = Reproduction(self.load()).plan()["training_by_role"]
+        self.assertEqual(
+            [roles[role]["trainer"]["max_grad_norm"] for role in roles], [1.5, None]
+        )
+
+    def test_paper_training_rejects_non_string_nested_keys(self):
+        with self.assertRaisesRegex(ValueError, "public Python identifier"):
+            PaperTraining(optimizer={1: 0.001})
+
+    def test_invalid_training_settings(self):
+        for section, field, value, message in [
+            ("controls", "training", {"trainer": {"monitor": None}}, "monitor"),
+            (
+                "controls",
+                "training",
+                {"trainer": {"monitor_criterion": None}},
+                "monitor_criterion",
+            ),
+            ("controls", "training", {"epochs": None}, "epochs"),
+            ("controls", "training", {"batch_size": None}, "batch_size"),
+            ("controls", "training", {"optimizer": None}, "optimizer"),
+            ("controls", "training", {"trainer": None}, "trainer"),
+            (
+                "baseline",
+                "controls_override",
+                {"training": {"trainer": {"weight_decay": None}}},
+                "weight_decay",
+            ),
+            ("controls", "training", {"epochs": 0}, "epochs"),
+            ("controls", "training", {"epochs": 1.5}, "epochs"),
+            ("controls", "training", {"epochs": True}, "epochs"),
+            ("controls", "training", {"batch_size": 0}, "batch_size"),
+            (
+                "controls",
+                "training",
+                {"trainer": {"max_grad_norm": 0}},
+                "max_grad_norm",
+            ),
+            (
+                "controls",
+                "training",
+                {"trainer": {"max_grad_norm": -1}},
+                "max_grad_norm",
+            ),
+            (
+                "controls",
+                "training",
+                {"trainer": {"max_grad_norm": float("nan")}},
+                "max_grad_norm",
+            ),
+            (
+                "controls",
+                "training",
+                {"trainer": {"weight_decay": -0.1}},
+                "weight_decay",
+            ),
+            (
+                "controls",
+                "training",
+                {"trainer": {"max_grad_norm": "1"}},
+                "max_grad_norm",
+            ),
+            ("controls", "training", {"optimizer": {"target": "AdamW"}}, "target"),
+            (
+                "controls",
+                "training",
+                {"optimizer": {"params": {"lr": 0.1, "weight_decay": 0.01}}},
+                "trainer.weight_decay",
+            ),
+            ("controls", "training", {"metrics": ["roc_auc"]}, "metrics"),
+            ("controls", "training", {"seeds": [7]}, "seeds"),
+            (
+                "controls",
+                "training",
+                {"trainer": {"load_best_model_at_last": False}},
+                "load_best",
+            ),
+            ("paper", "training", {"epochs": float("inf")}, "epochs"),
+            ("paper", "training", {"optimizer": "   "}, "nonblank"),
+            ("paper", "training", {"optimizer": {"names": ["Adam", ""]}}, "nonblank"),
+            ("paper", "training", {"epochs": [["a"]]}, "epochs"),
+            ("paper", "training", {"checkpoint": "/private/file.ckpt"}, "paths"),
+            ("paper", "training", {"files": {"names": [r"C:\private\file"]}}, "paths"),
+            ("paper", "training", {"_private": 1}, "_private"),
+            (
+                "baseline",
+                "controls_override",
+                {"training": {"trainer": {"monitor": "roc_auc"}}},
+                "(?s)controls_override.*monitor",
+            ),
+            (
+                "baseline",
+                "controls_override",
+                {"training": {"trainer": {"monitor_criterion": "max"}}},
+                "(?s)controls_override.*monitor_criterion",
+            ),
+            (
+                "baseline",
+                "controls_override",
+                {"training": {"metrics": ["roc_auc"]}},
+                "(?s)controls_override.*metrics",
+            ),
+            (
+                "baseline",
+                "controls_override",
+                {"split": {"strategy": "patient", "ratios": [0.8, 0.1, 0.1]}},
+                "(?s)controls_override.*split",
+            ),
+            (
+                "baseline",
+                "controls_override",
+                {"seeds": [7]},
+                "(?s)controls_override.*seeds",
+            ),
+            (
+                "baseline",
+                "controls_override",
+                {"params": {"hidden_dim": 8}},
+                "(?s)controls_override.*params",
+            ),
+            ("controls", "training", {"optimizer": {"target": None}}, "target"),
+        ]:
+            with (
+                self.subTest(section=section, value=value),
+                patch.dict(self.config[section], {field: value}),
+                self.assertRaisesRegex(ValueError, message),
+            ):
+                self.load()
+
+    def test_shared_optimizer_checked_even_when_both_roles_override_it(self):
+        self.config["controls"]["training"] = {
+            "optimizer": {"target": "torch.optim.Missing", "params": {"lr": 0.1}}
+        }
+        for role in ("reproduction", "baseline"):
+            self.config[role]["controls_override"] = {
+                "training": {
+                    "optimizer": {"target": "torch.optim.SGD", "params": {"lr": 0.1}}
+                }
+            }
+        with self.assertRaisesRegex(ValueError, "controls.training.optimizer.*Missing"):
+            validation.preflight(self.load())
+
+    def test_unsupported_weight_decay(self):
+        self.config["controls"]["training"] = {
+            "optimizer": {"target": "torch.optim.Rprop", "params": {"lr": 0.01}}
+        }
+        validation.preflight(self.load())
+        self.config["baseline"]["controls_override"] = {
+            "training": {"trainer": {"weight_decay": 0.01}}
+        }
+        with self.assertRaisesRegex(ValueError, "baseline.*Rprop.*weight_decay"):
+            validation.preflight(self.load())
+        self.config["controls"]["training"]["trainer"] = {"weight_decay": 0.01}
+        with self.assertRaisesRegex(
+            ValueError, "controls.training.*Rprop.*weight_decay"
+        ):
+            validation.preflight(self.load())
+
+    def test_lower_validation_monitor(self):
+        trainer = {"monitor": "brier", "monitor_criterion": "min"}
+        self.config["controls"]["training"] = {"trainer": trainer}
+        validation.preflight(self.load())
+        trainer["monitor_criterion"] = "max"
+        with self.assertRaisesRegex(ValueError, "monitor_criterion.*min"):
+            validation.preflight(self.load())
+
+    def test_optimizer_constructor_values(self):
+        for optimizer in (
+            {"params": {"betas": [0.9, 2.0]}},
+            {"params": {"betas": [0.9]}},
+            {"params": {"eps": "tiny"}},
+            {"target": "torch.optim.SGD", "params": {"lr": 0.1, "nesterov": True}},
+        ):
+            with self.subTest(optimizer=optimizer):
+                self.config["baseline"]["controls_override"] = {
+                    "training": {"optimizer": optimizer}
+                }
+                with self.assertRaisesRegex(
+                    ValueError, "baseline.controls_override.training.optimizer.params"
+                ):
+                    validation.preflight(self.load())
+
+    def test_unusable_training_plans(self):
+        for settings, message in [
+            (
+                {"optimizer": {"target": "torch.optim.LBFGS", "params": {"lr": 0.1}}},
+                "cannot step without",
+            ),
+            (
+                {
+                    "optimizer": {
+                        "target": "torch.optim.Optimizer",
+                        "params": {"lr": 0.1},
+                    }
+                },
+                "concrete torch.optim.Optimizer",
+            ),
+            (
+                {
+                    "optimizer": {
+                        "target": "torch.optim.lr_scheduler.StepLR",
+                        "params": {"lr": 0.1},
+                    }
+                },
+                "concrete torch.optim.Optimizer",
+            ),
+            (
+                {"optimizer": {"target": "torch.optim.Missing", "params": {"lr": 0.1}}},
+                "controls.training.optimizer",
+            ),
+            (
+                {"optimizer": {"target": "torch.optim.SGD"}},
+                "lr must be a positive finite",
+            ),
+            ({"optimizer": {"params": {"lr": 0}}}, "lr must be a positive finite"),
+            ({"optimizer": {"params": {"lr": -0.1}}}, "lr must be a positive finite"),
+            ({"optimizer": {"params": {"lr": "0.1"}}}, "lr must be a positive finite"),
+            ({"optimizer": {"params": {"lr": True}}}, "lr must be a positive finite"),
+            (
+                {
+                    "optimizer": {
+                        "target": "torch.optim.SGD",
+                        "params": {"lr": 0.1, "betas": [0.9, 0.99]},
+                    }
+                },
+                "unexpected keyword argument 'betas'",
+            ),
+            ({"trainer": {"monitor": "not_a_metric"}}, "trainer.monitor"),
+            (
+                {"trainer": {"monitor": "roc_auc", "monitor_criterion": "min"}},
+                "monitor_criterion",
+            ),
+            (
+                {"trainer": {"monitor": "loss", "monitor_criterion": "max"}},
+                "monitor_criterion",
+            ),
+            (
+                {"trainer": {"monitor": "oe_ratio", "monitor_criterion": "max"}},
+                "no supported selection direction",
+            ),
+        ]:
+            with (
+                self.subTest(settings=settings),
+                patch.dict(
+                    self.config["controls"], {"training": settings}, clear=False
+                ),
+                self.assertRaisesRegex(ValueError, message),
+            ):
+                validation.preflight(self.load())
+        # A role override that names an unusable optimizer names that role.
+        self.config["baseline"]["controls_override"] = {
+            "training": {
+                "optimizer": {
+                    "target": "torch.optim.SGD",
+                    "params": {"lr": 0.1, "amsgrad": True},
+                }
+            }
+        }
+        with self.assertRaisesRegex(
+            ValueError, "baseline.controls_override.training.optimizer.params.*amsgrad"
+        ):
+            validation.preflight(self.load())
+
+        # Neither role starts when the plan is invalid.
+        self.config["baseline"]["controls_override"] = {
+            "training": {
+                "optimizer": {"target": "torch.optim.LBFGS", "params": {"lr": 0.1}}
+            }
+        }
+        self.load()
+        errors = io.StringIO()
+        with (
+            patch.object(PhysioNet2012Dataset, "__init__") as data,
+            patch.object(ModelBenchmark, "run") as run,
+            redirect_stderr(errors),
+            self.assertRaises(SystemExit) as caught,
+        ):
+            cli.main([str(self.path), "--validate-only"])
+        self.assertEqual(caught.exception.code, 2)
+        self.assertIn(
+            "baseline.controls_override.training.optimizer", errors.getvalue()
+        )
+        self.assertIn("cannot step without", errors.getvalue())
+        data.assert_not_called()
+        run.assert_not_called()
+
+    def test_selection_trainer_evidence(self):
+        from pyhealth.reproductions.model import _SelectionTrainer
+
+        validation = object()
+        with (
+            patch.object(Trainer, "evaluate") as scores,
+            patch.object(Trainer, "save_ckpt"),
+        ):
+            trainer = _SelectionTrainer(
+                torch.nn.Linear(1, 1),
+                validation=validation,
+                monitor="loss",
+                criterion="min",
+                enable_logging=False,
+            )
+            # Trainer saves best.ckpt only after a strict improvement.
+            scores.return_value = {"loss": 0.5}
+            trainer.evaluate(validation)
+            trainer.save_ckpt("best.ckpt")
+            scores.return_value = {"roc_auc": 0.9, "loss": 0.5}
+            trainer.evaluate(validation)
+            self.assertEqual(
+                trainer.evidence,
+                {
+                    "monitor": "loss",
+                    "monitor_criterion": "min",
+                    "validations": 2,
+                    "best_epoch": 0,
+                    "best_score": 0.5,
+                },
+            )
+            scores.return_value = {"loss": 0.4}
+            trainer.evaluate(validation)
+            trainer.save_ckpt("last.ckpt")
+            self.assertEqual(trainer.evidence["best_epoch"], 0)
+            trainer.save_ckpt("best.ckpt")
+            self.assertEqual(
+                (trainer.evidence["best_epoch"], trainer.evidence["best_score"]),
+                (2, 0.4),
+            )
+            # Held-out evaluation is never selection evidence.
+            trainer.evaluate(object())
+            self.assertEqual(trainer.evidence["validations"], 3)
+            for invalid in [
+                {"loss": float("inf")},
+                {"loss": float("nan")},
+                {"loss": -float("inf")},
+                {"roc_auc": 0.5},
+                {"loss": True},
+                {"loss": None},
+            ]:
+                scores.return_value = invalid
+                with (
+                    self.subTest(invalid=invalid),
+                    self.assertRaisesRegex(
+                        ValueError, "missing or not finite at epoch 3"
+                    ),
+                ):
+                    trainer.evaluate(validation)
+
+    def test_saved_selection_requires_matching_roles_and_seeds(self):
+        run = Reproduction(self.load())
+        root = self.path.parent
+        report = {"commit": "revision", "configuration": run.plan("revision")}
+        seeds = {"42": {}, "1337": {}}
+        for selection in (
+            {"baseline": seeds},
+            {"baseline": seeds, "reproduction": {"42": {}, "99": {}}},
+            {"baseline": seeds, "reproduction": None},
+        ):
+            report["selection"] = selection
+            (root / "result.json").write_text(json.dumps(report))
+            with (
+                self.subTest(selection=selection),
+                self.assertRaisesRegex(ValueError, "Invalid saved selection evidence"),
+            ):
+                SavedRun(root, run.plan())
+
+    def test_invalid_saved_role_plan(self):
+        run = Reproduction(self.load())
+        root = self.path.parent
+        plan = run.plan("revision")
+        baseline = plan["training_by_role"]["baseline"]
+        for field, value in (("batch_size", 64.0), ("epochs", None), ("metrics", [])):
+            with self.subTest(field=field), patch.dict(baseline, {field: value}):
+                (root / "result.json").write_text(
+                    json.dumps({"configuration": plan, "commit": "revision"})
+                )
+                with self.assertRaisesRegex(
+                    ValueError, "Invalid saved baseline training"
+                ):
+                    SavedRun(root, run.plan())
+
+    def test_replay_requires_matching_training(self):
+        def saved_run(config, legacy=False):
+            folder = Path(tempfile.mkdtemp(dir=self.path.parent))
+            path = folder / "experiment.yaml"
+            path.write_text(yaml.safe_dump(config), encoding="utf-8")
+            plan = Reproduction(load_experiment(path)).plan("revision")
+            if legacy:
+                del plan["training_by_role"]
+            report = {"commit": "revision", "configuration": plan}
+            (folder / "run" / "cache").mkdir(parents=True)
+            (folder / "run" / "result.json").write_text(json.dumps(report))
+            for role in ("reproduction", "baseline"):
+                for seed in (42, 1337):
+                    artifacts = (
+                        folder / "run" / "PhysioNet2012Mortality" / role / f"seed{seed}"
+                    )
+                    artifacts.mkdir(parents=True)
+                    for name in ("best.ckpt", "processors.pkl", "split.json"):
+                        (artifacts / name).touch()
+            return folder / "run", path
+
+        configured = {
+            **self.config,
+            "controls": {**self.config["controls"], "training": {"epochs": 50}},
+        }
+        legacy_run, default_path = saved_run(self.config, legacy=True)
+        configured_run, configured_path = saved_run(configured)
+        default, request = (
+            Reproduction(load_experiment(p)).plan()
+            for p in (default_path, configured_path)
+        )
+        # Ordinary 104a replay: a run recorded before per-role settings.
+        legacy_plan = json.loads((legacy_run / "result.json").read_text())[
+            "configuration"
+        ]
+        self.assertEqual(
+            SavedRun(legacy_run, legacy_plan).training_by_role,
+            default["training_by_role"],
+        )
+        saved = SavedRun(legacy_run, default)
+        self.assertEqual(saved.batch_sizes, {"reproduction": 64, "baseline": 64})
+        # A configured request cannot claim an older run trained with defaults.
+        with self.assertRaisesRegex(ValueError, "Saved training settings differ"):
+            SavedRun(legacy_run, request)
+        # A default request cannot claim a configured run trained with defaults.
+        with self.assertRaisesRegex(ValueError, "Saved training settings differ"):
+            SavedRun(configured_run, default)
+        saved = SavedRun(configured_run, request)
+        self.assertEqual(saved.training_by_role["reproduction"]["epochs"], 50)
+        # The same settings under the other role are different training facts.
+        swapped = copy.deepcopy(configured)
+        swapped["controls"].pop("training")
+        swapped["baseline"]["controls_override"] = {"training": {"epochs": 50}}
+        swapped_run, _ = saved_run(swapped)
+        with self.assertRaisesRegex(ValueError, "Saved training settings differ"):
+            SavedRun(swapped_run, request)
+        # A mismatch stops before any output directory or report is created.
+        with self.assertRaisesRegex(ValueError, "Saved training settings differ"):
+            Reproduction(load_experiment(default_path)).run(
+                evaluate_from=configured_run, output_dir=self.path.parent / "rescored"
+            )
+        self.assertFalse((self.path.parent / "rescored").exists())
+
     def test_isolated_runs_and_export(self):
         self.load()
         base = self.path.parent
@@ -789,77 +1382,11 @@ class TestReproduction(unittest.TestCase):
             )
 
 
-class SyntheticCohort(BaseDataset):
-    def __init__(self, root, **kwargs):
-        super().__init__(
-            root=root,
-            tables=["events"],
-            dataset_name="SyntheticCohort",
-            config_path=str(Path(root) / "config.yaml"),
-            num_workers=1,
-            **kwargs,
-        )
-
-
-class SyntheticOutcome(BaseTask):
-    task_name = "synthetic_outcome"
-    input_schema: ClassVar = {"codes": "sequence"}
-    output_schema: ClassVar = {"label": "binary"}
-
-    def __call__(self, patient):
-        return [
-            {
-                "patient_id": patient.patient_id,
-                "visit_id": event["visit_id"],
-                "codes": [event["code"]],
-                "label": int(event["label"]),
-            }
-            for event in patient.get_events("events")
-        ]
-
-
 class TestRun(unittest.TestCase):
     def test_cpu_training(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / "config.yaml").write_text("""version: "1.0"
-tables:
-  events:
-    file_path: events.csv
-    patient_id: patient_id
-    timestamp: timestamp
-    attributes: [visit_id, code, label]
-""")
-            rows = ["patient_id,timestamp,visit_id,code,label"]
-            for i in range(10):
-                for label in (0, 1):
-                    rows.append(
-                        f"private{i},2024-01-01 00:00:00,v{i}_{label},code{label},{label}"
-                    )
-            (root / "events.csv").write_text("\n".join(rows) + "\n")
-            config = {
-                "paper": {
-                    "title": "Test",
-                    "citation": "Synthetic",
-                    "dataset": "Synthetic",
-                    "task": "Test",
-                    "metrics": [
-                        {"name": "roc_auc", "reported_value": 0.9},
-                        {"name": "pr_auc", "reported_value": 0.8},
-                    ],
-                },
-                "controls": {
-                    "dataset": "SyntheticCohort",
-                    "task": "SyntheticOutcome",
-                    "split": {"strategy": "patient", "ratios": [0.6, 0.2, 0.2]},
-                    "seeds": [42, 1337],
-                },
-                "reproduction": {
-                    "model": "pyhealth.models.RNN",
-                    "params": {"rnn_type": "GRU"},
-                },
-                "baseline": {"model": "logistic_regression"},
-            }
+            config = synthetic_cohort(root)
             path = root / "test.yaml"
             path.write_text(yaml.safe_dump(config))
             output = root / "runs"
@@ -867,10 +1394,7 @@ tables:
                 patch.object(
                     Trainer, "load_ckpt", autospec=True, side_effect=Trainer.load_ckpt
                 ) as restore,
-                patch(
-                    "pyhealth.datasets.SyntheticCohort", SyntheticCohort, create=True
-                ),
-                patch("pyhealth.tasks.SyntheticOutcome", SyntheticOutcome, create=True),
+                synthetic_classes(),
             ):
                 cli.main([str(path), "--data-root", tmp, "--output-dir", str(output)])
             self.assertEqual(restore.call_count, 4)
@@ -913,10 +1437,7 @@ tables:
             config["paper"]["metrics"].append({"name": "brier", "reported_value": 0.15})
             path.write_text(yaml.safe_dump(config))
             with (
-                patch(
-                    "pyhealth.datasets.SyntheticCohort", SyntheticCohort, create=True
-                ),
-                patch("pyhealth.tasks.SyntheticOutcome", SyntheticOutcome, create=True),
+                synthetic_classes(),
                 patch.object(
                     Trainer, "train", side_effect=AssertionError("unexpected training")
                 ),
@@ -960,6 +1481,7 @@ tables:
                     self.assertIn("brier", actual)
                     for key, value in metrics.items():
                         self.assertAlmostEqual(actual[key], value)
+            self.assertEqual(replay["selection"], report["selection"])
             saved = SavedRun(run, report["configuration"])
             for seed in (42, 1337):
                 samples = saved.samples(seed)
@@ -989,3 +1511,261 @@ tables:
             processors.write_bytes(b"wrong processors")
             with self.assertRaisesRegex(ValueError, "processors differ"):
                 saved.samples(42)
+
+    def test_legacy_replay_omits_selection(self):
+        with tempfile.TemporaryDirectory() as tmp, synthetic_classes():
+            root = Path(tmp)
+            config = synthetic_cohort(root)
+            config["controls"]["seeds"] = [42]
+            path = root / "test.yaml"
+            path.write_text(yaml.safe_dump(config))
+            runner = Reproduction(load_experiment(path))
+            report = runner.run(data_root=root, output_dir=root / "runs")
+            (run,) = (root / "runs").iterdir()
+            del report["configuration"]["training_by_role"]
+            del report["selection"]
+            (run / "result.json").write_text(json.dumps(report))
+            replay = runner.run(evaluate_from=run, output_dir=root / "rescored")
+            self.assertNotIn("selection", replay)
+            self.assertEqual(replay["scores"], report["scores"])
+
+    def test_configured_training(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = synthetic_cohort(root)
+            config["paper"]["training"] = {"epochs": 50, "comment": "Section 4.2"}
+            config["controls"]["training"] = {
+                "epochs": 2,
+                "batch_size": 8,
+                "optimizer": {"params": {"lr": 0.002}},
+                "trainer": {"weight_decay": 0.01, "max_grad_norm": None},
+            }
+            config["reproduction"]["controls_override"] = {
+                "training": {"batch_size": 4}
+            }
+            config["baseline"]["controls_override"] = {
+                "training": {
+                    "optimizer": {"params": {"lr": 0.0005}},
+                    "trainer": {"max_grad_norm": 0.5},
+                }
+            }
+            path = root / "test.yaml"
+            path.write_text(yaml.safe_dump(config))
+            fits, groups, held_out = {}, [], []
+            real_evaluate = Trainer.evaluate
+            real_init = torch.optim.Optimizer.__init__
+            # Scripted validation loss makes epoch 0 win every fit.
+            losses = iter([0.1, 0.9] * 4)
+
+            def evaluate(trainer, dataloader):
+                scores = real_evaluate(trainer, dataloader)
+                if dataloader is trainer._validation:
+                    scores["loss"] = next(losses)
+                else:
+                    held_out.append(
+                        {k: v.clone() for k, v in trainer.model.state_dict().items()}
+                    )
+                return scores
+
+            def construct(optimizer, parameters, defaults):
+                # What Trainer hands the optimizer: parameter groups and options.
+                groups.append(
+                    (
+                        [(g["weight_decay"], len(g["params"])) for g in parameters],
+                        defaults,
+                    )
+                )
+                real_init(optimizer, parameters, defaults)
+
+            real_train = Trainer.train
+
+            def record_fit(*args, **kwargs):
+                # Observe only fitted groups, excluding preflight probes.
+                with patch.object(torch.optim.Optimizer, "__init__", construct):
+                    return real_train(*args, **kwargs)
+
+            with (
+                synthetic_classes(),
+                patch.object(
+                    Trainer, "train", autospec=True, side_effect=record_fit
+                ) as train,
+                patch.object(Trainer, "evaluate", autospec=True, side_effect=evaluate),
+                redirect_stdout(io.StringIO()),
+            ):
+                cli.main(
+                    [str(path), "--data-root", tmp, "--output-dir", str(root / "runs")]
+                )
+            for call in train.call_args_list:
+                options = call.kwargs
+                fits.setdefault(type(call.args[0].model).__name__, []).append(
+                    (
+                        options["epochs"],
+                        options["optimizer_params"],
+                        options["weight_decay"],
+                        options["max_grad_norm"],
+                        options["train_dataloader"].batch_size,
+                        options["val_dataloader"].batch_size,
+                    )
+                )
+            # Each role runs the exported plan for both seeds.
+            self.assertEqual(
+                fits,
+                {
+                    "RNN": [(2, {"lr": 0.002}, 0.01, None, 4, 4)] * 2,
+                    "LogisticRegression": [(2, {"lr": 0.0005}, 0.01, 0.5, 8, 8)] * 2,
+                },
+            )
+            self.assertEqual(
+                [defaults["lr"] for _, defaults in groups],
+                [0.002] * 2 + [0.0005] * 2,
+            )
+            # Trainer.weight_decay reaches the parameter groups it applies to.
+            for parameters, _ in groups:
+                self.assertEqual([decay for decay, _ in parameters], [0.01, 0.0])
+                self.assertTrue(all(size for _, size in parameters))
+
+            (run,) = (root / "runs").iterdir()
+            report = json.loads((run / "result.json").read_text())
+            roles = report["configuration"]["training_by_role"]
+            self.assertEqual([roles[role]["batch_size"] for role in roles], [4, 8])
+            self.assertEqual(
+                [roles[role]["trainer"]["max_grad_norm"] for role in roles], [None, 0.5]
+            )
+            self.assertEqual(
+                [roles[role]["optimizer"]["params"]["lr"] for role in roles],
+                [0.002, 0.0005],
+            )
+            self.assertEqual(report["paper"]["training"]["comment"], "Section 4.2")
+            self.assertNotIn(tmp, json.dumps(report))
+            self.assertNotIn("private0", json.dumps(report))
+            index = 0
+            for role in roles:
+                for seed in ("42", "1337"):
+                    evidence = report["selection"][role][seed]
+                    self.assertEqual(
+                        (
+                            evidence["monitor"],
+                            evidence["validations"],
+                            evidence["best_epoch"],
+                        ),
+                        ("loss", 2, 0),
+                    )
+                    self.assertEqual(evidence["best_score"], 0.1)
+                    weights = run / "SyntheticOutcome" / role / f"seed{seed}"
+                    best = torch.load(weights / "best.ckpt", weights_only=True)
+                    last = torch.load(weights / "last.ckpt", weights_only=True)
+                    scored = held_out[index]
+                    index += 1
+                    # Held-out scoring used the weights selected at epoch 0,
+                    # not the weights of the last epoch.
+                    self.assertTrue(all(torch.equal(scored[k], best[k]) for k in best))
+                    self.assertFalse(all(torch.equal(scored[k], last[k]) for k in last))
+
+            # A subset of the cited metrics leaves the fitted settings intact.
+            config["paper"]["metrics"].pop()
+            path.write_text(yaml.safe_dump(config))
+            with (
+                synthetic_classes(),
+                patch.object(
+                    Trainer, "train", side_effect=AssertionError("unexpected training")
+                ),
+                redirect_stdout(io.StringIO()),
+            ):
+                cli.main(
+                    [
+                        str(path),
+                        "--evaluate-from",
+                        str(run),
+                        "--output-dir",
+                        str(root / "rescored"),
+                    ]
+                )
+            (rescored,) = (root / "rescored").iterdir()
+            replay = json.loads((rescored / "result.json").read_text())
+            self.assertEqual(replay["configuration"]["training_by_role"], roles)
+            self.assertEqual(replay["selection"], report["selection"])
+            self.assertEqual(replay["training_metrics"], ["roc_auc", "pr_auc"])
+
+            self.assertEqual(replay["evaluation_metrics"], ["roc_auc"])
+            for seeds in replay["scores"].values():
+                for scores in seeds.values():
+                    self.assertEqual(set(scores), {"roc_auc"})
+
+            # Dropping an override changes the requested training settings.
+            del config["baseline"]["controls_override"]
+            path.write_text(yaml.safe_dump(config))
+            errors = io.StringIO()
+            with (
+                synthetic_classes(),
+                patch.object(
+                    Trainer, "train", side_effect=AssertionError("unexpected training")
+                ),
+                redirect_stdout(io.StringIO()),
+                redirect_stderr(errors),
+                self.assertRaises(SystemExit),
+            ):
+                cli.main(
+                    [
+                        str(path),
+                        "--evaluate-from",
+                        str(run),
+                        "--output-dir",
+                        str(root / "rejected"),
+                    ]
+                )
+            self.assertIn("Saved training settings differ", errors.getvalue())
+            self.assertFalse((root / "rejected").exists())
+
+    def test_validation_only_monitor(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = synthetic_cohort(root)
+            config["paper"]["metrics"] = [{"name": "pr_auc", "reported_value": 0.8}]
+            config["controls"]["seeds"] = [42]
+            config["controls"]["training"] = {
+                "epochs": 2,
+                "trainer": {"monitor": "roc_auc", "monitor_criterion": "max"},
+            }
+            path = root / "test.yaml"
+            path.write_text(yaml.safe_dump(config))
+            scored, validated = [], []
+            real_evaluate = Trainer.evaluate
+
+            def evaluate(trainer, dataloader):
+                metrics = list(trainer.metrics)
+                (validated if dataloader is trainer._validation else scored).append(
+                    metrics
+                )
+                return real_evaluate(trainer, dataloader)
+
+            with (
+                synthetic_classes(),
+                patch.object(
+                    Trainer, "train", autospec=True, side_effect=Trainer.train
+                ) as train,
+                patch.object(Trainer, "evaluate", autospec=True, side_effect=evaluate),
+                redirect_stdout(io.StringIO()),
+            ):
+                cli.main(
+                    [str(path), "--data-root", tmp, "--output-dir", str(root / "runs")]
+                )
+            # The monitor is scored on validation samples only. Held-out scoring
+            # and every comparison row keep the paper's metric list.
+            self.assertEqual(validated, [["pr_auc", "roc_auc"]] * 4)
+            self.assertEqual(scored, [["pr_auc"]] * 2)
+            self.assertEqual(train.call_count, 2)
+            (run,) = (root / "runs").iterdir()
+            report = json.loads((run / "result.json").read_text())
+            self.assertEqual(list(report["summary"]), ["pr_auc"])
+            self.assertEqual(report["configuration"]["training"]["metrics"], ["pr_auc"])
+            for role in ("reproduction", "baseline"):
+                self.assertEqual(set(report["scores"][role]["42"]), {"pr_auc"})
+                evidence = report["selection"][role]["42"]
+                self.assertEqual(
+                    (
+                        evidence["monitor"],
+                        evidence["monitor_criterion"],
+                        evidence["validations"],
+                    ),
+                    ("roc_auc", "max", 2),
+                )

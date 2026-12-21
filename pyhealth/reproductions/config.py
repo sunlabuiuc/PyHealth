@@ -1,12 +1,20 @@
 """Strict YAML schema and loading for a single published experiment."""
 
 import keyword
+import math
 import re
 from pathlib import Path
 from typing import Annotated, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    FiniteFloat,
+    field_validator,
+    model_validator,
+)
 
 from pyhealth.datasets import PatientSplit
 
@@ -44,6 +52,30 @@ class Metric(_Config):
     reported_value: FiniteFloat
 
 
+class PaperTraining(_Config):
+    """Training settings that the source of the cited result reports.
+
+    The runner does not read these values. Record only what the paper states,
+    cite the section in ``comment`` and leave unreported settings out.
+
+    Examples:
+        >>> PaperTraining(epochs=50, comment="Section 4.2").model_dump()
+        {'comment': 'Section 4.2', 'epochs': 50}
+    """
+
+    model_config = ConfigDict(
+        strict=True, extra="allow", str_strip_whitespace=True, str_min_length=1
+    )
+
+    comment: str | None = None
+
+    @model_validator(mode="after")
+    def check_reported(self):
+        for key, value in self.model_extra.items():
+            _reported(value, f"paper.training.{_public_name(key)}")
+        return self
+
+
 class Paper(_Config):
     """Citation, cohort, outcome and metrics from a single fitted checkpoint.
 
@@ -58,6 +90,7 @@ class Paper(_Config):
     dataset: str
     task: str
     metrics: list[Metric] = Field(min_length=1)
+    training: PaperTraining | None = None
 
     @field_validator("metrics")
     @classmethod
@@ -67,10 +100,41 @@ class Paper(_Config):
         return metrics
 
 
-def _public_name(name: str) -> str:
-    if not name.isidentifier() or name.startswith("_") or keyword.iskeyword(name):
+def _public_name(name: object) -> str:
+    if (
+        not isinstance(name, str)
+        or not name.isidentifier()
+        or name.startswith("_")
+        or keyword.iskeyword(name)
+    ):
         raise ValueError(f"expected a public Python identifier, got {name!r}")
     return name
+
+
+def _public_path(path: str) -> str:
+    """Require a fully qualified path made of public Python names."""
+    if "." not in path:
+        raise ValueError("expected a fully qualified public class path")
+    for part in path.split("."):
+        _public_name(part)
+    return path
+
+
+def _reported(value, field: str) -> None:
+    """Keep paper records portable with native YAML scalars, lists and mappings."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            _reported(item, f"{field}.{_public_name(key)}")
+        return
+    for item in value if isinstance(value, list) else [value]:
+        if isinstance(item, str) and ("/" in item or chr(92) in item):
+            raise ValueError(f"{field}: paths are not supported")
+        if isinstance(item, str) and not item.strip():
+            raise ValueError(f"{field}: expected nonblank text")
+        if type(item) not in (str, bool, int, float) or (
+            type(item) is float and not math.isfinite(item)
+        ):
+            raise ValueError(f"{field}: expected a finite scalar or a list of them")
 
 
 class PatientSplitConfig(_Config):
@@ -98,6 +162,32 @@ _Scalar = str | bool | int | FiniteFloat
 # Slashes alone also occur in public identifiers and URIs.
 _LOCAL_PATH = re.compile(r"^(?:[/\\~]|\.{1,2}[/\\]|[a-z]:|file:)", re.IGNORECASE)
 
+_RESERVED = frozenset(
+    {"dataset", "target", "dev", "device", "seed", "seeds", "split", "training"}
+)
+_LOCAL = (
+    "root",
+    "path",
+    "dir",
+    "password",
+    "secret",
+    "api_key",
+    "token",
+    "credentials",
+)
+
+
+def _portable(params: dict) -> dict:
+    """Reject arguments that would shadow the runner or carry a local path."""
+    for key, value in params.items():
+        _public_name(key)
+        if key in _RESERVED or key.lower().endswith(_LOCAL):
+            raise ValueError(f"Reserved or local argument: {key}")
+        for item in value if isinstance(value, list) else [value]:
+            if isinstance(item, str) and _LOCAL_PATH.match(item):
+                raise ValueError(f"Local paths are not supported in params: {key}")
+    return params
+
 
 class _Parameterized(_Config):
     params: dict[str, _Scalar | list[_Scalar]] = Field(default_factory=dict)
@@ -105,34 +195,7 @@ class _Parameterized(_Config):
     @field_validator("params")
     @classmethod
     def check_params(cls, params):
-        for key, value in params.items():
-            _public_name(key)
-            if key in {
-                "dataset",
-                "target",
-                "dev",
-                "device",
-                "seed",
-                "seeds",
-                "split",
-                "training",
-            } or key.lower().endswith(
-                (
-                    "root",
-                    "path",
-                    "dir",
-                    "password",
-                    "secret",
-                    "api_key",
-                    "token",
-                    "credentials",
-                )
-            ):
-                raise ValueError(f"Reserved or local argument: {key}")
-            for item in value if isinstance(value, list) else [value]:
-                if isinstance(item, str) and _LOCAL_PATH.match(item):
-                    raise ValueError(f"Local paths are not supported in params: {key}")
-        return params
+        return _portable(params)
 
 
 class _Component(_Parameterized):
@@ -142,6 +205,129 @@ class _Component(_Parameterized):
     @classmethod
     def check_name(cls, name: str) -> str:
         return _public_name(name)
+
+
+class Optimizer(_Config):
+    """Optimizer class and portable constructor parameters.
+
+    Omit ``target`` to keep the inherited optimizer class. An override that
+    uses a different target path starts a fresh parameter set.
+
+    Examples:
+        >>> Optimizer(target="torch.optim.SGD", params={"lr": 0.1}).params
+        {'lr': 0.1}
+        >>> Optimizer(params={"lr": 0.0005}).target is None
+        True
+    """
+
+    target: str | None = None
+    params: dict[str, _Scalar | list[_Scalar]] = Field(default_factory=dict)
+
+    @field_validator("target")
+    @classmethod
+    def check_target(cls, target):
+        # Pydantic skips this validator for an omitted (inherited) target.
+        if target is None:
+            raise ValueError("Omit target to inherit it; null is not a class")
+        return _public_path(target)
+
+    @field_validator("params")
+    @classmethod
+    def check_params(cls, params):
+        # Trainer fixes weight decay for every parameter group, so an optimizer
+        # default here would be ignored.
+        if "weight_decay" in params:
+            raise ValueError("Set weight decay with trainer.weight_decay")
+        return _portable(params)
+
+
+class RoleTrainer(_Config):
+    """Trainer options that one role may override. Omitted fields are inherited.
+
+    ``max_grad_norm: null`` disables clipping. Omitting it keeps the inherited
+    norm.
+
+    Examples:
+        >>> RoleTrainer(max_grad_norm=None).model_dump(exclude_unset=True)
+        {'max_grad_norm': None}
+    """
+
+    weight_decay: Annotated[FiniteFloat, Field(ge=0)] | None = None
+    max_grad_norm: Annotated[FiniteFloat, Field(gt=0)] | None = None
+
+    @field_validator("weight_decay")
+    @classmethod
+    def check_weight_decay(cls, value):
+        if value is None:
+            raise ValueError("Omit weight_decay to inherit it or use 0 to disable it")
+        return value
+
+
+class TrainingTrainer(RoleTrainer):
+    """Trainer options shared by both roles, including checkpoint selection.
+
+    Examples:
+        >>> TrainingTrainer(monitor="roc_auc", monitor_criterion="max").monitor
+        'roc_auc'
+    """
+
+    monitor: str | None = None
+    monitor_criterion: Literal["min", "max"] | None = None
+
+    @field_validator("monitor", "monitor_criterion")
+    @classmethod
+    def check_selection(cls, value):
+        if value is None:
+            raise ValueError("Omit the setting to inherit it instead of using null")
+        return value
+
+
+class TrainingOverride(_Config):
+    """Settings applied to one role after the shared settings.
+
+    Checkpoint selection and scoring keys stay shared and cannot appear here.
+
+    Examples:
+        >>> TrainingOverride(optimizer=Optimizer(params={"lr": 0.0005})).epochs is None
+        True
+    """
+
+    epochs: Annotated[int, Field(gt=0)] | None = None
+    batch_size: Annotated[int, Field(gt=0)] | None = None
+    optimizer: Optimizer | None = None
+    trainer: RoleTrainer | None = None
+
+    @field_validator("epochs", "batch_size", "optimizer", "trainer")
+    @classmethod
+    def check_setting(cls, value):
+        if value is None:
+            raise ValueError("Omit the setting to inherit it instead of using null")
+        return value
+
+
+class Training(TrainingOverride):
+    """Shared settings applied to both roles after the runner defaults.
+
+    Examples:
+        >>> Training(epochs=50).model_dump(exclude_unset=True)
+        {'epochs': 50}
+    """
+
+    trainer: TrainingTrainer | None = None
+
+
+class ControlsOverride(_Config):
+    """Settings that one role applies after the shared settings.
+
+    Training is the only section. Cohort, split, seeds, labels and scoring
+    keys stay shared.
+
+    Examples:
+        >>> ControlsOverride(training=TrainingOverride(epochs=5)).training.epochs
+        5
+    """
+
+    training: TrainingOverride | None = None
 
 
 class Controls(_Config):
@@ -157,6 +343,7 @@ class Controls(_Config):
     split: PatientSplitConfig
     seeds: list[Annotated[int, Field(ge=0, lt=2**32)]] = Field(min_length=1)
     deviations: list[str] = Field(default_factory=list)
+    training: Training | None = None
 
     @field_validator("dataset", "task", mode="before")
     @classmethod
@@ -179,22 +366,19 @@ class Controls(_Config):
 
 
 class Port(_Parameterized):
-    """Public model path and portable constructor arguments.
+    """Public model path, portable constructor arguments and training overrides.
 
     Examples:
         >>> port = Port(model="pyhealth.models.RNN", params={"hidden_dim": 64})
     """
 
     model: str
+    controls_override: ControlsOverride | None = None
 
     @field_validator("model")
     @classmethod
     def check_path(cls, path: str) -> str:
-        if "." not in path:
-            raise ValueError("expected a fully qualified public class path")
-        for part in path.split("."):
-            _public_name(part)
-        return path
+        return _public_path(path)
 
 
 class Baseline(_Parameterized):
@@ -206,6 +390,7 @@ class Baseline(_Parameterized):
     """
 
     model: Literal["logistic_regression", "gru"]
+    controls_override: ControlsOverride | None = None
 
     @field_validator("params")
     @classmethod

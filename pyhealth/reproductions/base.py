@@ -1,5 +1,6 @@
 """Plan and execute a paired reproduction independently of the CLI."""
 
+import copy
 import json
 import subprocess
 import tempfile
@@ -11,7 +12,8 @@ from pyhealth.benchmarks.model import _write_json
 from .checkpoints import SavedRun
 from .config import Experiment
 from .model import ModelReproduction
-from .results import collect_scores, compare
+from .results import ROLES, collect_scores, compare
+from .training import _role_training, _shared_training
 from .validation import preflight
 
 
@@ -84,6 +86,10 @@ class Reproduction:
     def plan(self, version: str = "HEAD") -> dict:
         """Return the portable task configuration for both roles.
 
+        ``training`` holds the settings both roles share. ``training_by_role``
+        holds the effective plan of each role after its overrides. Neither
+        contains local paths.
+
         Args:
             version: Source revision used to identify both model configurations.
         """
@@ -104,19 +110,8 @@ class Reproduction:
                 ),
             },
             "split": controls.benchmark_split(),
-            "training": {
-                "metrics": experiment.metric_names,
-                "epochs": 10,
-                "batch_size": 64,
-                "optimizer": {"target": "torch.optim.AdamW", "params": {"lr": 0.001}},
-                "trainer": {
-                    "weight_decay": 0.0,
-                    "max_grad_norm": 5.0,
-                    "monitor": "loss",
-                    "monitor_criterion": "min",
-                    "load_best_model_at_last": True,
-                },
-            },
+            "training": _shared_training(experiment),
+            "training_by_role": _role_training(experiment),
             "models": [
                 {
                     "id": "reproduction",
@@ -196,14 +191,36 @@ class Reproduction:
         if saved:
             results = saved.rescore(self.device)
             scores = collect_scores(results, task, saved.root)
+            selection = saved.selection
+            # The report keeps the training facts of the fitted run. Scoring
+            # keys and scores are the only parts that come from this request.
+            task["training"] = saved.training
+            task["training_by_role"] = saved.training_by_role
         else:
-            env = {
-                "compute": {"device": self.device},
-                "paths": {"output_dir": str(root), "cache_dir": str(root / "cache")},
-            }
-            task["task"]["dataset"]["root"] = str(data_root)
-            results = ModelReproduction(env, [task]).run()
+            # Bind the private data root on an execution copy. The plan that
+            # the report keeps stays portable.
+            execution = copy.deepcopy(task)
+            execution["task"]["dataset"]["root"] = str(data_root)
+            runner = ModelReproduction(
+                {
+                    "compute": {"device": self.device},
+                    "paths": {
+                        "output_dir": str(root),
+                        "cache_dir": str(root / "cache"),
+                    },
+                },
+                [execution],
+            )
+            results = runner.run()
             scores = collect_scores(results, task, root)
+            selection = {
+                role: {
+                    str(seed): evidence
+                    for (task_id, fitted, seed), evidence in runner.selection.items()
+                    if task_id == task["task"]["id"] and fitted == role
+                }
+                for role in ROLES
+            }
         reported = {m.name: m.reported_value for m in experiment.paper.metrics}
         rows = compare(scores, reported, self.excluded)
         # Training can span a checkout change. Keep that run private on replay too.
@@ -211,17 +228,17 @@ class Reproduction:
         report = {
             "paper": experiment.paper.model_dump(),
             "deviations": controls.deviations,
-            "configuration": self.plan(saved.training_commit if saved else commit),
+            "configuration": task,
             "mode": "evaluation" if saved else "training",
             "device": self.device,
             "commit": commit,
             "local_source_changes": modified,
             "command": command,
             "scores": scores,
+            **({"selection": selection} if selection is not None else {}),
             "summary": rows,
         }
         if saved:
-            report["configuration"]["training"] = saved.training
             report["evaluation_metrics"] = saved.metrics
             report["training_commit"] = saved.training_commit
             report["training_metrics"] = saved.training_metrics

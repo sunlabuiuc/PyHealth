@@ -118,7 +118,7 @@ entire directory private, including caches, patient splits, logs, processors
 and checkpoints. Keep it outside the checkout. The default device is CPU.
 CUDA and MPS are optional.
 
-Both roles train once per seed for all requested metrics. The shared protocol
+Both roles train once per seed for all requested metrics. The default protocol
 uses 10 epochs, batches of 64, AdamW with learning rate 0.001, weight decay 0
 and maximum gradient norm 5. Trainer restores the checkpoint with the lowest
 validation loss before test scoring. The reproduction runner requires
@@ -141,6 +141,67 @@ runs preflight. Call ``plan()`` to inspect the settings before training.
        on_start=print,
    )
    print(report["summary"])
+
+Configure training
+------------------
+
+Both roles start from the default protocol above. ``controls.training``
+changes it for both roles, and ``controls_override.training`` under
+``reproduction`` or ``baseline`` changes it for one role. Each level applies only
+the fields it states. Merge the following example into an existing experiment.
+
+.. code-block:: yaml
+
+   paper:
+     training:
+       epochs: 50
+       comment: "Section 4.2 reports 50 epochs and omits the batch size."
+   controls:
+     training:
+       epochs: 50
+       batch_size: 64
+       trainer:
+         weight_decay: 0.01
+   baseline:
+     model: logistic_regression
+     controls_override:
+       training:
+         optimizer:
+           params: {lr: 0.0005}
+
+- ``paper.training`` records only what the source reports, so it never changes
+  a training plan. Structured values cannot contain slashes or backslashes.
+  Use ``comment`` for free text and ``controls.deviations`` for known departures.
+  Review both for private information before exporting.
+- ``epochs`` and ``batch_size`` must be positive integers.
+- ``optimizer.target`` is a fully qualified ``torch.optim.Optimizer`` subclass and
+  ``optimizer.params`` holds its constructor options. Omit ``target`` to inherit
+  the current optimizer (AdamW by default). The runner matches target paths
+  exactly, including on replay. Changing the path resets inherited parameters
+  even if both paths refer to the same class. Supply a positive finite learning
+  rate when changing paths. Write ``0.001`` or ``1.0e-3`` because the YAML loader
+  reads ``1e-3`` as text. Optimizers that require a closure, such as ``LBFGS``,
+  are rejected.
+- Set ``trainer.weight_decay`` to a nonnegative number. Trainer applies zero
+  decay to biases and LayerNorm weights. It sets decay on both parameter
+  groups, so the runner rejects ``optimizer.params.weight_decay``. Positive
+  decay requires an optimizer with a ``weight_decay`` constructor parameter.
+- ``trainer.max_grad_norm`` is the clipping norm. Omit it to inherit the shared
+  norm, give a positive number or set ``null`` to disable clipping.
+- ``trainer.monitor`` and ``trainer.monitor_criterion`` select the checkpoint and
+  stay shared by both roles. The default is validation ``loss`` with ``min``. Any
+  other monitor is a scorer key for the task with a known better direction,
+  such as ``roc_auc`` with ``max``. Metrics compared by distance from a target,
+  such as ``oe_ratio``, cannot be monitors. A monitor that is not a paper
+  metric is computed on validation samples only. Held-out scores and
+  comparison rows keep the paper's metric list.
+
+A role cannot change the cohort, split, seeds, labels or scoring keys.
+``--validate-only`` prints the shared ``training`` plan and each role's effective
+plan under ``training_by_role``. The report keeps both. It also records a
+``selection`` entry for each role and seed with the rule, the number of
+validations, the zero-based best epoch and its validation score. A validation monitor
+that is missing or not finite stops the run before it can select a checkpoint.
 
 Evaluate saved weights
 ----------------------
@@ -167,8 +228,11 @@ Copy any still-applicable deviations into ``controls.deviations`` and repeat
 flag restores that comparison in the new report.
 
 Keep the dataset, task, patient split, seeds and model pair unchanged. You
-can add cited metrics supported by the same fitted checkpoints. For each seed
-the runner matches both processor snapshots to one cached schema, verifies
+can add or remove cited metrics supported by the same fitted checkpoints.
+Each role's effective training settings must match the fitted run. Replay
+preserves checkpoint selection evidence when the original run recorded it.
+
+For each seed the runner matches both processor snapshots to one cached schema, verifies
 the saved sample indices and patient groups, and loads each role's
 ``best.ckpt``. It scores the original test samples without loading raw data,
 refitting processors or training. Missing or inconsistent artifacts stop the
@@ -251,10 +315,10 @@ How the runner uses ModelBenchmark
 ----------------------------------
 
 ``ModelReproduction`` inherits dataset loading, patient splitting and per-seed
-evaluation from ``ModelBenchmark``. It overrides ``_train_and_test`` to enforce
-shared training settings and restore the best validation checkpoint before
-scoring. Replay reads the saved splits, processors and checkpoints from the
-same per-seed directories.
+evaluation from ``ModelBenchmark``. It overrides ``_train_and_test`` to apply
+each role’s training settings, record checkpoint selection and restore the
+best validation checkpoint before scoring. Replay reads the saved splits,
+processors and checkpoints from the same per-seed directories.
 
 Two private benchmark helpers keep the workflows consistent.
 
