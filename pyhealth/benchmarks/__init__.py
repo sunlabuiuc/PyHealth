@@ -28,6 +28,17 @@ from .leakage import (
     yaib_mimic4_predictions,
 )
 from .model import ModelBenchmark
+from .pediatric_appendicitis import (
+    APPENDICITIS_BENCHMARK_SEEDS,
+    DEFAULT_APPENDICITIS_MODELS,
+    AlvaradoScoreModel,
+    PediatricAppendicitisBenchmark,
+    PediatricAppendicitisScoreModel,
+    TabularHistGBM,
+    TabularUltrasoundFusion,
+    compute_alvarado_score,
+    compute_pas_score,
+)
 from .planted_signal import (
     DEFAULT_INTERPRETER_SPECS,
     DEFAULT_MODEL_SPECS,
@@ -41,7 +52,9 @@ from .planted_signal import (
 from .robustness import masked_history_batches
 
 __all__ = [
+    "APPENDICITIS_BENCHMARK_SEEDS",
     "AUTOIMPROVE_TARGET",
+    "DEFAULT_APPENDICITIS_MODELS",
     "DEFAULT_INTERPRETER_SPECS",
     "DEFAULT_MODEL_SPECS",
     "LABEL_EFFICIENCY_FRACTIONS",
@@ -50,6 +63,7 @@ __all__ = [
     "PLANTED_SIGNAL_PERCENTAGES",
     "PLANTED_SIGNAL_SEEDS",
     "YAIB_VALUE_COLUMNS",
+    "AlvaradoScoreModel",
     "Benchmark",
     "Evaluation",
     "InputXGradient",
@@ -58,15 +72,21 @@ __all__ = [
     "LeakageFinding",
     "LeakageReport",
     "ModelBenchmark",
+    "PediatricAppendicitisBenchmark",
+    "PediatricAppendicitisScoreModel",
     "PlantedSignalBenchmark",
     "Prediction",
     "Result",
+    "TabularHistGBM",
+    "TabularUltrasoundFusion",
     "autoimprove_model_entry",
     "build_interpreter",
     "check_future_inputs",
     "check_patient_overlap",
     "check_processor_fit",
     "check_task",
+    "compute_alvarado_score",
+    "compute_pas_score",
     "format_fraction_tag",
     "is_autoimprove_target",
     "masked_history_batches",
