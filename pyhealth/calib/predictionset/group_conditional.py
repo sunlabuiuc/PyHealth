@@ -131,12 +131,15 @@ class GroupConditionalConformal(SetPredictor):
         raps_kreg: int = 1,
         saps_lambda: float = 0.1,
     ) -> None:
-        super().__init__(model)
-        if hasattr(self.model, "mode") and self.model.mode != "multiclass":
+        # Check the mode first: this class is multiclass-only by design, so a binary
+        # model should get this message and not SetPredictor's advice to use _predict().
+        mode = getattr(model, "mode", None)
+        if mode not in (None, "multiclass"):
             raise NotImplementedError(
                 f"GroupConditionalConformal only supports multiclass classification, "
-                f"got {self.model.mode}"
+                f"got {mode}"
             )
+        super().__init__(model)
         # Freeze model parameters and set eval mode
         if hasattr(self.model, "parameters"):
             for param in self.model.parameters():
@@ -174,11 +177,6 @@ class GroupConditionalConformal(SetPredictor):
         self.q_hat_marginal: float = float("inf")
         self.calibrated: bool = False
         self._rng = np.random.default_rng(random_state)
-
-    @property
-    def mode(self) -> str | None:
-        """Returns the base model's task mode if defined."""
-        return getattr(self.model, "mode", None)
 
     def _get_alpha_for_group(self, group: Any) -> float:
         if isinstance(self.alpha, dict):
