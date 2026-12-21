@@ -204,6 +204,9 @@ from .length_of_stay_prediction import (
     LengthOfStayPredictionMIMIC3,
     LengthOfStayPredictionMIMIC4,
     LengthOfStayPredictionOMOP,
+    LengthOfStayRegressioneICU as LengthOfStayRegressioneICU,
+    LengthOfStayRegressionMIMIC3 as LengthOfStayRegressionMIMIC3,
+    LengthOfStayRegressionMIMIC4 as LengthOfStayRegressionMIMIC4,
 )
 from .length_of_stay_stagenet_mimic4 import LengthOfStayStageNetMIMIC4
 from .medical_coding import MIMIC3ICD9Coding
