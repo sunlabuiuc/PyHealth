@@ -11,6 +11,7 @@ Tests cover:
 import unittest
 import torch
 from pyhealth.processors import (
+    DeepNestedFloatsProcessor,
     NestedSequenceProcessor,
     NestedFloatsProcessor,
 )
@@ -601,6 +602,86 @@ class TestNestedSequenceProcessorsIntegration(unittest.TestCase):
         self.assertAlmostEqual(result[1, 0].item(), 98.6, places=5)
         self.assertEqual(result[1, 1].item(), 125.0)  # Actual value
         self.assertAlmostEqual(result[1, 2].item(), 80.0, places=5)
+
+
+class TestForwardFillVersion(unittest.TestCase):
+    """Tests for the _forward_fill_version cache-key attribute (#1467)."""
+
+    def test_new_processor_has_version_2(self):
+        """A newly constructed processor has _forward_fill_version == 2."""
+        processor = NestedFloatsProcessor()
+        self.assertEqual(processor._forward_fill_version, 2)
+
+    def test_setstate_defaults_old_pickle_to_version_1(self):
+        """Unpickling a processor that lacks _forward_fill_version defaults it to 1.
+
+        Regression test: processors pickled before this attribute existed must
+        not match the new cache key, otherwise stale caches built with the
+        cross-feature-fill behaviour could be silently reused.
+        """
+        import pickle
+
+        processor = NestedFloatsProcessor()
+        # Simulate an old pickle that never recorded _forward_fill_version.
+        state = {k: v for k, v in processor.__dict__.items()
+                 if k != "_forward_fill_version"}
+        old_processor = NestedFloatsProcessor.__new__(NestedFloatsProcessor)
+        old_processor.__setstate__(state)
+        self.assertEqual(old_processor._forward_fill_version, 1)
+
+    def test_setstate_keeps_existing_version(self):
+        """__setstate__ preserves an already-present _forward_fill_version."""
+        import pickle
+
+        processor = NestedFloatsProcessor()
+        state = dict(processor.__dict__)
+        # Round-trip through pickle to exercise __setstate__ on a modern pickle.
+        restored = pickle.loads(pickle.dumps(processor))
+        self.assertEqual(restored._forward_fill_version, 2)
+
+    def test_version_changes_vars_key(self):
+        """A version-1 processor produces a different vars()-based key than v2."""
+        import json
+
+        v1 = NestedFloatsProcessor.__new__(NestedFloatsProcessor)
+        v1.__dict__.update(
+            _max_inner_len=3,
+            forward_fill=True,
+            _padding=0,
+            _saw_values=True,
+            _forward_fill_version=1,
+        )
+        v2 = NestedFloatsProcessor()
+        v2.fit([{"values": [[1.0, 2.0]]}], "values")
+        self.assertNotEqual(
+            json.dumps(vars(v1), sort_keys=True, default=str),
+            json.dumps(vars(v2), sort_keys=True, default=str),
+        )
+
+
+class TestDeepForwardFillVersion(unittest.TestCase):
+    """Tests for DeepNestedFloatsProcessor _forward_fill_version (#1467)."""
+
+    def test_new_processor_has_version_2(self):
+        processor = DeepNestedFloatsProcessor()
+        self.assertEqual(processor._forward_fill_version, 2)
+
+    def test_setstate_defaults_old_pickle_to_version_1(self):
+        import pickle
+
+        processor = DeepNestedFloatsProcessor()
+        state = {k: v for k, v in processor.__dict__.items()
+                 if k != "_forward_fill_version"}
+        old_processor = DeepNestedFloatsProcessor.__new__(DeepNestedFloatsProcessor)
+        old_processor.__setstate__(state)
+        self.assertEqual(old_processor._forward_fill_version, 1)
+
+    def test_setstate_keeps_existing_version(self):
+        import pickle
+
+        processor = DeepNestedFloatsProcessor()
+        restored = pickle.loads(pickle.dumps(processor))
+        self.assertEqual(restored._forward_fill_version, 2)
 
 
 if __name__ == "__main__":

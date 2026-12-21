@@ -647,6 +647,10 @@ All new models train with `Trainer` unless noted.
   affected samples and may change published metrics. Processed caches built
   with the old behaviour are rebuilt automatically: both processors now
   carry `_forward_fill_version = 2`, which is part of the cache key.
+  Processors pickled before this change lack that attribute; unpickling them
+  now defaults `_forward_fill_version` to `1` via `__setstate__`, so their
+  `vars()`-based cache key differs from new processors and they do not
+  silently reuse stale cross-feature-filled caches.
 
 
 ## 2.1.0 — 2026-10-16

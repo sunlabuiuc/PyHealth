@@ -272,9 +272,22 @@ class NestedFloatsProcessor(LegacyFeatureProcessor):
         # vars(processor) is part of the processed-sample cache key, so
         # this makes caches built with the old behaviour rebuild instead
         # of silently reusing cross-feature-filled values. Processors
-        # unpickled from before this attribute existed simply lack it
-        # (and likewise miss the old cache key); process() never reads it.
+        # unpickled from before this attribute existed lack it; __setstate__
+        # below defaults them to version 1 so they key differently from new
+        # ones and do not silently reuse stale caches. process() never reads it.
         self._forward_fill_version = 2
+
+    def __setstate__(self, state):
+        """Restore pickled state, defaulting the cache-key version for old pickles.
+
+        Processors pickled before `_forward_fill_version` existed have no such
+        key in their ``__dict__``. Without this default, their ``vars()`` would
+        match the old cache key and they could silently reuse caches built with
+        the cross-feature-fill behaviour. Defaulting to 1 (the pre-change
+        version) makes them key differently from new processors (version 2).
+        """
+        self.__dict__.update(state)
+        self.__dict__.setdefault("_forward_fill_version", 1)
 
     def fit(self, samples: Iterable[Dict[str, Any]], field: str) -> None:
         """Determine maximum inner sequence length.
@@ -336,11 +349,14 @@ class NestedFloatsProcessor(LegacyFeatureProcessor):
                     # Forward fill: use last valid visit's values
                     encoded_sequences.append(last_valid_values.copy())
                 elif self.forward_fill:
-                    # No prior visit to fill from yet: use NaN, like every other
-                    # unresolved slot in forward_fill mode, so the column-wise
-                    # fill pass below can still resolve it from a later visit.
-                    # A literal 0.0 here would look like a real
-                    # observation to that pass and get propagated forward.
+                    # No prior visit to fill from yet: use NaN. A NaN in the
+                    # first visit has no earlier visit for that feature, so the
+                    # column-wise forward-fill pass below leaves it as NaN and
+                    # nan_to_num converts it to 0.0. A later visit cannot
+                    # resolve it because forward fill only copies backwards in
+                    # time. A literal 0.0 here would look like a real
+                    # observation but is harmless since there is no
+                    # within-visit pass to propagate it (#1467).
                     encoded_sequences.append([float("nan")] * self._max_inner_len)
                 else:
                     # No forward fill, use zeros
