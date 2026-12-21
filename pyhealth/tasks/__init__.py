@@ -13,6 +13,17 @@ from .task_card import (
 from .competing_risks import CompetingRisksPreprocessor as CompetingRisksPreprocessor
 from .competing_risks_pbc import CompetingRisksPBC as CompetingRisksPBC
 from .seer_survival import SEERSurvivalPrediction as SEERSurvivalPrediction
+from .survival_tabular import (
+    SurvivalTimeToEventRotterdamOS as SurvivalTimeToEventRotterdamOS,
+    CompetingRisksRotterdam as CompetingRisksRotterdam,
+    CompetingRisksPBCR as CompetingRisksPBCR,
+    CompetingRisksMGUS2 as CompetingRisksMGUS2,
+    SurvivalTimeToEventRotterdamRFS as SurvivalTimeToEventRotterdamRFS,
+    SurvivalTimeToEventPBCR as SurvivalTimeToEventPBCR,
+    SurvivalTimeToEventFLChain as SurvivalTimeToEventFLChain,
+    SurvivalTimeToEventNWTCO as SurvivalTimeToEventNWTCO,
+    SurvivalTimeToEventTCGA as SurvivalTimeToEventTCGA,
+)
 from .seer_temporal_survival import (
     SEERTemporalSurvivalPrediction as SEERTemporalSurvivalPrediction,
 )

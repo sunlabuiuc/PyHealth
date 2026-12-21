@@ -690,6 +690,10 @@ Available Datasets
     datasets/pyhealth.datasets.RSNAPneumoniaDataset
     datasets/pyhealth.datasets.PADUFES20Dataset
     datasets/pyhealth.datasets.ISIC2020Dataset
+    datasets/pyhealth.datasets.MGUS2Dataset
+    datasets/pyhealth.datasets.PBCRDataset
+    datasets/pyhealth.datasets.NWTCODataset
+    datasets/pyhealth.datasets.FLChainDataset
     datasets/pyhealth.datasets.CBISDDSMDataset
     datasets/pyhealth.datasets.MIMIC3Dataset
     datasets/pyhealth.datasets.JichiDRDataset

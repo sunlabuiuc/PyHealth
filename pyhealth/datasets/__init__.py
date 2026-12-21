@@ -66,6 +66,10 @@ from .ccep_ecog import CCEPECoGDataset as CCEPECoGDataset
 from .brain_tumor_mri import BrainTumorMRIDataset as BrainTumorMRIDataset
 from .chaos import CHAOSDataset as CHAOSDataset
 from .chest_imagenome import ChestImaGenomeDataset as ChestImaGenomeDataset
+from .tabular_survival import FLChainDataset as FLChainDataset
+from .tabular_survival import NWTCODataset as NWTCODataset
+from .tabular_survival import MGUS2Dataset as MGUS2Dataset
+from .tabular_survival import PBCRDataset as PBCRDataset
 from .chestxray14 import ChestXray14Dataset
 from .ham10000 import HAM10000Dataset as HAM10000Dataset
 from .ph2 import PH2Dataset as PH2Dataset
