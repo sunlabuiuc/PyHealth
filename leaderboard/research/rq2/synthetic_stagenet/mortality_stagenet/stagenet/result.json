@@ -1,5 +1,5 @@
 {
-  "version": "24497bfc6ffbfecf58be63d50b87b2f95e3dea09",
+  "version": "4a4278dd5570fdf12ed9b9202229ef380e3ef926",
   "metrics": {
     "avg_ensemble/completion_tokens": {
       "mean": 0.0,
@@ -34,12 +34,12 @@
       "std": 0.0
     },
     "avg_ensemble/wall_time_per_sample_seconds": {
-      "mean": 0.0226733831,
-      "std": 0.000600938
+      "mean": 0.0249391007,
+      "std": 0.0006140477
     },
     "avg_ensemble/wall_time_seconds": {
-      "mean": 0.2720805973,
-      "std": 0.0072112561
+      "mean": 0.2992692083,
+      "std": 0.007368572
     },
     "crh_ensemble/completion_tokens": {
       "mean": 0.0,
@@ -74,12 +74,12 @@
       "std": 0.0
     },
     "crh_ensemble/wall_time_per_sample_seconds": {
-      "mean": 0.0212726447,
-      "std": 0.0004412794
+      "mean": 0.0246560694,
+      "std": 0.0009205858
     },
     "crh_ensemble/wall_time_seconds": {
-      "mean": 0.2552717364,
-      "std": 0.005295353
+      "mean": 0.2958728333,
+      "std": 0.0110470302
     },
     "deeplift/completion_tokens": {
       "mean": 0.0,
@@ -114,12 +114,12 @@
       "std": 0.0
     },
     "deeplift/wall_time_per_sample_seconds": {
-      "mean": 0.0021058889,
-      "std": 0.0003947545
+      "mean": 0.0023296609,
+      "std": 0.0003163574
     },
     "deeplift/wall_time_seconds": {
-      "mean": 0.0252706671,
-      "std": 0.0047370539
+      "mean": 0.027955931,
+      "std": 0.0037962887
     },
     "gim/completion_tokens": {
       "mean": 0.0,
@@ -154,12 +154,12 @@
       "std": 0.0
     },
     "gim/wall_time_per_sample_seconds": {
-      "mean": 0.0015197893,
-      "std": 0.0003121459
+      "mean": 0.0014346285,
+      "std": 0.0001140186
     },
     "gim/wall_time_seconds": {
-      "mean": 0.0182374717,
-      "std": 0.0037457509
+      "mean": 0.0172155414,
+      "std": 0.0013682237
     },
     "ig/completion_tokens": {
       "mean": 0.0,
@@ -194,12 +194,12 @@
       "std": 0.0
     },
     "ig/wall_time_per_sample_seconds": {
-      "mean": 0.0192887164,
-      "std": 0.0012230202
+      "mean": 0.0222029398,
+      "std": 0.0006521554
     },
     "ig/wall_time_seconds": {
-      "mean": 0.2314645969,
-      "std": 0.0146762418
+      "mean": 0.266435278,
+      "std": 0.0078258647
     },
     "ig_gim/completion_tokens": {
       "mean": 0.0,
@@ -234,12 +234,12 @@
       "std": 0.0
     },
     "ig_gim/wall_time_per_sample_seconds": {
-      "mean": 0.0191066782,
-      "std": 0.0010465221
+      "mean": 0.0214405706,
+      "std": 0.0015625921
     },
     "ig_gim/wall_time_seconds": {
-      "mean": 0.2292801389,
-      "std": 0.0125582647
+      "mean": 0.2572868476,
+      "std": 0.0187511053
     },
     "lime/completion_tokens": {
       "mean": 0.0,
@@ -274,12 +274,12 @@
       "std": 0.0
     },
     "lime/wall_time_per_sample_seconds": {
-      "mean": 0.027887059,
-      "std": 0.0004361309
+      "mean": 0.029754691,
+      "std": 0.0003571238
     },
     "lime/wall_time_seconds": {
-      "mean": 0.3346447084,
-      "std": 0.0052335705
+      "mean": 0.3570562916,
+      "std": 0.0042854853
     },
     "llm_agent/completion_tokens": {
       "mean": 4798.0,
@@ -314,12 +314,12 @@
       "std": 208.7332162248
     },
     "llm_agent/wall_time_per_sample_seconds": {
-      "mean": 0.2167618669,
-      "std": 0.0057252194
+      "mean": 0.2305394386,
+      "std": 0.0047448561
     },
     "llm_agent/wall_time_seconds": {
-      "mean": 2.6011424027,
-      "std": 0.0687026332
+      "mean": 2.7664732637,
+      "std": 0.0569382727
     },
     "predictive/loss": {
       "mean": 0.2723996689,
@@ -366,12 +366,12 @@
       "std": 0.0
     },
     "random/wall_time_per_sample_seconds": {
-      "mean": 4.81481e-05,
-      "std": 1.74545e-05
+      "mean": 4.24734e-05,
+      "std": 1.87794e-05
     },
     "random/wall_time_seconds": {
-      "mean": 0.0005777776,
-      "std": 0.0002094539
+      "mean": 0.0005096806,
+      "std": 0.000225353
     },
     "shap/completion_tokens": {
       "mean": 0.0,
@@ -406,12 +406,12 @@
       "std": 0.0
     },
     "shap/wall_time_per_sample_seconds": {
-      "mean": 0.0262840498,
-      "std": 0.0020001847
+      "mean": 0.0269935694,
+      "std": 0.0013165887
     },
     "shap/wall_time_seconds": {
-      "mean": 0.3154085976,
-      "std": 0.0240022165
+      "mean": 0.3239228333,
+      "std": 0.0157990639
     },
     "var_ensemble/completion_tokens": {
       "mean": 0.0,
@@ -446,17 +446,17 @@
       "std": 0.0
     },
     "var_ensemble/wall_time_per_sample_seconds": {
-      "mean": 0.0218675243,
-      "std": 0.0013543869
+      "mean": 0.0246699329,
+      "std": 0.0008109443
     },
     "var_ensemble/wall_time_seconds": {
-      "mean": 0.2624102914,
-      "std": 0.0162526429
+      "mean": 0.2960391943,
+      "std": 0.0097313322
     }
   },
   "metadata": {
     "benchmark": "rq2_stagenet_attribution",
-    "config_hash": "28f41879dc94b597",
+    "config_hash": "b87008927b146757",
     "dataset_id": "synthetic_stagenet",
     "task_id": "mortality_stagenet",
     "model_id": "stagenet",
@@ -529,12 +529,12 @@
           "std": 0.094227308
         },
         "wall_time_per_sample_seconds": {
-          "mean": 4.81481e-05,
-          "std": 1.74545e-05
+          "mean": 4.24734e-05,
+          "std": 1.87794e-05
         },
         "wall_time_seconds": {
-          "mean": 0.0005777776,
-          "std": 0.0002094539
+          "mean": 0.0005096806,
+          "std": 0.000225353
         },
         "token_count_source": "none"
       },
@@ -548,12 +548,12 @@
           "std": 0.0305937832
         },
         "wall_time_per_sample_seconds": {
-          "mean": 0.0192887164,
-          "std": 0.0012230202
+          "mean": 0.0222029398,
+          "std": 0.0006521554
         },
         "wall_time_seconds": {
-          "mean": 0.2314645969,
-          "std": 0.0146762418
+          "mean": 0.266435278,
+          "std": 0.0078258647
         },
         "token_count_source": "none"
       },
@@ -567,12 +567,12 @@
           "std": 0.0253916207
         },
         "wall_time_per_sample_seconds": {
-          "mean": 0.0021058889,
-          "std": 0.0003947545
+          "mean": 0.0023296609,
+          "std": 0.0003163574
         },
         "wall_time_seconds": {
-          "mean": 0.0252706671,
-          "std": 0.0047370539
+          "mean": 0.027955931,
+          "std": 0.0037962887
         },
         "token_count_source": "none"
       },
@@ -586,12 +586,12 @@
           "std": 0.0497072004
         },
         "wall_time_per_sample_seconds": {
-          "mean": 0.0015197893,
-          "std": 0.0003121459
+          "mean": 0.0014346285,
+          "std": 0.0001140186
         },
         "wall_time_seconds": {
-          "mean": 0.0182374717,
-          "std": 0.0037457509
+          "mean": 0.0172155414,
+          "std": 0.0013682237
         },
         "token_count_source": "none"
       },
@@ -605,12 +605,12 @@
           "std": 0.0305937832
         },
         "wall_time_per_sample_seconds": {
-          "mean": 0.0191066782,
-          "std": 0.0010465221
+          "mean": 0.0214405706,
+          "std": 0.0015625921
         },
         "wall_time_seconds": {
-          "mean": 0.2292801389,
-          "std": 0.0125582647
+          "mean": 0.2572868476,
+          "std": 0.0187511053
         },
         "token_count_source": "none"
       },
@@ -624,12 +624,12 @@
           "std": 0.041853807
         },
         "wall_time_per_sample_seconds": {
-          "mean": 0.0262840498,
-          "std": 0.0020001847
+          "mean": 0.0269935694,
+          "std": 0.0013165887
         },
         "wall_time_seconds": {
-          "mean": 0.3154085976,
-          "std": 0.0240022165
+          "mean": 0.3239228333,
+          "std": 0.0157990639
         },
         "token_count_source": "none"
       },
@@ -643,12 +643,12 @@
           "std": 0.041843228
         },
         "wall_time_per_sample_seconds": {
-          "mean": 0.027887059,
-          "std": 0.0004361309
+          "mean": 0.029754691,
+          "std": 0.0003571238
         },
         "wall_time_seconds": {
-          "mean": 0.3346447084,
-          "std": 0.0052335705
+          "mean": 0.3570562916,
+          "std": 0.0042854853
         },
         "token_count_source": "none"
       },
@@ -662,12 +662,12 @@
           "std": 0.0266515545
         },
         "wall_time_per_sample_seconds": {
-          "mean": 0.0226733831,
-          "std": 0.000600938
+          "mean": 0.0249391007,
+          "std": 0.0006140477
         },
         "wall_time_seconds": {
-          "mean": 0.2720805973,
-          "std": 0.0072112561
+          "mean": 0.2992692083,
+          "std": 0.007368572
         },
         "token_count_source": "none"
       },
@@ -681,12 +681,12 @@
           "std": 0.0289195833
         },
         "wall_time_per_sample_seconds": {
-          "mean": 0.0212726447,
-          "std": 0.0004412794
+          "mean": 0.0246560694,
+          "std": 0.0009205858
         },
         "wall_time_seconds": {
-          "mean": 0.2552717364,
-          "std": 0.005295353
+          "mean": 0.2958728333,
+          "std": 0.0110470302
         },
         "token_count_source": "none"
       },
@@ -700,12 +700,12 @@
           "std": 0.0625141183
         },
         "wall_time_per_sample_seconds": {
-          "mean": 0.0218675243,
-          "std": 0.0013543869
+          "mean": 0.0246699329,
+          "std": 0.0008109443
         },
         "wall_time_seconds": {
-          "mean": 0.2624102914,
-          "std": 0.0162526429
+          "mean": 0.2960391943,
+          "std": 0.0097313322
         },
         "token_count_source": "none"
       },
@@ -743,12 +743,12 @@
           "std": 208.7332162248
         },
         "wall_time_per_sample_seconds": {
-          "mean": 0.2167618669,
-          "std": 0.0057252194
+          "mean": 0.2305394386,
+          "std": 0.0047448561
         },
         "wall_time_seconds": {
-          "mean": 2.6011424027,
-          "std": 0.0687026332
+          "mean": 2.7664732637,
+          "std": 0.0569382727
         },
         "token_count_source": "char_div_4_estimate",
         "tool_calls": {
