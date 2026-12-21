@@ -12,14 +12,16 @@ Each `result.json` scores all 11 StageNet-compatible attribution methods in
 seeds (`42, 1337, 2024`), and records LLM call counts, token usage, and
 wall-clock time.
 
-- **Implementation commit**: `4a4278dd5570fdf12ed9b9202229ef380e3ef926`
+- **Implementation commit**: `0e90819172e839cf3f70b38797622e4e35a85136`
 
 ## Committed Credential-Free Aggregate Results
 
 - `synthetic_stagenet/mortality_stagenet/stagenet/result.json`: 80-patient
   multi-visit StageNet synthetic mortality cohort (`70 / 15 / 15`
   `PatientSplit`, processors fitted strictly on each seed's training split;
-  StageNet test `ROC-AUC = 1.0000 ± 0.0000`, `PR-AUC = 1.0000 ± 0.0000`).
+  StageNet test `ROC-AUC = 1.0000 ± 0.0000`, `PR-AUC = 1.0000 ± 0.0000`). The
+  synthetic cohort is intentionally separable and serves as an offline pipeline
+  check rather than a clinical difficulty benchmark.
 - `mimic4_demo/mortality_stagenet/stagenet/result.json`: end-to-end smoke
   run on `test-resources/core/mimic4demo` (`MIMIC4EHRDataset` +
   `MortalityPredictionStageNetMIMIC4`, 5 eligible adult patients split
@@ -32,6 +34,11 @@ wall-clock time.
 >   a deterministic offline tool-probing policy (`make_scripted_probing_llm`)
 >   that exercises `read_gradients`, `call_interpreter`, and `perturb_inputs`
 >   without API keys rather than evaluating live language-model reasoning.
+> - **Token counting (`token_count_source`):** Shipped
+>   `pyhealth.autoimprove.utils.llm` backends (`OpenAILLM`, `ClaudeLLM`,
+>   `GeminiLLM`) do not populate `usage_history`, so real-LLM runs record
+>   `token_count_source = "char_div_4_estimate"` unless a custom metering
+>   wrapper records `usage_history` (which reports `"provider"`).
 > - **Wall-time scope (`wall_time_scope = "interpreter_attribute_only"`):**
 >   `wall_time_seconds` and `wall_time_per_sample_seconds` measure **pure
 >   `interpreter.attribute(...)` wall time**, excluding the perturbation and

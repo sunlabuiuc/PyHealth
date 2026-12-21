@@ -1,285 +1,117 @@
 {
-  "version": "4a4278dd5570fdf12ed9b9202229ef380e3ef926",
+  "version": "0e90819172e839cf3f70b38797622e4e35a85136",
   "metrics": {
-    "avg_ensemble/completion_tokens": {
-      "mean": 0.0,
-      "std": 0.0
-    },
     "avg_ensemble/comprehensiveness": {
       "mean": 0.0214691628,
       "std": 0.0341361171
-    },
-    "avg_ensemble/llm_calls": {
-      "mean": 0.0,
-      "std": 0.0
-    },
-    "avg_ensemble/llm_calls_per_sample": {
-      "mean": 0.0,
-      "std": 0.0
-    },
-    "avg_ensemble/prompt_tokens": {
-      "mean": 0.0,
-      "std": 0.0
     },
     "avg_ensemble/sufficiency": {
       "mean": 0.0168907315,
       "std": 0.0329667263
     },
-    "avg_ensemble/tokens_per_sample": {
-      "mean": 0.0,
-      "std": 0.0
-    },
-    "avg_ensemble/total_tokens": {
-      "mean": 0.0,
-      "std": 0.0
-    },
     "avg_ensemble/wall_time_per_sample_seconds": {
-      "mean": 0.0652098612,
-      "std": 0.009933191
+      "mean": 0.0760057503,
+      "std": 0.010485808
     },
     "avg_ensemble/wall_time_seconds": {
-      "mean": 0.0652098612,
-      "std": 0.009933191
-    },
-    "crh_ensemble/completion_tokens": {
-      "mean": 0.0,
-      "std": 0.0
+      "mean": 0.0760057503,
+      "std": 0.010485808
     },
     "crh_ensemble/comprehensiveness": {
       "mean": 0.0196708962,
       "std": 0.028218118
     },
-    "crh_ensemble/llm_calls": {
-      "mean": 0.0,
-      "std": 0.0
-    },
-    "crh_ensemble/llm_calls_per_sample": {
-      "mean": 0.0,
-      "std": 0.0
-    },
-    "crh_ensemble/prompt_tokens": {
-      "mean": 0.0,
-      "std": 0.0
-    },
     "crh_ensemble/sufficiency": {
       "mean": 0.0270368978,
       "std": 0.0397699626
     },
-    "crh_ensemble/tokens_per_sample": {
-      "mean": 0.0,
-      "std": 0.0
-    },
-    "crh_ensemble/total_tokens": {
-      "mean": 0.0,
-      "std": 0.0
-    },
     "crh_ensemble/wall_time_per_sample_seconds": {
-      "mean": 0.0667212916,
-      "std": 0.0026659663
+      "mean": 0.0678330141,
+      "std": 0.0080432949
     },
     "crh_ensemble/wall_time_seconds": {
-      "mean": 0.0667212916,
-      "std": 0.0026659663
-    },
-    "deeplift/completion_tokens": {
-      "mean": 0.0,
-      "std": 0.0
+      "mean": 0.0678330141,
+      "std": 0.0080432949
     },
     "deeplift/comprehensiveness": {
       "mean": 0.0190321368,
       "std": 0.0290376903
     },
-    "deeplift/llm_calls": {
-      "mean": 0.0,
-      "std": 0.0
-    },
-    "deeplift/llm_calls_per_sample": {
-      "mean": 0.0,
-      "std": 0.0
-    },
-    "deeplift/prompt_tokens": {
-      "mean": 0.0,
-      "std": 0.0
-    },
     "deeplift/sufficiency": {
       "mean": 0.0039647544,
       "std": 0.0554789722
     },
-    "deeplift/tokens_per_sample": {
-      "mean": 0.0,
-      "std": 0.0
-    },
-    "deeplift/total_tokens": {
-      "mean": 0.0,
-      "std": 0.0
-    },
     "deeplift/wall_time_per_sample_seconds": {
-      "mean": 0.0074248613,
-      "std": 0.0014398818
+      "mean": 0.0060902777,
+      "std": 0.0005096544
     },
     "deeplift/wall_time_seconds": {
-      "mean": 0.0074248613,
-      "std": 0.0014398818
-    },
-    "gim/completion_tokens": {
-      "mean": 0.0,
-      "std": 0.0
+      "mean": 0.0060902777,
+      "std": 0.0005096544
     },
     "gim/comprehensiveness": {
       "mean": -0.0003870085,
       "std": 0.029076821
     },
-    "gim/llm_calls": {
-      "mean": 0.0,
-      "std": 0.0
-    },
-    "gim/llm_calls_per_sample": {
-      "mean": 0.0,
-      "std": 0.0
-    },
-    "gim/prompt_tokens": {
-      "mean": 0.0,
-      "std": 0.0
-    },
     "gim/sufficiency": {
       "mean": 0.0379787075,
       "std": 0.0295876284
     },
-    "gim/tokens_per_sample": {
-      "mean": 0.0,
-      "std": 0.0
-    },
-    "gim/total_tokens": {
-      "mean": 0.0,
-      "std": 0.0
-    },
     "gim/wall_time_per_sample_seconds": {
-      "mean": 0.0041314581,
-      "std": 0.0008210152
+      "mean": 0.0051600836,
+      "std": 0.0018288035
     },
     "gim/wall_time_seconds": {
-      "mean": 0.0041314581,
-      "std": 0.0008210152
-    },
-    "ig/completion_tokens": {
-      "mean": 0.0,
-      "std": 0.0
+      "mean": 0.0051600836,
+      "std": 0.0018288035
     },
     "ig/comprehensiveness": {
       "mean": 0.0147282674,
       "std": 0.0407259587
     },
-    "ig/llm_calls": {
-      "mean": 0.0,
-      "std": 0.0
-    },
-    "ig/llm_calls_per_sample": {
-      "mean": 0.0,
-      "std": 0.0
-    },
-    "ig/prompt_tokens": {
-      "mean": 0.0,
-      "std": 0.0
-    },
     "ig/sufficiency": {
       "mean": -0.0002620736,
       "std": 0.0328158812
     },
-    "ig/tokens_per_sample": {
-      "mean": 0.0,
-      "std": 0.0
-    },
-    "ig/total_tokens": {
-      "mean": 0.0,
-      "std": 0.0
-    },
     "ig/wall_time_per_sample_seconds": {
-      "mean": 0.0528481111,
-      "std": 0.004776798
+      "mean": 0.0544829723,
+      "std": 0.0033689111
     },
     "ig/wall_time_seconds": {
-      "mean": 0.0528481111,
-      "std": 0.004776798
-    },
-    "ig_gim/completion_tokens": {
-      "mean": 0.0,
-      "std": 0.0
+      "mean": 0.0544829723,
+      "std": 0.0033689111
     },
     "ig_gim/comprehensiveness": {
       "mean": 0.0147282674,
       "std": 0.0407259587
     },
-    "ig_gim/llm_calls": {
-      "mean": 0.0,
-      "std": 0.0
-    },
-    "ig_gim/llm_calls_per_sample": {
-      "mean": 0.0,
-      "std": 0.0
-    },
-    "ig_gim/prompt_tokens": {
-      "mean": 0.0,
-      "std": 0.0
-    },
     "ig_gim/sufficiency": {
       "mean": -0.0002620736,
       "std": 0.0328158812
     },
-    "ig_gim/tokens_per_sample": {
-      "mean": 0.0,
-      "std": 0.0
-    },
-    "ig_gim/total_tokens": {
-      "mean": 0.0,
-      "std": 0.0
-    },
     "ig_gim/wall_time_per_sample_seconds": {
-      "mean": 0.0612199306,
-      "std": 0.0095048425
+      "mean": 0.0493831108,
+      "std": 0.0008672631
     },
     "ig_gim/wall_time_seconds": {
-      "mean": 0.0612199306,
-      "std": 0.0095048425
-    },
-    "lime/completion_tokens": {
-      "mean": 0.0,
-      "std": 0.0
+      "mean": 0.0493831108,
+      "std": 0.0008672631
     },
     "lime/comprehensiveness": {
       "mean": 0.0195353528,
       "std": 0.028791229
     },
-    "lime/llm_calls": {
-      "mean": 0.0,
-      "std": 0.0
-    },
-    "lime/llm_calls_per_sample": {
-      "mean": 0.0,
-      "std": 0.0
-    },
-    "lime/prompt_tokens": {
-      "mean": 0.0,
-      "std": 0.0
-    },
     "lime/sufficiency": {
       "mean": 0.0114137928,
       "std": 0.0334474335
     },
-    "lime/tokens_per_sample": {
-      "mean": 0.0,
-      "std": 0.0
-    },
-    "lime/total_tokens": {
-      "mean": 0.0,
-      "std": 0.0
-    },
     "lime/wall_time_per_sample_seconds": {
-      "mean": 0.0856420693,
-      "std": 0.0091578568
+      "mean": 0.073207125,
+      "std": 0.0046074178
     },
     "lime/wall_time_seconds": {
-      "mean": 0.0856420693,
-      "std": 0.0091578568
+      "mean": 0.073207125,
+      "std": 0.0046074178
     },
     "llm_agent/completion_tokens": {
       "mean": 397.3333333333,
@@ -314,12 +146,12 @@
       "std": 33.3199973323
     },
     "llm_agent/wall_time_per_sample_seconds": {
-      "mean": 0.118348792,
-      "std": 0.0084018852
+      "mean": 0.095914611,
+      "std": 0.0092873711
     },
     "llm_agent/wall_time_seconds": {
-      "mean": 0.118348792,
-      "std": 0.0084018852
+      "mean": 0.095914611,
+      "std": 0.0092873711
     },
     "predictive/loss": {
       "mean": 0.7822912534,
@@ -329,130 +161,58 @@
       "mean": 0.0,
       "std": 0.0
     },
-    "random/completion_tokens": {
-      "mean": 0.0,
-      "std": 0.0
-    },
     "random/comprehensiveness": {
       "mean": 0.0129262114,
       "std": 0.0193625088
-    },
-    "random/llm_calls": {
-      "mean": 0.0,
-      "std": 0.0
-    },
-    "random/llm_calls_per_sample": {
-      "mean": 0.0,
-      "std": 0.0
-    },
-    "random/prompt_tokens": {
-      "mean": 0.0,
-      "std": 0.0
     },
     "random/sufficiency": {
       "mean": 0.0361880863,
       "std": 0.0404642325
     },
-    "random/tokens_per_sample": {
-      "mean": 0.0,
-      "std": 0.0
-    },
-    "random/total_tokens": {
-      "mean": 0.0,
-      "std": 0.0
-    },
     "random/wall_time_per_sample_seconds": {
-      "mean": 0.0006506113,
-      "std": 0.0002015944
+      "mean": 0.0005888057,
+      "std": 0.0002382775
     },
     "random/wall_time_seconds": {
-      "mean": 0.0006506113,
-      "std": 0.0002015944
-    },
-    "shap/completion_tokens": {
-      "mean": 0.0,
-      "std": 0.0
+      "mean": 0.0005888057,
+      "std": 0.0002382775
     },
     "shap/comprehensiveness": {
       "mean": 0.018911769,
       "std": 0.0296407159
     },
-    "shap/llm_calls": {
-      "mean": 0.0,
-      "std": 0.0
-    },
-    "shap/llm_calls_per_sample": {
-      "mean": 0.0,
-      "std": 0.0
-    },
-    "shap/prompt_tokens": {
-      "mean": 0.0,
-      "std": 0.0
-    },
     "shap/sufficiency": {
       "mean": 0.0120401978,
       "std": 0.0333987548
     },
-    "shap/tokens_per_sample": {
-      "mean": 0.0,
-      "std": 0.0
-    },
-    "shap/total_tokens": {
-      "mean": 0.0,
-      "std": 0.0
-    },
     "shap/wall_time_per_sample_seconds": {
-      "mean": 0.0218848751,
-      "std": 0.0029100633
+      "mean": 0.0229663333,
+      "std": 0.0040456963
     },
     "shap/wall_time_seconds": {
-      "mean": 0.0218848751,
-      "std": 0.0029100633
-    },
-    "var_ensemble/completion_tokens": {
-      "mean": 0.0,
-      "std": 0.0
+      "mean": 0.0229663333,
+      "std": 0.0040456963
     },
     "var_ensemble/comprehensiveness": {
       "mean": 0.016775441,
       "std": 0.0240657582
     },
-    "var_ensemble/llm_calls": {
-      "mean": 0.0,
-      "std": 0.0
-    },
-    "var_ensemble/llm_calls_per_sample": {
-      "mean": 0.0,
-      "std": 0.0
-    },
-    "var_ensemble/prompt_tokens": {
-      "mean": 0.0,
-      "std": 0.0
-    },
     "var_ensemble/sufficiency": {
       "mean": 0.0424901505,
       "std": 0.0446792385
     },
-    "var_ensemble/tokens_per_sample": {
-      "mean": 0.0,
-      "std": 0.0
-    },
-    "var_ensemble/total_tokens": {
-      "mean": 0.0,
-      "std": 0.0
-    },
     "var_ensemble/wall_time_per_sample_seconds": {
-      "mean": 0.0710966531,
-      "std": 0.0120715324
+      "mean": 0.0652726944,
+      "std": 0.0062245741
     },
     "var_ensemble/wall_time_seconds": {
-      "mean": 0.0710966531,
-      "std": 0.0120715324
+      "mean": 0.0652726944,
+      "std": 0.0062245741
     }
   },
   "metadata": {
     "benchmark": "rq2_stagenet_attribution",
-    "config_hash": "d9820d3f79fd6809",
+    "config_hash": "999fc8699bff6425",
     "dataset_id": "mimic4_demo",
     "task_id": "mortality_stagenet",
     "model_id": "stagenet",
@@ -498,7 +258,8 @@
       "agent_tools": null,
       "agent_max_steps": 5,
       "agent_llm_kind": "scripted_probing_stub",
-      "agent_llm_name": "scripted_probing_stub"
+      "agent_llm_name": "scripted_probing_stub(max_probes=16)",
+      "agent_stub_max_probes": 16
     },
     "predictive_metrics": {
       "loss": {
@@ -521,12 +282,12 @@
           "std": 0.0404642325
         },
         "wall_time_per_sample_seconds": {
-          "mean": 0.0006506113,
-          "std": 0.0002015944
+          "mean": 0.0005888057,
+          "std": 0.0002382775
         },
         "wall_time_seconds": {
-          "mean": 0.0006506113,
-          "std": 0.0002015944
+          "mean": 0.0005888057,
+          "std": 0.0002382775
         },
         "token_count_source": "none"
       },
@@ -540,12 +301,12 @@
           "std": 0.0328158812
         },
         "wall_time_per_sample_seconds": {
-          "mean": 0.0528481111,
-          "std": 0.004776798
+          "mean": 0.0544829723,
+          "std": 0.0033689111
         },
         "wall_time_seconds": {
-          "mean": 0.0528481111,
-          "std": 0.004776798
+          "mean": 0.0544829723,
+          "std": 0.0033689111
         },
         "token_count_source": "none"
       },
@@ -559,12 +320,12 @@
           "std": 0.0554789722
         },
         "wall_time_per_sample_seconds": {
-          "mean": 0.0074248613,
-          "std": 0.0014398818
+          "mean": 0.0060902777,
+          "std": 0.0005096544
         },
         "wall_time_seconds": {
-          "mean": 0.0074248613,
-          "std": 0.0014398818
+          "mean": 0.0060902777,
+          "std": 0.0005096544
         },
         "token_count_source": "none"
       },
@@ -578,12 +339,12 @@
           "std": 0.0295876284
         },
         "wall_time_per_sample_seconds": {
-          "mean": 0.0041314581,
-          "std": 0.0008210152
+          "mean": 0.0051600836,
+          "std": 0.0018288035
         },
         "wall_time_seconds": {
-          "mean": 0.0041314581,
-          "std": 0.0008210152
+          "mean": 0.0051600836,
+          "std": 0.0018288035
         },
         "token_count_source": "none"
       },
@@ -597,12 +358,12 @@
           "std": 0.0328158812
         },
         "wall_time_per_sample_seconds": {
-          "mean": 0.0612199306,
-          "std": 0.0095048425
+          "mean": 0.0493831108,
+          "std": 0.0008672631
         },
         "wall_time_seconds": {
-          "mean": 0.0612199306,
-          "std": 0.0095048425
+          "mean": 0.0493831108,
+          "std": 0.0008672631
         },
         "token_count_source": "none"
       },
@@ -616,12 +377,12 @@
           "std": 0.0333987548
         },
         "wall_time_per_sample_seconds": {
-          "mean": 0.0218848751,
-          "std": 0.0029100633
+          "mean": 0.0229663333,
+          "std": 0.0040456963
         },
         "wall_time_seconds": {
-          "mean": 0.0218848751,
-          "std": 0.0029100633
+          "mean": 0.0229663333,
+          "std": 0.0040456963
         },
         "token_count_source": "none"
       },
@@ -635,12 +396,12 @@
           "std": 0.0334474335
         },
         "wall_time_per_sample_seconds": {
-          "mean": 0.0856420693,
-          "std": 0.0091578568
+          "mean": 0.073207125,
+          "std": 0.0046074178
         },
         "wall_time_seconds": {
-          "mean": 0.0856420693,
-          "std": 0.0091578568
+          "mean": 0.073207125,
+          "std": 0.0046074178
         },
         "token_count_source": "none"
       },
@@ -654,12 +415,12 @@
           "std": 0.0329667263
         },
         "wall_time_per_sample_seconds": {
-          "mean": 0.0652098612,
-          "std": 0.009933191
+          "mean": 0.0760057503,
+          "std": 0.010485808
         },
         "wall_time_seconds": {
-          "mean": 0.0652098612,
-          "std": 0.009933191
+          "mean": 0.0760057503,
+          "std": 0.010485808
         },
         "token_count_source": "none"
       },
@@ -673,12 +434,12 @@
           "std": 0.0397699626
         },
         "wall_time_per_sample_seconds": {
-          "mean": 0.0667212916,
-          "std": 0.0026659663
+          "mean": 0.0678330141,
+          "std": 0.0080432949
         },
         "wall_time_seconds": {
-          "mean": 0.0667212916,
-          "std": 0.0026659663
+          "mean": 0.0678330141,
+          "std": 0.0080432949
         },
         "token_count_source": "none"
       },
@@ -692,12 +453,12 @@
           "std": 0.0446792385
         },
         "wall_time_per_sample_seconds": {
-          "mean": 0.0710966531,
-          "std": 0.0120715324
+          "mean": 0.0652726944,
+          "std": 0.0062245741
         },
         "wall_time_seconds": {
-          "mean": 0.0710966531,
-          "std": 0.0120715324
+          "mean": 0.0652726944,
+          "std": 0.0062245741
         },
         "token_count_source": "none"
       },
@@ -735,12 +496,12 @@
           "std": 33.3199973323
         },
         "wall_time_per_sample_seconds": {
-          "mean": 0.118348792,
-          "std": 0.0084018852
+          "mean": 0.095914611,
+          "std": 0.0092873711
         },
         "wall_time_seconds": {
-          "mean": 0.118348792,
-          "std": 0.0084018852
+          "mean": 0.095914611,
+          "std": 0.0092873711
         },
         "token_count_source": "char_div_4_estimate",
         "tool_calls": {
