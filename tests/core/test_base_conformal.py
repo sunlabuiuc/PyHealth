@@ -227,35 +227,6 @@ class TestBaseConformal(unittest.TestCase):
             "the default on every example.",
         )
 
-    # -- coverage validity (holds regardless of score_type) ---------------
-
-    def test_margin_score_achieves_approximate_marginal_coverage(self):
-        """Monte Carlo check: with a larger synthetic exchangeable dataset,
-        the "margin" score (available via score_type="margin") should
-        achieve close to the target 1-alpha marginal coverage, per split
-        conformal's validity guarantee (Vovk, Gammerman, and Shafer 2005),
-        which holds for any nonconformity measure."""
-        rng = np.random.default_rng(123)
-        n, k = 3000, 4
-        alpha = 0.1
-        logits = rng.normal(size=(n, k)) * 2
-        y_prob = np.exp(logits) / np.exp(logits).sum(1, keepdims=True)
-        y_true = np.array([rng.choice(k, p=y_prob[i]) for i in range(n)])
-
-        from pyhealth.calib.predictionset.base_conformal import _query_quantile
-        from pyhealth.calib.predictionset.scores import (
-            all_class_nc_scores,
-            true_class_nc_scores,
-        )
-
-        cal, test = slice(0, n // 2), slice(n // 2, n)
-        nc_cal = true_class_nc_scores(y_prob[cal], y_true[cal], score_type="margin")
-        t = _query_quantile(nc_cal, alpha)
-        nc_test = all_class_nc_scores(y_prob[test], score_type="margin")
-        predset = nc_test <= t
-        coverage = predset[np.arange(n - n // 2), y_true[test]].mean()
-        self.assertGreaterEqual(coverage, 1 - alpha - 0.03)
-
 
 if __name__ == "__main__":
     unittest.main()

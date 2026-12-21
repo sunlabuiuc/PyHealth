@@ -48,21 +48,12 @@ BaseConformal (Standard "Naive" Split Conformal Prediction)
 
 .. note::
 
-   ``BaseConformal`` and ``LABEL`` both build on the same generic
-   split-conformal calibration machinery (Vovk, Gammerman, and Shafer
-   2005): sort calibration nonconformity scores and take the
-   ``ceil((1-alpha)*(n+1))``-th one as the threshold. By default they use
-   the identical score too -- ``"threshold"``, i.e. ``1 - p(true class)``,
-   from Sadinle, Lei, and Wasserman (2019) -- for consistency with every
-   other class in this module. ``BaseConformal`` additionally supports
-   ``score_type="margin"``, i.e. ``max_{j!=k} p(j) - p(k)``, the
-   nonconformity measure from Papadopoulos, Vovk, and Gammerman,
-   "Conformal prediction with neural networks," 19th IEEE ICTAI 2007,
-   vol. 2, pp. 388-395 (verified directly against Section 4.2 of
-   Papadopoulos's 2008 InTech chapter restating that paper, which calls
-   this "the natural nonconformity measure" for neural-network
-   classifiers). Coverage validity does not depend on this choice; it
-   only changes prediction-set composition and average set size.
+   ``BaseConformal`` and ``LABEL`` share the same split-conformal calibration
+   (Vovk, Gammerman, and Shafer 2005) and the same default score,
+   ``"threshold"`` (``1 - p(true class)``, Sadinle, Lei, and Wasserman 2019).
+   ``score_type="margin"`` (``max_{j!=k} p(j) - p(k)``, Papadopoulos, Vovk, and
+   Gammerman 2007) is also accepted by every class that takes a ``score_type``.
+   Coverage does not depend on the score; only the set sizes change.
 
 .. autoclass:: pyhealth.calib.predictionset.BaseConformal
    :members:

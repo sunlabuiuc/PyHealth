@@ -1420,11 +1420,6 @@ class TestPredictorSAPSForwarding(unittest.TestCase):
         self.assertEqual(out["y_predset"].shape, (600, 3))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
-
 class TestMarginScoreMatchesBruteForce(unittest.TestCase):
     def test_vectorised_margin_equals_the_definition_on_random_and_tied_rows(self):
         from pyhealth.calib.predictionset.scores import all_class_nc_scores
@@ -1445,3 +1440,7 @@ class TestMarginScoreMatchesBruteForce(unittest.TestCase):
                 all_class_nc_scores(probabilities, score_type="margin"),
                 expected, atol=1e-12,
             )
+
+
+if __name__ == "__main__":
+    unittest.main()
