@@ -19,10 +19,22 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, override
 
-from ._serialization import _resolve
+from ._serialization import _is_type_ref, _resolve
 from .base import Benchmark, Evaluation, Result
 
 logger = logging.getLogger(__name__)
+
+
+def _resolve_or_callable(target: Any) -> Any:
+    """Resolves a dotted import string or returns an already-resolved class/callable."""
+    if isinstance(target, str):
+        return _resolve(target)
+    if _is_type_ref(target):
+        return target
+    raise TypeError(
+        "Target must be a dotted import path or a class/function, "
+        f"got {type(target).__name__}."
+    )
 
 
 def deep_merge(base: Mapping[str, Any], override: Mapping[str, Any]) -> dict:
@@ -112,7 +124,13 @@ class ModelBenchmark(Benchmark):
     dataset and processed splits.
 
     A result's ``metrics`` hold each test metric's mean and std over the
-    seeds, and ``metadata["seeds"]`` each seed's ``metrics``.
+    seeds, and ``metadata["seeds"]`` holds each seed's entry: ``{"metrics"}``
+    for standard PyTorch model arms (where :meth:`~pyhealth.trainer.Trainer.evaluate`
+    also appends ``"loss"``), or ``{"metrics", "selected_config"}`` when the
+    model entry targets :class:`~pyhealth.autoimprove.AutoImprover` (which
+    reads only ``training.metrics`` and ``trainer.monitor`` from the task's
+    ``training`` block, omits batch training ``"loss"``, and writes
+    ``seed<N>/selected_config.json``).
 
     Args:
         env: ``{"compute": {"device"}, "paths": {"input_dir", "cache_dir",
@@ -249,7 +267,7 @@ class ModelBenchmark(Benchmark):
         root = cfg.get("root")
         if input_dir and root and "://" not in root and not Path(root).is_absolute():
             cfg["root"] = str(Path(input_dir) / root)
-        return _resolve(cfg.pop("target"))(
+        return _resolve_or_callable(cfg.pop("target"))(
             **cfg, dev=self.dev, cache_dir=str(cache_dir) if cache_dir else None
         )
 
@@ -261,21 +279,48 @@ class ModelBenchmark(Benchmark):
         output_dir: Path | None,
     ) -> Result:
         """Trains and tests one model on one task, once per split seed."""
+        from .autoimprove import is_autoimprove_target, run_autoimprove_seed
+
         task_cfg, split_cfg = task["task"], task["split"]
-        task_obj = _resolve(task_cfg["target"])(**task_cfg.get("params", {}))
+        task_obj = _resolve_or_callable(task_cfg["target"])(**task_cfg.get("params", {}))
+        split_cls = _resolve_or_callable(split_cfg["target"])
         split_params = {k: v for k, v in split_cfg["params"].items() if k != "seeds"}
+        is_autoimprove = is_autoimprove_target(model["target"])
+        target_cls = _resolve_or_callable(model["target"]) if is_autoimprove else None
         runs: dict[int, dict[str, Any]] = {}
+        selected_configs: dict[int, dict[str, Any]] = {}
         for seed in split_cfg["params"]["seeds"]:
-            split = _resolve(split_cfg["target"])(seed=seed, **split_params)
+            split = split_cls(seed=seed, **split_params)
             train, val, test = dataset.set_task(task_obj, split=split)  # cached on disk
-            if output_dir is not None:
-                _save_processors_and_split((train, val, test), output_dir / f"seed{seed}")
-            runs[seed] = self._train_and_test(task, model, seed, (train, val, test), output_dir)
+            seed_dir = output_dir / f"seed{seed}" if output_dir is not None else None
+            if seed_dir is not None:
+                _save_processors_and_split((train, val, test), seed_dir)
+            if is_autoimprove:
+                runs[seed], selected_configs[seed] = run_autoimprove_seed(
+                    task,
+                    model,
+                    seed,
+                    (train, val, test),
+                    task_obj=task_obj,
+                    device=self.device,
+                    seed_dir=seed_dir,
+                    improver_cls=target_cls,
+                )
+            else:
+                runs[seed] = self._train_and_test(
+                    task, model, seed, (train, val, test), output_dir
+                )
             gc.collect()
-        seeds = {
-            str(seed): {"metrics": {k: v if math.isfinite(v) else None for k, v in metrics.items()}}
-            for seed, metrics in runs.items()
-        }
+        seeds: dict[str, dict[str, Any]] = {}
+        for seed, metrics in runs.items():
+            entry: dict[str, Any] = {
+                "metrics": {
+                    k: v if math.isfinite(v) else None for k, v in metrics.items()
+                }
+            }
+            if seed in selected_configs:
+                entry["selected_config"] = selected_configs[seed]
+            seeds[str(seed)] = entry
         return Result("success", summarize(list(runs.values())), {"seeds": seeds})
 
     def _train_and_test(
@@ -309,7 +354,9 @@ class ModelBenchmark(Benchmark):
         try:
             set_seed(seed)
             trainer = Trainer(
-                model=_resolve(model["target"])(dataset=train, **model.get("params", {})),
+                model=_resolve_or_callable(model["target"])(
+                    dataset=train, **model.get("params", {})
+                ),
                 metrics=training["metrics"],
                 device=self.device,
                 enable_logging=output_dir is not None,
@@ -317,10 +364,14 @@ class ModelBenchmark(Benchmark):
                 exp_name=f"seed{seed}",
             )
             trainer.train(
-                train_dataloader=get_dataloader(train, batch_size, shuffle=True, seed=seed),
+                train_dataloader=get_dataloader(
+                    train, batch_size, shuffle=True, seed=seed
+                ),
                 val_dataloader=get_dataloader(val, batch_size),
                 epochs=training["epochs"],
-                optimizer_class=_resolve(optimizer.get("target", "torch.optim.Adam")),
+                optimizer_class=_resolve_or_callable(
+                    optimizer.get("target", "torch.optim.Adam")
+                ),
                 optimizer_params=optimizer.get("params"),
                 **training.get("trainer", {}),
             )
