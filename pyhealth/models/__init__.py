@@ -196,6 +196,11 @@ from .survival_moe import (
 from .adjustable_survival_moe import AdjustableSurvivalMoE as AdjustableSurvivalMoE
 from .cet import CET as CET
 from .trajsurv import TrajSurv as TrajSurv
+from .forecasters import GRUForecaster as GRUForecaster
+from .forecasters import LastValueForecaster as LastValueForecaster
+from .forecasters import LinearForecaster as LinearForecaster
+from .forecasters import TCNForecaster as TCNForecaster
+from .forecasters import TransformerForecaster as TransformerForecaster
 from .temporalscl import (
     TemporalSCL as TemporalSCL,
     nearest_neighbor_groups as nearest_neighbor_groups,
