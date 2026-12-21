@@ -24,7 +24,9 @@ training patients only, let ``set_task`` do the split:
     train, val, test = dataset.set_task(
         task, split=PatientSplit(ratios=(0.7, 0.1, 0.2), seed=42)
     )
-    train.fit_split   # {'kind': 'patient', 'ratios': [0.7, 0.1, 0.2], 'seed': 42}
+    train.fit_split
+    # {'kind': 'patient', 'ratios': [0.7, 0.1, 0.2], 'seed': 42,
+    #  'cuts': 'floor of n * fraction, snapped to an integer within 1e-12 relative'}
 
 - Every processor is fitted on the training patients; validation and test samples
   are processed with those frozen processors, so a code seen only in test maps to
@@ -100,6 +102,29 @@ For example, holding out a fixed set of patients:
             return {"kind": "holdout", "test_patients": self.test_patients}
 
     train, test = dataset.set_task(task, split=HoldoutSplit(["patient-a", "patient-b"]))
+
+
+Auditing a custom patient split
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+For a patient-disjoint evaluation, check the patient IDs represented by the
+indices in each part. Comparing the index lists alone can miss leakage when
+different visits from the same patient land in different parts.
+
+The example below takes the same ``patient_to_index`` mapping that the custom
+``Split.split_indices()`` method receives and the sample indices returned by
+that method, with a name for each part. The report lists patients shared
+between parts, patients with no assigned visits, and omitted sample indices.
+Review omissions against your study design, since a custom split may
+intentionally exclude some patients or visits.
+
+The complete synthetic holdout reports no overlap or omissions. The second
+case puts separate visits from patient ``p01`` in training and validation
+and leaves patient ``p03`` out. Run the example with
+``python examples/audit_custom_patient_split.py``.
+
+.. literalinclude:: ../../../examples/audit_custom_patient_split.py
+   :language: python
 
 
 Ratio requirements for split_by_* functions

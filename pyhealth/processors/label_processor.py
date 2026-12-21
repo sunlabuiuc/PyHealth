@@ -240,13 +240,20 @@ class _WeightedBCE:
             raise ValueError("pos_weight='balanced' got no samples to fit on.")
         stacked = torch.stack([t.reshape(-1) for t in targets])
         positives = stacked.sum(0)
+        negatives = len(stacked) - positives
         if bool((positives == 0).any()):
             logger.warning(
                 "pos_weight='balanced': some labels have no positive examples; "
                 "their weight is set to 1."
             )
+        # a weight of 0 would drop every positive of a label from the loss
+        if bool((negatives == 0).any()):
+            logger.warning(
+                "pos_weight='balanced': some labels have no negative examples; "
+                "their weight is set to 1."
+            )
         self._weight = torch.where(
-            positives > 0, (len(stacked) - positives) / positives.clamp(min=1), 1.0
+            (positives > 0) & (negatives > 0), negatives / positives.clamp(min=1), 1.0
         )
 
     def _remap_pos_weight(self, old_vocab: dict[Any, int]) -> None:

@@ -311,7 +311,7 @@ _CATEGORICAL_VARIABLES: dict[str, dict[str, float]] = {
 def _hadm_key(value: Any) -> int | None:
     """Normalizes a hadm_id to a plain int for joining across tables.
 
-    ADMISSIONS and ICUSTAYS are scanned as independent dask/polars tables,
+    ADMISSIONS and ICUSTAYS are scanned as independent Polars tables,
     so their hadm_id columns are not guaranteed to be inferred as the same
     dtype (e.g. Int64 vs Float64) on real data; a plain dict keyed by the
     raw attribute values could then silently miss matches (``100 == 100.0``

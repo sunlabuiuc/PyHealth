@@ -57,7 +57,9 @@ class SetPredictor(ABC, torch.nn.Module):
 
     Binary models are exposed internally as two-class models. Public forward()
     restores their original probabilities and labels after set construction.
-    The predictor's mode remains the original model's mode.
+    The predictor's mode remains the original model's mode. A subclass that
+    overrides forward() instead of _predict() supports only multiclass and
+    multilabel models; wrapping a binary model raises NotImplementedError.
 
     Examples:
         >>> model = torch.nn.Linear(2, 1)
@@ -70,6 +72,12 @@ class SetPredictor(ABC, torch.nn.Module):
     def __init__(self, model, **kwargs) -> None:
         super().__init__()
         self.mode = getattr(model, "mode", None)
+        if self.mode == "binary" and type(self).forward is not SetPredictor.forward:
+            raise NotImplementedError(
+                f"{type(self).__name__} overrides forward(), which supports only "
+                "multiclass and multilabel models. Implement _predict() instead to "
+                "support binary models."
+            )
         self.model = _BinaryClassView(model) if self.mode == "binary" else model
 
     def calibrate(self, cal_dataset):

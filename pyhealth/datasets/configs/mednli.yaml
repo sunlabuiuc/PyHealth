@@ -1,0 +1,12 @@
+version: "1.0"
+tables:
+  mednli:
+    file_path: "mednli-metadata-pyhealth.csv"
+    patient_id: "pair_key"
+    timestamp: null
+    attributes:
+      - "pair_id"
+      - "split"
+      - "premise"
+      - "hypothesis"
+      - "gold_label"

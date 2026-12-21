@@ -434,3 +434,16 @@ def test_shared_forward_preserves_favmac_multilabel_behavior():
     assert set(output) == set(native) | {"y_predset"}
     for key in native:
         torch.testing.assert_close(output[key], native[key])
+
+
+def test_forward_override_rejects_binary_models_with_a_clear_error():
+    from pyhealth.calib.base_classes import SetPredictor
+
+    class Custom(SetPredictor):
+        def forward(self, **kwargs):
+            return self.model(**kwargs)
+
+    with pytest.raises(NotImplementedError, match="Implement _predict"):
+        Custom(_ProbabilityModel("binary"))
+
+    assert Custom(_ProbabilityModel("multiclass")).mode == "multiclass"
