@@ -179,9 +179,13 @@ class AlvaradoScore(ClinicalScore):
     """The Alvarado score for acute appendicitis, 0 to 10 points.
 
     Alvarado A. A practical score for the early diagnosis of acute
-    appendicitis. Ann Emerg Med 1986;15(5):557-564. Item cutoffs and the
-    bands in :attr:`cutoffs` follow Table 1 of Khanafer et al., BMC Pediatr
-    2016;16:147 (https://doi.org/10.1186/s12887-016-0687-6).
+    appendicitis. Ann Emerg Med 1986;15(5):557-564. The temperature and
+    neutrophil cutoffs are inclusive (37.3 C or more, 75 % or more), as in
+    the clinician-recorded scores of the Regensburg pediatric appendicitis
+    data (UCI 938) and
+    :func:`~pyhealth.benchmarks.pediatric_appendicitis.compute_alvarado_score`.
+    The bands in :attr:`cutoffs` follow Table 1 of Khanafer et al., BMC
+    Pediatr 2016;16:147 (https://doi.org/10.1186/s12887-016-0687-6).
 
     ============================  ======  ==============
     Item (input field)            Points  Present when
@@ -191,9 +195,9 @@ class AlvaradoScore(ClinicalScore):
     ``nausea_vomiting``           1       1
     ``rlq_tenderness``            2       1
     ``rebound_tenderness``        1       1
-    ``temperature``               1       > 37.3 Celsius
+    ``temperature``               1       >= 37.3 Celsius
     ``wbc_count``                 2       > 10.0 x 10^9/L
-    ``neutrophil_percentage``     1       > 75 %
+    ``neutrophil_percentage``     1       >= 75 %
     ============================  ======  ==============
 
     Args:
@@ -230,9 +234,9 @@ class AlvaradoScore(ClinicalScore):
         ScoreItem("nausea_vomiting", 1),
         ScoreItem("rlq_tenderness", 2),
         ScoreItem("rebound_tenderness", 1),
-        ScoreItem("temperature", 1, above=37.3, unit="Celsius"),
+        ScoreItem("temperature", 1, at_least=37.3, unit="Celsius"),
         ScoreItem("wbc_count", 2, above=10.0, unit="10^9/L"),
-        ScoreItem("neutrophil_percentage", 1, above=75.0, unit="%"),
+        ScoreItem("neutrophil_percentage", 1, at_least=75.0, unit="%"),
     )
     cutoffs: ClassVar[Mapping[str, int]] = {
         "compatible": 5,

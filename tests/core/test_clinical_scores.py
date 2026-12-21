@@ -18,27 +18,29 @@ from pyhealth.benchmarks import (
 from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.tasks import BaseTask
 
-# Every item absent: yes/no findings 0, measurements exactly at their cutoff.
+# Every item absent: yes/no findings 0, and each measurement just short of
+# scoring: temperature and neutrophils below their inclusive cutoffs, WBC at its
+# exclusive one.
 ABSENT = {
     "migration_of_pain": 0.0,
     "anorexia": 0.0,
     "nausea_vomiting": 0.0,
     "rlq_tenderness": 0.0,
     "rebound_tenderness": 0.0,
-    "temperature": 37.3,
+    "temperature": 37.2,
     "wbc_count": 10.0,
-    "neutrophil_percentage": 75.0,
+    "neutrophil_percentage": 74.9,
 }
-# The smallest usual step above each cutoff, and the published points.
+# The smallest value that scores, and the published points.
 PRESENT = {
     "migration_of_pain": (1.0, 1),
     "anorexia": (1.0, 1),
     "nausea_vomiting": (1.0, 1),
     "rlq_tenderness": (1.0, 2),
     "rebound_tenderness": (1.0, 1),
-    "temperature": (37.4, 1),
+    "temperature": (37.3, 1),
     "wbc_count": (10.1, 2),
-    "neutrophil_percentage": (76.0, 1),
+    "neutrophil_percentage": (75.0, 1),
 }
 ALL_PRESENT = {name: value for name, (value, _) in PRESENT.items()}
 # The PAS, with the points of Samuel 2002. Its cutoffs are inclusive, so the
