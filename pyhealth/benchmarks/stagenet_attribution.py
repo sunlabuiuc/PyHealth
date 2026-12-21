@@ -22,7 +22,8 @@ Privacy and leakage guarantees:
     - Third-party cloud LLM endpoints are blocked fail-closed on credentialed MIMIC-IV data
       by :class:`~pyhealth.interpret.methods.LLMAgentInterpreter`.
     - Aggregate ``result.json`` files are recursively audited prior to disk write to ensure
-      zero patient or admission identifiers are emitted.
+      no observed patient IDs or identifier-named keys (e.g. ``patient_id``, ``hadm_id``,
+      ``visit_id``) are emitted.
 """
 
 from __future__ import annotations
@@ -1523,9 +1524,8 @@ class StageNetAttributionBenchmark(Benchmark):
                 "ratios": [float(r) for r in split_cfg.get("ratios", (0.7, 0.15, 0.15))],
                 "seeds": [_validate_int_seed(s, "seed") for s in split_cfg.get("seeds", RQ2_SEEDS)],
             },
-            "training": {
-                k: v for k, v in sorted(train_cfg.items()) if k != "save_seed_artifacts"
-            },
+            "training": dict(sorted(train_cfg.items())),
+            "save_seed_artifacts": bool(run_cfg.get("save_seed_artifacts", False)),
             "protocol": {
                 "methods": canonical_methods,
                 "percentages": _validate_percentages(
@@ -1785,9 +1785,18 @@ class StageNetAttributionBenchmark(Benchmark):
         )
         quiet_eval = bool(protocol.get("quiet", True))
 
-        is_credentialed = protocol.get("credentialed_data")
-        if is_credentialed is None:
-            is_credentialed = mode == "mimic4"
+        requested_cred = protocol.get("credentialed_data")
+        if mode == "mimic4":
+            if requested_cred is False:
+                raise PermissionError(
+                    "protocol.credentialed_data=False is forbidden for MIMIC-IV runs; "
+                    "MIMIC-IV data is always credentialed."
+                )
+            is_credentialed = True
+        else:
+            is_credentialed = (
+                bool(requested_cred) if requested_cred is not None else False
+            )
 
         base_dataset = (
             self._load_mimic4_dataset(data_cfg, cache_dir)

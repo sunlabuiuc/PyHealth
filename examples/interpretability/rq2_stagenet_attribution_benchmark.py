@@ -423,7 +423,10 @@ def _print_summary_table(
 
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point."""
-    args = build_arg_parser().parse_args(argv)
+    parser = build_arg_parser()
+    args = parser.parse_args(argv)
+    if args.synthetic and args.ckpt_dir is not None:
+        parser.error("--ckpt-dir cannot be combined with --synthetic.")
 
     methods = (
         list(RQ2_DEFAULT_METHODS)

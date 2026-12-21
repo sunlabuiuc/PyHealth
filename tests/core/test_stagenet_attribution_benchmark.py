@@ -715,6 +715,28 @@ class TestStageNetAttributionBenchmarkEndToEnd(unittest.TestCase):
             self.assertEqual(cloud_res.status, "failed")
             self.assertEqual(cloud_res.metadata["error_type"], "PermissionError")
 
+            # Explicit credentialed_data=False cannot bypass MIMIC-IV fail-closed guard.
+            bypass_cfg = {
+                **cloud_cfg,
+                "model": {**base_cfg["model"], "version": "cloud-bypass-blocked"},
+                "protocol": {
+                    "methods": ["llm_agent"],
+                    "percentages": [10.0],
+                    "credentialed_data": False,
+                },
+            }
+            _, bypass_res = next(
+                iter(
+                    StageNetAttributionBenchmark(
+                        env, [bypass_cfg], agent_llm=cloud_llm
+                    )
+                    .run()
+                    .items()
+                )
+            )
+            self.assertEqual(bypass_res.status, "failed")
+            self.assertEqual(bypass_res.metadata["error_type"], "PermissionError")
+
     def test_cli_entrypoint_synthetic_smoke(self) -> None:
         from examples.interpretability.rq2_stagenet_attribution_benchmark import main
 
@@ -760,19 +782,40 @@ class TestStageNetAttributionBenchmarkEndToEnd(unittest.TestCase):
             self.assertIn("config_hash", saved["metadata"])
 
     def test_pure_attribution_timing_and_distinct_ig_gim_classes(self) -> None:
+        import time
+
+        from pyhealth.metrics.interpretability.evaluator import Evaluator
+
         samples = build_synthetic_stagenet_mortality_samples(n_patients=24, seed=9)
         train_ds, _, test_ds = split_synthetic_stagenet_mortality(samples, seed=9)
         model = StageNet(dataset=train_ds, embedding_dim=16, chunk_size=8, levels=2)
         interps = build_stagenet_interpreters(model, methods=["random", "ig", "ig_gim"], seed=9)
         self.assertIsNot(type(interps["ig"]), type(interps["ig_gim"]))
 
-        loader = get_dataloader(test_ds, batch_size=4, shuffle=False)
-        report = evaluate_interpreter_faithfulness_and_cost(
-            model, loader, interps["random"], percentages=(10.0, 50.0)
-        )
-        self.assertGreaterEqual(report["wall_time_seconds"], 0.0)
-        self.assertLessEqual(
-            report["wall_time_seconds"], report["eval_wall_time_seconds"]
+        class _TimedStub:
+            def __init__(self, inner: Any) -> None:
+                self._inner = inner
+
+            def attribute(self, **kwargs: Any) -> Any:
+                time.sleep(0.02)
+                return self._inner.attribute(**kwargs)
+
+        orig_eval = Evaluator.evaluate
+
+        def _slow_eval(self_eval: Any, *args: Any, **kwargs: Any) -> Any:
+            time.sleep(0.08)
+            return orig_eval(self_eval, *args, **kwargs)
+
+        loader = get_dataloader(test_ds, batch_size=len(test_ds), shuffle=False)
+        with unittest.mock.patch.object(Evaluator, "evaluate", _slow_eval):
+            report = evaluate_interpreter_faithfulness_and_cost(
+                model, loader, _TimedStub(interps["random"]), percentages=(10.0, 50.0)  # type: ignore[arg-type]
+            )
+        self.assertGreaterEqual(report["wall_time_seconds"], 0.015)
+        self.assertLess(report["wall_time_seconds"], 0.07)
+        self.assertGreaterEqual(
+            report["eval_wall_time_seconds"] - report["wall_time_seconds"],
+            0.06,
         )
 
     @unittest.skipUnless(
@@ -816,6 +859,7 @@ class TestStageNetAttributionBenchmarkEndToEnd(unittest.TestCase):
         from examples.interpretability.rq2_stagenet_attribution_benchmark import (
             _build_llm_backend,
             build_arg_parser,
+            main,
         )
 
         parser = build_arg_parser()
@@ -825,6 +869,9 @@ class TestStageNetAttributionBenchmarkEndToEnd(unittest.TestCase):
             self.assertRaises(ValueError),
         ):
             _build_llm_backend(args)
+        with self.assertRaises(SystemExit) as cm:
+            main(["--synthetic", "--ckpt-dir", "/tmp/unused"])
+        self.assertEqual(cm.exception.code, 2)
 
 
 if __name__ == "__main__":
