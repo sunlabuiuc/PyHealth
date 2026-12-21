@@ -52,6 +52,23 @@ class TestSurvivalMetrics(unittest.TestCase):
         expected = lifelines_ci(duration, -risk, event)
         self.assertAlmostEqual(concordance_index(duration, event, risk), expected)
 
+    @unittest.skipUnless(importlib.util.find_spec("lifelines"), "lifelines missing")
+    def test_concordance_matches_lifelines_with_tied_times(self):
+        from lifelines.utils import concordance_index as lifelines_ci
+
+        rng = np.random.default_rng(0)
+        duration = np.ceil(rng.exponential(scale=5.0, size=200))  # whole days
+        event = rng.random(200) < 0.6
+        risk = -duration + rng.normal(scale=2.0, size=200)
+        expected = lifelines_ci(duration, -risk, event)
+        self.assertAlmostEqual(concordance_index(duration, event, risk), expected)
+
+    def test_concordance_event_tied_with_censoring(self):
+        # The event at t=2 is comparable with the record censored at t=2
+        # (discordant) and with the event at t=3 (concordant). Harrell's C in
+        # R (Hmisc::rcorr.cens, survival::concordance) and lifelines: 0.5.
+        self.assertEqual(concordance_index([2, 2, 3], [1, 0, 1], [1, 2, 0]), 0.5)
+
     def test_brier_and_auc(self):
         duration, event = [1, 3, 4], [1, 0, 1]
         self.assertAlmostEqual(ipcw_brier_score(duration, event, [0, 1, 1], 2.0), 0)
@@ -98,6 +115,22 @@ class TestSurvivalMetrics(unittest.TestCase):
         # Record 2: still at risk at 2.5, weight 1/G(2.5) = 2, loss 2 * 0.2^2.
         score = ipcw_brier_score([1, 2, 3], [1, 0, 1], [0.5, 0.3, 0.8], 2.5)
         self.assertAlmostEqual(score, (0.25 + 0.0 + 2 * 0.04) / 3)
+
+    def test_ipcw_brier_event_tied_with_censoring(self):
+        # At t=2 one event and one censoring tie. The event comes first, so
+        # only 3 records are at risk of censoring: G = 2/3 from t=2 and
+        # G = 1/3 from t=3. Only record 4 is still at risk at the horizon 3:
+        # weight 1/G(3) = 3, loss 3 * 0.5^2. R's riskRegression::Score
+        # (cens.model="km") gives 0.15.
+        duration, event = [1, 2, 2, 3, 4], [1, 1, 0, 0, 1]
+        survival = [0.0, 0.0, 1.0, 1.0, 0.5]
+        self.assertAlmostEqual(ipcw_brier_score(duration, event, survival, 3.0), 0.15)
+        # Same tie: G(3-) = 2/3, so the case at t=3 weighs 1.5 against 1 for
+        # the case at t=2. R's riskRegression::Score and timeROC give 0.6.
+        self.assertAlmostEqual(
+            cumulative_dynamic_auc([2, 2, 3, 5], [1, 0, 1, 0], [0, 1, 2, 1], 4.0),
+            0.6,
+        )
 
     def test_survival_metrics_numpy_horizons(self):
         duration, event, risk = [1, 3, 4], [1, 0, 1], [3, 2, 1]

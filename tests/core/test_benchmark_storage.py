@@ -36,7 +36,7 @@ class _CountingBenchmark(CPBench):
     def validate_evaluations(self, evaluations):
         Benchmark.validate_evaluations(self, evaluations)
 
-    def _evaluate(self, evaluations, cache_dir, output_dir):
+    def _run_evaluations(self, evaluations, cache_dir):
         if self.results is not None:
             return self.results
         return {ev: Result("success", {"x": ev.params["x"]}) for ev in evaluations}

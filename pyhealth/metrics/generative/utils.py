@@ -101,6 +101,14 @@ def calculate_hamming_distance_cutoff(
 
     Returns:
         The distance between ``v1`` and ``v2``, capped at ``cutoff``.
+
+    Examples:
+        >>> calculate_hamming_distance_cutoff([{1, 2}], [{1, 3}], 10)
+        2
+        >>> calculate_hamming_distance_cutoff(
+        ...     [{1, 2}], [{1, 2}, {3, 4, 5, 6, 7}], 3
+        ... )
+        3
     """
     len1, len2 = len(v1), len(v2)
     dist = 0 if len1 == len2 else 1
@@ -113,10 +121,11 @@ def calculate_hamming_distance_cutoff(
         if dist >= cutoff:
             return cutoff
 
-    if len1 > min_len:
-        dist += sum(len(v) for v in v1[min_len:])
-    elif len2 > min_len:
-        dist += sum(len(v) for v in v2[min_len:])
+    tail = v1[min_len:] if len1 > min_len else v2[min_len:]
+    for visit in tail:
+        dist += len(visit)
+        if dist >= cutoff:
+            return cutoff
     return dist
 
 

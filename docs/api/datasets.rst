@@ -39,10 +39,15 @@ tables read. Editing the YAML or rewriting a source file (even at the same path)
 therefore builds a fresh cache instead of silently reusing a stale one. Old cache
 folders are left in place; delete them to reclaim disk space.
 
-Temporary files (converted source tables, Dask scratch space) go to folders
+Temporary files (such as downloaded remote source tables) go to folders
 under ``tmp/`` in the cache directory. Each dataset removes only the folders it
 created, so a job that finishes does not delete the temporary files of another
 job using the same ``cache_dir``.
+
+Event-table building runs in-process with Polars's thread pool rather than
+``num_workers`` (which controls ``set_task()`` multiprocessing workers). On
+large datasets, set ``POLARS_MAX_THREADS`` before importing ``pyhealth`` (for
+example, ``POLARS_MAX_THREADS=4``) to cap memory usage.
 
 Task caches and when to clear them
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -181,8 +186,8 @@ Initialization Parameters
 - **tables** — the table names you want to load, e.g.
   ``["diagnoses_icd", "labevents"]``. Only these tables will be accessible in
   patient queries downstream.
-- **config_path** — path to your ``config.yaml``; needed for custom datasets.
-  Native datasets have this built in and ignore the parameter.
+- **config_path** — path to the YAML configuration file. Some built-in
+  datasets, such as MIMIC-III, let you supply your own file with ``config_path``.
 - **cache_dir** — where to store the cached Parquet and LitData files. PyHealth
   appends a UUID derived from your configuration, so different setups never
   overwrite each other. If you leave it out, PyHealth uses your user cache
@@ -390,6 +395,16 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `NSRR <https://sleepdata.org/datasets/shhs>`__
      - No
      - —
+   * - :doc:`NCH Sleep DataBank <datasets/pyhealth.datasets.NCHSleepDataset>`
+     - Restricted (request)
+     - `NSRR <https://sleepdata.org/datasets/nchsdb>`__
+     - No
+     - —
+   * - :doc:`CHAT <datasets/pyhealth.datasets.CHATDataset>`
+     - Restricted (request)
+     - `NSRR <https://sleepdata.org/datasets/chat>`__
+     - No
+     - —
    * - :doc:`TUAB / TUEV <datasets/pyhealth.datasets.TUABDataset>`
      - Free, request form
      - `TUH EEG <https://isip.piconepress.com/projects/nedc/html/tuh_eeg/>`__
@@ -438,6 +453,16 @@ PyHealth does not ship any data: you download each dataset from its source and p
    * - :doc:`Medical Transcriptions <datasets/pyhealth.datasets.MedicalTranscriptionsDataset>`
      - Open (Kaggle account)
      - `Kaggle <https://www.kaggle.com/datasets/tboyle10/medicaltranscriptions>`__
+     - No
+     - —
+   * - :doc:`MedLingo <datasets/pyhealth.datasets.MedLingoDataset>`
+     - Open (no license; not redistributed)
+     - `GitHub <https://github.com/Flora-jia-jfr/diagnosing_our_datasets>`__
+     - No
+     - —
+   * - :doc:`MedNLI <datasets/pyhealth.datasets.MedNLIDataset>`
+     - Credentialed
+     - `PhysioNet <https://physionet.org/content/mednli/1.0.0/>`__
      - No
      - —
    * - :doc:`PhysioNet/CinC 2020 (Cardiology) <datasets/pyhealth.datasets.CardiologyDataset>`
@@ -620,6 +645,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `Synthea <https://synthea.mitre.org/downloads>`__
      - Generate locally
      - —
+   * - :doc:`CMMD <datasets/pyhealth.datasets.CMMDDataset>`
+     - Open
+     - `TCIA <https://www.cancerimagingarchive.net/collection/cmmd/>`__
+     - No (22.86 GB via the NBIA Data Retriever; clinical sheet by ``wget``)
+     - —
    * - :doc:`OMOP CDM (format) <datasets/pyhealth.datasets.OMOPDataset>`
      - Depends on source
      - `OHDSI <https://www.ohdsi.org/data-standardization/>`__
@@ -676,6 +706,7 @@ Available Datasets
     datasets/pyhealth.datasets.MIMIC4Dataset
     datasets/pyhealth.datasets.LNDbDataset
     datasets/pyhealth.datasets.MIMIC4EHRDataset
+    datasets/pyhealth.datasets.CMMDDataset
     datasets/pyhealth.datasets.MIMIC4NoteDataset
     datasets/pyhealth.datasets.BCSSDataset
     datasets/pyhealth.datasets.MIMIC4CXRDataset
@@ -683,11 +714,14 @@ Available Datasets
     datasets/pyhealth.datasets.MIMIC4EDDataset
     datasets/pyhealth.datasets.KiTS23Dataset
     datasets/pyhealth.datasets.MIMIC4ImaGenomeDataset
+    datasets/pyhealth.datasets.MedModMIMIC4Dataset
     datasets/pyhealth.datasets.BrainTumorMRIDataset
     datasets/pyhealth.datasets.FHIRDataset
     datasets/pyhealth.datasets.MEDSDataset
     datasets/pyhealth.datasets.MIMIC4FHIR
     datasets/pyhealth.datasets.MedicalTranscriptionsDataset
+    datasets/pyhealth.datasets.MedLingoDataset
+    datasets/pyhealth.datasets.MedNLIDataset
     datasets/pyhealth.datasets.CardiologyDataset
     datasets/pyhealth.datasets.HIRIDDataset
     datasets/pyhealth.datasets.ChapmanShaoxingDataset
@@ -703,11 +737,14 @@ Available Datasets
     datasets/pyhealth.datasets.DREAMTDataset
     datasets/pyhealth.datasets.PMDataDataset
     datasets/pyhealth.datasets.SHHSDataset
+    datasets/pyhealth.datasets.NCHSleepDataset
+    datasets/pyhealth.datasets.CHATDataset
     datasets/pyhealth.datasets.SleepEDFDataset
     datasets/pyhealth.datasets.NSRRSleepDataset
     datasets/pyhealth.datasets.WESADDataset
     datasets/pyhealth.datasets.EHRShotDataset
     datasets/pyhealth.datasets.Support2Dataset
+    datasets/pyhealth.datasets.TADPOLEDataset
     datasets/pyhealth.datasets.MetabricDataset
     datasets/pyhealth.datasets.GBSGDataset
     datasets/pyhealth.datasets.RotterdamDataset
@@ -716,6 +753,7 @@ Available Datasets
     datasets/pyhealth.datasets.ISIC2019Dataset
     datasets/pyhealth.datasets.ChestXray14Dataset
     datasets/pyhealth.datasets.COVIDBLUESDataset
+    datasets/pyhealth.datasets.TMED2Dataset
     datasets/pyhealth.datasets.ChestImaGenomeDataset
     datasets/pyhealth.datasets.HAM10000Dataset
     datasets/pyhealth.datasets.PH2Dataset
@@ -741,7 +779,9 @@ Available Datasets
     datasets/pyhealth.datasets.RiskProgressionSimDataset
     datasets/pyhealth.datasets.TCGAPRADDataset
     datasets/pyhealth.datasets.VSACDataset
+    datasets/pyhealth.datasets.CCEPECoGDataset
     datasets/pyhealth.datasets.splitter
+    datasets/pyhealth.datasets.hf_splitter
     datasets/pyhealth.datasets.GoldTestSplit
     datasets/pyhealth.datasets.utils
     datasets/pyhealth.datasets.TCGARNASeqDataset

@@ -34,7 +34,7 @@ from pyhealth.tasks.value_set_pair_classification import (
     _load_index,
 )
 from tests.core.test_rasc import write_tiny_bert
-from tests.core.test_vsac import _THREADED_DASK, ICD10, stub_encoder, write_fixture
+from tests.core.test_vsac import ICD10, stub_encoder, write_fixture
 
 _SHARED: dict = {}
 
@@ -53,7 +53,6 @@ def misleading_encoder(texts: Sequence[str]) -> np.ndarray:
 
 def setUpModule() -> None:
     """Builds the dataset, the three retrieval indexes and the tiny encoder."""
-    _THREADED_DASK.start()
     tmp = Path(tempfile.mkdtemp())
     write_fixture(tmp / "vsac")
     vsac = VSACDataset(root=str(tmp / "vsac"), cache_dir=tmp / "cache")
@@ -75,8 +74,7 @@ def setUpModule() -> None:
 
 
 def tearDownModule() -> None:
-    """Removes the temporary directory and restores process-based Dask."""
-    _THREADED_DASK.stop()
+    """Removes the temporary directory."""
     shutil.rmtree(_SHARED["tmp"], ignore_errors=True)
 
 

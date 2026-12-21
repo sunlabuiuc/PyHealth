@@ -1,4 +1,6 @@
-# categories are infrastructure, dataset, task, model, interpretability, calibration. if you need to add a new category, metion here.
+# categories are research, infrastructure, dataset, task, model, interpretability, calibration. if you need to add a new category, metion here.
+# research bounties pose an open question instead of a paper to port. Title the main bounties (done in order) "RQ<N> lead, step k of n: ..." and the smaller ones "RQ<N>: ...", and link the RQ card in the description.
+# `remaining` lists work still to do on a partly delivered bounty. Set it only once some of the work has landed: the board then shows the bounty as partly delivered.
 bounty:
   - id: 1
     priority: 1
@@ -131,7 +133,7 @@ bounty:
     category: model
     title: VAE PyHealth 2.0 Migration
     description: "Port pyhealth/models/vae.py to the PyHealth 2.0 BaseModel and SampleDataset API so it trains through the standard Trainer, with unit tests and an example notebook. [code](https://github.com/sunlabuiuc/PyHealth/blob/master/pyhealth/models/vae.py)"
-    complete: ~
+    complete: "@samehaisaa (#1351)"
   - id: 23
     priority: 1
     category: dataset
@@ -143,43 +145,49 @@ bounty:
     category: dataset
     title: Cardiology Dataset PyHealth 2.0 Migration
     description: "Move CardiologyDataset (CPSC 2018, Georgia, PTB, PTB-XL, INCART) onto the 2.0 BaseDataset and keep cardiology_detect working, using TUEV as the reference port. Check open PRs #1052, #1187, and #1323 first to avoid duplicate PTB-XL work. [code1](https://github.com/sunlabuiuc/PyHealth/blob/master/pyhealth/datasets/cardiology.py), [code2](https://github.com/sunlabuiuc/PyHealth/blob/master/pyhealth/datasets/tuev.py)"
-    complete: ~
+    complete: "@irvifa (#1551)"
   - id: 25
     priority: 2
     category: interpretability
     title: Grad-CAM Interpretability Method
     description: "Add a Grad-CAM interpreter to pyhealth.interpret for CNN-based signal and image models (including a 2.0 CNN signal baseline if needed), matching the interface of existing methods such as chefer.py. [code1](https://github.com/sunlabuiuc/PyHealth/tree/master/pyhealth/interpret), [code2](https://github.com/sunlabuiuc/PyHealth/blob/master/pyhealth/interpret/methods/chefer.py), [link](https://github.com/jacobgil/pytorch-grad-cam)"
-    complete: ~
+    complete: "@irvifa (#1499)"
   - id: 26
     priority: 2
     category: interpretability
     title: Raw Attention Interpretability Method
     description: "Add raw attention weights as a baseline attribution method for PyHealth's Transformer so it can be compared against attention rollout and Chefer relevance. [code](https://github.com/sunlabuiuc/PyHealth/tree/master/pyhealth/interpret), [paper](https://arxiv.org/pdf/2012.09838)"
-    complete: ~
+    complete: "@irvifa (#1496)"
   - id: 27
     priority: 1
     category: task
     title: Add YAIB Benchmarks into PyHealth
     description: "Port the YAIB (Yet Another ICU Benchmark) cohorts and tasks (mortality, AKI, sepsis, kidney function, and length of stay) so PyHealth models can be scored against YAIB baselines on MIMIC-IV and eICU. [code](https://github.com/rvandewater/yaib)"
-    complete: ~
+    complete: "@Logiquo (#1338, #1417, #1423, #1390)"
   - id: 28
     priority: 1
     category: model
     title: EviCare (KDD 2026)
     description: "Implement EviCare, a deep-model-guided LLM in-context reasoning framework for diagnosis prediction on MIMIC-III and MIMIC-IV. [code](https://github.com/zhyccc/EviCare), [paper](https://arxiv.org/abs/2604.10455)"
-    complete: ~
+    complete: "@thekavishshah (#1599)"
   - id: 29
     priority: 1
     category: model
     title: Awaken the Giant / GiantMed (KDD 2026)
     description: "Implement Awaken the Giant (GiantMed), a boundary-aware deep-model-guided LLM framework for medication recommendation on MIMIC-III and MIMIC-IV."
-    complete: ~
+    complete: "@dalloliogm (#1502)"
   - id: 30
     priority: 1
     category: model
     title: LLM Code-Embedding Transfer (npj Digital Medicine 2026)
     description: "Add LLM-embedding transfer of EHR predictors across coding systems (such as OMOP/ICD to other vocabularies) for cross-coding-system clinical prediction. [code](https://github.com/mkirchler/grasp), [paper](https://doi.org/10.1038/s41746-026-02363-5)"
     complete: ~
+    remaining:
+      - "Example on a real dataset (e.g. train on MIMIC-III ICD-9, evaluate zero-shot on MIMIC-IV ICD-10, or OMOP) with the paper's hyperparameters"
+      - "Time-to-event task with a multi-endpoint Cox PH loss and C-index evaluation"
+      - "Downstream Cox step combining the risk score with age and sex"
+      - "Notes on deviations from the paper (classification objective, no fixed-size token sampling) in the model docstring and docs page"
+      - "Published paper title in the module header and example"
   - id: 31
     priority: 1
     category: model
@@ -192,18 +200,30 @@ bounty:
     title: CLIMB Multimodal Task Suite (ICML 2025)
     description: "Integrate the CLIMB multimodal benchmark task suite and shared loaders with PyHealth across datasets such as MIMIC-III/IV, MIMIC-CXR, PTB-XL, TUAB, and TUEV. [code](https://github.com/DDVD233/CLIMB), [paper](https://arxiv.org/abs/2503.07667)"
     complete: ~
+    remaining:
+      - "CLIMB EEG tasks on TUAB (normal/abnormal) and TUEV (6-class events) with CLIMB's splits, plus a benchmark script"
+      - "CLIMB MIMIC-CXR 14-class task and benchmark script"
+      - "MIMIC-IV 48-hour in-hospital mortality task with EHR + ECG + CXR and late, MLP and cross-attention fusion, plus a script"
+      - "Shared CLIMB loader and unified multi-label space across modalities"
+      - "Notes on ECG preprocessing and label differences from CLIMB's loaders, and on the benchmark's learning rate and checkpoint"
   - id: 33
     priority: 1
     category: model
     title: Context Clues Long-Context EHR Foundation Models (ICLR 2025)
     description: "Add long-context EHR foundation models (Mamba, Hyena, Llama, GPT) from Context Clues and evaluate them head-to-head against PyHealth's EHRMamba on EHRSHOT and OMOP. [code](https://github.com/som-shahlab/hf_ehr), [paper](https://arxiv.org/abs/2412.16178)"
     complete: ~
+    remaining:
+      - "Head-to-head evaluation of the Context Clues models against PyHealth's EHRMamba on EHRSHOT and OMOP, as the bounty asks (#1554 delivered HFEHRFoundationModel and EHRFoundationModelTask)"
   - id: 34
     priority: 1
     category: model
     title: Delphi-2M (Nature 2025)
     description: "Port the Delphi generative transformer for multi-disease next-event and time-to-event prediction with a MIMIC-IV/MEDS port alongside the credentialed UK Biobank setup. [code](https://github.com/gerstung-lab/Delphi), [paper](https://doi.org/10.1038/s41586-025-09529-3)"
     complete: ~
+    remaining:
+      - "Tie masking and time-to-event targets aligned with the reference Delphi implementation"
+      - "MIMIC-IV or MEDS example with the paper's hyperparameters and per-disease AUC"
+      - "UK Biobank loader or recipe for DelphiTrajectoryUKB"
   - id: 35
     priority: 1
     category: model
@@ -216,66 +236,91 @@ bounty:
     title: MAESTRO (NeurIPS 2025)
     description: "Implement MAESTRO, an adaptive sparse-attention multimodal time-series model, for PyHealth's MIMIC-III multimodal tasks. [code](https://github.com/payalmohapatra/MAESTRO), [paper](https://arxiv.org/abs/2509.25278)"
     complete: ~
+    remaining:
+      - "MIMIC-III task emitting per-modality (time, variates) tensors, ideally the MultiBench 17-modality 24-hour layout with the 6-class label"
+      - "MIMIC-III example with the paper's hyperparameters reporting accuracy and macro-F1"
+      - "Docs page and tasks index entry for MAESTROMortalityMIMIC4"
+      - "Note on the reconstructed per-modality Informer layer in the model docstring"
   - id: 37
     priority: 1
     category: model
     title: MIRA Medical Time-Series Foundation Model (NeurIPS 2025)
     description: "Integrate MIRA as a medical time-series foundation encoder for PyHealth ICU and biosignal tasks across MIMIC-III/IV, PhysioNet 2012, PTB-XL, and Sleep-EDF. [code](https://github.com/microsoft/MIRA), [paper](https://arxiv.org/abs/2506.07584)"
     complete: ~
+    remaining:
+      - "MIMIC-III forecasting task in the PhysioNet2012Forecasting sample layout"
+      - "MIMIC-IV forecasting task"
+      - "Example running MIRA and the baselines on MIMIC-III and MIMIC-IV with model_eval.py context/horizon settings"
   - id: 38
     priority: 1
     category: model
     title: TarDiff Synthetic EHR Time-Series Generator (KDD 2025)
     description: "Implement TarDiff, a target-oriented diffusion framework for generating synthetic EHR time-series data in PyHealth."
     complete: ~
+    remaining:
+      - "MIMIC-III task: first 24 h of each ICU stay, 7 hourly vitals as a (7, 24) tensor, in-hospital mortality and ICU stay > 3 days labels"
+      - "eICU task: heart rate, respiratory rate and SpO2 at 5-min steps as a (3, 288) tensor, same labels"
+      - "TSTR/TSRTR example on MIMIC-III and eICU with AUROC/AUPRC"
   - id: 39
     priority: 1
     category: model
     title: MedTok Multimodal Code Tokenizer (ICML 2025)
     description: "Add MedTok as a drop-in multimodal medical code tokenizer and embedding module for PyHealth EHR models on MIMIC-III/IV and EHRSHOT tasks. [code](https://github.com/mims-harvard/MedTok), [paper](https://arxiv.org/abs/2502.04397)"
     complete: ~
+    remaining:
+      - "MedTok code mapping for EHRShot 'VOCAB/code' tokens (SNOMED, ICD10CM, RxNorm, ...)"
+      - "EHRShot example (long LOS, 15-day readmission, mortality, new diagnoses) comparing MedTok with learned embeddings"
   - id: 40
     priority: 1
     category: model
     title: DiPro (NeurIPS 2025)
     description: "Implement DiPro for longitudinal EHR and sequential chest X-ray disease-progression modeling on MIMIC-IV and MIMIC-CXR. [code](https://github.com/Chenliu-svg/DiPro), [paper](https://arxiv.org/abs/2510.11112)"
-    complete: ~
+    complete: "@jhnwu3 (#1396, #1398)"
   - id: 41
     priority: 1
     category: model
     title: HeartLang (ICLR 2025)
     description: "Implement the HeartLang ECG language model and PTB-XL, CPSC2018, and Chapman ECG classification benchmarks, coordinating with PTB-XL loader PRs #1187 and #1323. [code](https://github.com/PKUDigitalHealth/HeartLang), [paper](https://arxiv.org/abs/2502.10707)"
-    complete: ~
+    complete: "@solarsys (#1372), @rayrayowo (#1571, #1613)"
   - id: 42
     priority: 1
     category: model
     title: APN Irregular Time-Series Forecasting (AAAI 2025)
     description: "Add APN as a simple baseline model alongside an irregular clinical time-series forecasting task on PhysioNet 2012 and MIMIC. [code](https://github.com/decisionintelligence/APN), [paper](https://arxiv.org/abs/2505.11250)"
     complete: ~
+    remaining:
+      - "Irregular forecasting task on MIMIC for APN (#1373 delivered APN, the PhysioNet 2012 dataset and its forecasting task; #1610 is open for the MIMIC-III task)"
   - id: 43
     priority: 1
     category: model
     title: ARMR (IJCAI 2025)
     description: "Implement ARMR (Adaptively Responsive Network) for PyHealth's MIMIC-III and MIMIC-IV medication-recommendation tasks. [code](https://github.com/seucoin/armr2), [paper](https://arxiv.org/abs/2507.04428)"
-    complete: ~
+    complete: "@solarsys (#1371)"
   - id: 44
     priority: 1
     category: model
     title: DearLLM (AAAI 2025)
     description: "Implement DearLLM, which uses LLM-deduced feature correlations as a graph prior, on PyHealth's MIMIC-III and MIMIC-IV prediction tasks. [code](https://github.com/Artessay/DearLLM), [paper](https://doi.org/10.1609/aaai.v39i1.32079)"
-    complete: ~
+    complete: "@thekavishshah (#1553)"
   - id: 45
     priority: 1
     category: task
     title: FedWeight Cross-Site Federated EHR Benchmark (npj Digital Medicine 2025)
     description: "Add the FedWeight patient density-ratio re-weighting federated learning benchmark across hospital sites on eICU and MIMIC-III. [code](https://github.com/li-lab-mcgill/FedWeight), [paper](https://doi.org/10.1038/s41746-025-01661-8)"
-    complete: ~
+    complete: "@sanniheruwala (#1783), @mysteryyoi (#1794, #1795)"
   - id: 46
     priority: 1
     category: model
     title: GAME Multi-Institution Code Embeddings (Nature Communications 2025)
     description: "Add GAME harmonized medical code embeddings as a drop-in embedding initializer for PyHealth models on MIMIC-IV and OMOP. [code](https://github.com/celehs/GAME), [paper](https://arxiv.org/abs/2502.08547)"
     complete: ~
+    remaining:
+      - "Mapping from MIMIC-IV codes to GAME keys (ICD-9/10-CM to PheCode, ICD-PCS/CPT to CCS, NDC to RxNorm ingredient) applied in init_embedding_with_game"
+      - "OMOP concept to GAME code mapping for OMOPDataset tasks"
+      - "Support for flat multi-feature 'sequence' inputs (MIMIC-IV mortality/readmission schema)"
+      - "MIMIC-IV example: GAME-initialized model vs random init through Trainer"
+      - "OMOP example with a GAME-initialized model"
+      - "Docs: Source line, author list (Zhou, Tong, et al.), and a note that the sequence classifier is a PyHealth addition"
   - id: 47
     priority: 1
     category: model
@@ -288,132 +333,180 @@ bounty:
     title: NutriSighT Underfeeding Prediction Task (Nature Communications 2025)
     description: "Add the ICU underfeeding prediction task for ventilated patients on MIMIC-IV and AmsterdamUMCdb along with the NutriSighT transformer baseline. [code](https://github.com/mjangda3/NutriSighT), [paper](https://doi.org/10.1038/s41467-025-66200-1)"
     complete: ~
+    remaining:
+      - "BaseTask for underfeeding prediction (4-hour bins, masked day 3-7 labels) exported from pyhealth.tasks, with a docs page"
+      - "MIMIC-IV cohort and features: adults ventilated >= 72 h, TPN/PPN exclusion, enteral plus propofol kcal, weight-based requirement"
+      - "AmsterdamUMCdb dataset class with YAML config and the matching task"
+      - "NutriSighT transformer model (learnable positional encoding, causal encoder, per-timestep multi-output head, masked class-weighted BCE)"
+      - "Example that trains on AmsterdamUMCdb, validates on MIMIC-IV and reports AUROC/AUPRC"
+      - "Paper title and upstream repo link in the module header"
   - id: 49
     priority: 1
     category: model
     title: Joint Sequence and Image Irregular Time-Series Model (AAAI 2025)
     description: "Implement the self-supervised joint sequence-and-image model for irregular medical time series on PhysioNet 2012 and PhysioNet 2019 sepsis tasks. [code](https://github.com/zju-d3/AAAI25-Irregular-Medical-Time-Series), [paper](https://arxiv.org/abs/2502.06134)"
-    complete: ~
+    complete: "@irvifa (#1605), @yuema-git (#1823)"
   - id: 50
     priority: 1
     category: model
     title: UDC Rare-Disease Prediction (WWW 2025)
     description: "Implement UDC (Unveiling Discrete Clues) for rare-disease prediction on MIMIC-III, MIMIC-IV, and eICU. [code](https://github.com/Data-Designer/UDCHealth)"
     complete: ~
+    remaining:
+      - "UDC components from the paper: SapBERT text view, shared EMA codebook over per-disease embeddings, condition-aware calibration, task-aware contrastive loss, staged training with rare-disease embedding replacement"
+      - "Rare-disease task with a common/rare split (eta = 20%) for diagnosis prediction and medication recommendation"
+      - "MIMIC-III, MIMIC-IV and eICU wiring"
+      - "Example with the paper's hyperparameters reporting Acc@K, Pres@K, AUPRC and AUROC"
   - id: 51
     priority: 1
     category: model
     title: Diffmv Missing-View Diffusion (KDD 2025)
-    description: "Implement Diffmv, a unified diffusion framework for multimodal EHR prediction with random missing views and view laziness on MIMIC-III/IV and eICU. [code](https://github.com/xmed-lab/MMHealth), [paper](https://arxiv.org/abs/2501.16373)"
+    description: "Implement Diffmv, a unified diffusion framework for multimodal EHR prediction with random missing views and view laziness on MIMIC-III/IV and eICU. [code](https://github.com/xmed-lab/MMHealth), [paper](https://arxiv.org/abs/2505.11802)"
     complete: ~
+    remaining:
+      - "MIMIC-III phenotyping and LOS tasks with nested views that keep missing views"
+      - "MIMIC-IV and MIMIC-IV-Note tasks, including the clinical-notes view"
+      - "eICU phenotyping task"
+      - "Examples for MIMIC-III and MIMIC-IV with the paper's hyperparameters"
   - id: 52
     priority: 1
     category: model
     title: APRICOT-M (Nature Communications 2025)
     description: "Implement the APRICOT-M state-space model and real-time ICU acuity and therapy-requirement prediction tasks on eICU and MIMIC-IV. [code](https://github.com/iheallab/apricotM), [paper](https://doi.org/10.1038/s41467-025-62121-1)"
     complete: ~
+    remaining:
+      - "Real-time ICU acuity and therapy-requirement task on eICU, with an example (#1383 delivered APRICOT-M and the MIMIC-IV task)"
   - id: 53
     priority: 1
     category: model
     title: KnowRare (npj Digital Medicine 2025)
     description: "Implement the KnowRare domain-adaptation model and rare-condition ICU outcome tasks across MIMIC-III, MIMIC-IV, and eICU. [code](https://github.com/JasonZuu/KnowRare), [paper](https://arxiv.org/abs/2507.06432)"
-    complete: ~
+    complete: "@solarsys (#1421), @Jyx0208 (#1849)"
   - id: 54
     priority: 1
     category: model
     title: LLMs as EHR Encoders (npj Digital Medicine 2025)
     description: "Add the LLM-embedding EHR encoder baseline (serialize EHR events, embed with an LLM, and fit a linear head) on EHRSHOT and MIMIC tasks. [code](https://github.com/stefanhgm/ehrshot-benchmark), [paper](https://arxiv.org/abs/2502.17403)"
-    complete: ~
+    complete: "@solarsys (#1369)"
   - id: 55
     priority: 1
     category: model
     title: MEME Pseudo-Notes EHR Model (npj Digital Medicine 2025)
     description: "Implement the MEME multiple-embedding model (EHR-to-pseudo-notes) and MIMIC-IV-ED disposition and decompensation tasks on MIMIC-IV and EHRSHOT. [code](https://github.com/Simonlee711/MEME), [paper](https://doi.org/10.1038/s41746-025-01777-x)"
     complete: ~
+    remaining:
+      - "MEME on EHRSHOT: pseudo-notes from EHRSHOT's OMOP events and a task with an example (#1384 and #1399 delivered MEME and the MIMIC-IV-ED disposition and outcome tasks)"
   - id: 56
     priority: 1
     category: task
     title: TRACE Intra-Visit Lab Nowcasting (WWW 2025)
     description: "Add the intra-visit lab-value nowcasting task on MIMIC-III and MIMIC-IV along with the TRACE patient-trajectory encoder. [code](https://github.com/Amehi/TRACE), [paper](https://arxiv.org/abs/2503.23072)"
-    complete: ~
+    complete: "@solarsys (#1382)"
   - id: 57
     priority: 2
     category: model
     title: ProtoECGNet (MLHC 2025)
     description: "Implement the ProtoECGNet prototype-based ECG classifier and PTB-XL multi-label classification task, coordinating with open PR #1323. [code](https://github.com/bbj-lab/protoecgnet), [paper](https://arxiv.org/abs/2504.08713)"
-    complete: ~
+    complete: "@irvifa (#1323, #1525)"
   - id: 58
     priority: 2
     category: model
     title: ETHOS-ARES (GigaScience 2025)
     description: "Implement the ETHOS generative timeline model and MEDS-based hospital outcome tasks (mortality, ICU admission, readmission, and length of stay) on MIMIC-IV using PyHealth's MEDSDataset. [code](https://github.com/ipolharvard/ethos-ares), [paper](https://arxiv.org/abs/2502.06124)"
-    complete: ~
+    complete: "@jhnwu3 (#1393, #1395, #1397)"
   - id: 59
     priority: 2
     category: model
     title: MedPatch (MLHC 2025)
     description: "Implement MedPatch confidence-guided multimodal fusion (EHR time series, CXR, and notes) on MIMIC-IV and MIMIC-CXR alongside MedFuse. [code](https://github.com/nyuad-cai/MedPatch), [paper](https://arxiv.org/abs/2508.09182)"
-    complete: ~
+    complete: "@irvifa (#1847)"
   - id: 60
     priority: 2
     category: model
     title: TrajSurv (MLHC 2025)
     description: "Implement the TrajSurv continuous-trajectory survival model and survival prediction tasks on MIMIC-III and eICU. [code](https://github.com/zengsihang/TrajSurv), [paper](https://arxiv.org/abs/2508.00657)"
     complete: ~
+    remaining:
+      - "Survival tasks on MIMIC-III (MetaVision stays) and eICU, as in the paper, with an example (#1368 delivered TrajSurv and the same setting on MIMIC-IV)"
   - id: 61
     priority: 2
     category: model
     title: MultimodalMIMIC (ICML 2023)
     description: "Add the irregular multimodal EHR model (time attention over irregularly sampled vitals/labs fused with clinical notes) for MIMIC-III in-hospital mortality and phenotyping. [code](https://github.com/XZhang97666/MultimodalMIMIC)"
     complete: ~
+    remaining:
+      - "MIMIC-III 48-hour in-hospital mortality task emitting irregular vitals/labs, observation masks, normalized timestamps and timed clinical notes"
+      - "MIMIC-III 25-class phenotyping task with the same inputs"
+      - "MIMIC-III example with the paper's hyperparameters reporting AUROC/AUPR (macro AUROC for phenotyping)"
   - id: 62
     priority: 2
     category: task
     title: MEDFAIR Imaging Fairness Benchmark (ICLR 2023)
     description: "Add MEDFAIR's group fairness metrics, model-selection criteria, and debiasing baselines for PyHealth's medical imaging tasks. [code](https://github.com/ys-zong/MEDFAIR)"
     complete: ~
+    remaining:
+      - "GroupDRO baseline wired into the HAM10000 example"
+      - "DomainInd, LAFTR and CFair baselines"
+      - "LNL, EnD and ODR baselines"
+      - "SWAD and SAM baselines"
+      - "ImageNet normalisation and MEDFAIR training augmentation in the HAM10000 example, or a note on the difference"
   - id: 63
     priority: 2
     category: model
     title: MIU-VL Medical Image VLMs (ICLR 2023)
     description: "Add prompt-based pretrained vision-language model baselines for medical image detection in PyHealth. [code](https://github.com/MembrAI/MIU-VL)"
-    complete: ~
+    complete: "@irvifa (#1655)"
   - id: 64
     priority: 2
     category: model
     title: SleepKD Sleep EEG Distillation (IJCAI 2023)
     description: "Add SleepKD teacher-assistant knowledge distillation for single-channel sleep EEG staging on PyHealth's Sleep-EDF and ISRUC sleep-staging tasks. [code](https://github.com/HychaoWang/SleepKD)"
-    complete: ~
+    complete: "@samehaisaa (#1503), @irvifa (#1518, #1739)"
   - id: 65
     priority: 3
     category: model
     title: CHET Dynamic Disease Graphs (AAAI 2022)
     description: "Implement CHET (transition functions over dynamic disease graphs) for diagnosis and heart-failure prediction on MIMIC-III and MIMIC-IV. [code](https://github.com/luchang-cs/chet)"
     complete: ~
+    remaining:
+      - "Heart-failure prediction task (ICD-9 428* in the next visit) for MIMIC-III and MIMIC-IV"
+      - "Example with a train-split co-occurrence adjacency, the paper's hyperparameters and w-F1/R@k, covering diagnosis and heart-failure prediction"
   - id: 66
     priority: 3
     category: calibration
     title: Fair Conformal Predictors for Medical Imaging (AAAI 2022)
     description: "Add group-conditional (fair) conformal prediction sets to pyhealth.calib and demonstrate them on an existing PyHealth medical imaging dataset. [code](https://github.com/clu5/AAAI-22)"
     complete: ~
+    remaining:
+      - "Example comparing GroupConditionalConformal with marginal conformal on a PyHealth imaging dataset (e.g. HAM10000 or ISIC), reporting per-group coverage and set size at alpha = 0.1"
+      - "Multiclass imaging task with a demographic subgroup field (e.g. sex/age_group on HAM10000Classification), or binary-mode support in GroupConditionalConformal"
+      - "Paper link arXiv 2109.04392 and upstream repo github.com/clu5/AAAI-22 in group_conditional.py"
   - id: 67
     priority: 3
     category: model
     title: CEHR-GPT (arXiv 2024)
     description: "Implement the CEHR-GPT generative OMOP foundation model for synthetic patient timelines, building on PyHealth's existing CEHR embeddings and processor. [code](https://github.com/knatarajan-lab/cehrgpt), [paper](https://arxiv.org/abs/2402.04400)"
-    complete: ~
+    complete: "@sanniheruwala (#1782)"
   - id: 68
     priority: 3
     category: model
-    title: DescEmb Text-Based Code Embedding (MLHC 2022)
+    title: DescEmb Text-Based Code Embedding (CHIL 2022)
     description: "Implement DescEmb to embed medical codes from their text descriptions so a single model transfers across coding systems on MIMIC-III and eICU. [code](https://github.com/hoon9405/DescEmb)"
     complete: ~
+    remaining:
+      - "Replace the citation in descemb.py and its docs page (currently arXiv 2208.06648, an unrelated paper) with the bounty's paper: Hur et al., Unifying Heterogeneous Electronic Health Records Systems via Text-Based Code Embedding, CHIL 2022 (arXiv 2108.03625), plus the upstream repo link"
+      - "Forward pass that encodes each event's description text with a Bi-RNN or BERT-Tiny encoder trained end to end with the predictor"
+      - "MIMIC-III task with description-text event sequences (first 150 events in 12 h, adult ICU stays > 12 h) for mortality, LOS > 3, LOS > 7, readmission and diagnosis"
+      - "eICU task with the same inputs and labels"
+      - "Pooled MIMIC-III + eICU training and zero/few-shot transfer evaluation"
+      - "Example on MIMIC-III and eICU with the paper's hyperparameters reporting AUPRC"
+      - "Tests that the text encoder runs in forward() and that unseen codes with known descriptions get meaningful embeddings"
   - id: 69
     priority: 3
     category: model
     title: HiCu Curriculum ICD Coding (MLHC 2022)
     description: "Add HiCu curriculum learning over the ICD hierarchy to PyHealth's automated medical-coding task on MIMIC-III clinical notes. [code](https://github.com/wren93/HiCu-ICD)"
-    complete: ~
+    complete: "@ellyly0112 (#1649)"
   - id: 70
     priority: 4
     category: model
@@ -432,27 +525,336 @@ bounty:
     title: Temporal Pointwise Convolution / TPC (CHIL 2021)
     description: "Implement the Temporal Pointwise Convolution (TPC) model for ICU length-of-stay and mortality prediction on eICU and MIMIC-IV. [code](https://github.com/EmmaRocheteau/TPC-LoS-prediction)"
     complete: ~
+    remaining:
+      - "Mortality labels for TPC on eICU and MIMIC-IV"
+      - "Connect TPC to the existing hourly eICU task TPCLengthOfStayEICU (it emits jagged inputs and timeseries_regression labels, which TPC rejects) so loss_reduction='per_stay' trains on every hour from hour 5"
+      - "MIMIC-IV hourly remaining-LoS task matching TPCLengthOfStayEICU"
+      - "Full eICU and MIMIC-IV runs using these tasks"
   - id: 73
     priority: 4
     category: task
     title: ICU Readmission Architecture Benchmark (Scientific Reports 2020)
     description: "Add the time-aware attention and sequence model baselines together with the ICU readmission benchmark on MIMIC-III. [code](https://github.com/sebbarb/time_aware_attention)"
     complete: ~
+    remaining:
+      - "Time-aware attention models from the paper (attention with concatenated time, ODE + attention, MCE + attention) on ICUReadmissionMIMIC3 inputs"
+      - "Sequence baselines from the paper: BiRNN with time-concat, time-decay and ODE-decay, MCE-BiRNN, logistic regression"
+      - "Example running MIMIC3Dataset -> ICUReadmissionMIMIC3 -> model -> Trainer with the paper's hyperparameters, reporting AP/AUROC/F1"
   - id: 74
     priority: 4
     category: model
     title: BEHRT (Scientific Reports 2020)
     description: "Implement BEHRT (BERT with age and visit-segment embeddings and masked-code pretraining) for next-visit diagnosis prediction on MIMIC. [code](https://github.com/deepmedicine/BEHRT/tree/master)"
     complete: ~
+    remaining:
+      - "Masked-code (MLM) pretraining"
+      - "MIMIC task that builds per-token age and segment inputs for next-visit diagnosis prediction"
+      - "Example (MIMIC -> task -> BEHRT) reporting APS and AUROC"
   - id: 75
     priority: 4
     category: model
     title: BiteNet (ICDM 2020)
     description: "Implement BiteNet (Bidirectional Temporal Encoder Network) for diagnosis and readmission prediction on MIMIC-III. [code](https://github.com/Xueping/BiteNet)"
     complete: ~
+    remaining:
+      - "Code-level masked encoder (self-attention over the codes in a visit, self excluded) before intra-visit attention pooling"
+      - "Feature-wise (multi-dimensional) attention pooling, or a documented option for it"
+      - "Configurable interval feature key so task-provided visit times feed the interval encoding"
+      - "MIMIC-III 30-day readmission task over multi-visit history with per-visit intervals"
+      - "MIMIC-III next-visit diagnosis-category task (ICD-9 second-level categories) with per-visit intervals"
+      - "Example on MIMIC-III (Dx and Dx&Tx) with the paper's settings, reporting readmission PR-AUC and diagnosis precision@k"
+      - "Paper citation (first author Peng) and upstream repo link in bitenet.py and the docs page"
   - id: 76
     priority: 4
     category: model
     title: Clinical Fusion Structured + Notes Baselines (BMC MIDM 2020)
     description: "Add the structured-plus-unstructured clinical notes fusion baselines for MIMIC-III mortality, length of stay, and readmission prediction. [code](https://github.com/onlyzdd/clinical-fusion)"
+    complete: ~
+  - id: 77
+    priority: 1
+    category: research
+    title: "RQ1 lead, step 1 of 3: foundation models and task views in ModelBenchmark"
+    description: "RQ: do EHR foundation models (CLMBR and HFEHRFoundationModel, frozen and finetuned; LLMEHREncoder, frozen) beat specialized models (RNN_V2, Transformer, RETAIN, StageNet) and feature-engineered models from pyhealth.autoimprove, and when? This step: let pyhealth.benchmarks.ModelBenchmark run foundation-model entries and pick each model's task view. Depends on the task views PR (#1590). Main bounty (path to first authorship). Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ1 card](https://pyhealth.readthedocs.io/en/latest/research/rq1_foundation_models.html)"
+    complete: ~
+  - id: 78
+    priority: 2
+    category: research
+    title: "RQ1 lead, step 2 of 3: task grid YAMLs that run end to end"
+    description: "Add leaderboard task YAMLs for the RQ1 grid (YAIB on MIMIC-III, MIMIC-IV and eICU; mortality, readmission and length of stay; EHRSHOT) with every model arm, and show the grid runs in dev mode on demo or synthetic data. Main bounty (path to first authorship). Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ1 card](https://pyhealth.readthedocs.io/en/latest/research/rq1_foundation_models.html)"
+    complete: ~
+  - id: 79
+    priority: 2
+    category: research
+    title: "RQ1 lead, step 3 of 3: main analysis"
+    description: "Add one command that builds the paper's main table and figure from result.json files: AUROC and AUPRC with bootstrap CIs, ECE, and paired win/loss tests between arms. Main bounty (path to first authorship). Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ1 card](https://pyhealth.readthedocs.io/en/latest/research/rq1_foundation_models.html)"
+    complete: ~
+  - id: 80
+    priority: 2
+    category: research
+    title: "RQ1: autoimprove as a benchmark arm"
+    description: "Add a ModelBenchmark entry that runs AutoImprover on the same splits and seeds as every other model and records the configuration it selects. Earns co-authorship. Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ1 card](https://pyhealth.readthedocs.io/en/latest/research/rq1_foundation_models.html)"
+    complete: ~
+  - id: 81
+    priority: 2
+    category: research
+    title: "RQ1: label-efficiency protocol"
+    description: "Train on 1, 5, 10, 25 and 100% of training patients with a fixed subsample per seed; validation and test splits unchanged. Earns co-authorship. Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ1 card](https://pyhealth.readthedocs.io/en/latest/research/rq1_foundation_models.html)"
+    complete: ~
+  - id: 82
+    priority: 3
+    category: research
+    title: "RQ1: foundation-model vocabulary coverage and embedding caching"
+    description: "Report the share of each task's codes each foundation model's tokenizer maps, and reuse frozen embeddings across seeds and training fractions. Earns co-authorship. Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ1 card](https://pyhealth.readthedocs.io/en/latest/research/rq1_foundation_models.html)"
+    complete: ~
+  - id: 83
+    priority: 4
+    category: research
+    title: "RQ1: MOTOR foundation model"
+    description: "Add MOTOR on the EHRFoundationModelBase pattern (frozen and finetune modes). [paper](https://arxiv.org/abs/2301.03150) Earns co-authorship. Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ1 card](https://pyhealth.readthedocs.io/en/latest/research/rq1_foundation_models.html)"
+    complete: ~
+  - id: 84
+    priority: 1
+    category: research
+    title: "RQ2 lead, step 1 of 3: LLM-agent interpreter"
+    description: "RQ: can an LLM agent with coding tools give more faithful feature attributions than Integrated Gradients, DeepLIFT, GIM, SHAP and LIME, and can it read a model's weights directly? This step: LLMAgentInterpreter(BaseInterpreter) in pyhealth/interpret/methods/llm_agent.py, returning the standard attribution dict, with tools to perturb inputs, read gradients, call other interpreters and run sandboxed Python (pyhealth.autoimprove.utils.llm backends); tests with a stub LLM. Never send credentialed data to a third-party LLM API. Main bounty (path to first authorship). Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ2 card](https://pyhealth.readthedocs.io/en/latest/research/rq2_llm_interpreters.html)"
+    complete: ~
+  - id: 85
+    priority: 2
+    category: research
+    title: "RQ2 lead, step 2 of 3: benchmark on StageNet and MIMIC-IV mortality"
+    description: "Add a script that scores every interpreter, the agent included, with evaluate_attribution (comprehensiveness and sufficiency) on StageNet for MIMIC-IV in-hospital mortality, and reports cost in tokens and wall time. Main bounty (path to first authorship). Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ2 card](https://pyhealth.readthedocs.io/en/latest/research/rq2_llm_interpreters.html)"
+    complete: ~
+  - id: 86
+    priority: 2
+    category: research
+    title: "RQ2 lead, step 3 of 3: tool ablations and main analysis"
+    description: "Rerun the benchmark with each tool removed from the agent and add one command that builds the paper's main table. Main bounty (path to first authorship). Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ2 card](https://pyhealth.readthedocs.io/en/latest/research/rq2_llm_interpreters.html)"
+    complete: ~
+  - id: 87
+    priority: 2
+    category: research
+    title: "RQ2: planted-signal benchmark with ground-truth features"
+    description: "Build a synthetic EHR task whose label comes from known features and add a feature-recovery metric (precision and recall at k). Earns co-authorship. Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ2 card](https://pyhealth.readthedocs.io/en/latest/research/rq2_llm_interpreters.html)"
+    complete: ~
+  - id: 88
+    priority: 2
+    category: research
+    title: "RQ2: weights-and-neurons mode"
+    description: "Let the agent see only weights and activation statistics, have it describe neurons, and score the descriptions by simulation and by recovery of the planted rule. Earns co-authorship. Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ2 card](https://pyhealth.readthedocs.io/en/latest/research/rq2_llm_interpreters.html)"
+    complete: ~
+  - id: 89
+    priority: 3
+    category: research
+    title: "RQ2: interpretation on YAIB tasks"
+    description: "Make RNN_V2 implement pyhealth.interpret.api.Interpretable (or support the YAIB dense view in StageNet) and run the benchmark on YAIB mortality and kidney function. Depends on #1590. Earns co-authorship. Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ2 card](https://pyhealth.readthedocs.io/en/latest/research/rq2_llm_interpreters.html)"
+    complete: ~
+  - id: 90
+    priority: 1
+    category: research
+    title: "RQ3 lead, step 1 of 3: shift protocols"
+    description: "RQ: how much do specialized models, foundation models and feature-engineered models lose under hospital, temporal and dataset shift, and does calibration survive? This step: protocols in pyhealth.benchmarks that train on one population and test on another, starting with PhysioNet 2019 hospital A to B (public data), then eICU by hospitalid and MIMIC-IV by anchor_year_group. Main bounty (path to first authorship). Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ3 card](https://pyhealth.readthedocs.io/en/latest/research/rq3_shift_transfer.html)"
+    complete: ~
+  - id: 91
+    priority: 2
+    category: research
+    title: "RQ3 lead, step 2 of 3: results across model families"
+    description: "Run each model family under every shift protocol and commit the result.json files, starting with PhysioNet 2019. Main bounty (path to first authorship). Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ3 card](https://pyhealth.readthedocs.io/en/latest/research/rq3_shift_transfer.html)"
+    complete: ~
+  - id: 92
+    priority: 2
+    category: research
+    title: "RQ3 lead, step 3 of 3: main analysis"
+    description: "Add one command that builds the paper's main table (in-distribution vs. shifted AUROC, AUPRC and ECE per model family, with bootstrap CIs). Main bounty (path to first authorship). Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ3 card](https://pyhealth.readthedocs.io/en/latest/research/rq3_shift_transfer.html)"
+    complete: ~
+  - id: 93
+    priority: 2
+    category: research
+    title: "RQ3: conformal coverage under shift"
+    description: "Measure whether pyhealth.calib conformal prediction sets keep their coverage under each shift (see examples/conformal_eeg/*covariate_shift_conformal.py). Earns co-authorship. Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ3 card](https://pyhealth.readthedocs.io/en/latest/research/rq3_shift_transfer.html)"
+    complete: ~
+  - id: 94
+    priority: 2
+    category: research
+    title: "RQ3: recalibration on a new site"
+    description: "Recalibrate with a small labeled sample from the target site (see examples/logistic_recalibration_new_site.py) and report ECE against the number of target labels. Earns co-authorship. Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ3 card](https://pyhealth.readthedocs.io/en/latest/research/rq3_shift_transfer.html)"
+    complete: ~
+  - id: 95
+    priority: 2
+    category: research
+    title: "RQ3: MIMIC-IV and eICU transfer on YAIB"
+    description: "Train on MIMIC-IV and test on eICU, and the reverse, for the YAIB tasks both share, with processors fit on source data only. Earns co-authorship. Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ3 card](https://pyhealth.readthedocs.io/en/latest/research/rq3_shift_transfer.html)"
+    complete: ~
+  - id: 96
+    priority: 1
+    category: research
+    title: "RQ4 lead, step 1 of 3: uncertainty and calibration in result.json"
+    description: "RQ: can we trust benchmark rankings? Do model rankings hold up once results carry confidence intervals, calibration, subgroup and robustness checks, and how much of each task do trivial baselines already solve? This step: ModelBenchmark result.json gains bootstrap CIs (pyhealth.metrics.bootstrap), ECE and Brier score. Main bounty (path to first authorship). Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ4 card](https://pyhealth.readthedocs.io/en/latest/research/rq4_trustworthy_benchmarks.html)"
+    complete: ~
+  - id: 97
+    priority: 2
+    category: research
+    title: "RQ4 lead, step 2 of 3: trivial-baseline suite"
+    description: "Add trivial baselines as ModelBenchmark models (sequence length, number of visits or codes, time since admission, demographics-only logistic regression), generalizing the length-only baseline in examples/joint_seq_image_physionet2019_sepsis.py, and run them on every leaderboard task. Main bounty (path to first authorship). Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ4 card](https://pyhealth.readthedocs.io/en/latest/research/rq4_trustworthy_benchmarks.html)"
+    complete: ~
+  - id: 98
+    priority: 2
+    category: research
+    title: "RQ4 lead, step 3 of 3: main analysis"
+    description: "Add one command that builds the paper's main tables: the share of pairwise model gaps that are significant, Kendall tau between rankings by each criterion, and best model vs. best trivial baseline per task. Main bounty (path to first authorship). Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ4 card](https://pyhealth.readthedocs.io/en/latest/research/rq4_trustworthy_benchmarks.html)"
+    complete: ~
+  - id: 99
+    priority: 2
+    category: research
+    title: "RQ4: subgroup attributes for every leaderboard dataset"
+    description: "Extract age group, sex and, where recorded, race and ethnicity as sample attributes for MIMIC-III, MIMIC-IV, eICU and OMOP tasks, and report subgroup metrics with pyhealth.metrics.group_fairness. Earns co-authorship. Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ4 card](https://pyhealth.readthedocs.io/en/latest/research/rq4_trustworthy_benchmarks.html)"
+    complete: ~
+  - id: 100
+    priority: 2
+    category: research
+    title: "RQ4: robustness to missing history"
+    description: "Turn masked_history_batches (pyhealth/benchmarks/robustness.py) into a protocol that scores each model with 10 to 50% of each patient's history removed. Earns co-authorship. Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ4 card](https://pyhealth.readthedocs.io/en/latest/research/rq4_trustworthy_benchmarks.html)"
+    complete: ~
+  - id: 101
+    priority: 2
+    category: research
+    title: "RQ4: leakage checks"
+    description: "Flag features recorded after the prediction time, patients shared across splits and processors fit on non-training data, for every leaderboard task. Earns co-authorship. Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ4 card](https://pyhealth.readthedocs.io/en/latest/research/rq4_trustworthy_benchmarks.html)"
+    complete: ~
+  - id: 102
+    priority: 2
+    category: research
+    title: "RQ4: label audits"
+    description: "Check task labels on demo data against their definitions: prevalence, label direction and samples whose label is fixed by their inputs; report each finding with a fix or an issue. Earns co-authorship. Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ4 card](https://pyhealth.readthedocs.io/en/latest/research/rq4_trustworthy_benchmarks.html)"
+    complete: ~
+  - id: 103
+    priority: 3
+    category: research
+    title: "RQ4: new criteria on the leaderboard"
+    description: "Add CI, calibration, fairness, robustness and trivial-baseline columns to leaderboard/model/leaderboard.yaml and the generated leaderboard. Earns co-authorship. Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ4 card](https://pyhealth.readthedocs.io/en/latest/research/rq4_trustworthy_benchmarks.html)"
+    complete: ~
+  - id: 104
+    priority: 1
+    category: research
+    title: "RQ5 lead, step 1 of 2: shared reproduction protocol"
+    description: "RQ: run under one shared protocol, do the models ported through bounties reproduce their papers' results and beat simple baselines? This checks our bounty process, not the people who built the ports, and everyone whose port is studied is invited as a co-author. This step: a per-port YAML format (paper dataset, task, metric and reported value, with citation) and a ModelBenchmark runner that scores the port and a simple baseline. Main bounty (path to first authorship). Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ5 card](https://pyhealth.readthedocs.io/en/latest/research/rq5_port_reproducibility.html)"
+    complete: ~
+  - id: 105
+    priority: 2
+    category: research
+    title: "RQ5 lead, step 2 of 2: main analysis"
+    description: "Add one command that builds the paper's main table: reported vs. reproduced vs. baseline for every port, with bootstrap CIs and each port's documented deviations. Main bounty (path to first authorship). Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ5 card](https://pyhealth.readthedocs.io/en/latest/research/rq5_port_reproducibility.html)"
+    complete: ~
+  - id: 106
+    priority: 2
+    category: research
+    title: "RQ5: reproduce EHR code-model ports"
+    description: "Run the protocol for merged ports that predict from coded EHR data (e.g. BEHRT, TPC, BiteNet, CHET, HiCu, DescEmb). Earns co-authorship. Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ5 card](https://pyhealth.readthedocs.io/en/latest/research/rq5_port_reproducibility.html)"
+    complete: ~
+  - id: 107
+    priority: 2
+    category: research
+    title: "RQ5: reproduce drug-recommendation ports"
+    description: "Run the protocol for merged drug-recommendation ports (e.g. EviCare, GiantMed, ARMR, DearLLM, APRICOT-M). Earns co-authorship. Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ5 card](https://pyhealth.readthedocs.io/en/latest/research/rq5_port_reproducibility.html)"
+    complete: ~
+  - id: 108
+    priority: 2
+    category: research
+    title: "RQ5: reproduce signal ports"
+    description: "Run the protocol for merged ECG, EEG and sleep ports (e.g. HeartLang, ProtoECGNet, SleepKD) on public data where possible. Earns co-authorship. Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ5 card](https://pyhealth.readthedocs.io/en/latest/research/rq5_port_reproducibility.html)"
+    complete: ~
+  - id: 109
+    priority: 3
+    category: research
+    title: "RQ5: reproduce imaging and multimodal ports"
+    description: "Run the protocol for merged imaging and multimodal ports (e.g. MedPatch, MIU-VL, MultimodalMIMIC, JointSeqImage). Earns co-authorship. Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ5 card](https://pyhealth.readthedocs.io/en/latest/research/rq5_port_reproducibility.html)"
+    complete: ~
+  - id: 110
+    priority: 1
+    category: research
+    title: "RQ6 lead, step 1 of 2: clinical scores as benchmark models"
+    description: "RQ: where clinicians already use a validated bedside score (pediatric appendicitis, pediatric head trauma, early warning of deterioration, rebound hyperbilirubinemia in newborns), do learned models beat the score, by how much, and for which patients? This step: let published scores run in pyhealth.benchmarks.ModelBenchmark as rule-based models, with the same splits, seeds and metrics as learned models. Each score cites its source and is unit-tested against the published worked examples. Main bounty (path to first authorship). Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ6 card](https://pyhealth.readthedocs.io/en/latest/research/rq6_clinical_scores.html)"
+    complete: ~
+  - id: 111
+    priority: 2
+    category: research
+    title: "RQ6 lead, step 2 of 2: main analysis"
+    description: "Add one command that builds the paper's main table and figure from result.json files: score vs. best learned model per task, with AUROC and AUPRC (bootstrap CIs), sensitivity and specificity at the score's published cutoff, net benefit (pyhealth.metrics.clinical.net_benefit) and results by age group and sex. Main bounty (path to first authorship). Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ6 card](https://pyhealth.readthedocs.io/en/latest/research/rq6_clinical_scores.html)"
+    complete: ~
+  - id: 112
+    priority: 2
+    category: research
+    title: "RQ6: pediatric appendicitis: scores vs. learned models"
+    description: "Add a dataset class and task for the public Regensburg Pediatric Appendicitis dataset (UCI 938; diagnosis, management and severity labels). Compare the Alvarado score and the Pediatric Appendicitis Score, both recorded in the data, with tabular models, then add the ultrasound images as a second modality. [dataset](https://archive.ics.uci.edu/dataset/938/regensburg+pediatric+appendicitis) Earns co-authorship. Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ6 card](https://pyhealth.readthedocs.io/en/latest/research/rq6_clinical_scores.html)"
+    complete: ~
+  - id: 113
+    priority: 3
+    category: research
+    title: "RQ6: pediatric head trauma: decision rules vs. learned models"
+    description: "Add a dataset class and task for the PECARN head-trauma public use dataset, requested through pecarn.org under its data use agreement. The loader reads the user's own copy; never commit the data, and test on synthetic rows that follow its data dictionary. Predict clinically important traumatic brain injury and compare the PECARN age-based rules (and CHALICE or CATCH where the variables allow) with learned models. The agreement bars the study's name from paper titles. [dataset](https://pecarn.org/datasets/) Earns co-authorship. Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ6 card](https://pyhealth.readthedocs.io/en/latest/research/rq6_clinical_scores.html)"
+    complete: ~
+  - id: 114
+    priority: 2
+    category: research
+    title: "RQ6: early warning scores vs. learned models for deterioration"
+    description: "Add a MIMIC-IV task for deterioration on general wards (unplanned ICU transfer or death within 24 hours) from vitals and labs, and compare NEWS2 and MEWS with learned models. This is the adult counterpart of pediatric early warning scores such as PEWS, which need pediatric ward data PyHealth doesn't load yet. Credentialed data (MIMIC, eICU and other PhysioNet datasets) never goes to a third-party API; tests use demo or synthetic data. Earns co-authorship. Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ6 card](https://pyhealth.readthedocs.io/en/latest/research/rq6_clinical_scores.html)"
+    complete: ~
+  - id: 115
+    priority: 3
+    category: research
+    title: "RQ6: rebound hyperbilirubinemia in newborns"
+    description: "Check first whether MIMIC-III's neonatal ICU records support it (phototherapy and serum bilirubin coverage); if the cohort is too small, document that and stop. Otherwise add a task predicting rebound hyperbilirubinemia after phototherapy and compare it with the rebound hyperbilirubinemia risk score (Chang et al., Pediatrics 2017) where its inputs exist. Credentialed data (MIMIC, eICU and other PhysioNet datasets) never goes to a third-party API; tests use demo or synthetic data. Earns co-authorship. Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ6 card](https://pyhealth.readthedocs.io/en/latest/research/rq6_clinical_scores.html)"
+    complete: ~
+  - id: 116
+    priority: 1
+    category: research
+    title: "RQ7 lead, step 1 of 3: new clinical tasks on task views"
+    description: "RQ: do model comparisons from existing clinical benchmark tasks (in-hospital mortality, readmission, length of stay, the YAIB tasks) translate to newer, clinically relevant tasks (diabetic ketoacidosis, catheter-associated urinary tract infection, in-hospital cardiac arrest and unplanned intubation, asthma exacerbations, antibiotic susceptibility, retinopathy of prematurity), and how best do we predict each? This step: a shared task pattern for 'predict event X within window W from data up to index time t', built on task views (#1590) so one task definition serves every model family, with leakage tests (patients with the event before t excluded, patient-level splits). Revamp the existing DKAPredictionMIMIC4 task onto it and run it end to end. Depends on #1590. Credentialed data (MIMIC, eICU and other PhysioNet datasets) never goes to a third-party API; tests use demo or synthetic data. Main bounty (path to first authorship). Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ7 card](https://pyhealth.readthedocs.io/en/latest/research/rq7_clinical_tasks.html)"
+    complete: ~
+  - id: 117
+    priority: 2
+    category: research
+    title: "RQ7 lead, step 2 of 3: benchmark suite and results"
+    description: "Register the new tasks and the existing benchmark tasks (YAIB on MIMIC-IV, MIMIC-IV mortality and readmission) as one benchmark suite in pyhealth.benchmarks with leaderboard YAMLs, and run the RQ1 model families on both: logistic regression and gradient boosting, RNN, Transformer and StageNet, and an EHR foundation model, each on its own task view. Main bounty (path to first authorship). Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ7 card](https://pyhealth.readthedocs.io/en/latest/research/rq7_clinical_tasks.html)"
+    complete: ~
+  - id: 118
+    priority: 2
+    category: research
+    title: "RQ7: diabetic ketoacidosis: early prediction and staged screening"
+    description: "Build it as a revamped PyHealth task on task views (#1590): one task definition, with a view per model family (code sequences, dense time series, notes or images), on the RQ7 prediction-window pattern. Extend the revamped DKA task to time-windowed prediction for patients with diabetes from labs, vitals and notes. Compare a small, interpretable high-sensitivity screening model with a larger high-precision confirmatory model, and the two combined. Credentialed data (MIMIC, eICU and other PhysioNet datasets) never goes to a third-party API; tests use demo or synthetic data. Earns co-authorship. Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ7 card](https://pyhealth.readthedocs.io/en/latest/research/rq7_clinical_tasks.html)"
+    complete: ~
+  - id: 119
+    priority: 2
+    category: research
+    title: "RQ7: catheter-associated urinary tract infection"
+    description: "Build it as a revamped PyHealth task on task views (#1590): one task definition, with a view per model family (code sequences, dense time series, notes or images), on the RQ7 prediction-window pattern. MIMIC-IV patients with an indwelling urinary catheter: label CAUTI from catheter days, urine cultures and diagnosis codes, predict it days ahead, and document how the proxy differs from the NHSN surveillance definition. Credentialed data (MIMIC, eICU and other PhysioNet datasets) never goes to a third-party API; tests use demo or synthetic data. Earns co-authorship. Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ7 card](https://pyhealth.readthedocs.io/en/latest/research/rq7_clinical_tasks.html)"
+    complete: ~
+  - id: 120
+    priority: 3
+    category: research
+    title: "RQ7: in-hospital cardiac arrest and unplanned intubation"
+    description: "Build it as a revamped PyHealth task on task views (#1590): one task definition, with a view per model family (code sequences, dense time series, notes or images), on the RQ7 prediction-window pattern. MIMIC-IV: predict in-hospital cardiac arrest and unplanned intubation hours ahead from vitals, labs and notes, with event definitions documented and checked on a sample of records. Credentialed data (MIMIC, eICU and other PhysioNet datasets) never goes to a third-party API; tests use demo or synthetic data. Earns co-authorship. Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ7 card](https://pyhealth.readthedocs.io/en/latest/research/rq7_clinical_tasks.html)"
+    complete: ~
+  - id: 121
+    priority: 3
+    category: research
+    title: "RQ7: asthma exacerbations"
+    description: "Build it as a revamped PyHealth task on task views (#1590): one task definition, with a view per model family (code sequences, dense time series, notes or images), on the RQ7 prediction-window pattern. MIMIC-IV hospital and ED modules: among patients with asthma, predict an emergency visit or admission for an exacerbation within 90 days, using prescription history as a proxy for medication adherence and documenting what it misses. Credentialed data (MIMIC, eICU and other PhysioNet datasets) never goes to a third-party API; tests use demo or synthetic data. Earns co-authorship. Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ7 card](https://pyhealth.readthedocs.io/en/latest/research/rq7_clinical_tasks.html)"
+    complete: ~
+  - id: 122
+    priority: 3
+    category: research
+    title: "RQ7: antibiotic susceptibility from the EHR"
+    description: "Build it as a revamped PyHealth task on task views (#1590): one task definition, with a view per model family (code sequences, dense time series, notes or images), on the RQ7 prediction-window pattern. MIMIC-IV microbiologyevents: predict, before results return, whether a respiratory culture's organism is susceptible to each common empirical antibiotic, from prior cultures, antibiotic exposure and patient features. Report results per antibiotic. Credentialed data (MIMIC, eICU and other PhysioNet datasets) never goes to a third-party API; tests use demo or synthetic data. Earns co-authorship. Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ7 card](https://pyhealth.readthedocs.io/en/latest/research/rq7_clinical_tasks.html)"
+    complete: ~
+  - id: 123
+    priority: 3
+    category: research
+    title: "RQ7: retinopathy of prematurity from fundus images"
+    description: "Build it as a revamped PyHealth task on task views (#1590): one task definition, with a view per model family (code sequences, dense time series, notes or images), on the RQ7 prediction-window pattern. Add dataset classes for public retinopathy of prematurity fundus datasets (for example FARFUM-RoP, and Timkovič et al., Scientific Data 2024) and tasks for plus disease and ROP stage; train on one dataset and test on the other to measure transfer across cameras and sites. Earns co-authorship. Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ7 card](https://pyhealth.readthedocs.io/en/latest/research/rq7_clinical_tasks.html)"
+    complete: ~
+  - id: 124
+    priority: 2
+    category: research
+    title: "RQ7 lead, step 3 of 3: translation analysis"
+    description: "Add one command that builds the paper's main table and figure from result.json files: AUROC, AUPRC, calibration and sensitivity at fixed alert rates (pyhealth.metrics.clinical.alert_rate_metrics) per model family on existing and new tasks, with bootstrap CIs, and Kendall tau between the model rankings on existing tasks and on each new task. Main bounty (path to first authorship). Done when the PR merges and you post a write-up on Discord; claims lapse after 21 days. Authorship and sign-off rules: [RQ7 card](https://pyhealth.readthedocs.io/en/latest/research/rq7_clinical_tasks.html)"
     complete: ~
