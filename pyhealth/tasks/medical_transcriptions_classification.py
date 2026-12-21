@@ -1,4 +1,4 @@
-from typing import Any, Dict, List
+from typing import Any, ClassVar
 
 from ..data import Patient
 from .base_task import BaseTask
@@ -30,10 +30,10 @@ class MedicalTranscriptionsClassification(BaseTask):
     """
 
     task_name: str = "MedicalTranscriptionsClassification"
-    input_schema: Dict[str, str] = {"transcription": "text"}
-    output_schema: Dict[str, str] = {"medical_specialty": "multiclass"}
+    input_schema: ClassVar[dict[str, str]] = {"transcription": "text"}
+    output_schema: ClassVar[dict[str, str]] = {"medical_specialty": "multiclass"}
 
-    def __call__(self, patient: Patient) -> List[Dict[str, Any]]:
+    def __call__(self, patient: Patient) -> list[dict[str, Any]]:
         """Process a patient record to extract medical transcription samples.
 
         Args:
@@ -61,3 +61,34 @@ class MedicalTranscriptionsClassification(BaseTask):
             return [sample]
         else:
             return []
+
+
+SPECIALTIES = (
+    "Surgery", "Cardiovascular / Pulmonary", "Orthopedic", "Radiology", "General Medicine", "Gastroenterology",
+    "Neurology", "Obstetrics / Gynecology", "Urology", "ENT - Otolaryngology", "Neurosurgery", "Hematology - Oncology",
+)
+
+
+class MedicalTranscriptionsSpecialty(MedicalTranscriptionsClassification):
+    """Medical specialty of a transcription, for the twelve clinical specialties with at least 90 reports.
+
+    The 40 labels of MTSamples include note types that are not specialties (consultations, SOAP notes, discharge summaries, office
+    notes, emergency room reports) and many classes of a handful of reports. This task keeps the twelve specialties with at least 90
+    transcriptions (3,415 of the 4,999 reports, see ``SPECIALTIES``), drops empty transcriptions, strips the label and gives the sample
+    its patient id so patient-level splits apply.
+
+    Examples:
+        >>> MedicalTranscriptionsSpecialty.task_name
+        'MedicalTranscriptionsSpecialty'
+    """
+
+    task_name: str = "MedicalTranscriptionsSpecialty"
+
+    def __call__(self, patient: Patient) -> list[dict[str, Any]]:
+        samples = []
+        for sample in super().__call__(patient):
+            label = str(sample["medical_specialty"]).strip()
+            text = str(sample["transcription"] or "").strip()
+            if label in SPECIALTIES and text:
+                samples.append({"patient_id": patient.patient_id, "transcription": text, "medical_specialty": label})
+        return samples
