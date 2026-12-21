@@ -9,6 +9,7 @@ import json
 import pickle
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 from typing import Any
 
@@ -550,12 +551,28 @@ class TestStageNetAttributionBenchmarkEndToEnd(unittest.TestCase):
                 0.0,
             )
 
-            # Second run with identical version hits saved() cache.
+            # Second run with identical version and identical config hits saved() cache.
             cached_res = bench.run()[ev]
             self.assertEqual(cached_res.status, "success")
             self.assertEqual(cached_res.metrics, res.metrics)
 
-            # Version bump triggers re-evaluation.
+            # Same version with different protocol flags must invalidate cache
+            # rather than silently returning stale results.
+            changed_cfg = {
+                **run_cfg,
+                "protocol": {**run_cfg["protocol"], "methods": ["random"]},
+            }
+            bench_changed = StageNetAttributionBenchmark(env, [changed_cfg])
+            ev_changed = next(iter(bench_changed.run_configs))
+            self.assertIsNone(bench_changed.saved(ev_changed, out_dir))
+            changed_res = bench_changed.run()[ev_changed]
+            self.assertEqual(changed_res.status, "success")
+            self.assertEqual(
+                changed_res.metadata["protocol"]["methods"],
+                ["random"],
+            )
+
+            # Version bump also triggers re-evaluation.
             bumped_cfg = {
                 **run_cfg,
                 "model": {**run_cfg["model"], "version": "commit-v2"},
@@ -733,15 +750,87 @@ class TestStageNetAttributionBenchmarkEndToEnd(unittest.TestCase):
                 ]
             )
             self.assertEqual(rc, 0)
-            self.assertTrue(
-                (
-                    out_dir
-                    / "synthetic_stagenet"
-                    / "mortality_stagenet"
-                    / "stagenet"
-                    / "result.json"
-                ).is_file()
+            result_path = (
+                out_dir
+                / "synthetic_stagenet"
+                / "mortality_stagenet"
+                / "stagenet"
+                / "result.json"
             )
+            self.assertTrue(result_path.is_file())
+            saved = json.loads(result_path.read_text(encoding="utf-8"))
+            self.assertEqual(
+                saved["metadata"]["wall_time_scope"],
+                "interpreter_attribute_only",
+            )
+            self.assertIn("config_hash", saved["metadata"])
+
+    def test_pure_attribution_timing_and_distinct_ig_gim_classes(self) -> None:
+        samples = build_synthetic_stagenet_mortality_samples(n_patients=24, seed=9)
+        train_ds, _, test_ds = split_synthetic_stagenet_mortality(samples, seed=9)
+        model = StageNet(dataset=train_ds, embedding_dim=16, chunk_size=8, levels=2)
+        interps = build_stagenet_interpreters(model, methods=["random", "ig", "ig_gim"], seed=9)
+        self.assertIsNot(type(interps["ig"]), type(interps["ig_gim"]))
+
+        loader = get_dataloader(test_ds, batch_size=4, shuffle=False)
+        report = evaluate_interpreter_faithfulness_and_cost(
+            model, loader, interps["random"], percentages=(10.0, 50.0)
+        )
+        self.assertGreaterEqual(report["wall_time_seconds"], 0.0)
+        self.assertLessEqual(
+            report["wall_time_seconds"], report["eval_wall_time_seconds"]
+        )
+
+    @unittest.skipUnless(
+        MIMIC4_DEMO_ROOT.is_dir(), "test-resources/core/mimic4demo not available"
+    )
+    def test_ckpt_split_matches_patient_split_and_is_disjoint_from_train(self) -> None:
+        from pyhealth.datasets import MIMIC4EHRDataset, PatientSplit, split_by_patient
+        from pyhealth.tasks import MortalityPredictionStageNetMIMIC4
+
+        base_ds = MIMIC4EHRDataset(
+            root=str(MIMIC4_DEMO_ROOT),
+            tables=["diagnoses_icd", "procedures_icd", "labevents"],
+        )
+        task = MortalityPredictionStageNetMIMIC4(padding=2)
+        ratios = [0.6, 0.2, 0.2]
+        seed = 42
+        train_ds, _, test_ds = base_ds.set_task(
+            task, split=PatientSplit(ratios=ratios, seed=seed)
+        )
+        full_ds = base_ds.set_task(
+            task,
+            input_processors=train_ds.input_processors,
+            output_processors=train_ds.output_processors,
+        )
+        ckpt_train, _, ckpt_test = split_by_patient(full_ds, ratios, seed=seed)
+        self.assertEqual(
+            set(ckpt_test.patient_to_index.keys()),
+            set(test_ds.patient_to_index.keys()),
+        )
+        self.assertEqual(
+            set(ckpt_train.patient_to_index.keys()),
+            set(train_ds.patient_to_index.keys()),
+        )
+        self.assertTrue(
+            set(ckpt_test.patient_to_index.keys()).isdisjoint(
+                set(ckpt_train.patient_to_index.keys())
+            )
+        )
+
+    def test_cli_openai_backend_requires_explicit_model(self) -> None:
+        from examples.interpretability.rq2_stagenet_attribution_benchmark import (
+            _build_llm_backend,
+            build_arg_parser,
+        )
+
+        parser = build_arg_parser()
+        args = parser.parse_args(["--synthetic", "--llm-backend", "openai"])
+        with (
+            unittest.mock.patch.dict("os.environ", {}, clear=True),
+            self.assertRaises(ValueError),
+        ):
+            _build_llm_backend(args)
 
 
 if __name__ == "__main__":

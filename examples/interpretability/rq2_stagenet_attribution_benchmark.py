@@ -88,11 +88,11 @@ def _build_llm_backend(args: argparse.Namespace) -> Any:
     from pyhealth.autoimprove.utils.llm import ClaudeLLM, GeminiLLM, OpenAILLM
 
     if backend == "openai":
-        resolved_model = (
-            args.llm_model
-            or os.environ.get("OPENAI_MODEL")
-            or "gpt-6.3-astra"
-        )
+        resolved_model = args.llm_model or os.environ.get("OPENAI_MODEL")
+        if not resolved_model:
+            raise ValueError(
+                "Specify --llm-model (or set OPENAI_MODEL) when using --llm-backend openai."
+            )
         return OpenAILLM(
             model=resolved_model,
             max_tokens=args.llm_max_tokens,
@@ -162,7 +162,15 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--version",
         type=str,
         default=None,
-        help="Result version tag (default: current git commit SHA).",
+        help=(
+            "Result version tag (default: current git commit SHA; cached results are "
+            "automatically invalidated whenever the run configuration hash changes)."
+        ),
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Ignore any matching cached result.json and re-run the benchmark.",
     )
     parser.add_argument(
         "--methods",
@@ -465,11 +473,13 @@ def main(argv: list[str] | None = None) -> int:
             ),
         },
         "dev": bool(args.dev),
+        "force": bool(args.force),
     }
 
     run_cfg: dict[str, Any] = {
         "dataset_id": dataset_id,
         "task_id": args.task_id,
+        "is_smoke_test": bool(not args.synthetic and is_demo),
         "data": data_cfg,
         "split": {
             "ratios": [0.7, 0.15, 0.15],

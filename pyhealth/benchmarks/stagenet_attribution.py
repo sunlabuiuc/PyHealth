@@ -13,10 +13,12 @@ sufficiency at 1%, 5%, 10%, 20% and 50%) on :class:`~pyhealth.models.StageNet` f
 multi-visit StageNet cohorts), while recording LLM token usage and wall-clock time.
 
 Privacy and leakage guarantees:
-    - Patient-level splits (:class:`~pyhealth.datasets.PatientSplit`) are passed directly
-      to ``dataset.set_task(task, split=...)`` (and applied prior to processor fitting on
-      synthetic cohorts) so vocabularies and imputers fit strictly on each seed's training
-      patients.
+    - For fresh training runs, patient-level splits (:class:`~pyhealth.datasets.PatientSplit`)
+      are passed directly to ``dataset.set_task(task, split=...)`` (and applied prior to
+      processor fitting on synthetic cohorts) so vocabularies and imputers fit strictly on
+      each seed's training patients. When evaluating a pre-trained ``ckpt_dir``, saved
+      train-fitted processors are loaded from the checkpoint directory and the matching
+      patient split is reconstructed via :func:`~pyhealth.datasets.split_by_patient`.
     - Third-party cloud LLM endpoints are blocked fail-closed on credentialed MIMIC-IV data
       by :class:`~pyhealth.interpret.methods.LLMAgentInterpreter`.
     - Aggregate ``result.json`` files are recursively audited prior to disk write to ensure
@@ -27,6 +29,7 @@ from __future__ import annotations
 
 import contextlib
 import gc
+import hashlib
 import io
 import json
 import logging
@@ -813,6 +816,38 @@ def _count_filtered_samples(
     }
 
 
+class _TimedInterpreter:
+    """Lightweight proxy that times only ``interpreter.attribute(...)`` calls."""
+
+    def __init__(
+        self,
+        inner: BaseInterpreter,
+        *,
+        device: Any,
+        sync_cuda: bool,
+    ) -> None:
+        self._inner = inner
+        self._device = device
+        self._sync_cuda = sync_cuda
+        self.elapsed_seconds = 0.0
+
+    def attribute(self, *args: Any, **kwargs: Any) -> Any:
+        import torch
+
+        if self._sync_cuda:
+            torch.cuda.synchronize(self._device)
+        t0 = time.perf_counter()
+        try:
+            return self._inner.attribute(*args, **kwargs)
+        finally:
+            if self._sync_cuda:
+                torch.cuda.synchronize(self._device)
+            self.elapsed_seconds += time.perf_counter() - t0
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+
 def evaluate_interpreter_faithfulness_and_cost(
     model: BaseModel,
     dataloader: Any,
@@ -828,9 +863,10 @@ def evaluate_interpreter_faithfulness_and_cost(
 
     Runs :func:`~pyhealth.metrics.interpretability.evaluate_attribution` **once** over
     ``dataloader`` for ``comprehensiveness`` and ``sufficiency`` across ``percentages``,
-    synchronizing CUDA timers when ``model`` lives on a GPU, and aggregates per-batch
-    LLM token/call/tool telemetry when ``interpreter`` (or ``interpreter.llm``) records
-    usage history.
+    times ``interpreter.attribute(...)`` calls separately from perturbation/ablation
+    forward passes (synchronizing CUDA timers when ``model`` lives on a GPU), and
+    aggregates per-batch LLM token/call/tool telemetry when ``interpreter`` (or
+    ``interpreter.llm``) records usage history.
 
     Args:
         model: Trained PyHealth :class:`~pyhealth.models.BaseModel` to explain.
@@ -847,8 +883,10 @@ def evaluate_interpreter_faithfulness_and_cost(
         quiet: If ``True`` (default), suppresses ``Evaluator`` per-batch stdout logs.
 
     Returns:
-        Dictionary containing ``comprehensiveness``, ``sufficiency``, ``wall_time_seconds``,
-        ``wall_time_per_sample_seconds``, ``llm_calls``, ``llm_calls_per_sample``,
+        Dictionary containing ``comprehensiveness``, ``sufficiency``, ``wall_time_seconds``
+        (pure ``interpreter.attribute(...)`` wall time), ``wall_time_per_sample_seconds``,
+        ``eval_wall_time_seconds`` (full ``evaluate_attribution`` wall time including
+        perturbation/ablation passes), ``llm_calls``, ``llm_calls_per_sample``,
         ``prompt_tokens``, ``completion_tokens``, ``total_tokens``, ``tokens_per_sample``,
         ``token_count_source`` (``"provider"``, ``"char_div_4_estimate"``, or ``"none"``),
         ``tool_calls``, ``fallback_samples``, and aggregate sample counts.
@@ -908,6 +946,9 @@ def evaluate_interpreter_faithfulness_and_cost(
 
     device = next(model.parameters()).device
     sync_cuda = device.type == "cuda" and torch.cuda.is_available()
+    timed_interpreter = _TimedInterpreter(
+        interpreter, device=device, sync_cuda=sync_cuda
+    )
     if sync_cuda:
         torch.cuda.synchronize(device)
 
@@ -916,7 +957,7 @@ def evaluate_interpreter_faithfulness_and_cost(
         faithfulness = evaluate_attribution(
             model,
             dataloader,
-            interpreter,
+            timed_interpreter,  # type: ignore[arg-type]
             metrics=["comprehensiveness", "sufficiency"],
             percentages=clean_pcts,
             ablation_strategy=ablation_strategy,
@@ -924,7 +965,8 @@ def evaluate_interpreter_faithfulness_and_cost(
         )
     if sync_cuda:
         torch.cuda.synchronize(device)
-    wall_seconds = time.perf_counter() - t_start
+    eval_wall_seconds = time.perf_counter() - t_start
+    wall_seconds = timed_interpreter.elapsed_seconds
 
     llm_calls = 0
     prompt_tokens = 0
@@ -978,6 +1020,7 @@ def evaluate_interpreter_faithfulness_and_cost(
         "wall_time_per_sample_seconds": (
             float(wall_seconds) / denom if denom > 0.0 else 0.0
         ),
+        "eval_wall_time_seconds": float(eval_wall_seconds),
         "llm_calls": int(llm_calls),
         "llm_calls_per_sample": float(llm_calls) / denom if denom > 0.0 else 0.0,
         "prompt_tokens": int(prompt_tokens),
@@ -1323,6 +1366,7 @@ class StageNetAttributionBenchmark(Benchmark):
         self.env = env
         self.runs = list(runs)
         self.dev = bool(env.get("dev", False))
+        self.force = bool(env.get("force", False))
         self.device = str(env.get("compute", {}).get("device", "cpu"))
         self.agent_llm = agent_llm
         self._validate_runs(self.runs, agent_llm=agent_llm)
@@ -1427,9 +1471,101 @@ class StageNetAttributionBenchmark(Benchmark):
             / ev.params["model_id"]
         )
 
+    def _agent_llm_identity(
+        self, canonical_methods: Sequence[str]
+    ) -> tuple[str, str | None]:
+        """Returns ``(agent_llm_kind, agent_llm_name)`` for metadata and cache hashing."""
+        if "llm_agent" not in canonical_methods or self.agent_llm is None:
+            return "none", None
+        if getattr(self.agent_llm, "is_scripted_stub", False):
+            return (
+                "scripted_probing_stub",
+                str(getattr(self.agent_llm, "policy_name", "scripted_probing_stub")),
+            )
+        return (
+            "live_llm",
+            str(
+                getattr(
+                    self.agent_llm,
+                    "model",
+                    type(self.agent_llm).__qualname__,
+                )
+            ),
+        )
+
+    def _config_hash_for_run(self, run_cfg: Mapping[str, Any]) -> str:
+        """Computes a stable SHA-256 fingerprint over the effective run configuration."""
+        data_cfg = run_cfg.get("data", {})
+        mode = str(data_cfg.get("mode", "mimic4")).strip().lower()
+        split_cfg = run_cfg.get("split", {})
+        model_cfg = run_cfg.get("model", {})
+        train_cfg = run_cfg.get("training", {})
+        protocol = run_cfg.get("protocol", {})
+
+        raw_methods = protocol.get("methods", RQ2_DEFAULT_METHODS)
+        canonical_methods = list(
+            dict.fromkeys(normalize_stagenet_interpreter_name(m) for m in raw_methods)
+        )
+        agent_llm_kind, agent_llm_name = self._agent_llm_identity(canonical_methods)
+        normalized_data: dict[str, Any] = {"mode": mode}
+        for key, val in sorted(data_cfg.items()):
+            if key == "mode":
+                continue
+            normalized_data[key] = str(val) if isinstance(val, Path) else val
+
+        payload = {
+            "dataset_id": str(run_cfg["dataset_id"]),
+            "task_id": str(run_cfg["task_id"]),
+            "model_id": str(model_cfg["id"]),
+            "model_target": str(model_cfg.get("target", "StageNet")),
+            "model_params": dict(model_cfg.get("params", {})),
+            "data": normalized_data,
+            "split": {
+                "ratios": [float(r) for r in split_cfg.get("ratios", (0.7, 0.15, 0.15))],
+                "seeds": [_validate_int_seed(s, "seed") for s in split_cfg.get("seeds", RQ2_SEEDS)],
+            },
+            "training": {
+                k: v for k, v in sorted(train_cfg.items()) if k != "save_seed_artifacts"
+            },
+            "protocol": {
+                "methods": canonical_methods,
+                "percentages": _validate_percentages(
+                    protocol.get("percentages", RQ2_PERCENTAGES)
+                ),
+                "ablation_strategy": str(protocol.get("ablation_strategy", "zero")),
+                "sample_filter_mode": str(
+                    protocol.get("sample_filter_mode", "predicted")
+                ),
+                "pos_threshold": float(protocol.get("pos_threshold", 0.5)),
+                "neg_threshold": float(protocol.get("neg_threshold", 0.5)),
+                "ig_steps": int(protocol.get("ig_steps", 32)),
+                "gim_temperature": float(protocol.get("gim_temperature", 2.0)),
+                "shap_background_samples": int(
+                    protocol.get("shap_background_samples", 32)
+                ),
+                "shap_max_coalitions": int(protocol.get("shap_max_coalitions", 256)),
+                "lime_n_samples": int(protocol.get("lime_n_samples", 200)),
+                "crh_n_iter": int(protocol.get("crh_n_iter", 20)),
+                "ensemble_experts": list(
+                    protocol.get("ensemble_experts", RQ2_ENSEMBLE_EXPERTS)
+                ),
+                "agent_tools": (
+                    list(protocol["agent_tools"])
+                    if protocol.get("agent_tools") is not None
+                    else None
+                ),
+                "agent_max_steps": int(protocol.get("agent_max_steps", 5)),
+                "agent_llm_kind": agent_llm_kind,
+                "agent_llm_name": agent_llm_name,
+            },
+            "is_smoke_test": bool(run_cfg.get("is_smoke_test", False)),
+        }
+        canonical = json.dumps(payload, sort_keys=True, default=str, separators=(",", ":"))
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
+
     def saved(self, ev: Evaluation, output_dir: Path | None) -> Result | None:
-        """Returns the cached ``Result`` when ``result.json`` matches ``ev``'s version."""
-        if output_dir is None:
+        """Returns the cached ``Result`` when ``result.json`` matches ``ev``'s version and config."""
+        if output_dir is None or self.force:
             return None
         path = self.run_output_dir(ev, output_dir) / "result.json"
         if not path.is_file():
@@ -1444,6 +1580,17 @@ class StageNetAttributionBenchmark(Benchmark):
                 ev.params["version"],
             )
             return None
+        if ev in self.run_configs:
+            expected_hash = self._config_hash_for_run(self.run_configs[ev])
+            stored_hash = data.get("metadata", {}).get("config_hash")
+            if stored_hash != expected_hash:
+                logger.info(
+                    "[config changed] %s: %s -> %s",
+                    path,
+                    stored_hash,
+                    expected_hash,
+                )
+                return None
         return Result("success", data["metrics"], data["metadata"])
 
     def run(self) -> dict[Evaluation, Result]:
@@ -1898,31 +2045,25 @@ class StageNetAttributionBenchmark(Benchmark):
                 )
             methods_summary[method_key] = summarized_entry
 
-        agent_llm_kind = "none"
-        agent_llm_name: str | None = None
-        if "llm_agent" in canonical_methods and self.agent_llm is not None:
-            if getattr(self.agent_llm, "is_scripted_stub", False):
-                agent_llm_kind = "scripted_probing_stub"
-                agent_llm_name = str(
-                    getattr(self.agent_llm, "policy_name", "scripted_probing_stub")
-                )
-            else:
-                agent_llm_kind = "live_llm"
-                agent_llm_name = str(
-                    getattr(
-                        self.agent_llm,
-                        "model",
-                        type(self.agent_llm).__qualname__,
-                    )
-                )
+        agent_llm_kind, agent_llm_name = self._agent_llm_identity(canonical_methods)
+        config_hash = self._config_hash_for_run(run_cfg)
+        is_smoke_test = bool(
+            run_cfg.get(
+                "is_smoke_test",
+                "demo" in str(run_cfg["dataset_id"]).lower(),
+            )
+        )
 
         metadata: dict[str, Any] = {
             "benchmark": self.name,
+            "config_hash": config_hash,
             "dataset_id": str(run_cfg["dataset_id"]),
             "task_id": str(run_cfg["task_id"]),
             "model_id": str(model_cfg["id"]),
             "data_mode": mode,
             "credentialed_data": bool(is_credentialed),
+            "is_smoke_test": is_smoke_test,
+            "wall_time_scope": "interpreter_attribute_only",
             "protocol": {
                 "percentages": percentages,
                 "ablation_strategy": ablation_strategy,
