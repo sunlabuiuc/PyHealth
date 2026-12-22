@@ -104,7 +104,7 @@ class SelectiveLTT(SetPredictor):
         self.fit_info = {"threshold": self.threshold, "n_accepted_calibration": accepted,
                          "calibration_selective_error": (errors / accepted) if accepted else float("nan")}
 
-    def forward(self, **kwargs) -> dict[str, torch.Tensor]:
+    def _predict(self, **kwargs) -> dict[str, torch.Tensor]:
         if not self._calibrated:
             raise RuntimeError("Model must be calibrated before inference. Call calibrate() first.")
         pred = self.model(**kwargs)
