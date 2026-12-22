@@ -177,6 +177,17 @@ def _model_state_fingerprint(model: Any) -> str:
     return hasher.hexdigest()[:16]
 
 
+def _split_fingerprint(train_ds: Any, val_ds: Any, test_ds: Any) -> str:
+    """Computes a compact SHA-256 digest of sorted train/val/test patient IDs."""
+    payload = {
+        "train": sorted(str(pid) for pid in getattr(train_ds, "patient_to_index", {})),
+        "val": sorted(str(pid) for pid in getattr(val_ds, "patient_to_index", {})),
+        "test": sorted(str(pid) for pid in getattr(test_ds, "patient_to_index", {})),
+    }
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()[:16]
+
+
 def _write_text_atomic(path: Path, text: str) -> None:
     """Writes UTF-8 text atomically via temporary file rename."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -352,29 +363,45 @@ class StageNetToolAblationBenchmark(Benchmark):
             / ev.params["ablation_id"]
         )
 
-    def _agent_llm_identity(self) -> tuple[str, str, int | None, bool | None]:
-        """Returns ``(kind, name, stub_max_probes, stub_uses_python)``."""
+    def _agent_llm_identity(self) -> dict[str, Any]:
+        """Returns backend identity and generation-budget fields for hashing and metadata."""
         assert self.agent_llm is not None
-        if getattr(self.agent_llm, "is_scripted_stub", False):
-            raw_probes = getattr(self.agent_llm, "max_probes", None)
-            max_probes = int(raw_probes) if raw_probes is not None else None
-            uses_py = bool(getattr(self.agent_llm, "uses_python", False))
-            base_name = str(
-                getattr(self.agent_llm, "policy_name", "scripted_probing_stub")
-            )
-            return "scripted_probing_stub", base_name, max_probes, uses_py
-        return (
-            "live_llm",
-            str(
-                getattr(
-                    self.agent_llm,
-                    "model",
-                    type(self.agent_llm).__qualname__,
-                )
-            ),
-            None,
-            None,
+        llm = self.agent_llm
+        if getattr(llm, "is_scripted_stub", False):
+            raw_probes = getattr(llm, "max_probes", None)
+            return {
+                "agent_llm_kind": "scripted_probing_stub",
+                "agent_llm_name": str(
+                    getattr(llm, "policy_name", "scripted_probing_stub")
+                ),
+                "agent_llm_backend": "scripted_probing_stub",
+                "agent_llm_max_tokens": None,
+                "agent_llm_base_url": None,
+                "agent_stub_max_probes": (
+                    int(raw_probes) if raw_probes is not None else None
+                ),
+                "agent_stub_uses_python": bool(getattr(llm, "uses_python", False)),
+            }
+
+        backend = f"{type(llm).__module__}.{type(llm).__qualname__}"
+        raw_max_tokens = getattr(llm, "max_tokens", None)
+        max_tokens = (
+            int(raw_max_tokens)
+            if isinstance(raw_max_tokens, int) and not isinstance(raw_max_tokens, bool)
+            else None
         )
+        client = getattr(llm, "client", None)
+        raw_url = getattr(client, "base_url", None) or getattr(llm, "base_url", None)
+        base_url = str(raw_url).strip() if raw_url else None
+        return {
+            "agent_llm_kind": "live_llm",
+            "agent_llm_name": str(getattr(llm, "model", type(llm).__qualname__)),
+            "agent_llm_backend": backend,
+            "agent_llm_max_tokens": max_tokens,
+            "agent_llm_base_url": base_url,
+            "agent_stub_max_probes": None,
+            "agent_stub_uses_python": None,
+        }
 
     def _config_hash_for_variant(
         self, run_cfg: Mapping[str, Any], ablation_id: str
@@ -388,7 +415,7 @@ class StageNetToolAblationBenchmark(Benchmark):
         protocol = run_cfg.get("protocol", {})
 
         enabled_tools = list(resolve_rq2_ablation_tools(ablation_id))
-        llm_kind, llm_name, stub_probes, stub_py = self._agent_llm_identity()
+        llm_id = self._agent_llm_identity()
         normalized_data: dict[str, Any] = {"mode": mode}
         for key, val in sorted(data_cfg.items()):
             if key == "mode":
@@ -422,10 +449,7 @@ class StageNetToolAblationBenchmark(Benchmark):
                 "neg_threshold": float(protocol.get("neg_threshold", 0.5)),
                 "agent_tools": enabled_tools,
                 "agent_max_steps": int(protocol.get("agent_max_steps", 6)),
-                "agent_llm_kind": llm_kind,
-                "agent_llm_name": llm_name,
-                "agent_stub_max_probes": stub_probes,
-                "agent_stub_uses_python": stub_py,
+                **llm_id,
             },
             "is_smoke_test": bool(run_cfg.get("is_smoke_test", False)),
         }
@@ -690,6 +714,7 @@ class StageNetToolAblationBenchmark(Benchmark):
         pred_seed_runs: list[dict[str, float]] = []
         seeds_metadata: dict[str, Any] = {}
         seed_model_fingerprints: dict[str, str] = {}
+        seed_split_fingerprints: dict[str, str] = {}
 
         ablation_ids = [ab_id for _, ab_id in ablation_evs]
         ablation_seed_runs: dict[str, list[dict[str, float]]] = {
@@ -823,7 +848,9 @@ class StageNetToolAblationBenchmark(Benchmark):
             pred_seed_runs.append(pred_scores)
             model.eval()
             model_fp = _model_state_fingerprint(model)
+            split_fp = _split_fingerprint(train_ds, val_ds, test_ds)
             seed_model_fingerprints[str(seed)] = model_fp
+            seed_split_fingerprints[str(seed)] = split_fp
 
             with (
                 contextlib.redirect_stdout(io.StringIO())
@@ -882,6 +909,7 @@ class StageNetToolAblationBenchmark(Benchmark):
 
             seeds_metadata[str(seed)] = {
                 "model_fingerprint": model_fp,
+                "split_fingerprint": split_fp,
                 "split_counts": split_counts,
                 "evaluation_sample_counts": precomputed_counts,
                 "predictive_metrics": {
@@ -895,7 +923,7 @@ class StageNetToolAblationBenchmark(Benchmark):
             gc.collect()
 
         pred_summary = summarize(pred_seed_runs)
-        llm_kind, llm_name, stub_probes, stub_py = self._agent_llm_identity()
+        llm_id = self._agent_llm_identity()
         is_smoke_test = bool(
             run_cfg.get(
                 "is_smoke_test",
@@ -940,6 +968,7 @@ class StageNetToolAblationBenchmark(Benchmark):
                 "is_smoke_test": is_smoke_test,
                 "wall_time_scope": "interpreter_attribute_only",
                 "seed_model_fingerprints": dict(seed_model_fingerprints),
+                "seed_split_fingerprints": dict(seed_split_fingerprints),
                 "protocol": {
                     "percentages": percentages,
                     "ablation_strategy": ablation_strategy,
@@ -951,10 +980,7 @@ class StageNetToolAblationBenchmark(Benchmark):
                     "methods": ["llm_agent"],
                     "agent_tools": enabled_tools,
                     "agent_max_steps": agent_max_steps,
-                    "agent_llm_kind": llm_kind,
-                    "agent_llm_name": llm_name,
-                    "agent_stub_max_probes": stub_probes,
-                    "agent_stub_uses_python": stub_py,
+                    **llm_id,
                 },
                 "predictive_metrics": pred_summary,
                 "methods": {"llm_agent": agent_entry},
@@ -1085,21 +1111,55 @@ def load_rq2_main_table_rows(
     task_id = str(anchor_meta["task_id"])
     model_id = str(anchor_meta["model_id"])
     seeds = list(anchor_proto["seeds"])
+    split_ratios = [float(r) for r in anchor_proto.get("split_ratios", (0.7, 0.15, 0.15))]
     percentages = list(anchor_proto["percentages"])
+    ablation_strategy = str(anchor_proto.get("ablation_strategy", "zero"))
+    sample_filter_mode = str(anchor_proto.get("sample_filter_mode", "predicted"))
+    pos_threshold = float(anchor_proto.get("pos_threshold", 0.5))
+    neg_threshold = anchor_proto.get("neg_threshold", 0.5)
 
+    ab_llm_signature: tuple[Any, ...] | None = None
     for ab_id, (path, payload) in ablation_payloads.items():
         meta = payload["metadata"]
         proto = meta["protocol"]
+        expected_tools = resolve_rq2_ablation_tools(ab_id)
+        if meta.get("ablation_id") != ab_id or tuple(meta.get("enabled_tools", ())) != expected_tools:
+            raise ValueError(
+                f"Ablation artifact {path} metadata (ablation_id={meta.get('ablation_id')!r}, "
+                f"enabled_tools={meta.get('enabled_tools')!r}) does not match directory {ab_id!r}."
+            )
         if (
             str(meta["dataset_id"]) != dataset_id
             or str(meta["task_id"]) != task_id
+            or str(meta["model_id"]) != model_id
             or list(proto["seeds"]) != seeds
+            or [float(r) for r in proto.get("split_ratios", (0.7, 0.15, 0.15))] != split_ratios
             or list(proto["percentages"]) != percentages
+            or str(proto.get("ablation_strategy", "zero")) != ablation_strategy
+            or str(proto.get("sample_filter_mode", "predicted")) != sample_filter_mode
+            or float(proto.get("pos_threshold", 0.5)) != pos_threshold
+            or proto.get("neg_threshold", 0.5) != neg_threshold
         ):
             raise ValueError(
-                f"Ablation artifact {path} ({ab_id}) does not match anchor "
-                f"(dataset={dataset_id}, task={task_id}, seeds={seeds}, "
-                f"percentages={percentages})."
+                f"Ablation artifact {path} ({ab_id}) does not match shared protocol "
+                f"(dataset={dataset_id}, task={task_id}, model={model_id}, "
+                f"seeds={seeds}, split_ratios={split_ratios}, percentages={percentages}, "
+                f"filter={sample_filter_mode})."
+            )
+        cur_sig = (
+            proto.get("agent_llm_kind"),
+            proto.get("agent_llm_name"),
+            proto.get("agent_llm_backend"),
+            proto.get("agent_llm_max_tokens"),
+            proto.get("agent_llm_base_url"),
+            proto.get("agent_max_steps"),
+        )
+        if ab_llm_signature is None:
+            ab_llm_signature = cur_sig
+        elif cur_sig != ab_llm_signature:
+            raise ValueError(
+                f"Ablation artifact {path} ({ab_id}) uses incompatible agent backend/budget "
+                f"{cur_sig!r} vs {ab_llm_signature!r}."
             )
 
     rows: list[dict[str, Any]] = []
@@ -1121,7 +1181,9 @@ def load_rq2_main_table_rows(
 
     agent_llm_kind = anchor_proto.get("agent_llm_kind")
     agent_llm_name = anchor_proto.get("agent_llm_name")
-    ablation_fps: list[dict[str, str]] = []
+    ablation_model_fps: list[dict[str, str]] = []
+    ablation_split_fps: list[dict[str, str]] = []
+    expected_seed_keys = {str(s) for s in seeds}
 
     if ablation_payloads:
         first_ab = next(iter(ablation_payloads.values()))[1]["metadata"]["protocol"]
@@ -1130,9 +1192,12 @@ def load_rq2_main_table_rows(
         for ab_id, (_, payload) in ablation_payloads.items():
             meta = payload["metadata"]
             entry = meta["methods"]["llm_agent"]
-            fps = meta.get("seed_model_fingerprints")
-            if isinstance(fps, Mapping) and fps:
-                ablation_fps.append({str(k): str(v) for k, v in fps.items()})
+            mfps = meta.get("seed_model_fingerprints")
+            if isinstance(mfps, Mapping) and set(map(str, mfps.keys())) == expected_seed_keys:
+                ablation_model_fps.append({str(k): str(v) for k, v in mfps.items()})
+            sfps = meta.get("seed_split_fingerprints")
+            if isinstance(sfps, Mapping) and set(map(str, sfps.keys())) == expected_seed_keys:
+                ablation_split_fps.append({str(k): str(v) for k, v in sfps.items()})
             rows.append(
                 _row_from_method_entry(
                     key=f"llm_agent:{ab_id}",
@@ -1159,8 +1224,19 @@ def load_rq2_main_table_rows(
             )
         )
 
+    shared_ckpt_verified = (
+        len(ablation_model_fps) == len(ablation_payloads)
+        and len(ablation_model_fps) > 0
+        and all(fp == ablation_model_fps[0] for fp in ablation_model_fps)
+    )
+    shared_split_verified = (
+        len(ablation_split_fps) == len(ablation_payloads)
+        and len(ablation_split_fps) > 0
+        and all(fp == ablation_split_fps[0] for fp in ablation_split_fps)
+    )
+
     full_row = next((r for r in rows if r["key"] == "llm_agent:full"), None)
-    if full_row is not None:
+    if full_row is not None and shared_ckpt_verified and shared_split_verified:
         full_comp = full_row["comprehensiveness"]["mean"] if full_row["comprehensiveness"] else None
         full_suff = full_row["sufficiency"]["mean"] if full_row["sufficiency"] else None
         for row in rows:
@@ -1174,17 +1250,12 @@ def load_rq2_main_table_rows(
                         row["sufficiency"]["mean"] - full_suff, 10
                     )
 
-    shared_ckpt_verified = (
-        len(ablation_fps) == len(ablation_payloads)
-        and len(ablation_fps) > 0
-        and all(fp == ablation_fps[0] for fp in ablation_fps)
-    )
-
     return {
         "dataset_id": dataset_id,
         "task_id": task_id,
         "model_id": model_id,
         "seeds": seeds,
+        "split_ratios": split_ratios,
         "percentages": percentages,
         "is_smoke_test": bool(anchor_meta.get("is_smoke_test", False)),
         "wall_time_scope": str(
@@ -1193,6 +1264,7 @@ def load_rq2_main_table_rows(
         "agent_llm_kind": agent_llm_kind,
         "agent_llm_name": agent_llm_name,
         "shared_checkpoint_verified": shared_ckpt_verified,
+        "shared_split_verified": shared_split_verified,
         "predictive_metrics": dict(anchor_meta.get("predictive_metrics", {})),
         "sources": {
             "base_result": str(resolved_result) if resolved_result else None,
@@ -1230,7 +1302,7 @@ def format_rq2_main_table_markdown(table_data: Mapping[str, Any]) -> str:
         f"- **Seeds:** `{table_data['seeds']}` | **Percentages:** `{table_data['percentages']}`",
         f"- **Predictive StageNet Test Metrics:** `ROC-AUC = {roc_str}`, `PR-AUC = {pr_str}`",
         f"- **Agent Backend:** `{table_data.get('agent_llm_kind')}` (`{table_data.get('agent_llm_name')}`)",
-        f"- **Shared Checkpoint & Split Across Ablations Verified:** `{table_data.get('shared_checkpoint_verified')}`",
+        f"- **Shared Checkpoint Verified:** `{table_data.get('shared_checkpoint_verified')}` | **Shared Split Verified:** `{table_data.get('shared_split_verified')}`",
         f"- **Wall-Time Scope:** `{table_data.get('wall_time_scope')}`",
     ]
     if table_data.get("is_smoke_test"):

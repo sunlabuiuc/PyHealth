@@ -279,6 +279,7 @@ class TestRQ2ToolAblationsEndToEndAndMainTable(unittest.TestCase):
             )
             td = built["table_data"]
             self.assertTrue(td["shared_checkpoint_verified"])
+            self.assertTrue(td["shared_split_verified"])
             keys = [r["key"] for r in td["rows"]]
             self.assertEqual(
                 keys,
@@ -324,18 +325,58 @@ class TestRQ2ToolAblationsEndToEndAndMainTable(unittest.TestCase):
             self.assertIn("LLM Agent", format_rq2_main_table_latex(ab_only))
             self.assertIn("llm_agent:full", format_rq2_main_table_csv(ab_only))
 
-            # Mismatched dataset_id between base and ablation fails closed with ValueError.
-            bad_ab_dir = Path(tmp) / "bad_ab"
-            (bad_ab_dir / "full").mkdir(parents=True)
-            bad_payload = json.loads(
+            # Mismatched protocol/metadata fields fail closed; mismatched fingerprints suppress deltas.
+            full_raw = json.loads(
                 (model_dir / "ablations" / "full" / "result.json").read_text(encoding="utf-8")
             )
-            bad_payload["metadata"]["dataset_id"] = "other_dataset"
-            (bad_ab_dir / "full" / "result.json").write_text(
-                json.dumps(bad_payload), encoding="utf-8"
+            nopy_raw = json.loads(
+                (model_dir / "ablations" / "no_run_python" / "result.json").read_text(encoding="utf-8")
             )
-            with self.assertRaises(ValueError):
-                load_rq2_main_table_rows(base_json, ablation_dir=bad_ab_dir)
+
+            def _write_pair(root: Path, a: dict[str, Any], b: dict[str, Any]) -> None:
+                (root / "full").mkdir(parents=True, exist_ok=True)
+                (root / "no_run_python").mkdir(parents=True, exist_ok=True)
+                (root / "full" / "result.json").write_text(json.dumps(a), encoding="utf-8")
+                (root / "no_run_python" / "result.json").write_text(json.dumps(b), encoding="utf-8")
+
+            for tag, mutate in (
+                ("dataset", lambda d: d["metadata"].__setitem__("dataset_id", "other")),
+                ("model", lambda d: d["metadata"].__setitem__("model_id", "other_model")),
+                ("ab_id", lambda d: d["metadata"].__setitem__("ablation_id", "wrong_dir")),
+                ("filter", lambda d: d["metadata"]["protocol"].__setitem__("sample_filter_mode", "positive")),
+                ("ratios", lambda d: d["metadata"]["protocol"].__setitem__("split_ratios", [0.6, 0.2, 0.2])),
+                ("llm", lambda d: d["metadata"]["protocol"].__setitem__("agent_llm_name", "other-llm")),
+            ):
+                bad_dir = Path(tmp) / f"bad_{tag}"
+                mutated = json.loads(json.dumps(nopy_raw))
+                mutate(mutated)
+                _write_pair(bad_dir, full_raw, mutated)
+                with self.assertRaises(ValueError, msg=f"expected ValueError for {tag}"):
+                    load_rq2_main_table_rows(base_json, ablation_dir=bad_dir)
+
+            # Weight mismatch sets shared_checkpoint_verified=False and suppresses deltas.
+            w_dir = Path(tmp) / "mismatch_weights"
+            w_mut = json.loads(json.dumps(nopy_raw))
+            w_mut["metadata"]["seed_model_fingerprints"]["42"] = "0000000000000000"
+            _write_pair(w_dir, full_raw, w_mut)
+            w_td = load_rq2_main_table_rows(base_json, ablation_dir=w_dir)
+            self.assertFalse(w_td["shared_checkpoint_verified"])
+            self.assertTrue(w_td["shared_split_verified"])
+            for row in w_td["rows"]:
+                self.assertIsNone(row["delta_comp_vs_full"])
+                self.assertIsNone(row["delta_suff_vs_full"])
+
+            # Split mismatch sets shared_split_verified=False and suppresses deltas.
+            s_dir = Path(tmp) / "mismatch_split"
+            s_mut = json.loads(json.dumps(nopy_raw))
+            s_mut["metadata"]["seed_split_fingerprints"]["42"] = "ffffffffffffffff"
+            _write_pair(s_dir, full_raw, s_mut)
+            s_td = load_rq2_main_table_rows(base_json, ablation_dir=s_dir)
+            self.assertTrue(s_td["shared_checkpoint_verified"])
+            self.assertFalse(s_td["shared_split_verified"])
+            for row in s_td["rows"]:
+                self.assertIsNone(row["delta_comp_vs_full"])
+                self.assertIsNone(row["delta_suff_vs_full"])
 
             with self.assertRaises(FileNotFoundError):
                 load_rq2_main_table_rows(Path(tmp) / "missing.json")
@@ -343,6 +384,118 @@ class TestRQ2ToolAblationsEndToEndAndMainTable(unittest.TestCase):
                 load_rq2_main_table_rows(ablation_dir=Path(tmp) / "missing_dir")
             with self.assertRaises(FileNotFoundError):
                 load_rq2_main_table_rows()
+
+    def test_run_python_succeeds_populates_cache_and_rejects_bad_mask_and_budget_hash(
+        self,
+    ) -> None:
+        import numpy as np
+
+        from pyhealth.benchmarks.stagenet_attribution import (
+            _SCRIPTED_PYTHON_ANALYSIS_CODE,
+            build_stagenet_interpreters,
+            build_synthetic_stagenet_mortality_samples,
+            split_synthetic_stagenet_mortality,
+        )
+        from pyhealth.datasets import get_dataloader
+        from pyhealth.models import StageNet
+
+        # 1) Verify run_python succeeds on real StageNet (T, 10) labs + (T,) mask,
+        # populates cached_attributions["python"], and is selected in the final turn.
+        samples = build_synthetic_stagenet_mortality_samples(n_patients=18, seed=17)
+        train_ds, _, test_ds = split_synthetic_stagenet_mortality(samples, seed=17)
+        model = StageNet(dataset=train_ds, embedding_dim=16, chunk_size=8, levels=2)
+        base_stub = make_scripted_probing_llm(max_probes=2, use_python=True)
+
+        py_observations: list[dict[str, Any]] = []
+        final_replies: list[dict[str, Any]] = []
+
+        def spy_llm(system: str, prompt: str) -> str:
+            state = json.loads(prompt)
+            for item in state.get("history", []):
+                if isinstance(item, dict) and item.get("tool") == "run_python":
+                    py_observations.append(dict(item.get("observation", {})))
+            reply = base_stub(system, prompt)
+            parsed = json.loads(reply)
+            if parsed.get("action") == "final":
+                final_replies.append(parsed)
+            return reply
+
+        interp = build_stagenet_interpreters(
+            model,
+            methods=("llm_agent",),
+            agent_llm=spy_llm,
+            agent_max_steps=6,
+            seed=17,
+        )["llm_agent"]
+        batch = next(iter(get_dataloader(test_ds, batch_size=2, shuffle=False)))
+        attrs = interp.attribute(**batch)
+        self.assertEqual(set(attrs.keys()), {"icd_codes", "labs"})
+        self.assertEqual(len(py_observations), 2)
+        self.assertTrue(all(obs.get("ok") is True and obs.get("cached_as") == "python" for obs in py_observations))
+        self.assertEqual(len(final_replies), 2)
+        self.assertTrue(all(rep.get("use_cached") == "python" for rep in final_replies))
+
+        # 2) Injected mask-shape mismatch fails in the real sandbox instead of silently succeeding.
+        from pyhealth.autoimprove.utils.sandbox import SandboxError, run_sandboxed
+
+        bad_ctx = {
+            "shapes": {"labs": (5, 10)},
+            "masks": {"labs": np.ones((7,), dtype=np.float32)},
+            "values": {"labs": np.ones((5, 10), dtype=np.float32)},
+            "is_token": {"labs": False},
+            "cached_attributions": {"gradients": {"labs": np.ones((5, 10), dtype=np.float32)}},
+            "perturbations": [],
+        }
+        with self.assertRaises(SandboxError):
+            run_sandboxed(
+                _SCRIPTED_PYTHON_ANALYSIS_CODE,
+                "pyhealth.interpret.methods.llm_agent:_run_agent_python",
+                {"context": bad_ctx},
+                timeout=15.0,
+                label="test_bad_mask",
+            )
+
+        # 3) Cache identity covers effective generation budget (max_tokens) and backend class.
+        class _MockBackendA:
+            def __init__(self, max_tokens: int) -> None:
+                self.model = "same-model"
+                self.max_tokens = max_tokens
+
+            def __call__(self, system: str, prompt: str) -> str:
+                return json.dumps({"action": "final", "attributions": {}})
+
+        class _MockBackendB(_MockBackendA):
+            pass
+
+        cfg = {
+            "dataset_id": "synthetic_stagenet",
+            "task_id": "mortality_stagenet",
+            "model": {"id": "stagenet", "version": "budget-v1"},
+            "data": {"mode": "synthetic", "n_patients": 18},
+            "split": {"ratios": [0.7, 0.15, 0.15], "seeds": [42]},
+            "protocol": {"ablations": ["full"]},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "budget_cache"
+            env = {"compute": {"device": "cpu"}, "paths": {"output_dir": str(out_dir)}}
+            b512 = StageNetToolAblationBenchmark(env, [cfg], agent_llm=_MockBackendA(512))
+            b4096 = StageNetToolAblationBenchmark(env, [cfg], agent_llm=_MockBackendA(4096))
+            b_other_cls = StageNetToolAblationBenchmark(env, [cfg], agent_llm=_MockBackendB(512))
+            ev = next(iter(b512.run_configs))
+            h512 = b512._config_hash_for_variant(cfg, "full")
+            h4096 = b4096._config_hash_for_variant(cfg, "full")
+            h_cls = b_other_cls._config_hash_for_variant(cfg, "full")
+            self.assertNotEqual(h512, h4096)
+            self.assertNotEqual(h512, h_cls)
+            res_path = b512.run_output_dir(ev, out_dir) / "result.json"
+            res_path.parent.mkdir(parents=True, exist_ok=True)
+            res_path.write_text(
+                json.dumps({"version": "budget-v1", "metrics": {}, "metadata": {"config_hash": h512}}),
+                encoding="utf-8",
+            )
+            self.assertIsNotNone(b512.saved(ev, out_dir))
+            self.assertIsNone(b4096.saved(ev, out_dir))
+            self.assertIsNone(b_other_cls.saved(ev, out_dir))
 
     @unittest.skipUnless(
         MIMIC4_DEMO_ROOT.is_dir(), "test-resources/core/mimic4demo not available"
