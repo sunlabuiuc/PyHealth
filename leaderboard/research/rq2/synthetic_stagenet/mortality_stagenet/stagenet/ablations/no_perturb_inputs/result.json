@@ -1,13 +1,13 @@
 {
-  "version": "cc8e47f1ae0b84f63a6dc5da399fdd5c6a84884c",
+  "version": "bd12d5712685c372b19a1cbae48c32375a57358b",
   "metrics": {
     "llm_agent/completion_tokens": {
-      "mean": 5124.0,
+      "mean": 6168.0,
       "std": 0.0
     },
     "llm_agent/comprehensiveness": {
-      "mean": 0.2130679289,
-      "std": 0.0837286969
+      "mean": 0.215119799,
+      "std": 0.0842863309
     },
     "llm_agent/llm_calls": {
       "mean": 48.0,
@@ -18,28 +18,28 @@
       "std": 0.0
     },
     "llm_agent/prompt_tokens": {
-      "mean": 79611.6666666667,
-      "std": 203.5130353455
+      "mean": 85610.3333333333,
+      "std": 214.3289268598
     },
     "llm_agent/sufficiency": {
-      "mean": 0.0004562361,
-      "std": 0.0303901249
+      "mean": -0.000311824,
+      "std": 0.0303545884
     },
     "llm_agent/tokens_per_sample": {
-      "mean": 7061.3055555556,
-      "std": 16.9594196121
+      "mean": 7648.1944444444,
+      "std": 17.860743905
     },
     "llm_agent/total_tokens": {
-      "mean": 84735.6666666667,
-      "std": 203.5130353455
+      "mean": 91778.3333333333,
+      "std": 214.3289268598
     },
     "llm_agent/wall_time_per_sample_seconds": {
-      "mean": 0.1285972106,
-      "std": 0.0077887978
+      "mean": 0.2945784606,
+      "std": 0.0100812143
     },
     "llm_agent/wall_time_seconds": {
-      "mean": 1.5431665277,
-      "std": 0.0934655734
+      "mean": 3.5349415277,
+      "std": 0.1209745718
     },
     "predictive/loss": {
       "mean": 0.2723996689,
@@ -56,7 +56,7 @@
   },
   "metadata": {
     "benchmark": "rq2_tool_ablation",
-    "config_hash": "94008ba04c7d060a",
+    "config_hash": "ca4eef0976f7bd92",
     "dataset_id": "synthetic_stagenet",
     "task_id": "mortality_stagenet",
     "model_id": "stagenet",
@@ -76,6 +76,11 @@
       "42": "ebacf132e0a974bd",
       "1337": "01d4e8b7305c9f07",
       "2024": "ec05d143fce919db"
+    },
+    "seed_split_fingerprints": {
+      "42": "8f4107571e3aa0ec",
+      "1337": "4deca78894ab1a7f",
+      "2024": "795d53e045427792"
     },
     "protocol": {
       "percentages": [
@@ -110,6 +115,9 @@
       "agent_max_steps": 6,
       "agent_llm_kind": "scripted_probing_stub",
       "agent_llm_name": "scripted_probing_stub(max_probes=16,use_python=True)",
+      "agent_llm_backend": "scripted_probing_stub",
+      "agent_llm_max_tokens": null,
+      "agent_llm_base_url": null,
       "agent_stub_max_probes": 16,
       "agent_stub_uses_python": true
     },
@@ -130,12 +138,12 @@
     "methods": {
       "llm_agent": {
         "completion_tokens": {
-          "mean": 5124.0,
+          "mean": 6168.0,
           "std": 0.0
         },
         "comprehensiveness": {
-          "mean": 0.2130679289,
-          "std": 0.0837286969
+          "mean": 0.215119799,
+          "std": 0.0842863309
         },
         "llm_calls": {
           "mean": 48.0,
@@ -146,28 +154,28 @@
           "std": 0.0
         },
         "prompt_tokens": {
-          "mean": 79611.6666666667,
-          "std": 203.5130353455
+          "mean": 85610.3333333333,
+          "std": 214.3289268598
         },
         "sufficiency": {
-          "mean": 0.0004562361,
-          "std": 0.0303901249
+          "mean": -0.000311824,
+          "std": 0.0303545884
         },
         "tokens_per_sample": {
-          "mean": 7061.3055555556,
-          "std": 16.9594196121
+          "mean": 7648.1944444444,
+          "std": 17.860743905
         },
         "total_tokens": {
-          "mean": 84735.6666666667,
-          "std": 203.5130353455
+          "mean": 91778.3333333333,
+          "std": 214.3289268598
         },
         "wall_time_per_sample_seconds": {
-          "mean": 0.1285972106,
-          "std": 0.0077887978
+          "mean": 0.2945784606,
+          "std": 0.0100812143
         },
         "wall_time_seconds": {
-          "mean": 1.5431665277,
-          "std": 0.0934655734
+          "mean": 3.5349415277,
+          "std": 0.1209745718
         },
         "token_count_source": "char_div_4_estimate",
         "tool_calls": {
@@ -181,6 +189,7 @@
     "seeds": {
       "42": {
         "model_fingerprint": "ebacf132e0a974bd",
+        "split_fingerprint": "8f4107571e3aa0ec",
         "split_counts": {
           "n_train_samples": 56,
           "n_val_samples": 12,
@@ -204,6 +213,7 @@
       },
       "1337": {
         "model_fingerprint": "01d4e8b7305c9f07",
+        "split_fingerprint": "4deca78894ab1a7f",
         "split_counts": {
           "n_train_samples": 56,
           "n_val_samples": 12,
@@ -227,6 +237,7 @@
       },
       "2024": {
         "model_fingerprint": "ec05d143fce919db",
+        "split_fingerprint": "795d53e045427792",
         "split_counts": {
           "n_train_samples": 56,
           "n_val_samples": 12,

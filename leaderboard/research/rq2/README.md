@@ -99,14 +99,15 @@ admission IDs, splits, checkpoints, or per-sample predictions are written.
 
 ## Tool Ablations & Paper Main Table (BTY-86)
 
-- **Implementation commit**: `cc8e47f1ae0b84f63a6dc5da399fdd5c6a84884c`
-- **Per-variant aggregate JSONs**:
-  `<dataset>/mortality_stagenet/stagenet/ablations/<ablation_id>/result.json`
+- **Implementation commit**: `bd12d5712685c372b19a1cbae48c32375a57358b`
+- **Committed per-variant aggregate JSONs (`synthetic_stagenet`)**:
+  `synthetic_stagenet/mortality_stagenet/stagenet/ablations/<ablation_id>/result.json`
   for `full`, `no_perturb_inputs`, `no_read_gradients`, `no_call_interpreter`,
   and `no_run_python` (evaluated on the identical trained StageNet checkpoint and
-  `PatientSplit` per seed, verified via `metadata.seed_model_fingerprints`).
-- **Generated paper main tables**:
-  `<dataset>/mortality_stagenet/stagenet/main_table.{md,tex,csv}`, combining the
+  `PatientSplit` per seed, verified independently via `metadata.seed_model_fingerprints`
+  and `metadata.seed_split_fingerprints`).
+- **Generated paper main tables (`synthetic_stagenet`)**:
+  `synthetic_stagenet/mortality_stagenet/stagenet/main_table.{md,tex,csv}`, combining the
   non-agent baselines from `result.json` with all five agent tool-ablation
   variants (with `make_scripted_probing_llm(use_python=True)` exercising all
   four tools—including sandboxed `run_python`—in offline credential-free runs).

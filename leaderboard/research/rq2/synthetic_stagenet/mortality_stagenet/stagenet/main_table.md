@@ -3,7 +3,7 @@
 - **Seeds:** `[42, 1337, 2024]` | **Percentages:** `[1.0, 5.0, 10.0, 20.0, 50.0]`
 - **Predictive StageNet Test Metrics:** `ROC-AUC = 1.0000±0.0000`, `PR-AUC = 1.0000±0.0000`
 - **Agent Backend:** `scripted_probing_stub` (`scripted_probing_stub(max_probes=16,use_python=True)`)
-- **Shared Checkpoint & Split Across Ablations Verified:** `True`
+- **Shared Checkpoint Verified:** `True` | **Shared Split Verified:** `True`
 - **Wall-Time Scope:** `interpreter_attribute_only`
 
 ## Faithfulness & Cost
@@ -20,11 +20,11 @@
 | Avg Ensemble | 0.2051±0.0956 | — | 0.0042±0.0267 | — | 0.0 | 0.0 | 0.0232 |
 | CRH Ensemble | 0.2066±0.0889 | — | 0.0066±0.0289 | — | 0.0 | 0.0 | 0.0235 |
 | Var Ensemble | 0.1374±0.0503 | — | 0.0667±0.0625 | — | 0.0 | 0.0 | 0.0237 |
-| LLM Agent (all tools) | 0.2165±0.0847 | — | 0.0017±0.0286 | — | 60.0 | 12426.8 | 0.2259 |
-| LLM Agent (-perturb_inputs) | 0.2131±0.0837 | -0.0034 | 0.0005±0.0304 | -0.0013 | 48.0 | 7061.3 | 0.1286 |
-| LLM Agent (-read_gradients) | 0.2158±0.0840 | -0.0007 | 0.0020±0.0287 | +0.0003 | 48.0 | 8935.3 | 0.1344 |
-| LLM Agent (-call_interpreter) | 0.2165±0.0848 | +0.0000 | 0.0017±0.0286 | -0.0000 | 48.0 | 8756.6 | 0.0851 |
-| LLM Agent (-run_python) | 0.2165±0.0847 | +0.0000 | 0.0017±0.0286 | +0.0000 | 48.0 | 8119.7 | 0.1239 |
+| LLM Agent (all tools) | 0.2157±0.0843 | — | -0.0006±0.0302 | — | 60.0 | 12938.5 | 0.5736 |
+| LLM Agent (-perturb_inputs) | 0.2151±0.0843 | -0.0005 | -0.0003±0.0304 | +0.0003 | 48.0 | 7648.2 | 0.2946 |
+| LLM Agent (-read_gradients) | 0.2154±0.0846 | -0.0003 | -0.0004±0.0304 | +0.0002 | 48.0 | 9451.4 | 0.2580 |
+| LLM Agent (-call_interpreter) | 0.2157±0.0843 | +0.0000 | -0.0006±0.0302 | -0.0000 | 48.0 | 9278.6 | 0.1709 |
+| LLM Agent (-run_python) | 0.2165±0.0847 | +0.0008 | 0.0017±0.0286 | +0.0023 | 48.0 | 8119.7 | 0.3460 |
 
 ## Agent Tool-Usage Audit (Total Calls Across Seeds)
 
