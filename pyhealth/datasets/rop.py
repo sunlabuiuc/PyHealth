@@ -494,6 +494,9 @@ _TIMKOVIC_DEVICES = {
 }
 
 
+_TIMKOVIC_INFO_FILE = "infant_retinal_database_info.csv"
+
+
 def parse_timkovic_name(stem: str) -> dict[str, Any] | None:
     """Parse the metadata encoded in an Ostrava dataset image file name.
 
@@ -554,6 +557,12 @@ class TimkovicROPDataset(_ROPImageDataset):
     exam (a third settled disagreements). Every field comes from the image
     file name, so any of the three released folder layouts works.
 
+    The file names of 55 exams cut ``postmenstrual_age`` to whole weeks,
+    while ``infant_retinal_database_info.csv`` keeps the days (33 against
+    33.43). When that file is under ``root`` its ages are used; without it a
+    warning is logged, because ages cut to weeks can move an exam into or
+    out of a short prediction window.
+
     ``rop_stage`` is the ICROP stage for diagnosis codes ``ROP 1`` to
     ``ROP 5`` and empty otherwise. ``rop_status`` is ``"none"`` for
     physiological and ``ROP 0`` exams (``ROP 0`` is not an ICROP stage: an
@@ -578,6 +587,8 @@ class TimkovicROPDataset(_ROPImageDataset):
           names do not follow the scheme are skipped with a warning, and
           repeated file names (the Kaggle copy has every image in three
           folders) are counted once.
+        - Put ``infant_retinal_database_info.csv`` there too. It is in the
+          Kaggle download and in the GitHub repository, not in ``images.zip``.
 
     Licence:
         CC0 1.0 (public domain dedication), as stated in the data
@@ -620,12 +631,16 @@ class TimkovicROPDataset(_ROPImageDataset):
             >>> dataset = TimkovicROPDataset(root="/path/to/ostrava")  # doctest: +SKIP
             >>> dataset.prepare_metadata()  # doctest: +SKIP
         """
+        ages = self._read_ages()
         rows, skipped = [], []
         for stem, path in _index_images(self.source_root).items():
             info = parse_timkovic_name(stem)
             if info is None:
                 skipped.append(stem)
                 continue
+            info["postmenstrual_age"] = ages.get(
+                info["exam_id"], info["postmenstrual_age"]
+            )
             rows.append({**info, "path": str(path), "source": "timkovic"})
         if skipped:
             logger.warning(
@@ -639,6 +654,34 @@ class TimkovicROPDataset(_ROPImageDataset):
                 "images.zip there."
             )
         self._write(pd.DataFrame(rows))
+
+    def _read_ages(self) -> dict[str, float]:
+        """Read the exact exam ages from the released information file.
+
+        Returns:
+            ``{exam_id: postmenstrual age in weeks}``, empty when the file is
+            not under ``root``.
+
+        Examples:
+            >>> dataset = TimkovicROPDataset(root="/path/to/ostrava")  # doctest: +SKIP
+            >>> dataset._read_ages()["143_S01"]  # doctest: +SKIP
+            33.43
+        """
+        path = next(iter(sorted(self.source_root.rglob(_TIMKOVIC_INFO_FILE))), None)
+        if path is None:
+            logger.warning(
+                "%s not found under %s; exam ages come from the file names, "
+                "which cut some of them to whole weeks",
+                _TIMKOVIC_INFO_FILE,
+                self.source_root,
+            )
+            return {}
+        frame = pd.read_csv(path, sep=None, engine="python", encoding="utf-8-sig")
+        columns = ["ID", "SERIE NUMBER (S)", "POSTCONCEPTUAL AGE (PA)"]
+        return {
+            f"{int(patient)}_S{int(series):02d}": round(float(age), 2)
+            for patient, series, age in frame[columns].itertuples(index=False)
+        }
 
 
 __all__ = (

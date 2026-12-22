@@ -232,6 +232,33 @@ class TestTimkovic(_TempRoot):
         self.assertTrue(pd.isna(exams.loc["9_S01", "rop_stage"]))
         self.assertEqual(exams.loc["7_S01", "device"], "Clarity RetCam 3")
 
+    def test_exact_ages_from_info_file(self):
+        self.assertIn("infant_retinal_database_info.csv not found", self.logs)
+        pd.DataFrame(
+            {
+                "ID": [7, 7],
+                "SEX": ["F", "F"],
+                "POSTCONCEPTUAL AGE (PA)": [31.57142857, 33.0],
+                "SERIE NUMBER (S)": [1, 2],
+            }
+        ).to_csv(
+            self.root / "infant_retinal_database_info.csv",
+            index=False,
+            encoding="utf-8-sig",
+        )
+        dataset = TimkovicROPDataset(
+            str(self.root), cache_dir=str(self.tmp / "cache_info")
+        )
+        ages = (
+            pd.read_csv(dataset.metadata_path)
+            .drop_duplicates("exam_id")
+            .set_index("exam_id")
+            .postmenstrual_age
+        )
+        self.assertEqual(ages["7_S01"], 31.57)
+        self.assertEqual(ages["7_S02"], 33.0)
+        self.assertEqual(ages["7_S03"], 35.0)  # not listed: file name
+
     def test_onset_task_windows(self):
         samples = self.dataset.set_task(
             ROPOnsetPrediction(window_weeks=3, image_size=16), num_workers=1
