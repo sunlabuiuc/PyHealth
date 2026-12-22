@@ -639,7 +639,7 @@ def _iter_sequence_tokens(val: Any) -> list[Any] | None:
 
 def _sequence_length(val: Any) -> int | None:
     if isinstance(val, tuple) and len(val) == 2 and isinstance(val[1], np.ndarray):
-        return int(len(val[0]))
+        return len(val[0])
     toks = _iter_sequence_tokens(val)
     return len(toks) if toks is not None else None
 
