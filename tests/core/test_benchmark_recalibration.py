@@ -91,6 +91,7 @@ class TestRecalibrationCurve:
             train_dataloader=get_dataloader(src, batch_size=64, shuffle=True),
             epochs=8,
         )
+        weight_snapshot = [p.detach().clone() for p in model.parameters()]
 
         report = evaluate_recalibration_curve(
             model,
@@ -103,18 +104,32 @@ class TestRecalibrationCurve:
         )
         assert isinstance(report, RecalibrationCurveReport)
         uncal_ece = report.curves["uncalibrated"]["250"]["metrics"]["ECE"]["mean"]
-        int_ece = report.curves["logistic_intercept"]["250"]["metrics"]["ECE"]["mean"]
+        int_entry = report.curves["logistic_intercept"]["250"]
+        int_ece = int_entry["metrics"]["ECE"]["mean"]
         is_ece = report.curves["logistic_intercept_slope"]["250"]["metrics"]["ECE"]["mean"]
 
         assert int_ece < uncal_ece
         assert is_ece < uncal_ece
+        # Verify headline ECE recovery fraction formula and AU-ECE summary
+        expected_rec = (uncal_ece - int_ece) / uncal_ece
+        assert abs(int_entry["ece_recovery_fraction"] - expected_rec) < 1e-5
+        assert report.summary["logistic_intercept"]["au_ece_curve"] is not None
+        assert report.summary["logistic_intercept"]["au_ece_curve"] < report.summary["uncalibrated"]["au_ece_curve"]
+        # Verify patient-clustered bootstrap 95% CIs exist for all reported CI metrics
+        for mk in ("ECE", "brier", "roc_auc", "pr_auc"):
+            ci = int_entry["bootstrap_ci_95"][mk]
+            assert ci["lower_mean"] <= ci["upper_mean"]
+
         # Recalibration is monotonic in logits, so AUROC must stay preserved
         uncal_auc = report.curves["uncalibrated"]["250"]["metrics"]["roc_auc"]["mean"]
-        int_auc = report.curves["logistic_intercept"]["250"]["metrics"]["roc_auc"]["mean"]
+        int_auc = int_entry["metrics"]["roc_auc"]["mean"]
         assert abs(uncal_auc - int_auc) < 1e-4
 
-        # Base model parameters must remain frozen/unmodified in evaluation mode
+        # Base model weights are unchanged and frozen in eval mode after post-hoc wrapping
         assert not model.training
+        for prev, curr in zip(weight_snapshot, model.parameters()):
+            assert torch.allclose(prev, curr.detach())
+            assert not curr.requires_grad
 
     def test_handles_single_class_tiny_budget_gracefully(self):
         torch.manual_seed(0)

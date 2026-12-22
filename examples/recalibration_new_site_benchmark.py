@@ -8,9 +8,9 @@ target-site patients.
 Built-in suites (runnable from a clean checkout without credentialed data):
     1. ``synthetic_site_shift``: multi-site EHR cohort extending
        ``examples/logistic_recalibration_new_site.py`` with combined prevalence
-       shift (0.10 -> 0.30) and covariate/severity shift across
-       ``LogisticRegression``, ``MLP`` and ``RNN`` over 3 seeds and target-site
-       budgets ``[25, 50, 100, 250, 500]``.
+       shift (~0.19 -> ~0.39) and log-odds slope shift across
+       ``LogisticRegression``, ``MLP`` and ``RNN`` over 3 target-split seeds
+       and target-site budgets ``[25, 50, 100, 250, 500]``.
     2. ``physionet2019`` (optional via ``--physionet2019-root``): cross-hospital
        PhysioNet 2019 sepsis transfer (Hospital A -> Hospital B).
 
@@ -195,18 +195,21 @@ def main() -> None:
             task_name="site_a_to_site_b",
             output_dir=args.output_dir,
         )
+        sorted_budgets = report.budgets
         src_ece = report.source_id_metrics["ECE"]["mean"]
-        uncal_ece = report.curves["uncalibrated"][str(args.budgets[-1])]["metrics"]["ECE"]["mean"]
-        int_ece_50 = report.curves["logistic_intercept"][str(args.budgets[1])]["metrics"]["ECE"]["mean"]
-        int_ece_max = report.curves["logistic_intercept"][str(args.budgets[-1])]["metrics"]["ECE"]["mean"]
-        is_ece_max = report.curves["logistic_intercept_slope"][str(args.budgets[-1])]["metrics"]["ECE"]["mean"]
-        ts_ece_max = report.curves["temperature_scaling"][str(args.budgets[-1])]["metrics"]["ECE"]["mean"]
+        max_b = str(sorted_budgets[-1])
+        mid_b = str(sorted_budgets[min(1, len(sorted_budgets) - 1)])
+        uncal_ece = report.curves["uncalibrated"][max_b]["metrics"]["ECE"]["mean"]
+        int_ece_mid = report.curves["logistic_intercept"][mid_b]["metrics"]["ECE"]["mean"]
+        int_ece_max = report.curves["logistic_intercept"][max_b]["metrics"]["ECE"]["mean"]
+        is_ece_max = report.curves["logistic_intercept_slope"][max_b]["metrics"]["ECE"]["mean"]
+        ts_ece_max = report.curves["temperature_scaling"][max_b]["metrics"]["ECE"]["mean"]
         print(
             f"[{model_id:20s}] src_ECE={src_ece:.4f} -> uncal_target_ECE={uncal_ece:.4f} | "
-            f"intercept(n={args.budgets[1]})={int_ece_50:.4f}, "
-            f"intercept(n={args.budgets[-1]})={int_ece_max:.4f}, "
-            f"int+slope(n={args.budgets[-1]})={is_ece_max:.4f}, "
-            f"temp_scale(n={args.budgets[-1]})={ts_ece_max:.4f}"
+            f"intercept(n={mid_b})={int_ece_mid:.4f}, "
+            f"intercept(n={max_b})={int_ece_max:.4f}, "
+            f"int+slope(n={max_b})={is_ece_max:.4f}, "
+            f"temp_scale(n={max_b})={ts_ece_max:.4f}"
         )
 
 

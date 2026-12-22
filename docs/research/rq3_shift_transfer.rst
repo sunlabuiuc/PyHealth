@@ -124,16 +124,18 @@ Target-site recalibration protocol (BTY-94)
 :mod:`pyhealth.benchmarks.recalibration` implements the RQ3 new-site
 recalibration arm:
 
-- **Protocol**: source models and processors are fitted strictly on source-site
-  training data; target-site patients are split per seed into a held-out test
-  set and a patient-disjoint nested calibration pool evaluated across label
-  budgets ``[25, 50, 100, 250, 500]``.
+- **Protocol**: source models and processors are fitted once per model on
+  source-site training data (fixed ``train_seed``); evaluation ``seeds`` vary
+  the patient-level split of target-site patients into a held-out test set and
+  a patient-disjoint nested calibration pool evaluated across label budgets
+  ``[25, 50, 100, 250, 500]``.
 - **Methods**: uncalibrated baseline, :class:`~pyhealth.calib.calibration.LogisticRecalibration`
   (``"intercept"`` and ``"intercept_slope"``) and
   :class:`~pyhealth.calib.calibration.TemperatureScaling`.
 - **Metrics**: ECE, Brier score, NLL, calibration-in-the-large, AUROC, AUPRC,
-  patient-clustered bootstrap 95% CIs, ECE recovery fraction and normalized
-  area under the ECE-vs-budget curve in aggregate-only ``result.json`` files.
+  patient-clustered bootstrap 95% CIs (for ECE, Brier, AUROC and AUPRC),
+  negative-slope fit counts, ECE recovery fraction and normalized area under
+  the ECE-vs-budget curve in aggregate-only ``result.json`` files.
 - **One-command reproduction**:
 
 .. code-block:: bash

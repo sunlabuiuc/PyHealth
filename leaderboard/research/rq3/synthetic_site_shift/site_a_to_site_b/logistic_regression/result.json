@@ -55,6 +55,7 @@
         "n_target_patients_effective_mean": 25.0,
         "n_seeds_evaluated": 3,
         "n_seeds_skipped": 0,
+        "n_negative_slope_fits": 0,
         "metrics": {
           "ECE": {
             "mean": 0.19777544,
@@ -93,6 +94,10 @@
           "roc_auc": {
             "lower_mean": 0.58526007,
             "upper_mean": 0.65493127
+          },
+          "pr_auc": {
+            "lower_mean": 0.45597094,
+            "upper_mean": 0.54913405
           }
         },
         "ece_recovery_fraction": 0.0
@@ -102,6 +107,7 @@
         "n_target_patients_effective_mean": 50.0,
         "n_seeds_evaluated": 3,
         "n_seeds_skipped": 0,
+        "n_negative_slope_fits": 0,
         "metrics": {
           "ECE": {
             "mean": 0.19777544,
@@ -140,6 +146,10 @@
           "roc_auc": {
             "lower_mean": 0.58526007,
             "upper_mean": 0.65493127
+          },
+          "pr_auc": {
+            "lower_mean": 0.45597094,
+            "upper_mean": 0.54913405
           }
         },
         "ece_recovery_fraction": 0.0
@@ -149,6 +159,7 @@
         "n_target_patients_effective_mean": 100.0,
         "n_seeds_evaluated": 3,
         "n_seeds_skipped": 0,
+        "n_negative_slope_fits": 0,
         "metrics": {
           "ECE": {
             "mean": 0.19777544,
@@ -187,6 +198,10 @@
           "roc_auc": {
             "lower_mean": 0.58526007,
             "upper_mean": 0.65493127
+          },
+          "pr_auc": {
+            "lower_mean": 0.45597094,
+            "upper_mean": 0.54913405
           }
         },
         "ece_recovery_fraction": 0.0
@@ -196,6 +211,7 @@
         "n_target_patients_effective_mean": 250.0,
         "n_seeds_evaluated": 3,
         "n_seeds_skipped": 0,
+        "n_negative_slope_fits": 0,
         "metrics": {
           "ECE": {
             "mean": 0.19777544,
@@ -234,6 +250,10 @@
           "roc_auc": {
             "lower_mean": 0.58526007,
             "upper_mean": 0.65493127
+          },
+          "pr_auc": {
+            "lower_mean": 0.45597094,
+            "upper_mean": 0.54913405
           }
         },
         "ece_recovery_fraction": 0.0
@@ -243,6 +263,7 @@
         "n_target_patients_effective_mean": 500.0,
         "n_seeds_evaluated": 3,
         "n_seeds_skipped": 0,
+        "n_negative_slope_fits": 0,
         "metrics": {
           "ECE": {
             "mean": 0.19777544,
@@ -281,6 +302,10 @@
           "roc_auc": {
             "lower_mean": 0.58526007,
             "upper_mean": 0.65493127
+          },
+          "pr_auc": {
+            "lower_mean": 0.45597094,
+            "upper_mean": 0.54913405
           }
         },
         "ece_recovery_fraction": 0.0
@@ -292,6 +317,7 @@
         "n_target_patients_effective_mean": 25.0,
         "n_seeds_evaluated": 3,
         "n_seeds_skipped": 0,
+        "n_negative_slope_fits": 0,
         "metrics": {
           "ECE": {
             "mean": 0.06525581,
@@ -330,6 +356,10 @@
           "roc_auc": {
             "lower_mean": 0.58525801,
             "upper_mean": 0.654936
+          },
+          "pr_auc": {
+            "lower_mean": 0.45600992,
+            "upper_mean": 0.54915353
           }
         },
         "ece_recovery_fraction": 0.670051
@@ -339,6 +369,7 @@
         "n_target_patients_effective_mean": 50.0,
         "n_seeds_evaluated": 3,
         "n_seeds_skipped": 0,
+        "n_negative_slope_fits": 0,
         "metrics": {
           "ECE": {
             "mean": 0.08305781,
@@ -377,6 +408,10 @@
           "roc_auc": {
             "lower_mean": 0.58523808,
             "upper_mean": 0.65492566
+          },
+          "pr_auc": {
+            "lower_mean": 0.45592863,
+            "upper_mean": 0.54918426
           }
         },
         "ece_recovery_fraction": 0.58004
@@ -386,6 +421,7 @@
         "n_target_patients_effective_mean": 100.0,
         "n_seeds_evaluated": 3,
         "n_seeds_skipped": 0,
+        "n_negative_slope_fits": 0,
         "metrics": {
           "ECE": {
             "mean": 0.05858402,
@@ -424,6 +460,10 @@
           "roc_auc": {
             "lower_mean": 0.58526984,
             "upper_mean": 0.65493141
+          },
+          "pr_auc": {
+            "lower_mean": 0.45598019,
+            "upper_mean": 0.54918494
           }
         },
         "ece_recovery_fraction": 0.703785
@@ -433,6 +473,7 @@
         "n_target_patients_effective_mean": 250.0,
         "n_seeds_evaluated": 3,
         "n_seeds_skipped": 0,
+        "n_negative_slope_fits": 0,
         "metrics": {
           "ECE": {
             "mean": 0.05346947,
@@ -471,6 +512,10 @@
           "roc_auc": {
             "lower_mean": 0.58523447,
             "upper_mean": 0.6549284
+          },
+          "pr_auc": {
+            "lower_mean": 0.45595197,
+            "upper_mean": 0.54916013
           }
         },
         "ece_recovery_fraction": 0.729646
@@ -480,6 +525,7 @@
         "n_target_patients_effective_mean": 500.0,
         "n_seeds_evaluated": 3,
         "n_seeds_skipped": 0,
+        "n_negative_slope_fits": 0,
         "metrics": {
           "ECE": {
             "mean": 0.05183224,
@@ -518,6 +564,10 @@
           "roc_auc": {
             "lower_mean": 0.58525344,
             "upper_mean": 0.65493118
+          },
+          "pr_auc": {
+            "lower_mean": 0.45597896,
+            "upper_mean": 0.54908272
           }
         },
         "ece_recovery_fraction": 0.737924
@@ -529,6 +579,7 @@
         "n_target_patients_effective_mean": 25.0,
         "n_seeds_evaluated": 3,
         "n_seeds_skipped": 0,
+        "n_negative_slope_fits": 0,
         "metrics": {
           "ECE": {
             "mean": 0.0650268,
@@ -567,6 +618,10 @@
           "roc_auc": {
             "lower_mean": 0.5852648,
             "upper_mean": 0.65493693
+          },
+          "pr_auc": {
+            "lower_mean": 0.45601209,
+            "upper_mean": 0.54920775
           }
         },
         "ece_recovery_fraction": 0.671209
@@ -576,6 +631,7 @@
         "n_target_patients_effective_mean": 50.0,
         "n_seeds_evaluated": 3,
         "n_seeds_skipped": 0,
+        "n_negative_slope_fits": 0,
         "metrics": {
           "ECE": {
             "mean": 0.07213106,
@@ -614,6 +670,10 @@
           "roc_auc": {
             "lower_mean": 0.58526193,
             "upper_mean": 0.65493204
+          },
+          "pr_auc": {
+            "lower_mean": 0.45598148,
+            "upper_mean": 0.54919166
           }
         },
         "ece_recovery_fraction": 0.635288
@@ -623,6 +683,7 @@
         "n_target_patients_effective_mean": 100.0,
         "n_seeds_evaluated": 3,
         "n_seeds_skipped": 0,
+        "n_negative_slope_fits": 0,
         "metrics": {
           "ECE": {
             "mean": 0.04936201,
@@ -661,6 +722,10 @@
           "roc_auc": {
             "lower_mean": 0.58524496,
             "upper_mean": 0.65493396
+          },
+          "pr_auc": {
+            "lower_mean": 0.45596558,
+            "upper_mean": 0.5492039
           }
         },
         "ece_recovery_fraction": 0.750414
@@ -670,6 +735,7 @@
         "n_target_patients_effective_mean": 250.0,
         "n_seeds_evaluated": 3,
         "n_seeds_skipped": 0,
+        "n_negative_slope_fits": 0,
         "metrics": {
           "ECE": {
             "mean": 0.05473736,
@@ -708,6 +774,10 @@
           "roc_auc": {
             "lower_mean": 0.58525722,
             "upper_mean": 0.65493054
+          },
+          "pr_auc": {
+            "lower_mean": 0.45593325,
+            "upper_mean": 0.54917548
           }
         },
         "ece_recovery_fraction": 0.723235
@@ -717,6 +787,7 @@
         "n_target_patients_effective_mean": 500.0,
         "n_seeds_evaluated": 3,
         "n_seeds_skipped": 0,
+        "n_negative_slope_fits": 0,
         "metrics": {
           "ECE": {
             "mean": 0.04731735,
@@ -755,6 +826,10 @@
           "roc_auc": {
             "lower_mean": 0.58525311,
             "upper_mean": 0.65492844
+          },
+          "pr_auc": {
+            "lower_mean": 0.45598334,
+            "upper_mean": 0.54919179
           }
         },
         "ece_recovery_fraction": 0.760752
@@ -766,6 +841,7 @@
         "n_target_patients_effective_mean": 25.0,
         "n_seeds_evaluated": 3,
         "n_seeds_skipped": 0,
+        "n_negative_slope_fits": 0,
         "metrics": {
           "ECE": {
             "mean": 0.10244274,
@@ -804,6 +880,10 @@
           "roc_auc": {
             "lower_mean": 0.58525985,
             "upper_mean": 0.65493339
+          },
+          "pr_auc": {
+            "lower_mean": 0.45602461,
+            "upper_mean": 0.54920671
           }
         },
         "ece_recovery_fraction": 0.482025
@@ -813,6 +893,7 @@
         "n_target_patients_effective_mean": 50.0,
         "n_seeds_evaluated": 3,
         "n_seeds_skipped": 0,
+        "n_negative_slope_fits": 0,
         "metrics": {
           "ECE": {
             "mean": 0.10386275,
@@ -851,6 +932,10 @@
           "roc_auc": {
             "lower_mean": 0.58526066,
             "upper_mean": 0.65493422
+          },
+          "pr_auc": {
+            "lower_mean": 0.45596758,
+            "upper_mean": 0.54925729
           }
         },
         "ece_recovery_fraction": 0.474845
@@ -860,6 +945,7 @@
         "n_target_patients_effective_mean": 100.0,
         "n_seeds_evaluated": 3,
         "n_seeds_skipped": 0,
+        "n_negative_slope_fits": 0,
         "metrics": {
           "ECE": {
             "mean": 0.09762485,
@@ -898,6 +984,10 @@
           "roc_auc": {
             "lower_mean": 0.58523354,
             "upper_mean": 0.65492979
+          },
+          "pr_auc": {
+            "lower_mean": 0.45593256,
+            "upper_mean": 0.54918385
           }
         },
         "ece_recovery_fraction": 0.506385
@@ -907,6 +997,7 @@
         "n_target_patients_effective_mean": 250.0,
         "n_seeds_evaluated": 3,
         "n_seeds_skipped": 0,
+        "n_negative_slope_fits": 0,
         "metrics": {
           "ECE": {
             "mean": 0.09527903,
@@ -945,6 +1036,10 @@
           "roc_auc": {
             "lower_mean": 0.58523154,
             "upper_mean": 0.65492284
+          },
+          "pr_auc": {
+            "lower_mean": 0.4559064,
+            "upper_mean": 0.54916095
           }
         },
         "ece_recovery_fraction": 0.518246
@@ -954,6 +1049,7 @@
         "n_target_patients_effective_mean": 500.0,
         "n_seeds_evaluated": 3,
         "n_seeds_skipped": 0,
+        "n_negative_slope_fits": 0,
         "metrics": {
           "ECE": {
             "mean": 0.09690549,
@@ -992,6 +1088,10 @@
           "roc_auc": {
             "lower_mean": 0.58522533,
             "upper_mean": 0.65492959
+          },
+          "pr_auc": {
+            "lower_mean": 0.45596135,
+            "upper_mean": 0.54904524
           }
         },
         "ece_recovery_fraction": 0.510023

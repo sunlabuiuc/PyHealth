@@ -21,8 +21,12 @@ multi-seed, zero-leakage RQ3 protocol:
 
 from __future__ import annotations
 
+import contextlib
+import json
 import logging
 import math
+import os
+import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -40,9 +44,21 @@ from pyhealth.metrics.calibration import ece_confidence_binary
 from pyhealth.models import BaseModel
 from pyhealth.trainer import Trainer
 
-from .model import _write_json
-
 logger = logging.getLogger(__name__)
+
+
+def _write_json_atomic(path: Path, data: Any) -> None:
+    """Write JSON atomically without relying on internal helpers from other modules."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(tmp)
+        raise
 
 RecalibrationMethod = Literal[
     "uncalibrated",
@@ -194,6 +210,11 @@ def _compute_binary_calibration_metrics(
             "brier": lambda yt, yp: float(np.mean(np.square(yp - yt))),
             "roc_auc": lambda yt, yp: (
                 float(roc_auc_score(yt, yp)) if len(np.unique(yt)) >= 2 else float("nan")
+            ),
+            "pr_auc": lambda yt, yp: (
+                float(average_precision_score(yt, yp))
+                if len(np.unique(yt)) >= 2
+                else float("nan")
             ),
         }
         for mname, fn in metric_fns.items():
@@ -350,6 +371,9 @@ def evaluate_recalibration_curve(
     skipped_counts: dict[tuple[str, int], int] = {
         (m, b): 0 for m in method_list for b in clean_budgets
     }
+    negative_slope_counts: dict[tuple[str, int], int] = {
+        (m, b): 0 for m in method_list for b in clean_budgets
+    }
     effective_budgets: dict[int, list[int]] = {b: [] for b in clean_budgets}
     target_test_sizes: list[int] = []
     target_prevalences: list[float] = []
@@ -389,6 +413,9 @@ def evaluate_recalibration_curve(
                     continue
                 try:
                     cal_model = _fit_recalibrator(model, cal_subset, method)
+                    slope_param = getattr(cal_model, "slope", None)
+                    if slope_param is not None and float(slope_param.detach().min().item()) < 0.0:
+                        negative_slope_counts[(method, budget)] += 1
                     yt, yp = _predict_binary_probs(cal_model, test_subset, batch_size=batch_size)
                     m_dict, c_dict = _compute_binary_calibration_metrics(
                         yt,
@@ -430,6 +457,7 @@ def evaluate_recalibration_curve(
                 ),
                 "n_seeds_evaluated": len(records[(method, b)]),
                 "n_seeds_skipped": skipped_counts[(method, b)],
+                "n_negative_slope_fits": negative_slope_counts[(method, b)],
                 "metrics": agg,
             }
             if ci_records[(method, b)]:
@@ -481,10 +509,12 @@ def evaluate_recalibration_curve(
 class NewSiteRecalibrationBenchmark:
     """End-to-end RQ3 benchmark: train on source site, recalibrate on target site.
 
-    Trains each model strictly on source-site training data (with all processors
-    fitted on source data only), evaluates in-distribution source test metrics,
-    and runs :func:`evaluate_recalibration_curve` on the shifted target site.
-    Writes aggregate-only ``result.json`` files under
+    Trains each model once on source-site training data (with all processors
+    fitted on source data only and a fixed ``train_seed``), evaluates
+    in-distribution source test metrics (reported with ``std = 0.0``), and runs
+    :func:`evaluate_recalibration_curve` across ``seeds`` that vary the
+    target-site calibration/test patient splits. Writes aggregate-only
+    ``result.json`` files under
     ``<output_dir>/<dataset_name>/<task_name>/<model_id>/result.json``.
 
     Examples:
@@ -571,5 +601,5 @@ class NewSiteRecalibrationBenchmark:
 
         if output_dir is not None:
             out_path = Path(output_dir) / dataset_name / task_name / model_id / "result.json"
-            _write_json(out_path, report.to_dict())
+            _write_json_atomic(out_path, report.to_dict())
         return report
