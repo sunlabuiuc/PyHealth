@@ -100,6 +100,7 @@ from .molerec import MoleRec, MoleRecLayer
 from .retain import MultimodalRETAIN, RETAIN, RETAINLayer
 from .rnn import MultimodalRNN, RNN, RNNLayer
 from .rnn import RNN_V2 as RNN_V2
+from .mixlstm import MixLSTM as MixLSTM, MixLSTMLayer as MixLSTMLayer
 from .safedrug import SafeDrug, SafeDrugLayer
 from .salientsleepnet import SalientSleepNet as SalientSleepNet
 from .sequence_transformer import (
@@ -302,6 +303,12 @@ from .llm_code_transfer import (
 )
 from .causal_gated_imputer import CausalGatedImputer as CausalGatedImputer
 from .diffmv import Diffmv as Diffmv
+from .taskaug import (
+    TaskAug as TaskAug,
+    TaskAugPolicy as TaskAugPolicy,
+    hyper_step as hyper_step,
+    train_taskaug as train_taskaug,
+)
 from .multimodal_mimic import (
     CrossModalTransformerEncoder as CrossModalTransformerEncoder,
     GateMLP as GateMLP,

@@ -160,8 +160,6 @@ class CalibratedMassSet(SetPredictor):
         **kwargs,
     ) -> None:
         super().__init__(model, **kwargs)
-        if getattr(model, "mode", None) != "multiclass":
-            raise NotImplementedError("CalibratedMassSet supports multiclass models; binary models need the two-class view of #1455")
         if self.model.mode != "multiclass":
             raise NotImplementedError(
                 "CalibratedMassSet only supports binary and multiclass classification"
@@ -204,7 +202,7 @@ class CalibratedMassSet(SetPredictor):
         else:
             self._apply, self.fit_info = _fit_dirichlet(probs, labels, self.dirichlet_c)
 
-    def forward(self, **kwargs) -> dict[str, torch.Tensor]:
+    def _predict(self, **kwargs) -> dict[str, torch.Tensor]:
         if self._apply is None:
             raise RuntimeError(
                 "Model must be calibrated before inference. Call calibrate() first."
