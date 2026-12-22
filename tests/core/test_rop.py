@@ -1,5 +1,7 @@
 """Tests for the ROP fundus datasets and tasks (synthetic images only)."""
 
+import importlib.util
+import json
 import shutil
 import tempfile
 import unittest
@@ -337,6 +339,51 @@ class TestHelpers(unittest.TestCase):
         )
         patient = SimpleNamespace(patient_id="p", get_events=lambda **_: [event])
         self.assertEqual(ROPOnsetPrediction()(patient), [])
+
+    def test_onset_first_seen_as_treated(self):
+        events = [
+            SimpleNamespace(
+                postmenstrual_age=age,
+                exam_id=f"p_{age}",
+                rop_status=status,
+                image_id=str(age),
+                path="x.jpg",
+            )
+            for age, status in ((34, "none"), (36, "treated"))
+        ]
+        patient = SimpleNamespace(patient_id="p", get_events=lambda **_: events)
+        samples = ROPOnsetPrediction()(patient)
+        self.assertEqual([s["rop_within_window"] for s in samples], [1])
+
+
+class TestBenchmarkScript(_TempRoot):
+    def test_aggregate_results_only(self):
+        # Twelve infants with two exams; every third one develops stage 2.
+        for i in range(1, 13):
+            for series, pa in ((1, 32), (2, 34)):
+                dg = 3 if series == 2 and i % 3 == 0 else 0
+                name = timkovic_name(
+                    f"{i:03d}", "F", 24 + i % 5, 700 + 50 * i, pa, dg, 0, 1, series, 1
+                )
+                _image(self.root / f"{name}.jpg")
+        path = Path(__file__).parents[2] / "examples/rop_onset_timkovic_benchmark.py"
+        spec = importlib.util.spec_from_file_location("rop_benchmark", path)
+        script = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(script)
+        script.main(
+            f"--root {self.root} --output-dir {self.tmp / 'out'} "
+            f"--work-dir {self.tmp / 'work'} --cache-dir {self.tmp / 'cache'} "
+            "--image-size 32 --folds 2 --seeds 0 --epochs 1 --batch-size 4 "
+            "--bootstrap 20".split()
+        )
+        folder = self.tmp / "out" / "timkovic_rop" / "ROPOnsetPrediction_4w"
+        for model in ("clinical_logreg", "resnet18_scratch"):
+            text = (folder / model / "result.json").read_text()
+            result = json.loads(text)
+            self.assertEqual(result["n_exams"], 12)
+            self.assertEqual(result["n_infants_positive"], 4)
+            self.assertIn("roc_auc", result["metrics_mean"])
+            self.assertNotIn("_S01", text)  # no exam or infant identifiers
 
 
 if __name__ == "__main__":

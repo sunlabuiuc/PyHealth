@@ -240,7 +240,8 @@ class ROPOnsetPrediction(BaseTask):
     observation window is the index exam, and the prediction window is
     ``(t, t + window_weeks]``. The label is 1 if an exam in the prediction
     window shows active ROP (``rop_status == "active"``: stage 1-5 or
-    aggressive posterior ROP), else 0.
+    aggressive posterior ROP) or ROP that was already treated, which means it
+    was active between the two exams; else 0.
 
     Why ROP onset and not plus-disease onset: in the Ostrava release only
     three infants ever have plus disease and two develop it after a first
@@ -323,7 +324,7 @@ class ROPOnsetPrediction(BaseTask):
             ]
             if not later:
                 continue
-            label = int(any("active" in e["status"] for e in later))
+            label = int(any(e["status"] & {"active", "treated"} for e in later))
             for image_id, path in exam["images"]:
                 samples.append(
                     {
