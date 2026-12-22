@@ -107,7 +107,7 @@ def split_target_patients(
         )
     rng = np.random.default_rng(int(seed))
     perm = [patient_ids[i] for i in rng.permutation(len(patient_ids))]
-    n_test = max(1, min(len(perm) - 1, int(round(len(perm) * test_ratio))))
+    n_test = max(1, min(len(perm) - 1, round(len(perm) * test_ratio)))
     test_ids = sorted(perm[:n_test])
     cal_pool_ids = perm[n_test:]  # preserve deterministic permutation order for nesting
     return cal_pool_ids, test_ids
