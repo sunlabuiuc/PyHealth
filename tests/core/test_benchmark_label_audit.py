@@ -17,8 +17,8 @@ from pyhealth.benchmarks import (
     run_demo_label_audits,
 )
 from pyhealth.data import Patient
-from pyhealth.datasets import MIMIC3Dataset
-from pyhealth.tasks import LengthOfStayPredictionMIMIC3
+from pyhealth.datasets import MIMIC3Dataset, MIMIC4EHRDataset
+from pyhealth.tasks import LengthOfStayPredictionMIMIC3, LengthOfStayPredictionMIMIC4
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEMO_RESOURCES = REPO_ROOT / "test-resources" / "core"
@@ -186,6 +186,25 @@ class TestDemoAuditAndLOSFix:
         # Length shortcut on full-visit LOS inputs should be detected
         assert any(f.check == "length_shortcut" and f.status == "flag" for f in report.findings)
 
+    def test_los_mimic4_filters_none_ndc(self, tmp_path):
+        ds = MIMIC4EHRDataset(
+            root=str(DEMO_RESOURCES / "mimic4demo"),
+            tables=["diagnoses_icd", "procedures_icd", "prescriptions"],
+            cache_dir=str(tmp_path / "m4"),
+        )
+        task = LengthOfStayPredictionMIMIC4()
+        samples = [
+            s
+            for pid in ds.unique_patient_ids
+            if pid is not None
+            for s in task(ds.get_patient(pid))
+        ]
+        # 3 visits whose prescriptions all had null NDCs are excluded (21 -> 18)
+        assert len(samples) == 18
+        assert all(all(drug is not None for drug in s["drugs"]) for s in samples)
+        report = audit_task_labels(ds, task, expected_classes=tuple(range(10)))
+        assert not any(f.check == "null_inputs" for f in report.findings)
+
     def test_run_demo_label_audits_is_aggregate_only(self, tmp_path):
         result = run_demo_label_audits(DEMO_RESOURCES, cache_dir=tmp_path / "cache")
         assert result["protocol"] == "rq4_label_audit"
@@ -193,13 +212,29 @@ class TestDemoAuditAndLOSFix:
         assert result["n_tasks_audited"] >= 10
 
         serialized = json.dumps(result)
-        # Ensure JSON round-trip succeeds and report structure matches schema
         parsed = json.loads(serialized)
         assert len(parsed["tasks"]) == result["n_tasks_audited"]
-        # Confirm eICU same-hospitalization mortality finding is surfaced
+
+        # Verify survival task is audited in survival mode (checking duration + event)
         by_name = {t["task_name"]: t for t in parsed["tasks"]}
+        sup_task = by_name["SurvivalTimeToEventSupport2"]
+        assert sup_task["label_mode"] == "survival"
+        assert "event_rate" in sup_task["prevalence"]
+        assert "median_duration" in sup_task["prevalence"]
+
+        # Confirm eICU same-hospitalization mortality finding is surfaced
         eicu_mort = by_name["MortalityPredictionEICU"]
         assert any(
             f["check"] == "label_direction" and f["status"] == "flag"
             for f in eicu_mort["findings"]
         )
+
+        # Verify privacy: no real patient IDs from mimic3demo or mimic4demo leak into JSON
+        m3 = MIMIC3Dataset(
+            root=str(DEMO_RESOURCES / "mimic3demo"),
+            tables=["diagnoses_icd"],
+            cache_dir=str(tmp_path / "m3_ids"),
+        )
+        for pid in m3.unique_patient_ids:
+            if pid is not None:
+                assert f'"{pid}"' not in serialized

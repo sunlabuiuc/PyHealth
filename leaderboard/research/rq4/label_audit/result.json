@@ -3,7 +3,7 @@
   "bounty": "BTY-102",
   "n_tasks_audited": 15,
   "n_tasks_passed": 15,
-  "n_tasks_with_findings": 11,
+  "n_tasks_with_findings": 10,
   "tasks": [
     {
       "task_name": "MortalityPredictionMIMIC3",
@@ -64,7 +64,7 @@
       "n_samples": 25,
       "n_patients": 12,
       "passed": true,
-      "n_flagged": 1,
+      "n_flagged": 0,
       "n_errors": 0,
       "prevalence": {
         "n_samples": 25,
@@ -103,15 +103,6 @@
           "n_checked": 25,
           "n_flagged": 0,
           "detail": "No duplicate identical input profiles found."
-        },
-        {
-          "check": "token_determinism",
-          "field": "drugs",
-          "status": "flag",
-          "severity": "warning",
-          "n_checked": 421,
-          "n_flagged": 1,
-          "detail": "1 token(s) in 'drugs' (support >= 3) deterministically imply class 1 across 4/25 samples (p < 0.05 vs base rate 0.280)."
         }
       ],
       "notes": []
@@ -645,7 +636,7 @@
       "n_samples": 40,
       "n_patients": 26,
       "passed": true,
-      "n_flagged": 2,
+      "n_flagged": 1,
       "n_errors": 0,
       "prevalence": {
         "n_samples": 40,
@@ -684,15 +675,6 @@
           "n_checked": 40,
           "n_flagged": 0,
           "detail": "No duplicate identical input profiles found."
-        },
-        {
-          "check": "token_determinism",
-          "field": "drugs",
-          "status": "flag",
-          "severity": "warning",
-          "n_checked": 362,
-          "n_flagged": 2,
-          "detail": "2 token(s) in 'drugs' (support >= 3) deterministically imply class 1 across 6/40 samples (p < 0.05 vs base rate 0.375)."
         }
       ],
       "notes": [
@@ -816,8 +798,8 @@
     {
       "task_name": "SurvivalTimeToEventSupport2",
       "dataset_name": "support2",
-      "label_key": "event",
-      "label_mode": "regression",
+      "label_key": "duration,event",
+      "label_mode": "survival",
       "n_samples": 3,
       "n_patients": 3,
       "passed": true,
@@ -825,21 +807,23 @@
       "n_errors": 0,
       "prevalence": {
         "n_samples": 3,
-        "n_nonfinite": 0,
-        "mean": 0.666667,
-        "std": 0.471405,
-        "min": 0.0,
-        "max": 1.0
+        "event_counts": {
+          "0": 1,
+          "1": 2
+        },
+        "event_rate": 0.666667,
+        "median_duration": 47.0,
+        "n_nonfinite_or_negative_duration": 0
       },
       "findings": [
         {
           "check": "prevalence",
-          "field": "event",
+          "field": "duration,event",
           "status": "pass",
           "severity": "info",
           "n_checked": 3,
           "n_flagged": 0,
-          "detail": "Mean=0.667, std=0.471."
+          "detail": "Event rate 0.667 (2/3)."
         }
       ],
       "notes": [

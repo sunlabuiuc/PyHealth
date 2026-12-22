@@ -126,7 +126,12 @@ class LabelAuditReport:
 
     @property
     def passed(self) -> bool:
-        """True when no error-level findings were raised and samples exist."""
+        """True when no error-level findings were raised and samples exist.
+
+        Warning-level findings (such as cohort-definition mismatches or length
+        shortcuts) are still surfaced in :attr:`flagged` and ``n_flagged`` even
+        when ``passed`` is True.
+        """
         return self.n_samples > 0 and len(self.errors) == 0
 
     def to_dict(self) -> dict[str, Any]:
@@ -161,12 +166,10 @@ def _infer_label_key_and_mode(task: Any) -> tuple[str, str]:
         raise ValueError(
             f"Task {type(task).__name__} has no non-empty output_schema."
         )
-    # Prefer binary/multiclass/multilabel event key when a multi-output survival task
-    # exposes both continuous duration ("tensor") and binary event indicator ("event").
-    if "event" in schema and str(schema["event"]) in ("binary", "tensor"):
-        label_key = "event"
-    else:
-        label_key = next(iter(schema))
+    # Multi-output survival tasks expose separate 'duration' and 'event' keys.
+    if "duration" in schema and "event" in schema:
+        return "duration,event", "survival"
+    label_key = next(iter(schema))
     raw_mode = schema[label_key]
     mode = raw_mode[0] if isinstance(raw_mode, tuple) else str(raw_mode)
     if mode == "tensor":
@@ -221,7 +224,13 @@ def check_prevalence(
         )
         return {"n_samples": 0}, findings
 
-    raw_labels = [_extract_scalar(s[label_key]) for s in samples]
+    if mode == "survival" and label_key == "duration,event":
+        raw_labels = [
+            (_extract_scalar(s["duration"]), _extract_scalar(s["event"]))
+            for s in samples
+        ]
+    else:
+        raw_labels = [_extract_scalar(s[label_key]) for s in samples]
 
     if mode == "multilabel":
         n_empty = sum(
@@ -400,8 +409,6 @@ def check_prevalence(
         "class_counts": class_counts,
     }
     if mode == "binary":
-        n_pos = int(counts.get(1, 0) + counts.get(1.0, 0) + counts.get(True, 0))
-        # Avoid double counting 1 and 1.0/True which hash equal in Python Counter
         n_pos = int(sum(v for k, v in counts.items() if k == 1))
         pos_rate = n_pos / n
         summary["positive_count"] = n_pos
@@ -679,7 +686,13 @@ def check_input_fixed_labels(
         return []
 
     findings: list[LabelAuditFinding] = []
-    labels = [_extract_scalar(s[label_key]) for s in samples]
+    if mode == "survival" and label_key == "duration,event":
+        labels = [
+            (_extract_scalar(s["duration"]), _extract_scalar(s["event"]))
+            for s in samples
+        ]
+    else:
+        labels = [_extract_scalar(s[label_key]) for s in samples]
 
     # 1. Null tokens inside sequence inputs
     if null_check:
@@ -792,15 +805,18 @@ def check_input_fixed_labels(
                 for tok in set(toks):
                     if tok is not None:
                         tok_samples[tok].append(idx)
+            eligible_toks = [
+                (tok, idxs)
+                for tok, idxs in tok_samples.items()
+                if len(idxs) >= min_token_support
+            ]
+            n_tests = max(1, len(eligible_toks))
             pure_tok_indices: set[int] = set()
             n_pure_toks = 0
-            for tok, idxs in tok_samples.items():
-                if len(idxs) < min_token_support:
-                    continue
+            for tok, idxs in eligible_toks:
                 ys = [labels[i] for i in idxs]
-                # Flag tokens that deterministically imply the minority class
-                # when baseline minority rate is well below 1.0
-                if all(y == minority for y in ys) and (min_rate ** len(idxs)) < 0.05:
+                # Bonferroni-corrected binomial upper bound for deterministic minority tokens
+                if all(y == minority for y in ys) and (min_rate ** len(idxs)) * n_tests < 0.05:
                     n_pure_toks += 1
                     pure_tok_indices.update(idxs)
             if n_pure_toks > 0:
@@ -810,13 +826,14 @@ def check_input_fixed_labels(
                         field=key,
                         status="flag",
                         severity="warning",
-                        n_checked=len(tok_samples),
+                        n_checked=len(eligible_toks),
                         n_flagged=n_pure_toks,
                         detail=(
                             f"{n_pure_toks} token(s) in '{key}' (support >= "
                             f"{min_token_support}) deterministically imply class "
                             f"{minority} across {len(pure_tok_indices)}/{n} samples "
-                            f"(p < 0.05 vs base rate {min_rate:.3f})."
+                            f"(Bonferroni-adjusted p < 0.05 across {n_tests} tokens; "
+                            f"base rate {min_rate:.3f})."
                         ),
                     )
                 )
@@ -825,9 +842,7 @@ def check_input_fixed_labels(
     if mode in ("binary", "multiclass", "regression"):
         try:
             y_num = np.asarray(labels, dtype=float)
-            valid_y = np.isfinite(y_num) and len(np.unique(y_num)) >= 2 if False else (
-                np.all(np.isfinite(y_num)) and len(np.unique(y_num)) >= 2
-            )
+            valid_y = bool(np.all(np.isfinite(y_num)) and len(np.unique(y_num)) >= 2)
         except (TypeError, ValueError):
             valid_y = False
         if valid_y:
@@ -1013,9 +1028,30 @@ def _mimic_readmission_oracle(window_days: int = 15) -> LabelOracle:
     return _oracle
 
 
-def _mimic_los_oracle(patient: Patient, sample: Mapping[str, Any]) -> int | None:
-    from ..tasks.length_of_stay_prediction import categorize_los
+def _independent_los_bucket(days: int) -> int:
+    """Independent 10-class LOS bucketing (0: <1d, 1..7: days 1..7, 8: 8..14d, 9: >14d)."""
+    if days < 1:
+        return 0
+    if days <= 7:
+        return days
+    if days <= 14:
+        return 8
+    return 9
 
+
+def _independent_eicu_stay_order(stay: Any) -> tuple[int, int, int]:
+    """Independent eICU chronological stay sort key (year, hospital stay, unit visit)."""
+    out: list[int] = []
+    for attr in ("hospitaldischargeyear", "patienthealthsystemstayid", "unitvisitnumber"):
+        val = getattr(stay, attr, None)
+        try:
+            out.append(int(float(val)) if val is not None else 0)
+        except (ValueError, TypeError, OverflowError):
+            out.append(0)
+    return (out[0], out[1], out[2])
+
+
+def _mimic_los_oracle(patient: Patient, sample: Mapping[str, Any]) -> int | None:
     admissions = patient.get_events(event_type="admissions")
     vid = sample.get("visit_id")
     for adm in admissions:
@@ -1024,7 +1060,7 @@ def _mimic_los_oracle(patient: Patient, sample: Mapping[str, Any]) -> int | None
             days = (dt - adm.timestamp).days
             if days < 0:
                 return None
-            return int(categorize_los(days))
+            return _independent_los_bucket(days)
     return None
 
 
@@ -1047,9 +1083,9 @@ def _eicu_next_hospital_mortality_oracle(patient: Patient, sample: Mapping[str, 
     stay (``patienthealthsystemstayid`` identical) or when
     ``hospitaldischargestatus`` is neither ``"Alive"`` nor ``"Expired"``.
     """
-    from ..tasks.mortality_prediction import _eicu_stay_order
-
-    stays = sorted(patient.get_events(event_type="patient"), key=_eicu_stay_order)
+    stays = sorted(
+        patient.get_events(event_type="patient"), key=_independent_eicu_stay_order
+    )
     vid = str(sample.get("visit_id", ""))
     for i in range(len(stays) - 1):
         if str(getattr(stays[i], "patientunitstayid", "")) == vid:
@@ -1065,8 +1101,6 @@ def _eicu_next_hospital_mortality_oracle(patient: Patient, sample: Mapping[str, 
 
 
 def _eicu_los_oracle(patient: Patient, sample: Mapping[str, Any]) -> int | None:
-    from ..tasks.length_of_stay_prediction import categorize_los
-
     vid = str(sample.get("visit_id", ""))
     for stay in patient.get_events(event_type="patient"):
         if str(getattr(stay, "patientunitstayid", "")) == vid:
@@ -1076,7 +1110,7 @@ def _eicu_los_oracle(patient: Patient, sample: Mapping[str, Any]) -> int | None:
             mins = int(off)
             if mins < 0:
                 return None
-            return int(categorize_los(mins // (60 * 24)))
+            return _independent_los_bucket(mins // (60 * 24))
     return None
 
 
