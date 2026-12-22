@@ -165,6 +165,8 @@ from .medmod_mimic4 import (
 )
 from .eegbci import EEGBCIDataset as EEGBCIDataset  # noqa: E402
 from .ahepa_dementia import AHEPADementiaDataset as AHEPADementiaDataset
+from .nch_sleep import NCHSleepDataset as NCHSleepDataset
+from .chat import CHATDataset as CHATDataset
 from .bciiv2a import BCICompetitionIV2aDataset as BCICompetitionIV2aDataset
 from .hbn_eeg import HBNEEGDataset as HBNEEGDataset
 from .hup_ieeg import HUPiEEGDataset as HUPiEEGDataset
@@ -178,6 +180,9 @@ from .helsinki_neonatal import HelsinkiNeonatalDataset as HelsinkiNeonatalDatase
 from .eesm23 import EESM23Dataset as EESM23Dataset
 from .tcga_rna_seq import TCGARNASeqDataset as TCGARNASeqDataset
 from .nhanes import NHANESDataset as NHANESDataset
+from .regensburg_pediatric_appendicitis import (
+    RegensburgPediatricAppendicitisDataset as RegensburgPediatricAppendicitisDataset,
+)
 from .utils import (
     collate_fn_dict,
     collate_fn_dict_with_padding,

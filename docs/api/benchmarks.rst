@@ -10,6 +10,20 @@ a hash of its parameters. A :class:`~pyhealth.benchmarks.Benchmark` runs a
 batch of evaluations and returns one :class:`~pyhealth.benchmarks.Result` per
 evaluation.
 
+:class:`~pyhealth.benchmarks.ModelBenchmark` trains and evaluates PyHealth
+models across split seeds from task configuration mappings, including
+:class:`~pyhealth.autoimprove.AutoImprover` arms built with
+:func:`~pyhealth.benchmarks.autoimprove_model_entry`. In mixed tasks, keep
+``training.metrics`` on the task for standard models. To use mode defaults
+for AutoImprover alone, set ``training: {metrics: null}`` on its model entry.
+AutoImprover drops ``"loss"`` and rejects empty, loss-only or ``"ddi"`` lists.
+
+The reported score includes features awaiting review. Each seed's
+``selected_config.test_summary.held_back`` lists their names.
+
+:class:`~pyhealth.benchmarks.ModelBenchmark` supports these arms directly.
+``LabelEfficiencyBenchmark`` currently supports standard model arms only.
+
 .. autoclass:: pyhealth.benchmarks.Evaluation
     :members:
 
@@ -19,6 +33,15 @@ evaluation.
 .. autoclass:: pyhealth.benchmarks.Benchmark
     :members:
     :private-members: _evaluate
+
+.. autoclass:: pyhealth.benchmarks.ModelBenchmark
+    :members:
+
+.. autofunction:: pyhealth.benchmarks.autoimprove_model_entry
+
+.. autofunction:: pyhealth.benchmarks.is_autoimprove_target
+
+.. autofunction:: pyhealth.benchmarks.run_autoimprove_seed
 
 Label-Efficiency Protocol
 -------------------------
@@ -41,6 +64,78 @@ fitting feature processors strictly on the subsampled training patients.
 .. autofunction:: pyhealth.benchmarks.subsample_patient_count
 
 .. autofunction:: pyhealth.benchmarks.format_fraction_tag
+
+Planted-Signal Attribution Benchmark
+------------------------------------
+
+RQ2 planted-signal runner (:doc:`../research/rq2_llm_interpreters`,
+``examples/interpretability/planted_signal_benchmark.py``) pairing shared
+``(0.7, 0.15, 0.15)`` :class:`~pyhealth.datasets.PatientSplit` ``MLP`` and
+``Transformer`` (`Vaswani et al. <https://arxiv.org/abs/1706.03762>`_) models
+across seeds ``(42, 1337, 2024)`` with `Input x Gradient <https://arxiv.org/abs/1605.01713>`_,
+`IG <https://arxiv.org/abs/1703.01365>`_, `DeepLIFT <https://arxiv.org/abs/1704.02685>`_,
+`GIM/IG-GIM <https://arxiv.org/abs/2505.17630>`_, `SHAP <https://arxiv.org/abs/1705.07874>`_,
+`LIME <https://arxiv.org/abs/1602.04938>`_, and `AvgEnsemble <https://arxiv.org/abs/1903.00519>`_.
+
+.. autoclass:: pyhealth.benchmarks.PlantedSignalBenchmark
+    :members:
+
+``InputXGradient`` is defined as a benchmark-local baseline in
+:mod:`pyhealth.benchmarks` rather than :mod:`pyhealth.interpret.methods`.
+
+.. autoclass:: pyhealth.benchmarks.InputXGradient
+    :members:
+
+.. autofunction:: pyhealth.benchmarks.build_interpreter
+.. autodata:: pyhealth.benchmarks.DEFAULT_INTERPRETER_SPECS
+.. autodata:: pyhealth.benchmarks.DEFAULT_MODEL_SPECS
+.. autodata:: pyhealth.benchmarks.PLANTED_SIGNAL_SEEDS
+.. autodata:: pyhealth.benchmarks.PLANTED_SIGNAL_KS
+.. autodata:: pyhealth.benchmarks.PLANTED_SIGNAL_PERCENTAGES
+
+Pediatric Appendicitis Clinical-Score Benchmark
+-----------------------------------------------
+
+:class:`~pyhealth.benchmarks.PediatricAppendicitisBenchmark` implements the RQ6
+pediatric appendicitis protocol (:doc:`../research/rq6_clinical_scores`,
+``examples/clinical_scores/pediatric_appendicitis_benchmark.py``) on
+:class:`~pyhealth.datasets.RegensburgPediatricAppendicitisDataset` (`UCI 938
+<https://archive.ics.uci.edu/dataset/938/regensburg+pediatric+appendicitis>`_,
+`Zenodo 10.5281/zenodo.7711412 <https://doi.org/10.5281/zenodo.7711412>`_),
+comparing clinician-recorded and rule-computed `Alvarado (1986)
+<https://doi.org/10.1016/S0196-0644(86)80993-3>`_ and `Pediatric Appendicitis
+Score (Samuel, 2002) <https://doi.org/10.1053/jpsu.2002.32893>`_ models against
+logistic regression, histogram gradient boosting, MLP and multi-view ultrasound
+fusion across shared ``(0.7, 0.1, 0.2)`` :class:`~pyhealth.datasets.PatientSplit`
+seeds ``(42, 1337, 2024)``.
+
+.. autoclass:: pyhealth.benchmarks.PediatricAppendicitisBenchmark
+    :members:
+
+.. autoclass:: pyhealth.benchmarks.AlvaradoScoreModel
+    :members:
+
+.. autoclass:: pyhealth.benchmarks.PediatricAppendicitisScoreModel
+    :members:
+
+.. autoclass:: pyhealth.benchmarks.TabularHistGBM
+    :members:
+
+.. autoclass:: pyhealth.benchmarks.TabularUltrasoundFusion
+    :members:
+
+.. autofunction:: pyhealth.benchmarks.compute_alvarado_score
+
+.. autofunction:: pyhealth.benchmarks.compute_pas_score
+
+.. autofunction:: pyhealth.benchmarks.pediatric_appendicitis.cutoff_operating_metrics
+
+.. autofunction:: pyhealth.benchmarks.pediatric_appendicitis.compare_appendicitis_models
+
+.. autofunction:: pyhealth.benchmarks.pediatric_appendicitis.evaluate_appendicitis_predictions
+
+.. autodata:: pyhealth.benchmarks.DEFAULT_APPENDICITIS_MODELS
+.. autodata:: pyhealth.benchmarks.APPENDICITIS_BENCHMARK_SEEDS
 
 Leakage checks
 --------------
@@ -71,3 +166,91 @@ To run it on every MIMIC-IV leaderboard task:
 
 .. autoclass:: pyhealth.benchmarks.LeakageFinding
     :members:
+
+Missing-History Robustness Protocol
+-----------------------------------
+
+:mod:`pyhealth.benchmarks.robustness` implements the RQ4 missing-history
+protocol (:doc:`../research/rq4_trustworthy_benchmarks`): models are trained
+once per patient-split seed on clean training data (fitting processors on
+``train`` only) and evaluated without retraining at 0% and 10%--50% missing
+patient history, with Kendall's tau-b (`Kendall, 1945
+<https://doi.org/10.1093/biomet/33.3.239>`_) measuring rank stability against
+the clean ranking. Historical fields are detected by processor class (override
+with ``feature_keys`` or ``task.missing_history_fields`` when a static token
+list uses ``SequenceProcessor`` or sequential inputs use ``TensorProcessor``).
+:class:`~pyhealth.benchmarks.MissingHistoryBenchmark` defaults to
+``save_artifacts=True`` in Python, whereas the CLI leaves per-seed artifacts
+off by default so leaderboard runs emit only aggregate JSONs unless
+``--save-artifacts`` is passed. To run the synthetic and bundled MIMIC-III
+demo suites:
+
+.. code-block:: bash
+
+    python examples/missing_history_robustness.py \
+        --output-dir leaderboard/research/rq4
+
+.. autoclass:: pyhealth.benchmarks.MissingHistoryBenchmark
+    :members:
+
+.. autoclass:: pyhealth.benchmarks.MissingHistoryReport
+    :members:
+
+.. autofunction:: pyhealth.benchmarks.evaluate_missing_history
+
+.. autofunction:: pyhealth.benchmarks.masked_history_batches
+
+.. autofunction:: pyhealth.benchmarks.historical_feature_keys
+
+.. autofunction:: pyhealth.benchmarks.kendall_tau_b
+
+.. autofunction:: pyhealth.benchmarks.rank_stability_report
+
+.. autofunction:: pyhealth.benchmarks.format_mask_rate_tag
+
+CPBench
+-------
+
+**CPBench** (experimental) evaluates the prediction set constructors from
+:doc:`calib` on PyHealth datasets, tasks and models. Each evaluation names the
+dataset, task, model, method, metrics and protocol. CPBench trains the model,
+calibrates the method and scores its prediction sets on the test split. With a
+cache directory, evaluations that differ only in method or metrics reuse one
+trained model instead of retraining it. An evaluation that fails while running
+is returned as a failed Result instead of stopping the batch. Supported
+methods:
+
+- :class:`~pyhealth.calib.predictionset.BaseConformal`: Standard split conformal prediction
+- :class:`~pyhealth.calib.predictionset.LABEL`: Conformal prediction with bounded error
+- :class:`~pyhealth.calib.predictionset.SCRIB`: Class-specific risk control
+- :class:`~pyhealth.calib.predictionset.FavMac`: Value-maximizing sets with cost control
+- :class:`~pyhealth.calib.predictionset.LabelShift`: Label shift adaptive conformal prediction
+- :class:`~pyhealth.calib.predictionset.RC3P`: Rank-calibrated class-conditional conformal prediction
+- :class:`~pyhealth.calib.predictionset.NeighborhoodLabel`: Neighborhood Conformal Prediction (NCP)
+
+Getting Started
+~~~~~~~~~~~~~~~
+
+New to CPBench? Check out this complete example:
+
+**Browse all examples online**: https://github.com/sunlabuiuc/PyHealth/tree/master/examples
+
+- **Example**: ``examples/cpbench/synthetic.py`` - Conformal prediction methods compared on synthetic data, demonstrating:
+
+  - Describing one evaluation per method, with the same model and split settings
+  - Comparing BaseConformal, LABEL, RC3P, SCRIB, NeighborhoodLabel and FavMac
+  - Reading each method's status and metrics, such as coverage and set size, from its Result
+
+Run it from the repository root with:
+
+.. code-block:: console
+
+    python -m examples.cpbench.synthetic
+
+Module Contents
+~~~~~~~~~~~~~~~
+
+.. toctree::
+    :maxdepth: 3
+
+    benchmarks/pyhealth.benchmarks.cpbench

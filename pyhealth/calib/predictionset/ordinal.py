@@ -119,7 +119,7 @@ class OrdinalAPS(SetPredictor):
         rank = int(np.ceil((n + 1) * (1.0 - self.alpha) - 1e-12))
         self.t = float("inf") if rank > n else float(np.sort(scores)[rank - 1])
 
-    def forward(self, **kwargs) -> dict[str, torch.Tensor]:
+    def _predict(self, **kwargs) -> dict[str, torch.Tensor]:
         if self.t is None:
             raise RuntimeError("Model must be calibrated before inference. Call calibrate() first.")
         pred = self.model(**kwargs)

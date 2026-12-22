@@ -78,6 +78,28 @@ class TestGroupConditionalConformal(unittest.TestCase):
         with self.assertRaises(NotImplementedError):
             GroupConditionalConformal(binary_model)
 
+    def test_binary_model_error_says_multiclass_only(self):
+        with self.assertRaisesRegex(NotImplementedError, "only supports multiclass"):
+            GroupConditionalConformal(DummyModel(mode="binary"))
+
+    def test_model_without_a_mode_attribute_still_works(self):
+        class NoModeModel(torch.nn.Module):
+            def forward(self, **kwargs):
+                probs = kwargs["y_prob"]
+                return {"logit": probs, "y_prob": probs}
+
+        conf = GroupConditionalConformal(NoModeModel(), alpha=0.2)
+        self.assertIsNone(conf.mode)
+        y_prob = np.array([[0.8, 0.15, 0.05], [0.1, 0.8, 0.1], [0.2, 0.2, 0.6],
+                           [0.7, 0.2, 0.1], [0.3, 0.6, 0.1], [0.1, 0.1, 0.8]])
+        conf.calibrate(
+            scores=y_prob,
+            labels=np.array([0, 1, 2, 0, 1, 2]),
+            groups=np.array(["A", "A", "A", "B", "B", "B"]),
+        )
+        out = conf(y_prob=torch.tensor(y_prob[:2]), subgroup=["A", "B"])
+        self.assertEqual(tuple(out["y_predset"].shape), (2, 3))
+
     def test_binary_scores_in_calibrate_raises(self):
         conf = GroupConditionalConformal(self.model)
         binary_probs = np.array([0.2, 0.8, 0.4])
