@@ -1,0 +1,46 @@
+{
+  "dataset": "timkovic_rop",
+  "task": "ROPOnsetPrediction",
+  "window_weeks": 4,
+  "model": "clinical_logreg",
+  "unit": "index exam",
+  "split": "cross-validation by infant, stratified by ever positive",
+  "n_images": 2053,
+  "n_exams": 191,
+  "n_exams_positive": 11,
+  "n_infants": 95,
+  "n_infants_positive": 8,
+  "prevalence": 0.0576,
+  "metrics_mean": {
+    "roc_auc": 0.9327,
+    "pr_auc": 0.6615
+  },
+  "metrics_std": {
+    "roc_auc": 0.0053,
+    "pr_auc": 0.0236
+  },
+  "ci95_infant_bootstrap": {
+    "roc_auc": [
+      0.8414,
+      0.9927
+    ],
+    "pr_auc": [
+      0.3166,
+      0.9366
+    ]
+  },
+  "config": {
+    "folds": 5,
+    "seeds": [
+      0,
+      1,
+      2
+    ],
+    "features": [
+      "gestational_age",
+      "birth_weight",
+      "index_age"
+    ]
+  },
+  "commit": "bcf1dfb0e696563480ddeb7ea95f04cfa00d80b7"
+}
