@@ -238,3 +238,35 @@ time.
 .. autofunction:: pyhealth.benchmarks.build_synthetic_stagenet_mortality_samples
 
 .. autofunction:: pyhealth.benchmarks.split_synthetic_stagenet_mortality
+
+RQ2 Tool Ablations & Main Table Analysis
+----------------------------------------
+
+:class:`~pyhealth.benchmarks.StageNetToolAblationBenchmark` and
+:func:`~pyhealth.benchmarks.build_rq2_main_table` implement step 3 of the RQ2
+protocol (:doc:`../research/rq2_llm_interpreters`, BTY-86): rerunning the
+benchmark across the full four-tool ``LLMAgentInterpreter`` and each single-tool
+removal (``perturb_inputs``, ``read_gradients``, ``call_interpreter``,
+``run_python``) on the identical StageNet checkpoint and patient split per seed,
+and rendering the paper's main faithfulness-and-cost table in Markdown, LaTeX,
+and CSV with one command (``examples/interpretability/rq2_tool_ablations_and_main_table.py``).
+
+.. autoclass:: pyhealth.benchmarks.StageNetToolAblationBenchmark
+    :members:
+
+.. autofunction:: pyhealth.benchmarks.resolve_rq2_ablation_tools
+
+.. autofunction:: pyhealth.benchmarks.load_rq2_main_table_rows
+
+.. autofunction:: pyhealth.benchmarks.format_rq2_main_table_markdown
+
+.. autofunction:: pyhealth.benchmarks.format_rq2_main_table_latex
+
+.. autofunction:: pyhealth.benchmarks.format_rq2_main_table_csv
+
+.. autofunction:: pyhealth.benchmarks.build_rq2_main_table
+
+.. autodata:: pyhealth.benchmarks.RQ2_CANONICAL_TOOLS
+.. autodata:: pyhealth.benchmarks.RQ2_TOOL_ABLATIONS
+.. autodata:: pyhealth.benchmarks.RQ2_ALL_TOOL_ABLATIONS
+.. autodata:: pyhealth.benchmarks.RQ2_TOOL_ABLATION_LABELS

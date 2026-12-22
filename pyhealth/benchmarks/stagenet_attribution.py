@@ -318,8 +318,49 @@ def make_attribution_sample_filter(
     return _predicted_class_filter
 
 
+_SCRIPTED_PYTHON_ANALYSIS_CODE = (
+    "import numpy as np\n"
+    "def analyze(context):\n"
+    "    shapes = context['shapes']\n"
+    "    masks = context['masks']\n"
+    "    values = context['values']\n"
+    "    is_token = context['is_token']\n"
+    "    cached = context.get('cached_attributions', {})\n"
+    "    perts = context.get('perturbations', [])\n"
+    "    out = {}\n"
+    "    for k, shp in shapes.items():\n"
+    "        acc = np.zeros(shp, dtype=np.float32)\n"
+    "        n_src = 0\n"
+    "        for src in cached.values():\n"
+    "            arr = np.asarray(src[k], dtype=np.float32)\n"
+    "            scale = float(np.sum(np.abs(arr)))\n"
+    "            if scale > 1e-12:\n"
+    "                acc = acc + arr / scale\n"
+    "                n_src += 1\n"
+    "        if n_src > 0:\n"
+    "            acc = acc / float(n_src)\n"
+    "        elif not perts:\n"
+    "            vals = np.asarray(values[k], dtype=np.float32)\n"
+    "            acc = np.ones(shp, dtype=np.float32) if is_token[k] else np.abs(vals)\n"
+    "        out[k] = acc * np.asarray(masks[k], dtype=np.float32)\n"
+    "    for rec in perts:\n"
+    "        fk = rec.get('feature')\n"
+    "        idxs = rec.get('indices')\n"
+    "        drop = float(rec.get('logit_drop', 0.0))\n"
+    "        if fk in out and idxs:\n"
+    "            coord = idxs[0]\n"
+    "            if isinstance(coord, list):\n"
+    "                out[fk][tuple(int(c) for c in coord)] += drop\n"
+    "            else:\n"
+    "                out[fk].reshape(-1)[int(coord)] += drop\n"
+    "    return {'attributions': out, 'n_sources': len(cached), 'n_perts': len(perts)}\n"
+)
+
+
 def make_scripted_probing_llm(
     max_probes: int = 16,
+    *,
+    use_python: bool = False,
 ) -> Callable[[str, str], str]:
     """Creates a deterministic offline probing policy for testing ``LLMAgentInterpreter``.
 
@@ -327,12 +368,16 @@ def make_scripted_probing_llm(
         This callable is a **scripted deterministic tool-use policy** (marked with
         ``is_scripted_stub = True``), **not** a live language model. It exercises
         the multi-turn ``LLMAgentInterpreter`` tool loop (``read_gradients``,
-        ``call_interpreter``, and batched ``perturb_inputs`` leave-one-out probing)
-        for reproducible unit tests and credential-free pipeline verification.
+        ``call_interpreter``, batched ``perturb_inputs``, and optionally
+        ``run_python`` when ``use_python=True``) for reproducible unit tests and
+        credential-free pipeline verification.
 
     Args:
         max_probes: Maximum number of top candidate feature coordinates to probe via
             ``perturb_inputs`` per sample (``>= 1``, default ``16``).
+        use_python: If ``True``, also invoke the sandboxed ``run_python`` tool
+            whenever enabled to fuse L1-normalized cached attributions with
+            perturbation drops and feature masks (default ``False``).
 
     Returns:
         A ``(system, prompt) -> json_str`` callable compatible with
@@ -365,6 +410,7 @@ def make_scripted_probing_llm(
         ('tool', 'read_gradients')
     """
     probe_budget = _validate_positive_int(max_probes, "max_probes")
+    enable_python = bool(use_python)
 
     def _scripted_probing_policy(system: str, prompt: str) -> str:
         del system
@@ -449,6 +495,23 @@ def make_scripted_probing_llm(
                         }
                     )
 
+            if (
+                enable_python
+                and "run_python" in enabled
+                and "python" not in cached
+                and "run_python" not in used_tools
+            ):
+                return json.dumps(
+                    {
+                        "action": "tool",
+                        "tool": "run_python",
+                        "args": {"code": _SCRIPTED_PYTHON_ANALYSIS_CODE},
+                    }
+                )
+
+        if enable_python and "python" in cached:
+            return json.dumps({"action": "final", "use_cached": "python"})
+
         adjustments: dict[str, dict[str, float]] = {}
         for entry in history:
             if not isinstance(entry, Mapping) or entry.get("tool") != "perturb_inputs":
@@ -507,8 +570,10 @@ def make_scripted_probing_llm(
 
     _scripted_probing_policy.is_scripted_stub = True  # type: ignore[attr-defined]
     _scripted_probing_policy.max_probes = probe_budget  # type: ignore[attr-defined]
+    _scripted_probing_policy.uses_python = enable_python  # type: ignore[attr-defined]
+    suffix = ",use_python=True" if enable_python else ""
     _scripted_probing_policy.policy_name = (  # type: ignore[attr-defined]
-        f"scripted_probing_stub(max_probes={probe_budget})"
+        f"scripted_probing_stub(max_probes={probe_budget}{suffix})"
     )
     return _scripted_probing_policy
 
@@ -1479,14 +1544,22 @@ class StageNetAttributionBenchmark(Benchmark):
         built: dict[Evaluation, Mapping[str, Any]] = {}
         for cfg in runs:
             model_cfg = cfg["model"]
-            ev = Evaluation(
-                {
-                    "dataset_id": str(cfg["dataset_id"]),
-                    "task_id": str(cfg["task_id"]),
-                    "model_id": str(model_cfg["id"]),
-                    "version": str(model_cfg["version"]),
-                }
-            )
+            ev_params: dict[str, Any] = {
+                "dataset_id": str(cfg["dataset_id"]),
+                "task_id": str(cfg["task_id"]),
+                "model_id": str(model_cfg["id"]),
+                "version": str(model_cfg["version"]),
+            }
+            ablation_id = cfg.get("ablation_id")
+            if ablation_id is not None and str(ablation_id).strip():
+                ev_params["ablation_id"] = str(ablation_id).strip()
+            ev = Evaluation(ev_params)
+            if ev in built:
+                raise ValueError(
+                    f"Duplicate Evaluation key {ev_params}; provide distinct "
+                    "model.id or ablation_id values for runs differing in "
+                    "protocol.agent_tools or other settings."
+                )
             built[ev] = cfg
         return built
 
@@ -1496,14 +1569,16 @@ class StageNetAttributionBenchmark(Benchmark):
         return "rq2_stagenet_attribution"
 
     def run_output_dir(self, ev: Evaluation, output_dir: Path) -> Path:
-        """Returns ``<output_dir>[/dev]/<dataset_id>/<task_id>/<model_id>/``."""
+        """Returns ``<output_dir>[/dev]/<dataset_id>/<task_id>/<model_id>[/ablations/<ablation_id>]/``."""
         root = output_dir / "dev" if self.dev else output_dir
-        return (
+        base = (
             root
             / ev.params["dataset_id"]
             / ev.params["task_id"]
             / ev.params["model_id"]
         )
+        ablation_id = ev.params.get("ablation_id")
+        return base / "ablations" / str(ablation_id) if ablation_id else base
 
     def _agent_llm_identity(
         self, canonical_methods: Sequence[str]
