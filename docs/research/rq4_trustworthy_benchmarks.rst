@@ -192,7 +192,7 @@ names a source folder under ``env.yaml``'s ``output_dir`` and a key path inside
 - **Confidence intervals and calibration**: per-seed bootstrap intervals, ECE
   and Brier score, once ``ModelBenchmark`` saves them (BTY-96).
 - **Robustness**: performance with 50% of the history removed and the mean drop
-  over 10--50%, from ``MissingHistoryBenchmark`` run on the leaderboard task
+  over the rates that were run (10--50% by default), from ``MissingHistoryBenchmark`` run on the leaderboard task
   files with ``<output_dir>/missing_history`` as its output directory.
 - **Trivial baselines**: the gain over the best trivial baseline of the same
   task, once the baselines are models of the task files (BTY-97).

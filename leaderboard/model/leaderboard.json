@@ -110,7 +110,7 @@
       },
       {
         "id": "mae_history_drop",
-        "label": "Mean MAE increase, 10-50% of history removed",
+        "label": "Mean MAE increase over the tested history-removal rates",
         "kind": "robustness",
         "higher_is_better": false
       },
@@ -118,7 +118,7 @@
         "id": "mae_over_baseline",
         "label": "MAE gain over the best trivial baseline",
         "kind": "baseline",
-        "higher_is_better": false
+        "higher_is_better": true
       }
     ]
   },
@@ -286,7 +286,7 @@
       },
       {
         "id": "roc_auc_history_drop",
-        "label": "Mean AUROC drop, 10-50% of history removed",
+        "label": "Mean AUROC drop over the tested history-removal rates",
         "kind": "robustness",
         "higher_is_better": false
       },
@@ -436,7 +436,7 @@
       },
       {
         "id": "roc_auc_history_drop",
-        "label": "Mean AUROC drop, 10-50% of history removed",
+        "label": "Mean AUROC drop over the tested history-removal rates",
         "kind": "robustness",
         "higher_is_better": false
       },
@@ -586,7 +586,7 @@
       },
       {
         "id": "roc_auc_history_drop",
-        "label": "Mean AUROC drop, 10-50% of history removed",
+        "label": "Mean AUROC drop over the tested history-removal rates",
         "kind": "robustness",
         "higher_is_better": false
       },
@@ -709,7 +709,7 @@
       },
       {
         "id": "mae_history_drop",
-        "label": "Mean MAE increase, 10-50% of history removed",
+        "label": "Mean MAE increase over the tested history-removal rates",
         "kind": "robustness",
         "higher_is_better": false
       },
@@ -717,7 +717,7 @@
         "id": "mae_over_baseline",
         "label": "MAE gain over the best trivial baseline",
         "kind": "baseline",
-        "higher_is_better": false
+        "higher_is_better": true
       }
     ]
   }

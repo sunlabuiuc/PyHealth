@@ -118,6 +118,55 @@ class TestLeaderboardCriteria(unittest.TestCase):
         self.write("len", {"mae": _stat(4.0)})
         self.write("demo", {"mae": _stat(5.0)})
         self.assertEqual(self.values()["gain"], {"gain": 1.0, "baseline": "len"})
+        # So the published column is "higher is better", unlike the metric.
+        column = add_criteria(self.built, self.config, self.out)[0]["criteria"][-1]
+        self.assertTrue(column["higher_is_better"])
+
+    def test_declared_regression_criteria_read_the_saved_values(self):
+        config = yaml.safe_load(
+            (REPO / "leaderboard/model/leaderboard.yaml").read_text("utf-8")
+        )
+        board = self.built[0]
+        board["id"] = "yaib_length_of_stay"
+        board["models"][1]["id"] = "sequence_length"
+        interval = {"lower": 2.0, "upper": 4.0, "alpha": 0.05}
+        seeds = {"42": {"bootstrap_ci": {"mae": interval}}}
+        self.write("rnn", {"mae": _stat(3.0)}, seeds)
+        self.write("sequence_length", {"mae": _stat(5.0)})
+        robust = {"mae__mask_50pct": _stat(3.5), "mae__mean_drop": _stat(0.2)}
+        self.write("rnn", robust, folder="missing_history")
+        board = add_criteria(self.built, config, self.out)[0]
+        self.assertEqual(
+            board["models"][0]["results"]["t"]["criteria"],
+            {
+                "mae_ci": {"seeds": {"42": interval}},
+                "mae_half_history": _stat(3.5),
+                "mae_history_drop": _stat(0.2),
+                "mae_over_baseline": {"gain": 2.0, "baseline": "sequence_length"},
+            },
+        )
+        self.assertEqual(
+            {c["id"]: c["higher_is_better"] for c in board["criteria"]},
+            {
+                "mae_ci": False,
+                "mae_half_history": False,
+                "mae_history_drop": False,
+                "mae_over_baseline": True,
+            },
+        )
+
+    def test_unreadable_result_is_null_and_logged(self):
+        self.write("rnn", {"ECE": _stat(0.1)})
+        path = self.out / "missing_history/t/rnn/result.json"
+        path.parent.mkdir(parents=True)
+        for text in ('{"version": "v1", "metr', "[]"):
+            path.write_text(text, encoding="utf-8")
+            with self.subTest(text=text), self.assertLogs(
+                "pyhealth.benchmarks.leaderboard_criteria", "WARNING"
+            ):
+                values = self.values()
+                self.assertIsNone(values["half"])
+                self.assertEqual(values["ece"], _stat(0.1))
 
     def test_absent_stale_or_non_finite_is_null(self):
         nothing = dict.fromkeys(c["id"] for c in CRITERIA)
@@ -214,11 +263,16 @@ class TestLeaderboardCriteria(unittest.TestCase):
             (1, {"id": "ci"}),
             (1, {"baselines": ["len"]}),
             (4, {"baselines": []}),
+            (4, {"baselines": [None]}),
         ):
             config = copy.deepcopy(self.config)
             config["criteria"][index].update(change)
             with self.subTest(change=change), self.assertRaises(ValueError):
                 check_criteria(config)
+        config = copy.deepcopy(self.config)
+        config["sources"]["missing"] = None
+        with self.assertRaises(ValueError):
+            check_criteria(config)
         config = copy.deepcopy(self.config)
         config["criteria"][1]["higher_is_better"] = "no"
         with self.assertRaises(TypeError):

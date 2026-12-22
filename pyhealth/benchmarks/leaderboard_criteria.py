@@ -39,11 +39,14 @@ error messages and configs in a result's metadata can't reach the leaderboard.
 
 import copy
 import json
+import logging
 import math
 from collections.abc import Mapping, Sequence
 from numbers import Real
 from pathlib import Path
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 CRITERION_KINDS = ("ci", "calibration", "fairness", "robustness", "baseline")
 """The kinds of criteria a leaderboard can declare."""
@@ -70,6 +73,9 @@ def check_criteria(config: Mapping[str, Any]) -> None:
         ValueError: Leaderboard 'aki' names undeclared criteria: ['ece'].
     """
     sources = config.get("sources") or {}
+    for source, folder in sources.items():
+        if not (isinstance(folder, str) and folder):
+            raise ValueError(f"Source {source!r} needs a folder, got {folder!r}.")
     declared: set[str] = set()
     for criterion in config.get("criteria") or []:
         name = criterion.get("id")
@@ -107,8 +113,11 @@ def check_criteria(config: Mapping[str, Any]) -> None:
                 f"Criterion {name!r}: a 'baseline' criterion, and only that, "
                 "lists its baselines."
             )
-        if baselines and not isinstance(baselines, list):
-            raise ValueError(f"Criterion {name!r}: baselines must be a list.")
+        if baselines and not (
+            isinstance(baselines, list)
+            and all(isinstance(b, str) and b for b in baselines)
+        ):
+            raise ValueError(f"Criterion {name!r}: baselines must list model ids.")
         declared.add(name)
     for board in config["leaderboards"]:
         unknown = [c for c in board.get("criteria") or [] if c not in declared]
@@ -177,12 +186,19 @@ def read_criterion(
 
 
 def _load(folder: Path, task: str, model: str, version: str) -> dict | None:
-    """The result.json of one model, or None if missing or of another version."""
+    """One model's result.json, or None if missing, unreadable or of another version."""
     path = folder / task / model / "result.json"
     if not path.is_file():
         return None
-    with open(path, encoding="utf-8") as f:
-        data = json.load(f)
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError) as exc:  # must not cost a finished run its boards
+        logger.warning(f"[unreadable] {path}: {type(exc).__name__}")
+        return None
+    if not isinstance(data, dict):
+        logger.warning(f"[unreadable] {path}: not a JSON object")
+        return None
     return data if data.get("version") == version else None
 
 
@@ -221,7 +237,8 @@ def add_criteria(
     the board, so one row never mixes two versions of a model. For kind
     ``"baseline"`` the value is ``{"gain", "baseline"}``: the model's mean
     minus the best trivial baseline's on the same task, positive when the
-    model is better, whatever the metric's direction. Baselines are ordinary
+    model is better, whatever the metric's direction, so the column itself is
+    published with ``higher_is_better`` true. Baselines are ordinary
     models of the task, so only those with a result on the board count.
 
     Args:
@@ -265,7 +282,13 @@ def add_criteria(
         if not criteria:
             continue
         board["criteria"] = [
-            {key: c[key] for key in ("id", "label", "kind", "higher_is_better")}
+            {
+                "id": c["id"],
+                "label": c["label"],
+                "kind": c["kind"],
+                # A gain is positive when better, for errors too.
+                "higher_is_better": c["kind"] == "baseline" or c["higher_is_better"],
+            }
             for c in criteria
         ]
         for column in board["columns"]:
