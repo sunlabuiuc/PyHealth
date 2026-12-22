@@ -373,3 +373,90 @@ The example below builds a three-concept hierarchy by hand; it needs
 
 Use :func:`~pyhealth.tasks.keep.build_keep_omop_ancestor_rollup` to build a
 roll-up processor from this vocabulary.
+
+Merged ontologies
+-----------------
+
+``MergedOntology`` reads an ontology that was merged from several source
+vocabularies: codes with the same meaning are grouped into concepts, and the
+concepts are joined by is-a, part-of and has-location edges that record which
+sources assert them. Use it to translate codes between vocabularies, to list
+the codes under a concept, or to list the diseases located in a body part.
+
+PyHealth does not ship or download a merged ontology, because some source
+vocabularies forbid redistribution. ``MergedOntology.load(folder)`` reads
+three gzipped, tab-separated files that you supply:
+
+============================  =================================================
+File                          Columns used
+============================  =================================================
+``mappings.sssom.tsv.gz``     ``subject_id`` (concept), ``object_id`` (source
+                              code), ``object_source``, ``object_label``,
+                              ``confidence`` (optional)
+``edges.tsv.gz``              ``subject_id`` (child), ``object_id`` (parent),
+                              ``predicate``, ``sources`` (comma-separated),
+                              ``status`` (optional; only ``kept`` is used)
+``concepts.tsv.gz``           optional: ``concept_id``, ``preferred_label``
+============================  =================================================
+
+The mappings follow the column names of
+`SSSOM <https://mapping-commons.github.io/sssom/>`_. Predicates are
+``rdfs:subClassOf`` (is-a), ``BFO:0000050`` (part-of) and ``RO:0004026``
+(has-location). You can also pass the tables directly as polars frames:
+
+.. code-block:: python
+
+   import polars as pl
+   from pyhealth.medcode import ICD10CM, MergedOntology
+
+   # Made-up identifiers, for illustration only
+   ontology = MergedOntology(
+       mappings=pl.DataFrame(
+           [
+               ("C:asthma", "obo/DOID_1", "doid", "asthma"),
+               ("C:asthma", "ICD10CM/J45.909", "icd10cm", "Asthma"),
+               ("C:lung-disease", "obo/DOID_2", "doid", "lung disease"),
+               ("C:lung", "obo/FMA_3", "fma", "Lung"),
+           ],
+           schema=["subject_id", "object_id", "object_source", "object_label"],
+           orient="row",
+       ),
+       edges=pl.DataFrame(
+           [
+               ("C:asthma", "C:lung-disease", "rdfs:subClassOf", "doid"),
+               ("C:lung-disease", "C:lung", "RO:0004026", "doid"),
+           ],
+           schema=["subject_id", "object_id", "predicate", "sources"],
+           orient="row",
+       ),
+   )
+
+   # Codes may leave out their prefix when you name the source
+   code = ICD10CM.standardize("J45909")
+   assert ontology.map(code, source="icd10cm", target="doid") == ["obo/DOID_1"]
+
+   # Diseases located in the lung, best first
+   lung = ontology.concept_of("FMA_3", source="fma")
+   assert ontology.located_in(lung, target="doid") == [
+       ("obo/DOID_2", 1.0),
+       ("obo/DOID_1", 0.5),
+   ]
+
+Scores come from provenance alone. A source is reliable to the extent that the
+other sources confirm its is-a edges, an edge scores the noisy-OR of its
+sources' reliabilities, and an answer scores the product along its best path.
+Answers below ``min_score`` (0.25 by default) are dropped; pass
+``min_score=0`` to keep all of them. ``to_knowledge_graph()`` exports the edges
+as a :class:`pyhealth.graph.KnowledgeGraph` keyed by concept id.
+
+.. warning::
+
+   Merged mappings are produced by an algorithm. Review them before using them
+   for clinical coding or decision support.
+
+.. autoclass:: pyhealth.medcode.MergedOntology
+    :members:
+    :show-inheritance:
+
+.. autoclass:: pyhealth.medcode.OntologyMember
+    :show-inheritance:
