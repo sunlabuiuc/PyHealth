@@ -24,6 +24,17 @@ Its citation and scores are fictional. No data download is required.
 
    python -m pyhealth.reproductions leaderboard/research/rq5/example.yaml --validate-only
 
+To inspect the same plan in Python, run the following from the checkout root.
+
+.. code-block:: python
+
+   from pathlib import Path
+   from pyhealth.reproductions import Reproduction, load_experiment
+
+   example = Path("leaderboard/research/rq5/example.yaml")
+   run = Reproduction(load_experiment(example))
+   print(run.plan())
+
 The validator resolves the targets, inspects a single binary, multiclass,
 multilabel, regression, time-series binary or time-series regression output and
 calls the registered scorer on synthetic inputs. Both roles
@@ -76,15 +87,16 @@ Set constructor arguments directly using ``params``. For example, use
 or add ``params: {hidden_dim: 64}`` alongside the RNN model. Both model roles
 accept optional parameters. Use only public scalar values or lists of scalars.
 
-Parameters appear in reports. Public labels such as ``ICD9/CM`` and public
+Parameters appear in reports. The same rules apply to strings in lists
+and to optimizer parameters. Public labels such as ``ICD9/CM`` and public
 URIs such as ``https://example.org/codes`` are accepted. The validator rejects
 local path prefixes such as ``/``, ``~/``, ``./``, ``../``, Windows drive letters
 and ``file:`` URIs. A relative path like ``data/events`` can look like a label.
 Keep local paths, credentials, signed URLs and patient information out of
 the YAML.
 
-The runner supplies the dataset root, device, seeds, split and training
-settings. An RNN port can set ``params: {rnn_type: GRU}``
+The runner supplies the dataset root, device, seeds and split.
+Use ``controls.training`` for shared training settings. An RNN port can set ``params: {rnn_type: GRU}``
 under ``reproduction``. Baseline shortcuts reserve ``rnn_type`` so that ``gru``
 always constructs a GRU.
 
@@ -129,9 +141,6 @@ In Python, ``load_experiment`` checks the YAML structure and ``Reproduction``
 runs preflight. Call ``plan()`` to inspect the settings before training.
 
 .. code-block:: python
-
-   from pathlib import Path
-   from pyhealth.reproductions import Reproduction, load_experiment
 
    experiment = Reproduction(load_experiment(Path("experiment.yaml")))
    print(experiment.plan())
