@@ -1,0 +1,253 @@
+{
+  "version": "cc8e47f1ae0b84f63a6dc5da399fdd5c6a84884c",
+  "metrics": {
+    "llm_agent/completion_tokens": {
+      "mean": 4798.0,
+      "std": 14.44529912
+    },
+    "llm_agent/comprehensiveness": {
+      "mean": 0.2164720893,
+      "std": 0.0847400966
+    },
+    "llm_agent/llm_calls": {
+      "mean": 48.0,
+      "std": 0.0
+    },
+    "llm_agent/llm_calls_per_sample": {
+      "mean": 4.0,
+      "std": 0.0
+    },
+    "llm_agent/prompt_tokens": {
+      "mean": 92638.3333333333,
+      "std": 211.9061637193
+    },
+    "llm_agent/sufficiency": {
+      "mean": 0.0017205657,
+      "std": 0.0285593557
+    },
+    "llm_agent/tokens_per_sample": {
+      "mean": 8119.6944444444,
+      "std": 17.4319222572
+    },
+    "llm_agent/total_tokens": {
+      "mean": 97436.3333333333,
+      "std": 209.1830670861
+    },
+    "llm_agent/wall_time_per_sample_seconds": {
+      "mean": 0.1238854895,
+      "std": 0.0093142552
+    },
+    "llm_agent/wall_time_seconds": {
+      "mean": 1.4866258746,
+      "std": 0.111771063
+    },
+    "predictive/loss": {
+      "mean": 0.2723996689,
+      "std": 0.0507252447
+    },
+    "predictive/pr_auc": {
+      "mean": 1.0,
+      "std": 0.0
+    },
+    "predictive/roc_auc": {
+      "mean": 1.0,
+      "std": 0.0
+    }
+  },
+  "metadata": {
+    "benchmark": "rq2_tool_ablation",
+    "config_hash": "741260256a3f4959",
+    "dataset_id": "synthetic_stagenet",
+    "task_id": "mortality_stagenet",
+    "model_id": "stagenet",
+    "ablation_id": "no_run_python",
+    "ablation_label": "LLM Agent (-run_python)",
+    "removed_tool": "run_python",
+    "enabled_tools": [
+      "perturb_inputs",
+      "read_gradients",
+      "call_interpreter"
+    ],
+    "data_mode": "synthetic",
+    "credentialed_data": false,
+    "is_smoke_test": false,
+    "wall_time_scope": "interpreter_attribute_only",
+    "seed_model_fingerprints": {
+      "42": "ebacf132e0a974bd",
+      "1337": "01d4e8b7305c9f07",
+      "2024": "ec05d143fce919db"
+    },
+    "protocol": {
+      "percentages": [
+        1.0,
+        5.0,
+        10.0,
+        20.0,
+        50.0
+      ],
+      "ablation_strategy": "zero",
+      "sample_filter_mode": "predicted",
+      "pos_threshold": 0.5,
+      "neg_threshold": 0.5,
+      "split_ratios": [
+        0.7,
+        0.15,
+        0.15
+      ],
+      "seeds": [
+        42,
+        1337,
+        2024
+      ],
+      "methods": [
+        "llm_agent"
+      ],
+      "agent_tools": [
+        "perturb_inputs",
+        "read_gradients",
+        "call_interpreter"
+      ],
+      "agent_max_steps": 6,
+      "agent_llm_kind": "scripted_probing_stub",
+      "agent_llm_name": "scripted_probing_stub(max_probes=16,use_python=True)",
+      "agent_stub_max_probes": 16,
+      "agent_stub_uses_python": true
+    },
+    "predictive_metrics": {
+      "loss": {
+        "mean": 0.2723996689,
+        "std": 0.0507252447
+      },
+      "pr_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "roc_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      }
+    },
+    "methods": {
+      "llm_agent": {
+        "completion_tokens": {
+          "mean": 4798.0,
+          "std": 14.44529912
+        },
+        "comprehensiveness": {
+          "mean": 0.2164720893,
+          "std": 0.0847400966
+        },
+        "llm_calls": {
+          "mean": 48.0,
+          "std": 0.0
+        },
+        "llm_calls_per_sample": {
+          "mean": 4.0,
+          "std": 0.0
+        },
+        "prompt_tokens": {
+          "mean": 92638.3333333333,
+          "std": 211.9061637193
+        },
+        "sufficiency": {
+          "mean": 0.0017205657,
+          "std": 0.0285593557
+        },
+        "tokens_per_sample": {
+          "mean": 8119.6944444444,
+          "std": 17.4319222572
+        },
+        "total_tokens": {
+          "mean": 97436.3333333333,
+          "std": 209.1830670861
+        },
+        "wall_time_per_sample_seconds": {
+          "mean": 0.1238854895,
+          "std": 0.0093142552
+        },
+        "wall_time_seconds": {
+          "mean": 1.4866258746,
+          "std": 0.111771063
+        },
+        "token_count_source": "char_div_4_estimate",
+        "tool_calls": {
+          "perturb_inputs": 36,
+          "read_gradients": 36,
+          "call_interpreter": 36,
+          "run_python": 0
+        }
+      }
+    },
+    "seeds": {
+      "42": {
+        "model_fingerprint": "ebacf132e0a974bd",
+        "split_counts": {
+          "n_train_samples": 56,
+          "n_val_samples": 12,
+          "n_test_samples": 12,
+          "n_train_patients": 56,
+          "n_val_patients": 12,
+          "n_test_patients": 12
+        },
+        "evaluation_sample_counts": {
+          "n_test_samples": 12,
+          "n_evaluated_samples": 12,
+          "n_positive_samples": 6,
+          "n_negative_samples": 6,
+          "n_ignored_samples": 0
+        },
+        "predictive_metrics": {
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "loss": 0.32439079880714417
+        }
+      },
+      "1337": {
+        "model_fingerprint": "01d4e8b7305c9f07",
+        "split_counts": {
+          "n_train_samples": 56,
+          "n_val_samples": 12,
+          "n_test_samples": 12,
+          "n_train_patients": 56,
+          "n_val_patients": 12,
+          "n_test_patients": 12
+        },
+        "evaluation_sample_counts": {
+          "n_test_samples": 12,
+          "n_evaluated_samples": 12,
+          "n_positive_samples": 7,
+          "n_negative_samples": 5,
+          "n_ignored_samples": 0
+        },
+        "predictive_metrics": {
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "loss": 0.20359911024570465
+        }
+      },
+      "2024": {
+        "model_fingerprint": "ec05d143fce919db",
+        "split_counts": {
+          "n_train_samples": 56,
+          "n_val_samples": 12,
+          "n_test_samples": 12,
+          "n_train_patients": 56,
+          "n_val_patients": 12,
+          "n_test_patients": 12
+        },
+        "evaluation_sample_counts": {
+          "n_test_samples": 12,
+          "n_evaluated_samples": 12,
+          "n_positive_samples": 2,
+          "n_negative_samples": 10,
+          "n_ignored_samples": 0
+        },
+        "predictive_metrics": {
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "loss": 0.2892090976238251
+        }
+      }
+    }
+  }
+}

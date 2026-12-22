@@ -1,0 +1,28 @@
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{lrrrrr}
+\toprule
+Method & Comp ($\uparrow$) & Suff ($\downarrow$) & LLM Calls & Tok / Sample & Wall s / Sample \\
+\midrule
+Random Baseline & 0.0356 $\pm$ 0.0234 & 0.1697 $\pm$ 0.0942 & 0.0 & 0.0 & 0.0001 \\
+Integrated Gradients & 0.2130 $\pm$ 0.0839 & 0.0007 $\pm$ 0.0306 & 0.0 & 0.0 & 0.0201 \\
+DeepLIFT & 0.2017 $\pm$ 0.0906 & 0.0143 $\pm$ 0.0254 & 0.0 & 0.0 & 0.0020 \\
+GIM & 0.1347 $\pm$ 0.0760 & 0.0677 $\pm$ 0.0497 & 0.0 & 0.0 & 0.0016 \\
+IG-GIM & 0.2130 $\pm$ 0.0839 & 0.0007 $\pm$ 0.0306 & 0.0 & 0.0 & 0.0180 \\
+Kernel SHAP & 0.1502 $\pm$ 0.0657 & 0.0284 $\pm$ 0.0419 & 0.0 & 0.0 & 0.0248 \\
+LIME & 0.1477 $\pm$ 0.0675 & 0.0312 $\pm$ 0.0418 & 0.0 & 0.0 & 0.0265 \\
+Avg Ensemble & 0.2051 $\pm$ 0.0956 & 0.0042 $\pm$ 0.0267 & 0.0 & 0.0 & 0.0232 \\
+CRH Ensemble & 0.2066 $\pm$ 0.0889 & 0.0066 $\pm$ 0.0289 & 0.0 & 0.0 & 0.0235 \\
+Var Ensemble & 0.1374 $\pm$ 0.0503 & 0.0667 $\pm$ 0.0625 & 0.0 & 0.0 & 0.0237 \\
+\midrule
+\textbf{LLM Agent (all tools)} & 0.2165 $\pm$ 0.0847 & 0.0017 $\pm$ 0.0286 & 60.0 & 12426.8 & 0.2259 \\
+LLM Agent (-perturb\_inputs) & 0.2131 $\pm$ 0.0837 & 0.0005 $\pm$ 0.0304 & 48.0 & 7061.3 & 0.1286 \\
+LLM Agent (-read\_gradients) & 0.2158 $\pm$ 0.0840 & 0.0020 $\pm$ 0.0287 & 48.0 & 8935.3 & 0.1344 \\
+LLM Agent (-call\_interpreter) & 0.2165 $\pm$ 0.0848 & 0.0017 $\pm$ 0.0286 & 48.0 & 8756.6 & 0.0851 \\
+LLM Agent (-run\_python) & 0.2165 $\pm$ 0.0847 & 0.0017 $\pm$ 0.0286 & 48.0 & 8119.7 & 0.1239 \\
+\bottomrule
+\end{tabular}
+\caption{RQ2 StageNet attribution faithfulness and cost on \texttt{synthetic\_stagenet} / \texttt{mortality\_stagenet} (seeds [42, 1337, 2024]).}
+\label{tab:rq2_synthetic_stagenet_mortality_stagenet}
+\end{table}

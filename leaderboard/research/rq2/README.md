@@ -96,3 +96,44 @@ python examples/interpretability/rq2_stagenet_attribution_benchmark.py \
 
 Only aggregate `result.json` summaries are committed: zero patient IDs,
 admission IDs, splits, checkpoints, or per-sample predictions are written.
+
+## Tool Ablations & Paper Main Table (BTY-86)
+
+- **Implementation commit**: `cc8e47f1ae0b84f63a6dc5da399fdd5c6a84884c`
+- **Per-variant aggregate JSONs**:
+  `<dataset>/mortality_stagenet/stagenet/ablations/<ablation_id>/result.json`
+  for `full`, `no_perturb_inputs`, `no_read_gradients`, `no_call_interpreter`,
+  and `no_run_python` (evaluated on the identical trained StageNet checkpoint and
+  `PatientSplit` per seed, verified via `metadata.seed_model_fingerprints`).
+- **Generated paper main tables**:
+  `<dataset>/mortality_stagenet/stagenet/main_table.{md,tex,csv}`, combining the
+  non-agent baselines from `result.json` with all five agent tool-ablation
+  variants (with `make_scripted_probing_llm(use_python=True)` exercising all
+  four tools—including sandboxed `run_python`—in offline credential-free runs).
+
+1. **Run all 5 synthetic tool ablations and build the main table in one command:**
+
+```bash
+python examples/interpretability/rq2_tool_ablations_and_main_table.py \
+  --synthetic \
+  --n-patients 80 \
+  --epochs 8 \
+  --device cpu
+```
+
+2. **Run all 5 `mimic4demo` smoke ablations and build the smoke table:**
+
+```bash
+python examples/interpretability/rq2_tool_ablations_and_main_table.py \
+  --mimic4-root test-resources/core/mimic4demo \
+  --epochs 4 \
+  --device cpu
+```
+
+3. **Rebuild the main table from committed JSONs without retraining (`--table-only`):**
+
+```bash
+python examples/interpretability/rq2_tool_ablations_and_main_table.py \
+  --table-only \
+  --base-result leaderboard/research/rq2/synthetic_stagenet/mortality_stagenet/stagenet/result.json
+```
