@@ -131,24 +131,133 @@ class ROPPlusDiseaseClassification(BaseTask):
         return samples
 
 
-class ROPPlusOnsetPrediction(BaseTask):
-    """Predict plus disease at a later exam from an earlier exam's images.
+STAGE_CLASSES = ("1", "2", "3+")
+"""Stage classes of :class:`ROPStageClassification`: stages 3-5 are merged."""
 
-    The prediction-window version of plus disease, for datasets with dated
-    exams (:class:`~pyhealth.datasets.TimkovicROPDataset`): every exam of an
+
+def stage_class(stage: Any) -> str | None:
+    """Map an ICROP stage (1-5) to its :data:`STAGE_CLASSES` label.
+
+    Args:
+        stage: The ``rop_stage`` attribute (number, string or empty).
+
+    Returns:
+        ``"1"``, ``"2"`` or ``"3+"``, or None when the stage is unknown.
+
+    Examples:
+        >>> [stage_class(s) for s in (1, "2", 3.0, 5, None, "")]
+        ['1', '2', '3+', '3+', None, None]
+    """
+    number = _number(stage)
+    if number is None or number < 1:
+        return None
+    return STAGE_CLASSES[min(int(number), 3) - 1]
+
+
+class ROPStageClassification(BaseTask):
+    """Classify the ICROP stage of ROP shown at an exam.
+
+    Works with :class:`~pyhealth.datasets.FARFUMROPDataset` and
+    :class:`~pyhealth.datasets.TimkovicROPDataset` (shared ``rop_stage``
+    column), so it is the cross-dataset task of choice: plus disease is too
+    rare in the Ostrava data to test transfer on (three infants), while both
+    datasets have hundreds of staged images.
+
+    One sample per image with a known stage of active ROP. Labels are
+    ``"1"``, ``"2"`` and ``"3+"`` (stages 3-5 merged: stages 4-5 have no
+    images in either release, stage 3 has few). Label definition and how it
+    differs from the clinical one:
+
+    - Ostrava: the exam's stage as set by two ophthalmologists (a third
+      settled disagreements); aggressive posterior ROP has no stage and is
+      left out.
+    - FARFUM-RoP: no final stage was released, so the label is the strict
+      majority of the five experts' stage votes (at least two votes, see
+      :func:`~pyhealth.datasets.rop.majority_stage`); images without one are
+      left out.
+    - Clinically the stage is the most severe stage seen anywhere in an eye
+      at an exam, often outside a single posterior-pole image; these labels
+      are per exam (Ostrava) or per image (FARFUM-RoP).
+
+    Args:
+        image_size: Side length of the square input image. Defaults to 224.
+
+    Examples:
+        >>> from pyhealth.tasks import ROPStageClassification
+        >>> ROPStageClassification().output_schema
+        {'stage': ('multiclass', {'labels': ['1', '2', '3+']})}
+    """
+
+    task_name: str = "ROPStageClassification"
+    input_schema: ClassVar[dict[str, Any]] = {
+        "image": ("image", {"image_size": 224, "mode": "RGB"})
+    }
+    output_schema: ClassVar[dict[str, Any]] = {
+        "stage": ("multiclass", {"labels": list(STAGE_CLASSES)})
+    }
+
+    def __init__(self, image_size: int = 224) -> None:
+        super().__init__()
+        self.image_size = int(image_size)
+        self.input_schema = {
+            "image": ("image", {"image_size": self.image_size, "mode": "RGB"})
+        }
+
+    def __call__(self, patient: Any) -> list[dict[str, Any]]:
+        """Build one sample per staged image of an infant.
+
+        Args:
+            patient: A PyHealth ``Patient`` with ``rop`` image events.
+
+        Returns:
+            Samples with ``patient_id``, ``image_id``, ``exam_id``,
+            ``source``, ``image`` and ``stage``.
+        """
+        samples = []
+        for event in patient.get_events(event_type="rop"):
+            label = stage_class(event.rop_stage)
+            if label is None:
+                continue
+            samples.append(
+                {
+                    "patient_id": patient.patient_id,
+                    "image_id": event.image_id,
+                    "exam_id": event.exam_id,
+                    "source": event.source,
+                    "image": event.path,
+                    "stage": label,
+                }
+            )
+        return samples
+
+
+class ROPOnsetPrediction(BaseTask):
+    """Predict ROP at a later screening exam from an earlier ROP-free exam.
+
+    The prediction-window task of RQ7 for ROP, for datasets with dated exams
+    (:class:`~pyhealth.datasets.TimkovicROPDataset`). Every exam of an
     infant is an index time ``t`` (its postmenstrual age in weeks), the
     observation window is the index exam, and the prediction window is
-    ``(t, t + window_weeks]``. The label is 1 if any exam in the prediction
-    window shows plus disease, else 0.
+    ``(t, t + window_weeks]``. The label is 1 if an exam in the prediction
+    window shows active ROP (``rop_status == "active"``: stage 1-5 or
+    aggressive posterior ROP), else 0.
+
+    Why ROP onset and not plus-disease onset: in the Ostrava release only
+    three infants ever have plus disease and two develop it after a first
+    exam without it, too few to train or test on. Active ROP develops after
+    an ROP-free exam in eight infants within four weeks (eleven index exams
+    against 180 negative ones), and ten more infants have it from
+    their first exam.
 
     Leakage and censoring rules:
 
-    - Infants who had plus disease at or before ``t`` (including other
+    - Infants with active or treated ROP at or before ``t`` (including other
       exams in the same week) are excluded from that index: the event
       already happened.
-    - An index exam with no later exam inside the window and no plus label
-      is dropped: its outcome was not observed.
+    - An index exam with no later exam inside the window is dropped: its
+      outcome was not observed.
     - Inputs come from the index exam only; later exams only set the label.
+    - Exams with a non-ROP finding still count as ROP-free.
 
     One sample per image of the index exam. Datasets without exam dates
     (FARFUM-RoP) give no samples.
@@ -159,17 +268,17 @@ class ROPPlusOnsetPrediction(BaseTask):
         image_size: Side length of the square input image. Defaults to 224.
 
     Examples:
-        >>> from pyhealth.tasks import ROPPlusOnsetPrediction
-        >>> task = ROPPlusOnsetPrediction(window_weeks=2)
+        >>> from pyhealth.tasks import ROPOnsetPrediction
+        >>> task = ROPOnsetPrediction(window_weeks=2)
         >>> task.window_weeks, task.output_schema
-        (2.0, {'plus_within_window': 'binary'})
+        (2.0, {'rop_within_window': 'binary'})
     """
 
-    task_name: str = "ROPPlusOnsetPrediction"
+    task_name: str = "ROPOnsetPrediction"
     input_schema: ClassVar[dict[str, Any]] = {
         "image": ("image", {"image_size": 224, "mode": "RGB"})
     }
-    output_schema: ClassVar[dict[str, Any]] = {"plus_within_window": "binary"}
+    output_schema: ClassVar[dict[str, Any]] = {"rop_within_window": "binary"}
 
     def __init__(self, window_weeks: float = 4, image_size: int = 224) -> None:
         super().__init__()
@@ -189,34 +298,32 @@ class ROPPlusOnsetPrediction(BaseTask):
 
         Returns:
             Samples with ``patient_id``, ``image_id``, ``exam_id``,
-            ``index_age``, ``image`` and ``plus_within_window``.
+            ``index_age``, ``image`` and ``rop_within_window``.
         """
         exams: dict[str, dict[str, Any]] = {}
         for event in patient.get_events(event_type="rop"):
             age = _number(event.postmenstrual_age)
-            if age is None or not event.exam_id or event.plus_status is None:
+            if age is None or not event.exam_id or not event.rop_status:
                 continue
             exam = exams.setdefault(
-                str(event.exam_id),
-                {"age": age, "plus": False, "images": []},
+                str(event.exam_id), {"age": age, "status": set(), "images": []}
             )
-            exam["plus"] = exam["plus"] or event.plus_status == "plus"
+            exam["status"].add(event.rop_status)
             exam["images"].append((event.image_id, event.path))
-        ordered = sorted(exams.items(), key=lambda item: (item[1]["age"], item[0]))
         samples = []
-        for exam_id, exam in ordered:
+        for exam_id, exam in sorted(exams.items(), key=lambda x: (x[1]["age"], x[0])):
             start = exam["age"]
-            # Exams in the same week as the index count as already seen.
-            if any(other["plus"] for _, other in ordered if other["age"] <= start):
+            seen = [e for e in exams.values() if e["age"] <= start]
+            if any(e["status"] & {"active", "treated"} for e in seen):
                 continue
             later = [
-                other
-                for _, other in ordered
-                if start < other["age"] <= start + self.window_weeks
+                e
+                for e in exams.values()
+                if start < e["age"] <= start + self.window_weeks
             ]
             if not later:
                 continue
-            label = int(any(other["plus"] for other in later))
+            label = int(any("active" in e["status"] for e in later))
             for image_id, path in exam["images"]:
                 samples.append(
                     {
@@ -225,7 +332,7 @@ class ROPPlusOnsetPrediction(BaseTask):
                         "exam_id": exam_id,
                         "index_age": start,
                         "image": path,
-                        "plus_within_window": label,
+                        "rop_within_window": label,
                     }
                 )
         return samples

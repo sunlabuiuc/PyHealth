@@ -19,8 +19,10 @@ Shared columns of the metadata CSV (one row per image): ``patient_id``,
 ``device``, ``sex`` (``"F"``/``"M"``), ``gestational_age`` (weeks),
 ``birth_weight`` (grams), ``exam_id``, ``postmenstrual_age`` (weeks at the
 exam, empty for FARFUM), ``plus_status`` (``"normal"``, ``"pre_plus"`` or
-``"plus"``) and ``rop_stage`` (ICROP stage 0-5, empty when unknown). Each
-class adds its own source columns on top.
+``"plus"``), ``rop_stage`` (ICROP stage 1-5, empty when unknown or no ROP)
+and ``rop_status`` (``"none"``, ``"active"``, ``"treated"`` or
+``"other"`` for non-ROP findings; empty when unknown). Each class adds its
+own source columns on top.
 """
 
 import logging
@@ -52,10 +54,38 @@ SHARED_COLUMNS = (
     "postmenstrual_age",
     "plus_status",
     "rop_stage",
+    "rop_status",
 )
 """Columns every ROP dataset writes, in this order, before its own."""
 
 _IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png")
+
+
+def majority_stage(votes: list[Any]) -> int | None:
+    """Return the strict-majority ICROP stage of the experts' stage votes.
+
+    Non-numeric votes (``"?"``, empty) are ignored. At least two numeric
+    votes are needed, and the most common stage must beat the runner-up.
+
+    Args:
+        votes: The experts' stage cells as released.
+
+    Returns:
+        The stage, or None when there is no strict majority.
+
+    Examples:
+        >>> majority_stage(["2", "2", "3", "?", None])
+        2
+        >>> majority_stage(["2", "3"]) is None, majority_stage(["2"]) is None
+        (True, True)
+    """
+    numbers = [int(v) for v in votes if str(v).strip().isdigit()]
+    if len(numbers) < 2:
+        return None
+    counts = pd.Series(numbers).value_counts()
+    if len(counts) > 1 and counts.iloc[0] == counts.iloc[1]:
+        return None
+    return int(counts.index[0])
 
 
 def _read_table(path: Path) -> pd.DataFrame:
@@ -225,11 +255,19 @@ class FARFUMROPDataset(_ROPImageDataset):
     of an infant together. ``exam_id`` and ``postmenstrual_age`` are empty:
     the release has no exam dates.
 
+    The panel gave one final plus grade but no final stage, so
+    ``rop_stage`` is the strict majority of the experts' stage votes (at
+    least two numeric votes; ``"?"`` ignored, see :func:`majority_stage`)
+    and empty otherwise; ``stage_votes`` counts the numeric votes.
+    ``rop_status`` is ``"active"`` where a majority stage exists and empty
+    otherwise: the release does not mark ROP-free images. The released
+    stage votes are 1-3.
+
     Own columns: ``grade_a`` ... ``grade_e`` (each expert's
     ``normal``/``pre_plus``/``plus``, empty when not graded), ``stage_a``
     ... ``stage_e`` (as released; ``"?"`` means unsure), ``decision_a`` ...
-    ``decision_e`` (``no_treatment``, ``revisit`` or ``treatment``) and
-    ``n_graders`` (how many experts graded the image).
+    ``decision_e`` (``no_treatment``, ``revisit`` or ``treatment``),
+    ``n_graders`` (how many experts graded the image) and ``stage_votes``.
 
     Getting the data:
         - Source: Figshare collection
@@ -321,7 +359,6 @@ class FARFUMROPDataset(_ROPImageDataset):
             device="RetCam",
             exam_id=None,
             postmenstrual_age=None,
-            rop_stage=None,
         )
         self._write(labels)
 
@@ -383,6 +420,10 @@ class FARFUMROPDataset(_ROPImageDataset):
             out[f"decision_{expert.lower()}"] = decision
             graders = graders + grade.notna().astype(int)
         out["n_graders"] = graders
+        votes = out[[f"stage_{e.lower()}" for e in _FARFUM_EXPERTS]].values.tolist()
+        out["rop_stage"] = [majority_stage(v) for v in votes]
+        out["stage_votes"] = [sum(str(x).strip().isdigit() for x in v) for v in votes]
+        out["rop_status"] = ["active" if s is not None else None for s in out.rop_stage]
         return out.reset_index(drop=True)
 
     def _read_details(self) -> pd.DataFrame | None:
@@ -408,7 +449,8 @@ class FARFUMROPDataset(_ROPImageDataset):
 
 
 _TIMKOVIC_NAME = re.compile(
-    r"^(?P<patient>\d+)_(?P<sex>[FM])_GA(?P<ga>\d+)_BW(?P<bw>\d+)_PA(?P<pa>\d+)"
+    r"^(?P<patient>\d+)_(?P<sex>[FM])_GA(?P<ga>\d+)_BW(?P<bw>\d+)"
+    r"_PA(?P<pa>\d+(?:\.\d+)?)"
     r"_DG(?P<dg>\d+)_PF(?P<pf>\d)_(?P<device>[A-Za-z]*\d+)_S(?P<series>\d+)"
     r"_(?P<number>\d+)$"
 )
@@ -432,7 +474,8 @@ TIMKOVIC_DIAGNOSES = {
 }
 """Diagnosis codes of the Ostrava dataset (``infant_retinal_database_info.xlsx``)."""
 
-_TIMKOVIC_STAGES = {1: 0, 2: 1, 3: 2, 4: 3, 5: 4, 6: 4, 7: 5}
+_TIMKOVIC_STAGES = {2: 1, 3: 2, 4: 3, 5: 4, 6: 4, 7: 5}
+_TIMKOVIC_STATUS = {0: "none", 1: "none", 8: "active", 9: "treated"}
 _TIMKOVIC_PLUS = {0: "normal", 1: "pre_plus", 2: "plus"}
 _TIMKOVIC_DEVICES = {
     "1": "Clarity RetCam 3",
@@ -453,7 +496,7 @@ def parse_timkovic_name(stem: str) -> dict[str, Any] | None:
     Examples:
         >>> info = parse_timkovic_name("043_F_GA24_BW650_PA32_DG8_PF2_D1_S01_3")
         >>> info["patient_id"], info["postmenstrual_age"], info["plus_status"]
-        ('43', 32, 'plus')
+        ('43', 32.0, 'plus')
         >>> info["diagnosis"], info["rop_stage"], info["device"]
         ('AP-ROP', None, 'Clarity RetCam 3')
         >>> parse_timkovic_name("readme") is None
@@ -472,13 +515,16 @@ def parse_timkovic_name(stem: str) -> dict[str, Any] | None:
         "sex": match["sex"],
         "gestational_age": int(match["ga"]),
         "birth_weight": int(match["bw"]),
-        "postmenstrual_age": int(match["pa"]),
+        "postmenstrual_age": round(float(match["pa"]), 2),
         "exam_id": f"{patient}_S{series:02d}",
         "series": series,
         "image_number": int(match["number"]),
         "diagnosis_code": dg,
         "diagnosis": TIMKOVIC_DIAGNOSES.get(dg),
         "rop_stage": _TIMKOVIC_STAGES.get(dg),
+        "rop_status": _TIMKOVIC_STATUS.get(
+            dg, "active" if dg in _TIMKOVIC_STAGES else "other"
+        ),
         "plus_form": pf,
         "plus_status": _TIMKOVIC_PLUS.get(pf),
         "device_code": match["device"],
@@ -498,9 +544,13 @@ class TimkovicROPDataset(_ROPImageDataset):
     exam (a third settled disagreements). Every field comes from the image
     file name, so any of the three released folder layouts works.
 
-    ``rop_stage`` is the ICROP stage for diagnosis codes ``ROP 0`` to
-    ``ROP 5`` and empty otherwise (aggressive posterior ROP, treated ROP and
-    the non-ROP findings). The release reports no pre-plus exams although
+    ``rop_stage`` is the ICROP stage for diagnosis codes ``ROP 1`` to
+    ``ROP 5`` and empty otherwise. ``rop_status`` is ``"none"`` for
+    physiological and ``ROP 0`` exams (``ROP 0`` is not an ICROP stage: an
+    immature retina without ROP), ``"active"`` for stages 1-5 and
+    aggressive posterior ROP, ``"treated"`` for status post ROP and
+    ``"other"`` for the non-ROP findings (hamartoma, hemorrhage, optic nerve
+    hypoplasia, toxoplasmosis). The release reports no pre-plus exams although
     its code list defines one, and only three infants have plus disease.
 
     Own columns: ``series``, ``image_number``, ``diagnosis_code``,
@@ -584,5 +634,6 @@ __all__ = (
     "TIMKOVIC_DIAGNOSES",
     "FARFUMROPDataset",
     "TimkovicROPDataset",
+    "majority_stage",
     "parse_timkovic_name",
 )

@@ -10,9 +10,13 @@ import pandas as pd
 from PIL import Image
 
 from pyhealth.datasets import FARFUMROPDataset, TimkovicROPDataset
-from pyhealth.datasets.rop import SHARED_COLUMNS, parse_timkovic_name
-from pyhealth.tasks import ROPPlusDiseaseClassification, ROPPlusOnsetPrediction
-from pyhealth.tasks.rop_classification import plus_label
+from pyhealth.datasets.rop import SHARED_COLUMNS, majority_stage, parse_timkovic_name
+from pyhealth.tasks import (
+    ROPOnsetPrediction,
+    ROPPlusDiseaseClassification,
+    ROPStageClassification,
+)
+from pyhealth.tasks.rop_classification import plus_label, stage_class
 
 HEADER = [
     "",
@@ -50,17 +54,20 @@ def _image(path: Path, color=(120, 40, 30)) -> None:
     Image.new("RGB", (40, 30), color).save(path)
 
 
-def _farfum_row(patient, image, label, grade_a="0", decision_a=""):
-    experts = [grade_a, "2", decision_a] + ["0", "", ""] * 4
+def _farfum_row(patient, image, label, grade_a="0", decision_a="", stages=("",)):
+    stages = list(stages) + [""] * (5 - len(stages))
+    experts = [grade_a, stages[0], decision_a]
+    for stage in stages[1:]:
+        experts += ["0", stage, ""]
     return [patient, image, *experts, label]
 
 
 def build_farfum(root: Path) -> None:
     rows = [
-        _farfum_row("patient01", "uuid-a.1", "1", "1", "revisit"),
-        _farfum_row("patient01", "uuid-a.2", "2", "2", "revisit"),
-        _farfum_row("patient02", "uuid-b.1", "3", "3", "teatment"),
-        _farfum_row("patient02", "uuid-b.2", "3"),
+        _farfum_row("patient01", "uuid-a.1", "1", "1", "revisit", ("1", "1", "2")),
+        _farfum_row("patient01", "uuid-a.2", "2", "2", "revisit", ("2", "?")),
+        _farfum_row("patient02", "uuid-b.1", "3", "3", "teatment", ("3", "3")),
+        _farfum_row("patient02", "uuid-b.2", "3", stages=("2", "3")),
         _farfum_row("patient02", "uuid-missing.1", "1"),
     ]
     pd.DataFrame([SUBHEADER, *rows], columns=HEADER).to_csv(
@@ -81,17 +88,18 @@ def build_farfum(root: Path) -> None:
         _image(root / "patient02" / f"{name}.jpg", (200, 30, 30))
 
 
-# Infant 7: plus appears at 35 weeks. Infant 8: never plus. Infant 9: plus at
-# the first exam (excluded as an index).
+# (patient, sex, GA, BW, PA, DG, PF, device, series). Infant 7: ROP-free at 31
+# and 33 weeks (ROP 0 is not ROP), stage 2 at 35, treated at 40. Infant 8: a
+# hemorrhage (non-ROP finding) at 36. Infant 9: AP-ROP with plus from the start.
 TIMKOVIC_EXAMS = [
-    ("007", "F", 26, 800, 31, 2, 0, 1, 1),
-    ("007", "F", 26, 800, 33, 3, 0, 1, 2),
-    ("007", "F", 26, 800, 35, 4, 2, 1, 3),
-    ("007", "F", 26, 800, 40, 9, 0, 1, 4),
-    ("008", "M", 30, 1400, 34, 0, 0, 2, 1),
-    ("008", "M", 30, 1400, 36, 0, 0, 2, 2),
-    ("009", "M", 24, 600, 32, 8, 2, 3, 1),
-    ("009", "M", 24, 600, 34, 8, 2, 3, 2),
+    ("007", "F", 26, 800, "31", 0, 0, 1, 1),
+    ("007", "F", 26, 800, "33.42857143", 1, 0, 1, 2),
+    ("007", "F", 26, 800, "35", 3, 0, 1, 3),
+    ("007", "F", 26, 800, "40", 9, 0, 1, 4),
+    ("008", "M", 30, 1400, "34", 0, 0, 2, 1),
+    ("008", "M", 30, 1400, "36", 11, 0, 2, 2),
+    ("009", "M", 24, 600, "32", 8, 2, 3, 1),
+    ("009", "M", 24, 600, "34", 8, 2, 3, 2),
 ]
 
 
@@ -143,7 +151,15 @@ class TestFARFUM(_TempRoot):
         self.assertEqual(row.sex, "F")
         self.assertEqual(row.birth_weight, 1000)
         self.assertEqual(row.n_graders, 1)
+        self.assertEqual(
+            (row.rop_stage, row.stage_votes, row.rop_status), (3, 2, "active")
+        )
         self.assertTrue(pd.isna(row.postmenstrual_age))
+        stages = self.meta.set_index("image_id").rop_stage
+        # Majority 1 of (1, 1, 2); one numeric vote; a 2-3 tie.
+        self.assertEqual(stages["uuid-a.1"], 1)
+        self.assertTrue(pd.isna(stages["uuid-a.2"]))
+        self.assertTrue(pd.isna(stages["uuid-b.2"]))
         self.assertEqual(set(self.meta.source), {"farfum"})
         self.assertEqual(
             sorted(self.dataset.unique_patient_ids), ["patient01", "patient02"]
@@ -167,6 +183,17 @@ class TestFARFUM(_TempRoot):
         vocab = samples.output_processors["plus"].label_vocab
         self.assertEqual(sorted(vocab, key=vocab.get), ["normal", "pre_plus", "plus"])
 
+    def test_stage_task_and_no_onset(self):
+        samples = self.dataset.set_task(
+            ROPStageClassification(image_size=16), num_workers=1
+        )
+        self.assertEqual(
+            sorted(s["image_id"] for s in samples), ["uuid-a.1", "uuid-b.1"]
+        )
+        # No exam dates: the onset task has nothing to predict.
+        patient = self.dataset.get_patient("patient01")
+        self.assertEqual(ROPOnsetPrediction()(patient), [])
+
     def test_no_images(self):
         empty = self.tmp / "empty"
         empty.mkdir()
@@ -188,37 +215,46 @@ class TestTimkovic(_TempRoot):
     def test_metadata(self):
         self.assertEqual(len(self.meta), 2 * len(TIMKOVIC_EXAMS))
         self.assertEqual(self.meta.patient_id.nunique(), 3)
-        exam = self.meta[self.meta.exam_id == "7_S03"].iloc[0]
+        exams = self.meta.drop_duplicates("exam_id").set_index("exam_id")
+        self.assertEqual(exams.loc["7_S02", "postmenstrual_age"], 33.43)
         self.assertEqual(
-            (exam.postmenstrual_age, exam.rop_stage, exam.plus_status), (35, 3, "plus")
+            exams.loc["7_S02", ["rop_status", "diagnosis"]].tolist(), ["none", "ROP 0"]
         )
-        self.assertEqual(exam.device, "Clarity RetCam 3")
-        ap_rop = self.meta[self.meta.patient_id == 9].iloc[0]
-        self.assertEqual(ap_rop.diagnosis, "AP-ROP")
-        self.assertTrue(pd.isna(ap_rop.rop_stage))
+        self.assertEqual(exams.loc["7_S03", "rop_stage"], 2)
+        self.assertEqual(exams.loc["7_S04", "rop_status"], "treated")
+        self.assertEqual(exams.loc["8_S02", "rop_status"], "other")
+        self.assertEqual(exams.loc["9_S01", "rop_status"], "active")
+        self.assertTrue(pd.isna(exams.loc["9_S01", "rop_stage"]))
+        self.assertEqual(exams.loc["7_S01", "device"], "Clarity RetCam 3")
 
     def test_onset_task_windows(self):
-        task = ROPPlusOnsetPrediction(window_weeks=2)
         samples = self.dataset.set_task(
-            ROPPlusOnsetPrediction(window_weeks=2, image_size=16), num_workers=1
+            ROPOnsetPrediction(window_weeks=3, image_size=16), num_workers=1
         )
-        by_exam = {s["exam_id"]: int(s["plus_within_window"]) for s in samples}
-        # 7_S01 (31 wk): next exam at 33 has no plus -> 0. 7_S02 (33 wk): plus at
-        # 35 -> 1. 7_S03 is plus itself and 7_S04 comes after plus: excluded.
-        # 8_S01 -> 0; 8_S02 has no later exam: censored. Infant 9: plus from start.
+        by_exam = {s["exam_id"]: int(s["rop_within_window"]) for s in samples}
+        # 3-week windows. 7_S01 (31 wk): the exam at 33.4 is ROP-free -> 0.
+        # 7_S02: stage 2 at 35 -> 1. 7_S03 has ROP and 7_S04 comes after it:
+        # excluded. 8_S01: a hemorrhage is not ROP -> 0. 8_S02: no later exam,
+        # censored. Infant 9: ROP from the first exam.
         self.assertEqual(by_exam, {"7_S01": 0, "7_S02": 1, "8_S01": 0})
         self.assertEqual(len(samples), 6)
-        self.assertEqual(task.output_schema, {"plus_within_window": "binary"})
 
     def test_onset_inputs_only_from_index_exam(self):
         samples = self.dataset.set_task(
-            ROPPlusOnsetPrediction(window_weeks=10, image_size=16), num_workers=1
+            ROPOnsetPrediction(window_weeks=10, image_size=16), num_workers=1
         )
         for sample in samples:
-            self.assertIn(f"S{sample['exam_id'][-2:]}", sample["image_id"])
-        # A longer window reaches the plus exam from 31 weeks too.
-        by_exam = {s["exam_id"]: int(s["plus_within_window"]) for s in samples}
+            self.assertIn(f"_S{sample['exam_id'][-2:]}_", sample["image_id"])
+        by_exam = {s["exam_id"]: int(s["rop_within_window"]) for s in samples}
         self.assertEqual(by_exam["7_S01"], 1)
+
+    def test_stage_task(self):
+        samples = self.dataset.set_task(
+            ROPStageClassification(image_size=16), num_workers=1
+        )
+        self.assertEqual({s["exam_id"] for s in samples}, {"7_S03"})
+        vocab = samples.output_processors["stage"].label_vocab
+        self.assertEqual(sorted(vocab, key=vocab.get), ["1", "2", "3+"])
 
     def test_transfer_same_schema(self):
         farfum_root = self.tmp / "farfum"
@@ -226,11 +262,17 @@ class TestTimkovic(_TempRoot):
         build_farfum(farfum_root)
         with self.assertLogs("pyhealth.datasets.rop", level="WARNING"):
             farfum = FARFUMROPDataset(str(farfum_root), cache_dir=str(self.tmp / "f"))
-        task = ROPPlusDiseaseClassification(image_size=16)
-        train = farfum.set_task(task, num_workers=1)
-        test = self.dataset.set_task(task, num_workers=1)
-        self.assertEqual(train.output_schema, test.output_schema)
-        self.assertEqual(sum(int(s["plus"]) for s in test), 6)
+        for task in (
+            ROPPlusDiseaseClassification(image_size=16),
+            ROPStageClassification(image_size=16),
+        ):
+            train = farfum.set_task(task, num_workers=1)
+            test = self.dataset.set_task(task, num_workers=1)
+            self.assertEqual(train.output_schema, test.output_schema)
+        plus = self.dataset.set_task(
+            ROPPlusDiseaseClassification(image_size=16), num_workers=1
+        )
+        self.assertEqual(sum(int(s["plus"]) for s in plus), 4)
 
 
 class TestHelpers(unittest.TestCase):
@@ -238,29 +280,31 @@ class TestHelpers(unittest.TestCase):
         info = parse_timkovic_name("138_M_GA25_BW700_PA35_DG4_PF2_D1_S03_12")
         self.assertEqual(info["patient_id"], "138")
         self.assertEqual(info["exam_id"], "138_S03")
-        self.assertEqual(info["rop_stage"], 3)
+        self.assertEqual((info["rop_stage"], info["rop_status"]), (3, "active"))
         self.assertIsNone(parse_timkovic_name("138_M_GA25"))
 
-    def test_plus_label(self):
+    def test_labels(self):
         self.assertIsNone(plus_label(None))
         self.assertEqual(plus_label("plus", "three_class"), "plus")
+        self.assertEqual(stage_class("4"), "3+")
+        self.assertEqual(majority_stage(["1", "1", "?"]), 1)
 
     def test_task_validation(self):
         with self.assertRaises(ValueError):
             ROPPlusDiseaseClassification("four_class")
         with self.assertRaises(ValueError):
-            ROPPlusOnsetPrediction(window_weeks=0)
+            ROPOnsetPrediction(window_weeks=0)
 
     def test_onset_skips_undated(self):
         event = SimpleNamespace(
             postmenstrual_age=None,
             exam_id=None,
-            plus_status="plus",
+            rop_status="active",
             image_id="x",
             path="x.jpg",
         )
         patient = SimpleNamespace(patient_id="p", get_events=lambda **_: [event])
-        self.assertEqual(ROPPlusOnsetPrediction()(patient), [])
+        self.assertEqual(ROPOnsetPrediction()(patient), [])
 
 
 if __name__ == "__main__":

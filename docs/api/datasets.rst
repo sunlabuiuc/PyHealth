@@ -575,6 +575,16 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `ISIC <https://challenge.isic-archive.com/data/#2018>`__
      - Yes
      - —
+   * - :doc:`FARFUM-RoP (retinopathy of prematurity) <datasets/pyhealth.datasets.FARFUMROPDataset>`
+     - Open (research and education)
+     - `Figshare <https://doi.org/10.6084/m9.figshare.c.6721269.v2>`__
+     - No
+     - —
+   * - :doc:`Ostrava infant retina (ROP) <datasets/pyhealth.datasets.TimkovicROPDataset>`
+     - Open (CC0)
+     - `Figshare <https://doi.org/10.6084/m9.figshare.24565681.v1>`__
+     - No
+     - —
    * - :doc:`PH2 <datasets/pyhealth.datasets.PH2Dataset>`
      - Restricted / request (form)
      - `PH2 <https://www.fc.up.pt/addi/ph2%20database.html>`__
@@ -744,6 +754,8 @@ Available Datasets
     datasets/pyhealth.datasets.TMED2Dataset
     datasets/pyhealth.datasets.ChestImaGenomeDataset
     datasets/pyhealth.datasets.HAM10000Dataset
+    datasets/pyhealth.datasets.FARFUMROPDataset
+    datasets/pyhealth.datasets.TimkovicROPDataset
     datasets/pyhealth.datasets.PH2Dataset
     datasets/pyhealth.datasets.PolypDataset
     datasets/pyhealth.datasets.PhysioNetDeIDDataset

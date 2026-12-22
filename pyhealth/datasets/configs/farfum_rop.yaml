@@ -16,6 +16,7 @@ tables:
       - "postmenstrual_age"
       - "plus_status"
       - "rop_stage"
+      - "rop_status"
       - "grade_a"
       - "stage_a"
       - "decision_a"
@@ -32,3 +33,4 @@ tables:
       - "stage_e"
       - "decision_e"
       - "n_graders"
+      - "stage_votes"

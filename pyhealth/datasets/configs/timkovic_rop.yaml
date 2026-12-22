@@ -16,6 +16,7 @@ tables:
       - "postmenstrual_age"
       - "plus_status"
       - "rop_stage"
+      - "rop_status"
       - "series"
       - "image_number"
       - "diagnosis_code"

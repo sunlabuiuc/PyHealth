@@ -344,8 +344,9 @@ from .cmmd_subtype_classification import (
     CMMDSubtypeClassification as CMMDSubtypeClassification,
 )
 from .rop_classification import (
+    ROPOnsetPrediction as ROPOnsetPrediction,
     ROPPlusDiseaseClassification as ROPPlusDiseaseClassification,
-    ROPPlusOnsetPrediction as ROPPlusOnsetPrediction,
+    ROPStageClassification as ROPStageClassification,
 )
 from .sleep_staging import (
     sleep_staging_isruc_fn,
