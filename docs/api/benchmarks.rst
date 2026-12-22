@@ -208,6 +208,38 @@ demo suites:
 
 .. autofunction:: pyhealth.benchmarks.format_mask_rate_tag
 
+Label Audits (RQ4)
+------------------
+
+:mod:`pyhealth.benchmarks.label_audit` audits task labels on demo or cohort
+datasets against their clinical definitions: class prevalence and degeneracy,
+source-record label direction and cohort alignment, and samples whose labels
+are fixed or trivially determined by inputs (null tokens, duplicate-input
+determinism/conflicts, zero-entropy shortcut tokens and sequence-length
+shortcuts). Reports hold aggregate counts and field names only (never patient
+IDs or values). To run the bundled demo audit suite:
+
+.. code-block:: bash
+
+    python examples/label_audit_demo.py \
+        --output-dir leaderboard/research/rq4
+
+.. autofunction:: pyhealth.benchmarks.audit_task_labels
+
+.. autofunction:: pyhealth.benchmarks.check_prevalence
+
+.. autofunction:: pyhealth.benchmarks.check_label_direction
+
+.. autofunction:: pyhealth.benchmarks.check_input_fixed_labels
+
+.. autofunction:: pyhealth.benchmarks.run_demo_label_audits
+
+.. autoclass:: pyhealth.benchmarks.LabelAuditReport
+    :members:
+
+.. autoclass:: pyhealth.benchmarks.LabelAuditFinding
+    :members:
+
 CPBench
 -------
 

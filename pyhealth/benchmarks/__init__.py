@@ -7,6 +7,15 @@ from .autoimprove import (
     run_autoimprove_seed,
 )
 from .base import Benchmark, Evaluation, Result
+from .label_audit import (
+    LabelAuditFinding,
+    LabelAuditReport,
+    audit_task_labels,
+    check_input_fixed_labels,
+    check_label_direction,
+    check_prevalence,
+    run_demo_label_audits,
+)
 from .label_efficiency import (
     LABEL_EFFICIENCY_FRACTIONS,
     LABEL_EFFICIENCY_SEEDS,
@@ -82,6 +91,8 @@ __all__ = [
     "Benchmark",
     "Evaluation",
     "InputXGradient",
+    "LabelAuditFinding",
+    "LabelAuditReport",
     "LabelEfficiencyBenchmark",
     "LabelEfficiencySplit",
     "LeakageFinding",
@@ -96,10 +107,14 @@ __all__ = [
     "Result",
     "TabularHistGBM",
     "TabularUltrasoundFusion",
+    "audit_task_labels",
     "autoimprove_model_entry",
     "build_interpreter",
     "check_future_inputs",
+    "check_input_fixed_labels",
+    "check_label_direction",
     "check_patient_overlap",
+    "check_prevalence",
     "check_processor_fit",
     "check_task",
     "compute_alvarado_score",
@@ -113,6 +128,7 @@ __all__ = [
     "masked_history_batches",
     "rank_stability_report",
     "run_autoimprove_seed",
+    "run_demo_label_audits",
     "subsample_patient_count",
     "subsample_training_patients",
     "yaib_mimic4_predictions",

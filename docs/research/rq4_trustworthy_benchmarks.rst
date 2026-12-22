@@ -180,3 +180,23 @@ RQ4 protocol:
 
     python examples/missing_history_robustness.py \
         --output-dir leaderboard/research/rq4
+
+Label audits (BTY-102)
+----------------------
+
+:mod:`pyhealth.benchmarks.label_audit` implements the RQ4 label-audit arm:
+
+- **Checks**: class prevalence and degeneracy (:func:`~pyhealth.benchmarks.check_prevalence`),
+  declarative source-record label-direction and cohort-definition verification
+  (:func:`~pyhealth.benchmarks.check_label_direction`), and input-fixed or
+  shortcut-determined labels (:func:`~pyhealth.benchmarks.check_input_fixed_labels`:
+  null tokens, duplicate-input determinism/conflicts, zero-entropy shortcut
+  tokens and sequence-length shortcuts).
+- **Privacy**: reports contain aggregate counts and field names only (no
+  patient IDs or raw values).
+- **One-command reproduction**:
+
+.. code-block:: bash
+
+    python examples/label_audit_demo.py \
+        --output-dir leaderboard/research/rq4

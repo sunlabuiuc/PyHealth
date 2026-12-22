@@ -104,7 +104,7 @@ class LengthOfStayPredictionMIMIC3(BaseTask):
                 event_type="prescriptions",
                 filters=[("hadm_id", "==", admission.hadm_id)],
             )
-            drugs = [event.ndc for event in prescriptions_events]
+            drugs = [event.ndc for event in prescriptions_events if event.ndc]
 
             # Exclude visits without condition, procedure, or drug code
             if len(conditions) * len(procedures) * len(drugs) == 0:
@@ -209,7 +209,7 @@ class LengthOfStayPredictionMIMIC4(BaseTask):
                 event_type="prescriptions",
                 filters=[("hadm_id", "==", admission.hadm_id)],
             )
-            drugs = [event.ndc for event in prescriptions_events]
+            drugs = [event.ndc for event in prescriptions_events if event.ndc]
 
             # Exclude visits without condition, procedure, or drug code
             if len(conditions) * len(procedures) * len(drugs) == 0:

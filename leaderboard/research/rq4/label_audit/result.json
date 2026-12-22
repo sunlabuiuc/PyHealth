@@ -1,0 +1,850 @@
+{
+  "protocol": "rq4_label_audit",
+  "bounty": "BTY-102",
+  "n_tasks_audited": 15,
+  "n_tasks_passed": 15,
+  "n_tasks_with_findings": 11,
+  "tasks": [
+    {
+      "task_name": "MortalityPredictionMIMIC3",
+      "dataset_name": "mimic3",
+      "label_key": "mortality",
+      "label_mode": "binary",
+      "n_samples": 26,
+      "n_patients": 12,
+      "passed": true,
+      "n_flagged": 0,
+      "n_errors": 0,
+      "prevalence": {
+        "n_samples": 26,
+        "n_classes_observed": 2,
+        "class_counts": {
+          "0": 21,
+          "1": 5
+        },
+        "positive_count": 5,
+        "positive_rate": 0.192308
+      },
+      "findings": [
+        {
+          "check": "prevalence",
+          "field": "mortality",
+          "status": "pass",
+          "severity": "info",
+          "n_checked": 26,
+          "n_flagged": 0,
+          "detail": "Positive rate 0.192 (5/26)."
+        },
+        {
+          "check": "label_direction",
+          "field": "mortality",
+          "status": "pass",
+          "severity": "info",
+          "n_checked": 26,
+          "n_flagged": 0,
+          "detail": "All 26 emitted labels match the source-record definition."
+        },
+        {
+          "check": "exact_input_determinism",
+          "field": "conditions,procedures,drugs",
+          "status": "pass",
+          "severity": "info",
+          "n_checked": 26,
+          "n_flagged": 0,
+          "detail": "No duplicate identical input profiles found."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "task_name": "ReadmissionPredictionMIMIC3",
+      "dataset_name": "mimic3",
+      "label_key": "readmission",
+      "label_mode": "binary",
+      "n_samples": 25,
+      "n_patients": 12,
+      "passed": true,
+      "n_flagged": 1,
+      "n_errors": 0,
+      "prevalence": {
+        "n_samples": 25,
+        "n_classes_observed": 2,
+        "class_counts": {
+          "0": 18,
+          "1": 7
+        },
+        "positive_count": 7,
+        "positive_rate": 0.28
+      },
+      "findings": [
+        {
+          "check": "prevalence",
+          "field": "readmission",
+          "status": "pass",
+          "severity": "info",
+          "n_checked": 25,
+          "n_flagged": 0,
+          "detail": "Positive rate 0.280 (7/25)."
+        },
+        {
+          "check": "label_direction",
+          "field": "readmission",
+          "status": "pass",
+          "severity": "info",
+          "n_checked": 25,
+          "n_flagged": 0,
+          "detail": "All 25 emitted labels match the source-record definition."
+        },
+        {
+          "check": "exact_input_determinism",
+          "field": "conditions,procedures,drugs",
+          "status": "pass",
+          "severity": "info",
+          "n_checked": 25,
+          "n_flagged": 0,
+          "detail": "No duplicate identical input profiles found."
+        },
+        {
+          "check": "token_determinism",
+          "field": "drugs",
+          "status": "flag",
+          "severity": "warning",
+          "n_checked": 421,
+          "n_flagged": 1,
+          "detail": "1 token(s) in 'drugs' (support >= 3) deterministically imply class 1 across 4/25 samples (p < 0.05 vs base rate 0.280)."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "task_name": "LengthOfStayPredictionMIMIC3",
+      "dataset_name": "mimic3",
+      "label_key": "los",
+      "label_mode": "multiclass",
+      "n_samples": 107,
+      "n_patients": 82,
+      "passed": true,
+      "n_flagged": 2,
+      "n_errors": 0,
+      "prevalence": {
+        "n_samples": 107,
+        "n_classes_observed": 10,
+        "class_counts": {
+          "0": 8,
+          "1": 2,
+          "2": 12,
+          "3": 4,
+          "4": 12,
+          "5": 8,
+          "6": 7,
+          "7": 8,
+          "8": 31,
+          "9": 15
+        }
+      },
+      "findings": [
+        {
+          "check": "prevalence",
+          "field": "los",
+          "status": "pass",
+          "severity": "info",
+          "n_checked": 107,
+          "n_flagged": 0,
+          "detail": "10 classes observed across 107 samples."
+        },
+        {
+          "check": "label_direction",
+          "field": "los",
+          "status": "pass",
+          "severity": "info",
+          "n_checked": 107,
+          "n_flagged": 0,
+          "detail": "All 107 emitted labels match the source-record definition."
+        },
+        {
+          "check": "exact_input_determinism",
+          "field": "conditions,procedures,drugs",
+          "status": "pass",
+          "severity": "info",
+          "n_checked": 107,
+          "n_flagged": 0,
+          "detail": "No duplicate identical input profiles found."
+        },
+        {
+          "check": "length_shortcut",
+          "field": "procedures",
+          "status": "flag",
+          "severity": "warning",
+          "n_checked": 107,
+          "n_flagged": 107,
+          "detail": "Sequence length of 'procedures' strongly tracks 'los' (Spearman rho=+0.501)."
+        },
+        {
+          "check": "length_shortcut",
+          "field": "drugs",
+          "status": "flag",
+          "severity": "warning",
+          "n_checked": 107,
+          "n_flagged": 107,
+          "detail": "Sequence length of 'drugs' strongly tracks 'los' (Spearman rho=+0.712)."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "task_name": "NextVisitDiagnosisPredictionMIMIC3",
+      "dataset_name": "mimic3",
+      "label_key": "next_conditions",
+      "label_mode": "multilabel",
+      "n_samples": 14,
+      "n_patients": 14,
+      "passed": true,
+      "n_flagged": 0,
+      "n_errors": 0,
+      "prevalence": {
+        "n_samples": 14,
+        "n_unique_labels": 155,
+        "mean_labels_per_sample": 15.2857,
+        "n_empty_label_samples": 0
+      },
+      "findings": [
+        {
+          "check": "prevalence",
+          "field": "next_conditions",
+          "status": "pass",
+          "severity": "info",
+          "n_checked": 14,
+          "n_flagged": 0,
+          "detail": "14 samples, 155 unique labels, mean 15.29 labels/sample."
+        }
+      ],
+      "notes": [
+        "No source-record label_direction oracle supplied."
+      ]
+    },
+    {
+      "task_name": "MortalityPredictionMIMIC4",
+      "dataset_name": "mimic4_ehr",
+      "label_key": "mortality",
+      "label_mode": "binary",
+      "n_samples": 5,
+      "n_patients": 5,
+      "passed": true,
+      "n_flagged": 1,
+      "n_errors": 0,
+      "prevalence": {
+        "n_samples": 5,
+        "n_classes_observed": 2,
+        "class_counts": {
+          "0": 3,
+          "1": 2
+        },
+        "positive_count": 2,
+        "positive_rate": 0.4
+      },
+      "findings": [
+        {
+          "check": "prevalence",
+          "field": "mortality",
+          "status": "pass",
+          "severity": "info",
+          "n_checked": 5,
+          "n_flagged": 0,
+          "detail": "Positive rate 0.400 (2/5)."
+        },
+        {
+          "check": "label_direction",
+          "field": "mortality",
+          "status": "pass",
+          "severity": "info",
+          "n_checked": 5,
+          "n_flagged": 0,
+          "detail": "All 5 emitted labels match the source-record definition."
+        },
+        {
+          "check": "exact_input_determinism",
+          "field": "conditions,procedures,drugs",
+          "status": "pass",
+          "severity": "info",
+          "n_checked": 5,
+          "n_flagged": 0,
+          "detail": "No duplicate identical input profiles found."
+        },
+        {
+          "check": "length_shortcut",
+          "field": "conditions",
+          "status": "flag",
+          "severity": "warning",
+          "n_checked": 5,
+          "n_flagged": 5,
+          "detail": "Sequence length of 'conditions' strongly tracks 'mortality' (Spearman rho=+0.645, length AUROC=0.833)."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "task_name": "ReadmissionPredictionMIMIC4",
+      "dataset_name": "mimic4_ehr",
+      "label_key": "readmission",
+      "label_mode": "binary",
+      "n_samples": 7,
+      "n_patients": 6,
+      "passed": true,
+      "n_flagged": 3,
+      "n_errors": 0,
+      "prevalence": {
+        "n_samples": 7,
+        "n_classes_observed": 2,
+        "class_counts": {
+          "0": 5,
+          "1": 2
+        },
+        "positive_count": 2,
+        "positive_rate": 0.285714
+      },
+      "findings": [
+        {
+          "check": "prevalence",
+          "field": "readmission",
+          "status": "pass",
+          "severity": "info",
+          "n_checked": 7,
+          "n_flagged": 0,
+          "detail": "Positive rate 0.286 (2/7)."
+        },
+        {
+          "check": "label_direction",
+          "field": "readmission",
+          "status": "pass",
+          "severity": "info",
+          "n_checked": 7,
+          "n_flagged": 0,
+          "detail": "All 7 emitted labels match the source-record definition."
+        },
+        {
+          "check": "exact_input_determinism",
+          "field": "conditions,procedures,drugs",
+          "status": "flag",
+          "severity": "warning",
+          "n_checked": 7,
+          "n_flagged": 2,
+          "detail": "1 identical-input group(s) (2/7 samples) map deterministically to a single label."
+        },
+        {
+          "check": "length_shortcut",
+          "field": "conditions",
+          "status": "flag",
+          "severity": "warning",
+          "n_checked": 7,
+          "n_flagged": 7,
+          "detail": "Sequence length of 'conditions' strongly tracks 'readmission' (Spearman rho=-0.828, length AUROC=1.000)."
+        },
+        {
+          "check": "length_shortcut",
+          "field": "drugs",
+          "status": "flag",
+          "severity": "warning",
+          "n_checked": 7,
+          "n_flagged": 7,
+          "detail": "Sequence length of 'drugs' strongly tracks 'readmission' (Spearman rho=-0.548, length AUROC=0.800)."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "task_name": "LengthOfStayPredictionMIMIC4",
+      "dataset_name": "mimic4_ehr",
+      "label_key": "los",
+      "label_mode": "multiclass",
+      "n_samples": 18,
+      "n_patients": 12,
+      "passed": true,
+      "n_flagged": 5,
+      "n_errors": 0,
+      "prevalence": {
+        "n_samples": 18,
+        "n_classes_observed": 10,
+        "class_counts": {
+          "0": 3,
+          "1": 2,
+          "2": 1,
+          "3": 3,
+          "4": 2,
+          "5": 2,
+          "6": 1,
+          "7": 2,
+          "8": 1,
+          "9": 1
+        }
+      },
+      "findings": [
+        {
+          "check": "prevalence",
+          "field": "los",
+          "status": "flag",
+          "severity": "warning",
+          "n_checked": 10,
+          "n_flagged": 4,
+          "detail": "4 observed class(es) have fewer than 2 samples: {2: 1, 8: 1, 6: 1, 9: 1}."
+        },
+        {
+          "check": "label_direction",
+          "field": "los",
+          "status": "pass",
+          "severity": "info",
+          "n_checked": 18,
+          "n_flagged": 0,
+          "detail": "All 18 emitted labels match the source-record definition."
+        },
+        {
+          "check": "exact_input_determinism",
+          "field": "conditions,procedures,drugs",
+          "status": "flag",
+          "severity": "warning",
+          "n_checked": 18,
+          "n_flagged": 3,
+          "detail": "1 identical-input group(s) (3/18 samples) map deterministically to a single label."
+        },
+        {
+          "check": "length_shortcut",
+          "field": "conditions",
+          "status": "flag",
+          "severity": "warning",
+          "n_checked": 18,
+          "n_flagged": 18,
+          "detail": "Sequence length of 'conditions' strongly tracks 'los' (Spearman rho=+0.854)."
+        },
+        {
+          "check": "length_shortcut",
+          "field": "procedures",
+          "status": "flag",
+          "severity": "warning",
+          "n_checked": 18,
+          "n_flagged": 18,
+          "detail": "Sequence length of 'procedures' strongly tracks 'los' (Spearman rho=+0.514)."
+        },
+        {
+          "check": "length_shortcut",
+          "field": "drugs",
+          "status": "flag",
+          "severity": "warning",
+          "n_checked": 18,
+          "n_flagged": 18,
+          "detail": "Sequence length of 'drugs' strongly tracks 'los' (Spearman rho=+0.647)."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "task_name": "InHospitalMortalityMIMIC4",
+      "dataset_name": "mimic4_ehr",
+      "label_key": "mortality",
+      "label_mode": "binary",
+      "n_samples": 13,
+      "n_patients": 8,
+      "passed": true,
+      "n_flagged": 0,
+      "n_errors": 0,
+      "prevalence": {
+        "n_samples": 13,
+        "n_classes_observed": 2,
+        "class_counts": {
+          "0": 11,
+          "1": 2
+        },
+        "positive_count": 2,
+        "positive_rate": 0.153846
+      },
+      "findings": [
+        {
+          "check": "prevalence",
+          "field": "mortality",
+          "status": "pass",
+          "severity": "info",
+          "n_checked": 13,
+          "n_flagged": 0,
+          "detail": "Positive rate 0.154 (2/13)."
+        },
+        {
+          "check": "label_direction",
+          "field": "mortality",
+          "status": "pass",
+          "severity": "info",
+          "n_checked": 13,
+          "n_flagged": 0,
+          "detail": "All 13 emitted labels match the source-record definition."
+        },
+        {
+          "check": "exact_input_determinism",
+          "field": "labs",
+          "status": "pass",
+          "severity": "info",
+          "n_checked": 13,
+          "n_flagged": 0,
+          "detail": "No duplicate identical input profiles found."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "task_name": "NextVisitDiagnosisPredictionMIMIC4",
+      "dataset_name": "mimic4_ehr",
+      "label_key": "next_conditions",
+      "label_mode": "multilabel",
+      "n_samples": 1,
+      "n_patients": 1,
+      "passed": true,
+      "n_flagged": 1,
+      "n_errors": 0,
+      "prevalence": {
+        "n_samples": 1,
+        "n_unique_labels": 3,
+        "mean_labels_per_sample": 3.0,
+        "n_empty_label_samples": 0
+      },
+      "findings": [
+        {
+          "check": "prevalence",
+          "field": "next_conditions",
+          "status": "flag",
+          "severity": "warning",
+          "n_checked": 1,
+          "n_flagged": 1,
+          "detail": "Only 1 multilabel sample(s) produced on dataset."
+        }
+      ],
+      "notes": [
+        "No source-record label_direction oracle supplied."
+      ]
+    },
+    {
+      "task_name": "MortalityPredictionEICU",
+      "dataset_name": "eicu",
+      "label_key": "mortality",
+      "label_mode": "binary",
+      "n_samples": 42,
+      "n_patients": 28,
+      "passed": true,
+      "n_flagged": 2,
+      "n_errors": 0,
+      "prevalence": {
+        "n_samples": 42,
+        "n_classes_observed": 2,
+        "class_counts": {
+          "0": 39,
+          "1": 3
+        },
+        "positive_count": 3,
+        "positive_rate": 0.071429
+      },
+      "findings": [
+        {
+          "check": "null_patient_ids",
+          "field": "patient_id",
+          "status": "flag",
+          "severity": "warning",
+          "n_checked": 101,
+          "n_flagged": 1,
+          "detail": "1/101 unique patient_id entries in dataset are None and were skipped."
+        },
+        {
+          "check": "prevalence",
+          "field": "mortality",
+          "status": "pass",
+          "severity": "info",
+          "n_checked": 42,
+          "n_flagged": 0,
+          "detail": "Positive rate 0.071 (3/42)."
+        },
+        {
+          "check": "label_direction",
+          "field": "mortality",
+          "status": "flag",
+          "severity": "warning",
+          "n_checked": 42,
+          "n_flagged": 16,
+          "detail": "16/42 samples have undefined/ineligible source definition (e.g. missing status coerced or cohort mismatch)."
+        },
+        {
+          "check": "exact_input_determinism",
+          "field": "conditions,procedures,drugs",
+          "status": "pass",
+          "severity": "info",
+          "n_checked": 42,
+          "n_flagged": 0,
+          "detail": "No duplicate identical input profiles found."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "task_name": "MortalityPredictionEICU2",
+      "dataset_name": "eicu",
+      "label_key": "mortality",
+      "label_mode": "binary",
+      "n_samples": 62,
+      "n_patients": 41,
+      "passed": true,
+      "n_flagged": 2,
+      "n_errors": 0,
+      "prevalence": {
+        "n_samples": 62,
+        "n_classes_observed": 2,
+        "class_counts": {
+          "0": 59,
+          "1": 3
+        },
+        "positive_count": 3,
+        "positive_rate": 0.048387
+      },
+      "findings": [
+        {
+          "check": "null_patient_ids",
+          "field": "patient_id",
+          "status": "flag",
+          "severity": "warning",
+          "n_checked": 101,
+          "n_flagged": 1,
+          "detail": "1/101 unique patient_id entries in dataset are None and were skipped."
+        },
+        {
+          "check": "prevalence",
+          "field": "mortality",
+          "status": "pass",
+          "severity": "info",
+          "n_checked": 62,
+          "n_flagged": 0,
+          "detail": "Positive rate 0.048 (3/62)."
+        },
+        {
+          "check": "label_direction",
+          "field": "mortality",
+          "status": "flag",
+          "severity": "warning",
+          "n_checked": 62,
+          "n_flagged": 19,
+          "detail": "19/62 samples have undefined/ineligible source definition (e.g. missing status coerced or cohort mismatch)."
+        },
+        {
+          "check": "exact_input_determinism",
+          "field": "conditions,procedures",
+          "status": "pass",
+          "severity": "info",
+          "n_checked": 62,
+          "n_flagged": 0,
+          "detail": "No duplicate identical input profiles found."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "task_name": "ReadmissionPredictionEICU",
+      "dataset_name": "eicu",
+      "label_key": "readmission",
+      "label_mode": "binary",
+      "n_samples": 40,
+      "n_patients": 26,
+      "passed": true,
+      "n_flagged": 2,
+      "n_errors": 0,
+      "prevalence": {
+        "n_samples": 40,
+        "n_classes_observed": 2,
+        "class_counts": {
+          "0": 25,
+          "1": 15
+        },
+        "positive_count": 15,
+        "positive_rate": 0.375
+      },
+      "findings": [
+        {
+          "check": "null_patient_ids",
+          "field": "patient_id",
+          "status": "flag",
+          "severity": "warning",
+          "n_checked": 101,
+          "n_flagged": 1,
+          "detail": "1/101 unique patient_id entries in dataset are None and were skipped."
+        },
+        {
+          "check": "prevalence",
+          "field": "readmission",
+          "status": "pass",
+          "severity": "info",
+          "n_checked": 40,
+          "n_flagged": 0,
+          "detail": "Positive rate 0.375 (15/40)."
+        },
+        {
+          "check": "exact_input_determinism",
+          "field": "conditions,procedures,drugs",
+          "status": "pass",
+          "severity": "info",
+          "n_checked": 40,
+          "n_flagged": 0,
+          "detail": "No duplicate identical input profiles found."
+        },
+        {
+          "check": "token_determinism",
+          "field": "drugs",
+          "status": "flag",
+          "severity": "warning",
+          "n_checked": 362,
+          "n_flagged": 2,
+          "detail": "2 token(s) in 'drugs' (support >= 3) deterministically imply class 1 across 6/40 samples (p < 0.05 vs base rate 0.375)."
+        }
+      ],
+      "notes": [
+        "No source-record label_direction oracle supplied."
+      ]
+    },
+    {
+      "task_name": "LengthOfStayPredictioneICU",
+      "dataset_name": "eicu",
+      "label_key": "los",
+      "label_mode": "multiclass",
+      "n_samples": 99,
+      "n_patients": 63,
+      "passed": true,
+      "n_flagged": 3,
+      "n_errors": 0,
+      "prevalence": {
+        "n_samples": 99,
+        "n_classes_observed": 9,
+        "class_counts": {
+          "0": 30,
+          "1": 24,
+          "2": 23,
+          "3": 8,
+          "4": 2,
+          "5": 1,
+          "6": 1,
+          "7": 5,
+          "9": 5
+        }
+      },
+      "findings": [
+        {
+          "check": "null_patient_ids",
+          "field": "patient_id",
+          "status": "flag",
+          "severity": "warning",
+          "n_checked": 101,
+          "n_flagged": 1,
+          "detail": "1/101 unique patient_id entries in dataset are None and were skipped."
+        },
+        {
+          "check": "prevalence",
+          "field": "los",
+          "status": "flag",
+          "severity": "warning",
+          "n_checked": 10,
+          "n_flagged": 1,
+          "detail": "Missing 1/10 expected classes on dataset: [8]."
+        },
+        {
+          "check": "prevalence",
+          "field": "los",
+          "status": "flag",
+          "severity": "warning",
+          "n_checked": 9,
+          "n_flagged": 2,
+          "detail": "2 observed class(es) have fewer than 2 samples: {5: 1, 6: 1}."
+        },
+        {
+          "check": "label_direction",
+          "field": "los",
+          "status": "pass",
+          "severity": "info",
+          "n_checked": 99,
+          "n_flagged": 0,
+          "detail": "All 99 emitted labels match the source-record definition."
+        },
+        {
+          "check": "exact_input_determinism",
+          "field": "conditions,procedures,drugs",
+          "status": "pass",
+          "severity": "info",
+          "n_checked": 99,
+          "n_flagged": 0,
+          "detail": "No duplicate identical input profiles found."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "task_name": "DrugRecommendationEICU",
+      "dataset_name": "eicu",
+      "label_key": "drugs",
+      "label_mode": "multilabel",
+      "n_samples": 55,
+      "n_patients": 21,
+      "passed": true,
+      "n_flagged": 1,
+      "n_errors": 0,
+      "prevalence": {
+        "n_samples": 55,
+        "n_unique_labels": 417,
+        "mean_labels_per_sample": 25.6364,
+        "n_empty_label_samples": 0
+      },
+      "findings": [
+        {
+          "check": "null_patient_ids",
+          "field": "patient_id",
+          "status": "flag",
+          "severity": "warning",
+          "n_checked": 101,
+          "n_flagged": 1,
+          "detail": "1/101 unique patient_id entries in dataset are None and were skipped."
+        },
+        {
+          "check": "prevalence",
+          "field": "drugs",
+          "status": "pass",
+          "severity": "info",
+          "n_checked": 55,
+          "n_flagged": 0,
+          "detail": "55 samples, 417 unique labels, mean 25.64 labels/sample."
+        }
+      ],
+      "notes": [
+        "No source-record label_direction oracle supplied."
+      ]
+    },
+    {
+      "task_name": "SurvivalTimeToEventSupport2",
+      "dataset_name": "support2",
+      "label_key": "event",
+      "label_mode": "regression",
+      "n_samples": 3,
+      "n_patients": 3,
+      "passed": true,
+      "n_flagged": 0,
+      "n_errors": 0,
+      "prevalence": {
+        "n_samples": 3,
+        "n_nonfinite": 0,
+        "mean": 0.666667,
+        "std": 0.471405,
+        "min": 0.0,
+        "max": 1.0
+      },
+      "findings": [
+        {
+          "check": "prevalence",
+          "field": "event",
+          "status": "pass",
+          "severity": "info",
+          "n_checked": 3,
+          "n_flagged": 0,
+          "detail": "Mean=0.667, std=0.471."
+        }
+      ],
+      "notes": [
+        "No source-record label_direction oracle supplied."
+      ]
+    }
+  ]
+}
