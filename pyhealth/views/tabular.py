@@ -1,0 +1,540 @@
+"""TabularView: lowers Record IR fields to fixed-width float32 vectors."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, Literal
+
+import numpy as np
+import torch
+
+from pyhealth.data.records import FieldMetadata
+from pyhealth.processors.base_processor import FeatureProcessor
+from pyhealth.processors.dense_processor import (
+    DenseStaticProcessor,
+    TabularSeriesProcessor,
+)
+
+from .base import (
+    FieldPlan,
+    TaskView,
+    ViewManifest,
+    _codes_of,
+    _DenseVectorDescriptor,
+    _FieldPattern,
+    _get_col_names,
+    _materialize_samples,
+    _metadata_for_virtual_slot,
+    _numeric_to_1d,
+    _select_candidate_fields,
+    _series_elements,
+    _source_field_name,
+    _target_field_name,
+    inspect_field_pattern,
+    register_view,
+)
+from .vocab import RuntimeVocab, format_code
+
+_EVENT_SUMMARIES = ("last", "mean", "min", "max", "count")
+
+
+def _sort_series_indices(time: Any) -> np.ndarray:
+    arr = np.asarray(time, dtype=np.float64).reshape(-1) if time is not None else np.empty(0)
+    if arr.size < 2 or bool(np.all(np.diff(arr) >= 0)):
+        return np.arange(arr.size, dtype=np.int64)
+    return np.argsort(arr, kind="mergesort")
+
+
+def _collect_all_tokens(rec: Any, slot: str | None = None) -> list[str]:
+    if rec is None:
+        return []
+    if slot is not None or type(rec).__name__ == "SeriesNode":
+        elements, _t = _series_elements(rec, slot)
+        return [tok for el in elements for tok in _codes_of(el)]
+    return _codes_of(rec)
+
+
+@dataclass
+class _SeriesAdapter:
+    width: int
+    timed: bool
+    slot: str | None = None
+
+    def adapt_fit(self, rec: Any) -> dict[str, Any]:
+        return self._adapt(rec, empty_row=False)
+
+    def adapt_transform(self, rec: Any) -> dict[str, Any]:
+        return self._adapt(rec, empty_row=True)
+
+    def __call__(self, rec: Any) -> dict[str, Any]:
+        return self.adapt_transform(rec)
+
+    def _adapt(self, rec: Any, *, empty_row: bool) -> dict[str, Any]:
+        elements, _ = _series_elements(rec, self.slot)
+        if not elements:
+            if empty_row:
+                return {
+                    "time": [0.0],
+                    "values": np.full((1, self.width), np.nan, dtype=np.float64),
+                }
+            return {"time": [], "values": np.empty((0, self.width), dtype=np.float64)}
+        values = np.stack([_numeric_to_1d(el, self.width) for el in elements])
+        if self.timed and rec is not None and getattr(rec, "time", None) is not None:
+            time = np.asarray(rec.time, dtype=np.float64).reshape(-1)
+            order = _sort_series_indices(time)
+            time_list = [float(time[i]) for i in order.tolist()]
+        else:
+            time_list = [float(i) for i in range(len(elements))]
+        return {"time": time_list, "values": values}
+
+
+@dataclass
+class _StaticAdapter:
+    width: int
+
+    def __call__(self, rec: Any) -> dict[str, Any]:
+        return {"values": [_numeric_to_1d(rec, self.width).tolist()]}
+
+
+@dataclass
+class _StructTransform:
+    num_proc: DenseStaticProcessor | None
+    num_slots: tuple[tuple[str, int, int], ...]
+    code_slots: tuple[str, ...]
+    slot_vocabs: dict[str, RuntimeVocab]
+
+    def __call__(self, rec: Any) -> torch.Tensor:
+        data = getattr(rec, "data", None) or {}
+        parts: list[torch.Tensor] = []
+        if self.num_proc is not None:
+            row: list[float] = []
+            for name, _off, width in self.num_slots:
+                row.extend(_numeric_to_1d(data.get(name), width).tolist())
+            parts.append(self.num_proc.process({"values": [row]}))
+        for slot in self.code_slots:
+            vocab = self.slot_vocabs[slot]
+            vec = torch.zeros(len(vocab.non_special_tokens()), dtype=torch.float32)
+            for tok in _codes_of(data.get(slot)):
+                col = vocab.encode(tok) - len(vocab.special_tokens)
+                if 0 <= col < vec.numel():
+                    vec[col] = 1.0
+            parts.append(vec)
+        if not parts:
+            return torch.zeros(0, dtype=torch.float32)
+        return torch.cat(parts)
+
+
+@dataclass
+class _BagTransform:
+    code_to_idx: dict[str, int]
+    width: int
+    is_count: bool
+    slot: str | None = None
+    series: bool = False
+
+    def __call__(self, rec: Any) -> torch.Tensor:
+        if self.series or self.slot is not None:
+            tokens = _collect_all_tokens(rec, self.slot)
+        else:
+            tokens = _codes_of(rec)
+        vec = torch.zeros(self.width, dtype=torch.float32)
+        for tok in tokens:
+            idx = self.code_to_idx.get(tok)
+            if idx is None:
+                continue
+            if self.is_count:
+                vec[idx] += 1.0
+            else:
+                vec[idx] = 1.0
+        return vec
+
+
+def _event_per_code(rec: Any) -> tuple[list[str], list[float]]:
+    """(formatted codes, values) time-sorted stably; values NaN when absent."""
+    if rec is None or not getattr(rec, "codes", None):
+        return [], []
+    time = np.asarray(rec.time, dtype=np.float64).reshape(-1)
+    order = _sort_series_indices(time)
+    codes = list(rec.codes or [])
+    ns = getattr(rec, "namespace", None)
+    values = rec.values
+    vals = (
+        np.asarray(values, dtype=np.float64).reshape(-1)
+        if values is not None
+        else np.full((len(codes),), np.nan)
+    )
+    out_codes: list[str] = []
+    out_vals: list[float] = []
+    for i in order.tolist():
+        if i >= len(codes):
+            continue
+        out_codes.append(format_code(codes[i], ns))
+        out_vals.append(float(vals[i]) if i < vals.size else float("nan"))
+    return out_codes, out_vals
+
+
+def _event_raw_summaries(
+    rec: Any, codes: list[str], code_to_idx: dict[str, int], summaries: Sequence[str]
+) -> np.ndarray:
+    ev_codes, ev_vals = _event_per_code(rec)
+    by_code: dict[str, list[float]] = {c: [] for c in codes}
+    for code, val in zip(ev_codes, ev_vals):
+        if code in by_code and np.isfinite(val):
+            by_code[code].append(val)
+    out = np.zeros(len(codes) * len(summaries), dtype=np.float64)
+    for code, vals in by_code.items():
+        base = code_to_idx[code] * len(summaries)
+        measured = vals
+        for j, name in enumerate(summaries):
+            if name == "count":
+                out[base + j] = len(ev_codes) and sum(
+                    1 for c in ev_codes if c == code
+                )
+            elif not measured:
+                out[base + j] = 0.0
+            elif name == "last":
+                out[base + j] = measured[-1]
+            elif name == "mean":
+                out[base + j] = float(np.mean(measured))
+            elif name == "min":
+                out[base + j] = float(np.min(measured))
+            elif name == "max":
+                out[base + j] = float(np.max(measured))
+    return out
+
+
+@dataclass
+class _EventSeriesValueTransform:
+    codes: tuple[str, ...]
+    code_to_idx: dict[str, int]
+    means: np.ndarray
+    stds: np.ndarray
+    summaries: tuple[str, ...]
+
+    def __call__(self, rec: Any) -> torch.Tensor:
+        raw = _event_raw_summaries(rec, list(self.codes), self.code_to_idx, self.summaries)
+        std = np.asarray(self.stds, dtype=np.float64)
+        mean = np.asarray(self.means, dtype=np.float64)
+        out = np.where(std > 0, (raw - mean) / np.where(std > 0, std, 1.0), raw - mean)
+        return torch.from_numpy(out.astype(np.float32))
+
+
+@dataclass
+class _EventSeriesCountTransform:
+    codes: tuple[str, ...]
+    code_to_idx: dict[str, int]
+
+    def __call__(self, rec: Any) -> torch.Tensor:
+        ev_codes, _ = _event_per_code(rec)
+        vec = torch.zeros(len(self.codes), dtype=torch.float32)
+        for code in ev_codes:
+            idx = self.code_to_idx.get(code)
+            if idx is not None:
+                vec[idx] += 1.0
+        return vec
+
+
+@register_view("tabular")
+class TabularView(TaskView):
+    """Projects Record IR fields onto fixed-width tabular float32 vectors."""
+
+    name = "tabular"
+
+    def __init__(
+        self,
+        *,
+        summaries: Iterable[str] = ("last", "mean", "min", "max", "measured"),
+        forward_fill: bool = True,
+        normalize: bool = True,
+        missing_indicator: bool = True,
+        bag_mode: Literal["binary", "count"] = "binary",
+        min_freq: int = 1,
+        max_vocab_size: int | None = None,
+        include_fields: Sequence[str] | None = None,
+        exclude_fields: Sequence[str] | None = None,
+        on_unsupported: Literal["drop", "error"] = "drop",
+        field_reducers=None,
+    ) -> None:
+        super().__init__(
+            on_unsupported=on_unsupported,
+            include_fields=include_fields,
+            exclude_fields=exclude_fields,
+            field_reducers=field_reducers,
+        )
+        if bag_mode not in ("binary", "count"):
+            raise ValueError(f"bag_mode must be 'binary' or 'count', got {bag_mode!r}.")
+        self.summaries = tuple(summaries)
+        self.forward_fill = forward_fill
+        self.normalize = normalize
+        self.missing_indicator = missing_indicator
+        self.bag_mode = bag_mode
+        self.min_freq = min_freq
+        self.max_vocab_size = max_vocab_size
+        self._processors: dict[str, FeatureProcessor] = {}
+        self._transforms: dict[str, tuple[str, Any]] = {}  # target -> (source, adapter)
+
+    def _view_cache_params(self) -> dict[str, Any]:
+        return {
+            "summaries": list(self.summaries),
+            "forward_fill": self.forward_fill,
+            "normalize": self.normalize,
+            "missing_indicator": self.missing_indicator,
+            "bag_mode": self.bag_mode,
+            "min_freq": self.min_freq,
+            "max_vocab_size": self.max_vocab_size,
+        }
+
+    def _make_vocab(self, tokens: Iterable[str]) -> RuntimeVocab:
+        return RuntimeVocab(min_freq=self.min_freq, max_size=self.max_vocab_size).fit(tokens)
+
+    def _fit_one(
+        self,
+        field: str,
+        pattern: _FieldPattern,
+        raw_values: list[Any],
+        meta: FieldMetadata | None,
+        slot: str | None = None,
+    ) -> FieldPlan | None:
+        kind = pattern.kind
+        target = _target_field_name(field, slot)
+        source_fields = (_source_field_name(field, slot),)
+        vocab_dict: dict[str, int] | None = None
+        if kind == "series_numeric":
+            adapter = _SeriesAdapter(pattern.width, pattern.timed, slot)
+            proc: FeatureProcessor = TabularSeriesProcessor(
+                summaries=self.summaries,
+                forward_fill=self.forward_fill,
+                normalize=self.normalize,
+            )
+            proc.fit([{target: adapter.adapt_fit(r)} for r in raw_values], target)
+            col_names = _get_col_names(meta, pattern.width, target)
+            feature_names = tuple(
+                f"{name}_{summary}"
+                for summary in self.summaries
+                for name in col_names
+            )
+            rule = "series_numeric_to_tabular_summaries"
+            self._processors[target] = proc
+            self._transforms[target] = (field, adapter)
+            return FieldPlan(source_fields, target, rule, feature_names)
+        if kind == "numeric":
+            proc = DenseStaticProcessor(
+                normalize=self.normalize, missing_indicator=self.missing_indicator
+            )
+            adapter = _StaticAdapter(pattern.width)
+            proc.fit([{target: adapter(r)} for r in raw_values], target)
+            names = list(_get_col_names(meta, pattern.width, target))
+            if self.missing_indicator:
+                names.extend(f"{n}_missing" for n in list(names))
+            self._processors[target] = proc
+            self._transforms[target] = (field, adapter)
+            return FieldPlan(
+                source_fields, target, "numeric_to_dense_static", tuple(names)
+            )
+        if kind == "struct":
+            num_slots: list[tuple[str, int, int]] = []
+            code_slots: list[str] = []
+            offset = 0
+            for spec in pattern.slots:
+                if spec.kind == "numeric":
+                    num_slots.append((spec.name, offset, spec.width))
+                    offset += spec.width
+                elif spec.kind == "code":
+                    code_slots.append(spec.name)
+            num_proc: DenseStaticProcessor | None = None
+            num_names: list[str] = []
+            if offset:
+                num_proc = DenseStaticProcessor(
+                    normalize=self.normalize, missing_indicator=self.missing_indicator
+                )
+
+                def _row(rec: Any) -> list[float]:
+                    data = getattr(rec, "data", None) or {}
+                    row_: list[float] = []
+                    for nm, _o, w in num_slots:
+                        row_.extend(_numeric_to_1d(data.get(nm), w).tolist())
+                    return row_
+
+                num_proc.fit([{target: {"values": [_row(r)]}} for r in raw_values], target)
+                for spec in pattern.slots:
+                    if spec.kind == "numeric":
+                        if spec.width == 1:
+                            num_names.append(spec.name)
+                        else:
+                            num_names.extend(_get_col_names(meta, spec.width, spec.name))
+                if self.missing_indicator:
+                    num_names.extend(f"{n}_missing" for n in list(num_names))
+            slot_vocabs: dict[str, RuntimeVocab] = {}
+            vocab_dict = {}
+            for cs in code_slots:
+                v = self._make_vocab(
+                    t
+                    for r in raw_values
+                    for t in _codes_of((getattr(r, "data", None) or {}).get(cs))
+                )
+                slot_vocabs[cs] = v
+                for tok in v.non_special_tokens():
+                    vocab_dict[f"{cs}={tok}"] = v.encode(tok)
+            transform = _StructTransform(
+                num_proc, tuple(num_slots), tuple(code_slots), slot_vocabs
+            )
+            width = 0
+            if num_proc is not None and num_proc.size() is not None:
+                width += int(num_proc.size())
+            width += sum(len(v.non_special_tokens()) for v in slot_vocabs.values())
+            names = list(num_names)
+            for cs in code_slots:
+                names.extend(f"{cs}={tok}" for tok in slot_vocabs[cs].non_special_tokens())
+            self._processors[target] = _DenseVectorDescriptor(
+                width, tuple(names), learns_statistics=True
+            )
+            self._transforms[target] = (field, transform)
+            return FieldPlan(
+                source_fields, target, "struct_to_tabular_vector", tuple(names), vocab_dict or None
+            )
+        if kind in ("code", "codeset", "set_code", "series_code", "series_codeset", "series_set_code"):
+            is_series = kind.startswith("series_")
+            tokens_all: list[str] = []
+            for r in raw_values:
+                tokens_all.extend(_collect_all_tokens(r, slot) if (is_series or slot is not None) else _codes_of(r))
+            vocab = self._make_vocab(tokens_all)
+            cols = vocab.non_special_tokens()
+            code_to_idx = {tok: i for i, tok in enumerate(cols)}
+            transform = _BagTransform(
+                code_to_idx, len(cols), self.bag_mode == "count", slot=slot, series=is_series
+            )
+            rule = f"{kind}_to_bag_of_codes_{self.bag_mode}"
+            self._processors[target] = _DenseVectorDescriptor(
+                len(cols), tuple(cols), learns_statistics=False
+            )
+            self._transforms[target] = (field, transform)
+            return FieldPlan(source_fields, target, rule, tuple(cols), vocab.to_dict())
+        if kind == "event_series":
+            vocab = self._make_vocab(
+                t for r in raw_values for t in _event_per_code(r)[0]
+            )
+            cols = vocab.non_special_tokens()
+            if not cols:
+                raise ValueError(
+                    "EventSeries vocabulary is empty after frequency filtering"
+                )
+            code_to_idx = {tok: i for i, tok in enumerate(cols)}
+            if pattern.has_values:
+                summaries = _EVENT_SUMMARIES
+                raw_rows = [
+                    _event_raw_summaries(r, cols, code_to_idx, summaries)
+                    for r in raw_values
+                ]
+                mat = (
+                    np.stack(raw_rows)
+                    if raw_rows
+                    else np.zeros((0, len(cols) * len(summaries)))
+                )
+                means = mat.mean(axis=0) if mat.size else np.zeros(mat.shape[1:])
+                stds = mat.std(axis=0) if mat.size else np.ones(mat.shape[1:])
+                transform = _EventSeriesValueTransform(
+                    tuple(cols), code_to_idx, means, stds, summaries
+                )
+                feature_names = tuple(
+                    f"{code}_{summary}" for code in cols for summary in summaries
+                )
+                rule = "event_series_to_per_code_summaries"
+                self._processors[target] = _DenseVectorDescriptor(
+                    len(feature_names), feature_names, learns_statistics=True
+                )
+            else:
+                transform = _EventSeriesCountTransform(tuple(cols), code_to_idx)
+                feature_names = tuple(f"{code}_count" for code in cols)
+                rule = "event_series_to_per_code_counts"
+                self._processors[target] = _DenseVectorDescriptor(
+                    len(feature_names), feature_names, learns_statistics=False
+                )
+            self._transforms[target] = (field, transform)
+            return FieldPlan(source_fields, target, rule, feature_names, vocab.to_dict())
+        raise ValueError(f"Unhandled pattern kind: {kind}")
+
+    def fit(
+        self,
+        samples: Iterable[dict[str, Any]],
+        field_metadata: Mapping[str, FieldMetadata],
+        input_keys: Sequence[str],
+    ) -> ViewManifest:
+        samples = _materialize_samples(samples)
+        self._field_metadata = dict(field_metadata)
+        self._processors = {}
+        self._transforms = {}
+        consumed: dict[str, FieldPlan] = {}
+        dropped_fields: dict[str, str] = {}
+        warnings_list: list[str] = []
+        kind_map = {
+            "numeric": "series_numeric",
+            "code": "series_code",
+            "codeset": "series_codeset",
+            "set_code": "series_set_code",
+        }
+        for field in _select_candidate_fields(
+            input_keys, self.include_fields, self.exclude_fields
+        ):
+            values = [
+                self._apply_reducer(field, s.get(field), field_metadata)
+                for s in samples
+            ]
+            pattern = inspect_field_pattern(field, values, field_metadata)
+            if pattern.kind == "unsupported":
+                for slot_name, reason in pattern.dropped_slots:
+                    self._handle_unsupported(
+                        f"{field}.{slot_name}", reason, dropped_fields, warnings_list
+                    )
+                self._handle_unsupported(
+                    field,
+                    pattern.reason or "unsupported field",
+                    dropped_fields,
+                    warnings_list,
+                )
+                continue
+            if pattern.kind == "series_struct":
+                for slot_name, reason in pattern.dropped_slots:
+                    self._handle_unsupported(
+                        f"{field}.{slot_name}", reason, dropped_fields, warnings_list
+                    )
+                for spec in pattern.slots:
+                    virtual = _FieldPattern(
+                        kind=kind_map[spec.kind],
+                        width=spec.width,
+                        timed=pattern.timed,
+                        axis=pattern.axis,
+                    )
+                    meta = _metadata_for_virtual_slot(field, spec.name, field_metadata)
+                    plan = self._fit_one(field, virtual, values, meta, slot=spec.name)
+                    if plan is not None:
+                        consumed[plan.target_field] = plan
+                continue
+            if pattern.kind == "struct":
+                for slot_name, reason in pattern.dropped_slots:
+                    self._handle_unsupported(
+                        f"{field}.{slot_name}", reason, dropped_fields, warnings_list
+                    )
+            plan = self._fit_one(
+                field, pattern, values, field_metadata.get(field), slot=None
+            )
+            if plan is not None:
+                consumed[plan.target_field] = plan
+        self._manifest = ViewManifest(
+            self.name, consumed, dropped_fields, tuple(warnings_list)
+        )
+        return self._manifest
+
+    def transform(self, sample: dict[str, Any]) -> dict[str, Any]:
+        self._require_fitted()
+        out: dict[str, Any] = {}
+        for target, (source, adapter) in self._transforms.items():
+            rec = self._apply_reducer(
+                source, sample.get(source), self._field_metadata
+            )
+            out[target] = self._processors[target].process(adapter(rec))
+        return out
+
+    def output_processors(self) -> dict[str, FeatureProcessor]:
+        return dict(self._processors)
+
