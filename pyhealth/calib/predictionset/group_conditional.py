@@ -330,6 +330,9 @@ class GroupConditionalConformal(SetPredictor):
             y_prob = res["y_prob"]
 
         y_prob_np = y_prob.detach().cpu().numpy()
+        # A binary probability passed in directly is scored as the two classes.
+        if self.mode == "binary" and (y_prob_np.ndim == 1 or y_prob_np.shape[1] == 1):
+            y_prob_np = binary_to_two_columns(y_prob_np)
         n_samples, _n_classes = y_prob_np.shape
 
         # Retrieve subgroup values from kwargs
