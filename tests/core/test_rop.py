@@ -111,10 +111,12 @@ def timkovic_name(patient, sex, ga, bw, pa, dg, pf, device, series, number):
 
 
 def build_timkovic(root: Path) -> None:
+    # The Kaggle copy holds every image again under images_stack/.
     for exam in TIMKOVIC_EXAMS:
         for number in (1, 2):
             name = timkovic_name(*exam, number)
-            _image(root / "images" / exam[0] / f"S{exam[-1]:02d}" / f"{name}.jpg")
+            for folder in ("images", "images_stack"):
+                _image(root / folder / exam[0] / f"S{exam[-1]:02d}" / f"{name}.jpg")
     (root / "images" / "notes.jpg").write_bytes(b"")
 
 
@@ -206,14 +208,17 @@ class TestTimkovic(_TempRoot):
     def setUp(self):
         super().setUp()
         build_timkovic(self.root)
-        with self.assertLogs("pyhealth.datasets.rop", level="WARNING"):
+        with self.assertLogs("pyhealth.datasets.rop", level="WARNING") as logs:
             self.dataset = TimkovicROPDataset(
                 str(self.root), cache_dir=str(self.tmp / "cache")
             )
+        self.logs = "\n".join(logs.output)
         self.meta = pd.read_csv(self.dataset.metadata_path)
 
     def test_metadata(self):
         self.assertEqual(len(self.meta), 2 * len(TIMKOVIC_EXAMS))
+        self.assertIn(f"Left out {2 * len(TIMKOVIC_EXAMS)} images", self.logs)
+        self.assertFalse(self.meta.path.str.contains("images_stack").any())
         self.assertEqual(self.meta.patient_id.nunique(), 3)
         exams = self.meta.drop_duplicates("exam_id").set_index("exam_id")
         self.assertEqual(exams.loc["7_S02", "postmenstrual_age"], 33.43)

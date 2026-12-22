@@ -126,7 +126,10 @@ def _read_table(path: Path) -> pd.DataFrame:
 def _index_images(root: Path) -> dict[str, Path]:
     """Map image file stems under ``root`` (any depth) to their paths.
 
-    The first path wins when two files share a stem; a warning names it.
+    When two files share a stem the first in sorted path order wins, and
+    one warning counts the copies left out. The Kaggle copy of the Ostrava
+    data holds each image three times (``images``, ``images_stack`` and
+    ``images_stack_without_captions``); sorted order keeps ``images``.
 
     Args:
         root: Folder to search.
@@ -141,13 +144,20 @@ def _index_images(root: Path) -> dict[str, Path]:
     index: dict[str, Path] = {}
     if not root.is_dir():
         return index
+    duplicates = []
     for path in sorted(root.rglob("*")):
         if path.suffix.lower() not in _IMAGE_SUFFIXES or not path.is_file():
             continue
         if path.stem in index:
-            logger.warning("Duplicate image %s; keeping %s", path, index[path.stem])
+            duplicates.append(path)
             continue
         index[path.stem] = path
+    if duplicates:
+        logger.warning(
+            "Left out %d images whose file name repeats an earlier one, e.g. %s",
+            len(duplicates),
+            duplicates[0],
+        )
     return index
 
 
@@ -565,7 +575,9 @@ class TimkovicROPDataset(_ROPImageDataset):
           of-infants-and-rop``. Code-list descriptions:
           https://github.com/JanaNowakova/Retinal-Image-Dataset-of-Infants-and-ROP
         - Unzip into ``root``. Images are found at any depth; files whose
-          names do not follow the scheme are skipped with a warning.
+          names do not follow the scheme are skipped with a warning, and
+          repeated file names (the Kaggle copy has every image in three
+          folders) are counted once.
 
     Licence:
         CC0 1.0 (public domain dedication), as stated in the data
