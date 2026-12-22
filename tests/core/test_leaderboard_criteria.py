@@ -1,11 +1,19 @@
 """Tests the RQ4 criteria of the model leaderboards on synthetic result.json files."""
 
+import contextlib
 import copy
+import importlib.util
+import io
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
+import yaml
+
+from pyhealth.benchmarks import ModelBenchmark
 from pyhealth.benchmarks.leaderboard_criteria import add_criteria, check_criteria
 
 REPO = Path(__file__).resolve().parents[2]
@@ -133,12 +141,68 @@ class TestLeaderboardCriteria(unittest.TestCase):
         self.assertIsNone(board["models"][0]["results"]["t"])
         self.assertEqual(self.built, before)
 
-    def test_committed_leaderboard_is_byte_identical_without_criteria(self):
-        text = (REPO / "leaderboard/model/leaderboard.json").read_text("utf-8")
-        built = json.loads(text)
-        config = {"leaderboards": [{"id": b["id"]} for b in built]}
-        after = json.dumps(add_criteria(built, config, self.out), indent=2) + "\n"
-        self.assertEqual(after, text)
+    def test_committed_leaderboard_matches_its_config(self):
+        folder = REPO / "leaderboard/model"
+        text = (folder / "leaderboard.json").read_text("utf-8")
+        config = yaml.safe_load((folder / "leaderboard.yaml").read_text("utf-8"))
+        check_criteria(config)
+        committed = json.loads(text)
+        self.assertEqual(json.dumps(committed, indent=2) + "\n", text)
+        plain = copy.deepcopy(committed)
+        for board in plain:
+            board.pop("criteria", None)
+            for model in board["models"]:
+                for cell in model["results"].values():
+                    (cell or {}).pop("criteria", None)
+        bare = {"leaderboards": [{"id": b["id"]} for b in plain]}
+        self.assertEqual(add_criteria(plain, bare, self.out), plain)
+        # The same columns as declared, whatever values a real run has filled in.
+        expected = add_criteria(plain, config, None)
+        for board, want in zip(committed, expected, strict=True):
+            self.assertEqual(board.get("criteria"), want.get("criteria"))
+            for model, row in zip(board["models"], want["models"], strict=True):
+                for task, cell in row["results"].items():
+                    if cell is not None:
+                        got = model["results"][task]["criteria"]
+                        self.assertEqual(list(got), list(cell["criteria"]))
+
+    def test_run_writes_the_criteria_columns(self):
+        spec = importlib.util.spec_from_file_location(
+            "_leaderboard_run", REPO / "leaderboard/model/run.py"
+        )
+        run = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(run)
+        task = {"id": "yaib_mimic4_mortality"}
+        version = yaml.safe_load(
+            (REPO / "leaderboard/model/yaib_mimic4_mortality.yaml").read_text("utf-8")
+        )["models"][0]["version"]
+        for folder, metrics in (
+            (".", {"roc_auc": _stat(0.8), "ECE": _stat(0.05)}),
+            ("missing_history", {"roc_auc__mask_50pct": _stat(0.6)}),
+        ):
+            path = self.out / folder / task["id"] / "rnn_gru" / "result.json"
+            path.parent.mkdir(parents=True)
+            data = {"version": version, "metrics": metrics, "metadata": {}}
+            path.write_text(json.dumps(data), encoding="utf-8")
+        env = self.out / "env.yaml"
+        paths = {"output_dir": str(self.out)}
+        env.write_text(yaml.safe_dump({"paths": paths}), encoding="utf-8")
+        run.LEADERBOARD_JSON = self.out / "leaderboard.json"
+        with (
+            mock.patch.object(ModelBenchmark, "run", return_value={}),
+            mock.patch.object(sys, "argv", ["run.py", "--env", str(env)]),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(run.main(), 0)
+        boards = json.loads(run.LEADERBOARD_JSON.read_text("utf-8"))
+        board = next(b for b in boards if b["id"] == "yaib_mortality")
+        rows = {m["id"]: m["results"][task["id"]] for m in board["models"]}
+        values = rows["rnn_gru"]["criteria"]
+        filled = {name: value for name, value in values.items() if value is not None}
+        self.assertEqual(
+            filled, {"ece": _stat(0.05), "roc_auc_half_history": _stat(0.6)}
+        )
+        self.assertIsNone(rows["rnn_lstm"])
 
     def test_invalid_criteria_are_rejected(self):
         for index, change in (
