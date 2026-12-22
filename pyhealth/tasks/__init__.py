@@ -97,6 +97,9 @@ from .physionet2019_sepsis import (
     split_by_hospital as split_by_hospital,
     summarize_physionet2019_cohort as summarize_physionet2019_cohort,
 )
+from .ptbxl_binary_classification import (
+    PTBXLBinaryClassification as PTBXLBinaryClassification,
+)
 from .physionet2012_forecasting import (
     PhysioNet2012Forecasting as PhysioNet2012Forecasting,
     physionet2012_benchmark_split as physionet2012_benchmark_split,
@@ -397,6 +400,7 @@ from .hbn_psychopathology import (
 from .hbn_response_time import (
     HBNResponseTimeRegression as HBNResponseTimeRegression,
 )
+from .sleep_apnea_detection import SleepApneaDetection as SleepApneaDetection
 from .soz_localization_hup import (
     SOZLocalizationHUP as SOZLocalizationHUP,
 )
@@ -492,6 +496,23 @@ from .vasopressor_onset_mimic3 import VasopressorOnsetMIMIC3 as VasopressorOnset
 from .vasopressor_onset_mimic4 import VasopressorOnsetMIMIC4 as VasopressorOnsetMIMIC4
 from .short_term_survival import (
     ShortTermSurvivalMIMIC3 as ShortTermSurvivalMIMIC3,
+)
+from .planted_signal import (
+    PLANTED_SIGNAL_COMPLEXITIES as PLANTED_SIGNAL_COMPLEXITIES,
+    PlantedSignalTask as PlantedSignalTask,
+    create_planted_signal_dataset as create_planted_signal_dataset,
+    generate_planted_signal_ehr as generate_planted_signal_ehr,
+)
+from .regensburg_pediatric_appendicitis import (
+    ALL_TABULAR_FEATURES as ALL_TABULAR_FEATURES,
+    APPENDICITIS_FEATURE_SETS as APPENDICITIS_FEATURE_SETS,
+    APPENDICITIS_TARGETS as APPENDICITIS_TARGETS,
+    CLINICAL_LAB_FEATURES as CLINICAL_LAB_FEATURES,
+    EXCLUDED_LEAKAGE_COLUMNS as EXCLUDED_LEAKAGE_COLUMNS,
+    SCORE_INPUT_FEATURES as SCORE_INPUT_FEATURES,
+    STRUCTURED_US_FEATURES as STRUCTURED_US_FEATURES,
+    MultiViewUltrasoundProcessor as MultiViewUltrasoundProcessor,
+    PediatricAppendicitisTask as PediatricAppendicitisTask,
 )
 
 # Imported last: this task imports pyhealth.datasets, which imports the tasks

@@ -255,6 +255,7 @@ Available Tasks
     Chapman-Shaoxing ECG Classification <tasks/pyhealth.tasks.ChapmanShaoxingSuperclassClassification>
     Chapman-Shaoxing HeartLang Classification <tasks/pyhealth.tasks.ChapmanShaoxingHeartLangClassification>
     CLIMB ECG Classification <tasks/pyhealth.tasks.CLIMBECGClassification>
+    PTB-XL Binary Classification <tasks/pyhealth.tasks.PTBXLBinaryClassification>
     PhysioNet 2012 Forecasting <tasks/pyhealth.tasks.PhysioNet2012Forecasting>
     PhysioNet 2012 In-Hospital Mortality <tasks/pyhealth.tasks.PhysioNet2012InHospitalMortality>
     PhysioNet 2012 Mortality <tasks/pyhealth.tasks.PhysioNet2012Mortality>
@@ -308,6 +309,7 @@ Available Tasks
     IIIC Seizure Classification <tasks/pyhealth.tasks.iiic_seizure_classification>
     EEGBCI Tasks <tasks/pyhealth.tasks.eegbci>
     AHEPA Dementia Classification <tasks/pyhealth.tasks.DementiaClassificationAHEPA>
+    Sleep Apnea Detection (NCH, CHAT) <tasks/pyhealth.tasks.SleepApneaDetection>
     BCI Competition IV 2a Motor Imagery <tasks/pyhealth.tasks.BCIIV2aMotorImageryClassification>
     BCI Competition IV 2a Left vs Right Hand <tasks/pyhealth.tasks.BCIIV2aLeftRightImagery>
     MIT-BIH ECG Anomaly Detection <tasks/pyhealth.tasks.mitbih>
@@ -389,3 +391,5 @@ Available Tasks
     Temporal Clinical Outcome Prediction (MIMIC-IV) <tasks/pyhealth.tasks.temporal_outcome_prediction_mimic4>
     Diffmv Length of Stay (eICU) <tasks/pyhealth.tasks.DiffmvLengthOfStayEICU>
     ICU Readmission Prediction (MIMIC-III) <tasks/pyhealth.tasks.ICUReadmissionMIMIC3>
+    Planted-Signal Attribution Benchmark <tasks/pyhealth.tasks.planted_signal>
+    Pediatric Appendicitis Prediction (UCI 938) <tasks/pyhealth.tasks.PediatricAppendicitisTask>

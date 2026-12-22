@@ -153,7 +153,7 @@ class AdaptiveConformalInference(SetPredictor):
         self._scores.append(score)
         insort(self._sorted, score)
 
-    def forward(self, **kwargs) -> dict[str, torch.Tensor]:
+    def _predict(self, **kwargs) -> dict[str, torch.Tensor]:
         """Predict row by row, updating after each row when labels are passed.
 
         Returns the model's outputs with ``y_predset`` (classification) or
