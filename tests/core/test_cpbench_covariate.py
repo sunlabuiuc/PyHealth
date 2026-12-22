@@ -148,13 +148,24 @@ def compare_native(test, ev):
 
 
 class TestCovariateAdapter(unittest.TestCase):
-    def test_all_exported_prediction_set_classes_are_explicitly_supported(self):
-        methods = {
-            getattr(predictionset, name)
-            for name in predictionset.__all__
-            if isinstance(getattr(predictionset, name), type)
-        }
-        self.assertEqual(methods - ADAPTERS.keys(), set())
+    def test_every_supported_prediction_set_class_is_registered(self):
+        # A fixed list on purpose: a new method can be added to pyhealth.calib
+        # without a CPBench adapter.
+        supported = (
+            "BaseConformal",
+            "ClusterLabel",
+            "CovariateLabel",
+            "FavMac",
+            "GroupConditionalConformal",
+            "LABEL",
+            "LabelShift",
+            "NeighborhoodLabel",
+            "RC3P",
+            "SCRIB",
+        )
+        for name in supported:
+            with self.subTest(name=name):
+                self.assertIn(getattr(predictionset, name), ADAPTERS)
 
     def test_kde_training_matches_native(self):
         for arguments in (
