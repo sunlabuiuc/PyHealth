@@ -1,0 +1,69 @@
+"""Aggregate code coverage for frozen structured EHR tokenizers."""
+
+from collections import Counter
+from collections.abc import Iterable
+from numbers import Integral
+from typing import Any, Protocol
+
+
+class EventTokenizer(Protocol):
+    """Structured mapping interface shared by CLMBR and HFEHR tokenizers."""
+
+    def event_to_id(self, code: str, value: Any = None) -> int | None: ...
+
+    def __len__(self) -> int: ...
+
+
+def vocabulary_coverage(
+    events: Iterable[tuple[str, Any]],
+    tokenizer: EventTokenizer,
+    *,
+    special_ids: Iterable[int] = (),
+) -> dict:
+    """Describe one fixed task view before deduplication or context truncation.
+
+    Pass each observed (namespaced code, value) exactly once per occurrence.
+    Use the task's prediction cutoff and the model's value representation.
+    A distinct code counts as covered if at least one observed value maps.
+    The partial count flags codes for which some values fail. The event rate
+    gives repeated observations their actual weight. Both rates are undefined
+    on empty input. Supply any reserved token IDs the lookup can return.
+
+    Use only with fixed event-level lookups. Subword pieces alone cannot
+    establish that a clinical code maps. Coverage does not check units.
+    The returned counts contain no raw codes, values or sample identifiers.
+    """
+    if not callable(getattr(tokenizer, "event_to_id", None)):
+        raise TypeError("Expected a structured event tokenizer")
+    size = len(tokenizer)
+    special = set()
+    for i in special_ids:
+        if isinstance(i, bool) or not isinstance(i, Integral) or not 0 <= i < size:
+            raise ValueError("Invalid special token ID")
+        special.add(i)
+    total, hits = Counter(), Counter()
+    for code, value in events:
+        if not isinstance(code, str) or not code or code != code.strip():
+            raise ValueError("Expected a nonempty canonical code string")
+        total[code] += 1
+        index = tokenizer.event_to_id(code, value)
+        if index is None:
+            continue
+        if (
+            isinstance(index, bool)
+            or not isinstance(index, Integral)
+            or not 0 <= index < size
+        ):
+            raise ValueError("Invalid mapped token ID")
+        if index not in special:
+            hits[code] += 1
+    n = total.total()
+    return {
+        "distinct_codes": len(total),
+        "mapped_distinct_codes": len(hits),
+        "partially_mapped_codes": sum(hits[c] < total[c] for c in hits),
+        "distinct_coverage": len(hits) / len(total) if total else None,
+        "events": n,
+        "mapped_events": hits.total(),
+        "event_coverage": hits.total() / n if n else None,
+    }
