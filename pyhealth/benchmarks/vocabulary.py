@@ -7,7 +7,18 @@ from typing import Any, Protocol
 
 
 class EventTokenizer(Protocol):
-    """Structured mapping interface shared by CLMBR and HFEHR tokenizers."""
+    """Structured mapping interface shared by CLMBR and HFEHR tokenizers.
+
+    Examples:
+        >>> class ToyTokenizer:
+        ...     def __len__(self):
+        ...         return 1
+        ...     def event_to_id(self, code, value=None):
+        ...         return 0 if code == "dx/1" else None
+        >>> tokenizer: EventTokenizer = ToyTokenizer()
+        >>> tokenizer.event_to_id("dx/1")
+        0
+    """
 
     def event_to_id(self, code: str, value: Any = None) -> int | None: ...
 
@@ -32,6 +43,17 @@ def vocabulary_coverage(
     Use only with fixed event-level lookups. Subword pieces alone cannot
     establish that a clinical code maps. Coverage does not check units.
     The returned counts contain no raw codes, values or sample identifiers.
+
+    Examples:
+        >>> class Lookup:
+        ...     def __len__(self):
+        ...         return 1
+        ...     def event_to_id(self, code, value=None):
+        ...         return {"dx/1": 0}.get(code)
+        >>> events = [("dx/1", None), ("dx/1", None), ("dx/2", None)]
+        >>> result = vocabulary_coverage(events, Lookup())
+        >>> result["distinct_coverage"], result["mapped_events"]
+        (0.5, 2)
     """
     if not callable(getattr(tokenizer, "event_to_id", None)):
         raise TypeError("Expected a structured event tokenizer")
