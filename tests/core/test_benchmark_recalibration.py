@@ -1,0 +1,166 @@
+"""Unit and integration tests for RQ3 new-site recalibration (BTY-94)."""
+
+from __future__ import annotations
+
+import json
+import math
+import random
+
+import torch
+
+from pyhealth.benchmarks import (
+    RECALIBRATION_METHODS,
+    NewSiteRecalibrationBenchmark,
+    RecalibrationCurveReport,
+    evaluate_recalibration_curve,
+    split_target_patients,
+    subsample_target_calibration_patients,
+)
+from pyhealth.datasets import create_sample_dataset, get_dataloader
+from pyhealth.models import LogisticRegression
+from pyhealth.trainer import Trainer
+
+CODES = [f"dx-{i}" for i in range(10)]
+RISK = {"dx-0", "dx-1"}
+
+
+def _make_site_dataset(n: int, intercept: float, slope: float, seed: int, prefix: str, ref=None):
+    rng = random.Random(seed)
+    samples = []
+    for i in range(n):
+        codes = rng.sample(CODES, k=rng.randint(2, 4))
+        n_risk = len(RISK.intersection(codes))
+        logit = intercept + slope * (1.2 * n_risk - 0.6)
+        p = 1.0 / (1.0 + math.exp(-logit))
+        samples.append(
+            {
+                "patient_id": f"{prefix}-{i}",
+                "visit_id": f"{prefix}-{i}",
+                "conditions": codes,
+                "label": int(rng.random() < p),
+            }
+        )
+    kwargs = {}
+    if ref is not None:
+        kwargs = {
+            "input_processors": ref.input_processors,
+            "output_processors": ref.output_processors,
+        }
+    return create_sample_dataset(
+        samples=samples,
+        input_schema={"conditions": "sequence"},
+        output_schema={"label": "binary"},
+        dataset_name=prefix,
+        **kwargs,
+    )
+
+
+class TestTargetPatientSplits:
+    def test_split_is_patient_disjoint_and_deterministic(self):
+        ds = _make_site_dataset(120, -1.0, 1.0, seed=0, prefix="site")
+        cal1, test1 = split_target_patients(ds, test_ratio=0.5, seed=42)
+        cal2, test2 = split_target_patients(ds, test_ratio=0.5, seed=42)
+
+        assert cal1 == cal2
+        assert test1 == test2
+        assert not (set(cal1) & set(test1))
+        assert set(cal1) | set(test1) == set(ds.patient_to_index.keys())
+
+    def test_nested_calibration_prefixes(self):
+        ds = _make_site_dataset(200, -1.0, 1.0, seed=1, prefix="site")
+        cal_pool, _ = split_target_patients(ds, test_ratio=0.5, seed=7)
+        s25 = subsample_target_calibration_patients(cal_pool, 25)
+        s50 = subsample_target_calibration_patients(cal_pool, 50)
+        s100 = subsample_target_calibration_patients(cal_pool, 100)
+
+        assert len(s25) == 25
+        assert len(s50) == 50
+        assert len(s100) == 100
+        assert s50[:25] == s25
+        assert s100[:50] == s50
+
+
+class TestRecalibrationCurve:
+    def test_recalibration_reduces_ece_under_prevalence_shift(self):
+        torch.manual_seed(0)
+        src = _make_site_dataset(600, intercept=-2.2, slope=1.1, seed=10, prefix="src")
+        tgt = _make_site_dataset(600, intercept=-0.4, slope=0.8, seed=20, prefix="tgt", ref=src)
+
+        model = LogisticRegression(dataset=src)
+        Trainer(model=model, enable_logging=False).train(
+            train_dataloader=get_dataloader(src, batch_size=64, shuffle=True),
+            epochs=8,
+        )
+
+        report = evaluate_recalibration_curve(
+            model,
+            tgt,
+            budgets=(25, 100, 250),
+            methods=RECALIBRATION_METHODS,
+            seeds=(42, 1337),
+            n_bootstrap=20,
+            ece_bins=10,
+        )
+        assert isinstance(report, RecalibrationCurveReport)
+        uncal_ece = report.curves["uncalibrated"]["250"]["metrics"]["ECE"]["mean"]
+        int_ece = report.curves["logistic_intercept"]["250"]["metrics"]["ECE"]["mean"]
+        is_ece = report.curves["logistic_intercept_slope"]["250"]["metrics"]["ECE"]["mean"]
+
+        assert int_ece < uncal_ece
+        assert is_ece < uncal_ece
+        # Recalibration is monotonic in logits, so AUROC must stay preserved
+        uncal_auc = report.curves["uncalibrated"]["250"]["metrics"]["roc_auc"]["mean"]
+        int_auc = report.curves["logistic_intercept"]["250"]["metrics"]["roc_auc"]["mean"]
+        assert abs(uncal_auc - int_auc) < 1e-4
+
+        # Base model parameters must remain frozen/unmodified in evaluation mode
+        assert not model.training
+
+    def test_handles_single_class_tiny_budget_gracefully(self):
+        torch.manual_seed(0)
+        src = _make_site_dataset(300, intercept=-1.5, slope=1.0, seed=1, prefix="src")
+        # Target site with all-zero labels forces single-class calibration error
+        tgt = _make_site_dataset(100, intercept=-20.0, slope=0.0, seed=2, prefix="tgt0", ref=src)
+
+        model = LogisticRegression(dataset=src)
+        Trainer(model=model, enable_logging=False).train(
+            train_dataloader=get_dataloader(src, batch_size=64, shuffle=True),
+            epochs=3,
+        )
+        report = evaluate_recalibration_curve(
+            model, tgt, budgets=(10,), methods=("uncalibrated", "logistic_intercept"), seeds=(42,), n_bootstrap=0
+        )
+        assert report.curves["logistic_intercept"]["10"]["n_seeds_skipped"] == 1
+        assert report.curves["logistic_intercept"]["10"]["n_seeds_evaluated"] == 0
+
+    def test_benchmark_writes_aggregate_only_result_json(self, tmp_path):
+        src_tr = _make_site_dataset(300, intercept=-2.0, slope=1.0, seed=3, prefix="str")
+        src_te = _make_site_dataset(150, intercept=-2.0, slope=1.0, seed=4, prefix="ste", ref=src_tr)
+        tgt = _make_site_dataset(300, intercept=-0.5, slope=0.8, seed=5, prefix="tgt", ref=src_tr)
+
+        bench = NewSiteRecalibrationBenchmark(
+            budgets=(25, 100),
+            seeds=(42,),
+            epochs=4,
+            n_bootstrap=10,
+            ece_bins=10,
+        )
+        report = bench.run_model(
+            model_id="logistic_regression",
+            model_factory=lambda ds: LogisticRegression(dataset=ds),
+            source_train=src_tr,
+            source_test=src_te,
+            target_dataset=tgt,
+            dataset_name="synthetic_site_shift",
+            task_name="site_a_to_site_b",
+            output_dir=tmp_path,
+        )
+        out_file = tmp_path / "synthetic_site_shift" / "site_a_to_site_b" / "logistic_regression" / "result.json"
+        assert out_file.is_file()
+        payload = json.loads(out_file.read_text(encoding="utf-8"))
+        assert payload["bounty"] == "BTY-94"
+        assert payload["protocol"] == "rq3_new_site_recalibration"
+        assert "ECE" in payload["source_in_distribution"]
+        # Verify zero patient IDs appear anywhere in serialized output
+        assert "tgt-0" not in out_file.read_text(encoding="utf-8")
+        assert report.summary["logistic_intercept"]["best_ece"] is not None

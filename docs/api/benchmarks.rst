@@ -208,6 +208,41 @@ demo suites:
 
 .. autofunction:: pyhealth.benchmarks.format_mask_rate_tag
 
+Target-Site Recalibration Protocol (RQ3)
+----------------------------------------
+
+:mod:`pyhealth.benchmarks.recalibration` implements the RQ3 new-site
+recalibration arm (:doc:`../research/rq3_shift_transfer`): models and feature
+processors are trained strictly on source-site data, then post-hoc recalibrated
+(:class:`~pyhealth.calib.calibration.LogisticRecalibration` intercept-only and
+intercept+slope, and :class:`~pyhealth.calib.calibration.TemperatureScaling`)
+on deterministic nested patient-level target calibration budgets
+(``25, 50, 100, 250, 500``) disjoint from the held-out target test set. Reports
+ECE, Brier score, NLL, calibration-in-the-large, AUROC, AUPRC, patient-clustered
+bootstrap 95% CIs and fraction of ECE recovered. To run the built-in multi-site
+shift suite:
+
+.. code-block:: bash
+
+    python examples/recalibration_new_site_benchmark.py \
+        --output-dir leaderboard/research/rq3
+
+.. autoclass:: pyhealth.benchmarks.NewSiteRecalibrationBenchmark
+    :members:
+
+.. autoclass:: pyhealth.benchmarks.RecalibrationCurveReport
+    :members:
+
+.. autofunction:: pyhealth.benchmarks.evaluate_recalibration_curve
+
+.. autofunction:: pyhealth.benchmarks.split_target_patients
+
+.. autofunction:: pyhealth.benchmarks.subsample_target_calibration_patients
+
+.. autodata:: pyhealth.benchmarks.RECALIBRATION_BUDGETS
+.. autodata:: pyhealth.benchmarks.RECALIBRATION_METHODS
+.. autodata:: pyhealth.benchmarks.RECALIBRATION_SEEDS
+
 CPBench
 -------
 
