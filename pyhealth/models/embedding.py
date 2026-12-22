@@ -317,7 +317,7 @@ class EmbeddingModel(BaseModel):
             # it has one, instead of a mask guessed from zeros (a standardized
             # value can be 0).
             names = schema_names(processor)
-            if isinstance(tensor, (tuple, list)) and names:
+            if isinstance(tensor, tuple) and names and len(names) == len(tensor):
                 parts = dict(zip(names, tensor))
                 if "value" in parts:
                     tensor = parts["value"]

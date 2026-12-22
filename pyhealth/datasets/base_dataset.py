@@ -571,15 +571,38 @@ class BaseDataset(ABC):
 
         The name holds the task name and a hash of the task's attributes and
         schemas, so tasks that differ in any argument get their own cache.
-        The views of a task share it: their input schemas key the processed
-        samples instead (see :meth:`set_task`).
+        This key is completely independent of any view, so all views share
+        ``task_df.ld``; the view keys the processed samples instead (see
+        :meth:`set_task`).
         """
-        params = {**vars(task), "output_schema": task.output_schema}
-        if task.views:
-            params.pop("input_schema", None)
-            params.pop("view", None)
-        else:
-            params["input_schema"] = task.input_schema
+        field_metadata = getattr(task, "field_metadata", {}) or {}
+        serialized_metadata = {}
+        try:
+            items = field_metadata.items()
+        except AttributeError:
+            items = []
+        for key, value in items:
+            to_dict = getattr(value, "to_dict", None)
+            if callable(to_dict):
+                try:
+                    serialized_metadata[key] = to_dict()
+                except Exception:
+                    serialized_metadata[key] = value
+            else:
+                serialized_metadata[key] = value
+        params = {
+            **vars(task),
+            "input_schema": getattr(task, "input_schema", {}),
+            "output_schema": getattr(task, "output_schema", {}),
+            "field_metadata": serialized_metadata,
+        }
+        # Views must not fragment the shared task cache.
+        params.pop("view", None)
+        params.pop("views", None)
+        params.pop("default_view", None)
+        input_fields = getattr(task, "input_fields", ())
+        if input_fields:
+            params["input_fields"] = tuple(input_fields)
         task_params = json.dumps(params, sort_keys=True, default=str)
         return (
             self.cache_dir
@@ -1281,6 +1304,7 @@ class BaseDataset(ABC):
         input_processors: Optional[Dict[str, FeatureProcessor]] = None,
         output_processors: Optional[Dict[str, FeatureProcessor]] = None,
         split: Split | None = None,
+        view: "TaskView | str | None" = None,
     ) -> SampleDataset | tuple[SampleDataset, ...]:
         """Processes the base dataset to generate the task-specific sample dataset.
         The cache structure is as follows::
@@ -1330,6 +1354,49 @@ class BaseDataset(ABC):
             assert self.default_task is not None, "No default tasks found"
             task = self.default_task
 
+        # Resolve / validate the optional view.
+        if isinstance(view, str):
+            try:
+                from pyhealth.views import get_view
+            except Exception:
+                from pyhealth.views.base import get_view  # type: ignore
+
+            view = get_view(view)
+        if view is not None:
+            try:
+                from pyhealth.views.base import TaskView
+            except Exception:
+                TaskView = None  # type: ignore[assignment]
+            if TaskView is not None:
+                if not isinstance(view, TaskView):
+                    raise TypeError(
+                        f"view must be a TaskView or a view name (str), got "
+                        f"{type(view).__name__}: {view!r}"
+                    )
+            else:
+                # Views layer unavailable: fall back to a duck-type check.
+                if not all(
+                    hasattr(view, attr)
+                    for attr in ("name", "fit", "transform", "output_processors")
+                ):
+                    raise TypeError(
+                        f"view must be a TaskView or a view name (str), got "
+                        f"{type(view).__name__}: {view!r}"
+                    )
+        if view is None and not getattr(task, "input_schema", None):
+            if getattr(task, "field_metadata", None) or getattr(
+                task, "input_fields", None
+            ):
+                raise ValueError(
+                    f"Task {getattr(task, 'task_name', type(task).__name__)!r} is a "
+                    "Record-based (lossless) task: it has field_metadata/input_fields "
+                    "but no input_schema, so a view is required to project its "
+                    "records into model inputs. Pass a view, e.g. "
+                    "dataset.set_task(task, view=DenseView()) or "
+                    "dataset.set_task(task, view=TaskView.for_model(Model)) "
+                    "or view='dense'."
+                )
+
         if num_workers is None:
             num_workers = self.num_workers
 
@@ -1360,12 +1427,16 @@ class BaseDataset(ABC):
                 ),
                 # Layout of processed samples on disk; a new layout gets a new cache.
                 "storage_format": STORAGE_FORMAT,
-                # The views of a task share its task cache, so each view's input
-                # schema keys its processed samples. A task without views has
-                # its schema in the task cache key already.
+                # Each view keys its own processed samples; the task samples
+                # themselves are shared (see _task_cache_dir).
                 **(
-                    {"view": task.view, "input_schema": task.input_schema}
-                    if task.views
+                    {
+                        "view": view.name,
+                        "view_config": view.cache_config()
+                        if callable(getattr(view, "cache_config", None))
+                        else {},
+                    }
+                    if view is not None
                     else {}
                 ),
                 # Only present with a split, so existing unsplit caches keep their key.
@@ -1429,13 +1500,17 @@ class BaseDataset(ABC):
                         output_schema=task.output_schema,  # type: ignore
                         input_processors=input_processors,
                         output_processors=output_processors,
+                        view=view,
+                        field_metadata=getattr(task, "field_metadata", {}),
+                        input_fields=getattr(task, "input_fields", ()),
                     )
-                    # Only a task with views names one; another task may use a
-                    # "view" attribute of its own (PH2: the image crop).
-                    builder.view = task.view if task.views else None
-                    # A task with views is compared across models, so its
-                    # processors may only learn from the training part.
-                    builder.fit(dataset, split=split, require_split=bool(task.views))
+                    builder.fit(
+                        dataset,
+                        split=split,
+                        require_split=bool(view.requires_fit)
+                        if view is not None and hasattr(view, "requires_fit")
+                        else False,
+                    )
                     builder.save(str(samples_path / "schema.pkl"))
                     if split is not None:
                         # Written before the samples, whose index.json marks the
