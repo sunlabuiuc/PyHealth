@@ -1,0 +1,607 @@
+"""Core Task -> TaskView contract tests across three archetypes.
+
+1. YAIB-shaped numeric series + statics, through real
+   ``dataset.set_task(task, view=..., split=...)``.
+2. Discrete coded EHR with colliding codes across namespaces, zero views on task.
+3. Heterogeneous multimodal records on one shared origin.
+"""
+
+import pickle
+import tempfile
+import unittest
+from pathlib import Path
+from typing import ClassVar
+
+import numpy as np
+import torch
+
+from pyhealth import models
+from pyhealth.data.records import (
+    Axis,
+    Code,
+    CodeSet,
+    ColumnMeta,
+    EventSeries,
+    FieldMetadata,
+    GraphNode,
+    Image,
+    Numeric,
+    SeriesNode,
+    Signal,
+    StructNode,
+    Text,
+)
+from pyhealth.datasets import (
+    BaseDataset,
+    SubjectSplit,
+    create_sample_dataset,
+    get_dataloader,
+)
+from pyhealth.models import RNN, RNN_V2, Transformer
+from pyhealth.tasks import YAIBAKIMIMIC4, BaseTask, YAIBMortalityMIMIC4
+from pyhealth.views import (
+    DenseView,
+    EventView,
+    JaggedView,
+    LLMTextView,
+    RuntimeVocab,
+    TabularView,
+    TaskView,
+)
+from pyhealth.views.vocab import format_code
+
+CONFIG = """version: "1.0"
+tables:
+  events:
+    file_path: "events.csv"
+    patient_id: "patient_id"
+    timestamp: "time"
+    attributes:
+      - "value"
+"""
+
+CALLS = {"count": 0, "patients": []}
+REDUCER_CALLS = []
+
+
+def reduce_vitals(record, meta):
+    """Top-level (picklable) identity reducer used by archetype 3."""
+    REDUCER_CALLS.append("vitals")
+    return record
+
+
+class CountingYAIBTask(BaseTask):
+    """YAIB-shaped record task over the ``events`` table; counts __call__."""
+
+    task_name = "counting_yaib_contract"
+    input_fields = ("dynamic", "static")
+    field_metadata: ClassVar[dict] = dict(YAIBMortalityMIMIC4.field_metadata)
+    output_schema: ClassVar[dict[str, str]] = {"mortality": "binary"}
+
+    def __call__(self, patient):
+        CALLS["count"] += 1
+        CALLS["patients"].append(patient.patient_id)
+        index = int(patient.patient_id[1:])
+        rows = []
+        times = []
+        for step, event in enumerate(patient.get_events("events")):
+            row = np.full(len(YAIBMortalityMIMIC4.DYNAMIC_FEATURES), np.nan)
+            row[0] = float(event.value)
+            rows.append(Numeric(row))
+            times.append(float(step))
+        static = Numeric(
+            np.asarray(
+                [50.0 + index, float(index % 2), 170.0, 80.0], dtype=np.float64
+            )
+        )
+        return [
+            {
+                "patient_id": patient.patient_id,
+                "dynamic": SeriesNode(
+                    rows,
+                    time=np.asarray(times, dtype=np.float64),
+                    axis=Axis("icu_admission", "hours"),
+                ),
+                "static": static,
+                "mortality": index % 2,
+            }
+        ]
+
+
+def _make_base_dataset(tmp, n_patients=24, outlier_from=None):
+    root = Path(tmp) / "data"
+    root.mkdir(parents=True, exist_ok=True)
+    rows = ["patient_id,time,value"]
+    for k in range(n_patients):
+        base = 1000.0 + k if (outlier_from is not None and k >= outlier_from) else float(k)
+        for v in range(3):
+            rows.append(f"p{k:03d},2020-01-0{1 + v} 00:00:00,{base + v}")
+    (root / "events.csv").write_text("\n".join(rows) + "\n")
+    (root / "config.yaml").write_text(CONFIG)
+    return BaseDataset(
+        root=str(root),
+        tables=["events"],
+        dataset_name="ContractDataset",
+        config_path=str(root / "config.yaml"),
+        cache_dir=str(Path(tmp) / "cache"),
+        num_workers=1,
+    )
+
+
+def _split_for(n_train=12, n_val=6, n_test=6):
+    ids = [f"p{k:03d}" for k in range(n_train + n_val + n_test)]
+    return SubjectSplit(
+        (ids[:n_train], ids[n_train : n_train + n_val], ids[n_train + n_val :])
+    )
+
+
+class TestArchetype1YAIB(unittest.TestCase):
+    def setUp(self):
+        CALLS["count"] = 0
+        CALLS["patients"] = []
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dataset = _make_base_dataset(self.tmp.name, outlier_from=12)
+        self.split = _split_for()
+
+    def _set(self, view, split=None):
+        return self.dataset.set_task(
+            CountingYAIBTask(),
+            view=view,
+            split=self.split if split is None else split,
+            num_workers=1,
+        )
+
+    def test_task_call_runs_once_across_all_five_views(self):
+        for view in (JaggedView(), DenseView(), TabularView(), EventView(), LLMTextView()):
+            parts = self._set(view)
+            self.assertEqual(parts[0].view, view.name)
+            for part in parts:
+                self.assertEqual(part.view, view.name)
+        # One shared task_df cache: the task ran once per patient, not per view.
+        self.assertEqual(CALLS["count"], 24)
+
+    def test_cache_isolation_across_view_configs_and_splits(self):
+        normalized, _, _ = self._set(DenseView(normalize=True))
+        plain, _, _ = self._set(DenseView(normalize=False))
+        self.assertFalse(
+            torch.allclose(normalized[0]["static"], plain[0]["static"], atol=1e-6)
+        )
+        # A different split is a different processed cache with different stats.
+        other_split = _split_for(n_train=6, n_val=6, n_test=12)
+        alt, _, _ = self._set(DenseView(normalize=True), split=other_split)
+        self.assertFalse(
+            torch.allclose(normalized[0]["static"], alt[0]["static"], atol=1e-6)
+        )
+        task_dirs = list(
+            (Path(self.dataset.cache_dir) / "tasks").glob("counting_yaib_contract_*")
+        )
+        self.assertEqual(len(task_dirs), 1)
+        built = list(task_dirs[0].glob("samples_*.ld/index.json"))
+        self.assertGreaterEqual(len(built), 3)
+
+    def test_dense_equals_jagged_numerically(self):
+        dense, _, _ = self._set(DenseView())
+        jagged, _, _ = self._set(JaggedView())
+        f = len(YAIBMortalityMIMIC4.DYNAMIC_FEATURES)
+        for i in range(min(len(dense), len(jagged))):
+            value, _mask = dense[i]["dynamic"]
+            jvalue, jmissing, _time = jagged[i]["dynamic"]
+            self.assertTrue(torch.allclose(value[:, :f], jvalue.float(), atol=1e-5))
+            self.assertTrue(torch.equal(value[:, f:].bool(), jmissing))
+            self.assertTrue(
+                torch.allclose(
+                    dense[i]["static"][: jagged[i]["static"][0].numel()],
+                    jagged[i]["static"][0].float().reshape(-1),
+                    atol=1e-5,
+                )
+            )
+
+    def test_train_only_anti_leakage(self):
+        train, val, _test = self._set(DenseView())
+        # Expected: fit only on training patients' raw records.
+        task = CountingYAIBTask()
+        raw = []
+        for pid in self.split.subjects[0]:
+            raw.extend(task(self.dataset.get_patient(pid)))
+        expected = create_sample_dataset(
+            raw,
+            {},
+            CountingYAIBTask.output_schema,
+            view=DenseView(),
+            field_metadata=dict(CountingYAIBTask.field_metadata),
+            input_fields=("dynamic", "static"),
+        )
+        for i in range(len(train)):
+            self.assertTrue(torch.allclose(train[i]["static"], expected[i]["static"]))
+            self.assertTrue(
+                torch.allclose(train[i]["dynamic"][0], expected[i]["dynamic"][0])
+            )
+        # Outliers in val/test are standardized with train stats: still huge.
+        train_max = max(float(train[i]["dynamic"][0][:, 0].max()) for i in range(len(train)))
+        val_max = max(float(val[i]["dynamic"][0][:, 0].max()) for i in range(len(val)))
+        self.assertGreater(val_max, train_max + 5)
+
+    def test_requires_fit_rejects_no_split_event_and_llm_ok(self):
+        for view in (DenseView(), JaggedView(), TabularView()):
+            with self.subTest(view=view.name), self.assertRaisesRegex(
+                ValueError, "requires fit on the training split"
+            ):
+                self.dataset.set_task(CountingYAIBTask(), view=view, num_workers=1)
+        for view in (EventView(), LLMTextView()):
+            ds = self.dataset.set_task(CountingYAIBTask(), view=view, num_workers=1)
+            self.assertEqual(ds.view, view.name)
+            self.assertGreater(len(ds), 0)
+
+    def test_record_task_without_view_raises(self):
+        with self.assertRaisesRegex(ValueError, "view is required"):
+            self.dataset.set_task(CountingYAIBTask(), split=self.split, num_workers=1)
+
+    def test_for_model(self):
+        self.assertIsInstance(TaskView.for_model(RNN_V2), JaggedView)
+        self.assertIsInstance(TaskView.for_model(RNN), DenseView)
+        self.assertIsInstance(TaskView.for_model(models.CaliForest), TabularView)
+        self.assertIsInstance(TaskView.for_model(models.CLMBR), EventView)
+        with self.assertRaisesRegex(ValueError, "accepted_views"):
+            TaskView.for_model(models.BaseModel)
+
+    def test_event_view_drops_non_age_static(self):
+        _train, _val, _test = self._set(EventView())
+        ds = _train
+        dropped = ds.view_manifest.dropped_fields
+        for col in ("sex", "height", "weight"):
+            self.assertIn(f"static.{col}", dropped)
+        self.assertIn("events", ds.view_manifest.consumed_fields)
+        self.assertIn("birth_datetime", ds.view_manifest.consumed_fields)
+        self.assertIsNotNone(ds[0]["birth_datetime"])
+
+    def test_llm_text_renders_names_units_and_categories(self):
+        train, _val, _test = self._set(LLMTextView())
+        prompt = train[0]["prompt"]
+        self.assertIn("alb=", prompt)
+        self.assertIn("age=", prompt)
+        self.assertIn("years", prompt)
+        self.assertIn("cm", prompt)
+        # Patient p000 has sex index 0 -> female; p001 -> male.
+        self.assertIn("female", prompt)
+        prompts = [train[i]["prompt"] for i in range(len(train))]
+        self.assertTrue(any("male" in p for p in prompts))
+
+    def test_per_step_labels_need_per_step_model(self):
+        samples = []
+        for i in range(4):
+            dyn = np.random.default_rng(i).normal(size=(6, 48))
+            samples.append(
+                {
+                    "patient_id": f"p{i}",
+                    "dynamic": SeriesNode(
+                        [Numeric(r) for r in dyn],
+                        time=np.arange(6, dtype=np.float64),
+                        axis=Axis("icu_admission", "hours"),
+                    ),
+                    "static": Numeric(np.array([60.0, 1.0, 170.0, 80.0])),
+                    "aki": {
+                        "time": [float(h) for h in range(6)],
+                        "values": [[float(i % 2)] for _ in range(6)],
+                    },
+                }
+            )
+        dense_ds = create_sample_dataset(
+            samples,
+            {},
+            YAIBAKIMIMIC4.output_schema,
+            view=DenseView(),
+            field_metadata=dict(YAIBMortalityMIMIC4.field_metadata),
+            input_fields=("dynamic", "static"),
+        )
+        with self.assertRaisesRegex(ValueError, "labelled per time step"):
+            Transformer(dense_ds)
+        jagged_ds = create_sample_dataset(
+            samples,
+            {},
+            YAIBAKIMIMIC4.output_schema,
+            view=JaggedView(),
+            field_metadata=dict(YAIBMortalityMIMIC4.field_metadata),
+            input_fields=("dynamic", "static"),
+        )
+        torch.manual_seed(0)
+        model = RNN_V2(
+            jagged_ds,
+            embedding_dim={"dynamic": [{"values": 8}], "static": [{"values": 4}]},
+        )
+        out = model(**next(iter(get_dataloader(jagged_ds, batch_size=2))))
+        self.assertTrue(bool(torch.isfinite(out["loss"])))
+
+
+# ---------------------------------------------------------------------------
+# Archetype 2: discrete codes
+# ---------------------------------------------------------------------------
+
+CODE_META = {
+    "demog": FieldMetadata(
+        columns=(
+            ColumnMeta(name="age", unit="years", role="age"),
+            ColumnMeta(name="sex", categories={0.0: "female", 1.0: "male"}),
+        )
+    )
+}
+CODE_FIELDS = ("visits", "conditions", "demog")
+
+
+class DiscreteCodeTask(BaseTask):
+    task_name = "discrete_code_contract"
+    input_fields = CODE_FIELDS
+    field_metadata = CODE_META
+    output_schema: ClassVar[dict[str, str]] = {"label": "binary"}
+
+    def __call__(self, patient):
+        return []
+
+
+def _code_sample(i, unseen=False):
+    visits = SeriesNode(
+        [
+            CodeSet(
+                ["E000", "UNSEEN10"] if unseen else ["E000", "A1"],
+                namespace="ICD10CM",
+            ),
+            CodeSet(["E000"], namespace="ICD9CM"),
+        ],
+        time=np.array([0.0, 1.0]),
+        axis=Axis("admission", "days"),
+    )
+    conditions = (
+        CodeSet(["UNSEEN9"], namespace="ICD9CM")
+        if unseen
+        else CodeSet(["E000", "B2"], namespace="ICD10CM")
+    )
+    demog = StructNode(
+        {
+            "age": Numeric(np.array(50.0 + i)),
+            "sex": Code("female" if i % 2 == 0 else "male", namespace="sex"),
+        }
+    )
+    return {
+        "patient_id": f"c{i}",
+        "visits": visits,
+        "conditions": conditions,
+        "demog": demog,
+        "label": i % 2,
+    }
+
+
+class TestArchetype2DiscreteCodes(unittest.TestCase):
+    def setUp(self):
+        self.train = [_code_sample(i) for i in range(8)]
+        self.val = [_code_sample(8, unseen=True), _code_sample(9, unseen=True)]
+        self.all_samples = self.train + self.val
+        self.split = SubjectSplit(
+            ([s["patient_id"] for s in self.train], [s["patient_id"] for s in self.val])
+        )
+
+    def _ds(self, view):
+        return create_sample_dataset(
+            self.all_samples,
+            {},
+            {"label": "binary"},
+            view=view,
+            field_metadata=dict(CODE_META),
+            input_fields=CODE_FIELDS,
+            split=self.split,
+        )
+
+    def test_task_has_zero_view_definitions(self):
+        self.assertFalse(hasattr(DiscreteCodeTask, "views"))
+        self.assertFalse(hasattr(DiscreteCodeTask(), "views"))
+
+    def test_runtime_vocab_namespace_safe_and_unseen_is_unk(self):
+        vocab = RuntimeVocab().fit(
+            ["ICD10CM::E000", "ICD9CM::E000", "ICD10CM::E000"]
+        )
+        self.assertNotEqual(
+            vocab.encode(format_code("E000", "ICD10CM")),
+            vocab.encode(format_code("E000", "ICD9CM")),
+        )
+        self.assertEqual(vocab.encode("ICD10CM::NOPE"), vocab.encode("<unk>"))
+        self.assertEqual(format_code("E000", "ICD10CM"), "ICD10CM::E000")
+
+    def test_all_views_run_and_vocab_is_train_only(self):
+        for view in (DenseView(), TabularView(), JaggedView(), EventView(), LLMTextView()):
+            with self.subTest(view=view.name):
+                ds = self._ds(view)
+                self.assertEqual(ds.view, view.name)
+                self.assertGreater(len(ds), 0)
+                manifest_text = repr(ds.view_manifest)
+                self.assertNotIn("UNSEEN10", manifest_text)
+                self.assertNotIn("UNSEEN9", manifest_text)
+        dense = self._ds(DenseView())
+        visits_plan = dense.view_manifest.consumed_fields["visits"]
+        self.assertIn("ICD10CM::E000", visits_plan.vocab)
+        self.assertIn("ICD9CM::E000", visits_plan.vocab)
+        self.assertNotIn("ICD10CM::UNSEEN10", visits_plan.vocab)
+        self.assertNotIn("ICD9CM::UNSEEN9", visits_plan.vocab)
+        # Val sample (index 8) contains <unk> (id 1) for the unseen code.
+        val_visits = dense[8]["visits"]
+        self.assertIn(1, [int(x) for row in val_visits.tolist() for x in row])
+
+    def test_event_view_drops_untimed_codeset_explicitly(self):
+        ds = self._ds(EventView())
+        self.assertIn("conditions", ds.view_manifest.dropped_fields)
+        self.assertIn("demog.sex", ds.view_manifest.dropped_fields)
+        codes = [code for _when, code, _v, _u in ds[0]["events"]]
+        self.assertIn("ICD10CM::E000", codes)
+        self.assertIn("ICD9CM::E000", codes)
+
+    def test_real_models(self):
+        dense = self._ds(DenseView())
+        for name in ("RNN", "Transformer"):
+            with self.subTest(model=name, view="dense"):
+                torch.manual_seed(0)
+                model = getattr(models, name)(dense)
+                out = model(**next(iter(get_dataloader(dense, batch_size=4))))
+                self.assertTrue(bool(torch.isfinite(out["loss"])))
+                out["loss"].backward() if out["loss"].requires_grad else None
+        tabular = self._ds(TabularView())
+        for name in ("MLP", "CaliForest"):
+            with self.subTest(model=name, view="tabular"):
+                torch.manual_seed(0)
+                model = getattr(models, name)(tabular)
+                loader = get_dataloader(tabular, batch_size=4)
+                if name == "CaliForest":
+                    model.fit(loader)
+                out = model(**next(iter(loader)))
+                self.assertTrue(bool(torch.isfinite(out["loss"])))
+        events = self._ds(EventView())
+        from pyhealth.models import CLMBR, CLMBRConfig
+
+        dictionary = {
+            "vocab": [
+                {"type": "code", "code_string": t}
+                for t in ("ICD10CM::A1", "ICD10CM::E000", "ICD9CM::E000")
+            ]
+        }
+        config = CLMBRConfig(
+            vocab_size=len(dictionary["vocab"]) + 4,
+            hidden_size=16,
+            intermediate_size=24,
+            n_heads=2,
+            n_layers=1,
+            attention_width=3,
+        )
+        torch.manual_seed(0)
+        model = CLMBR(events, config=config, dictionary=dictionary, random_init=True)
+        out = model(**next(iter(get_dataloader(events, batch_size=4))))
+        self.assertTrue(bool(torch.isfinite(out["loss"])))
+        self.assertEqual(tuple(out["y_prob"].shape), (4, 1))
+
+
+# ---------------------------------------------------------------------------
+# Archetype 3: heterogeneous multimodal
+# ---------------------------------------------------------------------------
+
+MULTI_META = {
+    "demographics": FieldMetadata(
+        description="demographics",
+        columns=(ColumnMeta(name="age", unit="years", role="age"),),
+    ),
+    "labs": FieldMetadata(unit="mmol/L", axis=Axis("admission", "minutes")),
+    "vitals": FieldMetadata(
+        columns=(ColumnMeta(name="hr", unit="bpm"),), axis=Axis("admission", "hours")
+    ),
+    "notes": FieldMetadata(axis=Axis("admission", "hours")),
+}
+MULTI_FIELDS = ("demographics", "labs", "vitals", "notes", "cxr", "ecg", "kg")
+
+
+def _multi_sample(i):
+    return {
+        "patient_id": f"m{i}",
+        "demographics": StructNode(
+            {
+                "age": Numeric(np.array(60.0 + i)),
+                "sex": Code("female" if i % 2 == 0 else "male", namespace="sex"),
+            }
+        ),
+        "labs": EventSeries(
+            time=np.array([30.0, 90.0]),
+            axis=Axis("admission", "minutes"),
+            codes=["K", "K"],
+            namespace="LOINC",
+            values=np.array([4.0, 5.0]),
+        ),
+        "vitals": SeriesNode(
+            [Numeric(np.array([80.0])), Numeric(np.array([82.0]))],
+            time=np.array([0.0, 1.0]),
+            axis=Axis("admission", "hours"),
+        ),
+        "notes": SeriesNode(
+            [Text(text="chest pain")],
+            time=np.array([0.0]),
+            axis=Axis("admission", "hours"),
+        ),
+        "cxr": Image(path="cxr.png", data=np.zeros((2, 2))),
+        "ecg": Signal(
+            data=np.zeros((2, 10)), sampling_rate=250.0, channels=["V1", "V2"]
+        ),
+        "kg": GraphNode([Code("A"), Code("B")], [(0, 1)]),
+        "label": i % 2,
+    }
+
+
+class TestArchetype3Multimodal(unittest.TestCase):
+    def setUp(self):
+        self.samples = [_multi_sample(i) for i in range(8)]
+        REDUCER_CALLS.clear()
+
+    def _ds(self, view):
+        return create_sample_dataset(
+            self.samples,
+            {},
+            {"label": "binary"},
+            view=view,
+            field_metadata=dict(MULTI_META),
+            input_fields=MULTI_FIELDS,
+        )
+
+    def test_tabular_and_dense_drop_unsupported_explicitly(self):
+        for view in (TabularView(), DenseView()):
+            with self.subTest(view=view.name):
+                ds = self._ds(view)
+                dropped = set(ds.view_manifest.dropped_fields)
+                self.assertEqual(dropped, {"notes", "cxr", "ecg", "kg"})
+                for field in ("demographics", "labs", "vitals"):
+                    plan_key = field
+                    self.assertTrue(
+                        plan_key in ds.view_manifest.consumed_fields
+                        or any(
+                            k.startswith(field)
+                            for k in ds.view_manifest.consumed_fields
+                        ),
+                        ds.view_manifest.consumed_fields,
+                    )
+                self.assertIn("demographics", ds[0])
+                self.assertIn("labs", ds[0])
+                self.assertIn("vitals", ds[0])
+
+    def test_event_view_merges_minutes_and_hours_chronologically(self):
+        ds = self._ds(EventView())
+        events = ds[0]["events"]
+        offsets = [
+            (when - __import__("datetime").datetime(2000, 1, 1)).total_seconds()
+            for when, _c, _v, _u in events
+        ]
+        self.assertEqual(offsets, [0.0, 1800.0, 3600.0, 5400.0])
+        codes = [code for _w, code, _v, _u in events]
+        self.assertEqual(codes[1], "LOINC::K")
+        self.assertEqual(codes[3], "LOINC::K")
+        dropped = set(ds.view_manifest.dropped_fields)
+        self.assertTrue({"notes", "cxr", "ecg", "kg", "demographics.sex"} <= dropped)
+
+    def test_llm_text_view(self):
+        ds = self._ds(LLMTextView())
+        prompt = ds[0]["prompt"]
+        self.assertIn("chest pain", prompt)
+        self.assertIn("mmol/L", prompt)
+        self.assertIn("bpm", prompt)
+        self.assertIn("years", prompt)
+        dropped = set(ds.view_manifest.dropped_fields)
+        self.assertEqual(dropped, {"cxr", "ecg", "kg"})
+
+    def test_on_unsupported_error(self):
+        with self.assertRaisesRegex(ValueError, "unsupported field 'notes'"):
+            self._ds(TabularView(on_unsupported="error"))
+
+    def test_picklable_top_level_field_reducers(self):
+        view = TabularView(field_reducers={"vitals": reduce_vitals})
+        # Cache config and the view itself pickle by qualified name.
+        config = view.cache_config()
+        self.assertIn("reduce_vitals", config["field_reducers"]["vitals"])
+        pickle.loads(pickle.dumps(config))
+        pickle.loads(pickle.dumps(view))
+        ds = self._ds(view)
+        self.assertIn("vitals", ds[0])
+        self.assertTrue(REDUCER_CALLS)
+
+
+if __name__ == "__main__":
+    unittest.main()

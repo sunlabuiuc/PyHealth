@@ -8,6 +8,7 @@ import torch
 import yaml
 
 from pyhealth.data import Patient
+from pyhealth.data.records import Axis, Numeric, SeriesNode
 from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.models import RNN_V2, LevelEmbedding
 from pyhealth.processors import LabelProcessor
@@ -18,6 +19,7 @@ from pyhealth.tasks import (
     YAIBMortalityEICU,
     YAIBSepsisEICU,
 )
+from pyhealth.views import JaggedView, TaskView
 
 FEATURES = YAIBMortalityEICU.DYNAMIC_FEATURES
 HR = FEATURES.index("hr")
@@ -47,6 +49,20 @@ COLUMNS = [
 def _labels(records):
     """The label values of a ``timeseries_*`` label series."""
     return [value[0] for value in records["values"]]
+
+
+def _dynamic_values(sample):
+    """Lossless dynamic matrix of a YAIB sample: SeriesNode[Numeric] rows."""
+    return np.stack([row.data for row in sample["dynamic"].data])
+
+
+def _dynamic_time(sample):
+    return sample["dynamic"].time.tolist()
+
+
+def _static_values(sample):
+    return sample["static"].data.tolist()
+
 
 
 def _event(event_type, **attrs):
@@ -184,9 +200,9 @@ class TestYAIBMortalityEICU(unittest.TestCase):
         self.assertEqual(len(samples), 1)
         sample = samples[0]
         self.assertEqual((sample["stay_id"], sample["mortality"]), (10, 0))
-        values = sample["dynamic"]["values"]
+        values = _dynamic_values(sample)
         self.assertEqual(values.shape, (25, len(FEATURES)))
-        self.assertEqual(sample["dynamic"]["time"], [float(h) for h in range(25)])
+        self.assertEqual(_dynamic_time(sample), [float(h) for h in range(25)])
         np.testing.assert_allclose(values[:, HR], 80 + np.arange(25))
         self.assertAlmostEqual(values[3, TEMP], 37.0)
         self.assertEqual(values[4, URINE], 150)
@@ -196,12 +212,13 @@ class TestYAIBMortalityEICU(unittest.TestCase):
         self.assertAlmostEqual(values[8, CRP], 61.0)
         self.assertAlmostEqual(values[9, FIO2], 40.0)
         self.assertEqual(values[10, O2SAT], 95.0)
-        self.assertNotIn("time", sample["static"])
-        self.assertEqual(sample["static"]["values"], [[60.0, 1.0, 180.0, 80.0]])
+        self.assertIsInstance(sample["dynamic"], SeriesNode)
+        self.assertIsInstance(sample["static"], Numeric)
+        self.assertEqual(_static_values(sample), [60.0, 1.0, 180.0, 80.0])
 
     def test_implausible_values_are_dropped(self):
         extra = [_lab(5 * 60, "creatinine", 20.0), _nurse(6 * 60, "Temperature (C)", 50)]
-        values = self.task(_patient(extra=extra))[0]["dynamic"]["values"]
+        values = _dynamic_values(self.task(_patient(extra=extra))[0])
         self.assertTrue(np.isnan(values[5, CREA]))
         self.assertTrue(np.isnan(values[6, TEMP]))
 
@@ -224,7 +241,7 @@ class TestYAIBMortalityEICU(unittest.TestCase):
     def test_age_over_89_and_missing_static(self):
         sample = self.task(_patient(age="> 89", gender="Female", height=None,
                                     weight=600))[0]
-        age, sex, height, weight = sample["static"]["values"][0]
+        age, sex, height, weight = _static_values(sample)
         self.assertEqual((age, sex), (90.0, 0.0))
         self.assertTrue(np.isnan(height) and np.isnan(weight))
 
@@ -274,7 +291,7 @@ class TestYAIBKidneyFunctionEICU(unittest.TestCase):
         samples = YAIBKidneyFunctionEICU()(_patient(hours=60, extra=extra))
         self.assertEqual(len(samples), 1)
         self.assertEqual(samples[0]["creatinine"], 2.0)
-        self.assertEqual(samples[0]["dynamic"]["values"].shape[0], 25)
+        self.assertEqual(_dynamic_values(samples[0]).shape[0], 25)
 
     def test_stay_without_day_two_creatinine_is_excluded(self):
         extra = [_lab(h * 60, "creatinine", 1.0) for h in range(25)]
@@ -454,7 +471,7 @@ class TestYAIBSepsisEICU(unittest.TestCase):
 
 
 class TestYAIBProcessingEICU(unittest.TestCase):
-    """The tasks' schemas: processors, and a model, on task samples."""
+    """Lossless records -> JaggedView, and a model, on task samples."""
 
     TASKS = (
         (YAIBMortalityEICU(), "mortality"),
@@ -469,45 +486,61 @@ class TestYAIBProcessingEICU(unittest.TestCase):
         samples = []
         for i in range(2):
             extra = [_lab(30 * 60, "creatinine", 1.0 + i, stay_id=10 + i)]
-            extra += [_nurse(h * 60 + 10, "Temperature (C)", 36.5 + i + 0.1 * h, 10 + i)
-                      for h in range(5, 40, 3)]
+            extra += [_nurse(h * 60 + 10, "Temperature (C)", 36.5 + i + 0.1 * h, 10 + i) for h in range(5, 40, 3)]
             patient = _patient(10 + i, 50 + 5 * i, extra, f"p{i}", weight=None)
             samples += task(patient)
-        if label == "mortality":  # a binary label needs both classes
+        if label == "mortality":
             samples[0]["mortality"], samples[1]["mortality"] = 0, 1
         return samples
 
-    def test_task_samples_are_processed_by_the_schemas(self):
+    def test_field_metadata_describes_the_records(self):
+        dynamic = YAIBMortalityEICU.field_metadata["dynamic"]
+        self.assertEqual([c.name for c in dynamic.columns], YAIBMortalityEICU.DYNAMIC_FEATURES)
+        self.assertEqual(dynamic.axis, Axis("icu_admission", "hours"))
+        static = {c.name: c for c in YAIBMortalityEICU.field_metadata["static"].columns}
+        self.assertEqual(static["age"].role, "age")
+        self.assertEqual(static["sex"].categories, {0.0: "female", 1.0: "male"})
+        self.assertEqual(static["height"].unit, "cm")
+        self.assertEqual(static["weight"].unit, "kg")
+
+    def test_task_samples_are_processed_by_jagged_view(self):
         for task, label in self.TASKS:
             with self.subTest(task=task.task_name):
                 samples = self._samples(task, label)
                 self.assertEqual(len(samples), 2)
-                dataset = create_sample_dataset(samples, task.input_schema, task.output_schema)
+                self.assertTrue(all(isinstance(s["dynamic"], SeriesNode) for s in samples))
+                self.assertTrue(all(isinstance(s["static"], Numeric) for s in samples))
+                dataset = create_sample_dataset(
+                    samples, {}, task.output_schema, view=TaskView.for_model(RNN_V2),
+                    field_metadata=dict(task.field_metadata),
+                    input_fields=tuple(task.input_fields),
+                )
                 for i, sample in enumerate(samples):
-                    raw = np.asarray(sample["dynamic"]["values"], dtype=float)
+                    raw = _dynamic_values(sample)
                     values, mask, time = dataset[i]["dynamic"]
                     self.assertEqual(tuple(values.shape), raw.shape)
                     self.assertTrue(torch.isfinite(values).all())
                     self.assertEqual(mask.bool().tolist(), np.isnan(raw).tolist())
-                    self.assertEqual(time.tolist(), sample["dynamic"]["time"])
-                    # Training mean (0) before the first temperature, then
-                    # forward-filled.
+                    self.assertEqual(time.tolist(), _dynamic_time(sample))
                     self.assertTrue((values[:5, TEMP] == 0).all())
                     filled = values[5:8, TEMP]
                     self.assertTrue((filled == filled[0]).all())
                     static, static_mask = dataset[i]["static"]
                     self.assertTrue(torch.isfinite(static).all())
-                    self.assertEqual(static_mask[0].bool().tolist(),
-                                     [False, False, False, True])
+                    self.assertEqual(static_mask[0].bool().tolist(), [False, False, False, True])
 
     def test_regression_label_is_minmax_scaled(self):
         task = YAIBKidneyFunctionEICU()
         samples = self._samples(task, "creatinine")
-        dataset = create_sample_dataset(samples, task.input_schema, task.output_schema)
+        dataset = create_sample_dataset(
+            samples, {}, task.output_schema, view=JaggedView(),
+            field_metadata=dict(task.field_metadata),
+            input_fields=tuple(task.input_fields),
+        )
         processor = cast(LabelProcessor, dataset.output_processors["creatinine"])
         ys = sorted(float(dataset[i]["creatinine"]) for i in range(2))
         self.assertEqual(ys, [0.0, 1.0])
-        y = processor.process(3.0)  # 3 on 1..2
+        y = processor.process(3.0)
         self.assertAlmostEqual(float(y[0]), 2.0)
 
     def test_tasks_train_with_rnn_v2(self):
@@ -518,14 +551,17 @@ class TestYAIBProcessingEICU(unittest.TestCase):
         for task, label in self.TASKS:
             with self.subTest(task=task.task_name):
                 samples = self._samples(task, label)
-                dataset = create_sample_dataset(samples, task.input_schema, task.output_schema)
+                dataset = create_sample_dataset(
+                    samples, {}, task.output_schema, view=TaskView.for_model(RNN_V2),
+                    field_metadata=dict(task.field_metadata),
+                    input_fields=tuple(task.input_fields),
+                )
                 model = RNN_V2(dataset, embedding_dim=dims, hidden_dim=8, mask="concat")
                 out = model(**next(iter(get_dataloader(dataset, batch_size=2))))
                 self.assertTrue(torch.isfinite(out["loss"]))
                 per_stay = label in ("mortality", "creatinine")
                 expected = 2 if per_stay else sum(len(s[label]["time"]) for s in samples)
                 self.assertEqual(out["logit"].shape[0], expected)
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -23,6 +23,7 @@ from typing import Any, ClassVar
 import numpy as np
 import polars as pl
 
+from ..data.records import Numeric, SeriesNode
 from .yaib_mimic4 import YAIBMortalityMIMIC4
 
 __all__ = [
@@ -146,6 +147,24 @@ def _fill_both_ways(values: np.ndarray) -> np.ndarray:
     return values
 
 
+def _dynamic_values(record: Any, n_features: int) -> np.ndarray:
+    """Values of a YAIB ``dynamic`` field as a 2D array (``Record`` or legacy dict)."""
+    if isinstance(record, SeriesNode):
+        if not record.data:
+            return np.empty((0, n_features), dtype=np.float64)
+        return np.stack(
+            [np.asarray(row.data, dtype=np.float64) for row in record.data]
+        )
+    return np.asarray(record["values"], dtype=np.float64)
+
+
+def _static_values(record: Any) -> list[float]:
+    """Values of a YAIB ``static`` field as a flat list (``Record`` or legacy dict)."""
+    if isinstance(record, Numeric):
+        return list(np.asarray(record.data, dtype=np.float64))
+    return list(record["values"][0])
+
+
 class KnowRareICUMortalityMIMIC4(YAIBMortalityMIMIC4):
     """ICU mortality from the first 24 hours, grouped by primary condition.
 
@@ -204,6 +223,8 @@ class KnowRareICUMortalityMIMIC4(YAIBMortalityMIMIC4):
     """
 
     task_name: str = "KnowRareICUMortalityMIMIC4"
+    field_metadata: ClassVar[dict[str, Any]] = {}
+    input_fields: ClassVar[tuple[str, ...]] = ()
     input_schema: ClassVar[dict[str, Any]] = {
         "dynamic": ("tensor", {"normalization": "zscore", "impute_strategy": "zero"}),
         "static": (
@@ -288,16 +309,14 @@ class KnowRareICUMortalityMIMIC4(YAIBMortalityMIMIC4):
             info = admissions.get(hadm_id)
             if info is None or info["condition"] is None:
                 continue
-            values = np.asarray(sample["dynamic"]["values"], dtype=np.float64)
+            values = _dynamic_values(sample["dynamic"], len(self.DYNAMIC_FEATURES))
             dynamic = _fill_both_ways(values[: self.observation_hours])
             out.append(
                 {
                     **sample,
                     "hadm_id": hadm_id,
                     "dynamic": dynamic.astype(np.float32),
-                    # The YAIB tasks emit static as a t = 0 series; KnowRare
-                    # reads it as one flat vector.
-                    "static": list(sample["static"]["values"][0]),
+                    "static": _static_values(sample["static"]),
                     "condition": info["condition"],
                     "diagnoses": sorted(info["diagnoses"]),
                     "drugs": sorted(info["drugs"]),

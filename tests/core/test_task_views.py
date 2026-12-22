@@ -1,15 +1,24 @@
-"""Task views: several input schemas over the same samples, labels and split."""
+"""Task views (new contract): Record IR + FieldMetadata -> independent TaskView.
+
+Migrated from PR #1590's ``BaseTask.views`` / ``YAIBMortalityMIMIC4(view=...)``
+API. Tasks now emit lossless ``Record`` samples; views are chosen at
+``dataset.set_task(task, view=..., split=...)`` time (or via
+``create_sample_dataset(..., view=...)`` in these unit tests).
+"""
 
 import importlib.util
+import inspect
 import math
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 import numpy as np
 import torch
 
-import pyhealth.models as models
+from pyhealth import models
+from pyhealth.data.records import Axis, Numeric, SeriesNode
 from pyhealth.datasets import (
     BaseDataset,
     PatientSplit,
@@ -17,10 +26,16 @@ from pyhealth.datasets import (
     create_sample_dataset,
     get_dataloader,
 )
-from pyhealth.models import BaseModel, RNN, RNN_V2
+from pyhealth.models import RNN, RNN_V2, BaseModel, SequenceEmbeddingModel
 from pyhealth.processors.base_processor import FeatureProcessor
-from pyhealth.tasks import BaseTask, YAIBAKIMIMIC4, YAIBMortalityMIMIC4
-from pyhealth.tasks.survival_mimic4 import InHospitalSurvivalMIMIC4
+from pyhealth.tasks import YAIBAKIMIMIC4, BaseTask, YAIBMortalityMIMIC4
+from pyhealth.views import (
+    DenseView,
+    EventView,
+    JaggedView,
+    TabularView,
+    TaskView,
+)
 
 N_PATIENTS = 30
 
@@ -37,281 +52,142 @@ tables:
 CALLS = {"count": 0}
 
 
-class Scale(FeatureProcessor):
-    """Divides by the largest value seen in fit (a learned statistic)."""
+class RecordValueTask(BaseTask):
+    """Record-based task over the tiny ``events`` table used in TestSetTaskWithViews."""
 
-    learns_statistics = True
-    stores_tensor = True
-
-    def __init__(self, offset: float = 0.0):
-        self.offset = offset
-        self.max = None
-
-    def fit(self, samples, field):
-        self.max = max(float(s[field][0]) for s in samples)
-
-    def process(self, value):
-        return torch.tensor([float(value[0]) / self.max + self.offset])
-
-
-class ViewTask(BaseTask):
-    task_name = "view_task"
-    views = {
-        "plain": {"value": "raw"},
-        "scaled": {"value": Scale},
-        "shifted": {"value": (Scale, {"offset": 5.0})},
-    }
-    default_view = "plain"
-    output_schema = {"label": "binary"}
-
-    THRESHOLD = 0
+    task_name = "record_view_task"
+    input_fields = ("value",)
+    output_schema: ClassVar[dict[str, str]] = {"label": "binary"}
 
     def __init__(self, keep_odd: bool = True, **kwargs):
         super().__init__(**kwargs)
         self.keep_odd = keep_odd
 
     def __call__(self, patient):
+        CALLS["count"] += 1
         index = int(patient.patient_id[1:])
         if not self.keep_odd and index % 2:
             return []
         return [
             {
                 "patient_id": patient.patient_id,
-                "value": [float(event.value)],
+                "value": Numeric(np.asarray([float(event.value)], dtype=np.float64)),
                 "label": (index // 2) % 2,
             }
             for event in patient.get_events("events")
         ]
 
 
-class ScaledModel(BaseModel):
-    accepted_views = ("dense", "scaled")
-
-
 class UndeclaredModel(BaseModel):
     pass
 
 
-class JaggedOnlyModel(BaseModel):
-    accepted_views = ("jagged",)
-
-
-def _values(ds):
-    return {ds[i]["patient_id"]: float(ds[i]["value"][0]) for i in range(len(ds))}
-
-
-class TestViewSelection(unittest.TestCase):
-    def test_default_view_is_the_class_schema(self):
-        self.assertEqual(ViewTask.input_schema, {"value": "raw"})
-        task = ViewTask()
-        self.assertEqual(task.view, "plain")
-        self.assertEqual(task.input_schema, {"value": "raw"})
-
-    def test_view_by_name(self):
-        task = ViewTask(view="scaled")
-        self.assertEqual(task.view, "scaled")
-        self.assertEqual(task.input_schema, {"value": Scale})
-        # Selecting a view on one instance leaves the class untouched.
-        self.assertEqual(ViewTask().view, "plain")
-
-    def test_view_for_model_takes_first_accepted_view_offered(self):
-        self.assertEqual(ViewTask(model=ScaledModel).view, "scaled")
-
-    def test_custom_schema(self):
-        task = ViewTask(view={"value": (Scale, {"offset": 1.0})})
-        self.assertEqual(task.view, "custom")
-        self.assertEqual(task.input_schema["value"][1], {"offset": 1.0})
-
-    def test_errors_name_what_is_offered(self):
-        with self.assertRaisesRegex(ValueError, "no view 'dense'.*'plain', 'scaled'"):
-            ViewTask(view="dense")
-        with self.assertRaisesRegex(ValueError, "does not declare accepted_views"):
-            ViewTask(model=UndeclaredModel)
-        with self.assertRaisesRegex(ValueError, "No view fits both"):
-            ViewTask(model=JaggedOnlyModel)
-        with self.assertRaisesRegex(ValueError, "not both"):
-            ViewTask(view="scaled", model=ScaledModel)
-
-    def test_task_without_views_is_unchanged(self):
-        class Plain(BaseTask):
-            task_name = "plain"
-            input_schema = {"x": "raw"}
-            output_schema = {"y": "binary"}
-
-            def __call__(self, patient):
-                return []
-
-        self.assertIsNone(Plain().view)
-        with self.assertRaisesRegex(ValueError, "no views"):
-            Plain(view="dense")
-        with self.assertRaisesRegex(ValueError, "no views"):
-            Plain(view_overrides={"x": "tensor"})
-        # An empty override changes nothing, so it is accepted.
-        self.assertIsNone(Plain(view_overrides={}).view)
-
-    def test_unknown_default_view_is_rejected(self):
-        with self.assertRaisesRegex(TypeError, "default_view"):
-
-            class Bad(BaseTask):
-                task_name = "bad"
-                views = {"a": {"x": "raw"}}
-                default_view = "b"
-                output_schema = {"y": "binary"}
-
-                def __call__(self, patient):
-                    return []
-
-    def test_subclass_can_change_only_the_default_view(self):
-        class DenseFirst(ViewTask):
-            default_view = "scaled"
-
-        self.assertEqual(DenseFirst().view, "scaled")
-        self.assertEqual(DenseFirst.input_schema, {"value": Scale})
-        self.assertEqual(ViewTask().view, "plain")
-        with self.assertRaisesRegex(TypeError, "not one of its views"):
-
-            class Wrong(ViewTask):
-                default_view = "missing"
-
-        with self.assertRaisesRegex(TypeError, "has no views"):
-
-            class NoViews(BaseTask):
-                task_name = "no_views"
-                input_schema = {"x": "raw"}
-                output_schema = {"y": "binary"}
-                default_view = "x"
-
-                def __call__(self, patient):
-                    return []
-
-    def test_subclass_with_new_views_defaults_to_one_of_them(self):
-        dense = YAIBMortalityMIMIC4.views["dense"]
-        tabular = YAIBMortalityMIMIC4.views["tabular"]
-
-        class DenseOnly(YAIBMortalityMIMIC4):
-            views = {"dense": dense}
-
-        class KeepsJagged(YAIBMortalityMIMIC4):
-            views = {"tabular": tabular, "jagged": YAIBMortalityMIMIC4.views["jagged"]}
-
-        self.assertEqual(DenseOnly.default_view, "dense")
-        self.assertEqual(DenseOnly().view, "dense")
-        self.assertEqual(KeepsJagged.default_view, "jagged")
-        with self.assertRaisesRegex(TypeError, "default_view"):
-
-            class Wrong(YAIBMortalityMIMIC4):
-                views = {"dense": dense}
-                default_view = "jagged"
-
-    def test_subclass_with_its_own_schema_drops_inherited_views(self):
-        # InHospitalSurvivalMIMIC4 extends the YAIB base with other fields.
-        self.assertEqual(InHospitalSurvivalMIMIC4.views, {})
-        self.assertIsNone(InHospitalSurvivalMIMIC4().view)
-
-
-class TestYAIBViews(unittest.TestCase):
-    def test_default_view_is_the_yaib_preprocessing(self):
-        task = YAIBMortalityMIMIC4()
-        self.assertEqual(task.view, "jagged")
-        name, config = task.input_schema["dynamic"]
-        self.assertEqual(name, "jagged")
-        self.assertEqual(
-            config["levels"][0],
+def _yaib_samples(n=16):
+    """Synthetic lossless YAIB-shaped stays: SeriesNode[Numeric] + Numeric."""
+    rng = np.random.default_rng(0)
+    n_dynamic = len(YAIBMortalityMIMIC4.DYNAMIC_FEATURES)
+    n_static = len(YAIBMortalityMIMIC4.STATIC_FEATURES)
+    samples = []
+    for i in range(n):
+        hours = int(rng.integers(5, 25))
+        dynamic = rng.normal(size=(hours, n_dynamic))
+        dynamic[rng.random((hours, n_dynamic)) < 0.6] = np.nan
+        dynamic[:, 7] = np.nan  # a feature never measured
+        static = rng.normal(size=n_static)
+        if i % 3 == 0:
+            static[i % n_static] = np.nan
+        samples.append(
             {
-                "ordering": "series",
-                "values": [len(YAIBMortalityMIMIC4.DYNAMIC_FEATURES)],
-                "impute": [
-                    {"method": "forward_fill"},
-                    {"method": "mean", "by_dims": ()},
-                    {"method": "zero"},
-                ],
-                "normalize": {"method": "zscore"},
-                "missing_indicator": True,
-            },
+                "patient_id": f"p{i}",
+                "dynamic": SeriesNode(
+                    [Numeric(np.asarray(row, dtype=np.float64)) for row in dynamic],
+                    time=np.arange(hours, dtype=np.float64),
+                    axis=Axis("icu_admission", "hours"),
+                ),
+                "static": Numeric(np.asarray(static, dtype=np.float64)),
+                "mortality": i % 2,
+            }
         )
-        self.assertEqual(
-            task.input_schema["static"][1]["levels"][0],
-            {
-                "ordering": "single",
-                "values": [len(YAIBMortalityMIMIC4.STATIC_FEATURES)],
-                "impute": [{"method": "mean", "by_dims": ()}, {"method": "zero"}],
-                "normalize": {"method": "zscore"},
-                "missing_indicator": True,
-            },
-        )
+    return samples
 
-    def test_the_three_datasets_define_the_same_views(self):
+
+def _yaib_dataset(view, samples=None, task_cls=YAIBMortalityMIMIC4):
+    return create_sample_dataset(
+        _yaib_samples() if samples is None else samples,
+        {},
+        YAIBMortalityMIMIC4.output_schema,
+        view=view,
+        field_metadata=dict(task_cls.field_metadata),
+        input_fields=tuple(task_cls.input_fields),
+    )
+
+
+def _declaring(view):
+    """Names of exported concrete models declaring ``view`` (bases excluded)."""
+    excluded = {"GradientBoostedTreeModel", "EHRFoundationModelBase"}
+    return {
+        name
+        for name, obj in vars(models).items()
+        if isinstance(obj, type)
+        and issubclass(obj, BaseModel)
+        and not inspect.isabstract(obj)
+        and not getattr(obj, "building_block", False)
+        and name not in excluded
+        and view in (getattr(obj, "accepted_views", ()) or ())
+    }
+
+
+class TestYAIBFieldMetadata(unittest.TestCase):
+    def test_no_views_attribute_on_base_task(self):
+        self.assertFalse(hasattr(BaseTask, "views"))
+        self.assertFalse(hasattr(YAIBMortalityMIMIC4(), "views"))
+        # The old constructor kwargs are gone.
+        with self.assertRaises(TypeError):
+            YAIBMortalityMIMIC4(view="dense")  # type: ignore[call-arg]
+
+    def test_three_datasets_define_identical_field_metadata(self):
         """Each task file is self-contained, so the copies must not drift."""
         from pyhealth.tasks import YAIBMortalityEICU, YAIBMortalityMIMIC3
 
-        for other in (YAIBMortalityMIMIC3, YAIBMortalityEICU):
-            self.assertEqual(sorted(other.views), sorted(YAIBMortalityMIMIC4.views))
-            for view in YAIBMortalityMIMIC4.views:
-                ours, theirs = YAIBMortalityMIMIC4.views[view], other.views[view]
-                for key in ours:
-                    self.assertEqual(ours[key][0], theirs[key][0])
-                    self.assertEqual(
-                        _without_widths(ours[key][1]), _without_widths(theirs[key][1])
-                    )
-
-    def test_per_hour_tasks_offer_only_the_jagged_view(self):
-        """Per-hour labels need a per-step output, which only RNN_V2 has."""
-        from pyhealth import tasks
-
-        for dataset in ("MIMIC4", "MIMIC3", "EICU"):
-            per_stay = getattr(tasks, f"YAIBMortality{dataset}")
-            for name in ("LengthOfStay", "AKI", "Sepsis"):
-                task = getattr(tasks, f"YAIB{name}{dataset}")
-                with self.subTest(task=task.__name__):
-                    self.assertEqual(task.views, {"jagged": per_stay.views["jagged"]})
-                    self.assertEqual(task(model=RNN_V2).view, "jagged")
-                    with self.assertRaisesRegex(
-                        ValueError,
-                        r"No view fits both\. Its labels \('\w+'\) are per time "
-                        r"step, .* Models that fit: RNN_V2\.",
-                    ):
-                        task(model=RNN)
-                    with self.assertRaisesRegex(
-                        ValueError, r"has no view 'dense'.*Models that fit: RNN_V2\."
-                    ):
-                        task(view="dense")
-
-    def test_view_overrides_change_settings_of_one_field(self):
-        task = YAIBMortalityMIMIC4(
-            view="dense", view_overrides={"dynamic": {"normalize": False}}
-        )
-        self.assertEqual(task.view, "dense")
-        self.assertEqual(
-            task.input_schema["dynamic"],
-            ("dense_series", {"forward_fill": True, "normalize": False, "missing_indicator": True}),
-        )
-        # Other fields and the class's own views are untouched.
-        self.assertEqual(task.input_schema["static"], YAIBMortalityMIMIC4.views["dense"]["static"])
-        self.assertTrue(YAIBMortalityMIMIC4.views["dense"]["dynamic"][1]["normalize"])
-
-    def test_view_overrides_can_replace_a_processor_and_reject_unknown_keys(self):
-        task = YAIBMortalityMIMIC4(view="dense", view_overrides={"static": "raw"})
-        self.assertEqual(task.input_schema["static"], "raw")
-        with self.assertRaisesRegex(ValueError, "not inputs of the view 'dense'"):
-            YAIBMortalityMIMIC4(view="dense", view_overrides={"labs": {}})
-
-    def test_subclass_can_add_a_named_view(self):
-        class Mine(YAIBMortalityMIMIC4):
-            views = {
-                **YAIBMortalityMIMIC4.views,
-                "unscaled": {
-                    "dynamic": ("dense_series", {"normalize": False}),
-                    "static": ("dense_static", {"normalize": False}),
-                },
+        def shape(task_cls):
+            return {
+                key: {
+                    "columns": [
+                        (c.name, c.unit, c.code, c.namespace, c.role,
+                         None if c.categories is None else dict(c.categories))
+                        for c in meta.columns
+                    ],
+                    "axis": None if meta.axis is None else (meta.axis.origin, meta.axis.unit),
+                    "description": meta.description,
+                }
+                for key, meta in task_cls.field_metadata.items()
             }
 
-        self.assertEqual(Mine().view, "jagged")
-        self.assertEqual(Mine(view="unscaled").input_schema["static"][1], {"normalize": False})
+        ours = shape(YAIBMortalityMIMIC4)
+        for other in (YAIBMortalityMIMIC3, YAIBMortalityEICU):
+            self.assertEqual(shape(other), ours)
+            # Feature counts may differ in principle; column names are the contract.
+            self.assertEqual(
+                [c.name for c in other.field_metadata["dynamic"].columns],
+                list(other.DYNAMIC_FEATURES),
+            )
+        self.assertEqual(YAIBMortalityMIMIC4.input_schema, {})
+        self.assertEqual(YAIBMortalityMIMIC4.input_fields, ("dynamic", "static"))
+        dynamic = YAIBMortalityMIMIC4.field_metadata["dynamic"]
+        self.assertEqual(dynamic.axis, Axis("icu_admission", "hours"))
+        self.assertEqual([c.code for c in dynamic.columns[:2]], ["YAIB/alb", "YAIB/alp"])
+        static_cols = {c.name: c for c in YAIBMortalityMIMIC4.field_metadata["static"].columns}
+        self.assertEqual(static_cols["age"].role, "age")
+        self.assertEqual(static_cols["age"].unit, "years")
+        self.assertEqual(static_cols["sex"].categories, {0.0: "female", 1.0: "male"})
+        self.assertEqual(static_cols["height"].unit, "cm")
+        self.assertEqual(static_cols["weight"].unit, "kg")
 
-    def test_view_for_model_and_wards_argument(self):
-        task = YAIBMortalityMIMIC4(icu_wards=["X"], model=RNN_V2)
-        self.assertEqual(task.view, "jagged")
-        self.assertEqual(task.icu_wards, ["X"])
+    def test_for_model_selects_the_view(self):
+        self.assertIsInstance(TaskView.for_model(RNN_V2), JaggedView)
+        self.assertIsInstance(TaskView.for_model(RNN), DenseView)
+        with self.assertRaisesRegex(ValueError, "accepted_views"):
+            TaskView.for_model(UndeclaredModel)
 
 
 class TestSetTaskWithViews(unittest.TestCase):
@@ -342,8 +218,13 @@ class TestSetTaskWithViews(unittest.TestCase):
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
-    def _set(self, task):
-        return self.dataset.set_task(task, split=self.plan, num_workers=1)
+    def _set(self, task, view):
+        return self.dataset.set_task(task, view=view, split=self.plan, num_workers=1)
+
+    def _task_dir(self):
+        dirs = list((Path(self.dataset.cache_dir) / "tasks").glob("record_view_task_*"))
+        self.assertEqual(len(dirs), 1)
+        return dirs[0]
 
     def test_split_is_saved_and_reloaded(self):
         path = Path(self.dataset.cache_dir) / "splits" / "seed0.json"
@@ -352,95 +233,90 @@ class TestSetTaskWithViews(unittest.TestCase):
             self.dataset, "seed0", PatientSplit((0.6, 0.2, 0.2), seed=0)
         )
         self.assertEqual(again, self.plan)
-        # Another seed under the same name is an error, not the old split.
         with self.assertRaisesRegex(ValueError, "drawn with"):
             SubjectSplit.load_or_draw(self.dataset, "seed0", PatientSplit((0.5, 0.5), seed=9))
 
     def test_views_share_samples_labels_and_split(self):
-        plain = self._set(ViewTask())
-        scaled = self._set(ViewTask(view="scaled"))
-        for part_plain, part_scaled, patients in zip(plain, scaled, self.plan.subjects):
-            rows_plain = [
-                (part_plain[i]["patient_id"], int(part_plain[i]["label"]))
-                for i in range(len(part_plain))
+        dense = self._set(RecordValueTask(), DenseView())
+        tabular = self._set(RecordValueTask(), TabularView())
+        for part_dense, part_tabular, patients in zip(dense, tabular, self.plan.subjects):
+            rows_dense = [
+                (part_dense[i]["patient_id"], int(part_dense[i]["label"]))
+                for i in range(len(part_dense))
             ]
-            rows_scaled = [
-                (part_scaled[i]["patient_id"], int(part_scaled[i]["label"]))
-                for i in range(len(part_scaled))
+            rows_tabular = [
+                (part_tabular[i]["patient_id"], int(part_tabular[i]["label"]))
+                for i in range(len(part_tabular))
             ]
-            self.assertEqual(rows_plain, rows_scaled)
-            self.assertTrue({pid for pid, _ in rows_plain} <= set(patients))
-        self.assertEqual(scaled[0].view, "scaled")
-        self.assertEqual(plain[0].view, "plain")
-
-    def test_a_view_attribute_of_a_task_without_views_is_not_a_view(self):
-        """PH2ArtifactClassification keeps its image crop in ``self.view``."""
-
-        class Cropped(ViewTask):
-            task_name = "cropped_task"
-            views = {}
-            input_schema = {"value": "raw"}
-
-            def __init__(self):
-                BaseTask.__init__(self)
-                self.keep_odd = True
-                self.view = "bbox70"
-
-        train, _, _ = self._set(Cropped())
-        self.assertIsNone(train.view)
-        ScaledModel(train)  # declares views, but this dataset has none
+            self.assertEqual(rows_dense, rows_tabular)
+            self.assertTrue({pid for pid, _ in rows_dense} <= set(patients))
+        self.assertEqual(dense[0].view, "dense")
+        self.assertEqual(tabular[0].view, "tabular")
 
     def test_views_share_one_task_cache(self):
-        self._set(ViewTask())
-        self._set(ViewTask(view="scaled"))
-        self._set(ViewTask(view="shifted"))
-        task_dirs = list((Path(self.dataset.cache_dir) / "tasks").glob("view_task_*"))
-        self.assertEqual(len(task_dirs), 1)
-        # One processed cache per view (other tests may have added more).
-        built = list(task_dirs[0].glob("samples_*.ld/index.json"))
+        self._set(RecordValueTask(), DenseView())
+        self._set(RecordValueTask(), TabularView())
+        self._set(RecordValueTask(), DenseView(normalize=False))
+        built = list(self._task_dir().glob("samples_*.ld/index.json"))
         self.assertGreaterEqual(len(built), 3)
         # A different cohort is another task cache.
-        self._set(ViewTask(keep_odd=False))
-        task_dirs = list((Path(self.dataset.cache_dir) / "tasks").glob("view_task_*"))
-        self.assertEqual(len(task_dirs), 2)
+        self._set(RecordValueTask(keep_odd=False), DenseView())
+        dirs = list((Path(self.dataset.cache_dir) / "tasks").glob("record_view_task_*"))
+        self.assertEqual(len(dirs), 2)
+
+    def test_cache_isolation_across_view_configs(self):
+        normalized, _, _ = self._set(RecordValueTask(), DenseView(normalize=True))
+        plain, _, _ = self._set(RecordValueTask(), DenseView(normalize=False))
+        self.assertFalse(
+            torch.allclose(normalized[0]["value"], plain[0]["value"], atol=1e-6)
+        )
 
     def test_statistics_come_from_the_training_part(self):
-        train, val, test = self._set(ViewTask(view="scaled"))
-        self.assertTrue(np.isclose(max(_values(train).values()), 1.0))
-        processor = train.input_processors["value"]
-        train_raw = max(
-            1.0 + int(pid[1:]) + int(pid[1:]) % 2 for pid in self.plan.subjects[0]
+        train, _, _ = self._set(RecordValueTask(), DenseView())
+        # Rebuild the expected values fitting only on training patients' records.
+        task = RecordValueTask()
+        raw = []
+        for pid in self.plan.subjects[0]:
+            raw.extend(task(self.dataset.get_patient(pid)))
+        expected = create_sample_dataset(
+            raw,
+            {},
+            RecordValueTask.output_schema,
+            view=DenseView(),
+            field_metadata={},
+            input_fields=("value",),
         )
-        self.assertAlmostEqual(processor.max, train_raw)
+        for i in range(len(train)):
+            self.assertTrue(torch.allclose(train[i]["value"], expected[i]["value"]))
 
-    def test_fitted_view_needs_a_split(self):
-        with self.assertRaisesRegex(ValueError, "Pass a split"):
-            self.dataset.set_task(ViewTask(view="scaled"), num_workers=1)
-        # A view that learns nothing does not.
-        samples = self.dataset.set_task(ViewTask(), num_workers=1)
-        self.assertEqual(samples.view, "plain")
+    def test_fitted_view_needs_a_split_but_event_and_llm_do_not(self):
+        for view in (DenseView(), JaggedView(), TabularView()):
+            with self.subTest(view=view.name), self.assertRaisesRegex(
+                ValueError, "requires fit on the training split"
+            ):
+                self.dataset.set_task(RecordValueTask(), view=view, num_workers=1)
+        for view in (EventView(),):
+            ds = self.dataset.set_task(RecordValueTask(), view=view, num_workers=1)
+            self.assertEqual(ds.view, "events")
+        from pyhealth.views import LLMTextView
+
+        ds = self.dataset.set_task(RecordValueTask(), view=LLMTextView(), num_workers=1)
+        self.assertEqual(ds.view, "llm_text")
+        self.assertIn("prompt", ds[0])
+
+    def test_record_task_without_view_raises(self):
+        with self.assertRaisesRegex(ValueError, "view is required"):
+            self.dataset.set_task(RecordValueTask(), split=self.plan, num_workers=1)
 
     def test_model_rejects_a_view_it_does_not_read(self):
-        train, _, _ = self._set(ViewTask())
-        with self.assertRaisesRegex(ValueError, "built with the view 'plain'"):
-            ScaledModel(train)
-        # A model that declares no views still builds, with a warning.
+        train, _, _ = self._set(RecordValueTask(), DenseView())
+        with self.assertRaisesRegex(ValueError, "reads the views 'jagged'"):
+            RNN_V2(train, embedding_dim={"value": [{"values": 4}]})
+        # Transformer reads dense, so it builds fine on the dense part.
+        models.Transformer(train)
         with self.assertLogs("pyhealth.models.base_model", "WARNING") as logs:
             UndeclaredModel(train)
         self.assertIn("declares no accepted_views", logs.output[0])
-        train, _, _ = self._set(ViewTask(model=ScaledModel))
-        ScaledModel(train)
-
-
-def _without_widths(settings):
-    """Processor settings without the feature counts, which differ by dataset."""
-    if isinstance(settings, dict):
-        return {
-            k: _without_widths(v) for k, v in settings.items() if k != "values"
-        }
-    if isinstance(settings, (list, tuple)):
-        return [_without_widths(v) for v in settings]
-    return settings
 
 
 DENSE_MODELS = [
@@ -450,43 +326,12 @@ DENSE_MODELS = [
     "BEHRT", "BiteNet", "UDC", "CNN", "GCN", "GAT", "Deepr", "EHRMamba",
     "MAESTRO",
 ]
-# Dense models whose prediction for a stay may change with its batch, so the
-# padding test skips them: GRASP clusters the patients of a batch, Agent
-# samples its actions even in eval mode, and MAESTRO's ProbSparse attention
-# samples keys and downsamples over the padded length.
 PADDING_DEPENDENT = {"GRASP", "Agent", "MAESTRO"}
-# Models that read the "tabular" view; the tree models need fitting first.
 TABULAR_MODELS = [
     "LogisticRegression", "MLP", "XGBoostModel", "LightGBMModel", "CaliForest",
     "SequenceTransformerNetwork",
 ]
-# Tree models whose package is an optional extra.
 TREE_PACKAGES = {"XGBoostModel": "xgboost", "LightGBMModel": "lightgbm"}
-
-
-def _yaib_samples(n=16):
-    """Synthetic YAIB-shaped stays: mostly-missing hourly values and statics."""
-    rng = np.random.default_rng(0)
-    n_dynamic = len(YAIBMortalityMIMIC4.DYNAMIC_FEATURES)
-    n_static = len(YAIBMortalityMIMIC4.STATIC_FEATURES)
-    samples = []
-    for i in range(n):
-        hours = int(rng.integers(5, 25))
-        dynamic = rng.normal(size=(hours, n_dynamic))
-        dynamic[rng.random((hours, n_dynamic)) < 0.6] = np.nan
-        dynamic[:, 7] = np.nan  # a feature never measured
-        static = rng.normal(size=(1, n_static))
-        if i % 3 == 0:
-            static[0, i % n_static] = np.nan
-        samples.append(
-            {
-                "patient_id": f"p{i}",
-                "dynamic": {"time": list(range(hours)), "values": dynamic.tolist()},
-                "static": {"values": static.tolist()},
-                "mortality": i % 2,
-            }
-        )
-    return samples
 
 
 class TestDenseView(unittest.TestCase):
@@ -494,16 +339,10 @@ class TestDenseView(unittest.TestCase):
     def setUpClass(cls):
         cls.samples = _yaib_samples()
         cls.n_dynamic = len(YAIBMortalityMIMIC4.DYNAMIC_FEATURES)
-        cls.dense = cls._dataset("dense")
-        cls.jagged = cls._dataset("jagged")
-
-    @classmethod
-    def _dataset(cls, view):
-        task = YAIBMortalityMIMIC4(view=view)
-        return create_sample_dataset(cls.samples, task.input_schema, task.output_schema)
+        cls.dense = _yaib_dataset(DenseView(), cls.samples)
+        cls.jagged = _yaib_dataset(JaggedView(), cls.samples)
 
     def test_dense_values_equal_the_jagged_view(self):
-        """Both views apply the same imputation and scaling to the same data."""
         f = self.n_dynamic
         for i in range(len(self.samples)):
             value, mask = self.dense[i]["dynamic"]
@@ -526,15 +365,11 @@ class TestDenseView(unittest.TestCase):
         value, mask = processor.process(
             {"time": [0, 1, 2], "values": [[nan, 5.0], [3.0, nan], [nan, nan]]}
         )
-        # Feature 0: mean 2, std 1. Before its first measurement it is the
-        # mean (0); afterwards the last measurement is carried forward.
         self.assertEqual(value[:, 0].tolist(), [0.0, 1.0, 1.0])
-        # Feature 1 was never measured in training: left unscaled, then carried.
         self.assertEqual(value[:, 1].tolist(), [5.0, 5.0, 5.0])
         self.assertEqual(mask.tolist(), [1.0, 1.0, 1.0])
 
     def test_padding_does_not_change_a_prediction(self):
-        """The explicit mask, not zeros in the data, marks padded steps."""
         alone = next(iter(get_dataloader(self.dense.subset([0]), batch_size=1)))
         batch = next(iter(get_dataloader(self.dense, batch_size=len(self.samples))))
         self.assertLess(alone["dynamic"][0].shape[1], batch["dynamic"][0].shape[1])
@@ -553,7 +388,7 @@ class TestDenseView(unittest.TestCase):
         for name in DENSE_MODELS:
             with self.subTest(model=name):
                 model_class = getattr(models, name)
-                self.assertEqual(YAIBMortalityMIMIC4(model=model_class).view, "dense")
+                self.assertIsInstance(TaskView.for_model(model_class), DenseView)
                 torch.manual_seed(0)
                 output = model_class(self.dense)(**batch)
                 output["loss"].backward()
@@ -563,35 +398,25 @@ class TestDenseView(unittest.TestCase):
         self.assertEqual(_declaring("dense"), set(DENSE_MODELS))
 
     def test_models_that_accept_jagged_run_on_it(self):
-        self.assertEqual(
-            _declaring("jagged"), {"RNN_V2", "SequenceTransformerNetwork"}
-        )
+        self.assertEqual(_declaring("jagged"), {"RNN_V2", "SequenceTransformerNetwork"})
         widths = {"dynamic": [{"values": 8}], "static": [{"values": 8}]}
         builders = {
             "RNN_V2": lambda: RNN_V2(self.jagged, embedding_dim=widths),
-            "SequenceTransformerNetwork": lambda: models.SequenceTransformerNetwork(
-                self.jagged
-            ),
+            "SequenceTransformerNetwork": lambda: models.SequenceTransformerNetwork(self.jagged),
         }
-        self.jagged.view = "jagged"
-        try:
-            batch = next(iter(get_dataloader(self.jagged, batch_size=8)))
-            for name, build in builders.items():
-                with self.subTest(model=name):
-                    torch.manual_seed(0)
-                    output = build()(**batch)
-                    output["loss"].backward()
-                    self.assertTrue(bool(torch.isfinite(output["loss"])))
-                    self.assertEqual(tuple(output["y_prob"].shape), (8, 1))
-        finally:
-            self.jagged.view = None
+        batch = next(iter(get_dataloader(self.jagged, batch_size=8)))
+        for name, build in builders.items():
+            with self.subTest(model=name):
+                torch.manual_seed(0)
+                output = build()(**batch)
+                output["loss"].backward()
+                self.assertTrue(bool(torch.isfinite(output["loss"])))
+                self.assertEqual(tuple(output["y_prob"].shape), (8, 1))
 
     def test_knowrare_pretraining_leaves_padded_steps_out(self):
-        """Padded next steps are no targets: a padded batch's loss is the
-        per-step mean over each stay's real steps."""
         torch.manual_seed(0)
         model = models.KnowRare(self.dense).eval()
-        lengths = [len(self.samples[i]["dynamic"]["time"]) for i in (0, 1)]
+        lengths = [len(self.samples[i]["dynamic"].data) for i in (0, 1)]
         self.assertNotEqual(lengths[0], lengths[1])
         with torch.no_grad():
             alone = [
@@ -607,7 +432,6 @@ class TestDenseView(unittest.TestCase):
         self.assertAlmostEqual(padded, expected, places=5)
 
     def test_multimodal_models_run_the_series_through_their_sequence_layer(self):
-        """The dense series is sequential, not mean-pooled like a static vector."""
         for name in ("MultimodalRNN", "MultimodalRETAIN", "MultimodalAdaCare"):
             with self.subTest(model=name):
                 model = getattr(models, name)(self.dense)
@@ -620,23 +444,17 @@ class TestDenseView(unittest.TestCase):
         self.assertEqual(model.dynamic_feature_keys, ["dynamic"])
 
     def test_a_wrong_view_error_names_the_models_that_read_it(self):
-        self.jagged.view = "jagged"
-        try:
-            with self.assertRaisesRegex(
-                ValueError,
-                r"model=Transformer to select a view Transformer reads, or use "
-                r"a model that reads 'jagged': RNN_V2, SequenceTransformerNetwork\.",
-            ):
-                models.Transformer(self.jagged)
-        finally:
-            self.jagged.view = None
+        with self.assertRaisesRegex(
+            ValueError,
+            r"reads the views 'dense'.*use a model that reads 'jagged': "
+            r"RNN_V2, SequenceTransformerNetwork\.",
+        ):
+            models.Transformer(self.jagged)
 
     def test_per_step_labels_need_a_per_step_model(self):
-        """A model that predicts once per stay refuses per-hour labels."""
-        task = YAIBAKIMIMIC4()
         samples = []
         for sample in self.samples[:4]:
-            hours = sample["dynamic"]["time"]
+            hours = sample["dynamic"].time.tolist()
             samples.append(
                 {
                     "patient_id": sample["patient_id"],
@@ -646,33 +464,36 @@ class TestDenseView(unittest.TestCase):
                 }
             )
         dataset = create_sample_dataset(
-            samples, YAIBMortalityMIMIC4.views["dense"], task.output_schema
+            samples,
+            {},
+            YAIBAKIMIMIC4.output_schema,
+            view=DenseView(),
+            field_metadata=dict(YAIBMortalityMIMIC4.field_metadata),
+            input_fields=("dynamic", "static"),
         )
         for name in ("RNN", "Transformer"):
-            with self.subTest(model=name):
-                with self.assertRaisesRegex(
-                    ValueError,
-                    r"one prediction per sample, but 'aki' is labelled per time "
-                    r"step.*RNN_V2 \(reads 'jagged'\)\.",
-                ):
-                    getattr(models, name)(dataset)
+            with self.subTest(model=name), self.assertRaisesRegex(
+                ValueError,
+                r"one prediction per sample, but 'aki' is labelled per time "
+                r"step.*RNN_V2 \(reads 'jagged'\)\.",
+            ):
+                getattr(models, name)(dataset)
 
     def test_building_a_dense_model_does_not_warn(self):
-        """EmbeddingModel, a part of most models, is not checked as a model."""
-        self.dense.view = "dense"
-        try:
-            with self.assertNoLogs("pyhealth.models.base_model", "WARNING"):
-                models.RNN(self.dense)
-        finally:
-            self.dense.view = None
+        with self.assertNoLogs("pyhealth.models.base_model", "WARNING"):
+            models.RNN(self.dense)
+
+    def test_building_rnn_v2_does_not_warn(self):
+        self.assertTrue(SequenceEmbeddingModel.building_block)
+        with self.assertNoLogs("pyhealth.models.base_model", "WARNING"):
+            RNN_V2(
+                self.jagged,
+                embedding_dim={"dynamic": [{"values": 8}], "static": [{"values": 8}]},
+            )
 
     def test_rnn_v2_gives_the_view_error(self):
-        self.dense.view = "dense"
-        try:
-            with self.assertRaisesRegex(ValueError, "reads the views 'jagged'"):
-                RNN_V2(self.dense, embedding_dim={"dynamic": [{"values": 8}]})
-        finally:
-            self.dense.view = None
+        with self.assertRaisesRegex(ValueError, "reads the views 'jagged'"):
+            RNN_V2(self.dense, embedding_dim={"dynamic": [{"values": 8}]})
 
 
 class TestUnpackFeature(unittest.TestCase):
@@ -680,8 +501,6 @@ class TestUnpackFeature(unittest.TestCase):
         from pyhealth.models.utils import schema_names, unpack_feature
 
         class Legacy(FeatureProcessor):
-            """Returns (time, value) and does not implement schema()."""
-
             def process(self, value):
                 return value
 
@@ -692,31 +511,13 @@ class TestUnpackFeature(unittest.TestCase):
         self.assertIsNone(mask)
 
 
-def _declaring(view):
-    """Names of the exported models that declare ``view``."""
-    return {
-        name
-        for name, obj in vars(models).items()
-        if isinstance(obj, type)
-        and issubclass(obj, BaseModel)
-        and view in obj.accepted_views
-    }
-
-
 class TestTabularView(unittest.TestCase):
-    """One fixed-width vector per stay, summarizing the jagged values."""
-
     @classmethod
     def setUpClass(cls):
         cls.samples = _yaib_samples()
         cls.n_dynamic = len(YAIBMortalityMIMIC4.DYNAMIC_FEATURES)
-        cls.tabular = cls._dataset("tabular")
-        cls.dense = cls._dataset("dense")
-
-    @classmethod
-    def _dataset(cls, view):
-        task = YAIBMortalityMIMIC4(view=view)
-        return create_sample_dataset(cls.samples, task.input_schema, task.output_schema)
+        cls.tabular = _yaib_dataset(TabularView(), cls.samples)
+        cls.dense = _yaib_dataset(DenseView(), cls.samples)
 
     def test_summaries_of_the_dense_values(self):
         f = self.n_dynamic
@@ -741,6 +542,8 @@ class TestTabularView(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "summaries must be"):
             TabularSeriesProcessor(summaries=["median"])
+        with self.assertRaisesRegex(ValueError, "summaries must be"):
+            _yaib_dataset(TabularView(summaries=["median"]), self.samples[:2])
 
     def test_empty_series_is_rejected(self):
         processor = self.tabular.input_processors["dynamic"]
@@ -756,7 +559,7 @@ class TestTabularView(unittest.TestCase):
                     self.skipTest(f"{package} is not installed")
                 model_class = getattr(models, name)
                 if package or name == "CaliForest":
-                    self.assertEqual(YAIBMortalityMIMIC4(model=model_class).view, "tabular")
+                    self.assertIsInstance(TaskView.for_model(model_class), TabularView)
                 torch.manual_seed(0)
                 model = model_class(self.tabular)
                 loader = get_dataloader(self.tabular, batch_size=8)
@@ -771,35 +574,35 @@ class TestTabularView(unittest.TestCase):
                 self.assertEqual(tuple(output["y_prob"].shape), (8, 1))
 
     def test_declared_models_are_the_tested_ones(self):
-        # GradientBoostedTreeModel is the tree models' base class.
-        expected = set(TABULAR_MODELS) | {"GradientBoostedTreeModel"}
-        self.assertEqual(_declaring("tabular"), expected)
+        self.assertEqual(_declaring("tabular"), set(TABULAR_MODELS))
 
 
 class TestEventsView(unittest.TestCase):
-    """The foundation-model view: the same measurements as coded events."""
-
     @classmethod
     def setUpClass(cls):
         cls.samples = _yaib_samples(8)
-        cls.task = YAIBMortalityMIMIC4(view="events")
-        cls.dataset = create_sample_dataset(
-            cls.samples, cls.task.input_schema, cls.task.output_schema
-        )
+        cls.dataset = _yaib_dataset(EventView(), cls.samples)
 
     def test_one_event_per_measured_value(self):
         from pyhealth.processors.event_processor import ORIGIN
 
         names = YAIBMortalityMIMIC4.DYNAMIC_FEATURES
         for i, sample in enumerate(self.samples):
-            values = np.array(sample["dynamic"]["values"])
-            events = self.dataset[i]["dynamic"]
+            values = np.stack([row.data for row in sample["dynamic"].data])
+            events = self.dataset[i]["events"]
             self.assertEqual(len(events), int((~np.isnan(values)).sum()))
             rebuilt = np.full(values.shape, np.nan)
-            for when, code, value, _ in events:
+            for when, code, value, _unit in events:
                 hour = round((when - ORIGIN).total_seconds() / 3600)
                 rebuilt[hour, names.index(code.split("/", 1)[1])] = value
             self.assertTrue(np.allclose(rebuilt, values, equal_nan=True))
+
+    def test_static_non_age_columns_are_dropped_in_manifest(self):
+        dropped = self.dataset.view_manifest.dropped_fields
+        for col in ("sex", "height", "weight"):
+            self.assertIn(f"static.{col}", dropped)
+        self.assertIn("events", self.dataset.view_manifest.consumed_fields)
+        self.assertIn("birth_datetime", self.dataset.view_manifest.consumed_fields)
 
     def test_missing_age_gives_no_birth_time(self):
         from pyhealth.processors import EventBirthProcessor
@@ -809,29 +612,20 @@ class TestEventsView(unittest.TestCase):
     def test_birth_time_comes_from_the_age(self):
         from pyhealth.processors.event_processor import ORIGIN
 
-        age = self.samples[1]["static"]["values"][0][0]
-        birth = self.dataset[1]["static"]
+        age = float(self.samples[1]["static"].data[0])
+        if np.isnan(age):
+            self.skipTest("synthetic sample 1 has no age")
+        birth = self.dataset[1]["birth_datetime"]
+        self.assertIsNotNone(birth)
         self.assertAlmostEqual((ORIGIN - birth).days / 365.25, age, places=2)
 
     def test_codes_can_be_mapped_to_a_model_vocabulary(self):
-        from pyhealth.processors import get_processor
-
-        task = YAIBMortalityMIMIC4(
-            view="events",
-            view_overrides={
-                "dynamic": {"codes": {"crea": "LOINC/2160-0"}, "units": {"crea": "mg/dL"}}
-            },
+        dataset = _yaib_dataset(
+            EventView(code_overrides={"crea": "LOINC/2160-0"}), self.samples[:2]
         )
-        name, config = task.input_schema["dynamic"]
-        processor = get_processor(name)(**config)
-        names = YAIBMortalityMIMIC4.DYNAMIC_FEATURES
-        row = [float("nan")] * len(names)
-        row[names.index("crea")], row[names.index("hr")] = 1.2, 70.0
-        events = processor.process({"time": [1], "values": [row]})
-        self.assertEqual(
-            sorted(e[1:] for e in events),
-            sorted([("YAIB/hr", 70.0, None), ("LOINC/2160-0", 1.2, "mg/dL")]),
-        )
+        codes = {code for _when, code, _val, _unit in dataset[0]["events"]}
+        self.assertIn("LOINC/2160-0", codes)
+        self.assertNotIn("YAIB/crea", codes)
 
     def test_foundation_model_trains_on_the_events_view(self):
         try:
@@ -841,8 +635,8 @@ class TestEventsView(unittest.TestCase):
         from pyhealth.models import CLMBR, HFEHRFoundationModel
         from pyhealth.models.ehr_fm import HFEHRTokenizer
 
-        self.assertEqual(YAIBMortalityMIMIC4(model=HFEHRFoundationModel).view, "events")
-        self.assertEqual(YAIBMortalityMIMIC4(model=CLMBR).view, "events")
+        self.assertIsInstance(TaskView.for_model(HFEHRFoundationModel), EventView)
+        self.assertIsInstance(TaskView.for_model(CLMBR), EventView)
         tokens = []
         for name in YAIBMortalityMIMIC4.DYNAMIC_FEATURES:
             for low, high in ((-1e308, 0.0), (0.0, 1e308)):
@@ -857,8 +651,7 @@ class TestEventsView(unittest.TestCase):
         model = HFEHRFoundationModel(
             self.dataset, backbone=backbone, tokenizer=tokenizer, max_length=64
         )
-        # The model finds the view's fields without being told their keys.
-        self.assertEqual((model.events_key, model.birth_key), ("dynamic", "static"))
+        self.assertEqual((model.events_key, model.birth_key), ("events", "birth_datetime"))
         batch = next(iter(get_dataloader(self.dataset, batch_size=4)))
         output = model(**batch)
         self.assertTrue(bool(torch.isfinite(output["loss"])))
@@ -888,11 +681,7 @@ class TestEventsView(unittest.TestCase):
         self.assertEqual(tuple(output["y_prob"].shape), (4, 1))
 
     def test_declared_models_are_the_tested_ones(self):
-        # EHRFoundationModelBase is the foundation models' base class.
-        self.assertEqual(
-            _declaring("events"),
-            {"HFEHRFoundationModel", "CLMBR", "EHRFoundationModelBase"},
-        )
+        self.assertEqual(_declaring("events"), {"HFEHRFoundationModel", "CLMBR"})
 
 
 if __name__ == "__main__":

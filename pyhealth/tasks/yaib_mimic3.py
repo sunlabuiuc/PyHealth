@@ -22,6 +22,7 @@ from typing import Any, ClassVar, NamedTuple
 import numpy as np
 import polars as pl
 
+from ..data.records import Axis, ColumnMeta, FieldMetadata, Numeric, SeriesNode
 from ..processors import Records
 from .base_task import BaseTask
 
@@ -128,6 +129,21 @@ _DYNAMIC_FEATURES: dict[str, tuple[float | None, float | None, list[_Item]]] = {
 }
 
 _STATIC_FEATURES = ("age", "sex", "height", "weight")
+
+_ICU_AXIS = Axis(origin="icu_admission", unit="hours")
+
+
+def _yaib_static_columns() -> tuple[ColumnMeta, ...]:
+    """Shared metadata for the YAIB static columns, in ``_STATIC_FEATURES`` order."""
+    extras: dict[str, dict[str, Any]] = {
+        "age": {"unit": "years", "role": "age"},
+        "sex": {"categories": {0.0: "female", 1.0: "male"}},
+        "height": {"unit": "cm"},
+        "weight": {"unit": "kg"},
+    }
+    return tuple(
+        ColumnMeta(name=f, **extras.get(f, {})) for f in _STATIC_FEATURES
+    )
 
 # Chart-based static features, aggregated by median over the whole stay.
 _STATIC_CHART_FEATURES: dict[str, tuple[float | None, float | None, list[_Item]]] = {
@@ -254,32 +270,34 @@ class _YAIBMIMIC3Task(BaseTask):
     how ricu maps admission-level data onto ICU stays. Samples are keyed by
     ``stay_id``, the MIMIC-III ``icustay_id``.
 
-    Each sample holds ``dynamic``, a ``jagged`` series of the hourly
-    bins (``{"time": [0, 1, ..., T], "values": [T + 1, 48]}``, time in hours
-    since ICU admission, ``NaN`` for bins without measurement), and
-    ``static``, a ``jagged`` field with a ``single`` level, the stay's
-    one record (``{"values": [[age, sex, height, weight]]}``, sex
-    encoded as 1 for male and 0 for female, ``NaN`` when
-    unavailable). Per-hour labels are
+    Each sample holds ``dynamic``, a lossless ``SeriesNode`` of hourly
+    ``Numeric`` rows (one per bin ``0..T``, time in hours since ICU
+    admission on the ``icu_admission`` axis, ``NaN`` for bins without
+    measurement), and ``static``, a ``Numeric`` vector
+    ``[age, sex, height, weight]`` (sex encoded as 1 for male and 0
+    for female, ``NaN`` when unavailable), described by
+    ``field_metadata``. Per-hour labels are
     ``timeseries_*`` labels on the same hours (``{"time": [...], "values":
     [...]}``), so a model predicts at hour ``h`` from the bins up to ``h``.
     They declare ``timeline=["dynamic"]``: ``dynamic`` is on the label's
     timeline, and ``static`` holds for every hour.
-    Missing values are left to the processors, which apply YAIB's
-    preprocessing: the dynamic features are forward-filled, with values
-    before the first measurement set to the training mean (0 once
-    standardized), standardized, and get a missing-value mask; the static
-    features get a missing-value mask, are standardized and set to the
-    training mean (0 once standardized) where missing.
-    The statistics are learned when the processors are fitted, so use
-    ``set_task(task, split=...)`` to learn them on the training patients
-    only. Unlike YAIB, which label-encodes sex as a category, sex is
-    standardized like the other static features.
+    Missing values are left raw in the lossless records. A task view
+    chosen at ``dataset.set_task(task, view=DenseView(), split=split)``
+    time (or ``view="jagged"``) applies YAIB's preprocessing fitted
+    on the training patients only: the dynamic features are
+    forward-filled, with values before the first measurement set to the
+    training mean (0 once standardized), standardized, and get a
+    missing-value mask; the static features get a missing-value mask,
+    are standardized and set to the training mean (0 once standardized)
+    where missing. Unlike YAIB, which label-encodes sex as a category,
+    sex is standardized like the other static features by views that
+    standardize numeric fields.
 
-    Training needs a model that reads the ``jagged`` input and the
-    per-hour label records, such as :class:`~pyhealth.models.RNN_V2`;
-    :class:`~pyhealth.models.RNN` and :class:`~pyhealth.models.MultimodalRNN`
-    do not.
+    Choose a view such as ``view="jagged"`` (or ``DenseView()``) and a
+    model that reads its output together with the per-hour label
+    records, such as :class:`~pyhealth.models.RNN_V2` for the jagged
+    view; :class:`~pyhealth.models.RNN` and
+    :class:`~pyhealth.models.MultimodalRNN` take the dense view instead.
 
     Note on ``o2sat`` (deliberate deviation from YAIB, as in
     :class:`~pyhealth.tasks.YAIBMortalityMIMIC4`): YAIB pins ricu 0.6.0,
@@ -304,93 +322,22 @@ class _YAIBMIMIC3Task(BaseTask):
     Requires the ``labevents``, ``chartevents`` and ``outputevents`` tables.
     """
 
-    # The views of the task: each is one input schema over the same samples.
-    # Every view applies YAIB's preprocessing where it imputes or scales:
-    # forward fill, then the training mean (0 once standardized) before the
-    # first measurement, then 0 for a feature never seen in training;
-    # standardization; and missing-value indicators. To change a setting for
-    # one run, pass ``view_overrides`` when creating the task.
-    views: ClassVar[dict[str, dict[str, Any]]] = {
-        # Record structures, read by RNN_V2 (also for the per-hour labels).
-        "jagged": {
-            "dynamic": (
-                "jagged",
-                {
-                    "levels": [
-                        {
-                            "ordering": "series",
-                            "values": [len(_DYNAMIC_FEATURES)],
-                            "impute": [
-                                {"method": "forward_fill"},
-                                {"method": "mean", "by_dims": ()},  # per feature
-                                {"method": "zero"},
-                            ],
-                            "normalize": {"method": "zscore"},
-                            "missing_indicator": True,
-                        }
-                    ]
-                },
+    _ICU_AXIS: ClassVar[Axis] = _ICU_AXIS
+    input_fields: ClassVar[tuple[str, ...]] = ("dynamic", "static")
+    field_metadata: ClassVar[dict[str, FieldMetadata]] = {
+        "dynamic": FieldMetadata(
+            description="YAIB hourly labs, vitals, and urine output",
+            columns=tuple(
+                ColumnMeta(name=f, code=f"YAIB/{f}", namespace="YAIB")
+                for f in _DYNAMIC_FEATURES
             ),
-            "static": (
-                "jagged",
-                {
-                    "levels": [
-                        {
-                            "ordering": "single",
-                            "values": [len(_STATIC_FEATURES)],
-                            "impute": [
-                                {"method": "mean", "by_dims": ()},  # per feature
-                                {"method": "zero"},
-                            ],
-                            "normalize": {"method": "zscore"},
-                            "missing_indicator": True,
-                        }
-                    ]
-                },
-            ),
-        },
-        # Padded tensors with an explicit step mask, read by the sequence
-        # models built on EmbeddingModel (RNN, Transformer, RETAIN, ...). The
-        # values equal those of "jagged".
-        "dense": {
-            "dynamic": (
-                "dense_series",
-                {"forward_fill": True, "normalize": True, "missing_indicator": True},
-            ),
-            "static": (
-                "dense_static",
-                {"normalize": True, "missing_indicator": True},
-            ),
-        },
-        # One coded event per measured value, nothing imputed or scaled, read
-        # by the EHR foundation models. Codes default to "YAIB/<feature>";
-        # set "codes" to the ones a pretrained vocabulary uses.
-        "events": {
-            "dynamic": (
-                "event_stream",
-                {"names": list(_DYNAMIC_FEATURES), "codes": {}, "units": {}},
-            ),
-            "static": (
-                "event_birth",
-                {"age_index": _STATIC_FEATURES.index("age")},
-            ),
-        },
-        # One fixed-width vector per stay, read by models that need fixed
-        # columns (gradient-boosted trees, random forests): each feature's
-        # last, mean, minimum and maximum over the window, from the values of
-        # "jagged", and the fraction of hours it was measured.
-        "tabular": {
-            "dynamic": (
-                "tabular_series",
-                {"forward_fill": True, "normalize": True},
-            ),
-            "static": (
-                "dense_static",
-                {"normalize": True, "missing_indicator": True},
-            ),
-        },
+            axis=_ICU_AXIS,
+        ),
+        "static": FieldMetadata(
+            description="YAIB static patient demographics",
+            columns=_yaib_static_columns(),
+        ),
     }
-    default_view: ClassVar[str] = "jagged"
 
     DYNAMIC_FEATURES: ClassVar[list[str]] = list(_DYNAMIC_FEATURES)
     STATIC_FEATURES: ClassVar[list[str]] = list(_STATIC_FEATURES)
@@ -659,6 +606,23 @@ class _YAIBMIMIC3Task(BaseTask):
         return {"values": [values]}
 
     @staticmethod
+    def _as_record_features(
+        dynamic_raw: dict[str, Any], static_raw: Records
+    ) -> tuple[SeriesNode, Numeric]:
+        """Lossless ``Record`` features from the raw ``_dynamic``/``_static_record`` dicts."""
+        return (
+            SeriesNode(
+                data=[
+                    Numeric(np.asarray(row, dtype=np.float64))
+                    for row in dynamic_raw["values"]
+                ],
+                time=np.asarray(dynamic_raw["time"], dtype=np.float64),
+                axis=_ICU_AXIS,
+            ),
+            Numeric(np.asarray(static_raw["values"][0], dtype=np.float64)),
+        )
+
+    @staticmethod
     def _labels(time: list[float], labels: list[float]) -> dict[str, Any]:
         """A per-hour label series on the hours of ``dynamic``."""
         return {"time": time, "values": [[label] for label in labels]}
@@ -805,7 +769,7 @@ class YAIBMortalityMIMIC3(_YAIBMIMIC3Task):
         >>> split = SubjectSplit.load_or_draw(
         ...     dataset, "seed0", PatientSplit((0.8, 0.1, 0.1))
         ... )
-        >>> train, val, test = dataset.set_task(YAIBMortalityMIMIC3(), split=split)
+        >>> train, val, test = dataset.set_task(YAIBMortalityMIMIC3(), view="jagged", split=split)
     """
 
     task_name: str = "YAIBMortalityMIMIC3"
@@ -840,14 +804,16 @@ class YAIBMortalityMIMIC3(_YAIBMIMIC3Task):
                 hours=self.MIN_STAY_HOURS
             ):
                 continue
+            dynamic_record, static_record = self._as_record_features(
+                self._dynamic(hourly, stay_id, min(end, self.OBSERVATION_HOURS)),
+                self._static_record(static[stay_id]),
+            )
             samples.append(
                 {
                     "patient_id": patient.patient_id,
                     "stay_id": stay_id,
-                    "dynamic": self._dynamic(
-                        hourly, stay_id, min(end, self.OBSERVATION_HOURS)
-                    ),
-                    "static": self._static_record(static[stay_id]),
+                    "dynamic": dynamic_record,
+                    "static": static_record,
                     "mortality": int(death is not None),
                 }
             )
@@ -869,7 +835,7 @@ class YAIBKidneyFunctionMIMIC3(_YAIBMIMIC3Task):
 
     As in YAIB, the label is min-max scaled to 0..1 on the range of the
     training labels (learned when the processors are fitted, so use
-    ``set_task(task, split=...)``; other splits are not clipped). The loss is
+    ``set_task(task, view=DenseView(), split=...)``; other splits are not clipped). The loss is
     on the scaled label, and predictions and metrics are in mg/dL.
 
     Requires the ``labevents``, ``chartevents`` and ``outputevents`` tables.
@@ -884,7 +850,7 @@ class YAIBKidneyFunctionMIMIC3(_YAIBMIMIC3Task):
         >>> split = SubjectSplit.load_or_draw(
         ...     dataset, "seed0", PatientSplit((0.8, 0.1, 0.1))
         ... )
-        >>> train, val, test = dataset.set_task(YAIBKidneyFunctionMIMIC3(), split=split)
+        >>> train, val, test = dataset.set_task(YAIBKidneyFunctionMIMIC3(), view="jagged", split=split)
     """
 
     task_name: str = "YAIBKidneyFunctionMIMIC3"
@@ -917,14 +883,16 @@ class YAIBKidneyFunctionMIMIC3(_YAIBMIMIC3Task):
         ).iter_rows():
             if los_hours < self.MIN_STAY_HOURS or stay_id not in labels:
                 continue
+            dynamic_record, static_record = self._as_record_features(
+                self._dynamic(hourly, stay_id, min(end, self.OBSERVATION_HOURS)),
+                self._static_record(static[stay_id]),
+            )
             samples.append(
                 {
                     "patient_id": patient.patient_id,
                     "stay_id": stay_id,
-                    "dynamic": self._dynamic(
-                        hourly, stay_id, min(end, self.OBSERVATION_HOURS)
-                    ),
-                    "static": self._static_record(static[stay_id]),
+                    "dynamic": dynamic_record,
+                    "static": static_record,
                     "creatinine": labels[stay_id],
                 }
             )
@@ -947,7 +915,7 @@ class YAIBLengthOfStayMIMIC3(_YAIBMIMIC3Task):
     (``timeseries_regression``), so models predict at every hour. As in
     YAIB, it is min-max scaled to 0..1 on the range of all hourly training
     labels (learned when the processors are fitted, so use
-    ``set_task(task, split=...)``; other splits are not clipped). The loss is
+    ``set_task(task, view=DenseView(), split=...)``; other splits are not clipped). The loss is
     on the scaled label, and predictions and metrics are in hours.
 
     Requires the ``labevents``, ``chartevents`` and ``outputevents`` tables.
@@ -962,16 +930,10 @@ class YAIBLengthOfStayMIMIC3(_YAIBMIMIC3Task):
         >>> split = SubjectSplit.load_or_draw(
         ...     dataset, "seed0", PatientSplit((0.8, 0.1, 0.1))
         ... )
-        >>> train, val, test = dataset.set_task(YAIBLengthOfStayMIMIC3(), split=split)
+        >>> train, val, test = dataset.set_task(YAIBLengthOfStayMIMIC3(), view="jagged", split=split)
     """
 
     task_name: str = "YAIBLengthOfStayMIMIC3"
-    # Only models with a per-step output read the per-hour labels, and they
-    # read the jagged view (RNN_V2); the per-stay models of the other views
-    # cannot, so the task offers jagged alone.
-    views: ClassVar[dict[str, dict[str, Any]]] = {
-        "jagged": _YAIBMIMIC3Task.views["jagged"]
-    }
     output_schema: ClassVar[dict[str, Any]] = {
         "los": (
             "timeseries_regression",
@@ -994,12 +956,15 @@ class YAIBLengthOfStayMIMIC3(_YAIBMIMIC3Task):
                 float(min(self.MAX_HOURS, end - hour))
                 for hour in range(len(dynamic["time"]))
             ]
+            dynamic_record, static_record = self._as_record_features(
+                dynamic, self._static_record(static[stay_id])
+            )
             samples.append(
                 {
                     "patient_id": patient.patient_id,
                     "stay_id": stay_id,
-                    "dynamic": dynamic,
-                    "static": self._static_record(static[stay_id]),
+                    "dynamic": dynamic_record,
+                    "static": static_record,
                     "los": self._labels(dynamic["time"], remaining),
                 }
             )
@@ -1051,16 +1016,10 @@ class YAIBAKIMIMIC3(_YAIBMIMIC3Task):
         >>> split = SubjectSplit.load_or_draw(
         ...     dataset, "seed0", PatientSplit((0.8, 0.1, 0.1))
         ... )
-        >>> train, val, test = dataset.set_task(YAIBAKIMIMIC3(), split=split)
+        >>> train, val, test = dataset.set_task(YAIBAKIMIMIC3(), view="jagged", split=split)
     """
 
     task_name: str = "YAIBAKIMIMIC3"
-    # Only models with a per-step output read the per-hour labels, and they
-    # read the jagged view (RNN_V2); the per-stay models of the other views
-    # cannot, so the task offers jagged alone.
-    views: ClassVar[dict[str, dict[str, Any]]] = {
-        "jagged": _YAIBMIMIC3Task.views["jagged"]
-    }
     output_schema: ClassVar[dict[str, Any]] = {
         "aki": ("timeseries_binary", {"timeline": ["dynamic"]})
     }
@@ -1150,12 +1109,15 @@ class YAIBAKIMIMIC3(_YAIBMIMIC3Task):
             labels = self._outcome_window(
                 onset, len(dynamic["time"]), self.HORIZON, self.HORIZON
             )
+            dynamic_record, static_record = self._as_record_features(
+                dynamic, self._static_record(static[stay_id])
+            )
             samples.append(
                 {
                     "patient_id": patient.patient_id,
                     "stay_id": stay_id,
-                    "dynamic": dynamic,
-                    "static": self._static_record(static[stay_id]),
+                    "dynamic": dynamic_record,
+                    "static": static_record,
                     "aki": self._labels(dynamic["time"], labels),
                 }
             )
@@ -1255,16 +1217,10 @@ class YAIBSepsisMIMIC3(_YAIBMIMIC3Task):
         >>> split = SubjectSplit.load_or_draw(
         ...     dataset, "seed0", PatientSplit((0.8, 0.1, 0.1))
         ... )
-        >>> train, val, test = dataset.set_task(YAIBSepsisMIMIC3(), split=split)
+        >>> train, val, test = dataset.set_task(YAIBSepsisMIMIC3(), view="jagged", split=split)
     """
 
     task_name: str = "YAIBSepsisMIMIC3"
-    # Only models with a per-step output read the per-hour labels, and they
-    # read the jagged view (RNN_V2); the per-stay models of the other views
-    # cannot, so the task offers jagged alone.
-    views: ClassVar[dict[str, dict[str, Any]]] = {
-        "jagged": _YAIBMIMIC3Task.views["jagged"]
-    }
     output_schema: ClassVar[dict[str, Any]] = {
         "sepsis": ("timeseries_binary", {"timeline": ["dynamic"]})
     }
@@ -1950,12 +1906,15 @@ class YAIBSepsisMIMIC3(_YAIBMIMIC3Task):
             labels = self._outcome_window(
                 onset, len(dynamic["time"]), self.HORIZON, self.HORIZON
             )
+            dynamic_record, static_record = self._as_record_features(
+                dynamic, self._static_record(static[stay_id])
+            )
             samples.append(
                 {
                     "patient_id": patient.patient_id,
                     "stay_id": stay_id,
-                    "dynamic": dynamic,
-                    "static": self._static_record(static[stay_id]),
+                    "dynamic": dynamic_record,
+                    "static": static_record,
                     "sepsis": self._labels(dynamic["time"], labels),
                 }
             )
