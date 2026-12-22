@@ -804,5 +804,24 @@ class TestSetTask(unittest.TestCase):
                 tuple(samples[0]["availability_mask"].shape), (3,)
             )
 
+
+
+class TestDevCap(unittest.TestCase):
+    def test_dev_caps_event_table_at_1000_patients(self):
+        # dev=True caps the event table (global_event_df, used by set_task)
+        # at 1000 patients; the metadata CSV still holds the full set.
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            root = Path(tmp) / "root"
+            for i in range(1005):
+                pid = str(100001 + i)
+                _touch(root / "edfs" / "shhs1" / f"shhs1-{pid}.edf")
+                _touch(_label_path(root, "shhs1", pid))
+
+            ds = SHHSDataset(
+                root=str(root), cache_dir=str(Path(tmp) / "cache"), dev=True
+            )
+            self.assertEqual(len(pd.read_csv(root / "shhs-shhs1-pyhealth.csv")), 1005)
+            self.assertEqual(len(ds.unique_patient_ids), 1000)
+
 if __name__ == "__main__":
     unittest.main()
