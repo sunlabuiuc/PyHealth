@@ -1,0 +1,24 @@
+version: "1.0"
+tables:
+  rop:
+    file_path: "timkovic-rop-metadata-pyhealth.csv"
+    patient_id: "patient_id"
+    timestamp: null
+    attributes:
+      - "image_id"
+      - "path"
+      - "source"
+      - "device"
+      - "sex"
+      - "gestational_age"
+      - "birth_weight"
+      - "exam_id"
+      - "postmenstrual_age"
+      - "plus_status"
+      - "rop_stage"
+      - "series"
+      - "image_number"
+      - "diagnosis_code"
+      - "diagnosis"
+      - "plus_form"
+      - "device_code"
