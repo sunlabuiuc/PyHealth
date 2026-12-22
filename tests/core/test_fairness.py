@@ -120,5 +120,69 @@ class TestFairnessNormalOperation(unittest.TestCase):
         self.assertAlmostEqual(result, 1.0 / 1e-8)
 
 
+class TestFairnessSensitiveValueValidation(unittest.TestCase):
+    """Regression tests: sensitive values outside {0, 1} must raise
+    ValueError, not be silently excluded from both groups.
+
+    Both metrics split samples with ``sensitive_attributes == 0`` and
+    ``== 1`` masks. A value such as 2 (a third category), -1 (a
+    missing-value marker) or NaN matched neither mask, so those
+    samples vanished from the audit and the metric came back as if
+    they did not exist -- for a fairness metric, silently dropping
+    patients is the worst failure mode. A length mismatch surfaced
+    as a raw numpy IndexError instead of a clear ValueError. The
+    sibling ``capacity_fairness_metrics`` already validates both.
+    """
+
+    def setUp(self):
+        self.y_pred = np.array([1, 0, 1, 1, 0, 0, 0, 0])
+
+    def test_third_category_value_raises(self):
+        sa = np.array([0, 0, 1, 1, 2, 2, 2, 2])
+        with self.assertRaisesRegex(ValueError, "only 0 and 1"):
+            disparate_impact(sa, self.y_pred)
+        with self.assertRaisesRegex(ValueError, "only 0 and 1"):
+            statistical_parity_difference(sa, self.y_pred)
+
+    def test_missing_value_marker_raises(self):
+        sa = np.array([0, 0, 1, 1, -1, -1, 0, 1])
+        with self.assertRaisesRegex(ValueError, "only 0 and 1"):
+            disparate_impact(sa, self.y_pred)
+
+    def test_nan_sensitive_value_raises(self):
+        sa = np.array([0.0, 0, 1, 1, np.nan, np.nan, 0, 1])
+        with self.assertRaisesRegex(ValueError, "only 0 and 1"):
+            statistical_parity_difference(sa, self.y_pred)
+
+    def test_string_labels_raise_with_clear_message(self):
+        sa = np.array(["F", "M", "F", "M", "F", "M", "F", "M"])
+        with self.assertRaisesRegex(ValueError, "only 0 and 1"):
+            disparate_impact(sa, self.y_pred)
+
+    def test_length_mismatch_raises_value_error(self):
+        with self.assertRaisesRegex(ValueError, "same length"):
+            disparate_impact(np.array([0, 1, 1]), np.array([1, 0, 1, 0]))
+        with self.assertRaisesRegex(ValueError, "same length"):
+            statistical_parity_difference(
+                np.array([0, 1, 1]), np.array([1, 0, 1, 0])
+            )
+
+    def test_boolean_coding_still_works(self):
+        sa = np.array([False, False, True, True])
+        yp = np.array([1, 0, 1, 1])
+        self.assertAlmostEqual(disparate_impact(sa, yp), 2.0)
+        self.assertAlmostEqual(statistical_parity_difference(sa, yp), 0.5)
+
+    def test_float_coding_still_works(self):
+        sa = np.array([0.0, 0.0, 1.0, 1.0])
+        yp = np.array([1, 0, 1, 1])
+        self.assertAlmostEqual(disparate_impact(sa, yp), 2.0)
+
+    def test_list_inputs_still_work(self):
+        self.assertAlmostEqual(
+            disparate_impact([0, 0, 1, 1], [1, 0, 1, 1]), 2.0
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

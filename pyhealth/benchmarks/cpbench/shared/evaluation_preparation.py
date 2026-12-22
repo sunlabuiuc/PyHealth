@@ -101,7 +101,14 @@ def load_sample_field(params, splits, model, field, roles, cache_dir=None):
                 schema=schema,
                 cache_dir=root / "datasets",
             )
-        feature_keys = list(schema.input_schema)
+        # The cached hashes cover the inputs the model reads, which can be a
+        # subset of the task's inputs (some models drop "stft", for example).
+        with preserve_rng_state():
+            feature_keys = list(
+                params["model"]["class"](
+                    dataset=sources["train"], **params["model"].get("params", {})
+                ).feature_keys
+            )
     else:
         sources, feature_keys = splits, model.feature_keys
 
@@ -313,6 +320,9 @@ def load_splits(dataset_spec, task_spec, split_spec, *, schema=None, cache_dir=N
 
     set_task fits preprocessing on the first (training) partition only.
 
+    The example uses the in-memory dataset from ``examples/cpbench``, so run it
+    from the repository root.
+
     Examples:
         >>> from examples.cpbench.synthetic_data import SyntheticDataset, SyntheticTask
         >>> from pyhealth.datasets import PatientSplit
@@ -384,12 +394,19 @@ def prepare_model(model_spec, splits, protocol, *, checkpoint=None):
     """Build and train a model, or reconstruct it using checkpoint-fitted metadata.
 
     Examples:
-        >>> from examples.cpbench.synthetic_data import make_splits
+        >>> from pyhealth.datasets import create_sample_dataset
+        >>> samples = [
+        ...     {"patient_id": f"p{i}", "record_id": f"r{i}", "x": [float(i), 1.0, 0.0],
+        ...      "label": i % 2}
+        ...     for i in range(6)
+        ... ]
+        >>> train = create_sample_dataset(
+        ...     samples, input_schema={"x": "tensor"}, output_schema={"label": "multiclass"}
+        ... )
         >>> from pyhealth.models import MLP
-        >>> splits = make_splits(n_train=6, n_calibration=3, n_test=3)
         >>> model = prepare_model(
         ...     {"class": MLP, "params": {"embedding_dim": 4, "hidden_dim": 4},
-        ...      "training": {"epochs": 0}}, splits, {"batch_size": 3},
+        ...      "training": {"epochs": 0}}, {"train": train}, {"batch_size": 3},
         ... )
         >>> model.training
         False
@@ -429,12 +446,19 @@ def train_model(
     """Train using only the declared training and optional validation data.
 
     Examples:
-        >>> from examples.cpbench.synthetic_data import make_splits
+        >>> from pyhealth.datasets import create_sample_dataset
+        >>> samples = [
+        ...     {"patient_id": f"p{i}", "record_id": f"r{i}", "x": [float(i), 1.0, 0.0],
+        ...      "label": i % 2}
+        ...     for i in range(6)
+        ... ]
+        >>> train = create_sample_dataset(
+        ...     samples, input_schema={"x": "tensor"}, output_schema={"label": "multiclass"}
+        ... )
         >>> from pyhealth.models import MLP
-        >>> splits = make_splits(n_train=6, n_calibration=3, n_test=3)
-        >>> model = MLP(splits["train"], embedding_dim=4, hidden_dim=4)
+        >>> model = MLP(train, embedding_dim=4, hidden_dim=4)
         >>> train_model(
-        ...     model, splits["train"], None, {"epochs": 1},
+        ...     model, train, None, {"epochs": 1},
         ...     batch_size=3, seed=0, device="cpu",
         ... )
     """
@@ -464,9 +488,16 @@ def save_checkpoint(model, dataset, destination: Path) -> None:
     This writer performs no cache lookup; shared preparation manages reuse and locking.
 
     Examples:
-        >>> from examples.cpbench.synthetic_data import make_splits
+        >>> from pyhealth.datasets import create_sample_dataset
+        >>> samples = [
+        ...     {"patient_id": f"p{i}", "record_id": f"r{i}", "x": [float(i), 1.0, 0.0],
+        ...      "label": i % 2}
+        ...     for i in range(6)
+        ... ]
+        >>> train = create_sample_dataset(
+        ...     samples, input_schema={"x": "tensor"}, output_schema={"label": "multiclass"}
+        ... )
         >>> from pyhealth.models import MLP
-        >>> train = make_splits(n_train=6, n_calibration=3, n_test=3)["train"]
         >>> model = MLP(train, embedding_dim=4, hidden_dim=4)
         >>> with TemporaryDirectory() as directory:
         ...     path = Path(directory) / "checkpoint"

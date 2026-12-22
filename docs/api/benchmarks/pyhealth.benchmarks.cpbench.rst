@@ -173,7 +173,7 @@ Prediction Collection
 ---------------------
 
 ``collect_predictions(dataset, batch_size, predict_batch)`` calls an adapter's
-callback on each full batch. The callback selects native inputs, controls
+callback on each batch, including the last partial one. The callback selects native inputs, controls
 gradients and converts outputs to named NumPy arrays. Collection copies those arrays, checks
 row alignment and consistent output names, and retains dataset order. It imposes
 no label key, probability, prediction-set or PyTorch output format.
@@ -211,11 +211,12 @@ evaluation above with a second target miscoverage:
             print(evaluated.id, result.metrics)
 
 ``cache_dir`` holds reusable datasets, model checkpoints and prediction
-arrays. Adapters declare the outputs they need; shared evaluation preparation
+arrays. Use only a directory you trust: checkpoint preprocessing
+(``schema.pkl``) is unpickled when a checkpoint is reused. Adapters declare the outputs they need; shared evaluation preparation
 manages reuse. CP calibration and scoring still run for each evaluation,
 even when all required base outputs are cached.
 ``output_dir`` holds one ``results.json`` containing every evaluation in the
-batch, including failures. The base Benchmark writes it after result validation.
+batch, including failures. CPBench writes it atomically after result validation.
 Results are always returned; neither directory is required.
 
 The layout is:
@@ -302,7 +303,7 @@ processors; an existing destination is rejected with FileExistsError.
 All three writers return None and write complete files/directories atomically.
 They do not choose cache keys, acquire cache locks, decide reuse, or construct
 Results. Shared evaluation preparation manages caches; automatic result
-persistence belongs to Benchmark.evaluate.
+persistence belongs to CPBench.
 
 API Reference
 -------------
@@ -331,23 +332,7 @@ A complete evaluation using the generic Benchmark:
     square_result = Squares().evaluate([square_evaluation])[square_evaluation]
     assert square_result.metrics == {"square": 9}
 
-.. autoclass:: pyhealth.benchmarks.Evaluation
-    :members:
-    :undoc-members:
-    :show-inheritance:
-    :exclude-members: params, id
-
-.. autoclass:: pyhealth.benchmarks.Result
-    :members:
-    :undoc-members:
-    :show-inheritance:
-    :exclude-members: status, metrics, metadata, artifact
-
-.. autoclass:: pyhealth.benchmarks.Benchmark
-    :members:
-    :undoc-members:
-    :show-inheritance:
-    :private-members: _evaluate
+The base classes are documented in :doc:`../benchmarks`.
 
 CPBench
 ~~~~~~~

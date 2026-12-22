@@ -7,7 +7,11 @@ from unittest.mock import patch
 import numpy as np
 import torch
 
-from examples.cpbench.synthetic_data import GroupedSyntheticDataset, SyntheticDataset
+from examples.cpbench.synthetic_data import (
+    GroupedSyntheticDataset,
+    SyntheticDataset,
+    SyntheticTask,
+)
 from pyhealth.benchmarks import Evaluation
 from pyhealth.benchmarks.cpbench import CPBench
 from pyhealth.benchmarks.cpbench.benchmark import _seeded
@@ -18,6 +22,7 @@ from pyhealth.benchmarks.cpbench.shared.evaluation_preparation import (
 from pyhealth.calib.predictionset import GroupConditionalConformal
 from pyhealth.datasets import get_dataloader
 from pyhealth.metrics import multiclass_metrics_fn
+from pyhealth.models import BaseModel
 from tests.core.test_cpbench import evaluation
 
 METRICS = ["accuracy", "set_size", "miscoverage_overall_ps"]
@@ -26,6 +31,36 @@ METRICS = ["accuracy", "set_size", "miscoverage_overall_ps"]
 class SiteDataset(GroupedSyntheticDataset):
     def __init__(self, **kwargs):
         super().__init__(group_key="site", **kwargs)
+
+
+class TwoInputTask(SyntheticTask):
+    """A task with an input that OneInputModel does not read."""
+
+    input_schema = {"x": "tensor", "unused": "tensor"}
+
+    def __init__(self):
+        super().__init__()
+
+    def __call__(self, sample):
+        return [{**sample, "unused": sample["x"]}]
+
+
+class OneInputModel(BaseModel):
+    """Reads one of the task's inputs, like models that drop an STFT input."""
+
+    def __init__(self, dataset):
+        super().__init__(dataset=dataset)
+        self.feature_keys = ["x"]
+        self.label_key = self.label_keys[0]
+        self.linear = torch.nn.Linear(3, 3)
+
+    def forward(self, x, label=None, **kwargs):
+        logit = self.linear(x.to(self.device).float())
+        output = {"logit": logit, "y_prob": torch.softmax(logit, dim=1)}
+        if label is not None:
+            output["y_true"] = label.to(self.device)
+            output["loss"] = torch.nn.functional.cross_entropy(logit, output["y_true"])
+        return output
 
 
 def grouped_evaluation(
@@ -103,6 +138,22 @@ class TestGroupConditionalAdapter(unittest.TestCase):
         self.assert_matches_native(first, ev)
         self.assertEqual(again.metrics, first.metrics)
         self.assertIsNotNone(first.artifact)
+
+    def test_cache_works_when_the_model_reads_only_some_inputs(self):
+        params = grouped_evaluation().to_dict()
+        params["task"] = {"class": TwoInputTask}
+        params["model"] = {"class": OneInputModel, "training": {"epochs": 1}}
+        ev = Evaluation(
+            {**grouped_evaluation().params, "task": params["task"],
+             "model": params["model"]}
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            fresh = CPBench().evaluate([ev])[ev]
+            cached = CPBench().evaluate([ev], cache_dir=directory)[ev]
+
+        self.assertEqual(fresh.status, "success", fresh.metadata)
+        self.assertEqual(cached.status, "success", cached.metadata)
+        self.assertEqual(cached.metrics, fresh.metrics)
 
     def test_cached_rows_must_match_rebuilt_samples(self):
         ev = grouped_evaluation()

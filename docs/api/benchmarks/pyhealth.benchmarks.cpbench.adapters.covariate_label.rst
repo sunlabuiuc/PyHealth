@@ -9,7 +9,8 @@ model must be multiclass and support ``embed=True``. Embeddings follow dataset
 order and use ``protocol.batch_size``.
 
 Paired ``kde_cal``/``kde_test`` constructor arguments may supply already-fitted,
-importable density callables; then only calibration embeddings are extracted.
+importable density callables. Calibration and test embeddings are extracted either
+way: each test point's own embedding sets its threshold.
 Alternatively, pass ``cal_weights`` in ``calibration_kwargs``: one importance
 weight per calibration row, in dataset order. These are likelihood ratios, not
 class costs. Supplied weights remove the need for embeddings. Omit

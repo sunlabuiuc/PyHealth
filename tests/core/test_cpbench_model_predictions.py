@@ -293,7 +293,8 @@ class TestSharedModelPredictions(unittest.TestCase):
             required_model_outputs(ev),
             {
                 "calibration": ("y_prob", "embed"),
-                "test": ("y_prob",),
+                # each test point's embedding sets its own threshold
+                "test": ("y_prob", "embed"),
             },
         )
 

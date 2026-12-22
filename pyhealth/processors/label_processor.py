@@ -240,13 +240,20 @@ class _WeightedBCE:
             raise ValueError("pos_weight='balanced' got no samples to fit on.")
         stacked = torch.stack([t.reshape(-1) for t in targets])
         positives = stacked.sum(0)
+        negatives = len(stacked) - positives
         if bool((positives == 0).any()):
             logger.warning(
                 "pos_weight='balanced': some labels have no positive examples; "
                 "their weight is set to 1."
             )
+        # a weight of 0 would drop every positive of a label from the loss
+        if bool((negatives == 0).any()):
+            logger.warning(
+                "pos_weight='balanced': some labels have no negative examples; "
+                "their weight is set to 1."
+            )
         self._weight = torch.where(
-            positives > 0, (len(stacked) - positives) / positives.clamp(min=1), 1.0
+            (positives > 0) & (negatives > 0), negatives / positives.clamp(min=1), 1.0
         )
 
     def _remap_pos_weight(self, old_vocab: dict[Any, int]) -> None:
@@ -343,10 +350,20 @@ class BinaryLabelProcessor(_WeightedBCE, LabelProcessor):
         return self._bce(logits, y_true, **kwargs)
 
     @classmethod
-    def metrics_fn(cls, y_true, y_prob, metrics=None):
+    def metrics_fn(cls, y_true, y_prob, metrics=None, **kwargs):
+        """Score binary outputs, forwarding options such as y_predset.
+
+        Examples:
+            >>> result = BinaryLabelProcessor.metrics_fn(
+            ...     np.array([0, 1]), np.array([0.2, 0.8]), metrics=["set_size"],
+            ...     y_predset=np.array([[1, 0], [1, 1]])
+            ... )
+            >>> float(result["set_size"])
+            1.5
+        """
         from pyhealth.metrics.binary import binary_metrics_fn
 
-        return binary_metrics_fn(y_true, y_prob, metrics=metrics)
+        return binary_metrics_fn(y_true, y_prob, metrics=metrics, **kwargs)
 
 
 @register_processor("multiclass")

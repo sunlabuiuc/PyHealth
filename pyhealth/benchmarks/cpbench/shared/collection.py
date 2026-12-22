@@ -10,7 +10,7 @@ from pyhealth.datasets import get_dataloader
 def collect_predictions(dataset, batch_size, predict_batch):
     """Call an adapter callback for each batch and collect one row per sample.
 
-    The callback receives the full batch and returns a mapping of names to arrays.
+    The callback receives each batch, including the last partial one, and returns a mapping of names to arrays.
     It owns the native call, input selection, gradient context and tensor-to-array
     conversion. Arrays are copied before the next callback can reuse buffers.
 

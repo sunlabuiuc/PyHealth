@@ -569,6 +569,19 @@ def drug_recommendation_mimic4_fn(patient: Patient):
     return samples
 
 
+def _eicu_stay_order(stay: Any) -> tuple[int, int, int]:
+    """Orders eICU stays by discharge year, hospital stay, then unit visit."""
+    keys = ("hospitaldischargeyear", "patienthealthsystemstayid", "unitvisitnumber")
+    order = []
+    for key in keys:
+        val = getattr(stay, key, None)
+        try:
+            order.append(int(float(val)) if val is not None else 0)
+        except (ValueError, TypeError, OverflowError):
+            order.append(0)
+    return (order[0], order[1], order[2])
+
+
 class DrugRecommendationEICU(BaseTask):
     """Task for drug recommendation using eICU dataset.
 
@@ -631,6 +644,8 @@ class DrugRecommendationEICU(BaseTask):
         if len(patient_stays) < 2:
             # Need at least 2 visits for history-based prediction
             return []
+
+        patient_stays = sorted(patient_stays, key=_eicu_stay_order)
 
         # Process each patient stay
         for stay in patient_stays:

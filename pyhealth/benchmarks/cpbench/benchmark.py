@@ -18,13 +18,22 @@ from .results import save_results
 class CPBench(Benchmark):
     """Run evaluations and return one Result per evaluation.
 
-    ``cache_dir`` enables reusable datasets, checkpoints and model outputs;
-    ``output_dir`` receives ``results.json`` with the validated batch results. See :ref:`cpbench-guide` for
+    ``cache_dir`` enables reusable datasets, checkpoints and model outputs.
+    With ``output_dir``, the validated results are written atomically to
+    ``output_dir/results.json``; reusing the directory replaces that file.
+    Results are returned either way. Adapters never write to ``output_dir``:
+    reusable artifacts belong under ``cache_dir``. See :ref:`cpbench-guide` for
     configuration, supported adapters and complete examples.
 
     Examples:
         >>> CPBench().evaluate([])
         {}
+        >>> from tempfile import TemporaryDirectory
+        >>> with TemporaryDirectory() as directory:
+        ...     CPBench().evaluate([], output_dir=Path(directory))
+        ...     print(sorted(p.name for p in Path(directory).iterdir()))
+        {}
+        ['results.json']
     """
 
     @property
@@ -41,35 +50,6 @@ class CPBench(Benchmark):
             method = evaluation.params["method"]["class"]
             if method not in adapters.ADAPTERS:
                 raise ValueError(f"No CPBench adapter for {method!r}")
-
-    def evaluate(
-        self,
-        evaluations: Sequence[Evaluation],
-        cache_dir: Path | None = None,
-        output_dir: Path | None = None,
-    ) -> dict[Evaluation, Result]:
-        """Run and validate the evaluations, then optionally save their results.
-
-        With ``output_dir``, the validated results are written atomically to
-        ``output_dir/results.json``; reusing the directory replaces that file.
-        Results are returned either way. Adapters never write to ``output_dir``:
-        reusable artifacts belong under ``cache_dir``.
-
-        Examples:
-            >>> from tempfile import TemporaryDirectory
-            >>> with TemporaryDirectory() as directory:
-            ...     CPBench().evaluate([], output_dir=Path(directory))
-            ...     print(sorted(p.name for p in Path(directory).iterdir()))
-            {}
-            ['results.json']
-        """
-        results = super().evaluate(
-            evaluations, cache_dir=cache_dir, output_dir=output_dir
-        )
-        if output_dir is not None:
-            save_results(results, Path(output_dir) / "results.json")
-
-        return results
 
     def validate_results(
         self,
@@ -99,6 +79,18 @@ class CPBench(Benchmark):
         evaluations: Sequence[Evaluation],
         cache_dir: Path | None,
         output_dir: Path | None,
+    ) -> dict[Evaluation, Result]:
+        results = self._run_evaluations(evaluations, cache_dir)
+        # Benchmark.evaluate is final and validates only after this method returns,
+        # so validate here to keep an invalid batch out of results.json.
+        self.validate_results(evaluations, results)
+        if output_dir is not None:
+            save_results(results, Path(output_dir) / "results.json")
+
+        return results
+
+    def _run_evaluations(
+        self, evaluations: Sequence[Evaluation], cache_dir: Path | None
     ) -> dict[Evaluation, Result]:
         results = {}
 

@@ -3,6 +3,7 @@
 import copy
 import tempfile
 import unittest
+import warnings
 from pathlib import Path
 from unittest.mock import patch
 
@@ -79,8 +80,13 @@ def compare_native(test, ev):
     observed = []
     original = CovariateLabel.forward
 
+    per_point = (
+        ev.params["method"].get("options", {}).get("calibration_kwargs", {}) or {}
+    ).get("cal_weights") is None
+
     def record(predictor, **features):
-        test.assertEqual(set(features), {"x"})
+        expected_inputs = {"x", "test_embeddings"} if per_point else {"x"}
+        test.assertEqual(set(features), expected_inputs)
         output = original(predictor, **features)
         observed.append(output["y_predset"].detach().cpu().numpy().copy())
 
@@ -108,11 +114,20 @@ def compare_native(test, ev):
                 )
 
         native.calibrate(splits["calibration"], **calibration)
+        rows = (
+            native_embeddings(model, splits["test"], 5) if per_point else None
+        )
 
         records = []
+        position = 0
         with torch.no_grad():
             for batch in get_dataloader(splits["test"], 5, shuffle=False):
-                output = native(x=batch["x"])
+                # Every test point's own embedding sets its own threshold.
+                extra = {}
+                if per_point:
+                    end = position + len(batch["x"])
+                    extra, position = {"test_embeddings": rows[position:end]}, end
+                output = native(x=batch["x"], **extra)
                 records.append(
                     {
                         "y_true": batch["label"].numpy(),
@@ -152,7 +167,7 @@ class TestCovariateAdapter(unittest.TestCase):
                     self, covariate_evaluation(arguments, training={"epochs": 1})
                 )
 
-    def test_prefitted_densities_match_native_without_extracting_test_embeddings(self):
+    def test_prefitted_densities_weigh_every_test_point(self):
         ev = covariate_evaluation(
             {
                 "alpha": 0.2,
@@ -171,8 +186,10 @@ class TestCovariateAdapter(unittest.TestCase):
         ) as extract:
             compare_native(self, ev)
 
-        self.assertEqual(extract.call_count, 1)
-        self.assertEqual(len(extract.call_args.args[1]), 24)
+        # calibration embeddings for the weights, test embeddings for each threshold
+        self.assertEqual(
+            sorted(len(call.args[1]) for call in extract.call_args_list), [12, 24]
+        )
 
     def test_custom_weights_match_native_without_an_embedding_model(self):
         # FixedModel deliberately has no embedding output.
@@ -188,6 +205,17 @@ class TestCovariateAdapter(unittest.TestCase):
             side_effect=AssertionError("weights must bypass embeddings"),
         ):
             compare_native(self, ev)
+
+    def test_each_test_point_gets_its_own_threshold_without_a_fallback(self):
+        ev = covariate_evaluation(training={"epochs": 1})
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            result = CPBench().evaluate([ev])[ev]
+
+        self.assertEqual(result.status, "success", result.metadata)
+        self.assertFalse(
+            [w for w in caught if "without test_embeddings" in str(w.message)]
+        )
 
     def test_embedding_calls_never_receive_labels(self):
         ev = covariate_evaluation(training={"epochs": 1})

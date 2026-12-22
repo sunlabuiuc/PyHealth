@@ -1,8 +1,10 @@
 from .base_task import BaseTask
+from .ad_progression import ADProgressionPrediction as ADProgressionPrediction
 from .labtop import LabTOPHiRIDTask as LabTOPHiRIDTask
 from .cdc_covid_mortality import (
     CDCCOVIDMortalityPrediction as CDCCOVIDMortalityPrediction,
 )
+from .tmed2_as import TMED2AorticStenosis as TMED2AorticStenosis
 from .task_card import (
     DIRECTIONS as DIRECTIONS,
     FeatureInfo as FeatureInfo,
@@ -11,6 +13,9 @@ from .task_card import (
 from .competing_risks import CompetingRisksPreprocessor as CompetingRisksPreprocessor
 from .competing_risks_pbc import CompetingRisksPBC as CompetingRisksPBC
 from .seer_survival import SEERSurvivalPrediction as SEERSurvivalPrediction
+from .seer_temporal_survival import (
+    SEERTemporalSurvivalPrediction as SEERTemporalSurvivalPrediction,
+)
 from .benchmark_ehrshot import BenchmarkEHRShot
 from .cancer_survival import CancerMutationBurden, CancerSurvivalPrediction
 from .bmd_hs_disease_classification import BMDHSDiseaseClassification
@@ -86,6 +91,15 @@ from .physionet2012_mortality import (
     physionet2012_mortality_statistics as physionet2012_mortality_statistics,
     split_by_record_ids as split_by_record_ids,
 )
+from .physionet2019_sepsis import (
+    PhysioNet2019Sepsis as PhysioNet2019Sepsis,
+    physionet2019_sepsis_statistics as physionet2019_sepsis_statistics,
+    split_by_hospital as split_by_hospital,
+    summarize_physionet2019_cohort as summarize_physionet2019_cohort,
+)
+from .ptbxl_binary_classification import (
+    PTBXLBinaryClassification as PTBXLBinaryClassification,
+)
 from .physionet2012_forecasting import (
     PhysioNet2012Forecasting as PhysioNet2012Forecasting,
     physionet2012_benchmark_split as physionet2012_benchmark_split,
@@ -138,6 +152,10 @@ from .ed_disposition_mimic4 import (
 from .ehr_cxr_mimic4 import (
     EHRCXRMortalityMIMIC4 as EHRCXRMortalityMIMIC4,
     EHRCXRPhenotypingMIMIC4 as EHRCXRPhenotypingMIMIC4,
+)
+from .medpatch_mimic4 import (
+    MedPatchMortalityMIMIC4 as MedPatchMortalityMIMIC4,
+    MedPatchPhenotypingMIMIC4 as MedPatchPhenotypingMIMIC4,
 )
 from .prior_exam_preference import (
     PriorExamPreferenceTask as PriorExamPreferenceTask,
@@ -233,6 +251,10 @@ from .next_visit_diagnosis_prediction import (
     NextVisitDiagnosisPredictionMIMIC4 as NextVisitDiagnosisPredictionMIMIC4,
 )
 from .medical_transcriptions_classification import MedicalTranscriptionsClassification
+from .clinical_jargon_expansion import (
+    ClinicalJargonExpansion as ClinicalJargonExpansion,
+)
+from .mednli_classification import MedNLIClassification as MedNLIClassification
 from .mortality_prediction import (
     MortalityPredictionEICU,
     MortalityPredictionEICU2,
@@ -246,6 +268,9 @@ from .survival_metabric import (
     MetabricSurvivalPrediction as MetabricSurvivalPrediction,
 )
 from .survival_mimic4 import InHospitalSurvivalMIMIC4 as InHospitalSurvivalMIMIC4
+from .survival_first_day_mimic4 import (
+    FirstDayICUSurvivalMIMIC4 as FirstDayICUSurvivalMIMIC4,
+)
 from .acuity_mimic4 import ICUAcuityMIMIC4 as ICUAcuityMIMIC4
 from .survival_preprocess_support2 import SurvivalPreprocessSupport2
 from .survival_time_to_event import (
@@ -253,6 +278,12 @@ from .survival_time_to_event import (
 )
 from .survival_time_to_event import (
     SurvivalTimeToEventSupport2 as SurvivalTimeToEventSupport2,
+)
+from .discrete_time_survival_support2 import (
+    DiscreteTimeSurvivalSupport2 as DiscreteTimeSurvivalSupport2,
+)
+from .discrete_time_survival_support2 import (
+    fit_time_bin_edges as fit_time_bin_edges,
 )
 from .multi_event_survival_rotterdam import (
     MultiEventSurvivalRotterdam as MultiEventSurvivalRotterdam,
@@ -289,6 +320,7 @@ from .bcss_tile_classification import (
 from .bcss_tissue_segmentation import (
     BCSSTissueSegmentation as BCSSTissueSegmentation,
 )
+from .isic2020_embeddings import ISIC2020Embeddings as ISIC2020Embeddings
 from .isic2020_melanoma_classification import (
     ISIC2020MelanomaClassification as ISIC2020MelanomaClassification,
 )
@@ -307,6 +339,12 @@ from .readmission_prediction import (
     ReadmissionPredictionMIMIC3,
     ReadmissionPredictionMIMIC4,
     ReadmissionPredictionOMOP,
+)
+from .cmmd_classification import (
+    CMMDMalignancyClassification as CMMDMalignancyClassification,
+)
+from .cmmd_subtype_classification import (
+    CMMDSubtypeClassification as CMMDSubtypeClassification,
 )
 from .sleep_staging import (
     sleep_staging_isruc_fn,
@@ -362,6 +400,7 @@ from .hbn_psychopathology import (
 from .hbn_response_time import (
     HBNResponseTimeRegression as HBNResponseTimeRegression,
 )
+from .sleep_apnea_detection import SleepApneaDetection as SleepApneaDetection
 from .soz_localization_hup import (
     SOZLocalizationHUP as SOZLocalizationHUP,
 )
@@ -395,12 +434,28 @@ from .variant_classification import (
     VariantClassificationClinVar,
 )
 from .patient_linkage_mimic3 import PatientLinkageMIMIC3Task
+from .spes_soz_localization import (
+    SPESSOZLocalization as SPESSOZLocalization,
+)
+from .knowrare_eicu import (
+    KnowRareICUMortalityEICU as KnowRareICUMortalityEICU,
+)
+from .knowrare_mimic3 import (
+    KnowRareICUMortalityMIMIC3 as KnowRareICUMortalityMIMIC3,
+)
 from .knowrare_mimic4 import (
     KnowRareICUMortalityMIMIC4 as KnowRareICUMortalityMIMIC4,
 )
+from .keep import KeepConditionHistoryTask as KeepConditionHistoryTask
+from .keep import KeepCooccurrenceResult as KeepCooccurrenceResult
+from .keep import build_keep_cooccurrence as build_keep_cooccurrence
+from .keep import build_keep_omop_ancestor_rollup as build_keep_omop_ancestor_rollup
 from .value_set_completion import (
     ValueSetCompletion as ValueSetCompletion,
     build_retrieval_index as build_retrieval_index,
+)
+from .value_set_completion_extended import (
+    ValueSetCompletionExtended as ValueSetCompletionExtended,
 )
 from .value_set_pair_classification import (
     ValueSetPairClassification as ValueSetPairClassification,
@@ -433,11 +488,39 @@ from .tpc_day_one import TPCDayOne as TPCDayOne
 
 from .tcga_survival_prediction import TCGASurvivalPrediction as TCGASurvivalPrediction
 from .query_focused_ehr import QueryFocusedEHRTask as QueryFocusedEHRTask
+
+from .diagnosis_evidence_retrieval import (
+    DiagnosisEvidenceRetrievalMIMIC3 as DiagnosisEvidenceRetrievalMIMIC3,
+)
 from .vasopressor_onset_mimic3 import VasopressorOnsetMIMIC3 as VasopressorOnsetMIMIC3
 from .vasopressor_onset_mimic4 import VasopressorOnsetMIMIC4 as VasopressorOnsetMIMIC4
 from .short_term_survival import (
     ShortTermSurvivalMIMIC3 as ShortTermSurvivalMIMIC3,
 )
+from .planted_signal import (
+    PLANTED_SIGNAL_COMPLEXITIES as PLANTED_SIGNAL_COMPLEXITIES,
+    PlantedSignalTask as PlantedSignalTask,
+    create_planted_signal_dataset as create_planted_signal_dataset,
+    generate_planted_signal_ehr as generate_planted_signal_ehr,
+)
+from .regensburg_pediatric_appendicitis import (
+    ALL_TABULAR_FEATURES as ALL_TABULAR_FEATURES,
+    APPENDICITIS_FEATURE_SETS as APPENDICITIS_FEATURE_SETS,
+    APPENDICITIS_TARGETS as APPENDICITIS_TARGETS,
+    CLINICAL_LAB_FEATURES as CLINICAL_LAB_FEATURES,
+    EXCLUDED_LEAKAGE_COLUMNS as EXCLUDED_LEAKAGE_COLUMNS,
+    SCORE_INPUT_FEATURES as SCORE_INPUT_FEATURES,
+    STRUCTURED_US_FEATURES as STRUCTURED_US_FEATURES,
+    MultiViewUltrasoundProcessor as MultiViewUltrasoundProcessor,
+    PediatricAppendicitisTask as PediatricAppendicitisTask,
+)
+
+# Imported last: this task imports pyhealth.datasets, which imports the tasks
+# above, so they must already be defined.
+from .medmod_mortality_mimic4 import (
+    MedModInHospitalMortality as MedModInHospitalMortality,
+)
+
 
 def __getattr__(name: str):
     if name == "MPFClinicalPredictionTask":
@@ -458,4 +541,4 @@ from .temporal_outcome_prediction_mimic4 import (
     TemporalClinicalOutcomePredictionMIMIC4 as TemporalClinicalOutcomePredictionMIMIC4,
 )
 from .diffmv_eicu import DiffmvLengthOfStayEICU as DiffmvLengthOfStayEICU
-from .keep import build_keep_omop_ancestor_rollup as build_keep_omop_ancestor_rollup
+from .icu_readmission import ICUReadmissionMIMIC3 as ICUReadmissionMIMIC3
