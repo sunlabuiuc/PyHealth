@@ -42,6 +42,15 @@ def subgroup_scores(
     Choose the threshold before scoring, e.g. on validation data. Counts refer
     to observations. No case keys are emitted. Apply the dataset's disclosure
     rules (including small-cell suppression) before sharing any results.
+
+    Examples:
+        >>> a = {"patient_id": "p1", "stay_id": "s1", "as_of": "hour-6"}
+        >>> b = {"patient_id": "p2", "stay_id": "s2", "as_of": "hour-6"}
+        >>> samples = [dict(a, label=1, sex="F"), dict(b, label=0, sex="F")]
+        >>> predictions = [dict(b, prob=0.2), dict(a, prob=0.7)]
+        >>> report = subgroup_scores(samples, predictions, threshold=0.5)
+        >>> report["groups"]["sex"]["scores"]["F"]["acc"]
+        1.0
     """
     threshold = _probability(threshold)
     samples = list(samples)
