@@ -453,6 +453,102 @@ class TestPECARNDatasetAndTask:
         card = task_raw.task_card()
         assert len(card.features) == len(PECARN_ALL_CLINICAL_FEATURES)
 
+    def test_decoder_edge_cases_and_validation_errors(self, tmp_path: Path):
+        from pyhealth.tasks.pecarn_head_trauma import (
+            _decode_age_months,
+            _decode_age_two_plus,
+            _decode_sex,
+            _encode_head_trauma_row,
+            _format_age_group,
+            _to_pecarn_binary,
+        )
+
+        # Validation errors on invalid task parameters
+        with pytest.raises(ValueError, match="target"):
+            PECARNHeadTraumaTask(target="bad")  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="feature_set"):
+            PECARNHeadTraumaTask(feature_set="bad")  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="age_stratum"):
+            PECARNHeadTraumaTask(age_stratum="bad")  # type: ignore[arg-type]
+
+        # Age, sex, binary, and special code decoders
+        assert _decode_age_months({"AgeinYears": 5}) == 60.0
+        assert math.isnan(_decode_age_months({"AgeInMonth": 999}))
+        assert _decode_age_two_plus({"AgeTwoPlus": "< 2 years"}, float("nan")) == 0.0
+        assert _decode_age_two_plus({"AgeTwoPlus": ">= 2 years"}, float("nan")) == 1.0
+        assert _decode_age_two_plus({}, 30.0) == 1.0
+        assert math.isnan(_decode_age_two_plus({}, float("nan")))
+
+        assert _decode_sex("male") == (0.0, "M")
+        assert _decode_sex("Female") == (1.0, "F")
+        assert _decode_sex("other")[1] == "unknown"
+        assert _format_age_group(36.0, 1.0) == "2-5y"
+        assert _format_age_group(168.0, 1.0) == "12-17y"
+        assert _format_age_group(float("nan"), 1.0) == ">=2y"
+        assert _format_age_group(float("nan"), float("nan")) == "unknown"
+
+        assert _to_pecarn_binary(True) == 1.0
+        assert _to_pecarn_binary("yes") == 1.0
+        assert _to_pecarn_binary("no") == 0.0
+        assert math.isnan(_to_pecarn_binary(99))
+        assert math.isnan(_to_pecarn_binary("invalid"))
+        assert _to_pecarn_binary(92, not_applicable_value=0.0) == 0.0
+        assert _to_pecarn_binary(91, preverbal_value=0.0) == 0.0
+
+        # Row encoding branches: unclear SFxPalp, suspected LOC, frontal/non-frontal hema,
+        # mild/moderate/severe headache, out-of-range GCS
+        vals, items, _, _, stratum = _encode_head_trauma_row(
+            {
+                "AgeInMonth": 48,
+                "Gender": "female",
+                "GCSTotal": 99,
+                "AMS": 1,
+                "AMSAgitated": 1,
+                "SFxPalp": 2,
+                "SFxBas": 0,
+                "Hema": 1,
+                "HemaLoc": 1,
+                "HemaSize": 2,
+                "LOCSeparate": 2,
+                "LocLen": 1,
+                "High_impact_InjSev": 2,
+                "ActNorm": 1,
+                "Vomit": 0,
+                "VomitNbr": 92,
+                "HA_verb": 1,
+                "HASeverity": 2,
+            }
+        )
+        assert stratum == "two_plus"
+        assert math.isnan(vals["GCSTotal"])
+        assert vals["SFxPalp"] == 0.0
+        assert vals["SFxPalp_Unclear"] == 1.0
+        assert vals["Hema_NonFrontal"] == 0.0
+        assert vals["LOC_Suspected"] == 1.0
+        assert vals["LOC_Ge5Sec"] == 0.0
+        assert vals["HA_Severe"] == 0.0
+        assert vals["HASeverity_Ordinal"] == 2.0
+        assert items["SFxPalp"] == 2
+
+        # Direct CSV file passed as root, string PatNum, refresh_metadata=True
+        csv_file = tmp_path / "custom_pecarn.csv"
+        pd.DataFrame(
+            [
+                {**_base_under2_low_risk(), "PatNum": "ABC-1", "PosIntFinal": 0},
+                {**_base_two_plus_low_risk(), "PatNum": "ABC-2", "PosIntFinal": 1},
+                {**_base_two_plus_low_risk(), "PatNum": "ABC-3", "PosIntFinal": np.nan},
+            ]
+        ).to_csv(csv_file, index=False)
+        ds = PECARNHeadTraumaDataset(
+            root=csv_file,
+            metadata_dir=str(tmp_path / "meta"),
+            cache_dir=str(tmp_path / "cache"),
+            refresh_metadata=True,
+        )
+        assert "pat_ABC-1" in ds.unique_patient_ids
+        samples = ds.set_task(PECARNHeadTraumaTask(normalize_features=False))
+        assert len(samples) == 2  # ABC-3 with missing PosIntFinal skipped
+
     def test_task_passes_pyhealth_leakage_checks(self, tmp_path: Path):
         cli = _load_cli_module()
         src_dir = tmp_path / "synthetic"
