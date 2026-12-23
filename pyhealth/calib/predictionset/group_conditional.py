@@ -4,7 +4,8 @@ Contributor: Ibrahim Rabiu (GitHub: @alhibb, alhibb01@gmail.com)
 Paper: Lu, Charles, Andreanne Lemay, Ken Chang, Katharina Hobel, and
     Jayashree Kalpathy-Cramer. "Fair Conformal Predictors for Applications
     in Medical Imaging." AAAI Conference on Artificial Intelligence (2022).
-Paper link: https://arxiv.org/abs/2109.02058
+Paper link: https://arxiv.org/abs/2109.04392
+Reference code: https://github.com/clu5/AAAI-22
 
 Constructs prediction sets with guaranteed equalized coverage across
 demographic subgroups (e.g., race, sex, age, skin tone) by computing
@@ -62,7 +63,8 @@ class GroupConditionalConformal(SetPredictor):
     Papers:
         Lu, Charles, Andreanne Lemay, Ken Chang, Katharina Hobel, and
         Jayashree Kalpathy-Cramer. "Fair Conformal Predictors for Applications
-        in Medical Imaging." AAAI 2022.
+        in Medical Imaging." AAAI 2022. https://arxiv.org/abs/2109.04392
+        Reference code: https://github.com/clu5/AAAI-22
 
     Args:
         model: A trained classification model (e.g., :class:`BaseModel`) that
