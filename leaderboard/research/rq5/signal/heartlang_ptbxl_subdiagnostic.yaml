@@ -34,6 +34,14 @@ reproduction:
 
 baseline:
   model: gru
+  training:
+    learning_rates: [0.0003, 0.001, 0.003]
+    batch_size: 64
+    max_epochs: 50
+    patience: 10
+    weight_decay: 0.0
+    max_grad_norm: 5.0
+    monitor: roc_auc_macro
 
 training:
   source: "authors' PTB-XL linear-probe script"
