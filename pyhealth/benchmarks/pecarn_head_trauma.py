@@ -78,12 +78,7 @@ from ._serialization import _resolve
 from .base import Benchmark, Evaluation, Result
 from .leakage import check_patient_overlap
 from .model import _write_json, summarize
-from .pediatric_appendicitis import (
-    TabularHistGBM,
-    _align_score_probs,
-    _json_sanitize,
-    cutoff_operating_metrics,
-)
+from .pediatric_appendicitis import TabularHistGBM
 
 logger = logging.getLogger(__name__)
 
@@ -825,6 +820,102 @@ class CHALICERuleModel(_BaseHeadTraumaRuleModel):
         return flag, CHALICE_FLAG_PRIORS[int(flag)]
 
 
+def _json_sanitize(obj: Any) -> Any:
+    """Convert non-finite floats to ``None`` and numpy scalars to Python types."""
+    if isinstance(obj, (bool, np.bool_)):
+        return bool(obj)
+    if isinstance(obj, (float, np.floating)):
+        val = float(obj)
+        return val if math.isfinite(val) else None
+    if isinstance(obj, (int, np.integer)):
+        return int(obj)
+    if isinstance(obj, Mapping):
+        return {str(k): _json_sanitize(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_json_sanitize(v) for v in obj]
+    return obj
+
+
+def _align_rule_probs(
+    pids: Sequence[str],
+    ref_pids: Sequence[str],
+    ref_probs: np.ndarray,
+) -> np.ndarray:
+    """Align reference rule probabilities to ``pids`` occurrence order."""
+    if list(pids) == list(ref_pids):
+        return ref_probs
+    buckets: dict[str, list[float]] = {}
+    for pid, prob in zip(ref_pids, ref_probs.tolist()):
+        buckets.setdefault(str(pid), []).append(float(prob))
+    cursors: dict[str, int] = {}
+    aligned = np.empty(len(pids), dtype=np.float64)
+    for idx, pid in enumerate(pids):
+        key = str(pid)
+        pos = cursors.get(key, 0)
+        if key not in buckets or pos >= len(buckets[key]):
+            raise RuntimeError("Mismatched test patient split across models.")
+        aligned[idx] = buckets[key][pos]
+        cursors[key] = pos + 1
+    return aligned
+
+
+def _cutoff_operating_metrics(
+    y_true: Sequence[float],
+    y_prob: Sequence[float],
+    cutoffs: Sequence[float] = HEAD_TRAUMA_RISK_CUTOFFS,
+    min_count: int = MIN_CELL,
+    groups: Sequence[Any] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Compute sensitivity, specificity, PPV, NPV, F1 and flag rate at risk cutoffs."""
+    yt = np.asarray(y_true, dtype=float).ravel()
+    yp = np.asarray(y_prob, dtype=float).ravel()
+    if len(yt) != len(yp):
+        raise ValueError("y_true and y_prob must have identical length.")
+    ids = None if groups is None else np.asarray(groups)
+    if ids is not None and len(ids) != len(yt):
+        raise ValueError("groups must match y_true length.")
+
+    pos_mask = yt == 1
+    neg_mask = ~pos_mask
+    n_pos = int(pos_mask.sum()) if ids is None else len(set(ids[pos_mask].tolist()))
+    n_neg = int(neg_mask.sum()) if ids is None else len(set(ids[neg_mask].tolist()))
+    enough = min(n_pos, n_neg) >= int(min_count)
+
+    out: dict[str, dict[str, Any]] = {}
+    for raw_c in cutoffs:
+        c = float(raw_c)
+        if not 0.0 <= c <= 1.0:
+            raise ValueError(f"cutoff must lie in [0, 1], got {c}.")
+        key = f"{c:g}"
+        if not enough:
+            out[key] = {"cutoff": c, "suppressed": True}
+            continue
+        act = yp >= c
+        tp = float((act & pos_mask).sum())
+        fp = float((act & neg_mask).sum())
+        tn = float((~act & neg_mask).sum())
+        fn = float((~act & pos_mask).sum())
+        sens = tp / (tp + fn) if (tp + fn) > 0 else float("nan")
+        spec = tn / (tn + fp) if (tn + fp) > 0 else float("nan")
+        ppv = tp / (tp + fp) if (tp + fp) > 0 else float("nan")
+        npv = tn / (tn + fn) if (tn + fn) > 0 else float("nan")
+        f1_val = (
+            2.0 * tp / (2.0 * tp + fp + fn)
+            if (2.0 * tp + fp + fn) > 0
+            else 0.0
+        )
+        out[key] = {
+            "cutoff": c,
+            "sensitivity": float(sens),
+            "specificity": float(spec),
+            "ppv": float(ppv),
+            "npv": float(npv),
+            "f1": float(f1_val),
+            "flag_rate": float(act.mean()) if len(yt) else float("nan"),
+        }
+    return out
+
+
 def compare_head_trauma_models(
     y_true: Sequence[float],
     y_prob_model: Sequence[float],
@@ -941,7 +1032,7 @@ def evaluate_head_trauma_predictions(
             scalars[key] = float("nan")
         boot = {}
 
-    cut_dict = cutoff_operating_metrics(
+    cut_dict = _cutoff_operating_metrics(
         yt, yp, cutoffs=cutoffs, min_count=min_count, groups=patient_ids
     )
     for c_key, c_val in cut_dict.items():
@@ -1501,7 +1592,7 @@ class PECARNHeadTraumaBenchmark(Benchmark):
                 dataset, target, age_stratum, seed,
                 split_cache, canonical_patients, ref_cache,
             )
-            ref_probs = _align_score_probs(pids, ref["pids"], ref["pecarn_rule"])
+            ref_probs = _align_rule_probs(pids, ref["pids"], ref["pecarn_rule"])
             vs_pecarn = compare_head_trauma_models(
                 yt, yp, ref_probs, groups=pids, n_boot=self.n_boot, seed=seed
             )

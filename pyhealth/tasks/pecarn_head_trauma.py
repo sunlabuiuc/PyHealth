@@ -712,8 +712,10 @@ class PECARNHeadTraumaTask(BaseTask):
         gcs_desc = " with GCS 14-15" if self.gcs_14_15_only else ""
         return TaskCard(
             population=(
-                f"Pediatric ED encounters ({stratum_desc}{gcs_desc}) evaluated "
-                "for blunt head trauma",
+                (
+                    f"Pediatric ED encounters ({stratum_desc}{gcs_desc}) evaluated "
+                    "for blunt head trauma"
+                ),
                 "PECARN TBI Public Use Dataset schema (Kuppermann et al., 2009)",
             ),
             prediction_time=(
@@ -736,11 +738,15 @@ class PECARNHeadTraumaTask(BaseTask):
                     "Matches Kuppermann et al. (2009) minor head-trauma eligibility",
                 ),
                 (
-                    "Post-CT imaging findings (Finding1-23), CT ordering/indication "
-                    "flags (CTDone, EDCT, Ind*), disposition, component outcome "
-                    "columns and PatNum",
-                    "Excluded from model features to prevent post-decision and "
-                    "target leakage",
+                    (
+                        "Post-CT imaging findings (Finding1-23), CT ordering/indication "
+                        "flags (CTDone, EDCT, Ind*), disposition, component outcome "
+                        "columns and PatNum"
+                    ),
+                    (
+                        "Excluded from model features to prevent post-decision and "
+                        "target leakage"
+                    ),
                 ),
             ],
             features=feat_infos,
