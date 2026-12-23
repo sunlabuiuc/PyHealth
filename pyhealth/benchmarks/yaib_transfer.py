@@ -94,9 +94,9 @@ def _processors() -> dict[str, JaggedFeatureProcessor]:
 class YAIBMortalityTransfer:
     """Prepare one direction of a two-dataset ICU mortality comparison.
 
-    Supply independent, unprocessed task outputs. Keep their contents immutable
-    for the lifetime of this object. Rows are indexed in memory. Only the current
-    batch is packed. Build a fresh instance per direction and seed.
+    Supply independent, unprocessed task outputs that remain stable during
+    construction. After fitting, the view copies the inputs needed for batching
+    into memory. Build a fresh instance per direction and seed.
 
     Args:
         mimic4: Raw rows from YAIBMortalityMIMIC4.
@@ -164,6 +164,20 @@ class YAIBMortalityTransfer:
         if any(id(row) in source_objects for _, _, row in shifted):
             raise ValueError("Shared sample objects across datasets")
         self._parts["target_test"] = shifted
+
+        # Fit on the original training objects and check row identity first.
+        # Distinct dictionaries may still share writable array views.
+        for records in self._parts.values():
+            for i, (patient, stay, row) in enumerate(records):
+                snapshot = {
+                    "dynamic": {
+                        "time": np.array(row["dynamic"]["time"], copy=True),
+                        "values": np.array(row["dynamic"]["values"], copy=True),
+                    },
+                    "static": {"values": np.array(row["static"]["values"], copy=True)},
+                    "mortality": int(row["mortality"]),
+                }
+                records[i] = (patient, stay, snapshot)
 
     def keys(self, part: _Part) -> tuple[tuple[_Key, _Key], ...]:
         """Get dataset-qualified keys in batch order for local pairing only.

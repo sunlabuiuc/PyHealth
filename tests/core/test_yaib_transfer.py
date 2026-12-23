@@ -183,3 +183,61 @@ class TestYAIBMortalityTransfer(unittest.TestCase):
         for size in (0, -1, True):
             with self.assertRaises(ValueError):
                 next(view.batches("train", batch_size=size))
+
+    def test_target_writes_through_views(self) -> None:
+        for source in ("mimic4", "eicu"):
+            for field in ("dynamic", "static"):
+                with self.subTest(source=source, field=field):
+                    a, b = _rows(), _rows()
+                    local, target = (a, b) if source == "mimic4" else (b, a)
+                    for left, right in zip(local, target, strict=True):
+                        values = np.asarray(left[field]["values"])
+                        left[field]["values"] = values
+                        right[field]["values"] = values.view()
+                        self.assertIsNot(left[field], right[field])
+                        self.assertTrue(
+                            np.shares_memory(values, right[field]["values"])
+                        )
+                    view = YAIBMortalityTransfer(
+                        iter(a), iter(b), source=source, seed=42
+                    )
+                    keys = view.keys("train")
+                    x, y = next(view.batches("train", batch_size=32))
+                    reference = x[field][0].clone()
+                    for row in target:
+                        row[field]["values"][:] = 200
+                    changed, labels = next(view.batches("train", batch_size=32))
+                    self.assertEqual(keys, view.keys("train"))
+                    self.assertTrue(torch.equal(y, labels))
+                    torch.testing.assert_close(
+                        changed[field][0], reference, rtol=0, atol=0
+                    )
+
+    def test_caller_edits(self) -> None:
+        for source in ("mimic4", "eicu"):
+            for edit in ("id", "label", "time"):
+                with self.subTest(source=source, edit=edit):
+                    a, b = _rows(), _rows()
+                    view = YAIBMortalityTransfer(
+                        iter(a), iter(b), source=source, seed=42
+                    )
+                    parts = ("train", "validation", "source_test", "target_test")
+                    keys = {part: view.keys(part) for part in parts}
+                    for row in a + b:
+                        if edit == "id":
+                            row.update(patient_id="changed", stay_id=-1)
+                        elif edit == "label":
+                            row["mortality"] = 1 - row["mortality"]
+                        else:
+                            row["dynamic"]["time"][-1] = 27
+                    for part in parts:
+                        self.assertEqual(view.keys(part), keys[part])
+                        x, y = next(view.batches(part, batch_size=32))
+                        self.assertEqual(
+                            y.flatten().tolist(),
+                            [int(stay[1]) % 2 for _, stay in keys[part]],
+                        )
+                        self.assertEqual(
+                            x["dynamic"][-2].flatten().tolist(),
+                            list(range(25)) * len(keys[part]),
+                        )
