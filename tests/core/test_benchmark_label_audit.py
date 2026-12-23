@@ -80,6 +80,43 @@ class TestCheckPrevalence:
         _, findings = check_prevalence(samples, "target", mode="survival")
         assert any(f.severity == "error" and f.n_flagged == 1 for f in findings)
 
+    def test_regression_non_finite_constant_and_pass(self):
+        _, nan_findings = check_prevalence(
+            [{"y": 1.0}, {"y": float("nan")}, {"y": 2.0}], "y", mode="regression"
+        )
+        assert any(f.severity == "error" and f.n_flagged == 1 for f in nan_findings)
+
+        _, const_findings = check_prevalence(
+            [{"y": 3.5}, {"y": 3.5}, {"y": 3.5}], "y", mode="regression"
+        )
+        assert any(f.status == "flag" for f in const_findings)
+
+        summary, ok_findings = check_prevalence(
+            [{"y": 1.0}, {"y": 2.0}, {"y": 3.0}], "y", mode="regression"
+        )
+        assert summary["mean"] == pytest.approx(2.0)
+        assert all(f.status == "pass" for f in ok_findings)
+
+    def test_multilabel_single_int_list_and_empty_set(self):
+        samples = [{"codes": [42]}, {"codes": [42, 99]}, {"codes": []}]
+        summary, findings = check_prevalence(samples, "codes", mode="multilabel")
+        assert summary["n_samples"] == 3
+        assert summary["n_unique_labels"] == 2
+        assert summary["n_empty_label_samples"] == 1
+        assert any(f.status == "flag" and f.n_flagged == 1 for f in findings)
+
+        # Single-element integer multilabel list must not be unwrapped in direction check
+        patients = [_make_patient("p0", 0)]
+        finding = check_label_direction(
+            patients,
+            lambda p: [{"codes": [7]}],
+            lambda p, s: [7],
+            label_key="codes",
+            mode="multilabel",
+        )
+        assert finding.status == "pass"
+        assert finding.n_flagged == 0
+
 
 class TestCheckLabelDirection:
     def test_exact_match_passes(self):
@@ -238,3 +275,132 @@ class TestDemoAuditAndLOSFix:
         for pid in m3.unique_patient_ids:
             if pid is not None:
                 assert f'"{pid}"' not in serialized
+
+    def test_audit_applies_task_pre_filter_and_raises_on_missing_dir(self, tmp_path):
+        from pyhealth.tasks.base_task import BaseTask
+
+        class FilteredTask(BaseTask):
+            task_name = "FilteredTask"
+            input_schema = {"cond": "sequence"}
+            output_schema = {"y": "binary"}
+
+            def pre_filter(self, df):
+                return df.filter(pl.col("patient_id") != "p_drop")
+
+            def __call__(self, patient: Patient):
+                return [{"cond": ["A"], "y": 1 if patient.patient_id == "p_keep_1" else 0}]
+
+        t0 = datetime(2150, 1, 1)
+        events = pl.DataFrame(
+            {
+                "patient_id": ["p_keep_0", "p_keep_1", "p_drop"],
+                "event_type": ["admissions", "admissions", "admissions"],
+                "timestamp": [t0, t0, t0],
+            },
+            schema_overrides={"timestamp": pl.Datetime("ms")},
+        )
+
+        class DummyDataset:
+            dataset_name = "dummy"
+            unique_patient_ids = ["p_keep_0", "p_keep_1", "p_drop"]
+            global_event_df = events.lazy()
+
+            def get_patient(self, pid):
+                return Patient(pid, events.filter(pl.col("patient_id") == pid))
+
+        report = audit_task_labels(DummyDataset(), FilteredTask())
+        assert report.n_samples == 2
+        assert report.n_patients == 2
+
+        with pytest.raises(FileNotFoundError, match="No bundled demo dataset directories"):
+            run_demo_label_audits(tmp_path / "does_not_exist")
+
+    def test_los_tasks_omop_eicu_and_categorize_los_coverage(self):
+        from pyhealth.tasks.length_of_stay_prediction import (
+            LengthOfStayPredictioneICU,
+            LengthOfStayPredictionOMOP,
+            categorize_los,
+        )
+
+        assert categorize_los(0) == 0
+        assert categorize_los(5) == 5
+        assert categorize_los(10) == 8
+        assert categorize_los(20) == 9
+
+        # Empty-events guard across LOS tasks
+        empty_df = pl.DataFrame(
+            {"event_type": pl.Series([], dtype=pl.Utf8), "timestamp": pl.Series([], dtype=pl.Datetime("ms"))}
+        )
+        empty_p = Patient("p_empty", empty_df)
+        assert LengthOfStayPredictionMIMIC3()(empty_p) == []
+        assert LengthOfStayPredictionMIMIC4()(empty_p) == []
+        assert LengthOfStayPredictioneICU()(empty_p) == []
+        assert LengthOfStayPredictionOMOP()(empty_p) == []
+
+        # OMOP valid + missing-codes visit
+        t0 = datetime(2020, 1, 1)
+        omop_df = pl.DataFrame(
+            {
+                "event_type": [
+                    "visit_occurrence",
+                    "visit_occurrence",
+                    "condition_occurrence",
+                    "procedure_occurrence",
+                    "drug_exposure",
+                ],
+                "timestamp": [t0, t0, t0, t0, t0],
+                "visit_occurrence/visit_occurrence_id": ["v1", "v2", None, None, None],
+                "visit_occurrence/visit_start_datetime": [
+                    "2020-01-01 00:00:00",
+                    "2020-01-01 00:00:00",
+                    None,
+                    None,
+                    None,
+                ],
+                "visit_occurrence/visit_end_datetime": [
+                    "2020-01-04 00:00:00",
+                    "2020-01-02 00:00:00",
+                    None,
+                    None,
+                    None,
+                ],
+                "condition_occurrence/visit_occurrence_id": [None, None, "v1", None, None],
+                "condition_occurrence/condition_concept_id": [None, None, "C1", None, None],
+                "procedure_occurrence/visit_occurrence_id": [None, None, None, "v1", None],
+                "procedure_occurrence/procedure_concept_id": [None, None, None, "P1", None],
+                "drug_exposure/visit_occurrence_id": [None, None, None, None, "v1"],
+                "drug_exposure/drug_concept_id": [None, None, None, None, "D1"],
+            },
+            schema_overrides={"timestamp": pl.Datetime("ms")},
+        )
+        omop_samples = LengthOfStayPredictionOMOP()(Patient("p_omop", omop_df))
+        assert len(omop_samples) == 1
+        assert omop_samples[0]["los"] == 3
+
+        # eICU edge branches: missing stay_id, non-int offset, None offset
+        eicu_df = pl.DataFrame(
+            {
+                "event_type": [
+                    "patient",
+                    "patient",
+                    "patient",
+                    "diagnosis",
+                    "diagnosis",
+                    "physicalexam",
+                    "physicalexam",
+                    "medication",
+                    "medication",
+                ],
+                "timestamp": [t0] * 9,
+                "patient/patientunitstayid": ["", "s_none", "s_bad", None, None, None, None, None, None],
+                "patient/unitdischargeoffset": ["1440", None, "not_int", None, None, None, None, None, None],
+                "diagnosis/patientunitstayid": [None, None, None, "s_none", "s_bad", None, None, None, None],
+                "diagnosis/diagnosisstring": [None, None, None, "dx", "dx", None, None, None, None],
+                "physicalexam/patientunitstayid": [None, None, None, None, None, "s_none", "s_bad", None, None],
+                "physicalexam/physicalexamvalue": [None, None, None, None, None, "pe", "pe", None, None],
+                "medication/patientunitstayid": [None, None, None, None, None, None, None, "s_none", "s_bad"],
+                "medication/drugname": [None, None, None, None, None, None, None, "rx", "rx"],
+            },
+            schema_overrides={"timestamp": pl.Datetime("ms")},
+        )
+        assert LengthOfStayPredictioneICU()(Patient("p_eicu", eicu_df)) == []

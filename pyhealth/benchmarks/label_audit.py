@@ -152,7 +152,9 @@ class LabelAuditReport:
         }
 
 
-def _extract_scalar(value: Any) -> Any:
+def _extract_scalar(value: Any, mode: str | None = None) -> Any:
+    if mode == "multilabel":
+        return value
     if hasattr(value, "numel") and value.numel() == 1:
         return value.item()
     if isinstance(value, (list, tuple)) and len(value) == 1 and isinstance(value[0], (int, float)):
@@ -230,7 +232,7 @@ def check_prevalence(
             for s in samples
         ]
     else:
-        raw_labels = [_extract_scalar(s[label_key]) for s in samples]
+        raw_labels = [_extract_scalar(s[label_key], mode=mode) for s in samples]
 
     if mode == "multilabel":
         n_empty = sum(
@@ -554,7 +556,7 @@ def check_label_direction(
     for patient in patients:
         for sample in task(patient):
             n_checked += 1
-            emitted = _extract_scalar(sample[label_key])
+            emitted = _extract_scalar(sample[label_key], mode=mode)
             expected = expected_fn(patient, sample)
             if expected is None:
                 n_undefined += 1
@@ -692,7 +694,7 @@ def check_input_fixed_labels(
             for s in samples
         ]
     else:
-        labels = [_extract_scalar(s[label_key]) for s in samples]
+        labels = [_extract_scalar(s[label_key], mode=mode) for s in samples]
 
     # 1. Null tokens inside sequence inputs
     if null_check:
@@ -902,9 +904,8 @@ def audit_task_labels(
     identifiers or raw clinical values into the returned report.
 
     Examples:
-        >>> # doctest: +SKIP
-        >>> report = audit_task_labels(dataset, task)
-        >>> report.passed
+        >>> report = audit_task_labels(dataset, task)  # doctest: +SKIP
+        >>> report.passed  # doctest: +SKIP
         True
     """
     label_key, label_mode = _infer_label_key_and_mode(task)
@@ -916,7 +917,25 @@ def audit_task_labels(
     null_pids = sum(1 for pid in raw_pids if pid is None)
     valid_pids = [pid for pid in raw_pids if pid is not None]
 
-    patients = [dataset.get_patient(pid) for pid in valid_pids]
+    # Mirror BaseDataset.set_task / leakage.check_task by applying task.pre_filter
+    # to dataset.global_event_df when available.
+    if hasattr(dataset, "global_event_df") and hasattr(task, "pre_filter"):
+        import polars as pl
+        from pyhealth.data import Patient
+
+        filtered_events = task.pre_filter(dataset.global_event_df)
+        filtered_df = (
+            filtered_events.filter(pl.col("patient_id").is_not_null())
+            .collect(engine="streaming")
+        )
+        by_pid = filtered_df.partition_by("patient_id", as_dict=True)
+        patients = [
+            Patient(pid, by_pid[(pid,)])
+            for pid in valid_pids
+            if (pid,) in by_pid
+        ]
+    else:
+        patients = [dataset.get_patient(pid) for pid in valid_pids]
     samples: list[dict[str, Any]] = []
     sample_patients: set[Any] = set()
     for patient in patients:
@@ -1124,11 +1143,14 @@ def run_demo_label_audits(
     Audits ``mimic3demo``, ``mimic4demo``, ``eicudemo`` and ``support2`` using
     only open test-resource data and returns an aggregate-only dictionary
     suitable for writing to ``leaderboard/research/rq4/label_audit/result.json``.
+    ``n_tasks_passed`` (aliased as ``n_tasks_without_errors``) counts tasks with
+    no error-level findings, while ``n_tasks_clean`` counts tasks with zero
+    findings of any severity. Raises ``FileNotFoundError`` if none of the
+    bundled demo dataset directories exist under ``resources_dir``.
 
     Examples:
-        >>> # doctest: +SKIP
-        >>> report = run_demo_label_audits("test-resources/core")
-        >>> report["bounty"]
+        >>> report = run_demo_label_audits("test-resources/core")  # doctest: +SKIP
+        >>> report["bounty"]  # doctest: +SKIP
         'BTY-102'
     """
     from ..datasets import (
@@ -1293,13 +1315,22 @@ def run_demo_label_audits(
                 audit_task_labels(sup, SurvivalTimeToEventSupport2())
             )
 
+        if not reports:
+            raise FileNotFoundError(
+                f"No bundled demo dataset directories (mimic3demo, mimic4demo, "
+                f"eicudemo, support2) found under {res}."
+            )
+
         n_passed = sum(1 for r in reports if r.passed)
         n_flagged_tasks = sum(1 for r in reports if r.flagged)
+        n_clean_tasks = len(reports) - n_flagged_tasks
         return {
             "protocol": "rq4_label_audit",
             "bounty": "BTY-102",
             "n_tasks_audited": len(reports),
             "n_tasks_passed": n_passed,
+            "n_tasks_without_errors": n_passed,
+            "n_tasks_clean": n_clean_tasks,
             "n_tasks_with_findings": n_flagged_tasks,
             "tasks": [r.to_dict() for r in reports],
         }

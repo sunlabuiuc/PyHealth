@@ -52,6 +52,8 @@ class LengthOfStayPredictionMIMIC3(BaseTask):
             - los: A multi-class label for length of stay category.
 
     Note that we define the task as a multi-class classification task with 10 categories.
+    Prescriptions with missing (``None`` or empty) NDC codes are filtered out before
+    dropping admissions without drug codes.
 
     Examples:
         >>> from pyhealth.datasets import MIMIC3Dataset
@@ -152,6 +154,8 @@ class LengthOfStayPredictionMIMIC4(BaseTask):
             - los: A multi-class label for length of stay category.
 
     Note that we define the task as a multi-class classification task with 10 categories.
+    Prescriptions with missing (``None`` or empty) NDC codes are filtered out before
+    dropping admissions without drug codes.
 
     Examples:
         >>> from pyhealth.datasets import MIMIC4Dataset
