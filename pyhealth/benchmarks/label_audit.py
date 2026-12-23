@@ -921,7 +921,6 @@ def audit_task_labels(
     # to dataset.global_event_df when available.
     if hasattr(dataset, "global_event_df") and hasattr(task, "pre_filter"):
         import polars as pl
-        from pyhealth.data import Patient
 
         filtered_events = task.pre_filter(dataset.global_event_df)
         filtered_df = (
