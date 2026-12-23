@@ -1,5 +1,7 @@
 """Fair vs. marginal conformal prediction on HAM10000 diagnosis.
 
+Contributor: @nyilasmark10-lab
+
 Compares standard (marginal) split conformal prediction with
 ``GroupConditionalConformal``, the method of Lu et al., "Fair Conformal Predictors
 for Applications in Medical Imaging", AAAI 2022 (https://arxiv.org/abs/2109.04392,
