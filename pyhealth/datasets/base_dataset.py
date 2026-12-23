@@ -584,8 +584,9 @@ class BaseDataset(ABC):
             "input_schema": getattr(task, "input_schema", {}),
             "output_schema": getattr(task, "output_schema", {}),
         }
-        # Views must not fragment the shared task cache.
-        params.pop("view", None)
+        # Views must not fragment the shared task cache. Note: a task's own
+        # ``view`` attribute (e.g. PH2ArtifactClassification's image crop) is
+        # NOT stripped — it distinguishes tasks and must key the cache.
         params.pop("views", None)
         params.pop("default_view", None)
         input_fields = getattr(task, "input_fields", ())

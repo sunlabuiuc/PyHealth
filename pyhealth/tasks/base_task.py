@@ -1,4 +1,3 @@
-import copy
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -63,22 +62,20 @@ class BaseTask(ABC):
                 ``("sequence", {"code_mapping": (src, tgt)})`` so that the
                 ``SequenceProcessor`` maps raw codes at fit/process time.
         """
-        # Copy the (possibly class-level) schema, including nested dicts,
-        # before mutating, so class attributes are never mutated.
-        raw_schema = getattr(self, "input_schema", {}) or {}
-        self.input_schema = (
-            copy.deepcopy(dict(raw_schema))
-            if isinstance(raw_schema, Mapping)
-            else {}
-        )
+        # Only touch input_schema when code_mapping requires upgrading
+        # entries. Never deepcopy the schema: it may hold FeatureProcessor
+        # instances whose identity must be preserved. When code_mapping is
+        # given, shallow-copy the top-level dict (so the class attribute is
+        # never mutated) and copy only the settings dict of modified fields.
         if code_mapping is not None:
-            schema = dict(self.input_schema)
+            raw_schema = getattr(self, "input_schema", {}) or {}
+            schema = dict(raw_schema) if isinstance(raw_schema, Mapping) else {}
             for field, mapping in code_mapping.items():
                 if field in schema:
                     base = schema[field]
                     if isinstance(base, tuple):
                         base, kwargs = base
-                        kwargs = copy.deepcopy(dict(kwargs)) if isinstance(kwargs, Mapping) else {}
+                        kwargs = dict(kwargs) if isinstance(kwargs, Mapping) else {}
                     else:
                         kwargs = {}
                     kwargs["code_mapping"] = mapping
