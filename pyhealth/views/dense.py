@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
 import numpy as np
 import torch
 
-from pyhealth.data.records import FieldMetadata
 from pyhealth.processors.base_processor import FeatureProcessor
 from pyhealth.processors.dense_processor import (
     DenseSeriesProcessor,
@@ -27,7 +26,6 @@ from .base import (
     _FieldPattern,
     _get_col_names,
     _materialize_samples,
-    _metadata_for_virtual_slot,
     _numeric_to_1d,
     _select_candidate_fields,
     _series_elements,
@@ -113,6 +111,25 @@ class _StructTransform:
         if not parts:
             return torch.zeros(0, dtype=torch.float32)
         return torch.cat(parts)
+
+
+@dataclass
+class _StructRowAdapter:
+    num_slots: tuple[tuple[str, int, int], ...]
+
+    def __call__(self, rec: Any) -> dict[str, Any]:
+        data = getattr(rec, "data", None) or {}
+        row: list[float] = []
+        for nm, _o, w in self.num_slots:
+            row.extend(_numeric_to_1d(data.get(nm), w).tolist())
+        return {"values": [row]}
+
+
+def _collect_tokens(rec: Any, kind: str, slot: str | None) -> list[str]:
+    if kind == "series_code":
+        elements, _t = _series_elements(rec, slot)
+        return [t for el in elements for t in _codes_of(el)]
+    return _codes_of(rec)
 
 
 @dataclass
@@ -271,7 +288,6 @@ class DenseView(TaskView):
         source: str,
         records: list[Any],
         pattern: _FieldPattern,
-        meta: FieldMetadata | None,
         slot: str | None,
         dropped_fields: dict[str, str],
         warnings_list: list[str],
@@ -287,7 +303,9 @@ class DenseView(TaskView):
             )
             adapter: Any = _SeriesNumericAdapter(pattern.width, pattern.timed, slot)
             rule = "series_numeric_to_dense_series"
-            feature_names = _get_col_names(meta, pattern.width, target)
+            feature_names = _get_col_names(
+                None, pattern.width, target
+            ) if not pattern.columns else tuple(pattern.columns)
             proc.fit([{target: adapter(r)} for r in records], target)
         elif kind == "numeric":
             proc = DenseStaticProcessor(
@@ -295,7 +313,9 @@ class DenseView(TaskView):
             )
             adapter = _StaticNumericAdapter(pattern.width)
             rule = "numeric_to_dense_static"
-            feature_names = _get_col_names(meta, pattern.width, target)
+            feature_names = _get_col_names(
+                None, pattern.width, target
+            ) if not pattern.columns else tuple(pattern.columns)
             proc.fit([{target: adapter(r)} for r in records], target)
         elif kind == "struct":
             num_slots: list[tuple[str, int, int]] = []
@@ -315,23 +335,19 @@ class DenseView(TaskView):
                     normalize=self.normalize, missing_indicator=self.missing_indicator
                 )
 
-                def _row(rec: Any) -> list[float]:
-                    data = getattr(rec, "data", None) or {}
-                    row_: list[float] = []
-                    for nm, _o, w in num_slots:
-                        row_.extend(_numeric_to_1d(data.get(nm), w).tolist())
-                    return row_
-
+                row_adapter = _StructRowAdapter(tuple(num_slots))
                 num_proc.fit(
-                    [{target: {"values": [_row(r)]}} for r in records], target
+                    [{target: row_adapter(r)} for r in records], target
                 )
                 for spec in pattern.slots:
                     if spec.kind == "numeric":
-                        if spec.width == 1:
+                        if spec.columns and len(spec.columns) == spec.width:
+                            num_names.extend(spec.columns)
+                        elif spec.width == 1:
                             num_names.append(spec.name)
                         else:
                             num_names.extend(
-                                _get_col_names(meta, spec.width, spec.name)
+                                _get_col_names(None, spec.width, spec.name)
                             )
                 if self.missing_indicator:
                     num_names.extend(f"{n}_missing" for n in list(num_names))
@@ -363,13 +379,9 @@ class DenseView(TaskView):
             proc = _DenseVectorDescriptor(width, feature_names, learns_statistics=True)
             rule = "struct_to_dense_static"
         elif kind in ("code", "codeset", "set_code", "series_code"):
-            def _collect(rec: Any) -> list[str]:
-                if kind == "series_code":
-                    elements, _t = _series_elements(rec, slot)
-                    return [t for el in elements for t in _codes_of(el)]
-                return _codes_of(rec)
-
-            vocab = self._make_vocab(t for r in records for t in _collect(r))
+            vocab = self._make_vocab(
+                t for r in records for t in _collect_tokens(r, kind, slot)
+            )
             proc = self._sequence_processor(vocab)
             adapter = (
                 _SeriesCodeAdapter(slot)
@@ -441,11 +453,9 @@ class DenseView(TaskView):
     def fit(
         self,
         samples: Iterable[dict[str, Any]],
-        field_metadata: Mapping[str, FieldMetadata],
         input_keys: Sequence[str],
     ) -> ViewManifest:
         samples = _materialize_samples(samples)
-        self._field_metadata = dict(field_metadata)
         self._processors = {}
         self._adapters = {}
         self._source_by_target = {}
@@ -461,11 +471,8 @@ class DenseView(TaskView):
         for field in _select_candidate_fields(
             input_keys, self.include_fields, self.exclude_fields
         ):
-            values = [
-                self._apply_reducer(field, s.get(field), field_metadata)
-                for s in samples
-            ]
-            pattern = inspect_field_pattern(field, values, field_metadata)
+            values = [self._apply_reducer(field, s.get(field)) for s in samples]
+            pattern = inspect_field_pattern(field, values)
             if pattern.kind == "unsupported":
                 for slot_name, reason in pattern.dropped_slots:
                     self._handle_unsupported(
@@ -490,10 +497,10 @@ class DenseView(TaskView):
                         width=spec.width,
                         timed=pattern.timed,
                         axis=pattern.axis,
+                        columns=spec.columns,
                     )
-                    meta = _metadata_for_virtual_slot(field, spec.name, field_metadata)
                     plan = self._fit_one(
-                        target, field, values, virtual, meta, spec.name,
+                        target, field, values, virtual, spec.name,
                         dropped_fields, warnings_list,
                     )
                     consumed[plan.target_field] = plan
@@ -504,8 +511,7 @@ class DenseView(TaskView):
                         f"{field}.{slot_name}", reason, dropped_fields, warnings_list
                     )
             plan = self._fit_one(
-                _target_field_name(field), field, values, pattern,
-                field_metadata.get(field), None,
+                _target_field_name(field), field, values, pattern, None,
                 dropped_fields, warnings_list,
             )
             consumed[plan.target_field] = plan
@@ -519,9 +525,7 @@ class DenseView(TaskView):
         out: dict[str, Any] = {}
         for target, adapter in self._adapters.items():
             source = self._source_by_target[target]
-            rec = self._apply_reducer(
-                source, sample.get(source), self._field_metadata
-            )
+            rec = self._apply_reducer(source, sample.get(source))
             out[target] = self._processors[target].process(adapter(rec))
         return out
 

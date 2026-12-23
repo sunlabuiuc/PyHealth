@@ -1,19 +1,19 @@
-"""Lossless record IR: recursive ``Record`` trees, ``Axis`` and field metadata.
+"""Lossless record IR: recursive ``Record`` trees and ``"label [unit]"`` strings.
 
 This module is the view- and model-agnostic interchange format between a
 ``Task`` and a ``TaskView``. A task emits samples whose input fields are trees
-of :class:`Record` objects; shared column names, units and categories live
-externally in :class:`FieldMetadata` rather than on the lightweight records
-themselves (``Numeric`` stays a pure ``np.ndarray`` wrapper).
+of :class:`Record` objects. Column names/units and coordinate axes are plain
+``"label [unit]"`` strings (see :func:`parse_label_unit`); a minimal immutable
+:class:`ColumnSpec` is attached directly to :class:`Numeric` when a spec is
+wanted.
 """
 
 from __future__ import annotations
 
-import json
 import math
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -21,12 +21,10 @@ import numpy as np
 
 __all__ = [
     "Audio",
-    "Axis",
     "Code",
     "CodeSet",
-    "ColumnMeta",
+    "ColumnSpec",
     "EventSeries",
-    "FieldMetadata",
     "GraphNode",
     "Image",
     "LeafNode",
@@ -47,6 +45,7 @@ __all__ = [
     "convert_axis_values",
     "describe_record_shape",
     "is_record",
+    "parse_label_unit",
     "register_unit",
     "unit_to_seconds",
 ]
@@ -171,69 +170,118 @@ def axis_dimension(unit: str | None) -> str | None:
     return None
 
 
-@dataclass(frozen=True)
-class Axis:
-    """Coordinate axis a series is placed along: an origin and a unit.
+def parse_label_unit(label: str) -> tuple[str, str | None]:
+    """Split a ``"label [unit]"`` string into ``(name, unit)``.
 
-    Two axes are alignable exactly when they share the same ``origin`` and
-    either the same ``unit`` or units registered in the same physical
-    dimension (see :func:`axes_alignable`). The origin is matched exactly:
-    ``"days since admission"`` and ``"days since birth"`` are different axes
-    even in the same dimension. Use the same origin string for every series
-    on one clock, in every field and every sample.
+    The convention works identically for :class:`ColumnSpec` columns and
+    coordinate axis strings. Only a trailing ``[...]`` with a non-empty unit
+    (and a non-empty name before ``[``) is treated as a unit, so colons in
+    names never collide with the separator: ``"LOINC:8867-4 [bpm]"`` parses
+    to ``("LOINC:8867-4", "bpm")``. Labels without a trailing unit return
+    ``(label.strip(), None)``, as does an empty bracket such as ``"foo []"``
+    (which is returned verbatim, stripped, as the name).
+    """
+    if not isinstance(label, str):
+        raise TypeError(f"label must be a string, got {type(label).__name__}")
+    stripped = label.strip()
+    if stripped.endswith("]"):
+        opening = stripped.rfind("[")
+        if opening > 0:
+            unit = stripped[opening + 1 : -1].strip()
+            name = stripped[:opening].strip()
+            if unit and name:
+                return (name, unit)
+    return (stripped, None)
+
+
+@dataclass(frozen=True)
+class ColumnSpec:
+    """Minimal immutable column spec attached directly to :class:`Numeric`.
 
     Attributes:
-        origin: What coordinates are measured from, such as
-            ``"icu_admission"``, ``"admission"`` or ``"birth"``.
-        unit: Unit coordinates are expressed in, such as ``"hours"``,
-            ``"days"``, ``"mm"`` or ``"hz"``, or ``None`` when unknown. Units
-            need not be registered; identical unit strings still align.
+        columns: Non-empty ``"label [unit]"`` strings, in column order,
+            e.g. ``("heart_rate [bpm]", "respiratory_rate")``.
     """
 
-    origin: str
-    unit: str | None = None
+    columns: tuple[str, ...]
 
-    def to_dict(self) -> dict[str, Any]:
-        """JSON-serializable dict, deterministic for cache keys."""
-        return {"origin": self.origin, "unit": self.unit}
+    def __post_init__(self) -> None:
+        columns = self.columns
+        if isinstance(columns, (str, bytes)) or columns is None:
+            raise ValueError(
+                "ColumnSpec columns must be a non-empty tuple of "
+                f"non-empty strings, got {columns!r}"
+            )
+        try:
+            coerced = tuple(columns)
+        except TypeError as err:
+            raise ValueError(
+                "ColumnSpec columns must be a non-empty tuple of "
+                f"non-empty strings, got {columns!r}"
+            ) from err
+        if not coerced:
+            raise ValueError("ColumnSpec columns must be non-empty")
+        for column in coerced:
+            if not isinstance(column, str) or not column.strip():
+                raise ValueError(
+                    "ColumnSpec columns must be non-empty strings, "
+                    f"got {column!r}"
+                )
+        object.__setattr__(self, "columns", coerced)
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        """Parsed column names (see :func:`parse_label_unit`)."""
+        return tuple(parse_label_unit(column)[0] for column in self.columns)
+
+    @property
+    def units(self) -> tuple[str | None, ...]:
+        """Parsed column units (see :func:`parse_label_unit`)."""
+        return tuple(parse_label_unit(column)[1] for column in self.columns)
+
+    def __len__(self) -> int:
+        return len(self.columns)
 
 
-def axes_alignable(a: Axis, b: Axis) -> bool:
-    """Whether coordinates on axes ``a`` and ``b`` can be compared/converted.
+def axes_alignable(a: str, b: str) -> bool:
+    """Whether coordinates on axis strings ``a`` and ``b`` can be compared.
 
-    True iff ``a.origin == b.origin`` and (``a.unit == b.unit`` or both units
-    are registered in the same physical dimension).
+    Both are split with :func:`parse_label_unit`. True iff the origins/names
+    match exactly and (the units are equal or both units are registered in
+    the same physical dimension). E.g. ``"icu_admission [hours]"`` aligns
+    with ``"icu_admission [minutes]"`` but not ``"birth [hours]"``.
     """
-    if a.origin != b.origin:
+    origin_a, unit_a = parse_label_unit(a)
+    origin_b, unit_b = parse_label_unit(b)
+    if origin_a != origin_b:
         return False
-    if a.unit == b.unit:
+    if unit_a == unit_b:
         return True
-    dim_a = axis_dimension(a.unit)
-    return dim_a is not None and dim_a == axis_dimension(b.unit)
+    dim_a = axis_dimension(unit_a)
+    return dim_a is not None and dim_a == axis_dimension(unit_b)
 
 
-def convert_axis_values(values: np.ndarray, src: Axis, dst: Axis) -> np.ndarray:
+def convert_axis_values(values: np.ndarray, src: str, dst: str) -> np.ndarray:
     """Convert axis coordinate ``values`` from axis ``src`` to axis ``dst``.
 
-    Returns a ``float64`` array scaled by ``src_factor / dst_factor`` (1.0
-    when the units are identical, even if unregistered).
+    ``src``/``dst`` are plain ``"label [unit]"`` strings. Returns a
+    ``float64`` array scaled by ``src_factor / dst_factor`` (1.0 when the
+    units are identical, even if unregistered).
 
     Raises:
         ValueError: If ``src`` and ``dst`` are not alignable.
     """
     if not axes_alignable(src, dst):
-        raise ValueError(
-            f"axes are not alignable: {src.to_dict()!r} vs {dst.to_dict()!r}"
-        )
+        raise ValueError(f"axes are not alignable: {src!r} vs {dst!r}")
+    _, src_unit = parse_label_unit(src)
+    _, dst_unit = parse_label_unit(dst)
     result = np.asarray(values, dtype=np.float64)
-    if src.unit == dst.unit:
+    if src_unit == dst_unit:
         return result
-    src_factor = _unit_factor(src.unit)
-    dst_factor = _unit_factor(dst.unit)
+    src_factor = _unit_factor(src_unit)
+    dst_factor = _unit_factor(dst_unit)
     if src_factor is None or dst_factor is None:  # pragma: no cover - guarded above
-        raise ValueError(
-            f"cannot convert between units {src.unit!r} and {dst.unit!r}"
-        )
+        raise ValueError(f"cannot convert between units {src_unit!r} and {dst_unit!r}")
     return result * (src_factor / dst_factor)
 
 
@@ -250,124 +298,6 @@ def unit_to_seconds(unit: str | None) -> float:
     # axis_dimension == "time" guarantees a factor exists.
     assert factor is not None
     return factor
-
-
-# ---------------------------------------------------------------------------
-# External shared metadata
-# ---------------------------------------------------------------------------
-
-
-def _jsonable(value: Any) -> Any:
-    """Coerce ``value`` to a deterministic JSON-serializable form."""
-    if value is None or isinstance(value, (str, int, float, bool)):
-        return value
-    if isinstance(value, Axis):
-        return value.to_dict()
-    if isinstance(value, Mapping):
-        items = sorted(value.items(), key=lambda kv: str(kv[0]))
-        return {str(k): _jsonable(v) for k, v in items}
-    if isinstance(value, (list, tuple)):
-        return [_jsonable(v) for v in value]
-    if isinstance(value, (set, frozenset)):
-        return [_jsonable(v) for v in sorted(value, key=repr)]
-    if isinstance(value, np.ndarray):
-        return value.tolist()
-    if isinstance(value, Path):
-        return str(value)
-    # Last resort: repr is always deterministic-ish and JSON-safe.
-    return repr(value)
-
-
-@dataclass(frozen=True)
-class ColumnMeta:
-    """Shared metadata for one column of a field's records.
-
-    ``Numeric`` remains a pure lightweight ``np.ndarray`` wrapper; column
-    names, units and categories live here instead.
-
-    Attributes:
-        name: Column/field-slot name, such as ``"heart_rate"`` or ``"age"``.
-        unit: Unit of the column's values, such as ``"years"`` or ``"cm"``.
-        code: Code the column stands for in its source vocabulary.
-        namespace: Vocabulary ``code`` belongs to.
-        categories: Mapping from stored value to human-readable label, e.g.
-            ``{0.0: "female", 1.0: "male"}``.
-        role: Semantic role, e.g. ``"age"`` (for birth-time derivation).
-        description: Human-readable description.
-    """
-
-    name: str
-    unit: str | None = None
-    code: str | None = None
-    namespace: str | None = None
-    categories: Mapping[Any, str] | None = None
-    role: str | None = None
-    description: str | None = None
-
-    def to_dict(self) -> dict[str, Any]:
-        """JSON-serializable dict, deterministic for cache keys."""
-        return {
-            "categories": (
-                _jsonable(dict(self.categories))
-                if self.categories is not None
-                else None
-            ),
-            "code": self.code,
-            "description": self.description,
-            "name": self.name,
-            "namespace": self.namespace,
-            "role": self.role,
-            "unit": self.unit,
-        }
-
-
-@dataclass(frozen=True)
-class FieldMetadata:
-    """Shared metadata for one top-level field (or dot-path) of a task.
-
-    Bound on ``BaseTask.field_metadata`` keyed by top-level field name or
-    dot-path like ``"visit.vitals"``.
-
-    Attributes:
-        description: Human-readable description of the field.
-        columns: Per-column metadata, in column order.
-        axis: Axis the field's series coordinates live on, if any.
-        namespace: Default code vocabulary for the field, if any.
-        unit: Default unit for the field, if any.
-        role: Semantic role of the field, if any.
-        extra: Free-form additional metadata (JSON-serializable coercion is
-            applied by :meth:`to_dict`).
-    """
-
-    description: str | None = None
-    columns: tuple[ColumnMeta, ...] = ()
-    axis: Axis | None = None
-    namespace: str | None = None
-    unit: str | None = None
-    role: str | None = None
-    extra: Mapping[str, Any] = field(default_factory=dict)
-
-    def to_dict(self) -> dict[str, Any]:
-        """JSON-serializable dict, deterministic for cache keys.
-
-        Keys are emitted in sorted order (``json.dumps(..., sort_keys=True)``
-        also works), ``columns`` keep their declared order, ``categories``
-        keys are stringified and sorted, and ``extra`` keys are sorted, so
-        equal metadata always serializes identically.
-        """
-        return {
-            "axis": self.axis.to_dict() if self.axis is not None else None,
-            "columns": [column.to_dict() for column in self.columns],
-            "description": self.description,
-            "extra": _jsonable(dict(self.extra)),
-            "namespace": self.namespace,
-            "role": self.role,
-            "unit": self.unit,
-        }
-
-    def to_json(self) -> str:
-        """Deterministic JSON string suitable for cache keys."""
-        return json.dumps(self.to_dict(), sort_keys=True, ensure_ascii=False)
 
 
 # ---------------------------------------------------------------------------
@@ -462,21 +392,21 @@ class SeriesNode(StructureNode):
     sit at irregular positions along ``axis``, such as event times in days
     since admission.
 
-    ``axis`` is an :class:`Axis`: two series are on the same axis exactly when
-    their axes are alignable (same origin, same unit or same registered
-    physical dimension). Processors and models align series by that match
-    alone, so the origin must name everything needed to compare coordinates.
-    ``Axis("admission", "days")`` and ``Axis("birth", "days")`` are different
-    axes. Use the same origin for every series on one clock, in every field
-    and every sample.
+    ``axis`` is a plain ``"label [unit]"`` string: two series are on the
+    same axis exactly when their axes are alignable (same origin, same unit
+    or same registered physical dimension; see :func:`axes_alignable`).
+    Processors and models align series by that match alone, so the origin
+    must name everything needed to compare coordinates.
+    ``"admission [days]"`` and ``"birth [days]"`` are different axes. Use
+    the same origin for every series on one clock, in every field and every
+    sample. Items need not share a shape or :class:`ColumnSpec`.
 
     Attributes:
         data: The records, in order.
         time: 1D array with one coordinate per item in ``data``, in the same
             order, or ``None`` for a plain ordered sequence.
-        axis: The axis of ``time``, such as
-            ``Axis("icu_admission", "hours")`` or
-            ``Axis("admission", "days")``. ``None`` when ``time`` is ``None``.
+        axis: The axis of ``time``, such as ``"icu_admission [hours]"`` or
+            ``"admission [days]"``. ``None`` when ``time`` is ``None``.
 
     Example:
         A timeline that mixes modalities, with coordinates in days since
@@ -489,13 +419,13 @@ class SeriesNode(StructureNode):
         ...         Volume(path="brain_mri.nii.gz"),
         ...     ],
         ...     time=np.array([1.0, 2.0, 3.0]),
-        ...     axis=Axis("admission", "days"),
+        ...     axis="admission [days]",
         ... )
     """
 
     data: list[Record]
     time: np.ndarray | None = None
-    axis: Axis | None = None
+    axis: str | None = None
 
     def __post_init__(self) -> None:
         if self.time is not None and len(self.time) != len(self.data):
@@ -583,15 +513,39 @@ class Numeric(LeafNode):
     """Continuous value: a scalar or a fixed-length vector.
 
     Covers measurements such as a lab result, a set of vital signs, or a row
-    of static covariates. This is a pure lightweight ``np.ndarray`` wrapper;
-    shared column names/units/categories live in :class:`FieldMetadata`.
+    of static covariates. Column names/units, when wanted, are carried
+    directly on the record as a minimal :class:`ColumnSpec` of
+    ``"label [unit]"`` strings.
 
     Attributes:
         data: The values, with shape ``()`` for a scalar or ``(n,)`` for a
             vector.
+        spec: Column spec for ``data``; when given, a scalar requires one
+            column and any other array requires ``len(spec.columns)``
+            columns along its last axis.
     """
 
     data: np.ndarray
+    spec: ColumnSpec | None = None
+
+    def __post_init__(self) -> None:
+        if self.spec is not None:
+            if not isinstance(self.spec, ColumnSpec):
+                raise TypeError(
+                    f"spec must be a ColumnSpec or None, got {type(self.spec).__name__}"
+                )
+            arr = np.asarray(self.data)
+            if arr.ndim == 0:
+                if len(self.spec.columns) != 1:
+                    raise ValueError(
+                        "Numeric scalar data requires a ColumnSpec with "
+                        f"exactly 1 column, got {len(self.spec.columns)}"
+                    )
+            elif len(self.spec.columns) != arr.shape[-1]:
+                raise ValueError(
+                    f"Numeric spec has {len(self.spec.columns)} columns but "
+                    f"data shape {arr.shape} has {arr.shape[-1]} along the last axis"
+                )
 
 
 @dataclass(eq=False)
@@ -801,7 +755,7 @@ class EventSeries(SpecializedLeafNode):
 
         >>> labs = EventSeries(
         ...     time=np.array([1.0, 7.5]),
-        ...     axis=Axis("icu_admission", "hours"),
+        ...     axis="icu_admission [hours]",
         ...     codes=["50912", "50912"],
         ...     namespace="MIMIC-IV d_labitems",
         ...     values=np.array([1.2, 1.4]),
@@ -811,7 +765,7 @@ class EventSeries(SpecializedLeafNode):
     """
 
     time: np.ndarray
-    axis: Axis
+    axis: str
     codes: list[str]
     namespace: str | None = None
     values: np.ndarray | None = None

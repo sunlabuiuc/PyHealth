@@ -20,12 +20,10 @@ import numpy as np
 import torch
 
 from pyhealth.data.records import (
-    Axis,
     Code,
     CodeSet,
-    ColumnMeta,
+    ColumnSpec,
     EventSeries,
-    FieldMetadata,
     Image,
     Numeric,
     Record,
@@ -72,14 +70,6 @@ tables:
       - "value"
 """
 
-_DEMOGRAPHICS_META = FieldMetadata(
-    columns=(
-        ColumnMeta(name="age", unit="years", role="age"),
-        ColumnMeta(name="sex", code="SEX"),
-    )
-)
-
-
 def _count_call(task_name: str) -> None:
     _TASK_CALL_COUNTS[task_name] = _TASK_CALL_COUNTS.get(task_name, 0) + 1
 
@@ -91,7 +81,10 @@ def _patient_index(patient: Any) -> int:
 def _demographics(index: int) -> StructNode:
     return StructNode(
         {
-            "age": Numeric(np.array(40.0 + (index % 7) * 5.0)),
+            "age": Numeric(
+                np.array(40.0 + (index % 7) * 5.0),
+                spec=ColumnSpec(("age [years]",)),
+            ),
             "sex": Code("F" if index % 2 == 0 else "M", "sex"),
         }
     )
@@ -222,11 +215,11 @@ def _signal_stats(rec: Record) -> np.ndarray:
     )
 
 
-def _ecg_summary_to_numeric(rec: Record, meta: Any = None) -> Record:
+def _ecg_summary_to_numeric(rec: Record) -> Record:
     return Numeric(_signal_stats(rec))
 
 
-def _ecg_summary_to_text(rec: Record, meta: Any = None) -> Record:
+def _ecg_summary_to_text(rec: Record) -> Record:
     stats = _signal_stats(rec)
     leads = getattr(rec, "channels", None) or []
     rate = getattr(rec, "sampling_rate", None)
@@ -240,7 +233,7 @@ def _ecg_summary_to_text(rec: Record, meta: Any = None) -> Record:
     )
 
 
-def _cxr_series_to_text(rec: Record, meta: Any = None) -> Record:
+def _cxr_series_to_text(rec: Record) -> Record:
     paths: list[str] = []
     if isinstance(rec, SeriesNode):
         for item in rec.data or []:
@@ -276,10 +269,6 @@ class _CLIMBECGBenchmarkTask(BaseTask):
 
     task_name = "climb_ecg_benchmark"
     input_fields: ClassVar[tuple[str, ...]] = ("ecg", "demographics", "prior_dx")
-    field_metadata: ClassVar[dict[str, FieldMetadata]] = {
-        "demographics": _DEMOGRAPHICS_META,
-        "prior_dx": FieldMetadata(namespace="ICD10CM"),
-    }
     output_schema: ClassVar[dict[str, Any]] = {
         "label": ("multiclass", {"labels": list(_ECG_LABELS)})
     }
@@ -342,9 +331,6 @@ class _SHHSSleepStagingBenchmarkTask(BaseTask):
         "emg",
         "demographics",
     )
-    field_metadata: ClassVar[dict[str, FieldMetadata]] = {
-        "demographics": _DEMOGRAPHICS_META
-    }
     output_schema: ClassVar[dict[str, Any]] = {
         "label": ("multiclass", {"labels": ["wake", "n1", "n2", "rem"]})
     }
@@ -384,21 +370,6 @@ class _MedModMultimodalICUBenchmarkTask(BaseTask):
         "notes",
         "demographics",
     )
-    field_metadata: ClassVar[dict[str, FieldMetadata]] = {
-        "ehr_vitals": FieldMetadata(
-            axis=Axis("icu_admission", "hours"),
-            columns=(
-                ColumnMeta(name="heart_rate", unit="bpm", code="220045"),
-                ColumnMeta(name="sysbp", unit="mmHg", code="220179"),
-            ),
-        ),
-        "ehr_labs": FieldMetadata(
-            axis=Axis("icu_admission", "minutes"),
-            namespace="LOINC",
-            unit="mg/dL",
-        ),
-        "demographics": _DEMOGRAPHICS_META,
-    }
     output_schema: ClassVar[dict[str, Any]] = {"mortality": "binary"}
 
     def __init__(self, notes_dir: str = "") -> None:
@@ -408,18 +379,19 @@ class _MedModMultimodalICUBenchmarkTask(BaseTask):
     def __call__(self, patient: Any) -> list[dict[str, Any]]:
         _count_call(self.task_name)
         i = _patient_index(patient)
+        vitals_spec = ColumnSpec(("heart_rate [bpm]", "sysbp [mmHg]"))
         vitals = SeriesNode(
             data=[
-                Numeric(np.array([60.0 + i % 5, 110.0 + i % 3])),
-                Numeric(np.array([72.0 + i % 4, 118.0 + i % 2])),
-                Numeric(np.array([68.0 + i % 6, 112.0 + i % 4])),
+                Numeric(np.array([60.0 + i % 5, 110.0 + i % 3]), spec=vitals_spec),
+                Numeric(np.array([72.0 + i % 4, 118.0 + i % 2]), spec=vitals_spec),
+                Numeric(np.array([68.0 + i % 6, 112.0 + i % 4]), spec=vitals_spec),
             ],
             time=np.array([0.0, 1.0, 2.0]),
-            axis=Axis("icu_admission", "hours"),
+            axis="icu_admission [hours]",
         )
         labs = EventSeries(
             time=np.array([30.0, 90.0, 150.0]),
-            axis=Axis("icu_admission", "minutes"),
+            axis="icu_admission [minutes]",
             codes=["2160-0", "2160-0", "2345-7"],
             namespace="LOINC",
             values=np.array([1.0 + (i % 3) * 0.2, 1.3, 90.0 + i % 5]),
@@ -427,7 +399,7 @@ class _MedModMultimodalICUBenchmarkTask(BaseTask):
         cxr = SeriesNode(
             data=[Image(path=f"cxr/p{i:03d}.jpg")],
             time=np.array([1.5]),
-            axis=Axis("icu_admission", "hours"),
+            axis="icu_admission [hours]",
         )
         if i % 2 == 0 and self.notes_dir:
             note = Text(path=str(Path(self.notes_dir) / f"p{i:03d}.txt"), text=None)
@@ -436,7 +408,7 @@ class _MedModMultimodalICUBenchmarkTask(BaseTask):
         notes = SeriesNode(
             data=[note],
             time=np.array([0.5]),
-            axis=Axis("icu_admission", "hours"),
+            axis="icu_admission [hours]",
         )
         return [
             {
@@ -460,10 +432,6 @@ class _DearLLMMultiVisitTask(BaseTask):
         "demographics",
         "discharge_note",
     )
-    field_metadata: ClassVar[dict[str, FieldMetadata]] = {
-        "visits": FieldMetadata(axis=Axis("first_visit", "days")),
-        "demographics": _DEMOGRAPHICS_META,
-    }
     output_schema: ClassVar[dict[str, Any]] = {"mortality": "binary"}
 
     def __call__(self, patient: Any) -> list[dict[str, Any]]:
@@ -495,7 +463,7 @@ class _DearLLMMultiVisitTask(BaseTask):
                 "visits": SeriesNode(
                     data=visits,
                     time=np.array([0.0, 30.0, 60.0]),
-                    axis=Axis("first_visit", "days"),
+                    axis="first_visit [days]",
                 ),
                 "demographics": _demographics(i),
                 "discharge_note": Text(
@@ -536,7 +504,7 @@ class _DearLLMMultiVisitWithCxrTask(_DearLLMMultiVisitTask):
                 "visits": SeriesNode(
                     data=visits,
                     time=np.array([0.0, 30.0, 60.0]),
-                    axis=Axis("first_visit", "days"),
+                    axis="first_visit [days]",
                 ),
                 "demographics": _demographics(i),
                 "discharge_note": Text(text=f"Discharge note {i}."),
@@ -553,9 +521,6 @@ class _ClinicalJargonBenchmarkTask(BaseTask):
 
     task_name = "clinical_jargon_benchmark"
     input_fields: ClassVar[tuple[str, ...]] = ("term", "context", "specialty")
-    field_metadata: ClassVar[dict[str, FieldMetadata]] = {
-        "specialty": FieldMetadata(namespace="specialty")
-    }
     output_schema: ClassVar[dict[str, Any]] = {
         "label": ("multiclass", {"labels": list(_JARGON_LABELS)})
     }
@@ -612,12 +577,6 @@ class _DrugRecBenchmarkTask(BaseTask):
         "drugs_hist",
         "demographics",
     )
-    field_metadata: ClassVar[dict[str, FieldMetadata]] = {
-        "conditions": FieldMetadata(axis=Axis("admission", "days")),
-        "procedures": FieldMetadata(axis=Axis("admission", "days")),
-        "drugs_hist": FieldMetadata(axis=Axis("admission", "days")),
-        "demographics": _DEMOGRAPHICS_META,
-    }
     output_schema: ClassVar[dict[str, Any]] = {
         "drugs": ("multilabel", {"labels": list(_DRUG_LABELS)})
     }
@@ -635,7 +594,7 @@ class _DrugRecBenchmarkTask(BaseTask):
                 CodeSet(codes=[cond_pool[(i + 1) % 3]], namespace="ICD10CM"),
             ],
             time=times.copy(),
-            axis=Axis("admission", "days"),
+            axis="admission [days]",
         )
         procedures = SeriesNode(
             data=[
@@ -643,7 +602,7 @@ class _DrugRecBenchmarkTask(BaseTask):
                 CodeSet(codes=[proc_pool[(i + 1) % 2]], namespace="ICD10PCS"),
             ],
             time=times.copy(),
-            axis=Axis("admission", "days"),
+            axis="admission [days]",
         )
         drugs_hist = SeriesNode(
             data=[
@@ -651,7 +610,7 @@ class _DrugRecBenchmarkTask(BaseTask):
                 CodeSet(codes=[hist_pool[(i + 1) % 2]], namespace="ATC"),
             ],
             time=times.copy(),
-            axis=Axis("admission", "days"),
+            axis="admission [days]",
         )
         target = [_DRUG_LABELS[i % 4], _DRUG_LABELS[(i + 1) % 4]]
         return [
@@ -671,15 +630,6 @@ class _ReadmissionFlatBenchmarkTask(BaseTask):
 
     task_name = "readmission_flat_benchmark"
     input_fields: ClassVar[tuple[str, ...]] = ("conditions", "labs")
-    field_metadata: ClassVar[dict[str, FieldMetadata]] = {
-        "conditions": FieldMetadata(namespace="ICD10CM"),
-        "labs": FieldMetadata(
-            columns=(
-                ColumnMeta(name="creatinine", unit="mg/dL"),
-                ColumnMeta(name="wbc", unit="10^3/uL"),
-            )
-        ),
-    }
     output_schema: ClassVar[dict[str, Any]] = {"readmitted": "binary"}
 
     def __call__(self, patient: Any) -> list[dict[str, Any]]:
@@ -692,7 +642,10 @@ class _ReadmissionFlatBenchmarkTask(BaseTask):
                 "conditions": CodeSet(
                     codes=[pool[i % 4], pool[(i + 1) % 4]], namespace="ICD10CM"
                 ),
-                "labs": Numeric(np.array([1.0 + (i % 3) * 0.3, 7.0 + i % 4])),
+                "labs": Numeric(
+                    np.array([1.0 + (i % 3) * 0.3, 7.0 + i % 4]),
+                    spec=ColumnSpec(("creatinine [mg/dL]", "wbc [10^3/uL]")),
+                ),
                 "readmitted": i % 2,
             }
         ]
@@ -709,41 +662,38 @@ class _SpatialAndGenomicAxisBenchmarkTask(BaseTask):
         "ct_volume",
         "demographics",
     )
-    field_metadata: ClassVar[dict[str, FieldMetadata]] = {
-        "lung_scan_mm": FieldMetadata(
-            axis=Axis("lung_apex", "mm"),
-            columns=(ColumnMeta(name="density", unit="HU"),),
-        ),
-        "lung_scan_cm": FieldMetadata(
-            axis=Axis("lung_apex", "cm"),
-            columns=(ColumnMeta(name="density", unit="HU"),),
-        ),
-        "genomic_profile": FieldMetadata(
-            axis=Axis("genome", "kb"),
-            columns=(ColumnMeta(name="expression", unit="counts"),),
-        ),
-        "demographics": _DEMOGRAPHICS_META,
-    }
     output_schema: ClassVar[dict[str, Any]] = {"label": "binary"}
 
     def __call__(self, patient: Any) -> list[dict[str, Any]]:
         _count_call(self.task_name)
         i = _patient_index(patient)
         rng = np.random.default_rng(4000 + i)
+        density_spec = ColumnSpec(("density [HU]",))
         lung_mm = SeriesNode(
-            data=[Numeric(np.array([float(v)])) for v in (10.0, 20.0, 30.0)],
+            data=[
+                Numeric(np.array([float(v)]), spec=density_spec)
+                for v in (10.0, 20.0, 30.0)
+            ],
             time=np.array([0.0, 10.0, 20.0]),
-            axis=Axis("lung_apex", "mm"),
+            axis="lung_apex [mm]",
         )
         lung_cm = SeriesNode(
-            data=[Numeric(np.array([float(v)])) for v in (11.0, 21.0, 31.0)],
+            data=[
+                Numeric(np.array([float(v)]), spec=density_spec)
+                for v in (11.0, 21.0, 31.0)
+            ],
             time=np.array([0.0, 1.0, 2.0]),
-            axis=Axis("lung_apex", "cm"),
+            axis="lung_apex [cm]",
         )
         genomic = SeriesNode(
-            data=[Numeric(np.array([float(v)])) for v in (1.0, 2.0, 3.0)],
+            data=[
+                Numeric(
+                    np.array([float(v)]), spec=ColumnSpec(("expression [counts]",))
+                )
+                for v in (1.0, 2.0, 3.0)
+            ],
             time=np.array([100.0, 200.0, 300.0]),
-            axis=Axis("genome", "kb"),
+            axis="genome [kb]",
         )
         volume = Volume(
             data=rng.normal(size=(3, 4, 4)).astype(np.float32),
@@ -815,7 +765,7 @@ class TestCLIMBAndPhysiologicalSignalBenchmarks(unittest.TestCase):
         self.assertIn("ecg", manifest.dropped_fields)
         self.assertIn("Signal", manifest.dropped_fields["ecg"])
         prompt = train[0]["prompt"]
-        self.assertIn("age=", prompt)
+        self.assertIn("age [years]=", prompt)
         self.assertIn("prior_dx", prompt)
         self.assertIn("ICD10CM::", prompt)
 
@@ -972,7 +922,14 @@ class TestMedModMultimodalICUBenchmark(unittest.TestCase):
         self.assertIn("cxr", jmanifest.dropped_fields)
         _run_rnn_v2(self, train_jag)
 
-        event_parts = _set_task(self.dataset, task, EventView())
+        # Map the vitals ColumnSpec names onto their MIMIC itemids.
+        event_parts = _set_task(
+            self.dataset,
+            task,
+            EventView(
+                code_overrides={"heart_rate": "220045", "sysbp": "220179"}
+            ),
+        )
         train_ev = event_parts[0]
         eman = train_ev.view_manifest
         assert eman is not None
@@ -1013,9 +970,10 @@ class TestMedModMultimodalICUBenchmark(unittest.TestCase):
         self.assertNotIn("cxr.item", lmanifest.dropped_fields)
         self.assertIn("Image", lmanifest.dropped_fields["cxr"])
         prompts = " ".join(str(llm_parts[0][i]["prompt"]) for i in range(4))
-        self.assertIn("heart_rate=", prompts)
+        self.assertIn("heart_rate [bpm]=", prompts)
+        self.assertIn("sysbp [mmHg]=", prompts)
         self.assertIn("LOINC::2160-0", prompts)
-        self.assertIn("age=", prompts)
+        self.assertIn("age [years]=", prompts)
         # Even-indexed train patients carry lazy file-backed notes.
         lazy_prompts = [
             str(train_llm[i]["prompt"])
@@ -1324,8 +1282,8 @@ class TestClassicPyHealthEHRTaskStyles(unittest.TestCase):
         llm_parts = _set_task(self.dataset, task, LLMTextView())
         prompt = llm_parts[0][0]["prompt"]
         self.assertIn("conditions", prompt)
-        self.assertIn("creatinine=", prompt)
-        self.assertIn("mg/dL", prompt)
+        self.assertIn("creatinine [mg/dL]=", prompt)
+        self.assertIn("wbc [10^3/uL]=", prompt)
 
 
 # ---------------------------------------------------------------------------
@@ -1346,23 +1304,26 @@ class TestNonTimeAxisAndImagingStyles(unittest.TestCase):
 
     def test_length_and_genomic_axes_align_and_project_across_views(self) -> None:
         register_unit("genomic", "kb", 1000.0)
-        mm = Axis("lung_apex", "mm")
-        cm = Axis("lung_apex", "cm")
+        mm = "lung_apex [mm]"
+        cm = "lung_apex [cm]"
         self.assertTrue(axes_alignable(mm, cm))
         converted = convert_axis_values(np.array([10.0, 20.0]), mm, cm)
         self.assertTrue(np.allclose(converted, [1.0, 2.0]))
-        self.assertFalse(axes_alignable(mm, Axis("lung_base", "mm")))
+        self.assertFalse(axes_alignable(mm, "lung_base [mm]"))
         with self.assertRaises(ValueError):
-            convert_axis_values(np.array([1.0]), mm, Axis("genome", "kb"))
+            convert_axis_values(np.array([1.0]), mm, "genome [kb]")
 
         task = _SpatialAndGenomicAxisBenchmarkTask()
         # The lossless record itself carries the anisotropic geometry and
         # the mm/cm/kb axes before any view projects it.
         probe = task.__call__(type("P", (), {"patient_id": "p000"})())[0]
         self.assertEqual(probe["ct_volume"].spacing, (0.8, 0.8, 5.0))
-        self.assertEqual(probe["lung_scan_mm"].axis, Axis("lung_apex", "mm"))
-        self.assertEqual(probe["lung_scan_cm"].axis, Axis("lung_apex", "cm"))
-        self.assertEqual(probe["genomic_profile"].axis, Axis("genome", "kb"))
+        self.assertEqual(probe["lung_scan_mm"].axis, "lung_apex [mm]")
+        self.assertEqual(probe["lung_scan_cm"].axis, "lung_apex [cm]")
+        self.assertEqual(probe["genomic_profile"].axis, "genome [kb]")
+        self.assertEqual(
+            probe["lung_scan_mm"].data[0].spec.columns, ("density [HU]",)
+        )
 
         dense_parts = _set_task(self.dataset, task, DenseView())
         dtrain = dense_parts[0]
@@ -1393,10 +1354,10 @@ class TestNonTimeAxisAndImagingStyles(unittest.TestCase):
         self.assertIn("ct_volume", lmanifest.dropped_fields)
         self.assertIn("Volume", lmanifest.dropped_fields["ct_volume"])
         prompt = ltrain[0]["prompt"]
-        self.assertIn("unit=mm", prompt)
-        self.assertIn("unit=cm", prompt)
-        self.assertIn("unit=kb", prompt)
-        self.assertIn("density=", prompt)
+        self.assertIn("(lung_apex [mm])", prompt)
+        self.assertIn("(lung_apex [cm])", prompt)
+        self.assertIn("(genome [kb])", prompt)
+        self.assertIn("density [HU]=", prompt)
 
     def test_event_view_rejects_non_time_axes_and_volume(self) -> None:
         register_unit("genomic", "kb", 1000.0)

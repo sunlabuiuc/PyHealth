@@ -17,10 +17,12 @@ class BaseTask(ABC):
     themselves with :meth:`task_card`.
 
     A task is view- and model-agnostic. Record-based tasks declare
-    ``input_fields`` and/or ``field_metadata`` and emit lossless ``Record``
-    values from ``__call__``; a ``TaskView`` chosen at
-    ``dataset.set_task(task, view=...)`` time projects those records into
-    model inputs.
+    ``input_fields`` and emit lossless ``Record`` values from ``__call__``;
+    a ``TaskView`` chosen at ``dataset.set_task(task, view=...)`` time
+    projects those records into model inputs. The ultra-clean contract is
+    lossless ``Record`` trees plus ``Numeric.spec: ColumnSpec`` as the
+    single source of truth for field shape and dtype — there is no
+    separate field-metadata side channel.
 
     Examples:
         >>> class Mortality(BaseTask):
@@ -37,9 +39,6 @@ class BaseTask(ABC):
     input_schema: dict[str, Any] = {}
     output_schema: dict[str, Any] = {}
 
-    #: Shared metadata for record fields, keyed by top-level field name or
-    #: dot-path (e.g. ``"visit.vitals"``).
-    field_metadata: ClassVar[Mapping[str, Any]] = {}
     #: Input fields emitted as ``Record`` values by record-based tasks.
     input_fields: ClassVar[tuple[str, ...]] = ()
 
@@ -83,30 +82,6 @@ class BaseTask(ABC):
                     kwargs["code_mapping"] = mapping
                     schema[field] = (base, kwargs)
             self.input_schema = schema
-
-    def get_field_metadata(self, path: str):
-        """Returns the ``FieldMetadata`` for ``path``, or ``None``.
-
-        Lookup tries the exact key first, then parent dot-paths (so
-        ``"visit.vitals"`` can fall back to ``"visit"``).
-        """
-        metadata = getattr(self, "field_metadata", None) or {}
-        if path in metadata:
-            return metadata[path]
-        # Walk dot-path parents: "a.b.c" -> "a.b" -> "a".
-        parts = str(path).split(".")
-        for end in range(len(parts) - 1, 0, -1):
-            key = ".".join(parts[:end])
-            if key in metadata:
-                return metadata[key]
-        # Traverse nested mappings, if metadata is nested.
-        current: Any = metadata
-        for part in parts:
-            if isinstance(current, Mapping) and part in current:
-                current = current[part]
-            else:
-                return None
-        return current
 
     def pre_filter(self, df: pl.LazyFrame) -> pl.LazyFrame:
         return df

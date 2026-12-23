@@ -334,7 +334,6 @@ class TPCLengthOfStayEICU(YAIBLengthOfStayEICU):
     """
 
     task_name: str = "TPCLengthOfStayEICU"
-    field_metadata: ClassVar[dict[str, Any]] = {}
     input_fields: ClassVar[tuple[str, ...]] = ()
     input_schema: ClassVar[dict[str, Any]] = {
         "dynamic": (

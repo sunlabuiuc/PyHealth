@@ -14,8 +14,8 @@ import torch
 from pyhealth.data.records import (
     Code,
     CodeSet,
+    ColumnSpec,
     EventSeries,
-    FieldMetadata,
     Numeric,
     Record,
     SeriesNode,
@@ -152,11 +152,30 @@ def _select_candidate_fields(
 
 
 def _get_col_names(
-    meta: FieldMetadata | None, n_cols: int, prefix: str
+    spec: ColumnSpec | None, n_cols: int, prefix: str
 ) -> tuple[str, ...]:
-    if meta is not None and len(getattr(meta, "columns", ()) or ()) == n_cols:
-        return tuple(col.name for col in meta.columns)
-    return tuple(f"{prefix}[{i}]" for i in range(n_cols))
+    if spec is not None and len(getattr(spec, "columns", ()) or ()) == n_cols:
+        return tuple(spec.columns)
+    return tuple(f"{prefix}_{i}" for i in range(n_cols))
+
+
+def _numeric_spec(records: Any) -> tuple[ColumnSpec | None, str | None]:
+    """Single non-None ColumnSpec among Numeric records, or an error."""
+    found: ColumnSpec | None = None
+    for rec in records or []:
+        if rec is None or not isinstance(rec, Numeric):
+            continue
+        spec = getattr(rec, "spec", None)
+        if spec is None:
+            continue
+        if found is None:
+            found = spec
+        elif tuple(getattr(spec, "columns", ()) or ()) != tuple(found.columns):
+            return None, (
+                "heterogeneous Numeric ColumnSpec across samples "
+                f"({found.columns!r} vs {tuple(getattr(spec, 'columns', ()) or ())!r})"
+            )
+    return found, None
 
 
 def _numeric_width(record: Any) -> int:
@@ -234,15 +253,6 @@ def _codes_of(record: Any) -> list[str]:
     return []
 
 
-def _metadata_for_virtual_slot(
-    field: str, slot: str, field_metadata: Mapping[str, FieldMetadata]
-) -> FieldMetadata | None:
-    return (
-        field_metadata.get(f"{field}.{slot}")
-        or field_metadata.get(f"{field}.item.{slot}")
-    )
-
-
 def _source_field_name(field: str, slot: str | None = None) -> str:
     """Dot-path source name for a (possibly virtual) field/slot, e.g. ``visits.conditions``."""
     return f"{field}.{slot}" if slot is not None else field
@@ -259,6 +269,7 @@ class _StructSlotSpec:
     name: str
     kind: Literal["numeric", "code", "codeset", "set_code"]
     width: int = 1
+    columns: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -267,28 +278,37 @@ class _FieldPattern:
     width: int = 1
     timed: bool = False
     has_values: bool = False
-    axis: Any = None
+    axis: str | None = None
     slots: tuple[_StructSlotSpec, ...] = ()
     dropped_slots: tuple[tuple[str, str], ...] = ()
     reason: str | None = None
+    columns: tuple[str, ...] = ()
 
 
 def _inspect_numeric_list(
     records: list[Numeric], context: str
-) -> tuple[int | None, str | None]:
+) -> tuple[int | None, ColumnSpec | None, str | None]:
     width: int | None = None
+    spec, spec_err = _numeric_spec(records)
+    if spec_err is not None:
+        return None, None, f"{context}: {spec_err}"
     try:
         for rec in records:
             w = _numeric_width(rec)
             if w == 0:
-                return None, f"{context}: empty Numeric vector (width 0)"
+                return None, None, f"{context}: empty Numeric vector (width 0)"
             if width is None:
                 width = w
             elif w != width:
-                return None, f"{context}: inconsistent Numeric widths ({width} vs {w})"
+                return None, None, f"{context}: inconsistent Numeric widths ({width} vs {w})"
     except ValueError as exc:
-        return None, f"{context}: {exc}"
-    return width, None
+        return None, None, f"{context}: {exc}"
+    if spec is not None and width is not None and len(spec.columns) != width:
+        return None, None, (
+            f"{context}: ColumnSpec has {len(spec.columns)} columns "
+            f"but Numeric width is {width}"
+        )
+    return width, spec, None
 
 
 def _classify_slot_values(
@@ -300,10 +320,15 @@ def _classify_slot_values(
         return None, "all slot values are None"
     types = {type(v) for v in non_null}
     if types == {Numeric}:
-        width, err = _inspect_numeric_list(non_null, f"StructNode slot '{slot}'")
+        width, spec, err = _inspect_numeric_list(non_null, f"StructNode slot '{slot}'")
         if err is not None or width is None:
             return None, err or "invalid Numeric slot"
-        return _StructSlotSpec(slot, "numeric", width), None
+        return (
+            _StructSlotSpec(
+                slot, "numeric", width, tuple(spec.columns) if spec else ()
+            ),
+            None,
+        )
     if types == {Code}:
         return _StructSlotSpec(slot, "code", 1), None
     if allow_code_sets and types == {CodeSet}:
@@ -397,9 +422,7 @@ def _inspect_series_struct(
 def _inspect_series(
     field: str,
     nodes: list[SeriesNode],
-    field_metadata: Mapping[str, FieldMetadata],
 ) -> _FieldPattern:
-    meta = field_metadata.get(field)
     timed = any(n.time is not None for n in nodes)
     untimed = any(n.time is None for n in nodes)
     if timed and untimed:
@@ -411,8 +434,6 @@ def _inspect_series(
     for n in nodes:
         if axis is None:
             axis = n.axis
-    if axis is None and meta is not None:
-        axis = getattr(meta, "axis", None)
     elements: list[Any] = [el for n in nodes for el in (n.data or [])]
     if not elements:
         return _FieldPattern(
@@ -422,13 +443,17 @@ def _inspect_series(
     elem_types = {type(e) for e in elements}
     if elem_types == {Numeric}:
         numeric_els = [e for e in elements if isinstance(e, Numeric)]
-        width, err = _inspect_numeric_list(numeric_els, f"SeriesNode[{field}]")
+        width, spec, err = _inspect_numeric_list(numeric_els, f"SeriesNode[{field}]")
         if err is not None or width is None:
             return _FieldPattern(
                 kind="unsupported", reason=err or "invalid Numeric"
             )
         return _FieldPattern(
-            kind="series_numeric", width=width, timed=timed, axis=axis
+            kind="series_numeric",
+            width=width,
+            timed=timed,
+            axis=axis,
+            columns=tuple(spec.columns) if spec else (),
         )
     if elem_types == {CodeSet}:
         return _FieldPattern(kind="series_codeset", timed=timed, axis=axis)
@@ -452,7 +477,6 @@ def _inspect_series(
 def inspect_field_pattern(
     field: str,
     values: list[Any],
-    field_metadata: Mapping[str, FieldMetadata],
 ) -> _FieldPattern:
     """Inspects training values of ``field`` and classifies its Record pattern."""
     non_null = [v for v in values if v is not None]
@@ -478,12 +502,14 @@ def inspect_field_pattern(
     only_type = next(iter(top_types))
     if only_type is Numeric:
         numerics = [v for v in non_null if isinstance(v, Numeric)]
-        width, err = _inspect_numeric_list(numerics, f"field {field!r}")
+        width, spec, err = _inspect_numeric_list(numerics, f"field {field!r}")
         if err is not None or width is None:
             return _FieldPattern(
                 kind="unsupported", reason=err or "invalid Numeric"
             )
-        return _FieldPattern(kind="numeric", width=width)
+        return _FieldPattern(
+            kind="numeric", width=width, columns=tuple(spec.columns) if spec else ()
+        )
     if only_type is Code:
         return _FieldPattern(kind="code")
     if only_type is CodeSet:
@@ -506,7 +532,7 @@ def inspect_field_pattern(
         )
     if only_type is SeriesNode:
         return _inspect_series(
-            field, [v for v in non_null if isinstance(v, SeriesNode)], field_metadata
+            field, [v for v in non_null if isinstance(v, SeriesNode)]
         )
     if only_type is StructNode:
         return _inspect_struct(
@@ -529,7 +555,7 @@ class TaskView(ABC):
         on_unsupported: Literal["drop", "error"] = "drop",
         include_fields: Sequence[str] | None = None,
         exclude_fields: Sequence[str] | None = None,
-        field_reducers: Mapping[str, Callable[[Record, FieldMetadata | None], Record]] | None = None,
+        field_reducers: Mapping[str, Callable[[Record], Record]] | None = None,
     ) -> None:
         if on_unsupported not in ("drop", "error"):
             raise ValueError(
@@ -540,11 +566,10 @@ class TaskView(ABC):
             tuple(include_fields) if include_fields is not None else None
         )
         self.exclude_fields: tuple[str, ...] = tuple(exclude_fields or ())
-        self.field_reducers: dict[
-            str, Callable[[Record, FieldMetadata | None], Record]
-        ] = dict(field_reducers or {})
+        self.field_reducers: dict[str, Callable[[Record], Record]] = dict(
+            field_reducers or {}
+        )
         self._manifest: ViewManifest | None = None
-        self._field_metadata: dict[str, FieldMetadata] = {}
 
     @property
     def requires_fit(self) -> bool:
@@ -576,16 +601,9 @@ class TaskView(ABC):
             "params": self._view_cache_params(),
         }
 
-    def _apply_reducer(
-        self,
-        field: str,
-        value: Any,
-        field_metadata: Mapping[str, FieldMetadata],
-    ) -> Any:
+    def _apply_reducer(self, field: str, value: Any) -> Any:
         if value is not None and field in self.field_reducers:
-            return self.field_reducers[field](
-                value, field_metadata.get(field)
-            )
+            return self.field_reducers[field](value)
         return value
 
     def _handle_unsupported(
@@ -612,7 +630,6 @@ class TaskView(ABC):
     def fit(
         self,
         samples: Iterable[dict[str, Any]],
-        field_metadata: Mapping[str, FieldMetadata],
         input_keys: Sequence[str],
     ) -> ViewManifest:
         """Fits view state strictly on ``samples`` and returns a :class:`ViewManifest`."""

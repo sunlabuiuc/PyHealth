@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
 import numpy as np
 import torch
 
-from pyhealth.data.records import FieldMetadata
 from pyhealth.processors.base_processor import FeatureProcessor
 from pyhealth.processors.dense_processor import (
     DenseStaticProcessor,
@@ -25,7 +24,6 @@ from .base import (
     _FieldPattern,
     _get_col_names,
     _materialize_samples,
-    _metadata_for_virtual_slot,
     _numeric_to_1d,
     _select_candidate_fields,
     _series_elements,
@@ -95,6 +93,18 @@ class _StaticAdapter:
 
     def __call__(self, rec: Any) -> dict[str, Any]:
         return {"values": [_numeric_to_1d(rec, self.width).tolist()]}
+
+
+@dataclass
+class _StructRowAdapter:
+    num_slots: tuple[tuple[str, int, int], ...]
+
+    def __call__(self, rec: Any) -> dict[str, Any]:
+        data = getattr(rec, "data", None) or {}
+        row: list[float] = []
+        for nm, _o, w in self.num_slots:
+            row.extend(_numeric_to_1d(data.get(nm), w).tolist())
+        return {"values": [row]}
 
 
 @dataclass
@@ -293,7 +303,6 @@ class TabularView(TaskView):
         field: str,
         pattern: _FieldPattern,
         raw_values: list[Any],
-        meta: FieldMetadata | None,
         slot: str | None = None,
     ) -> FieldPlan | None:
         kind = pattern.kind
@@ -308,7 +317,11 @@ class TabularView(TaskView):
                 normalize=self.normalize,
             )
             proc.fit([{target: adapter.adapt_fit(r)} for r in raw_values], target)
-            col_names = _get_col_names(meta, pattern.width, target)
+            col_names = (
+                tuple(pattern.columns)
+                if pattern.columns and len(pattern.columns) == pattern.width
+                else _get_col_names(None, pattern.width, target)
+            )
             feature_names = tuple(
                 f"{name}_{summary}"
                 for summary in self.summaries
@@ -324,7 +337,11 @@ class TabularView(TaskView):
             )
             adapter = _StaticAdapter(pattern.width)
             proc.fit([{target: adapter(r)} for r in raw_values], target)
-            names = list(_get_col_names(meta, pattern.width, target))
+            names = list(
+                tuple(pattern.columns)
+                if pattern.columns and len(pattern.columns) == pattern.width
+                else _get_col_names(None, pattern.width, target)
+            )
             if self.missing_indicator:
                 names.extend(f"{n}_missing" for n in list(names))
             self._processors[target] = proc
@@ -349,20 +366,16 @@ class TabularView(TaskView):
                     normalize=self.normalize, missing_indicator=self.missing_indicator
                 )
 
-                def _row(rec: Any) -> list[float]:
-                    data = getattr(rec, "data", None) or {}
-                    row_: list[float] = []
-                    for nm, _o, w in num_slots:
-                        row_.extend(_numeric_to_1d(data.get(nm), w).tolist())
-                    return row_
-
-                num_proc.fit([{target: {"values": [_row(r)]}} for r in raw_values], target)
+                row_adapter = _StructRowAdapter(tuple(num_slots))
+                num_proc.fit([{target: row_adapter(r)} for r in raw_values], target)
                 for spec in pattern.slots:
                     if spec.kind == "numeric":
-                        if spec.width == 1:
+                        if spec.columns and len(spec.columns) == spec.width:
+                            num_names.extend(spec.columns)
+                        elif spec.width == 1:
                             num_names.append(spec.name)
                         else:
-                            num_names.extend(_get_col_names(meta, spec.width, spec.name))
+                            num_names.extend(_get_col_names(None, spec.width, spec.name))
                 if self.missing_indicator:
                     num_names.extend(f"{n}_missing" for n in list(num_names))
             slot_vocabs: dict[str, RuntimeVocab] = {}
@@ -457,11 +470,9 @@ class TabularView(TaskView):
     def fit(
         self,
         samples: Iterable[dict[str, Any]],
-        field_metadata: Mapping[str, FieldMetadata],
         input_keys: Sequence[str],
     ) -> ViewManifest:
         samples = _materialize_samples(samples)
-        self._field_metadata = dict(field_metadata)
         self._processors = {}
         self._transforms = {}
         consumed: dict[str, FieldPlan] = {}
@@ -476,11 +487,8 @@ class TabularView(TaskView):
         for field in _select_candidate_fields(
             input_keys, self.include_fields, self.exclude_fields
         ):
-            values = [
-                self._apply_reducer(field, s.get(field), field_metadata)
-                for s in samples
-            ]
-            pattern = inspect_field_pattern(field, values, field_metadata)
+            values = [self._apply_reducer(field, s.get(field)) for s in samples]
+            pattern = inspect_field_pattern(field, values)
             if pattern.kind == "unsupported":
                 for slot_name, reason in pattern.dropped_slots:
                     self._handle_unsupported(
@@ -504,9 +512,9 @@ class TabularView(TaskView):
                         width=spec.width,
                         timed=pattern.timed,
                         axis=pattern.axis,
+                        columns=spec.columns,
                     )
-                    meta = _metadata_for_virtual_slot(field, spec.name, field_metadata)
-                    plan = self._fit_one(field, virtual, values, meta, slot=spec.name)
+                    plan = self._fit_one(field, virtual, values, slot=spec.name)
                     if plan is not None:
                         consumed[plan.target_field] = plan
                 continue
@@ -515,9 +523,7 @@ class TabularView(TaskView):
                     self._handle_unsupported(
                         f"{field}.{slot_name}", reason, dropped_fields, warnings_list
                     )
-            plan = self._fit_one(
-                field, pattern, values, field_metadata.get(field), slot=None
-            )
+            plan = self._fit_one(field, pattern, values, slot=None)
             if plan is not None:
                 consumed[plan.target_field] = plan
         self._manifest = ViewManifest(
@@ -529,9 +535,7 @@ class TabularView(TaskView):
         self._require_fitted()
         out: dict[str, Any] = {}
         for target, (source, adapter) in self._transforms.items():
-            rec = self._apply_reducer(
-                source, sample.get(source), self._field_metadata
-            )
+            rec = self._apply_reducer(source, sample.get(source))
             out[target] = self._processors[target].process(adapter(rec))
         return out
 

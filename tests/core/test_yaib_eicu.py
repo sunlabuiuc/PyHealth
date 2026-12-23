@@ -8,7 +8,7 @@ import torch
 import yaml
 
 from pyhealth.data import Patient
-from pyhealth.data.records import Axis, Numeric, SeriesNode
+from pyhealth.data.records import ColumnSpec, SeriesNode, StructNode
 from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.models import RNN_V2, LevelEmbedding
 from pyhealth.processors import LabelProcessor
@@ -60,8 +60,13 @@ def _dynamic_time(sample):
     return sample["dynamic"].time.tolist()
 
 
-def _static_values(sample):
-    return sample["static"].data.tolist()
+AGE_SPEC = ColumnSpec(("age [years]",))
+HEIGHT_SPEC = ColumnSpec(("height [cm]",))
+WEIGHT_SPEC = ColumnSpec(("weight [kg]",))
+
+
+def _static_numeric(sample, name):
+    return float(sample["static"].data[name].data)
 
 
 
@@ -213,8 +218,14 @@ class TestYAIBMortalityEICU(unittest.TestCase):
         self.assertAlmostEqual(values[9, FIO2], 40.0)
         self.assertEqual(values[10, O2SAT], 95.0)
         self.assertIsInstance(sample["dynamic"], SeriesNode)
-        self.assertIsInstance(sample["static"], Numeric)
-        self.assertEqual(_static_values(sample), [60.0, 1.0, 180.0, 80.0])
+        self.assertTrue(all(r.spec == self.task.DYNAMIC_SPEC for r in sample["dynamic"].data))
+        self.assertEqual(sample["dynamic"].axis, "icu_admission [hours]")
+        self.assertIsInstance(sample["static"], StructNode)
+        self.assertEqual(_static_numeric(sample, "age"), 60.0)
+        self.assertEqual(_static_numeric(sample, "height"), 180.0)
+        self.assertEqual(_static_numeric(sample, "weight"), 80.0)
+        sex = sample["static"].data["sex"]
+        self.assertEqual((sex.code, sex.namespace), ("male", "yaib_sex"))
 
     def test_implausible_values_are_dropped(self):
         extra = [_lab(5 * 60, "creatinine", 20.0), _nurse(6 * 60, "Temperature (C)", 50)]
@@ -241,9 +252,10 @@ class TestYAIBMortalityEICU(unittest.TestCase):
     def test_age_over_89_and_missing_static(self):
         sample = self.task(_patient(age="> 89", gender="Female", height=None,
                                     weight=600))[0]
-        age, sex, height, weight = _static_values(sample)
-        self.assertEqual((age, sex), (90.0, 0.0))
-        self.assertTrue(np.isnan(height) and np.isnan(weight))
+        self.assertEqual(_static_numeric(sample, "age"), 90.0)
+        self.assertEqual(sample["static"].data["sex"].code, "female")
+        self.assertNotIn("height", sample["static"].data)
+        self.assertNotIn("weight", sample["static"].data)
 
     def test_pre_filter_requires_tables(self):
         # Without nursecharting, the dataset has none of its columns.
@@ -493,26 +505,23 @@ class TestYAIBProcessingEICU(unittest.TestCase):
             samples[0]["mortality"], samples[1]["mortality"] = 0, 1
         return samples
 
-    def test_field_metadata_describes_the_records(self):
-        dynamic = YAIBMortalityEICU.field_metadata["dynamic"]
-        self.assertEqual([c.name for c in dynamic.columns], YAIBMortalityEICU.DYNAMIC_FEATURES)
-        self.assertEqual(dynamic.axis, Axis("icu_admission", "hours"))
-        static = {c.name: c for c in YAIBMortalityEICU.field_metadata["static"].columns}
-        self.assertEqual(static["age"].role, "age")
-        self.assertEqual(static["sex"].categories, {0.0: "female", 1.0: "male"})
-        self.assertEqual(static["height"].unit, "cm")
-        self.assertEqual(static["weight"].unit, "kg")
-
+    def test_dynamic_spec_describes_the_records(self):
+        self.assertEqual(
+            YAIBMortalityEICU.DYNAMIC_SPEC.names, tuple(YAIBMortalityEICU.DYNAMIC_FEATURES)
+        )
+        self.assertEqual(len(YAIBMortalityEICU.DYNAMIC_SPEC), len(YAIBMortalityEICU.DYNAMIC_FEATURES))
+        self.assertEqual(AGE_SPEC.columns, ("age [years]",))
+        self.assertEqual(HEIGHT_SPEC.columns, ("height [cm]",))
+        self.assertEqual(WEIGHT_SPEC.columns, ("weight [kg]",))
     def test_task_samples_are_processed_by_jagged_view(self):
         for task, label in self.TASKS:
             with self.subTest(task=task.task_name):
                 samples = self._samples(task, label)
                 self.assertEqual(len(samples), 2)
                 self.assertTrue(all(isinstance(s["dynamic"], SeriesNode) for s in samples))
-                self.assertTrue(all(isinstance(s["static"], Numeric) for s in samples))
+                self.assertTrue(all(isinstance(s["static"], StructNode) for s in samples))
                 dataset = create_sample_dataset(
                     samples, {}, task.output_schema, view=TaskView.for_model(RNN_V2),
-                    field_metadata=dict(task.field_metadata),
                     input_fields=tuple(task.input_fields),
                 )
                 for i, sample in enumerate(samples):
@@ -525,16 +534,17 @@ class TestYAIBProcessingEICU(unittest.TestCase):
                     self.assertTrue((values[:5, TEMP] == 0).all())
                     filled = values[5:8, TEMP]
                     self.assertTrue((filled == filled[0]).all())
-                    static, static_mask = dataset[i]["static"]
+                    _tokens, static, static_mask = dataset[i]["static"]
                     self.assertTrue(torch.isfinite(static).all())
-                    self.assertEqual(static_mask[0].bool().tolist(), [False, False, False, True])
+                    # Numeric slots are age and height; weight is omitted.
+                    self.assertEqual(static_mask[0].bool().tolist(), [False, False])
+                    self.assertNotIn("weight", sample["static"].data)
 
     def test_regression_label_is_minmax_scaled(self):
         task = YAIBKidneyFunctionEICU()
         samples = self._samples(task, "creatinine")
         dataset = create_sample_dataset(
             samples, {}, task.output_schema, view=JaggedView(),
-            field_metadata=dict(task.field_metadata),
             input_fields=tuple(task.input_fields),
         )
         processor = cast(LabelProcessor, dataset.output_processors["creatinine"])
@@ -546,14 +556,13 @@ class TestYAIBProcessingEICU(unittest.TestCase):
     def test_tasks_train_with_rnn_v2(self):
         dims: dict[str, list[LevelEmbedding]] = {
             "dynamic": [{"values": 8}],
-            "static": [{"values": 4}],
+            "static": [{"values": 4, "tokens": [4]}],
         }
         for task, label in self.TASKS:
             with self.subTest(task=task.task_name):
                 samples = self._samples(task, label)
                 dataset = create_sample_dataset(
                     samples, {}, task.output_schema, view=TaskView.for_model(RNN_V2),
-                    field_metadata=dict(task.field_metadata),
                     input_fields=tuple(task.input_fields),
                 )
                 model = RNN_V2(dataset, embedding_dim=dims, hidden_dim=8, mask="concat")

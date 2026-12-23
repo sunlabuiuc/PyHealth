@@ -26,7 +26,7 @@ from typing import Any, ClassVar
 import numpy as np
 import polars as pl
 
-from ..data.records import Numeric, SeriesNode
+from ..data.records import Code, Numeric, SeriesNode, StructNode
 from .knowrare_mimic4 import icd_category
 from .yaib_mimic3 import YAIBMortalityMIMIC3
 
@@ -69,8 +69,34 @@ def _dynamic_values(record: Any, n_features: int) -> np.ndarray:
     return np.asarray(record["values"], dtype=np.float64)
 
 
+def _slot_float(record: StructNode, name: str) -> float:
+    node = record.data.get(name)
+    if isinstance(node, Numeric):
+        return float(np.asarray(node.data, dtype=np.float64).item())
+    return float("nan")
+
+
 def _static_values(record: Any) -> list[float]:
-    """Values of a YAIB ``static`` field as a flat list (``Record`` or legacy dict)."""
+    """YAIB ``static`` as ``[age, sex, height, weight]`` floats.
+
+    The YAIB tasks emit a ``StructNode`` whose ``sex`` slot is a ``Code``
+    (``"male"``/``"female"``) and whose other slots are ``Numeric``;
+    omitted slots become ``nan``. Legacy ``Numeric``/dict records are
+    still accepted.
+    """
+    if isinstance(record, StructNode):
+        sex_node = record.data.get("sex")
+        sex = float("nan")
+        if isinstance(sex_node, Code):
+            sex = {"male": 1.0, "female": 0.0}.get(sex_node.code, float("nan"))
+        elif isinstance(sex_node, Numeric):
+            sex = float(np.asarray(sex_node.data, dtype=np.float64).item())
+        return [
+            _slot_float(record, "age"),
+            sex,
+            _slot_float(record, "height"),
+            _slot_float(record, "weight"),
+        ]
     if isinstance(record, Numeric):
         return list(np.asarray(record.data, dtype=np.float64))
     return list(record["values"][0])
@@ -164,7 +190,6 @@ class KnowRareICUMortalityMIMIC3(YAIBMortalityMIMIC3):
     """
 
     task_name: str = "KnowRareICUMortalityMIMIC3"
-    field_metadata: ClassVar[dict[str, Any]] = {}
     input_fields: ClassVar[tuple[str, ...]] = ()
     input_schema: ClassVar[dict[str, Any]] = {
         "dynamic": ("tensor", {"normalization": "zscore", "impute_strategy": "zero"}),

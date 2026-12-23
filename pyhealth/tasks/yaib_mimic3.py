@@ -22,7 +22,7 @@ from typing import Any, ClassVar, NamedTuple
 import numpy as np
 import polars as pl
 
-from ..data.records import Axis, ColumnMeta, FieldMetadata, Numeric, SeriesNode
+from ..data.records import Code, ColumnSpec, Numeric, SeriesNode, StructNode
 from ..processors import Records
 from .base_task import BaseTask
 
@@ -130,20 +130,11 @@ _DYNAMIC_FEATURES: dict[str, tuple[float | None, float | None, list[_Item]]] = {
 
 _STATIC_FEATURES = ("age", "sex", "height", "weight")
 
-_ICU_AXIS = Axis(origin="icu_admission", unit="hours")
-
-
-def _yaib_static_columns() -> tuple[ColumnMeta, ...]:
-    """Shared metadata for the YAIB static columns, in ``_STATIC_FEATURES`` order."""
-    extras: dict[str, dict[str, Any]] = {
-        "age": {"unit": "years", "role": "age"},
-        "sex": {"categories": {0.0: "female", 1.0: "male"}},
-        "height": {"unit": "cm"},
-        "weight": {"unit": "kg"},
-    }
-    return tuple(
-        ColumnMeta(name=f, **extras.get(f, {})) for f in _STATIC_FEATURES
-    )
+_ICU_AXIS: str = "icu_admission [hours]"
+_DYNAMIC_SPEC = ColumnSpec(tuple(_DYNAMIC_FEATURES))
+_AGE_SPEC = ColumnSpec(("age [years]",))
+_HEIGHT_SPEC = ColumnSpec(("height [cm]",))
+_WEIGHT_SPEC = ColumnSpec(("weight [kg]",))
 
 # Chart-based static features, aggregated by median over the whole stay.
 _STATIC_CHART_FEATURES: dict[str, tuple[float | None, float | None, list[_Item]]] = {
@@ -273,10 +264,11 @@ class _YAIBMIMIC3Task(BaseTask):
     Each sample holds ``dynamic``, a lossless ``SeriesNode`` of hourly
     ``Numeric`` rows (one per bin ``0..T``, time in hours since ICU
     admission on the ``icu_admission`` axis, ``NaN`` for bins without
-    measurement), and ``static``, a ``Numeric`` vector
-    ``[age, sex, height, weight]`` (sex encoded as 1 for male and 0
-    for female, ``NaN`` when unavailable), described by
-    ``field_metadata``. Per-hour labels are
+    measurement), and ``static``, a ``StructNode`` with ``age``,
+    ``height`` and ``weight`` as ``Numeric`` slots and ``sex`` as a
+    ``Code`` slot (``"male"`` when the raw value is 1.0 and ``"female"``
+    when it is 0.0), omitting slots whose value is unavailable.
+    Per-hour labels are
     ``timeseries_*`` labels on the same hours (``{"time": [...], "values":
     [...]}``), so a model predicts at hour ``h`` from the bins up to ``h``.
     They declare ``timeline=["dynamic"]``: ``dynamic`` is on the label's
@@ -322,22 +314,10 @@ class _YAIBMIMIC3Task(BaseTask):
     Requires the ``labevents``, ``chartevents`` and ``outputevents`` tables.
     """
 
-    _ICU_AXIS: ClassVar[Axis] = _ICU_AXIS
+    _ICU_AXIS: ClassVar[str] = _ICU_AXIS
+    ICU_AXIS: ClassVar[str] = _ICU_AXIS
+    DYNAMIC_SPEC: ClassVar[ColumnSpec] = _DYNAMIC_SPEC
     input_fields: ClassVar[tuple[str, ...]] = ("dynamic", "static")
-    field_metadata: ClassVar[dict[str, FieldMetadata]] = {
-        "dynamic": FieldMetadata(
-            description="YAIB hourly labs, vitals, and urine output",
-            columns=tuple(
-                ColumnMeta(name=f, code=f"YAIB/{f}", namespace="YAIB")
-                for f in _DYNAMIC_FEATURES
-            ),
-            axis=_ICU_AXIS,
-        ),
-        "static": FieldMetadata(
-            description="YAIB static patient demographics",
-            columns=_yaib_static_columns(),
-        ),
-    }
 
     DYNAMIC_FEATURES: ClassVar[list[str]] = list(_DYNAMIC_FEATURES)
     STATIC_FEATURES: ClassVar[list[str]] = list(_STATIC_FEATURES)
@@ -608,18 +588,42 @@ class _YAIBMIMIC3Task(BaseTask):
     @staticmethod
     def _as_record_features(
         dynamic_raw: dict[str, Any], static_raw: Records
-    ) -> tuple[SeriesNode, Numeric]:
+    ) -> tuple[SeriesNode, StructNode]:
         """Lossless ``Record`` features from the raw ``_dynamic``/``_static_record`` dicts."""
+        static_values = dict(
+            zip(_STATIC_FEATURES, static_raw["values"][0], strict=True)
+        )
+        slots: dict[str, Code | Numeric] = {}
+        val = static_values["age"]
+        if not np.isnan(val):
+            slots["age"] = Numeric(
+                np.asarray(val, dtype=np.float64), spec=_AGE_SPEC
+            )
+        val = static_values["sex"]
+        if not np.isnan(val):
+            slots["sex"] = Code("male" if val >= 0.5 else "female", "yaib_sex")
+        val = static_values["height"]
+        if not np.isnan(val):
+            slots["height"] = Numeric(
+                np.asarray(val, dtype=np.float64), spec=_HEIGHT_SPEC
+            )
+        val = static_values["weight"]
+        if not np.isnan(val):
+            slots["weight"] = Numeric(
+                np.asarray(val, dtype=np.float64), spec=_WEIGHT_SPEC
+            )
         return (
             SeriesNode(
                 data=[
-                    Numeric(np.asarray(row, dtype=np.float64))
+                    Numeric(
+                        np.asarray(row, dtype=np.float64), spec=_DYNAMIC_SPEC
+                    )
                     for row in dynamic_raw["values"]
                 ],
                 time=np.asarray(dynamic_raw["time"], dtype=np.float64),
                 axis=_ICU_AXIS,
             ),
-            Numeric(np.asarray(static_raw["values"][0], dtype=np.float64)),
+            StructNode(slots),
         )
 
     @staticmethod

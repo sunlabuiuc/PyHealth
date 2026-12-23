@@ -175,7 +175,6 @@ class SampleBuilder:
         input_processors: Optional[Dict[str, FeatureProcessor]] = None,
         output_processors: Optional[Dict[str, FeatureProcessor]] = None,
         view=None,
-        field_metadata=None,
         input_fields=(),
     ) -> None:
         self.input_schema = dict(input_schema) if input_schema is not None else {}
@@ -199,9 +198,6 @@ class SampleBuilder:
         self.view: str | None = getattr(view, "name", None) if view is not None else None
         #: Manifest produced when the view was fitted, if any.
         self.view_manifest = None
-        self._field_metadata = dict(field_metadata) if field_metadata is not None else {}
-        # Public alias for convenience / persistence symmetry.
-        self.field_metadata = self._field_metadata
         self._input_fields = tuple(input_fields) if input_fields else ()
         self.input_fields = self._input_fields
         self._fitted_input_keys: tuple[str, ...] = ()
@@ -332,11 +328,33 @@ class SampleBuilder:
                 "so the view is fitted strictly on training samples."
             )
 
-        # Validate the samples (and, for views, infer input keys).
+        # Validate the samples.
         input_keys = set(self.input_schema.keys())
         output_keys = set(self.output_schema.keys())
-        inferred_input_keys: list[str] = []
+        first_sample = True
         for sample in samples:
+            if first_sample:
+                first_sample = False
+                if self.view_obj is None and not self.input_schema:
+                    try:
+                        from ..data.records import contains_records
+
+                        has_records = contains_records(sample)
+                    except Exception:
+                        has_records = any(
+                            _is_record(value) for value in sample.values()
+                        )
+                    if has_records:
+                        raise ValueError(
+                            "Samples contain lossless Record values but no "
+                            "input_schema and no view, so there is no way to "
+                            "project the records into model inputs. Pass "
+                            "view=..., e.g. view=DenseView(), "
+                            "view=TabularView(), or "
+                            "view=TaskView.for_model(Model) (via "
+                            "dataset.set_task(task, view=...) or "
+                            "create_sample_dataset(..., view=...))."
+                        )
             if self.view_obj is None:
                 assert input_keys.issubset(
                     sample.keys()
@@ -344,14 +362,6 @@ class SampleBuilder:
             assert output_keys.issubset(
                 sample.keys()
             ), "Output schema does not match samples."
-            if self.view_obj is not None and not self._input_fields:
-                for key, value in sample.items():
-                    if key in output_keys or key in ("patient_id", "visit_id", "record_id"):
-                        continue
-                    if key not in inferred_input_keys and (
-                        _is_record(value) or key in self._field_metadata
-                    ):
-                        inferred_input_keys.append(key)
 
         # Build index mappings
         self._patient_to_index = {}
@@ -386,13 +396,23 @@ class SampleBuilder:
 
         if self.view_obj is not None:
             if self._input_fields:
-                self._fitted_input_keys = tuple(self._input_fields)
+                input_keys = tuple(self._input_fields)
             else:
-                self._fitted_input_keys = tuple(inferred_input_keys)
+                inferred_input_keys: list[str] = []
+                for sample in fit_samples:
+                    for key, value in sample.items():
+                        if key in output_keys or key in (
+                            "patient_id",
+                            "visit_id",
+                            "record_id",
+                        ):
+                            continue
+                        if key not in inferred_input_keys and _is_record(value):
+                            inferred_input_keys.append(key)
+                input_keys = tuple(inferred_input_keys)
+            self._fitted_input_keys = tuple(input_keys)
             self.fitted_input_keys = self._fitted_input_keys
-            self.view_manifest = self.view_obj.fit(
-                fit_samples, self._field_metadata, self._fitted_input_keys
-            )
+            self.view_manifest = self.view_obj.fit(fit_samples, input_keys)
             self._input_processors = dict(self.view_obj.output_processors())
             self.input_schema = dict(self._input_processors)
             # Fit output (label) processors only.
@@ -645,7 +665,6 @@ class SampleBuilder:
             "view": self.view,
             "view_manifest": self.view_manifest,
             "view_obj": self.view_obj,
-            "field_metadata": self._field_metadata,
             "input_fields": self._input_fields,
             "fitted_input_keys": self._fitted_input_keys,
         }
@@ -666,13 +685,11 @@ class SampleBuilder:
             metadata = pickle.load(f)
 
         view_obj = metadata.get("view_obj")
-        field_metadata = metadata.get("field_metadata") or {}
         input_fields = metadata.get("input_fields") or ()
         builder = SampleBuilder(
             input_schema=metadata["input_schema"],
             output_schema=metadata["output_schema"],
             view=view_obj,
-            field_metadata=field_metadata,
             input_fields=input_fields,
         )
         # ``view`` in schema.pkl is the name (str); view_obj carries the object.
@@ -979,7 +996,6 @@ class InMemorySampleDataset(SampleDataset):
         input_processors: Optional[Dict[str, FeatureProcessor]] = None,
         output_processors: Optional[Dict[str, FeatureProcessor]] = None,
         view=None,
-        field_metadata=None,
         input_fields=(),
         split=None,
         require_split: bool = False,
@@ -1006,7 +1022,6 @@ class InMemorySampleDataset(SampleDataset):
             input_processors=input_processors,
             output_processors=output_processors,
             view=view,
-            field_metadata=field_metadata,
             input_fields=input_fields,
         )
         builder.fit(samples, split=split, require_split=require_split)
@@ -1230,7 +1245,6 @@ def create_sample_dataset(
     output_processors: Optional[Dict[str, FeatureProcessor]] = None,
     in_memory: bool = True,
     view=None,
-    field_metadata=None,
     input_fields=(),
     split=None,
     require_split: bool = False,
@@ -1289,7 +1303,6 @@ def create_sample_dataset(
             input_processors=input_processors,
             output_processors=output_processors,
             view=view,
-            field_metadata=field_metadata,
             input_fields=input_fields,
             split=split,
             require_split=require_split,
@@ -1303,7 +1316,6 @@ def create_sample_dataset(
             input_processors=input_processors,
             output_processors=output_processors,
             view=view,
-            field_metadata=field_metadata,
             input_fields=input_fields,
         )
         builder.fit(samples, split=split, require_split=require_split)

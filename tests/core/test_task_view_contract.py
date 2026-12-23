@@ -17,12 +17,10 @@ import torch
 
 from pyhealth import models
 from pyhealth.data.records import (
-    Axis,
     Code,
     CodeSet,
-    ColumnMeta,
+    ColumnSpec,
     EventSeries,
-    FieldMetadata,
     GraphNode,
     Image,
     Numeric,
@@ -60,11 +58,16 @@ tables:
       - "value"
 """
 
+AGE_SPEC = ColumnSpec(("age [years]",))
+HEIGHT_SPEC = ColumnSpec(("height [cm]",))
+WEIGHT_SPEC = ColumnSpec(("weight [kg]",))
+HR_SPEC = ColumnSpec(("hr [bpm]",))
+
 CALLS = {"count": 0, "patients": []}
 REDUCER_CALLS = []
 
 
-def reduce_vitals(record, meta):
+def reduce_vitals(record):
     """Top-level (picklable) identity reducer used by archetype 3."""
     REDUCER_CALLS.append("vitals")
     return record
@@ -75,24 +78,31 @@ class CountingYAIBTask(BaseTask):
 
     task_name = "counting_yaib_contract"
     input_fields = ("dynamic", "static")
-    field_metadata: ClassVar[dict] = dict(YAIBMortalityMIMIC4.field_metadata)
     output_schema: ClassVar[dict[str, str]] = {"mortality": "binary"}
 
     def __call__(self, patient):
         CALLS["count"] += 1
         CALLS["patients"].append(patient.patient_id)
         index = int(patient.patient_id[1:])
+        spec = YAIBMortalityMIMIC4.DYNAMIC_SPEC
         rows = []
         times = []
         for step, event in enumerate(patient.get_events("events")):
             row = np.full(len(YAIBMortalityMIMIC4.DYNAMIC_FEATURES), np.nan)
             row[0] = float(event.value)
-            rows.append(Numeric(row))
+            rows.append(Numeric(row, spec=spec))
             times.append(float(step))
-        static = Numeric(
-            np.asarray(
-                [50.0 + index, float(index % 2), 170.0, 80.0], dtype=np.float64
-            )
+        static = StructNode(
+            {
+                "age": Numeric(
+                    np.asarray(50.0 + index, dtype=np.float64), spec=AGE_SPEC
+                ),
+                "sex": Code(
+                    "male" if index % 2 else "female", "yaib_sex"
+                ),
+                "height": Numeric(np.asarray(170.0), spec=HEIGHT_SPEC),
+                "weight": Numeric(np.asarray(80.0), spec=WEIGHT_SPEC),
+            }
         )
         return [
             {
@@ -100,7 +110,7 @@ class CountingYAIBTask(BaseTask):
                 "dynamic": SeriesNode(
                     rows,
                     time=np.asarray(times, dtype=np.float64),
-                    axis=Axis("icu_admission", "hours"),
+                    axis="icu_admission [hours]",
                 ),
                 "static": static,
                 "mortality": index % 2,
@@ -189,10 +199,11 @@ class TestArchetype1YAIB(unittest.TestCase):
             jvalue, jmissing, _time = jagged[i]["dynamic"]
             self.assertTrue(torch.allclose(value[:, :f], jvalue.float(), atol=1e-5))
             self.assertTrue(torch.equal(value[:, f:].bool(), jmissing))
+            _tokens, jvalues, _jmask = jagged[i]["static"]
             self.assertTrue(
                 torch.allclose(
-                    dense[i]["static"][: jagged[i]["static"][0].numel()],
-                    jagged[i]["static"][0].float().reshape(-1),
+                    dense[i]["static"][: jvalues.numel()],
+                    jvalues.float().reshape(-1),
                     atol=1e-5,
                 )
             )
@@ -209,7 +220,6 @@ class TestArchetype1YAIB(unittest.TestCase):
             {},
             CountingYAIBTask.output_schema,
             view=DenseView(),
-            field_metadata=dict(CountingYAIBTask.field_metadata),
             input_fields=("dynamic", "static"),
         )
         for i in range(len(train)):
@@ -259,9 +269,9 @@ class TestArchetype1YAIB(unittest.TestCase):
         train, _val, _test = self._set(LLMTextView())
         prompt = train[0]["prompt"]
         self.assertIn("alb=", prompt)
-        self.assertIn("age=", prompt)
-        self.assertIn("years", prompt)
-        self.assertIn("cm", prompt)
+        self.assertIn("age [years]=", prompt)
+        self.assertIn("height [cm]=", prompt)
+        self.assertIn("weight [kg]=", prompt)
         # Patient p000 has sex index 0 -> female; p001 -> male.
         self.assertIn("female", prompt)
         prompts = [train[i]["prompt"] for i in range(len(train))]
@@ -275,11 +285,21 @@ class TestArchetype1YAIB(unittest.TestCase):
                 {
                     "patient_id": f"p{i}",
                     "dynamic": SeriesNode(
-                        [Numeric(r) for r in dyn],
+                        [
+                            Numeric(r, spec=YAIBMortalityMIMIC4.DYNAMIC_SPEC)
+                            for r in dyn
+                        ],
                         time=np.arange(6, dtype=np.float64),
-                        axis=Axis("icu_admission", "hours"),
+                        axis="icu_admission [hours]",
                     ),
-                    "static": Numeric(np.array([60.0, 1.0, 170.0, 80.0])),
+                    "static": StructNode(
+                        {
+                            "age": Numeric(np.asarray(60.0), spec=AGE_SPEC),
+                            "sex": Code("male", "yaib_sex"),
+                            "height": Numeric(np.asarray(170.0), spec=HEIGHT_SPEC),
+                            "weight": Numeric(np.asarray(80.0), spec=WEIGHT_SPEC),
+                        }
+                    ),
                     "aki": {
                         "time": [float(h) for h in range(6)],
                         "values": [[float(i % 2)] for _ in range(6)],
@@ -291,7 +311,6 @@ class TestArchetype1YAIB(unittest.TestCase):
             {},
             YAIBAKIMIMIC4.output_schema,
             view=DenseView(),
-            field_metadata=dict(YAIBMortalityMIMIC4.field_metadata),
             input_fields=("dynamic", "static"),
         )
         with self.assertRaisesRegex(ValueError, "labelled per time step"):
@@ -301,13 +320,12 @@ class TestArchetype1YAIB(unittest.TestCase):
             {},
             YAIBAKIMIMIC4.output_schema,
             view=JaggedView(),
-            field_metadata=dict(YAIBMortalityMIMIC4.field_metadata),
             input_fields=("dynamic", "static"),
         )
         torch.manual_seed(0)
         model = RNN_V2(
             jagged_ds,
-            embedding_dim={"dynamic": [{"values": 8}], "static": [{"values": 4}]},
+            embedding_dim={"dynamic": [{"values": 8}], "static": [{"values": 4, "tokens": [4]}]},
         )
         out = model(**next(iter(get_dataloader(jagged_ds, batch_size=2))))
         self.assertTrue(bool(torch.isfinite(out["loss"])))
@@ -317,21 +335,12 @@ class TestArchetype1YAIB(unittest.TestCase):
 # Archetype 2: discrete codes
 # ---------------------------------------------------------------------------
 
-CODE_META = {
-    "demog": FieldMetadata(
-        columns=(
-            ColumnMeta(name="age", unit="years", role="age"),
-            ColumnMeta(name="sex", categories={0.0: "female", 1.0: "male"}),
-        )
-    )
-}
 CODE_FIELDS = ("visits", "conditions", "demog")
 
 
 class DiscreteCodeTask(BaseTask):
     task_name = "discrete_code_contract"
     input_fields = CODE_FIELDS
-    field_metadata = CODE_META
     output_schema: ClassVar[dict[str, str]] = {"label": "binary"}
 
     def __call__(self, patient):
@@ -348,7 +357,7 @@ def _code_sample(i, unseen=False):
             CodeSet(["E000"], namespace="ICD9CM"),
         ],
         time=np.array([0.0, 1.0]),
-        axis=Axis("admission", "days"),
+        axis="admission [days]",
     )
     conditions = (
         CodeSet(["UNSEEN9"], namespace="ICD9CM")
@@ -357,7 +366,7 @@ def _code_sample(i, unseen=False):
     )
     demog = StructNode(
         {
-            "age": Numeric(np.array(50.0 + i)),
+            "age": Numeric(np.array(50.0 + i), spec=AGE_SPEC),
             "sex": Code("female" if i % 2 == 0 else "male", namespace="sex"),
         }
     )
@@ -385,7 +394,6 @@ class TestArchetype2DiscreteCodes(unittest.TestCase):
             {},
             {"label": "binary"},
             view=view,
-            field_metadata=dict(CODE_META),
             input_fields=CODE_FIELDS,
             split=self.split,
         )
@@ -479,17 +487,6 @@ class TestArchetype2DiscreteCodes(unittest.TestCase):
 # Archetype 3: heterogeneous multimodal
 # ---------------------------------------------------------------------------
 
-MULTI_META = {
-    "demographics": FieldMetadata(
-        description="demographics",
-        columns=(ColumnMeta(name="age", unit="years", role="age"),),
-    ),
-    "labs": FieldMetadata(unit="mmol/L", axis=Axis("admission", "minutes")),
-    "vitals": FieldMetadata(
-        columns=(ColumnMeta(name="hr", unit="bpm"),), axis=Axis("admission", "hours")
-    ),
-    "notes": FieldMetadata(axis=Axis("admission", "hours")),
-}
 MULTI_FIELDS = ("demographics", "labs", "vitals", "notes", "cxr", "ecg", "kg")
 
 
@@ -498,26 +495,29 @@ def _multi_sample(i):
         "patient_id": f"m{i}",
         "demographics": StructNode(
             {
-                "age": Numeric(np.array(60.0 + i)),
+                "age": Numeric(np.array(60.0 + i), spec=AGE_SPEC),
                 "sex": Code("female" if i % 2 == 0 else "male", namespace="sex"),
             }
         ),
         "labs": EventSeries(
             time=np.array([30.0, 90.0]),
-            axis=Axis("admission", "minutes"),
+            axis="admission [minutes]",
             codes=["K", "K"],
             namespace="LOINC",
             values=np.array([4.0, 5.0]),
         ),
         "vitals": SeriesNode(
-            [Numeric(np.array([80.0])), Numeric(np.array([82.0]))],
+            [
+                Numeric(np.array([80.0]), spec=HR_SPEC),
+                Numeric(np.array([82.0]), spec=HR_SPEC),
+            ],
             time=np.array([0.0, 1.0]),
-            axis=Axis("admission", "hours"),
+            axis="admission [hours]",
         ),
         "notes": SeriesNode(
             [Text(text="chest pain")],
             time=np.array([0.0]),
-            axis=Axis("admission", "hours"),
+            axis="admission [hours]",
         ),
         "cxr": Image(path="cxr.png", data=np.zeros((2, 2))),
         "ecg": Signal(
@@ -539,7 +539,6 @@ class TestArchetype3Multimodal(unittest.TestCase):
             {},
             {"label": "binary"},
             view=view,
-            field_metadata=dict(MULTI_META),
             input_fields=MULTI_FIELDS,
         )
 
@@ -581,15 +580,77 @@ class TestArchetype3Multimodal(unittest.TestCase):
         ds = self._ds(LLMTextView())
         prompt = ds[0]["prompt"]
         self.assertIn("chest pain", prompt)
-        self.assertIn("mmol/L", prompt)
-        self.assertIn("bpm", prompt)
-        self.assertIn("years", prompt)
+        self.assertIn("LOINC::K", prompt)
+        self.assertIn("hr [bpm]=80", prompt)
+        self.assertIn("age [years]=", prompt)
         dropped = set(ds.view_manifest.dropped_fields)
         self.assertEqual(dropped, {"cxr", "ecg", "kg"})
 
     def test_on_unsupported_error(self):
         with self.assertRaisesRegex(ValueError, "unsupported field 'notes'"):
             self._ds(TabularView(on_unsupported="error"))
+
+    def test_heterogeneous_column_specs_are_dropped_or_error(self):
+        spec_a = ColumnSpec(("a [x]", "b [y]"))
+        spec_b = ColumnSpec(("c [x]", "d [y]"))
+
+        def hetero(i):
+            return {
+                "patient_id": f"h{i}",
+                "dyn": SeriesNode(
+                    [
+                        Numeric(np.array([1.0, 2.0]), spec=spec_a),
+                        Numeric(np.array([3.0, 4.0]), spec=spec_b),
+                    ],
+                    time=np.array([0.0, 1.0]),
+                    axis="admission [hours]",
+                ),
+                "label": i % 2,
+            }
+
+        samples = [hetero(i) for i in range(4)]
+        for view in (DenseView(), TabularView()):
+            with self.subTest(view=view.name):
+                ds = create_sample_dataset(
+                    samples, {}, {"label": "binary"}, view=view, input_fields=("dyn",)
+                )
+                self.assertNotIn("dyn", ds[0])
+                self.assertIn("dyn", ds.view_manifest.dropped_fields)
+                self.assertIn(
+                    "heterogeneous", ds.view_manifest.dropped_fields["dyn"].lower()
+                )
+                with self.assertRaisesRegex(ValueError, "heterogeneous"):
+                    create_sample_dataset(
+                        samples,
+                        {},
+                        {"label": "binary"},
+                        view=type(view)(on_unsupported="error"),
+                        input_fields=("dyn",),
+                    )
+        # Homogeneous control: consistently spec'd rows are consumed.
+        def homo(i):
+            return {
+                "patient_id": f"h{i}",
+                "dyn": SeriesNode(
+                    [
+                        Numeric(np.array([1.0, 2.0]), spec=spec_a),
+                        Numeric(np.array([3.0, 4.0]), spec=spec_a),
+                    ],
+                    time=np.array([0.0, 1.0]),
+                    axis="admission [hours]",
+                ),
+                "label": i % 2,
+            }
+
+        ds = create_sample_dataset(
+            [homo(i) for i in range(4)],
+            {},
+            {"label": "binary"},
+            view=DenseView(),
+            input_fields=("dyn",),
+        )
+        self.assertIn("dyn", ds[0])
+        self.assertNotIn("dyn", ds.view_manifest.dropped_fields)
 
     def test_picklable_top_level_field_reducers(self):
         view = TabularView(field_reducers={"vitals": reduce_vitals})

@@ -1,12 +1,10 @@
 from .data import Event, Patient
 from .records import (
     Audio,
-    Axis,
     Code,
     CodeSet,
-    ColumnMeta,
+    ColumnSpec,
     EventSeries,
-    FieldMetadata,
     GraphNode,
     Image,
     LeafNode,
@@ -27,19 +25,18 @@ from .records import (
     convert_axis_values,
     describe_record_shape,
     is_record,
+    parse_label_unit,
     register_unit,
     unit_to_seconds,
 )
 
 __all__ = [
     "Audio",
-    "Axis",
     "Code",
     "CodeSet",
-    "ColumnMeta",
+    "ColumnSpec",
     "Event",
     "EventSeries",
-    "FieldMetadata",
     "GraphNode",
     "Image",
     "LeafNode",
@@ -62,6 +59,7 @@ __all__ = [
     "convert_axis_values",
     "describe_record_shape",
     "is_record",
+    "parse_label_unit",
     "register_unit",
     "unit_to_seconds",
 ]

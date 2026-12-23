@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
 import numpy as np
 
-from pyhealth.data.records import FieldMetadata
 from pyhealth.processors.base_processor import FeatureProcessor
 from pyhealth.processors.jagged_processor import JaggedFeatureProcessor, LevelConfig
 
@@ -20,7 +19,6 @@ from .base import (
     _FieldPattern,
     _get_col_names,
     _materialize_samples,
-    _metadata_for_virtual_slot,
     _numeric_to_1d,
     _select_candidate_fields,
     _series_elements,
@@ -238,7 +236,6 @@ class JaggedView(TaskView):
         source: str,
         records: list[Any],
         pattern: _FieldPattern,
-        meta: FieldMetadata | None,
         slot: str | None,
     ) -> FieldPlan:
         kind = pattern.kind
@@ -253,7 +250,11 @@ class JaggedView(TaskView):
             )
             adapter: Any = _SeriesNumericAdapter(pattern.width, pattern.timed, slot)
             rule = f"series_numeric_to_jagged_{ordering}"
-            feature_names = _get_col_names(meta, pattern.width, target)
+            feature_names = (
+                tuple(pattern.columns)
+                if pattern.columns and len(pattern.columns) == pattern.width
+                else _get_col_names(None, pattern.width, target)
+            )
         elif kind == "numeric":
             proc = JaggedFeatureProcessor(
                 levels=[
@@ -264,7 +265,11 @@ class JaggedView(TaskView):
             )
             adapter = _NumericAdapter(pattern.width)
             rule = "numeric_to_jagged_single"
-            feature_names = _get_col_names(meta, pattern.width, target)
+            feature_names = (
+                tuple(pattern.columns)
+                if pattern.columns and len(pattern.columns) == pattern.width
+                else _get_col_names(None, pattern.width, target)
+            )
         elif kind == "struct":
             num_slots: list[tuple[str, int, int]] = []
             code_slots: list[str] = []
@@ -296,10 +301,12 @@ class JaggedView(TaskView):
             names: list[str] = []
             for spec in pattern.slots:
                 if spec.kind == "numeric":
-                    if spec.width == 1:
+                    if spec.columns and len(spec.columns) == spec.width:
+                        names.extend(spec.columns)
+                    elif spec.width == 1:
                         names.append(spec.name)
                     else:
-                        names.extend(_get_col_names(meta, spec.width, spec.name))
+                        names.extend(_get_col_names(None, spec.width, spec.name))
                 else:
                     names.append(spec.name)
             feature_names = tuple(names)
@@ -363,11 +370,9 @@ class JaggedView(TaskView):
     def fit(
         self,
         samples: Iterable[dict[str, Any]],
-        field_metadata: Mapping[str, FieldMetadata],
         input_keys: Sequence[str],
     ) -> ViewManifest:
         samples = _materialize_samples(samples)
-        self._field_metadata = dict(field_metadata)
         self._processors = {}
         self._adapters = {}
         self._source_by_target = {}
@@ -383,11 +388,8 @@ class JaggedView(TaskView):
         for field in _select_candidate_fields(
             input_keys, self.include_fields, self.exclude_fields
         ):
-            values = [
-                self._apply_reducer(field, s.get(field), field_metadata)
-                for s in samples
-            ]
-            pattern = inspect_field_pattern(field, values, field_metadata)
+            values = [self._apply_reducer(field, s.get(field)) for s in samples]
+            pattern = inspect_field_pattern(field, values)
             if pattern.kind == "unsupported":
                 for slot_name, reason in pattern.dropped_slots:
                     self._handle_unsupported(
@@ -412,10 +414,10 @@ class JaggedView(TaskView):
                         width=spec.width,
                         timed=pattern.timed,
                         axis=pattern.axis,
+                        columns=spec.columns,
                     )
-                    meta = _metadata_for_virtual_slot(field, spec.name, field_metadata)
                     plan = self._fit_one(
-                        target, field, values, virtual, meta, slot=spec.name
+                        target, field, values, virtual, slot=spec.name
                     )
                     consumed[plan.target_field] = plan
                 continue
@@ -425,8 +427,7 @@ class JaggedView(TaskView):
                         f"{field}.{slot_name}", reason, dropped_fields, warnings_list
                     )
             plan = self._fit_one(
-                _target_field_name(field), field, values, pattern,
-                field_metadata.get(field), slot=None,
+                _target_field_name(field), field, values, pattern, slot=None,
             )
             consumed[plan.target_field] = plan
         self._manifest = ViewManifest(
@@ -439,9 +440,7 @@ class JaggedView(TaskView):
         out: dict[str, Any] = {}
         for target, adapter in self._adapters.items():
             source = self._source_by_target[target]
-            rec = self._apply_reducer(
-                source, sample.get(source), self._field_metadata
-            )
+            rec = self._apply_reducer(source, sample.get(source))
             out[target] = self._processors[target].process(adapter(rec))
         return out
 

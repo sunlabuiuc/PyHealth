@@ -13,10 +13,10 @@ import numpy as np
 logger = logging.getLogger(__name__)
 
 from pyhealth.data.records import (
-    FieldMetadata,
     axes_alignable,
     axis_dimension,
     convert_axis_values,
+    parse_label_unit,
     unit_to_seconds,
 )
 from pyhealth.processors.base_processor import FeatureProcessor
@@ -33,7 +33,6 @@ from .base import (
     _codes_of,
     _FieldPattern,
     _materialize_samples,
-    _metadata_for_virtual_slot,
     _numeric_to_1d,
     _select_candidate_fields,
     _series_elements,
@@ -101,7 +100,7 @@ class _EventBirthDescriptor(EventBirthProcessor):
 class _SeriesSpec:
     source_field: str
     kind: str  # event_series | series_numeric | series_code | series_codeset | series_set_code
-    axis: Any = None
+    axis: str | None = None
     slot: str | None = None
     codes: tuple[str, ...] = ()
     units: tuple[str | None, ...] = ()
@@ -115,15 +114,15 @@ class _AgeSpec:
     factor: float  # seconds per age unit
 
 
-def _is_time_axis(axis: Any) -> bool:
+def _is_time_axis(axis: str | None) -> bool:
     if axis is None:
         return False
-    unit = getattr(axis, "unit", None)
+    _origin, unit = parse_label_unit(axis)
     return unit is None or axis_dimension(unit) == "time"
 
 
-def _age_factor(meta: Any, col: Any = None) -> float:
-    unit = getattr(col, "unit", None) or getattr(meta, "unit", None) or "years"
+def _age_factor(unit: str | None = None) -> float:
+    unit = unit or "years"
     if axis_dimension(unit) == "time":
         try:
             return float(unit_to_seconds(unit))
@@ -142,6 +141,8 @@ class EventView(TaskView):
         self,
         *,
         origin: str | None = None,
+        age_key: str = "age",
+        code_prefix: str | None = None,
         code_overrides: Mapping[str, str] | None = None,
         include_fields: Sequence[str] | None = None,
         exclude_fields: Sequence[str] | None = None,
@@ -155,9 +156,11 @@ class EventView(TaskView):
             field_reducers=field_reducers,
         )
         self.origin = origin
+        self.age_key = age_key
+        self.code_prefix = code_prefix
         self.code_overrides: dict[str, str] = dict(code_overrides or {})
         self._primary_origin: str | None = origin
-        self._primary_axis: Any = None
+        self._primary_axis: str | None = origin
         self._series_specs: tuple[_SeriesSpec, ...] = ()
         self._age_spec: _AgeSpec | None = None
 
@@ -168,6 +171,8 @@ class EventView(TaskView):
     def _view_cache_params(self) -> dict[str, Any]:
         return {
             "origin": self.origin,
+            "age_key": self.age_key,
+            "code_prefix": self.code_prefix,
             "code_overrides": dict(sorted(self.code_overrides.items())),
         }
 
@@ -179,35 +184,24 @@ class EventView(TaskView):
         self,
         field: str,
         width: int,
-        meta: FieldMetadata | None,
+        columns: tuple[str, ...],
         dropped_fields: dict[str, str],
         warnings_list: list[str],
     ) -> tuple[str, str | None, int, float] | None:
-        if meta is None:
-            self._handle_unsupported(
-                field,
-                "static Numeric field has no age role/column metadata",
-                dropped_fields,
-                warnings_list,
-            )
-            return None
-        columns = list(getattr(meta, "columns", ()) or ())
         age_idx: int | None = None
-        age_col = None
+        age_unit: str | None = None
         for i, col in enumerate(columns):
-            if getattr(col, "role", None) == "age" or str(col.name).lower() == "age":
+            name, unit = parse_label_unit(col)
+            if name.lower() == self.age_key.lower():
                 age_idx = i
-                age_col = col
+                age_unit = unit
                 break
-        if age_idx is None and getattr(meta, "role", None) == "age":
-            age_idx = 0
-            age_col = columns[0] if columns else None
         if age_idx is None:
-            # No age column: drop each named column, else the field itself.
             if columns:
                 for col in columns:
+                    name, _u = parse_label_unit(col)
                     self._handle_unsupported(
-                        f"{field}.{col.name}",
+                        f"{field}.{name}",
                         "static non-age column cannot be represented as timed events",
                         dropped_fields,
                         warnings_list,
@@ -215,100 +209,115 @@ class EventView(TaskView):
             else:
                 self._handle_unsupported(
                     field,
-                    "static Numeric field has no age role/column metadata",
+                    "static Numeric field has no column matching age_key "
+                    f"{self.age_key!r} in its ColumnSpec",
                     dropped_fields,
                     warnings_list,
                 )
             return None
         for i, col in enumerate(columns):
             if i != age_idx:
+                name, _u = parse_label_unit(col)
                 self._handle_unsupported(
-                    f"{field}.{col.name}",
+                    f"{field}.{name}",
                     "static non-age column cannot be represented as timed events",
                     dropped_fields,
                     warnings_list,
                 )
-        if not columns and width > 1:
-            for j in range(width):
-                if j != age_idx:
-                    self._handle_unsupported(
-                        f"{field}.col_{j}",
-                        "static non-age column cannot be represented as timed events",
-                        dropped_fields,
-                        warnings_list,
-                    )
-        return (field, None, age_idx, _age_factor(meta, age_col))
+        return (field, None, age_idx, _age_factor(age_unit))
 
     def _extract_age_from_struct(
         self,
         field: str,
         pattern: _FieldPattern,
-        meta: FieldMetadata | None,
         dropped_fields: dict[str, str],
         warnings_list: list[str],
     ) -> tuple[str, str | None, int, float] | None:
         age_slot = None
+        age_index = 0
+        age_unit: str | None = None
         for spec in pattern.slots:
-            if spec.name == "age" and spec.kind == "numeric" and spec.width == 1:
+            if spec.kind != "numeric":
+                continue
+            # Slot name match (scalar), else spec-column match.
+            slot_name, slot_unit = parse_label_unit(spec.name)
+            matched: int | None = None
+            matched_unit = slot_unit
+            if slot_name.lower() == self.age_key.lower() and spec.width == 1:
+                matched = 0
+            else:
+                for i, col in enumerate(spec.columns):
+                    cname, cunit = parse_label_unit(col)
+                    if cname.lower() == self.age_key.lower():
+                        matched = i
+                        matched_unit = cunit
+                        break
+                if matched is None and slot_name.lower() == self.age_key.lower():
+                    matched = 0
+            if matched is not None:
                 age_slot = spec
+                age_index = matched
+                age_unit = matched_unit
                 break
         if age_slot is None:
             self._handle_unsupported(
                 field,
-                "StructNode has no scalar numeric 'age' slot",
+                f"StructNode has no numeric slot matching age_key {self.age_key!r}",
                 dropped_fields,
                 warnings_list,
             )
             return None
         for spec in pattern.slots:
-            if spec.name != "age":
-                self._handle_unsupported(
-                    f"{field}.{spec.name}",
-                    "static non-age slot cannot be represented as timed events",
-                    dropped_fields,
-                    warnings_list,
-                )
-        slot_meta = _metadata_for_virtual_slot(field, "age", self._field_metadata)
-        factor = _age_factor(slot_meta or meta)
-        return (field, "age", 0, factor)
+            if spec is age_slot:
+                # Drop any non-age columns inside the age slot itself.
+                for i, col in enumerate(spec.columns):
+                    if i != age_index:
+                        cname, _u = parse_label_unit(col)
+                        if cname.lower() != self.age_key.lower():
+                            self._handle_unsupported(
+                                f"{field}.{spec.name}.{cname}",
+                                "static non-age column cannot be represented as timed events",
+                                dropped_fields,
+                                warnings_list,
+                            )
+                continue
+            self._handle_unsupported(
+                f"{field}.{spec.name}",
+                "static non-age slot cannot be represented as timed events",
+                dropped_fields,
+                warnings_list,
+            )
+        return (field, age_slot.name, age_index, _age_factor(age_unit))
 
     # -- fit ---------------------------------------------------------------
     def fit(
         self,
         samples: Iterable[dict[str, Any]],
-        field_metadata: Mapping[str, FieldMetadata],
         input_keys: Sequence[str],
     ) -> ViewManifest:
         samples = _materialize_samples(samples)
-        self._field_metadata = dict(field_metadata)
         candidates = _select_candidate_fields(
             input_keys, self.include_fields, self.exclude_fields
         )
         patterns: dict[str, _FieldPattern] = {}
         values_by_field: dict[str, list[Any]] = {}
         for field in candidates:
-            vals = [
-                self._apply_reducer(field, s.get(field), field_metadata)
-                for s in samples
-            ]
+            vals = [self._apply_reducer(field, s.get(field)) for s in samples]
             values_by_field[field] = vals
-            patterns[field] = inspect_field_pattern(field, vals, field_metadata)
+            patterns[field] = inspect_field_pattern(field, vals)
 
         # Primary origin: explicit override, else first time-dimension series.
         primary_origin = self.origin
-        primary_axis = None
+        primary_axis = self.origin
         if primary_origin is None:
             for field in candidates:
                 pat = patterns[field]
                 axis = pat.axis
-                if axis is None:
-                    meta0 = field_metadata.get(field)
-                    axis = getattr(meta0, "axis", None) if meta0 else None
                 if pat.kind in (
                     "event_series", "series_numeric", "series_code",
                     "series_codeset", "series_set_code", "series_struct",
                 ) and _is_time_axis(axis):
-                    primary_origin = axis.origin
+                    primary_origin = parse_label_unit(axis)[0]
                     primary_axis = axis
                     break
         self._primary_origin = primary_origin
@@ -344,7 +353,6 @@ class EventView(TaskView):
         }
         for field in candidates:
             pat = patterns[field]
-            meta = field_metadata.get(field)
             if pat.kind == "unsupported":
                 for slot_name, reason in pat.dropped_slots:
                     self._handle_unsupported(
@@ -360,7 +368,7 @@ class EventView(TaskView):
             if pat.kind == "numeric":
                 _record_age(
                     self._extract_age_from_numeric(
-                        field, pat.width, meta, dropped_fields, warnings_list
+                        field, pat.width, pat.columns, dropped_fields, warnings_list
                     )
                 )
                 continue
@@ -372,12 +380,12 @@ class EventView(TaskView):
                     )
                 _record_age(
                     self._extract_age_from_struct(
-                        field, pat, meta, dropped_fields, warnings_list
+                        field, pat, dropped_fields, warnings_list
                     )
                 )
                 continue
             if pat.kind in series_kinds or pat.kind == "series_struct":
-                axis = pat.axis or (getattr(meta, "axis", None) if meta else None)
+                axis = pat.axis
                 if pat.kind != "event_series" and not pat.timed:
                     self._handle_unsupported(
                         field,
@@ -394,11 +402,22 @@ class EventView(TaskView):
                         warnings_list,
                     )
                     continue
-                if primary_origin is not None and axis.origin != primary_origin:
+                _axis_origin, _axis_unit = parse_label_unit(axis)
+                _prim_origin, _prim_unit = (
+                    parse_label_unit(primary_axis) if primary_axis is not None else (None, None)
+                )
+                _alignable = primary_axis is not None and (
+                    axes_alignable(axis, primary_axis)
+                    or (
+                        _axis_origin == _prim_origin
+                        and (_axis_unit is None or _prim_unit is None)
+                    )
+                )
+                if primary_axis is not None and not _alignable:
                     self._handle_unsupported(
                         field,
-                        f"axis origin {axis.origin!r} is incompatible with "
-                        f"primary origin {primary_origin!r}",
+                        f"axis {axis!r} is not alignable with "
+                        f"primary axis {primary_axis!r}",
                         dropped_fields,
                         warnings_list,
                     )
@@ -412,12 +431,7 @@ class EventView(TaskView):
                             warnings_list,
                         )
                     for spec in pat.slots:
-                        slot_meta = _metadata_for_virtual_slot(
-                            field, spec.name, field_metadata
-                        )
-                        codes, units = self._slot_codes_units(
-                            field, spec, slot_meta
-                        )
+                        codes, units = self._slot_codes_units(field, spec)
                         kind_map = {
                             "numeric": "series_numeric",
                             "code": "series_code",
@@ -435,7 +449,7 @@ class EventView(TaskView):
                             )
                         )
                 elif pat.kind == "series_numeric":
-                    codes, units = self._numeric_codes_units(field, pat.width, meta, None)
+                    codes, units = self._numeric_codes_units(field, pat.width, pat.columns, None)
                     specs.append(
                         _SeriesSpec(field, pat.kind, axis, None, codes, units)
                     )
@@ -472,70 +486,67 @@ class EventView(TaskView):
         self,
         field: str,
         width: int,
-        meta: FieldMetadata | None,
+        columns: tuple[str, ...],
         slot: str | None,
     ) -> tuple[tuple[str, ...], tuple[str | None, ...]]:
-        columns = list(getattr(meta, "columns", ()) or ()) if meta else []
         codes: list[str] = []
         units: list[str | None] = []
         prefix = f"{field}.{slot}" if slot else field
         for j in range(width):
-            col = columns[j] if j < len(columns) else None
-            col_name = col.name if col is not None else f"col_{j}"
-            if col is not None and getattr(col, "code", None):
-                code = str(col.code)
-            elif self.code_overrides.get(col_name):
-                code = self.code_overrides[col_name]
-            elif width == 1:
-                code = prefix
+            if columns and j < len(columns):
+                col_name, col_unit = parse_label_unit(columns[j])
+                code = self.code_overrides.get(
+                    col_name,
+                    f"{self.code_prefix}/{col_name}" if self.code_prefix else col_name,
+                )
+                # Also honour overrides keyed by computed code, if any.
+                code = self.code_overrides.get(code, code)
             else:
-                code = f"{prefix}/{col_name}"
-            codes.append(self._resolve_code(col_name, code))
-            units.append(
-                getattr(col, "unit", None)
-                or (getattr(meta, "unit", None) if meta else None)
-            )
+                col_name = f"col_{j}"
+                col_unit = None
+                if self.code_overrides.get(col_name):
+                    code = self.code_overrides[col_name]
+                elif width == 1:
+                    code = prefix
+                else:
+                    code = f"{prefix}/{col_name}"
+            codes.append(code)
+            units.append(col_unit)
         return tuple(codes), tuple(units)
 
     def _slot_codes_units(
-        self, field: str, spec: Any, slot_meta: FieldMetadata | None
+        self, field: str, spec: Any
     ) -> tuple[tuple[str, ...], tuple[str | None, ...]]:
         if spec.kind != "numeric":
             return (f"{field}.{spec.name}",), (None,)
-        return self._numeric_codes_units(field, spec.width, slot_meta, spec.name)
+        return self._numeric_codes_units(field, spec.width, tuple(spec.columns or ()), spec.name)
 
-    def _to_seconds(self, time_arr: np.ndarray, src_axis: Any, field: str) -> np.ndarray:
+    def _to_seconds(self, time_arr: np.ndarray, src_axis: str | None, field: str) -> np.ndarray:
         if src_axis is None:
-            raise ValueError(f"Field {field!r}: missing coordinate Axis.")
+            raise ValueError(f"Field {field!r}: missing coordinate axis.")
         arr = np.asarray(time_arr, dtype=np.float64).reshape(-1)
         if not bool(np.all(np.isfinite(arr))):
             raise ValueError(f"Field {field!r}: timestamps must be finite.")
-        unit = getattr(src_axis, "unit", None)
+        _origin, unit = parse_label_unit(src_axis)
         if unit is None:
             return arr
         if axis_dimension(unit) != "time":
             raise ValueError(f"Field {field!r}: axis unit {unit!r} is not a time unit.")
         primary = self._primary_axis
-        if (
-            primary is not None
-            and getattr(primary, "unit", None) not in (None, unit)
-            and axes_alignable(src_axis, primary)
-        ):
+        if primary is not None and primary != src_axis and axes_alignable(src_axis, primary):
             converted = convert_axis_values(arr, src_axis, primary)
-            return np.asarray(converted, dtype=np.float64) * float(
-                unit_to_seconds(primary.unit)
-            )
+            _po, primary_unit = parse_label_unit(primary)
+            factor = float(unit_to_seconds(primary_unit)) if primary_unit is not None else 1.0
+            return np.asarray(converted, dtype=np.float64) * factor
         return arr * float(unit_to_seconds(unit))
 
     # -- transform ----------------------------------------------------------
     def transform(self, sample: dict[str, Any]) -> dict[str, Any]:
         if self._manifest is None:
-            self.fit([sample], {}, list(sample.keys()))
+            self.fit([sample], list(sample.keys()))
         events: list[tuple[datetime, str, float | None, str | None]] = []
         for spec in self._series_specs:
-            rec = self._apply_reducer(
-                spec.source_field, sample.get(spec.source_field), self._field_metadata
-            )
+            rec = self._apply_reducer(spec.source_field, sample.get(spec.source_field))
             if rec is None:
                 continue
             self._emit_spec(spec, rec, events)
@@ -561,8 +572,9 @@ class EventView(TaskView):
     def _sorted_times(self, rec: Any, spec: _SeriesSpec) -> tuple[np.ndarray, list[int]]:
         time = np.asarray(rec.time, dtype=np.float64).reshape(-1)
         order = np.argsort(time, kind="mergesort") if time.size else np.arange(0)
+        axis = getattr(rec, "axis", None) or spec.axis
         seconds = self._to_seconds(
-            time[order] if time.size else time, spec.axis, spec.source_field
+            time[order] if time.size else time, axis, spec.source_field
         )
         return seconds, order.tolist()
 
@@ -646,9 +658,7 @@ class EventView(TaskView):
     def _birth_datetime(self, sample: dict[str, Any]) -> datetime | None:
         assert self._age_spec is not None
         spec = self._age_spec
-        rec = self._apply_reducer(
-            spec.source_field, sample.get(spec.source_field), self._field_metadata
-        )
+        rec = self._apply_reducer(spec.source_field, sample.get(spec.source_field))
         if rec is None:
             return None
         if spec.slot is not None:
@@ -656,7 +666,7 @@ class EventView(TaskView):
             age_rec = data.get(spec.slot)
             if age_rec is None:
                 return None
-            arr = _numeric_to_1d(age_rec, 1)
+            arr = _numeric_to_1d(age_rec)
         else:
             arr = _numeric_to_1d(rec)
             if spec.index >= arr.size:

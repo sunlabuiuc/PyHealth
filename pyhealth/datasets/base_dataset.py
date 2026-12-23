@@ -575,26 +575,10 @@ class BaseDataset(ABC):
         ``task_df.ld``; the view keys the processed samples instead (see
         :meth:`set_task`).
         """
-        field_metadata = getattr(task, "field_metadata", {}) or {}
-        serialized_metadata = {}
-        try:
-            items = field_metadata.items()
-        except AttributeError:
-            items = []
-        for key, value in items:
-            to_dict = getattr(value, "to_dict", None)
-            if callable(to_dict):
-                try:
-                    serialized_metadata[key] = to_dict()
-                except Exception:
-                    serialized_metadata[key] = value
-            else:
-                serialized_metadata[key] = value
         params = {
             **vars(task),
             "input_schema": getattr(task, "input_schema", {}),
             "output_schema": getattr(task, "output_schema", {}),
-            "field_metadata": serialized_metadata,
         }
         # Views must not fragment the shared task cache.
         params.pop("view", None)
@@ -1383,19 +1367,20 @@ class BaseDataset(ABC):
                         f"view must be a TaskView or a view name (str), got "
                         f"{type(view).__name__}: {view!r}"
                     )
-        if view is None and not getattr(task, "input_schema", None):
-            if getattr(task, "field_metadata", None) or getattr(
-                task, "input_fields", None
-            ):
-                raise ValueError(
-                    f"Task {getattr(task, 'task_name', type(task).__name__)!r} is a "
-                    "Record-based (lossless) task: it has field_metadata/input_fields "
-                    "but no input_schema, so a view is required to project its "
-                    "records into model inputs. Pass a view, e.g. "
-                    "dataset.set_task(task, view=DenseView()) or "
-                    "dataset.set_task(task, view=TaskView.for_model(Model)) "
-                    "or view='dense'."
-                )
+        if (
+            view is None
+            and not getattr(task, "input_schema", None)
+            and getattr(task, "input_fields", ())
+        ):
+            raise ValueError(
+                f"Task {getattr(task, 'task_name', type(task).__name__)!r} is a "
+                "Record-based (lossless) task: it has input_fields but no "
+                "input_schema, so a view is required to project its records "
+                "into model inputs. Pass view=..., e.g. "
+                "dataset.set_task(task, view=DenseView()), "
+                "dataset.set_task(task, view=TabularView()), or "
+                "dataset.set_task(task, view=TaskView.for_model(Model))."
+            )
 
         if num_workers is None:
             num_workers = self.num_workers
@@ -1501,7 +1486,6 @@ class BaseDataset(ABC):
                         input_processors=input_processors,
                         output_processors=output_processors,
                         view=view,
-                        field_metadata=getattr(task, "field_metadata", {}),
                         input_fields=getattr(task, "input_fields", ()),
                     )
                     builder.fit(

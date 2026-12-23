@@ -132,7 +132,6 @@ class ICUAcuityMIMIC4(_YAIBMIMIC4Task):
     """
 
     task_name: str = "ICUAcuityMIMIC4"
-    field_metadata: ClassVar[dict[str, Any]] = {}
     input_fields: ClassVar[tuple[str, ...]] = ()
     input_schema: ClassVar[dict[str, Any]] = {
         "events": (

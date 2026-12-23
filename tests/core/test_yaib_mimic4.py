@@ -7,7 +7,7 @@ import polars as pl
 import torch
 
 from pyhealth.data import Patient
-from pyhealth.data.records import Axis, Numeric, SeriesNode
+from pyhealth.data.records import Code, ColumnSpec, Numeric, SeriesNode, StructNode
 from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.models import RNN_V2, LevelEmbedding
 from pyhealth.processors import (
@@ -46,8 +46,13 @@ def _dynamic_time(sample):
     return sample["dynamic"].time.tolist()
 
 
-def _static_values(sample):
-    return sample["static"].data.tolist()
+AGE_SPEC = ColumnSpec(("age [years]",))
+HEIGHT_SPEC = ColumnSpec(("height [cm]",))
+WEIGHT_SPEC = ColumnSpec(("weight [kg]",))
+
+
+def _static_numeric(sample, name):
+    return float(sample["static"].data[name].data)
 
 
 
@@ -175,11 +180,18 @@ class TestYAIBMortalityMIMIC4(unittest.TestCase):
         # The stay's one record, with no time.
         self.assertIsInstance(sample["dynamic"], SeriesNode)
         self.assertTrue(all(isinstance(r, Numeric) for r in sample["dynamic"].data))
-        self.assertEqual(sample["dynamic"].axis, Axis("icu_admission", "hours"))
-        self.assertIsInstance(sample["static"], Numeric)
-        age, sex, height, weight = _static_values(sample)
-        self.assertEqual((age, sex, weight), (60.0, 1.0, 80.0))
-        self.assertAlmostEqual(height, 177.8)
+        self.assertTrue(all(r.spec == self.task.DYNAMIC_SPEC for r in sample["dynamic"].data))
+        self.assertEqual(sample["dynamic"].axis, "icu_admission [hours]")
+        self.assertIsInstance(sample["static"], StructNode)
+        self.assertEqual(_static_numeric(sample, "age"), 60.0)
+        self.assertEqual(_static_numeric(sample, "weight"), 80.0)
+        self.assertAlmostEqual(_static_numeric(sample, "height"), 177.8)
+        sex = sample["static"].data["sex"]
+        self.assertIsInstance(sex, Code)
+        self.assertEqual((sex.code, sex.namespace), ("male", "yaib_sex"))
+        self.assertEqual(sample["static"].data["age"].spec, AGE_SPEC)
+        self.assertEqual(sample["static"].data["height"].spec, HEIGHT_SPEC)
+        self.assertEqual(sample["static"].data["weight"].spec, WEIGHT_SPEC)
 
     def test_icu_death_label(self):
         death = T0 + timedelta(hours=40)
@@ -622,15 +634,14 @@ class TestYAIBSepsisMIMIC4(unittest.TestCase):
 class TestYAIBProcessing(unittest.TestCase):
     """Lossless records -> JaggedView processors, and a model, on task samples."""
 
-    def test_field_metadata_describes_the_records(self):
-        dynamic = YAIBMortalityMIMIC4.field_metadata["dynamic"]
-        self.assertEqual([c.name for c in dynamic.columns], YAIBMortalityMIMIC4.DYNAMIC_FEATURES)
-        self.assertTrue(all(c.code == f"YAIB/{c.name}" for c in dynamic.columns))
-        self.assertEqual(dynamic.axis, Axis("icu_admission", "hours"))
-        static = {c.name: c for c in YAIBMortalityMIMIC4.field_metadata["static"].columns}
-        self.assertEqual(static["age"].role, "age")
-        self.assertEqual(static["sex"].categories, {0.0: "female", 1.0: "male"})
-
+    def test_dynamic_spec_describes_the_records(self):
+        self.assertEqual(
+            YAIBMortalityMIMIC4.DYNAMIC_SPEC.names, tuple(YAIBMortalityMIMIC4.DYNAMIC_FEATURES)
+        )
+        self.assertEqual(len(YAIBMortalityMIMIC4.DYNAMIC_SPEC), len(YAIBMortalityMIMIC4.DYNAMIC_FEATURES))
+        self.assertEqual(AGE_SPEC.columns, ("age [years]",))
+        self.assertEqual(HEIGHT_SPEC.columns, ("height [cm]",))
+        self.assertEqual(WEIGHT_SPEC.columns, ("weight [kg]",))
     def test_dynamic_matches_the_previous_timeseries_preprocessing(self):
         rng = np.random.default_rng(0)
         grids = []
@@ -639,14 +650,15 @@ class TestYAIBProcessing(unittest.TestCase):
             values[rng.random(values.shape) < 0.4] = np.nan
             grids.append(values)
         grids[0][:, 3] = np.nan
+        spec4 = ColumnSpec(("a", "b", "c", "d"))
         def record(grid):
             return {"dynamic": SeriesNode(
-                [Numeric(np.asarray(r, dtype=np.float64)) for r in grid],
+                [Numeric(np.asarray(r, dtype=np.float64), spec=spec4) for r in grid],
                 time=np.arange(len(grid), dtype=np.float64),
-                axis=Axis("icu_admission", "hours"),
+                axis="icu_admission [hours]",
             )}
         view = JaggedView()
-        view.fit([record(g) for g in grids], {}, ["dynamic"])
+        view.fit([record(g) for g in grids], ["dynamic"])
         def hourly(grid):
             return [T0 + timedelta(hours=h) for h in range(len(grid))], grid
         v1 = TimeseriesProcessor(normalization="zscore", missing_indicators=True)
@@ -658,21 +670,38 @@ class TestYAIBProcessing(unittest.TestCase):
             torch.testing.assert_close(mask.float(), old[:, 4:])
 
     def test_static_matches_the_previous_tensor_preprocessing(self):
+        # Struct static: numeric slots age/height/weight standardized (sex
+        # is a Code token), reproducing TensorProcessor on [age, height, weight].
         rows = [
             [60.0, 1.0, 170.0, np.nan],
             [70.0, 0.0, np.nan, 80.0],
-            [50.0, np.nan, 160.0, 90.0],
+            [50.0, 1.0, 160.0, 90.0],
             [80.0, 1.0, 180.0, np.nan],
         ]
+        def record(row):
+            slots = {
+                "age": Numeric(np.asarray(row[0], dtype=np.float64), spec=AGE_SPEC),
+                "sex": Code("male" if row[1] >= 0.5 else "female", "yaib_sex"),
+                "height": Numeric(np.asarray(row[2], dtype=np.float64), spec=HEIGHT_SPEC),
+            }
+            if not np.isnan(row[3]):
+                slots["weight"] = Numeric(np.asarray(row[3], dtype=np.float64), spec=WEIGHT_SPEC)
+            else:
+                # Keep the slot learnable from other rows by NaN only in fit;
+                # transform still omits it here. For fit rows missing weight
+                # is represented by omission plus presence in other rows.
+                slots["weight"] = Numeric(np.asarray(np.nan, dtype=np.float64), spec=WEIGHT_SPEC)
+            return {"static": StructNode(slots)}
         view = JaggedView()
-        view.fit([{"static": Numeric(np.asarray(r, dtype=np.float64))} for r in rows], {}, ["static"])
+        view.fit([record(r) for r in rows], ["static"])
         v1 = TensorProcessor(normalization="zscore", missing_indicators=True, impute_strategy="zero")
-        v1.fit([{"x": r} for r in rows], "x")
-        for row in rows:
-            values, mask = view.transform({"static": Numeric(np.asarray(row, dtype=np.float64))})["static"]
-            old = v1.process(row)
-            torch.testing.assert_close(values[0], old[:4])
-            torch.testing.assert_close(mask[0].float(), old[4:])
+        numeric_rows = [[r[0], r[2], r[3]] for r in rows]
+        v1.fit([{"x": r} for r in numeric_rows], "x")
+        for row, numeric in zip(rows, numeric_rows):
+            _tokens, values, mask = view.transform(record(row))["static"]
+            old = v1.process(numeric)
+            torch.testing.assert_close(values[0], old[:3])
+            torch.testing.assert_close(mask[0].float(), old[3:])
 
     def test_regression_labels_are_minmax_scaled_on_the_fitted_samples(self):
         def kidney(stay_id, creatinine):
@@ -695,7 +724,6 @@ class TestYAIBProcessing(unittest.TestCase):
                 dataset = create_sample_dataset(
                     samples, {}, task.output_schema,
                     view=TaskView.for_model(RNN_V2),
-                    field_metadata=dict(task.field_metadata),
                     input_fields=tuple(task.input_fields),
                 )
                 processor = cast(LabelProcessor, dataset.output_processors[label])
@@ -723,7 +751,7 @@ class TestYAIBProcessing(unittest.TestCase):
         ]
         dims: dict[str, list[LevelEmbedding]] = {
             "dynamic": [{"values": 8}],
-            "static": [{"values": 4}],
+            "static": [{"values": 4, "tokens": [4]}],
         }
         for task, label in (
             (YAIBMortalityMIMIC4(), "mortality"),
@@ -737,7 +765,6 @@ class TestYAIBProcessing(unittest.TestCase):
                 dataset = create_sample_dataset(
                     samples, {}, task.output_schema,
                     view=TaskView.for_model(RNN_V2),
-                    field_metadata=dict(task.field_metadata),
                     input_fields=tuple(task.input_fields),
                 )
                 model = RNN_V2(dataset, embedding_dim=dims, hidden_dim=8, mask="concat")

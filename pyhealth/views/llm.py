@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Sequence
 from typing import Any, Literal
 
 logger = logging.getLogger(__name__)
@@ -15,7 +15,6 @@ from pyhealth.data.records import (
     Code,
     CodeSet,
     EventSeries,
-    FieldMetadata,
     GraphNode,
     Image,
     Numeric,
@@ -240,11 +239,9 @@ class LLMTextView(TaskView):
     def fit(
         self,
         samples: Iterable[dict[str, Any]],
-        field_metadata: Mapping[str, FieldMetadata],
         input_keys: Sequence[str],
     ) -> ViewManifest:
         samples = _materialize_samples(samples)
-        self._field_metadata = dict(field_metadata)
         self._allowed_struct_slots = {}
         consumed_sources: list[str] = []
         dropped_fields: dict[str, str] = {}
@@ -252,10 +249,7 @@ class LLMTextView(TaskView):
         for field in _select_candidate_fields(
             input_keys, self.include_fields, self.exclude_fields
         ):
-            values = [
-                self._apply_reducer(field, s.get(field), field_metadata)
-                for s in samples
-            ]
+            values = [self._apply_reducer(field, s.get(field)) for s in samples]
             if self._inspect_value_support(field, values, dropped_fields, warnings_list):
                 consumed_sources.append(field)
             # Truncation warnings from training lengths.
@@ -296,46 +290,26 @@ class LLMTextView(TaskView):
         return self._manifest
 
     # -- rendering ----------------------------------------------------------
-    def _slot_meta(
-        self, path: str, slot: str, parent_meta: FieldMetadata | None
-    ) -> FieldMetadata | None:
-        return (
-            self._field_metadata.get(f"{path}.{slot}")
-            or self._field_metadata.get(f"{path}.item.{slot}")
-            or parent_meta
-        )
-
-    def _format_numeric(
-        self, rec: Numeric, field_path: str, meta: FieldMetadata | None
-    ) -> str:
+    def _format_numeric(self, rec: Numeric, field_path: str) -> str:
         arr = _numeric_to_1d(rec)
-        columns = list(getattr(meta, "columns", ()) or ()) if meta else []
+        spec = getattr(rec, "spec", None)
+        columns = tuple(getattr(spec, "columns", ()) or ()) if spec is not None else ()
         parts: list[str] = []
         for j, v in enumerate(arr.tolist()):
-            col = columns[j] if j < len(columns) else None
-            name = col.name if col is not None else f"col_{j}"
-            categories = getattr(col, "categories", None) if col else None
-            if categories and float(v) in categories:
-                rendered = str(categories[float(v)])
-            elif categories and v in categories:  # type: ignore[operator]
-                rendered = str(categories[v])  # type: ignore[index]
+            if j < len(columns):
+                name = columns[j]
             else:
-                rendered = _format_number(v)
-            unit = (getattr(col, "unit", None) if col else None) or (
-                getattr(meta, "unit", None) if meta else None
-            )
-            parts.append(f"{name}={rendered}" + (f" {unit}" if unit else ""))
+                name = f"col_{j}"
+            parts.append(f"{name}={_format_number(v)}")
         return ", ".join(parts)
 
-    def _format_record(
-        self, rec: Any, path: str, meta: FieldMetadata | None
-    ) -> str:
+    def _format_record(self, rec: Any, path: str) -> str:
         if rec is None:
             return ""
         if isinstance(rec, _UNSUPPORTED_LEAF_TYPES + (GraphNode,)):
             return ""
         if isinstance(rec, Numeric):
-            return self._format_numeric(rec, path, meta)
+            return self._format_numeric(rec, path)
         if isinstance(rec, Code):
             return format_code(rec.code, getattr(rec, "namespace", None))
         if isinstance(rec, CodeSet):
@@ -357,29 +331,21 @@ class LLMTextView(TaskView):
                 if allowed is not None and slot not in allowed:
                     continue
                 value = rec.data[slot]  # type: ignore[index]
-                content = self._format_record(
-                    value, f"{path}.{slot}", self._slot_meta(path, slot, meta)
-                )
+                content = self._format_record(value, f"{path}.{slot}")
                 if content:
                     lines.append(f"  {slot}: {content}")
             return "\n".join(lines)
         if isinstance(rec, SetNode):
-            item_meta = self._field_metadata.get(f"{path}.item") or meta
-            parts = [
-                self._format_record(el, path, item_meta) for el in (rec.data or [])
-            ]
+            parts = [self._format_record(el, path) for el in (rec.data or [])]
             return "; ".join(p for p in parts if p)
         if isinstance(rec, EventSeries):
-            return self._format_event_series(rec, path, meta)
+            return self._format_event_series(rec, path)
         if isinstance(rec, SeriesNode):
-            return self._format_series(rec, path, meta)
+            return self._format_series(rec, path)
         return ""
 
-    def _format_series(
-        self, rec: SeriesNode, path: str, meta: FieldMetadata | None
-    ) -> str:
+    def _format_series(self, rec: SeriesNode, path: str) -> str:
         elements, times = _series_elements(rec)
-        item_meta = self._field_metadata.get(f"{path}.item") or meta
         total = len(elements)
         start = 0
         omitted = 0
@@ -393,7 +359,7 @@ class LLMTextView(TaskView):
         if omitted:
             lines.append(f"  ... ({omitted} earlier steps omitted)")
         for i, el in enumerate(elements):
-            content = self._format_record(el, path, item_meta)
+            content = self._format_record(el, path)
             if not content:
                 continue
             header = (
@@ -405,9 +371,7 @@ class LLMTextView(TaskView):
                 lines.append(f"  {header}: {content}")
         return "\n".join(lines)
 
-    def _format_event_series(
-        self, rec: EventSeries, path: str, meta: FieldMetadata | None
-    ) -> str:
+    def _format_event_series(self, rec: EventSeries, path: str) -> str:
         time = np.asarray(rec.time, dtype=np.float64).reshape(-1) if rec.time is not None else np.empty(0)
         order = np.argsort(time, kind="mergesort") if time.size else np.arange(0)
         codes = list(rec.codes or [])
@@ -418,14 +382,13 @@ class LLMTextView(TaskView):
             if values is not None
             else None
         )
-        unit = getattr(meta, "unit", None) if meta else None
         items: list[tuple[int, str]] = []
         for idx in order.tolist():
             if idx >= len(codes):
                 continue
             line = f"t={_format_number(time[idx])} {format_code(codes[idx], ns)}"
             if vals is not None and idx < vals.size and np.isfinite(vals[idx]):
-                line += f" = {_format_number(vals[idx])}" + (f" {unit}" if unit else "")
+                line += f" = {_format_number(vals[idx])}"
             items.append((idx, line))
         total = len(items)
         omitted = 0
@@ -440,23 +403,18 @@ class LLMTextView(TaskView):
 
     def transform(self, sample: dict[str, Any]) -> dict[str, Any]:
         if self._manifest is None:
-            self.fit([sample], {}, list(sample.keys()))
+            self.fit([sample], list(sample.keys()))
         sections: list[str] = []
         for field in self._consumed_sources:
-            rec = self._apply_reducer(
-                field, sample.get(field), self._field_metadata
-            )
+            rec = self._apply_reducer(field, sample.get(field))
             if rec is None:
                 continue
-            meta = self._field_metadata.get(field)
-            content = self._format_record(rec, field, meta)
+            content = self._format_record(rec, field)
             if not content:
                 continue
-            axis = getattr(rec, "axis", None) or (getattr(meta, "axis", None) if meta else None)
+            axis = getattr(rec, "axis", None)
             if isinstance(rec, (SeriesNode, EventSeries)) and axis is not None:
-                heading = (
-                    f"{field} (origin={axis.origin}, unit={axis.unit})"
-                )
+                heading = f"{field} ({axis})"
                 sections.append(f"{heading}:\n{content}")
             elif isinstance(rec, (SeriesNode, EventSeries)):
                 sections.append(f"{field}:\n{content}")
