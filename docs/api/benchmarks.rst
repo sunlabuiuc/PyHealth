@@ -208,6 +208,27 @@ demo suites:
 
 .. autofunction:: pyhealth.benchmarks.format_mask_rate_tag
 
+RQ4 Main Analysis
+-----------------
+
+:mod:`pyhealth.benchmarks.trust_report` builds the RQ4 tables
+(:doc:`../research/rq4_trustworthy_benchmarks`) from saved ``result.json``
+files: Kendall's tau-b between the AUROC ranking and each other criterion's,
+and the best model against the best trivial baseline of each task.
+
+.. code-block:: bash
+
+    python examples/rq4_report.py --results leaderboard/research/rq4 \
+        --baselines sequence_length --output rq4_report
+
+.. autofunction:: pyhealth.benchmarks.trust_report.load_results
+
+.. autofunction:: pyhealth.benchmarks.trust_report.task_trust_report
+
+.. autofunction:: pyhealth.benchmarks.trust_report.trust_report
+
+.. autofunction:: pyhealth.benchmarks.trust_report.format_trust_report
+
 CPBench
 -------
 
