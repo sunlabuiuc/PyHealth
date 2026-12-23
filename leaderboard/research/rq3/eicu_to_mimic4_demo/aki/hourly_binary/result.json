@@ -1,0 +1,84 @@
+{
+  "version": "dfa5e53c6728bce0570c1979353c87c94869f61d",
+  "metrics": {
+    "degradation_auprc": {
+      "mean": -0.0030982892,
+      "std": 0.0150210397
+    },
+    "degradation_auroc": {
+      "mean": 0.0384889717,
+      "std": 0.0055913777
+    },
+    "degradation_brier": {
+      "mean": 0.0077027398,
+      "std": 0.0079753903
+    },
+    "degradation_ece": {
+      "mean": 0.0433245743,
+      "std": 0.0057529728
+    },
+    "source_test_auprc": {
+      "mean": 0.1594453946,
+      "std": 0.0181716301
+    },
+    "source_test_auroc": {
+      "mean": 0.5845219624,
+      "std": 0.0049062236
+    },
+    "source_test_brier": {
+      "mean": 0.1030392777,
+      "std": 0.0086110735
+    },
+    "source_test_ece": {
+      "mean": 0.0304767452,
+      "std": 0.0042765977
+    },
+    "target_test_auprc": {
+      "mean": 0.1625436838,
+      "std": 0.0033946562
+    },
+    "target_test_auroc": {
+      "mean": 0.5460329907,
+      "std": 0.0010160572
+    },
+    "target_test_brier": {
+      "mean": 0.1107420174,
+      "std": 0.000873914
+    },
+    "target_test_ece": {
+      "mean": 0.0738013195,
+      "std": 0.0044248916
+    }
+  },
+  "metadata": {
+    "seeds": [
+      42,
+      1337,
+      2024
+    ],
+    "paired_seeds": {
+      "auroc": [
+        42,
+        1337,
+        2024
+      ],
+      "auprc": [
+        42,
+        1337,
+        2024
+      ],
+      "ece": [
+        42,
+        1337,
+        2024
+      ],
+      "brier": [
+        42,
+        1337,
+        2024
+      ]
+    },
+    "mode": "demo",
+    "commit": "dfa5e53c6728bce0570c1979353c87c94869f61d"
+  }
+}
