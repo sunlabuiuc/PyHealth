@@ -49,6 +49,8 @@ class TestYAIBRegressionProbe(unittest.TestCase):
             for index in range(3):
                 batches = [[1.0], [1.0], [1.0]]
                 batches[index][0] = value
-                with self.subTest(value=value, index=index):
-                    with self.assertRaisesRegex(ValueError, "finite"):
-                        summarize_changes(*batches)
+                with (
+                    self.subTest(value=value, index=index),
+                    self.assertRaisesRegex(ValueError, "finite"),
+                ):
+                    summarize_changes(*batches)
