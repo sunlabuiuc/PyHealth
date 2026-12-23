@@ -6,6 +6,7 @@ import json
 import math
 import random
 
+import pytest
 import torch
 
 from pyhealth.benchmarks import (
@@ -177,5 +178,46 @@ class TestRecalibrationCurve:
         assert payload["protocol"] == "rq3_new_site_recalibration"
         assert "ECE" in payload["source_in_distribution"]
         # Verify zero patient IDs appear anywhere in serialized output
-        assert "tgt-0" not in out_file.read_text(encoding="utf-8")
+        serialized = out_file.read_text(encoding="utf-8")
+        for prefix in ("str-", "ste-", "tgt-"):
+            assert prefix not in serialized
         assert report.summary["logistic_intercept"]["best_ece"] is not None
+
+    def test_validation_budget_clamp_and_negative_slope_counting(self):
+        torch.manual_seed(7)
+        src = _make_site_dataset(300, intercept=-1.0, slope=1.5, seed=11, prefix="src")
+        # Inverted target slope forces LogisticRecalibration to fit a negative slope
+        tgt = _make_site_dataset(120, intercept=0.0, slope=-1.5, seed=12, prefix="tgt", ref=src)
+
+        # Clamping when requested budget exceeds available calibration pool
+        cal_pool, _ = split_target_patients(tgt, test_ratio=0.5, seed=0)
+        clamped = subsample_target_calibration_patients(cal_pool, len(cal_pool) + 50)
+        assert clamped == list(cal_pool)
+
+        # Argument validation errors
+        with pytest.raises(ValueError, match="test_ratio"):
+            split_target_patients(tgt, test_ratio=1.0, seed=0)
+        with pytest.raises(ValueError, match="n_patients"):
+            subsample_target_calibration_patients(cal_pool, 0)
+
+        model = LogisticRegression(dataset=src)
+        Trainer(model=model, enable_logging=False).train(
+            train_dataloader=get_dataloader(src, batch_size=64, shuffle=True),
+            epochs=6,
+        )
+        with pytest.raises(ValueError, match="Unknown recalibration method"):
+            evaluate_recalibration_curve(
+                model, tgt, budgets=(25,), methods=("not_a_method",), seeds=(42,), n_bootstrap=0
+            )
+
+        report = evaluate_recalibration_curve(
+            model,
+            tgt,
+            budgets=(40,),
+            methods=("uncalibrated", "logistic_intercept_slope"),
+            seeds=(42,),
+            n_bootstrap=0,
+        )
+        entry = report.curves["logistic_intercept_slope"]["40"]
+        assert entry["n_seeds_evaluated"] == 1
+        assert entry["n_negative_slope_fits"] == 1

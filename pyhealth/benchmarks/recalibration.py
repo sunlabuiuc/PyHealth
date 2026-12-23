@@ -109,9 +109,8 @@ def split_target_patients(
         ``(cal_pool_patient_ids, test_patient_ids)`` with zero overlap.
 
     Examples:
-        >>> # doctest: +SKIP
-        >>> cal_pool, test_ids = split_target_patients(target_dataset, test_ratio=0.5, seed=42)
-        >>> set(cal_pool).isdisjoint(test_ids)
+        >>> cal_pool, test_ids = split_target_patients(target_dataset, test_ratio=0.5, seed=42)  # doctest: +SKIP
+        >>> set(cal_pool).isdisjoint(test_ids)  # doctest: +SKIP
         True
     """
     if not (0.0 < test_ratio < 1.0):
@@ -346,9 +345,8 @@ def evaluate_recalibration_curve(
     patient-disjoint target test set.
 
     Examples:
-        >>> # doctest: +SKIP
-        >>> report = evaluate_recalibration_curve(model, target_dataset, budgets=(25, 100))
-        >>> report.summary["logistic_intercept"]["best_ece"] >= 0.0
+        >>> report = evaluate_recalibration_curve(model, target_dataset, budgets=(25, 100))  # doctest: +SKIP
+        >>> report.summary["logistic_intercept"]["best_ece"] >= 0.0  # doctest: +SKIP
         True
     """
     if getattr(model, "mode", None) != "binary":
@@ -359,6 +357,12 @@ def evaluate_recalibration_curve(
     clean_budgets = sorted({_validate_positive_int(b, "budget") for b in budgets})
     clean_seeds = [int(s) for s in seeds]
     method_list = list(methods)
+    unknown_methods = [m for m in method_list if m not in RECALIBRATION_METHODS]
+    if unknown_methods:
+        raise ValueError(
+            f"Unknown recalibration method(s): {unknown_methods}. "
+            f"Expected a subset of {RECALIBRATION_METHODS}."
+        )
     mname = model_name or type(model).__name__
 
     # Store per (method, budget) seed metrics
@@ -383,7 +387,11 @@ def evaluate_recalibration_curve(
             target_dataset, test_ratio=test_ratio, seed=seed
         )
         # Strict disjointness guard
-        assert not (set(cal_pool) & set(test_pids)), "Calibration and test patients overlap!"
+        overlap = set(cal_pool) & set(test_pids)
+        if overlap:
+            raise ValueError(
+                f"Calibration and test patients overlap ({len(overlap)} patient(s))."
+            )
         test_subset, test_sample_pids = _subset_by_patients(target_dataset, test_pids)
         test_groups = np.asarray(test_sample_pids)
         target_test_sizes.append(len(test_subset))
@@ -404,6 +412,8 @@ def evaluate_recalibration_curve(
             cal_pids = subsample_target_calibration_patients(cal_pool, budget)
             cal_subset, _ = _subset_by_patients(target_dataset, cal_pids)
             effective_budgets[budget].append(len(cal_pids))
+            cal_y_true, _ = _predict_binary_probs(model, cal_subset, batch_size=batch_size)
+            cal_has_two_classes = len(np.unique(cal_y_true)) >= 2
 
             for method in method_list:
                 if method == "uncalibrated":
@@ -411,29 +421,31 @@ def evaluate_recalibration_curve(
                     if uncal_cis:
                         ci_records[(method, budget)].append(uncal_cis)
                     continue
-                try:
-                    cal_model = _fit_recalibrator(model, cal_subset, method)
-                    slope_param = getattr(cal_model, "slope", None)
-                    if slope_param is not None and float(slope_param.detach().min().item()) < 0.0:
-                        negative_slope_counts[(method, budget)] += 1
-                    yt, yp = _predict_binary_probs(cal_model, test_subset, batch_size=batch_size)
-                    m_dict, c_dict = _compute_binary_calibration_metrics(
-                        yt,
-                        yp,
-                        groups=test_groups,
-                        n_bootstrap=n_bootstrap,
-                        seed=seed,
-                        ece_bins=ece_bins,
-                    )
-                    records[(method, budget)].append(m_dict)
-                    if c_dict:
-                        ci_records[(method, budget)].append(c_dict)
-                except (ValueError, RuntimeError) as exc:
-                    # Single-class tiny calibration draw or degenerate fit
+                if not cal_has_two_classes:
                     logger.debug(
-                        "Skipped %s at n=%d seed=%d: %s", method, budget, seed, exc
+                        "Skipped %s at n=%d seed=%d: single-class calibration draw",
+                        method,
+                        budget,
+                        seed,
                     )
                     skipped_counts[(method, budget)] += 1
+                    continue
+                cal_model = _fit_recalibrator(model, cal_subset, method)
+                slope_param = getattr(cal_model, "slope", None)
+                if slope_param is not None and float(slope_param.detach().min().item()) < 0.0:
+                    negative_slope_counts[(method, budget)] += 1
+                yt, yp = _predict_binary_probs(cal_model, test_subset, batch_size=batch_size)
+                m_dict, c_dict = _compute_binary_calibration_metrics(
+                    yt,
+                    yp,
+                    groups=test_groups,
+                    n_bootstrap=n_bootstrap,
+                    seed=seed,
+                    ece_bins=ece_bins,
+                )
+                records[(method, budget)].append(m_dict)
+                if c_dict:
+                    ci_records[(method, budget)].append(c_dict)
 
     # Assemble structured curves and summary
     uncal_ece_by_budget: dict[int, float] = {}

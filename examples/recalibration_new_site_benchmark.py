@@ -5,14 +5,12 @@ and :class:`~pyhealth.calib.calibration.TemperatureScaling`) recovers calibratio
 error (ECE, Brier, NLL) under site shift as a function of the number of labeled
 target-site patients.
 
-Built-in suites (runnable from a clean checkout without credentialed data):
-    1. ``synthetic_site_shift``: multi-site EHR cohort extending
-       ``examples/logistic_recalibration_new_site.py`` with combined prevalence
-       shift (~0.19 -> ~0.39) and log-odds slope shift across
-       ``LogisticRegression``, ``MLP`` and ``RNN`` over 3 target-split seeds
-       and target-site budgets ``[25, 50, 100, 250, 500]``.
-    2. ``physionet2019`` (optional via ``--physionet2019-root``): cross-hospital
-       PhysioNet 2019 sepsis transfer (Hospital A -> Hospital B).
+Built-in suite (runnable from a clean checkout without credentialed data):
+    - ``synthetic_site_shift``: multi-site EHR cohort extending
+      ``examples/logistic_recalibration_new_site.py`` with combined prevalence
+      shift (~0.19 -> ~0.39) and log-odds slope shift across
+      ``LogisticRegression``, ``MLP`` and ``RNN`` over 3 target-split seeds
+      and target-site budgets ``[25, 50, 100, 250, 500]``.
 
 Usage:
     python examples/recalibration_new_site_benchmark.py \
