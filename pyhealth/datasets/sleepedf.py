@@ -80,6 +80,8 @@ class SleepEDFDataset(BaseDataset):
         dataset_name: Optional[str], name of the dataset. Default is None.
         config_path: Optional[str], path to the config file. Default is None.
         subset: Optional[str], subset of the SleepEDF dataset, either "cassette" or "telemetry". Default is "cassette".
+        dev: bool, the base class's dev mode, which keeps at most 1000
+            patients. Default is False.
 
     Attributes:
         task: Optional[str], name of the task (e.g., "sleep staging").
@@ -107,6 +109,7 @@ class SleepEDFDataset(BaseDataset):
         dataset_name: Optional[str] = None,
         config_path: Optional[str] = None,
         subset: Optional[str] = "cassette",
+        dev: bool = False,
     ) -> None:
         subset = (subset or "cassette").lower()
         if subset not in {"cassette", "telemetry"}:
@@ -136,6 +139,7 @@ class SleepEDFDataset(BaseDataset):
             tables=default_tables,
             dataset_name=dataset_name or "sleepedf",
             config_path=config_path,
+            dev=dev,
         )
 
     def prepare_metadata_cassette(self, root: str) -> None:

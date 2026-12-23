@@ -93,6 +93,29 @@ object. To capture results for downstream use, call ``evaluate()`` separately:
     with open("results.json", "w") as f:
         json.dump(scores, f, indent=2)
 
+Training in Stages
+------------------
+
+Some models are trained in more than one stage, e.g. contrastive pretraining
+and then fine-tuning on labels. Name the stage in ``train()``, which passes it
+to the model's ``set_stage``:
+
+.. code-block:: python
+
+    trainer = Trainer(model=model)  # e.g. MultiViewContrastiveTimeSeriesModel
+    trainer.train(train_loader, epochs=2, stage="pretrain")
+    trainer.train(train_loader, val_loader, epochs=20, stage="finetune",
+                  monitor="accuracy")
+
+- The model defines the valid stage names (see its documentation). A model
+  without ``set_stage`` raises a ``TypeError``.
+- While pretraining, a model has no label to predict: ``evaluate()`` returns
+  only the loss, so monitor ``"loss"`` with ``monitor_criterion="min"``, and
+  ``inference()`` returns ``None`` for the labels and predictions.
+- Checkpoints are named after the stage (``pretrain_last.ckpt``,
+  ``finetune_best.ckpt``), so one stage never restores another stage's weights.
+- Without ``stage``, the model's stage is left as it is.
+
 Reproducible Runs
 -----------------
 

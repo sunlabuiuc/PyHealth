@@ -424,6 +424,7 @@ API Reference
     models/pyhealth.models.LaBraM
     models/pyhealth.models.BrainNetworkTransformer
     models/pyhealth.models.unified_multimodal_embedding_docs
+    models/pyhealth.models.MVCL
     models/pyhealth.models.califorest
     models/pyhealth.models.XGBoostModel
     models/pyhealth.models.SPESCNNTransformer

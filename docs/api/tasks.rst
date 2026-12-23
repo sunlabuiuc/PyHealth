@@ -289,6 +289,7 @@ Available Tasks
     Stress Detection (PMData) <tasks/pyhealth.tasks.PMDataStressDetection>
     Sleep Staging <tasks/pyhealth.tasks.sleep_staging>
     Sleep Staging (SleepEDF) <tasks/pyhealth.tasks.SleepStagingSleepEDF>
+    MVCL Views (SleepEDF EEG) <tasks/pyhealth.tasks.MVCLTrainingSleepEEG>
     Sleep-EDF Forecasting <tasks/pyhealth.tasks.SleepEDFForecasting>
     Sleep Staging (Cardio-Respiratory, NSRR) <tasks/pyhealth.tasks.SleepStagingCardioRespiratory>
     Sleep Staging Sequences (SleepEDF) <tasks/pyhealth.tasks.SleepStagingSequenceSleepEDF>

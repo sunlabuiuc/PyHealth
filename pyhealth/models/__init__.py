@@ -327,3 +327,7 @@ from .time_delta_gru import (
     TimeDeltaGRULayer as TimeDeltaGRULayer,
     elapsed_time_to_delta as elapsed_time_to_delta,
 )
+from .mvcl_model import MultiViewContrastiveModel as MultiViewContrastiveModel
+from .multi_view_contrastive_time_series_model import (
+    MultiViewContrastiveTimeSeriesModel as MultiViewContrastiveTimeSeriesModel,
+)
