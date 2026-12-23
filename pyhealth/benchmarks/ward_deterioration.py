@@ -577,7 +577,16 @@ def cutoff_operating_metrics(
     cutoffs: Sequence[float],
     prefix: str = "score>=",
 ) -> dict[str, dict[str, float]]:
-    """Compute sensitivity, specificity, PPV, NPV, and alert rate at published cutoffs."""
+    """Compute sensitivity, specificity, PPV, NPV, and alert rate at published cutoffs.
+
+    Examples:
+        >>> import numpy as np
+        >>> out = cutoff_operating_metrics(
+        ...     np.array([0, 0, 1, 1]), np.array([2.0, 4.0, 5.0, 8.0]), (5,), prefix="NEWS2>="
+        ... )
+        >>> out["NEWS2>=5"]["sensitivity"], out["NEWS2>=5"]["specificity"]
+        (1.0, 1.0)
+    """
     y = np.asarray(y_true, dtype=np.int64).ravel()
     s = np.asarray(scores, dtype=np.float64).ravel()
     n = len(y)
@@ -687,7 +696,21 @@ def compare_deterioration_models(
     n_resamples: int = 500,
     seed: int = 42,
 ) -> dict[str, dict[str, Any]]:
-    """Compute paired patient-clustered bootstrap AUROC & AUPRC gains vs. clinical scores."""
+    """Compute paired patient-clustered bootstrap AUROC & AUPRC gains vs. clinical scores.
+
+    Examples:
+        >>> import numpy as np
+        >>> cmp = compare_deterioration_models(
+        ...     np.array([0, 0, 1, 1]),
+        ...     {"news2_raw": np.array([0.1, 0.2, 0.7, 0.9]), "lr": np.array([0.1, 0.2, 0.8, 0.9])},
+        ...     patient_ids=["p1", "p2", "p3", "p4"],
+        ...     reference_models=("news2_raw",),
+        ...     n_resamples=20,
+        ...     seed=42,
+        ... )
+        >>> cmp["news2_raw"]["lr"]["delta_roc_auc"]
+        0.0
+    """
     out: dict[str, dict[str, Any]] = {}
     clusters = np.asarray(patient_ids)
 
@@ -757,6 +780,13 @@ class WardDeteriorationBenchmark(Benchmark):
         n_bootstrap: Bootstrap resamples for CIs.
         output_dir: Optional directory for aggregate ``result.json`` artifacts.
         device: Torch device (defaults to CPU).
+
+    Examples:
+        >>> from pyhealth.benchmarks import WardDeteriorationBenchmark
+        >>> from pyhealth.tasks import WardDeteriorationMIMIC4
+        >>> bench = WardDeteriorationBenchmark(dataset=None, task=WardDeteriorationMIMIC4())
+        >>> bench.name
+        'ward_deterioration'
     """
 
     def __init__(

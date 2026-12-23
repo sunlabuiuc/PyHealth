@@ -257,7 +257,14 @@ def _temperature_to_celsius(value: float | None, unit: str | None = None) -> flo
 
 
 def is_icu_careunit(careunit: Any) -> bool:
-    """Return True when a MIMIC-IV ``transfers.careunit`` string denotes an ICU."""
+    """Return True when a MIMIC-IV ``transfers.careunit`` string denotes an ICU.
+
+    Examples:
+        >>> is_icu_careunit("Medical Intensive Care Unit (MICU)")
+        True
+        >>> is_icu_careunit("Medicine")
+        False
+    """
     text = str(careunit or "").strip().lower()
     if not text:
         return False
@@ -265,7 +272,14 @@ def is_icu_careunit(careunit: Any) -> bool:
 
 
 def is_general_ward_careunit(careunit: Any) -> bool:
-    """Return True when ``careunit`` represents an adult general inpatient ward."""
+    """Return True when ``careunit`` represents an adult general inpatient ward.
+
+    Examples:
+        >>> is_general_ward_careunit("Medicine")
+        True
+        >>> is_general_ward_careunit("Emergency Department")
+        False
+    """
     text = str(careunit or "").strip().lower()
     if not text or is_icu_careunit(text):
         return False
@@ -295,7 +309,14 @@ def _gcs_to_avpu(gcs_total: float | None) -> int | None:
 
 
 def age_group_bucket(age: float | None) -> str:
-    """Assign adult patient age into clinical subgroup buckets for RQ6."""
+    """Assign adult patient age into clinical subgroup buckets for RQ6.
+
+    Examples:
+        >>> age_group_bucket(72.0)
+        '65-79'
+        >>> age_group_bucket(None)
+        'unknown'
+    """
     if age is None or math.isnan(age):
         return "unknown"
     if age < 45.0:
