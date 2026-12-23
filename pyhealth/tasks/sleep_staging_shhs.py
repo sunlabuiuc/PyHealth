@@ -75,6 +75,9 @@ def _valid_sleep_stages() -> frozenset[int]:
 class SleepStagingSHHS(BaseTask):
     """Epoch-level sleep staging for the Sleep Heart Health Study.
 
+    Runs on :class:`~pyhealth.datasets.SHHSDataset`, which builds one
+    ``shhs1``/``shhs2`` table from the NSRR ``polysomnography`` release.
+
     The reading centre scored one stage per 30 s of the night. With the default
     ``epoch_seconds=30`` one sample is one scored epoch: ``signal`` holds the
     selected EEG channels (in uV) and ``label`` is the stage code ``0``-``5``.
@@ -92,12 +95,16 @@ class SleepStagingSHHS(BaseTask):
         epoch_seconds: Epoch length in whole seconds. Defaults to ``30``, the
             length the reading centre scored. Must divide 30 so signal and
             labels stay aligned.
-        channels: EEG channel names to keep, for example ``["EEG"]``.
-            Defaults to every channel whose name starts with ``EEG``. The rows
-            of ``signal`` follow the order given here, not the order the EDF
-            lists them, so a montage can be named directly. A file whose
-            channels are not named ``EEG*`` falls back to the 1.x positions
-            2 and 7 with a warning.
+        channels: EEG channel names to keep, for example
+            ``["EEG", "EEG(sec)"]``. Defaults to every channel whose name starts
+            with ``EEG``. Each name is matched against the file's channel names
+            exactly first and only then by prefix, so ``["EEG"]`` keeps just
+            ``EEG`` and not ``EEG(sec)``. The rows of ``signal`` follow the
+            order given here, not the order the EDF lists them, so a montage
+            can be named directly. A file whose channels are not named
+            ``EEG*`` falls back to the 1.x positions 2 and 7 with a warning
+            when it has at least eight channels; a shorter recording is
+            skipped.
         normalization: Passed to
             :func:`~pyhealth.tasks.eegbci.normalize_signal`, for example
             ``"95th_percentile"``. Defaults to ``None`` (no normalization).
@@ -244,12 +251,23 @@ class SleepStagingSHHS(BaseTask):
         if self._channel_lookup is None:
             picks = [i for i, name in enumerate(normalized) if name.startswith("eeg")]
             if not picks:
-                picks = [i for i in _LEGACY_CHANNEL_POSITIONS if i < len(ch_names)]
-                logger.warning(
-                    "No EEG channels named in %s; falling back to positions %s.",
-                    source,
-                    picks,
-                )
+                fallback = list(_LEGACY_CHANNEL_POSITIONS)
+                if all(i < len(ch_names) for i in fallback):
+                    picks = fallback
+                    logger.warning(
+                        "No EEG channels named in %s; falling back to positions %s.",
+                        source,
+                        picks,
+                    )
+                else:
+                    logger.warning(
+                        "No EEG channels named in %s and only %d channels, too "
+                        "few for the 1.x positions %s; skipping the recording.",
+                        source,
+                        len(ch_names),
+                        fallback,
+                    )
+                    return None
             return picks or None
 
         picks = []
@@ -287,8 +305,7 @@ class SleepStagingSHHS(BaseTask):
         annotation_file = str(getattr(event, "annotation_file", "") or "").strip()
         if not signal_file or not annotation_file:
             logger.warning(
-                "Skipping participant %s: event has no signal_file or "
-                "annotation_file.",
+                "Skipping participant %s: event has no signal_file or annotation_file.",
                 patient_id,
             )
             return []

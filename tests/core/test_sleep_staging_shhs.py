@@ -187,12 +187,28 @@ class TestSleepStagingSHHS(unittest.TestCase):
         self.assertEqual(samples, [])
         self.assertTrue(any("iEEG" in message for message in logs.output))
 
+    def test_exact_channel_name_does_not_match_prefix_siblings(self):
+        # "EEG" is an exact match for channel 0, so EEG(sec) is not added.
+        samples = self._run(self._data(4), channels=["EEG"])
+        signal = samples[0]["signal"]
+        self.assertEqual(tuple(signal.shape), (1, _SAMPLES_PER_SCORE))
+        np.testing.assert_array_equal(signal[:, 0], [0])
+
     def test_unnamed_channels_fall_back_to_legacy_positions(self):
         channels = ["ch0", "ch1", "ch2", "ch3", "ch4", "ch5", "ch6", "ch7"]
         with self.assertLogs(task_module.logger, level="WARNING") as logs:
             samples = self._run(self._data(4), ch_names=channels)
         self.assertTrue(any("falling back" in message for message in logs.output))
         np.testing.assert_array_equal(samples[0]["signal"][:, 0], [2, 7])
+
+    def test_unnamed_short_recording_is_skipped(self):
+        # Positions 2 and 7 need eight channels; a shorter file has no
+        # complete 1.x pair, so it is dropped instead of returning one row.
+        channels = ["ch0", "ch1", "ch2", "ch3"]
+        with self.assertLogs(task_module.logger, level="WARNING") as logs:
+            samples = self._run(self._data(4), ch_names=channels)
+        self.assertEqual(samples, [])
+        self.assertTrue(any("too few" in message for message in logs.output))
 
     def test_skips_signal_epochs_beyond_available_labels(self):
         samples = self._run(self._data(6))

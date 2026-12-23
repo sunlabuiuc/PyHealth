@@ -20,8 +20,8 @@ import pandas as pd
 
 from .base_dataset import BaseDataset
 from .metadata_csv import (
+    metadata_cache_dir,
     metadata_csv_exists,
-    resolve_metadata_root,
     write_metadata_csv,
 )
 
@@ -54,7 +54,7 @@ VALID_SLEEP_STAGES = frozenset({0, 1, 2, 3, 4, 5})
 _warned_legacy_label_dirs: set[tuple[str, str]] = set()
 
 
-def parse_patient_id(file_name: str | Path) -> str:
+def parse_patient_id(file_name: str | Path, visit: str | None = None) -> str:
     """Return the NSRR participant id encoded in a SHHS recording file name.
 
     SHHS names recordings ``shhs1-200001.edf``. The numeric part is the
@@ -64,12 +64,17 @@ def parse_patient_id(file_name: str | Path) -> str:
 
     Args:
         file_name: Recording file name or path, with or without a directory.
+        visit: Visit the recording must belong to, for example ``"shhs1"``.
+            When given, a file whose prefix names another visit is rejected, so
+            a misplaced ``shhs2-*.edf`` in ``edfs/shhs1/`` is not indexed as a
+            visit 1 night. Defaults to ``None`` (any prefix).
 
     Returns:
         The participant id, for example ``"200001"``.
 
     Raises:
-        ValueError: If the name does not follow the ``<visit>-<pid>`` layout.
+        ValueError: If the name does not follow the ``<visit>-<pid>`` layout,
+            or if its visit differs from ``visit``.
 
     Examples:
         >>> from pyhealth.datasets.shhs import parse_patient_id
@@ -84,6 +89,11 @@ def parse_patient_id(file_name: str | Path) -> str:
         raise ValueError(
             f"Unexpected SHHS recording name {Path(file_name).name!r}; "
             "expected '<visit>-<participant>.edf'"
+        )
+    if visit is not None and parts[0] != visit:
+        raise ValueError(
+            f"SHHS recording {Path(file_name).name!r} names visit {parts[0]!r} "
+            f"but sits under {visit!r}"
         )
     return parts[1]
 
@@ -191,6 +201,34 @@ def _annotation_path(root: Path, visit: str, patient_id: str) -> Path | None:
     return None
 
 
+def _resolve_metadata_root(root: Path, tables: list[str]) -> str:
+    """Return the one directory holding the metadata CSV of every table.
+
+    :class:`~pyhealth.datasets.BaseDataset` reads every table from a single
+    root, while the CSVs are written next to the release or, on a read-only
+    release, to the home cache. A release where one visit was cached and a
+    later visit was written next to it cannot be loaded as it is, so the error
+    names where each CSV lives and how to rebuild them.
+    """
+    csv_names = {visit: _CSV_TEMPLATE.format(visit=visit) for visit in tables}
+    if all((root / csv_name).exists() for csv_name in csv_names.values()):
+        return str(root)
+    cache_dir = metadata_cache_dir(root, "shhs")
+    if all((cache_dir / csv_name).exists() for csv_name in csv_names.values()):
+        logger.info("Using cached metadata from %s", cache_dir)
+        return str(cache_dir)
+    locations = "; ".join(
+        f"{csv_name} in {root if (root / csv_name).exists() else cache_dir}"
+        for csv_name in csv_names.values()
+    )
+    raise FileNotFoundError(
+        f"SHHS metadata for visits {tables} is split between {root} and "
+        f"{cache_dir}, but every table has to be read from one directory "
+        f"({locations}). Delete the stale CSVs, or {cache_dir}, and reload to "
+        "rebuild them."
+    )
+
+
 class SHHSDataset(BaseDataset):
     """Base EEG dataset for Sleep Heart Health Study (SHHS)
 
@@ -220,6 +258,13 @@ class SHHSDataset(BaseDataset):
     (``"shhs1"`` or ``"shhs2"``), ``record_id`` (``"<visit>-<participant>"``),
     ``signal_file`` (absolute path to the EDF) and ``annotation_file``
     (absolute path to the Profusion XML).
+
+    The CSVs are written next to the release, or to
+    ``~/.cache/pyhealth/shhs/<hash of root>`` when that directory is not
+    writable. Every selected table is read from one directory, so when the
+    CSVs are cached, ``dataset.root`` is that cache directory rather than
+    ``root``. An existing CSV is never rewritten: delete it (and its cached
+    copy) to index recordings added to the release later.
 
     Examples:
         >>> from pyhealth.datasets import SHHSDataset
@@ -261,9 +306,7 @@ class SHHSDataset(BaseDataset):
                 "annotations-events-profusion."
             )
 
-        metadata_root = resolve_metadata_root(
-            root_path, "shhs", _CSV_TEMPLATE.format(visit=tables[0])
-        )
+        metadata_root = _resolve_metadata_root(root_path, tables)
         super().__init__(
             root=metadata_root,
             tables=tables,
@@ -276,9 +319,11 @@ class SHHSDataset(BaseDataset):
         """Write one metadata CSV per requested visit, if absent.
 
         The CSV is skipped when it already exists, either next to the release
-        or in ``~/.cache/pyhealth/shhs/<hash of root>``. A recording whose
-        Profusion annotation cannot be found is dropped and counted, so a
-        partially downloaded release still produces a usable table.
+        or in ``~/.cache/pyhealth/shhs/<hash of root>``, so recordings added
+        to the release after it was built are not picked up until that CSV is
+        deleted. A recording whose Profusion annotation cannot be found is
+        dropped and counted, so a partially downloaded release still produces a
+        usable table.
 
         Returns:
             None. The CSV path is ``<root>/<visit>-pyhealth.csv`` or the cache
@@ -315,7 +360,7 @@ class SHHSDataset(BaseDataset):
         skipped = 0
         for edf_path in sorted(edf_dir.glob("*.edf")):
             try:
-                patient_id = parse_patient_id(edf_path.name)
+                patient_id = parse_patient_id(edf_path.name, visit)
             except ValueError:
                 logger.warning("Skipping unparsable SHHS file name: %s", edf_path)
                 skipped += 1

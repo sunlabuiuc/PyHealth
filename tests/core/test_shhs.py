@@ -3,10 +3,12 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import pandas as pd
 
 from pyhealth.datasets import SHHSDataset
+from pyhealth.datasets.metadata_csv import metadata_cache_dir
 from pyhealth.tasks import SleepStagingSHHS
 from tests.core.psg_test_utils import write_edf
 
@@ -173,6 +175,62 @@ class TestSHHSDatasetMetadata(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, self.assertRaises(FileNotFoundError):
             SHHSDataset(root=tmp)
 
+    def test_recording_named_for_another_visit_is_skipped(self):
+        """A shhs2 file left in edfs/shhs1 is not indexed as a visit 1 night."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_recording(root, "shhs1", "200001")
+            _write_recording(root, "shhs2", "200002")
+            (root / "edfs" / "shhs1" / "shhs2-200002.edf").write_bytes(b"")
+            self._prepare(root, visits=("shhs1",))
+
+            df = pd.read_csv(root / "shhs1-pyhealth.csv", dtype=str)
+            self.assertEqual(set(df["patient_id"]), {"200001"})
+
+    def test_visits_split_between_root_and_cache_raise_a_clear_error(self):
+        """BaseDataset reads every table from one root, so a split must say so."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "polysomnography"
+            _write_recording(root, "shhs1", "200001")
+            _write_recording(root, "shhs2", "200001")
+            with patch("pathlib.Path.home", return_value=Path(tmp) / "home"):
+                self._prepare(root)
+                cache_dir = metadata_cache_dir(root, "shhs")
+                cache_dir.mkdir(parents=True, exist_ok=True)
+                (root / "shhs2-pyhealth.csv").replace(cache_dir / "shhs2-pyhealth.csv")
+                with self.assertRaises(FileNotFoundError) as ctx:
+                    SHHSDataset(
+                        root=str(root),
+                        visits=("shhs1", "shhs2"),
+                        cache_dir=str(Path(tmp) / "cache"),
+                    )
+            message = str(ctx.exception)
+            self.assertIn("split", message)
+            self.assertIn(f"shhs1-pyhealth.csv in {root}", message)
+            self.assertIn(f"shhs2-pyhealth.csv in {cache_dir}", message)
+
+    def test_visits_all_in_cache_are_read_from_the_cache_root(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "polysomnography"
+            _write_recording(root, "shhs1", "200001")
+            _write_recording(root, "shhs2", "200001")
+            with patch("pathlib.Path.home", return_value=Path(tmp) / "home"):
+                self._prepare(root)
+                cache_dir = metadata_cache_dir(root, "shhs")
+                cache_dir.mkdir(parents=True, exist_ok=True)
+                for visit in ("shhs1", "shhs2"):
+                    (root / f"{visit}-pyhealth.csv").replace(
+                        cache_dir / f"{visit}-pyhealth.csv"
+                    )
+                dataset = SHHSDataset(
+                    root=str(root),
+                    visits=("shhs1", "shhs2"),
+                    cache_dir=str(Path(tmp) / "cache"),
+                )
+                self.assertEqual(dataset.root, str(cache_dir))
+                self.assertEqual(dataset.tables, ["shhs1", "shhs2"])
+                dataset.stats()
+
     def test_default_task_is_sleep_staging(self):
         dataset = SHHSDataset.__new__(SHHSDataset)
         self.assertIsInstance(dataset.default_task, SleepStagingSHHS)
@@ -202,6 +260,29 @@ class TestSHHSEndToEnd(unittest.TestCase):
             self.assertEqual(samples[0]["patient_id"], "200001")
             self.assertEqual(tuple(samples[0]["signal"].shape), (2, 30 * 125))
 
+    def test_two_visits_of_one_participant_stay_one_patient(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            root = Path(tmp) / "polysomnography"
+            _write_valid_recording(root, "shhs1", "200001", [0])
+            _write_valid_recording(root, "shhs2", "200001", [2])
+
+            dataset = SHHSDataset(
+                root=str(root),
+                visits=("shhs1", "shhs2"),
+                cache_dir=str(Path(tmp) / "cache"),
+            )
+            samples = dataset.set_task(SleepStagingSHHS())
+
+            self.assertEqual(len(samples), 2)
+            self.assertEqual(
+                {samples[i]["patient_id"] for i in range(len(samples))},
+                {"200001"},
+            )
+            self.assertEqual(
+                {samples[i]["visit"] for i in range(len(samples))},
+                {"shhs1", "shhs2"},
+            )
+
 
 class TestSHHSModuleHelpers(unittest.TestCase):
     def test_parse_patient_id_reads_the_numeric_part(self):
@@ -213,6 +294,22 @@ class TestSHHSModuleHelpers(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             parse_patient_id("notes.edf")
+
+    def test_parse_patient_id_checks_the_visit_when_given(self):
+        from pyhealth.datasets.shhs import parse_patient_id
+
+        self.assertEqual(parse_patient_id("shhs2-200001.edf", "shhs2"), "200001")
+        with self.assertRaises(ValueError):
+            parse_patient_id("shhs2-200001.edf", "shhs1")
+
+    def test_visits_are_normalized_and_deduplicated(self):
+        from pyhealth.datasets.shhs import _normalize_visits
+
+        self.assertEqual(_normalize_visits(None), ["shhs1", "shhs2"])
+        self.assertEqual(_normalize_visits("shhs1"), ["shhs1"])
+        self.assertEqual(_normalize_visits((" SHHS2 ", "shhs2")), ["shhs2"])
+        with self.assertRaises(ValueError):
+            _normalize_visits(())
 
     def test_read_sleep_stages_returns_integer_codes(self):
         from pyhealth.datasets.shhs import read_sleep_stages
@@ -250,6 +347,20 @@ class TestSHHSModuleHelpers(unittest.TestCase):
             with self.assertRaises(ValueError) as ctx:
                 read_sleep_stages(xml)
             self.assertIn("expected 30 s epochs", str(ctx.exception))
+
+    def test_read_sleep_stages_rejects_non_integer_epoch_lengths(self):
+        from pyhealth.datasets.shhs import read_sleep_stages
+
+        with tempfile.TemporaryDirectory() as tmp:
+            xml = Path(tmp) / "bad-length.xml"
+            xml.write_text(
+                "<PSGAnnotation><EpochLength>thirty</EpochLength><SleepStages>"
+                "<SleepStage>0</SleepStage>"
+                "</SleepStages></PSGAnnotation>"
+            )
+            with self.assertRaises(ValueError) as ctx:
+                read_sleep_stages(xml)
+            self.assertIn("Non-integer EpochLength", str(ctx.exception))
 
     def test_read_sleep_stages_accepts_thirty_second_epochs(self):
         from pyhealth.datasets.shhs import read_sleep_stages

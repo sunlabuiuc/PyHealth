@@ -8,15 +8,17 @@ with ``ContraWR(dataset=sample_dataset)`` to train ContraWR instead.
 Data: SHHS visits 1 and 2, restricted. An NSRR account and an approved data
 access request are required, and the data are not redistributable
 (https://sleepdata.org/datasets/shhs). After approval, download with
-``gem install nsrr`` then ``nsrr download shhs/polysomnography``, and set
-``SHHS_ROOT`` to the resulting ``polysomnography`` folder, which holds
-``edfs/`` and ``annotations-events-profusion/``.
+``gem install nsrr`` then ``nsrr download shhs/polysomnography``, and point
+the ``SHHS_ROOT`` environment variable (or the constant below) at the
+resulting ``polysomnography`` folder, which holds ``edfs/`` and
+``annotations-events-profusion/``.
 
 Run: ``python examples/eeg/sleep_staging/sleep_staging_shhs_sparcnet.py``.
 The full release is hundreds of GB, so the script passes ``dev=True`` and
 defaults to visit 1 only; drop ``dev`` for a real run.
 """
 
+import os
 from pathlib import Path
 
 from pyhealth.datasets import SHHSDataset, get_dataloader, split_by_patient
@@ -25,7 +27,7 @@ from pyhealth.tasks import SleepStagingSHHS
 from pyhealth.trainer import Trainer
 
 #: The ``polysomnography`` folder of the NSRR SHHS release.
-SHHS_ROOT = "/path/to/shhs/polysomnography"
+SHHS_ROOT = os.environ.get("SHHS_ROOT", "/path/to/shhs/polysomnography")
 #: Where to cache the tokenized samples and the fitted processors.
 CACHE_DIR = Path.home() / ".cache" / "pyhealth" / "shhs_demo"
 
