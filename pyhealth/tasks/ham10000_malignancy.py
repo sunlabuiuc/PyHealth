@@ -14,10 +14,40 @@ logger = logging.getLogger(__name__)
 
 MALIGNANT = frozenset({"MEL", "AKIEC"})
 
+_NO_DEMOGRAPHICS = (
+    "Skipping HAM10000 images without age or sex. They come from the Dataverse "
+    "HAM10000_metadata.csv, which covers training images only; without it in the "
+    "dataset root every image is skipped."
+)
+
+
+def _age_edges(age_bins: Sequence[int]) -> tuple[int, ...]:
+    """Check ``age_bins`` and return the upper edges as ints."""
+    edges = tuple(int(e) for e in age_bins)
+    increasing = all(a < b for a, b in itertools.pairwise(edges))
+    whole = all(e == b for e, b in zip(edges, age_bins))
+    if not edges or not increasing or not whole or edges[0] <= 0:
+        raise ValueError(
+            "age_bins must be positive, strictly increasing whole years, "
+            f"got {age_bins!r}."
+        )
+    return edges
+
 
 def _age_labels(edges: tuple[int, ...]) -> list[str]:
     inner = [f"({lo}, {hi}]" for lo, hi in itertools.pairwise(edges)]
     return [f"<={edges[0]}", *inner, f">{edges[-1]}"]
+
+
+def _demographics(event: Any, edges: tuple[int, ...]) -> dict[str, Any] | None:
+    """Return ``sex``, ``age`` and ``age_group``, or None if one is unknown."""
+    sex = getattr(event, "sex", None)
+    age = getattr(event, "age", None)
+    if sex not in ("F", "M") or age is None or math.isnan(float(age)):
+        return None
+    age = float(age)
+    group = _age_labels(edges)[int(np.searchsorted(edges, age, side="left"))]
+    return {"sex": sex, "age": age, "age_group": group}
 
 
 class HAM10000MalignancyClassification(BaseTask):
@@ -75,17 +105,9 @@ class HAM10000MalignancyClassification(BaseTask):
 
     def __init__(self, image_size: int = 224, age_bins: Sequence[int] = (60,)) -> None:
         super().__init__()
-        edges = tuple(int(e) for e in age_bins)
-        increasing = all(a < b for a, b in itertools.pairwise(edges))
-        whole = all(e == b for e, b in zip(edges, age_bins))
-        if not edges or not increasing or not whole or edges[0] <= 0:
-            raise ValueError(
-                "age_bins must be positive, strictly increasing whole years, "
-                f"got {age_bins!r}."
-            )
         self.image_size = int(image_size)
-        self.age_bins = edges
-        self.age_groups = _age_labels(edges)
+        self.age_bins = _age_edges(age_bins)
+        self.age_groups = _age_labels(self.age_bins)
         self._warned = False
         self.input_schema = {
             "image": ("image", {"image_size": self.image_size, "mode": "RGB"})
@@ -103,29 +125,19 @@ class HAM10000MalignancyClassification(BaseTask):
         """
         samples = []
         for event in patient.get_events(event_type="ham10000"):
-            sex = getattr(event, "sex", None)
-            age = getattr(event, "age", None)
-            if sex not in ("F", "M") or age is None or math.isnan(float(age)):
+            demographics = _demographics(event, self.age_bins)
+            if demographics is None:
                 if not self._warned:
-                    logger.warning(
-                        "Skipping HAM10000 images without age or sex. They come "
-                        "from the Dataverse HAM10000_metadata.csv, which covers "
-                        "training images only; without it in the dataset root "
-                        "every image is skipped."
-                    )
+                    logger.warning(_NO_DEMOGRAPHICS)
                     self._warned = True
                 continue
-            age = float(age)
-            group = int(np.searchsorted(self.age_bins, age, side="left"))
             samples.append(
                 {
                     "patient_id": patient.patient_id,
                     "image_id": event.image_id,
                     "image": event.path,
                     "malignant": int(event.diagnosis in MALIGNANT),
-                    "sex": sex,
-                    "age": age,
-                    "age_group": self.age_groups[group],
+                    **demographics,
                 }
             )
         return samples
