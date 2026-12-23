@@ -353,7 +353,7 @@ def build_score_report(
     Raises:
         FileNotFoundError: If a task or a named model has no ``result.json``.
         ValueError: If a task has no learned model, or its models differ in
-            seeds or test patients.
+            seeds or in a seed's outcome rate.
 
     Examples:
         >>> import json, tempfile
