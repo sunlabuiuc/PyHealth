@@ -187,6 +187,8 @@ Helper Functions
 
 .. autofunction:: pyhealth.calib.predictionset.covariate.fit_kde
 .. autofunction:: pyhealth.calib.predictionset.covariate.kmm_weights
+.. autofunction:: pyhealth.calib.predictionset.covariate.skmm_weights
+.. autofunction:: pyhealth.calib.predictionset.covariate.skmm_cp_weights
 .. autofunction:: pyhealth.calib.predictionset.covariate.kmm_cp_weights
 .. autofunction:: pyhealth.calib.predictionset.bbse
 .. autofunction:: pyhealth.calib.predictionset.em

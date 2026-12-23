@@ -111,6 +111,155 @@ def kmm_weights(
     return weights
 
 
+def skmm_weights(
+    cal_embeddings: np.ndarray,
+    test_embeddings: np.ndarray,
+    bandwidth: float | None = None,
+    B: float = 30.0,
+    tau: float = 0.5,
+    eps: float | None = None,
+    max_iter: int = 5000,
+    tol: float = 1e-7,
+    device: str | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Selective kernel mean matching: weight calibration points and select test points.
+
+    Solves the joint convex problem of Laghuvarapu, Deb, and Sun (KMM-CP, 2026,
+    Equations 7 and 8)::
+
+        minimise   || (1/n) sum_i w_i phi(x_i) - (1/m) sum_j a_j phi(z_j) ||^2
+        subject to 0 <= w_i <= B,  0 <= a_j <= 1,  mean(a) >= tau,
+                   |mean(w) - mean(a)| <= eps
+
+    by accelerated projected gradient on ``w`` and ``b = (n / m) a``, which puts both
+    on the same scale. A test point with a small ``a_j`` lies where the calibration
+    data cannot match it.
+
+    Args:
+        cal_embeddings: Calibration embeddings, shape ``(n, d)``.
+        test_embeddings: Test embeddings, shape ``(m, d)``.
+        bandwidth: Gaussian kernel width; the median pairwise distance by default.
+        B: Largest calibration weight.
+        tau: Smallest share of test mass that must be kept, in ``(0, 1]``.
+        eps: Largest difference between the mean weight and the mean of ``a``;
+            default as in :func:`kmm_weights`.
+        max_iter: Largest number of iterations.
+        tol: Stop when no variable changes by more than this.
+        device: Torch device on which to solve (CPU by default).
+
+    Returns:
+        ``(w, a)``: calibration weights of shape ``(n,)`` and test selection
+        scores of shape ``(m,)``.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pyhealth.calib.predictionset.covariate.kmm import skmm_weights
+        >>> rng = np.random.default_rng(0)
+        >>> cal = rng.normal(0, 1, (200, 1))
+        >>> test = np.concatenate([rng.normal(0, 1, (60, 1)), rng.normal(8, 0.5, (40, 1))])
+        >>> _, a = skmm_weights(cal, test)
+        >>> bool(a[:60].mean() > 0.8 and a[60:].mean() < 0.2)
+        True
+    """
+    import torch
+
+    x = np.asarray(cal_embeddings, dtype=np.float64)
+    z = np.asarray(test_embeddings, dtype=np.float64)
+    if x.ndim != 2 or z.ndim != 2 or x.shape[1] != z.shape[1] or not len(x) or not len(z):
+        raise ValueError("embeddings must be nonempty (n, d) arrays with the same d")
+    if not (np.isfinite(x).all() and np.isfinite(z).all()):
+        raise ValueError("embeddings must be finite")
+    if not 0.0 < tau <= 1.0:
+        raise ValueError("tau must be in (0, 1]")
+    n, m = len(x), len(z)
+    if bandwidth is None:
+        bandwidth = _median_distance(np.concatenate([x, z]))
+    if not bandwidth > 0:
+        raise ValueError("bandwidth must be positive")
+    if eps is None:
+        eps = (np.sqrt(n) - 1) / np.sqrt(n)
+    if eps < 0 or not B > 0 or B < tau - eps:
+        raise ValueError("need eps >= 0 and B large enough for the mean weight to reach tau - eps")
+    ratio, slack, needed = n / m, n * eps, tau * n
+    device = "cpu" if device is None else device
+
+    def gaussian(a, b):
+        squared = (a**2).sum(1)[:, None] + (b**2).sum(1)[None, :] - 2 * a @ b.T
+        return torch.exp(-squared.clamp_min(0) / (2 * bandwidth**2))
+
+    def shifted(v, high, total):
+        """The shift s with sum(clip(v + s, 0, high)) equal to total."""
+        left, right = -v.max().item(), high - v.min().item()
+        for _ in range(60):
+            middle = (left + right) / 2
+            if (v + middle).clamp(0, high).sum().item() < total:
+                left = middle
+            else:
+                right = middle
+        return (left + right) / 2
+
+    def project(u, v):
+        w, b = u.clamp(0, B), v.clamp(0, ratio)
+        gap = w.sum().item() - b.sum().item()
+        if abs(gap) > slack:  # one shared shift moves weight from one side to the other
+            target = slack if gap > 0 else -slack
+            reach = max(B, ratio) + u.abs().max().item() + v.abs().max().item()
+            left, right = -reach, reach
+            for _ in range(60):
+                middle = (left + right) / 2
+                if (u - middle).clamp(0, B).sum().item() - (v + middle).clamp(0, ratio).sum().item() > target:
+                    left = middle
+                else:
+                    right = middle
+            middle = (left + right) / 2
+            w, b = (u - middle).clamp(0, B), (v + middle).clamp(0, ratio)
+        if b.sum().item() < needed - 1e-9:  # the yield binds, so the two sides separate
+            b = (v + shifted(v, ratio, needed)).clamp(0, ratio)
+            total = w.sum().item()
+            low, high = max(needed - slack, 0.0), needed + slack
+            total = u.clamp(0, B).sum().item()
+            if low <= total <= high:
+                w = u.clamp(0, B)
+            else:
+                w = (u + shifted(u, B, low if total < low else high)).clamp(0, B)
+        return w, b
+
+    kxx = kxz = kzz = None
+    try:
+        x = torch.as_tensor(x, dtype=torch.float64, device=device)
+        z = torch.as_tensor(z, dtype=torch.float64, device=device)
+        kxx = torch.empty((n, n), dtype=torch.float64, device=device)
+        for start in range(0, n, 2048):  # in blocks: one n by n matrix at a time
+            kxx[start : start + 2048] = gaussian(x[start : start + 2048], x)
+        kxz = torch.cat([gaussian(x[start : start + 8192], z) for start in range(0, n, 8192)])
+        kzz = gaussian(z, z)
+
+        # the largest row sum of |[[Kxx, -Kxz], [-Kzx, Kzz]]| bounds its top eigenvalue
+        step = 1.0 / max((kxx.sum(1) + kxz.sum(1)).max().item(), (kxz.sum(0) + kzz.sum(1)).max().item())
+        w, b = project(
+            torch.ones(n, dtype=torch.float64, device=device),
+            torch.full((m,), ratio, dtype=torch.float64, device=device),
+        )
+        point_w, point_b, momentum = w, b, 1.0
+        for _ in range(max_iter):
+            grad_w = kxx @ point_w - kxz @ point_b
+            grad_b = kzz @ point_b - kxz.T @ point_w
+            new_w, new_b = project(point_w - step * grad_w, point_b - step * grad_b)
+            change_w, change_b = new_w - w, new_b - b
+            if torch.dot(point_w - new_w, change_w).item() + torch.dot(point_b - new_b, change_b).item() > 0:
+                momentum = 1.0  # restart
+            following = (1 + np.sqrt(1 + 4 * momentum**2)) / 2
+            point_w = new_w + (momentum - 1) / following * change_w
+            point_b = new_b + (momentum - 1) / following * change_b
+            w, b, momentum = new_w, new_b, following
+            if max(change_w.abs().max().item(), change_b.abs().max().item()) < tol:
+                break
+        return w.cpu().numpy(), (b / ratio).cpu().numpy()
+    finally:
+        kxx = kxz = kzz = None
+        if torch.device(device).type == "cuda":
+            torch.cuda.empty_cache()
+
 def _solve_with_torch(x, z, bandwidth, upper, low, high, max_iter, tol, device):
     """The solve above on a torch device, freeing its memory afterwards."""
     import torch

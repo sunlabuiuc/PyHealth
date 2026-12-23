@@ -21,7 +21,7 @@ import torch
 from torch.utils.data import IterableDataset
 
 from pyhealth.calib.base_classes import SetPredictor
-from pyhealth.calib.predictionset.covariate.kmm import kmm_weights
+from pyhealth.calib.predictionset.covariate.kmm import kmm_weights, skmm_weights
 from pyhealth.calib.utils import extract_embeddings, prepare_numpy_dataset
 
 __all__ = ["KMMCP", "kmm_cp_weights", "select_bandwidth", "weighted_quantile"]
@@ -153,6 +153,68 @@ def kmm_cp_weights(
     return weights, bandwidth
 
 
+def skmm_cp_weights(
+    cal_embeddings: np.ndarray,
+    test_embeddings: np.ndarray,
+    weight_bound: float = 30.0,
+    multipliers: Sequence[float] = PAPER_MULTIPLIERS,
+    eps: float | None = None,
+    permutations: int = 100,
+    random_state: int | None = None,
+    device: str | None = None,
+    tau: float = 0.5,
+    keep_threshold: float = 0.2,
+) -> tuple[np.ndarray, float, np.ndarray]:
+    """Selective KMM-CP (Laghuvarapu, Deb, and Sun 2026, Algorithm 1, steps 4-10).
+
+    The joint problem of :func:`~pyhealth.calib.predictionset.covariate.kmm.skmm_weights`
+    scores every test point; points scoring at least ``keep_threshold`` are kept
+    (the paper's second-stage threshold, 0.2), and plain KMM is solved again between
+    the calibration points and the kept test points with the same bandwidth.
+
+    Args:
+        cal_embeddings: Calibration embeddings, shape ``(n, d)``.
+        test_embeddings: Test embeddings, shape ``(m, d)``.
+        weight_bound: Largest weight ``B`` (30 in the paper).
+        multipliers: Candidate multiples of the median distance.
+        eps: Slack of the mean weight; default as in ``kmm_weights``.
+        permutations: Permutations of the bandwidth criterion.
+        random_state: Seed of the bandwidth criterion.
+        device: Torch device on which to solve (default: CPU).
+        tau: Smallest share of test mass the joint problem must keep (0.5 in the paper).
+        keep_threshold: A test point is kept when its score reaches this value.
+
+    Returns:
+        ``(weights, bandwidth, kept)``: calibration weights, the kernel bandwidth and a
+        boolean mask over the test points. With no kept point the weights are zero,
+        which makes every threshold infinite.
+
+    Examples:
+        >>> import numpy as np
+        >>> rng = np.random.default_rng(0)
+        >>> cal = rng.normal(0, 1, (120, 2))
+        >>> test = np.concatenate([rng.normal(0, 1, (30, 2)), rng.normal(9, 0.5, (10, 2))])
+        >>> weights, _, kept = skmm_cp_weights(cal, test, random_state=0)
+        >>> weights.shape, bool(kept[:30].mean() > kept[30:].mean())
+        ((120,), True)
+    """
+    bandwidth = select_bandwidth(
+        cal_embeddings, test_embeddings, multipliers, permutations, random_state=random_state
+    )
+    _, scores = skmm_weights(
+        cal_embeddings, test_embeddings, bandwidth=bandwidth, B=weight_bound,
+        tau=tau, eps=eps, device=device,
+    )
+    kept = scores >= keep_threshold
+    if not kept.any():
+        return np.zeros(len(cal_embeddings)), bandwidth, kept
+    weights = kmm_weights(
+        cal_embeddings, np.asarray(test_embeddings)[kept], bandwidth=bandwidth,
+        B=weight_bound, eps=eps, device=device,
+    )
+    return weights, bandwidth, kept
+
+
 def weighted_quantile(scores: np.ndarray, weights: np.ndarray, level: float) -> float:
     """Smallest score whose normalised weight at or below it reaches ``level``.
 
@@ -183,8 +245,8 @@ def weighted_quantile(scores: np.ndarray, weights: np.ndarray, level: float) -> 
 class KMMCP(SetPredictor):
     """Conformal prediction under covariate shift by kernel mean matching.
 
-    Implements KMM-CP (Laghuvarapu, Deb, and Sun 2026) without its selective
-    extension. The calibration points are weighted so that their kernel mean
+    Implements KMM-CP (Laghuvarapu, Deb, and Sun 2026) and, with
+    ``selective=True``, its selective extension (SKMM). The calibration points are weighted so that their kernel mean
     matches that of the unlabelled test points; the weighted ``1 - alpha``
     quantile of the scores ``1 - p_y`` is then one threshold for every test point.
     The test data are used for the weights before prediction, without labels.
@@ -200,6 +262,11 @@ class KMMCP(SetPredictor):
         permutations: Permutations used to standardise the MMD.
         random_state: Seed of the bandwidth criterion.
         device: Torch device on which the KMM problem is solved.
+        selective: Use the paper's selective variant (SKMM): ``selected_`` marks
+            the test points that are kept, and the coverage statement applies to
+            those only; report the share kept with any result.
+        tau: Smallest share of test mass the selective problem keeps.
+        keep_threshold: Selection score from which a test point is kept.
 
     Examples:
         >>> from pyhealth.calib.predictionset.covariate import KMMCP
@@ -220,6 +287,9 @@ class KMMCP(SetPredictor):
         permutations: int = 100,
         random_state: int | None = None,
         device: str | None = None,
+        selective: bool = False,
+        tau: float = 0.5,
+        keep_threshold: float = 0.2,
         **kwargs,
     ) -> None:
         super().__init__(model, **kwargs)
@@ -233,6 +303,10 @@ class KMMCP(SetPredictor):
         self.weight_bound = float(weight_bound)
         self.bandwidth_multipliers = tuple(bandwidth_multipliers)
         self.mondrian = bool(mondrian)
+        self.selective = bool(selective)
+        self.tau = float(tau)
+        self.keep_threshold = float(keep_threshold)
+        self.selected_ = None  # which test points are kept, when selective
         self.eps = eps
         self.permutations = int(permutations)
         self.random_state = random_state
@@ -249,6 +323,7 @@ class KMMCP(SetPredictor):
         test_embeddings: np.ndarray | None = None,
         cal_weights: np.ndarray | None = None,
         batch_size: int = 32,
+        selected: np.ndarray | None = None,
     ) -> None:
         """Weight the calibration points and take the weighted quantile.
 
@@ -273,7 +348,13 @@ class KMMCP(SetPredictor):
                 if test_dataset is None:
                     raise ValueError("KMMCP needs test_dataset or test_embeddings")
                 test_embeddings = extract_embeddings(self.model, test_dataset, batch_size)
-            cal_weights, self.bandwidth_ = kmm_cp_weights(
+            solver = skmm_cp_weights if self.selective else kmm_cp_weights
+            extra = (
+                {"tau": self.tau, "keep_threshold": self.keep_threshold}
+                if self.selective
+                else {}
+            )
+            cal_weights, self.bandwidth_, *kept = solver(
                 cal_embeddings,
                 test_embeddings,
                 self.weight_bound,
@@ -282,7 +363,12 @@ class KMMCP(SetPredictor):
                 self.permutations,
                 self.random_state,
                 self.solver_device,
+                **extra,
             )
+            selected = kept[0] if kept else None
+        if self.selective and selected is None:
+            raise ValueError("selective KMMCP needs `selected` together with cal_weights")
+        self.selected_ = None if selected is None else np.asarray(selected, dtype=bool)
         cal_weights = np.asarray(cal_weights, dtype=np.float64)
         if len(cal_weights) != len(scores):
             raise ValueError(

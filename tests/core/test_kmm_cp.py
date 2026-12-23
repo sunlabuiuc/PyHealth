@@ -25,7 +25,7 @@ def make_data(n=240, seed=0):
     dataset = create_sample_dataset(
         samples, {"x": "tensor"}, {"label": "multiclass"}, in_memory=True
     )
-    return dataset, dataset.subset(range(0, 120)), dataset.subset(range(120, n))
+    return dataset, dataset.subset(range(120)), dataset.subset(range(120, n))
 
 
 class TestPieces(unittest.TestCase):
@@ -60,7 +60,7 @@ class TestPieces(unittest.TestCase):
     def test_weights_respect_the_bound_and_favour_the_test_region(self):
         rng = np.random.default_rng(1)
         cal, test = rng.normal(size=(120, 2)), rng.normal(1.0, 1.0, size=(120, 2))
-        weights, bandwidth = kmm_cp_weights(cal, test, permutations=10, random_state=0)
+        weights, _ = kmm_cp_weights(cal, test, permutations=10, random_state=0)
         self.assertEqual(weights.shape, (120,))
         self.assertLessEqual(float(weights.max()), 30.0 + 1e-9)
         self.assertGreaterEqual(float(weights.min()), 0.0)
@@ -137,3 +137,50 @@ class TestKMMCP(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSelectiveKMM(unittest.TestCase):
+    def setUp(self):
+        rng = np.random.default_rng(0)
+        self.cal = rng.normal(0, 1, (150, 2))
+        self.test = np.concatenate([rng.normal(0.3, 1, (45, 2)), rng.normal(9, 0.5, (15, 2))])
+
+    def test_solution_satisfies_every_constraint(self):
+        from pyhealth.calib.predictionset.covariate import skmm_weights
+
+        weights, scores = skmm_weights(self.cal, self.test, B=30.0, tau=0.6, eps=0.1)
+        self.assertGreaterEqual(weights.min(), 0.0)
+        self.assertLessEqual(weights.max(), 30.0 + 1e-9)
+        self.assertGreaterEqual(scores.min(), -1e-9)
+        self.assertLessEqual(scores.max(), 1.0 + 1e-9)
+        self.assertGreaterEqual(scores.mean(), 0.6 - 1e-6)
+        self.assertLessEqual(abs(weights.mean() - scores.mean()), 0.1 + 1e-6)
+
+    def test_points_far_from_the_calibration_data_are_dropped(self):
+        from pyhealth.calib.predictionset.covariate import skmm_cp_weights
+
+        weights, bandwidth, kept = skmm_cp_weights(self.cal, self.test, random_state=0)
+        self.assertGreater(kept[:45].mean(), 0.8)
+        self.assertLess(kept[45:].mean(), 0.2)
+        # the refit matches the kept points only, with the same bandwidth
+        from pyhealth.calib.predictionset.covariate import kmm_weights
+
+        np.testing.assert_allclose(
+            weights,
+            kmm_weights(self.cal, self.test[kept], bandwidth=bandwidth, B=30.0),
+        )
+
+    def test_nothing_kept_gives_zero_weights(self):
+        from pyhealth.calib.predictionset.covariate import skmm_cp_weights
+
+        weights, _, kept = skmm_cp_weights(
+            self.cal, self.test, random_state=0, keep_threshold=1.01
+        )
+        self.assertFalse(kept.any())
+        self.assertFalse(weights.any())
+
+    def test_bad_tau_raises(self):
+        from pyhealth.calib.predictionset.covariate import skmm_weights
+
+        with self.assertRaises(ValueError):
+            skmm_weights(self.cal, self.test, tau=0.0)
