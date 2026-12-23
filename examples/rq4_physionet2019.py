@@ -5,9 +5,10 @@
 
 Data, split and training follow the PhysioNet 2019 setup of BTY-96. Writes one
 result.json per model and the paired_gaps.json that examples/rq4_report.py reads.
-Checkpoints and test predictions go to --work, which must stay local:
+Checkpoints and test predictions go to --work, which must stay local. --root is the
+folder that holds training_setA/ and training_setB/:
 
-    python examples/rq4_physionet2019.py --root physionet2019 --download \
+    python examples/rq4_physionet2019.py --root physionet2019 \
         --results leaderboard/research/rq4 --work rq4_work --commit $(git rev-parse HEAD)
 """
 
@@ -54,7 +55,9 @@ def _filled(model_cls):
         def __init__(self, dataset, **params):
             super().__init__(dataset=dataset, **params)
             for key in ("x", "x_time"):
-                values = torch.stack([sample[key] for sample in dataset]).numpy()
+                # A sample is a view into its data file; without a copy all files stay open.
+                values = [sample[key].clone() for sample in dataset]
+                values = torch.stack(values).numpy()
                 axis = (0, 1) if key == "x" else None
                 mean, std = np.nanmean(values, axis=axis), np.nanstd(values, axis=axis)
                 std = np.where(std > 1e-8, std, 1.0)
@@ -159,7 +162,6 @@ def build_task(args: argparse.Namespace) -> dict:
             "dataset": {
                 "target": "pyhealth.datasets.PhysioNet2019Dataset",
                 "root": str(args.root.resolve()),
-                "download": args.download,
             },
             "missing_history_fields": ["x"],
         },
@@ -206,7 +208,6 @@ def compare(
 def main() -> None:
     parser = argparse.ArgumentParser(description="RQ4 runs on PhysioNet 2019")
     parser.add_argument("--root", type=Path, required=True)
-    parser.add_argument("--download", action="store_true")
     parser.add_argument("--results", type=Path, required=True)
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--commit", required=True, help="git commit of this run")
