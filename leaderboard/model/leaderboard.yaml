@@ -16,7 +16,6 @@ version: "1.0"
 sources:
   model: "."                          # ModelBenchmark
   missing_history: "missing_history"  # MissingHistoryBenchmark
-  subgroups: "subgroups"              # provisional: BTY-99 saves no result.json yet
 
 criteria:
   # Binary boards. "*" stands for the split seed.
@@ -38,10 +37,10 @@ criteria:
     source: "model"
     path: ["metrics", "brier"]
     higher_is_better: false
-  - id: "roc_auc_worst_sex"  # provisional key, until BTY-99 has a saved format
+  - id: "roc_auc_worst_sex"  # key proposed for BTY-99, not merged yet
     label: "AUROC of the worst sex subgroup"
     kind: "fairness"
-    source: "subgroups"
+    source: "model"
     path: ["metrics", "worst_auc__sex"]
     higher_is_better: true
   - id: "roc_auc_half_history"

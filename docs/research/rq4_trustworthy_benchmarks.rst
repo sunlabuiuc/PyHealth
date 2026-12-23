@@ -196,8 +196,8 @@ names a source folder under ``env.yaml``'s ``output_dir`` and a key path inside
   files with ``<output_dir>/missing_history`` as its output directory.
 - **Trivial baselines**: the gain over the best trivial baseline of the same
   task, once the baselines are models of the task files (BTY-97).
-- **Fairness**: the worst subgroup's AUROC. The key is provisional until the
-  BTY-99 results are saved in a ``result.json``.
+- **Fairness**: the AUROC of the worst sex subgroup, once the model's
+  ``result.json`` holds it (BTY-99).
 
 A value is ``null`` until a result of the model's current version holds it. See
 :func:`pyhealth.benchmarks.add_criteria` for the output format.

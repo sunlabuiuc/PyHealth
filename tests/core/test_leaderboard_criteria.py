@@ -35,12 +35,12 @@ def _criterion(name, kind, path, higher=True, source="model", **extra):
     }
 
 
-# The "ci" and "calibration" paths mirror the open PR for BTY-96 (#1883); the
-# "fairness" one is a stand-in until the BTY-99 results have a format.
+# These paths mirror open PRs: "ci" and "calibration" BTY-96 (#1883), "fairness"
+# BTY-99 (#1924).
 CRITERIA = [
     _criterion("ci", "ci", ["metadata", "seeds", "*", "bootstrap_ci", "roc_auc"]),
     _criterion("ece", "calibration", ["metrics", "ECE"], higher=False),
-    _criterion("sex_gap", "fairness", ["metrics", "sex_gap"], higher=False),
+    _criterion("worst_sex", "fairness", ["metrics", "worst_auc__sex"]),
     _criterion(
         "half", "robustness", ["metrics", "roc_auc__mask_50pct"], source="missing"
     ),
@@ -93,7 +93,7 @@ class TestLeaderboardCriteria(unittest.TestCase):
         full = {"bootstrap_ci": {"roc_auc": {**interval, "resampling_unit": "patient"}}}
         self.write(
             "rnn",
-            {"roc_auc": _stat(0.8), "ECE": _stat(0.05), "sex_gap": _stat(0.1)},
+            {"roc_auc": _stat(0.8), "ECE": _stat(0.05), "worst_auc__sex": _stat(0.6)},
             {"42": full, "1337": {"bootstrap_ci": {}}, "patient 123": full},
         )
         self.write("rnn", {"roc_auc__mask_50pct": _stat(0.6)}, folder="missing_history")
@@ -104,7 +104,7 @@ class TestLeaderboardCriteria(unittest.TestCase):
             {
                 "ci": {"seeds": {"42": interval, "1337": None}},
                 "ece": _stat(0.05),
-                "sex_gap": _stat(0.1),
+                "worst_sex": _stat(0.6),
                 "half": _stat(0.6),
                 "gain": {"gain": 0.1, "baseline": "len"},
             },
