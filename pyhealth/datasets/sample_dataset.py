@@ -18,6 +18,7 @@ import numpy as np
 import torch
 from packaging.version import Version
 
+from ..data.records import contains_records
 from ..processors import get_processor, IgnoreProcessor
 from ..processors.base_processor import FeatureProcessor
 from ..processors.label_processor import LabelProcessor
@@ -53,32 +54,9 @@ def _decode_record(item: Any) -> Any:
 
 def _is_record(obj: Any) -> bool:
     """Whether ``obj`` is a lossless ``Record`` (from ``pyhealth.data.records``)."""
-    try:
-        from ..data.records import is_record
+    from ..data.records import is_record
 
-        return bool(is_record(obj))
-    except Exception:
-        cls = type(obj)
-        return cls.__name__ in {
-            "Record",
-            "SetNode",
-            "StructNode",
-            "SeriesNode",
-            "GraphNode",
-            "Code",
-            "Numeric",
-            "Text",
-            "Image",
-            "Volume",
-            "Video",
-            "Audio",
-            "Signal",
-            "CodeSet",
-            "EventSeries",
-        } or (
-            hasattr(obj, "expand")
-            and cls.__module__.endswith("records")
-        )
+    return bool(is_record(obj))
 
 
 def _draw_seed() -> int:
@@ -170,10 +148,10 @@ class SampleBuilder:
 
     def __init__(
         self,
-        input_schema: Dict[str, Any] = None,
-        output_schema: Dict[str, Any] = None,
-        input_processors: Optional[Dict[str, FeatureProcessor]] = None,
-        output_processors: Optional[Dict[str, FeatureProcessor]] = None,
+        input_schema: dict[str, Any] | None = None,
+        output_schema: dict[str, Any] | None = None,
+        input_processors: dict[str, FeatureProcessor] | None = None,
+        output_processors: dict[str, FeatureProcessor] | None = None,
         view=None,
         input_fields=(),
     ) -> None:
@@ -336,14 +314,7 @@ class SampleBuilder:
             if first_sample:
                 first_sample = False
                 if self.view_obj is None and not self.input_schema:
-                    try:
-                        from ..data.records import contains_records
-
-                        has_records = contains_records(sample)
-                    except Exception:
-                        has_records = any(
-                            _is_record(value) for value in sample.values()
-                        )
+                    has_records = contains_records(sample)
                     if has_records:
                         raise ValueError(
                             "Samples contain lossless Record values but no "
@@ -435,11 +406,12 @@ class SampleBuilder:
                 )
             for processors, key, processor in new:
                 processor.fit(fit_samples, key)
-                if isinstance(processor, LabelProcessor) and getattr(
-                    processor, "need_fit_test", False
+                if (
+                    split is not None
+                    and isinstance(processor, LabelProcessor)
+                    and getattr(processor, "need_fit_test", False)
                 ):
-                    if split is not None:
-                        processor.fit_test(samples, key)
+                    processor.fit_test(samples, key)
                 processors[key] = processor
             if learned_on_all:
                 logger.warning(
@@ -553,16 +525,19 @@ class SampleBuilder:
                 # Explicitly exclude consumed/dropped input keys (above) and
                 # any Record values; keep metadata such as patient_id,
                 # visit_id and record_id, plus other non-input metadata.
-                if key in transformed and key not in ("patient_id", "visit_id", "record_id"):
-                    # View output already provides this key (and raw key is an
-                    # input that happened to share the name): keep view output.
-                    # Only metadata keys are added from raw.
-                    if key not in ("patient_id", "visit_id", "record_id") and key in self.input_schema:
-                        continue
+                # View output already provides this key (and raw key is an
+                # input that happened to share the name): keep view output.
+                # Only metadata keys are added from raw.
+                if (
+                    key in transformed
+                    and key not in ("patient_id", "visit_id", "record_id")
+                    and key in self.input_schema
+                ):
+                    continue
                 transformed[key] = value
             return transformed
 
-        transformed: Dict[str, Any] = {}
+        transformed: dict[str, Any] = {}
         for key, value in pickle.loads(sample["sample"]).items():
             if key in self._input_processors:
                 # Skip ignored features

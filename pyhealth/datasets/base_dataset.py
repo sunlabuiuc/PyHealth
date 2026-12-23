@@ -4,7 +4,7 @@ import pickle
 import posixpath
 from abc import ABC
 from pathlib import Path
-from typing import Dict, Iterator, Iterable, List, Optional, Any, Callable
+from typing import TYPE_CHECKING, Dict, Iterator, Iterable, List, Optional, Any, Callable
 from urllib.parse import urlparse, urlunparse
 import json
 import glob
@@ -43,6 +43,9 @@ from .sample_dataset import (
 )
 from .splitter import Split
 from ..utils import download_file, preserve_rng_state, set_env
+
+if TYPE_CHECKING:
+    from ..views.base import TaskView
 
 logger = logging.getLogger(__name__)
 
@@ -1283,10 +1286,10 @@ class BaseDataset(ABC):
     @preserve_rng_state()
     def set_task(
         self,
-        task: Optional[BaseTask] = None,
-        num_workers: Optional[int] = None,
-        input_processors: Optional[Dict[str, FeatureProcessor]] = None,
-        output_processors: Optional[Dict[str, FeatureProcessor]] = None,
+        task: BaseTask | None = None,
+        num_workers: int | None = None,
+        input_processors: dict[str, FeatureProcessor] | None = None,
+        output_processors: dict[str, FeatureProcessor] | None = None,
         split: Split | None = None,
         view: "TaskView | str | None" = None,
     ) -> SampleDataset | tuple[SampleDataset, ...]:
@@ -1340,33 +1343,17 @@ class BaseDataset(ABC):
 
         # Resolve / validate the optional view.
         if isinstance(view, str):
-            try:
-                from pyhealth.views import get_view
-            except Exception:
-                from pyhealth.views.base import get_view  # type: ignore
+            from pyhealth.views import get_view
 
             view = get_view(view)
         if view is not None:
-            try:
-                from pyhealth.views.base import TaskView
-            except Exception:
-                TaskView = None  # type: ignore[assignment]
-            if TaskView is not None:
-                if not isinstance(view, TaskView):
-                    raise TypeError(
-                        f"view must be a TaskView or a view name (str), got "
-                        f"{type(view).__name__}: {view!r}"
-                    )
-            else:
-                # Views layer unavailable: fall back to a duck-type check.
-                if not all(
-                    hasattr(view, attr)
-                    for attr in ("name", "fit", "transform", "output_processors")
-                ):
-                    raise TypeError(
-                        f"view must be a TaskView or a view name (str), got "
-                        f"{type(view).__name__}: {view!r}"
-                    )
+            from pyhealth.views.base import TaskView
+
+            if not isinstance(view, TaskView):
+                raise TypeError(
+                    f"view must be a TaskView or a view name (str), got "
+                    f"{type(view).__name__}: {view!r}"
+                )
         if (
             view is None
             and not getattr(task, "input_schema", None)

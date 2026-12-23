@@ -7,7 +7,15 @@ from collections.abc import Iterable
 
 
 def format_code(code: str, namespace: str | None = None) -> str:
-    """Namespace-safe token key: ``"namespace::code"`` or bare ``code``."""
+    """Namespace-safe token key: ``"namespace::code"`` or bare ``code``.
+
+    Examples:
+        >>> from pyhealth.views.vocab import format_code
+        >>> format_code("I50.9", "ICD10CM")
+        'ICD10CM::I50.9'
+        >>> format_code("I50.9")
+        'I50.9'
+    """
     return f"{namespace}::{code}" if namespace else str(code)
 
 
@@ -22,6 +30,16 @@ class RuntimeVocab:
         special_tokens: Reserved tokens, assigned the first IDs.
         min_freq: Minimum training frequency for a token to enter the vocab.
         max_size: Optional cap on the total vocabulary size (specials included).
+
+    Examples:
+        >>> from pyhealth.views.vocab import RuntimeVocab
+        >>> vocab = RuntimeVocab().fit(["b", "a", "b"])
+        >>> vocab.encode("b")
+        2
+        >>> vocab.encode("missing")  # falls back to ``<unk>``
+        1
+        >>> vocab.decode(3)
+        'a'
     """
 
     def __init__(

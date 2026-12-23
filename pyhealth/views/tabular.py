@@ -14,8 +14,7 @@ from pyhealth.processors.dense_processor import (
     DenseStaticProcessor,
     TabularSeriesProcessor,
 )
-
-from .base import (
+from pyhealth.views.base import (
     FieldPlan,
     TaskView,
     ViewManifest,
@@ -32,7 +31,7 @@ from .base import (
     inspect_field_pattern,
     register_view,
 )
-from .vocab import RuntimeVocab, format_code
+from pyhealth.views.vocab import RuntimeVocab, format_code
 
 _EVENT_SUMMARIES = ("last", "mean", "min", "max", "count")
 
@@ -247,7 +246,25 @@ class _EventSeriesCountTransform:
 
 @register_view("tabular")
 class TabularView(TaskView):
-    """Projects Record IR fields onto fixed-width tabular float32 vectors."""
+    """Projects Record IR fields onto fixed-width tabular float32 vectors.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pyhealth.data.records import Code, ColumnSpec, Numeric, StructNode
+        >>> from pyhealth.views.tabular import TabularView
+        >>> samples = [{"static": StructNode({
+        ...     "age": Numeric(np.array(65.0), ColumnSpec(("age [years]",))),
+        ...     "sex": Code("F", "sex"),
+        ... })}]
+        >>> view = TabularView(normalize=False, missing_indicator=False)
+        >>> manifest = view.fit(samples, ["static"])
+        >>> manifest.consumed_fields["static"].feature_names
+        ('age [years]', 'sex=sex::F')
+        >>> view.transform(samples[0])["static"].tolist()
+        [65.0, 1.0]
+        >>> view.output_processors()["static"].size()
+        2
+    """
 
     name = "tabular"
 

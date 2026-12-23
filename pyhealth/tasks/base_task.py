@@ -36,8 +36,8 @@ class BaseTask(ABC):
     """
 
     task_name: str
-    input_schema: dict[str, Any] = {}
-    output_schema: dict[str, Any] = {}
+    input_schema: ClassVar[dict[str, Any]] = {}
+    output_schema: ClassVar[dict[str, Any]] = {}
 
     #: Input fields emitted as ``Record`` values by record-based tasks.
     input_fields: ClassVar[tuple[str, ...]] = ()
@@ -65,10 +65,12 @@ class BaseTask(ABC):
         """
         # Copy the (possibly class-level) schema, including nested dicts,
         # before mutating, so class attributes are never mutated.
-        try:
-            self.input_schema = copy.deepcopy(dict(self.input_schema))
-        except Exception:
-            self.input_schema = dict(getattr(self, "input_schema", {}) or {})
+        raw_schema = getattr(self, "input_schema", {}) or {}
+        self.input_schema = (
+            copy.deepcopy(dict(raw_schema))
+            if isinstance(raw_schema, Mapping)
+            else {}
+        )
         if code_mapping is not None:
             schema = dict(self.input_schema)
             for field, mapping in code_mapping.items():

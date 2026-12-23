@@ -25,8 +25,7 @@ from pyhealth.processors.event_processor import (
     EventBirthProcessor,
     EventStreamProcessor,
 )
-
-from .base import (
+from pyhealth.views.base import (
     FieldPlan,
     TaskView,
     ViewManifest,
@@ -39,7 +38,7 @@ from .base import (
     inspect_field_pattern,
     register_view,
 )
-from .vocab import format_code
+from pyhealth.views.vocab import format_code
 
 _YEAR_SECONDS = 365.25 * 86400.0
 
@@ -133,7 +132,32 @@ def _age_factor(unit: str | None = None) -> float:
 
 @register_view("events")
 class EventView(TaskView):
-    """Merges time-aligned Record IR streams into ``events`` and ``birth_datetime``."""
+    """Merges time-aligned Record IR streams into ``events`` and ``birth_datetime``.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pyhealth.data.records import ColumnSpec, Numeric, SeriesNode, StructNode
+        >>> from pyhealth.views.events import EventView
+        >>> samples = [{
+        ...     "static": StructNode({
+        ...         "age": Numeric(np.array(65.0), ColumnSpec(("age [years]",))),
+        ...     }),
+        ...     "labs": SeriesNode(
+        ...         [Numeric(np.array(80.0), ColumnSpec(("heart_rate [bpm]",)))],
+        ...         time=np.array([1.0]),
+        ...         axis="icu_admission [hours]",
+        ...     ),
+        ... }]
+        >>> view = EventView()
+        >>> manifest = view.fit(samples, ["static", "labs"])
+        >>> sorted(manifest.consumed_fields)
+        ['birth_datetime', 'events']
+        >>> out = view.transform(samples[0])
+        >>> out["events"][0][1:]
+        ('heart_rate', 80.0, 'bpm')
+        >>> out["birth_datetime"] is not None
+        True
+    """
 
     name = "events"
 

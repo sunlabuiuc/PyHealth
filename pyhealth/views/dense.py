@@ -16,8 +16,7 @@ from pyhealth.processors.dense_processor import (
 )
 from pyhealth.processors.nested_sequence_processor import NestedSequenceProcessor
 from pyhealth.processors.sequence_processor import SequenceProcessor
-
-from .base import (
+from pyhealth.views.base import (
     FieldPlan,
     TaskView,
     ViewManifest,
@@ -34,7 +33,7 @@ from .base import (
     inspect_field_pattern,
     register_view,
 )
-from .vocab import RuntimeVocab, format_code
+from pyhealth.views.vocab import RuntimeVocab, format_code
 
 
 class _ViewNestedSequenceProcessor(NestedSequenceProcessor):
@@ -223,7 +222,25 @@ class _EventSeqAdapter:
 
 @register_view("dense")
 class DenseView(TaskView):
-    """Projects Record IR fields onto dense tensors and padded token sequences."""
+    """Projects Record IR fields onto dense tensors and padded token sequences.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pyhealth.data.records import Code, ColumnSpec, Numeric, StructNode
+        >>> from pyhealth.views.dense import DenseView
+        >>> samples = [{"static": StructNode({
+        ...     "age": Numeric(np.array(65.0), ColumnSpec(("age [years]",))),
+        ...     "sex": Code("F", "sex"),
+        ... })}]
+        >>> view = DenseView(normalize=False, missing_indicator=False)
+        >>> manifest = view.fit(samples, ["static"])
+        >>> manifest.consumed_fields["static"].feature_names
+        ('age [years]', 'sex=sex::F')
+        >>> view.transform(samples[0])["static"].tolist()
+        [65.0, 1.0]
+        >>> view.output_processors()["static"].size()
+        2
+    """
 
     name = "dense"
 

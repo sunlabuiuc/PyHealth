@@ -30,8 +30,7 @@ from pyhealth.data.records import (
 )
 from pyhealth.processors.base_processor import FeatureProcessor
 from pyhealth.processors.raw_processor import RawProcessor
-
-from .base import (
+from pyhealth.views.base import (
     FieldPlan,
     TaskView,
     ViewManifest,
@@ -41,7 +40,7 @@ from .base import (
     _series_elements,
     register_view,
 )
-from .vocab import format_code
+from pyhealth.views.vocab import format_code
 
 _UNSUPPORTED_LEAF_TYPES = (Image, Volume, Video, Audio, Signal, GraphNode)
 
@@ -59,7 +58,24 @@ def _format_number(val: Any) -> str:
 
 @register_view("llm_text")
 class LLMTextView(TaskView):
-    """Serializes supported Record IR fields into a single clinical ``prompt`` string."""
+    """Serializes supported Record IR fields into a single clinical ``prompt`` string.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pyhealth.data.records import ColumnSpec, Numeric, Text
+        >>> from pyhealth.views.llm import LLMTextView
+        >>> samples = [{
+        ...     "note": Text(text="admitted with chest pain"),
+        ...     "hr": Numeric(np.array(80.0), ColumnSpec(("heart_rate [bpm]",))),
+        ... }]
+        >>> view = LLMTextView()
+        >>> _manifest = view.fit(samples, ["note", "hr"])
+        >>> prompt = view.transform(samples[0])["prompt"]
+        >>> "heart_rate [bpm]=80" in prompt
+        True
+        >>> "admitted with chest pain" in prompt
+        True
+    """
 
     name = "llm_text"
 

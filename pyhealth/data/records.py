@@ -137,6 +137,11 @@ def register_unit(dimension: str, unit: str, to_base: float) -> None:
     Raises:
         ValueError: If ``dimension``/``unit`` is empty or ``to_base`` is not
             a positive finite number.
+
+    Example:
+        >>> register_unit("doctest_time", "doctest_tick", 2.0)
+        >>> axis_dimension("doctest_tick")
+        'doctest_time'
     """
     if not isinstance(dimension, str) or not _normalize_name(dimension):
         raise ValueError("dimension must be a non-empty string")
@@ -158,6 +163,12 @@ def axis_dimension(unit: str | None) -> str | None:
 
     Returns ``None`` for ``None``, empty or unregistered units. Lookup is
     case-insensitive.
+
+    Example:
+        >>> axis_dimension("hours")
+        'time'
+        >>> axis_dimension("furlong") is None
+        True
     """
     if unit is None:
         return None
@@ -180,6 +191,12 @@ def parse_label_unit(label: str) -> tuple[str, str | None]:
     to ``("LOINC:8867-4", "bpm")``. Labels without a trailing unit return
     ``(label.strip(), None)``, as does an empty bracket such as ``"foo []"``
     (which is returned verbatim, stripped, as the name).
+
+    Example:
+        >>> parse_label_unit("LOINC:8867-4 [bpm]")
+        ('LOINC:8867-4', 'bpm')
+        >>> parse_label_unit("gcs_total")
+        ('gcs_total', None)
     """
     if not isinstance(label, str):
         raise TypeError(f"label must be a string, got {type(label).__name__}")
@@ -201,6 +218,15 @@ class ColumnSpec:
     Attributes:
         columns: Non-empty ``"label [unit]"`` strings, in column order,
             e.g. ``("heart_rate [bpm]", "respiratory_rate")``.
+
+    Example:
+        >>> spec = ColumnSpec(("heart_rate [bpm]", "gcs_total"))
+        >>> spec.names
+        ('heart_rate', 'gcs_total')
+        >>> spec.units
+        ('bpm', None)
+        >>> len(spec)
+        2
     """
 
     columns: tuple[str, ...]
@@ -250,6 +276,12 @@ def axes_alignable(a: str, b: str) -> bool:
     match exactly and (the units are equal or both units are registered in
     the same physical dimension). E.g. ``"icu_admission [hours]"`` aligns
     with ``"icu_admission [minutes]"`` but not ``"birth [hours]"``.
+
+    Example:
+        >>> axes_alignable("icu_admission [hours]", "icu_admission [minutes]")
+        True
+        >>> axes_alignable("admission [days]", "birth [days]")
+        False
     """
     origin_a, unit_a = parse_label_unit(a)
     origin_b, unit_b = parse_label_unit(b)
@@ -270,6 +302,12 @@ def convert_axis_values(values: np.ndarray, src: str, dst: str) -> np.ndarray:
 
     Raises:
         ValueError: If ``src`` and ``dst`` are not alignable.
+
+    Example:
+        >>> convert_axis_values(
+        ...     np.array([120.0]), "icu_admission [minutes]", "icu_admission [hours]"
+        ... ).tolist()
+        [2.0]
     """
     if not axes_alignable(src, dst):
         raise ValueError(f"axes are not alignable: {src!r} vs {dst!r}")
@@ -291,6 +329,12 @@ def unit_to_seconds(unit: str | None) -> float:
     Raises:
         ValueError: If ``unit`` is ``None``, unregistered, or registered in a
             non-time dimension.
+
+    Example:
+        >>> unit_to_seconds("hours")
+        3600.0
+        >>> unit_to_seconds("minutes")
+        60.0
     """
     if axis_dimension(unit) != "time":
         raise ValueError(f"unit {unit!r} is not a time unit")
@@ -324,6 +368,10 @@ class Record(ABC):
     transform). This keeps tasks independent of the models trained on them.
 
     All records are pickleable.
+
+    Example:
+        >>> isinstance(Numeric(np.array(1.0)), Record)
+        True
     """
 
 
@@ -336,6 +384,10 @@ class StructureNode(Record):
     they are.
     Children can be any :class:`Record`, including other structure nodes, and
     do not need to share a type.
+
+    Example:
+        >>> isinstance(SetNode([]), StructureNode)
+        True
     """
 
 
@@ -353,6 +405,10 @@ class SetNode(StructureNode):
 
     Attributes:
         data: The member records, in no particular order.
+
+    Example:
+        >>> SetNode([Code("I50.9", "ICD10CM")]).data[0].code
+        'I50.9'
     """
 
     data: list[Record]
@@ -378,6 +434,15 @@ class StructNode(StructureNode):
 
     Attributes:
         data: Mapping from slot name to record.
+
+    Example:
+        >>> visit = StructNode(
+        ...     {"code": Code("50912", "d_labitems"), "value": Numeric(np.array(1.2))}
+        ... )
+        >>> visit.data["code"].namespace
+        'd_labitems'
+        >>> float(visit.data["value"].data)
+        1.2
     """
 
     data: dict[str, Record]
@@ -482,6 +547,10 @@ class LeafNode(Record):
     Large values (images, volumes, video, audio, signals) can be given as a
     file ``path`` with ``data=None``, so tasks stay fast and samples stay
     small; the input processor calls :meth:`load` when it needs the contents.
+
+    Example:
+        >>> isinstance(Code("I50.9", "ICD10CM"), LeafNode)
+        True
     """
 
     def load(self) -> None:
@@ -502,6 +571,10 @@ class Code(LeafNode):
             ``"ICD9CM"``, ``"ATC"`` or ``"LOINC"``, or ``None`` when unknown.
             The same string can be a valid code in two vocabularies with
             different meanings, so give it whenever the source records it.
+
+    Example:
+        >>> Code("I50.9", "ICD10CM")
+        Code(code='I50.9', namespace='ICD10CM')
     """
 
     code: str
@@ -523,6 +596,16 @@ class Numeric(LeafNode):
         spec: Column spec for ``data``; when given, a scalar requires one
             column and any other array requires ``len(spec.columns)``
             columns along its last axis.
+
+    Example:
+        >>> vital = Numeric(
+        ...     np.array([72.0, 98.0]),
+        ...     spec=ColumnSpec(("heart_rate [bpm]", "spo2 [%]")),
+        ... )
+        >>> vital.data.tolist()
+        [72.0, 98.0]
+        >>> vital.spec.units
+        ('bpm', '%')
     """
 
     data: np.ndarray
@@ -555,6 +638,13 @@ class Text(LeafNode):
     Attributes:
         path: File the text came from, or ``None``.
         text: The text itself, or ``None`` until :meth:`load` reads ``path``.
+
+    Example:
+        >>> note = Text(text="Admitted with chest pain.")
+        >>> note.text
+        'Admitted with chest pain.'
+        >>> note.path is None
+        True
     """
 
     path: Path | str | None = None
@@ -573,6 +663,13 @@ class Image(LeafNode):
     Attributes:
         path: Image file to read, or ``None`` when ``data`` is given directly.
         data: Pixel array, or ``None`` until :meth:`load` reads ``path``.
+
+    Example:
+        >>> image = Image(path="cxr.png")
+        >>> image.path
+        'cxr.png'
+        >>> image.data is None
+        True
     """
 
     path: Path | str | None = None
@@ -597,6 +694,11 @@ class Volume(LeafNode):
         affine: ``4 x 4`` matrix from voxel indices to world coordinates in
             millimetres, as in NIfTI (RAS), or ``None`` to read it from
             ``path``. When given, its column norms must equal ``spacing``.
+
+    Example:
+        >>> scan = Volume(path="brain_mri.nii.gz", spacing=(1.0, 1.0, 5.0))
+        >>> scan.spacing
+        (1.0, 1.0, 5.0)
     """
 
     path: Path | str | None = None
@@ -618,6 +720,13 @@ class Video(LeafNode):
         data: Frame array, frames first, or ``None`` until :meth:`load` reads
             ``path``.
         fps: Frames per second, or ``None`` to read it from ``path``.
+
+    Example:
+        >>> clip = Video(data=np.zeros((2, 4, 4)), fps=2.0)
+        >>> clip.data.shape
+        (2, 4, 4)
+        >>> clip.fps
+        2.0
     """
 
     path: Path | str | None = None
@@ -640,6 +749,13 @@ class Audio(LeafNode):
             until :meth:`load` reads ``path``.
         sampling_rate: Samples per second (Hz), or ``None`` to read it from
             ``path``.
+
+    Example:
+        >>> sound = Audio(data=np.zeros((1, 16000)), sampling_rate=16000.0)
+        >>> sound.data.shape
+        (1, 16000)
+        >>> sound.sampling_rate
+        16000.0
     """
 
     path: Path | str | None = None
@@ -669,6 +785,15 @@ class Signal(LeafNode):
             ``path``.
         channels: One name per row of ``data``, such as ``"FP1-F7"`` or
             ``"V1"``, or ``None`` to read them from ``path``.
+
+    Example:
+        >>> ecg = Signal(
+        ...     data=np.zeros((2, 500)), sampling_rate=500.0, channels=["I", "II"]
+        ... )
+        >>> ecg.channels
+        ['I', 'II']
+        >>> ecg.data.shape
+        (2, 500)
     """
 
     path: Path | str | None = None
@@ -691,6 +816,10 @@ class SpecializedLeafNode(LeafNode):
     A specialized leaf means exactly the same as the tree it replaces, which
     :meth:`expand` returns. A processor can read the columns directly, or
     call :meth:`expand` and handle the result as general records.
+
+    Example:
+        >>> isinstance(CodeSet(["I50.9"]), SpecializedLeafNode)
+        True
     """
 
     @abstractmethod
@@ -799,7 +928,14 @@ class EventSeries(SpecializedLeafNode):
 
 
 def is_record(obj: Any) -> bool:
-    """Whether ``obj`` is a :class:`Record`."""
+    """Whether ``obj`` is a :class:`Record`.
+
+    Example:
+        >>> is_record(Code("I50.9"))
+        True
+        >>> is_record(np.array([1.0]))
+        False
+    """
     return isinstance(obj, Record)
 
 
@@ -823,6 +959,13 @@ def contains_records(
     through nested mappings/sequences). With ``keys`` given, only those
     fields are searched; a single string is treated as one key. A non-mapping
     ``sample`` is checked with :func:`is_record` directly.
+
+    Example:
+        >>> sample = {"code": Code("I50.9", "ICD10CM"), "label": 1}
+        >>> contains_records(sample)
+        True
+        >>> contains_records(sample, keys=["label"])
+        False
     """
     if not isinstance(sample, Mapping):
         return is_record(sample)
@@ -842,6 +985,10 @@ def describe_record_shape(record: Record) -> str:
     ``StructNode{code: Code, value: Numeric(shape=(), dtype=float64)}``.
     Long series/sets are truncated after a few children (the total count is
     always shown).
+
+    Example:
+        >>> describe_record_shape(Code("50912", "d_labitems"))
+        "Code(code='50912', namespace='d_labitems')"
     """
     if isinstance(record, Numeric):
         return f"Numeric(shape={record.data.shape}, dtype={record.data.dtype})"

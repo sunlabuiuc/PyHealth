@@ -26,15 +26,26 @@ from pyhealth.data.records import (
 )
 from pyhealth.processors.base_processor import FeatureProcessor
 from pyhealth.processors.dense_processor import DenseStaticProcessor
-
-from .vocab import format_code
+from pyhealth.views.vocab import format_code
 
 logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
 class FieldPlan:
-    """Audit record describing how source field(s) lowered to a target field."""
+    """Audit record describing how source field(s) lowered to a target field.
+
+    Examples:
+        >>> from pyhealth.views.base import FieldPlan
+        >>> plan = FieldPlan(
+        ...     ("static",), "static", "struct_to_dense_static",
+        ...     ("age [years]",),
+        ... )
+        >>> plan.target_field
+        'static'
+        >>> plan.feature_names
+        ('age [years]',)
+    """
 
     source_fields: tuple[str, ...]
     target_field: str
@@ -51,7 +62,20 @@ class FieldPlan:
 
 @dataclass(frozen=True)
 class ViewManifest:
-    """Auditable summary of what a TaskView consumed, dropped, and warned."""
+    """Auditable summary of what a TaskView consumed, dropped, and warned.
+
+    Examples:
+        >>> from pyhealth.views.base import FieldPlan, ViewManifest
+        >>> manifest = ViewManifest(
+        ...     "dense",
+        ...     {"static": FieldPlan(("static",), "static", "rule")},
+        ...     {"ignored": "unsupported"},
+        ... )
+        >>> manifest.view_name
+        'dense'
+        >>> sorted(manifest.dropped_fields)
+        ['ignored']
+    """
 
     view_name: str
     consumed_fields: dict[str, FieldPlan]
@@ -68,21 +92,61 @@ VIEW_REGISTRY: dict[str, type[TaskView]] = {}
 
 
 def register_view(name: str, cls: type[TaskView] | None = None):
-    """Registers a :class:`TaskView` subclass under ``name``."""
+    """Registers a :class:`TaskView` subclass under ``name``.
+
+    Examples:
+        >>> from pyhealth.views.base import VIEW_REGISTRY, TaskView, register_view
+        >>> class _DummyView(TaskView):
+        ...     name = "doctest_dummy"
+        ...     def fit(self, samples, input_keys):
+        ...         raise NotImplementedError
+        ...     def transform(self, sample):
+        ...         raise NotImplementedError
+        ...     def output_processors(self):
+        ...         raise NotImplementedError
+        >>> register_view("doctest_dummy", _DummyView) is _DummyView
+        True
+        >>> "doctest_dummy" in VIEW_REGISTRY
+        True
+        >>> VIEW_REGISTRY.pop("doctest_dummy", None) is _DummyView
+        True
+        >>> "doctest_dummy" in VIEW_REGISTRY
+        False
+    """
     if cls is None:
         def _register(view_cls: type[TaskView]) -> type[TaskView]:
             register_view(name, view_cls)
             return view_cls
 
         return _register
-    if name in VIEW_REGISTRY and VIEW_REGISTRY[name] is not cls:
-        raise ValueError(f"TaskView '{name}' is already registered.")
+    existing = VIEW_REGISTRY.get(name)
+    if existing is not None and existing is not cls:
+        # Tolerate reloads / duplicate module instances (same class name and
+        # qualname, e.g. imported once as a top-level module and once as
+        # ``pyhealth.views.<module>``) by replacing the stale entry; a
+        # genuinely different class under the same name is an error.
+        reload_duplicate = (
+            existing.__name__ == cls.__name__
+            and existing.__qualname__ == cls.__qualname__
+        )
+        if not reload_duplicate:
+            raise ValueError(f"TaskView '{name}' is already registered.")
     VIEW_REGISTRY[name] = cls
     return cls
 
 
 def get_view(name: str, **kwargs: Any) -> TaskView:
-    """Instantiates a registered :class:`TaskView` by name."""
+    """Instantiates a registered :class:`TaskView` by name.
+
+    Examples:
+        >>> import pyhealth.views  # noqa: F401  (registers the built-in views)
+        >>> from pyhealth.views.base import get_view
+        >>> view = get_view("dense")
+        >>> type(view).__name__
+        'DenseView'
+        >>> view.name
+        'dense'
+    """
     if name not in VIEW_REGISTRY:
         raise ValueError(
             f"Unknown TaskView {name!r}. Available views: {sorted(VIEW_REGISTRY)}."
@@ -478,7 +542,21 @@ def inspect_field_pattern(
     field: str,
     values: list[Any],
 ) -> _FieldPattern:
-    """Inspects training values of ``field`` and classifies its Record pattern."""
+    """Inspects training values of ``field`` and classifies its Record pattern.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pyhealth.data.records import Code, ColumnSpec, Numeric
+        >>> from pyhealth.views.base import inspect_field_pattern
+        >>> vitals = [Numeric(np.array([80.0]), ColumnSpec(("heart_rate [bpm]",)))]
+        >>> pattern = inspect_field_pattern("vitals", vitals)
+        >>> pattern.kind
+        'numeric'
+        >>> pattern.columns
+        ('heart_rate [bpm]',)
+        >>> inspect_field_pattern("dx", [Code("I50.9", "ICD10CM")]).kind
+        'code'
+    """
     non_null = [v for v in values if v is not None]
     if not non_null:
         return _FieldPattern(
@@ -545,7 +623,17 @@ def inspect_field_pattern(
 
 
 class TaskView(ABC):
-    """Abstract non-trainable projection from lossless Record IR to a model view."""
+    """Abstract non-trainable projection from lossless Record IR to a model view.
+
+    Examples:
+        >>> import pyhealth.views  # noqa: F401  (registers the built-in views)
+        >>> from pyhealth.views.base import TaskView, get_view
+        >>> view = get_view("dense")
+        >>> isinstance(view, TaskView)
+        True
+        >>> view.on_unsupported
+        'drop'
+    """
 
     name: ClassVar[str]
 

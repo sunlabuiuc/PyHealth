@@ -10,8 +10,7 @@ import numpy as np
 
 from pyhealth.processors.base_processor import FeatureProcessor
 from pyhealth.processors.jagged_processor import JaggedFeatureProcessor, LevelConfig
-
-from .base import (
+from pyhealth.views.base import (
     FieldPlan,
     TaskView,
     ViewManifest,
@@ -27,7 +26,7 @@ from .base import (
     inspect_field_pattern,
     register_view,
 )
-from .vocab import format_code
+from pyhealth.views.vocab import format_code
 
 
 def _series_time(record: Any, elements_len: int) -> list[float]:
@@ -178,7 +177,25 @@ class _EventSeriesAdapter:
 
 @register_view("jagged")
 class JaggedView(TaskView):
-    """Projects Record IR fields onto :class:`~pyhealth.processors.JaggedFeatureProcessor`."""
+    """Projects Record IR fields onto :class:`~pyhealth.processors.JaggedFeatureProcessor`.
+
+    Examples:
+        >>> import numpy as np
+        >>> from pyhealth.data.records import Code, ColumnSpec, Numeric, StructNode
+        >>> from pyhealth.views.jagged import JaggedView
+        >>> samples = [{"static": StructNode({
+        ...     "age": Numeric(np.array(65.0), ColumnSpec(("age [years]",))),
+        ...     "sex": Code("F", "sex"),
+        ... })}]
+        >>> view = JaggedView()
+        >>> manifest = view.fit(samples, ["static"])
+        >>> manifest.consumed_fields["static"].rule
+        'struct_to_jagged_single'
+        >>> manifest.consumed_fields["static"].feature_names
+        ('age [years]', 'sex')
+        >>> isinstance(view.transform(samples[0])["static"], tuple)
+        True
+    """
 
     name = "jagged"
 
