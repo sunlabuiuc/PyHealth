@@ -240,6 +240,7 @@ Quick Navigation
    api/trainer
    api/autoimprove
    api/benchmarks
+   api/medication_reproduction
    api/tokenizer
    api/metrics
    api/medcode
