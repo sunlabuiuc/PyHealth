@@ -13,6 +13,7 @@ from pyhealth.benchmarks.trust_report import (
     load_gaps,
     load_results,
     paired_gaps,
+    plot_trust_report,
     task_trust_report,
     trust_report,
 )
@@ -151,6 +152,16 @@ class TestTrustReport(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "lenght"):
             trust_report({"t": self.results}, ["lenght"])
+
+    def test_figure_with_and_without_missing_scores(self):
+        tasks = {"physionet2019/sepsis": self.results, "mimic4/los": self.results}
+        report = trust_report(tasks, self.baselines)
+        bare = trust_report({"t": {"rnn": result(roc_auc=None)}})
+        with tempfile.TemporaryDirectory() as tmp:
+            for i, tables in enumerate((report, bare)):
+                path = Path(tmp) / f"{i}.png"
+                plot_trust_report(tables, path)
+                self.assertGreater(path.stat().st_size, 0)
 
 
 if __name__ == "__main__":

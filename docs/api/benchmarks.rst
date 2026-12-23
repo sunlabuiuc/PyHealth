@@ -217,7 +217,8 @@ files: Kendall's tau-b between the AUROC ranking and each other criterion's,
 the share of gaps between models that are significant, and the best model
 against the best trivial baseline of each task. The gaps come from
 ``<dataset>/<task>/paired_gaps.json``, whose intervals ``paired_gaps`` computes
-from the test predictions; without that file they are shown as n/a.
+from the test predictions; without that file they are shown as n/a. The script
+writes the tables and a figure of each task's ranks and baseline.
 
 .. code-block:: bash
 
@@ -235,6 +236,8 @@ from the test predictions; without that file they are shown as n/a.
 .. autofunction:: pyhealth.benchmarks.trust_report.trust_report
 
 .. autofunction:: pyhealth.benchmarks.trust_report.format_trust_report
+
+.. autofunction:: pyhealth.benchmarks.trust_report.plot_trust_report
 
 CPBench
 -------

@@ -378,3 +378,96 @@ def format_trust_report(report: Mapping[str, Mapping[str, Any]]) -> str:
             f"{_cell(row['headroom_share'])} |"
         )
     return "\n".join(lines) + "\n"
+
+
+def plot_trust_report(report: Mapping[str, Mapping[str, Any]], path: Path) -> None:
+    """Draws :func:`trust_report`: a rank grid per task, then the baseline gains.
+
+    A grid has one row per model, best on the primary metric first, and one
+    column per criterion; each cell shows the rank (1 is best) and the score.
+    The last panel sets the best trivial baseline against the best model.
+
+    Args:
+        report: Task to its report.
+        path: Image file to write; its suffix picks the format.
+
+    Raises:
+        ValueError: If ``report`` is empty.
+
+    Examples:
+        >>> plot_trust_report({}, Path("report.png"))
+        Traceback (most recent call last):
+            ...
+        ValueError: No tasks to plot.
+    """
+    if not report:
+        raise ValueError("No tasks to plot.")
+    from matplotlib.colors import LinearSegmentedColormap
+    from matplotlib.figure import Figure
+
+    ink, muted, light, dark = "#191919", "#666666", "#cce3fd", "#1b64be"
+    cmap = LinearSegmentedColormap.from_list("ranks", [dark, light])
+    heights = [len(e["ranks"][e["metric"]]) + 1.5 for e in report.values()]
+    heights.append(len(report) + 1.5)
+    width = 3 + 1.5 * max(len(entry["ranks"]) for entry in report.values())
+    figure = Figure(figsize=(width, 0.42 * sum(heights)), layout="constrained")
+    *grids, bottom = figure.subplots(len(heights), 1, height_ratios=heights)
+
+    for ax, (task, entry) in zip(grids, report.items()):
+        ax.set_facecolor("#efefef")
+        ranks, scores = entry["ranks"], entry["scores"]
+        primary = ranks[entry["metric"]]
+        order = sorted(primary, key=lambda m: primary[m] or math.inf)
+        grid = np.array([[ranks[n][m] for n in ranks] for m in order], dtype=float)
+        last = max(len(order), 2)
+        ax.pcolormesh(
+            np.ma.masked_invalid(grid),
+            cmap=cmap,
+            vmin=1,
+            vmax=last,
+            edgecolors="white",
+            linewidth=2,
+        )
+        for row, model in enumerate(order):
+            for col, name in enumerate(ranks):
+                rank = ranks[name][model]
+                text, color = "n/a", ink
+                if rank is not None:
+                    text = f"{rank:g}  ({scores[name][model]:.3f})"
+                    color = "white" if (rank - 1) / (last - 1) < 0.3 else ink
+                ax.text(col + 0.5, row + 0.5, text, ha="center", va="center", c=color)
+        ax.set_xticks(np.arange(len(ranks)) + 0.5, list(ranks))
+        ax.set_yticks(np.arange(len(order)) + 0.5, order)
+        ax.xaxis.tick_top()
+        ax.invert_yaxis()
+        ax.set_title(f"{task}: rank (score)", loc="left", color=ink)
+
+    rows = [entry["baseline"] for entry in report.values()]
+    ends = {
+        kind: [math.nan if (v := r[f"{kind}_score"]) is None else v for r in rows]
+        for kind in ("best_baseline", "best_model")
+    }
+    bottom.hlines(range(len(rows)), *ends.values(), color="#c2c2c2", lw=2, zorder=1)
+    for (kind, values), color in zip(ends.items(), ("#f47230", dark)):
+        label = "best trivial baseline" if kind == "best_baseline" else "best model"
+        bottom.scatter(values, range(len(rows)), s=64, color=color, label=label)
+        for y, (row, value) in enumerate(zip(rows, values)):
+            if math.isfinite(value):
+                bottom.annotate(
+                    f"{row[kind]} {value:.3f}",
+                    (value, y),
+                    (0, 8),
+                    textcoords="offset points",
+                    ha="center",
+                    color=ink,
+                )
+    metric = next(iter(report.values()))["metric"]
+    bottom.set_yticks(range(len(rows)), list(report))
+    bottom.set_ylim(len(rows) - 0.5, -0.8)
+    bottom.margins(x=0.3)
+    bottom.set_title(f"Best trivial baseline and best model: {metric}", loc="left")
+    bottom.legend(frameon=False, loc="upper left", bbox_to_anchor=(1, 1))
+    for ax in (*grids, bottom):
+        ax.tick_params(length=0, labelcolor=muted)
+        ax.spines[:].set_visible(False)
+    figure.savefig(path, dpi=200)
