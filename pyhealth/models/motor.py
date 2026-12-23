@@ -38,7 +38,7 @@ import os
 from collections import deque
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
-from datetime import timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import numpy as np
@@ -50,7 +50,6 @@ from .clmbr import (
     CLMBRConfig,
     CLMBRLayer,
     RMSNorm,
-    _as_datetime,
     age_rotary_embedding,
     local_causal_mask,
 )
@@ -93,6 +92,14 @@ def normalize_unit(unit: Any) -> str | None:
         return None
     normalized = unit.lower().replace(" ", "")
     return normalized or None
+
+
+def _as_datetime(value: Any) -> datetime:
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, date):
+        return datetime(value.year, value.month, value.day)
+    raise TypeError(f"event times must be datetimes, not {type(value).__name__}")
 
 
 def _parse_bin_edge(value: Any, is_last: bool) -> float:
