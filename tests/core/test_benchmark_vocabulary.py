@@ -1,3 +1,4 @@
+# Zhaojie Chai (ZhaojieC)
 """Synthetic structured vocabulary tests. No model weights are required."""
 
 import json
@@ -67,3 +68,71 @@ class TestCoverage(unittest.TestCase):
         for bad in ("", None, " dx/1", 1):
             with self.assertRaises(ValueError):
                 vocabulary_coverage([(bad, None)], TinyTokenizer())
+
+
+class TestTaskCoverage(unittest.TestCase):
+    def test_clmbr_view(self):
+        from datetime import datetime
+
+        from pyhealth.benchmarks.vocabulary import task_vocabulary_coverage
+        from pyhealth.models.clmbr import CLMBRTokenizer
+
+        tok = CLMBRTokenizer(
+            {
+                "vocab": [
+                    {"type": "code", "code_string": "dx/1"},
+                    {
+                        "type": "numeric",
+                        "code_string": "lab/1",
+                        "val_start": 0,
+                        "val_end": 2,
+                    },
+                ]
+            }
+        )
+        t = datetime(2020, 1, 1)
+        rows = [
+            {
+                "cutoff": t,
+                "events": [
+                    (t, "dx/1", None, None),
+                    (t, "dx/1", None, None),
+                    (t, "lab/1", "1", "u"),
+                    (t, "lab/1", "2", "u"),
+                ],
+            }
+        ]
+        r = task_vocabulary_coverage(
+            iter(rows), tok, cutoff_key="cutoff", special_ids=()
+        )
+        self.assertEqual((r["events"], r["mapped_events"]), (4, 3))
+        self.assertEqual(r["partially_mapped_codes"], 1)
+        self.assertEqual(len(tok.encode(rows[0]["events"])[0]), 2)
+        rows[0]["cutoff"] = datetime(2019, 12, 31)
+        with self.assertRaises(ValueError):
+            task_vocabulary_coverage(rows, tok, cutoff_key="cutoff", special_ids=())
+
+    def test_hf_view(self):
+        from datetime import datetime
+
+        from pyhealth.benchmarks.vocabulary import task_vocabulary_coverage
+        from pyhealth.models.ehr_fm import HF_EHR_SPECIAL_TOKENS, HFEHRTokenizer
+
+        tok = HFEHRTokenizer(
+            [
+                {
+                    "type": "numerical_range",
+                    "code": "lab/1",
+                    "tokenization": {"unit": "u", "range_start": 0, "range_end": 2},
+                }
+            ]
+        )
+        reserved = [i for i, s in enumerate(tok.vocab) if s in HF_EHR_SPECIAL_TOKENS]
+        t = datetime(2020, 1, 1)
+        rows = [
+            {"cutoff": t, "events": [(t, "lab/1", "2", "u"), (t, "dx/1", None, None)]}
+        ]
+        r = task_vocabulary_coverage(
+            rows, tok, cutoff_key="cutoff", special_ids=reserved
+        )
+        self.assertEqual((r["mapped_events"], r["distinct_codes"]), (1, 2))

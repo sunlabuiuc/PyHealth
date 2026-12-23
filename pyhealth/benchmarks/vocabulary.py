@@ -1,3 +1,4 @@
+# Zhaojie Chai (ZhaojieC)
 """Aggregate code coverage for frozen structured EHR tokenizers."""
 
 from collections import Counter
@@ -89,3 +90,48 @@ def vocabulary_coverage(
         "mapped_events": hits.total(),
         "event_coverage": hits.total() / n if n else None,
     }
+
+
+def task_vocabulary_coverage(
+    samples: Iterable[dict],
+    tokenizer: EventTokenizer,
+    *,
+    cutoff_key: str,
+    special_ids: Iterable[int],
+) -> dict:
+    """Measure a fixed, partitioned FM events view, before model truncation.
+
+    Pass each prediction window once, with its audit cutoff attached. Keep
+    the dataset, view, seed and partition in the enclosing result metadata.
+    Supply all reserved IDs for the exact tokenizer, including unknown IDs.
+    No ordering between windows is assumed. Preserve order within windows.
+
+    Examples:
+        >>> class Lookup:
+        ...     def __len__(self):
+        ...         return 2
+        ...     def event_to_id(self, code, value=None):
+        ...         return 1 if code == "dx/1" else 0
+        >>> row = {"cut": 3, "events": [(1, "dx/1", None, None),
+        ...                              (3, "dx/2", None, None)]}
+        >>> result = task_vocabulary_coverage(
+        ...     [row], Lookup(), cutoff_key="cut", special_ids=[0])
+        >>> result["distinct_coverage"]
+        0.5
+    """
+
+    def observations():
+        for sample in samples:
+            cutoff = sample[cutoff_key]
+            if cutoff is None:
+                raise ValueError("Missing prediction cutoff")
+            previous = None
+            for stamp, code, value, _unit in sample["events"]:
+                if stamp is None or stamp > cutoff:
+                    raise ValueError("Event outside the prediction window")
+                if previous is not None and stamp < previous:
+                    raise ValueError("Unsorted event timeline")
+                previous = stamp
+                yield code, value
+
+    return vocabulary_coverage(observations(), tokenizer, special_ids=special_ids)
