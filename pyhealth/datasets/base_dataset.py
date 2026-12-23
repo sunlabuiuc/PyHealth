@@ -3,8 +3,9 @@ import os
 import pickle
 import posixpath
 from abc import ABC
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
-from typing import TYPE_CHECKING, Dict, Iterator, Iterable, List, Optional, Any, Callable
+from typing import TYPE_CHECKING, Any, Optional
 from urllib.parse import urlparse, urlunparse
 import json
 import glob
@@ -429,7 +430,7 @@ class BaseDataset(ABC):
 
     Attributes:
         root (Path): The root directory where dataset files are stored.
-        tables (List[str]): List of table names to load.
+        tables (list[str]): List of table names to load.
         dataset_name (str): Name of the dataset.
         config (dict): Configuration loaded from a YAML file.
         global_event_df (pl.LazyFrame): The global event data frame.
@@ -454,7 +455,7 @@ class BaseDataset(ABC):
     def __init__(
         self,
         root: str,
-        tables: List[str],
+        tables: list[str],
         dataset_name: Optional[str] = None,
         config_path: Optional[str] = None,
         cache_dir: str | Path | None = None,
@@ -465,7 +466,7 @@ class BaseDataset(ABC):
 
         Args:
             root (str): The root directory where dataset files are stored.
-            tables (List[str]): List of table names to load.
+            tables (list[str]): List of table names to load.
             dataset_name (Optional[str]): Name of the dataset. Defaults to class name.
             config_path (Optional[str]): Path to the configuration YAML file.
             cache_dir (Optional[str | Path]): Directory for caching processed data.
@@ -1046,11 +1047,11 @@ class BaseDataset(ABC):
         return _source_row_as_int32(event_frame)
 
     @property
-    def unique_patient_ids(self) -> List[str]:
+    def unique_patient_ids(self) -> list[str]:
         """Returns a list of unique patient IDs.
 
         Returns:
-            List[str]: List of unique patient IDs.
+            list[str]: List of unique patient IDs.
         """
         if self._unique_patient_ids is None:
             self._unique_patient_ids = (
