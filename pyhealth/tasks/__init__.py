@@ -514,6 +514,9 @@ from .regensburg_pediatric_appendicitis import (
     MultiViewUltrasoundProcessor as MultiViewUltrasoundProcessor,
     PediatricAppendicitisTask as PediatricAppendicitisTask,
 )
+from .ward_deterioration_mimic4 import (
+    WardDeteriorationMIMIC4 as WardDeteriorationMIMIC4,
+)
 
 # Imported last: this task imports pyhealth.datasets, which imports the tasks
 # above, so they must already be defined.
