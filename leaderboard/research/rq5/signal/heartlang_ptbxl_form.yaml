@@ -1,0 +1,46 @@
+paper:
+  title: "Reading Your Heart: Learning ECG Words and Sentences via Pre-training ECG Language Model"
+  citation: "Jin J, Wang H, Li H, Li J, Pan J, Hong S. ICLR 2025. https://arxiv.org/abs/2502.10707"
+  locator: "Table 1, HeartLang (Ours), 100% of the training labels"
+  dataset: "PTB-XL"
+  task: "form multi-label classification (19 classes), linear probe"
+  metrics:
+    - name: roc_auc_macro
+      reported_value: 0.8023
+
+controls:
+  dataset:
+    name: PTBXLDataset
+    params: {sampling_rate: 100}
+  task:
+    name: PTBXLHeartLangClassification
+    params: {label_set: form}
+  split:
+    strategy: official_folds
+    field: strat_fold
+    train: [1, 2, 3, 4, 5, 6, 7, 8]
+    validation: [9]
+    test: [10]
+  seeds: [0, 1, 2, 3, 4]
+  deviations:
+    - "The frozen encoder runs in evaluation mode. The authors' script keeps its dropout on while the head trains."
+    - "The paper reports one run with seed 0."
+
+reproduction:
+  model: pyhealth.models.HeartLang
+  params:
+    pretrained: true
+    freeze_backbone: true
+
+baseline:
+  model: gru
+
+training:
+  source: "authors' PTB-XL linear-probe script"
+  optimizer: AdamW
+  learning_rate: 0.005
+  weight_decay: 0.05
+  batch_size: 256
+  epochs: 100
+  warmup_epochs: 10
+  monitor: roc_auc_macro

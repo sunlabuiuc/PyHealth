@@ -1,0 +1,41 @@
+paper:
+  title: "ProtoECGNet: Case-Based Interpretable Deep Learning for Multi-Label ECG Classification with Contrastive Learning"
+  citation: "Sethi S, et al. MLHC 2025. https://arxiv.org/abs/2504.08713"
+  locator: "Table 1, Rhythm Branch (16 labels), w/ Contrastive"
+  dataset: "PTB-XL"
+  task: "rhythm branch, 16 labels"
+  metrics:
+    - name: roc_auc_macro
+      reported_value: 0.9064
+
+controls:
+  dataset:
+    name: PTBXLDataset
+    params: {sampling_rate: 100}
+  task:
+    name: PTBXLMultilabelClassification
+    params: {label_set: all}
+  split:
+    strategy: official_folds
+    field: strat_fold
+    train: [1, 2, 3, 4, 5, 6, 7, 8]
+    validation: [9]
+    test: [10]
+  seeds: [0, 1, 2, 3, 4]
+  deviations:
+    - "Only ECGs with at least one of the branch's 16 labels are kept, as in the branch rows of Table 1."
+    - "Hyperparameters are the port's defaults. The paper tuned the contrastive model with Optuna."
+
+reproduction:
+  model: pyhealth.models.ProtoECGNet
+
+baseline:
+  model: gru
+
+training:
+  source: "examples/ecg/ptbxl/protoecgnet_contrastive_sweep.py"
+  optimizer: Adam
+  learning_rate: 0.001
+  batch_size: 32
+  stages: {feature_extractor: 20, joint: 20, classifier: 15}
+  monitor: loss

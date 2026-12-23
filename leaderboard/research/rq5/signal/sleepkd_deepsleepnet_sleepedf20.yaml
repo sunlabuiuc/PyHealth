@@ -1,0 +1,42 @@
+paper:
+  title: "Teacher Assistant-Based Knowledge Distillation Extracting Multi-level Features on Single Channel Sleep EEG"
+  citation: "Liang H, Liu Y, Wang H, Jia Z. IJCAI 2023. https://doi.org/10.24963/ijcai.2023/439"
+  locator: "Table 3, SleepKD, Sleep-EDF"
+  dataset: "Sleep-EDF-20"
+  task: "5-stage sleep staging, DeepSleepNet student distilled through a teacher assistant"
+  metrics:
+    - name: accuracy
+      reported_value: 0.8566
+    - name: f1_macro
+      reported_value: 0.6946
+
+controls:
+  dataset:
+    name: SleepEDFDataset
+    params: {subset: cassette}
+  task:
+    name: SleepStagingSequenceSleepEDF
+    params: {seq_len: 20, channel: "EEG Fpz-Cz"}
+  split:
+    strategy: subject_folds
+    folds: 20
+    pooled: true
+  seeds: [0]
+  deviations:
+    - "The paper gives an 8:1:1 split without its unit. This spec cross-validates over the 20 subjects."
+    - "The student trained without distillation is reported as a second reference. The paper does not report it."
+
+reproduction:
+  model: pyhealth.models.SleepKD
+
+baseline:
+  model: gru
+
+training:
+  source: "paper, Section 5.3"
+  student: DeepSleepNet
+  optimizer: Adam
+  learning_rate: 0.00001
+  batch_size: 20
+  epochs: 200
+  monitor: f1_macro

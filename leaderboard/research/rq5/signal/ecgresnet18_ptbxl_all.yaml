@@ -1,0 +1,38 @@
+paper:
+  title: "In-depth Benchmarking of Deep Neural Network Architectures for ECG Diagnosis"
+  citation: "Nonaka N, Seita J. MLHC 2021, PMLR 149. https://proceedings.mlr.press/v149/nonaka21a.html"
+  locator: "Table 12, ResNet-18"
+  dataset: "PTB-XL"
+  task: "all multi-label classification"
+  metrics:
+    - name: roc_auc_macro
+      reported_value: 0.914
+
+controls:
+  dataset:
+    name: PTBXLDataset
+    params: {sampling_rate: 500}
+  task:
+    name: PTBXLMultilabelClassification
+    params: {label_set: all}
+  split:
+    strategy: official_folds
+    field: strat_fold
+    train: [1, 2, 3, 4, 5, 6, 7, 8]
+    validation: [9]
+    test: [10]
+  seeds: [0, 1, 2, 3, 4]
+  deviations:
+    - "The paper averages five trials with different data splits. This spec keeps the official folds and varies the training seed."
+
+reproduction:
+  model: pyhealth.models.ECGResNet
+
+baseline:
+  model: gru
+
+training:
+  source: "paper, Section 4 and Table 3"
+  max_epochs: 250
+  crop_seconds: 2.5
+  monitor: roc_auc_macro

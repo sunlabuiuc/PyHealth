@@ -1,0 +1,39 @@
+paper:
+  title: "Data Augmentation for Electrocardiograms"
+  citation: "Raghu A, Shanmugam D, Pomerantsev E, Guttag J, Stultz CM. CHIL 2022, PMLR 174. https://arxiv.org/abs/2204.04360"
+  locator: "Table 2, Dataset B, MI, TaskAug, N = 1000"
+  dataset: "PTB-XL"
+  task: "binary detection of myocardial infarction from 1000 development ECGs"
+  metrics:
+    - name: roc_auc
+      reported_value: 0.823
+
+controls:
+  dataset:
+    name: PTBXLDataset
+    params: {sampling_rate: 500}
+  task:
+    name: PTBXLBinaryClassification
+    params: {target: MI}
+  split:
+    strategy: official_test_fold
+    field: strat_fold
+    test: [10]
+    development_ecgs: 1000
+  seeds: [0, 1, 2, 3, 4]
+  deviations:
+    - "Development ECGs are drawn by patient, so a split can hold slightly fewer than 1000."
+
+reproduction:
+  model: pyhealth.models.TaskAug
+
+baseline:
+  model: gru
+
+training:
+  source: "paper, Section 5.1.3"
+  optimizer: Adam
+  learning_rate: 0.001
+  batch_size: 128
+  epochs: 100
+  monitor: loss
