@@ -36,9 +36,19 @@ def _tensor(t: torch.Tensor) -> bytes:
 
 def _pin(model: _Model) -> bytes:
     if type(model) is HFEHRFoundationModel:
-        from transformers import BertModel
+        from transformers import BertModel, GPT2Config, GPT2Model
 
         expected = (BertModel, HFEHRTokenizer)
+        if type(model.encoder) is GPT2Model:
+            # Tuple outputs can place past_key_values before hidden_states.
+            if (
+                type(model.encoder.config) is not GPT2Config
+                or not model.encoder.config.use_return_dict
+                or not model._takes_mask
+                or not model._takes_positions
+            ):
+                raise ValueError("Require GPT-2 named outputs, mask and positions")
+            expected = (GPT2Model, HFEHRTokenizer)
     elif type(model) is CLMBR:
         expected = (CLMBRTransformer, CLMBRTokenizer)
     else:
@@ -81,7 +91,8 @@ def _pin(model: _Model) -> bytes:
 class FrozenReuse:
     """Share embeddings across training selections for one immutable CPU model.
 
-    Use exclusively with a deterministic CLMBR or HFEHR BERT in eval mode.
+    Use exclusively with a deterministic CLMBR or HFEHR (BERT or GPT-2)
+    in eval mode. GPT-2 requires named outputs, mask and position inputs.
     Construct a new instance for each dataset, task and preprocessing scope.
     The caller must supply a trusted complete manifest and fixed preprocessing.
     Never build that preprocessing by fitting on the full cohort.

@@ -144,6 +144,8 @@ def native(window, records):
 
 
 def model_for(kind):
+    if not isinstance(kind, str) or kind not in ("CLMBR", "HFEHR_BERT"):
+        raise ValueError("Expected CLMBR or HFEHR_BERT")
     schema = create_sample_dataset(
         [{"patient_id": str(i), "events": [], "label": i} for i in range(2)],
         input_schema={"events": "raw"},
