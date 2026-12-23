@@ -183,6 +183,9 @@ from .nhanes import NHANESDataset as NHANESDataset
 from .regensburg_pediatric_appendicitis import (
     RegensburgPediatricAppendicitisDataset as RegensburgPediatricAppendicitisDataset,
 )
+from .pecarn_head_trauma import (
+    PECARNHeadTraumaDataset as PECARNHeadTraumaDataset,
+)
 from .utils import (
     collate_fn_dict,
     collate_fn_dict_with_padding,
