@@ -77,7 +77,6 @@ class EHRMambaCEHR(BaseModel):
 
         assert len(self.label_keys) == 1, "EHRMambaCEHR supports single label key only"
         self.label_key = self.label_keys[0]
-        self.mode = self.dataset.output_schema[self.label_key]
 
         self.embeddings = MambaEmbeddingsForCEHR(
             vocab_size=vocab_size,
@@ -99,7 +98,7 @@ class EHRMambaCEHR(BaseModel):
             ]
         )
         self.dropout = nn.Dropout(dropout)
-        out_dim = self.get_output_size()
+        out_dim = self.label_processor.output_size()
         self.fc = nn.Linear(embedding_dim, out_dim)
         self._forecasting_head: Optional[nn.Module] = None
 
@@ -132,8 +131,8 @@ class EHRMambaCEHR(BaseModel):
         y_true = kwargs[self.label_key].to(self.device).float()
         if y_true.dim() == 1:
             y_true = y_true.unsqueeze(-1)
-        loss = self.get_loss_function()(logits, y_true)
-        y_prob = self.prepare_y_prob(logits)
+        loss = self.label_processor.loss(logits, y_true)
+        y_prob = self.label_processor.activation(logits)
         return {
             "loss": loss,
             "y_prob": y_prob,

@@ -1,0 +1,11 @@
+version: "1.0"
+tables:
+  tmed2_images:
+    file_path: "images.csv"
+    patient_id: "subject"
+    timestamp: null
+    attributes:
+      - "study"
+      - "image_path"
+      - "diagnosis"
+      - "relevance"

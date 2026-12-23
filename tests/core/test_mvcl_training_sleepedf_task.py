@@ -1,17 +1,20 @@
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
-from pathlib import Path
-from unittest.mock import patch
 from collections import Counter
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
-import concurrent.futures
-from mne import create_info, io, Annotations
 import numpy as np
 import pandas as pd
+import torch
+from mne import Annotations, create_info, io
 
 from pyhealth.datasets import SleepEDFDataset
-from pyhealth.tasks import MVCLTrainingSleepEEG
+from pyhealth.tasks import MVCLTrainingSleepEEG, pt_dict_to_pyhealth_samples
 
 
 class TestMVCLTrainingSleepEEGTask(unittest.TestCase):
@@ -67,15 +70,10 @@ class TestMVCLTrainingSleepEEGTask(unittest.TestCase):
             ("SC4011E0", 1),  # subject 01, night 1
             ("SC4022E0", 2),  # subject 02, night 2
         ]
-        def write_patient_file(record):
-            stem, seed = record
+        for stem, seed in patient_records:
             signal = np.full(6000, fill_value=seed, dtype=np.float32)
             for suffix in ("-PSG.edf", "-Hypnogram.edf"):
-                file_path = cls.cassette_dir / f"{stem}{suffix}"
-                signal.tofile(file_path)
-        
-        with concurrent.futures.ThreadPoolExecutor() as executor:
-            executor.map(write_patient_file, patient_records)
+                signal.tofile(cls.cassette_dir / f"{stem}{suffix}")
 
     @classmethod
     def _create_dummy_metadata_csv(cls):
@@ -108,7 +106,9 @@ class TestMVCLTrainingSleepEEGTask(unittest.TestCase):
         """Load the binary dummy payload from .edf placeholder file."""
         signal = np.fromfile(signal_file, dtype=np.float32)
         if signal.size != 6000:
-            raise ValueError(f"Expected 6000 points in {signal_file}, got {signal.size}")
+            raise ValueError(
+                f"Expected 6000 points in {signal_file}, got {signal.size}"
+            )
         data = signal.reshape(1, -1)
         info = create_info(["EEG Fpz-Cz"], sfreq=100, ch_types=["eeg"])
         return io.RawArray(data, info, verbose="error")
@@ -129,26 +129,69 @@ class TestMVCLTrainingSleepEEGTask(unittest.TestCase):
             description=descriptions,
         )
 
+    def _run_on_one_night(self, stages):
+        """Runs the task on a mocked patient whose night has the given stages."""
+        event = SimpleNamespace(
+            signal_file=str(self.cassette_dir / "SC4011E0-PSG.edf"),
+            label_file="hypnogram.edf",
+            night=1,
+            age=25,
+            sex="F",
+        )
+        patient = SimpleNamespace(patient_id="1", get_events=lambda: [event])
+        module = "pyhealth.tasks.mvcl_training_sleepedf_task.mne"
+        annotations = Annotations([0.0, 30.0], [30.0, 30.0], stages)
+        with (
+            patch(f"{module}.io.read_raw_edf", side_effect=self._mock_read_raw_edf),
+            patch(f"{module}.read_annotations", return_value=annotations),
+        ):
+            return MVCLTrainingSleepEEG()(patient)
+
+    def test_unscored_epochs_and_nights_are_skipped(self):
+        self.assertEqual(self._run_on_one_night(["Sleep stage ?", "Movement time"]), [])
+        samples = self._run_on_one_night(["Sleep stage ?", "Sleep stage R"])
+        self.assertEqual([s["label"] for s in samples], [4] * 15)
+
+    def test_stages_three_and_four_are_merged(self):
+        samples = self._run_on_one_night(["Sleep stage 3", "Sleep stage 4"])
+        self.assertEqual({s["label"] for s in samples}, {3})
+
     def test_import_from_pyhealth_tasks(self):
         """Matches notebook usage: from pyhealth.tasks import MVCLTrainingSleepEEG."""
         self.assertTrue(callable(MVCLTrainingSleepEEG))
 
     def test_sleepedf_dummy_dataset_label_mapping(self):
-        dataset = SleepEDFDataset(root=str(self.dummy_dataset_dir), subset="cassette")
-        task = MVCLTrainingSleepEEG(window_size=200, crop_length=178, eeg_channel="EEG Fpz-Cz")
+        # keep the dataset and task caches inside the temporary folder
+        cache = patch(
+            "platformdirs.user_cache_dir",
+            return_value=str(Path(self.temp_dir) / "cache"),
+        )
+        cache.start()
+        self.addCleanup(cache.stop)
 
-        with patch(
-            "pyhealth.tasks.mvcl_training_sleepedf_task.mne.io.read_raw_edf",
-            side_effect=self._mock_read_raw_edf,
-        ), patch(
-            "pyhealth.tasks.mvcl_training_sleepedf_task.mne.read_annotations",
-            side_effect=self._mock_read_annotations,
+        dataset = SleepEDFDataset(root=str(self.dummy_dataset_dir), subset="cassette")
+        task = MVCLTrainingSleepEEG(
+            window_size=200, crop_length=178, eeg_channel="EEG Fpz-Cz"
+        )
+
+        with (
+            patch(
+                "pyhealth.tasks.mvcl_training_sleepedf_task.mne.io.read_raw_edf",
+                side_effect=self._mock_read_raw_edf,
+            ),
+            patch(
+                "pyhealth.tasks.mvcl_training_sleepedf_task.mne.read_annotations",
+                side_effect=self._mock_read_annotations,
+            ),
         ):
             sample_dataset = dataset.set_task(task, num_workers=1)
 
         # 2 patients x 2 epochs each x (3000 / 200) windows = 60 windows
         self.assertEqual(len(sample_dataset), 60)
-        self.assertEqual(sample_dataset.input_schema, {"xt": "tensor", "xd": "tensor", "xf": "tensor"})
+        self.assertEqual(
+            sample_dataset.input_schema,
+            {"xt": "tensor", "xd": "tensor", "xf": "tensor"},
+        )
         self.assertEqual(sample_dataset.output_schema, {"label": "multiclass"})
 
         sample = sample_dataset[0]
@@ -165,6 +208,67 @@ class TestMVCLTrainingSleepEEGTask(unittest.TestCase):
         label_counts = Counter(int(s["label"]) for s in sample_dataset)
         self.assertEqual(len(label_counts), 4)
         self.assertTrue(all(count == 15 for count in label_counts.values()))
+
+    def test_pt_dict_to_pyhealth_samples(self):
+        signals = torch.randn(3, 1, 178)
+        tensors = {"samples": signals, "labels": torch.tensor([0, 1, 1])}
+
+        samples = pt_dict_to_pyhealth_samples(tensors)
+
+        self.assertEqual([s["label"] for s in samples], [0, 1, 1])
+        self.assertEqual(len({s["patient_id"] for s in samples}), 3)
+        for key in ("xt", "xd", "xf"):
+            self.assertEqual(samples[0][key].shape, (178, 1))
+            self.assertEqual(samples[0][key].dtype, torch.float32)
+        # the time view is the signal, standardized over the whole file
+        expected = (signals - signals.mean()) / signals.numpy().std()
+        xt = torch.stack([s["xt"][:, 0] for s in samples])
+        torch.testing.assert_close(xt, expected[:, 0], atol=1e-5, rtol=1e-5)
+
+        with_time = pt_dict_to_pyhealth_samples(tensors, time_as_feature=True)
+        self.assertEqual(with_time[0]["xt"].shape, (178, 2))
+
+    def test_tasks_can_be_imported_before_datasets(self):
+        # A fresh interpreter: here pyhealth.datasets is already loaded.
+        result = subprocess.run(
+            [sys.executable, "-c", "import pyhealth.tasks"],
+            capture_output=True,
+            check=False,
+            text=True,
+            errors="replace",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_normalize_like_uses_the_training_statistics(self):
+        train = {"samples": torch.randn(6, 1, 32), "labels": torch.zeros(6)}
+        test = {"samples": 3 * torch.randn(4, 1, 32) + 2, "labels": torch.zeros(4)}
+
+        def view(name, **kwargs):
+            samples = pt_dict_to_pyhealth_samples(test, **kwargs)
+            return torch.stack([s[name] for s in samples])
+
+        mean, std = train["samples"].mean(), train["samples"].std(correction=0)
+        expected = (test["samples"].transpose(1, 2) - mean) / std
+        torch.testing.assert_close(
+            view("xt", normalize_like=train), expected, rtol=1e-4, atol=1e-4
+        )
+        for name in ("xt", "xd", "xf"):
+            torch.testing.assert_close(view(name), view(name, normalize_like=test))
+            self.assertFalse(
+                torch.allclose(view(name), view(name, normalize_like=train), atol=0.1)
+            )
+
+    def test_pt_dict_to_pyhealth_samples_rejects_bad_input(self):
+        with self.assertRaises(KeyError):
+            pt_dict_to_pyhealth_samples({"samples": torch.randn(2, 1, 8)})
+        with self.assertRaises(ValueError):
+            pt_dict_to_pyhealth_samples(
+                {"samples": torch.randn(2, 1, 8), "labels": torch.zeros(3)}
+            )
+        with self.assertRaises(ValueError):
+            pt_dict_to_pyhealth_samples(
+                {"samples": torch.randn(2, 3, 8), "labels": torch.zeros(2)}
+            )
 
 
 if __name__ == "__main__":

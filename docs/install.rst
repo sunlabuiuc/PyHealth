@@ -62,6 +62,22 @@ implemented in PyTorch. However, PyHealth does **NOT** install these DL librarie
 This reduces the risk of interfering with your local copies.
 If you want to use neural-net based models, please make sure PyTorch is installed.
 Similarly, models depending on **xgboost** would **NOT** enforce xgboost installation by default.
+Install it with the optional extra:
+
+.. code-block:: bash
+
+   pip install "pyhealth[xgboost]"
+
+DICOM, NIfTI and segmentation support (UNet, Dice/IoU) is also optional:
+
+.. code-block:: bash
+
+   pip install "pyhealth[imaging]"
+
+On macOS, XGBoost needs an OpenMP runtime (``brew install libomp``). PyTorch
+bundles its own ``libomp.dylib``, and two copies in one process can crash
+multithreaded XGBoost fits. See :doc:`api/models/pyhealth.models.XGBoostModel`
+for the fix.
 
 
 
@@ -82,7 +98,10 @@ For example, if you use NVIDIA RTX A6000 as your GPU for training, you should in
 
 **Windows Subsystem for Linux (WSL)**
 
-When using PyHealth on WSL, you **may need to** disable swap memory due to a bug in how Dask interacts with WSL's memory management when memory runs out. This prevents performance issues and potential crashes.
+In PyHealth 2.1.0 and earlier (which used Dask for event-table builds), WSL users
+**may have needed** to disable swap memory due to how Dask interacted with WSL's
+memory management under memory pressure. Newer versions use Polars and do not
+require disabling swap, though on older versions you can configure:
 
 **Method 1: Using WSL Settings App (Windows 11)**
 
@@ -103,6 +122,26 @@ When using PyHealth on WSL, you **may need to** disable swap memory due to a bug
     swap=0
 
 4. Restart WSL by running in PowerShell: ``wsl --shutdown``
+
+**macOS: "Too many open files"**
+
+PyHealth 2.0.2 and earlier leak a few file descriptors each time a dataset builds
+its ``global_event_df`` cache (the Dask dashboard is never shut down). Processes that
+build many datasets, such as the unit test suite or a benchmark sweep, can hit
+macOS's default limit of 256 open files and fail with ``OSError: [Errno 24] Too many
+open files``. This is fixed in later versions. On older versions, raise the limit in
+the shell before running:
+
+.. code-block:: bash
+
+    ulimit -n 8192
+
+**Jupyter notebooks (including VS Code and Cursor)**
+
+In PyHealth 2.0.0 to 2.1.0, building a dataset in a notebook without
+``ipywidgets`` failed with ``ModuleNotFoundError: No module named 'ipywidgets'``
+due to the Dask progress bar. Installing ``ipywidgets`` works around it on those
+versions; newer versions use Polars and do not require ``ipywidgets``.
 
 **Other Platforms**
 

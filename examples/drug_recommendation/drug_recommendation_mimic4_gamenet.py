@@ -1,12 +1,24 @@
-# import pyhealth
-import pyhealth
+"""Drug recommendation on MIMIC-IV with GAMENet.
 
-# import mimic4 dataset and drug recommendaton task
+Loads diagnoses, procedures and prescriptions, applies
+``DrugRecommendationMIMIC4`` (multilabel: drugs prescribed at each visit,
+from the visit history), and trains GAMENet for 20 epochs with weight decay,
+reporting Jaccard, accuracy, Hamming loss, precision/recall, PR-AUC and F1.
+
+Data: MIMIC-IV from PhysioNet (https://physionet.org/content/mimiciv/,
+credentialed). Set MIMIC4_ROOT below to the folder that contains ``hosp/``
+(not ``hosp/`` itself). Set _DEV = True for a quick run on a subset.
+
+Run: ``python examples/drug_recommendation/drug_recommendation_mimic4_gamenet.py``
+(GPU recommended for the full dataset). Without credentials, set
+MIMIC4_ROOT to ``test-resources/core/mimic4demo`` and _EPOCHS = 1.
+"""
+
+# import mimic4 dataset and drug recommendation task
 from pyhealth.datasets import MIMIC4Dataset
-from pyhealth.tasks import drug_recommendation_mimic4_fn
+from pyhealth.tasks import DrugRecommendationMIMIC4
 
 # import dataloader related functions
-from pyhealth.datasets.splitter import split_by_patient
 from pyhealth.datasets import split_by_patient, get_dataloader
 
 # import gamenet model
@@ -15,6 +27,7 @@ from pyhealth.models import GAMENet
 # import trainer
 from pyhealth.trainer import Trainer
 
+MIMIC4_ROOT = "/path/to/mimiciv/2.2"
 _DEV = False
 _EPOCHS = 20
 _LR = 1e-3
@@ -23,16 +36,14 @@ _DECAY_WEIGHT = 1e-5
 
 def prepare_drug_task_data():
     mimicvi = MIMIC4Dataset(
-        root="/srv/local/data/physionet.org/files/mimiciv/2.0/hosp",
-        tables=["diagnoses_icd", "procedures_icd", "prescriptions"],
+        ehr_root=MIMIC4_ROOT,
+        ehr_tables=["diagnoses_icd", "procedures_icd", "prescriptions"],
+        dev=_DEV,
     )
 
-    print("stat")
-    mimicvi.stat()
-    print("info")
-    mimicvi.info()
+    mimicvi.stats()
 
-    mimic4_sample = mimicvi.set_task(drug_recommendation_mimic4_fn)
+    mimic4_sample = mimicvi.set_task(DrugRecommendationMIMIC4())
     print(mimic4_sample[0])
 
     return mimic4_sample
@@ -50,14 +61,10 @@ def get_dataloaders(mimic4_sample):
 
 
 def train_gamenet(mimic4_sample, train_loader, val_loader):
-    # gamenet = GAMENet(mimicvi)
-    gamenet = GAMENet(mimic4_sample)
+    gamenet = GAMENet(dataset=mimic4_sample)
 
-    # print(gamenet.generate_ddi_adj())
     trainer = Trainer(
         model=gamenet,
-        # metrics = ["jaccard_weighted", "pr_auc_micro", "pr_auc_macro"],
-        # metrics = ["jaccard", "pr_auc_micro", "pr_auc_macro"],
         metrics=[
             "jaccard_samples",
             "accuracy",
@@ -67,7 +74,6 @@ def train_gamenet(mimic4_sample, train_loader, val_loader):
             "pr_auc_samples",
             "f1_samples",
         ],
-        device="cuda",
         exp_name="drug_recommendation",
     )
 

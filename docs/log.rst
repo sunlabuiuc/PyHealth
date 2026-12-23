@@ -1,6 +1,73 @@
 Development logs
 ======================
-We track the new development here:
+We track the new development here. Starting with 2.0.2, per-release changes are
+recorded by version in
+`CHANGELOG.md <https://github.com/sunlabuiuc/PyHealth/blob/master/CHANGELOG.md>`_;
+the dated entries below cover earlier development.
+
+Releases
+--------
+
+**2.2.0** (Dec 16, 2026) --
+`full changelog <https://github.com/sunlabuiuc/PyHealth/blob/master/CHANGELOG.md#220--2026-12-16>`_
+
+.. code-block:: rst
+
+    1. 50+ new datasets across EHR/ICU (MIMIC-IV-ED, HiRID, PhysioNet 2012/2019),
+       EEG, sleep, ECG, wearables, survival cohorts and medical imaging (CLIMB:
+       dermatology, radiology, pathology, segmentation and detection).
+    2. 160+ new tasks, including the YAIB ICU benchmark on MIMIC-IV, MIMIC-III
+       and eICU, and 90+ new models, including EHR/EEG/ECG foundation models
+       (CLMBR, LaBraM, HeartLang, MIRA, ETHOS) and a survival suite.
+    3. medical imaging stack: DICOM/NIfTI processors, UNet, segmentation and
+       detection metrics (#1386, #1430).
+    4. AutoImprove guided model search (pyhealth.autoimprove), benchmarks and a
+       first leaderboard (pyhealth.benchmarks).
+    5. breaking: BaseModel.set_pos_weight removed; set pos_weight in the
+       output schema instead (#1389). Every dataset cache rebuilds once (#1291).
+       Polars 2.2 replaces Dask: load_table() and load_data() return a Polars
+       LazyFrame, and num_workers no longer sets build threads (#1747).
+    6. fixes that change results: RETAIN attention (#1435), last visit after a
+       gap (#1438), GAMENet drug history (#1191), timeseries same-step values
+       (#1492), ClinVar labels (#1602), split sizes (#1507), eICU stay order
+       (#1862). License metadata is now MIT (#1362).
+
+**2.1.0** (Oct 16, 2026) --
+`full changelog <https://github.com/sunlabuiuc/PyHealth/blob/master/CHANGELOG.md#210--2026-10-16>`_
+
+.. code-block:: rst
+
+    1. split-aware preprocessing: set_task(task, split=PatientSplit(...)) fits
+       processors on training patients only (#1273).
+    2. reproducible training: seeded dataloader shuffles, preserve_rng_state
+       (#1280).
+    3. calibration metrics and patient-level bootstrap confidence intervals
+       (#1268); BaseModel.set_pos_weight for imbalanced outcomes (#1267).
+    4. new XGBoostModel with exact TreeSHAP (#1278), Synthea generation
+       (#1244), ICD-9 <-> ICD-10 CrossMap (#1257).
+    5. requires torch>=2.10; caches rebuild once; rebuild caches built with
+       more than 10 workers (#1273).
+
+**2.0.2** (Sep 02, 2026) --
+`full changelog <https://github.com/sunlabuiuc/PyHealth/blob/master/CHANGELOG.md#202--2026-09-02>`_
+
+.. code-block:: rst
+
+    1. new datasets: MEDS (#1179), FHIR (#1155), EEGBCI (#1177), PhysioNet
+       De-Identification (#981).
+    2. new models: MedFuse (#1003), synthetic-EHR generators HALO/MedGAN/CorGAN/
+       PromptEHR/GPT-2 (#1148), CaliForest (#999), GRASP on the 2.0 API (#905).
+    3. new tasks and metrics: DrugRecommendationOMOP (#1203), generative
+       evaluation metrics (#1148), attention rollout interpretability (#1158),
+       real Adaptive Prediction Sets for conformal prediction (#1189).
+    4. restored code_mapping from 1.x on SequenceProcessor and BaseTask (#905).
+    5. data leakage fixes that change benchmark numbers: StageNet MIMIC-IV
+       mortality/LOS (#1205) and drug_recommendation_omop_fn (#1203).
+    6. correctness fixes across CNN, TCN, BIOT, MoleRec, SDOH, AdaCare, GRASP,
+       MedLink, ECE, fairness metrics, SCRIB, and interpretability metrics.
+
+Development history
+-------------------
 
 **Dec 29, 2023**
 

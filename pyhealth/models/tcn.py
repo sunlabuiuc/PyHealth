@@ -9,6 +9,7 @@ from pyhealth.datasets import SampleDataset
 from pyhealth.models import BaseModel
 
 from .embedding import EmbeddingModel
+from .utils import mask_lengths
 
 
 # From TCN original paper https://github.com/locuslab/TCN
@@ -160,7 +161,8 @@ class TCNLayer(nn.Module):
         Args:
             x: a tensor of shape [batch size, sequence len, input size].
             mask: an optional tensor of shape [batch size, sequence len], where
-                1 indicates valid and 0 indicates invalid.
+                1 indicates valid and 0 indicates invalid. The mask selects the
+                last output. The causal convolution uses every preceding timestep.
 
         Returns:
             outputs: a tensor of shape [batch size, sequence len, hidden size],
@@ -180,7 +182,7 @@ class TCNLayer(nn.Module):
         else:
             # Ensure mask is on the same device as x to avoid device mismatch
             mask = mask.to(x.device)
-            lengths = torch.sum(mask.int(), dim=-1)
+            lengths = mask_lengths(mask)
 
         # Clamp lengths to at least 1 to handle empty sequences
         lengths = torch.clamp(lengths, min=1)
@@ -205,6 +207,21 @@ class TCN(BaseModel):
                 - Input format: (batch_size, sequence_length, num_features)
                 - Each timestep contains a fixed number of measurements
                 - TCN is applied directly on the timeseries data
+            - Nested codes (e.g., ``nested_sequence``: codes per visit)
+                - Input format: (batch_size, num_visits, num_codes)
+                - The codes of each visit are embedded and summed, and TCN is
+                  applied over the visits
+            - One vector per sample (e.g., ``tensor``, ``multi_hot``)
+                - Input format: (batch_size, num_features)
+                - Treated as a sequence of length one
+
+        A positional validity mask may be appended to a feature tuple. Numeric
+        sequences without a mask infer padding from all-zero input steps, so
+        pass a mask if an all-zero final step is valid. Categorical padding is
+        identified by the processor's pad token. A nested categorical mask may
+        instead mark individual codes, which are excluded before visit pooling.
+        The timestep mask selects the last output. The causal convolution uses
+        every preceding timestep.
 
     Args:
         dataset (SampleDataset): the dataset to train the model. It is used to query certain
@@ -271,7 +288,6 @@ class TCN(BaseModel):
             raise ValueError("input_dim is determined by embedding_dim")
         assert len(self.label_keys) == 1, "Only one label key is supported if TCN is initialized"
         self.label_key = self.label_keys[0]
-        self.mode = self.dataset.output_schema[self.label_key]
 
         self.embedding_model = EmbeddingModel(dataset, embedding_dim)
 
@@ -285,7 +301,7 @@ class TCN(BaseModel):
         # All TCNLayers have the same output dimension
         self.num_channels = next(iter(self.tcn.values())).num_channels
 
-        output_size = self.get_output_size()
+        output_size = self.label_processor.output_size()
         self.fc = nn.Linear(len(self.feature_keys) * self.num_channels, output_size)
 
     def forward(self, **kwargs) -> Dict[str, torch.Tensor]:
@@ -306,10 +322,74 @@ class TCN(BaseModel):
                 - embed (optional): a tensor representing the patient embeddings if requested.
         """
         patient_emb = []
-        embedded = self.embedding_model(kwargs)
+
+        # Tuple-schema features (e.g. StageNetProcessor emits (time, value))
+        # arrive as a tuple; extract the "value" (and optional "mask") tensor
+        # for the embedding model.
+        inputs = {}
+        masks = {}
+        for feature_key in self.feature_keys:
+            feature = kwargs[feature_key]
+            if isinstance(feature, torch.Tensor):
+                feature = (feature,)
+            schema = self.dataset.input_processors[feature_key].schema()
+            value = feature[schema.index("value")] if "value" in schema else None
+            mask = feature[schema.index("mask")] if "mask" in schema else None
+            if mask is None and len(feature) == len(schema) + 1:
+                mask = feature[-1]
+            if value is None:
+                raise ValueError(
+                    f"Feature '{feature_key}' must contain 'value' in the schema."
+                )
+            inputs[feature_key] = value
+            if mask is not None:
+                masks[feature_key] = mask
+
+        embedded = self.embedding_model(inputs, masks=masks)
         for feature_key in self.feature_keys:
             x = embedded[feature_key]
-            mask = (x.sum(dim=-1) != 0).int()
+            value = inputs[feature_key]
+            mask = masks.get(feature_key)
+            if x.dim() == 2:
+                # One vector per sample (tensor, multi_hot): a length-1 sequence.
+                x = x.unsqueeze(1)
+                if mask is None:
+                    mask = torch.ones(x.shape[:2], dtype=torch.bool, device=x.device)
+                elif mask.dim() == 1:
+                    mask = mask.unsqueeze(1)
+            processor = self.dataset.input_processors[feature_key]
+            if mask is not None and mask.dim() > 2 and not hasattr(processor, "code_vocab"):
+                raise ValueError(
+                    f"Feature '{feature_key}' needs a timestep validity mask "
+                    "of shape (batch, sequence); per-value masks are unsupported."
+                )
+            if mask is not None and mask.dim() > 2:
+                if mask.shape != x.shape[:-1]:
+                    raise ValueError(
+                        f"Feature '{feature_key}' code mask must have shape "
+                        f"{tuple(x.shape[:-1])}, got {tuple(mask.shape)}."
+                    )
+                x = x.masked_fill(~mask.to(device=x.device, dtype=torch.bool).unsqueeze(-1), 0)
+            if mask is None:
+                if hasattr(processor, "code_vocab"):
+                    mask = value != processor.code_vocab.get("<pad>", 0)
+                else:
+                    # Without an explicit mask, zero-valued numeric steps are
+                    # indistinguishable from padding. Use the raw values, not
+                    # embeddings whose components can cancel or have bias.
+                    mask = value != 0
+            while mask.dim() > 2:
+                mask = mask.any(dim=-1)
+            mask = mask.to(x.device)
+            while x.dim() > 3:
+                # Nested codes (B, visits, codes, D): pool the codes within each
+                # visit (padded codes embed to zero), then run over the visits.
+                x = x.sum(dim=2)
+            if mask.shape != x.shape[:2]:
+                raise ValueError(
+                    f"Feature '{feature_key}' mask must have shape {tuple(x.shape[:2])}, "
+                    f"got {tuple(mask.shape)}."
+                )
             _, x = self.tcn[feature_key](x, mask)
             patient_emb.append(x)
 
@@ -317,10 +397,13 @@ class TCN(BaseModel):
         # (patient, label_size)
         logits = self.fc(patient_emb)
         # obtain y_true, loss, y_prob
-        y_true = kwargs[self.label_key].to(self.device)
-        loss = self.get_loss_function()(logits, y_true)
-        y_prob = self.prepare_y_prob(logits)
-        results = {"loss": loss, "y_prob": y_prob, "y_true": y_true, "logit": logits}
+        y_prob = self.label_processor.activation(logits)
+        results = {"y_prob": y_prob, "logit": logits}
+        # The label is optional, so the model can predict without it.
+        if self.label_key in kwargs:
+            y_true = kwargs[self.label_key].to(self.device)
+            results["loss"] = self.label_processor.loss(logits, y_true)
+            results["y_true"] = y_true
         if kwargs.get("embed", False):
             results["embed"] = patient_emb
         return results

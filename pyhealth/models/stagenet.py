@@ -9,6 +9,7 @@ from pyhealth.models.utils import get_last_visit
 from pyhealth.interpret.api import Interpretable
 
 from .embedding import EmbeddingModel
+from pyhealth.utils import _warn_user
 
 
 class StageNetLayer(nn.Module):
@@ -354,7 +355,6 @@ class StageNet(BaseModel, Interpretable):
 
         assert len(self.label_keys) == 1, "Only one label key is supported"
         self.label_key = self.label_keys[0]
-        self.mode = self.dataset.output_schema[self.label_key]
 
         # Use EmbeddingModel for unified embedding handling
         self.embedding_model = EmbeddingModel(dataset, embedding_dim)
@@ -369,7 +369,7 @@ class StageNet(BaseModel, Interpretable):
                 **kwargs,
             )
 
-        output_size = self.get_output_size()
+        output_size = self.label_processor.output_size()
         self.fc = nn.Linear(
             len(self.feature_keys) * self.chunk_size * self.levels, output_size
         )
@@ -432,8 +432,7 @@ class StageNet(BaseModel, Interpretable):
                 value = value.to(self.device)
                 
             if time is None:
-                import warnings
-                warnings.warn(
+                _warn_user(
                     f"Feature '{feature_key}' does not have time "
                     f"intervals. StageNet's temporal modeling "
                     f"capabilities will be limited. Consider using "
@@ -448,8 +447,7 @@ class StageNet(BaseModel, Interpretable):
                     time = time.unsqueeze(0)
             
             if mask is None:
-                import warnings
-                warnings.warn(
+                _warn_user(
                     f"Feature '{feature_key}' does not have mask "
                     f"information. Default mask will be created from "
                     f"embedded values. But it may not be accurate.",
@@ -462,10 +460,16 @@ class StageNet(BaseModel, Interpretable):
             else:
                 mask = mask.to(self.device)
             
-            if value.dim() == 4:
-                # Nested sequences: [batch, seq_len, inner_len, embedding_dim]
-                value = value.sum(dim=2)        # Sum pool over inner dimension
-                mask = mask.any(dim=2).int()    # Update mask for nested sequences
+            # Nested sequences: [batch, seq_len, inner..., embedding_dim].
+            # Sum pool over the inner dimensions.
+            while value.dim() > 3:
+                value = value.sum(dim=2)
+            while mask.dim() > 2:
+                mask = mask.any(dim=-1).int()
+            if value.dim() == 2:
+                # One vector per patient (multi_hot, tensor): a single step.
+                value = value.unsqueeze(1)
+                mask = mask.reshape(-1, 1)
 
             # Pass through StageNet layer with embedded features
             last_output, _, cur_dis = self.stagenet[feature_key](
@@ -478,7 +482,7 @@ class StageNet(BaseModel, Interpretable):
         patient_emb = torch.cat(patient_emb, dim=1)
         # (patient, label_size)
         logits = self.fc(patient_emb)
-        y_prob = self.prepare_y_prob(logits)
+        y_prob = self.label_processor.activation(logits)
         
         results = {
             "logit": logits, 
@@ -488,7 +492,7 @@ class StageNet(BaseModel, Interpretable):
         # obtain y_true, loss, y_prob
         if self.label_key in kwargs:
             y_true = cast(torch.Tensor, kwargs[self.label_key]).to(self.device)
-            loss = self.get_loss_function()(logits, y_true)
+            loss = self.label_processor.loss(logits, y_true)
             results["loss"] = loss
             results["y_true"] = y_true
         

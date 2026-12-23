@@ -1,10 +1,10 @@
 import unittest
 import torch
-import importlib.metadata as importlib_metadata
-from packaging import version
 
 from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.models import MoleRec
+from pyhealth.models.utils import ddi_adjacency
+from tests.core.ogb_test_utils import require_ogb
 
 
 class TestMoleRec(unittest.TestCase):
@@ -12,19 +12,7 @@ class TestMoleRec(unittest.TestCase):
 
     def setUp(self):
         """Set up test data and model."""
-        min_version = "1.3.5"
-        try:
-            installed = importlib_metadata.version("ogb")
-        except importlib_metadata.PackageNotFoundError:
-            self.skipTest("ogb package not available")
-
-        if version.parse(installed) < version.parse(min_version):
-            self.skipTest(f"ogb>={min_version} required, but found {installed}")
-
-        try:
-            from ogb.utils import smiles2graph  # noqa: F401
-        except Exception as exc:
-            self.skipTest(f"ogb import failed: {exc}")
+        require_ogb(self)
         
         self.samples = [
             {
@@ -132,6 +120,57 @@ class TestMoleRec(unittest.TestCase):
 
         self.assertEqual(ret["y_prob"].shape, (batch_size, num_labels))
         self.assertEqual(ret["y_true"].shape, (batch_size, num_labels))
+
+    def test_fallback_predictor_registered_and_trains(self):
+        """The fallback predictor must be registered before the optimizer.
+
+        Regression test: on the no-valid-SMILES fallback path, simple_predictor
+        was created lazily inside forward(). An optimizer built from
+        model.parameters() beforehand (the standard training pattern) therefore
+        never saw its parameters and never trained it.
+        """
+        self.assertFalse(self.model.has_valid_smiles)
+
+        # simple_predictor exists (and is in named_parameters) before any forward
+        param_names = [n for n, _ in self.model.named_parameters()]
+        self.assertTrue(any("simple_predictor" in n for n in param_names))
+
+        optimizer = torch.optim.Adam(self.model.parameters(), lr=0.1)
+        before = self.model.simple_predictor.weight.detach().clone()
+
+        train_loader = get_dataloader(self.dataset, batch_size=2, shuffle=False)
+        data_batch = next(iter(train_loader))
+        ret = self.model(**data_batch)
+        optimizer.zero_grad()
+        ret["loss"].backward()
+        optimizer.step()
+
+        self.assertFalse(
+            torch.equal(before, self.model.simple_predictor.weight.detach()),
+            "fallback predictor was not updated by the optimizer step",
+        )
+
+    def test_generate_ddi_adj_matches_the_shared_helper(self):
+        """The DDI matrix is the shared ATC-3 one, over the drug labels."""
+        samples = [
+            {"patient_id": "p0", "visit_id": "v0",
+             "conditions": [["c1"], ["c2"]], "procedures": [["p1"], ["p2"]],
+             "drugs": ["N02B", "B01A", "C03C"]},
+            {"patient_id": "p1", "visit_id": "v1",
+             "conditions": [["c3"]], "procedures": [["p3"]],
+             "drugs": ["N02A", "M01A"]},
+        ]
+        dataset = create_sample_dataset(
+            samples=samples, input_schema=self.input_schema,
+            output_schema=self.output_schema, dataset_name="ddi",
+        )
+        model = MoleRec(dataset=dataset)
+        adj = model.generate_ddi_adj()
+        vocab = dataset.output_processors["drugs"].label_vocab
+        self.assertEqual(tuple(adj.shape), (len(vocab), len(vocab)))
+        self.assertTrue(torch.equal(adj, ddi_adjacency(vocab)))
+        self.assertTrue(torch.equal(adj, adj.T))
+        self.assertGreater(adj.sum().item(), 0)
 
 
 if __name__ == "__main__":

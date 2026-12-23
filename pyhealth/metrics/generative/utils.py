@@ -14,6 +14,8 @@ import pandas as pd
 import torch
 import torch.nn as nn
 
+from pyhealth.utils import preserve_rng_state
+
 __all__ = [
     "summarize_metric_runs",
     "convert_visits_to_sets",
@@ -99,6 +101,14 @@ def calculate_hamming_distance_cutoff(
 
     Returns:
         The distance between ``v1`` and ``v2``, capped at ``cutoff``.
+
+    Examples:
+        >>> calculate_hamming_distance_cutoff([{1, 2}], [{1, 3}], 10)
+        2
+        >>> calculate_hamming_distance_cutoff(
+        ...     [{1, 2}], [{1, 2}, {3, 4, 5, 6, 7}], 3
+        ... )
+        3
     """
     len1, len2 = len(v1), len(v2)
     dist = 0 if len1 == len2 else 1
@@ -111,10 +121,11 @@ def calculate_hamming_distance_cutoff(
         if dist >= cutoff:
             return cutoff
 
-    if len1 > min_len:
-        dist += sum(len(v) for v in v1[min_len:])
-    elif len2 > min_len:
-        dist += sum(len(v) for v in v2[min_len:])
+    tail = v1[min_len:] if len1 > min_len else v2[min_len:]
+    for visit in tail:
+        dist += len(visit)
+        if dist >= cutoff:
+            return cutoff
     return dist
 
 
@@ -286,6 +297,7 @@ class EHR_LSTM_Classifier(nn.Module):
         return probs.squeeze(-1)
 
 
+@preserve_rng_state()
 def train_lstm_model(
     train_ehr: pd.DataFrame,
     test_ehr: pd.DataFrame,
@@ -319,8 +331,16 @@ def train_lstm_model(
     Returns:
         A tuple ``(model, y_true, y_pred)`` where ``y_true`` and ``y_pred`` are
             numpy arrays of test labels and binary predictions.
+
+    The seed applies to this call only: the caller's global random state is
+    restored on return.
+
+    Examples:
+        >>> model, y_true, y_pred = train_lstm_model(  # doctest: +SKIP
+        ...     train_ehr, test_ehr, seed=4
+        ... )
     """
-    torch.manual_seed(seed)
+    torch.manual_seed(seed)  # restored on return by preserve_rng_state
     all_codes = set()
     all_codes.update(train_ehr[code_col].unique().tolist())
     all_codes.update(test_ehr[code_col].unique().tolist())

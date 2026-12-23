@@ -1,4 +1,6 @@
 from typing import Any, Dict, Iterable, List, Optional
+from typing import ClassVar  # keep off line 1: merging would re-flag pre-existing UP035/I001
+from collections import defaultdict
 
 import polars as pl
 
@@ -55,10 +57,17 @@ def _map_ndc_list_to_atc3(
 class DrugRecommendationMIMIC3(BaseTask):
     """Task for drug recommendation using MIMIC-III dataset.
 
+    Works with :class:`~pyhealth.datasets.MIMIC3Dataset`.
+
     Drug recommendation aims at recommending a set of drugs given the
     patient health history (e.g., conditions and procedures). This task
     creates samples with cumulative history, where each visit includes
     all previous visit information.
+
+    Args:
+        ndc_to_atc3: Optional mapping of NDC strings to ATC3 strings. When
+            supplied, NDCs absent from the mapping are excluded. By default,
+            the task uses PyHealth's NDC-to-ATC cross-map.
 
     Attributes:
         task_name (str): The name of the task.
@@ -71,6 +80,15 @@ class DrugRecommendationMIMIC3(BaseTask):
               visit excluded)
         output_schema (Dict[str, str]): The schema for output data:
             - drugs: List of drugs to predict for current visit
+
+    Examples:
+        >>> from pyhealth.datasets import MIMIC3Dataset
+        >>> from pyhealth.tasks import DrugRecommendationMIMIC3
+        >>> dataset = MIMIC3Dataset(
+        ...     root="/path/to/mimic-iii/1.4",
+        ...     tables=["diagnoses_icd", "procedures_icd", "prescriptions"],
+        ... )
+        >>> samples = dataset.set_task(DrugRecommendationMIMIC3())
     """
 
     task_name: str = "DrugRecommendationMIMIC3"
@@ -81,9 +99,31 @@ class DrugRecommendationMIMIC3(BaseTask):
     }
     output_schema: Dict[str, str] = {"drugs": "multilabel"}
 
-    def __init__(self, *args, **kwargs):
+    # Keep default task instance attributes compatible with existing cache keys.
+    ndc_to_atc3: dict[str, str] | None = None
+
+    def __init__(self, *args, ndc_to_atc3: dict[str, str] | None = None, **kwargs):
+        """Initialize the task, optionally supplying an explicit NDC-to-ATC3 map.
+
+        ``ndc_to_atc3`` maps NDC strings to one ATC3 string. When supplied,
+        unmapped NDCs are excluded rather than falling back to another source.
+        """
         super().__init__(*args, **kwargs)
+        if ndc_to_atc3 is not None:
+            self.ndc_to_atc3 = dict(ndc_to_atc3)
         self.cache_version = "ndc_to_atc3_v1"
+
+    def map_drugs(self, ndc_codes: Iterable[Any]) -> list[str]:
+        """Map NDCs to task labels using the selected mapping source."""
+        if self.ndc_to_atc3 is None:
+            return _map_ndc_list_to_atc3(ndc_codes)
+        return list(
+            dict.fromkeys(
+                self.ndc_to_atc3[str(ndc).strip()]
+                for ndc in ndc_codes
+                if not _is_missing_ndc(ndc) and str(ndc).strip() in self.ndc_to_atc3
+            )
+        )
 
     def __call__(self, patient: Any) -> List[Dict[str, Any]]:
         """Process a patient to create drug recommendation samples.
@@ -142,7 +182,7 @@ class DrugRecommendationMIMIC3(BaseTask):
                 prescriptions.select(pl.col("prescriptions/ndc")).to_series().to_list()
             )
 
-            drugs = _map_ndc_list_to_atc3(drugs)
+            drugs = self.map_drugs(drugs)
 
             # Exclude visits without condition, procedure, or drug code
             if len(conditions) * len(procedures) * len(drugs) == 0:
@@ -190,9 +230,16 @@ class DrugRecommendationMIMIC3(BaseTask):
 class DrugRecommendationMIMIC4(BaseTask):
     """Task for drug recommendation using MIMIC-IV dataset.
 
+    Works with :class:`~pyhealth.datasets.MIMIC4EHRDataset`.
+
     Drug recommendation aims at recommending a set of drugs given the patient health
     history (e.g., conditions and procedures). This task creates samples with
     cumulative history, where each visit includes all previous visit information.
+
+    Args:
+        ndc_to_atc3: Optional mapping from NDC strings to ATC3 strings. NDCs
+            missing from an explicit mapping are excluded; the default uses
+            PyHealth's NDC-to-ATC cross-map.
 
     Attributes:
         task_name (str): The name of the task.
@@ -222,9 +269,26 @@ class DrugRecommendationMIMIC4(BaseTask):
     }
     output_schema: Dict[str, str] = {"drugs": "multilabel"}
 
-    def __init__(self, *args, **kwargs):
+    # Keep default task instance attributes compatible with existing cache keys.
+    ndc_to_atc3: dict[str, str] | None = None
+
+    def __init__(self, *args, ndc_to_atc3: dict[str, str] | None = None, **kwargs):
         super().__init__(*args, **kwargs)
+        if ndc_to_atc3 is not None:
+            self.ndc_to_atc3 = dict(ndc_to_atc3)
         self.cache_version = "ndc_to_atc3_v1"
+
+    def map_drugs(self, ndc_codes: Iterable[Any]) -> list[str]:
+        """Map NDCs to task labels using the selected mapping source."""
+        if self.ndc_to_atc3 is None:
+            return _map_ndc_list_to_atc3(ndc_codes)
+        return list(
+            dict.fromkeys(
+                self.ndc_to_atc3[str(ndc).strip()]
+                for ndc in ndc_codes
+                if not _is_missing_ndc(ndc) and str(ndc).strip() in self.ndc_to_atc3
+            )
+        )
 
     def __call__(self, patient: Any) -> List[Dict[str, Any]]:
         """Process a patient to create drug recommendation samples.
@@ -293,7 +357,7 @@ class DrugRecommendationMIMIC4(BaseTask):
                 prescriptions.select(pl.col("prescriptions/ndc")).to_series().to_list()
             )
 
-            drugs = _map_ndc_list_to_atc3(drugs)
+            drugs = self.map_drugs(drugs)
 
             # Exclude visits without condition, procedure, or drug code
             if len(conditions) * len(procedures) * len(drugs) == 0:
@@ -505,8 +569,23 @@ def drug_recommendation_mimic4_fn(patient: Patient):
     return samples
 
 
+def _eicu_stay_order(stay: Any) -> tuple[int, int, int]:
+    """Orders eICU stays by discharge year, hospital stay, then unit visit."""
+    keys = ("hospitaldischargeyear", "patienthealthsystemstayid", "unitvisitnumber")
+    order = []
+    for key in keys:
+        val = getattr(stay, key, None)
+        try:
+            order.append(int(float(val)) if val is not None else 0)
+        except (ValueError, TypeError, OverflowError):
+            order.append(0)
+    return (order[0], order[1], order[2])
+
+
 class DrugRecommendationEICU(BaseTask):
     """Task for drug recommendation using eICU dataset.
+
+    Works with :class:`~pyhealth.datasets.eICUDataset`.
 
     Drug recommendation aims at recommending a set of drugs given the patient health
     history (e.g., conditions and procedures). This task creates samples with
@@ -565,6 +644,8 @@ class DrugRecommendationEICU(BaseTask):
         if len(patient_stays) < 2:
             # Need at least 2 visits for history-based prediction
             return []
+
+        patient_stays = sorted(patient_stays, key=_eicu_stay_order)
 
         # Process each patient stay
         for stay in patient_stays:
@@ -644,6 +725,172 @@ class DrugRecommendationEICU(BaseTask):
         return samples
 
 
+class DrugRecommendationOMOP(BaseTask):
+    """Task for drug recommendation using an OMOP CDM dataset.
+
+    Works with :class:`~pyhealth.datasets.OMOPDataset`.
+
+    Drug recommendation aims at recommending a set of drugs given the patient
+    health history (e.g., conditions and procedures). This task creates one
+    sample per qualifying visit with cumulative history: ``conditions`` and
+    ``procedures`` include the current visit, while ``drugs_hist`` excludes it
+    so the prediction target never appears in its own history.
+
+    Features key-value pairs:
+    - using condition_occurrence table as condition codes
+    - using procedure_occurrence table as procedure codes
+    - using drug_exposure table as drug codes
+
+    Concept ids equal to ``0`` are dropped: in OMOP, ``0`` is the
+    "no matching concept" sentinel, not a real code.
+
+    Attributes:
+        task_name (str): The name of the task.
+        input_schema (dict[str, str]): The schema for input data:
+            - conditions: Nested list of condition concept ids (history +
+              current visit)
+            - procedures: Nested list of procedure concept ids (history +
+              current visit)
+            - drugs_hist: Nested list of drug concept ids from history; the
+              current visit's slot is always empty
+        output_schema (dict[str, str]): The schema for output data:
+            - drugs: List of drug concept ids to predict for current visit
+
+    Examples:
+        >>> from pyhealth.datasets import OMOPDataset
+        >>> from pyhealth.tasks import DrugRecommendationOMOP
+        >>> dataset = OMOPDataset(
+        ...     root="/path/to/omop",
+        ...     tables=[
+        ...         "condition_occurrence",
+        ...         "procedure_occurrence",
+        ...         "drug_exposure",
+        ...     ],
+        ... )
+        >>> sample_dataset = dataset.set_task(DrugRecommendationOMOP())
+    """
+
+    task_name: str = "DrugRecommendationOMOP"
+    # ClassVar is required here: ruff's RUF012 flags mutable class attributes,
+    # and the PR lint gate checks added lines. The sibling tasks predate that
+    # gate, hence the local inconsistency.
+    input_schema: ClassVar[dict[str, str]] = {
+        "conditions": "nested_sequence",
+        "procedures": "nested_sequence",
+        "drugs_hist": "nested_sequence",
+    }
+    output_schema: ClassVar[dict[str, str]] = {"drugs": "multilabel"}
+
+    # (sample key, event type, concept id column)
+    _SOURCES: ClassVar[tuple[tuple[str, str, str], ...]] = (
+        ("conditions", "condition_occurrence", "condition_concept_id"),
+        ("procedures", "procedure_occurrence", "procedure_concept_id"),
+        ("drugs", "drug_exposure", "drug_concept_id"),
+    )
+    _NULLISH: ClassVar[frozenset[str]] = frozenset({"", "nan", "none", "<na>"})
+
+    @classmethod
+    def _norm(cls, value: Any) -> str | None:
+        """Normalizes a raw column value to a stable string, or None.
+
+        CSV sources are loaded as all-string with pyarrow
+        (``strings_can_be_null=False``), so a blank cell arrives as ``""``
+        rather than ``None``; Parquet sources keep their native dtype. This
+        collapses both cases.
+        """
+        if value is None:
+            return None
+        text = str(value).strip()
+        return None if text.lower() in cls._NULLISH else text
+
+    @classmethod
+    def _concept_id(cls, value: Any) -> str | None:
+        """Normalizes a concept id, dropping OMOP's 0 = 'no matching concept'."""
+        code = cls._norm(value)
+        return None if code == "0" else code
+
+    def _codes_by_visit(
+        self, patient: Any, event_type: str, field: str
+    ) -> dict[str, list[str]]:
+        """Groups one table's concept ids by visit in a single pass.
+
+        Avoids one ``get_events`` call per (visit, table), which is O(V*N).
+        """
+        grouped: dict[str, list[str]] = defaultdict(list)
+        for event in patient.get_events(event_type=event_type):
+            visit_id = self._norm(getattr(event, "visit_occurrence_id", None))
+            code = self._concept_id(getattr(event, field, None))
+            if visit_id is None or code is None:
+                continue
+            grouped[visit_id].append(code)
+        return grouped
+
+    def __call__(self, patient: Any) -> list[dict[str, Any]]:
+        """Processes a patient into drug recommendation samples.
+
+        Emits one sample per visit that has at least one condition, one
+        procedure and one drug. Patients with fewer than two such visits are
+        dropped. Visits are consumed in chronological order (``Patient``
+        sorts its event source by timestamp).
+
+        Args:
+            patient: Patient object exposing ``get_events``.
+
+        Returns:
+            List of samples with patient_id, visit_id, cumulative conditions
+            and procedures, leak-free drugs history, and the target drugs.
+        """
+        visits = patient.get_events(event_type="visit_occurrence")
+        if len(visits) < 2:
+            return []
+
+        grouped = {
+            key: self._codes_by_visit(patient, event_type, field)
+            for key, event_type, field in self._SOURCES
+        }
+
+        samples: list[dict[str, Any]] = []
+        for visit in visits:
+            visit_id = self._norm(getattr(visit, "visit_occurrence_id", None))
+            if visit_id is None:
+                continue
+            conditions = grouped["conditions"].get(visit_id, [])
+            procedures = grouped["procedures"].get(visit_id, [])
+            drugs = grouped["drugs"].get(visit_id, [])
+            # Exclude visits without condition, procedure, or drug code
+            if not (conditions and procedures and drugs):
+                continue
+            samples.append(
+                {
+                    "visit_id": visit_id,
+                    "patient_id": patient.patient_id,
+                    "conditions": conditions,
+                    "procedures": procedures,
+                    "drugs": drugs,
+                }
+            )
+
+        # Exclude patients with less than 2 valid visits
+        if len(samples) < 2:
+            return []
+
+        # Snapshot before rewriting, then rebuild each sample from fresh lists
+        # so that no two samples ever share a list object.
+        per_visit = [
+            (list(s["conditions"]), list(s["procedures"]), list(s["drugs"]))
+            for s in samples
+        ]
+        for index, sample in enumerate(samples):
+            window = per_visit[: index + 1]
+            sample["conditions"] = [list(codes) for codes, _, _ in window]
+            sample["procedures"] = [list(codes) for _, codes, _ in window]
+            sample["drugs_hist"] = [list(codes) for _, _, codes in window]
+            # The target visit's own drugs must not appear in its own history.
+            sample["drugs_hist"][index] = []
+
+        return samples
+
+
 def drug_recommendation_omop_fn(patient: Patient):
     """Processes a single patient for the drug recommendation task.
 
@@ -708,6 +955,11 @@ def drug_recommendation_omop_fn(patient: Patient):
         samples[i]["drugs_all"] = samples[i - 1]["drugs_all"] + [
             samples[i]["drugs_all"]
         ]
+
+    # remove the target drug from the history (mirrors drugs_hist handling
+    # in the other drug_recommendation_*_fn / DrugRecommendation* tasks)
+    for i in range(len(samples)):
+        samples[i]["drugs_all"][i] = []
 
     return samples
 

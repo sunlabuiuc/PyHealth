@@ -3,11 +3,11 @@ from typing import Any, List, Optional, Union
 import torch
 
 from . import register_processor
-from .base_processor import FeatureProcessor
+from .base_processor import LegacyFeatureProcessor
 
 
 @register_processor("audio")
-class AudioProcessor(FeatureProcessor):
+class AudioProcessor(LegacyFeatureProcessor):
     """Feature processor for loading audio from disk and converting them to tensors.
 
     Args:
@@ -27,7 +27,15 @@ class AudioProcessor(FeatureProcessor):
 
     Raises:
         ValueError: If normalization parameters are inconsistent.
+
+    Examples:
+        >>> from pyhealth.processors import AudioProcessor
+        >>> p = AudioProcessor(sample_rate=16000, duration=5.0)  # doctest: +SKIP
+        >>> p.process("recording.wav").shape  # doctest: +SKIP
+        torch.Size([1, 80000])
     """
+
+    stores_tensor = True
 
     def __init__(
         self,

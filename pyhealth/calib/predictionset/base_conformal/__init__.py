@@ -1,7 +1,7 @@
 """
 Base Conformal Prediction (Split Conformal)
 
-Standard split conformal prediction for multiclass classification without
+Standard split conformal prediction for binary and multiclass classification without
 covariate shift correction. 
 
 This method constructs prediction sets with coverage guarantees by calibrating
@@ -69,14 +69,31 @@ def _query_quantile(nc_scores: np.ndarray, alpha: float) -> float:
 
 
 def _query_weighted_quantile(
-    scores: np.ndarray, alpha: float, weights: np.ndarray
+    scores: np.ndarray,
+    alpha: float,
+    weights: np.ndarray,
+    candidate_weight: float = 0.0,
+    return_inf_on_exhaustion: bool = False,
 ) -> float:
-    """Compute weighted quantile of scores (e.g. for NCP or covariate shift).
+    """Compute weighted quantile of scores (e.g. for NCP).
+
+    Note: CovariateLabel does not use this helper; it has its own
+    conformity-scale weighted-quantile helper in
+    ``covariate/covariate_label.py``.
 
     Args:
         scores: Array of conformity scores
         alpha: Quantile level (between 0 and 1)
         weights: Weights for each score (same length as scores)
+        candidate_weight: Extra mass reserved for a point not in
+            ``scores`` (default 0, which preserves the historical
+            behavior). It is added to the total weight but contributes
+            no score of its own, so it sits beyond the largest score.
+        return_inf_on_exhaustion: When True, return +inf if the
+            calibration mass alone cannot reach ``alpha`` (the
+            reserved candidate mass is the only mass left). When
+            False (default, historical behavior), fall back to the
+            largest score instead.
 
     Returns:
         The weighted alpha-quantile of scores
@@ -84,18 +101,22 @@ def _query_weighted_quantile(
     sorted_indices = np.argsort(scores)
     sorted_scores = scores[sorted_indices]
     sorted_weights = weights[sorted_indices]
-    w_sum = np.sum(sorted_weights)
+    w_sum = np.sum(sorted_weights) + candidate_weight
     if w_sum <= 0:
-        return -np.inf
+        return np.inf if return_inf_on_exhaustion else -np.inf
+    if len(sorted_scores) == 0:
+        return np.inf if return_inf_on_exhaustion else -np.inf
     cum_weights = np.cumsum(sorted_weights) / w_sum
     idx = np.searchsorted(cum_weights, alpha, side="left")
     if idx >= len(sorted_scores):
+        if return_inf_on_exhaustion:
+            return np.inf
         idx = len(sorted_scores) - 1
     return float(sorted_scores[idx])
 
 
 class BaseConformal(SetPredictor):
-    """Base Conformal Prediction for multiclass classification.
+    """Base Conformal Prediction for binary and multiclass classification.
 
     This implements standard split conformal prediction, which constructs
     prediction sets with distribution-free coverage guarantees. The method
@@ -133,9 +154,29 @@ class BaseConformal(SetPredictor):
               peaked or flat the model's predicted distribution is for each
               individual input. See :mod:`pyhealth.calib.predictionset.scores`
               for the exact formula.
-        random_state: Optional int seed for the RNG used by score_type="aps"
-            (the U ~ Uniform(0,1) draws). Ignored for score_type="threshold".
+            - "raps": Regularized Adaptive Prediction Sets (Angelopoulos et
+              al. 2021). The APS score plus a penalty for low-ranked
+              classes, with hyperparameters ``raps_lambda`` (default 0.1)
+              and ``raps_kreg`` (default 1). See
+              :mod:`pyhealth.calib.predictionset.scores` for the exact
+              formula.
+            - "saps": Sorted Adaptive Prediction Sets (Huang et al. 2024).
+              Only the row's maximum probability and the label ranking
+              matter, with a ranking-weight hyperparameter ``saps_lambda``
+              (default 0.1). See
+              :mod:`pyhealth.calib.predictionset.scores` for the exact
+              formula.
+        random_state: Optional int seed for the RNG used by score_type="aps",
+            score_type="raps", and score_type="saps" (the U ~ Uniform(0,1)
+            draws and the rank tie-breaking). Ignored for
+            score_type="threshold".
         debug: Whether to use debug mode (processes fewer samples)
+        raps_lambda: Penalty weight for score_type="raps" (Angelopoulos
+            et al. 2021); default 0.1. Ignored for other score types.
+        raps_kreg: Ranks above k_reg are penalized for score_type="raps";
+            default 1. Ignored for other score types.
+        saps_lambda: Ranking-weight hyperparameter for score_type="saps"
+            (Huang et al. 2024); default 0.1. Ignored for other score types.
 
     Examples:
         >>> from pyhealth.datasets import ISRUCDataset, split_by_patient
@@ -190,21 +231,22 @@ class BaseConformal(SetPredictor):
         score_type: str = "threshold",
         random_state: int | None = None,
         debug: bool = False,
+        raps_lambda: float = 0.1,
+        raps_kreg: int = 1,
+        saps_lambda: float = 0.1,
         **kwargs,
     ) -> None:
         super().__init__(model, **kwargs)
 
-        if model.mode != "multiclass":
+        if self.model.mode != "multiclass":
             raise NotImplementedError(
-                "BaseConformal only supports multiclass classification"
+                "BaseConformal only supports binary and multiclass classification"
             )
         if score_type not in SUPPORTED_SCORE_TYPES:
             raise ValueError(
                 f"Unknown score_type: {score_type!r}. Supported: "
                 f"{SUPPORTED_SCORE_TYPES}."
             )
-
-        self.mode = self.model.mode
 
         # Freeze model parameters
         for param in model.parameters():
@@ -214,6 +256,9 @@ class BaseConformal(SetPredictor):
         self.device = model.device
         self.debug = debug
         self.score_type = score_type
+        self.raps_lambda = raps_lambda
+        self.raps_kreg = raps_kreg
+        self.saps_lambda = saps_lambda
         self.rng = np.random.default_rng(random_state)
 
         # Store alpha
@@ -237,7 +282,13 @@ class BaseConformal(SetPredictor):
             Non-conformity scores of shape (N,) — higher means less conforming.
         """
         return true_class_nc_scores(
-            y_prob, y_true, score_type=self.score_type, rng=self.rng
+            y_prob,
+            y_true,
+            score_type=self.score_type,
+            rng=self.rng,
+            raps_lambda=self.raps_lambda,
+            raps_kreg=self.raps_kreg,
+            saps_lambda=self.saps_lambda,
         )
 
     def calibrate(self, cal_dataset: IterableDataset):
@@ -292,7 +343,7 @@ class BaseConformal(SetPredictor):
         if self.debug:
             print(f"Calibrated thresholds: {self.t}")
 
-    def forward(self, **kwargs) -> dict[str, torch.Tensor]:
+    def _predict(self, **kwargs) -> dict[str, torch.Tensor]:
         """Forward propagation with prediction set construction.
 
         Returns:
@@ -310,7 +361,12 @@ class BaseConformal(SetPredictor):
 
         y_prob = pred["y_prob"].detach().cpu().numpy()
         nc_scores = all_class_nc_scores(
-            y_prob, score_type=self.score_type, rng=self.rng
+            y_prob,
+            score_type=self.score_type,
+            rng=self.rng,
+            raps_lambda=self.raps_lambda,
+            raps_kreg=self.raps_kreg,
+            saps_lambda=self.saps_lambda,
         )
         nc_scores = torch.as_tensor(
             nc_scores, device=pred["y_prob"].device, dtype=pred["y_prob"].dtype
