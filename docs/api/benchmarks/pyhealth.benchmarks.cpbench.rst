@@ -114,8 +114,9 @@ Adapters
 
 ``adapters/ADAPTERS`` selects by the exact ``method["class"]``. To support a new
 method, add its mapping and an adapter if needed. Current adapters accept native
-constructor arguments in ``method.params`` and only ``calibration_kwargs`` in
-``method.options``. Unknown options fail explicitly.
+constructor arguments in ``method.params``. Most accept only
+``calibration_kwargs`` in ``method.options``; LabelShift also accepts estimator
+options. Unknown options fail explicitly.
 
 The current adapters require dataset order and no test feedback. They calibrate
 on the calibration partition and score the test partition. Each adapter page
@@ -125,6 +126,7 @@ below contains its requirements and a complete example with all imports.
     :maxdepth: 3
 
     Fixed Calibration <pyhealth.benchmarks.cpbench.adapters.fixed_calibration>
+    Label Shift <pyhealth.benchmarks.cpbench.adapters.label_shift>
     FavMac <pyhealth.benchmarks.cpbench.adapters.favmac>
 
 Metrics
