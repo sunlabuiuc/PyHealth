@@ -95,7 +95,9 @@ class SleepStagingSHHS(BaseTask):
         channels: EEG channel names to keep, for example ``["EEG"]``.
             Defaults to every channel whose name starts with ``EEG``. The rows
             of ``signal`` follow the order given here, not the order the EDF
-            lists them, so a montage can be named directly.
+            lists them, so a montage can be named directly. A file whose
+            channels are not named ``EEG*`` falls back to the 1.x positions
+            2 and 7 with a warning.
         normalization: Passed to
             :func:`~pyhealth.tasks.eegbci.normalize_signal`, for example
             ``"95th_percentile"``. Defaults to ``None`` (no normalization).

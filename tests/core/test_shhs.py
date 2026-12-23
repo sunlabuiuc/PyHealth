@@ -8,6 +8,7 @@ import pandas as pd
 
 from pyhealth.datasets import SHHSDataset
 from pyhealth.tasks import SleepStagingSHHS
+from tests.core.psg_test_utils import write_edf
 
 
 def _write_recording(root: Path, visit: str, patient_id: str, *, annotation_dir=None):
@@ -21,6 +22,28 @@ def _write_recording(root: Path, visit: str, patient_id: str, *, annotation_dir=
     ann_dir = root / "annotations-events-profusion" / subdir
     ann_dir.mkdir(parents=True, exist_ok=True)
     (ann_dir / f"{record}-profusion.xml").write_text("<PSGAnnotation/>")
+
+
+def _write_valid_recording(
+    root: Path, visit: str, patient_id: str, stages, *, sfreq: int = 125
+) -> None:
+    """Create a readable EDF and a scored Profusion XML for set_task."""
+    edf_dir = root / "edfs" / visit
+    edf_dir.mkdir(parents=True, exist_ok=True)
+    record = f"{visit}-{patient_id}"
+    write_edf(
+        edf_dir / f"{record}.edf",
+        ["EEG", "EEG(sec)", "EMG"],
+        sfreq=sfreq,
+        seconds=30 * len(stages),
+    )
+    ann_dir = root / "annotations-events-profusion" / visit
+    ann_dir.mkdir(parents=True, exist_ok=True)
+    stage_xml = "".join(f"<SleepStage>{stage}</SleepStage>" for stage in stages)
+    (ann_dir / f"{record}-profusion.xml").write_text(
+        "<PSGAnnotation><EpochLength>30</EpochLength>"
+        f"<SleepStages>{stage_xml}</SleepStages></PSGAnnotation>"
+    )
 
 
 class TestSHHSDatasetMetadata(unittest.TestCase):
@@ -154,6 +177,30 @@ class TestSHHSDatasetMetadata(unittest.TestCase):
         dataset = SHHSDataset.__new__(SHHSDataset)
         self.assertIsInstance(dataset.default_task, SleepStagingSHHS)
         self.assertEqual(dataset.default_task.epoch_seconds, 30)
+
+
+class TestSHHSEndToEnd(unittest.TestCase):
+    def test_dataset_set_task_produces_samples(self):
+        """SHHSDataset builds through BaseDataset and runs SleepStagingSHHS."""
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            root = Path(tmp) / "polysomnography"
+            _write_valid_recording(root, "shhs1", "200001", [0, 2, 9])
+
+            dataset = SHHSDataset(
+                root=str(root),
+                visits=("shhs1",),
+                cache_dir=str(Path(tmp) / "cache"),
+            )
+            samples = dataset.set_task(SleepStagingSHHS())
+
+            # Stage 9 is unscored and dropped by the task. set_task then fits a
+            # multiclass processor, which remaps the remaining stages to 0..K-1.
+            self.assertEqual(len(samples), 2)
+            self.assertEqual(
+                [int(samples[i]["label"]) for i in range(len(samples))], [0, 1]
+            )
+            self.assertEqual(samples[0]["patient_id"], "200001")
+            self.assertEqual(tuple(samples[0]["signal"].shape), (2, 30 * 125))
 
 
 class TestSHHSModuleHelpers(unittest.TestCase):

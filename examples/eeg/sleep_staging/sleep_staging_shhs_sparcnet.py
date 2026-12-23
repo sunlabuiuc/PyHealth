@@ -2,9 +2,8 @@
 
 Loads the Sleep Heart Health Study polysomnography release with
 ``SHHSDataset``, cuts it into 30-second epochs labeled W/N1/N2/N3/N4/REM with
-``SleepStagingSHHS``, splits by patient and trains ``SparcNet``. Despite the
-file name, the model is SparcNet; replace it with
-``ContraWR(dataset=sample_dataset)`` to train ContraWR instead.
+``SleepStagingSHHS``, splits by patient and trains ``SparcNet``. Replace it
+with ``ContraWR(dataset=sample_dataset)`` to train ContraWR instead.
 
 Data: SHHS visits 1 and 2, restricted. An NSRR account and an approved data
 access request are required, and the data are not redistributable
@@ -13,7 +12,7 @@ access request are required, and the data are not redistributable
 ``SHHS_ROOT`` to the resulting ``polysomnography`` folder, which holds
 ``edfs/`` and ``annotations-events-profusion/``.
 
-Run: ``python examples/eeg/sleep_staging/sleep_staging_shhs_contrawr.py``.
+Run: ``python examples/eeg/sleep_staging/sleep_staging_shhs_sparcnet.py``.
 The full release is hundreds of GB, so the script passes ``dev=True`` and
 defaults to visit 1 only; drop ``dev`` for a real run.
 """
