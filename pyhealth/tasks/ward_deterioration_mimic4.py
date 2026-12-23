@@ -232,7 +232,7 @@ def _to_int(value: Any) -> int | None:
     fval = _to_float(value)
     if fval is None:
         return None
-    return int(round(fval))
+    return round(fval)
 
 
 def _in_bounds(name: str, value: float | None) -> float | None:
@@ -283,9 +283,7 @@ def is_general_ward_careunit(careunit: Any) -> bool:
     text = str(careunit or "").strip().lower()
     if not text or is_icu_careunit(text):
         return False
-    if any(tok in text for tok in _NON_WARD_CAREUNIT_TOKENS):
-        return False
-    return True
+    return not any(tok in text for tok in _NON_WARD_CAREUNIT_TOKENS)
 
 
 def _gcs_to_avpu(gcs_total: float | None) -> int | None:

@@ -850,7 +850,7 @@ class WardDeteriorationBenchmark(Benchmark):
                     )
                 try:
                     out[ev] = self.run()
-                except Exception as exc:
+                except (RuntimeError, ValueError, TypeError, KeyError, OSError) as exc:
                     out[ev] = Result(
                         "failed",
                         {},
@@ -1021,7 +1021,7 @@ class WardDeteriorationBenchmark(Benchmark):
                 "model": mname,
                 "feature_set": self.task.feature_set,
                 "seeds": list(self.seeds),
-                "n_eval_samples": int(len(y_all)),
+                "n_eval_samples": len(y_all),
                 "event_rate": round(float(y_all.mean()), 4),
                 "seed_summary": agg,
                 "bootstrap_ci": {"roc_auc": ci_auc, "pr_auc": ci_prc},
