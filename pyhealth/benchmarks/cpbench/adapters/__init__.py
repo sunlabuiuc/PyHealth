@@ -13,7 +13,7 @@ from pyhealth.calib.predictionset import (
     NeighborhoodLabel,
 )
 
-from . import favmac, fixed_calibration
+from . import favmac, fixed_calibration, label_shift
 
 ADAPTERS = {
     BaseConformal: fixed_calibration,
@@ -21,7 +21,7 @@ ADAPTERS = {
     RC3P: fixed_calibration,
     SCRIB: fixed_calibration,
     NeighborhoodLabel: fixed_calibration,
-    LabelShift: fixed_calibration,
+    LabelShift: label_shift,
     FavMac: favmac,
 }
 
