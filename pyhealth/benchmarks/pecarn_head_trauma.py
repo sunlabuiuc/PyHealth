@@ -100,10 +100,6 @@ PECARN_PUBLISHED_PRIORS: dict[str, dict[int, float]] = {
     "under_2": {0: 0.0002, 1: 0.009, 2: 0.044},
     "two_plus": {0: 0.0005, 1: 0.009, 2: 0.043},
 }
-#: Approximate published risk scale for CATCH tiers (0=low, 1=medium, 2=high).
-CATCH_TIER_PRIORS: dict[int, float] = {0: 0.002, 1: 0.015, 2: 0.050}
-#: Approximate published risk scale for CHALICE (0=low, 1=CT indicated).
-CHALICE_FLAG_PRIORS: dict[int, float] = {0: 0.002, 1: 0.045}
 
 
 def _lookup(items: Mapping[str, Any], *keys: str) -> Any:
@@ -578,6 +574,7 @@ class _BaseHeadTraumaRuleModel(BaseModel):
         self.label_key = self.label_keys[0]
         self.calibration = calibration
         self.missing_prob_: float = float(self.default_missing_prob)
+        self.missing_tier_: float = 0.0
         self._platt: SklearnLogisticRegression | None = None
         self._dummy = nn.Parameter(torch.zeros(1), requires_grad=False)
 
@@ -606,6 +603,14 @@ class _BaseHeadTraumaRuleModel(BaseModel):
                     priors[idx] = prob
         return tiers, priors
 
+    def _calibration_feature(
+        self, tiers: np.ndarray, priors: np.ndarray
+    ) -> np.ndarray:
+        """Build 1D feature vector for train-only Platt recalibration."""
+        del priors
+        filled = np.where(np.isnan(tiers), self.missing_tier_, tiers)
+        return filled.reshape(-1, 1)
+
     def fit(
         self,
         train_loader: Iterable[dict[str, Any]],
@@ -614,37 +619,42 @@ class _BaseHeadTraumaRuleModel(BaseModel):
         """Fit missing-row fallback and optional train-only Platt calibration."""
         del val_loader
         self._platt = None
+        all_tiers: list[np.ndarray] = []
         all_priors: list[np.ndarray] = []
         all_y: list[np.ndarray] = []
         for batch in train_loader:
-            _, priors = self._extract_batch(batch)
+            tiers, priors = self._extract_batch(batch)
+            all_tiers.append(tiers)
             all_priors.append(priors)
             y_t = torch.as_tensor(batch[self.label_key]).detach().cpu().numpy().ravel()
             all_y.append(y_t.astype(np.int64))
         if not all_priors:
             return self
+        t_vec = np.concatenate(all_tiers)
         p_vec = np.concatenate(all_priors)
         y_vec = np.concatenate(all_y)
-        observed = p_vec[~np.isnan(p_vec)]
-        if observed.size > 0:
-            self.missing_prob_ = float(np.median(observed))
+        obs_t = t_vec[~np.isnan(t_vec)]
+        if obs_t.size > 0:
+            self.missing_tier_ = float(np.median(obs_t))
+        obs_p = p_vec[~np.isnan(p_vec)]
+        if obs_p.size > 0:
+            self.missing_prob_ = float(np.median(obs_p))
         if self.calibration == "platt" and np.unique(y_vec).size >= 2:
-            filled = np.where(np.isnan(p_vec), self.missing_prob_, p_vec)
-            logits = _prob_to_logit(filled).reshape(-1, 1)
+            x_cal = self._calibration_feature(t_vec, p_vec)
             clf = SklearnLogisticRegression(C=1.0, solver="lbfgs", max_iter=500)
-            clf.fit(logits, y_vec)
+            clf.fit(x_cal, y_vec)
             self._platt = clf
         return self
 
     def _predict_proba_np(self, kwargs: Mapping[str, Any]) -> np.ndarray:
-        _, priors = self._extract_batch(kwargs)
+        tiers, priors = self._extract_batch(kwargs)
         filled = np.where(np.isnan(priors), self.missing_prob_, priors)
         if self.calibration == "platt" and self._platt is not None:
-            logits = _prob_to_logit(filled).reshape(-1, 1)
+            x_cal = self._calibration_feature(tiers, priors)
             return np.asarray(
-                self._platt.predict_proba(logits)[:, 1], dtype=np.float64
+                self._platt.predict_proba(x_cal)[:, 1], dtype=np.float64
             )
-        return np.asarray(np.clip(filled, 1e-6, 1.0 - 1e-6), dtype=np.float64)
+        return np.asarray(np.clip(filled, 0.0, 1.0), dtype=np.float64)
 
     def forward(self, **kwargs: Any) -> dict[str, torch.Tensor]:
         """Map rule predictions to ``{loss, y_prob, y_true, logit}``."""
@@ -732,6 +742,13 @@ class PECARNRuleModel(_BaseHeadTraumaRuleModel):
         super().__init__(dataset=dataset, calibration=calibration)
         self.include_unclear_sfx = bool(include_unclear_sfx)
 
+    def _calibration_feature(
+        self, tiers: np.ndarray, priors: np.ndarray
+    ) -> np.ndarray:
+        del tiers
+        filled = np.where(np.isnan(priors), self.missing_prob_, priors)
+        return _prob_to_logit(filled).reshape(-1, 1)
+
     def _score_row(self, items: Mapping[str, Any]) -> tuple[float, float]:
         res = compute_pecarn_risk(
             items, include_unclear_sfx=self.include_unclear_sfx
@@ -746,6 +763,10 @@ class CATCHRuleModel(_BaseHeadTraumaRuleModel):
     Citation:
         Osmond, M. H., et al. (2010). *CMAJ*, 182(4), 341-348.
         https://doi.org/10.1503/cmaj.091421
+
+    With ``calibration='none'``, outputs normalized rule tier ``tier / 2.0``
+    (``0.0`` low, ``0.5`` medium, ``1.0`` high). Pass ``calibration='platt'``
+    for train-only logistic recalibration onto the cohort's risk scale.
 
     Examples:
         >>> from pyhealth.benchmarks import CATCHRuleModel
@@ -765,19 +786,19 @@ class CATCHRuleModel(_BaseHeadTraumaRuleModel):
         ...     output_schema={"label": "binary"},
         ... )
         >>> model = CATCHRuleModel(ds)
-        >>> [round(float(x), 3) for x in model(
+        >>> [round(float(x), 1) for x in model(
         ...     rule_items=[r["rule_items"] for r in rows]
         ... )["y_prob"].ravel()]
-        [0.002, 0.05]
+        [0.0, 1.0]
     """
 
-    default_missing_prob: float = CATCH_TIER_PRIORS[1]
+    default_missing_prob: float = 0.0
 
     def _score_row(self, items: Mapping[str, Any]) -> tuple[float, float]:
         tier = compute_catch_tier(items)
         if math.isnan(tier):
             return float("nan"), float("nan")
-        return tier, CATCH_TIER_PRIORS[int(tier)]
+        return tier, tier / 2.0
 
 
 class CHALICERuleModel(_BaseHeadTraumaRuleModel):
@@ -786,6 +807,10 @@ class CHALICERuleModel(_BaseHeadTraumaRuleModel):
     Citation:
         Dunning, J., et al. (2006). *Arch Dis Child*, 91(11), 885-891.
         https://doi.org/10.1136/adc.2005.083980
+
+    With ``calibration='none'``, outputs the exact binary CT-indication flag
+    (``0.0`` or ``1.0``). Pass ``calibration='platt'`` for train-only logistic
+    recalibration onto the cohort's risk scale.
 
     Examples:
         >>> from pyhealth.benchmarks import CHALICERuleModel
@@ -805,19 +830,19 @@ class CHALICERuleModel(_BaseHeadTraumaRuleModel):
         ...     output_schema={"label": "binary"},
         ... )
         >>> model = CHALICERuleModel(ds)
-        >>> [round(float(x), 3) for x in model(
+        >>> [round(float(x), 1) for x in model(
         ...     rule_items=[r["rule_items"] for r in rows]
         ... )["y_prob"].ravel()]
-        [0.002, 0.045]
+        [0.0, 1.0]
     """
 
-    default_missing_prob: float = CHALICE_FLAG_PRIORS[0]
+    default_missing_prob: float = 0.0
 
     def _score_row(self, items: Mapping[str, Any]) -> tuple[float, float]:
         flag = compute_chalice_flag(items)
         if math.isnan(flag):
             return float("nan"), float("nan")
-        return flag, CHALICE_FLAG_PRIORS[int(flag)]
+        return flag, flag
 
 
 def _json_sanitize(obj: Any) -> Any:
