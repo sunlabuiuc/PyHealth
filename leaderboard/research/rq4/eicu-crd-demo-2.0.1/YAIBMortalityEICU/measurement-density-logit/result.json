@@ -1,0 +1,48 @@
+{
+  "version": "demo-2.0.1-5aa22261-95a059ce7cfed3f59d937c59cc00e3424acf931e5bdb032abb8de8d8bbb054dc",
+  "metrics": {
+    "accuracy": {
+      "mean": 0.9605775644,
+      "std": 0.0045116556
+    },
+    "loss": {
+      "mean": 0.1784123456,
+      "std": 0.0111938178
+    },
+    "roc_auc": {
+      "mean": 0.6774683798,
+      "std": 0.0324639269
+    }
+  },
+  "metadata": {
+    "seeds": {
+      "42": {
+        "metrics": {
+          "roc_auc": 0.7192307692307692,
+          "accuracy": 0.9558823529411765,
+          "loss": 0.19000757784319705,
+          "sex_auroc_gap": null,
+          "worst_auc__sex": null
+        }
+      },
+      "1337": {
+        "metrics": {
+          "roc_auc": 0.6400709219858156,
+          "accuracy": 0.9591836734693877,
+          "loss": 0.18194828611892147,
+          "sex_auroc_gap": null,
+          "worst_auc__sex": null
+        }
+      },
+      "2024": {
+        "metrics": {
+          "roc_auc": 0.6731034482758621,
+          "accuracy": 0.9666666666666667,
+          "loss": 0.16328117288871197,
+          "sex_auroc_gap": null,
+          "worst_auc__sex": null
+        }
+      }
+    }
+  }
+}
