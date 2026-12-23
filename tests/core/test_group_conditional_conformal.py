@@ -9,7 +9,9 @@ import warnings
 import numpy as np
 import torch
 
+from pyhealth.calib.predictionset import BaseConformal
 from pyhealth.calib.predictionset.group_conditional import GroupConditionalConformal
+from pyhealth.calib.utils import prepare_numpy_dataset
 from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.models import MLP
 
@@ -298,6 +300,42 @@ class TestGroupConditionalConformal(unittest.TestCase):
         self.assertEqual(out["y_predset"].shape, (2, 3))
         self.assertEqual(out["y_predset"].dtype, torch.bool)
         self.assertIn("y_prob", out)
+
+    def test_single_group_is_marginal_conformal(self):
+        """One group for everyone gives the same sets as BaseConformal."""
+        samples = [
+            {
+                "patient_id": f"patient-{i}",
+                "visit_id": f"visit-{i}",
+                "conditions": [f"cond-{i % 5}", f"cond-{i % 3}"],
+                "label": i % 3,
+            }
+            for i in range(60)
+        ]
+        dataset = create_sample_dataset(
+            samples=samples,
+            input_schema={"conditions": "sequence"},
+            output_schema={"label": "multiclass"},
+            dataset_name="test_gc_marginal",
+        )
+        torch.manual_seed(0)
+        mlp = MLP(dataset=dataset)
+        cal_ds, test_ds = dataset.subset(range(40)), dataset.subset(range(40, 60))
+
+        marginal = BaseConformal(mlp, alpha=0.2)
+        marginal.calibrate(cal_ds)
+        cal = prepare_numpy_dataset(mlp, cal_ds, ["y_prob", "y_true"])
+        single = GroupConditionalConformal(mlp, alpha=0.2)
+        single.calibrate(
+            scores=cal["y_prob"], labels=cal["y_true"], groups=["all"] * len(cal_ds)
+        )
+
+        batch = next(iter(get_dataloader(test_ds, batch_size=20)))
+        with torch.no_grad():
+            expected = marginal(**batch)["y_predset"]
+            actual = single(**batch, subgroup=["all"] * 20)["y_predset"]
+        self.assertAlmostEqual(single.q_hat["all"], float(marginal.t), places=6)
+        self.assertTrue(torch.equal(actual, expected))
 
 
 if __name__ == "__main__":

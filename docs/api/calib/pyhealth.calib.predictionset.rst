@@ -179,6 +179,9 @@ NeighborhoodLabel (Neighborhood Conformal Prediction)
 GroupConditionalConformal (Fair / Group-Conditional Conformal Prediction)
 --------------------------------------------------------------------------
 
+``examples/derm/fair_conformal_ham10000.py`` compares it with marginal conformal
+prediction on HAM10000, with coverage and set size per sex and age group.
+
 .. autoclass:: pyhealth.calib.predictionset.GroupConditionalConformal
    :members:
    :undoc-members:
