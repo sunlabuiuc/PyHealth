@@ -164,6 +164,11 @@ class TestFARFUM(_TempRoot):
         self.assertEqual(stages["uuid-a.1"], 1)
         self.assertTrue(pd.isna(stages["uuid-a.2"]))
         self.assertTrue(pd.isna(stages["uuid-b.2"]))
+        # Without a majority stage the status is unknown, not active.
+        status = self.meta.set_index("image_id").rop_status
+        self.assertEqual(status["uuid-a.1"], "active")
+        self.assertTrue(pd.isna(status["uuid-a.2"]))
+        self.assertTrue(pd.isna(status["uuid-b.2"]))
         self.assertEqual(set(self.meta.source), {"farfum"})
         self.assertEqual(
             sorted(self.dataset.unique_patient_ids), ["patient01", "patient02"]

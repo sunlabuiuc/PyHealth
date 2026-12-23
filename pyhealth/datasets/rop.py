@@ -439,9 +439,10 @@ class FARFUMROPDataset(_ROPImageDataset):
             graders = graders + grade.notna().astype(int)
         out["n_graders"] = graders
         votes = out[[f"stage_{e.lower()}" for e in _FARFUM_EXPERTS]].values.tolist()
-        out["rop_stage"] = [majority_stage(v) for v in votes]
+        stages = [majority_stage(v) for v in votes]
+        out["rop_stage"] = stages
         out["stage_votes"] = [sum(str(x).strip().isdigit() for x in v) for v in votes]
-        out["rop_status"] = ["active" if s is not None else None for s in out.rop_stage]
+        out["rop_status"] = ["active" if s is not None else None for s in stages]
         return out.reset_index(drop=True)
 
     def _read_details(self) -> pd.DataFrame | None:

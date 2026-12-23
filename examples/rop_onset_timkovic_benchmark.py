@@ -24,6 +24,7 @@ Finished folds are kept in ``--work-dir``, so an interrupted run continues.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import subprocess
 from pathlib import Path
@@ -192,13 +193,17 @@ def main(argv: list[str] | None = None) -> None:
         validate="one_to_one",
     )
     exams = table.drop_duplicates("exam_id")
+    data_key = hashlib.sha256(
+        Path(base.metadata_path).read_bytes() + table.to_csv(index=False).encode()
+    ).hexdigest()[:10]
     image_model = "resnet18_imagenet" if args.pretrained else "resnet18_scratch"
     window = f"{args.window_weeks:g}w"
     for name, fit in (("clinical_logreg", fit_clinical), (image_model, fit_resnet)):
-        # Every setting that changes a fold's scores is part of its file name.
+        # Every setting that changes a fold's scores is part of its file name;
+        # data_key covers the images' paths, the labels and the clinical inputs.
         tag = (
             f"{name}_{window}_folds{args.folds}_px{args.image_size}"
-            f"_ep{args.epochs}_bs{args.batch_size}_lr{args.lr}"
+            f"_ep{args.epochs}_bs{args.batch_size}_lr{args.lr}_{data_key}"
         )
         per_seed, pooled = [], []
         for seed in args.seeds:
