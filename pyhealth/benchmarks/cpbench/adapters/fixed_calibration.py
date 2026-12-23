@@ -46,9 +46,9 @@ def run(evaluation: Evaluation, cache_dir: Path | None) -> Result:
     """Calibrate and score multiclass prediction sets using native method arguments.
 
     Requires a multiclass model and consistent label encodings. ``method.options``
-    accepts only ``calibration_kwargs``; LabelShift requires ``target_label_dist``
-    in encoded class order. Execution uses dataset order without test feedback.
-    See :ref:`cpbench-fixed-calibration` for complete evaluation examples.
+    accepts only ``calibration_kwargs``. Execution uses dataset order without
+    test feedback. See :ref:`cpbench-fixed-calibration` for complete evaluation
+    examples.
 
     Complete example (run from the repository root)::
 
