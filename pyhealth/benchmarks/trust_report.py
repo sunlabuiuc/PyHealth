@@ -364,6 +364,9 @@ def format_trust_report(report: Mapping[str, Mapping[str, Any]]) -> str:
             )
     lines += [
         "",
+        "Significant: the paired 95% interval excludes 0 on the same side in every seed "
+        + "(not corrected for the number of pairs).",
+        "",
         "| Task | Best model | Best trivial baseline | Gain | Headroom captured |",
         "|---|---|---|---|---|",
     ]

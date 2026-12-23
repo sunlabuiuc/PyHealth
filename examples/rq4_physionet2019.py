@@ -219,6 +219,9 @@ def main() -> None:
         "--dev", action="store_true", help="a small subset, for a trial"
     )
     args = parser.parse_args()
+    target = args.results / DATASET_ID / TASK_ID
+    if target.exists():
+        parser.error(f"{target} holds an earlier run; remove it first")
 
     task = build_task(args)
     runs = args.work / "runs"
@@ -228,23 +231,23 @@ def main() -> None:
     bench.predictions = args.work / ("dev" if args.dev else "full") / "predictions"
     results = bench.run()
 
-    ranked = []
+    succeeded = []
     for ev, result in results.items():
         model = ev.params["model_id"]
         per_seed = result.metadata.get("seeds", {}).values()
         scores = [s["metrics"]["roc_auc"] for s in per_seed]
-        ok = result.status == "success" and None not in scores
         print(model, result.status, scores or result.metadata.get("error"))
-        if ok and model in MODELS:
-            ranked.append(model)
-
-    source = bench.task_output_dir(task, runs)
-    target = args.results / DATASET_ID / TASK_ID
-    for path in source.glob("*/result.json"):
-        (target / path.parent.name).mkdir(parents=True, exist_ok=True)
-        shutil.copy(path, target / path.parent.name)
+        if result.status == "success" and None not in scores:
+            succeeded.append(model)
+    ranked = [m for m in succeeded if m in MODELS]
     if len(ranked) < 4:
         sys.exit(f"Only {len(ranked)} ranked models succeeded: {ranked}")
+
+    source = bench.task_output_dir(task, runs)
+    target.mkdir(parents=True)
+    for model in succeeded:
+        (target / model).mkdir()
+        shutil.copy(source / model / "result.json", target / model)
     gaps = compare(bench.predictions, ranked, args.seeds, args.n_boot)
     _write_json(target / "paired_gaps.json", gaps)
     print(json.dumps({"ranked": ranked, "results": str(target)}))
