@@ -2,15 +2,15 @@ pyhealth.tasks.ROPOnsetPrediction
 =================================
 
 Active ROP at a later screening exam within ``window_weeks``, predicted from an
-ROP-free exam, on the RQ7 prediction-window pattern (index time, observation
+ROP-free exam, on a prediction-window pattern (index time, observation
 window, prediction window; infants with the event before the index excluded).
 
 Why ROP onset rather than plus-disease onset
 --------------------------------------------
 
-The bounty first proposed predicting plus disease ahead of time. The Ostrava
-release cannot support it: only 3 of 188 infants ever have plus disease, and
-only 2 develop it after an exam without it. Active ROP (stage 1-5 or aggressive
+The label is active ROP because plus disease is too rare to predict ahead of
+time in the Ostrava release: only 3 of 188 infants ever have it, and only 2
+develop it after an exam without it. Active ROP (stage 1-5 or aggressive
 posterior ROP) is more frequent:
 
 .. list-table:: Ostrava exams usable as index times (ROP-free so far, a later

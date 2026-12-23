@@ -198,6 +198,17 @@ class TestFARFUM(_TempRoot):
         patient = self.dataset.get_patient("patient01")
         self.assertEqual(ROPOnsetPrediction()(patient), [])
 
+    def test_details_columns_by_name(self):
+        path = self.root / "Dataset_Details.csv"
+        details = pd.read_csv(path)
+        details[details.columns[::-1]].to_csv(path, index=False)
+        frame = self.dataset._read_details().set_index("patient_id")
+        self.assertEqual(frame.loc["patient01", "birth_weight"], 1350)
+        self.assertEqual(frame.loc["patient01", "sex"], "M")
+        details.rename(columns={"Patient.Gender": "Sex"}).to_csv(path, index=False)
+        with self.assertRaisesRegex(ValueError, "Patient.Gender"):
+            self.dataset._read_details()
+
     def test_no_images(self):
         empty = self.tmp / "empty"
         empty.mkdir()

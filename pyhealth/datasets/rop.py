@@ -251,6 +251,14 @@ _FARFUM_GRADES = {"1": "normal", "2": "pre_plus", "3": "plus"}
 _FARFUM_EXPERTS = ("A", "B", "C", "D", "E")
 
 
+_FARFUM_DETAILS = {
+    "Patient.id": "patient_id",
+    "Patient.BirthWeight": "birth_weight",
+    "Patient.Gestation Age": "gestational_age",
+    "Patient.Gender": "sex",
+}
+
+
 class FARFUMROPDataset(_ROPImageDataset):
     """FARFUM-RoP: plus-disease grades of infant fundus images.
 
@@ -437,14 +445,27 @@ class FARFUMROPDataset(_ROPImageDataset):
         return out.reset_index(drop=True)
 
     def _read_details(self) -> pd.DataFrame | None:
-        """Birth weight, gestational age and sex per infant, if released."""
+        """Read birth weight, gestational age and sex per infant.
+
+        Returns:
+            One row per infant, or None without a Dataset_Details file.
+
+        Raises:
+            ValueError: If the sheet lacks one of the released columns.
+        """
         try:
             raw = _read_table(self.source_root / "Dataset_Details.xlsx")
         except FileNotFoundError:
             logger.info("No Dataset_Details; sex, weight and age stay empty.")
             return None
-        raw = raw.iloc[:, :4]
-        raw.columns = ["patient_id", "birth_weight", "gestational_age", "sex"]
+        raw.columns = [str(c).strip() for c in raw.columns]
+        missing = [c for c in _FARFUM_DETAILS if c not in raw.columns]
+        if missing:
+            raise ValueError(
+                f"Dataset_Details lacks the columns {missing}; "
+                f"found {list(raw.columns)}."
+            )
+        raw = raw[list(_FARFUM_DETAILS)].rename(columns=_FARFUM_DETAILS)
         raw["patient_id"] = raw["patient_id"].astype(str).str.strip()
         raw["sex"] = (
             raw["sex"]
@@ -554,8 +575,9 @@ class TimkovicROPDataset(_ROPImageDataset):
     were examined several times: an exam (``exam_id``, the released
     "series") is one visit, dated by ``postmenstrual_age`` in weeks, and all
     its images share its diagnosis and plus form. Two experts set both per
-    exam (a third settled disagreements). Every field comes from the image
-    file name, so any of the three released folder layouts works.
+    exam (a third settled disagreements). The infant, exam and diagnosis
+    fields come from the image file name, so any of the three released folder
+    layouts works; exact ages come from the information file when present.
 
     The file names of 55 exams cut ``postmenstrual_age`` to whole weeks,
     while ``infant_retinal_database_info.csv`` keeps the days (33 against

@@ -234,7 +234,7 @@ class ROPStageClassification(BaseTask):
 class ROPOnsetPrediction(BaseTask):
     """Predict ROP at a later screening exam from an earlier ROP-free exam.
 
-    The prediction-window task of RQ7 for ROP, for datasets with dated exams
+    A prediction-window task for datasets with dated exams
     (:class:`~pyhealth.datasets.TimkovicROPDataset`). Every exam of an
     infant is an index time ``t`` (its postmenstrual age in weeks), the
     observation window is the index exam, and the prediction window is

@@ -1,6 +1,6 @@
 """ROP onset within a window on the Ostrava (Timkovič et al.) fundus images.
 
-BTY-123, RQ7. Two models predict, from one ROP-free screening exam, whether the
+Two models predict, from one ROP-free screening exam, whether the
 infant shows ROP at a later exam within ``--window-weeks``:
 
 - ``clinical_logreg``: logistic regression on gestational age, birth weight and
@@ -195,6 +195,11 @@ def main(argv: list[str] | None = None) -> None:
     image_model = "resnet18_imagenet" if args.pretrained else "resnet18_scratch"
     window = f"{args.window_weeks:g}w"
     for name, fit in (("clinical_logreg", fit_clinical), (image_model, fit_resnet)):
+        # Every setting that changes a fold's scores is part of its file name.
+        tag = (
+            f"{name}_{window}_folds{args.folds}_px{args.image_size}"
+            f"_ep{args.epochs}_bs{args.batch_size}_lr{args.lr}"
+        )
         per_seed, pooled = [], []
         for seed in args.seeds:
             fold = infant_folds(table, args.folds, seed)
@@ -202,7 +207,6 @@ def main(argv: list[str] | None = None) -> None:
             for k in range(args.folds):
                 train, test = fold != k, fold == k
                 assert not set(table.patient_id[train]) & set(table.patient_id[test])
-                tag = f"{name}_{window}_{args.image_size}_{args.epochs}_{args.lr}"
                 saved = Path(args.work_dir) / f"{tag}_s{seed}_f{k}.npy"
                 if not saved.exists():
                     saved.parent.mkdir(parents=True, exist_ok=True)
