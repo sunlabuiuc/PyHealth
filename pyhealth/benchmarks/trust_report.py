@@ -4,17 +4,24 @@
 """Builds the RQ4 tables from saved ``result.json`` files.
 
 RQ4 (:doc:`/research/rq4_trustworthy_benchmarks`) asks whether model rankings
-hold up under criteria other than AUROC, and how much of each task a trivial
-baseline already solves. :func:`trust_report` answers both from the aggregate
-results of :class:`~pyhealth.benchmarks.ModelBenchmark`; it reads no patient
-data and trains nothing.
+hold up under criteria other than AUROC, how many gaps between models are
+significant, and how much of each task a trivial baseline already solves.
+:func:`trust_report` answers them from the aggregate results of
+:class:`~pyhealth.benchmarks.ModelBenchmark`; it reads no patient data and trains
+nothing. The gaps need the predictions, so :func:`paired_gaps` computes their
+intervals right after a run.
 """
 
 import json
 import math
 from collections.abc import Mapping, Sequence
+from itertools import combinations
 from pathlib import Path
 from typing import Any
+
+import numpy as np
+
+from pyhealth.metrics.bootstrap import paired_bootstrap_diff
 
 from .robustness import _average_ranks, _is_higher_better, kendall_tau_b
 
@@ -43,6 +50,67 @@ def load_results(results_dir: Path) -> dict[str, dict[str, dict[str, Any]]]:
     return results
 
 
+def load_gaps(results_dir: Path) -> dict[str, dict[str, Any]]:
+    """Reads every ``<dataset>/<task>/paired_gaps.json`` under a folder.
+
+    Each file holds ``{"metric": name, "seeds": {seed: paired_gaps(...)}}``.
+
+    Args:
+        results_dir: The folder given to :func:`load_results`.
+
+    Returns:
+        ``{"<dataset>/<task>": parsed paired_gaps.json}``.
+
+    Examples:
+        >>> load_gaps(Path("no_such_folder"))
+        {}
+    """
+    gaps = {}
+    for path in sorted(Path(results_dir).glob("*/*/paired_gaps.json")):
+        dataset, task = path.parts[-3:-1]
+        with open(path, encoding="utf-8") as f:
+            gaps[f"{dataset}/{task}"] = json.load(f)
+    return gaps
+
+
+def paired_gaps(
+    y_true: np.ndarray,
+    y_prob: Mapping[str, np.ndarray],
+    groups: np.ndarray,
+    metric: str = "roc_auc",
+    n_boot: int = 1000,
+) -> list[dict[str, Any]]:
+    """Bootstraps the gap of every pair of models on one seed's test split.
+
+    Args:
+        y_true: True binary labels, shape (n,).
+        y_prob: Model id to predicted probabilities, in the order of ``y_true``.
+        groups: Patient ids, resampled as whole patients.
+        metric: The metric to compare.
+        n_boot: Number of resamples.
+
+    Returns:
+        One entry per pair: ``models`` (sorted ids) and the ``estimate``,
+        ``lower`` and ``upper`` of the first model's score minus the second's,
+        a 95% interval (None if undefined).
+
+    Examples:
+        >>> y_true = np.array([0, 1] * 10)
+        >>> y_prob = {"rnn": y_true * 0.8, "mlp": 1 - y_true}
+        >>> gaps = paired_gaps(y_true, y_prob, np.arange(20), n_boot=50)
+        >>> gaps[0]["models"], gaps[0]["upper"]
+        (['mlp', 'rnn'], -1.0)
+    """
+    gaps = []
+    for a, b in combinations(sorted(y_prob), 2):
+        diff = paired_bootstrap_diff(
+            y_true, y_prob[a], y_prob[b], metric, groups=groups, n_boot=n_boot
+        )
+        bounds = {k: _finite(diff[k]) for k in ("estimate", "lower", "upper")}
+        gaps.append({"models": [a, b], **bounds})
+    return gaps
+
+
 def _score(result: Mapping[str, Any], metric: str) -> float:
     """The mean over seeds, or NaN unless every seed has a finite value."""
     seeds = result["metadata"]["seeds"].values()
@@ -63,11 +131,51 @@ def _best(scores: Mapping[str, float], higher_is_better: bool) -> str | None:
     return (max if higher_is_better else min)(finite, key=finite.__getitem__)
 
 
+def _significant_gaps(
+    results: Mapping[str, Mapping[str, Any]],
+    models: Sequence[str],
+    metric: str,
+    gaps: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Counts the pairs whose interval excludes 0 on one side in every seed."""
+    seeds = next(iter(results.values()))["metadata"]["seeds"]
+    by_seed = {
+        seed: {tuple(g["models"]): g for g in gaps["seeds"].get(seed, [])}
+        for seed in seeds
+    }
+    significant = counted = 0
+    pairs = list(combinations(sorted(models), 2))
+    for a, b in pairs:
+        found = [by_seed[seed].get((a, b)) for seed in seeds]
+        if any(g is None or g["lower"] is None for g in found):
+            continue
+        for seed, gap in zip(seeds, found):
+            score_a, score_b = (
+                results[m]["metadata"]["seeds"][seed]["metrics"][metric] for m in (a, b)
+            )
+            if not math.isclose(gap["estimate"], score_a - score_b, abs_tol=1e-3):
+                raise ValueError(
+                    f"The gap of {a} and {b} in seed {seed} does not match their "
+                    "result.json; compute the gaps again."
+                )
+        counted += 1
+        significant += all(g["lower"] > 0 for g in found) or all(
+            g["upper"] < 0 for g in found
+        )
+    return {
+        "significant": significant,
+        "counted": counted,
+        "undefined": len(pairs) - counted,
+        "share": significant / counted if counted else None,
+    }
+
+
 def task_trust_report(
     results: Mapping[str, Mapping[str, Any]],
     baselines: Sequence[str] = (),
     metric: str = "roc_auc",
     criteria: Sequence[str] = TRUST_CRITERIA,
+    gaps: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Compares one task's rankings and its best model with its best baseline.
 
@@ -80,18 +188,23 @@ def task_trust_report(
         baselines: Ids of the trivial baselines among ``results``.
         metric: The primary metric.
         criteria: Metrics whose rankings are compared with the primary one's.
+        gaps: The task's parsed ``paired_gaps.json``.
 
     Returns:
         ``scores`` and ``ranks`` (1 is best) per criterion and model;
         ``kendall_tau_b`` per criterion against ``metric``, with ``n_models``,
-        the models that have both scores; and ``baseline``: the best model,
+        the models that have both scores; ``significant_gaps``, the pairs of
+        models whose 95% interval excludes 0 on the same side in every seed, out
+        of those ``counted`` (None without ``gaps`` for ``metric``; not corrected
+        for the number of pairs); and ``baseline``: the best model,
         the best baseline, the model's ``gain`` (positive when better) and
         ``headroom_share``, the part of the best model's AUROC above 0.5 that
         the baseline reaches (None for other metrics, whose chance level
         depends on the task). Both are picked on the test metric.
 
     Raises:
-        ValueError: If the results do not all cover the same seeds.
+        ValueError: If the results do not all cover the same seeds, or a gap
+            does not match the scores of its two models.
 
     Examples:
         >>> def result(auroc, ece):
@@ -156,6 +269,11 @@ def task_trust_report(
             n: _average_ranks(scores[n], higher_is_better=better[n]) for n in names
         },
         "kendall_tau_b": tau,
+        "significant_gaps": (
+            _significant_gaps(results, models, metric, gaps)
+            if gaps and gaps["metric"] == metric
+            else None
+        ),
         "baseline": {
             "best_model": model,
             "best_model_score": None if model is None else scores[metric][model],
@@ -172,6 +290,7 @@ def trust_report(
     baselines: Sequence[str] = (),
     metric: str = "roc_auc",
     criteria: Sequence[str] = TRUST_CRITERIA,
+    gaps: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Runs :func:`task_trust_report` on every task of :func:`load_results`.
 
@@ -180,6 +299,7 @@ def trust_report(
         baselines: Ids of the trivial baselines.
         metric: The primary metric.
         criteria: Metrics whose rankings are compared with the primary one's.
+        gaps: Task to parsed ``paired_gaps.json``, from :func:`load_gaps`.
 
     Returns:
         Task to its report.
@@ -198,7 +318,9 @@ def trust_report(
     if missing := sorted(set(baselines) - known):
         raise ValueError(f"No results for baselines {missing}.")
     return {
-        task: task_trust_report(by_model, baselines, metric, criteria)
+        task: task_trust_report(
+            by_model, baselines, metric, criteria, (gaps or {}).get(task)
+        )
         for task, by_model in results.items()
     }
 
@@ -208,13 +330,13 @@ def _cell(value: float | None) -> str:
 
 
 def format_trust_report(report: Mapping[str, Mapping[str, Any]]) -> str:
-    """Formats :func:`trust_report` as two Markdown tables.
+    """Formats :func:`trust_report` as three Markdown tables.
 
     Args:
         report: Task to its report.
 
     Returns:
-        The rank agreement table, then the baseline table.
+        The rank agreement, significant gap and baseline tables.
 
     Examples:
         >>> print(format_trust_report({}).splitlines()[0])
@@ -225,6 +347,20 @@ def format_trust_report(report: Mapping[str, Mapping[str, Any]]) -> str:
         for name, row in entry["kendall_tau_b"].items():
             lines.append(
                 f"| {task} | {name} | {_cell(row['tau'])} | {row['n_models']} |"
+            )
+    lines += [
+        "",
+        "| Task | Significant gaps | Pairs | Undefined pairs | Share |",
+        "|---|---|---|---|---|",
+    ]
+    for task, entry in report.items():
+        row = entry["significant_gaps"]
+        if row is None:
+            lines.append(f"| {task} | n/a | n/a | n/a | n/a |")
+        else:
+            lines.append(
+                f"| {task} | {row['significant']} | {row['counted']} | "
+                f"{row['undefined']} | {_cell(row['share'])} |"
             )
     lines += [
         "",

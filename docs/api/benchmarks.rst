@@ -214,7 +214,10 @@ RQ4 Main Analysis
 :mod:`pyhealth.benchmarks.trust_report` builds the RQ4 tables
 (:doc:`../research/rq4_trustworthy_benchmarks`) from saved ``result.json``
 files: Kendall's tau-b between the AUROC ranking and each other criterion's,
-and the best model against the best trivial baseline of each task.
+the share of gaps between models that are significant, and the best model
+against the best trivial baseline of each task. The gaps come from
+``<dataset>/<task>/paired_gaps.json``, whose intervals ``paired_gaps`` computes
+from the test predictions; without that file they are shown as n/a.
 
 .. code-block:: bash
 
@@ -222,6 +225,10 @@ and the best model against the best trivial baseline of each task.
         --baselines sequence_length --output rq4_report
 
 .. autofunction:: pyhealth.benchmarks.trust_report.load_results
+
+.. autofunction:: pyhealth.benchmarks.trust_report.load_gaps
+
+.. autofunction:: pyhealth.benchmarks.trust_report.paired_gaps
 
 .. autofunction:: pyhealth.benchmarks.trust_report.task_trust_report
 

@@ -1,7 +1,7 @@
 """Builds the RQ4 tables from saved result.json files (BTY-98).
 
-Reads <results>/<dataset>/<task>/<model>/result.json and writes rq4_report.json
-and rq4_report.md. Name the trivial baselines, so they are compared with the
+Reads <results>/<dataset>/<task>/<model>/result.json, and paired_gaps.json next to
+the model folders if there is one, and writes rq4_report.json and rq4_report.md. Name the trivial baselines, so they are compared with the
 best model instead of being ranked as one:
 
     python examples/rq4_report.py --results leaderboard/research/rq4 \
@@ -15,6 +15,7 @@ from pyhealth.benchmarks.model import _write_json
 from pyhealth.benchmarks.trust_report import (
     TRUST_CRITERIA,
     format_trust_report,
+    load_gaps,
     load_results,
     trust_report,
 )
@@ -32,7 +33,8 @@ def main() -> None:
     results = load_results(args.results)
     if not results:
         parser.error(f"no <dataset>/<task>/<model>/result.json under {args.results}")
-    report = trust_report(results, args.baselines, args.metric, args.criteria)
+    gaps = load_gaps(args.results)
+    report = trust_report(results, args.baselines, args.metric, args.criteria, gaps)
     _write_json(args.output / "rq4_report.json", report)
     tables = format_trust_report(report)
     (args.output / "rq4_report.md").write_text(tables, encoding="utf-8")
