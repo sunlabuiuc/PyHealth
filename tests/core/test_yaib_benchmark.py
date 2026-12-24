@@ -11,10 +11,12 @@ import torch
 
 from examples.interpretability.yaib_benchmark import (
     attribute,
+    comparison_spec,
     gradient_script,
     run_seed,
 )
 from examples.interpretability.yaib_evaluation import (
+    budget_counts,
     eligible,
     kidney_scores,
     mortality_scores,
@@ -47,9 +49,15 @@ def test_post_cutoff_labs_change_only_the_kidney_label():
         )
 
 
-def test_split_and_train_only_fit(kidney):
+@pytest.mark.parametrize(
+    "view",
+    ["bridge", "dense"]
+    if "dense" in getattr(TASKS["creatinine"], "views", {})
+    else ["bridge"],
+)
+def test_split_and_train_only_fit(kidney, view):
     rows = [*kidney, dict(kidney[0], stay_id=100)]
-    _, train, inputs, _, parts = prepare(rows, "creatinine", 42)
+    _, train, inputs, _, parts = prepare(rows, "creatinine", 42, view=view)
     assert any({0, 10} <= set(part) for part in parts)
     assert sorted(np.concatenate(parts)) == list(range(len(rows)))
     changed = deepcopy(rows)
@@ -57,11 +65,14 @@ def test_split_and_train_only_fit(kidney):
         changed[i]["creatinine"] = 100.0
         changed[i]["static"]["values"][0][0] = 90
         changed[i]["dynamic"]["values"][:] = 100
-    _, other, held_out, targets, _ = prepare(changed, "creatinine", 42)
+    _, other, held_out, targets, _ = prepare(changed, "creatinine", 42, view=view)
     torch.testing.assert_close(train, other)
     assert (targets > 1).all()
-    for key in inputs:
-        assert not torch.equal(inputs[key][0], held_out[key][0])
+    assert not torch.equal(inputs["dynamic"][0], held_out["dynamic"][0])
+    if view == "dense":
+        assert not torch.equal(inputs["static"], held_out["static"])
+    else:
+        assert not torch.equal(inputs["static"][0], held_out["static"][0])
 
 
 def test_duplicate_or_padded_stay_rejected(kidney):
@@ -224,3 +235,134 @@ def test_label_leak_and_agent_fallback_fail_closed(kidney, monkeypatch):
     monkeypatch.setattr(benchmark, "gradient_script", malformed_final)
     with pytest.raises(RuntimeError, match="Incomplete scripted"):
         attribute(model, x, "scripted_agent", 42)
+
+
+@pytest.mark.parametrize("batch_size", [1, 3, 4])
+def test_native_contract_keeps_static_rows_and_explicit_step_masks(batch_size):
+    from pyhealth.metrics.interpretability.feature_recovery import _apply_valid_ablation
+
+    dynamic = torch.tensor([[[0.0, 7.0, 0.0, 1.0], [8.0, 9.0, 0.0, 0.0]]]).repeat(
+        batch_size, 1, 1
+    )
+    steps = torch.tensor([[1.0, 0.0]]).repeat(batch_size, 1)
+    static = torch.tensor([[12.0, 5.0, 0.0, 1.0]]).repeat(batch_size, 1)
+    x = {"dynamic": (dynamic, steps), "static": static}
+    procs = {
+        "dynamic": SimpleNamespace(schema=lambda: ("value", "mask")),
+        "static": SimpleNamespace(schema=lambda: ("value",)),
+    }
+    attrs = {"dynamic": torch.ones_like(dynamic), "static": torch.ones_like(static)}
+    valid = eligible(x, attrs, procs)
+    assert valid["dynamic"][:, 0, 0].all() and valid["dynamic"].sum() == batch_size
+    assert valid["static"][:, 0].all() and valid["static"].sum() == batch_size
+    removed = _apply_valid_ablation(x, valid, valid, {}, procs, "zero")
+    torch.testing.assert_close(removed["dynamic"], x["dynamic"])
+    assert removed["static"].shape == static.shape
+    assert (removed["static"][:, 0] == 0).all()
+    torch.testing.assert_close(removed["static"][:, 1:], static[:, 1:])
+    assert (static[:, 0] == 12).all()
+    assert budget_counts(valid, [1])["static"]["selected"]["1"] == batch_size
+    with pytest.raises(ValueError, match="binary"):
+        eligible({**x, "dynamic": (dynamic, steps * 0.5)}, attrs, procs)
+
+
+def test_effective_counts_are_per_stay_and_key_not_per_draw():
+
+    # First stay has the fixture's 28+2 observed cells. Second has no static data.
+    valid = {
+        "dynamic": torch.ones(2, 28, dtype=torch.bool),
+        "static": torch.tensor([[True, True], [False, False]]),
+    }
+    valid["dynamic"][1, 1:] = False
+    counts = budget_counts(valid, [1, 5, 10, 20, 50])
+    assert counts["dynamic"] == {
+        "eligible": 29,
+        "selected": {"1": 2, "5": 3, "10": 4, "20": 7, "50": 15},
+    }
+    assert counts["static"]["eligible"] == 2
+    assert list(counts["static"]["selected"].values()) == [1] * 5
+
+
+@pytest.mark.parametrize("label", TASKS)
+def test_comparison_split_and_ensembles(label):
+    from examples.interpretability.yaib_benchmark import COMPARISON_METHODS
+
+    samples = [TASKS[label]()(synthetic_patient(i))[0] for i in range(16)]
+    assert {"crh_ensemble", "var_ensemble"} <= set(COMPARISON_METHODS)
+    result = run_seed(
+        samples,
+        label,
+        42,
+        protocol="comparison-1908",
+        methods=("crh_ensemble", "var_ensemble"),
+        percentages=(1,),
+    )
+    assert result["split_sizes"] == {"train": 11, "validation": 2, "test": 3}
+    assert result["budget_counts"] == {
+        "dynamic": {"eligible": 84, "selected": {"1": 3}},
+        "static": {"eligible": 6, "selected": {"1": 3}},
+    }
+    assert set(result["methods"]) == {"crh_ensemble", "var_ensemble"}
+    json.dumps(result, allow_nan=False)
+
+
+@pytest.mark.parametrize("label", TASKS)
+def test_dense_task_parity_or_explicit_dependency(patients, label):
+    task = TASKS[label]()
+    samples = [task(p)[0] for p in patients]
+    if "dense" not in getattr(task, "views", {}):
+        with pytest.raises(ValueError, match="#1590"):
+            prepare(samples, label, 42, view="dense")
+        return
+    bridge, _, original, targets, parts = prepare(samples, label, 42)
+    native, _, inputs, y, splits = prepare(samples, label, 42, view="dense")
+    assert isinstance(inputs["static"], torch.Tensor)
+    assert len(inputs["dynamic"]) == 2
+    for a, b in zip(parts, splits, strict=True):
+        np.testing.assert_array_equal(a, b)
+    torch.testing.assert_close(y, targets)
+    attrs = {k: torch.ones_like(v[0]) for k, v in original.items()}
+    torch.testing.assert_close(inputs["dynamic"][0], original["dynamic"][0])
+    torch.testing.assert_close(inputs["static"], original["static"][0])
+    torch.testing.assert_close(
+        eligible(inputs, attrs, native.input_processors),
+        eligible(original, attrs, bridge.input_processors),
+    )
+    result = run_seed(
+        samples,
+        label,
+        42,
+        view="dense",
+        methods=("input_x_gradient", "scripted_agent"),
+        percentages=(10,),
+    )
+    direct, agent = result["methods"].values()
+    assert agent["cost"]["gradient_calls"] == len(y)
+    assert direct["by_percentage"] == agent["by_percentage"]
+
+
+def test_comparison_settings_do_not_modify_default_presets(kidney):
+    from pyhealth.benchmarks.planted_signal import build_interpreter
+
+    dataset, _, _, _, _ = prepare(kidney, "creatinine", 42)
+    model = StageNet(dataset, embedding_dim=8, chunk_size=4, levels=2, conv_size=3)
+
+    def build(method):
+        return build_interpreter(comparison_spec(method, 1337), model)
+
+    ensemble = build("crh_ensemble")
+    assert ensemble.n_iter == 20
+    assert [type(x).__name__ for x in ensemble.experts] == [
+        "IntegratedGradients",
+        "DeepLift",
+        "GIM",
+    ]
+    assert ensemble.experts[0].steps == build("ig_gim").steps == 32
+    shap, lime = build("shap"), build("lime")
+    assert (shap.n_background_samples, shap.max_coalitions, lime.n_samples) == (
+        32,
+        256,
+        200,
+    )
+    assert shap.random_seed == lime.random_seed == build("random").random_seed == 1337
+    assert build_interpreter("ig", model).steps == 20

@@ -15,6 +15,7 @@ from pyhealth.tasks import YAIBKidneyFunctionMIMIC4, YAIBMortalityMIMIC4
 
 TASKS = {"mortality": YAIBMortalityMIMIC4, "creatinine": YAIBKidneyFunctionMIMIC4}
 FEATURES = ("dynamic", "static")
+DEFAULT_SPLIT = (0.7, 0.1, 0.2)
 
 
 class HourlyTensor(StageNetTensorProcessor):
@@ -103,13 +104,22 @@ def synthetic_patient(index: int, future_shift: float = 0.0) -> Patient:
     return Patient(patient_id=patient_id, data_source=frame)
 
 
-def prepare(samples: list[dict], label: str, seed: int):
+def prepare(
+    samples: list[dict], label: str, seed: int, *, view="bridge", ratios=DEFAULT_SPLIT
+):
     """Fit on train patients, then expose fixed hourly tensors to StageNet.
 
-    This local bridge uses the task's jagged processors, not an implementation
-    of the proposed dense task view. No padding or inferred sequence lengths.
+    Use the task's own dense processors when requested, never a silent fallback.
     """
-    task = TASKS[label]()
+    cls = TASKS[label]
+    if view == "dense":
+        if "dense" not in getattr(cls, "views", {}):
+            raise ValueError("Native YAIB dense view requires PyHealth #1590")
+        task = cls(view="dense")
+    elif view == "bridge":
+        task = cls()
+    else:
+        raise ValueError(f"Unknown YAIB view: {view}")
     ids = [(s["patient_id"], s["stay_id"]) for s in samples]
     if any(patient is None or stay is None for patient, stay in ids):
         raise ValueError("Missing patient or stay ID")
@@ -122,12 +132,14 @@ def prepare(samples: list[dict], label: str, seed: int):
         ):
             raise ValueError("Expected the complete observation grid without padding")
     builder = SampleBuilder(task.input_schema, task.output_schema)
-    builder.fit(samples, split=PatientSplit([0.7, 0.1, 0.2], seed=seed))
+    builder.fit(samples, split=PatientSplit(list(ratios), seed=seed))
     train, val, test = builder.split_indices
     if not all(map(len, (train, val, test))):
         raise ValueError("Need nonempty train, validation and test splits")
 
-    def dense(sample):
+    def features(sample):
+        if view == "dense":
+            return {key: sample[key] for key in FEATURES}
         result = {}
         for key in FEATURES:
             values, missing, *_ = builder.input_processors[key].process(sample[key])
@@ -135,16 +147,19 @@ def prepare(samples: list[dict], label: str, seed: int):
             result[key] = ([1.0] * len(tensor), tensor.tolist())
         return result
 
-    # Fit the shape-only StageNetTensorProcessors on training rows, never on test.
+    # Reuse the fitted dense processors, or fit the bridge on training rows only.
     dataset = create_sample_dataset(
-        samples=[{**dense(samples[i]), label: samples[i][label]} for i in train],
-        input_schema={key: HourlyTensor for key in FEATURES},
+        samples=[{**features(samples[i]), label: samples[i][label]} for i in train],
+        input_schema=task.input_schema
+        if view == "dense"
+        else {key: HourlyTensor for key in FEATURES},
+        input_processors=builder.input_processors if view == "dense" else None,
         output_schema=task.output_schema,
         output_processors=builder.output_processors,
         dataset_name="synthetic_yaib",
     )
     held_out = create_sample_dataset(
-        samples=[{**dense(samples[i]), label: samples[i][label]} for i in test],
+        samples=[{**features(samples[i]), label: samples[i][label]} for i in test],
         input_schema=dataset.input_schema,
         output_schema=task.output_schema,
         input_processors=dataset.input_processors,
