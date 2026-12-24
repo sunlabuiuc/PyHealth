@@ -155,7 +155,10 @@ def fit_sleepkd(spec: dict, samples, x, y, parts, seed: int) -> dict:
         set_seed(seed)
         model = build(samples, **params["shared"], **params["sizes"][size])
         if teacher is not None:
-            model = pyhealth.models.SleepKD(samples, teacher, model, **params["loss"])
+            # The constructor runs both models on one sample, on the CPU.
+            model = pyhealth.models.SleepKD(
+                samples, teacher.cpu(), model, **params["loss"]
+            )
         model.to(x.device)
         score = train(model, x, y, parts, recipe, recipe["learning_rate"], seed)
         fitted[name] = (model if teacher is None else model.student, *score)
