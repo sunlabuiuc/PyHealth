@@ -62,6 +62,12 @@ from .robustness import (
     masked_history_batches,
     rank_stability_report,
 )
+from .trivial_baselines import (
+    CountBaseline,
+    DemographicsBaseline,
+    SequenceLengthBaseline,
+    TimeSinceAdmissionBaseline,
+)
 
 __all__ = [
     "APPENDICITIS_BENCHMARK_SEEDS",
@@ -80,6 +86,8 @@ __all__ = [
     "YAIB_VALUE_COLUMNS",
     "AlvaradoScoreModel",
     "Benchmark",
+    "CountBaseline",
+    "DemographicsBaseline",
     "Evaluation",
     "InputXGradient",
     "LabelEfficiencyBenchmark",
@@ -94,8 +102,10 @@ __all__ = [
     "PlantedSignalBenchmark",
     "Prediction",
     "Result",
+    "SequenceLengthBaseline",
     "TabularHistGBM",
     "TabularUltrasoundFusion",
+    "TimeSinceAdmissionBaseline",
     "autoimprove_model_entry",
     "build_interpreter",
     "check_future_inputs",

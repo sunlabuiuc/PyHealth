@@ -9,7 +9,7 @@ seeds, optimizer, and evaluation protocol as learned models:
   length, generalizing the length-only baseline in
   ``examples/joint_seq_image_physionet2019_sepsis.py``.
 - :class:`CountBaseline`: predicts solely from the (causal) number of visits,
-  codes, or observed measurements.
+  codes, or observed non-missing measurements.
 - :class:`TimeSinceAdmissionBaseline`: predicts solely from elapsed time since
   admission (the label timestamp for per-step tasks, or latest observed
   timestamp for sample-level tasks).
@@ -17,8 +17,10 @@ seeds, optimizer, and evaluation protocol as learned models:
   over static patient attributes (e.g. YAIB's ``static`` field or explicit
   demographic feature keys).
 
-All per-step (``timeseries_*``) baselines are strictly causal: each prediction
-at timestamp ``t`` uses only records with timestamp ``<= t``.
+All per-step (``timeseries_*``) baselines are strictly causal: sequence-length
+and count baselines restrict their input field to ``label_processor.timeline``
+and require timestamped ``series`` records so each prediction at timestamp
+``t`` uses only records with timestamp ``<= t``.
 """
 
 from __future__ import annotations
@@ -95,31 +97,96 @@ def _causal_prefix_sum(
     return prefix[ends] - prefix[starts]
 
 
-def _pick_default_sequence_field(
-    dataset: SampleDataset,
+def _dense_step_counts(tensor: torch.Tensor) -> torch.Tensor:
+    """Counts valid (finite, non-zero) steps in a dense sample-level tensor."""
+    if tensor.dim() >= 3:
+        valid = (torch.isfinite(tensor) & tensor.ne(0)).any(
+            dim=tuple(range(2, tensor.dim()))
+        )
+        return valid.sum(dim=1).to(torch.float32)
+    if tensor.dim() == 2:
+        return (torch.isfinite(tensor) & tensor.ne(0)).sum(dim=1).to(torch.float32)
+    return torch.ones(tensor.shape[0], dtype=torch.float32, device=tensor.device)
+
+
+def _single_label_processor(dataset: SampleDataset) -> Any:
+    processors = {
+        k: p for k, p in (getattr(dataset, "output_processors", None) or {}).items()
+    }
+    if len(processors) != 1:
+        raise ValueError(
+            f"Trivial baselines support exactly one label key, got {list(processors)}."
+        )
+    return next(iter(processors.values()))
+
+
+def _pick_sequence_field(
+    bridged: SampleDataset,
     explicit: str | None = None,
+    *,
+    timeline: tuple[str, ...] | None = None,
 ) -> str:
-    """Selects the primary sequential/dynamic field for length or count features."""
+    """Selects the sequential/dynamic field, restricted to ``timeline`` when per-step."""
+    available = list(bridged.input_processors)
+    if timeline is not None:
+        allowed = [k for k in timeline if k in bridged.input_processors]
+        if explicit is not None:
+            if explicit not in bridged.input_processors:
+                raise ValueError(
+                    f"Requested feature_key {explicit!r} not in dataset input_schema "
+                    f"({available})."
+                )
+            if explicit not in timeline:
+                raise ValueError(
+                    f"Per-step causal baseline requires feature_key to be on the "
+                    f"label's timeline {timeline!r}, got {explicit!r}."
+                )
+            return explicit
+        if not allowed:
+            raise ValueError(
+                f"Per-step causal baseline found no label timeline fields "
+                f"{timeline!r} in dataset input_schema ({available})."
+            )
+        for preferred in ("dynamic", "x", "conditions", "events"):
+            if preferred in allowed:
+                return preferred
+        return allowed[0]
+
     if explicit is not None:
-        if explicit not in dataset.input_processors:
+        if explicit not in bridged.input_processors:
             raise ValueError(
                 f"Requested feature_key {explicit!r} not in dataset input_schema "
-                f"({list(dataset.input_processors)})."
+                f"({available})."
             )
         return explicit
 
     for preferred in ("dynamic", "x", "conditions", "events"):
-        if preferred in dataset.input_processors:
+        if preferred in bridged.input_processors:
             return preferred
 
-    for key, proc in dataset.input_processors.items():
-        if isinstance(proc, JaggedFeatureProcessor):
-            top = proc.ordering()[proc.depth]
-            if top != "single":
-                return key
-    if not dataset.input_processors:
+    for key, proc in bridged.input_processors.items():
+        if isinstance(proc, JaggedFeatureProcessor) and proc.ordering()[proc.depth] != "single":
+            return key
+    if not available:
         raise ValueError("Dataset has no input features.")
-    return next(iter(dataset.input_processors))
+    return available[0]
+
+
+def _validate_per_step_series_field(bridged: SampleDataset, field_key: str) -> None:
+    """Ensures ``field_key`` carries top-level timestamps for strict per-step causality."""
+    proc = bridged.input_processors[field_key]
+    if not isinstance(proc, JaggedFeatureProcessor):
+        raise TypeError(
+            f"Per-step causal baseline requires a timestamped jagged 'series' field, "
+            f"got {type(proc).__name__} for {field_key!r}."
+        )
+    top_ordering = proc.ordering()[proc.depth]
+    has_time = (proc.depth, "time") in proc.batch_schema()
+    if top_ordering != "series" or not has_time:
+        raise ValueError(
+            f"Per-step causal baseline requires a 'series' top level with timestamps "
+            f"for {field_key!r}, got ordering={top_ordering!r}."
+        )
 
 
 class _TrivialLinearBaseline(BaseModel):
@@ -197,7 +264,9 @@ class _TrivialLinearBaseline(BaseModel):
     @torch.no_grad()
     def _fit_scaler(self, dataset: SampleDataset) -> None:
         loader = get_dataloader(
-            dataset, batch_size=max(1, min(self._scaler_batch_size, len(dataset))), shuffle=False
+            dataset,
+            batch_size=max(1, min(self._scaler_batch_size, len(dataset))),
+            shuffle=False,
         )
         chunks: list[torch.Tensor] = []
         for batch in loader:
@@ -238,17 +307,20 @@ class _TrivialLinearBaseline(BaseModel):
 
 
 class SequenceLengthBaseline(_TrivialLinearBaseline):
-    """Predicts solely from sequence length (causal for per-step tasks).
+    """Predicts solely from sequence length (strictly causal for per-step tasks).
 
     Generalizes the length-only baseline from
     ``examples/joint_seq_image_physionet2019_sepsis.py`` to any
-    :class:`~pyhealth.benchmarks.ModelBenchmark` task.
+    :class:`~pyhealth.benchmarks.ModelBenchmark` task. On per-step
+    (``timeseries_*``) tasks, ``feature_key`` must lie on
+    ``label_processor.timeline`` and carry timestamps.
 
     Args:
         dataset: Training :class:`~pyhealth.datasets.SampleDataset`.
         feature_key: Input field whose sequence length is measured. If ``None``,
-            automatically selects ``"dynamic"``, ``"x"``, ``"conditions"``,
-            ``"events"``, or the first non-static jagged field.
+            selects ``"dynamic"``, ``"x"``, ``"conditions"``, ``"events"``, or
+            the first sequential field (restricted to ``label_processor.timeline``
+            on per-step tasks).
         length_key: Optional precomputed length metadata key (default
             ``"seq_length"``) used directly for sample-level tasks when present
             in the batch.
@@ -281,9 +353,18 @@ class SequenceLengthBaseline(_TrivialLinearBaseline):
         standardize: bool = True,
         log1p: bool = False,
     ) -> None:
-        self.target_feature_key = _pick_default_sequence_field(
-            BridgeDataset(dataset), feature_key
+        bridged = BridgeDataset(dataset)
+        label_proc = _single_label_processor(bridged)
+        timeline = (
+            tuple(label_proc.timeline)
+            if isinstance(label_proc, TimeseriesLabelProcessor)
+            else None
         )
+        self.target_feature_key = _pick_sequence_field(
+            bridged, feature_key, timeline=timeline
+        )
+        if timeline is not None:
+            _validate_per_step_series_field(bridged, self.target_feature_key)
         self.length_key = length_key
         super().__init__(dataset, standardize=standardize, log1p=log1p)
 
@@ -302,49 +383,47 @@ class SequenceLengthBaseline(_TrivialLinearBaseline):
                 raw_len, dtype=torch.float32, device=self.device
             ).reshape(-1, 1)
 
-        proc = self.dataset.input_processors[self.target_feature_key]
-        if isinstance(proc, JaggedFeatureProcessor):
-            fields = dict(zip(proc.batch_schema(), bridged_batch[self.target_feature_key]))
-            offsets = fields[(proc.depth, "offsets")].to(self.device)
-            time = fields.get((proc.depth, "time"))
-            if self.per_step:
-                if label_time is None or label_sample is None:
-                    raise ValueError(
-                        "Per-step SequenceLengthBaseline requires packed label records."
-                    )
-                if time is not None:
-                    return _causal_record_counts(
-                        offsets, time.to(self.device), label_time, label_sample
-                    ).unsqueeze(-1)
-                return offsets.diff().to(torch.float32)[label_sample].unsqueeze(-1)
-            return offsets.diff().to(torch.float32).unsqueeze(-1)
-
-        raw_val = raw_batch[self.target_feature_key]
-        if not isinstance(raw_val, torch.Tensor):
-            raise TypeError(
-                f"Unsupported tensor type for {self.target_feature_key!r}: "
-                f"{type(raw_val).__name__}."
-            )
-        tensor = raw_val.to(self.device)
-        if tensor.dim() >= 3:
-            valid = tensor.ne(0).any(dim=tuple(range(2, tensor.dim())))
-            lengths = valid.sum(dim=1).to(torch.float32)
-        elif tensor.dim() == 2:
-            lengths = tensor.ne(0).sum(dim=1).to(torch.float32)
-        else:
-            lengths = torch.ones(tensor.shape[0], dtype=torch.float32, device=self.device)
-        if self.per_step and label_sample is not None:
-            lengths = lengths[label_sample]
-        return lengths.unsqueeze(-1)
+        proc = cast(
+            JaggedFeatureProcessor,
+            self.dataset.input_processors[self.target_feature_key],
+        )
+        fields = dict(zip(proc.batch_schema(), bridged_batch[self.target_feature_key]))
+        offsets = fields[(proc.depth, "offsets")].to(self.device)
+        time = fields.get((proc.depth, "time"))
+        if self.per_step:
+            if label_time is None or label_sample is None:
+                raise ValueError(
+                    "Per-step SequenceLengthBaseline requires packed label records."
+                )
+            if time is None:
+                raise ValueError(
+                    f"Per-step SequenceLengthBaseline requires timestamps on "
+                    f"{self.target_feature_key!r}."
+                )
+            return _causal_record_counts(
+                offsets, time.to(self.device), label_time, label_sample
+            ).unsqueeze(-1)
+        if (
+            proc.depth == 0
+            and proc.ordering()[0] == "single"
+            and (0, "values") in fields
+        ):
+            vals = fields[(0, "values")].to(self.device)
+            return _dense_step_counts(vals).unsqueeze(-1)
+        return offsets.diff().to(torch.float32).unsqueeze(-1)
 
 
 class CountBaseline(_TrivialLinearBaseline):
     """Predicts solely from the (causal) number of visits, codes, or observations.
 
+    On per-step (``timeseries_*``) tasks, ``feature_key`` must lie on
+    ``label_processor.timeline`` and carry timestamps.
+
     Args:
         dataset: Training :class:`~pyhealth.datasets.SampleDataset`.
         feature_key: Input field to count over. If ``None``, selects the primary
-            sequential/dynamic field.
+            sequential/dynamic field (restricted to ``label_processor.timeline``
+            on per-step tasks).
         count_mode: ``"visits"`` counts top-level records (visits/hours);
             ``"codes"`` counts leaf-level tokens or observed non-missing
             measurements (default ``"codes"``).
@@ -381,9 +460,18 @@ class CountBaseline(_TrivialLinearBaseline):
             raise ValueError(
                 f"count_mode must be 'visits' or 'codes', got {count_mode!r}."
             )
-        self.target_feature_key = _pick_default_sequence_field(
-            BridgeDataset(dataset), feature_key
+        bridged = BridgeDataset(dataset)
+        label_proc = _single_label_processor(bridged)
+        timeline = (
+            tuple(label_proc.timeline)
+            if isinstance(label_proc, TimeseriesLabelProcessor)
+            else None
         )
+        self.target_feature_key = _pick_sequence_field(
+            bridged, feature_key, timeline=timeline
+        )
+        if timeline is not None:
+            _validate_per_step_series_field(bridged, self.target_feature_key)
         self.count_mode = count_mode
         super().__init__(dataset, standardize=standardize, log1p=log1p)
 
@@ -394,30 +482,62 @@ class CountBaseline(_TrivialLinearBaseline):
         label_time: torch.Tensor | None,
         label_sample: torch.Tensor | None,
     ) -> torch.Tensor:
-        proc = self.dataset.input_processors[self.target_feature_key]
-        if not isinstance(proc, JaggedFeatureProcessor):
-            raise TypeError(
-                f"CountBaseline requires a jagged/bridged field, got "
-                f"{type(proc).__name__} for {self.target_feature_key!r}."
-            )
+        proc = cast(
+            JaggedFeatureProcessor,
+            self.dataset.input_processors[self.target_feature_key],
+        )
         fields = dict(zip(proc.batch_schema(), bridged_batch[self.target_feature_key]))
         top_offsets = fields[(proc.depth, "offsets")].to(self.device)
         top_time = fields.get((proc.depth, "time"))
 
-        if self.count_mode == "visits":
-            if self.per_step:
-                if label_time is None or label_sample is None:
-                    raise ValueError(
-                        "Per-step CountBaseline requires packed label records."
+        if self.per_step:
+            if label_time is None or label_sample is None:
+                raise ValueError("Per-step CountBaseline requires packed label records.")
+            if top_time is None:
+                raise ValueError(
+                    f"Per-step CountBaseline requires timestamps on "
+                    f"{self.target_feature_key!r}."
+                )
+            time_dev = top_time.to(self.device)
+            if self.count_mode == "visits":
+                return _causal_record_counts(
+                    top_offsets, time_dev, label_time, label_sample
+                ).unsqueeze(-1)
+            if proc.depth == 0:
+                mask = fields.get((0, "mask"))
+                if mask is not None:
+                    per_top = (
+                        (~mask.to(self.device).bool())
+                        .reshape(mask.shape[0], -1)
+                        .sum(dim=1)
                     )
-                if top_time is not None:
-                    return _causal_record_counts(
-                        top_offsets, top_time.to(self.device), label_time, label_sample
-                    ).unsqueeze(-1)
-                return top_offsets.diff().to(torch.float32)[label_sample].unsqueeze(-1)
+                else:
+                    n_records = int(top_offsets[-1].item()) if len(top_offsets) else 0
+                    per_top = torch.ones(
+                        n_records, dtype=torch.float32, device=self.device
+                    )
+            else:
+                top_idx = torch.arange(
+                    int(top_offsets[-1].item()) + 1, device=self.device
+                )
+                for lvl in range(proc.depth - 1, -1, -1):
+                    top_idx = fields[(lvl, "offsets")].to(self.device)[top_idx]
+                per_top = top_idx.diff().to(torch.float32)
+            return _causal_prefix_sum(
+                top_offsets, time_dev, per_top, label_time, label_sample
+            ).unsqueeze(-1)
+
+        # Sample-level counts
+        if self.count_mode == "visits":
+            if (
+                proc.depth == 0
+                and proc.ordering()[0] == "single"
+                and (0, "values") in fields
+            ):
+                vals = fields[(0, "values")].to(self.device)
+                return _dense_step_counts(vals).unsqueeze(-1)
             return top_offsets.diff().to(torch.float32).unsqueeze(-1)
 
-        # count_mode == "codes": count leaf entries or non-missing dynamic values.
         if proc.depth == 0:
             mask = fields.get((0, "mask"))
             if mask is not None:
@@ -427,56 +547,36 @@ class CountBaseline(_TrivialLinearBaseline):
                     .reshape(mask.shape[0], -1)
                     .sum(dim=1)
                 )
+            elif (0, "values") in fields and proc.ordering()[0] == "single":
+                raw_val = raw_batch.get(self.target_feature_key)
+                vals = (
+                    raw_val.to(self.device)
+                    if isinstance(raw_val, torch.Tensor)
+                    else fields[(0, "values")].to(self.device)
+                )
+                flat_vals = vals.reshape(vals.shape[0], -1)
+                if torch.isnan(flat_vals).any():
+                    obs_per_record = torch.isfinite(flat_vals).sum(dim=1)
+                else:
+                    obs_per_record = (torch.isfinite(flat_vals) & flat_vals.ne(0)).sum(
+                        dim=1
+                    )
             else:
                 n_records = int(top_offsets[-1].item()) if len(top_offsets) else 0
-                obs_per_record = torch.ones(n_records, dtype=torch.float32, device=self.device)
-            if self.per_step:
-                if label_time is None or label_sample is None:
-                    raise ValueError(
-                        "Per-step CountBaseline requires packed label records."
-                    )
-                if top_time is not None:
-                    return _causal_prefix_sum(
-                        top_offsets,
-                        top_time.to(self.device),
-                        obs_per_record,
-                        label_time,
-                        label_sample,
-                    ).unsqueeze(-1)
+                obs_per_record = torch.ones(
+                    n_records, dtype=torch.float32, device=self.device
+                )
             prefix = torch.zeros(
                 len(obs_per_record) + 1, dtype=torch.float32, device=self.device
             )
             if len(obs_per_record) > 0:
                 prefix[1:] = torch.cumsum(obs_per_record.to(torch.float32), dim=0)
             counts = prefix[top_offsets[1:]] - prefix[top_offsets[:-1]]
-            if self.per_step and label_sample is not None:
-                counts = counts[label_sample]
             return counts.unsqueeze(-1)
 
-        # Nested jagged (e.g. nested_sequence visits -> codes): propagate offsets down.
         idx = top_offsets
         for lvl in range(proc.depth - 1, -1, -1):
-            lvl_offsets = fields[(lvl, "offsets")].to(self.device)
-            idx = lvl_offsets[idx]
-        if self.per_step:
-            if label_time is None or label_sample is None:
-                raise ValueError("Per-step CountBaseline requires packed label records.")
-            if top_time is not None:
-                # Leaf counts per top-level record.
-                top_idx = torch.arange(
-                    int(top_offsets[-1].item()) + 1, device=self.device
-                )
-                for lvl in range(proc.depth - 1, -1, -1):
-                    top_idx = fields[(lvl, "offsets")].to(self.device)[top_idx]
-                per_top = top_idx.diff().to(torch.float32)
-                return _causal_prefix_sum(
-                    top_offsets,
-                    top_time.to(self.device),
-                    per_top,
-                    label_time,
-                    label_sample,
-                ).unsqueeze(-1)
-            return idx.diff().to(torch.float32)[label_sample].unsqueeze(-1)
+            idx = fields[(lvl, "offsets")].to(self.device)[idx]
         return idx.diff().to(torch.float32).unsqueeze(-1)
 
 
@@ -485,8 +585,8 @@ class TimeSinceAdmissionBaseline(_TrivialLinearBaseline):
 
     For per-step (``timeseries_*``) tasks, uses each label step's own timestamp
     (hours since ICU admission in YAIB). For sample-level tasks, uses the latest
-    observed timestamp from a jagged ``series`` field or a ``time_key`` tensor
-    (such as ``x_time`` in :class:`~pyhealth.tasks.PhysioNet2019Sepsis`).
+    finite timestamp from a ``time_key`` tensor (such as ``x_time`` in
+    :class:`~pyhealth.tasks.PhysioNet2019Sepsis`) or a jagged ``series`` field.
 
     Args:
         dataset: Training :class:`~pyhealth.datasets.SampleDataset`.
@@ -521,12 +621,26 @@ class TimeSinceAdmissionBaseline(_TrivialLinearBaseline):
         log1p: bool = False,
     ) -> None:
         bridged = BridgeDataset(dataset)
-        self.time_key = time_key if time_key in dataset.input_processors else None
-        self.target_feature_key = (
-            _pick_default_sequence_field(bridged, feature_key)
-            if self.time_key is None
+        label_proc = _single_label_processor(bridged)
+        per_step = isinstance(label_proc, TimeseriesLabelProcessor)
+        self.time_key = (
+            time_key
+            if (not per_step and time_key is not None and time_key in dataset.input_processors)
             else None
         )
+        self.target_feature_key: str | None = None
+        if not per_step and self.time_key is None:
+            self.target_feature_key = _pick_sequence_field(bridged, feature_key)
+            proc = bridged.input_processors[self.target_feature_key]
+            if not (
+                isinstance(proc, JaggedFeatureProcessor)
+                and (proc.depth, "time") in proc.batch_schema()
+            ):
+                raise ValueError(
+                    "TimeSinceAdmissionBaseline requires a per-step label, a "
+                    "time_key tensor field, or a timestamped jagged 'series' field; "
+                    f"field {self.target_feature_key!r} has no timestamps."
+                )
         super().__init__(dataset, standardize=standardize, log1p=log1p)
 
     def _extract_features(
@@ -548,33 +662,39 @@ class TimeSinceAdmissionBaseline(_TrivialLinearBaseline):
                 device=self.device, dtype=torch.float32
             )
             if t_tensor.dim() == 1:
-                return t_tensor.unsqueeze(-1)
+                return torch.where(
+                    torch.isfinite(t_tensor), t_tensor, torch.zeros_like(t_tensor)
+                ).unsqueeze(-1)
             flat = t_tensor.reshape(t_tensor.shape[0], -1)
-            finite = torch.where(torch.isfinite(flat), flat, torch.zeros_like(flat))
-            return finite.max(dim=1).values.unsqueeze(-1)
+            finite_mask = torch.isfinite(flat)
+            masked = torch.where(
+                finite_mask, flat, torch.full_like(flat, float("-inf"))
+            )
+            max_vals = masked.max(dim=1).values
+            elapsed = torch.where(
+                finite_mask.any(dim=1), max_vals, torch.zeros_like(max_vals)
+            )
+            return elapsed.unsqueeze(-1)
 
         assert self.target_feature_key is not None
-        proc = self.dataset.input_processors[self.target_feature_key]
-        if isinstance(proc, JaggedFeatureProcessor):
-            fields = dict(zip(proc.batch_schema(), bridged_batch[self.target_feature_key]))
-            offsets = fields[(proc.depth, "offsets")].to(self.device)
-            time = fields.get((proc.depth, "time"))
-            n_samples = max(len(offsets) - 1, 0)
-            if time is not None and len(time) > 0:
-                time_f = time.to(device=self.device, dtype=torch.float32)
-                counts = offsets.diff()
-                last_idx = (offsets[1:] - 1).clamp(min=0)
-                elapsed = torch.where(
-                    counts > 0,
-                    time_f[last_idx],
-                    torch.zeros(n_samples, dtype=torch.float32, device=self.device),
-                )
-                return elapsed.unsqueeze(-1)
-            return offsets.diff().to(torch.float32).unsqueeze(-1)
-
-        raise ValueError(
-            "TimeSinceAdmissionBaseline could not locate timestamps in the batch."
+        proc = cast(
+            JaggedFeatureProcessor,
+            self.dataset.input_processors[self.target_feature_key],
         )
+        fields = dict(zip(proc.batch_schema(), bridged_batch[self.target_feature_key]))
+        offsets = fields[(proc.depth, "offsets")].to(self.device)
+        time = fields[(proc.depth, "time")].to(device=self.device, dtype=torch.float32)
+        n_samples = max(len(offsets) - 1, 0)
+        if len(time) == 0:
+            return torch.zeros((n_samples, 1), dtype=torch.float32, device=self.device)
+        counts = offsets.diff()
+        last_idx = (offsets[1:] - 1).clamp(min=0)
+        elapsed = torch.where(
+            counts > 0,
+            time[last_idx],
+            torch.zeros(n_samples, dtype=torch.float32, device=self.device),
+        )
+        return elapsed.unsqueeze(-1)
 
 
 class DemographicsBaseline(_TrivialLinearBaseline):
@@ -583,6 +703,7 @@ class DemographicsBaseline(_TrivialLinearBaseline):
     Extracts static/demographic features (such as YAIB's ``static`` field
     containing age, sex, height, weight and optional missingness indicators, or
     user-specified demographic feature keys) and fits a single linear layer.
+    On per-step tasks, static fields must be off ``label_processor.timeline``.
 
     Args:
         dataset: Training :class:`~pyhealth.datasets.SampleDataset`.
@@ -618,6 +739,7 @@ class DemographicsBaseline(_TrivialLinearBaseline):
         standardize: bool = True,
     ) -> None:
         bridged = BridgeDataset(dataset)
+        label_proc = _single_label_processor(bridged)
         if feature_keys is None:
             for candidate in ("static", "demographics"):
                 if candidate in bridged.input_processors:
@@ -634,6 +756,13 @@ class DemographicsBaseline(_TrivialLinearBaseline):
                 f"DemographicsBaseline feature_keys {missing} not found in "
                 f"dataset.input_schema ({list(bridged.input_processors)})."
             )
+        if isinstance(label_proc, TimeseriesLabelProcessor):
+            on_timeline = [k for k in feature_keys if k in label_proc.timeline]
+            if on_timeline:
+                raise ValueError(
+                    f"DemographicsBaseline expects off-timeline static fields on "
+                    f"per-step tasks, got timeline field(s) {on_timeline}."
+                )
         self.demo_feature_keys = tuple(feature_keys)
         self.include_mask = bool(include_mask)
         super().__init__(dataset, standardize=standardize, log1p=False)
@@ -641,24 +770,19 @@ class DemographicsBaseline(_TrivialLinearBaseline):
     def _infer_feature_dim(self) -> int:
         total = 0
         for key in self.demo_feature_keys:
-            proc = self.dataset.input_processors[key]
-            if isinstance(proc, JaggedFeatureProcessor):
-                v_dim = proc.value_dim()[0]
-                if v_dim is None:
-                    raise ValueError(
-                        f"DemographicsBaseline field {key!r} has no numeric values."
-                    )
-                dim = 1
-                for s in v_dim:
-                    dim *= int(s)
-                has_mask = any(
-                    lvl == 0 and role == "mask" for lvl, role in proc.batch_schema()
+            proc = cast(JaggedFeatureProcessor, self.dataset.input_processors[key])
+            v_dim = proc.value_dim()[0]
+            if v_dim is None:
+                raise ValueError(
+                    f"DemographicsBaseline field {key!r} has no numeric values."
                 )
-                total += (2 * dim) if (self.include_mask and has_mask) else dim
-            else:
-                sample = self._raw_dataset[0][key]
-                t = torch.as_tensor(sample, dtype=torch.float32)
-                total += int(t.numel())
+            dim = 1
+            for s in v_dim:
+                dim *= int(s)
+            has_mask = any(
+                lvl == 0 and role == "mask" for lvl, role in proc.batch_schema()
+            )
+            total += (2 * dim) if (self.include_mask and has_mask) else dim
         return total
 
     def _extract_features(
@@ -670,40 +794,25 @@ class DemographicsBaseline(_TrivialLinearBaseline):
     ) -> torch.Tensor:
         parts: list[torch.Tensor] = []
         for key in self.demo_feature_keys:
-            proc = self.dataset.input_processors[key]
-            if isinstance(proc, JaggedFeatureProcessor):
-                fields = dict(zip(proc.batch_schema(), bridged_batch[key]))
-                offsets = fields[(proc.depth, "offsets")].to(self.device)
-                values = fields[(0, "values")].to(
+            proc = cast(JaggedFeatureProcessor, self.dataset.input_processors[key])
+            fields = dict(zip(proc.batch_schema(), bridged_batch[key]))
+            offsets = fields[(proc.depth, "offsets")].to(self.device)
+            values = fields[(0, "values")].to(
+                device=self.device, dtype=torch.float32
+            )
+            flat = values.reshape(values.shape[0], -1)
+            if self.include_mask and (0, "mask") in fields:
+                mask = fields[(0, "mask")].to(
                     device=self.device, dtype=torch.float32
                 )
-                flat = values.reshape(values.shape[0], -1)
-                if self.include_mask and (0, "mask") in fields:
-                    mask = fields[(0, "mask")].to(
-                        device=self.device, dtype=torch.float32
-                    )
-                    flat = torch.cat([flat, mask.reshape(mask.shape[0], -1)], dim=-1)
-                n_samples = max(len(offsets) - 1, 0)
-                if flat.shape[0] == n_samples:
-                    per_sample = flat
-                else:
-                    # Aggregate records per sample if a non-single field was passed.
-                    counts = offsets.diff().clamp(min=1).unsqueeze(-1).to(torch.float32)
-                    per_sample = torch.zeros(
-                        (n_samples, flat.shape[1]),
-                        dtype=torch.float32,
-                        device=self.device,
-                    )
-                    group, _ = _groups(offsets)
-                    if len(group) > 0:
-                        per_sample.index_add_(0, group, flat)
-                        per_sample = per_sample / counts
-                parts.append(per_sample)
-            else:
-                val = cast(torch.Tensor, raw_batch[key]).to(
-                    device=self.device, dtype=torch.float32
+                flat = torch.cat([flat, mask.reshape(mask.shape[0], -1)], dim=-1)
+            n_samples = max(len(offsets) - 1, 0)
+            if flat.shape[0] != n_samples:
+                raise ValueError(
+                    f"DemographicsBaseline requires one static record per sample "
+                    f"for {key!r}, got {flat.shape[0]} records for {n_samples} samples."
                 )
-                parts.append(val.reshape(val.shape[0], -1))
+            parts.append(flat)
 
         feats = torch.cat(parts, dim=-1)
         if self.per_step:
