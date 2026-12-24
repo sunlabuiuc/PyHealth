@@ -21,6 +21,7 @@ from .codes.umls import UMLS
 from .cross_map import CrossMap
 from .flat_map import FlatMap
 from .inner_map import InnerMap
+from .merged_ontology import MergedOntology, OntologyMember
 from .omop import (
     DISEASE_CONCEPT_ID,
     ICDToSNOMEDMapper,
@@ -52,8 +53,10 @@ __all__ = [
     "FlatMap",
     "ICDToSNOMEDMapper",
     "InnerMap",
+    "MergedOntology",
     "OMOPConditionHierarchy",
     "OMOPVocabulary",
     "OMOPVocabularyFormat",
+    "OntologyMember",
     "RxNorm",
 ]
