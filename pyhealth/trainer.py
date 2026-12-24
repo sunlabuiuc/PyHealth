@@ -400,10 +400,14 @@ class Trainer:
             y_true_all: True labels, as the label processor's
                 :meth:`~pyhealth.processors.LabelProcessor.gather` gives them:
                 one array, or for the per-step ``timeseries_*`` labels a list
-                with one array per sample, over its label records.
-            y_prob_all: Predictions, in the same layout.
-            loss_mean: Mean loss over batches.
-            additional_outputs (only if requested): Dict of additional results.
+                with one array per sample, over its label records. When
+                ``dataloader`` is empty, returns ``np.empty((0,))``.
+            y_prob_all: Predictions, in the same layout (``np.empty((0,))``
+                when ``dataloader`` is empty).
+            loss_mean: Mean loss over batches (``0.0`` when ``dataloader`` is
+                empty).
+            additional_outputs (only if requested): Dict of additional results
+                (each mapped to ``np.empty((0,))`` when ``dataloader`` is empty).
             patient_ids (only if requested): List of patient ids in the same order as y_true_all/y_prob_all.
         """
         loss_all = []
@@ -431,16 +435,22 @@ class Trainer:
                         additional_outputs[key].append(output[key].cpu().numpy())
             if return_patient_ids:
                 patient_ids.extend(data["patient_id"])
-        loss_mean = sum(loss_all) / len(loss_all)
+        loss_mean = sum(loss_all) / len(loss_all) if loss_all else 0.0
         if label is not None:
-            y_true_all, y_prob_all = label.gather(y_true_all, y_prob_all)
+            if y_true_all:
+                y_true_all, y_prob_all = label.gather(y_true_all, y_prob_all)
+            else:
+                y_true_all = np.empty((0,))
+                y_prob_all = np.empty((0,))
         else:
-            y_true_all = np.concatenate(y_true_all, axis=0)
-            y_prob_all = np.concatenate(y_prob_all, axis=0)
+            y_true_all = np.concatenate(y_true_all, axis=0) if y_true_all else np.empty((0,))
+            y_prob_all = np.concatenate(y_prob_all, axis=0) if y_prob_all else np.empty((0,))
         outputs = [y_true_all, y_prob_all, loss_mean]
         if additional_outputs is not None:
-            additional_outputs = {key: np.concatenate(val)
-                                  for key, val in additional_outputs.items()}
+            additional_outputs = {
+                key: np.concatenate(val) if val else np.empty((0,))
+                for key, val in additional_outputs.items()
+            }
             outputs.append(additional_outputs)
         if return_patient_ids:
             outputs.append(patient_ids)
@@ -454,10 +464,15 @@ class Trainer:
 
         Returns:
             scores: a dictionary of scores.
+
+        Raises:
+            ValueError: If ``dataloader`` is empty.
         """
         label = _label_processor(self.model)
         if label is not None:
             y_true_all, y_prob_all, loss_mean = self.inference(dataloader)
+            if len(y_true_all) == 0:
+                raise ValueError("Cannot evaluate on an empty dataloader.")
             scores = label.metrics_fn(
                 y_true_all,
                 y_prob_all,
@@ -473,6 +488,8 @@ class Trainer:
                     output = self.model(**data)
                     loss = output["loss"]
                     loss_all.append(loss.item())
+            if not loss_all:
+                raise ValueError("Cannot evaluate on an empty dataloader.")
             loss_mean = sum(loss_all) / len(loss_all)
             scores = {"loss": loss_mean}
         return scores
