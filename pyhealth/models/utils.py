@@ -226,6 +226,29 @@ def get_step_mask(x: torch.Tensor) -> torch.Tensor:
     return (x != 0).any(dim=-1).float()
 
 
+def get_series_mask(x: torch.Tensor) -> torch.Tensor:
+    """Marks every step of a zero-padded numeric series up to its last nonzero one.
+
+    Unlike :func:`get_step_mask`, all-zero steps before the last nonzero one,
+    such as hours before the first lab result, count as data. The first step
+    always does, so no row is empty.
+
+    Args:
+        x: ``[batch, seq_len, n_features]`` raw values.
+
+    Returns:
+        ``[batch, seq_len]`` boolean mask, False for the padding.
+
+    Examples:
+        >>> x = torch.tensor([[[0.0], [2.0], [0.0]], [[0.0], [0.0], [0.0]]])
+        >>> get_series_mask(x)
+        tensor([[ True,  True, False],
+                [ True, False, False]])
+    """
+    lengths = mask_lengths(get_step_mask(x)).clamp(min=1)
+    return torch.arange(x.shape[1], device=x.device) < lengths.unsqueeze(1)
+
+
 def masked_mean_pooling(x: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
     """Mean over the middle dimension, leaving out steps where ``mask`` is 0.
 

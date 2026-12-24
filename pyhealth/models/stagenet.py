@@ -5,7 +5,7 @@ import torch.nn as nn
 
 from pyhealth.datasets import SampleDataset
 from pyhealth.models import BaseModel
-from pyhealth.models.utils import get_last_visit
+from pyhealth.models.utils import get_last_visit, get_series_mask
 from pyhealth.interpret.api import Interpretable
 
 from .embedding import EmbeddingModel
@@ -541,6 +541,13 @@ class StageNet(BaseModel, Interpretable):
             else:
                 value = value.to(self.device)
             
+            if value.dim() == 3 and len(feature) == len(schema) and not (
+                self.dataset.input_processors[feature_key].is_token()
+            ):
+                # The embedding bias makes padded steps nonzero, so take the mask
+                # from the raw values.
+                feature = feature + (get_series_mask(value),)
+
             value = self.embedding_model({feature_key: value})[feature_key]
             
             i = schema.index("value")

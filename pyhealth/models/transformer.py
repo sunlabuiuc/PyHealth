@@ -12,6 +12,7 @@ from torch import nn
 from pyhealth.datasets import SampleDataset
 from pyhealth.models import BaseModel
 from pyhealth.models.embedding import EmbeddingModel
+from pyhealth.models.utils import get_series_mask
 from pyhealth.interpret.api import CheferInterpretable
 
 # VALID_OPERATION_LEVEL = ["visit", "event"]
@@ -579,6 +580,14 @@ class Transformer(BaseModel, CheferInterpretable):
                 )
             else:
                 value = value.to(self.device)
+
+            if value.dim() == 3 and len(feature) == len(schema) and not (
+                self.dataset.input_processors[feature_key].is_token()
+            ):
+                # The embedding bias makes padded steps nonzero, so take the mask
+                # from the raw values.
+                step_mask = get_series_mask(value)[:, : self.max_seq_len]
+                feature = feature + (step_mask,)
 
             if mask is not None:
                 mask = mask.to(self.device)

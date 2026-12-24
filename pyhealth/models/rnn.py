@@ -18,7 +18,6 @@ from pyhealth.processors import (
     SequenceProcessor,
     StageNetProcessor,
     StageNetTensorProcessor,
-    TensorProcessor,
     TimeseriesLabelProcessor,
     TimeseriesProcessor,
     transform_batch,
@@ -156,8 +155,8 @@ class RNN(BaseModel):
 
     Numeric visit tensors can supply ``<feature_key>_mask`` as a boolean
     ``[B, T]`` tensor with a valid prefix followed by padding. This preserves
-    real all-zero visits. Without an explicit mask, ``tensor`` visit inputs
-    use all-zero rows as padding, determined before the embedding projection.
+    real all-zero visits. Without an explicit mask, numeric visit inputs
+    use trailing all-zero rows as padding, determined before the embedding projection.
 
     This model applies a separate RNN layer for each feature, and then concatenates
     the final hidden states of each RNN layer. The concatenated hidden states are
@@ -304,8 +303,8 @@ class RNN(BaseModel):
                     raise ValueError("Visit mask must have shape [B, T]")
                 if ((~mask[:, :-1]) & mask[:, 1:]).any():
                     raise ValueError("RNN visit masks must be right-padded")
-            if mask is None and value.dim() == 3 and isinstance(
-                self.dataset.input_processors[feature_key], TensorProcessor
+            if mask is None and value.dim() == 3 and not (
+                self.dataset.input_processors[feature_key].is_token()
             ):
                 # A biased projection maps zero padding to a nonzero vector.
                 mask = value.ne(0).any(dim=-1)
