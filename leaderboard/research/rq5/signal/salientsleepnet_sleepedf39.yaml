@@ -19,23 +19,35 @@ controls:
     params: {seq_len: 20, channel: ["EEG Fpz-Cz", "EOG horizontal"]}
   split:
     strategy: subject_folds
+    subjects: 20
     folds: 20
     pooled: true
   seeds: [0]
   deviations:
     - "The paper does not state what early stopping monitors. The port monitors validation macro-F1."
     - "One further subject per fold is held out for validation."
+    - "Windows do not overlap. The end of a run of scored epochs that is shorter than 20 is left out."
+    - "The GRU reads the same windows, as raw 0.5 s steps or as log power up to 30 Hz of every 2 s, whichever validates better in the fold."
 
 reproduction:
   model: pyhealth.models.SalientSleepNet
   params:
     two_stream: true
+    class_weights: [1.0, 1.8, 1.0, 1.2, 1.25]
 
 baseline:
   model: gru
+  training:
+    inputs: [raw, spectrum]
+    learning_rates: [0.0003, 0.001, 0.003]
+    batch_size: 16
+    max_epochs: 60
+    patience: 10
+    max_grad_norm: 5.0
+    monitor: f1_macro
 
 training:
-  source: "paper, Section 5"
+  source: "paper, Section 5.3 and Table A.3"
   optimizer: Adam
   learning_rate: 0.001
   batch_size: 8

@@ -19,18 +19,37 @@ controls:
     params: {seq_len: 20, channel: "EEG Fpz-Cz"}
   split:
     strategy: subject_folds
+    subjects: 20
     folds: 20
     pooled: true
   seeds: [0]
   deviations:
     - "The paper gives an 8:1:1 split without its unit. This spec cross-validates over the 20 subjects."
     - "The student trained without distillation is reported as a second reference. The paper does not report it."
+    - "The paper does not say which checkpoint it scores. This spec keeps the best validation macro-F1."
+    - "The authors' scripts for this experiment load fold 18 in every repeat. This spec tests on all 20 folds."
+    - "The authors pre-train the CNN on single epochs first. The port trains end to end."
+    - "Windows do not overlap. The end of a run of scored epochs that is shorter than 20 is left out."
+    - "The GRU reads the same windows, as raw 0.5 s steps or as log power up to 30 Hz of every 2 s, whichever validates better in the fold."
 
 reproduction:
   model: pyhealth.models.SleepKD
+  params:
+    network: DeepSleepNet
+    shared: {layout: sleepkd, n_rnn_layers: 1}
+    sizes: {teacher: {n_conv: 4, hidden_dim: 512}, assistant: {n_conv: 2, hidden_dim: 256}, student: {n_conv: 1, hidden_dim: 128}}
+    loss: {alpha: 1.0, beta: 0.1, gamma: 1.0, delta: 1.0}
 
 baseline:
   model: gru
+  training:
+    inputs: [raw, spectrum]
+    learning_rates: [0.0003, 0.001, 0.003]
+    batch_size: 16
+    max_epochs: 60
+    patience: 10
+    max_grad_norm: 5.0
+    monitor: f1_macro
 
 training:
   source: "paper, Section 5.3"
