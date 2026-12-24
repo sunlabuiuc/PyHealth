@@ -185,6 +185,17 @@ class TestMapping(unittest.TestCase):
                     result["status"] == "local_file_user_attested", state == "valid"
                 )
 
+    def test_unique_one_shot_pairs(self):
+        """Accept unsized decoder pairs once and reject a repeated key."""
+        pairs = (("lower", 0), ("upper", 2))
+        with self.subTest(case="valid"):
+            result = guard.unique(pair for pair in pairs)
+            self.assertEqual(result, {"lower": 0, "upper": 2})
+        with self.subTest(case="duplicate"):
+            error = "^Invalid lab mapping or observation window$"
+            with self.assertRaisesRegex(ValueError, error):
+                guard.unique(pair for pair in (*pairs, ("lower", 1)))
+
     def test_duplicate_serialization(self):
         for kind in ("CLMBR", "HFEHR"):
             _, v, c = files(self.tmp.name, kind, artifact(kind))

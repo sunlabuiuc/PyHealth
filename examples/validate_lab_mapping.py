@@ -21,8 +21,10 @@ def require(ok):
 
 
 def unique(pairs):
-    result = dict(pairs)
-    require(len(pairs) == len(result))
+    result = {}
+    for key, value in pairs:
+        require(key not in result)
+        result[key] = value
     return result
 
 
