@@ -96,6 +96,8 @@ from .isruc import ISRUCDataset
 from .hmc import HMCDataset as HMCDataset
 from .medical_transcriptions import MedicalTranscriptionsDataset
 from .medlingo import MedLingoDataset as MedLingoDataset
+from .mednli import MedNLIDataset as MedNLIDataset
+from .mednli import MedNLIOfficialSplit as MedNLIOfficialSplit
 from .msd import (
     MSDHippocampusDataset as MSDHippocampusDataset,
     MSDProstateDataset as MSDProstateDataset,
@@ -119,6 +121,7 @@ from .jichi import JichiDRDataset as JichiDRDataset
 from .rsna_pneumonia import RSNAPneumoniaDataset as RSNAPneumoniaDataset
 from .cbis_ddsm import CBISDDSMDataset as CBISDDSMDataset
 from .isic2020 import ISIC2020Dataset as ISIC2020Dataset
+from .cmmd import CMMDDataset as CMMDDataset
 from .sample_dataset import SampleBuilder, SampleDataset, create_sample_dataset
 from .abide import ABIDEDataset as ABIDEDataset
 from .shhs import SHHSDataset
@@ -162,6 +165,8 @@ from .medmod_mimic4 import (
 )
 from .eegbci import EEGBCIDataset as EEGBCIDataset  # noqa: E402
 from .ahepa_dementia import AHEPADementiaDataset as AHEPADementiaDataset
+from .nch_sleep import NCHSleepDataset as NCHSleepDataset
+from .chat import CHATDataset as CHATDataset
 from .bciiv2a import BCICompetitionIV2aDataset as BCICompetitionIV2aDataset
 from .hbn_eeg import HBNEEGDataset as HBNEEGDataset
 from .hup_ieeg import HUPiEEGDataset as HUPiEEGDataset
@@ -175,6 +180,9 @@ from .helsinki_neonatal import HelsinkiNeonatalDataset as HelsinkiNeonatalDatase
 from .eesm23 import EESM23Dataset as EESM23Dataset
 from .tcga_rna_seq import TCGARNASeqDataset as TCGARNASeqDataset
 from .nhanes import NHANESDataset as NHANESDataset
+from .regensburg_pediatric_appendicitis import (
+    RegensburgPediatricAppendicitisDataset as RegensburgPediatricAppendicitisDataset,
+)
 from .utils import (
     collate_fn_dict,
     collate_fn_dict_with_padding,

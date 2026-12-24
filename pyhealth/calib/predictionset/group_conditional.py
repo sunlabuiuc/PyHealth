@@ -78,16 +78,23 @@ class GroupConditionalConformal(SetPredictor):
             - ``"raps"``: Regularized Adaptive Prediction Sets from
               Angelopoulos et al. (2021), which adds a penalty for
               low-ranked classes.
+            - ``"saps"``: Sorted Adaptive Prediction Sets from Huang
+              et al. (2024), which only uses each row's maximum
+              probability and the label ranking.
         group_key: Key in the sample/batch dictionary identifying the demographic
             or sensitive subgroup. Default is ``"subgroup"``.
         random_state: Optional seed for the random number generator used by the
-            ``"aps"`` and ``"raps"`` scores. Ignored for ``"threshold"``.
+            ``"aps"``, ``"raps"``, and ``"saps"`` scores. Ignored for
+            ``"threshold"``.
         debug: Whether to run in debug mode (evaluating fewer batches during
             calibration). Default is False.
         raps_lambda: Penalty weight for score_type="raps" (Angelopoulos
             et al. 2021); default 0.1. Ignored for other score types.
         raps_kreg: Ranks above k_reg are penalized for score_type="raps";
             default 1. Ignored for other score types.
+        saps_lambda: Ranking-weight hyperparameter for score_type="saps"
+            (Huang et al. 2024); default 0.1. Ignored for other score
+            types.
 
     Examples:
         >>> import torch
@@ -122,13 +129,17 @@ class GroupConditionalConformal(SetPredictor):
         debug: bool = False,
         raps_lambda: float = 0.1,
         raps_kreg: int = 1,
+        saps_lambda: float = 0.1,
     ) -> None:
-        super().__init__(model)
-        if hasattr(self.model, "mode") and self.model.mode != "multiclass":
+        # Check the mode first: this class is multiclass-only by design, so a binary
+        # model should get this message and not SetPredictor's advice to use _predict().
+        mode = getattr(model, "mode", None)
+        if mode not in (None, "multiclass"):
             raise NotImplementedError(
                 f"GroupConditionalConformal only supports multiclass classification, "
-                f"got {self.model.mode}"
+                f"got {mode}"
             )
+        super().__init__(model)
         # Freeze model parameters and set eval mode
         if hasattr(self.model, "parameters"):
             for param in self.model.parameters():
@@ -160,16 +171,12 @@ class GroupConditionalConformal(SetPredictor):
         self.debug = debug
         self.raps_lambda = raps_lambda
         self.raps_kreg = raps_kreg
+        self.saps_lambda = saps_lambda
 
         self.q_hat: dict[Any, float] = {}
         self.q_hat_marginal: float = float("inf")
         self.calibrated: bool = False
         self._rng = np.random.default_rng(random_state)
-
-    @property
-    def mode(self) -> str | None:
-        """Returns the base model's task mode if defined."""
-        return getattr(self.model, "mode", None)
 
     def _get_alpha_for_group(self, group: Any) -> float:
         if isinstance(self.alpha, dict):
@@ -260,6 +267,7 @@ class GroupConditionalConformal(SetPredictor):
             rng=self._rng,
             raps_lambda=self.raps_lambda,
             raps_kreg=self.raps_kreg,
+            saps_lambda=self.saps_lambda,
         )
 
         # Fallback marginal threshold across all groups
@@ -357,6 +365,7 @@ class GroupConditionalConformal(SetPredictor):
             rng=self._rng,
             raps_lambda=self.raps_lambda,
             raps_kreg=self.raps_kreg,
+            saps_lambda=self.saps_lambda,
         )
 
         # Include class k if nc_score <= q_g

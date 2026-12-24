@@ -1,7 +1,6 @@
 import copy
 import inspect
 import logging
-import math
 import os
 from datetime import datetime
 from typing import Callable, Dict, List, Optional, Type
@@ -287,7 +286,6 @@ class Trainer:
         data_iterator = iter(train_dataloader)
         best_score = -1 * float("inf") if monitor_criterion == "max" else float("inf")
         best_state = None
-        best_saved_this_run = False
         restore_from_memory = (
             load_best_model_at_last
             and monitor is not None
@@ -350,25 +348,8 @@ class Trainer:
                     logger.info("{}: {:.4f}".format(key, scores[key]))
                 # save best model
                 if monitor is not None:
-                    if monitor not in scores:
-                        raise KeyError(
-                            f"Monitored validation metric {monitor!r} not found "
-                            f"in evaluation scores {sorted(scores)}."
-                        )
                     score = scores[monitor]
-                    if not math.isfinite(score):
-                        logger.warning(
-                            f"Monitored validation metric '{monitor}' is "
-                            f"non-finite ({score}) at epoch-{epoch}, "
-                            f"step-{global_step}; skipping checkpoint update."
-                        )
-                        patience_counter += 1
-                        if patience is not None and patience_counter >= patience:
-                            logger.info(
-                                f"Early stopping at epoch-{epoch}, step-{global_step}"
-                            )
-                            break
-                    elif is_best(best_score, score, monitor_criterion):
+                    if is_best(best_score, score, monitor_criterion):
                         logger.info(
                             f"New best {monitor} score ({score:.4f}) "
                             f"at epoch-{epoch}, step-{global_step}"
@@ -377,10 +358,8 @@ class Trainer:
                         patience_counter = 0
                         if self.exp_path is not None:
                             self.save_ckpt(os.path.join(self.exp_path, "best.ckpt"))
-                            best_saved_this_run = True
                         elif restore_from_memory:
                             best_state = _cpu_state_dict(self.model)
-                            best_saved_this_run = True
                     else:
                         patience_counter += 1
                         # early stopping
@@ -391,27 +370,13 @@ class Trainer:
                             break
 
         # load best model
-        if (
-            load_best_model_at_last
-            and best_saved_this_run
-            and self.exp_path is not None
-            and os.path.isfile(os.path.join(self.exp_path, "best.ckpt"))
-        ):
+        if load_best_model_at_last and self.exp_path is not None and os.path.isfile(
+            os.path.join(self.exp_path, "best.ckpt")):
             logger.info("Loaded best model")
             self.load_ckpt(os.path.join(self.exp_path, "best.ckpt"))
-        elif restore_from_memory and best_saved_this_run and best_state is not None:
+        elif restore_from_memory and best_state is not None:
             logger.info("Loaded best model (kept in memory)")
             self.model.load_state_dict(best_state)
-        elif (
-            load_best_model_at_last
-            and monitor is not None
-            and val_dataloader is not None
-            and not best_saved_this_run
-        ):
-            logger.warning(
-                f"No finite validation score for monitor {monitor!r} was "
-                "recorded during this run; keeping final epoch weights."
-            )
 
         # test
         if test_dataloader is not None:
@@ -493,9 +458,11 @@ class Trainer:
         label = _label_processor(self.model)
         if label is not None:
             y_true_all, y_prob_all, loss_mean = self.inference(dataloader)
-            kwargs = model_metrics_kwargs(self.model, label.metrics_fn)
-            scores = self._score_label_predictions(
-                label, y_true_all, y_prob_all, kwargs
+            scores = label.metrics_fn(
+                y_true_all,
+                y_prob_all,
+                metrics=self.metrics,
+                **model_metrics_kwargs(self.model, label.metrics_fn),
             )
             scores["loss"] = loss_mean
         else:
@@ -508,95 +475,6 @@ class Trainer:
                     loss_all.append(loss.item())
             loss_mean = sum(loss_all) / len(loss_all)
             scores = {"loss": loss_mean}
-        return scores
-
-    def _score_label_predictions(
-        self,
-        label,
-        y_true_all,
-        y_prob_all,
-        kwargs: dict[str, object],
-    ) -> dict[str, float]:
-        """Scores predictions via ``label.metrics_fn`` while isolating missing-class AUCs."""
-        requested = self.metrics
-        if requested is not None and len(requested) == 0:
-            return {}
-
-        mode = getattr(label, "mode", None)
-        builtin_cls = PROCESSOR_REGISTRY.get(mode)
-        uses_builtin_metrics = (
-            inspect.isclass(builtin_cls)
-            and getattr(type(label).metrics_fn, "__func__", None)
-            is getattr(builtin_cls.metrics_fn, "__func__", None)
-        )
-        if not uses_builtin_metrics or mode not in (
-            "binary",
-            "timeseries_binary",
-            "multiclass",
-            "timeseries_multiclass",
-        ):
-            return label.metrics_fn(
-                y_true_all, y_prob_all, metrics=requested, **kwargs
-            )
-
-        is_ts = mode.startswith("timeseries_")
-        if is_ts:
-            non_empty = [np.asarray(a).reshape(-1) for a in y_true_all if len(a) > 0]
-            flat_true = np.concatenate(non_empty) if non_empty else np.array([])
-        else:
-            flat_true = np.asarray(y_true_all).reshape(-1)
-
-        if mode.endswith("binary"):
-            metric_list = (
-                ["pr_auc", "roc_auc", "f1"] if requested is None else list(requested)
-            )
-            n_seen = int(np.unique(flat_true).size)
-            has_pos = bool(np.any(flat_true == 1))
-            undefined = {
-                m
-                for m in metric_list
-                if (m == "roc_auc" and n_seen < 2) or (m == "pr_auc" and not has_pos)
-            }
-        else:
-            metric_list = (
-                ["accuracy", "f1_macro", "f1_micro"]
-                if requested is None
-                else list(requested)
-            )
-            mc_aucs = {
-                "roc_auc_macro_ovo",
-                "roc_auc_macro_ovr",
-                "roc_auc_weighted_ovo",
-                "roc_auc_weighted_ovr",
-            }
-            if is_ts:
-                n_cols = next(
-                    (
-                        int(np.asarray(p).shape[-1])
-                        for p in y_prob_all
-                        if np.asarray(p).size > 0
-                    ),
-                    0,
-                )
-            else:
-                n_cols = int(np.asarray(y_prob_all).shape[-1]) if flat_true.size else 0
-            n_seen = int(np.unique(flat_true).size)
-            undefined = {m for m in metric_list if m in mc_aucs and n_seen != n_cols}
-
-        if not undefined:
-            return label.metrics_fn(
-                y_true_all, y_prob_all, metrics=requested, **kwargs
-            )
-
-        defined = [m for m in metric_list if m not in undefined]
-        scores = (
-            dict(label.metrics_fn(y_true_all, y_prob_all, metrics=defined, **kwargs))
-            if defined
-            else {}
-        )
-        for name in metric_list:
-            if name in undefined:
-                scores[name] = float("nan")
         return scores
 
     def save_ckpt(self, ckpt_path: str) -> None:

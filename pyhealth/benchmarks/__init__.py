@@ -1,5 +1,11 @@
 """Base abstractions for defining and executing PyHealth benchmarks."""
 
+from .autoimprove import (
+    AUTOIMPROVE_TARGET,
+    autoimprove_model_entry,
+    is_autoimprove_target,
+    run_autoimprove_seed,
+)
 from .base import Benchmark, Evaluation, Result
 from .label_efficiency import (
     LABEL_EFFICIENCY_FRACTIONS,
@@ -22,7 +28,40 @@ from .leakage import (
     yaib_mimic4_predictions,
 )
 from .model import ModelBenchmark
-from .robustness import masked_history_batches
+from .pediatric_appendicitis import (
+    APPENDICITIS_BENCHMARK_SEEDS,
+    DEFAULT_APPENDICITIS_MODELS,
+    AlvaradoScoreModel,
+    PediatricAppendicitisBenchmark,
+    PediatricAppendicitisScoreModel,
+    TabularHistGBM,
+    TabularUltrasoundFusion,
+    compute_alvarado_score,
+    compute_pas_score,
+)
+from .planted_signal import (
+    DEFAULT_INTERPRETER_SPECS,
+    DEFAULT_MODEL_SPECS,
+    PLANTED_SIGNAL_KS,
+    PLANTED_SIGNAL_PERCENTAGES,
+    PLANTED_SIGNAL_SEEDS,
+    InputXGradient,
+    PlantedSignalBenchmark,
+    build_interpreter,
+)
+from .robustness import (
+    MISSING_HISTORY_CURVE_RATES,
+    MISSING_HISTORY_RATES,
+    MISSING_HISTORY_SEEDS,
+    MissingHistoryBenchmark,
+    MissingHistoryReport,
+    evaluate_missing_history,
+    format_mask_rate_tag,
+    historical_feature_keys,
+    kendall_tau_b,
+    masked_history_batches,
+    rank_stability_report,
+)
 from .uncertainty import (
     evaluate_binary_uncertainty,
     evaluate_prediction_uncertainty,
@@ -31,27 +70,58 @@ from .uncertainty import (
 )
 
 __all__ = [
+    "APPENDICITIS_BENCHMARK_SEEDS",
+    "AUTOIMPROVE_TARGET",
+    "DEFAULT_APPENDICITIS_MODELS",
+    "DEFAULT_INTERPRETER_SPECS",
+    "DEFAULT_MODEL_SPECS",
     "LABEL_EFFICIENCY_FRACTIONS",
     "LABEL_EFFICIENCY_SEEDS",
+    "MISSING_HISTORY_CURVE_RATES",
+    "MISSING_HISTORY_RATES",
+    "MISSING_HISTORY_SEEDS",
+    "PLANTED_SIGNAL_KS",
+    "PLANTED_SIGNAL_PERCENTAGES",
+    "PLANTED_SIGNAL_SEEDS",
     "YAIB_VALUE_COLUMNS",
+    "AlvaradoScoreModel",
     "Benchmark",
     "Evaluation",
+    "InputXGradient",
     "LabelEfficiencyBenchmark",
     "LabelEfficiencySplit",
     "LeakageFinding",
     "LeakageReport",
+    "MissingHistoryBenchmark",
+    "MissingHistoryReport",
     "ModelBenchmark",
+    "PediatricAppendicitisBenchmark",
+    "PediatricAppendicitisScoreModel",
+    "PlantedSignalBenchmark",
     "Prediction",
     "Result",
+    "TabularHistGBM",
+    "TabularUltrasoundFusion",
+    "autoimprove_model_entry",
+    "build_interpreter",
     "check_future_inputs",
     "check_patient_overlap",
     "check_processor_fit",
     "check_task",
+    "compute_alvarado_score",
+    "compute_pas_score",
     "evaluate_binary_uncertainty",
+    "evaluate_missing_history",
     "evaluate_prediction_uncertainty",
     "format_fraction_tag",
+    "format_mask_rate_tag",
+    "historical_feature_keys",
+    "is_autoimprove_target",
+    "kendall_tau_b",
     "masked_history_batches",
     "pool_binary_predictions",
+    "rank_stability_report",
+    "run_autoimprove_seed",
     "subsample_patient_count",
     "subsample_training_patients",
     "summarize_bootstrap_cis",
