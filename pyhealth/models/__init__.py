@@ -32,6 +32,7 @@ from .unet import (
     evaluate_segmentation as evaluate_segmentation,
     sliding_window_inference as sliding_window_inference,
 )
+from .clip_word_probe import CLIPWordProbe as CLIPWordProbe
 from .clip_stress import CLIPStress as CLIPStress
 from .transformer_deid import TransformerDeID
 from .biot import BIOT
@@ -99,6 +100,7 @@ from .molerec import MoleRec, MoleRecLayer
 from .retain import MultimodalRETAIN, RETAIN, RETAINLayer
 from .rnn import MultimodalRNN, RNN, RNNLayer
 from .rnn import RNN_V2 as RNN_V2
+from .mixlstm import MixLSTM as MixLSTM, MixLSTMLayer as MixLSTMLayer
 from .safedrug import SafeDrug, SafeDrugLayer
 from .salientsleepnet import SalientSleepNet as SalientSleepNet
 from .sequence_transformer import (
@@ -135,6 +137,7 @@ from .transformer import Transformer, TransformerLayer
 from .visit_transformer import VisitTransformer as VisitTransformer
 from .transformers_model import TransformersModel
 from .sirens import SIReNs as SIReNs
+from .t5_nli import T5NLI as T5NLI
 from .rasc import RASCCrossEncoder as RASCCrossEncoder
 from .llm_ehr_encoder import LLMEHREncoder as LLMEHREncoder
 from .ehr_fm import (
@@ -246,6 +249,11 @@ from .evicare import (
     EviCare as EviCare,
     EviCarePrediction as EviCarePrediction,
 )
+from .ii_kea import (
+    IIKEA as IIKEA,
+    IIKEAPrediction as IIKEAPrediction,
+    KeywordRetriever as KeywordRetriever,
+)
 from .dearllm import (
     DearLLM as DearLLM,
     DearLLMGraphEncoder as DearLLMGraphEncoder,
@@ -295,6 +303,12 @@ from .llm_code_transfer import (
 )
 from .causal_gated_imputer import CausalGatedImputer as CausalGatedImputer
 from .diffmv import Diffmv as Diffmv
+from .taskaug import (
+    TaskAug as TaskAug,
+    TaskAugPolicy as TaskAugPolicy,
+    hyper_step as hyper_step,
+    train_taskaug as train_taskaug,
+)
 from .multimodal_mimic import (
     CrossModalTransformerEncoder as CrossModalTransformerEncoder,
     GateMLP as GateMLP,
@@ -308,3 +322,8 @@ from .multimodal_mimic import (
     forward_fill_impute as forward_fill_impute,
 )
 from .medpatch import MedPatch as MedPatch
+from .time_delta_gru import (
+    TimeDeltaGRU as TimeDeltaGRU,
+    TimeDeltaGRULayer as TimeDeltaGRULayer,
+    elapsed_time_to_delta as elapsed_time_to_delta,
+)

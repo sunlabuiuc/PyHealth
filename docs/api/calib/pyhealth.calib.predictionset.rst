@@ -5,16 +5,30 @@ Prediction set constructors that provide set-valued predictions with statistical
 coverage guarantees. These methods are based on conformal prediction and related
 techniques for uncertainty quantification.
 
+These methods support binary and multiclass classification, except ``FavMac``,
+which supports multilabel classification, and ``GroupConditionalConformal``,
+which supports multiclass classification only. Binary models retain ``y_prob`` with
+shape ``(N, 1)`` and return ``y_predset`` with shape ``(N, 2)`` for labels 0 and 1.
+A predictor built on a binary model wraps it, so its ``state_dict`` keys carry an
+extra ``model.`` prefix compared with the raw model's. A custom ``SetPredictor``
+needs to implement ``_predict()`` rather than override ``forward()`` to support
+binary models.
+Score these sets with :func:`pyhealth.metrics.binary_metrics_fn`; see
+``examples/conformal_label_binary.py`` for a complete example.
+
 ``BaseConformal``, ``LABEL``, ``ClusterLabel``, ``CovariateLabel``,
 ``LabelShift``, ``RC3P``, ``NeighborhoodLabel``, and
 ``GroupConditionalConformal`` all accept a ``score_type`` argument selecting the
 nonconformity/conformity score used for calibration and set construction:
 ``"threshold"`` (the default, unchanged from prior releases),
 ``"aps"`` (Adaptive Prediction Sets, Romano, Sesia, and Candes 2020), which
-adapts the prediction set size to the model's per-input confidence, or
+adapts the prediction set size to the model's per-input confidence,
 ``"raps"`` (Regularized Adaptive Prediction Sets, Angelopoulos et al. 2021),
 which adds a penalty for low-ranked classes and takes hyperparameters
-``raps_lambda`` (default 0.1) and ``raps_kreg`` (default 1). See
+``raps_lambda`` (default 0.1) and ``raps_kreg`` (default 1), or
+``"saps"`` (Sorted Adaptive Prediction Sets, Huang et al. 2024), which only
+uses each row's maximum probability and takes a ranking-weight
+hyperparameter ``saps_lambda`` (default 0.1). See
 :mod:`pyhealth.calib.predictionset.scores` for the exact score formulas.
 ``SCRIB`` and ``FavMac`` are not included since their calibration
 procedures aren't a score-then-quantile pattern.
