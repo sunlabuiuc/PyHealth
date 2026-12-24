@@ -102,3 +102,40 @@ def test_native_models_share_multilabel_output():
     np.testing.assert_array_equal(arms[0].truth, np.array([[1, 0] * 6, [0, 1] * 6]))
     result = compare(*arms, draws=20)
     assert np.isfinite(list(result.values())).all()
+
+
+def test_independent_inference_order():
+    vocab = dict(reversed(list(zip(CODES, range(12), strict=True))))
+    rows = (Y[::-1], Y[::-1], 0.0, ["p1", "p0"])
+    other = Arm.from_inference(42, rows, vocab)
+    assert other.codes == CODES
+    assert other.patients == ("p1", "p0")
+    truth = {"p0": {CODES[-1]}, "p1": frozenset(CODES)}
+    assert compare(RUN, other, expected_truth=truth, draws=8) == compare(
+        RUN, other, draws=8
+    )
+    with pytest.raises(ValueError, match="indices"):
+        Arm.from_inference(42, rows, {**vocab, CODES[0]: 1})
+
+
+def test_independent_shared_error():
+    wrong = Y.copy()
+    wrong[0, 0], wrong[0, -1] = 1, 0
+    bad = RUN._replace(truth=wrong)
+    truth = {"p0": {CODES[-1]}, "p1": set(CODES)}
+    compare(bad, bad, draws=8)
+    for left, right in [(bad, bad), (RUN, bad), (bad, RUN)]:
+        with pytest.raises(ValueError, match="independent truth"):
+            compare(left, right, expected_truth=truth, draws=8)
+
+
+def test_independent_roster_and_unknown_codes():
+    truth = {"p0": {CODES[-1]}, "p1": set(CODES)}
+    for roster in (dict(truth, p2={"0"}), {"p0": {CODES[-1]}, "p2": set(CODES)}):
+        with pytest.raises(ValueError, match="roster"):
+            compare(RUN, RUN, expected_truth=roster, draws=8)
+    with pytest.raises(ValueError, match="Unknown true code"):
+        compare(RUN, RUN, expected_truth=dict(truth, p0={CODES[-1], "absent"}))
+    for invalid in (set(), CODES[-1]):
+        with pytest.raises(ValueError, match="nonempty set"):
+            compare(RUN, RUN, expected_truth=dict(truth, p0=invalid))

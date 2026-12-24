@@ -5,6 +5,7 @@ Table 2 reports 28.64 percent for CHET on MIMIC-III at k=10. Like the
 authors' top_k_prec_recall, divide hits by all target codes for each visit.
 """
 
+from collections.abc import Mapping
 from typing import NamedTuple
 
 import numpy as np
@@ -33,8 +34,33 @@ class FinalVisitPredictions(NamedTuple):
     truth: np.ndarray
     probabilities: np.ndarray
 
+    @classmethod
+    def from_inference(cls, seed, outputs, label_vocab):
+        """Use Trainer.inference(return_patient_ids=True) without extra outputs.
 
-def _ordered(run):
+        Pass the next_conditions processor's label_vocab, indexed by code.
+        The returned patient IDs follow the predictions in batch order.
+
+        Examples:
+            >>> y = np.eye(2, 11)
+            >>> vocab = {str(i): i for i in range(11)}
+            >>> rows = (y, y, 0.0, ["b", "a"])
+            >>> FinalVisitPredictions.from_inference(7, rows, vocab).patients
+            ('b', 'a')
+        """
+        truth, probabilities, _, patients = outputs
+        if not isinstance(patients, (list, tuple)):
+            raise TypeError("Expected patient IDs from inference")
+        indices = list(label_vocab.values())
+        if any(type(i) is not int for i in indices) or sorted(indices) != list(
+            range(len(indices))
+        ):
+            raise ValueError("Expected contiguous output indices")
+        codes = tuple(sorted(label_vocab, key=label_vocab.__getitem__))
+        return cls(seed, tuple(patients), codes, truth, probabilities)
+
+
+def _ordered(run, expected_truth=None):
     for keys in (run.patients, run.codes):
         if (
             not isinstance(keys, tuple)
@@ -61,6 +87,20 @@ def _ordered(run):
         or (p > 1).any()
     ):
         raise ValueError("Expected finite probabilities in [0, 1]")
+    if expected_truth is not None:
+        if not isinstance(expected_truth, Mapping) or set(expected_truth) != set(
+            run.patients
+        ):
+            raise ValueError("Patient roster differs from independent truth")
+        vocabulary = set(run.codes)
+        for patient, row in zip(run.patients, y, strict=True):
+            expected = expected_truth[patient]
+            if not isinstance(expected, (set, frozenset)) or not expected:
+                raise ValueError("Expected a nonempty set of true codes per patient")
+            if not expected <= vocabulary:
+                raise ValueError("Unknown true code outside the output vocabulary")
+            if {run.codes[i] for i in np.flatnonzero(row)} != expected:
+                raise ValueError("Diagnoses differ from independent truth")
     order = np.argsort(run.patients)
     return y[order], p[order]
 
@@ -71,6 +111,7 @@ def compare_chet_recall(
     *,
     draws: int = 2000,
     bootstrap_seed: int = 0,
+    expected_truth: Mapping[str, set[str] | frozenset[str]] | None = None,
 ) -> dict[str, float]:
     """Compare one pair of fitted models on the same held-out final visits.
 
@@ -79,6 +120,10 @@ def compare_chet_recall(
     split construction. Match patient rows by key and require identical code
     order because PyHealth breaks ties by column order.
 
+    Supply expected_truth from a separate held-out roster of patient IDs
+    mapped to final diagnosis sets before encoding. Both arms must match it.
+    Omitting it checks only agreement between arms.
+
     Returns fractions and paired percentile intervals conditional on this fit.
     The published mean is fixed. Intervals omit training and paper uncertainty.
 
@@ -86,15 +131,16 @@ def compare_chet_recall(
         >>> y = np.eye(2, 11)
         >>> codes = tuple(map(str, range(11)))
         >>> arm = FinalVisitPredictions(1, ("a", "b"), codes, y, y)
-        >>> compare_chet_recall(arm, arm, draws=20)["gap_gru"]
+        >>> truth = {"a": {"0"}, "b": {"1"}}
+        >>> compare_chet_recall(arm, arm, draws=20, expected_truth=truth)["gap_gru"]
         0.0
     """
     if not isinstance(draws, int) or draws < 2:
         raise ValueError("Need at least two bootstrap draws")
     if any(type(r.seed) is not int for r in (chet, gru)) or chet.seed != gru.seed:
         raise ValueError("Use the same integer seed for both arms")
-    labels, scores = _ordered(chet)
-    other_labels, other_scores = _ordered(gru)
+    labels, scores = _ordered(chet, expected_truth)
+    other_labels, other_scores = _ordered(gru, expected_truth)
     if set(chet.patients) != set(gru.patients) or chet.codes != gru.codes:
         raise ValueError("Patient sets and ordered code vocabularies must agree")
     if not np.array_equal(labels, other_labels):
