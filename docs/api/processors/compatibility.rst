@@ -182,7 +182,7 @@ Notes:
      - ✓
      - ✓
    * - ``temporal_timeseries``
-     - none (passed through)
+     - error: ValueError
      - ✗
      - ✗
      - ✗
@@ -227,7 +227,7 @@ Notes:
      - ✗
      - ✓
    * - ``text``
-     - none (passed through)
+     - error: ValueError
      - ✗
      - ✗
      - ✗
@@ -242,7 +242,7 @@ Notes:
      - ✗
      - ✗
    * - ``tuple_time_text``
-     - none (passed through)
+     - error: ValueError
      - ✗
      - ✗
      - ✗
