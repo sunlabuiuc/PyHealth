@@ -853,100 +853,6 @@ class _MemorySnapshot:
                 pass
 
 
-def _batch_size(batch: Any) -> Optional[int]:
-    """Samples in a collated batch: the length of its first sized field.
-
-    Example:
-        >>> _batch_size({"patient_id": ["a", "b", "c"], "label": None})
-        3
-        >>> _batch_size(None) is None
-        True
-    """
-    if isinstance(batch, dict):
-        for value in batch.values():
-            try:
-                return len(value)
-            except TypeError:
-                continue
-    return None
-
-
-class _StepFlops:
-    """Count the FLOPs of the first training step.
-
-    Uses ``torch.utils.flop_counter.FlopCounterMode`` from just before
-    batch 1 reaches the Trainer until batch 2 is fetched, so the count
-    covers that step's forward, backward, and optimizer update (the
-    optimizer adds next to nothing: its elementwise ops are not counted).
-    Only one step is counted because the counter slows every op it sees,
-    and counting it never touches RNG or the data order.
-
-    What is counted: matmuls, linear layers, convolutions, and attention
-    (including SDPA). Not counted: elementwise ops and anything without a
-    FLOP formula, notably cuDNN RNN kernels, so ``--model rnn`` on CUDA
-    reads low; on CPU its GRU/LSTM decomposes into counted matmuls. The
-    first step also sees an empty frozen-text cache, so with
-    ``--freeze-encoder`` it includes the full text-encoder forward that
-    later epochs skip on cache hits.
-
-    Counting is best effort: if the counter is missing or fails, it warns
-    and the values stay ``None``.
-
-    Example:
-        >>> flops = _StepFlops()
-        >>> flops.stop()  # nothing started: a no-op
-        >>> flops.summary()["train_step_flops"] is None
-        True
-    """
-
-    def __init__(self) -> None:
-        self._mode: Any = None
-        self.step_flops: Optional[int] = None
-        self.batch_size: Optional[int] = None
-
-    def on_batch(self, n_fetched: int, batch: Any = None) -> None:
-        if n_fetched == 1:
-            self._start(batch)
-        else:
-            self.stop()
-
-    def _start(self, batch: Any) -> None:
-        try:
-            from torch.utils.flop_counter import FlopCounterMode
-
-            mode = FlopCounterMode(display=False)
-            mode.__enter__()
-        except Exception as exc:
-            logger.warning("Could not start the FLOP counter: %s", exc)
-            return
-        self._mode = mode
-        self.batch_size = _batch_size(batch)
-
-    def stop(self) -> None:
-        """Stop counting and keep the total. Does nothing if not counting."""
-        if self._mode is None:
-            return
-        mode, self._mode = self._mode, None
-        try:
-            mode.__exit__(None, None, None)
-            self.step_flops = int(mode.get_total_flops())
-        except Exception as exc:
-            logger.warning("Could not read the FLOP counter: %s", exc)
-
-    def summary(self) -> Dict[str, Any]:
-        """The ``compute`` mapping for ``metrics.json`` and W&B."""
-        per_sample = (
-            round(self.step_flops / self.batch_size)
-            if self.step_flops is not None and self.batch_size
-            else None
-        )
-        return {
-            "train_step_flops": self.step_flops,
-            "train_step_batch_size": self.batch_size,
-            "train_flops_per_sample": per_sample,
-        }
-
-
 def run(args: argparse.Namespace, sample_dataset: Any = None) -> Path:
     """Run the end-to-end protocol and write predictions + metrics.
 
@@ -1072,16 +978,6 @@ def run(args: argparse.Namespace, sample_dataset: Any = None) -> Path:
         )
         snapshot.start(args.device)
         timed_train_loader.batch_hooks.append(snapshot.on_batch)
-    step_flops = _StepFlops()
-    timed_train_loader.batch_hooks.append(step_flops.on_batch)
-    if args.model == "rnn" and (
-        torch.cuda.is_available()
-        and (args.device is None or str(args.device).split(":")[0] == "cuda")
-    ):
-        logger.warning(
-            "FLOP counts miss cuDNN RNN kernels: train_step_flops for "
-            "--model rnn on CUDA covers only the non-recurrent layers."
-        )
 
     trainer = Trainer(
         model=model,
@@ -1115,25 +1011,20 @@ def run(args: argparse.Namespace, sample_dataset: Any = None) -> Path:
     pss = _PeakPss()
     pss.start()
     if args.epochs > 0 and len(train_ds) > 0:
-        try:
-            trainer.train(
-                train_dataloader=timed_train_loader,
-                val_dataloader=val_loader,
-                epochs=args.epochs,
-                optimizer_params=optimizer_params,
-                weight_decay=args.weight_decay,
-                max_grad_norm=effective_max_grad_norm,
-                monitor="pr_auc",
-                load_best_model_at_last=True,
-                patience=args.patience,
-                accumulation_steps=args.accumulation_steps,
-                use_amp=args.use_amp,
-                amp_dtype=args.amp_dtype,
-            )
-        finally:
-            # A one-batch run never fetches batch 2; and a counter left
-            # active would slow every later arm in the same process.
-            step_flops.stop()
+        trainer.train(
+            train_dataloader=timed_train_loader,
+            val_dataloader=val_loader,
+            epochs=args.epochs,
+            optimizer_params=optimizer_params,
+            weight_decay=args.weight_decay,
+            max_grad_norm=effective_max_grad_norm,
+            monitor="pr_auc",
+            load_best_model_at_last=True,
+            patience=args.patience,
+            accumulation_steps=args.accumulation_steps,
+            use_amp=args.use_amp,
+            amp_dtype=args.amp_dtype,
+        )
         epoch_train_seconds = timed_train_loader.epoch_seconds()
         epoch_train_cpu_seconds = timed_train_loader.epoch_cpu_seconds()
         if math.isfinite(trainer.best_score):
@@ -1190,7 +1081,6 @@ def run(args: argparse.Namespace, sample_dataset: Any = None) -> Path:
             "peak_rss_mb": _peak_rss_mb(),
             "peak_pss_mb": pss.peak_mb,
         },
-        "compute": step_flops.summary(),
         "note_length": getattr(note_processor, "max_length", None),
         "text_encoder": getattr(note_processor, "tokenizer_model", None),
         "positive_rate": _positive_rate(sample_dataset, label_key),
@@ -1222,18 +1112,12 @@ def run(args: argparse.Namespace, sample_dataset: Any = None) -> Path:
         f"train_cpu_util_pct={train_cpu_util_pct} "
         f"eval_seconds={eval_seconds:.3f} "
         f"inference_seconds={inference_seconds:.3f} "
-        f"frozen_text_cache={metrics['frozen_text_cache']} "
-        f"train_step_flops={metrics['compute']['train_step_flops']}"
+        f"frozen_text_cache={metrics['frozen_text_cache']}"
     )
 
-    # Hardware peaks and FLOPs go to the W&B run summary too, so runs can be
-    # sorted and filtered by them in the runs table, not only in metrics.json.
-    wandb_logger.summary(
-        {
-            **{f"hardware/{k}": v for k, v in metrics["hardware"].items()},
-            **{f"compute/{k}": v for k, v in metrics["compute"].items()},
-        }
-    )
+    # Hardware peaks go to the W&B run summary too, so runs can be sorted and
+    # filtered by them in the runs table, not only in metrics.json.
+    wandb_logger.summary({f"hardware/{k}": v for k, v in metrics["hardware"].items()})
     if snapshot is not None and snapshot.saved is not None:
         print(f"Saved CUDA memory snapshot to: {snapshot.saved}")
         wandb_logger.log_memory_snapshot(snapshot.saved)

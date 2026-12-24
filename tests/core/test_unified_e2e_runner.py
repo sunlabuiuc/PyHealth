@@ -220,18 +220,10 @@ class TestUnifiedE2ERunner(unittest.TestCase):
             metrics_path = Path(output_csv).parent / "metrics.json"
             self.assertTrue(metrics_path.is_file())
             metrics = json.loads(metrics_path.read_text())
-            # FLOPs of the first training step reach metrics.json and the
-            # W&B summary.
-            compute = metrics["compute"]
-            self.assertGreater(compute["train_step_flops"], 0)
-            self.assertEqual(compute["train_step_batch_size"], 4)
-            self.assertEqual(
-                compute["train_flops_per_sample"],
-                round(compute["train_step_flops"] / 4),
-            )
+            # Hardware stats reach the W&B summary.
             logged = {k: v for d in summaries for k, v in d.items()}
             self.assertEqual(
-                logged["compute/train_step_flops"], compute["train_step_flops"]
+                logged["hardware/peak_rss_mb"], metrics["hardware"]["peak_rss_mb"]
             )
             for key in (
                 "config",
@@ -264,7 +256,6 @@ DEMO_ROOT = (
 _EXPECTED_METRICS_KEYS = (
     "config",
     "hardware",
-    "compute",
     "split",
     "epoch_train_seconds",
     "epoch_train_cpu_seconds",
