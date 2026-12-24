@@ -62,40 +62,49 @@ class TestDREAMTDatasetNewerVersions(unittest.TestCase):
 
     def test_dataset_initialization(self):
         """Test DREAMTDataset initialization"""
-        dataset = DREAMTDataset(root=str(self.root))
-        
+        dataset = DREAMTDataset(root=str(self.root), cache_dir=str(self.root / "cache"))
+
         self.assertIsNotNone(dataset)
         self.assertEqual(dataset.dataset_name, "dreamt_sleep")
         self.assertEqual(dataset.root, str(self.root))
 
     def test_metadata_file_created(self):
         """Test dreamt-metadata.csv created"""
-        dataset = DREAMTDataset(root=str(self.root))
+        DREAMTDataset(root=str(self.root), cache_dir=str(self.root / "cache"))
         metadata_file = self.root / "dreamt-metadata.csv"
         self.assertTrue(metadata_file.exists())
 
     def test_patient_count(self):
         """Test all patients are added"""
-        dataset = DREAMTDataset(root=str(self.root))
+        dataset = DREAMTDataset(root=str(self.root), cache_dir=str(self.root / "cache"))
         self.assertEqual(len(dataset.unique_patient_ids), self.num_patients)
     
     def test_stats_method(self):
         """Test stats method"""
-        dataset = DREAMTDataset(root=str(self.root))
+        dataset = DREAMTDataset(root=str(self.root), cache_dir=str(self.root / "cache"))
         dataset.stats()
 
     def test_get_patient(self):
         """Test get_patient method"""
-        dataset = DREAMTDataset(root=str(self.root))
-        patient = dataset.get_patient('S001')
+        dataset = DREAMTDataset(root=str(self.root), cache_dir=str(self.root / "cache"))
+        patient = dataset.get_patient("S001")
         self.assertIsNotNone(patient)
         self.assertEqual(patient.patient_id, 'S001')
     
     def test_get_patient_not_found(self):
         """Test that patient not found throws error."""
-        dataset = DREAMTDataset(root=str(self.root))
+        dataset = DREAMTDataset(root=str(self.root), cache_dir=str(self.root / "cache"))
         with self.assertRaises(AssertionError):
             dataset.get_patient('S222')
+
+    def test_custom_cache_dir(self):
+        """Test that a caller-provided cache directory is used."""
+        cache_root = self.root / "controlled_cache"
+        dataset = DREAMTDataset(root=str(self.root), cache_dir=str(cache_root))
+        self.assertTrue(
+            Path(dataset.cache_dir).resolve().is_relative_to(cache_root.resolve())
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
