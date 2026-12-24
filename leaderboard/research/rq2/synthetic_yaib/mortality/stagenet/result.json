@@ -3,6 +3,12 @@
   "task": "YAIBMortalityMIMIC4",
   "model": "StageNet",
   "protocol": "synthetic-v1",
+  "view": "bridge",
+  "split_ratios": [
+    0.7,
+    0.1,
+    0.2
+  ],
   "regression_status": null,
   "external_llm_calls": 0,
   "agent_policy": "scripted_read_gradients_steps_1_use_cached",
@@ -16,7 +22,7 @@
   "budget": "observed_cells_per_input_key",
   "ablation": "zero_standardized_value",
   "command": "python -m examples.interpretability.yaib_benchmark",
-  "commit": "8633aa1053a96f66f0bbaff28d045f0bfd3f2b21",
+  "commit": "9df910a62508e68517dc242954534eb605df995f",
   "torch": "2.16.0",
   "python": "3.12.14",
   "device": "cpu",
@@ -33,6 +39,28 @@
         "validation": 1,
         "test": 4
       },
+      "budget_counts": {
+        "dynamic": {
+          "eligible": 112,
+          "selected": {
+            "1": 4,
+            "5": 8,
+            "10": 12,
+            "20": 24,
+            "50": 56
+          }
+        },
+        "static": {
+          "eligible": 8,
+          "selected": {
+            "1": 4,
+            "5": 4,
+            "10": 4,
+            "20": 4,
+            "50": 4
+          }
+        }
+      },
       "checkpoint_sha256": "493c56ac3d0de8bbf621d79f9cda7c345d1c6730e3b3c92f4bdd24bea739a8ec",
       "predictive": {
         "accuracy": 0.5
@@ -40,7 +68,7 @@
       "methods": {
         "random": {
           "cost": {
-            "seconds": 4.9833208322525024e-05
+            "seconds": 4.650000482797623e-05
           },
           "by_percentage": {
             "1": {
@@ -67,7 +95,7 @@
         },
         "input_x_gradient": {
           "cost": {
-            "seconds": 0.006726708263158798
+            "seconds": 0.008446834050118923
           },
           "by_percentage": {
             "1": {
@@ -94,7 +122,7 @@
         },
         "ig": {
           "cost": {
-            "seconds": 0.14726033434271812
+            "seconds": 0.15425954200327396
           },
           "by_percentage": {
             "1": {
@@ -121,7 +149,7 @@
         },
         "deeplift": {
           "cost": {
-            "seconds": 0.016371125355362892
+            "seconds": 0.016216167248785496
           },
           "by_percentage": {
             "1": {
@@ -148,7 +176,7 @@
         },
         "gim": {
           "cost": {
-            "seconds": 0.009132208302617073
+            "seconds": 0.009525500237941742
           },
           "by_percentage": {
             "1": {
@@ -175,7 +203,7 @@
         },
         "ig_gim": {
           "cost": {
-            "seconds": 0.14761670771986246
+            "seconds": 0.15459787473082542
           },
           "by_percentage": {
             "1": {
@@ -202,7 +230,7 @@
         },
         "avg_ensemble": {
           "cost": {
-            "seconds": 0.17297104187309742
+            "seconds": 0.17125687561929226
           },
           "by_percentage": {
             "1": {
@@ -229,7 +257,7 @@
         },
         "shap": {
           "cost": {
-            "seconds": 0.19824054185301065
+            "seconds": 0.20075512491166592
           },
           "by_percentage": {
             "1": {
@@ -256,7 +284,7 @@
         },
         "lime": {
           "cost": {
-            "seconds": 0.3314740424975753
+            "seconds": 0.32686462439596653
           },
           "by_percentage": {
             "1": {
@@ -283,7 +311,7 @@
         },
         "scripted_agent": {
           "cost": {
-            "seconds": 0.03260087501257658,
+            "seconds": 0.036076875403523445,
             "scripted_calls": 8,
             "gradient_calls": 4,
             "prompt_tokens_est": 7499,
@@ -322,6 +350,28 @@
         "validation": 1,
         "test": 4
       },
+      "budget_counts": {
+        "dynamic": {
+          "eligible": 112,
+          "selected": {
+            "1": 4,
+            "5": 8,
+            "10": 12,
+            "20": 24,
+            "50": 56
+          }
+        },
+        "static": {
+          "eligible": 8,
+          "selected": {
+            "1": 4,
+            "5": 4,
+            "10": 4,
+            "20": 4,
+            "50": 4
+          }
+        }
+      },
       "checkpoint_sha256": "95ac6887fa439993978b3c937d470ae6f1b75d10716150ceb5bf8c7e5b3c55ba",
       "predictive": {
         "accuracy": 0.5
@@ -329,7 +379,7 @@
       "methods": {
         "random": {
           "cost": {
-            "seconds": 2.6749446988105774e-05
+            "seconds": 3.016740083694458e-05
           },
           "by_percentage": {
             "1": {
@@ -356,7 +406,7 @@
         },
         "input_x_gradient": {
           "cost": {
-            "seconds": 0.007444375194609165
+            "seconds": 0.007823167368769646
           },
           "by_percentage": {
             "1": {
@@ -383,7 +433,7 @@
         },
         "ig": {
           "cost": {
-            "seconds": 0.15131687559187412
+            "seconds": 0.15063124988228083
           },
           "by_percentage": {
             "1": {
@@ -410,7 +460,7 @@
         },
         "deeplift": {
           "cost": {
-            "seconds": 0.017269750125706196
+            "seconds": 0.01806745771318674
           },
           "by_percentage": {
             "1": {
@@ -437,7 +487,7 @@
         },
         "gim": {
           "cost": {
-            "seconds": 0.009978041984140873
+            "seconds": 0.009889250621199608
           },
           "by_percentage": {
             "1": {
@@ -464,7 +514,7 @@
         },
         "ig_gim": {
           "cost": {
-            "seconds": 0.15584374964237213
+            "seconds": 0.154940334148705
           },
           "by_percentage": {
             "1": {
@@ -491,7 +541,7 @@
         },
         "avg_ensemble": {
           "cost": {
-            "seconds": 0.1792198345065117
+            "seconds": 0.1811511255800724
           },
           "by_percentage": {
             "1": {
@@ -518,7 +568,7 @@
         },
         "shap": {
           "cost": {
-            "seconds": 0.1997048333287239
+            "seconds": 0.21017770748585463
           },
           "by_percentage": {
             "1": {
@@ -545,7 +595,7 @@
         },
         "lime": {
           "cost": {
-            "seconds": 0.32108208257704973
+            "seconds": 0.3284345418214798
           },
           "by_percentage": {
             "1": {
@@ -572,7 +622,7 @@
         },
         "scripted_agent": {
           "cost": {
-            "seconds": 0.03091054130345583,
+            "seconds": 0.033264582976698875,
             "scripted_calls": 8,
             "gradient_calls": 4,
             "prompt_tokens_est": 7496,
@@ -611,6 +661,28 @@
         "validation": 1,
         "test": 4
       },
+      "budget_counts": {
+        "dynamic": {
+          "eligible": 112,
+          "selected": {
+            "1": 4,
+            "5": 8,
+            "10": 12,
+            "20": 24,
+            "50": 56
+          }
+        },
+        "static": {
+          "eligible": 8,
+          "selected": {
+            "1": 4,
+            "5": 4,
+            "10": 4,
+            "20": 4,
+            "50": 4
+          }
+        }
+      },
       "checkpoint_sha256": "12b8f2d61b27d275d6f3bba7870c9dd7f4fcf2b3aad5428642308fb1bf001c15",
       "predictive": {
         "accuracy": 0.5
@@ -618,7 +690,7 @@
       "methods": {
         "random": {
           "cost": {
-            "seconds": 3.7457793951034546e-05
+            "seconds": 4.579219967126846e-05
           },
           "by_percentage": {
             "1": {
@@ -645,7 +717,7 @@
         },
         "input_x_gradient": {
           "cost": {
-            "seconds": 0.007185790687799454
+            "seconds": 0.006955915130674839
           },
           "by_percentage": {
             "1": {
@@ -672,7 +744,7 @@
         },
         "ig": {
           "cost": {
-            "seconds": 0.1509334584698081
+            "seconds": 0.1554427081719041
           },
           "by_percentage": {
             "1": {
@@ -699,7 +771,7 @@
         },
         "deeplift": {
           "cost": {
-            "seconds": 0.01695920806378126
+            "seconds": 0.017703833058476448
           },
           "by_percentage": {
             "1": {
@@ -726,7 +798,7 @@
         },
         "gim": {
           "cost": {
-            "seconds": 0.009286458604037762
+            "seconds": 0.010156916454434395
           },
           "by_percentage": {
             "1": {
@@ -753,7 +825,7 @@
         },
         "ig_gim": {
           "cost": {
-            "seconds": 0.1508762091398239
+            "seconds": 0.15268662478774786
           },
           "by_percentage": {
             "1": {
@@ -780,7 +852,7 @@
         },
         "avg_ensemble": {
           "cost": {
-            "seconds": 0.18426225055009127
+            "seconds": 0.17417075019329786
           },
           "by_percentage": {
             "1": {
@@ -807,7 +879,7 @@
         },
         "shap": {
           "cost": {
-            "seconds": 0.20059954188764095
+            "seconds": 0.21223400067538023
           },
           "by_percentage": {
             "1": {
@@ -834,7 +906,7 @@
         },
         "lime": {
           "cost": {
-            "seconds": 0.32331379037350416
+            "seconds": 0.3319917097687721
           },
           "by_percentage": {
             "1": {
@@ -861,7 +933,7 @@
         },
         "scripted_agent": {
           "cost": {
-            "seconds": 0.029922375455498695,
+            "seconds": 0.03137654159218073,
             "scripted_calls": 8,
             "gradient_calls": 4,
             "prompt_tokens_est": 7492,
