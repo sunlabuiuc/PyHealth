@@ -64,6 +64,7 @@ from .bcss import BCSSDataset as BCSSDataset
 from .cardiology import CardiologyDataset
 from .ccep_ecog import CCEPECoGDataset as CCEPECoGDataset
 from .brain_tumor_mri import BrainTumorMRIDataset as BrainTumorMRIDataset
+from .willie_wound import WillieWoundDataset as WillieWoundDataset
 from .chaos import CHAOSDataset as CHAOSDataset
 from .chest_imagenome import ChestImaGenomeDataset as ChestImaGenomeDataset
 from .chestxray14 import ChestXray14Dataset
