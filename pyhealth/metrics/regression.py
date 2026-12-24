@@ -35,20 +35,22 @@ def regression_metrics_fn(
             the metric values.
 
     Examples:
-        >>> from pyhealth.metrics import binary_metrics_fn
-        >>> y_true = np.array([0, 0, 1, 1])
-        >>> y_prob = np.array([0.1, 0.4, 0.35, 0.8])
-        >>> binary_metrics_fn(y_true, y_prob, metrics=["accuracy"])
-        {'accuracy': 0.75}
+        >>> from pyhealth.metrics import regression_metrics_fn
+        >>> x = np.array([1.0, 2.0, 3.0])
+        >>> x_rec = np.array([1.0, 2.5, 2.5])
+        >>> regression_metrics_fn(x, x_rec, metrics=["mae"])
+        {'mae': 0.3333333333333333}
     """
     if metrics is None:
         metrics = ["kl_divergence", "mse", "mae"]
 
-    x = x.flatten()
-    x_rec = x_rec.flatten()
-    
+    x = np.asarray(x).ravel()
+    x_rec = np.asarray(x_rec).ravel()
+
     if x.shape != x_rec.shape:
         raise ValueError("x and x_rec must have the same shape.")
+    if x.size == 0:
+        raise ValueError("x and x_rec must be non-empty.")
 
     output = {}
     for metric in metrics:
