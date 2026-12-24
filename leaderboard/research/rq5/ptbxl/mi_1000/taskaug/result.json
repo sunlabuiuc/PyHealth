@@ -1,0 +1,179 @@
+{
+  "paper": {
+    "title": "Data Augmentation for Electrocardiograms",
+    "citation": "Raghu A, Shanmugam D, Pomerantsev E, Guttag J, Stultz CM. CHIL 2022, PMLR 174. https://arxiv.org/abs/2204.04360",
+    "locator": "Table 2, Dataset B, MI, TaskAug, N = 1000",
+    "dataset": "PTB-XL",
+    "task": "binary detection of myocardial infarction from 1000 development ECGs",
+    "metrics": [
+      {
+        "name": "roc_auc",
+        "reported_value": 0.823
+      }
+    ]
+  },
+  "controls": {
+    "dataset": {
+      "name": "PTBXLDataset",
+      "params": {
+        "sampling_rate": 500
+      }
+    },
+    "task": {
+      "name": "PTBXLBinaryClassification",
+      "params": {
+        "target": "MI"
+      }
+    },
+    "normalize": "train",
+    "split": {
+      "strategy": "official_test_fold",
+      "field": "strat_fold",
+      "test": [
+        10
+      ],
+      "development_ecgs": 1000
+    },
+    "seeds": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "deviations": [
+      "Development ECGs are drawn by patient, so a split can hold slightly fewer than 1000.",
+      "Signals are scaled with training statistics only.",
+      "The GRU reads the 12 leads in steps of 0.1 s, scaled per lead with training statistics."
+    ]
+  },
+  "training": {
+    "source": "paper, Section 5.1.3",
+    "optimizer": "Adam",
+    "learning_rate": 0.001,
+    "batch_size": 128,
+    "epochs": 100,
+    "policy_learning_rate": 0.01,
+    "warmup_epochs": 5,
+    "monitor": "loss"
+  },
+  "commit": "516eb96d5ff6e079f3451616ef29e35da02d6479",
+  "samples": {
+    "train": [
+      800,
+      800,
+      800,
+      798,
+      800
+    ],
+    "validation": [
+      200,
+      200,
+      200,
+      202,
+      200
+    ],
+    "test": 2198
+  },
+  "patients": {
+    "train": [
+      676,
+      692,
+      683,
+      712,
+      683
+    ],
+    "validation": [
+      174,
+      180,
+      169,
+      173,
+      174
+    ],
+    "test": 1904
+  },
+  "classes": 1,
+  "classes_scored": 1,
+  "metric": "roc_auc",
+  "reported": 0.823,
+  "reproduction": {
+    "mean": 0.807213,
+    "std": 0.009671,
+    "per_seed": [
+      0.804794,
+      0.811828,
+      0.812671,
+      0.817197,
+      0.789577
+    ],
+    "validation": {
+      "mean": 0.85144,
+      "std": 0.025681,
+      "per_seed": [
+        0.875974,
+        0.825799,
+        0.863354,
+        0.876351,
+        0.815724
+      ]
+    },
+    "best_epochs": [
+      16,
+      6,
+      28,
+      14,
+      15
+    ]
+  },
+  "baseline": {
+    "mean": 0.735548,
+    "std": 0.01995,
+    "per_seed": [
+      0.75357,
+      0.74192,
+      0.737926,
+      0.697055,
+      0.747268
+    ],
+    "model": "pyhealth.models.RNN (GRU)",
+    "learning_rate": 0.003,
+    "learning_rate_validation": {
+      "0.0003": 0.776157,
+      "0.001": 0.769524,
+      "0.003": 0.781131
+    },
+    "validation": {
+      "mean": 0.777968,
+      "std": 0.045113,
+      "per_seed": [
+        0.781131,
+        0.848252,
+        0.800819,
+        0.724023,
+        0.735615
+      ]
+    }
+  },
+  "gap_to_reported": -0.015787,
+  "gap_to_baseline": 0.071665,
+  "bootstrap_95": {
+    "draws": 1000,
+    "unit": "patient",
+    "reproduction": [
+      0.789498,
+      0.823673
+    ],
+    "baseline": [
+      0.71679,
+      0.753243
+    ],
+    "reproduction_minus_reported": [
+      -0.033502,
+      0.000673
+    ],
+    "reproduction_minus_baseline": [
+      0.056259,
+      0.086747
+    ]
+  }
+}
