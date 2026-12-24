@@ -21,7 +21,8 @@ from examples.lab_benchmark import MODEL, LabBenchmark, key, require
 REVISION = "bdf9147bab2855d3e117516849d450c6c1d7980f"
 
 
-def version(files):
+def version(files, lookup=None):
+    """Bind replay to the vocabulary and contract used to build the lookup."""
     names = (
         "demo_lab_coverage",
         "lab_benchmark",
@@ -31,8 +32,13 @@ def version(files):
     )
     parts = [Path(__file__).with_name(f"{n}.py") for n in names]
     digest = hashlib.sha256((REVISION + lab.MANIFEST).encode())
-    for f in parts + list(files):
+    sources = tuple(lab.digest(f) for f in files)
+    if lookup is not None and lookup.source_digests != sources:
+        raise ValueError("Lookup files changed after validation")
+    for f in parts:
         digest.update(bytes.fromhex(lab.digest(f)))
+    for source in sources:
+        digest.update(bytes.fromhex(source))
     return digest.hexdigest()
 
 
@@ -40,7 +46,7 @@ def benchmark(
     data, native, view, output, kind=MODEL, lookup=None, reserved=(), files=()
 ):
     """Check a fresh native write, held-out denominators, cache hit and miss."""
-    tag = version(files)
+    tag = version(files, lookup)
     rows, _ = data
 
     def no_load():

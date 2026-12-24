@@ -90,6 +90,7 @@ class Local:
         self.entries = entries
         self.bins = bins
         self.hf = hf
+        self.source_digests = None
 
     def __len__(self):
         return len(self.model)
@@ -204,10 +205,14 @@ def local(kind, path, contract):
     if contract is None or not contract.is_file():
         return "unavailable_no_contract", None, ()
     try:
+        raw, mapping = path.read_bytes(), contract.read_bytes()
         model, reserved = build(
-            kind,
-            path.read_bytes(),
-            json.loads(contract.read_bytes(), object_pairs_hook=unique),
+            kind, raw, json.loads(mapping, object_pairs_hook=unique)
+        )
+        # Record the exact bytes parsed, even if either path changes later.
+        model.source_digests = (
+            hashlib.sha256(raw).hexdigest(),
+            hashlib.sha256(mapping).hexdigest(),
         )
         return "local_file_user_attested", model, reserved
     except ImportError:
