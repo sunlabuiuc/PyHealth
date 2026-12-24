@@ -783,6 +783,7 @@ Available Datasets
     datasets/pyhealth.datasets.splitter
     datasets/pyhealth.datasets.hf_splitter
     datasets/pyhealth.datasets.GoldTestSplit
+    datasets/pyhealth.datasets.ShiftSplit
     datasets/pyhealth.datasets.utils
     datasets/pyhealth.datasets.TCGARNASeqDataset
     datasets/pyhealth.datasets.RegensburgPediatricAppendicitisDataset

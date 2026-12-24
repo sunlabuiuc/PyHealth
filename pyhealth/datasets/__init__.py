@@ -157,6 +157,7 @@ from .hf_splitter import (
     split_by_multilabel as split_by_multilabel,
 )
 from .gold_test_split import GoldTestSplit as GoldTestSplit
+from .shift_split import ShiftSplit as ShiftSplit, patient_groups as patient_groups
 from .mimic4_imagenome import MIMIC4ImaGenomeDataset as MIMIC4ImaGenomeDataset
 from .medmod_mimic4 import (
     MedModMIMIC4Dataset as MedModMIMIC4Dataset,
