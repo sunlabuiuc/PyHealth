@@ -14,7 +14,8 @@ controls:
     params: {sampling_rate: 500}
   task:
     name: PTBXLMultilabelClassification
-    params: {label_set: superdiagnostic}
+    params: {label_set: superdiagnostic, standardize: null}
+  normalize: train_per_lead
   split:
     strategy: official_folds
     field: strat_fold
@@ -24,15 +25,35 @@ controls:
   seeds: [0, 1, 2, 3, 4]
   deviations:
     - "The paper averages five trials with different data splits. This spec keeps the official folds and varies the training seed."
+    - "The paper picked batch size and learning rate by test AUROC. This spec uses the values it picked."
+    - "The paper gives a patience of 5 and validates every 5 epochs. This spec stops after 5 validations without a gain."
+    - "The GRU reads the 12 leads in steps of 0.1 s, scaled per lead with training statistics."
 
 reproduction:
   model: pyhealth.models.ECGResNet
+  params:
+    architecture: resnet18
 
 baseline:
   model: gru
+  training:
+    learning_rates: [0.0003, 0.001, 0.003]
+    batch_size: 64
+    max_epochs: 50
+    patience: 10
+    weight_decay: 0.0
+    max_grad_norm: 5.0
+    monitor: roc_auc_macro
+    samples_per_step: 50
 
 training:
   source: "paper, Section 4 and Table 3"
+  optimizer: Adam
+  learning_rate: 0.001
+  batch_size: 64
   max_epochs: 250
+  validate_every: 5
+  patience: 5
+  ecg_seconds: 10
   crop_seconds: 2.5
   monitor: roc_auc_macro

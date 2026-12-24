@@ -15,6 +15,7 @@ controls:
   task:
     name: PTBXLBinaryClassification
     params: {target: MI}
+  normalize: train
   split:
     strategy: official_test_fold
     field: strat_fold
@@ -23,12 +24,23 @@ controls:
   seeds: [0, 1, 2, 3, 4]
   deviations:
     - "Development ECGs are drawn by patient, so a split can hold slightly fewer than 1000."
+    - "Signals are scaled with training statistics only."
+    - "The GRU reads the 12 leads in steps of 0.1 s, scaled per lead with training statistics."
 
 reproduction:
   model: pyhealth.models.TaskAug
 
 baseline:
   model: gru
+  training:
+    learning_rates: [0.0003, 0.001, 0.003]
+    batch_size: 64
+    max_epochs: 50
+    patience: 10
+    weight_decay: 0.0
+    max_grad_norm: 5.0
+    monitor: roc_auc
+    samples_per_step: 25
 
 training:
   source: "paper, Section 5.1.3"
@@ -36,4 +48,6 @@ training:
   learning_rate: 0.001
   batch_size: 128
   epochs: 100
+  policy_learning_rate: 0.01
+  warmup_epochs: 5
   monitor: loss
