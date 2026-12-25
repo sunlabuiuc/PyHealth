@@ -527,6 +527,15 @@ from .regensburg_pediatric_appendicitis import (
     MultiViewUltrasoundProcessor as MultiViewUltrasoundProcessor,
     PediatricAppendicitisTask as PediatricAppendicitisTask,
 )
+from .pecarn_head_trauma import (
+    HEAD_TRAUMA_AGE_STRATA as HEAD_TRAUMA_AGE_STRATA,
+    HEAD_TRAUMA_FEATURE_SETS as HEAD_TRAUMA_FEATURE_SETS,
+    HEAD_TRAUMA_TARGETS as HEAD_TRAUMA_TARGETS,
+    PECARN_ALL_CLINICAL_FEATURES as PECARN_ALL_CLINICAL_FEATURES,
+    PECARN_EXCLUDED_LEAKAGE_COLUMNS as PECARN_EXCLUDED_LEAKAGE_COLUMNS,
+    PECARN_RULE_INPUT_FEATURES as PECARN_RULE_INPUT_FEATURES,
+    PECARNHeadTraumaTask as PECARNHeadTraumaTask,
+)
 
 # Imported last: this task imports pyhealth.datasets, which imports the tasks
 # above, so they must already be defined.
