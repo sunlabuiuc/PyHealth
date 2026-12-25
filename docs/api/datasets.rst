@@ -721,6 +721,7 @@ Available Datasets
     datasets/pyhealth.datasets.BCSSDataset
     datasets/pyhealth.datasets.MIMIC4CXRDataset
     datasets/pyhealth.datasets.ABIDEDataset
+    datasets/pyhealth.datasets.PooledDataset
     datasets/pyhealth.datasets.MIMIC4EDDataset
     datasets/pyhealth.datasets.KiTS23Dataset
     datasets/pyhealth.datasets.MIMIC4ImaGenomeDataset
