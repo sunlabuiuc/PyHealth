@@ -6,12 +6,12 @@ from unittest.mock import patch
 import polars as pl
 import torch
 import json
-import uuid
 
 from tests.base import BaseTestCase
 from pyhealth.datasets.base_dataset import BaseDataset
 from pyhealth.tasks.base_task import BaseTask
 from pyhealth.datasets.sample_dataset import SampleDataset
+from pyhealth.tasks.fingerprint import task_cache_name, task_fingerprint
 
 
 class MockTask(BaseTask):
@@ -137,14 +137,18 @@ class TestCachingFunctionality(BaseTestCase):
             self.assertEqual(sample_dataset.task_name, self.task.task_name)
             self.assertEqual(len(sample_dataset), 4)
 
-            # Ensure intermediate cache files are created in default location
-            task_params = json.dumps(
-                {"input_schema": {"test_attribute": "raw"}, "output_schema": {"test_label": "binary"}, "param": 0},
-                sort_keys=True,
-                default=str
-            )
-            task_cache_dir = self.dataset.cache_dir / "tasks" / f"{self.task.task_name}_{uuid.uuid5(uuid.NAMESPACE_DNS, task_params)}"
+            # Ensure intermediate cache files are created in default location.
+            # Ask the public helper for the directory name instead of
+            # re-implementing the hashing expression here: an inlined copy only
+            # asserts that the implementation equals itself.
+            task_cache_dir = self.dataset.cache_dir / "tasks" / task_cache_name(self.task)
             self.assertTrue((task_cache_dir / "task_df.ld" / "index.json").exists())
+
+            # The sidecar must explain the cache directory in plain text.
+            meta = json.loads((task_cache_dir / "task_meta.json").read_text())
+            self.assertEqual(meta["spec"]["task_name"], ["str", self.task.task_name])
+            self.assertEqual(meta["fingerprint"], task_fingerprint(self.task))
+            self.assertIn("param", json.dumps(meta["spec"]["instance_state"]))
 
             # Cache artifacts should be present for StreamingDataset
             assert sample_dataset.input_dir.path is not None
@@ -174,13 +178,7 @@ class TestCachingFunctionality(BaseTestCase):
 
     def test_default_cache_dir_is_used(self):
         """When cache_dir is omitted, default cache dir should be used."""
-        task_params = json.dumps(
-            {"input_schema": {"test_attribute": "raw"}, "output_schema": {"test_label": "binary"}, "param": 0},
-            sort_keys=True,
-            default=str
-        )
-
-        task_cache = self.dataset.cache_dir / "tasks" / f"{self.task.task_name}_{uuid.uuid5(uuid.NAMESPACE_DNS, task_params)}"
+        task_cache = self.dataset.cache_dir / "tasks" / task_cache_name(self.task)
         sample_dataset = self.dataset.set_task(self.task)
 
         self.assertTrue(task_cache.exists())
@@ -210,20 +208,9 @@ class TestCachingFunctionality(BaseTestCase):
 
         self.assertNotEqual(sample_dataset1.path, sample_dataset2.path)
 
-        task_params1 = json.dumps(
-            {"input_schema": {"test_attribute": "raw"}, "output_schema": {"test_label": "binary"}, "param": 1},
-            sort_keys=True,
-            default=str
-        )
-
-        task_params2 = json.dumps(
-            {"input_schema": {"test_attribute": "raw"}, "output_schema": {"test_label": "binary"}, "param": 2},
-            sort_keys=True,
-            default=str
-        )
-
-        task_cache1 = self.dataset.cache_dir / "tasks" / f"{self.task.task_name}_{uuid.uuid5(uuid.NAMESPACE_DNS, task_params1)}"
-        task_cache2 = self.dataset.cache_dir / "tasks" / f"{self.task.task_name}_{uuid.uuid5(uuid.NAMESPACE_DNS, task_params2)}"
+        task_cache1 = self.dataset.cache_dir / "tasks" / task_cache_name(MockTask(param=1))
+        task_cache2 = self.dataset.cache_dir / "tasks" / task_cache_name(MockTask(param=2))
+        self.assertNotEqual(task_cache1, task_cache2)
 
         self.assertTrue(task_cache1.exists())
         self.assertTrue(task_cache2.exists())
@@ -253,6 +240,31 @@ class TestCachingFunctionality(BaseTestCase):
         with self.dataset.set_task(task1) as rebuilt:  # rebuilds the samples
             self.assertEqual(len(rebuilt), 4)
         self.assertTrue(path1.exists())
+
+    def test_clear_task_cache_uses_the_current_attributes_of_the_task(self):
+        task = MockTask(param=1)
+        self.dataset.set_task(task).close()
+        path = self.dataset._task_cache_dir(task)
+
+        task.memo = {"p1": 0}  # as a __call__ that stores results on self would
+        self.assertFalse(self.dataset.clear_task_cache(task))
+        self.assertTrue(path.exists())
+
+        # A new task with the same arguments finds it, as documented.
+        self.assertTrue(self.dataset.clear_task_cache(MockTask(param=1)))
+        self.assertFalse(path.exists())
+
+    def test_an_excluded_attribute_can_change_after_set_task(self):
+        class MemoTask(MockTask):
+            fingerprint_exclude = frozenset({"memo"})
+
+        task = MemoTask(param=1)
+        self.dataset.set_task(task).close()
+        path = self.dataset._task_cache_dir(task)
+
+        task.memo = {"p1": 0}
+        self.assertTrue(self.dataset.clear_task_cache(task))
+        self.assertFalse(path.exists())
 
     def test_clear_task_cache_needs_a_task(self):
         with self.assertRaises(ValueError):
@@ -284,20 +296,9 @@ class TestCachingFunctionality(BaseTestCase):
 
         self.assertNotEqual(sample_dataset1.path, sample_dataset2.path)
 
-        task_params1 = json.dumps(
-            {"input_schema": {"test_attribute": "raw"}, "output_schema": {"test_label": "binary"}, "param": 0},
-            sort_keys=True,
-            default=str
-        )
-
-        task_params2 = json.dumps(
-            {"input_schema": {"test_attribute": "raw"}, "output_schema": {"test_label": "multiclass"}, "param": 0},
-            sort_keys=True,
-            default=str
-        )
-
-        task_cache1 = self.dataset.cache_dir / "tasks" / f"{self.task.task_name}_{uuid.uuid5(uuid.NAMESPACE_DNS, task_params1)}"
-        task_cache2 = self.dataset.cache_dir / "tasks" / f"{self.task.task_name}_{uuid.uuid5(uuid.NAMESPACE_DNS, task_params2)}"
+        task_cache1 = self.dataset.cache_dir / "tasks" / task_cache_name(MockTask())
+        task_cache2 = self.dataset.cache_dir / "tasks" / task_cache_name(MockTask2())
+        self.assertNotEqual(task_cache1, task_cache2)
 
         self.assertTrue(task_cache1.exists())
         self.assertTrue(task_cache2.exists())
