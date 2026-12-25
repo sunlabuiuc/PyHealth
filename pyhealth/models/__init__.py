@@ -162,6 +162,7 @@ from .jargon_expansion_llm import JargonExpansionLLM as JargonExpansionLLM
 from .medlink import MedLink
 from .unified_embedding import UnifiedMultimodalEmbeddingModel, SinusoidalTimeEmbedding
 from .califorest import CaliForest
+from .unetr import UNETR as UNETR
 from .gradient_boosted_trees import GradientBoostedTreeModel as GradientBoostedTreeModel
 from .xgboost_model import XGBoostModel as XGBoostModel
 from .segresnet import SegResNet as SegResNet
