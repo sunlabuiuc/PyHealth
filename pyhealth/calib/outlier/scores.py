@@ -4,6 +4,8 @@ Every score is a standard one-class or out-of-distribution score, fitted without
 Conformal calibration (see :mod:`pyhealth.calib.outlier.conformal`) turns any of them into p-values; none needs to
 be a probability.
 
+A binary model's single-column ``y_prob`` is read as the two classes ``[1 - p, p]``.
+
 * ``"msp"``: ``1 - max_k p_k``, the maximum softmax probability baseline.
   Hendrycks and Gimpel, "A baseline for detecting misclassified and out-of-distribution examples in neural
   networks", ICLR 2017.
@@ -30,6 +32,16 @@ def _need(outputs, key, score):
     if key not in outputs or outputs[key] is None:
         raise ValueError(f"the {score!r} score needs the model output {key!r}")
     return np.asarray(outputs[key], dtype=np.float64)
+
+
+def _class_probabilities(outputs, score):
+    """``y_prob`` with one column per class; a binary model returns only the positive class."""
+    p = _need(outputs, "y_prob", score)
+    if p.ndim == 1:
+        p = p[:, None]
+    if p.shape[1] == 1:
+        p = np.concatenate([1.0 - p, p], axis=1)
+    return p
 
 
 class OutlierScorer:
@@ -66,7 +78,7 @@ class MSP(OutlierScorer):
     name, needs = "msp", ("y_prob",)
 
     def score(self, outputs):
-        return 1.0 - _need(outputs, "y_prob", self.name).max(axis=1)
+        return 1.0 - _class_probabilities(outputs, self.name).max(axis=1)
 
 
 class Entropy(OutlierScorer):
@@ -80,7 +92,7 @@ class Entropy(OutlierScorer):
     name, needs = "entropy", ("y_prob",)
 
     def score(self, outputs):
-        p = np.clip(_need(outputs, "y_prob", self.name), 1e-12, 1.0)
+        p = np.clip(_class_probabilities(outputs, self.name), 1e-12, 1.0)
         return -(p * np.log(p)).sum(axis=1)
 
 

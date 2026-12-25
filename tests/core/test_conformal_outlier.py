@@ -179,3 +179,13 @@ def test_detector_validation_and_requirements():
     assert ConformalOutlierDetector(score="msp").needs_train == ()
     with pytest.raises(ValueError, match="empty"):
         ConformalOutlierDetector().calibrate({"y_prob": np.zeros((0, 3))})
+
+
+@pytest.mark.parametrize("name", ["msp", "entropy"])
+@pytest.mark.parametrize("shape", [(-1, 1), (-1,)])
+def test_binary_probabilities_score_like_two_class_columns(name, shape):
+    positive = np.array([0.02, 0.4, 0.5, 0.9, 0.99])
+    two = np.stack([1.0 - positive, positive], axis=1)
+    one = make_scorer(name).score({"y_prob": positive.reshape(shape)})
+    np.testing.assert_allclose(one, make_scorer(name).score({"y_prob": two}))
+    assert one[2] == one.max() and one[0] < one[1]
