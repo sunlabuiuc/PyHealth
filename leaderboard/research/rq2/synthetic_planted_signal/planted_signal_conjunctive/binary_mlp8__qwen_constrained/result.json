@@ -1,0 +1,110 @@
+{
+  "version": "rq2_neurons_v1",
+  "git_commit": "0d9f92edeb4818f9e98ccde391c1fea68a9cfe1d",
+  "status": "success",
+  "cacheable": false,
+  "config_hash": "aec24ec7529d8b99002cb32f49bbecb277d452ebc89992ca26589b57d2b38ac8",
+  "metrics": {
+    "fit_and_export_seconds": {
+      "n": 3,
+      "mean": 0.0787412475,
+      "std": 0.0018470182
+    },
+    "model_accuracy": {
+      "n": 3,
+      "mean": 0.9666666667,
+      "std": 0.0272165527
+    },
+    "model_errors": {
+      "n": 3,
+      "mean": 1.0,
+      "std": 0.8164965809
+    },
+    "completion_tokens": {
+      "n": 3,
+      "mean": 175.0,
+      "std": 0.0
+    },
+    "failed": {
+      "n": 3,
+      "mean": 0.0,
+      "std": 0.0
+    },
+    "guessed_arity": {
+      "n": 3,
+      "mean": 1.0,
+      "std": 0.0
+    },
+    "permuted_target_mae": {
+      "n": 3,
+      "mean": 1.2673969725,
+      "std": 0.373815345
+    },
+    "prompt_tokens": {
+      "n": 3,
+      "mean": 7338.0,
+      "std": 27.7968823192
+    },
+    "recovered": {
+      "n": 3,
+      "mean": 0.0,
+      "std": 0.0
+    },
+    "recovered_per_attempt": {
+      "n": 3,
+      "mean": 0.0,
+      "std": 0.0
+    },
+    "rule_accuracy": {
+      "n": 3,
+      "mean": 0.4222222222,
+      "std": 0.1099943882
+    },
+    "rule_model_agreement": {
+      "n": 3,
+      "mean": 0.4555555556,
+      "std": 0.0831479419
+    },
+    "simulation_mae": {
+      "n": 3,
+      "mean": 1.2788298988,
+      "std": 0.3731004914
+    },
+    "total_tokens": {
+      "n": 3,
+      "mean": 7513.0,
+      "std": 27.7968823192
+    },
+    "wall_seconds": {
+      "n": 3,
+      "mean": 35.5434505058,
+      "std": 1.1873812873
+    }
+  },
+  "metadata": {
+    "dataset": "synthetic_planted_signal",
+    "task_id": "planted_signal_conjunctive",
+    "model_id": "binary_mlp8__qwen_constrained",
+    "method_id": "qwen_constrained",
+    "dataset_seed": 42,
+    "run_seeds": [
+      42,
+      1337,
+      2024
+    ],
+    "split_sizes": [
+      140,
+      30,
+      30
+    ],
+    "std": "population",
+    "version": "rq2_neurons_v1",
+    "llm": "Qwen/Qwen2.5-0.5B-Instruct",
+    "revision": "7ae557604adf67be50417f59c2c2f167def9a775",
+    "torch": "2.11.0+cu128",
+    "transformers": "5.25.1",
+    "dtype": "float32",
+    "device": "cpu",
+    "activation_grid": "0.0 to 9.9 step 0.1"
+  }
+}

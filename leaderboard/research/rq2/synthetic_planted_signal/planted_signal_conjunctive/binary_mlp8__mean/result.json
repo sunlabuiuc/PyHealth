@@ -1,0 +1,78 @@
+{
+  "version": "rq2_neurons_v1",
+  "git_commit": "0d9f92edeb4818f9e98ccde391c1fea68a9cfe1d",
+  "status": "success",
+  "cacheable": false,
+  "config_hash": "00779ca2ea415f5b4ce50c63ae4fa13ca0a301b0e58967febe402c2d41da8d77",
+  "metrics": {
+    "fit_and_export_seconds": {
+      "n": 3,
+      "mean": 0.0787412475,
+      "std": 0.0018470182
+    },
+    "model_accuracy": {
+      "n": 3,
+      "mean": 0.9666666667,
+      "std": 0.0272165527
+    },
+    "model_errors": {
+      "n": 3,
+      "mean": 1.0,
+      "std": 0.8164965809
+    },
+    "completion_tokens": {
+      "n": 3,
+      "mean": 0.0,
+      "std": 0.0
+    },
+    "failed": {
+      "n": 3,
+      "mean": 0.0,
+      "std": 0.0
+    },
+    "permuted_target_mae": {
+      "n": 3,
+      "mean": 0.3393808757,
+      "std": 0.0460921541
+    },
+    "prompt_tokens": {
+      "n": 3,
+      "mean": 0.0,
+      "std": 0.0
+    },
+    "simulation_mae": {
+      "n": 3,
+      "mean": 0.3393808757,
+      "std": 0.0460921541
+    },
+    "total_tokens": {
+      "n": 3,
+      "mean": 0.0,
+      "std": 0.0
+    },
+    "wall_seconds": {
+      "n": 3,
+      "mean": 1.11721e-05,
+      "std": 2.939e-07
+    }
+  },
+  "metadata": {
+    "dataset": "synthetic_planted_signal",
+    "task_id": "planted_signal_conjunctive",
+    "model_id": "binary_mlp8__mean",
+    "method_id": "mean",
+    "dataset_seed": 42,
+    "run_seeds": [
+      42,
+      1337,
+      2024
+    ],
+    "split_sizes": [
+      140,
+      30,
+      30
+    ],
+    "std": "population",
+    "version": "rq2_neurons_v1"
+  }
+}
