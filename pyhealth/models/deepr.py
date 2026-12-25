@@ -260,16 +260,15 @@ class Deepr(BaseModel):
         patient_emb = torch.cat(patient_emb, dim=1)
         logits = self.fc(patient_emb)
 
-        y_true = kwargs[self.label_key].to(self.device)
-        loss = self.label_processor.loss(logits, y_true)
-        y_prob = self.label_processor.activation(logits)
-
         results = {
-            "loss": loss,
-            "y_prob": y_prob,
-            "y_true": y_true,
+            "y_prob": self.label_processor.activation(logits),
             "logit": logits,
         }
+        # Inference batches may come without labels; loss needs them.
+        if self.label_key in kwargs:
+            y_true = kwargs[self.label_key].to(self.device)
+            results["loss"] = self.label_processor.loss(logits, y_true)
+            results["y_true"] = y_true
         if kwargs.get("embed", False):
             results["embed"] = patient_emb
         return results
