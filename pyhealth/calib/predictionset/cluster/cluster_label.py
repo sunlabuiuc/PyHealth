@@ -10,7 +10,7 @@ This serves as a baseline approach for future personalized/dynamic conformal
 prediction methods that use patient similarity for calibration set construction.
 """
 
-from typing import Dict, Optional, Union
+from typing import Optional, Union
 
 import numpy as np
 import torch
@@ -31,7 +31,7 @@ __all__ = ["ClusterLabel"]
 
 
 class ClusterLabel(SetPredictor):
-    """Cluster-based conformal prediction for multiclass classification.
+    """Cluster-based conformal prediction for binary and multiclass classification.
 
     This method uses K-means clustering on patient embeddings to group similar
     patients into clusters. Each cluster gets its own calibration threshold,
@@ -50,19 +50,23 @@ class ClusterLabel(SetPredictor):
             - array: class-conditional P(Y not in C(X) | Y=k) <= alpha[k]
         n_clusters: Number of K-means clusters. Default is 5.
         random_state: Random seed for K-means clustering, and (if
-            score_type="aps" or score_type="raps") for the score's U ~ Uniform(0,1) draws.
+            score_type="aps", score_type="raps", or score_type="saps") for the score's U ~ Uniform(0,1) draws.
             Default is 42.
         score_type: Nonconformity score to use: "threshold" (default,
             NC score = 1 - p(true class), Sadinle, Lei, and Wasserman 2019)
             or "aps" (Adaptive Prediction Sets, Romano, Sesia, and Candes
-            2020) or "raps" (Regularized Adaptive Prediction Sets,
-            Angelopoulos et al. 2021). See
+            2020), "raps" (Regularized Adaptive Prediction Sets,
+            Angelopoulos et al. 2021), or "saps" (Sorted Adaptive
+            Prediction Sets, Huang et al. 2024). See
             :mod:`pyhealth.calib.predictionset.scores`.
         raps_lambda: Penalty weight for score_type="raps"
             (Angelopoulos et al. 2021); default 0.1. Ignored for other
             score types.
         raps_kreg: Ranks above k_reg are penalized for
             score_type="raps"; default 1. Ignored for other score types.
+        saps_lambda: Ranking-weight hyperparameter for score_type="saps"
+            (Huang et al. 2024); default 0.1. Ignored for other score
+            types.
         debug: Whether to use debug mode (processes fewer samples for
             faster iteration)
 
@@ -128,21 +132,20 @@ class ClusterLabel(SetPredictor):
         debug: bool = False,
         raps_lambda: float = 0.1,
         raps_kreg: int = 1,
+        saps_lambda: float = 0.1,
         **kwargs,
     ) -> None:
         super().__init__(model, **kwargs)
 
-        if model.mode != "multiclass":
+        if self.model.mode != "multiclass":
             raise NotImplementedError(
-                "ClusterLabel only supports multiclass classification"
+                "ClusterLabel only supports binary and multiclass classification"
             )
         if score_type not in SUPPORTED_SCORE_TYPES:
             raise ValueError(
                 f"Unknown score_type: {score_type!r}. Supported: "
                 f"{SUPPORTED_SCORE_TYPES}."
             )
-
-        self.mode = self.model.mode
 
         # Freeze model parameters
         for param in model.parameters():
@@ -154,6 +157,7 @@ class ClusterLabel(SetPredictor):
         self.score_type = score_type
         self.raps_lambda = raps_lambda
         self.raps_kreg = raps_kreg
+        self.saps_lambda = saps_lambda
 
         # Store alpha
         if not isinstance(alpha, float):
@@ -261,6 +265,7 @@ class ClusterLabel(SetPredictor):
             rng=self.rng,
             raps_lambda=self.raps_lambda,
             raps_kreg=self.raps_kreg,
+            saps_lambda=self.saps_lambda,
         )
 
         # Compute cluster-specific thresholds
@@ -311,7 +316,7 @@ class ClusterLabel(SetPredictor):
         if self.debug:
             print(f"Cluster thresholds: {self.cluster_thresholds}")
 
-    def forward(self, **kwargs) -> Dict[str, torch.Tensor]:
+    def _predict(self, **kwargs) -> dict[str, torch.Tensor]:
         """Forward propagation with cluster-specific prediction set construction.
 
         Returns:
@@ -367,6 +372,7 @@ class ClusterLabel(SetPredictor):
             rng=self.rng,
             raps_lambda=self.raps_lambda,
             raps_kreg=self.raps_kreg,
+            saps_lambda=self.saps_lambda,
         )
         nc_scores = torch.as_tensor(
             nc_scores, device=pred["y_prob"].device, dtype=pred["y_prob"].dtype

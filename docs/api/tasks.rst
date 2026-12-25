@@ -212,6 +212,7 @@ Available Tasks
     :maxdepth: 3
 
     Base Task <tasks/pyhealth.tasks.BaseTask>
+    Retinamnist Grading <tasks/pyhealth.tasks.retinamnist_grading>
     Task Card <tasks/pyhealth.tasks.TaskCard>
     CDC COVID-19 Mortality <tasks/pyhealth.tasks.CDCCOVIDMortalityPrediction>
     PBC Competing Risks <tasks/pyhealth.tasks.competing_risks_pbc>
@@ -233,6 +234,7 @@ Available Tasks
     CEHR-GPT Timelines (OMOP) <tasks/pyhealth.tasks.CEHRGPTTimelineOMOP>
     FedWeight ICU Mortality (eICU) <tasks/pyhealth.tasks.FedWeightMortalityEICU>
     FedWeight ICU Mortality (MIMIC-III) <tasks/pyhealth.tasks.FedWeightMortalityMIMIC3>
+    Survival Tabular <tasks/pyhealth.tasks.survival_tabular>
     Delphi Trajectory (MEDS) <tasks/pyhealth.tasks.DelphiTrajectoryMEDS>
     Delphi Trajectory (MIMIC-IV) <tasks/pyhealth.tasks.DelphiTrajectoryMIMIC4>
     Delphi Trajectory (UK Biobank) <tasks/pyhealth.tasks.DelphiTrajectoryUKB>
@@ -255,6 +257,7 @@ Available Tasks
     Chapman-Shaoxing ECG Classification <tasks/pyhealth.tasks.ChapmanShaoxingSuperclassClassification>
     Chapman-Shaoxing HeartLang Classification <tasks/pyhealth.tasks.ChapmanShaoxingHeartLangClassification>
     CLIMB ECG Classification <tasks/pyhealth.tasks.CLIMBECGClassification>
+    PTB-XL Binary Classification <tasks/pyhealth.tasks.PTBXLBinaryClassification>
     PhysioNet 2012 Forecasting <tasks/pyhealth.tasks.PhysioNet2012Forecasting>
     PhysioNet 2012 In-Hospital Mortality <tasks/pyhealth.tasks.PhysioNet2012InHospitalMortality>
     PhysioNet 2012 Mortality <tasks/pyhealth.tasks.PhysioNet2012Mortality>
@@ -276,6 +279,7 @@ Available Tasks
     MedMod In-Hospital Mortality (MIMIC-IV + CXR) <tasks/pyhealth.tasks.MedModInHospitalMortality>
     Medical Transcriptions Classification <tasks/pyhealth.tasks.MedicalTranscriptionsClassification>
     Clinical Jargon Expansion (MedLingo) <tasks/pyhealth.tasks.ClinicalJargonExpansion>
+    Cross-Site Chest X-Ray (binary) <tasks/pyhealth.tasks.CrossSiteChestXrayBinary>
     MedNLI Classification <tasks/pyhealth.tasks.MedNLIClassification>
     MPF Clinical Prediction (FHIR) <tasks/pyhealth.tasks.mpf_clinical_prediction>
     Mortality Prediction (Next Visit) <tasks/pyhealth.tasks.mortality_prediction>
@@ -296,6 +300,7 @@ Available Tasks
     Sleep Staging Sequences (ISRUC) <tasks/pyhealth.tasks.SleepStagingSequenceISRUC>
     Sleep Staging (HMC) <tasks/pyhealth.tasks.SleepStagingHMC>
     Psychopathology Regression (HBN-EEG) <tasks/pyhealth.tasks.HBNPsychopathologyRegression>
+    In-Hospital Mortality (eICU) <tasks/pyhealth.tasks.InHospitalMortality24hEICU>
     Response Time Regression (HBN-EEG) <tasks/pyhealth.tasks.HBNResponseTimeRegression>
     Seizure Onset Zone Localization (HUP iEEG) <tasks/pyhealth.tasks.SOZLocalizationHUP>
     Sleep Staging (DREAMT) <tasks/pyhealth.tasks.SleepStagingDREAMT>
@@ -308,6 +313,7 @@ Available Tasks
     IIIC Seizure Classification <tasks/pyhealth.tasks.iiic_seizure_classification>
     EEGBCI Tasks <tasks/pyhealth.tasks.eegbci>
     AHEPA Dementia Classification <tasks/pyhealth.tasks.DementiaClassificationAHEPA>
+    Sleep Apnea Detection (NCH, CHAT) <tasks/pyhealth.tasks.SleepApneaDetection>
     BCI Competition IV 2a Motor Imagery <tasks/pyhealth.tasks.BCIIV2aMotorImageryClassification>
     BCI Competition IV 2a Left vs Right Hand <tasks/pyhealth.tasks.BCIIV2aLeftRightImagery>
     MIT-BIH ECG Anomaly Detection <tasks/pyhealth.tasks.mitbih>
@@ -317,6 +323,7 @@ Available Tasks
     SHHS Multimodal Sleep Staging <tasks/pyhealth.tasks.shhs_multimodal_sleep_staging>
     Benchmark EHRShot <tasks/pyhealth.tasks.benchmark_ehrshot>
     EHR Text Serialization (LLM encoders) <tasks/pyhealth.tasks.ehr_text_serialization>
+    Ptbxl Age Regression <tasks/pyhealth.tasks.ptbxl_age_regression>
     EHR Foundation Model Timelines <tasks/pyhealth.tasks.ehr_foundation_model>
     ED Disposition and Outcomes (MIMIC-IV-ED) <tasks/pyhealth.tasks.ed_disposition_mimic4>
     ChestX-ray14 Binary Classification <tasks/pyhealth.tasks.ChestXray14BinaryClassification>
@@ -338,6 +345,7 @@ Available Tasks
     CBIS-DDSM Mammography Classification <tasks/pyhealth.tasks.cbis_ddsm_classification>
     CBIS-DDSM Abnormality Type Classification <tasks/pyhealth.tasks.CBISDDSMAbnormalityClassification>
     CBIS-DDSM Breast Density Classification <tasks/pyhealth.tasks.CBISDDSMDensityClassification>
+    Sleepedf Age Regression <tasks/pyhealth.tasks.sleepedf_age_regression>
     Variant Classification (ClinVar) <tasks/pyhealth.tasks.VariantClassificationClinVar>
     Jichi Davis DR Grading <tasks/pyhealth.tasks.JichiDavisGrading>
     Mutation Pathogenicity (COSMIC) <tasks/pyhealth.tasks.MutationPathogenicityPrediction>
@@ -389,3 +397,5 @@ Available Tasks
     Temporal Clinical Outcome Prediction (MIMIC-IV) <tasks/pyhealth.tasks.temporal_outcome_prediction_mimic4>
     Diffmv Length of Stay (eICU) <tasks/pyhealth.tasks.DiffmvLengthOfStayEICU>
     ICU Readmission Prediction (MIMIC-III) <tasks/pyhealth.tasks.ICUReadmissionMIMIC3>
+    Planted-Signal Attribution Benchmark <tasks/pyhealth.tasks.planted_signal>
+    Pediatric Appendicitis Prediction (UCI 938) <tasks/pyhealth.tasks.PediatricAppendicitisTask>

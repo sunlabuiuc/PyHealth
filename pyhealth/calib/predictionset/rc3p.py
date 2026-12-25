@@ -121,7 +121,7 @@ class RC3P(LABEL):
     subset falls back to threshold +inf and cutoff K, so it is always
     included, which preserves coverage at the cost of larger sets.
 
-    This is a prediction-set constructor for multi-class
+    This is a prediction-set constructor for binary and multiclass
     classification problems. It targets class-wise miscoverage at
     level alpha, but its finite-sample coverage depends on the
     accuracy of the estimated top-k errors and is not guaranteed by
@@ -140,14 +140,15 @@ class RC3P(LABEL):
     :type alpha: float
     :param score_type: Nonconformity score to use: "threshold" (default,
         the LAC score, NC score = 1 - p(true class)), "aps"
-        (Adaptive Prediction Sets, Romano, Sesia, and Candes 2020), or
+        (Adaptive Prediction Sets, Romano, Sesia, and Candes 2020),
         "raps" (Regularized Adaptive Prediction Sets, Angelopoulos et
-        al. 2021). See :mod:`pyhealth.calib.predictionset.scores` for
-        the exact formulas.
+        al. 2021), or "saps" (Sorted Adaptive Prediction Sets, Huang
+        et al. 2024). See :mod:`pyhealth.calib.predictionset.scores`
+        for the exact formulas.
     :type score_type: str
     :param random_state: Optional int seed for the RNG used for the
-        internal calibration split and by score_type="aps" and
-        score_type="raps".
+        internal calibration split and by score_type="aps",
+        score_type="raps", and score_type="saps".
     :type random_state: int | None
     :param raps_lambda: Penalty weight for score_type="raps"
         (Angelopoulos et al. 2021); default 0.1. Ignored for other score
@@ -156,6 +157,10 @@ class RC3P(LABEL):
     :param raps_kreg: Ranks above k_reg are penalized for
         score_type="raps"; default 1. Ignored for other score types.
     :type raps_kreg: int
+    :param saps_lambda: Ranking-weight hyperparameter for
+        score_type="saps" (Huang et al. 2024); default 0.1. Ignored for
+        other score types.
+    :type saps_lambda: float
     :param rank_fraction: Fraction of each class's calibration samples
         used for rank calibration when no separate rank dataset is
         given. Each class keeps at least one sample in each subset
@@ -190,6 +195,7 @@ class RC3P(LABEL):
         debug=False,
         raps_lambda: float = 0.1,
         raps_kreg: int = 1,
+        saps_lambda: float = 0.1,
         **kwargs,
     ) -> None:
         # RC3P needs a single scalar alpha, unlike LABEL which also
@@ -209,6 +215,7 @@ class RC3P(LABEL):
             debug=debug,
             raps_lambda=raps_lambda,
             raps_kreg=raps_kreg,
+            saps_lambda=saps_lambda,
             **kwargs,
         )
         self.rank_fraction = rank_fraction
@@ -286,6 +293,7 @@ class RC3P(LABEL):
             rng=self.rng,
             raps_lambda=self.raps_lambda,
             raps_kreg=self.raps_kreg,
+            saps_lambda=self.saps_lambda,
         )
         thresholds = np.full(num_classes, np.inf, dtype=np.float64)
         for y in range(num_classes):
@@ -314,7 +322,7 @@ class RC3P(LABEL):
         self.k_hat = k_hat
         self.alpha_hat = alpha_hat
 
-    def forward(self, **kwargs) -> dict[str, torch.Tensor]:
+    def _predict(self, **kwargs) -> dict[str, torch.Tensor]:
         """Forward propagation (just like the original model).
 
         LABEL's forward includes a label when its score passes its
@@ -328,7 +336,7 @@ class RC3P(LABEL):
         """
         if self.t is None or self.k_hat is None:
             raise RuntimeError("RC3P must be calibrated before forward.")
-        pred = super().forward(**kwargs)
+        pred = super()._predict(**kwargs)
         y_prob = pred["y_prob"].detach().cpu().numpy()
         ranks = _candidate_ranks(y_prob)
         rank_pass = torch.as_tensor(
