@@ -10,7 +10,12 @@ age-based rotary embeddings, local causal attention with a banded mask,
 RMSNorm, and MOTOR's piecewise-exponential time-to-event survival head
 (:class:`~pyhealth.models.MOTORTaskHead`). It loads the gated
 ``StanfordShahLab/motor-t-base`` weights (``model.safetensors``) without femr
-or xformers and pairs with :class:`~pyhealth.tasks.EHRFoundationModelTask`.
+or xformers when given a plain parent-mapping dictionary or callable (for
+example, an Athena/OMOP parent mapping exported as JSON), and pairs with
+:class:`~pyhealth.tasks.EHRFoundationModelTask`. Because the published
+``motor-t-base`` checkpoint uses a hierarchical vocabulary, ``ontology`` is
+required when loading it; passing a pickled ``femr`` ``Ontology`` object
+requires ``femr`` to be installed for unpickling.
 
 Access: request access on the Hugging Face model page (CC-BY-NC-4.0, a
 current CITI certificate, and the credentialed health data license), then run

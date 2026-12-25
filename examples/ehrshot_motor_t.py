@@ -14,11 +14,18 @@ Access (both are gated for real EHRSHOT runs):
   under the EHRSHOT data-use agreement and download ``EHRSHOT_ASSETS``.
 - Model: request access on https://huggingface.co/StanfordShahLab/motor-t-base
   (CC-BY-NC-4.0, CITI certificate required), then run ``huggingface-cli login``.
+- Ontology (required for the published hierarchical ``motor-t-base`` checkpoint):
+  pass either a plain JSON parent mapping ``{code: [parent_codes, ...]}``
+  exported from Athena/OMOP (no ``femr`` dependency) or a pickled ``femr``
+  ``Ontology`` built from Athena/EHRSHOT assets (unpickling a ``femr`` object
+  requires ``femr`` to be installed).
 
 Usage (real EHRSHOT)::
 
     python examples/ehrshot_motor_t.py \\
-        --root /path/to/EHRSHOT_ASSETS --task guo_icu --mode frozen
+        --root /path/to/EHRSHOT_ASSETS \\
+        --ontology /path/to/ontology.json \\
+        --task guo_icu --mode frozen
 
 Usage (offline synthetic demo, no gated downloads)::
 
@@ -28,8 +35,10 @@ Usage (offline synthetic demo, no gated downloads)::
 from __future__ import annotations
 
 import argparse
+import json
 import pickle
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import torch
 
@@ -47,8 +56,16 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--task", default="guo_icu",
                         help="An EHRSHOT task, e.g. guo_icu or new_hypertension")
     parser.add_argument("--model", default="StanfordShahLab/motor-t-base")
-    parser.add_argument("--ontology", default=None,
-                        help="Optional pickle path to a femr Ontology for hierarchical models")
+    parser.add_argument(
+        "--ontology",
+        default=None,
+        help=(
+            "Ontology for hierarchical MOTOR models such as "
+            "StanfordShahLab/motor-t-base: path to either a JSON parent "
+            "mapping ({code: [parent_codes, ...]}, no femr required) or a "
+            "pickled femr Ontology (requires femr installed to unpickle)"
+        ),
+    )
     parser.add_argument("--mode", choices=("frozen", "finetune"), default="frozen")
     parser.add_argument("--max-length", type=int, default=1024,
                         help="Tokens per timeline")
@@ -160,6 +177,22 @@ def _run_demo(args: argparse.Namespace) -> None:
     print("survival_prob shape:", tuple(surv["survival_prob"].shape))
 
 
+def _load_ontology(path: str):
+    """Load an ontology from JSON parent mapping or a pickled femr Ontology."""
+    p = Path(path)
+    if p.suffix.lower() == ".json":
+        with p.open("r", encoding="utf-8") as f:
+            return json.load(f)
+    try:
+        with p.open("rb") as f:
+            return pickle.load(f)
+    except ModuleNotFoundError as exc:
+        raise SystemExit(
+            f"Failed to unpickle {p} ({exc}). Install femr to load a pickled "
+            "femr Ontology, or pass a plain JSON {code: [parent_codes]} mapping."
+        ) from exc
+
+
 def main() -> None:
     args = parse_args()
     if args.demo:
@@ -168,10 +201,7 @@ def main() -> None:
     if not args.root:
         raise SystemExit("pass --root /path/to/EHRSHOT_ASSETS or --demo")
 
-    ontology = None
-    if args.ontology:
-        with open(args.ontology, "rb") as f:
-            ontology = pickle.load(f)
+    ontology = _load_ontology(args.ontology) if args.ontology else None
 
     dataset = EHRShotDataset(
         root=args.root,

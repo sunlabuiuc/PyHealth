@@ -1549,6 +1549,10 @@ class MOTOR(EHRFoundationModelBase):
     ) -> dict[str, torch.Tensor]:
         """Computes MOTOR's piecewise-exponential time-to-event loss on a batch.
 
+        In ``mode="frozen"`` both the backbone and survival head are frozen, so
+        the returned ``loss`` has no gradient path and is intended for
+        evaluation; use ``mode="finetune"`` for continued pretraining updates.
+
         Args:
             events: One list of ``(timestamp, code, value, unit)`` per sample.
             event_times: ``[B, M]`` time-to-event in seconds per pretraining task.

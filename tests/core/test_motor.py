@@ -370,6 +370,18 @@ class TestMOTORTokenizer(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "bogus"):
             MOTORTokenizer(bad, ontology={})
 
+    def test_from_file_msgpack(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "dictionary.msgpack")
+            with open(p, "wb") as f:
+                msgpack.dump(HIER_DICTIONARY, f)
+            tok = MOTORTokenizer.from_file(p, ontology=ONTOLOGY)
+            self.assertTrue(tok.is_hierarchical)
+            self.assertEqual(
+                tok.event_to_features("ICD10CM/E11.9"),
+                ([2, 1, 3], [1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0]),
+            )
+
 
 class TestMOTORTransformer(unittest.TestCase):
     def _check_flat_against_femr(self, config):
@@ -516,6 +528,76 @@ class TestMOTORTaskHeadAndTargets(unittest.TestCase):
             loss.backward()
             self.assertIsNotNone(features.grad)
             features.grad.zero_()
+
+    def test_log_hazards_and_survival_match_femr_023_and_024_random_weights(self):
+        torch.manual_seed(17)
+        time_bins = [0.0, 10.0, 50.0, INF]
+        horizons = [0.0, 4.0, 10.0, 35.0, 75.0]
+        features = torch.randn(5, 16)
+        num_bins = len(time_bins) - 1
+        final_size = 8
+
+        for use_norm, use_time_bias in ((False, False), (True, True)):
+            head = MOTORTaskHead(
+                hidden_size=16,
+                pretraining_task_info=TASK_CONFIG.pretraining_task_info,
+                time_bins=time_bins,
+                final_layer_size=final_size,
+                use_norm=use_norm,
+                use_time_bias=use_time_bias,
+            ).eval()
+            with torch.no_grad():
+                head.final_layer.weight.copy_(torch.randn_like(head.final_layer.weight))
+                head.final_layer.bias.copy_(torch.randn_like(head.final_layer.bias))
+                head.task_layer.weight.copy_(torch.randn_like(head.task_layer.weight))
+                head.task_layer.bias.copy_(torch.randn_like(head.task_layer.bias))
+                if use_norm:
+                    head.norm.weight.copy_(torch.randn_like(head.norm.weight))
+                if use_time_bias:
+                    head.task_time_bias.copy_(torch.randn_like(head.task_time_bias))
+
+            # Literal femr 0.2.3 / 0.2.4 MOTORTask.forward head computation
+            with torch.no_grad():
+                x = torch.nn.functional.linear(
+                    features, head.final_layer.weight, head.final_layer.bias
+                )
+                x = x.view(features.shape[0], num_bins, final_size)
+                if use_norm:
+                    rms = torch.rsqrt(x.pow(2).mean(dim=-1, keepdim=True) + 1e-6)
+                    x = x * rms * head.norm.weight
+                ref_logits = torch.nn.functional.linear(
+                    x, head.task_layer.weight, head.task_layer.bias
+                )
+                if use_time_bias:
+                    ref_logits = ref_logits + head.task_time_bias
+
+                ref_haz = torch.exp2(ref_logits.to(torch.float64))
+                ref_cum = torch.zeros(
+                    features.shape[0], len(horizons), head.num_tasks, dtype=torch.float64
+                )
+                for k_idx, horizon in enumerate(horizons):
+                    for b_idx in range(num_bins):
+                        lo, hi = time_bins[b_idx], time_bins[b_idx + 1]
+                        dur = max(0.0, min(horizon, hi) - lo)
+                        ref_cum[:, k_idx, :] += dur * ref_haz[:, b_idx, :]
+                ref_cum = ref_cum.to(features.dtype)
+                ref_surv = torch.exp(-ref_cum)
+
+                torch.testing.assert_close(
+                    head.log_hazards(features), ref_logits, rtol=1e-5, atol=1e-5
+                )
+                torch.testing.assert_close(
+                    head.cumulative_hazard(features, horizons),
+                    ref_cum,
+                    rtol=1e-5,
+                    atol=1e-5,
+                )
+                torch.testing.assert_close(
+                    head.survival_probability(features, horizons),
+                    ref_surv,
+                    rtol=1e-5,
+                    atol=1e-5,
+                )
 
     def test_analytical_piecewise_exponential_survival_curves(self):
         # 2 bins: [0, 10) and [10, inf), 2 tasks
@@ -735,6 +817,20 @@ class TestMOTOR(unittest.TestCase):
                 events=batch["events"], horizons=86400.0, task_codes=["NO/SUCH"]
             )
 
+        # Frozen pretraining_loss returns finite evaluation loss with no gradient path
+        ev_times = torch.tensor(
+            [[10000.0, 0.0, 200000.0], [0.0, 50000.0, 0.0], [900000.0, 0.0, 0.0]]
+        )
+        censor = torch.tensor([500000.0, 100000.0, 1000000.0])
+        frozen_res = m_frozen.pretraining_loss(
+            events=batch["events"],
+            event_times=ev_times,
+            censor_times=censor,
+            births=batch["birth_datetime"],
+        )
+        self.assertTrue(bool(torch.isfinite(frozen_res["loss"])))
+        self.assertFalse(frozen_res["loss"].requires_grad)
+
         # Finetune pretraining_loss flows gradients into both backbone and motor_head
         m_ft = _model(
             self.dataset,
@@ -744,10 +840,6 @@ class TestMOTOR(unittest.TestCase):
             load_survival_head=True,
         )
         m_ft.train()
-        ev_times = torch.tensor(
-            [[10000.0, 0.0, 200000.0], [0.0, 50000.0, 0.0], [900000.0, 0.0, 0.0]]
-        )
-        censor = torch.tensor([500000.0, 100000.0, 1000000.0])
         res = m_ft.pretraining_loss(
             events=batch["events"],
             event_times=ev_times,
