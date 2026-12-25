@@ -58,3 +58,14 @@ def test_binary_sets_match_a_two_class_model():
     assert tuple(binary["y_prob"].shape) == (len(test), 1)
     np.testing.assert_array_equal(binary["y_predset"].cpu().numpy(), reference["y_predset"].cpu().numpy())
     np.testing.assert_allclose(binary["y_prob"].cpu().numpy()[:, 0], [row["p"] for row in test])
+
+
+def test_binary_sets_hold_the_likelier_class_and_add_the_other_when_unsure():
+    calibration, test = _samples(3, 400), _samples(11, 64)
+    predictor, binary = _run("binary", calibration, test)
+    p = np.array([row["p"] for row in test])
+    top, both = np.maximum(p, 1 - p), binary["y_predset"].cpu().numpy().all(axis=1)
+
+    np.testing.assert_array_equal(both, top <= predictor.t)
+    assert both.any() and not both.all()
+    assert binary["y_predset"].cpu().numpy()[np.arange(len(p)), (p > 0.5).astype(int)].all()

@@ -24,12 +24,12 @@ class _Probs(torch.nn.Module):
         return {"y_prob": self._probs[torch.as_tensor(rows, dtype=torch.long)]}
 
 
-def _algorithm_1(prob, lam):
-    """The paper's pseudocode, line by line (with the stop once every grade is in)."""
+def _released_algorithm(prob, lam):
+    """The authors' set construction, one grade at a time (q includes the top grade)."""
     k = len(prob)
     start = int(np.argmax(prob))
     members = {start}
-    q = 0.0
+    q = prob[start]
     while q <= lam and len(members) < k:
         lo, hi = min(members) - 1, max(members) + 1
         candidates = [c for c in (lo, hi) if 0 <= c < k]
@@ -66,11 +66,11 @@ def _sets(predictor, p):
 
 def test_scores_by_hand():
     out = ordinal_scores(np.array([[0.1, 0.5, 0.3, 0.1]]))
-    # start at grade 1; 0.3 beats 0.1 so grade 2 joins first (score 0), then the tie 0 vs 3 goes to the lower grade
-    assert out.round(3).tolist() == [[0.3, 0.0, 0.0, 0.4]]
+    # start at grade 1; 0.3 beats 0.1 so grade 2 joins first (score 0.5), then the tie 0 vs 3 goes to the lower grade
+    assert out.round(3).tolist() == [[0.8, 0.0, 0.5, 0.9]]
 
 
-def test_sets_match_the_papers_algorithm_for_every_threshold():
+def test_sets_match_the_released_algorithm_for_every_threshold():
     rng = np.random.default_rng(1)
     for k in (2, 3, 4, 6, 9):
         prob = rng.dirichlet(np.ones(k) * 0.7, size=200)
@@ -79,7 +79,7 @@ def test_sets_match_the_papers_algorithm_for_every_threshold():
         scores = ordinal_scores(prob)
         for lam in (0.0, 0.05, 0.2, 0.5, 0.8, 1.2):
             for i in range(len(prob)):
-                expected = _algorithm_1(prob[i], lam)
+                expected = _released_algorithm(prob[i], lam)
                 assert {j for j in range(k) if scores[i, j] <= lam} == expected
 
 
@@ -98,13 +98,15 @@ def test_sets_are_contiguous_nested_and_hold_the_top_grade():
         previous = sets
 
 
-def test_non_ordinal_threshold_sets_can_be_non_contiguous_but_ordinal_ones_are_not(monkeypatch):
+def test_ordinal_sets_fill_the_gap_between_two_likely_grades():
     prob = np.array([[0.4, 0.1, 0.4, 0.1]])          # bimodal
-    thresholded = prob >= 0.3                         # a LAC-style set: grades 0 and 2, gap at 1
-    assert thresholded[0].tolist() == [True, False, True, False]
-    lam_sets = ordinal_scores(prob) <= 0.1
-    idx = np.flatnonzero(lam_sets[0])
-    assert idx[-1] - idx[0] + 1 == idx.size
+    assert (prob >= 0.3)[0].tolist() == [True, False, True, False]     # a LAC-style set has a gap
+    assert (ordinal_scores(prob) <= 0.5)[0].tolist() == [True, True, True, False]
+
+
+def test_a_confident_prediction_gives_a_single_grade():
+    prob = np.array([[0.02, 0.9, 0.05, 0.03]])
+    assert (ordinal_scores(prob) <= 0.8)[0].tolist() == [False, True, False, False]
 
 
 def test_marginal_coverage_holds_even_for_an_overconfident_model(monkeypatch):
@@ -140,8 +142,6 @@ def test_smaller_alpha_gives_larger_sets(monkeypatch):
     assert (wide | ~narrow).all() and wide.sum() >= narrow.sum()
 
 
-
-
 def test_must_be_calibrated_and_rejects_bad_arguments():
     model = _Probs([[0.5, 0.5]])
     with pytest.raises(RuntimeError, match="calibrate"):
@@ -152,7 +152,3 @@ def test_must_be_calibrated_and_rejects_bad_arguments():
         OrdinalAPS(model, alpha=[0.1])
     with pytest.raises(NotImplementedError):
         OrdinalAPS(_Probs([[0.5, 0.5]], mode="multilabel"))
-
-
-
-

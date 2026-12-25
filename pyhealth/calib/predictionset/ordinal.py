@@ -14,11 +14,13 @@ Paper:
     (Algorithm 1 for the greedy set, Eq. 6 for the calibration, Theorem 1 and
     Corollary A.1 for the marginal coverage guarantee.)
 
-The set for threshold ``lam`` follows the paper's Algorithm 1 exactly: ``T = {argmax}``,
-``q = 0``; while ``q <= lam`` add the more probable of the grades just below and just above
-``T`` and add its probability to ``q`` (the probability of the starting grade is not
-counted, as printed in the paper; the loop also stops once ``T`` holds every grade, which
-the printed pseudocode leaves implicit). The sets are nested in ``lam``, so a grade is in
+The set for threshold ``lam`` is built as in the authors' released code
+(https://github.com/clu5/lumbar-conformal, ``ordinal_aps_prediction``): ``T = {argmax}``,
+``q`` = the probability of that grade; while ``q <= lam`` add the more probable of the grades
+just below and just above ``T`` and add its probability to ``q`` (the loop also stops once
+``T`` holds every grade). The printed Algorithm 1 starts ``q`` at 0 instead, which would put
+at least two grades in every set and cannot give the average sizes of 1.04 to 1.48 that the
+paper reports, so the code is followed here. The sets are nested in ``lam``, so a grade is in
 the set exactly when its *score*, the value of ``q`` just before the grade is added (0 for the
 starting grade), is at most ``lam``. Calibration (Eq. 6) takes ``lam`` as the
 ``ceil((n + 1)(1 - alpha))``-th smallest score of the true grades; with fewer calibration
@@ -42,7 +44,7 @@ __all__ = ["OrdinalAPS", "ordinal_scores"]
 
 
 def ordinal_scores(y_prob):
-    """Score of every grade under Algorithm 1: the running mass just before it is added.
+    """Score of every grade: the probability already in the set just before it is added.
 
     Args:
         y_prob: Array (samples, grades) of predicted probabilities, grades in order.
@@ -52,7 +54,7 @@ def ordinal_scores(y_prob):
 
     Examples:
         >>> ordinal_scores(np.array([[0.1, 0.5, 0.3, 0.1]])).round(2).tolist()
-        [[0.3, 0.0, 0.0, 0.4]]
+        [[0.8, 0.0, 0.5, 0.9]]
     """
     prob = np.asarray(y_prob, dtype=np.float64)
     n, k = prob.shape
@@ -60,7 +62,7 @@ def ordinal_scores(y_prob):
     low = high = prob.argmax(axis=1)         # ties between starting grades: the lowest
     scores = np.full((n, k), np.inf)
     scores[rows, low] = 0.0
-    mass = np.zeros(n)
+    mass = prob[rows, low]                   # the starting grade counts toward q
     for _ in range(k - 1):
         below, above = low - 1, high + 1
         p_below = np.where(below >= 0, prob[rows, np.clip(below, 0, k - 1)], -1.0)
@@ -78,7 +80,9 @@ class OrdinalAPS(SetPredictor):
     """Contiguous prediction sets for ordered classes (Lu, Angelopoulos, Pomerantz 2022).
 
     Args:
-        model: A trained binary or multiclass classifier whose classes are ordered.
+        model: A trained binary or multiclass classifier whose classes are ordered. The
+            class index must follow the grade order (the default label processor sorts
+            labels, which does not do this for names such as "mild" and "severe").
         alpha: Target miscoverage in (0, 1).
 
     Attributes:
