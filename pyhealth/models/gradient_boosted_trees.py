@@ -499,8 +499,10 @@ class GradientBoostedTreeModel(BaseModel):
         Args:
             embed: with ``embed=True`` the feature matrix the trees split on is
                 also returned as ``embed`` (missing values as 0). Trees learn no
-                embedding, so this is what a method that fits its own model on
-                features (such as locally weighted or quantile intervals) uses.
+                embedding, so methods that need a vector per sample, to compare
+                samples (KDE, KMM, RLCP and neighbourhood weights) or to fit
+                their own model (locally weighted or quantile intervals), work
+                in feature space.
 
         Returns:
             ``{"logit", "y_prob"}``, plus ``"loss"`` and ``"y_true"`` when the
