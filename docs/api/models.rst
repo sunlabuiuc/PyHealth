@@ -418,6 +418,7 @@ API Reference
     models/pyhealth.models.forecasters
     models/pyhealth.models.JargonExpansionLLM
     models/pyhealth.models.SurgicalAggregation
+    models/pyhealth.models.LogisticHazard
     models/pyhealth.models.SequenceEmbeddingModel
     models/pyhealth.models.UNETR
     models/pyhealth.models.VisionEmbeddingModel
