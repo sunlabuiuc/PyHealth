@@ -493,6 +493,7 @@ from .yaib_eicu import (
 
 from .tpc_eicu import TPCLengthOfStayEICU as TPCLengthOfStayEICU
 from .tpc_day_one import TPCDayOne as TPCDayOne
+from .cross_site_chestxray import CrossSiteChestXrayBinary as CrossSiteChestXrayBinary
 
 from .tcga_survival_prediction import TCGASurvivalPrediction as TCGASurvivalPrediction
 from .query_focused_ehr import QueryFocusedEHRTask as QueryFocusedEHRTask
