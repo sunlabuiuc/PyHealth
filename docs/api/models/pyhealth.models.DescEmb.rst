@@ -4,10 +4,12 @@ pyhealth.models.DescEmb
 Overview
 --------
 
-DescEmb (Yoon et al., `Description-based Medical Code Embeddings for
-Electronic Health Records <https://arxiv.org/abs/2208.06648>`_, Machine
-Learning for Healthcare / MLHC 2022) embeds medical concepts directly from
-their standardized clinical text descriptions.
+DescEmb (Hur et al., `Unifying Heterogeneous Electronic Health Records Systems
+via Text-Based Code Embedding <https://arxiv.org/abs/2108.03625>`_, Conference
+on Health, Inference, and Learning / CHIL 2022, `PMLR 174:183-203
+<https://proceedings.mlr.press/v174/hur22a.html>`_) embeds medical concepts
+directly from their standardized clinical text descriptions. The authors'
+original code is at https://github.com/hoon9405/DescEmb.
 
 Traditional EHR architectures assign arbitrary integer indices to medical
 codes (such as ICD-9, ICD-10, or OMOP), creating models that cannot
