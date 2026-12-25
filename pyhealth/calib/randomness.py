@@ -1,8 +1,10 @@
 """Counter-based per-row randomness for randomized conformal scores.
 
-Kept free of any ``pyhealth`` imports so that both
-:mod:`pyhealth.calib.base_classes` and
-:mod:`pyhealth.calib.predictionset.scores` can use it without an import cycle.
+This module only adds the utility: nothing in PyHealth uses it yet, and the
+randomized scores still draw from a stateful generator. It is kept free of any
+``pyhealth`` imports so that :mod:`pyhealth.calib.base_classes` and
+:mod:`pyhealth.calib.predictionset.scores` can adopt it later without an import
+cycle.
 """
 
 from typing import ClassVar
@@ -47,9 +49,9 @@ class RowStream:
       batch size;
     * calibration (``"cal"``) and inference (``"inf"``) use independent
       streams, so a test row never reuses a calibration row's ``U``;
-    * the inference stream is rewound by :meth:`reset` (called by
-      :meth:`SetPredictor.eval`), so repeated passes in dataset order give
-      identical sets.
+    * :meth:`reset` rewinds the inference stream, so a caller that resets
+      before each pass gets identical sets from repeated passes in dataset
+      order.
 
     Position, not content or sample id, is the key on purpose: models with
     discrete outputs (trees, forests) emit many identical probability rows,
