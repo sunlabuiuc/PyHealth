@@ -16,9 +16,9 @@ predict the full set of ICD-9 codes recorded at the next admission
 paper and in many earlier diagnosis-prediction papers (Doctor AI, RETAIN,
 Dipole, GRAM, CGL, Chet).
 
-The heart failure tasks take the same input and predict one yes/no answer: is
-heart failure recorded at the next admission? This is the second task of the
-Chet paper.
+The heart failure tasks predict one yes/no answer instead: is heart failure
+recorded at the next admission? This is the second task of the Chet paper. On
+MIMIC-IV they also use the ICD-10 codes, mapped to ICD-9.
 """
 
 import math
@@ -340,10 +340,7 @@ def _clean_code(value: Any) -> str:
 
 @lru_cache(maxsize=1)
 def _icd10_to_icd9_map() -> CrossMap:
-    """Loads the ICD-10 to ICD-9 mapping once per process.
-
-    It is not stored on the task, which must stay picklable and keep its cache key.
-    """
+    """Loads the ICD-10 to ICD-9 mapping once per process."""
     return CrossMap.load("ICD10CM", "ICD9CM")
 
 
@@ -364,7 +361,7 @@ def _icd10_to_icd9(code: str) -> str | None:
 class _NextVisitHeartFailurePrediction(_NextVisitDiagnosisPrediction):
     """Shared logic of the next-visit heart failure prediction tasks.
 
-    Reuses the settings and the input features of the diagnosis tasks. Visits
+    Reuses the settings and the sample format of the diagnosis tasks. Visits
     are built differently, because the label must come from the original codes:
     mapping ICD-10 to ICD-9 loses some heart failure codes.
 
@@ -462,6 +459,7 @@ class _NextVisitHeartFailurePrediction(_NextVisitDiagnosisPrediction):
             history = [(time, codes) for time, codes, _ in visits[:t] if codes]
             if not history:
                 continue
+            # Same inputs as a diagnosis sample, with another label.
             sample = self._make_sample(patient.patient_id, history, target=[])
             del sample["next_conditions"]
             sample["heart_failure"] = int(visits[t][2])

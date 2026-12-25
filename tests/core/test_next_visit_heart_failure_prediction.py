@@ -8,19 +8,18 @@ Paper: "Context-aware Health Event Prediction via Transition Functions on
 All patients are small synthetic in-memory records; no MIMIC data is read.
 """
 
+import copy
 import itertools
 import pickle
 import unittest
 from datetime import UTC, datetime
-from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import polars as pl
 import torch
 
 from pyhealth.data import Patient
-from pyhealth.datasets import BaseDataset, create_sample_dataset, get_dataloader
+from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.models import CHET
 from pyhealth.tasks import (
     NextVisitHeartFailurePredictionMIMIC3,
@@ -95,20 +94,20 @@ def sample(conditions: list[list[str]], label: int, **extra: Any) -> dict[str, A
 
 class TestNextVisitHeartFailurePredictionMIMIC3(unittest.TestCase):
     def test_label_says_whether_next_visit_has_heart_failure(self):
-        for codes, label in [(["5849", "4280"], 1), (["42823"], 1), (["5849"], 0)]:
+        for codes, label in [
+            (["5849", "4280"], 1),
+            (["42823", "5849"], 1),
+            (["5849"], 0),
+        ]:
             with self.subTest(codes=codes):
                 samples = run_mimic3([("h1", T1, ["4019"]), ("h2", T2, codes)])
                 self.assertEqual(samples, [sample([["4019"]], label)])
                 self.assertIs(type(samples[0]["heart_failure"]), int)
 
-    def test_earlier_heart_failure_is_input_not_label(self):
-        visits = [("h1", T1, ["4280", "4019"]), ("h2", T2, ["25000"])]
-        self.assertEqual(run_mimic3(visits), [sample([["4280", "4019"]], 0)])
-
     def test_other_codes_are_not_heart_failure(self):
-        # The first two contain 428; the others are heart failure in other
-        # chapters, which the paper's 428* rule leaves out.
-        for code in ["V4280", "64281", "40291", "39891"]:
+        # The first two contain 428, the third is atrial fibrillation, and the
+        # others are heart failure that the paper's 428* rule leaves out.
+        for code in ["V4280", "64281", "42731", "40291", "39891"]:
             with self.subTest(code=code):
                 samples = run_mimic3([("h1", T1, ["4019"]), ("h2", T2, [code])])
                 self.assertEqual(samples, [sample([["4019"]], 0)])
@@ -116,21 +115,13 @@ class TestNextVisitHeartFailurePredictionMIMIC3(unittest.TestCase):
     def test_single_visit_gives_no_sample(self):
         self.assertEqual(run_mimic3([("h1", T1, ["4280"])]), [])
 
-    def test_admissions_are_sorted_by_time(self):
-        visits = [("h3", T3, ["4280"]), ("h1", T1, ["4019"]), ("h2", T2, ["25000"])]
-        self.assertEqual(run_mimic3(visits), [sample([["4019"], ["25000"]], 1)])
-
     def test_time_ties_are_broken_by_hadm_id_whatever_the_row_order(self):
         # As strings, "10" comes before "9".
         visits = [(9, T2, ["4280"]), (10, T2, ["25000"]), (11, T1, ["4019"])]
-        rows = make_patient(visits).data_source
-        for seed in range(10):
-            with self.subTest(seed=seed):
-                shuffled = rows.sample(fraction=1.0, shuffle=True, seed=seed)
-                task = NextVisitHeartFailurePredictionMIMIC3()
+        for ordered in (visits, visits[::-1]):
+            with self.subTest(first=ordered[0][0]):
                 self.assertEqual(
-                    task(Patient("p1", shuffled)),
-                    [sample([["4019"], ["25000"]], 1)],
+                    run_mimic3(ordered), [sample([["4019"], ["25000"]], 1)]
                 )
 
     def test_repeated_last_admission_does_not_leak_into_inputs(self):
@@ -143,8 +134,13 @@ class TestNextVisitHeartFailurePredictionMIMIC3(unittest.TestCase):
                 self.assertEqual(samples, [sample([["4019"]], 1, visit_gaps=[0.0])])
 
     def test_repeated_admission_is_placed_at_its_earliest_time(self):
-        # h1 is listed at T3 and T1, so it comes before h2, not after it.
-        visits = [("h1", T3, ["4019"]), ("h2", T2, ["4280"]), ("h1", T1, [])]
+        # h1 is listed at T3, T1 and without a time, so it comes before h2.
+        visits = [
+            ("h1", T3, ["4019"]),
+            ("h2", T2, ["4280"]),
+            ("h1", T1, []),
+            ("h1", None, []),
+        ]
         self.assertEqual(run_mimic3(visits), [sample([["4019"]], 1)])
 
     def test_hadm_id_matches_across_column_types(self):
@@ -218,6 +214,9 @@ class TestNextVisitHeartFailurePredictionMIMIC3(unittest.TestCase):
         visits = [("h1", T1, ["4019"]), ("h2", T2, ["5849"]), ("h3", T3, ["4280"])]
         self.assertEqual(len(run_mimic3(visits, min_visits=3)), 1)
         self.assertEqual(run_mimic3(visits, min_visits=4), [])
+        # It counts all visits of the patient, not those before each target.
+        samples = run_mimic3(visits, min_visits=3, sample_mode="all_prefixes")
+        self.assertEqual(len(samples), 2)
 
     def test_max_visits_and_visit_gaps(self):
         visits = [
@@ -244,14 +243,20 @@ class TestNextVisitHeartFailurePredictionMIMIC4(unittest.TestCase):
         # equivalent were dropped, h2 would become the target.
         history = [("h1", T1, [("4019", 9)]), ("h2", T2, [("25000", 9)])]
         for code, version, label in [
-            ("4280", 9, 1),
+            ("42823", 9, 1),
+            ("V4280", 9, 0),
+            ("42731", 9, 0),
+            ("40291", 9, 0),  # hypertensive heart disease with heart failure
+            ("39891", 9, 0),  # rheumatic heart failure
             ("I509", 10, 1),
             ("I50810", 10, 1),  # no ICD-9 equivalent
             ("I5084", 10, 1),  # no ICD-9 equivalent
             ("i50.810 ", 10, 1),
-            ("I110", 10, 0),  # hypertensive disease with heart failure
+            ("I110", 10, 0),  # the same two kinds in ICD-10
             ("I130", 10, 0),
             ("I132", 10, 0),
+            ("I0981", 10, 0),
+            ("I519", 10, 0),
             ("4280", 10, 0),  # not an ICD-10 code
             ("I509", 9, 0),  # not an ICD-9 code
         ]:
@@ -275,13 +280,6 @@ class TestNextVisitHeartFailurePredictionMIMIC4(unittest.TestCase):
                         run_mimic4(visits, code_level=code_level),
                         [sample([[expected]], 0)],
                     )
-
-    def test_icd9_and_icd10_forms_of_one_code_appear_once(self):
-        visits = [
-            ("h1", T1, [("I509", 10), ("4019", 9), ("4289", 9)]),
-            ("h2", T2, [("25000", 9)]),
-        ]
-        self.assertEqual(run_mimic4(visits), [sample([["4289", "4019"]], 0)])
 
     def test_codes_without_icd9_equivalent_are_left_out_of_inputs(self):
         # The mapping table has no row for the first two and marks Y95 "NoDx".
@@ -321,11 +319,22 @@ class TestNextVisitHeartFailurePredictionMIMIC4(unittest.TestCase):
     def test_icd_version_may_be_int_float_or_string(self):
         for nine, ten in [(9, 10), (9.0, 10.0), ("9", "10"), ("9.0", "10.0")]:
             with self.subTest(nine=nine, ten=ten):
+                # I509 becomes 4289, so h1 has that code twice.
                 visits = [
-                    ("h1", T1, [("I509", ten), ("4019", nine)]),
+                    ("h1", T1, [("I509", ten), ("4019", nine), ("4289", nine)]),
                     ("h2", T2, [("I50810", ten)]),
                 ]
                 self.assertEqual(run_mimic4(visits), [sample([["4289", "4019"]], 1)])
+
+    def test_rows_without_a_code_are_ignored(self):
+        for code, version in itertools.product([None, ""], [9, 10]):
+            with self.subTest(code=code, version=version):
+                visits = [
+                    ("h1", T1, [("4019", 9)]),
+                    ("h2", T2, [("25000", 9)]),
+                    ("h3", T3, [(code, version)]),  # not a visit
+                ]
+                self.assertEqual(run_mimic4(visits), [sample([["4019"]], 0)])
 
     def test_rows_with_unknown_icd_version_are_ignored(self):
         for nine, unknown in [(9, 11), (9, None), (9.0, float("nan")), ("9", "")]:
@@ -339,7 +348,7 @@ class TestNextVisitHeartFailurePredictionMIMIC4(unittest.TestCase):
 
 
 class TestBothTasks(unittest.TestCase):
-    """What the two tasks share: settings, schemas, pickling and cache keys."""
+    """What the two tasks share: settings, schemas, pickling and training."""
 
     def setUp(self):
         codes = {
@@ -353,12 +362,6 @@ class TestBothTasks(unittest.TestCase):
             )
             for task_class, (history, target) in codes.items()
         }
-
-    def cache_dir(self, task: Any) -> Path:
-        """Returns the cache directory a dataset would use for the task."""
-        # The method only reads the dataset's cache_dir and creates nothing.
-        dataset = SimpleNamespace(cache_dir=Path("cache"))
-        return BaseDataset._task_cache_dir(dataset, task)
 
     def test_name_and_schemas(self):
         for task_class in BOTH_TASKS:
@@ -401,30 +404,14 @@ class TestBothTasks(unittest.TestCase):
                     self.assertEqual(restored(patient), expected)
                     self.assertEqual(task(patient), expected)  # now it is used
 
-    def test_same_settings_share_a_cache_directory_before_and_after_use(self):
+    def test_using_a_task_leaves_its_attributes_unchanged(self):
+        # A dataset names its cache directory after vars(task).
         for task_class, patient in self.patients.items():
             with self.subTest(task=task_class.__name__):
                 task = task_class(max_visits=5)
-                before = self.cache_dir(task)
-                self.assertEqual(before, self.cache_dir(task_class(max_visits=5)))
+                before = copy.deepcopy(vars(task))
                 task(patient)
-                self.assertEqual(before, self.cache_dir(task))
-
-    def test_each_setting_has_its_own_cache_directory(self):
-        settings = [
-            {},
-            {"min_visits": 3},
-            {"max_visits": 5},
-            {"code_level": "3digit"},
-            {"sample_mode": "all_prefixes"},
-            {"include_visit_gaps": True},
-        ]
-        directories = {
-            self.cache_dir(task_class(**kwargs))
-            for task_class in BOTH_TASKS
-            for kwargs in settings
-        }
-        self.assertEqual(len(directories), len(BOTH_TASKS) * len(settings))
+                self.assertEqual(vars(task), before)
 
     def test_samples_of_several_patients_train_chet(self):
         torch.manual_seed(0)

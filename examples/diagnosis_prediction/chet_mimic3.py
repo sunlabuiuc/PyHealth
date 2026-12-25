@@ -34,10 +34,13 @@ the authors' code. What differs:
     - Split: 7:1:2 instead of fixed patient counts, and codes seen only in the
       validation or test part are unknown to the model. The authors choose the
       training patients so that they cover every code.
+    - Graph: the authors drop rare code pairs (threshold 0.01) and also count
+      the training patients' last admissions. PyHealth's graph has no threshold
+      and only sees the input admissions.
     - Data: see the differences listed in the task's documentation.
 
-Scores on the demo data do not reproduce the paper: the demo gives 14 samples,
-so the test part holds three patients.
+Scores on the demo data do not reproduce the paper. The demos give 14 (MIMIC-III)
+and 5 (MIMIC-IV) samples, so the test part holds three patients or one.
 """
 
 import argparse
@@ -81,9 +84,11 @@ def load_splits(args: argparse.Namespace) -> tuple:
     try:
         return dataset.set_task(task, num_workers=args.num_workers, split=split)
     except ValueError as error:
+        if "unique labels" not in str(error):
+            raise
         raise SystemExit(
-            f"Could not build the samples: {error}\nThe training part needs patients "
-            "with and without heart failure. Try another --seed or more data."
+            "The training part needs patients with and without heart failure. "
+            "Try another --seed or more data."
         ) from error
 
 
@@ -93,22 +98,17 @@ def main() -> None:
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     parser.add_argument("--dataset", choices=("mimic3", "mimic4"), default="mimic3")
-    parser.add_argument("--root", default=None, help="Dataset root (default: demo).")
+    parser.add_argument(
+        "--root", default=None, help="Dataset root; the demo if not set."
+    )
     parser.add_argument(
         "--cache-dir",
         default=None,
-        help="Where to keep processed copies of the data (default: the user cache).",
+        help="Where to keep processed data; the user cache if not set.",
     )
     parser.add_argument("--epochs", type=int, default=20)
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--lr", type=float, default=1e-3)
-    parser.add_argument(
-        "--hidden-dim",
-        type=int,
-        default=None,
-        help="Default: the paper's, 100 for MIMIC-III and 150 for MIMIC-IV.",
-    )
-    parser.add_argument("--dropout", type=float, default=0.0)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--num-workers", type=int, default=1)
     args = parser.parse_args()
@@ -127,10 +127,10 @@ def main() -> None:
         train,
         code_size=48,
         graph_size=32,
-        hidden_dim=args.hidden_dim or PAPER_HIDDEN_DIMS[args.dataset],
+        hidden_dim=PAPER_HIDDEN_DIMS[args.dataset],
         attention_size=32,
-        adj=compute_cooccurrence_adj(train, "conditions"),
-        dropout=args.dropout,
+        adj=compute_cooccurrence_adj(train, "conditions", self_loop=False),
+        dropout=0.0,
     )
     trainer = Trainer(model, metrics=["f1", "roc_auc"], enable_logging=False)
     trainer.train(
