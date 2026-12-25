@@ -202,17 +202,17 @@ class FedWeight(BaseModel):
             A dictionary with ``loss``, ``y_prob``, ``y_true`` and ``logit``.
         """
         logit = self.logits(self.features(**kwargs))
-        y_true = kwargs[self.label_key].to(self.device, dtype=torch.float32)
-        y_true = y_true.reshape(logit.shape)
-        weight = kwargs.get("sample_weight")
-        if weight is not None:
-            weight = weight.to(self.device, dtype=torch.float32).reshape(logit.shape)
-        return {
-            "loss": weighted_bce(logit, y_true, weight),
-            "y_prob": torch.sigmoid(logit),
-            "y_true": y_true,
-            "logit": logit,
-        }
+        results = {"y_prob": torch.sigmoid(logit), "logit": logit}
+        # Inference batches may come without labels; loss needs them.
+        if self.label_key in kwargs:
+            y_true = kwargs[self.label_key].to(self.device, dtype=torch.float32)
+            y_true = y_true.reshape(logit.shape)
+            weight = kwargs.get("sample_weight")
+            if weight is not None:
+                weight = weight.to(self.device, dtype=torch.float32).reshape(logit.shape)
+            results["loss"] = weighted_bce(logit, y_true, weight)
+            results["y_true"] = y_true
+        return results
 
 
 def weighted_bce(

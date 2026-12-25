@@ -100,6 +100,7 @@ from .molerec import MoleRec, MoleRecLayer
 from .retain import MultimodalRETAIN, RETAIN, RETAINLayer
 from .rnn import MultimodalRNN, RNN, RNNLayer
 from .rnn import RNN_V2 as RNN_V2
+from .mixlstm import MixLSTM as MixLSTM, MixLSTMLayer as MixLSTMLayer
 from .safedrug import SafeDrug, SafeDrugLayer
 from .salientsleepnet import SalientSleepNet as SalientSleepNet
 from .sequence_transformer import (
@@ -161,9 +162,12 @@ from .jargon_expansion_llm import JargonExpansionLLM as JargonExpansionLLM
 from .medlink import MedLink
 from .unified_embedding import UnifiedMultimodalEmbeddingModel, SinusoidalTimeEmbedding
 from .califorest import CaliForest
+from .unetr import UNETR as UNETR
 from .gradient_boosted_trees import GradientBoostedTreeModel as GradientBoostedTreeModel
 from .xgboost_model import XGBoostModel as XGBoostModel
+from .segresnet import SegResNet as SegResNet
 from .lightgbm_model import LightGBMModel as LightGBMModel
+from .dynunet import DynUNet as DynUNet
 from .protoecgnet import (
     PTBXL_BRANCH_KWARGS as PTBXL_BRANCH_KWARGS,
     PTBXL_BRANCH_LABELS as PTBXL_BRANCH_LABELS,
@@ -188,6 +192,8 @@ from .generators.tardiff import TarDiff as TarDiff
 from .survival_mdn import SurvivalMDN as SurvivalMDN
 from .heterogeneous_survival_mdn import HeterogeneousSurvivalMDN as HeterogeneousSurvivalMDN
 from .mensa import MENSA as MENSA
+from .discrete_survival import DeepHitSingleRisk as DeepHitSingleRisk
+from .discrete_survival import LogisticHazard as LogisticHazard
 from .personalized_survival_moe import PersonalizedSurvivalMoE as PersonalizedSurvivalMoE
 from .survival_moe import (
     SurvivalMoE as SurvivalMoE,
@@ -196,6 +202,11 @@ from .survival_moe import (
 from .adjustable_survival_moe import AdjustableSurvivalMoE as AdjustableSurvivalMoE
 from .cet import CET as CET
 from .trajsurv import TrajSurv as TrajSurv
+from .forecasters import GRUForecaster as GRUForecaster
+from .forecasters import LastValueForecaster as LastValueForecaster
+from .forecasters import LinearForecaster as LinearForecaster
+from .forecasters import TCNForecaster as TCNForecaster
+from .forecasters import TransformerForecaster as TransformerForecaster
 from .temporalscl import (
     TemporalSCL as TemporalSCL,
     nearest_neighbor_groups as nearest_neighbor_groups,
@@ -302,6 +313,12 @@ from .llm_code_transfer import (
 )
 from .causal_gated_imputer import CausalGatedImputer as CausalGatedImputer
 from .diffmv import Diffmv as Diffmv
+from .taskaug import (
+    TaskAug as TaskAug,
+    TaskAugPolicy as TaskAugPolicy,
+    hyper_step as hyper_step,
+    train_taskaug as train_taskaug,
+)
 from .multimodal_mimic import (
     CrossModalTransformerEncoder as CrossModalTransformerEncoder,
     GateMLP as GateMLP,
@@ -315,3 +332,8 @@ from .multimodal_mimic import (
     forward_fill_impute as forward_fill_impute,
 )
 from .medpatch import MedPatch as MedPatch
+from .time_delta_gru import (
+    TimeDeltaGRU as TimeDeltaGRU,
+    TimeDeltaGRULayer as TimeDeltaGRULayer,
+    elapsed_time_to_delta as elapsed_time_to_delta,
+)

@@ -124,3 +124,59 @@ Builds on
 - ``examples/calibration_and_bootstrap_ci.py``
 - ``leaderboard/model/leaderboard.yaml``
 - the length-only baseline in ``examples/joint_seq_image_physionet2019_sepsis.py``
+
+Missing-history robustness protocol (BTY-100)
+---------------------------------------------
+
+:mod:`pyhealth.benchmarks.robustness` implements the missing-history arm of the
+RQ4 protocol:
+
+- **Datasets and tasks**: any ``ModelBenchmark`` task YAML (`YAIB
+  <https://github.com/rvandewater/YAIB>`_ MIMIC-IV, MIMIC-III, eICU, or
+  PhysioNet 2019 sepsis via ``--task-yaml``), plus two built-in
+  open suites in ``examples/missing_history_robustness.py``: (1) a 240-patient
+  synthetic multimodal longitudinal EHR cohort
+  (``SyntheticMultimodalOutcomeTask``: nested ``conditions`` and ``procedures``
+  visit histories, continuous ``vitals`` time series, and unmasked static
+  ``demographics``) and (2) 30-day readmission prediction
+  (``ReadmissionPredictionMIMIC3``) on the bundled open MIMIC-III demo cohort
+  (`Johnson et al., 2016 <https://doi.org/10.1038/sdata.2016.35>`_; 12 of the
+  100 demo patients have multiple admissions, leaving 2 test patients and
+  2--14 test samples per seed, so full credentialed cohorts should be used for
+  stable rankings).
+- **Models compared**: ``MLP``, ``RNN``, ``Transformer`` (`Vaswani et al., 2017
+  <https://arxiv.org/abs/1706.03762>`_), and ``RETAIN`` (`Choi et al., 2016
+  <https://arxiv.org/abs/1608.05745>`_), or any model list in ``--task-yaml``.
+- **Splits and seeds**: shared ``PatientSplit`` (``0.7/0.15/0.15`` on built-in
+  suites; ``0.8/0.1/0.1`` on YAIB YAMLs) over seeds ``[42, 1337, 2024]``
+  (``MISSING_HISTORY_SEEDS``). Feature processors are fitted on ``train`` only
+  via ``dataset.set_task(task, split=...)``, checkpoints are selected by
+  validation loss, and missing-history evaluation runs on ``test`` without
+  retraining.
+- **Corruption and metrics**: ``historical_feature_keys`` and
+  ``masked_history_batches``, seeded by ``(seed, patient_id, field)``, hide
+  each historical observation via an independent Bernoulli draw at rates
+  ``10%``, ``20%``, ``30%``, ``40%``, and ``50%`` (``MISSING_HISTORY_RATES``).
+  Automatic field detection selects sequential and temporal processor types
+  while leaving ``MultiHotProcessor``, ``TensorProcessor``, single-level
+  ``"single"`` ``JaggedFeatureProcessor`` fields, and labels unchanged; pass
+  ``feature_keys`` or ``task.missing_history_fields`` when a task encodes a
+  static token list with ``SequenceProcessor`` or sequential history with
+  ``TensorProcessor``. ``evaluate_missing_history`` and
+  ``MissingHistoryBenchmark`` report clean and per-rate ``roc_auc``, ``pr_auc``
+  and ``accuracy``, ``corrupted_mean``, normalized trapezoidal
+  ``au_missing_curve``, ``mean_drop``, and ``max_drop`` in aggregate
+  ``result.json``, plus Kendall's tau-b (`Kendall, 1945
+  <https://doi.org/10.1093/biomet/33.3.239>`_) and pairwise rank inversions in
+  ``rank_stability.json`` via ``kendall_tau_b`` and ``rank_stability_report``.
+  ``MissingHistoryBenchmark`` defaults to ``save_artifacts=True`` in Python
+  (matching ``ModelBenchmark``), while ``examples/missing_history_robustness.py``
+  leaves per-seed artifacts off by default so CLI runs into
+  ``leaderboard/research/rq4`` write only aggregate JSON files unless
+  ``--save-artifacts`` is passed.
+- **One-command reproduction**:
+
+.. code-block:: bash
+
+    python examples/missing_history_robustness.py \
+        --output-dir leaderboard/research/rq4

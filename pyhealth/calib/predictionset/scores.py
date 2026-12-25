@@ -50,6 +50,24 @@ Supported score types:
       Unlike APS, whose scores never exceed 1, the penalty term can push
       RAPS scores above 1 for low-ranked classes.
 
+    - "saps" (Sorted Adaptive Prediction Sets, Huang, Xi, Zhang, Yao, Qiu,
+      and Wei 2024, "Conformal Prediction for Deep Classifier via Label
+      Ranking", Eq. 10): discards every probability value except the
+      maximum softmax probability, keeping only the label ranking. With
+      pi_max(x) the row's maximum probability, o(x, k) the 1-indexed rank
+      of class k in descending probability order, U ~ Uniform(0,1) drawn
+      once per example, and lambda >= 0 the ranking-weight hyperparameter::
+
+          S(x, k) = U * pi_max(x)                      if o(x, k) == 1
+          S(x, k) = pi_max(x) + (o(x, k) - 2 + U) * lambda   otherwise
+
+      Like APS, the scores are monotone in rank, so prediction sets are
+      nested prefixes of the probability-sorted classes. lambda is tuned
+      on a validation split in the paper (grid {0.02, ..., 0.6}); here it
+      defaults to 0.1 as a convenience default and is settable via the
+      ``saps_lambda`` argument of the score functions (and of the
+      predictors that accept ``score_type``).
+
 All scores are computed here in *nonconformity* convention (higher = less
 conforming, i.e. 1 minus a probability-like quantity) since that's the
 convention BaseConformal/LABEL/ClusterLabel use internally. A *conformity*
@@ -69,7 +87,7 @@ __all__ = [
     "true_class_nc_scores",
 ]
 
-SUPPORTED_SCORE_TYPES = ("threshold", "aps", "raps")
+SUPPORTED_SCORE_TYPES = ("threshold", "aps", "raps", "saps")
 
 
 def _validate_score_type(score_type: str) -> None:
@@ -124,6 +142,28 @@ def _validate_raps_kreg(raps_kreg) -> int:
             f"got {raps_kreg!r}."
         )
     return raps_kreg
+
+
+def _validate_saps_lambda(saps_lambda) -> float:
+    """Validate the SAPS ranking-weight hyperparameter.
+
+    Only called when score_type="saps" is selected, so other score types
+    never fail on ``saps_lambda``.
+    """
+    if isinstance(saps_lambda, bool) or not isinstance(
+        saps_lambda, (int, float, np.integer, np.floating)
+    ):
+        raise TypeError(
+            "saps_lambda must be a non-negative float, "
+            f"got {saps_lambda!r}."
+        )
+    saps_lambda = float(saps_lambda)
+    if not np.isfinite(saps_lambda) or saps_lambda < 0:
+        raise ValueError(
+            "saps_lambda must be a non-negative finite float, "
+            f"got {saps_lambda!r}."
+        )
+    return saps_lambda
 
 
 def _aps_all_class_nc_scores_with_ranks(
@@ -235,6 +275,65 @@ def _raps_all_class_nc_scores(
     return aps_scores + penalty
 
 
+def _saps_all_class_nc_scores(
+    y_prob: np.ndarray,
+    rng: np.random.Generator,
+    randomize: bool,
+    saps_lambda: float,
+) -> np.ndarray:
+    """Computes the SAPS nonconformity score for every class, every row.
+
+    S(x, k) = U * pi_max(x) if rank(x, k) == 1, else
+              pi_max(x) + (rank(x, k) - 2 + U) * lambda,
+    with pi_max(x) the row's maximum probability, rank the 1-indexed rank
+    in descending probability order, and U ~ Uniform(0,1) drawn once per
+    row and reused across all classes in that row (Huang et al. 2024,
+    Eq. 10). Only pi_max is used; every other probability value is
+    discarded, so rows with the same max and rank structure score
+    identically regardless of their tail probabilities.
+
+    Args:
+        y_prob: Predicted probabilities, shape (N, K).
+        rng: Random generator used for the infinitesimal tie-breaking of
+            the rank sort (same convention as the APS implementation
+            above) and, when randomize=True, the per-row U draws.
+        randomize: If True, draws a genuine U ~ Uniform(0,1) per row. If
+            False, uses U=1 for every row (the conservative,
+            non-randomized variant).
+        saps_lambda: Ranking-weight hyperparameter, validated
+            non-negative and finite by the caller.
+
+    Returns:
+        Nonconformity scores of shape (N, K); higher means less conforming.
+        Scores are non-decreasing in rank, so thresholded prediction sets
+        are nested prefixes of the probability-sorted classes.
+    """
+    n, k = y_prob.shape
+    # Same tie-breaking convention as APS: perturb the sort key
+    # infinitesimally so tied probabilities get a random rank order.
+    tie_break = rng.uniform(0.0, 1e-12, size=y_prob.shape)
+    order = np.argsort(-(y_prob + tie_break), axis=1)  # descending, per row
+    # 1-indexed ranks in sorted order, broadcast over rows.
+    ranks_sorted = np.arange(1, k + 1)
+    pi_max = y_prob.max(axis=1, keepdims=True)
+
+    if randomize:
+        u = rng.uniform(0.0, 1.0, size=(n, 1))
+    else:
+        u = np.ones((n, 1))
+
+    sorted_scores = np.where(
+        ranks_sorted == 1,
+        u * pi_max,
+        pi_max + (ranks_sorted - 2 + u) * saps_lambda,
+    )
+
+    # Undo the sort to get back to original class-index order.
+    inverse_order = np.argsort(order, axis=1)
+    scores = np.take_along_axis(sorted_scores, inverse_order, axis=1)
+    return scores
+
+
 def all_class_nc_scores(
     y_prob: np.ndarray,
     score_type: str = "threshold",
@@ -242,24 +341,28 @@ def all_class_nc_scores(
     randomize: bool = True,
     raps_lambda: float = 0.1,
     raps_kreg: int = 1,
+    saps_lambda: float = 0.1,
 ) -> np.ndarray:
     """Nonconformity score (higher = less conforming) for every class.
 
     Args:
         y_prob: Predicted probabilities, shape (N, K).
         score_type: "threshold" (Sadinle, Lei, and Wasserman 2019), "aps"
-            (Romano, Sesia, and Candes 2020), or "raps" (Angelopoulos et
-            al. 2021). Default "threshold".
+            (Romano, Sesia, and Candes 2020), "raps" (Angelopoulos et
+            al. 2021), or "saps" (Huang et al. 2024). Default "threshold".
         rng: Random generator, required (and only used) if score_type is
-            "aps" or "raps" and randomize=True.
+            "aps", "raps", or "saps" and randomize=True.
         randomize: Whether to use the randomized ("exact coverage") variant
-            of APS/RAPS. Ignored for score_type="threshold".
+            of APS/RAPS/SAPS. Ignored for score_type="threshold".
         raps_lambda: Penalty weight for score_type="raps" (default 0.1, a
             convenience default; the paper tunes it on a validation
             split). Ignored for other score types.
         raps_kreg: Ranks above k_reg are penalized for score_type="raps"
             (default 1, a convenience default). Ignored for other score
             types.
+        saps_lambda: Ranking-weight hyperparameter for score_type="saps"
+            (default 0.1, a convenience default; the paper tunes it on a
+            validation split). Ignored for other score types.
 
     Returns:
         Nonconformity scores of shape (N, K).
@@ -280,6 +383,10 @@ def all_class_nc_scores(
         ...     np.array([[0.7, 0.2, 0.1]]), score_type="raps",
         ...     randomize=False, raps_lambda=0.1, raps_kreg=1)
         array([[0.7, 1. , 1.2]])
+        >>> all_class_nc_scores(
+        ...     np.array([[0.7, 0.2, 0.1]]), score_type="saps",
+        ...     randomize=False, saps_lambda=0.1)
+        array([[0.7, 0.8, 0.9]])
     """
     _validate_score_type(score_type)
     if score_type == "threshold":
@@ -288,6 +395,10 @@ def all_class_nc_scores(
         rng = np.random.default_rng()
     if score_type == "aps":
         return _aps_all_class_nc_scores(y_prob, rng, randomize)
+    if score_type == "saps":
+        return _saps_all_class_nc_scores(
+            y_prob, rng, randomize, _validate_saps_lambda(saps_lambda)
+        )
     # score_type == "raps"
     return _raps_all_class_nc_scores(
         y_prob,
@@ -305,6 +416,7 @@ def all_class_conformity_scores(
     randomize: bool = True,
     raps_lambda: float = 0.1,
     raps_kreg: int = 1,
+    saps_lambda: float = 0.1,
 ) -> np.ndarray:
     """Conformity score (higher = more conforming) for every class.
 
@@ -320,6 +432,9 @@ def all_class_conformity_scores(
         raps_kreg: Ranks above k_reg are penalized for score_type="raps"
             (default 1, validated a non-negative integer; ignored for
             other score types).
+        saps_lambda: Ranking-weight hyperparameter for score_type="saps"
+            (default 0.1, validated non-negative and finite; ignored for
+            other score types).
 
     Examples:
         >>> import numpy as np
@@ -330,7 +445,8 @@ def all_class_conformity_scores(
                [0.3, 0.5, 0.2]])
     """
     return 1.0 - all_class_nc_scores(
-        y_prob, score_type, rng, randomize, raps_lambda, raps_kreg
+        y_prob, score_type, rng, randomize, raps_lambda, raps_kreg,
+        saps_lambda
     )
 
 
@@ -342,6 +458,7 @@ def true_class_nc_scores(
     randomize: bool = True,
     raps_lambda: float = 0.1,
     raps_kreg: int = 1,
+    saps_lambda: float = 0.1,
 ) -> np.ndarray:
     """Nonconformity score of the true class only, shape (N,). Used during
     calibration, where only the true label's score is needed.
@@ -353,6 +470,9 @@ def true_class_nc_scores(
         raps_kreg: Ranks above k_reg are penalized for score_type="raps"
             (default 1, validated a non-negative integer; ignored for
             other score types).
+        saps_lambda: Ranking-weight hyperparameter for score_type="saps"
+            (default 0.1, validated non-negative and finite; ignored for
+            other score types).
 
     Examples:
         >>> import numpy as np
@@ -363,7 +483,8 @@ def true_class_nc_scores(
         array([0.3, 0.5])
     """
     scores = all_class_nc_scores(
-        y_prob, score_type, rng, randomize, raps_lambda, raps_kreg
+        y_prob, score_type, rng, randomize, raps_lambda, raps_kreg,
+        saps_lambda
     )
     n = len(y_true)
     return scores[np.arange(n), y_true]
@@ -377,6 +498,7 @@ def true_class_conformity_scores(
     randomize: bool = True,
     raps_lambda: float = 0.1,
     raps_kreg: int = 1,
+    saps_lambda: float = 0.1,
 ) -> np.ndarray:
     """Conformity score of the true class only, shape (N,).
 
@@ -386,6 +508,9 @@ def true_class_conformity_scores(
             types).
         raps_kreg: Ranks above k_reg are penalized for score_type="raps"
             (default 1, validated a non-negative integer; ignored for
+            other score types).
+        saps_lambda: Ranking-weight hyperparameter for score_type="saps"
+            (default 0.1, validated non-negative and finite; ignored for
             other score types).
 
     Examples:
@@ -397,5 +522,6 @@ def true_class_conformity_scores(
         array([0.7, 0.5])
     """
     return 1.0 - true_class_nc_scores(
-        y_prob, y_true, score_type, rng, randomize, raps_lambda, raps_kreg
+        y_prob, y_true, score_type, rng, randomize, raps_lambda, raps_kreg,
+        saps_lambda
     )

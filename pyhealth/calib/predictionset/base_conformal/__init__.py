@@ -1,7 +1,7 @@
 """
 Base Conformal Prediction (Split Conformal)
 
-Standard split conformal prediction for multiclass classification without
+Standard split conformal prediction for binary and multiclass classification without
 covariate shift correction. 
 
 This method constructs prediction sets with coverage guarantees by calibrating
@@ -116,7 +116,7 @@ def _query_weighted_quantile(
 
 
 class BaseConformal(SetPredictor):
-    """Base Conformal Prediction for multiclass classification.
+    """Base Conformal Prediction for binary and multiclass classification.
 
     This implements standard split conformal prediction, which constructs
     prediction sets with distribution-free coverage guarantees. The method
@@ -160,14 +160,23 @@ class BaseConformal(SetPredictor):
               and ``raps_kreg`` (default 1). See
               :mod:`pyhealth.calib.predictionset.scores` for the exact
               formula.
-        random_state: Optional int seed for the RNG used by score_type="aps"
-            and score_type="raps" (the U ~ Uniform(0,1) draws and the rank
-            tie-breaking). Ignored for score_type="threshold".
+            - "saps": Sorted Adaptive Prediction Sets (Huang et al. 2024).
+              Only the row's maximum probability and the label ranking
+              matter, with a ranking-weight hyperparameter ``saps_lambda``
+              (default 0.1). See
+              :mod:`pyhealth.calib.predictionset.scores` for the exact
+              formula.
+        random_state: Optional int seed for the RNG used by score_type="aps",
+            score_type="raps", and score_type="saps" (the U ~ Uniform(0,1)
+            draws and the rank tie-breaking). Ignored for
+            score_type="threshold".
         debug: Whether to use debug mode (processes fewer samples)
         raps_lambda: Penalty weight for score_type="raps" (Angelopoulos
             et al. 2021); default 0.1. Ignored for other score types.
         raps_kreg: Ranks above k_reg are penalized for score_type="raps";
             default 1. Ignored for other score types.
+        saps_lambda: Ranking-weight hyperparameter for score_type="saps"
+            (Huang et al. 2024); default 0.1. Ignored for other score types.
 
     Examples:
         >>> from pyhealth.datasets import ISRUCDataset, split_by_patient
@@ -224,21 +233,20 @@ class BaseConformal(SetPredictor):
         debug: bool = False,
         raps_lambda: float = 0.1,
         raps_kreg: int = 1,
+        saps_lambda: float = 0.1,
         **kwargs,
     ) -> None:
         super().__init__(model, **kwargs)
 
-        if model.mode != "multiclass":
+        if self.model.mode != "multiclass":
             raise NotImplementedError(
-                "BaseConformal only supports multiclass classification"
+                "BaseConformal only supports binary and multiclass classification"
             )
         if score_type not in SUPPORTED_SCORE_TYPES:
             raise ValueError(
                 f"Unknown score_type: {score_type!r}. Supported: "
                 f"{SUPPORTED_SCORE_TYPES}."
             )
-
-        self.mode = self.model.mode
 
         # Freeze model parameters
         for param in model.parameters():
@@ -250,6 +258,7 @@ class BaseConformal(SetPredictor):
         self.score_type = score_type
         self.raps_lambda = raps_lambda
         self.raps_kreg = raps_kreg
+        self.saps_lambda = saps_lambda
         self.rng = np.random.default_rng(random_state)
 
         # Store alpha
@@ -279,6 +288,7 @@ class BaseConformal(SetPredictor):
             rng=self.rng,
             raps_lambda=self.raps_lambda,
             raps_kreg=self.raps_kreg,
+            saps_lambda=self.saps_lambda,
         )
 
     def calibrate(self, cal_dataset: IterableDataset):
@@ -333,7 +343,7 @@ class BaseConformal(SetPredictor):
         if self.debug:
             print(f"Calibrated thresholds: {self.t}")
 
-    def forward(self, **kwargs) -> dict[str, torch.Tensor]:
+    def _predict(self, **kwargs) -> dict[str, torch.Tensor]:
         """Forward propagation with prediction set construction.
 
         Returns:
@@ -356,6 +366,7 @@ class BaseConformal(SetPredictor):
             rng=self.rng,
             raps_lambda=self.raps_lambda,
             raps_kreg=self.raps_kreg,
+            saps_lambda=self.saps_lambda,
         )
         nc_scores = torch.as_tensor(
             nc_scores, device=pred["y_prob"].device, dtype=pred["y_prob"].dtype

@@ -200,15 +200,16 @@ class TorchvisionModel(BaseModel):
         else:
             # Standard forward pass
             logits = self.model(x)
-            y_true = kwargs[self.label_key].to(self.device)
-            loss = self.label_processor.loss(logits, y_true)
-            y_prob = self.label_processor.activation(logits)
-            return {
-                "loss": loss,
-                "y_prob": y_prob,
-                "y_true": y_true,
+            results = {
+                "y_prob": self.label_processor.activation(logits),
                 "logit": logits,
             }
+            # Inference batches may come without labels; loss needs them.
+            if self.label_key in kwargs:
+                y_true = kwargs[self.label_key].to(self.device)
+                results["loss"] = self.label_processor.loss(logits, y_true)
+                results["y_true"] = y_true
+            return results
 
     def _extract_embeddings(self, x: torch.Tensor) -> torch.Tensor:
         """Extract embeddings before the final classification layer.
