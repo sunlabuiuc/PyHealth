@@ -5,3 +5,8 @@
     :members:
     :undoc-members:
     :show-inheritance:
+
+.. autoclass:: pyhealth.tasks.MedicalTranscriptionsSpecialty
+    :members:
+    :undoc-members:
+    :show-inheritance:
