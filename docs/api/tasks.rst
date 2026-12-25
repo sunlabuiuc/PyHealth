@@ -215,6 +215,8 @@ Available Tasks
     Task Card <tasks/pyhealth.tasks.TaskCard>
     CDC COVID-19 Mortality <tasks/pyhealth.tasks.CDCCOVIDMortalityPrediction>
     PBC Competing Risks <tasks/pyhealth.tasks.competing_risks_pbc>
+    MGUS2 Competing Risks <tasks/pyhealth.tasks.competing_risks_mgus2>
+    Framingham Competing Risks <tasks/pyhealth.tasks.competing_risks_framingham>
     SEER Survival Prediction <tasks/pyhealth.tasks.SEERSurvivalPrediction>
     SEER Temporal Survival Prediction <tasks/pyhealth.tasks.SEERTemporalSurvivalPrediction>
     Competing-Risk Preprocessing <tasks/pyhealth.tasks.competing_risks>
