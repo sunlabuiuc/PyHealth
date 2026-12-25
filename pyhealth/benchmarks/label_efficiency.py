@@ -531,11 +531,13 @@ class LabelEfficiencyBenchmark(ModelBenchmark):
           (never per-patient IDs or predictions), keyed by ``version`` and
           ``metadata["fraction"]``.
         - ``seed<N>/``: training log, checkpoints, fitted ``processors.pkl``,
-          and ``split.json`` for local reproducibility.
+          and ``split.json`` for local reproducibility. With
+          ``save_predictions``, also ``predictions.npz``, as in
+          :class:`ModelBenchmark`.
 
     Args:
         env: Environment dict matching :class:`ModelBenchmark` (``compute``,
-            ``paths``, ``dev``).
+            ``paths``, ``dev``, ``save_predictions``).
         tasks: Sequence of :class:`ModelBenchmark` task configuration dicts.
         fractions: Sequence of unique training-patient fractions in ``(0, 1]``.
             Defaults to :data:`LABEL_EFFICIENCY_FRACTIONS`
@@ -708,19 +710,22 @@ class LabelEfficiencyBenchmark(ModelBenchmark):
                 results[ev] = hit
                 continue
             try:
+                run_dir = (
+                    self.run_output_dir(ev, output_dir)
+                    if output_dir is not None
+                    else None
+                )
+                if run_dir is not None:  # shows a run that fails early
+                    run_dir.mkdir(parents=True, exist_ok=True)
                 task_id = ev.params["task_id"]
                 if task_id not in datasets_by_task:
                     datasets_by_task[task_id] = self._load_dataset(
                         task_config, cache_dir
                     )
                 dataset = datasets_by_task[task_id]
-                run_dir = (
-                    self.run_output_dir(ev, output_dir)
-                    if output_dir is not None
-                    else None
-                )
                 if run_dir is not None:
                     shutil.rmtree(run_dir, ignore_errors=True)
+                    run_dir.mkdir(exist_ok=True)
                 result = self._evaluate_one_fraction(
                     task_config,
                     model_config,

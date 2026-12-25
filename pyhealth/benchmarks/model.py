@@ -19,6 +19,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, override
 
+import numpy as np
+
 from ._serialization import _is_type_ref, _resolve
 from .base import Benchmark, Evaluation, Result
 
@@ -108,6 +110,28 @@ def _save_processors_and_split(parts: Sequence[Any], seed_dir: Path) -> None:
     )
 
 
+def _can_save_predictions(mode: str | None) -> bool:
+    """Whether the labels are 0 or 1, per sample or per time step. Warns if not."""
+    if mode in ("binary", "timeseries_binary"):
+        return True
+    logger.warning(f"predictions aren't saved: the labels are {mode}, not binary")
+    return False
+
+
+def _save_predictions(seed_dir: Path, **parts: tuple[Any, Any, Sequence[str]]) -> None:
+    """Saves ``part=(y_true, y_prob, patient_ids)`` with one row per label.
+
+    A sample with a label per time step gets several rows.
+    """
+    arrays = {}
+    for name, (y_true, y_prob, patient_ids) in parts.items():
+        rows = [np.size(labels) for labels in y_true]
+        arrays[f"{name}_patient_ids"] = np.repeat(np.asarray(patient_ids, str), rows)
+        arrays[f"{name}_y_true"] = np.concatenate([np.ravel(y) for y in y_true])
+        arrays[f"{name}_y_prob"] = np.concatenate([np.ravel(y) for y in y_prob])
+    np.savez_compressed(seed_dir / "predictions.npz", **arrays)
+
+
 class ModelBenchmark(Benchmark):
     """One evaluation per ``(task id, model id, version)``, over all seeds.
 
@@ -115,8 +139,14 @@ class ModelBenchmark(Benchmark):
         - ``result.json``: the result of the last run, with its ``version``.
         - ``seed<N>/``: the last run's training log and checkpoints, fitted
           processors (``processors.pkl``) and patient split (``split.json``).
+          With ``save_predictions``, also ``predictions.npz`` if the labels are 0
+          or 1: ``test_patient_ids``, ``test_y_true`` and ``test_y_prob``, one
+          entry per label (a sample can have one per time step), and the same
+          for ``val`` (not for an AutoImprover arm). ``MissingHistoryBenchmark``
+          doesn't save them.
 
-    The folder is emptied before a pair runs, so it only ever holds one run.
+    The folder is emptied before a pair runs, so it only ever holds one run. It
+    is empty, or still holds the earlier run, if a run fails before its first seed.
 
     A pair is run again only when its ``result.json`` is missing or holds
     another ``version``; bump ``version`` to rerun. ``cache_dir`` only holds the
@@ -134,9 +164,9 @@ class ModelBenchmark(Benchmark):
 
     Args:
         env: ``{"compute": {"device"}, "paths": {"input_dir", "cache_dir",
-            "output_dir"}, "dev"}``. A relative dataset ``root`` in a task is
-            resolved against ``input_dir``; absolute roots and URLs are used
-            as given.
+            "output_dir"}, "dev", "save_predictions"}``. A relative dataset
+            ``root`` in a task is resolved against ``input_dir``; absolute
+            roots and URLs are used as given.
         tasks: Task dicts with ``task`` (``id``, ``target``, ``params``,
             ``dataset``), ``split`` (``target``, ``params`` with ``seeds``),
             ``training`` (``batch_size``, ``epochs``, ``metrics``,
@@ -238,10 +268,13 @@ class ModelBenchmark(Benchmark):
                 results[ev] = hit
                 continue
             try:
-                dataset = self._load_dataset(task_config, cache_dir)  # cheap: lazy, cached
                 run_output_dir = self.run_output_dir(ev, output_dir) if output_dir else None
+                if run_output_dir is not None:  # shows a run that fails early
+                    run_output_dir.mkdir(parents=True, exist_ok=True)
+                dataset = self._load_dataset(task_config, cache_dir)  # cheap: lazy, cached
                 if run_output_dir is not None:  # holds one run only, whatever its seeds
                     shutil.rmtree(run_output_dir, ignore_errors=True)
+                    run_output_dir.mkdir(exist_ok=True)
                 result = self._evaluate_one(task_config, model_config, dataset, run_output_dir)
             except Exception as exc:  # one failed pair spares the rest
                 logger.exception(f"[failed] {label}")
@@ -305,6 +338,7 @@ class ModelBenchmark(Benchmark):
                     device=self.device,
                     seed_dir=seed_dir,
                     improver_cls=target_cls,
+                    save_predictions=self.env.get("save_predictions", False),
                 )
             else:
                 runs[seed] = self._train_and_test(
@@ -376,6 +410,15 @@ class ModelBenchmark(Benchmark):
                 **training.get("trainer", {}),
             )
             scores = trainer.evaluate(get_dataloader(test, batch_size))
+            save = self.env.get("save_predictions", False) and output_dir is not None
+            if save and _can_save_predictions(getattr(trainer.model, "mode", None)):
+                parts_to_save = {}
+                for name, part in (("val", val), ("test", test)):
+                    y_true, y_prob, _, patient_ids = trainer.inference(
+                        get_dataloader(part, batch_size), return_patient_ids=True
+                    )
+                    parts_to_save[name] = (y_true, y_prob, patient_ids)
+                _save_predictions(output_dir / f"seed{seed}", **parts_to_save)
         finally:
             for handler in trainer_logger.handlers:
                 if handler not in handlers:

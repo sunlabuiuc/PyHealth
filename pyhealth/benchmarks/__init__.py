@@ -1,5 +1,6 @@
 """Base abstractions for defining and executing PyHealth benchmarks."""
 
+from .arm_report import build_arm_report, load_arms
 from .autoimprove import (
     AUTOIMPROVE_TARGET,
     autoimprove_model_entry,
@@ -97,6 +98,7 @@ __all__ = [
     "TabularHistGBM",
     "TabularUltrasoundFusion",
     "autoimprove_model_entry",
+    "build_arm_report",
     "build_interpreter",
     "check_future_inputs",
     "check_patient_overlap",
@@ -110,6 +112,7 @@ __all__ = [
     "historical_feature_keys",
     "is_autoimprove_target",
     "kendall_tau_b",
+    "load_arms",
     "masked_history_batches",
     "rank_stability_report",
     "run_autoimprove_seed",
