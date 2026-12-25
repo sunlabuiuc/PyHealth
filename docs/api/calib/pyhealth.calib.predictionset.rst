@@ -40,6 +40,7 @@ Available Methods
    :nosignatures:
 
    pyhealth.calib.predictionset.BaseConformal
+   pyhealth.calib.predictionset.AdaptiveConformalInference
    pyhealth.calib.predictionset.LABEL
    pyhealth.calib.predictionset.SCRIB
    pyhealth.calib.predictionset.FavMac
@@ -182,6 +183,13 @@ GroupConditionalConformal (Fair / Group-Conditional Conformal Prediction)
 .. autoclass:: pyhealth.calib.predictionset.GroupConditionalConformal
    :members:
    :undoc-members:
+   :show-inheritance:
+
+AdaptiveConformalInference (online, under shift)
+------------------------------------------------
+
+.. autoclass:: pyhealth.calib.predictionset.AdaptiveConformalInference
+   :members:
    :show-inheritance:
 
 Helper Functions
