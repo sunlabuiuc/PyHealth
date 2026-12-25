@@ -80,8 +80,8 @@ def truncate_icd9(code: str) -> str:
 class _NextVisitDiagnosisPrediction(BaseTask):
     """Shared logic of the next-visit diagnosis prediction tasks.
 
-    Subclasses only say how to read the diagnosis code of one event and
-    which events to keep (:meth:`_event_code`).
+    The diagnosis tasks only say how to read the diagnosis code of one event
+    and which events to keep (:meth:`_event_code`).
 
     Args:
         min_visits: Minimum number of admissions with at least one kept code

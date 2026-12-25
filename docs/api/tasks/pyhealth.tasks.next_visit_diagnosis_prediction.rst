@@ -59,7 +59,8 @@ merges them.
    - The authors map ICD-10 with their own table and label from the mapped
      codes. Here ``I50`` codes missing from the mapping also count.
    - The authors drop a patient if any admission has no ICD-9 code after the
-     mapping. Here only admissions without any diagnosis code are dropped.
+     mapping. Here the patient is kept, and an admission counts as a visit if it
+     has any diagnosis code.
 
 .. autoclass:: pyhealth.tasks.next_visit_diagnosis_prediction.NextVisitHeartFailurePredictionMIMIC3
     :members:

@@ -34,7 +34,7 @@ T1 = datetime(2100, 1, 1, tzinfo=UTC)
 T2 = datetime(2100, 1, 11, tzinfo=UTC)
 T3 = datetime(2100, 1, 11, 12, tzinfo=UTC)  # half a day after T2
 T4 = datetime(2100, 3, 1, tzinfo=UTC)
-# In MIMIC, diagnosis rows carry the discharge time. It is the same for all rows
+# PyHealth gives diagnosis rows the discharge time. It is the same for all rows
 # here, so only the admission times can tell a task the order of the visits.
 DISCHARGE = datetime(2100, 12, 31, tzinfo=UTC)
 
