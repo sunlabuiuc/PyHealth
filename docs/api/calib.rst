@@ -79,6 +79,7 @@ Module Contents
     :maxdepth: 3
 
     calib/pyhealth.calib.calibration
+    calib/pyhealth.calib.generation
     calib/pyhealth.calib.predictionset
     calib/pyhealth.calib.predictioninterval
 
