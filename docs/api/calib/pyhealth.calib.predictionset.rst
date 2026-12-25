@@ -45,6 +45,7 @@ Available Methods
    pyhealth.calib.predictionset.CalibratedMassSet
    pyhealth.calib.predictionset.CALIBRATORS
    pyhealth.calib.predictionset.FavMac
+   pyhealth.calib.predictionset.ConformalRiskControl
    pyhealth.calib.predictionset.CovariateLabel
    pyhealth.calib.predictionset.CoDrug
    pyhealth.calib.predictionset.LabelShift
@@ -139,6 +140,14 @@ For example, given these test labels and prediction sets::
         target_cost=2.0,
     )
     assert scores == {"fp_cost": 1.5, "tp_value": 2.5, "fp_cost_violation_rate": 0.5}
+
+ConformalRiskControl (Conformal Risk Control)
+---------------------------------------------
+
+.. autoclass:: pyhealth.calib.predictionset.ConformalRiskControl
+   :members:
+   :undoc-members:
+   :show-inheritance:
 
 CovariateLabel (Covariate Shift Adaptive)
 ------------------------------------------
