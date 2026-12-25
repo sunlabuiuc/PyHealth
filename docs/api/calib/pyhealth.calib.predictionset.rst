@@ -42,6 +42,8 @@ Available Methods
    pyhealth.calib.predictionset.AdaptiveConformalInference
    pyhealth.calib.predictionset.LABEL
    pyhealth.calib.predictionset.SCRIB
+   pyhealth.calib.predictionset.CalibratedMassSet
+   pyhealth.calib.predictionset.CALIBRATORS
    pyhealth.calib.predictionset.FavMac
    pyhealth.calib.predictionset.CovariateLabel
    pyhealth.calib.predictionset.CoDrug
@@ -79,6 +81,20 @@ doesn't actually apply.
 .. autoclass:: pyhealth.calib.predictionset.SCRIB
    :members:
    :undoc-members:
+   :show-inheritance:
+
+CalibratedMassSet
+-----------------
+
+.. autoclass:: pyhealth.calib.predictionset.CalibratedMassSet
+   :members:
+   :show-inheritance:
+
+CALIBRATORS
+-----------
+
+.. autoclass:: pyhealth.calib.predictionset.CALIBRATORS
+   :members:
    :show-inheritance:
 
 FavMac (Fast Value-Maximizing Prediction Sets)
