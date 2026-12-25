@@ -42,11 +42,16 @@ Available Methods
    pyhealth.calib.predictionset.AdaptiveConformalInference
    pyhealth.calib.predictionset.LABEL
    pyhealth.calib.predictionset.SCRIB
+   pyhealth.calib.predictionset.CalibratedMassSet
+   pyhealth.calib.predictionset.CALIBRATORS
    pyhealth.calib.predictionset.FavMac
+   pyhealth.calib.predictionset.ConformalRiskControl
    pyhealth.calib.predictionset.CovariateLabel
+   pyhealth.calib.predictionset.LearnThenTest
    pyhealth.calib.predictionset.CoDrug
    pyhealth.calib.predictionset.KMMCP
    pyhealth.calib.predictionset.LabelShift
+   pyhealth.calib.predictionset.SelectiveLTT
    pyhealth.calib.predictionset.RC3P
    pyhealth.calib.predictionset.ClusterLabel
    pyhealth.calib.predictionset.NeighborhoodLabel
@@ -80,6 +85,20 @@ doesn't actually apply.
 .. autoclass:: pyhealth.calib.predictionset.SCRIB
    :members:
    :undoc-members:
+   :show-inheritance:
+
+CalibratedMassSet
+-----------------
+
+.. autoclass:: pyhealth.calib.predictionset.CalibratedMassSet
+   :members:
+   :show-inheritance:
+
+CALIBRATORS
+-----------
+
+.. autoclass:: pyhealth.calib.predictionset.CALIBRATORS
+   :members:
    :show-inheritance:
 
 FavMac (Fast Value-Maximizing Prediction Sets)
@@ -125,6 +144,14 @@ For example, given these test labels and prediction sets::
     )
     assert scores == {"fp_cost": 1.5, "tp_value": 2.5, "fp_cost_violation_rate": 0.5}
 
+ConformalRiskControl (Conformal Risk Control)
+---------------------------------------------
+
+.. autoclass:: pyhealth.calib.predictionset.ConformalRiskControl
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 CovariateLabel (Covariate Shift Adaptive)
 ------------------------------------------
 
@@ -162,12 +189,27 @@ LabelShift (Label Shift Adaptive)
    :undoc-members:
    :show-inheritance:
 
+LearnThenTest (Learn then Test)
+-------------------------------
+
+.. autoclass:: pyhealth.calib.predictionset.LearnThenTest
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 RC3P (Rank Calibrated Class-conditional Conformal Prediction)
 -------------------------------------------------------------
 
 .. autoclass:: pyhealth.calib.predictionset.RC3P
    :members:
    :undoc-members:
+   :show-inheritance:
+
+SelectiveLTT
+------------
+
+.. autoclass:: pyhealth.calib.predictionset.SelectiveLTT
+   :members:
    :show-inheritance:
 
 ClusterLabel (K-means Cluster-based Conformal)
@@ -218,6 +260,9 @@ Helper Functions
 ----------------
 
 .. autofunction:: pyhealth.calib.predictionset.covariate.fit_kde
+.. autofunction:: pyhealth.calib.predictionset.covariate.fit_classifier_weights
+.. autofunction:: pyhealth.calib.predictionset.covariate.fit_classifier
+.. autofunction:: pyhealth.calib.predictionset.covariate.weights_from_classifier
 .. autofunction:: pyhealth.calib.predictionset.bbse
 .. autofunction:: pyhealth.calib.predictionset.em
 
