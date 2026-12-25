@@ -52,12 +52,22 @@ class SequenceProcessor(LegacyFeatureProcessor, TokenProcessorInterface):
     def fit(self, samples: Iterable[Dict[str, Any]], field: str) -> None:
         """Build vocabulary from samples, applying code mapping if set.
 
+        A bare string value is a single token, and a bare empty
+        string means no tokens. List inputs keep their existing
+        semantics; None elements inside a list are skipped.
+
         Args:
             samples: iterable of sample dicts.
             field: key whose values are token lists.
         """
         for sample in samples:
-            for token in sample[field]:
+            value = sample[field]
+            # A bare string is a single token, not a sequence of
+            # characters (process() documents the same contract).
+            # A bare empty string means no tokens; list inputs keep
+            # their existing semantics.
+            tokens = ([value] if value else []) if isinstance(value, str) else value
+            for token in tokens:
                 if token is None:
                     continue  # skip missing values
                 for mapped in self._map(token):
@@ -68,6 +78,11 @@ class SequenceProcessor(LegacyFeatureProcessor, TokenProcessorInterface):
     def process(self, value: Any) -> torch.Tensor:
         """Process token value(s) into tensor of indices.
 
+        A bare string is a single token, and a bare empty string
+        means no tokens and returns an empty tensor. List inputs
+        keep their existing semantics; None elements inside a
+        list are skipped.
+
         Args:
             value: Raw token string or list of token strings.
 
@@ -75,7 +90,11 @@ class SequenceProcessor(LegacyFeatureProcessor, TokenProcessorInterface):
             Tensor of indices.
         """
         indices = []
-        for token in value:
+        # A bare string is a single token, not a sequence of characters.
+        # A bare empty string means no tokens; list inputs keep their
+        # existing semantics.
+        tokens = ([value] if value else []) if isinstance(value, str) else value
+        for token in tokens:
             if token is None:
                 continue  # skip missing values, consistent with fit()
             for mapped in self._map(token):
