@@ -1,10 +1,12 @@
 """Binary models: AdaptiveConformalInference gives the same sets as an equivalent two-class model and keeps native outputs."""
 
 import numpy as np
+import pytest
 import torch
 
 from pyhealth.calib.predictionset.aci import AdaptiveConformalInference
 from pyhealth.datasets import get_dataloader
+from pyhealth.trainer import Trainer
 
 
 class _ProbabilityModel(torch.nn.Module):
@@ -58,3 +60,23 @@ def test_binary_sets_match_a_two_class_model():
     assert tuple(binary["y_prob"].shape) == (len(test), 1)
     np.testing.assert_array_equal(binary["y_predset"].cpu().numpy(), reference["y_predset"].cpu().numpy())
     np.testing.assert_allclose(binary["y_prob"].cpu().numpy()[:, 0], [row["p"] for row in test])
+
+
+@pytest.mark.parametrize("mode", ["multiclass", "binary"])
+def test_runs_through_the_trainer(mode):
+    calibration, test = _samples(3, 40), _samples(11, 16)
+    model = _ProbabilityModel(mode)
+    forward = model.forward
+
+    def with_loss(**batch):
+        result = forward(**batch)
+        if "y_true" in result:
+            result["loss"] = result["y_prob"].sum() * 0 + 1.0
+        return result
+
+    model.forward = with_loss
+    predictor = AdaptiveConformalInference(model, alpha=0.2)
+    predictor.calibrate(calibration)
+    loader = get_dataloader(test, batch_size=8, shuffle=False)
+    y_true, y_prob, loss = Trainer(model=predictor, enable_logging=False, device="cpu").inference(loader)
+    assert len(y_true) == len(y_prob) == len(test) and loss == 1.0

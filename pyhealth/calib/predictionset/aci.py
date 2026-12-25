@@ -161,8 +161,8 @@ class AdaptiveConformalInference(SetPredictor):
         """
         if self.alpha_t is None:
             raise RuntimeError("AdaptiveConformalInference must be calibrated before forward")
-        labels = kwargs.pop(self.label_key, None)
-        pred = self.model(**kwargs)
+        labels = kwargs.get(self.label_key)
+        pred = self.model(**kwargs)  # the label stays in, so loss and y_true come back
         device = pred["y_prob"].device
         if labels is not None:
             labels = torch.as_tensor(labels).detach().cpu().numpy().reshape(-1)
