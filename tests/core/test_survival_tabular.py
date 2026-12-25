@@ -6,11 +6,15 @@ import pytest
 
 from pyhealth.datasets import (
     FLChainDataset,
+    MGUS2Dataset,
     NWTCODataset,
     PBCRDataset,
     RotterdamDataset,
 )
 from pyhealth.tasks import (
+    CompetingRisksMGUS2,
+    CompetingRisksPBCR,
+    CompetingRisksRotterdam,
     SurvivalTimeToEventFLChain,
     SurvivalTimeToEventNWTCO,
     SurvivalTimeToEventPBCR,
@@ -48,7 +52,10 @@ def test_rotterdam_overall_and_recurrence_free_survival():
     os_sample = SurvivalTimeToEventRotterdamOS()(_patient("rotterdam", **ROTTERDAM))[0]
     assert os_sample["duration"] == [pytest.approx(1800 / DAYS_PER_YEAR)] and os_sample["event"] == [1.0]
     rfs = SurvivalTimeToEventRotterdamRFS()(_patient("rotterdam", **ROTTERDAM))[0]
-    assert rfs["duration"] == [pytest.approx(1000 / DAYS_PER_YEAR)] and rfs["event"] == [1.0]            # death without recurrence still ends it
+    # a death after the last recurrence follow-up is counted at the time of death, never earlier
+    assert rfs["duration"] == [pytest.approx(1800 / DAYS_PER_YEAR)] and rfs["event"] == [1.0]
+    relapse = SurvivalTimeToEventRotterdamRFS()(_patient("rotterdam", **{**ROTTERDAM, "recur": 1}))[0]
+    assert relapse["duration"] == [pytest.approx(1000 / DAYS_PER_YEAR)] and relapse["event"] == [1.0]
     censored = SurvivalTimeToEventRotterdamRFS()(_patient("rotterdam", **{**ROTTERDAM, "recur": 0, "death": 0, "rtime": 1800}))[0]
     assert censored["event"] == [0.0]
     names = SurvivalTimeToEventRotterdamOS.feature_names()
@@ -158,3 +165,42 @@ def test_tcga_missing_or_broken_records_are_left_out():
     assert task(_tcga_patient(cohort="X", duration="10", event="0", embedding="not json")) == []
     assert task(_tcga_patient(cohort="X", duration="", event="0", embedding="[1.0]")) == []
     assert task(_tcga_patient(cohort="X", duration="10", event="0", embedding="[NaN]")) == []
+
+
+MGUS2 = {"id": 1, "age": 70, "sex": "M", "dxyr": 1981, "hgb": 13.1, "creat": 1.3, "mspike": 0.5, "ptime": 30, "pstat": 0, "futime": 40, "death": 1}
+
+
+def _outcome(task, table, **row):
+    (sample,) = task()(_patient(table, **row))
+    return sample["duration"][0] * DAYS_PER_YEAR, sample["event"][0]
+
+
+@pytest.mark.parametrize("change, days, cause", [
+    ({"recur": 1, "death": 1}, 1000, 1.0),  # recurrence comes first
+    ({"recur": 0, "death": 1}, 1800, 2.0),  # death without recurrence, at the time of death
+    ({"recur": 0, "death": 0}, 1800, 0.0),
+])
+def test_rotterdam_competing_risks(change, days, cause):
+    assert _outcome(CompetingRisksRotterdam, "rotterdam", **{**ROTTERDAM, **change}) == (pytest.approx(days), cause)
+
+
+def test_pbc_competing_risks_keeps_transplant_and_death_apart():
+    for status, cause in ((0, 0.0), (1, 1.0), (2, 2.0)):
+        assert _outcome(CompetingRisksPBCR, "pbc_r", **{**PBC, "status": status}) == (pytest.approx(400), cause)
+    assert CompetingRisksPBCR()(_patient("pbc_r", **{**PBC, "status": 3})) == []
+
+
+def test_mgus2_competing_risks_in_months():
+    month = DAYS_PER_YEAR / 12
+    assert _outcome(CompetingRisksMGUS2, "mgus2", **MGUS2) == (pytest.approx(40 * month), 2.0)
+    assert _outcome(CompetingRisksMGUS2, "mgus2", **{**MGUS2, "death": 0}) == (pytest.approx(40 * month), 0.0)
+    assert _outcome(CompetingRisksMGUS2, "mgus2", **{**MGUS2, "pstat": 1}) == (pytest.approx(30 * month), 1.0)
+    assert CompetingRisksMGUS2()(_patient("mgus2", **{**MGUS2, "hgb": "NA"})) == []
+
+
+def test_the_mgus2_loader_reads_a_csv_and_feeds_the_task(tmp_path):
+    root = tmp_path / "mgus2"; root.mkdir()
+    _write(root / "mgus2.csv", ",".join(["rownames", *MGUS2]),
+           ["1," + ",".join(str(v) for v in MGUS2.values()), "2," + ",".join(str(v) for v in {**MGUS2, "id": 2, "creat": "NA"}.values())])
+    ds = MGUS2Dataset(root=str(root), tables=["mgus2"], cache_dir=str(tmp_path / "cache"))
+    assert len(ds.set_task(CompetingRisksMGUS2())) == 1

@@ -1,15 +1,22 @@
 """Time-to-event tasks for four public survival cohorts: Rotterdam, PBC, serum free light chain (FLCHAIN) and Wilms tumour (NWTCO).
 
 Each task emits one sample per patient with complete covariates (a complete-case analysis, as the SUPPORT2 task does): ``features``
-(numeric covariates as they are, categorical covariates one-hot coded with the first level dropped), ``duration`` in years and ``event``
+(numeric covariates as they are, categorical covariates one-hot coded with the first level dropped), ``duration`` in years (a
+follow-up of zero or less is set to one day, in every task here) and ``event``
 (1 for the event of interest, 0 for right censoring). Missing covariates drop the patient. Covariates are not standardised here; the survival
 models standardise their input with training-batch statistics.
+
+The Rotterdam and TCGA tasks read the same tables as :class:`~pyhealth.tasks.MultiEventSurvivalRotterdam` and
+:class:`~pyhealth.tasks.TCGASurvivalPrediction` but emit a different contract. The survival models and calibration methods for a single
+event read ``features``, ``duration`` in years and ``event``; ``MultiEventSurvivalRotterdam`` emits a pair of times and indicators, and
+``TCGASurvivalPrediction`` emits ``embedding`` with ``duration`` in days.
 
 Sources (all open): the ``survival`` R package data through the Rdatasets mirror, https://vincentarelbundock.github.io/Rdatasets/.
 
 * ``SurvivalTimeToEventRotterdamOS`` and ``SurvivalTimeToEventRotterdamRFS``: 2,982 primary breast cancers of the Rotterdam tumour
-  bank (Foekens et al. 2000); overall survival (``dtime``, ``death``) and recurrence-free survival (the earlier of ``rtime`` and
-  ``dtime``, an event if either ``recur`` or ``death``). Use with :class:`~pyhealth.datasets.RotterdamDataset`.
+  bank (Foekens et al. 2000); overall survival (``dtime``, ``death``) and recurrence-free survival (``rtime`` for a recurrence,
+  otherwise ``dtime``, an event if either ``recur`` or ``death``: the standard definition in the R help page of ``rotterdam``, which counts a
+  death after the last recurrence follow-up at the time of death). Use with :class:`~pyhealth.datasets.RotterdamDataset`.
 * ``SurvivalTimeToEventPBCR``: the Mayo Clinic primary biliary cirrhosis trial and registry (Therneau and Grambsch 2000), death as the
   event with liver transplantation as censoring; the 276 patients with complete covariates. Use with
   :class:`~pyhealth.datasets.PBCRDataset`.
@@ -178,7 +185,9 @@ class SurvivalTimeToEventRotterdamRFS(_RotterdamBase):
         recur, death = _number(row.get("recur")), _number(row.get("death"))
         if None in (recurrence_time, dtime, recur, death):
             return None
-        return min(recurrence_time, dtime), 1.0 if (recur > 0.5 or death > 0.5) else 0.0
+        if recur > 0.5:
+            return recurrence_time, 1.0
+        return dtime, 1.0 if death > 0.5 else 0.0
 
 
 class SurvivalTimeToEventPBCR(_TabularSurvival):
@@ -254,7 +263,8 @@ class SurvivalTimeToEventTCGA(_TabularSurvival):
     """Overall survival of 10,400 TCGA patients from a 256-dimensional bulk RNA-seq embedding (event: death).
     
     Use with :class:`~pyhealth.datasets.TCGARNASeqDataset`. The embedding is the frozen BulkRNABert vector of the tumour's expression (Gelard et al. 2025);
-    ``duration`` is in years like the other survival tasks, and patients without an embedding or a positive follow-up time are left out. The 33 cohorts
+    ``duration`` is in years like the other survival tasks. Patients without an embedding or a follow-up time are left out, and a follow-up of
+    zero or less is set to one day. The 33 cohorts
     are pooled; the cohort is kept in ``cohort`` for subgroup analyses.
 
     Examples:
@@ -318,9 +328,7 @@ class CompetingRisksRotterdam(_RotterdamBase):
             return None
         if recur > 0.5:
             return recurrence_time, 1.0
-        if death > 0.5:
-            return min(recurrence_time, dtime), 2.0
-        return min(recurrence_time, dtime), 0.0
+        return dtime, 2.0 if death > 0.5 else 0.0
 
 
 class CompetingRisksPBCR(SurvivalTimeToEventPBCR):

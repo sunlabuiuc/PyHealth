@@ -1,7 +1,8 @@
 pyhealth.tasks.survival_tabular
 ===============================
 
-Overall survival of the Rotterdam breast cancer cohort (event: death).
+Time-to-event and competing-risks tasks for tabular cohorts (Rotterdam, PBC, FLCHAIN, NWTCO, MGUS2) and for
+TCGA RNA-seq embeddings. Every task gives ``features``, ``duration`` in years and ``event``.
 
 .. autoclass:: pyhealth.tasks.SurvivalTimeToEventRotterdamOS
     :members:

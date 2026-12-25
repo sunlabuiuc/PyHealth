@@ -51,6 +51,8 @@ class FLChainDataset(_TabularSurvivalCSV):
 
     Source: R ``survival::flchain``. ``root`` holds ``flchain.csv``.
 
+    R documentation of the table: https://vincentarelbundock.github.io/Rdatasets/doc/survival/flchain.html
+
     Examples:
         >>> from pyhealth.datasets import FLChainDataset
         >>> dataset = FLChainDataset(root="/data/flchain", tables=["flchain"])  # doctest: +SKIP
@@ -64,6 +66,8 @@ class NWTCODataset(_TabularSurvivalCSV):
     """National Wilms Tumor Study, a case-cohort sample of 4,028 children (D'Angio et al. 1989; Breslow and Chatterjee 1999).
 
     Source: R ``survival::nwtco``. ``root`` holds ``nwtco.csv``.
+
+    R documentation of the table: https://vincentarelbundock.github.io/Rdatasets/doc/survival/nwtco.html
 
     Examples:
         >>> from pyhealth.datasets import NWTCODataset
@@ -80,6 +84,8 @@ class PBCRDataset(_TabularSurvivalCSV):
     ``root`` holds ``pbc_r.csv`` (the R ``pbc`` table saved under that name, to keep it apart from the longitudinal ``pbc2.csv`` of
     :class:`~pyhealth.datasets.PBCDataset`).
 
+    R documentation of the table: https://vincentarelbundock.github.io/Rdatasets/doc/survival/pbc.html
+
     Examples:
         >>> from pyhealth.datasets import PBCRDataset
         >>> dataset = PBCRDataset(root="/data/pbc_r", tables=["pbc_r"])  # doctest: +SKIP
@@ -93,6 +99,8 @@ class MGUS2Dataset(_TabularSurvivalCSV):
     """Monoclonal gammopathy of undetermined significance, 1,384 patients of Olmsted County (Kyle et al. 2006), R ``survival::mgus2``.
 
     ``root`` holds ``mgus2.csv``; times are in months. The two competing outcomes are progression to a plasma cell malignancy and death.
+
+    R documentation of the table: https://vincentarelbundock.github.io/Rdatasets/doc/survival/mgus2.html
 
     Examples:
         >>> from pyhealth.datasets import MGUS2Dataset
