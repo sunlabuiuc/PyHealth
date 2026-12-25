@@ -10,7 +10,7 @@ Pipeline:
     1. Build one sample per patient: the codes of all admissions but the last,
        and from the last one either whether heart failure is recorded (default)
        or all its codes (``--task diagnosis``).
-    2. Split by patient 7:1:2. Vocabularies are fitted on the training part.
+    2. Split by patient 7:1:2. The input codes are those of the training part.
     3. Build CHET's disease co-occurrence graph from the training part only.
     4. Train CHET and keep the epoch with the lowest validation loss.
     5. Report the paper's metrics on the test part: F1 and AUROC for heart
@@ -34,8 +34,9 @@ differs:
       1e-3, 1e-4 and 1e-5 at epochs 2, 3 and 20 (diagnoses: to 1e-3 and 1e-5 at
       epochs 20 and 30). The Trainer has no schedule, so this script uses a
       constant 1e-3.
-    - Split: 7:1:2 instead of fixed patient counts, and codes seen only in the
-      validation or test part are unknown to the model. The authors choose the
+    - Split: 7:1:2 instead of fixed patient counts. Codes seen only in the
+      validation or test part are unknown as inputs; as targets of the diagnosis
+      task they are scored but cannot be learned. The authors choose the
       training patients so that they cover every code.
     - Graph: the authors drop rare code pairs (threshold 0.01), which PyHealth's
       graph keeps. Their code also counts the training patients' last
@@ -45,7 +46,7 @@ differs:
 
 Scores on the demo data do not reproduce the paper. The demos give 14 (MIMIC-III)
 and 5 (MIMIC-IV) heart failure samples, so the test part holds three patients or
-one.
+one. The MIMIC-IV demo has one diagnosis sample, too few for ``--task diagnosis``.
 """
 
 import argparse
@@ -94,8 +95,10 @@ def weighted_f1(y_true: np.ndarray, y_prob: np.ndarray) -> float:
     A patient with n true codes gets the n highest-scored codes as prediction,
     so no probability threshold is needed.
     """
-    ranks = (-y_prob).argsort(axis=1).argsort(axis=1)
-    y_pred = ranks < y_true.sum(axis=1, keepdims=True)
+    y_pred = np.zeros_like(y_true)
+    for i, ranking in enumerate((-y_prob).argsort(axis=1)):
+        n = int(y_true[i].sum())
+        y_pred[i, ranking[:n]] = 1
     return f1_score(y_true, y_pred, average="weighted", zero_division=0)
 
 
@@ -148,8 +151,8 @@ def main() -> None:
 
     train, val, test = load_splits(args)
     print(f"Samples: train {len(train)}, validation {len(val)}, test {len(test)}")
-    if not len(val) or not len(test):
-        raise SystemExit("Not enough patients for a validation and a test part.")
+    if not (len(train) and len(val) and len(test)):
+        raise SystemExit("Not enough patients for all three parts.")
 
     _, hidden_dim, dropout = RUNS[args.task, args.dataset]
     model = CHET(
