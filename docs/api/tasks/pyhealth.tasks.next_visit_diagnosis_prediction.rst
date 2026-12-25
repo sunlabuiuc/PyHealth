@@ -40,11 +40,14 @@ Heart failure recorded only under another category does not count: hypertensive
 (``I97.13-``). ICD-10-CM asks coders to add an ``I50`` code to all of its codes
 listed here, and that code does count.
 
-**ICD-10 codes (MIMIC-IV).** Input codes are mapped to ICD-9. An earlier
-admission without any ICD-9 equivalent is left out of the input, but such an
-admission can still be the one to predict. One diagnosis can get two input codes:
-``I50.9`` becomes ``428.9``, while ICD-9 records often say ``428.0``.
-``code_level="3digit"`` merges them.
+**ICD-10 codes (MIMIC-IV).** Input codes are mapped to ICD-9 with
+:class:`~pyhealth.medcode.CrossMap`. Its table lacks many newer ICD-10 codes,
+which are left out of the input: ``I48.2`` (atrial fibrillation) becomes
+``427.31``, but the newer ``I48.21`` is lost. An earlier admission without any
+mapped code is left out too, but such an admission can still be the one to
+predict. One diagnosis can also get two input codes: ``I50.9`` becomes
+``428.9``, while ICD-9 records often say ``428.0``. ``code_level="3digit"``
+merges them.
 
 .. note::
 
@@ -54,7 +57,7 @@ admission can still be the one to predict. One diagnosis can get two input codes
    - The authors keep only MIMIC-IV admissions after 2012, sample 10,000
      MIMIC-IV patients and use fixed split sizes. The task does none of this.
    - The authors map ICD-10 with their own table and label from the mapped
-     codes. Here ``I50`` codes without an ICD-9 equivalent also count.
+     codes. Here ``I50`` codes missing from the mapping also count.
    - The authors drop a patient if any admission has no ICD-9 code after the
      mapping. Here only admissions without any diagnosis code are dropped.
 

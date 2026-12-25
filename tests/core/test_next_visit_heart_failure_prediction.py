@@ -254,8 +254,8 @@ class TestNextVisitHeartFailurePredictionMIMIC3(unittest.TestCase):
 
 class TestNextVisitHeartFailurePredictionMIMIC4(unittest.TestCase):
     def test_label_rule_depends_on_the_icd_version(self):
-        # The code is the target visit's only one. If a target without an ICD-9
-        # equivalent were dropped, h2 would become the target.
+        # The code is the target visit's only one. If a target without a mapped
+        # code were dropped, h2 would become the target.
         history = [("h1", T1, [(" 401.9", 9)]), ("h2", T2, [("25000", 9)])]
         for code, version, label in [
             ("42823", 9, 1),
@@ -265,8 +265,8 @@ class TestNextVisitHeartFailurePredictionMIMIC4(unittest.TestCase):
             ("40291", 9, 0),  # hypertensive heart disease with heart failure
             ("39891", 9, 0),  # rheumatic heart failure
             ("I509", 10, 1),
-            ("I50810", 10, 1),  # no ICD-9 equivalent
-            ("I5084", 10, 1),  # no ICD-9 equivalent
+            ("I50810", 10, 1),  # not in the mapping
+            ("I5084", 10, 1),  # not in the mapping
             ("i50.810 ", 10, 1),
             ("I110", 10, 0),  # the same two kinds in ICD-10
             ("I130", 10, 0),
@@ -298,7 +298,7 @@ class TestNextVisitHeartFailurePredictionMIMIC4(unittest.TestCase):
                         [sample([[expected]], 0)],
                     )
 
-    def test_codes_without_icd9_equivalent_are_left_out_of_inputs(self):
+    def test_codes_that_cannot_be_mapped_are_left_out_of_inputs(self):
         # The mapping table has no row for the first two and marks Y95 "NoDx".
         for code in ["I50810", "U071", "Y95"]:
             with self.subTest(code=code):

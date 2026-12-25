@@ -354,7 +354,7 @@ def _icd10_to_icd9(code: str) -> str | None:
         code: An ICD-10-CM diagnosis code such as ``"I509"``.
 
     Returns:
-        The ICD-9-CM code, for example ``"4289"``, or None if there is none.
+        The ICD-9-CM code, for example ``"4289"``, or None if the mapping has none.
     """
     codes = [_clean_code(target) for target in _icd10_to_icd9_map().map(code)]
     # The mapping table marks codes without an ICD-9 equivalent as "NoDx",
@@ -400,7 +400,7 @@ class _NextVisitHeartFailurePrediction(_NextVisitDiagnosisPrediction):
         """Builds the patient's visits as (admission time, codes, heart failure).
 
         An admission counts as a visit if it has a time and a diagnosis, even
-        when none of its codes has an ICD-9 equivalent. Admission rows that
+        when none of its codes can be mapped to ICD-9. Admission rows that
         repeat a ``hadm_id`` are one visit, so that a repeated last admission
         cannot put the target's codes into the inputs.
 
@@ -422,7 +422,7 @@ class _NextVisitHeartFailurePrediction(_NextVisitDiagnosisPrediction):
             visit_codes = codes_by_visit.setdefault(hadm_id, [])
             if version == "10":
                 code = _icd10_to_icd9(code)
-            if code is None:  # no ICD-9 equivalent; the visit still counts
+            if code is None:  # not in the mapping; the visit still counts
                 continue
             if self.code_level == "3digit":
                 code = truncate_icd9(code)
@@ -530,13 +530,14 @@ class NextVisitHeartFailurePredictionMIMIC4(_NextVisitHeartFailurePrediction):
     mixes ICD versions:
 
     - Input: ICD-10 codes are mapped to ICD-9 with
-      :class:`~pyhealth.medcode.CrossMap`, and left out if they have no ICD-9
-      equivalent. The authors' code also maps them, with its own table.
+      :class:`~pyhealth.medcode.CrossMap`, and left out if its table has no
+      ICD-9 code for them. It lacks many newer ICD-10 codes. The authors' code
+      also maps them, with its own table.
       (:class:`NextVisitDiagnosisPredictionMIMIC4` ignores ICD-10 rows.)
     - Label: 1 if the admission to predict has an ICD-9 code starting with
       ``428`` or an ICD-10 code starting with ``I50``. It uses the original
-      codes, because heart failure codes such as ``I50810`` and ``I5084`` have
-      no ICD-9 equivalent in the mapping.
+      codes, because heart failure codes such as ``I50810`` and ``I5084`` are
+      missing from the mapping.
 
     Args:
         min_visits: Minimum number of admissions with diagnoses, including the
