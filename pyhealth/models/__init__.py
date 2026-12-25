@@ -164,6 +164,7 @@ from .unified_embedding import UnifiedMultimodalEmbeddingModel, SinusoidalTimeEm
 from .califorest import CaliForest
 from .gradient_boosted_trees import GradientBoostedTreeModel as GradientBoostedTreeModel
 from .xgboost_model import XGBoostModel as XGBoostModel
+from .segresnet import SegResNet as SegResNet
 from .lightgbm_model import LightGBMModel as LightGBMModel
 from .protoecgnet import (
     PTBXL_BRANCH_KWARGS as PTBXL_BRANCH_KWARGS,
