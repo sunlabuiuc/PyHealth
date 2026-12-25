@@ -15,9 +15,22 @@ import numpy as np
 from pyhealth.data import Patient
 
 from .base_task import BaseTask
+
+# Shared with SleepEDFForecasting on purpose, so both tasks read the same channels and agree on which epochs count as sleep.
 from .signal_forecasting import _SLEEP_STAGES, SLEEPEDF_CHANNELS
 
 __all__ = ["SleepEDFAgeRegression"]
+
+
+def _sex_code(value: Any) -> int:
+    """1 female, 2 male, 0 unknown, from the cassette sheet's numbers or the telemetry table's "F"/"M"."""
+    text = str(value).strip().upper()
+    if text in ("F", "M"):
+        return 1 if text == "F" else 2
+    try:
+        return int(float(text))
+    except ValueError:
+        return 0
 
 
 class SleepEDFAgeRegression(BaseTask):
@@ -25,7 +38,7 @@ class SleepEDFAgeRegression(BaseTask):
 
     Works with :class:`~pyhealth.datasets.SleepEDFDataset`. Each sample has ``signal`` (``[channels, window * sampling rate]``, every channel
     z-scored with the mean and standard deviation of the night's sleep period), ``age`` (a z-scored regression label, in years before the
-    processor's normalisation), ``sex`` (1 male, 2 female, as the dataset stores it) and ``record_id`` (subject and night).
+    processor's normalisation), ``sex`` (1 female, 2 male, 0 unknown) and ``record_id`` (subject and night).
 
     Args:
         channels: EEG channels to use.
@@ -94,7 +107,7 @@ class SleepEDFAgeRegression(BaseTask):
                         "night": night,
                         "signal": window,
                         "age": age,
-                        "sex": int(float(event.sex)) if str(event.sex) not in ("", "nan", "None") else 0,
+                        "sex": _sex_code(event.sex),
                     }
                 )
         return samples

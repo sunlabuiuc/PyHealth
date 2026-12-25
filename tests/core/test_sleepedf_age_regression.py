@@ -30,9 +30,14 @@ class FakeRaw:
         return self.data[:, start:stop]
 
 
-def _patient(age="45", night="1"):
-    event = types.SimpleNamespace(age=age, night=night, sex="2", signal_file="x.edf", label_file="y.edf")
+def _patient(age="45", night="1", sex="2"):
+    event = types.SimpleNamespace(age=age, night=night, sex=sex, signal_file="x.edf", label_file="y.edf")
     return types.SimpleNamespace(patient_id="SC400", get_events=lambda *a, **k: [event])
+
+
+def _wake_only(raw):
+    raw.data = np.zeros((2, FakeRaw.n_times))
+    raw.annotations = types.SimpleNamespace(onset=[0.0], duration=[600.0], description=["Sleep stage W"])
 
 
 class TestSleepEDFAgeRegression(unittest.TestCase):
@@ -49,6 +54,23 @@ class TestSleepEDFAgeRegression(unittest.TestCase):
         self.assertEqual(samples[0]["signal"].shape, (2, 3000))
         self.assertTrue(all(abs(float(s["signal"].mean())) < 0.5 for s in samples))
         self.assertEqual(samples[0]["sex"], 2)
+
+    def test_windows_run_from_the_first_to_the_last_sleep_epoch(self):
+        samples = self.run_task(_patient(), num_windows=5)
+        night = FakeRaw().data[:, 6000:42000]  # sleep spans 60 s to 420 s; wake before it is left out
+        mean, std = night.mean(axis=1, keepdims=True), night.std(axis=1, keepdims=True)
+        for sample, start in zip(samples, np.linspace(0, 36000 - 3000, 5).astype(int)):
+            np.testing.assert_allclose(sample["signal"], (night[:, start:start + 3000] - mean) / std, rtol=1e-5, atol=1e-6)
+
+    def test_sex_is_coded_the_same_for_both_subsets(self):
+        for stored, code in (("1", 1), ("2.0", 2), ("F", 1), ("M", 2), ("", 0), (None, 0), ("nan", 0)):
+            self.assertEqual(self.run_task(_patient(sex=stored), num_windows=1)[0]["sex"], code, stored)
+
+    def test_a_night_without_sleep_is_skipped_and_a_missing_channel_is_an_error(self):
+        with mock.patch.object(FakeRaw, "__init__", _wake_only):
+            self.assertEqual(self.run_task(_patient()), [])
+        with self.assertRaisesRegex(ValueError, "no channel"):
+            self.run_task(_patient(), channels=["EEG C4-A1"])
 
     def test_subjects_without_a_usable_age_are_skipped(self):
         for age in ("", "nan", "0", "130", None):
