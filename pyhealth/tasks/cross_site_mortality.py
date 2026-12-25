@@ -1,5 +1,6 @@
 """One mortality task for MIMIC-IV and eICU, for external validation across them."""
 
+import re
 from functools import cache
 from itertools import pairwise
 from typing import Any, ClassVar
@@ -37,6 +38,17 @@ def _mimic_codes(code, version) -> list[str]:
     return _ccs(f"ICD{version}CM").map(code)
 
 
+def _is_icd9(code: str) -> bool:
+    """Whether a later code of an eICU entry is ICD-9.
+
+    Numeric codes are. So are E codes with three digits (ICD-10 E codes have two
+    before the dot). A V code can be either, so it counts when ICD-9 knows it.
+    """
+    if code[0].isdigit() or re.match(r"E\d{3}", code):
+        return True
+    return code[0] == "V" and bool(_ccs("ICD9CM").map(code))
+
+
 def _eicu_codes(value) -> list[str]:
     """CCS categories of eICU's ``icd9code`` field, such as ``"518.81, J96.00"``.
 
@@ -51,8 +63,8 @@ def _eicu_codes(value) -> list[str]:
         return []
     if len(parts) == 1:
         return _ccs("ICD10CM").map(parts[0]) or _ccs("ICD9CM").map(parts[0])
-    nine = [parts[0], *(part for part in parts[1:] if part[0].isdigit())]
-    ten = [part for part in parts[1:] if not part[0].isdigit()]
+    nine = [parts[0], *(part for part in parts[1:] if _is_icd9(part))]
+    ten = [part for part in parts[1:] if not _is_icd9(part)]
     categories = [c for part in nine for c in _ccs("ICD9CM").map(part)] or [
         c for part in ten for c in _ccs("ICD10CM").map(part)
     ]

@@ -21,7 +21,8 @@ class PooledDataset(BaseDataset):
 
     Args:
         sources: Site name to its dataset: ``{"dataset": <class name in
-            pyhealth.datasets>, **constructor arguments}``. At least two.
+            pyhealth.datasets>, **constructor arguments}``. At least two. A name
+            that is not a dataset class there raises ``ValueError``.
         dataset_name: Name used in the cache.
         dev: Keep about 1000 patients, split evenly between the sites.
         cache_dir: Cache directory, shared with the sites' datasets.
@@ -49,11 +50,14 @@ class PooledDataset(BaseDataset):
 
         if len(sources) < 2:
             raise ValueError("sources must name at least two sites")
+        known = {name for name, value in vars(datasets).items() if isinstance(value, type) and issubclass(value, BaseDataset)}
         for site, source in sources.items():
             if not site or ":" in site:
                 raise ValueError(f"site names must be nonempty without ':', got {site!r}")
             if "dataset" not in source or "root" not in source:
                 raise ValueError(f"site {site!r} needs a dataset and a root")
+            if source["dataset"] not in known:
+                raise ValueError(f"site {site!r}: {source['dataset']!r} is not a dataset class in pyhealth.datasets")
         # The members are built first: each one's cache directory is named after everything that shapes its events
         # (arguments, config contents, source files), so the pooled cache is rebuilt when any member's would be.
         members = {}

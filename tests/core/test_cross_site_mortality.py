@@ -98,6 +98,9 @@ class TestEICU(unittest.TestCase):
         for field, expected in (
             ("038.9, 518.81, R65.20, J96.0", ["131", "2"]),  # septicaemia and respiratory failure
             ("790.6, R73.9", ["259"]),  # the ICD-10 twin maps elsewhere: not added
+            ("038.9, E878.8, A41.9", ["2", "2616"]),  # a later ICD-9 E code has three digits
+            ("518.81, V58.61, J96.0", ["131", "257"]),  # a later V code that ICD-9 knows
+            ("790.6, E11.9", ["259"]),  # two digits: an ICD-10 E code
             ("999999, I10", ["98"]),  # no ICD-9 code maps: ICD-10 is used
             ("486, 486, J18.9", ["122"]),  # a repeated code counts once
         ):
@@ -165,11 +168,28 @@ class TestPooled(unittest.TestCase):
         self.assertEqual(sorted(sites), ["eicu", "mimic4"])
         expected = pl.read_csv(RESOURCES / "eicudemo" / "patient.csv", infer_schema_length=0)["uniquepid"].drop_nulls()
         self.assertEqual(sites["eicu"], {f"eicu:{p}" for p in expected})
-        self.assertGreater(len(samples), 0)
+        self.assertEqual({s["patient_id"].split(":")[0] for s in samples}, {"eicu", "mimic4"})
+
+    def test_dev_keeps_both_sites(self):
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
+        dataset = PooledDataset(
+            {
+                "mimic4": {"dataset": "MIMIC4EHRDataset", "root": str(RESOURCES / "mimic4demo"),
+                           "tables": ["diagnoses_icd"]},
+                "eicu": {"dataset": "eICUDataset", "root": str(RESOURCES / "eicudemo"), "tables": ["diagnosis"]},
+            },
+            cache_dir=directory,
+            dev=True,
+        )
+        sites = [patient.patient_id.split(":")[0] for patient in dataset.iter_patients()]
+        self.assertEqual(set(sites), {"eicu", "mimic4"})
+        self.assertLessEqual(max(sites.count("eicu"), sites.count("mimic4")), 500)
 
     def test_bad_sources(self):
         good = {"dataset": "eICUDataset", "root": "x"}
-        for sources in ({"a": good}, {"a:b": good, "c": good}, {"a": good, "b": {"root": "x"}}):
+        unknown = {"dataset": "NoSuchDataset", "root": "x"}
+        for sources in ({"a": good}, {"a:b": good, "c": good}, {"a": good, "b": {"root": "x"}}, {"a": good, "b": unknown}):
             with self.subTest(sources=sorted(sources)), self.assertRaises(ValueError):
                 PooledDataset(sources)
 
