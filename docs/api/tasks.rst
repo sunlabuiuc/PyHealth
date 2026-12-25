@@ -343,6 +343,7 @@ Available Tasks
     CBIS-DDSM Mammography Classification <tasks/pyhealth.tasks.cbis_ddsm_classification>
     CBIS-DDSM Abnormality Type Classification <tasks/pyhealth.tasks.CBISDDSMAbnormalityClassification>
     CBIS-DDSM Breast Density Classification <tasks/pyhealth.tasks.CBISDDSMDensityClassification>
+    Sleepedf Age Regression <tasks/pyhealth.tasks.sleepedf_age_regression>
     Variant Classification (ClinVar) <tasks/pyhealth.tasks.VariantClassificationClinVar>
     Jichi Davis DR Grading <tasks/pyhealth.tasks.JichiDavisGrading>
     Mutation Pathogenicity (COSMIC) <tasks/pyhealth.tasks.MutationPathogenicityPrediction>

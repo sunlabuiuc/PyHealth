@@ -362,6 +362,7 @@ from .abide_classification import (
     ABIDEAutismClassification as ABIDEAutismClassification,
 )
 from .sleep_staging_v2 import SleepStagingSequenceSleepEDF as SleepStagingSequenceSleepEDF
+from .sleepedf_age_regression import SleepEDFAgeRegression as SleepEDFAgeRegression
 from .covid_blues_classification import (
     COVIDBLUESFrameClassification as COVIDBLUESFrameClassification,
 )
