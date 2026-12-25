@@ -38,6 +38,7 @@ class PTBXLAgeRegression(BaseTask):
     output_schema: ClassVar[dict[str, Any]] = {"age": ("regression", {"normalization": "zscore"})}
 
     def __call__(self, patient: Patient) -> list[dict[str, Any]]:
+        # Shared with the dataset on purpose, so this task reads a WFDB record exactly as the other PTB-XL tasks do.
         from pyhealth.datasets.ptbxl import load_ptbxl_record
 
         samples = []
