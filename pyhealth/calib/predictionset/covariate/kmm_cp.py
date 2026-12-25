@@ -304,6 +304,10 @@ class KMMCP(SetPredictor):
             raise NotImplementedError("KMMCP builds sets for multiclass models")
         if not weight_bound > 0:
             raise ValueError("weight_bound must be positive")
+        # calibration scores must be the trained model's own: no dropout or batch-norm updates
+        for param in model.parameters():
+            param.requires_grad = False
+        self.model.eval()
         self.alpha = float(alpha)
         self.weight_bound = float(weight_bound)
         self.bandwidth_multipliers = tuple(bandwidth_multipliers)
@@ -338,9 +342,12 @@ class KMMCP(SetPredictor):
                 ``test_embeddings`` is not given.
             cal_embeddings: Embeddings of the calibration data (extracted if None).
             test_embeddings: Embeddings of the test data (extracted if None).
-            cal_weights: KMM weights computed earlier with :func:`kmm_cp_weights`
-                for these embeddings (they do not depend on ``alpha``).
+            cal_weights: KMM weights computed earlier for these embeddings (they do not
+                depend on ``alpha``): from :func:`kmm_cp_weights`, or with
+                ``selective=True`` from :func:`skmm_cp_weights`.
             batch_size: Batch size of any embedding extraction.
+            selected: With ``selective=True`` and ``cal_weights``, the mask of the kept
+                test points that :func:`skmm_cp_weights` returned with those weights.
         """
         data = prepare_numpy_dataset(self.model, cal_dataset, ["y_prob", "y_true"])
         y_prob, y_true = data["y_prob"], np.asarray(data["y_true"]).astype(int)
@@ -348,11 +355,11 @@ class KMMCP(SetPredictor):
 
         if cal_weights is None:
             if cal_embeddings is None:
-                cal_embeddings = extract_embeddings(self.model, cal_dataset, batch_size)
+                cal_embeddings = extract_embeddings(self.model, cal_dataset, batch_size, device=self.model.device)
             if test_embeddings is None:
                 if test_dataset is None:
                     raise ValueError("KMMCP needs test_dataset or test_embeddings")
-                test_embeddings = extract_embeddings(self.model, test_dataset, batch_size)
+                test_embeddings = extract_embeddings(self.model, test_dataset, batch_size, device=self.model.device)
             solver = skmm_cp_weights if self.selective else kmm_cp_weights
             extra = (
                 {"tau": self.tau, "keep_threshold": self.keep_threshold}

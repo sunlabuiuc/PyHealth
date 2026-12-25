@@ -1,6 +1,7 @@
 """KMM-CP: kernel mean matching weights and one shared weighted quantile."""
 
 import unittest
+from unittest import mock
 
 import numpy as np
 import torch
@@ -12,6 +13,7 @@ from pyhealth.calib.predictionset.covariate.kmm_cp import (
     select_bandwidth,
     weighted_quantile,
 )
+from pyhealth.calib.utils import prepare_numpy_dataset
 from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.models import MLP
 
@@ -119,6 +121,35 @@ class TestKMMCP(unittest.TestCase):
         np.testing.assert_allclose(predictor.weights_, expected)
         self.assertEqual(predictor.bandwidth_, bandwidth)
         self.assertLessEqual(float(predictor.weights_.max()), 30.0 + 1e-9)
+
+    def test_selective_calibration_marks_the_kept_test_points(self):
+        test_emb = np.concatenate([self.cal_emb[:10], self.cal_emb[:5] + 50.0])
+        predictor = KMMCP(self.model, alpha=0.2, selective=True, permutations=10, random_state=0)
+        predictor.calibrate(self.cal, cal_embeddings=self.cal_emb, test_embeddings=test_emb)
+        self.assertEqual(predictor.selected_.shape, (len(test_emb),))
+        self.assertEqual(predictor.selected_.dtype, bool)
+        self.assertFalse(predictor.selected_[10:].any())  # far from every calibration point
+        data = prepare_numpy_dataset(self.model, self.cal, ["y_prob", "y_true"])
+        scores = 1.0 - data["y_prob"][np.arange(len(self.cal_emb)), data["y_true"].astype(int)]
+        self.assertEqual(predictor.threshold_, weighted_quantile(scores, predictor.weights_, 0.8))
+
+        again = KMMCP(self.model, alpha=0.2, selective=True)
+        again.calibrate(self.cal, cal_weights=predictor.weights_, selected=predictor.selected_)
+        self.assertEqual(again.threshold_, predictor.threshold_)
+        np.testing.assert_array_equal(again.selected_, predictor.selected_)
+        with self.assertRaisesRegex(ValueError, "selected"):
+            again.calibrate(self.cal, cal_weights=predictor.weights_)
+
+    def test_the_model_is_frozen_in_eval_mode_and_stays_on_its_device(self):
+        self.model.train()
+        predictor = KMMCP(self.model, alpha=0.2, permutations=10, random_state=0)
+        self.assertFalse(self.model.training)
+        self.assertFalse(any(p.requires_grad for p in self.model.parameters()))
+        with mock.patch(
+            "pyhealth.calib.predictionset.covariate.kmm_cp.extract_embeddings", return_value=self.cal_emb
+        ) as extract:
+            predictor.calibrate(self.cal, test_dataset=self.cal)
+        self.assertEqual([c.kwargs["device"] for c in extract.call_args_list], [self.model.device] * 2)
 
     def test_inputs_and_order_of_calls_are_checked(self):
         for bad in (0.0, 1.0, True):
