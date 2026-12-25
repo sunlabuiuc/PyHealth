@@ -93,6 +93,14 @@ class TestSchemaOptions(unittest.TestCase):
         self.assertIs(task.input_schema, MSDSegmentationTask.input_schema)
         self.assertIs(task.output_schema, MSDSegmentationTask.output_schema)
 
+    def test_one_option_leaves_the_other_schema_alone(self):
+        task = MSDSegmentationTask(normalize="ct")
+        self.assertEqual(task.input_schema["image"][1], {"lazy": True, "normalize": "ct"})
+        self.assertIs(task.output_schema, MSDSegmentationTask.output_schema)
+        task = MSDSegmentationTask(num_classes=3)
+        self.assertIs(task.input_schema, MSDSegmentationTask.input_schema)
+        self.assertEqual(task.output_schema["mask"][1], {"lazy": True, "is_mask": True, "num_classes": 3})
+
     def test_normalize_and_classes_as_before(self):
         task = MSDSegmentationTask(normalize="ct", num_classes=3)
         self.assertEqual(task.input_schema["image"][1], {"lazy": True, "normalize": "ct"})

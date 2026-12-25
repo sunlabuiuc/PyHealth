@@ -68,8 +68,10 @@ class MSDSegmentationTask(BaseTask):
                 raise ValueError(f"target_shape must be three positive sizes, got {target_shape!r}")
             image["target_shape"] = shape
             mask["target_shape"] = shape
-        self.input_schema = {"image": ("nifti", image)}
-        self.output_schema = {"mask": ("nifti", mask)}
+        if normalize is not None or target_shape is not None:
+            self.input_schema = {"image": ("nifti", image)}
+        if num_classes is not None or target_shape is not None:
+            self.output_schema = {"mask": ("nifti", mask)}
 
     def __call__(self, patient: Any) -> list[dict[str, Any]]:
         """Build one sample per labelled MSD case.
