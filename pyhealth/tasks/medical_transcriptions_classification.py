@@ -77,6 +77,9 @@ class MedicalTranscriptionsSpecialty(MedicalTranscriptionsClassification):
     transcriptions (3,415 of the 4,999 reports, see ``SPECIALTIES``), drops empty transcriptions, strips the label and gives the sample
     its patient id so patient-level splits apply.
 
+    It subclasses :class:`MedicalTranscriptionsClassification` on purpose, to reuse that task's event parsing and
+    input and output schemas; only the sample filtering differs.
+
     Examples:
         >>> MedicalTranscriptionsSpecialty.task_name
         'MedicalTranscriptionsSpecialty'
