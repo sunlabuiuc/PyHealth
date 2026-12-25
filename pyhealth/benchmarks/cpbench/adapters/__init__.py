@@ -8,12 +8,21 @@ from pyhealth.calib.predictionset import (
     RC3P,
     SCRIB,
     BaseConformal,
+    ClusterLabel,
+    CovariateLabel,
     FavMac,
+    GroupConditionalConformal,
     LabelShift,
     NeighborhoodLabel,
 )
 
-from . import favmac, fixed_calibration
+from . import (
+    cluster_label,
+    covariate_label,
+    favmac,
+    fixed_calibration,
+    group_conditional,
+)
 
 ADAPTERS = {
     BaseConformal: fixed_calibration,
@@ -23,6 +32,9 @@ ADAPTERS = {
     NeighborhoodLabel: fixed_calibration,
     LabelShift: fixed_calibration,
     FavMac: favmac,
+    ClusterLabel: cluster_label,
+    CovariateLabel: covariate_label,
+    GroupConditionalConformal: group_conditional,
 }
 
 

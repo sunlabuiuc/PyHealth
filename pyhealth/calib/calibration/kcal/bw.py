@@ -1,4 +1,10 @@
-"""Bandwidth selection."""
+"""Bandwidth selection for KCal.
+
+Part of the KCal implementation (see :mod:`pyhealth.calib.calibration.kcal`):
+Lin, Trivedi, and Sun, "Taking a Step Back with KCal: Multi-Class Kernel-Based
+Calibration for Deep Neural Networks", ICLR 2023,
+https://arxiv.org/abs/2202.07679. Based on https://github.com/zlin7/KCal.
+"""
 import numpy as np
 import torch
 import tqdm

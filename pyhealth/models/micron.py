@@ -342,11 +342,19 @@ class MICRON(BaseModel):
         mask = masks[self.feature_keys[0]]
 
         # Labels: expects multihot [batch, num_labels]
-        y_true = kwargs[self.label_key].to(self.device)
+        y_true = kwargs.get(self.label_key)
+        # the labels only enter the loss: without them, a placeholder target
+        target = (
+            torch.zeros(patient_emb.size(0), len(self.dataset.output_processors[self.label_key].label_vocab), device=self.device)
+            if y_true is None
+            else y_true.to(self.device)
+        )
 
-        loss, y_prob = self.micron(patient_emb, y_true, mask)
+        loss, y_prob = self.micron(patient_emb, target, mask)
         
-        results = {"loss": loss, "y_prob": y_prob, "y_true": y_true}
+        results = {"y_prob": y_prob}
+        if y_true is not None:
+            results.update(loss=loss, y_true=target)
         if kwargs.get("embed", False):
             results["embed"] = patient_emb
         return results

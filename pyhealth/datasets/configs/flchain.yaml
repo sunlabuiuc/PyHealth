@@ -1,0 +1,18 @@
+version: "1.0"
+tables:
+  flchain:
+    file_path: "flchain.csv"
+    patient_id: "rownames"
+    timestamp: null
+    attributes:
+      - age
+      - sex
+      - sample.yr
+      - kappa
+      - lambda
+      - flc.grp
+      - creatinine
+      - mgus
+      - futime
+      - death
+      - chapter
