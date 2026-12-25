@@ -67,6 +67,8 @@ class PACConformal(BaseConformal):
     def __init__(self, model, alpha: float, delta: float = 0.1, score_type: str = "threshold", **kwargs) -> None:
         if isinstance(alpha, bool) or not isinstance(alpha, (int, float, np.floating)):
             raise TypeError("PACConformal needs one alpha in (0, 1); no class-conditional alphas")
+        if not 0.0 < float(alpha) < 1.0:
+            raise ValueError(f"alpha must be in (0, 1), got {alpha}")
         if not 0.0 < float(delta) < 1.0:
             raise ValueError(f"delta must be in (0, 1), got {delta}")
         super().__init__(model, float(alpha), score_type=score_type, **kwargs)

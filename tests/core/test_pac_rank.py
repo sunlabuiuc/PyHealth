@@ -91,6 +91,9 @@ class TestPacConformalClass(unittest.TestCase):
             PACConformal(object(), alpha=np.array([0.1, 0.2]))
         with self.assertRaises(ValueError):
             PACConformal(object(), alpha=0.1, delta=1.5)
+        for alpha in (-0.1, 0.0, 1.0, 1.5):
+            with self.subTest(alpha=alpha), self.assertRaises(ValueError):
+                PACConformal(object(), alpha=alpha)
 
 
 if __name__ == "__main__":
