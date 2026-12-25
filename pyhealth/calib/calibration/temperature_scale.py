@@ -38,6 +38,12 @@ class TemperatureScaling(PostHocCalibrator):
         comparisons to regularized likelihood methods."
         Advances in large margin classifiers 10, no. 3 (1999): 61-74.
 
+    The temperature is the minimiser of the negative log-likelihood of the
+    calibration set, as defined in [1]. It is found with L-BFGS and a strong-Wolfe
+    line search, which converges to that minimiser in a few iterations. (A fixed small
+    step without a line search, as in the reference implementation, takes only a
+    fraction of each quasi-Newton step and stops near the starting temperature.)
+
     :param model: A trained base model.
     :type model: BaseModel
 
@@ -77,12 +83,12 @@ class TemperatureScaling(PostHocCalibrator):
             torch.tensor(1.5, dtype=torch.float32, device=self.device), requires_grad=True
         )
 
-    def calibrate(self, cal_dataset: Subset, lr=0.01, max_iter=50, mult_temp=False):
+    def calibrate(self, cal_dataset: Subset, lr=1.0, max_iter=50, mult_temp=False):
         """Calibrate the base model using a calibration dataset.
 
         :param cal_dataset: Calibration set.
         :type cal_dataset: Subset
-        :param lr: learning rate, defaults to 0.01
+        :param lr: step scale of the line-searched L-BFGS update, defaults to 1.0
         :type lr: float, optional
         :param max_iter: maximum iterations, defaults to 50
         :type max_iter: int, optional
@@ -108,7 +114,12 @@ class TemperatureScaling(PostHocCalibrator):
                 ),
                 requires_grad=True,
             )
-        optimizer = optim.LBFGS([self.temperature], lr=lr, max_iter=max_iter)
+        optimizer = optim.LBFGS(
+            [self.temperature],
+            lr=lr,
+            max_iter=max_iter,
+            line_search_fn="strong_wolfe",
+        )
         criterion = self.model.label_processor.loss
         logits = torch.tensor(_cal_data["logit"], dtype=torch.float, device=self.device)
         # The label processor's own dtype: long for multiclass, float otherwise.
@@ -123,6 +134,14 @@ class TemperatureScaling(PostHocCalibrator):
         self.train()
         optimizer.step(_eval)
         self.eval()
+
+        fitted = self.temperature.detach()
+        if not torch.isfinite(fitted).all() or (fitted <= 0).any():
+            raise RuntimeError(
+                "temperature scaling produced a non-positive or non-finite "
+                f"temperature ({fitted.tolist()}); the logits probably carry no "
+                "usable signal on this calibration set"
+            )
 
     def forward(self, **kwargs) -> Dict[str, torch.Tensor]:
         """Forward propagation (just like the original model).

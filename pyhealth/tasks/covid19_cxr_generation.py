@@ -52,4 +52,4 @@ class COVID19CXRImageGeneration(BaseTask):
                 under "image".
         """
         events = patient.get_events(event_type="covid19_cxr")
-        return [{"image": event.path} for event in events]
+        return [{"patient_id": patient.patient_id, "image": event.path} for event in events]

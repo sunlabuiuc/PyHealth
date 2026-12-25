@@ -31,6 +31,14 @@ Protocol
 
 ``evaluate_attribution`` (``pyhealth/metrics/interpretability``) with comprehensiveness and sufficiency at 1, 5, 10, 20 and 50%; precision and recall at k against planted features; simulation scores for neuron descriptions; cost in tokens and wall time.
 
+For **BTY-87** (``python examples/interpretability/planted_signal_benchmark.py --output-dir leaderboard/research/rq2``):
+
+- **Cohorts**: :class:`~pyhealth.tasks.PlantedSignalTask` generates ``single``, ``conjunctive``, and ``temporal_order`` cohorts with single-token and reversed-order hard negatives (onset at index 0, progression at index >= 1; ``Transformer``'s index-0 readout gives local gradients a mild index-0 prior where index-0 heuristics score ``(1 + 1/(L - 1)) / 2`` at ``k = 2``).
+- **Shared benchmark setup**: :class:`~pyhealth.benchmarks.PlantedSignalBenchmark` shares ``(0.7, 0.15, 0.15)`` :class:`~pyhealth.datasets.PatientSplit`, train-only processors, ``MLP``/``Transformer`` (`Vaswani et al., 2017 <https://arxiv.org/abs/1706.03762>`_) checkpoints (15 epochs by default in Python; 20 epochs via CLI ``--epochs 20``), and paired RNG streams across seeds ``(42, 1337, 2024)``.
+- **Compared baselines**: ``random``, ``input_x_gradient`` (`Shrikumar et al., 2016 <https://arxiv.org/abs/1605.01713>`_), ``ig`` (`Sundararajan et al., 2017 <https://arxiv.org/abs/1703.01365>`_), ``deeplift`` (`Shrikumar et al., 2017 <https://arxiv.org/abs/1704.02685>`_), ``gim``/``ig_gim`` (`Edin et al., 2025 <https://arxiv.org/abs/2505.17630>`_), ``shap`` (`Lundberg & Lee, 2017 <https://arxiv.org/abs/1705.07874>`_), ``lime`` (`Ribeiro et al., 2016 <https://arxiv.org/abs/1602.04938>`_), and ``avg_ensemble`` (`Rieger & Hansen, 2019 <https://arxiv.org/abs/1903.00519>`_; `Chen et al., 2023 <https://arxiv.org/abs/2312.06255>`_).
+- **Recovery & cost scoring**: :func:`~pyhealth.metrics.interpretability.evaluate_feature_recovery` averages tie-aware, padding-safe ``Precision@k``/``Recall@k``/``F1@k`` (``PLANTED_SIGNAL_KS = (1, 2, 3, 5)`` vs metric ``DEFAULT_RECOVERY_KS = (1, 3, 5, 10)``) over samples with valid planted features (``n_evaluated_samples``), and reports token/wall-time cost over ``n_total_samples``.
+- **Faithfulness**: Computes valid-only ERASER comprehensiveness and sufficiency (`DeYoung et al., 2020 <https://arxiv.org/abs/1911.03429>`_) aligned with :class:`~pyhealth.metrics.interpretability.Evaluator` under ``sample_filter`` (default ``y_prob >= 0.5``, ``n_faithfulness_samples``), breaking boundary score ties uniformly across valid positions, using coordinate-wise valid means for ``"mean"`` float ablation, and setting removed integer codes to ``0`` (retaining the first valid token if all are removed).
+
 The paper
 ---------
 

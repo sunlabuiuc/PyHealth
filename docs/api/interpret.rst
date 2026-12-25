@@ -70,6 +70,13 @@ New to interpretability in PyHealth? Check out these complete examples:
 
 - ``examples/mimic4_mortality_uni_acs.py`` - Demonstrates Unified Auto Clinical Scoring (Uni-ACS) with a runnable ablation over feature count (``top_k``), discretization method (``quantile`` vs ``novel``), and score-level isotonic calibration on synthetic data (and optional MIMIC-IV CSV input).
 
+**LLM-Agent Interpreter Example:**
+
+- ``examples/interpretability/llm_agent_interpret_synthetic.py`` demonstrates
+  ``LLMAgentInterpreter`` on synthetic EHR data. The scripted leave-one-out
+  oracle uses the model's own perturbation scores as attributions. Its row
+  illustrates tool use and cannot establish LLM reasoning quality.
+
 These examples provide end-to-end workflows from loading data to interpreting and evaluating attributions.
 
 Attribution Methods
@@ -88,6 +95,7 @@ Attribution Methods
     interpret/pyhealth.interpret.methods.integrated_gradients
     interpret/pyhealth.interpret.methods.shap
     interpret/pyhealth.interpret.methods.lime
+    interpret/pyhealth.interpret.methods.llm_agent
     interpret/pyhealth.interpret.methods.tree_shap
     interpret/pyhealth.interpret.methods.ig_gim
     interpret/pyhealth.interpret.methods.ensemble

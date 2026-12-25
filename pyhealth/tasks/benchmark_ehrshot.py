@@ -88,5 +88,7 @@ class BenchmarkEHRShot(BaseTask):
                 label_value = int(label_value)
                 label_value = [i for i in range(14) if (label_value >> i) & 1]
                 label_value = [13 - i for i in label_value[::-1]]
-            samples.append({"feature": codes, "label": label_value, "split": split})
+            samples.append(
+                {"patient_id": patient.patient_id, "feature": codes, "label": label_value, "split": split}
+            )
         return samples
