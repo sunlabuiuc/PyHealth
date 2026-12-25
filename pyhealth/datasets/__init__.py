@@ -104,6 +104,11 @@ from .msd import (
     MSDProstateDataset as MSDProstateDataset,
     MSDSegmentationDataset as MSDSegmentationDataset,
     MSDSpleenDataset as MSDSpleenDataset,
+    MSDBrainTumourDataset as MSDBrainTumourDataset,
+    MSDHeartDataset as MSDHeartDataset,
+    MSDLiverDataset as MSDLiverDataset,
+    MSDLungDataset as MSDLungDataset,
+    MSDPancreasDataset as MSDPancreasDataset,
 )
 from .meds import MEDSDataset as MEDSDataset
 from .metabric import MetabricDataset as MetabricDataset
