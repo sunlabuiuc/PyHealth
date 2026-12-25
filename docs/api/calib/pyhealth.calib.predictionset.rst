@@ -32,7 +32,7 @@ hyperparameter ``saps_lambda`` (default 0.1), or
 ``"margin"`` (Papadopoulos, Vovk, and Gammerman 2007's nonconformity measure for
 neural-network classifiers: how far the strongest competing class is ahead of
 class ``k``). Every class here that takes a ``score_type`` accepts all of them.
-Coverage validity does not depend on this choice. See
+See
 :mod:`pyhealth.calib.predictionset.scores` for the exact score formulas.
 ``SCRIB`` and ``FavMac`` are not included since their calibration
 procedures aren't a score-then-quantile pattern.

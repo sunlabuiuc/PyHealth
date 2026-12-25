@@ -9,9 +9,7 @@ NeighborhoodLabel), the default nonconformity score is "threshold"
 consistency across the module. score_type="margin" is the nonconformity
 measure Papadopoulos, Vovk, and Gammerman defined for neural-network
 classifiers: pass it to use that paper's own method rather than LABEL's score
-(every class that takes a score_type accepts it). Coverage validity does not
-depend on which score_type is chosen (Vovk, Gammerman, and Shafer 2005); the
-choice only changes prediction-set composition and average set size.
+(every class that takes a score_type accepts it).
 
 This method constructs prediction sets with coverage guarantees by calibrating
 score thresholds on a held-out calibration set.
@@ -142,9 +140,7 @@ class BaseConformal(SetPredictor):
     Vovk, and Gammerman (2007) defined for neural-network classifiers:
     ``alpha(x, k) = max_{j != k} p(j) - p(k)``, i.e. how much the strongest
     competing class beats k. It is available in every class that takes a
-    score_type. Coverage validity does not depend on this choice (Vovk,
-    Gammerman, and Shafer 2005); score_type only changes prediction-set
-    composition and average set size.
+    score_type.
 
     The method guarantees that:
     - For marginal coverage (alpha is float): P(Y not in C(X)) <= alpha
