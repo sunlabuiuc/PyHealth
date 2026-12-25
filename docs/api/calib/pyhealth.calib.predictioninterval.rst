@@ -1,7 +1,7 @@
 pyhealth.calib.predictioninterval
 =================================
 
-Prediction intervals for regression and survival.
+Prediction intervals for regression.
 
 SplitConformalRegressor
 -----------------------

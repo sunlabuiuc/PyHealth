@@ -20,6 +20,8 @@ from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegresso
 from torch.utils.data import IterableDataset
 
 from pyhealth.calib.base_classes import SetPredictor
+
+# Shared on purpose: intervals and prediction sets must use the same finite-sample split conformal quantile.
 from pyhealth.calib.predictionset.base_conformal import _query_quantile
 from pyhealth.calib.utils import prepare_numpy_dataset
 from pyhealth.models import BaseModel
