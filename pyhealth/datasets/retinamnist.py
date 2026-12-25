@@ -18,19 +18,21 @@ Description:
 
 from __future__ import annotations
 
+import json
 import logging
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from .base_dataset import BaseDataset
+from .base_dataset import BaseDataset, _default_cache_dir
 
 logger = logging.getLogger(__name__)
 
 RETINAMNIST_GRADES = ("0", "1", "2", "3", "4")
 _SPLITS = ("train", "val", "test")
 _METADATA_FILE = "retinamnist-metadata-pyhealth.csv"
+_SOURCE_FILE = "retinamnist-source-pyhealth.json"
 
 
 class RetinaMNISTDataset(BaseDataset):
@@ -54,7 +56,8 @@ class RetinaMNISTDataset(BaseDataset):
         metadata_dir: Directory for the PNG files and the metadata CSV.
         num_workers: Number of workers for dataset processing.
         dev: Whether to limit the dataset to 1000 patients.
-        refresh_metadata: Unpack the archive again.
+        refresh_metadata: Unpack the archive again. It is also unpacked again when the
+            archive differs from the one the files were written from.
 
     Examples:
         >>> from pyhealth.datasets import RetinaMNISTDataset
@@ -80,11 +83,15 @@ class RetinaMNISTDataset(BaseDataset):
         if not self.source_path.exists():
             raise FileNotFoundError(f"RetinaMNIST archive not found at {self.source_path}.")
         name = dataset_name or self.default_dataset_name
-        base = Path(metadata_dir).expanduser() if metadata_dir is not None else Path(cache_dir or ".") / name
-        self.metadata_dir = base
+        if metadata_dir is not None:
+            self.metadata_dir = Path(metadata_dir).expanduser()
+        elif cache_dir is not None:
+            self.metadata_dir = Path(cache_dir).expanduser() / name
+        else:
+            self.metadata_dir = _default_cache_dir(name)
         self.metadata_dir.mkdir(parents=True, exist_ok=True)
         self.metadata_path = self.metadata_dir / _METADATA_FILE
-        if refresh_metadata or not self.metadata_path.exists():
+        if refresh_metadata or not self.metadata_path.exists() or self._unpacked_source() != self._current_source():
             self.prepare_metadata()
         if config_path is None:
             config_path = str(Path(__file__).parent / "configs" / "retinamnist.yaml")
@@ -97,6 +104,15 @@ class RetinaMNISTDataset(BaseDataset):
             num_workers=num_workers,
             dev=dev,
         )
+
+    def _current_source(self) -> dict:
+        stat = self.source_path.stat()
+        return {"archive": str(self.source_path), "size": stat.st_size, "mtime_ns": stat.st_mtime_ns}
+
+    def _unpacked_source(self) -> dict | None:
+        """The archive the files in ``metadata_dir`` were unpacked from, or None."""
+        path = self.metadata_dir / _SOURCE_FILE
+        return json.loads(path.read_text()) if path.is_file() else None
 
     def prepare_metadata(self) -> None:
         """Write the images as PNG files and one metadata row per image."""
@@ -111,8 +127,8 @@ class RetinaMNISTDataset(BaseDataset):
                 for index, (pixel, label) in enumerate(zip(pixels, labels)):
                     image_id = f"{split}_{index:04d}"
                     path = images_dir / f"{image_id}.png"
-                    if not path.exists():
-                        Image.fromarray(pixel).save(path)
+                    Image.fromarray(pixel).save(path)
                     rows.append({"image_id": image_id, "path": str(path), "grade": str(int(label)), "split": split})
         pd.DataFrame(rows).to_csv(self.metadata_path, index=False)
+        (self.metadata_dir / _SOURCE_FILE).write_text(json.dumps(self._current_source()))
         logger.info("Wrote %d RetinaMNIST images to %s", len(rows), self.metadata_dir)
