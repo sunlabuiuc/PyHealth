@@ -54,6 +54,38 @@ class TestPatientId(unittest.TestCase):
         self.assertTrue(samples)
         self.assertEqual({s["patient_id"] for s in samples}, {"42"})
 
+    def test_ehrshot_label_kinds_and_table_filter(self):
+        from datetime import datetime
+
+        import polars as pl
+
+        from pyhealth.tasks.benchmark_ehrshot import BenchmarkEHRShot
+
+        def patient(value):
+            def get_events(event_type, end=None, return_df=False, filters=None):
+                if return_df:
+                    return pl.DataFrame({"ehrshot/code": ["A"]})
+                if event_type == "splits":
+                    return [SimpleNamespace(split="test")]
+                return [SimpleNamespace(timestamp=datetime(2020, 1, 1), value=value)]
+
+            return SimpleNamespace(patient_id="42", get_events=get_events)
+
+        for task, mode in (("lab_anemia", "multiclass"), ("new_celiac", "binary"), ("chexpert", "multilabel")):
+            self.assertEqual(BenchmarkEHRShot(task=task).output_schema, {"label": mode})
+        (sample,) = BenchmarkEHRShot(task="lab_anemia")(patient("2"))
+        self.assertEqual((sample["label"], sample["patient_id"]), ("2", "42"))
+        # chexpert packs 14 findings into one integer, the first finding in the highest bit
+        (sample,) = BenchmarkEHRShot(task="chexpert")(patient(str((1 << 13) | (1 << 2))))
+        self.assertEqual(sample["label"], [0, 11])
+
+        events = pl.LazyFrame(
+            {"event_type": ["ehrshot", "ehrshot", "splits"], "ehrshot/omop_table": ["condition", "drug", None]}
+        )
+        self.assertEqual(BenchmarkEHRShot(task="guo_los").pre_filter(events).collect().height, 3)
+        kept = BenchmarkEHRShot(task="guo_los", omop_tables=["drug"]).pre_filter(events).collect()
+        self.assertEqual(kept["ehrshot/omop_table"].to_list(), ["drug", None])
+
 
 if __name__ == "__main__":
     unittest.main()
