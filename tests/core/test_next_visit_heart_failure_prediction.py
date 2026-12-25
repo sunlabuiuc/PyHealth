@@ -1,6 +1,6 @@
 """Tests for the next-visit heart failure prediction tasks.
 
-Contributor: Derek (GitHub: DerekJiu)
+Contributor: Derek Jiu (GitHub: DerekJiu)
 Paper: "Context-aware Health Event Prediction via Transition Functions on
     Dynamic Disease Graphs" (CHET; Lu, Han and Ning, AAAI 2022),
     https://arxiv.org/abs/2112.05195

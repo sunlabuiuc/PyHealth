@@ -1,21 +1,33 @@
-"""Next-visit diagnosis prediction on MIMIC-III and MIMIC-IV.
+"""Next-visit diagnosis and heart failure prediction on MIMIC-III and MIMIC-IV.
 
 Contributor: Alon Levy (NetID: alonl2, alonl2@illinois.edu)
 Paper: Leisheng Yu, Yanxiao Cai, Minxing Zhang, Xia Hu. "Self-Explaining
     Hypergraph Neural Networks for Diagnosis Prediction." CHIL 2025 (PMLR 287).
 Paper link: https://arxiv.org/abs/2502.10689
 
+Contributor: Derek Jiu (GitHub: DerekJiu), heart failure tasks
+Paper: Chang Lu, Tian Han, Yue Ning. "Context-aware Health Event Prediction via
+    Transition Functions on Dynamic Disease Graphs." AAAI 2022.
+Paper link: https://arxiv.org/abs/2112.05195
+
 Given the ICD-9 diagnosis codes of a patient's past hospital admissions,
 predict the full set of ICD-9 codes recorded at the next admission
 (multi-label over the code vocabulary). This is the task evaluated in the SHy
 paper and in many earlier diagnosis-prediction papers (Doctor AI, RETAIN,
 Dipole, GRAM, CGL, Chet).
+
+The heart failure tasks take the same input and predict one yes/no answer: is
+heart failure recorded at the next admission? This is the second task of the
+Chet paper.
 """
 
 import math
 from datetime import datetime
+from functools import lru_cache
 from itertools import pairwise
 from typing import Any, Literal
+
+from pyhealth.medcode import CrossMap
 
 from .base_task import BaseTask
 
@@ -319,3 +331,256 @@ class NextVisitDiagnosisPredictionMIMIC4(_NextVisitDiagnosisPrediction):
             return None
         code = str(code).strip()
         return code or None
+
+
+def _clean_code(value: Any) -> str:
+    """Returns a code as upper-case text without dots, or "" if it is missing."""
+    return "" if value is None else str(value).strip().replace(".", "").upper()
+
+
+@lru_cache(maxsize=1)
+def _icd10_to_icd9_map() -> CrossMap:
+    """Loads the ICD-10 to ICD-9 mapping once per process.
+
+    It is not stored on the task, which must stay picklable and keep its cache key.
+    """
+    return CrossMap.load("ICD10CM", "ICD9CM")
+
+
+def _icd10_to_icd9(code: str) -> str | None:
+    """Maps a dot-less ICD-10-CM code to a dot-less ICD-9-CM code.
+
+    Args:
+        code: An ICD-10-CM diagnosis code such as ``"I509"``.
+
+    Returns:
+        The ICD-9-CM code, for example ``"4289"``, or None if there is none.
+    """
+    codes = [_clean_code(target) for target in _icd10_to_icd9_map().map(code)]
+    # The mapping table marks codes without an ICD-9 equivalent as "NoDx".
+    return codes[0] if codes and codes[0] != "NODX" else None
+
+
+class _NextVisitHeartFailurePrediction(_NextVisitDiagnosisPrediction):
+    """Shared logic of the next-visit heart failure prediction tasks.
+
+    Reuses the settings and the input features of the diagnosis tasks. Visits
+    are built differently, because the label must come from the original codes:
+    mapping ICD-10 to ICD-9 loses some heart failure codes.
+
+    Subclasses only say how to read one diagnosis event (:meth:`_diagnosis`).
+    """
+
+    def __init__(
+        self,
+        min_visits: int = 2,
+        max_visits: int | None = None,
+        code_level: CodeLevel = "full",
+        sample_mode: SampleMode = "last",
+        include_visit_gaps: bool = False,
+    ) -> None:
+        super().__init__(
+            min_visits, max_visits, code_level, sample_mode, include_visit_gaps
+        )
+        self.output_schema = {"heart_failure": "binary"}
+
+    def _diagnosis(self, event: Any) -> tuple[str | None, bool] | None:
+        """Reads one diagnosis event.
+
+        Args:
+            event: A ``diagnoses_icd`` event.
+
+        Returns:
+            The dot-less ICD-9 code to use as input (None if the code has no
+            ICD-9 equivalent) and whether the original code is heart failure;
+            or None if the event has no usable code.
+        """
+        raise NotImplementedError
+
+    def _labeled_visits(self, patient: Any) -> list[tuple[datetime, list[str], bool]]:
+        """Builds the patient's visits as (admission time, codes, heart failure).
+
+        An admission counts as a visit if it has a time and a diagnosis, even
+        when none of its codes has an ICD-9 equivalent. Admission rows that
+        repeat a ``hadm_id`` are one visit, so that a repeated last admission
+        cannot put the target's codes into the inputs.
+
+        Args:
+            patient: A :class:`~pyhealth.data.Patient`.
+
+        Returns:
+            The visits sorted by admission time, then by ``hadm_id``.
+        """
+        codes_by_visit: dict[str, list[str]] = {}
+        heart_failure_visits: set[str] = set()
+        for event in patient.get_events(event_type="diagnoses_icd"):
+            diagnosis = self._diagnosis(event)
+            hadm_id = _normalize_id(event.hadm_id)
+            if diagnosis is None or hadm_id is None:
+                continue
+            code, is_heart_failure = diagnosis
+            if is_heart_failure:
+                heart_failure_visits.add(hadm_id)
+            visit_codes = codes_by_visit.setdefault(hadm_id, [])
+            if code is None:
+                continue
+            if self.code_level == "3digit":
+                code = truncate_icd9(code)
+            if code not in visit_codes:
+                visit_codes.append(code)
+
+        times: dict[str, datetime] = {}
+        for admission in patient.get_events(event_type="admissions"):
+            hadm_id = _normalize_id(admission.hadm_id)
+            time = admission.timestamp
+            if hadm_id in codes_by_visit and time is not None:
+                times[hadm_id] = min(time, times.get(hadm_id, time))
+        return [
+            (time, codes_by_visit[hadm_id], hadm_id in heart_failure_visits)
+            for time, hadm_id in sorted((time, h) for h, time in times.items())
+        ]
+
+    def __call__(self, patient: Any) -> list[dict[str, Any]]:
+        """Generates next-visit heart failure samples for one patient.
+
+        Args:
+            patient: A :class:`~pyhealth.data.Patient` with ``admissions`` and
+                ``diagnoses_icd`` events.
+
+        Returns:
+            A list of samples, each with ``patient_id``, ``conditions`` (list
+            of visits, each a list of ICD-9 codes), ``heart_failure`` (0 or 1)
+            and, if enabled, ``visit_gaps``. Empty if the patient has fewer
+            than ``min_visits`` visits or no earlier visit with an input code.
+        """
+        visits = self._labeled_visits(patient)
+        if len(visits) < self.min_visits:
+            return []
+        first_target = 1 if self.sample_mode == "all_prefixes" else len(visits) - 1
+        samples = []
+        for t in range(first_target, len(visits)):
+            history = [(time, codes) for time, codes, _ in visits[:t] if codes]
+            if not history:
+                continue
+            sample = self._make_sample(patient.patient_id, history, target=[])
+            del sample["next_conditions"]
+            sample["heart_failure"] = int(visits[t][2])
+            samples.append(sample)
+        return samples
+
+
+class NextVisitHeartFailurePredictionMIMIC3(_NextVisitHeartFailurePrediction):
+    """Next-visit heart failure prediction on MIMIC-III (ICD-9 codes).
+
+    Works with :class:`~pyhealth.datasets.MIMIC3Dataset`.
+
+    Input ``conditions`` is the patient's admissions except the last, each a
+    list of ICD-9 diagnosis codes; label ``heart_failure`` is 1 if the last
+    admission has a code starting with ``428``, else 0. This is the heart
+    failure task of the Chet paper (Lu et al., AAAI 2022).
+
+    The task predicts *recorded* heart failure, not first-time heart failure:
+    patients with heart failure at an earlier admission are kept, and those
+    codes are part of the input, as in the paper.
+
+    Args:
+        min_visits: Minimum number of admissions with diagnoses, including the
+            one to predict. Default 2.
+        max_visits: Keep only the most recent history visits. Default None.
+        code_level: ``"full"`` (default) or ``"3digit"`` input codes. The label
+            does not depend on it.
+        sample_mode: ``"last"`` (default, paper) or ``"all_prefixes"``.
+        include_visit_gaps: Add the ``visit_gaps`` feature (days between
+            consecutive history visits). Default False.
+
+    Examples:
+        >>> from pyhealth.datasets import MIMIC3Dataset
+        >>> from pyhealth.tasks import NextVisitHeartFailurePredictionMIMIC3
+        >>> dataset = MIMIC3Dataset(  # doctest: +SKIP
+        ...     root="/path/to/mimic-iii/1.4",
+        ...     tables=["diagnoses_icd"],
+        ... )
+        >>> task = NextVisitHeartFailurePredictionMIMIC3()
+        >>> task.input_schema, task.output_schema
+        ({'conditions': 'nested_sequence'}, {'heart_failure': 'binary'})
+        >>> samples = dataset.set_task(task)  # doctest: +SKIP
+    """
+
+    task_name: str = "NextVisitHeartFailurePredictionMIMIC3"
+
+    def _diagnosis(self, event: Any) -> tuple[str | None, bool] | None:
+        """Reads the MIMIC-III ``icd9_code`` of a diagnosis event.
+
+        Args:
+            event: A ``diagnoses_icd`` event.
+
+        Returns:
+            The code and whether it is heart failure, or None if missing.
+        """
+        code = _clean_code(event.icd9_code)
+        return (code, code.startswith("428")) if code else None
+
+
+class NextVisitHeartFailurePredictionMIMIC4(_NextVisitHeartFailurePrediction):
+    """Next-visit heart failure prediction on MIMIC-IV (ICD-9 and ICD-10 codes).
+
+    Works with :class:`~pyhealth.datasets.MIMIC4EHRDataset`.
+
+    Same task as :class:`NextVisitHeartFailurePredictionMIMIC3`, for data that
+    mixes ICD versions:
+
+    - Input: ICD-10 codes are mapped to ICD-9 with
+      :class:`~pyhealth.medcode.CrossMap`, and left out if they have no ICD-9
+      equivalent. The authors' code also maps them, with its own table.
+      (:class:`NextVisitDiagnosisPredictionMIMIC4` ignores ICD-10 rows.)
+    - Label: 1 if the admission to predict has an ICD-9 code starting with
+      ``428`` or an ICD-10 code starting with ``I50``. It uses the original
+      codes, because heart failure codes such as ``I50810`` and ``I5084`` have
+      no ICD-9 equivalent in the mapping.
+
+    Hypertensive disease with heart failure (``I110``, ``I130``, ``I132``) does
+    not count on its own, as in the paper. ICD-10-CM asks coders to add an
+    ``I50`` code to these, which does count.
+
+    Args:
+        min_visits: Minimum number of admissions with diagnoses, including the
+            one to predict. Default 2.
+        max_visits: Keep only the most recent history visits. Default None.
+        code_level: ``"full"`` (default) or ``"3digit"`` input codes. The label
+            does not depend on it.
+        sample_mode: ``"last"`` (default, paper) or ``"all_prefixes"``.
+        include_visit_gaps: Add the ``visit_gaps`` feature. Default False.
+
+    Examples:
+        >>> from pyhealth.datasets import MIMIC4EHRDataset
+        >>> from pyhealth.tasks import NextVisitHeartFailurePredictionMIMIC4
+        >>> dataset = MIMIC4EHRDataset(  # doctest: +SKIP
+        ...     root="/path/to/mimic-iv/2.2",
+        ...     tables=["diagnoses_icd"],
+        ... )
+        >>> task = NextVisitHeartFailurePredictionMIMIC4(max_visits=10)
+        >>> task.output_schema
+        {'heart_failure': 'binary'}
+        >>> samples = dataset.set_task(task)  # doctest: +SKIP
+    """
+
+    task_name: str = "NextVisitHeartFailurePredictionMIMIC4"
+
+    def _diagnosis(self, event: Any) -> tuple[str | None, bool] | None:
+        """Reads the ``icd_code`` and ``icd_version`` of a diagnosis event.
+
+        Args:
+            event: A ``diagnoses_icd`` event.
+
+        Returns:
+            The ICD-9 code (None if an ICD-10 code has no equivalent) and
+            whether the original code is heart failure; or None if the code is
+            missing or its version is not 9 or 10.
+        """
+        code = _clean_code(event.icd_code)
+        version = str(event.icd_version).strip()
+        if code and version in ("9", "9.0"):
+            return code, code.startswith("428")
+        if code and version in ("10", "10.0"):
+            return _icd10_to_icd9(code), code.startswith("I50")
+        return None
