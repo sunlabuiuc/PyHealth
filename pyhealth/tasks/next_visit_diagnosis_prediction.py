@@ -422,7 +422,7 @@ class _NextVisitHeartFailurePrediction(_NextVisitDiagnosisPrediction):
             visit_codes = codes_by_visit.setdefault(hadm_id, [])
             if version == "10":
                 code = _icd10_to_icd9(code)
-            if code is None:
+            if code is None:  # no ICD-9 equivalent; the visit still counts
                 continue
             if self.code_level == "3digit":
                 code = truncate_icd9(code)

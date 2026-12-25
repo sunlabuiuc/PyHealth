@@ -9,9 +9,8 @@ Prediction via Transition Functions on Dynamic Disease Graphs."
 Proceedings of the AAAI Conference on Artificial Intelligence (AAAI 2022).
 Paper link: https://arxiv.org/abs/2112.05195
 
-``examples/diagnosis_prediction/chet_mimic3.py`` trains CHET on
-:class:`~pyhealth.tasks.NextVisitHeartFailurePredictionMIMIC3` or its MIMIC-IV
-version.
+``examples/diagnosis_prediction/chet_mimic3.py`` trains CHET on the paper's two
+tasks, next-visit diagnosis and heart failure prediction.
 
 Dynamic Disease Graphs:
 - CHET models medical code transitions across longitudinal visits

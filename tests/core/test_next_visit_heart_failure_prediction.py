@@ -183,6 +183,7 @@ class TestNextVisitHeartFailurePredictionMIMIC3(unittest.TestCase):
             ("  4280 ", "4280", 1),
             (4280, "4280", 1),
             ("v42.80", "V4280", 0),
+            ("038.9", "0389", 0),
             ("e880.9", "E8809", 0),
         ]:
             with self.subTest(raw=raw):
