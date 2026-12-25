@@ -105,6 +105,9 @@ def jaccard_similarity(first: Sequence[Hashable], second: Sequence[Hashable]) ->
 def rouge_l(candidate: str, reference: str) -> float:
     """ROUGE-L F-measure of two texts, on lowercased whitespace tokens.
 
+    A small dependency-free similarity for this method. The scorer in
+    :mod:`pyhealth.nlp.metrics` needs the ``rouge_score`` package and tokenizes differently.
+
     Examples:
         >>> round(rouge_l("the heart is normal", "heart size is normal"), 3)
         0.75
@@ -256,6 +259,11 @@ class ConformalLanguageModeling:
 
         Args:
             records: One :class:`GenerationRecord` with ``admissible`` per input.
+
+        The records are split in two. The candidate configurations and their testing
+        order come from the optimization split, and fixed sequence testing on the rest
+        certifies a leading run of them. The certified configurations control the miss
+        rate simultaneously, so choosing the cheapest on all records keeps the guarantee.
         """
         records = list(records)
         if len(records) < 2 or any(r.admissible is None for r in records):
@@ -264,7 +272,8 @@ class ConformalLanguageModeling:
         n_opt = min(max(round(self.optimize_fraction * len(records)), 1), len(records) - 1)
         optimize = [records[i] for i in order[:n_opt]]
         test = [records[i] for i in order[n_opt:]]
-        configs = self._grid(records)
+        # from the optimization split only, so the candidates do not depend on the testing split
+        configs = self._grid(optimize)
 
         # Stage 1: the Pareto frontier of (miss rate, cost), most promising first
         missed, cost = self._evaluate(optimize, configs)

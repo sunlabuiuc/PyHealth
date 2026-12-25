@@ -146,6 +146,21 @@ class TestGuarantee(unittest.TestCase):
         self.assertEqual([n for n, _ in seen], [10, 20, 30])  # a third to order, the rest to test
         self.assertEqual(seen[2][1], 1)
 
+    def test_the_candidates_come_from_the_optimization_split_only(self):
+        sizes = []
+
+        class Spy(ConformalLanguageModeling):
+            def _grid(self, records):
+                sizes.append(len(records))
+                return super()._grid(records)
+
+        rng = np.random.default_rng(0)
+        records = [
+            GenerationRecord(rng.random(4), np.eye(4), rng.random(4) < 0.5) for _ in range(90)
+        ]
+        Spy(alpha=0.3, optimize_fraction=1 / 3).calibrate(records)
+        self.assertEqual(sizes, [30])
+
     def test_seeded_and_misuse(self):
         rng = np.random.default_rng(6)
         records = [random_record(rng) for _ in range(120)]

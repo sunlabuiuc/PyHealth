@@ -1,11 +1,6 @@
 pyhealth.calib.generation
 =========================
 
-Conformal methods for generative models.
-
-pyhealth.calib.generation
-=========================
-
 Conformal methods for generative models. They work on sampled outputs, so any generator,
 local or behind an API, can be used.
 
