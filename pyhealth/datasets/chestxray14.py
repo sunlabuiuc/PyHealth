@@ -46,6 +46,12 @@ class ChestXray14Dataset(BaseDataset):
         - ``root``: the folder holding ``Data_Entry_2017_v2020.csv`` and
           ``images/``.
 
+    Reusing the image listing:
+        Listing 112,120 images on a busy network drive is slow. Set the
+        ``PYHEALTH_LISTING_CACHE`` environment variable to a folder to save the
+        image file names there and read them back in later runs. Delete that
+        folder after adding or removing images, or the saved names are stale.
+
     Attributes:
         root (str): Root directory of the raw data.
         dataset_name (str): Name of the dataset.
@@ -289,10 +295,39 @@ class ChestXray14Dataset(BaseDataset):
             logger.error(msg)
             raise FileNotFoundError(msg)
 
-        if not list(Path(self._image_path).glob("*.png")):
+        if os.environ.get("PYHEALTH_LISTING_CACHE"):
+            has_images = bool(self._image_names())
+        else:
+            has_images = bool(list(Path(self._image_path).glob("*.png")))
+        if not has_images:
             msg = "Dataset 'images' directory must contain PNG files!"
             logger.error(msg)
             raise ValueError(msg)
+
+    def _image_names(self) -> set:
+        """Names of the PNG files in the image folder.
+
+        Listing 112,120 files on a busy network drive can take an hour, and every
+        dataset construction needs it. When ``PYHEALTH_LISTING_CACHE`` names a
+        folder, the names are saved there once and read back afterwards.
+        """
+        folder = os.environ.get("PYHEALTH_LISTING_CACHE")
+        cached = None
+        if folder:
+            key = hashlib.sha256(self._image_path.encode()).hexdigest()[:16]
+            cached = Path(folder) / f"{key}.txt"
+            if cached.exists():
+                return set(cached.read_text().splitlines())
+        # scandir reads each entry's type with the listing; a stat per file takes
+        # over half an hour for the 112,120 images on a network drive
+        with os.scandir(self._image_path) as entries:
+            names = {e.name for e in entries if e.name.endswith(".png") and e.is_file()}
+        if cached is not None and names:
+            cached.parent.mkdir(parents=True, exist_ok=True)
+            pending = cached.with_suffix(f".{os.getpid()}.tmp")
+            pending.write_text("\n".join(sorted(names)))
+            os.replace(pending, cached)
+        return names
 
     def _index_data(self, root: str) -> pd.DataFrame:
         """Parses and indexes metadata for all available images in the dataset.
@@ -308,11 +343,7 @@ class ChestXray14Dataset(BaseDataset):
             ValueError: If no matching image files are found in the CSV.
         """
         df = pd.read_csv(self._label_path)
-        # scandir reads each entry's type with the listing; a stat per file takes
-        # over half an hour for the 112,120 images on a network drive
-        with os.scandir(self._image_path) as entries:
-            image_names = {entry.name for entry in entries if entry.is_file()}
-        df = df[df["Image Index"].isin(image_names)]
+        df = df[df["Image Index"].isin(self._image_names())]
 
         for _class in self.classes:
             df[_class] = df['Finding Labels'].str.contains(_class, case=False).astype(int)
