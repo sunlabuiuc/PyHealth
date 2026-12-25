@@ -1,4 +1,10 @@
-"""One task class per EHRSHOT benchmark label, so every task has its own identity in a suite."""
+"""One task class per EHRSHOT benchmark label.
+
+Code that picks a task by its class name and builds it with no arguments (``getattr(pyhealth.tasks, name)()``),
+such as a benchmark script that loops over tasks, gets one name per label here and can report results under it.
+The behaviour, schemas and ``task_name`` (so the task cache too) are those of
+:class:`~pyhealth.tasks.BenchmarkEHRShot` with that ``task``.
+"""
 
 
 from .benchmark_ehrshot import BenchmarkEHRShot
