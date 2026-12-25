@@ -79,10 +79,7 @@ class ClusterLabel(SetPredictor):
         independent of the calibration data used to compute each category's
         threshold. Fitting on calibration data too (even combined with
         training data) would let a calibration point influence the cluster
-        boundary used to assign its own threshold -- the same kind of
-        self-inclusion leak that :class:`~pyhealth.calib.predictionset.NeighborhoodLabel`
-        avoids via leave-one-out for its k-nearest-neighbor category
-        function.
+        boundary used to assign its own threshold.
 
         As with the other classes in this module, this assumes the
         calibration and test embeddings are exchangeable; it does not
