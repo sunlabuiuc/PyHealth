@@ -73,14 +73,25 @@ class TestGroupConditionalConformal(unittest.TestCase):
         conf = GroupConditionalConformal(train_model)
         self.assertFalse(conf.model.training)
 
-    def test_non_multiclass_model_raises(self):
-        binary_model = DummyModel(mode="binary")
+    def test_multilabel_model_raises(self):
         with self.assertRaises(NotImplementedError):
-            GroupConditionalConformal(binary_model)
+            GroupConditionalConformal(DummyModel(mode="multilabel"))
 
-    def test_binary_model_error_says_multiclass_only(self):
-        with self.assertRaisesRegex(NotImplementedError, "only supports multiclass"):
-            GroupConditionalConformal(DummyModel(mode="binary"))
+    def test_binary_sets_match_two_class_sets(self):
+        rng = np.random.default_rng(0)
+        p = rng.uniform(0.02, 0.98, 300)
+        labels = rng.binomial(1, p)
+        groups = np.array(["A", "B", "C"])[np.arange(300) % 3]
+        two = np.column_stack([1 - p, p])
+        sets = {}
+        for mode, scores in (("binary", p), ("multiclass", two)):
+            conf = GroupConditionalConformal(DummyModel(mode=mode), alpha=0.2)
+            conf.calibrate(scores=scores, labels=labels, groups=groups)
+            batch = scores[:, None] if mode == "binary" else scores
+            out = conf(y_prob=torch.tensor(batch), subgroup=list(groups))
+            sets[mode] = out["y_predset"].numpy()
+            self.assertEqual(out["y_prob"].shape[1], 1 if mode == "binary" else 2)
+        np.testing.assert_array_equal(sets["binary"], sets["multiclass"])
 
     def test_model_without_a_mode_attribute_still_works(self):
         class NoModeModel(torch.nn.Module):

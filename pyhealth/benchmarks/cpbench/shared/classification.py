@@ -81,8 +81,14 @@ def validate_multiclass_predictions(predictions, class_count) -> None:
 # --- Prediction ---
 
 
-def predict_classification_sets(predictor, model, dataset, batch_size):
+def predict_classification_sets(
+    predictor, model, dataset, batch_size, extra_inputs=None
+):
     """Collect classification sets through the format-independent collector.
+
+    ``extra_inputs`` is a function of a batch returning more keyword arguments for
+    the predictor, for inputs that do not come from the data (such as per-row
+    embeddings held by the caller).
 
     Examples:
         >>> from types import SimpleNamespace
@@ -97,12 +103,14 @@ def predict_classification_sets(predictor, model, dataset, batch_size):
         dataset,
         batch_size,
         predict_batch=lambda batch: predict_classification_set_batch(
-            predictor, batch, model.feature_keys, model.label_keys[0]
+            predictor, batch, model.feature_keys, model.label_keys[0], extra_inputs
         ),
     )
 
 
-def predict_classification_set_batch(predictor, batch, feature_keys, label_key):
+def predict_classification_set_batch(
+    predictor, batch, feature_keys, label_key, extra_inputs=None
+):
     """Call a PyTorch set predictor with features only, returning NumPy views.
 
     The collector copies these views. An online adapter recording them before
@@ -118,6 +126,8 @@ def predict_classification_set_batch(predictor, batch, feature_keys, label_key):
         [0]
     """
     features = {key: batch[key] for key in feature_keys}
+    if extra_inputs is not None:
+        features.update(extra_inputs(batch))
 
     with torch.no_grad():
         output = predictor(**features)

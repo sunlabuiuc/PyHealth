@@ -162,9 +162,12 @@ from .jargon_expansion_llm import JargonExpansionLLM as JargonExpansionLLM
 from .medlink import MedLink
 from .unified_embedding import UnifiedMultimodalEmbeddingModel, SinusoidalTimeEmbedding
 from .califorest import CaliForest
+from .unetr import UNETR as UNETR
 from .gradient_boosted_trees import GradientBoostedTreeModel as GradientBoostedTreeModel
 from .xgboost_model import XGBoostModel as XGBoostModel
+from .segresnet import SegResNet as SegResNet
 from .lightgbm_model import LightGBMModel as LightGBMModel
+from .dynunet import DynUNet as DynUNet
 from .protoecgnet import (
     PTBXL_BRANCH_KWARGS as PTBXL_BRANCH_KWARGS,
     PTBXL_BRANCH_LABELS as PTBXL_BRANCH_LABELS,
@@ -189,6 +192,8 @@ from .generators.tardiff import TarDiff as TarDiff
 from .survival_mdn import SurvivalMDN as SurvivalMDN
 from .heterogeneous_survival_mdn import HeterogeneousSurvivalMDN as HeterogeneousSurvivalMDN
 from .mensa import MENSA as MENSA
+from .discrete_survival import DeepHitSingleRisk as DeepHitSingleRisk
+from .discrete_survival import LogisticHazard as LogisticHazard
 from .personalized_survival_moe import PersonalizedSurvivalMoE as PersonalizedSurvivalMoE
 from .survival_moe import (
     SurvivalMoE as SurvivalMoE,
@@ -197,6 +202,11 @@ from .survival_moe import (
 from .adjustable_survival_moe import AdjustableSurvivalMoE as AdjustableSurvivalMoE
 from .cet import CET as CET
 from .trajsurv import TrajSurv as TrajSurv
+from .forecasters import GRUForecaster as GRUForecaster
+from .forecasters import LastValueForecaster as LastValueForecaster
+from .forecasters import LinearForecaster as LinearForecaster
+from .forecasters import TCNForecaster as TCNForecaster
+from .forecasters import TransformerForecaster as TransformerForecaster
 from .temporalscl import (
     TemporalSCL as TemporalSCL,
     nearest_neighbor_groups as nearest_neighbor_groups,

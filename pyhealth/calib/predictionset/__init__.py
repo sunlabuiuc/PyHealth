@@ -1,8 +1,9 @@
 """Prediction set construction methods"""
 
+from pyhealth.calib.predictionset.aci import AdaptiveConformalInference
 from pyhealth.calib.predictionset.base_conformal import BaseConformal
 from pyhealth.calib.predictionset.cluster import ClusterLabel, NeighborhoodLabel
-from pyhealth.calib.predictionset.covariate import CovariateLabel
+from pyhealth.calib.predictionset.covariate import CoDrug, CovariateLabel
 from pyhealth.calib.predictionset.favmac import FavMac
 from pyhealth.calib.predictionset.group_conditional import GroupConditionalConformal
 from pyhealth.calib.predictionset.label import LABEL
@@ -15,8 +16,10 @@ __all__ = [
     "LABEL",
     "RC3P",
     "SCRIB",
+    "AdaptiveConformalInference",
     "BaseConformal",
     "ClusterLabel",
+    "CoDrug",
     "CovariateLabel",
     "FavMac",
     "GroupConditionalConformal",
