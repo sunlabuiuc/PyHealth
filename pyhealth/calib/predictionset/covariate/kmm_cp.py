@@ -5,7 +5,7 @@ Paper:
     Prediction under Covariate Shift via Selective Kernel Mean Matching." arXiv
     2603.26415 (2026).
 
-This module implements the paper's Algorithm 1 and 2 without the selective step:
+This module implements the paper's Algorithms 1 and 2, and its selective extension (``selective=True``):
 KMM weights between the calibration and test embeddings (weight bound ``B = 30``,
 Gaussian kernel whose bandwidth is the multiple of the median distance that
 maximises the standardised MMD), normalised calibration weights, and one weighted
@@ -250,6 +250,11 @@ class KMMCP(SetPredictor):
     matches that of the unlabelled test points; the weighted ``1 - alpha``
     quantile of the scores ``1 - p_y`` is then one threshold for every test point.
     The test data are used for the weights before prediction, without labels.
+
+    As in the paper's Algorithm 1, the quantile is taken over the calibration weights alone: no mass is reserved
+    for the test point, unlike the weighted rule of Tibshirani et al. (2019) that
+    :class:`~pyhealth.calib.predictionset.covariate.CovariateLabel` uses, so coverage of at least ``1 - alpha`` is
+    not guaranteed in finite samples.
 
     Args:
         model: A trained multiclass model that returns ``embed`` when asked.

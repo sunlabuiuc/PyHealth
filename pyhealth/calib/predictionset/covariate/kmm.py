@@ -213,9 +213,11 @@ def skmm_weights(
                     right = middle
             middle = (left + right) / 2
             w, b = (u - middle).clamp(0, B), (v + middle).clamp(0, ratio)
-        if b.sum().item() < needed - 1e-9:  # the yield binds, so the two sides separate
+        # Exact projection: if the solution without the minimum-kept constraint violates it, the constraint is
+        # active at the true projection. With sum(b) fixed at ``needed``, |sum(w) - sum(b)| <= slack becomes an
+        # interval for sum(w) alone, so ``w`` and ``b`` project independently (the shift above no longer applies).
+        if b.sum().item() < needed - 1e-9:
             b = (v + shifted(v, ratio, needed)).clamp(0, ratio)
-            total = w.sum().item()
             low, high = max(needed - slack, 0.0), needed + slack
             total = u.clamp(0, B).sum().item()
             if low <= total <= high:

@@ -135,10 +135,6 @@ class TestKMMCP(unittest.TestCase):
             KMMCP(self.model).eval()(**batch)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestSelectiveKMM(unittest.TestCase):
     def setUp(self):
         rng = np.random.default_rng(0)
@@ -155,6 +151,38 @@ class TestSelectiveKMM(unittest.TestCase):
         self.assertLessEqual(scores.max(), 1.0 + 1e-9)
         self.assertGreaterEqual(scores.mean(), 0.6 - 1e-6)
         self.assertLessEqual(abs(weights.mean() - scores.mean()), 0.1 + 1e-6)
+
+    def test_solution_is_as_good_as_a_general_solver(self):
+        from scipy.optimize import minimize
+
+        from pyhealth.calib.predictionset.covariate import skmm_weights
+
+        rng = np.random.default_rng(1)
+        cal = rng.normal(0, 1, (12, 2))
+        test = np.concatenate([rng.normal(0.5, 1, (5, 2)), rng.normal(6, 0.5, (5, 2))])
+        n, m, bandwidth = len(cal), len(test), 1.5
+        points = np.concatenate([cal, test])
+        kernel = np.exp(-((points[:, None] - points[None]) ** 2).sum(-1) / (2 * bandwidth**2))
+
+        def objective(v):  # the squared norm of equation 7, v = (w, a)
+            signed = np.concatenate([v[:n] / n, -v[n:] / m])
+            return signed @ kernel @ signed
+
+        for tau, eps in ((0.3, 0.2), (0.9, 0.05)):  # the minimum-kept constraint is slack, then binding
+            w, a = skmm_weights(cal, test, bandwidth=bandwidth, B=4.0, tau=tau, eps=eps, max_iter=50000, tol=1e-11)
+            constraints = [
+                {"type": "ineq", "fun": lambda v, tau=tau: v[n:].mean() - tau},
+                {"type": "ineq", "fun": lambda v, eps=eps: eps - (v[:n].mean() - v[n:].mean())},
+                {"type": "ineq", "fun": lambda v, eps=eps: eps + (v[:n].mean() - v[n:].mean())},
+            ]
+            reference = minimize(
+                objective, np.ones(n + m), bounds=[(0, 4.0)] * n + [(0, 1)] * m,
+                constraints=constraints, method="SLSQP", options={"ftol": 1e-14, "maxiter": 2000},
+            )
+            self.assertTrue(reference.success, reference.message)
+            self.assertGreaterEqual(a.mean(), tau - 1e-6)
+            self.assertLessEqual(abs(w.mean() - a.mean()), eps + 1e-6)
+            self.assertLessEqual(objective(np.concatenate([w, a])), reference.fun + 1e-6)
 
     def test_points_far_from_the_calibration_data_are_dropped(self):
         from pyhealth.calib.predictionset.covariate import skmm_cp_weights
@@ -184,3 +212,7 @@ class TestSelectiveKMM(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             skmm_weights(self.cal, self.test, tau=0.0)
+
+
+if __name__ == "__main__":
+    unittest.main()
