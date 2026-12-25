@@ -34,12 +34,17 @@ def regression_metrics_fn(
         Dictionary of metrics whose keys are the metric names and values are
             the metric values.
 
+    Raises:
+        ValueError: If ``x`` and ``x_rec`` have different shapes, if either
+            is empty, or if ``metrics`` contains an unknown metric name.
+
     Examples:
+        >>> import numpy as np
         >>> from pyhealth.metrics import regression_metrics_fn
         >>> x = np.array([1.0, 2.0, 3.0])
         >>> x_rec = np.array([1.0, 2.5, 2.5])
         >>> regression_metrics_fn(x, x_rec, metrics=["mae"])
-        {'mae': 0.3333333333333333}
+        {'mae': np.float64(0.3333333333333333)}
     """
     if metrics is None:
         metrics = ["kl_divergence", "mse", "mae"]
