@@ -50,6 +50,7 @@ Available Methods
    pyhealth.calib.predictionset.LearnThenTest
    pyhealth.calib.predictionset.CoDrug
    pyhealth.calib.predictionset.LabelShift
+   pyhealth.calib.predictionset.SelectiveLTT
    pyhealth.calib.predictionset.RC3P
    pyhealth.calib.predictionset.ClusterLabel
    pyhealth.calib.predictionset.NeighborhoodLabel
@@ -188,6 +189,13 @@ RC3P (Rank Calibrated Class-conditional Conformal Prediction)
 .. autoclass:: pyhealth.calib.predictionset.RC3P
    :members:
    :undoc-members:
+   :show-inheritance:
+
+SelectiveLTT
+------------
+
+.. autoclass:: pyhealth.calib.predictionset.SelectiveLTT
+   :members:
    :show-inheritance:
 
 ClusterLabel (K-means Cluster-based Conformal)
