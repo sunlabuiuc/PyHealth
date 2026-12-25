@@ -49,6 +49,7 @@ Available Methods
    pyhealth.calib.predictionset.CovariateLabel
    pyhealth.calib.predictionset.LearnThenTest
    pyhealth.calib.predictionset.CoDrug
+   pyhealth.calib.predictionset.KMMCP
    pyhealth.calib.predictionset.LabelShift
    pyhealth.calib.predictionset.SelectiveLTT
    pyhealth.calib.predictionset.RC3P
@@ -166,6 +167,19 @@ CoDrug (Covariate Shift, kernel density weights)
    :members:
    :undoc-members:
    :show-inheritance:
+
+KMMCP (Covariate Shift, kernel mean matching)
+---------------------------------------------
+
+.. autoclass:: pyhealth.calib.predictionset.KMMCP
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. autofunction:: pyhealth.calib.predictionset.covariate.kmm_weights
+.. autofunction:: pyhealth.calib.predictionset.covariate.skmm_weights
+.. autofunction:: pyhealth.calib.predictionset.covariate.skmm_cp_weights
+.. autofunction:: pyhealth.calib.predictionset.covariate.kmm_cp_weights
 
 LabelShift (Label Shift Adaptive)
 ---------------------------------
