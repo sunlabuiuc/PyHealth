@@ -34,6 +34,8 @@ differs:
       1e-3, 1e-4 and 1e-5 at epochs 2, 3 and 20 (diagnoses: to 1e-3 and 1e-5 at
       epochs 20 and 30). The Trainer has no schedule, so this script uses a
       constant 1e-3.
+    - Training: 20 epochs unless ``--epochs`` is set, and one run. The paper
+      trains for 200 epochs and averages five runs.
     - Split: 7:1:2 instead of fixed patient counts. Codes seen only in the
       validation or test part are unknown as inputs; as targets of the diagnosis
       task they are scored but cannot be learned. The authors choose the
