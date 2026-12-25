@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from torch import nn
 
+# _materialize is shared with UNet on purpose: the subclass must read a sample's shape exactly as UNet does,
+# including images that are loaded lazily.
 from .unet import UNet, _materialize
 
 
