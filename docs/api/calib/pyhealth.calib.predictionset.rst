@@ -45,6 +45,7 @@ Available Methods
    pyhealth.calib.predictionset.SCRIB
    pyhealth.calib.predictionset.FavMac
    pyhealth.calib.predictionset.CovariateLabel
+   pyhealth.calib.predictionset.CoDrug
    pyhealth.calib.predictionset.LabelShift
    pyhealth.calib.predictionset.RC3P
    pyhealth.calib.predictionset.ClusterLabel
@@ -128,6 +129,14 @@ CovariateLabel (Covariate Shift Adaptive)
 ------------------------------------------
 
 .. autoclass:: pyhealth.calib.predictionset.CovariateLabel
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+CoDrug (Covariate Shift, kernel density weights)
+------------------------------------------------
+
+.. autoclass:: pyhealth.calib.predictionset.CoDrug
    :members:
    :undoc-members:
    :show-inheritance:
