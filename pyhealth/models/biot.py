@@ -323,10 +323,12 @@ class BIOT(BaseModel):
         """Forward propagation.
         
         Args:
-            **kwargs: keyword arguments containing 'signal'.
-                
+            **kwargs: keyword arguments containing 'signal', optionally the
+                label, and ``embed=True`` to also get the embeddings.
+
         Returns:
-            a dictionary containing loss, y_prob, y_true, logit, tokens, embeddings.
+            a dictionary containing y_prob and logit; loss and y_true when the
+            batch has the label; embed when ``embed=True``.
         """
         signal = kwargs.get("signal")
         if signal is None:
