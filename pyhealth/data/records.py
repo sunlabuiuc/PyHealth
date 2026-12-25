@@ -469,9 +469,15 @@ class SeriesNode(StructureNode):
     Attributes:
         data: The records, in order.
         time: 1D array with one coordinate per item in ``data``, in the same
-            order, or ``None`` for a plain ordered sequence.
-        axis: The axis of ``time``, such as ``"icu_admission [hours]"`` or
-            ``"admission [days]"``. ``None`` when ``time`` is ``None``.
+            order, or ``None`` for a plain ordered sequence. Named ``time``
+            for clinical EHR ergonomics, where most series are temporal, but
+            may store coordinates along any physical or logical ``axis``
+            (e.g., ``"lung_apex [mm]"`` or ``"chr1 [kb]"``). Only
+            datetime-based views such as :class:`EventView` require ``axis``
+            to have a time dimension.
+        axis: The axis of ``time``, such as ``"icu_admission [hours]"``,
+            ``"admission [days]"``, or ``"lung_apex [mm]"``. ``None`` when
+            ``time`` is ``None``.
 
     Example:
         A timeline that mixes modalities, with coordinates in days since
@@ -856,23 +862,27 @@ class CodeSet(SpecializedLeafNode):
 
 @dataclass(eq=False)
 class EventSeries(SpecializedLeafNode):
-    """Compact form of a timed series of coded events with optional values.
+    """Compact form of an axis-indexed series of coded events with optional values.
 
     Replaces ``SeriesNode`` of ``StructNode({"code": Code, "value": Numeric})``
-    on one axis: long-format lab results, vital signs, chart events, or a
-    whole MEDS-style patient timeline. These are the largest inputs PyHealth
-    tasks build, often thousands of events per sample, and as general records
-    each event costs three objects.
+    on one axis: long-format lab results, vital signs, chart events, a whole
+    MEDS-style patient timeline, or any other axis-indexed coded measurements.
+    These are the largest inputs PyHealth tasks build, often thousands of
+    events per sample, and as general records each event costs three objects.
 
     An event with no value (a diagnosis code, say) has ``NaN`` in ``values``.
     This is the columnar form of leaving the value slot out: :meth:`expand`
     gives that event a ``StructNode`` with a ``"code"`` slot only. Events from
     several vocabularies go in separate ``EventSeries`` on the same ``axis``,
-    which processors can merge by time.
+    which downstream views can align along that axis.
 
     Attributes:
         time: 1D array with one coordinate per event, in the same order as
-            ``codes``.
+            ``codes``. Named ``time`` for clinical EHR ergonomics, but may
+            store coordinates along any physical or logical ``axis`` (e.g.,
+            ``"icu_admission [hours]"``, ``"lung_apex [mm]"``, or
+            ``"chr1 [kb]"``). Only datetime-based views such as
+            :class:`EventView` restrict ``axis`` to a time dimension.
         axis: The axis of ``time``, as in :class:`SeriesNode`.
         codes: One code per event.
         namespace: The vocabulary of every code, as in :class:`Code`.
