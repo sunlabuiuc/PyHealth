@@ -1,0 +1,16 @@
+version: "1.0"
+tables:
+  nwtco:
+    file_path: "nwtco.csv"
+    patient_id: "rownames"
+    timestamp: null
+    attributes:
+      - seqno
+      - instit
+      - histol
+      - stage
+      - study
+      - rel
+      - edrel
+      - age
+      - in.subcohort

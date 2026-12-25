@@ -6,8 +6,7 @@ coverage guarantees. These methods are based on conformal prediction and related
 techniques for uncertainty quantification.
 
 These methods support binary and multiclass classification, except ``FavMac``,
-which supports multilabel classification, and ``GroupConditionalConformal``,
-which supports multiclass classification only. Binary models retain ``y_prob`` with
+which supports multilabel classification. Binary models retain ``y_prob`` with
 shape ``(N, 1)`` and return ``y_predset`` with shape ``(N, 2)`` for labels 0 and 1.
 A predictor built on a binary model wraps it, so its ``state_dict`` keys carry an
 extra ``model.`` prefix compared with the raw model's. A custom ``SetPredictor``
@@ -40,12 +39,14 @@ Available Methods
    :nosignatures:
 
    pyhealth.calib.predictionset.BaseConformal
-   pyhealth.calib.predictionset.CalibratedMassSet
-   pyhealth.calib.predictionset.CALIBRATORS
+   pyhealth.calib.predictionset.AdaptiveConformalInference
    pyhealth.calib.predictionset.LABEL
    pyhealth.calib.predictionset.SCRIB
+   pyhealth.calib.predictionset.CalibratedMassSet
+   pyhealth.calib.predictionset.CALIBRATORS
    pyhealth.calib.predictionset.FavMac
    pyhealth.calib.predictionset.CovariateLabel
+   pyhealth.calib.predictionset.CoDrug
    pyhealth.calib.predictionset.LabelShift
    pyhealth.calib.predictionset.RC3P
    pyhealth.calib.predictionset.ClusterLabel
@@ -80,6 +81,20 @@ doesn't actually apply.
 .. autoclass:: pyhealth.calib.predictionset.SCRIB
    :members:
    :undoc-members:
+   :show-inheritance:
+
+CalibratedMassSet
+-----------------
+
+.. autoclass:: pyhealth.calib.predictionset.CalibratedMassSet
+   :members:
+   :show-inheritance:
+
+CALIBRATORS
+-----------
+
+.. autoclass:: pyhealth.calib.predictionset.CALIBRATORS
+   :members:
    :show-inheritance:
 
 FavMac (Fast Value-Maximizing Prediction Sets)
@@ -129,6 +144,14 @@ CovariateLabel (Covariate Shift Adaptive)
 ------------------------------------------
 
 .. autoclass:: pyhealth.calib.predictionset.CovariateLabel
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+CoDrug (Covariate Shift, kernel density weights)
+------------------------------------------------
+
+.. autoclass:: pyhealth.calib.predictionset.CoDrug
    :members:
    :undoc-members:
    :show-inheritance:
@@ -186,17 +209,10 @@ GroupConditionalConformal (Fair / Group-Conditional Conformal Prediction)
    :undoc-members:
    :show-inheritance:
 
-CalibratedMassSet
------------------
+AdaptiveConformalInference (online, under shift)
+------------------------------------------------
 
-.. autoclass:: pyhealth.calib.predictionset.CalibratedMassSet
-   :members:
-   :show-inheritance:
-
-CALIBRATORS
------------
-
-.. autoclass:: pyhealth.calib.predictionset.CALIBRATORS
+.. autoclass:: pyhealth.calib.predictionset.AdaptiveConformalInference
    :members:
    :show-inheritance:
 

@@ -1,3 +1,14 @@
+"""Calibration and inference engine behind the public FavMac predictor.
+
+Implementation based on https://github.com/zlin7/FavMac
+
+Paper:
+
+    Lin, Zhen, Shubhendu Trivedi, Cao Xiao, and Jimeng Sun.
+    "Fast Online Value-Maximizing Prediction Sets with Conformal Cost
+    Control." ICML 2023. https://arxiv.org/abs/2302.00839
+"""
+
 import logging
 from collections import deque
 from importlib import reload
@@ -10,6 +21,11 @@ from scipy.special import expit
 from pyhealth.calib.predictionset.favmac import quantiletree
 
 logger = logging.getLogger(__name__)
+
+# Costs are normalized to [0, 1] by summing weights such as 1/K, so a cost that equals the
+# target (or the maximum) in exact arithmetic can land a few ulps above it: three false
+# positives at weight 0.1 sum to 0.30000000000000004, which is "greater than" 0.3.
+_COST_TOLERANCE = 1e-9
 
 
 class FavMac:
@@ -72,10 +88,10 @@ class FavMac:
         _sidx = np.argsort(proxies)
         costs = np.asarray(costs)[_sidx]
         proxies = np.asarray(proxies)[_sidx]
-        assert max(costs) <= 1
+        assert max(costs) <= 1 + _COST_TOLERANCE
         if self.delta is not None:
             costs = pd.Series(costs).cummax().values
-            _valid_ts = [score for cost, score in zip(costs, proxies) if cost > self.target_cost] # more like invalid ts
+            _valid_ts = [score for cost, score in zip(costs, proxies) if cost > self.target_cost + _COST_TOLERANCE] # more like invalid ts
             t_k_i = min(_valid_ts) if len(_valid_ts) > 0 else np.inf
             self.quantiletree.insert(t_k_i, 1)
             self._queue.append(t_k_i)
