@@ -2,8 +2,9 @@
 
 All models read ``x`` of shape ``[batch, context, channels]`` and return ``y_prob``, the forecast ``[batch, horizon, channels]``; with the
 target ``y`` in the batch they also return ``loss`` (mean squared error over observed values) and ``y_true``. Like
-:class:`~pyhealth.models.SurvivalMDN` they score something other than a label, so ``mode`` is None and the Trainer reports only the loss.
-Every model predicts the change from the last context value, which makes a model that outputs zero the persistence (last value) forecast.
+:class:`~pyhealth.models.SurvivalMDN` they score something other than a label, so ``label_processors`` is empty; ``mode`` is
+``"forecast"`` and the Trainer reports only the loss. Missing (non-finite) context values are forward-filled per channel, and are 0 before
+the channel's first observation. Every model predicts the change from the last context value, which makes a model that outputs zero the persistence (last value) forecast.
 
 * ``LastValueForecaster``: persistence, the repeat of the last context value (no trainable weights beyond a dummy).
 * ``LinearForecaster``: one linear map from the context steps to the horizon steps, shared by the channels (the DLinear baseline of
@@ -35,6 +36,15 @@ __all__ = [
 
 def _tensor(value) -> Tensor:
     return value[0] if isinstance(value, tuple) else value
+
+
+def _forward_fill(x: Tensor) -> Tensor:
+    """``[batch, context, channels]`` with each gap filled by the channel's last observed value, 0 before the first one."""
+    seen = torch.isfinite(x)
+    step = torch.arange(1, x.shape[1] + 1, device=x.device)[None, :, None]
+    latest = torch.cummax(torch.where(seen, step, 0), dim=1).values  # 1-based step of the last observation, 0 if none yet
+    filled = torch.gather(torch.where(seen, x, 0.0), 1, (latest - 1).clamp_min(0))
+    return torch.where(latest > 0, filled, 0.0)
 
 
 class _Forecaster(BaseModel):
@@ -84,7 +94,7 @@ class _Forecaster(BaseModel):
         x = torch.as_tensor(_tensor(kwargs[self.input_key]), dtype=torch.float32, device=self.device)
         if x.ndim != 3 or tuple(x.shape[1:]) != (self.context_length, self.channels):
             raise ValueError(f"x must have shape [batch, {self.context_length}, {self.channels}]; received {tuple(x.shape)}")
-        x = torch.nan_to_num(x, nan=0.0)
+        x = _forward_fill(x)
         last = x[:, -1:, :]
         forecast = last + self._change(x - last) + 0.0 * self.anchor
         out = {"y_prob": forecast}

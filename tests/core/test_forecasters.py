@@ -1,4 +1,4 @@
-"""Forecasters, conformal forecast intervals, their metrics and the adapter."""
+"""The multichannel forecasters: outputs, loss, training and input checks."""
 
 
 import numpy as np
@@ -98,9 +98,11 @@ def test_forecaster_input_checks():
         LastValueForecaster(data, target_key="nope")
 
 
-def _world(n, seed, noise=1.0):
-    rng = np.random.default_rng(seed)
-    forecast = rng.normal(size=(n, H, C))
-    steps = (1.0 + np.arange(H))[None, :, None]
-    truth = forecast + noise * rng.normal(size=(n, H, C)) * steps          # errors grow with the horizon
-    return forecast, truth
+def test_missing_context_keeps_the_last_observed_value_as_the_anchor():
+    model = LastValueForecaster(_data(4)).eval()
+    x = torch.arange(L * C, dtype=torch.float32).reshape(1, L, C) + 1.0
+    x[0, -2:, 0] = float("nan")          # the last two steps of channel 0 are unobserved
+    x[0, :, 1] = float("nan")            # channel 1 is never observed
+    out = model(x=x)["y_prob"]
+    assert torch.equal(out[0, :, 0], x[0, -3, 0].repeat(H))
+    assert torch.equal(out[0, :, 1], torch.zeros(H))

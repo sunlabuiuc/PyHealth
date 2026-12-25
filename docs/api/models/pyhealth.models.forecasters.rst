@@ -1,7 +1,8 @@
-pyhealth.models.GRUForecaster
-=============================
+pyhealth.models.forecasters
+===========================
 
-Persistence forecast: the last context value, repeated.
+Multichannel forecasters that predict the next steps of a signal from a context window: persistence (the last
+observed value, repeated), a shared linear map, a GRU, a causal convolution network and a Transformer encoder.
 
 .. autoclass:: pyhealth.models.LastValueForecaster
     :members:

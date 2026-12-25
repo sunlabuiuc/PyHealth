@@ -411,7 +411,7 @@ API Reference
     models/pyhealth.models.TarDiff
     models/pyhealth.models.Synthea
     models/pyhealth.models.SDOH
-    models/pyhealth.models.GRUForecaster
+    models/pyhealth.models.forecasters
     models/pyhealth.models.JargonExpansionLLM
     models/pyhealth.models.SurgicalAggregation
     models/pyhealth.models.SequenceEmbeddingModel
