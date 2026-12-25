@@ -161,6 +161,12 @@ class CoDrug(SetPredictor):
     gets the threshold of Tibshirani et al.'s weighted conformal rule with its own
     weight. The test inputs (without labels) are used before prediction.
 
+    :class:`~pyhealth.calib.predictionset.covariate.CovariateLabel` applies the same per-point weighted threshold
+    to weights from densities of embeddings with a rule-of-thumb bandwidth, or from densities the caller supplies.
+    This class is the method as the CoDrug paper specifies it: bandwidths chosen by cross-validation for each
+    density, and densities on logits or embeddings. It is a separate class so neither method's defaults change
+    the other.
+
     The paper builds the densities on prediction logits (two-dimensional) or on
     penultimate-layer features (eight-dimensional). ``input="logit"`` uses the log
     class probabilities, the logits up to a per-point constant that a softmax
@@ -244,6 +250,7 @@ class CoDrug(SetPredictor):
                 :func:`select_bandwidth`; cross-validation is skipped when given.
             batch_size: Batch size of any embedding extraction.
         """
+        self.model.eval()  # dropout would make the calibration scores random
         data = prepare_numpy_dataset(self.model, cal_dataset, ["y_prob", "y_true"])
         y_prob, y_true = data["y_prob"], np.asarray(data["y_true"]).astype(int)
         if self.input == "logit":

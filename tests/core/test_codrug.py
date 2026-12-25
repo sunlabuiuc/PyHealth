@@ -12,9 +12,6 @@ from pyhealth.calib.predictionset.covariate.codrug import (
     log_density,
     select_bandwidth,
 )
-from pyhealth.calib.predictionset.covariate.covariate_label import (
-    _query_weighted_quantile,
-)
 from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.models import MLP
 
@@ -29,6 +26,15 @@ def make_data(n=240, seed=0):
         samples, {"x": "tensor"}, {"label": "multiclass"}, in_memory=True
     )
     return dataset, dataset.subset(range(0, 120)), dataset.subset(range(120, n))
+
+
+def reference_quantile(scores, alpha, weights, test_weight):
+    """Tibshirani et al.'s rule by brute force: the largest score with at most ``alpha`` of the mass below it,
+    counting the test point's weight as lying below every score."""
+    allowed = alpha * (weights.sum() + test_weight)
+    if test_weight > allowed:
+        return -np.inf
+    return max(t for t in scores if test_weight + weights[scores < t].sum() <= allowed)
 
 
 class TestPieces(unittest.TestCase):
@@ -65,7 +71,7 @@ class TestPieces(unittest.TestCase):
         test_weights = np.concatenate([rng.random(40) * 3, [1e4, 0.0]])
         for alpha in (0.05, 0.1, 0.3):
             got = _pointwise_thresholds(scores[order], np.cumsum(weights[order]), test_weights, alpha)
-            want = [_query_weighted_quantile(scores, alpha, weights, float(w)) for w in test_weights]
+            want = [reference_quantile(scores, alpha, weights, float(w)) for w in test_weights]
             np.testing.assert_array_equal(got, np.array(want))
 
 
@@ -95,7 +101,7 @@ class TestCoDrug(unittest.TestCase):
         scores = predictor._sorted_scores
         weights = np.diff(np.concatenate([[0.0], predictor._cumulative]))
         thresholds = np.array(
-            [_query_weighted_quantile(scores, 0.2, weights, float(w)) for w in test_weights]
+            [reference_quantile(scores, 0.2, weights, float(w)) for w in test_weights]
         )
         np.testing.assert_array_equal(
             out["y_predset"].numpy(), y_prob.astype(np.float64) >= thresholds[:, None]
