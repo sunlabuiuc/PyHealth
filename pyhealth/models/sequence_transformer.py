@@ -282,6 +282,9 @@ class SequenceTransformerNetwork(BaseModel):
         (['logit', 'loss', 'y_prob', 'y_true'], torch.Size([4, 1]))
     """
 
+    # Reads single-level jagged values, or one flat vector per sample.
+    accepted_views = ("jagged", "tabular")
+
     def __init__(
         self,
         dataset: SampleDataset,

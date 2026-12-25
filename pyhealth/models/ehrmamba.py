@@ -1,4 +1,4 @@
-from typing import Any, Dict, Optional, Tuple, Type, Union
+from typing import Any, Optional
 
 import torch
 from torch import nn
@@ -6,7 +6,7 @@ from torch import nn
 from pyhealth.datasets import SampleDataset
 from pyhealth.models import BaseModel
 from pyhealth.models.embedding import EmbeddingModel
-from pyhealth.models.utils import get_last_visit
+from pyhealth.models.utils import get_last_visit, unpack_feature
 from pyhealth.processors import (
     MultiHotProcessor,
     SequenceProcessor,
@@ -132,6 +132,8 @@ class EHRMamba(BaseModel):
         torch.Size([2, 1])
     """
 
+    accepted_views = ("dense",)
+
     def __init__(
         self,
         dataset: SampleDataset,
@@ -172,12 +174,6 @@ class EHRMamba(BaseModel):
         output_size = self.label_processor.output_size()
         self.dropout = nn.Dropout(dropout)
         self.fc = nn.Linear(len(self.feature_keys) * embedding_dim, output_size)
-
-    @staticmethod
-    def _split_temporal(feature: Any) -> Tuple[Optional[torch.Tensor], Any]:
-        if isinstance(feature, tuple) and len(feature) == 2:
-            return feature
-        return None, feature
 
     def _ensure_tensor(self, feature_key: str, value: Any) -> torch.Tensor:
         if isinstance(value, torch.Tensor):
@@ -221,16 +217,23 @@ class EHRMamba(BaseModel):
             x = x.unsqueeze(1)
         return x
 
-    def forward(self, **kwargs) -> Dict[str, torch.Tensor]:
+    def forward(self, **kwargs) -> dict[str, torch.Tensor]:
         patient_emb = []
-        embedding_inputs: Dict[str, torch.Tensor] = {}
-        masks: Dict[str, torch.Tensor] = {}
+        embedding_inputs: dict[str, torch.Tensor] = {}
+        masks: dict[str, torch.Tensor] = {}
 
         for feature_key in self.feature_keys:
-            _, value = self._split_temporal(kwargs[feature_key])
+            value, given_mask = unpack_feature(
+                self.feature_processors[feature_key], kwargs[feature_key]
+            )
             value_tensor = self._ensure_tensor(feature_key, value)
             embedding_inputs[feature_key] = value_tensor
-            masks[feature_key] = self._create_mask(feature_key, value_tensor)
+            if given_mask is not None:
+                # The processor's own step mask, e.g. DenseSeriesProcessor's:
+                # a standardized value of 0 is data, not padding.
+                masks[feature_key] = given_mask.bool()
+            else:
+                masks[feature_key] = self._create_mask(feature_key, value_tensor)
 
         embedded = self.embedding_model(embedding_inputs)
 
@@ -264,11 +267,11 @@ if __name__ == "__main__":
         {"patient_id": "p0", "visit_id": "v0", "diagnoses": ["A", "B"], "procedures": ["X"], "label": 1},
         {"patient_id": "p1", "visit_id": "v0", "diagnoses": ["C"], "procedures": ["Y", "Z"], "label": 0},
     ]
-    input_schema: Dict[str, Union[str, Type[FeatureProcessor]]] = {
+    input_schema: dict[str, str | type[FeatureProcessor]] = {
         "diagnoses": "sequence",
         "procedures": "sequence",
     }
-    output_schema: Dict[str, Union[str, Type[FeatureProcessor]]] = {"label": "binary"}
+    output_schema: dict[str, str | type[FeatureProcessor]] = {"label": "binary"}
     dataset = create_sample_dataset(samples=samples, input_schema=input_schema, output_schema=output_schema, dataset_name="test")
     model = EHRMamba(dataset=dataset, embedding_dim=64, num_layers=2)
     loader = get_dataloader(dataset, batch_size=2, shuffle=True)

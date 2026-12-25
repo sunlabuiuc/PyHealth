@@ -47,7 +47,7 @@ from torch import nn
 from pyhealth.datasets import SampleDataset
 from pyhealth.models.base_model import BaseModel
 from pyhealth.models.embedding import EmbeddingModel
-from pyhealth.models.utils import get_last_visit
+from pyhealth.models.utils import get_last_visit, schema_names
 
 
 class ResidualVectorQuantizer(nn.Module):
@@ -349,6 +349,8 @@ class UDC(BaseModel):
         ['embed', 'logit', 'loss', 'vq_indices', 'vq_loss', 'y_prob', 'y_true']
     """
 
+    accepted_views = ("dense",)
+
     def __init__(
         self,
         dataset: SampleDataset,
@@ -527,19 +529,15 @@ class UDC(BaseModel):
         raw_masks: dict[str, torch.Tensor | None] = {}
         for key, val in kwargs.items():
             if isinstance(val, tuple):
-                schema = (
-                    self.dataset.input_processors[key].schema()
-                    if (
-                        hasattr(self.dataset, "input_processors")
-                        and key in self.dataset.input_processors
-                    )
-                    else None
+                schema = schema_names(
+                    getattr(self.dataset, "input_processors", {}).get(key)
                 )
                 if (
-                    schema is not None
-                    and "time" in schema
-                    and "value" in schema
+                    "value" in schema
+                    and ("time" in schema or len(schema) == len(val))
                 ):
+                    # Parts named by the processor, e.g. (time, value) or the
+                    # dense series' (value, mask), whose mask marks padding.
                     value = val[schema.index("value")]
                     mask = val[schema.index("mask")] if "mask" in schema else None
                 elif len(val) == 2:
@@ -602,7 +600,7 @@ class UDC(BaseModel):
             if feat.dim() == 4:
                 mask = raw_masks.get(feature_key)
                 if mask is not None and mask.dim() == 3:
-                    code_mask = mask != 0
+                    code_mask = mask.to(feat.device) != 0
                 else:
                     code_mask = (feat != 0).any(dim=-1)
                 v_mask = code_mask.any(dim=-1)
@@ -616,7 +614,7 @@ class UDC(BaseModel):
             if v_mask is None:
                 mask = raw_masks.get(feature_key)
                 if mask is not None and mask.dim() == feat.dim() - 1:
-                    v_mask = mask != 0
+                    v_mask = mask.to(feat.device) != 0
                 else:
                     v_mask = (feat != 0).any(dim=-1)
             else:
@@ -702,7 +700,8 @@ class UDC(BaseModel):
             if isinstance(y_true, tuple):
                 y_true = y_true[0]
             if not isinstance(y_true, torch.Tensor):
-                y_true = torch.as_tensor(y_true, device=logits.device)
+                y_true = torch.as_tensor(y_true)
+            y_true = y_true.to(logits.device)
             task_loss = self.label_processor.loss(logits, y_true)
             total_loss = task_loss + self.vq_loss_weight * vq_loss
             results["loss"] = total_loss

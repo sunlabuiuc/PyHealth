@@ -66,6 +66,7 @@ class CaliForest(BaseModel):
         >>> ret = model(**batch)  # doctest: +SKIP
     """
 
+    accepted_views = ("tabular",)
     # CaliForest is fitted outside the gradient-based Trainer.
     fit_outside_trainer = True
 

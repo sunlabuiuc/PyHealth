@@ -65,6 +65,12 @@ from .stagenet_processor import (
 from .tensor_processor import TensorProcessor
 from .text_processor import TextProcessor
 from .timeseries_processor import TimeseriesProcessor
+from .dense_processor import (
+    DenseSeriesProcessor,
+    DenseStaticProcessor,
+    TabularSeriesProcessor,
+)
+from .event_processor import EventBirthProcessor, EventStreamProcessor
 from .timeseries_label_processor import (
     TimeseriesBinaryLabelProcessor,
     TimeseriesLabelProcessor,
@@ -146,6 +152,11 @@ __all__ = [
     "TimeseriesMultiClassLabelProcessor",
     "TimeseriesMultiLabelProcessor",
     "TimeseriesProcessor",
+    "DenseSeriesProcessor",
+    "DenseStaticProcessor",
+    "TabularSeriesProcessor",
+    "EventBirthProcessor",
+    "EventStreamProcessor",
     "TimeseriesRegressionLabelProcessor",
     "TimeImageProcessor",
     "TimeRegionImageProcessor",

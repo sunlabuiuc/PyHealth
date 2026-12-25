@@ -445,6 +445,8 @@ class GRASP(BaseModel):
         }
     """
 
+    accepted_views = ("dense",)
+
     def __init__(
         self,
         dataset: SampleDataset,
@@ -524,7 +526,7 @@ class GRASP(BaseModel):
                     embeddings if requested.
         """
         patient_emb = []
-        embedded = self.embedding_model(kwargs)
+        embedded, emb_masks = self.embedding_model(kwargs, output_mask=True)
 
         # Extract static features if configured
         static = None
@@ -539,11 +541,23 @@ class GRASP(BaseModel):
             if x.dim() == 2:
                 # One vector per sample (tensor, multi_hot): a length-1 sequence.
                 x = x.unsqueeze(1)
-            while x.dim() > 3:
-                # Nested codes (B, visits, codes, D): pool the codes within each
-                # visit (padded codes embed to zero), then run over the visits.
-                x = x.sum(dim=2)
-            mask = (torch.abs(x).sum(dim=-1) != 0).int()
+                mask = torch.ones(x.shape[:2], dtype=torch.int, device=x.device)
+            else:
+                while x.dim() > 3:
+                    # Nested codes (B, visits, codes, D): pool the codes within
+                    # each visit (padded codes embed to zero), then run over
+                    # the visits.
+                    x = x.sum(dim=2)
+                # The mask of the unembedded input (or the processor's own step
+                # mask): a padded numeric step embeds to the layer's bias, so
+                # the embedding cannot tell it from data.
+                mask = emb_masks.get(feature_key)
+                if mask is not None:
+                    while mask.dim() > 2:
+                        mask = mask.any(dim=-1)
+                if mask is None or mask.shape != x.shape[:2]:
+                    mask = torch.abs(x).sum(dim=-1) != 0
+                mask = mask.to(device=x.device).int()
             x = self.grasp[feature_key](x, static=static, mask=mask)
             patient_emb.append(x)
 

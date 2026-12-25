@@ -170,7 +170,7 @@ class TestTimeseriesModes(unittest.TestCase):
         for model in (RNN, MultimodalRNN):
             with (
                 self.subTest(model=model.__name__),
-                self.assertRaisesRegex(ValueError, "does not support per-step"),
+                self.assertRaisesRegex(ValueError, "is labelled per time step.*RNN_V2"),
             ):
                 model(dataset=dataset)
 

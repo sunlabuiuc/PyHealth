@@ -9,6 +9,7 @@ import torch.nn as nn
 from pyhealth.datasets import SampleDataset
 from pyhealth.models import BaseModel
 from pyhealth.models.embedding import EmbeddingModel
+from pyhealth.models.utils import unpack_feature
 
 
 class DeeprLayer(nn.Module):
@@ -19,6 +20,21 @@ class DeeprLayer(nn.Module):
         window: Sliding window radius d; the convolution uses kernel_size = 2*d + 1
             and padding=d to maintain sequence length.
         hidden_size: Number of convolution filters.
+
+    Examples:
+        >>> import torch
+        >>> from pyhealth.models.deepr import DeeprLayer
+        >>> layer = DeeprLayer(feature_size=4, hidden_size=8)
+        >>> x = torch.randn(2, 5, 4)
+        >>> tuple(layer(x).shape)
+        (2, 8)
+
+        A mask leaves padded steps out, so padding does not change the output:
+
+        >>> padded = torch.cat([x, torch.zeros(2, 3, 4)], dim=1)
+        >>> mask = torch.cat([torch.ones(2, 5), torch.zeros(2, 3)], dim=1)
+        >>> torch.allclose(layer(padded, mask), layer(x))
+        True
     """
 
     def __init__(self, feature_size: int, window: int = 1, hidden_size: int = 128):
@@ -57,6 +73,11 @@ class DeeprLayer(nn.Module):
 
         x = x.permute(0, 2, 1)  # [B, C, T]
         x = torch.relu(self.conv(x))
+        if mask is not None:
+            # Padded positions must not win the max pool. Every output is
+            # >= 0 after the ReLU, so a 0 there leaves the max over the real
+            # steps unchanged.
+            x = x * mask.unsqueeze(1)
         x = x.max(dim=-1).values  # [B, hidden]
         return x
 
@@ -112,6 +133,8 @@ class Deepr(BaseModel):
         >>> output["loss"].backward()
     """
 
+    accepted_views = ("dense",)
+
     def __init__(
         self,
         dataset: SampleDataset,
@@ -142,12 +165,6 @@ class Deepr(BaseModel):
 
         output_size = self.label_processor.output_size()
         self.fc = nn.Linear(len(self.feature_keys) * hidden_dim, output_size)
-
-    @staticmethod
-    def _extract_feature_tensor(feature: Any) -> Any:
-        if isinstance(feature, tuple) and len(feature) == 2:
-            return feature[1]
-        return feature
 
     @staticmethod
     def _ensure_tensor(value: Any) -> torch.Tensor:
@@ -207,11 +224,15 @@ class Deepr(BaseModel):
         """Forward propagation."""
         patient_emb = []
 
-        # Extract raw inputs for mask computation (before embedding)
-        raw_inputs = {
-            feature_key: self._extract_feature_tensor(kwargs[feature_key])
-            for feature_key in self.feature_keys
-        }
+        # Extract raw inputs for mask computation (before embedding), and the
+        # step mask of processors that give one (dense series).
+        raw_inputs, step_masks = {}, {}
+        for feature_key in self.feature_keys:
+            value, mask = unpack_feature(
+                self.dataset.input_processors[feature_key], kwargs[feature_key]
+            )
+            raw_inputs[feature_key] = value
+            step_masks[feature_key] = mask
         
         # Get embeddings
         embedded = self.embedding_model(raw_inputs)
@@ -246,9 +267,15 @@ class Deepr(BaseModel):
                 x = x.unsqueeze(1)
                 mask = x.new_ones((x.size(0), 1))
             elif x.dim() == 3:
-                # [B, T, C] from SequenceProcessor
-                # Raw indices are [B, T], mask where index != 0
-                mask = (raw != 0).to(dtype=x.dtype)
+                given = step_masks[feature_key]
+                if given is not None and given.dim() == 2:
+                    # The processor's step mask: a real step whose values
+                    # are all 0 (e.g. standardized means) is not padding.
+                    mask = given.to(device=self.device, dtype=x.dtype)
+                else:
+                    # [B, T, C] from SequenceProcessor
+                    # Raw indices are [B, T], mask where index != 0
+                    mask = (raw != 0).to(dtype=x.dtype)
             else:
                 # [B, V, T, C] from NestedSequenceProcessor
                 # Raw indices are [B, V, T], compute mask and flatten
