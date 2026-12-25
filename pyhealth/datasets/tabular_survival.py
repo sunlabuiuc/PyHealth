@@ -1,4 +1,4 @@
-"""Loaders for three public survival cohorts distributed as one CSV each: FLCHAIN, NWTCO and the R version of the PBC trial.
+"""Loaders for four public survival cohorts distributed as one CSV each: FLCHAIN, MGUS2, NWTCO and the R version of the PBC trial.
 
 The tables come from the R ``survival`` package through the Rdatasets mirror (https://vincentarelbundock.github.io/Rdatasets/); each file
 has the row number as its first column (``rownames``), used as the patient id. See :mod:`pyhealth.tasks.survival_tabular` for the

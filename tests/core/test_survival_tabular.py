@@ -136,8 +136,15 @@ def test_the_loaders_check_their_arguments(tmp_path):
         NWTCODataset(root=str(tmp_path), tables=["other"])
 
 
-def test_rotterdam_loader_exists_for_the_registry():
-    assert RotterdamDataset.__name__ == "RotterdamDataset"
+def test_the_rotterdam_loader_feeds_the_tasks(tmp_path):
+    root = tmp_path / "rotterdam"
+    root.mkdir()
+    columns = ["rownames", "pid", *(k for k in ROTTERDAM if k != "pid")]
+    values = {**ROTTERDAM, "rownames": 1, "pid": 1}
+    _write(root / "rotterdam.csv", ",".join(columns), [",".join(str(values[c]) for c in columns)])
+    ds = RotterdamDataset(root=str(root), cache_dir=str(tmp_path / "cache"))
+    for task in (SurvivalTimeToEventRotterdamOS(), SurvivalTimeToEventRotterdamRFS()):
+        assert len(ds.set_task(task)) == 1
 
 
 def _tcga_patient(**row):

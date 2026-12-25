@@ -9,7 +9,8 @@ models standardise their input with training-batch statistics.
 The Rotterdam and TCGA tasks read the same tables as :class:`~pyhealth.tasks.MultiEventSurvivalRotterdam` and
 :class:`~pyhealth.tasks.TCGASurvivalPrediction` but emit a different contract. The survival models and calibration methods for a single
 event read ``features``, ``duration`` in years and ``event``; ``MultiEventSurvivalRotterdam`` emits a pair of times and indicators, and
-``TCGASurvivalPrediction`` emits ``embedding`` with ``duration`` in days.
+``TCGASurvivalPrediction`` emits ``embedding`` with ``duration`` in days. They are separate tasks rather than options of those two,
+so that code using the existing names, units and schemas keeps working.
 
 Sources (all open): the ``survival`` R package data through the Rdatasets mirror, https://vincentarelbundock.github.io/Rdatasets/.
 
@@ -23,7 +24,7 @@ Sources (all open): the ``survival`` R package data through the Rdatasets mirror
 * ``SurvivalTimeToEventFLChain``: the Rochester Epidemiology Project serum free light chain study (Dispenzieri et al. 2012), death
   of any cause. Use with :class:`~pyhealth.datasets.FLChainDataset`.
 * ``SurvivalTimeToEventNWTCO``: the National Wilms Tumor Study (D'Angio et al. 1989; Breslow and Chatterjee 1999), relapse as the event,
-  a case-cohort sample. Use with :class:`~pyhealth.datasets.NWTCODataset`.
+  a case-cohort sample (see the limitation in :class:`SurvivalTimeToEventNWTCO`). Use with :class:`~pyhealth.datasets.NWTCODataset`.
 """
 
 from __future__ import annotations
@@ -141,10 +142,6 @@ class _RotterdamBase(_TabularSurvival):
     numeric = ("year", "age", "meno", "grade", "nodes", "pgr", "er", "hormon", "chemo")
     categorical: ClassVar[dict[str, tuple[str, ...]]] = {"size": ("<=20", "20-50", ">50")}
 
-    def __call__(self, patient: Patient) -> list[dict]:
-        return super().__call__(patient)
-
-
 class SurvivalTimeToEventRotterdamOS(_RotterdamBase):
     """Overall survival of the Rotterdam breast cancer cohort (event: death).
 
@@ -239,6 +236,11 @@ class SurvivalTimeToEventFLChain(_TabularSurvival):
 class SurvivalTimeToEventNWTCO(_TabularSurvival):
     """Time to relapse in the National Wilms Tumor Study (a case-cohort sample); age is in months.
 
+    Limitation: the table is not a random sample of the cohort. It holds every relapse plus a random subcohort (flagged in
+    ``in.subcohort``), and the task returns all rows without weights. Event rates, survival estimates and calibration
+    therefore describe this sample, in which relapses are over-represented, not the study population; a population
+    estimate needs case-cohort weights (for example R's ``survival::cch``).
+
     Examples:
         >>> from pyhealth.tasks import SurvivalTimeToEventNWTCO
         >>> task = SurvivalTimeToEventNWTCO()
@@ -263,8 +265,9 @@ class SurvivalTimeToEventTCGA(_TabularSurvival):
     """Overall survival of 10,400 TCGA patients from a 256-dimensional bulk RNA-seq embedding (event: death).
     
     Use with :class:`~pyhealth.datasets.TCGARNASeqDataset`. The embedding is the frozen BulkRNABert vector of the tumour's expression (Gelard et al. 2025);
-    ``duration`` is in years like the other survival tasks. Patients without an embedding or a follow-up time are left out, and a follow-up of
-    zero or less is set to one day. The 33 cohorts
+    ``duration`` is in years like the other survival tasks. Unlike :class:`~pyhealth.tasks.TCGASurvivalPrediction`, which raises on a
+    malformed row, this task leaves out patients without a readable embedding or follow-up time or with an event other than 0 or 1, as the other
+    tasks here leave out incomplete records. A follow-up of zero or less is set to one day. The 33 cohorts
     are pooled; the cohort is kept in ``cohort`` for subgroup analyses.
 
     Examples:
@@ -291,7 +294,7 @@ class SurvivalTimeToEventTCGA(_TabularSurvival):
         except (KeyError, TypeError, ValueError):
             return []
         days, event = _number(row.get("duration")), _number(row.get("event"))
-        if not features or days is None or event is None or not all(math.isfinite(v) for v in features):
+        if not features or days is None or event not in (0.0, 1.0) or not all(math.isfinite(v) for v in features):
             return []
         if not days > 0:
             days = 1.0
