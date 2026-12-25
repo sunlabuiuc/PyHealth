@@ -496,15 +496,28 @@ class GradientBoostedTreeModel(BaseModel):
         ``logit`` is the trees' raw margin (not an inverted probability), and
         ``loss`` is ``label_processor.loss`` on it.
 
+        Args:
+            embed: with ``embed=True`` the feature matrix the trees split on is
+                also returned as ``embed`` (missing values as 0). Trees learn no
+                embedding, so methods that need a vector per sample, to compare
+                samples (KDE, KMM, RLCP and neighbourhood weights) or to fit
+                their own model (locally weighted or quantile intervals), work
+                in feature space.
+
         Returns:
             ``{"logit", "y_prob"}``, plus ``"loss"`` and ``"y_true"`` when the
-            batch has the label.
+            batch has the label, and ``"embed"`` when asked for.
         """
         self._check_fitted()
-        logit_np, prob_np = self.predict_numpy(self.build_feature_matrix(**kwargs))
+        features = self.build_feature_matrix(**kwargs)
+        logit_np, prob_np = self.predict_numpy(features)
         logit = torch.as_tensor(logit_np, dtype=torch.float32, device=self.device)
         y_prob = torch.as_tensor(prob_np, dtype=torch.float32, device=self.device)
         results = {"logit": logit, "y_prob": y_prob}
+        if kwargs.get("embed", False):
+            results["embed"] = torch.as_tensor(
+                np.nan_to_num(features), dtype=torch.float32, device=self.device
+            )
         if self.label_key in kwargs:
             y_true = kwargs[self.label_key].to(self.device)
             results["y_true"] = y_true
