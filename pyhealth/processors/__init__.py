@@ -24,6 +24,7 @@ from .dicom_processor import DicomProcessor
 from .dicom_series_processor import DicomSeriesProcessor
 from .nifti_processor import NiftiProcessor
 from .image_mask_processor import ImageMaskDirectoryProcessor
+from .wound_processors import WoundImageProcessor, WoundMaskProcessor
 from .image_io.metadata import read_image_metadata
 from .label_processor import (
     BinaryLabelProcessor,
@@ -112,6 +113,8 @@ __all__ = [
     "DicomSeriesProcessor",
     "NiftiProcessor",
     "ImageMaskDirectoryProcessor",
+    "WoundImageProcessor",
+    "WoundMaskProcessor",
     "read_image_metadata",
     "LabelProcessor",
     "MultiHotProcessor",
