@@ -10,7 +10,13 @@ import polars as pl
 from pyhealth.data import Patient
 from pyhealth.datasets import create_sample_dataset, eICUDataset, get_dataloader
 from pyhealth.models import RNN, Transformer
-from pyhealth.tasks import InHospitalMortality24hEICU
+from pyhealth.tasks import (
+    InHospitalMortality6hEICU,
+    InHospitalMortality12hEICU,
+    InHospitalMortality24hEICU,
+    InHospitalMortality48hEICU,
+    InHospitalMortality72hEICU,
+)
 
 EICU_ROOT = Path(__file__).parent.parent.parent / "test-resources" / "core" / "eicudemo"
 
@@ -91,6 +97,31 @@ class TestCohort(unittest.TestCase):
             with self.subTest(override=override):
                 self.assertEqual(len(run(_stay(**override), _dx("x"))), 1)
         self.assertEqual(run(_stay()), [])  # nothing recorded
+
+
+class TestLandmarkVariants(unittest.TestCase):
+    CASES = (
+        (InHospitalMortality6hEICU, 6), (InHospitalMortality12hEICU, 12),
+        (InHospitalMortality48hEICU, 48), (InHospitalMortality72hEICU, 72),
+    )
+
+    def test_each_variant_has_its_window_and_name(self):
+        for task, hours in self.CASES:
+            with self.subTest(hours=hours):
+                self.assertEqual(task.WINDOW_MINUTES, hours * 60)
+                self.assertEqual(task.task_name, f"InHospitalMortality{hours}hEICU")
+                self.assertEqual(task.__name__, task.task_name)
+                self.assertTrue(issubclass(task, InHospitalMortality24hEICU))
+
+    def test_records_and_stays_are_cut_at_each_landmark(self):
+        for task, hours in self.CASES:
+            end = hours * 60
+            with self.subTest(hours=hours):
+                rows = [_stay(unitdischargeoffset=str(end)), _dx("inside", str(end)), _dx("outside", str(end + 1))]
+                (sample,) = task()(_patient(rows))
+                self.assertEqual(sample["conditions"], ["inside"])
+                rows = [_stay(unitdischargeoffset=str(end - 1)), _dx("inside")]
+                self.assertEqual(task()(_patient(rows)), [])  # left the ICU before the landmark
 
 
 class TestOnData(unittest.TestCase):
