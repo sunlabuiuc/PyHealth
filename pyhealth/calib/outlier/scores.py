@@ -62,7 +62,6 @@ class OutlierScorer:
         [5.0]
     """
 
-
     name = ""
     needs: tuple = ()
     needs_train: tuple = ()
@@ -150,7 +149,7 @@ class Mahalanobis(OutlierScorer):
     def fit(self, train):
         z = _need(train, "embed", self.name)
         z = z.reshape(len(z), -1)
-        labels = np.asarray(train["y_true"]).reshape(-1).astype(int)
+        labels = _need(train, "y_true", self.name).reshape(-1).astype(int)
         classes = np.unique(labels)
         self.means = np.stack([z[labels == c].mean(axis=0) for c in classes])
         centred = z - self.means[np.searchsorted(classes, labels)]

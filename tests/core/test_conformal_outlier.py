@@ -213,3 +213,19 @@ def test_knn_on_no_samples_reaches_the_empty_calibration_error():
     detector = ConformalOutlierDetector(score="knn").fit({"embed": np.eye(3)})
     with pytest.raises(ValueError, match="empty"):
         detector.calibrate({"embed": np.zeros((0, 3))})
+
+
+def test_a_refit_needs_a_new_calibration():
+    rng = np.random.default_rng(0)
+    train = {"embed": rng.normal(size=(50, 3)), "y_true": rng.integers(0, 2, 50)}
+    detector = ConformalOutlierDetector(score="mahalanobis").fit(train).calibrate({"embed": rng.normal(size=(20, 3))})
+    detector.fit(train)
+    with pytest.raises(RuntimeError, match="calibrated"):
+        detector.detect({"embed": np.zeros((1, 3))})
+
+
+def test_bad_outputs_fail_where_they_are_given():
+    with pytest.raises(ValueError, match="NaN"):
+        ConformalOutlierDetector().calibrate({"y_prob": [[0.5, 0.5], [np.nan, np.nan]]})
+    with pytest.raises(ValueError, match="y_true"):
+        ConformalOutlierDetector(score="mahalanobis").fit({"embed": np.eye(3)})

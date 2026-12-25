@@ -55,7 +55,11 @@ class ConformalOutlierDetector:
         return self.scorer.needs_train
 
     def fit(self, train):
-        """Fit the score on the training outputs (a dict of arrays)."""
+        """Fit the score on the training outputs (a dict of arrays).
+
+        Calibration scores from before belong to the previous fit, so they are discarded: calibrate again.
+        """
+        self.calibration_scores = None
         self.scorer.fit(train)
         return self
 
@@ -64,6 +68,8 @@ class ConformalOutlierDetector:
         scores = self.scorer.score(calibration)
         if len(scores) == 0:
             raise ValueError("calibration outputs are empty")
+        if np.isnan(scores).any():
+            raise ValueError("calibration scores contain NaN")
         self.calibration_scores = np.sort(scores)
         return self
 
