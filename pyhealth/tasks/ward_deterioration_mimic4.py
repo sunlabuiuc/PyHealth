@@ -26,7 +26,6 @@ from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Any, ClassVar, Literal
 
-import polars as pl
 
 from .base_task import BaseTask
 from .ehr_text_serialization import mimic4_age_at
@@ -454,10 +453,6 @@ class WardDeteriorationMIMIC4(BaseTask):
         if self.feature_set == "score_inputs":
             return SCORE_INPUT_FEATURES
         return ALL_DETERIORATION_FEATURES
-
-    def pre_filter(self, df: pl.LazyFrame) -> pl.LazyFrame:
-        """Keep patients who have at least one admission record."""
-        return df
 
     def __call__(self, patient: Any) -> list[dict[str, Any]]:
         admissions = patient.get_events(event_type="admissions")
