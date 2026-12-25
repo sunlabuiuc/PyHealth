@@ -102,3 +102,115 @@ def score_medication_predictions(
             else float(np.mean(counts)),
         }
     return scores
+
+
+def paired_patient_bootstrap(
+    predictions: MedicationPredictions,
+    *,
+    arm: str = "giantmed",
+    baseline: str = "gru",
+    replicates: int = 1000,
+    seed: int = 0,
+    include_arms: bool = False,
+) -> dict:
+    """Paired patient-cluster percentile intervals for arm-minus-baseline gaps.
+
+    Reuses the same sampled patients for both arms. Visits are averaged within
+    patient for Jaccard, F1, average precision and medication counts; the DDI
+    pair numerator and denominator are pooled over the sampled visits. These
+    intervals measure held-out patient sampling within one fitted model, not
+    uncertainty across retraining seeds or folds.
+
+    Set ``include_arms`` to also return intervals for each arm separately.
+
+    Examples:
+        >>> batch = MedicationPredictions(
+        ...     medication_codes=["A", "B"], ddi_medication_codes=["A", "B"],
+        ...     patient_ids=["p"], visit_ids=["v"], y_true=[[1, 0]],
+        ...     probabilities={"giantmed": [[0.8, 0.1]], "gru": [[0.2, 0.9]]},
+        ...     ddi_adj=[[0, 0], [0, 0]], seed=42,
+        ... )
+        >>> paired_patient_bootstrap(batch, replicates=2)["jaccard"]["low"]
+        1.0
+    """
+    if not isinstance(predictions, MedicationPredictions):
+        raise TypeError("predictions must be MedicationPredictions")
+    if (
+        arm not in predictions.probabilities
+        or baseline not in predictions.probabilities
+    ):
+        raise ValueError("both comparison arms must exist")
+    if (
+        isinstance(replicates, bool)
+        or not isinstance(replicates, int)
+        or replicates < 2
+    ):
+        raise ValueError("replicates must be an integer of at least two")
+    patients, inverse = np.unique(predictions.patient_ids, return_inverse=True)
+    n_patients = len(patients)
+    counts_per_patient = np.bincount(inverse)
+    truth = predictions.y_true.astype(bool)
+    positives = truth.sum(axis=1)
+    interactions = predictions.ddi_adj.astype(bool) | predictions.ddi_adj.astype(bool).T
+    components = {}
+    for name in (arm, baseline):
+        probability = predictions.probabilities[name]
+        selected = probability >= predictions.threshold
+        counts = selected.sum(axis=1)
+        hits = (truth & selected).sum(axis=1)
+        union = positives + counts - hits
+        total = positives + counts
+        ap = np.zeros(len(truth))
+        for index in np.flatnonzero(positives):
+            ap[index] = average_precision_score(truth[index], probability[index])
+        metrics = {
+            "jaccard": np.divide(hits, union, out=np.zeros(len(hits)), where=union > 0),
+            "f1": np.divide(2 * hits, total, out=np.zeros(len(hits)), where=total > 0),
+            "pr_auc": ap,
+            "mean_medications": counts,
+        }
+        grouped = {
+            key: np.bincount(inverse, weights=values, minlength=n_patients)
+            / counts_per_patient
+            for key, values in metrics.items()
+        }
+        row_pairs = counts * (counts - 1) // 2
+        row_ddi = np.array(
+            [
+                np.triu(interactions[np.ix_(ids, ids)], k=1).sum()
+                for ids in (np.flatnonzero(row) for row in selected)
+            ]
+        )
+        grouped["pair_count"] = np.bincount(
+            inverse, weights=row_pairs, minlength=n_patients
+        )
+        grouped["ddi_count"] = np.bincount(
+            inverse, weights=row_ddi, minlength=n_patients
+        )
+        components[name] = grouped
+    rng = np.random.default_rng(seed)
+    draws = rng.integers(0, n_patients, size=(replicates, n_patients))
+    diffs = {}
+    arm_intervals = {name: {} for name in (arm, baseline)}
+    for key in ("jaccard", "f1", "pr_auc", "mean_medications", "ddi_rate"):
+        samples = []
+        for name in (arm, baseline):
+            group = components[name]
+            if key == "ddi_rate":
+                numerator = group["ddi_count"][draws].sum(axis=1)
+                denominator = group["pair_count"][draws].sum(axis=1)
+                value = np.divide(
+                    numerator,
+                    denominator,
+                    out=np.zeros(replicates),
+                    where=denominator > 0,
+                )
+            else:
+                value = group[key][draws].mean(axis=1)
+            samples.append(value)
+        low, high = np.quantile(samples[0] - samples[1], [0.025, 0.975])
+        diffs[key] = {"low": float(low), "high": float(high)}
+        for name, values in zip((arm, baseline), samples):
+            low, high = np.quantile(values, [0.025, 0.975])
+            arm_intervals[name][key] = {"low": float(low), "high": float(high)}
+    return {"gap": diffs, "arms": arm_intervals} if include_arms else diffs
