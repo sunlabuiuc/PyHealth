@@ -46,8 +46,9 @@ def main() -> None:
 
     print(
         f"Audited {result['n_tasks_audited']} tasks "
-        f"({result['n_tasks_passed']} passed, "
-        f"{result['n_tasks_with_findings']} with findings)."
+        f"({result['n_tasks_passed']} without errors, "
+        f"{result['n_tasks_clean']} clean, "
+        f"{result['n_tasks_flagged']} flagged)."
     )
     for task in result["tasks"]:
         flags = [f for f in task["findings"] if f["status"] == "flag"]

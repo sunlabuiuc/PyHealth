@@ -3,9 +3,8 @@
   "bounty": "BTY-102",
   "n_tasks_audited": 15,
   "n_tasks_passed": 15,
-  "n_tasks_without_errors": 15,
   "n_tasks_clean": 5,
-  "n_tasks_with_findings": 10,
+  "n_tasks_flagged": 10,
   "tasks": [
     {
       "task_name": "MortalityPredictionMIMIC3",

@@ -1027,6 +1027,13 @@ def _mimic_next_visit_mortality_oracle(patient: Patient, sample: Mapping[str, An
 
 
 def _mimic_readmission_oracle(window_days: int = 15) -> LabelOracle:
+    """Return an oracle for consecutive-admission readmission within ``window_days``.
+
+    Compares consecutive raw ``admissions`` events directly, matching the
+    default ``ReadmissionPredictionMIMIC3`` and ``ReadmissionPredictionMIMIC4``
+    configurations without custom ``min_gap`` stay grouping.
+    """
+
     def _oracle(patient: Patient, sample: Mapping[str, Any]) -> int | None:
         admissions = patient.get_events(event_type="admissions")
         vid = sample.get("visit_id")
@@ -1142,10 +1149,13 @@ def run_demo_label_audits(
     Audits ``mimic3demo``, ``mimic4demo``, ``eicudemo`` and ``support2`` using
     only open test-resource data and returns an aggregate-only dictionary
     suitable for writing to ``leaderboard/research/rq4/label_audit/result.json``.
-    ``n_tasks_passed`` (aliased as ``n_tasks_without_errors``) counts tasks with
-    no error-level findings, while ``n_tasks_clean`` counts tasks with zero
-    findings of any severity. Raises ``FileNotFoundError`` if none of the
-    bundled demo dataset directories exist under ``resources_dir``.
+    ``n_tasks_passed`` counts tasks with no error-level findings (tasks with
+    warning-level issues only still have ``passed=True``), ``n_tasks_clean``
+    counts tasks with zero flagged findings (no warning- or error-level
+    findings; passing checks still record ``status="pass"`` entries), and
+    ``n_tasks_flagged`` counts tasks with at least one flagged finding. Raises
+    ``FileNotFoundError`` if none of the bundled demo dataset directories exist
+    under ``resources_dir``.
 
     Examples:
         >>> report = run_demo_label_audits("test-resources/core")  # doctest: +SKIP
@@ -1328,9 +1338,8 @@ def run_demo_label_audits(
             "bounty": "BTY-102",
             "n_tasks_audited": len(reports),
             "n_tasks_passed": n_passed,
-            "n_tasks_without_errors": n_passed,
             "n_tasks_clean": n_clean_tasks,
-            "n_tasks_with_findings": n_flagged_tasks,
+            "n_tasks_flagged": n_flagged_tasks,
             "tasks": [r.to_dict() for r in reports],
         }
     finally:

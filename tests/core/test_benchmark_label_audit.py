@@ -266,15 +266,36 @@ class TestDemoAuditAndLOSFix:
             for f in eicu_mort["findings"]
         )
 
-        # Verify privacy: no real patient IDs from mimic3demo or mimic4demo leak into JSON
+        # Verify top-level summary counts are consistent
+        assert result["n_tasks_clean"] + result["n_tasks_flagged"] == result["n_tasks_audited"]
+
+        # Verify privacy: no real patient IDs from mimic3demo, mimic4demo or eicudemo leak into JSON
+        from pyhealth.datasets import MIMIC4EHRDataset, eICUDataset
+
         m3 = MIMIC3Dataset(
             root=str(DEMO_RESOURCES / "mimic3demo"),
             tables=["diagnoses_icd"],
             cache_dir=str(tmp_path / "m3_ids"),
         )
-        for pid in m3.unique_patient_ids:
-            if pid is not None:
-                assert f'"{pid}"' not in serialized
+        m4 = MIMIC4EHRDataset(
+            root=str(DEMO_RESOURCES / "mimic4demo"),
+            tables=["diagnoses_icd"],
+            cache_dir=str(tmp_path / "m4_ids"),
+        )
+        eicu = eICUDataset(
+            root=str(DEMO_RESOURCES / "eicudemo"),
+            tables=["diagnosis"],
+            cache_dir=str(tmp_path / "eicu_ids"),
+        )
+        checked_ids = 0
+        for ds in (m3, m4, eicu):
+            for pid in ds.unique_patient_ids:
+                if pid is not None and len(str(pid)) >= 4:
+                    checked_ids += 1
+                    assert f'"{pid}"' not in serialized
+        assert checked_ids > 100
+        for forbidden_key in ('"patient_id":', '"subject_id":', '"hadm_id":', '"visit_id":'):
+            assert forbidden_key not in serialized
 
     def test_audit_applies_task_pre_filter_and_raises_on_missing_dir(self, tmp_path):
         from pyhealth.tasks.base_task import BaseTask
@@ -404,3 +425,98 @@ class TestDemoAuditAndLOSFix:
             schema_overrides={"timestamp": pl.Datetime("ms")},
         )
         assert LengthOfStayPredictioneICU()(Patient("p_eicu", eicu_df)) == []
+
+    def test_clinical_definition_oracles_unit(self):
+        from pyhealth.benchmarks.label_audit import (
+            _eicu_los_oracle,
+            _eicu_next_hospital_mortality_oracle,
+            _mimic4_ihm_oracle,
+            _mimic_los_oracle,
+            _mimic_next_visit_mortality_oracle,
+            _mimic_readmission_oracle,
+        )
+
+        # MIMIC admissions patient covering mortality, 15-day readmission, IHM, and LOS buckets
+        mimic_df = pl.DataFrame(
+            {
+                "event_type": ["admissions"] * 5,
+                "timestamp": [
+                    datetime(2150, 1, 1, 0, 0, 0),
+                    datetime(2150, 1, 12, 0, 0, 0),
+                    datetime(2150, 2, 10, 0, 0, 0),
+                    datetime(2150, 3, 20, 0, 0, 0),
+                    datetime(2150, 3, 25, 0, 0, 0),
+                ],
+                "admissions/hadm_id": ["h1", "h2", "h3", "h4", "h5"],
+                "admissions/dischtime": [
+                    "2150-01-01 12:00:00",  # 0 days -> bucket 0; 10.5d gap to h2 -> readmit=1
+                    "2150-01-15 00:00:00",  # 3 days -> bucket 3; 26d gap to h3 -> readmit=0
+                    "2150-02-20",           # 10 days -> bucket 8 (date-only format); 28d gap
+                    "2150-04-09 00:00:00",  # 20 days -> bucket 9; negative gap to h5 -> None
+                    "2150-03-24 00:00:00",  # negative LOS -> None
+                ],
+                "admissions/hospital_expire_flag": ["0", "1", None, "0", "1"],
+            },
+            schema_overrides={"timestamp": pl.Datetime("ms")},
+        )
+        mp = Patient("p_mimic", mimic_df)
+
+        # Next-visit mortality
+        assert _mimic_next_visit_mortality_oracle(mp, {"hadm_id": "h1"}) == 1
+        assert _mimic_next_visit_mortality_oracle(mp, {"hadm_id": "h2"}) is None
+        assert _mimic_next_visit_mortality_oracle(mp, {"visit_id": "h3"}) == 0
+        assert _mimic_next_visit_mortality_oracle(mp, {"hadm_id": "h5"}) is None
+
+        # 15-day readmission oracle
+        readmit15 = _mimic_readmission_oracle(15)
+        assert readmit15(mp, {"visit_id": "h1"}) == 1
+        assert readmit15(mp, {"visit_id": "h2"}) == 0
+        assert readmit15(mp, {"visit_id": "h3"}) == 0
+        assert readmit15(mp, {"visit_id": "h4"}) is None
+        assert readmit15(mp, {"visit_id": "h5"}) is None
+
+        # MIMIC-IV in-hospital mortality
+        assert _mimic4_ihm_oracle(mp, {"admission_id": "h1"}) == 0
+        assert _mimic4_ihm_oracle(mp, {"hadm_id": "h2"}) == 1
+        assert _mimic4_ihm_oracle(mp, {"visit_id": "h3"}) is None
+
+        # MIMIC LOS buckets (0: <1d, 1..7: days, 8: 8..14d, 9: >14d)
+        assert _mimic_los_oracle(mp, {"visit_id": "h1"}) == 0
+        assert _mimic_los_oracle(mp, {"visit_id": "h2"}) == 3
+        assert _mimic_los_oracle(mp, {"visit_id": "h4"}) == 9
+        assert _mimic_los_oracle(mp, {"visit_id": "h5"}) is None
+
+        # eICU patient covering same-hospitalization skip, unknown status, Alive/Expired, and LOS
+        t0 = datetime(2020, 1, 1)
+        eicu_df = pl.DataFrame(
+            {
+                "event_type": ["patient"] * 5,
+                "timestamp": [t0] * 5,
+                "patient/patientunitstayid": ["u1", "u2", "u3", "u4", "u5"],
+                "patient/hospitaldischargeyear": ["2014", "2014", "2014", "2015", "2015"],
+                "patient/patienthealthsystemstayid": ["100", "100", "200", "300", "400"],
+                "patient/unitvisitnumber": ["1", "2", "1", "1", "1"],
+                "patient/hospitaldischargestatus": ["Alive", "Alive", "Expired", None, "Alive"],
+                "patient/unitdischargeoffset": ["720", "4320", "14400", "28800", "-10"],
+            },
+            schema_overrides={"timestamp": pl.Datetime("ms")},
+        )
+        ep = Patient("p_eicu_oracle", eicu_df)
+
+        # u1 -> u2 share patienthealthsystemstayid 100 -> None (same hospital stay)
+        assert _eicu_next_hospital_mortality_oracle(ep, {"visit_id": "u1"}) is None
+        # u2 -> u3 crosses to stay 200 (Expired) -> 1
+        assert _eicu_next_hospital_mortality_oracle(ep, {"visit_id": "u2"}) == 1
+        # u3 -> u4 has null status -> None
+        assert _eicu_next_hospital_mortality_oracle(ep, {"visit_id": "u3"}) is None
+        # u4 -> u5 crosses to stay 400 (Alive) -> 0
+        assert _eicu_next_hospital_mortality_oracle(ep, {"visit_id": "u4"}) == 0
+        # last stay -> None
+        assert _eicu_next_hospital_mortality_oracle(ep, {"visit_id": "u5"}) is None
+
+        # eICU LOS buckets
+        assert _eicu_los_oracle(ep, {"visit_id": "u1"}) == 0
+        assert _eicu_los_oracle(ep, {"visit_id": "u2"}) == 3
+        assert _eicu_los_oracle(ep, {"visit_id": "u3"}) == 8
+        assert _eicu_los_oracle(ep, {"visit_id": "u4"}) == 9
+        assert _eicu_los_oracle(ep, {"visit_id": "u5"}) is None

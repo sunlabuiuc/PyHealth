@@ -192,6 +192,11 @@ Label audits (BTY-102)
   shortcut-determined labels (:func:`~pyhealth.benchmarks.check_input_fixed_labels`:
   null tokens, duplicate-input determinism/conflicts, zero-entropy shortcut
   tokens and sequence-length shortcuts).
+- **Status semantics**: ``passed=True`` indicates no error-level findings;
+  warning-level issues (such as eICU same-hospitalization mortality pairs) are
+  reported with ``status="flag"`` and counted under ``n_tasks_flagged`` rather
+  than failing ``passed``, while ``n_tasks_clean`` counts tasks with zero
+  flagged findings.
 - **Privacy**: reports contain aggregate counts and field names only (no
   patient IDs or raw values).
 - **One-command reproduction**:
