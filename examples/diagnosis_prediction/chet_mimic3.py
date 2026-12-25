@@ -19,7 +19,7 @@ Usage:
     # MIMIC-III demo shipped with PyHealth, a few seconds of training.
     python examples/diagnosis_prediction/chet_mimic3.py
 
-    # Paper setting (credentialed data; a GPU is recommended).
+    # Full data (credentialed) and the paper's 200 epochs; a GPU is recommended.
     python examples/diagnosis_prediction/chet_mimic3.py \\
         --root /path/to/mimic-iii/1.4 --epochs 200
     python examples/diagnosis_prediction/chet_mimic3.py \\
@@ -28,15 +28,15 @@ Usage:
 Settings: code size 48, graph size 32, attention size 32, no dropout, batch
 size 32 and hidden size 100 (MIMIC-III) or 150 (MIMIC-IV) follow the paper and
 the authors' code. What differs:
-    - Learning rate: the authors' code starts at 1e-2 and drops to 1e-3, 1e-4
-      and 1e-5 at epochs 2, 3 and 20. The Trainer has no schedule, so this
-      script uses a constant 1e-3.
+    - Learning rate: the paper gives 1e-2, which the authors' code lowers to
+      1e-3, 1e-4 and 1e-5 at epochs 2, 3 and 20. The Trainer has no schedule,
+      so this script uses a constant 1e-3.
     - Split: 7:1:2 instead of fixed patient counts, and codes seen only in the
       validation or test part are unknown to the model. The authors choose the
       training patients so that they cover every code.
-    - Graph: the authors drop rare code pairs (threshold 0.01) and also count
-      the training patients' last admissions. PyHealth's graph has no threshold
-      and only sees the input admissions.
+    - Graph: the authors drop rare code pairs (threshold 0.01), which PyHealth's
+      graph keeps. Their code also counts the training patients' last
+      admissions; this script, like the paper, uses only the input admissions.
     - Data: see the differences listed in the task's documentation.
 
 Scores on the demo data do not reproduce the paper. The demos give 14 (MIMIC-III)

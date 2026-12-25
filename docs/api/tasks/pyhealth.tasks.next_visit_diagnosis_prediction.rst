@@ -37,11 +37,14 @@ starting with ``428`` or, in MIMIC-IV, an ICD-10 code starting with ``I50``.
 Heart failure recorded only under another category does not count: hypertensive
 (ICD-9 ``402.x1``, ``404.x1`` and ``404.x3``; ICD-10 ``I11.0``, ``I13.0`` and
 ``I13.2``), rheumatic (``398.91``, ``I09.81``) or after a procedure
-(``I97.13-``).
+(``I97.13-``). ICD-10-CM asks coders to add an ``I50`` code to the hypertensive
+ones, and that code does count.
 
 **ICD-10 codes (MIMIC-IV).** Input codes are mapped to ICD-9. An earlier
 admission without any ICD-9 equivalent is left out of the input, but such an
-admission can still be the one to predict.
+admission can still be the one to predict. One diagnosis can get two input codes:
+``I50.9`` becomes ``428.9``, while ICD-9 records often say ``428.0``.
+``code_level="3digit"`` merges them.
 
 .. note::
 
@@ -52,8 +55,8 @@ admission can still be the one to predict.
      MIMIC-IV patients and use fixed split sizes. The task does none of this.
    - The authors map ICD-10 with their own table and label from the mapped
      codes. Here ``I50`` codes without an ICD-9 equivalent also count.
-   - The authors drop a patient if any admission has no diagnosis code. Here
-     only that admission is dropped.
+   - The authors drop a patient if any admission has no ICD-9 code after the
+     mapping. Here only admissions without any diagnosis code are dropped.
 
 .. autoclass:: pyhealth.tasks.next_visit_diagnosis_prediction.NextVisitHeartFailurePredictionMIMIC3
     :members:

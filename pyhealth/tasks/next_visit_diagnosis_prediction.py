@@ -34,6 +34,9 @@ from .base_task import BaseTask
 CodeLevel = Literal["full", "3digit"]
 SampleMode = Literal["last", "all_prefixes"]
 
+# ICD version -> how its heart failure codes start.
+_HEART_FAILURE_PREFIXES = {"9": "428", "10": "I50"}
+
 
 def _normalize_id(value: Any) -> str | None:
     """Returns an identifier as a string, or None if it is missing.
@@ -354,7 +357,8 @@ def _icd10_to_icd9(code: str) -> str | None:
         The ICD-9-CM code, for example ``"4289"``, or None if there is none.
     """
     codes = [_clean_code(target) for target in _icd10_to_icd9_map().map(code)]
-    # The mapping table marks codes without an ICD-9 equivalent as "NoDx".
+    # The mapping table marks codes without an ICD-9 equivalent as "NoDx",
+    # which _clean_code turns into upper case.
     return codes[0] if codes and codes[0] != "NODX" else None
 
 
@@ -365,7 +369,7 @@ class _NextVisitHeartFailurePrediction(_NextVisitDiagnosisPrediction):
     are built differently, because the label must come from the original codes:
     mapping ICD-10 to ICD-9 loses some heart failure codes.
 
-    Subclasses only say how to read one diagnosis event (:meth:`_diagnosis`).
+    Subclasses only say how to read one diagnosis event (:meth:`_icd_code`).
     """
 
     def __init__(
@@ -381,16 +385,14 @@ class _NextVisitHeartFailurePrediction(_NextVisitDiagnosisPrediction):
         )
         self.output_schema = {"heart_failure": "binary"}
 
-    def _diagnosis(self, event: Any) -> tuple[str | None, bool] | None:
+    def _icd_code(self, event: Any) -> tuple[str, str]:
         """Reads one diagnosis event.
 
         Args:
             event: A ``diagnoses_icd`` event.
 
         Returns:
-            The dot-less ICD-9 code to use as input (None if the code has no
-            ICD-9 equivalent) and whether the original code is heart failure;
-            or None if the event has no usable code.
+            The cleaned code ("" if missing) and its ICD version, such as "9".
         """
         raise NotImplementedError
 
@@ -411,14 +413,15 @@ class _NextVisitHeartFailurePrediction(_NextVisitDiagnosisPrediction):
         codes_by_visit: dict[str, list[str]] = {}
         heart_failure_visits: set[str] = set()
         for event in patient.get_events(event_type="diagnoses_icd"):
-            diagnosis = self._diagnosis(event)
+            code, version = self._icd_code(event)
             hadm_id = _normalize_id(event.hadm_id)
-            if diagnosis is None or hadm_id is None:
+            if not code or version not in _HEART_FAILURE_PREFIXES or hadm_id is None:
                 continue
-            code, is_heart_failure = diagnosis
-            if is_heart_failure:
+            if code.startswith(_HEART_FAILURE_PREFIXES[version]):
                 heart_failure_visits.add(hadm_id)
             visit_codes = codes_by_visit.setdefault(hadm_id, [])
+            if version == "10":
+                code = _icd10_to_icd9(code)
             if code is None:
                 continue
             if self.code_level == "3digit":
@@ -506,17 +509,16 @@ class NextVisitHeartFailurePredictionMIMIC3(_NextVisitHeartFailurePrediction):
 
     task_name: str = "NextVisitHeartFailurePredictionMIMIC3"
 
-    def _diagnosis(self, event: Any) -> tuple[str | None, bool] | None:
-        """Reads the MIMIC-III ``icd9_code`` of a diagnosis event.
+    def _icd_code(self, event: Any) -> tuple[str, str]:
+        """Reads the ``icd9_code`` of a MIMIC-III diagnosis event.
 
         Args:
             event: A ``diagnoses_icd`` event.
 
         Returns:
-            The code and whether it is heart failure, or None if missing.
+            The cleaned code ("" if missing) and "9".
         """
-        code = _clean_code(event.icd9_code)
-        return (code, code.startswith("428")) if code else None
+        return _clean_code(event.icd9_code), "9"
 
 
 class NextVisitHeartFailurePredictionMIMIC4(_NextVisitHeartFailurePrediction):
@@ -535,10 +537,6 @@ class NextVisitHeartFailurePredictionMIMIC4(_NextVisitHeartFailurePrediction):
       ``428`` or an ICD-10 code starting with ``I50``. It uses the original
       codes, because heart failure codes such as ``I50810`` and ``I5084`` have
       no ICD-9 equivalent in the mapping.
-
-    Hypertensive disease with heart failure (``I110``, ``I130``, ``I132``) does
-    not count on its own, as in the paper. ICD-10-CM asks coders to add an
-    ``I50`` code to these, which does count.
 
     Args:
         min_visits: Minimum number of admissions with diagnoses, including the
@@ -564,21 +562,14 @@ class NextVisitHeartFailurePredictionMIMIC4(_NextVisitHeartFailurePrediction):
 
     task_name: str = "NextVisitHeartFailurePredictionMIMIC4"
 
-    def _diagnosis(self, event: Any) -> tuple[str | None, bool] | None:
+    def _icd_code(self, event: Any) -> tuple[str, str]:
         """Reads the ``icd_code`` and ``icd_version`` of a diagnosis event.
 
         Args:
             event: A ``diagnoses_icd`` event.
 
         Returns:
-            The ICD-9 code (None if an ICD-10 code has no equivalent) and
-            whether the original code is heart failure; or None if the code is
-            missing or its version is not 9 or 10.
+            The cleaned code ("" if missing) and its version, "9" or "10".
         """
-        code = _clean_code(event.icd_code)
-        version = str(event.icd_version).strip()
-        if code and version in ("9", "9.0"):
-            return code, code.startswith("428")
-        if code and version in ("10", "10.0"):
-            return _icd10_to_icd9(code), code.startswith("I50")
-        return None
+        version = str(event.icd_version).strip().removesuffix(".0")
+        return _clean_code(event.icd_code), version
