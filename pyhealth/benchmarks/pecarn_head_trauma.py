@@ -1018,7 +1018,13 @@ def evaluate_head_trauma_predictions(
     specificity, PPV, NPV and flag rate at published risk cutoffs, matched
     alert-rate operating metrics, decision-curve net benefit, calibration bins,
     and age-group / age-stratum / sex subgroup metrics with small-cell
-    suppression (``min_count``). Never emits patient IDs or raw cell counts.
+    suppression (``min_count``). Never emits patient IDs; small cells below
+    ``min_count`` are suppressed, while aggregate counts (such as ``n_flagged``
+    and bin ``n``) are reported only for cells at or above ``min_count``. When
+    interpreting Brier score and calibration bins, note that uncalibrated
+    :class:`CATCHRuleModel` and :class:`CHALICERuleModel`
+    (``calibration="none"``) emit tier-based scores rather than calibrated
+    probabilities.
 
     Examples:
         >>> import numpy as np
