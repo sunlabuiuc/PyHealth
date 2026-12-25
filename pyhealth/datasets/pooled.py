@@ -50,16 +50,9 @@ class PooledDataset(BaseDataset):
                 raise ValueError(f"site names must be nonempty without ':', got {site!r}")
             if "dataset" not in source or "root" not in source:
                 raise ValueError(f"site {site!r} needs a dataset and a root")
-        super().__init__(
-            root="|".join(f"{s}={v['dataset']}@{v['root']}" for s, v in sources.items()),
-            tables=[f"{s}.{t}" for s, v in sources.items() for t in v.get("tables", [])],
-            dataset_name=dataset_name,
-            config_path=None,
-            dev=dev,
-            cache_dir=cache_dir,
-            num_workers=num_workers,
-        )
-        self.sub_datasets = {}
+        # The members are built first: each one's cache directory is named after everything that shapes its events
+        # (arguments, config contents, source files), so the pooled cache is rebuilt when any member's would be.
+        members = {}
         for site, source in sources.items():
             arguments = {key: value for key, value in source.items() if key != "dataset"}
             # a member that fixes its own tables (ChestXray14Dataset) must not be given any
@@ -67,9 +60,23 @@ class PooledDataset(BaseDataset):
                 arguments["tables"] = list(arguments["tables"])
             else:
                 arguments.pop("tables", None)
-            self.sub_datasets[site] = getattr(datasets, source["dataset"])(
-                cache_dir=str(self.cache_dir), dev=dev, num_workers=num_workers, **arguments
+            members[site] = getattr(datasets, source["dataset"])(
+                cache_dir=cache_dir, dev=dev, num_workers=num_workers, **arguments
             )
+        super().__init__(
+            root="|".join(
+                f"{site}={source['dataset']}@{source['root']}#{members[site].cache_dir.name}"
+                f"{sorted((key, str(value)) for key, value in source.items())}"
+                for site, source in sources.items()
+            ),
+            tables=[f"{s}.{t}" for s, v in sources.items() for t in v.get("tables", [])],
+            dataset_name=dataset_name,
+            config_path=None,
+            dev=dev,
+            cache_dir=cache_dir,
+            num_workers=num_workers,
+        )
+        self.sub_datasets = members
 
     def load_data(self) -> pl.LazyFrame:
         """Every site's events, patient ids prefixed with the site name."""

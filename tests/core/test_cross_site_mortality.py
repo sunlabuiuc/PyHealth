@@ -113,6 +113,22 @@ class TestEICU(unittest.TestCase):
 
 
 class TestPooled(unittest.TestCase):
+    def test_changing_a_member_argument_changes_the_pooled_cache(self):
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
+
+        def cache_of(tables, **extra):
+            sources = {
+                "mimic4": {"dataset": "MIMIC4EHRDataset", "root": str(RESOURCES / "mimic4demo"), "tables": tables},
+                "eicu": {"dataset": "eICUDataset", "root": str(RESOURCES / "eicudemo"), "tables": ["diagnosis"], **extra},
+            }
+            return PooledDataset(sources, cache_dir=directory).cache_dir
+
+        base = cache_of(["diagnoses_icd"])
+        self.assertEqual(base, cache_of(["diagnoses_icd"]))
+        self.assertNotEqual(base, cache_of(["diagnoses_icd", "procedures_icd"]))
+        self.assertNotEqual(base, cache_of(["diagnoses_icd"], dataset_name="renamed"))
+
     def test_two_demo_datasets_become_one(self):
         directory = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
