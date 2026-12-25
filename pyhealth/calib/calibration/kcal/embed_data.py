@@ -1,3 +1,10 @@
+"""Embedding datasets and samplers used to fit KCal's projection.
+
+Part of the KCal implementation (see :mod:`pyhealth.calib.calibration.kcal`):
+Lin, Trivedi, and Sun, ICLR 2023, https://arxiv.org/abs/2202.07679.
+Based on https://github.com/zlin7/KCal.
+"""
+
 import numpy as np
 import pandas as pd
 import torch

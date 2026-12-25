@@ -659,12 +659,20 @@ class SafeDrug(BaseModel):
         
         mask = (embedded["conditions"].sum(dim=-1) != 0).any(dim=-1)
         
-        y_true = kwargs[self.label_key].to(self.device)
+        y_true = kwargs.get(self.label_key)
+        # the labels only enter the loss: without them, a placeholder target
+        target = (
+            torch.zeros(patient_emb.size(0), self.label_size, device=self.device)
+            if y_true is None
+            else y_true.to(self.device)
+        )
 
-        loss, y_prob = self.safedrug(patient_emb, y_true, mask)
+        loss, y_prob = self.safedrug(patient_emb, target, mask)
         
+        if y_true is None:
+            return {"y_prob": y_prob}
         return {
             "loss": loss,
             "y_prob": y_prob,
-            "y_true": y_true,
+            "y_true": target,
         }
