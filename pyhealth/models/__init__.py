@@ -166,6 +166,7 @@ from .gradient_boosted_trees import GradientBoostedTreeModel as GradientBoostedT
 from .xgboost_model import XGBoostModel as XGBoostModel
 from .segresnet import SegResNet as SegResNet
 from .lightgbm_model import LightGBMModel as LightGBMModel
+from .dynunet import DynUNet as DynUNet
 from .protoecgnet import (
     PTBXL_BRANCH_KWARGS as PTBXL_BRANCH_KWARGS,
     PTBXL_BRANCH_LABELS as PTBXL_BRANCH_LABELS,
