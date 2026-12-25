@@ -244,13 +244,14 @@ def run_giantmed_split(
         [],
         [],
     )
+    seen_keys = set()
     statuses = Counter()
     totals = Counter()
     backbone.eval()
     baseline.eval()
     for batch in get_dataloader(test, batch_size=1, shuffle=False):
         key = (str(batch["patient_id"][0]), str(batch["visit_id"][0]))
-        if key not in test_raw or key in identities:
+        if key not in test_raw or key in seen_keys:
             raise ValueError("test batch identity is missing or duplicated")
         with torch.no_grad():
             out = backbone(**batch)
@@ -281,11 +282,12 @@ def run_giantmed_split(
             )
             refined = details["probabilities"]
         identities.append(key)
+        seen_keys.add(key)
         targets.append(truth)
         safe_scores.append(safe)
         refined_scores.append(refined)
         baseline_scores.append(simple_prob)
-    if set(identities) != set(test_raw):
+    if seen_keys != set(test_raw):
         raise ValueError("not all held-out visits were evaluated")
     predictions = MedicationPredictions(
         medication_codes=codes,
