@@ -101,7 +101,7 @@ def _ordered(run, expected_truth=None):
                 raise ValueError("Unknown true code outside the output vocabulary")
             if {run.codes[i] for i in np.flatnonzero(row)} != expected:
                 raise ValueError("Diagnoses differ from independent truth")
-    order = np.argsort(run.patients)
+    order = sorted(range(len(run.patients)), key=run.patients.__getitem__)
     return y[order], p[order]
 
 

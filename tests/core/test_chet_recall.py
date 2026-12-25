@@ -32,6 +32,34 @@ def test_pair_by_patient_and_resample_together():
     assert r["gap_reported_lower"] < r["gap_reported_upper"]
 
 
+def test_paired_patient_multiplicity():
+    from itertools import cycle
+    from unittest.mock import patch
+
+    ids = ("a", "b", "c")
+    y = np.zeros((3, len(CODES)))
+    y[0, 0] = y[1, 1:3] = y[2, 3:5] = 1
+    # At most two positives per row, so complement scores miss every true code.
+    left = Arm(42, ids, CODES, y, np.stack([y[0], y[1], 1 - y[2]]))
+    right = Arm(42, ids, CODES, y, np.stack([1 - y[0], y[1], y[2]]))
+    # Equal patient weights give gaps (+1, 0, -1), despite unequal label counts.
+    # Both draws below average to 1/3 only when repeated rows retain their weight.
+    for order in ([0, 1, 2], [2, 0, 1]):
+        other = right._replace(
+            patients=tuple(ids[i] for i in order),
+            truth=y[order],
+            probabilities=right.probabilities[order],
+        )
+        with patch.object(np.random, "default_rng") as factory:
+            factory.return_value.integers.side_effect = cycle(
+                [np.array([0, 0, 2]), np.array([0, 1, 1])]
+            )
+            result = compare(left, other, draws=2)
+        assert result["gap_gru"] == pytest.approx(0)
+        for end in ("gap_gru_lower", "gap_gru_upper"):
+            assert result[end] == pytest.approx(1 / 3)
+
+
 @pytest.mark.parametrize(
     "changes",
     [
@@ -139,3 +167,21 @@ def test_independent_roster_and_unknown_codes():
     for invalid in (set(), CODES[-1]):
         with pytest.raises(ValueError, match="nonempty set"):
             compare(RUN, RUN, expected_truth=dict(truth, p0=invalid))
+
+
+@pytest.mark.parametrize("second", ["p1", "p0\0"])
+@pytest.mark.parametrize("same_label", [True, False])
+def test_complete_patient_keys(second, same_label):
+    truth = {"p0": {CODES[0]}, second: {CODES[0 if same_label else 1]}}
+    labels = np.eye(12)[[0, 0 if same_label else 1]]
+    scores = np.arange(12) / 11
+    left = Arm(42, ("p0", second), CODES, labels, np.stack([scores[::-1], scores]))
+    right = left._replace(
+        patients=left.patients[::-1],
+        truth=labels[::-1],
+        probabilities=left.probabilities[::-1],
+    )
+    result = compare(left, right, draws=64, bootstrap_seed=0, expected_truth=truth)
+    assert result["chet"] == result["gru"] == 0.5
+    assert result["gap_gru"] == 0
+    assert result["gap_gru_lower"] == result["gap_gru_upper"] == 0
