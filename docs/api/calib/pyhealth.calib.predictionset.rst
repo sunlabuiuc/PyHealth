@@ -47,6 +47,7 @@ Available Methods
    pyhealth.calib.predictionset.FavMac
    pyhealth.calib.predictionset.ConformalRiskControl
    pyhealth.calib.predictionset.CovariateLabel
+   pyhealth.calib.predictionset.LearnThenTest
    pyhealth.calib.predictionset.CoDrug
    pyhealth.calib.predictionset.LabelShift
    pyhealth.calib.predictionset.RC3P
@@ -169,6 +170,14 @@ LabelShift (Label Shift Adaptive)
 ---------------------------------
 
 .. autoclass:: pyhealth.calib.predictionset.LabelShift
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+LearnThenTest (Learn then Test)
+-------------------------------
+
+.. autoclass:: pyhealth.calib.predictionset.LearnThenTest
    :members:
    :undoc-members:
    :show-inheritance:
