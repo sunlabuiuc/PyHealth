@@ -37,6 +37,8 @@ from torch import Tensor, nn
 
 from pyhealth.datasets import SampleDataset
 from pyhealth.models.base_model import BaseModel
+
+# Shared with SurvivalMDN on purpose: these models follow its input and output contract, so they read batches the same way.
 from pyhealth.models.survival_mdn import (
     _infer_input_dim,
     _validate_positive_time,
@@ -78,6 +80,15 @@ def make_cuts(dataset: SampleDataset, duration_key: str, event_key: str, num_int
     if cuts[-1] < durations.max():
         cuts = torch.cat([cuts[:-1], durations.max().reshape(1)])
     return torch.unique(cuts)
+
+
+class _BatchNorm(nn.BatchNorm1d):
+    """Batch normalisation that uses the running statistics for a training batch of one, which has no variance."""
+
+    def forward(self, x: Tensor) -> Tensor:
+        if self.training and x.shape[0] == 1:
+            return F.batch_norm(x, self.running_mean, self.running_var, self.weight, self.bias, False, 0.0, self.eps)
+        return super().forward(x)
 
 
 class _DiscreteSurvival(BaseModel):
@@ -122,10 +133,10 @@ class _DiscreteSurvival(BaseModel):
         time_grid = torch.as_tensor(time_grid, dtype=torch.float32).reshape(-1)
         _validate_positive_time(time_grid)
         self.register_buffer("time_grid", time_grid)
-        self.input_norm = nn.BatchNorm1d(self.input_dim)      # standardises the features with training-batch statistics
+        self.input_norm = _BatchNorm(self.input_dim)      # standardises the features with training-batch statistics
         layers, width = [], self.input_dim
         for hidden in hidden_dims:
-            layers += [nn.Linear(width, int(hidden)), nn.BatchNorm1d(int(hidden)), nn.ReLU(), nn.Dropout(float(dropout))]
+            layers += [nn.Linear(width, int(hidden)), _BatchNorm(int(hidden)), nn.ReLU(), nn.Dropout(float(dropout))]
             width = int(hidden)
         self.body = nn.Sequential(*layers)
         self.head = nn.Linear(width, self.num_cuts * outputs_per_interval + extra_outputs)
@@ -210,6 +221,12 @@ class LogisticHazard(_DiscreteSurvival):
 
 class DeepHitSingleRisk(_DiscreteSurvival):
     """DeepHit for one risk with right censoring (see the module description).
+
+    :class:`~pyhealth.models.DeepHit` is the competing-risks model: it reads ``features``, ``time`` in preprocessed
+    units and an integer ``event``, needs ``input_dim``, ``num_bins`` and a time horizon, and returns cumulative
+    incidence. This class instead follows the single-event contract of :class:`~pyhealth.models.SurvivalMDN`
+    (``duration`` and ``event`` in, a survival curve on ``time_grid`` as ``y_prob`` out, intervals taken from the
+    training event times), so code written for that contract can use DeepHit's objective unchanged.
 
     Args:
         dataset, feature_key, duration_key, event_key, input_dim, hidden_dims, dropout, num_intervals, time_grid: As for

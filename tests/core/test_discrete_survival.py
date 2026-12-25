@@ -161,7 +161,8 @@ def test_deephit_ranking_term_prefers_the_right_ordering():
             model.input_norm.weight.fill_(1.0)             # the zeroed input scaling would hide the feature
             model.head.weight[0, 0] = sign * 5.0           # feature 1.0 moves probability mass into the first interval or away from it
         losses[sign] = float(model(**batch)["loss"])
-    assert losses[-1.0] != losses[1.0]                     # the ranking loss reacts to the ordering of the predicted incidences
+    # +5 gives the later-event patient the higher incidence (the wrong order), so its loss must be the larger one
+    assert losses[-1.0] < losses[1.0]
 
 
 def test_input_validation():
@@ -187,3 +188,13 @@ def test_input_validation():
         LogisticHazard(ds, duration_key="missing")
     with pytest.raises(ValueError, match="positive"):
         LogisticHazard(ds, time_grid=[0.0, 1.0])
+
+
+@pytest.mark.parametrize("cls", [LogisticHazard, DeepHitSingleRisk])
+def test_training_on_a_last_batch_of_one_patient(cls):
+    ds = _dataset([1.0, 2.0, 3.0, 4.0], [1, 0, 1, 1])
+    model = cls(ds, hidden_dims=(4,), num_intervals=3).train()
+    before = model.input_norm.running_mean.clone()
+    out = model(features=torch.ones(1, 2), duration=torch.tensor([[2.0]]), event=torch.tensor([[1.0]]))
+    out["loss"].backward()
+    assert torch.isfinite(out["loss"]) and torch.equal(model.input_norm.running_mean, before)
