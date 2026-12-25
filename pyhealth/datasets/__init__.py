@@ -53,6 +53,7 @@ SampleSignalDataset = _removed_1x_class(
 
 
 from .base_dataset import BaseDataset
+from .retinamnist import RetinaMNISTDataset as RetinaMNISTDataset
 from .cdc_covid import CDCCOVIDDataset as CDCCOVIDDataset
 from .tmed2 import TMED2Dataset as TMED2Dataset
 from .pbc import PBCDataset as PBCDataset
@@ -66,6 +67,10 @@ from .ccep_ecog import CCEPECoGDataset as CCEPECoGDataset
 from .brain_tumor_mri import BrainTumorMRIDataset as BrainTumorMRIDataset
 from .chaos import CHAOSDataset as CHAOSDataset
 from .chest_imagenome import ChestImaGenomeDataset as ChestImaGenomeDataset
+from .tabular_survival import FLChainDataset as FLChainDataset
+from .tabular_survival import NWTCODataset as NWTCODataset
+from .tabular_survival import MGUS2Dataset as MGUS2Dataset
+from .tabular_survival import PBCRDataset as PBCRDataset
 from .chestxray14 import ChestXray14Dataset
 from .ham10000 import HAM10000Dataset as HAM10000Dataset
 from .ph2 import PH2Dataset as PH2Dataset
@@ -103,6 +108,11 @@ from .msd import (
     MSDProstateDataset as MSDProstateDataset,
     MSDSegmentationDataset as MSDSegmentationDataset,
     MSDSpleenDataset as MSDSpleenDataset,
+    MSDBrainTumourDataset as MSDBrainTumourDataset,
+    MSDHeartDataset as MSDHeartDataset,
+    MSDLiverDataset as MSDLiverDataset,
+    MSDLungDataset as MSDLungDataset,
+    MSDPancreasDataset as MSDPancreasDataset,
 )
 from .meds import MEDSDataset as MEDSDataset
 from .metabric import MetabricDataset as MetabricDataset
@@ -165,6 +175,8 @@ from .medmod_mimic4 import (
 )
 from .eegbci import EEGBCIDataset as EEGBCIDataset  # noqa: E402
 from .ahepa_dementia import AHEPADementiaDataset as AHEPADementiaDataset
+from .nch_sleep import NCHSleepDataset as NCHSleepDataset
+from .chat import CHATDataset as CHATDataset
 from .bciiv2a import BCICompetitionIV2aDataset as BCICompetitionIV2aDataset
 from .hbn_eeg import HBNEEGDataset as HBNEEGDataset
 from .hup_ieeg import HUPiEEGDataset as HUPiEEGDataset
@@ -178,6 +190,9 @@ from .helsinki_neonatal import HelsinkiNeonatalDataset as HelsinkiNeonatalDatase
 from .eesm23 import EESM23Dataset as EESM23Dataset
 from .tcga_rna_seq import TCGARNASeqDataset as TCGARNASeqDataset
 from .nhanes import NHANESDataset as NHANESDataset
+from .regensburg_pediatric_appendicitis import (
+    RegensburgPediatricAppendicitisDataset as RegensburgPediatricAppendicitisDataset,
+)
 from .utils import (
     collate_fn_dict,
     collate_fn_dict_with_padding,

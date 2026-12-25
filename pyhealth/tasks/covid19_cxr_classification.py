@@ -52,4 +52,4 @@ class COVID19CXRClassification(BaseTask):
         event = event[0]
         image = event.path
         disease = event.label
-        return [{"image": image, "disease": disease}]
+        return [{"patient_id": patient.patient_id, "image": image, "disease": disease}]

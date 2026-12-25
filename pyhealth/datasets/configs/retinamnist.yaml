@@ -1,0 +1,10 @@
+version: "1.0"
+tables:
+  retinamnist:
+    file_path: "retinamnist-metadata-pyhealth.csv"
+    patient_id: "image_id"
+    timestamp: null
+    attributes:
+      - "path"
+      - "grade"
+      - "split"
