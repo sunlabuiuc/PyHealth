@@ -147,6 +147,8 @@ class TestSegmentationCRC(unittest.TestCase):
 
     @unittest.skipUnless(importlib.util.find_spec("monai"), "UNet needs MONAI")
     def test_runs_with_unet(self):
+        # UNet2D is used on purpose: an end-to-end check that CRC reads a real segmentation model's outputs.
+        # Passthrough covers the threshold maths.
         from pyhealth.models import UNet2D
 
         images, masks = simulate(6, 0, shape=(16, 16))
