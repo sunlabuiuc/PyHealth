@@ -1,6 +1,8 @@
 """KCal: kernel density classifier, bandwidth search and the calibrated forward."""
 
 import math
+import os
+import tempfile
 import unittest
 
 import numpy as np
@@ -16,6 +18,7 @@ from pyhealth.calib.calibration.kcal.kde import (
 )
 from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.models import RNN
+from pyhealth.calib.calibration.kcal.embed_data import _EmbedData
 
 
 def naive_kde(x, y, x_pred, h, weights=None, drop_self=False):
@@ -272,6 +275,47 @@ class TestKCal(unittest.TestCase):
         cal._model_num_classes = lambda: 2  # the data has labels 0, 1 and 2
         with self.assertRaisesRegex(ValueError, "class the base model does not output"):
             cal.calibrate(cal_dataset=Subset(self.dataset, list(range(0, 40))), num_fold=4)
+
+    def test_calibration_with_a_training_set_fits_the_projection(self):
+        for by_patient in (False, True):
+            with self.subTest(by_patient=by_patient), tempfile.TemporaryDirectory() as directory:
+                previous = os.getcwd()
+                os.chdir(directory)  # the Trainer logs to ./output
+                try:
+                    cal = KCal(self.model)
+                    cal.calibrate(
+                        cal_dataset=Subset(self.dataset, list(range(40, 60))),
+                        train_dataset=Subset(self.dataset, list(range(40))),
+                        train_split_by_patient=by_patient,
+                        num_fold=4, dim=4, bs_pred=2, bs_supp=3, epoch_len=3, epochs=1,
+                        record_id_name="visit_id",
+                    )
+                finally:
+                    os.chdir(previous)
+                self.assertEqual(cal.num_classes, 3)
+                self.assertEqual(cal.cal_data["X"].shape, (20, 4))
+                batch = next(iter(get_dataloader(Subset(self.dataset, list(range(40, 60))), 20)))
+                with torch.no_grad():
+                    out = cal(**batch)
+                np.testing.assert_allclose(out["y_prob"].sum(1).numpy(), np.ones(20), atol=1e-5)
+
+    def test_the_sampler_keeps_scored_samples_out_of_their_support(self):
+        labels = np.arange(30) % 3
+        embed = np.arange(30, dtype=np.float32)[:, None]
+        for group in (None, np.repeat(np.arange(5), 6)):
+            data = _EmbedData(labels, embed, epoch_len=4, bs_pred=2, bs_supp=20, group=group)
+            self.assertEqual(len(data), 4)
+            item = data[0]["data"]
+            scored = set(item["pred_embed"][:, 0].int().tolist())
+            support = item["supp_embed"][:, 0].int().tolist()
+            self.assertFalse(scored & set(support))
+            if group is not None:
+                self.assertFalse({group[i] for i in scored} & {group[i] for i in support})
+            self.assertEqual(len(item["weights"]), len(support))
+        single = _EmbedData(labels, embed, epoch_len=1, group=np.zeros(30))
+        self.assertEqual(single[0]["data"]["supp_target"].tolist(), labels.tolist())
+        batch = single[0]
+        self.assertIs(_EmbedData._collate_func([batch]), batch)
 
     def test_non_multiclass_model_is_refused(self):
         class Stub(torch.nn.Module):
