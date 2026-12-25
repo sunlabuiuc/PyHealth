@@ -47,6 +47,8 @@ def conformal_pvalues(calibration_scores, test_scores):
     if calibration.size == 0:
         raise ValueError("calibration scores are empty")
     test = np.asarray(test_scores, dtype=np.float64).reshape(-1)
+    if np.isnan(calibration).any() or np.isnan(test).any():
+        raise ValueError("outlier scores contain NaN; check the model outputs")
     at_least = calibration.size - np.searchsorted(calibration, test, side="left")
     return (1.0 + at_least) / (calibration.size + 1.0)
 

@@ -11,7 +11,9 @@ A binary model's single-column ``y_prob`` is read as the two classes ``[1 - p, p
   networks", ICLR 2017.
 * ``"entropy"``: the entropy of the predicted class distribution.
 * ``"energy"``: ``-logsumexp(logits)``, the free energy. Liu, Wang, Owens and Li, "Energy-based out-of-distribution
-  detection", NeurIPS 2020. Needs the classifier's ``logit`` output.
+  detection", NeurIPS 2020. Needs the classifier's ``logit`` output with one column per class. A binary model with a
+  single logit is rejected: that logit does not determine the energy (adding a constant to both class logits changes
+  the energy and not the probabilities).
 * ``"mahalanobis"``: the smallest Mahalanobis distance of the embedding to a class mean, with one covariance shared
   by the classes, fitted on the training embeddings (no input preprocessing and no feature ensemble: the simple form
   of Lee, Lee, Lee and Shin, "A simple unified framework for detecting out-of-distribution samples and adversarial
@@ -42,6 +44,11 @@ def _class_probabilities(outputs, score):
     if p.shape[1] == 1:
         p = np.concatenate([1.0 - p, p], axis=1)
     return p
+
+
+def _flat(z):
+    """One row per sample; unlike ``reshape(len(z), -1)`` it also takes zero samples."""
+    return z.reshape(len(z), int(np.prod(z.shape[1:])))
 
 
 class OutlierScorer:
@@ -99,6 +106,8 @@ class Entropy(OutlierScorer):
 class Energy(OutlierScorer):
     """Negative log-sum-exp of the logits (Liu et al., NeurIPS 2020).
 
+    Needs at least two logits per sample; binary models with a single logit are not supported.
+
     Examples:
         >>> import numpy as np
         >>> from pyhealth.calib.outlier.scores import Energy
@@ -111,6 +120,9 @@ class Energy(OutlierScorer):
 
     def score(self, outputs):
         z = _need(outputs, "logit", self.name)
+        if z.ndim != 2 or z.shape[1] < 2:
+            raise ValueError(f"the 'energy' score needs one logit per class (at least two), got shape {z.shape}; "
+                             "a binary model's single logit does not determine the energy")
         top = z.max(axis=1, keepdims=True)
         return -(top[:, 0] + np.log(np.exp(z - top).sum(axis=1)))
 
@@ -133,6 +145,7 @@ class Mahalanobis(OutlierScorer):
         if ridge < 0:
             raise ValueError("ridge must be non-negative")
         self.ridge = float(ridge)
+        self.means = self.precision = None
 
     def fit(self, train):
         z = _need(train, "embed", self.name)
@@ -147,8 +160,10 @@ class Mahalanobis(OutlierScorer):
         return self
 
     def score(self, outputs):
+        if self.means is None:
+            raise RuntimeError("the 'mahalanobis' score must be fitted on the training outputs first")
         z = _need(outputs, "embed", self.name)
-        z = z.reshape(len(z), -1)
+        z = _flat(z)
         best = np.full(len(z), np.inf)
         for mean in self.means:
             d = z - mean
@@ -174,10 +189,11 @@ class KNN(OutlierScorer):
         if int(k) < 1 or int(max_bank) < 1:
             raise ValueError("k and max_bank must be at least 1")
         self.k, self.max_bank, self.seed, self.chunk = int(k), int(max_bank), int(seed), int(chunk)
+        self.bank = None
 
     @staticmethod
     def _unit(z):
-        z = z.reshape(len(z), -1)
+        z = _flat(z)
         return z / np.maximum(np.linalg.norm(z, axis=1, keepdims=True), 1e-12)
 
     def fit(self, train):
@@ -191,6 +207,8 @@ class KNN(OutlierScorer):
     def score(self, outputs):
         import torch
 
+        if self.bank is None:
+            raise RuntimeError("the 'knn' score must be fitted on the training outputs first")
         z = torch.as_tensor(self._unit(_need(outputs, "embed", self.name)), dtype=torch.float32)
         bank = torch.as_tensor(self.bank, dtype=torch.float32)
         k = min(self.k, len(bank))
@@ -198,7 +216,7 @@ class KNN(OutlierScorer):
         for start in range(0, len(z), self.chunk):
             d = torch.cdist(z[start : start + self.chunk], bank)
             out.append(d.kthvalue(k, dim=1).values)
-        return torch.cat(out).numpy().astype(np.float64)
+        return torch.cat(out).numpy().astype(np.float64) if out else np.zeros(0)
 
 
 SCORES = {"msp": MSP, "entropy": Entropy, "energy": Energy, "mahalanobis": Mahalanobis, "knn": KNN}

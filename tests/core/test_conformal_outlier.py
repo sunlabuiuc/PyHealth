@@ -189,3 +189,27 @@ def test_binary_probabilities_score_like_two_class_columns(name, shape):
     one = make_scorer(name).score({"y_prob": positive.reshape(shape)})
     np.testing.assert_allclose(one, make_scorer(name).score({"y_prob": two}))
     assert one[2] == one.max() and one[0] < one[1]
+
+
+@pytest.mark.parametrize("shape", [(3, 1), (3,)])
+def test_energy_rejects_a_single_binary_logit(shape):
+    with pytest.raises(ValueError, match="one logit per class"):
+        make_scorer("energy").score({"logit": np.zeros(shape)})
+
+
+def test_nan_scores_are_rejected_not_flagged():
+    for calibration, test in (([0.1, 0.2], [np.nan]), ([0.1, np.nan], [0.3])):
+        with pytest.raises(ValueError, match="NaN"):
+            conformal_pvalues(calibration, test)
+
+
+@pytest.mark.parametrize("name", ["mahalanobis", "knn"])
+def test_a_fitted_score_says_when_it_was_not_fitted(name):
+    with pytest.raises(RuntimeError, match="fitted"):
+        make_scorer(name).score({"embed": np.zeros((2, 3))})
+
+
+def test_knn_on_no_samples_reaches_the_empty_calibration_error():
+    detector = ConformalOutlierDetector(score="knn").fit({"embed": np.eye(3)})
+    with pytest.raises(ValueError, match="empty"):
+        detector.calibrate({"embed": np.zeros((0, 3))})
