@@ -316,6 +316,7 @@ Available Tasks
     BCI Competition IV 2a Motor Imagery <tasks/pyhealth.tasks.BCIIV2aMotorImageryClassification>
     BCI Competition IV 2a Left vs Right Hand <tasks/pyhealth.tasks.BCIIV2aLeftRightImagery>
     MIT-BIH ECG Anomaly Detection <tasks/pyhealth.tasks.mitbih>
+    Intraoperative Hypotension Prediction (VitalDB) <tasks/pyhealth.tasks.intraoperative_hypotension>
     PTB-XL Tasks <tasks/pyhealth.tasks.ptbxl>
     WESAD Stress Classification <tasks/pyhealth.tasks.wesad>
     Sleep Staging v2 <tasks/pyhealth.tasks.sleep_staging_v2>

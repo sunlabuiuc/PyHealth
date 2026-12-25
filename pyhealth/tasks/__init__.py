@@ -527,6 +527,9 @@ from .regensburg_pediatric_appendicitis import (
     MultiViewUltrasoundProcessor as MultiViewUltrasoundProcessor,
     PediatricAppendicitisTask as PediatricAppendicitisTask,
 )
+from .intraoperative_hypotension import (
+    IntraoperativeHypotensionPrediction as IntraoperativeHypotensionPrediction,
+)
 
 # Imported last: this task imports pyhealth.datasets, which imports the tasks
 # above, so they must already be defined.
