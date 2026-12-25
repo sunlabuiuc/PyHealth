@@ -40,17 +40,23 @@ def _mimic_codes(code, version) -> list[str]:
 def _eicu_codes(value) -> list[str]:
     """CCS categories of eICU's ``icd9code`` field, such as ``"518.81, J96.00"``.
 
-    With several codes the first is ICD-9 and the rest ICD-10. A single code may be
-    either (``"E87.1"``, ``"401.9"``), so both are tried.
+    The field gives a diagnosis in ICD-9, sometimes with several codes, and then in
+    ICD-10: ``"038.9, 518.81, R65.20, J96.0"``. Every ICD-9 code is used. The ICD-10
+    codes restate them, so they are used only when no ICD-9 code maps: adding both
+    would count one diagnosis twice, often under two categories. A single code may
+    be either version (``"E87.1"``, ``"401.9"``), so both are tried.
     """
     parts = [part.strip() for part in str(value or "").split(",") if part.strip()]
     if not parts:
         return []
     if len(parts) == 1:
         return _ccs("ICD10CM").map(parts[0]) or _ccs("ICD9CM").map(parts[0])
-    return _ccs("ICD9CM").map(parts[0]) or [
-        category for part in parts[1:] for category in _ccs("ICD10CM").map(part)
+    nine = [parts[0], *(part for part in parts[1:] if part[0].isdigit())]
+    ten = [part for part in parts[1:] if not part[0].isdigit()]
+    categories = [c for part in nine for c in _ccs("ICD9CM").map(part)] or [
+        c for part in ten for c in _ccs("ICD10CM").map(part)
     ]
+    return list(dict.fromkeys(categories))
 
 
 class CrossSiteNextAdmissionMortality(BaseTask):
@@ -80,7 +86,8 @@ class CrossSiteNextAdmissionMortality(BaseTask):
         output_schema (Dict[str, str]): ``mortality``, binary.
 
     Samples also carry ``sex`` (``"F"``, ``"M"`` or ``"unknown"``), ``age`` and
-    ``race`` (as recorded), for subgroup results.
+    ``race`` (as recorded; eICU records it as ``ethnicity``, so the two sites'
+    categories differ), for subgroup results.
 
     Examples:
         >>> from pyhealth.tasks import CrossSiteNextAdmissionMortality

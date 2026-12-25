@@ -93,6 +93,18 @@ class TestEICU(unittest.TestCase):
             with self.subTest(stays=[(s[1], s[2]) for s in stays]):
                 self.assertEqual(eicu(stays, codes), [])
 
+    def test_every_icd9_code_counts_and_icd10_only_restates_them(self):
+        stays = [("s1", "h1", "2014", {}), ("s2", "h2", "2015", {})]
+        for field, expected in (
+            ("038.9, 518.81, R65.20, J96.0", ["131", "2"]),  # septicaemia and respiratory failure
+            ("790.6, R73.9", ["259"]),  # the ICD-10 twin maps elsewhere: not added
+            ("999999, I10", ["98"]),  # no ICD-9 code maps: ICD-10 is used
+            ("486, 486, J18.9", ["122"]),  # a repeated code counts once
+        ):
+            with self.subTest(field=field):
+                (sample,) = eicu(stays, [("s1", field)])
+                self.assertEqual(sample["conditions"], expected)
+
     def test_two_icu_stays_of_one_hospitalization_are_one_visit(self):
         (sample,) = eicu(
             [("s1", "h1", "2014", {}), ("s1b", "h1", "2014", {}), ("s2", "h2", "2015", {})],

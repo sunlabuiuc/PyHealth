@@ -15,6 +15,10 @@ class PooledDataset(BaseDataset):
     its own tables and columns, so a task sees which kind of record it was given
     from the event types. A split on the id prefix holds out whole sites.
 
+    The events come from the member datasets, so their sources and access terms
+    apply, for example MIMIC-IV (https://physionet.org/content/mimiciv/) and eICU
+    (https://eicu-crd.mit.edu/).
+
     Args:
         sources: Site name to its dataset: ``{"dataset": <class name in
             pyhealth.datasets>, **constructor arguments}``. At least two.
