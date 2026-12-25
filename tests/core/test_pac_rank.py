@@ -3,10 +3,17 @@
 import unittest
 
 import numpy as np
+import torch
 from scipy.stats import beta
 
 from pyhealth.calib.predictionset import PACConformal
 from pyhealth.calib.predictionset.pac_conformal import pac_rank
+from pyhealth.calib.predictionset.scores import (
+    all_class_nc_scores,
+    true_class_nc_scores,
+)
+from pyhealth.datasets import create_sample_dataset, get_dataloader
+from pyhealth.models import MLP
 
 
 class TestPacRank(unittest.TestCase):
@@ -42,6 +49,42 @@ class TestPacRank(unittest.TestCase):
 
 
 class TestPacConformalClass(unittest.TestCase):
+
+    def setUp(self):
+        rng = np.random.default_rng(0)
+        samples = [{"patient_id": f"p{i}", "x": rng.normal(size=3).tolist(), "label": i % 3} for i in range(90)]
+        dataset = create_sample_dataset(samples, {"x": "tensor"}, {"label": "multiclass"}, in_memory=True)
+        self.calibration, self.test = dataset.subset(range(60)), dataset.subset(range(60, 90))
+        torch.manual_seed(0)
+        self.model = MLP(dataset).eval()
+
+    def _probabilities(self, dataset):
+        batch = next(iter(get_dataloader(dataset, len(dataset), shuffle=False)))
+        with torch.no_grad():
+            out = self.model(**batch)
+        return batch, out["y_prob"].numpy(), out["y_true"].numpy()
+
+    def test_calibrate_takes_the_pac_rank_of_the_scores_and_builds_the_sets(self):
+        predictor = PACConformal(self.model, alpha=0.2, delta=0.1)
+        predictor.calibrate(self.calibration)
+        _, y_prob, y_true = self._probabilities(self.calibration)
+        scores = np.sort(true_class_nc_scores(y_prob, y_true, score_type="threshold"))
+        rank = pac_rank(len(scores), 0.2, 0.1)
+        self.assertAlmostEqual(float(predictor.t), float(scores[rank - 1]), places=6)
+        batch, y_prob, _ = self._probabilities(self.test)
+        with torch.no_grad():
+            sets = predictor(**batch)["y_predset"]
+        self.assertEqual(tuple(sets.shape), (30, 3))
+        expected = all_class_nc_scores(y_prob, score_type="threshold") <= float(predictor.t)
+        np.testing.assert_array_equal(sets.numpy(), expected)
+
+    def test_too_few_calibration_scores_give_every_class(self):
+        predictor = PACConformal(self.model, alpha=0.05, delta=0.05)
+        predictor.calibrate(self.calibration.subset(range(10)))
+        self.assertTrue(np.isinf(float(predictor.t)))
+        batch, _, _ = self._probabilities(self.test)
+        with torch.no_grad():
+            self.assertTrue(bool(predictor(**batch)["y_predset"].all()))
 
     def test_alpha_and_delta_are_checked(self):
         with self.assertRaises(TypeError):

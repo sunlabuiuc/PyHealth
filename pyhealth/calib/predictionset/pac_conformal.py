@@ -47,7 +47,8 @@ def pac_rank(n: int, alpha: float, delta: float) -> int | None:
 class PACConformal(BaseConformal):
     """Prediction sets with a probably-approximately-correct coverage guarantee (training-conditional split conformal).
 
-    Same scores and sets as :class:`BaseConformal`; only the calibration threshold differs. With probability at least ``1 - delta`` over the calibration
+    It subclasses :class:`BaseConformal` on purpose: the scores, the set construction and the argument checks are the
+    same method, and only the calibration threshold differs. With probability at least ``1 - delta`` over the calibration
     set, the coverage of the returned sets is at least ``1 - alpha``.
 
     Args:
