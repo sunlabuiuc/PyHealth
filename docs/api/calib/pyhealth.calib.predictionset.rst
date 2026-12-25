@@ -5,6 +5,16 @@ Prediction set constructors that provide set-valued predictions with statistical
 coverage guarantees. These methods are based on conformal prediction and related
 techniques for uncertainty quantification.
 
+These methods support binary and multiclass classification, except ``FavMac``,
+which supports multilabel classification. Binary models retain ``y_prob`` with
+shape ``(N, 1)`` and return ``y_predset`` with shape ``(N, 2)`` for labels 0 and 1.
+A predictor built on a binary model wraps it, so its ``state_dict`` keys carry an
+extra ``model.`` prefix compared with the raw model's. A custom ``SetPredictor``
+needs to implement ``_predict()`` rather than override ``forward()`` to support
+binary models.
+Score these sets with :func:`pyhealth.metrics.binary_metrics_fn`; see
+``examples/conformal_label_binary.py`` for a complete example.
+
 ``BaseConformal``, ``LABEL``, ``ClusterLabel``, ``CovariateLabel``,
 ``LabelShift``, ``RC3P``, ``NeighborhoodLabel``, and
 ``GroupConditionalConformal`` all accept a ``score_type`` argument selecting the
@@ -29,10 +39,12 @@ Available Methods
    :nosignatures:
 
    pyhealth.calib.predictionset.BaseConformal
+   pyhealth.calib.predictionset.AdaptiveConformalInference
    pyhealth.calib.predictionset.LABEL
    pyhealth.calib.predictionset.SCRIB
    pyhealth.calib.predictionset.FavMac
    pyhealth.calib.predictionset.CovariateLabel
+   pyhealth.calib.predictionset.CoDrug
    pyhealth.calib.predictionset.KMMCP
    pyhealth.calib.predictionset.LabelShift
    pyhealth.calib.predictionset.RC3P
@@ -121,6 +133,14 @@ CovariateLabel (Covariate Shift Adaptive)
    :undoc-members:
    :show-inheritance:
 
+CoDrug (Covariate Shift, kernel density weights)
+------------------------------------------------
+
+.. autoclass:: pyhealth.calib.predictionset.CoDrug
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 KMMCP (Covariate Shift, kernel mean matching)
 ---------------------------------------------
 
@@ -128,6 +148,11 @@ KMMCP (Covariate Shift, kernel mean matching)
    :members:
    :undoc-members:
    :show-inheritance:
+
+.. autofunction:: pyhealth.calib.predictionset.covariate.kmm_weights
+.. autofunction:: pyhealth.calib.predictionset.covariate.skmm_weights
+.. autofunction:: pyhealth.calib.predictionset.covariate.skmm_cp_weights
+.. autofunction:: pyhealth.calib.predictionset.covariate.kmm_cp_weights
 
 LabelShift (Label Shift Adaptive)
 ---------------------------------
@@ -182,14 +207,17 @@ GroupConditionalConformal (Fair / Group-Conditional Conformal Prediction)
    :undoc-members:
    :show-inheritance:
 
+AdaptiveConformalInference (online, under shift)
+------------------------------------------------
+
+.. autoclass:: pyhealth.calib.predictionset.AdaptiveConformalInference
+   :members:
+   :show-inheritance:
+
 Helper Functions
 ----------------
 
 .. autofunction:: pyhealth.calib.predictionset.covariate.fit_kde
-.. autofunction:: pyhealth.calib.predictionset.covariate.kmm_weights
-.. autofunction:: pyhealth.calib.predictionset.covariate.skmm_weights
-.. autofunction:: pyhealth.calib.predictionset.covariate.skmm_cp_weights
-.. autofunction:: pyhealth.calib.predictionset.covariate.kmm_cp_weights
 .. autofunction:: pyhealth.calib.predictionset.bbse
 .. autofunction:: pyhealth.calib.predictionset.em
 
