@@ -36,7 +36,7 @@ def _zeroed(model):
     return model.eval()
 
 
-# cuts for event times 1..4: quantiles of [1, 2, 3, 4] at 1/4..1 with 4 intervals -> 1.75, 2.5, 3.25, 4.0
+# the cuts are the 1/4, 1/2, 3/4 and 1 quantiles of the event times below: 1.875, 2.75, 3.625, 4.0
 DURATIONS = [1, 2, 3, 4, 1.5, 2.5, 3.5, 4]
 EVENTS = [1, 1, 1, 1, 1, 1, 1, 1]
 
@@ -198,3 +198,20 @@ def test_training_on_a_last_batch_of_one_patient(cls):
     out = model(features=torch.ones(1, 2), duration=torch.tensor([[2.0]]), event=torch.tensor([[1.0]]))
     out["loss"].backward()
     assert torch.isfinite(out["loss"]) and torch.equal(model.input_norm.running_mean, before)
+
+
+@pytest.mark.parametrize("cls", [LogisticHazard, DeepHitSingleRisk])
+def test_a_duration_beyond_the_last_cut_is_scored_in_the_last_interval(cls):
+    model = cls(_dataset(DURATIONS, EVENTS), hidden_dims=(), num_intervals=4).eval()
+    last = float(model.cuts[-1])
+    beyond = model(**_batch([last + 100.0], [1]))["loss"]
+    assert float(beyond) == pytest.approx(float(model(**_batch([last], [1]))["loss"]))
+
+
+@pytest.mark.parametrize("cls", [LogisticHazard, DeepHitSingleRisk])
+def test_forward_from_embedding_matches_forward(cls):
+    model = cls(_dataset(DURATIONS, EVENTS), hidden_dims=(4,), num_intervals=4).eval()
+    batch = _batch([1.0, 3.0], [1, 0])
+    features = batch.pop("features")
+    direct = model(features=features, **batch)
+    torch.testing.assert_close(model.forward_from_embedding(features, **batch)["y_prob"], direct["y_prob"])

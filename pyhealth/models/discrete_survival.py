@@ -2,8 +2,9 @@
 
 Both discretise time into ``K`` intervals ending at ``cuts`` (``K`` right edges, the last at or beyond the longest observed
 time) and predict a distribution over the interval of the event. Both return the survival curve on ``time_grid`` as
-``y_prob``, with ``loss``, ``logit`` and ``y_true`` like :class:`~pyhealth.models.SurvivalMDN`, so every survival method of
-the benchmark (CSD, DR-COSARC, the general-censoring calibrations) runs on them unchanged.
+``y_prob``, with ``loss``, ``logit`` and ``y_true`` like :class:`~pyhealth.models.SurvivalMDN`, so code written for that
+model's outputs runs on these unchanged. The cuts come from the training event times; a duration beyond the last one, which
+a validation or test batch can hold, is scored in the last interval.
 
 ``LogisticHazard``
     The interval hazards ``h_k = sigmoid(f_k(x))`` come from a feed-forward network; with no hidden layer it is the linear
@@ -179,7 +180,13 @@ class _DiscreteSurvival(BaseModel):
 
 
 class LogisticHazard(_DiscreteSurvival):
-    """Discrete-time logistic hazard network (see the module description).
+    """Discrete-time logistic hazard network.
+
+    The network predicts the hazard ``h_k = sigmoid(f_k(x))`` of each interval. An event in interval ``k`` contributes
+    ``log h_k + sum_{j<k} log(1 - h_j)`` to the log-likelihood, a censoring ``sum_{j<k} log(1 - h_j)`` (Gensheimer and
+    Narasimhan, PeerJ 2019). ``y_prob`` is the survival curve on ``time_grid``: the cumulative hazard is linear between
+    the cuts, starts at 0 at time 0 and is flat after the last cut. A duration beyond the last cut (the cuts come from
+    the training event times) is scored in the last interval.
 
     Args:
         dataset: A fitted training ``SampleDataset`` with one dense feature vector and the outputs ``duration`` and ``event``.
@@ -220,7 +227,11 @@ class LogisticHazard(_DiscreteSurvival):
 
 
 class DeepHitSingleRisk(_DiscreteSurvival):
-    """DeepHit for one risk with right censoring (see the module description).
+    """DeepHit for one risk with right censoring.
+
+    A softmax over the intervals and one more outcome, survival beyond the last cut. The loss is ``alpha`` times the
+    censored negative log-likelihood plus ``1 - alpha`` times DeepHit's ranking loss (Lee et al., AAAI 2018). A duration
+    beyond the last cut is scored in the last interval, as in :class:`LogisticHazard`.
 
     :class:`~pyhealth.models.DeepHit` is the competing-risks model: it reads ``features``, ``time`` in preprocessed
     units and an integer ``event``, needs ``input_dim``, ``num_bins`` and a time horizon, and returns cumulative
@@ -251,7 +262,11 @@ class DeepHitSingleRisk(_DiscreteSurvival):
         self.alpha, self.sigma = float(alpha), float(sigma)
 
     def forward(self, **kwargs) -> dict[str, Tensor]:
-        """Returns ``loss``, ``logit`` (log of the outcome probabilities), ``y_prob`` and ``y_true``."""
+        """Returns ``loss``, ``logit``, ``y_prob`` and ``y_true``.
+
+        ``logit`` holds the network's raw outputs, before the softmax, for the intervals and for survival beyond the
+        last cut.
+        """
         features, duration, event = self._tensors(kwargs)
         logit = self.head(self.body(self.input_norm(features)))                       # K intervals + survival beyond the last cut
         log_pmf = F.log_softmax(logit, dim=1)
