@@ -26,7 +26,6 @@ from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Any, ClassVar, Literal
 
-
 from .base_task import BaseTask
 from .ehr_text_serialization import mimic4_age_at
 
