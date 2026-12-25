@@ -53,6 +53,7 @@ SampleSignalDataset = _removed_1x_class(
 
 
 from .base_dataset import BaseDataset
+from .retinamnist import RetinaMNISTDataset as RetinaMNISTDataset
 from .cdc_covid import CDCCOVIDDataset as CDCCOVIDDataset
 from .tmed2 import TMED2Dataset as TMED2Dataset
 from .pbc import PBCDataset as PBCDataset

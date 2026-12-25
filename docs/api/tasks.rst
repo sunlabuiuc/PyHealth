@@ -212,6 +212,7 @@ Available Tasks
     :maxdepth: 3
 
     Base Task <tasks/pyhealth.tasks.BaseTask>
+    Retinamnist Grading <tasks/pyhealth.tasks.retinamnist_grading>
     Task Card <tasks/pyhealth.tasks.TaskCard>
     CDC COVID-19 Mortality <tasks/pyhealth.tasks.CDCCOVIDMortalityPrediction>
     PBC Competing Risks <tasks/pyhealth.tasks.competing_risks_pbc>
