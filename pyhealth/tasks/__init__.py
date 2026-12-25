@@ -78,6 +78,7 @@ from .clinical_presence_mortality_mimic3 import (
     ClinicalPresenceMortalityMIMIC3 as ClinicalPresenceMortalityMIMIC3,
 )
 from .covid19_cxr_classification import COVID19CXRClassification
+from .cross_site_mortality import CrossSiteNextAdmissionMortality as CrossSiteNextAdmissionMortality
 from .covid19_cxr_generation import (
     COVID19CXRImageGeneration as COVID19CXRImageGeneration,
 )
