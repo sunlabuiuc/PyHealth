@@ -49,6 +49,17 @@ class TestClassifierWeights(unittest.TestCase):
         second = fit_classifier_weights(cal, test, classifier="forest", random_state=1, n_estimators=20)[1]
         np.testing.assert_array_equal(first(test[:10]), second(test[:10]))
 
+    def test_a_regularised_forest_does_not_collapse_the_calibration_weights(self):
+        cal, test = shifted_samples(shift=0.5)
+        floor = 0.01 / 0.99
+
+        def share_at_floor(**forest):
+            _, weight = fit_classifier_weights(cal, test, classifier="forest", random_state=0, **forest)
+            return float(np.mean(weight(cal) <= floor + 1e-9))
+
+        self.assertGreater(share_at_floor(), share_at_floor(min_samples_leaf=20))
+        self.assertLess(share_at_floor(min_samples_leaf=20), 0.05)
+
     def test_inputs_are_checked(self):
         cal, test = shifted_samples(n=20)
         with self.assertRaises(ValueError):

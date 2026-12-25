@@ -268,6 +268,13 @@ def fit_classifier_weights(
 
     The classifier sees covariates only, never labels of the prediction task. One
     fit gives the weight of every calibration point and of every new test point.
+
+    Calibration points are therefore scored by the classifier that was fitted on
+    them. That is mild for logistic regression, but fully grown forest trees tend
+    to give their own calibration points a test-class probability near 0, so those
+    weights collapse to the lower clip and coverage can be lost. With
+    ``classifier="forest"``, regularise the trees (for example
+    ``min_samples_leaf=20``) and check the calibration weights.
     The class prior only rescales the odds, which conformal prediction ignores
     (Tibshirani et al. 2019, Remark 3).
 
