@@ -18,6 +18,10 @@ Multi-seed usage (recommended for papers):
       --root downloads/tuev/v2.0.1/edf --model tfm --n-seeds 5 --seed 42 --alpha 0.1 \\
       --log-file tuev_conventional_tfm_alpha0.1_5seeds.log
 
+Note: this example uses LABEL's default "threshold" score. Pass
+score_type="margin" for the Papadopoulos, Vovk, and Gammerman (2007) score; any
+class that takes a score_type accepts it, and coverage does not depend on it.
+
 Note: for multi-label problems where you want to control a cost (e.g.
 false positives) while maximizing value, rather than marginal miscoverage,
 see pyhealth.calib.predictionset.FavMac instead of LABEL.

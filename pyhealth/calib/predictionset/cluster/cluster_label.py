@@ -56,8 +56,9 @@ class ClusterLabel(SetPredictor):
             NC score = 1 - p(true class), Sadinle, Lei, and Wasserman 2019)
             or "aps" (Adaptive Prediction Sets, Romano, Sesia, and Candes
             2020), "raps" (Regularized Adaptive Prediction Sets,
-            Angelopoulos et al. 2021), or "saps" (Sorted Adaptive
-            Prediction Sets, Huang et al. 2024). See
+            Angelopoulos et al. 2021), "saps" (Sorted Adaptive
+            Prediction Sets, Huang et al. 2024), or "margin"
+            (Papadopoulos, Vovk, and Gammerman 2007). See
             :mod:`pyhealth.calib.predictionset.scores`.
         raps_lambda: Penalty weight for score_type="raps"
             (Angelopoulos et al. 2021); default 0.1. Ignored for other
