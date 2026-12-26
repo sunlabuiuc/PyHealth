@@ -458,6 +458,26 @@ from .variant_classification import (
     VariantClassificationClinVar,
 )
 from .patient_linkage_mimic3 import PatientLinkageMIMIC3Task
+from .novelty import (
+    COVID19CXRClassificationNovelCOVID as COVID19CXRClassificationNovelCOVID,
+    COVID19CXRClassificationNovelLungOpacity as COVID19CXRClassificationNovelLungOpacity,
+    COVID19CXRClassificationNovelNormal as COVID19CXRClassificationNovelNormal,
+    COVID19CXRClassificationNovelViralPneumonia as COVID19CXRClassificationNovelViralPneumonia,
+    ISIC2019ClassificationNovelMEL as ISIC2019ClassificationNovelMEL,
+    ISIC2019ClassificationNovelNV as ISIC2019ClassificationNovelNV,
+    ISIC2019ClassificationNovelBCC as ISIC2019ClassificationNovelBCC,
+    ISIC2019ClassificationNovelAK as ISIC2019ClassificationNovelAK,
+    ISIC2019ClassificationNovelBKL as ISIC2019ClassificationNovelBKL,
+    ISIC2019ClassificationNovelDF as ISIC2019ClassificationNovelDF,
+    ISIC2019ClassificationNovelVASC as ISIC2019ClassificationNovelVASC,
+    ISIC2019ClassificationNovelSCC as ISIC2019ClassificationNovelSCC,
+    EEGEventsTUEVNovelSPSW as EEGEventsTUEVNovelSPSW,
+    EEGEventsTUEVNovelGPED as EEGEventsTUEVNovelGPED,
+    EEGEventsTUEVNovelPLED as EEGEventsTUEVNovelPLED,
+    EEGEventsTUEVNovelEYEM as EEGEventsTUEVNovelEYEM,
+    EEGEventsTUEVNovelARTF as EEGEventsTUEVNovelARTF,
+    EEGEventsTUEVNovelBCKG as EEGEventsTUEVNovelBCKG,
+)
 from .spes_soz_localization import (
     SPESSOZLocalization as SPESSOZLocalization,
 )
