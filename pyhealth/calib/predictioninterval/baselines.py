@@ -1,7 +1,8 @@
 """Regression interval baselines that carry no coverage guarantee.
 
 They give the conformal methods something to be compared with: what a practitioner gets from the same calibration residuals without the
-finite-sample conformal correction. Both work in the units of the model's outputs, like the conformal regressors.
+finite-sample conformal correction. Both work in the units of the model's outputs, like the conformal regressors. They wrap a PyHealth
+regression model; :class:`~pyhealth.calib.predictioninterval.ConformalForecastIntervals` has the same two formulas for arrays of forecasts.
 
 - :class:`GaussianResidualInterval`: ``prediction + mean residual +/- z * std`` with ``z`` the ``1 - alpha / 2`` normal quantile. The interval is
   right only if the residuals are Gaussian.
@@ -44,7 +45,7 @@ class GaussianResidualInterval(_IntervalPredictor):
         prediction, truth, _ = self._collect(cal_dataset)
         residual = truth - prediction
         self.mean_residual = float(residual.mean())
-        spread = float(residual.std(ddof=1)) if len(residual) > 1 else 0.0
+        spread = float(residual.std(ddof=1)) if len(residual) > 1 else np.inf  # one residual says nothing about the spread
         self.q = float(norm.ppf(1.0 - self.alpha / 2.0)) * spread
 
     def _interval(self, prediction, embeddings):

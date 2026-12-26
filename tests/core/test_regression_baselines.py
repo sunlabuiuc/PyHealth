@@ -90,5 +90,14 @@ class TestBaselines(unittest.TestCase):
         self.assertTrue(bool((out["y_interval"][:, 0] <= out["y_interval"][:, 1]).all()))
 
 
+class TestOneCalibrationSample(unittest.TestCase):
+    def test_gaussian_interval_is_unbounded_with_one_residual(self):
+        predictor = GaussianResidualInterval.__new__(GaussianResidualInterval)
+        predictor.alpha = 0.1
+        predictor._collect = lambda data: (np.array([1.0]), np.array([1.5]), None)
+        predictor.calibrate(None)
+        self.assertEqual(predictor.q, np.inf)
+
+
 if __name__ == "__main__":
     unittest.main()
