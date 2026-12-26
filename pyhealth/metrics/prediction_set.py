@@ -425,7 +425,9 @@ def worst_slab_coverage(
     is measured on the rest, so the estimate is not biased by the search (Romano,
     Sesia and Candes, "Classification with Valid and Adaptive Coverage", NeurIPS
     2020, after Cauchois, Gupta and Duchi 2021). A value far below the marginal
-    coverage means some region of the inputs is under-covered.
+    coverage means some region of the inputs is under-covered. The search holds
+    several ``(n * search_fraction, n_directions)`` arrays, so on very large inputs
+    lower ``n_directions`` to save memory.
 
     Args:
         y_pred: Prediction sets as a boolean mask of shape ``(n, classes)``.
@@ -442,12 +444,10 @@ def worst_slab_coverage(
         the slab found.
 
     Raises:
-        ValueError: If the inputs do not align, ``features`` are not finite, an
+        ValueError: If the inputs do not align, ``y_pred`` is not a 0/1 mask,
+            ``y_true`` is not integer class indices, ``features`` are not finite, an
             argument is out of range, or a non-empty input is too small to split
             into a search part (at least two points) and a measurement part.
-
-    The search holds several ``(n * search_fraction, n_directions)`` arrays, so on
-    very large inputs lower ``n_directions`` to save memory.
 
     Examples:
         >>> import numpy as np
@@ -457,11 +457,16 @@ def worst_slab_coverage(
         >>> worst_slab_coverage(sets, np.zeros(400, int), x, delta=0.2) < 0.2
         True
     """
-    y_pred = np.asarray(y_pred).astype(bool)
-    y_true = np.asarray(y_true).astype(int).reshape(-1)
+    y_pred = np.asarray(y_pred)
+    y_true = np.asarray(y_true)
     x = np.asarray(features, dtype=np.float64)
-    if y_pred.ndim != 2 or x.ndim != 2 or not len(y_pred) == len(y_true) == len(x):
-        raise ValueError("y_pred (n, classes), y_true (n,) and features (n, d) must align")
+    _validate_prediction_sets(y_pred)
+    if y_true.ndim != 1:
+        raise ValueError("y_true must hold one class index per sample, shape (n,)")
+    _validate_prediction_targets(y_pred, y_true)
+    if x.ndim != 2 or len(x) != len(y_true):
+        raise ValueError("features must have shape (n, d), one row per sample")
+    y_pred = y_pred.astype(bool)
     if not 0 < delta <= 1 or not 0 < search_fraction < 1:
         raise ValueError("delta must be in (0, 1] and search_fraction in (0, 1)")
     if n_directions < 1 or n_cuts < 1:

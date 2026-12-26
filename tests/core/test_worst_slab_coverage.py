@@ -17,6 +17,7 @@ class TestMetric(unittest.TestCase):
         x = rng.normal(size=(4000, 3))
         covered = np.where(x[:, 0] > 0.7, rng.random(4000) < 0.4, rng.random(4000) < 0.98)
         value = worst_slab_coverage(*sets_from(covered), x, delta=0.2)
+        # about 24% of points have x0 > 0.7 (coverage 0.4), so a 20% slab can sit inside that region; marginal coverage is near 0.84
         self.assertLess(value, 0.65)
         self.assertGreater(value, 0.25)
 
@@ -74,6 +75,16 @@ class TestMetric(unittest.TestCase):
         # nothing covered and a slab of one point: no held-out point has that exact value
         x = np.random.default_rng(4).normal(size=(40, 1))
         self.assertTrue(np.isnan(worst_slab_coverage(*sets_from(np.zeros(40, bool)), x, delta=0.01)))
+
+    def test_labels_and_masks_are_checked_like_the_other_metrics(self):
+        sets, y = sets_from(np.ones(20, bool))
+        x = np.zeros((20, 2))
+        for labels in (y - 1, y + 2, y + 0.7, y.astype(float), y[:, None], y[:5]):
+            with self.subTest(labels=labels[:2].tolist()), self.assertRaises(ValueError):
+                worst_slab_coverage(sets, labels, x)
+        for masks in (sets.astype(int) * 2, sets.astype(float) * 0.5, sets[:, 0]):
+            with self.subTest(masks=masks.shape), self.assertRaises(ValueError):
+                worst_slab_coverage(masks, y, x)
 
     def test_bad_input(self):
         sets, y = sets_from(np.ones(10, bool))
