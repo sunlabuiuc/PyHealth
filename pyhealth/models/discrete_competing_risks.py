@@ -67,7 +67,7 @@ class MultinomialHazardCR(_CompetingRisks):
     Args:
         dataset: A fitted training ``SampleDataset`` with one dense feature vector and the outputs ``duration`` and ``event`` (0 or a cause in ``1..num_causes``).
         num_causes: Number of competing causes (at least 2).
-        horizon: The time of ``y_prob``, in the units of ``duration``.
+        horizon: The time of ``y_prob``, in the units of ``duration``. The last time cut is the longest training time; a later horizon is treated as that cut.
         feature_key, duration_key, event_key, input_dim, hidden_dims, dropout, num_intervals: As for ``LogisticHazard``; ``hidden_dims=()`` is the linear model.
 
     Examples:
