@@ -703,6 +703,7 @@ Available Datasets
     datasets/pyhealth.datasets.MSDLungDataset
     datasets/pyhealth.datasets.MSDPancreasDataset
     datasets/pyhealth.datasets.CHAOSDataset
+    datasets/pyhealth.datasets.ACDCDataset
     datasets/pyhealth.datasets.RSNAPneumoniaDataset
     datasets/pyhealth.datasets.PADUFES20Dataset
     datasets/pyhealth.datasets.ISIC2020Dataset
