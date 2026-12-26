@@ -314,6 +314,94 @@ class GPT2(BaseModel):
             visits_out.append(current)
         return visits_out
 
+    @torch.no_grad()
+    def sample_next_visit(
+        self,
+        visits: torch.Tensor,
+        num_samples: int = 20,
+        top_k: int = 50,
+        top_p: float = 0.95,
+        max_new_tokens: int = 64,
+        seed: int | None = None,
+    ) -> list[dict]:
+        """Sample each patient's next visit from their earlier visits.
+
+        The last recorded visit is the reference and the earlier ones are the prompt.
+        Sampling stops at the end of the visit.
+
+        Args:
+            visits: Processed visit tensor of a batch, as for :meth:`forward`; every
+                patient needs at least two visits.
+            num_samples: Visits sampled per patient.
+            top_k: Top-k sampling cutoff.
+            top_p: Nucleus sampling cutoff.
+            max_new_tokens: Longest visit sampled, its end included.
+            seed: Makes the samples repeatable without touching the global RNG.
+
+        Returns:
+            One dict per patient: ``candidates`` (lists of codes in the order
+            sampled), ``log_probs`` (each one's log likelihood under the model),
+            ``lengths`` (tokens, the end included) and ``reference`` (the codes of
+            the last visit).
+
+        Examples:
+            >>> out = model.sample_next_visit(batch["visits"], num_samples=5)  # doctest: +SKIP
+        """
+        was_training = self.training
+        self.eval()
+        index_to_code = {v: k for k, v in self.visits_processor.code_vocab.items()}
+
+        def codes(ids):
+            found = (index_to_code.get(int(i)) for i in ids if 0 < int(i) < self.code_vocab_size)
+            return [c for c in found if c not in (None, "<pad>", "<unk>")]
+
+        results = []
+        devices = [self.device] if self.device.type == "cuda" else []
+        with torch.random.fork_rng(devices=devices):
+            if seed is not None:
+                torch.manual_seed(seed)
+            for row in visits.to(self.device):
+                n_visits = int((row.sum(dim=-1) > 0).sum().item())
+                if n_visits < 2:
+                    raise ValueError("next-visit sampling needs at least two visits per patient")
+                history = [self.bos_id]
+                for j in range(n_visits - 1):
+                    history.extend(self.visits_processor.visit_code_ids(row[j]))
+                    history.append(self.delim_id)
+                # keep the most recent history that leaves room for the next visit
+                room = self.max_len - max_new_tokens - 1
+                history = [self.bos_id] + history[1:][-room:]
+                prompt = torch.tensor([history] * num_samples, device=self.device)
+                output = self.gpt2.generate(
+                    prompt,
+                    attention_mask=torch.ones_like(prompt),
+                    max_new_tokens=max_new_tokens,
+                    do_sample=True,
+                    top_k=top_k,
+                    top_p=top_p,
+                    pad_token_id=self.pad_id,
+                    eos_token_id=[self.eos_id, self.delim_id],
+                )
+                new = output[:, len(history):]
+                ends = (new == self.eos_id) | (new == self.delim_id)
+                lengths = torch.where(
+                    ends.any(dim=1), ends.int().argmax(dim=1) + 1, torch.full_like(new[:, 0], new.shape[1])
+                )
+                logits = self.gpt2(input_ids=output).logits[:, len(history) - 1 : -1]
+                chosen = F.log_softmax(logits, dim=-1).gather(2, new.unsqueeze(2)).squeeze(2)
+                inside = torch.arange(new.shape[1], device=self.device)[None, :] < lengths[:, None]
+                log_probs = (chosen * inside).sum(dim=1)
+                results.append(
+                    {
+                        "candidates": [codes(new[k, : lengths[k]].tolist()) for k in range(num_samples)],
+                        "log_probs": log_probs.tolist(),
+                        "lengths": lengths.tolist(),
+                        "reference": codes(self.visits_processor.visit_code_ids(row[n_visits - 1])),
+                    }
+                )
+        self.train(was_training)
+        return results
+
     def generate(
         self,
         num_samples: int,
