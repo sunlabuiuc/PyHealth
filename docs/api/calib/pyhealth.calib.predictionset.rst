@@ -41,9 +41,12 @@ Available Methods
    pyhealth.calib.predictionset.BaseConformal
    pyhealth.calib.predictionset.OrdinalAPS
    pyhealth.calib.predictionset.AdaptiveConformalInference
+   pyhealth.calib.predictionset.NexCP
+   pyhealth.calib.predictionset.SPCI
    pyhealth.calib.predictionset.ConditionalCalibration
    pyhealth.calib.predictionset.LABEL
    pyhealth.calib.predictionset.PACConformal
+   pyhealth.calib.predictionset.MCDropout
    pyhealth.calib.predictionset.SCRIB
    pyhealth.calib.predictionset.CalibratedMassSet
    pyhealth.calib.predictionset.CALIBRATORS
@@ -58,8 +61,13 @@ Available Methods
    pyhealth.calib.predictionset.SelectiveLTT
    pyhealth.calib.predictionset.RC3P
    pyhealth.calib.predictionset.ClusterLabel
+   pyhealth.calib.predictionset.FixedThreshold
+   pyhealth.calib.predictionset.FixedTopK
+   pyhealth.calib.predictionset.FullSet
+   pyhealth.calib.predictionset.TrivialRandomized
    pyhealth.calib.predictionset.NeighborhoodLabel
    pyhealth.calib.predictionset.GroupConditionalConformal
+   pyhealth.calib.predictionset.RLCP
 
 BaseConformal (Standard Split Conformal Prediction)
 ----------------------------------------------------
@@ -82,6 +90,13 @@ LABEL (Least Ambiguous Set-valued Classifier)
 .. autoclass:: pyhealth.calib.predictionset.LABEL
    :members:
    :undoc-members:
+   :show-inheritance:
+
+MCDropout
+---------
+
+.. autoclass:: pyhealth.calib.predictionset.MCDropout
+   :members:
    :show-inheritance:
 
 PACConformal
@@ -240,6 +255,34 @@ SelectiveLTT
    :members:
    :show-inheritance:
 
+FixedThreshold
+--------------
+
+.. autoclass:: pyhealth.calib.predictionset.FixedThreshold
+   :members:
+   :show-inheritance:
+
+FixedTopK
+---------
+
+.. autoclass:: pyhealth.calib.predictionset.FixedTopK
+   :members:
+   :show-inheritance:
+
+FullSet
+-------
+
+.. autoclass:: pyhealth.calib.predictionset.FullSet
+   :members:
+   :show-inheritance:
+
+TrivialRandomized
+-----------------
+
+.. autoclass:: pyhealth.calib.predictionset.TrivialRandomized
+   :members:
+   :show-inheritance:
+
 ClusterLabel (K-means Cluster-based Conformal)
 ----------------------------------------------
 
@@ -277,10 +320,31 @@ GroupConditionalConformal (Fair / Group-Conditional Conformal Prediction)
    :undoc-members:
    :show-inheritance:
 
+RLCP
+----
+
+.. autoclass:: pyhealth.calib.predictionset.RLCP
+   :members:
+   :show-inheritance:
+
 AdaptiveConformalInference (online, under shift)
 ------------------------------------------------
 
 .. autoclass:: pyhealth.calib.predictionset.AdaptiveConformalInference
+   :members:
+   :show-inheritance:
+
+NexCP
+-----
+
+.. autoclass:: pyhealth.calib.predictionset.NexCP
+   :members:
+   :show-inheritance:
+
+SPCI
+----
+
+.. autoclass:: pyhealth.calib.predictionset.SPCI
    :members:
    :show-inheritance:
 
