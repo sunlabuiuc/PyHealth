@@ -1,0 +1,165 @@
+{
+  "paper": {
+    "title": "Reading Your Heart: Learning ECG Words and Sentences via Pre-training ECG Language Model",
+    "citation": "Jin J, Wang H, Li H, Li J, Pan J, Hong S. ICLR 2025. https://arxiv.org/abs/2502.10707",
+    "locator": "Table 1, HeartLang (Ours), 100% of the training labels",
+    "dataset": "PTB-XL",
+    "task": "subdiagnostic multi-label classification (23 classes), linear probe",
+    "metrics": [
+      {
+        "name": "roc_auc_macro",
+        "reported_value": 0.8891
+      }
+    ]
+  },
+  "controls": {
+    "dataset": {
+      "name": "PTBXLDataset",
+      "params": {
+        "sampling_rate": 100
+      }
+    },
+    "task": {
+      "name": "PTBXLHeartLangClassification",
+      "params": {
+        "label_set": "subdiagnostic"
+      }
+    },
+    "split": {
+      "strategy": "official_folds",
+      "field": "strat_fold",
+      "train": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "validation": [
+        9
+      ],
+      "test": [
+        10
+      ]
+    },
+    "seeds": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "deviations": [
+      "The frozen encoder runs in evaluation mode. The authors' script keeps its dropout on while the head trains.",
+      "The paper reports one run with seed 0."
+    ]
+  },
+  "training": {
+    "source": "authors' PTB-XL linear-probe script",
+    "optimizer": "AdamW",
+    "learning_rate": 0.005,
+    "weight_decay": 0.05,
+    "batch_size": 256,
+    "epochs": 100,
+    "warmup_epochs": 10,
+    "monitor": "roc_auc_macro"
+  },
+  "commit": "43a285fbcf9f0e33bd70ea32beae05a4036faccd",
+  "samples": {
+    "train": 17084,
+    "validation": 2146,
+    "test": 2158
+  },
+  "patients": {
+    "train": 14823,
+    "validation": 1917,
+    "test": 1877
+  },
+  "classes": 23,
+  "classes_scored": 23,
+  "metric": "roc_auc_macro",
+  "reported": 0.8891,
+  "reproduction": {
+    "mean": 0.900086,
+    "std": 0.000678,
+    "per_seed": [
+      0.900074,
+      0.899706,
+      0.899688,
+      0.901399,
+      0.899565
+    ],
+    "validation": {
+      "mean": 0.876978,
+      "std": 0.00102,
+      "per_seed": [
+        0.87781,
+        0.875502,
+        0.87657,
+        0.876607,
+        0.878404
+      ]
+    },
+    "best_epochs": [
+      74,
+      84,
+      88,
+      82,
+      79
+    ]
+  },
+  "baseline": {
+    "mean": 0.876655,
+    "std": 0.003451,
+    "per_seed": [
+      0.879881,
+      0.87643,
+      0.875156,
+      0.871124,
+      0.880684
+    ],
+    "model": "pyhealth.models.RNN (GRU)",
+    "learning_rate": 0.001,
+    "learning_rate_validation": {
+      "0.0003": 0.887343,
+      "0.001": 0.897537,
+      "0.003": 0.875081
+    },
+    "validation": {
+      "mean": 0.892784,
+      "std": 0.003206,
+      "per_seed": [
+        0.897537,
+        0.890381,
+        0.895616,
+        0.891075,
+        0.88931
+      ]
+    }
+  },
+  "gap_to_reported": 0.010986,
+  "gap_to_baseline": 0.023432,
+  "bootstrap_95": {
+    "draws": 1000,
+    "unit": "patient",
+    "reproduction": [
+      0.885362,
+      0.911793
+    ],
+    "baseline": [
+      0.856484,
+      0.899116
+    ],
+    "reproduction_minus_reported": [
+      -0.003738,
+      0.022693
+    ],
+    "reproduction_minus_baseline": [
+      0.001221,
+      0.040623
+    ]
+  }
+}
