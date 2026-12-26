@@ -33,6 +33,7 @@ __all__ = [
     "MCDropoutInterval",
     "EnbPI",
     "DRCOSARC",
+    "GeneralCensoringCSA",
     "GaussianResidualInterval",
     "JackknifePlusAfterBootstrap",
     "ConformalizedSurvivalDistribution",
@@ -307,6 +308,7 @@ from .jackknife_plus import CVPlus, JackknifePlusAfterBootstrap  # imports this 
 from .mc_dropout import MCDropoutInterval  # imports this package
 from .survival import ConformalizedSurvivalDistribution  # last: imports this package
 from .drcosarc import DRCOSARC  # imports this package
+from .general_censoring import GeneralCensoringCSA  # imports this package
 from .enbpi import EnbPI, bootstrap_indices  # imports this package
 from .baselines import (  # imports this package
     GaussianResidualInterval,
