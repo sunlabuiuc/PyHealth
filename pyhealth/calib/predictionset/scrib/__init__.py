@@ -254,6 +254,10 @@ class SCRIB(SetPredictor):
             so thresholds fitted on tied outputs differ between runs.
 
     Note:
+        If any class column has ties, every entry is jittered (by at most 1e-9
+        and never past a larger calibration value); outputs without any tie are
+        left untouched.
+
         When the calibration outputs have ties, inference draws new noise for
         every row, in order. Call ``eval()`` before a pass to repeat the previous
         one; predicting the same rows again without it can decide tied rows

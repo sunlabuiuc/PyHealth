@@ -7,6 +7,8 @@ those disagree, so SCRIB breaks ties with a tiny random jitter that never
 reorders distinct values and is applied identically in both places.
 """
 
+import importlib.util
+import sys
 import unittest
 import warnings
 from unittest import mock
@@ -145,6 +147,56 @@ class TestTieHandling(unittest.TestCase):
         predictor.eval()
         included = predictor(x=torch.tensor(probs))["y_predset"].numpy()[:, 0].mean()
         self.assertTrue(0.3 < included < 0.7, included)
+
+
+class TestCompiledSearchImport(unittest.TestCase):
+    """The import hook for the compiled search is installed only around that import."""
+
+    PACKAGE = "pyhealth.calib.predictionset.scrib"
+
+    def _load(self, extension):
+        """Execute quicksearch.py afresh, with ``extension`` as the compiled module (None: unavailable)."""
+        package = sys.modules[self.PACKAGE]
+        name = f"{self.PACKAGE}.quicksearch_cython"
+        spec = importlib.util.spec_from_file_location(
+            f"{self.PACKAGE}._quicksearch_probe", package.quicksearch.__file__
+        )
+        module = importlib.util.module_from_spec(spec)
+        with mock.patch.dict(package.__dict__), mock.patch.dict(sys.modules, {name: extension}):
+            package.__dict__.pop("quicksearch_cython", None)
+            if extension is not None:
+                package.__dict__["quicksearch_cython"] = extension
+            with mock.patch("pyximport.install", return_value=(None, "hook")) as install:
+                with mock.patch("pyximport.uninstall") as uninstall:
+                    spec.loader.exec_module(module)
+        install.assert_called_once()
+        uninstall.assert_called_once_with(None, "hook")
+        return module
+
+    def test_the_hook_is_removed_after_a_successful_import(self):
+        self.assertTrue(self._load(mock.MagicMock())._CYTHON_ENABLED)
+
+    def test_the_hook_is_removed_and_a_warning_raised_when_the_import_fails(self):
+        with self.assertWarnsRegex(RuntimeWarning, "compiled QuickSearch"):
+            module = self._load(None)
+        self.assertFalse(module._CYTHON_ENABLED)
+
+
+class TestSeed(unittest.TestCase):
+    def test_the_same_seed_gives_the_same_thresholds_on_tied_outputs(self):
+        probs, labels = _tied(n=150)
+        thresholds = []
+        for _ in range(2):
+            predictor = SCRIB(_Stub(), np.full(3, 0.2), random_state=7)
+            with mock.patch.object(
+                scrib_mod,
+                "prepare_numpy_dataset",
+                return_value={"y_prob": probs, "y_true": labels},
+            ):
+                np.random.seed(0)  # the optimiser's own restarts
+                predictor.calibrate(cal_dataset=None)
+            thresholds.append(predictor.t.detach().numpy())
+        np.testing.assert_array_equal(thresholds[0], thresholds[1])
 
 
 if __name__ == "__main__":
