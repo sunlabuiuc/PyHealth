@@ -52,7 +52,7 @@ class ConformalizedSurvivalDistribution(SetPredictor):
         levels: Levels ``tau`` to conformalize. Default 0.1, 0.2, ..., 0.9.
             ``alpha`` is always added.
         repeats: Draws per patient (the paper's ``R``).
-            Memory grows with calibration patients times ``repeats`` (about
+            Memory grows with calibration patients times ``repeats`` (at least
             800 MB for 100,000 patients at the default). A patient censored past
             the point where the extrapolated line reaches 0 keeps the censoring
             time.
