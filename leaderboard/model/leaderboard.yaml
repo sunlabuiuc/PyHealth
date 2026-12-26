@@ -4,9 +4,92 @@
 # it never reruns anything. run.py writes leaderboard.json from it.
 #
 # Each leaderboard is one table: a column per task (with its label) and, under
-# it, that task's training.metrics; a row per model of those tasks.
+# it, that task's training.metrics; a row per model of those tasks. Its
+# criteria are extra columns, declared once below.
 # ==============================================================================
 version: "1.0"
+
+# RQ4 trust criteria (pyhealth/benchmarks/leaderboard_criteria.py), read from
+# saved result.json files. A value no current result holds is null.
+# Folder of each benchmark, relative to env.yaml's output_dir, laid out as
+# <task id>/<model id>/result.json.
+sources:
+  model: "."                          # ModelBenchmark
+  missing_history: "missing_history"  # MissingHistoryBenchmark
+
+criteria:
+  # Binary boards. "*" stands for the split seed.
+  - id: "roc_auc_ci"
+    label: "AUROC, bootstrap CI per seed"
+    kind: "ci"
+    source: "model"
+    path: ["metadata", "seeds", "*", "bootstrap_ci", "roc_auc"]
+    higher_is_better: true
+  - id: "ece"
+    label: "Expected calibration error"
+    kind: "calibration"
+    source: "model"
+    path: ["metrics", "ECE"]
+    higher_is_better: false
+  - id: "brier"
+    label: "Brier score"
+    kind: "calibration"
+    source: "model"
+    path: ["metrics", "brier"]
+    higher_is_better: false
+  - id: "roc_auc_worst_sex"  # key proposed for BTY-99, not merged yet
+    label: "AUROC of the worst sex subgroup"
+    kind: "fairness"
+    source: "model"
+    path: ["metrics", "worst_auc__sex"]
+    higher_is_better: true
+  - id: "roc_auc_half_history"
+    label: "AUROC, 50% of history removed"
+    kind: "robustness"
+    source: "missing_history"
+    path: ["metrics", "roc_auc__mask_50pct"]
+    higher_is_better: true
+  - id: "roc_auc_history_drop"
+    label: "Mean AUROC drop over the tested history-removal rates"
+    kind: "robustness"
+    source: "missing_history"
+    path: ["metrics", "roc_auc__mean_drop"]
+    higher_is_better: false
+  - id: "roc_auc_over_baseline"
+    label: "AUROC gain over the best trivial baseline"
+    kind: "baseline"
+    source: "model"
+    path: ["metrics", "roc_auc"]
+    higher_is_better: true
+    # Model ids in the task files; provisional until BTY-97 adds them there.
+    baselines: &baselines ["sequence_length", "count", "time_since_admission", "demographics"]
+
+  # Regression boards: calibration and group fairness are for binary labels.
+  - id: "mae_ci"
+    label: "MAE, bootstrap CI per seed"
+    kind: "ci"
+    source: "model"
+    path: ["metadata", "seeds", "*", "bootstrap_ci", "mae"]
+    higher_is_better: false
+  - id: "mae_half_history"
+    label: "MAE, 50% of history removed"
+    kind: "robustness"
+    source: "missing_history"
+    path: ["metrics", "mae__mask_50pct"]
+    higher_is_better: false
+  - id: "mae_history_drop"
+    label: "Mean MAE increase over the tested history-removal rates"
+    kind: "robustness"
+    source: "missing_history"
+    path: ["metrics", "mae__mean_drop"]
+    higher_is_better: false
+  - id: "mae_over_baseline"
+    label: "MAE gain over the best trivial baseline"
+    kind: "baseline"
+    source: "model"
+    path: ["metrics", "mae"]
+    higher_is_better: false
+    baselines: *baselines
 
 leaderboards:
   - id: "yaib_length_of_stay"
@@ -14,27 +97,32 @@ leaderboards:
     tags: ["yaib", "icu", "length_of_stay", "timeseries_regression"]
     columns:
       - {task: "yaib_mimic4_length_of_stay", label: "MIMIC-IV"}
+    criteria: &regression ["mae_ci", "mae_half_history", "mae_history_drop", "mae_over_baseline"]
 
   - id: "yaib_mortality"
     name: "YAIB ICU Mortality"
     tags: ["yaib", "icu", "mortality", "binary"]
     columns:
       - {task: "yaib_mimic4_mortality", label: "MIMIC-IV"}
+    criteria: &binary ["roc_auc_ci", "ece", "brier", "roc_auc_worst_sex", "roc_auc_half_history", "roc_auc_history_drop", "roc_auc_over_baseline"]
 
   - id: "yaib_aki"
     name: "YAIB Acute Kidney Injury"
     tags: ["yaib", "icu", "aki", "timeseries_binary"]
     columns:
       - {task: "yaib_mimic4_aki", label: "MIMIC-IV"}
+    criteria: *binary
 
   - id: "yaib_sepsis"
     name: "YAIB Sepsis"
     tags: ["yaib", "icu", "sepsis", "timeseries_binary"]
     columns:
       - {task: "yaib_mimic4_sepsis", label: "MIMIC-IV"}
+    criteria: *binary
 
   - id: "yaib_kidney_function"
     name: "YAIB Kidney Function"
     tags: ["yaib", "icu", "kidney_function", "regression"]
     columns:
       - {task: "yaib_mimic4_kidney_function", label: "MIMIC-IV"}
+    criteria: *regression

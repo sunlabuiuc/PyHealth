@@ -180,3 +180,24 @@ RQ4 protocol:
 
     python examples/missing_history_robustness.py \
         --output-dir leaderboard/research/rq4
+
+Trust criteria on the leaderboard (BTY-103)
+-------------------------------------------
+
+``leaderboard/model/run.py`` adds the criteria declared in
+``leaderboard/model/leaderboard.yaml`` to ``leaderboard.json``. Each criterion
+names a source folder under ``env.yaml``'s ``output_dir`` and a key path inside
+``<task id>/<model id>/result.json``:
+
+- **Confidence intervals and calibration**: per-seed bootstrap intervals, ECE
+  and Brier score, once ``ModelBenchmark`` saves them (BTY-96).
+- **Robustness**: performance with 50% of the history removed and the mean drop
+  over the rates that were run (10--50% by default), from ``MissingHistoryBenchmark`` run on the leaderboard task
+  files with ``<output_dir>/missing_history`` as its output directory.
+- **Trivial baselines**: the gain over the best trivial baseline of the same
+  task, once the baselines are models of the task files (BTY-97).
+- **Fairness**: the AUROC of the worst sex subgroup, once the model's
+  ``result.json`` holds it (BTY-99).
+
+A value is ``null`` until a result of the model's current version holds it. See
+:func:`pyhealth.benchmarks.add_criteria` for the output format.

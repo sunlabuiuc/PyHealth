@@ -208,6 +208,25 @@ demo suites:
 
 .. autofunction:: pyhealth.benchmarks.format_mask_rate_tag
 
+Leaderboard trust criteria
+--------------------------
+
+:mod:`pyhealth.benchmarks.leaderboard_criteria` adds confidence-interval,
+calibration, fairness, robustness and trivial-baseline columns to the model
+leaderboards (:doc:`../research/rq4_trustworthy_benchmarks`). It reads them
+from saved ``result.json`` files and never trains or imputes: a value that no
+result of the model's current version holds is ``null``. The columns are
+declared in ``leaderboard/model/leaderboard.yaml``, and
+``leaderboard/model/run.py`` adds them to ``leaderboard.json``.
+
+.. autofunction:: pyhealth.benchmarks.add_criteria
+
+.. autofunction:: pyhealth.benchmarks.check_criteria
+
+.. autofunction:: pyhealth.benchmarks.read_criterion
+
+.. autodata:: pyhealth.benchmarks.CRITERION_KINDS
+
 CPBench
 -------
 
