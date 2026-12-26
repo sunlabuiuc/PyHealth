@@ -17,6 +17,45 @@ def agg_loss(loss: torch.Tensor, reduction: str):
     return loss
 
 
+def normalize_alpha(alpha):
+    """Validate a miscoverage level and return it in canonical form.
+
+    Scalars of any real numeric type (Python or NumPy float/int, 0-d arrays)
+    become a Python ``float``, which selects marginal calibration regardless of
+    the caller's number type. A 1-D sequence or array becomes a ``float64``
+    array of per-class levels. Every level must be finite and in the open
+    interval (0, 1).
+
+    Examples:
+        >>> normalize_alpha(np.float32(0.1)) == float(np.float32(0.1))
+        True
+        >>> normalize_alpha([0.1, 0.2]).tolist()
+        [0.1, 0.2]
+    """
+    if isinstance(alpha, (bool, np.bool_)):
+        raise TypeError("alpha must be a float in (0, 1), not a bool")
+    arr = np.asarray(alpha, dtype=np.float64)
+    if arr.ndim > 1:
+        raise ValueError(f"alpha must be a scalar or 1-D, got shape {arr.shape}")
+    if arr.size == 0 or not np.all(np.isfinite(arr)) or np.any(arr <= 0) or np.any(arr >= 1):
+        raise ValueError(f"alpha must lie in the open interval (0, 1), got {alpha!r}")
+    return float(arr) if arr.ndim == 0 else arr
+
+
+def check_class_alpha(alpha, num_classes):
+    """Raise ``ValueError`` unless per-class ``alpha`` has one entry per class.
+
+    Examples:
+        >>> check_class_alpha(np.array([0.1, 0.2]), 2)
+        >>> check_class_alpha(0.1, 5)  # one level for every class
+    """
+    if not isinstance(alpha, float) and len(alpha) != num_classes:
+        raise ValueError(
+            f"alpha must have length {num_classes} for class-conditional "
+            f"coverage, got {len(alpha)}"
+        )
+
+
 def one_hot_np(labels, K):
     new_labels = np.zeros((len(labels), K))
     new_labels[np.arange(len(labels)), labels] = 1

@@ -200,7 +200,7 @@ class RC3P(LABEL):
     ) -> None:
         # RC3P needs a single scalar alpha, unlike LABEL which also
         # accepts per-class arrays, so validate before LABEL's init.
-        if isinstance(alpha, bool) or not isinstance(alpha, (float, int)):
+        if isinstance(alpha, bool) or not isinstance(alpha, (float, int, np.floating)):
             raise TypeError("alpha must be a float in (0, 1).")
         alpha = float(alpha)
         if not np.isfinite(alpha) or not 0 < alpha < 1:

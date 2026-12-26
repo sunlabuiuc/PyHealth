@@ -73,7 +73,7 @@ class SelectiveLTT(SetPredictor):
         super().__init__(model, **kwargs)
         if self.model.mode != "multiclass":
             raise NotImplementedError("SelectiveLTT supports binary and multiclass classification")
-        if isinstance(alpha, bool) or not isinstance(alpha, (int, float)) or not 0.0 < float(alpha) < 1.0:
+        if isinstance(alpha, bool) or not isinstance(alpha, (int, float, np.floating)) or not 0.0 < float(alpha) < 1.0:
             raise ValueError("alpha must be a number in (0, 1)")
         if isinstance(delta, bool) or not isinstance(delta, (int, float)) or not 0.0 < float(delta) < 1.0:
             raise ValueError("delta must be a number in (0, 1)")

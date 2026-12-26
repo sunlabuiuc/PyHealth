@@ -164,7 +164,7 @@ class CalibratedMassSet(SetPredictor):
             raise NotImplementedError(
                 "CalibratedMassSet only supports binary and multiclass classification"
             )
-        if isinstance(alpha, bool) or not isinstance(alpha, (int, float)):
+        if isinstance(alpha, bool) or not isinstance(alpha, (int, float, np.floating)):
             raise TypeError("alpha must be a single number (no class-conditional form)")
         if not 0.0 < float(alpha) < 1.0:
             raise ValueError(f"alpha must be in (0, 1), got {alpha}")

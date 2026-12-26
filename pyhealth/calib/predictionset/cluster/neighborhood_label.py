@@ -18,7 +18,11 @@ from pyhealth.calib.predictionset.scores import (
     all_class_conformity_scores,
     true_class_conformity_scores,
 )
-from pyhealth.calib.utils import extract_embeddings, prepare_numpy_dataset
+from pyhealth.calib.utils import (
+    extract_embeddings,
+    normalize_alpha,
+    prepare_numpy_dataset,
+)
 from pyhealth.models import BaseModel
 
 __all__ = ["NeighborhoodLabel"]
@@ -159,7 +163,7 @@ class NeighborhoodLabel(SetPredictor):
 
         if not (0.0 < alpha < 1.0):
             raise ValueError(f"alpha must be in (0, 1), got {alpha!r}")
-        self.alpha = float(alpha)
+        self.alpha = float(normalize_alpha(alpha))
 
         if not isinstance(k_neighbors, int) or k_neighbors <= 0:
             raise ValueError(

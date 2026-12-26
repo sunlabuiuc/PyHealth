@@ -298,7 +298,7 @@ class KMMCP(SetPredictor):
         **kwargs,
     ) -> None:
         super().__init__(model, **kwargs)
-        if isinstance(alpha, bool) or not isinstance(alpha, (int, float)) or not 0.0 < alpha < 1.0:
+        if isinstance(alpha, bool) or not isinstance(alpha, (int, float, np.floating)) or not 0.0 < alpha < 1.0:
             raise ValueError(f"alpha must be a float in (0, 1), got {alpha!r}")
         if getattr(model, "mode", None) != "multiclass":
             raise NotImplementedError("KMMCP builds sets for multiclass models")

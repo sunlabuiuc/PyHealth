@@ -145,7 +145,7 @@ class GroupConditionalConformal(SetPredictor):
         if hasattr(self.model, "eval"):
             self.model.eval()
 
-        if isinstance(alpha, (int, float)):
+        if isinstance(alpha, (int, float, np.floating)):
             if not 0.0 < float(alpha) < 1.0:
                 raise ValueError(f"alpha must be in (0, 1), got {alpha}")
         elif isinstance(alpha, dict):
