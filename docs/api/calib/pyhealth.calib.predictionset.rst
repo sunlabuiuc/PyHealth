@@ -54,6 +54,7 @@ Available Methods
    pyhealth.calib.predictionset.ConformalRiskControl
    pyhealth.calib.predictionset.CovariateLabel
    pyhealth.calib.predictionset.LearnThenTest
+   pyhealth.calib.predictionset.LearnThenTestDDI
    pyhealth.calib.predictionset.CoDrug
    pyhealth.calib.predictionset.KMMCP
    pyhealth.calib.predictionset.LabelShift
@@ -228,6 +229,16 @@ LearnThenTest (Learn then Test)
    :members:
    :undoc-members:
    :show-inheritance:
+
+LearnThenTestDDI (Learn then Test with a drug-interaction constraint)
+---------------------------------------------------------------------
+
+.. autoclass:: pyhealth.calib.predictionset.LearnThenTestDDI
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. autofunction:: pyhealth.calib.predictionset.ddi_risk.interaction_rate
 
 RC3P (Rank Calibrated Class-conditional Conformal Prediction)
 -------------------------------------------------------------
