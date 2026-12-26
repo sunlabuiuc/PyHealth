@@ -23,3 +23,26 @@ ConformalizedQuantileRegressor
 .. autoclass:: pyhealth.calib.predictioninterval.ConformalizedQuantileRegressor
    :members:
    :show-inheritance:
+
+EnbPI
+-----
+
+.. autoclass:: pyhealth.calib.predictioninterval.EnbPI
+   :members:
+   :show-inheritance:
+
+.. autofunction:: pyhealth.calib.predictioninterval.bootstrap_indices
+
+ConformalizedSurvivalDistribution
+---------------------------------
+
+.. autoclass:: pyhealth.calib.predictioninterval.ConformalizedSurvivalDistribution
+   :members:
+   :show-inheritance:
+
+ConformalForecastIntervals
+--------------------------
+
+.. autoclass:: pyhealth.calib.predictioninterval.ConformalForecastIntervals
+   :members:
+   :show-inheritance:
