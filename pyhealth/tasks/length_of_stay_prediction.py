@@ -52,6 +52,8 @@ class LengthOfStayPredictionMIMIC3(BaseTask):
             - los: A multi-class label for length of stay category.
 
     Note that we define the task as a multi-class classification task with 10 categories.
+    Prescriptions with missing (``None`` or empty) NDC codes are filtered out before
+    dropping admissions without drug codes.
 
     Examples:
         >>> from pyhealth.datasets import MIMIC3Dataset
@@ -104,7 +106,7 @@ class LengthOfStayPredictionMIMIC3(BaseTask):
                 event_type="prescriptions",
                 filters=[("hadm_id", "==", admission.hadm_id)],
             )
-            drugs = [event.ndc for event in prescriptions_events]
+            drugs = [event.ndc for event in prescriptions_events if event.ndc]
 
             # Exclude visits without condition, procedure, or drug code
             if len(conditions) * len(procedures) * len(drugs) == 0:
@@ -152,6 +154,8 @@ class LengthOfStayPredictionMIMIC4(BaseTask):
             - los: A multi-class label for length of stay category.
 
     Note that we define the task as a multi-class classification task with 10 categories.
+    Prescriptions with missing (``None`` or empty) NDC codes are filtered out before
+    dropping admissions without drug codes.
 
     Examples:
         >>> from pyhealth.datasets import MIMIC4Dataset
@@ -209,7 +213,7 @@ class LengthOfStayPredictionMIMIC4(BaseTask):
                 event_type="prescriptions",
                 filters=[("hadm_id", "==", admission.hadm_id)],
             )
-            drugs = [event.ndc for event in prescriptions_events]
+            drugs = [event.ndc for event in prescriptions_events if event.ndc]
 
             # Exclude visits without condition, procedure, or drug code
             if len(conditions) * len(procedures) * len(drugs) == 0:
