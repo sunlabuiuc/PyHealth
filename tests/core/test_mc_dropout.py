@@ -104,5 +104,15 @@ class TestMCDropoutInterval(unittest.TestCase):
             MCDropoutInterval(MLP(regression))
 
 
+def test_noise_variance_when_the_passes_surround_the_truth():
+    import numpy as np
+
+    from pyhealth.calib.predictioninterval.mc_dropout import fit_noise_variance
+
+    truth = np.random.default_rng(0).normal(size=500)
+    samples = np.stack([truth - 2.0, truth + 2.0])  # the mean prediction is exact
+    assert abs(fit_noise_variance(samples, truth) - 4.0) < 0.2
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -30,7 +30,8 @@ def fit_noise_variance(samples: np.ndarray, truth: np.ndarray) -> float:
         truth: Targets, shape ``(n,)``.
 
     Returns:
-        The noise variance, searched on a logarithmic grid up to twice the mean squared error.
+        The noise variance, searched on a logarithmic grid up to twice the mean squared
+        error of the single passes (the maximiser cannot exceed that error).
 
     Examples:
         >>> rng = np.random.default_rng(0)
@@ -39,8 +40,10 @@ def fit_noise_variance(samples: np.ndarray, truth: np.ndarray) -> float:
         True
     """
     squared = (np.asarray(truth)[None, :] - np.asarray(samples)) ** 2
-    scale = max(float(((np.asarray(truth) - np.asarray(samples).mean(0)) ** 2).mean()), 1e-12)
-    grid = np.geomspace(1e-4, 2.0, 120) * scale
+    # not the error of the mean prediction: passes spread around the truth make that
+    # near 0 while the best noise variance is as large as their spread
+    scale = max(float(squared.mean()), 1e-12)
+    grid = np.geomspace(1e-6, 2.0, 240) * scale
     likelihood = [
         np.mean(logsumexp(-0.5 * squared / v, axis=0)) - np.log(len(squared)) - 0.5 * np.log(2 * np.pi * v)
         for v in grid
@@ -119,8 +122,8 @@ class MCDropoutInterval(torch.nn.Module):
             raise RuntimeError("call calibrate(cal_dataset) first")
         samples = self.sample_predictions(**kwargs)
         mean = samples.mean(0)
-        spread = torch.sqrt(samples.var(0, unbiased=False) + self.noise_variance) * float(norm.ppf(1 - self.alpha / 2))
         std = torch.sqrt(samples.var(0, unbiased=False) + self.noise_variance)
+        spread = std * float(norm.ppf(1 - self.alpha / 2))
         out = {"y_prob": mean.reshape(-1, 1), "y_std": std, "y_interval": torch.stack([mean - spread, mean + spread], dim=1)}
         label_key = self.model.label_keys[0]
         if label_key in kwargs:
