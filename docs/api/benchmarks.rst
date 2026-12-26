@@ -208,6 +208,35 @@ demo suites:
 
 .. autofunction:: pyhealth.benchmarks.format_mask_rate_tag
 
+Trivial Baselines
+-----------------
+
+:mod:`pyhealth.benchmarks.trivial_baselines` implements the RQ4 trivial-baseline
+suite (:doc:`../research/rq4_trustworthy_benchmarks`, ``BTY-97``) as standard
+:class:`~pyhealth.models.BaseModel` subclasses that run directly inside
+:class:`~pyhealth.benchmarks.ModelBenchmark` under the same splits, seeds and
+evaluation protocol as learned models. Per-step (``timeseries_*``) length and
+count baselines require timestamped fields on ``label_processor.timeline`` so
+each prediction remains strictly causal, and feature standardization is fitted
+strictly on the training split. To run the offline synthetic demo or a task
+YAML:
+
+.. code-block:: bash
+
+    python examples/benchmark_trivial_baselines.py
+
+.. autoclass:: pyhealth.benchmarks.SequenceLengthBaseline
+    :members:
+
+.. autoclass:: pyhealth.benchmarks.CountBaseline
+    :members:
+
+.. autoclass:: pyhealth.benchmarks.TimeSinceAdmissionBaseline
+    :members:
+
+.. autoclass:: pyhealth.benchmarks.DemographicsBaseline
+    :members:
+
 CPBench
 -------
 
