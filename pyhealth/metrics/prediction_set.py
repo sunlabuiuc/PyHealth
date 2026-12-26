@@ -405,3 +405,109 @@ def _comparison_rtol(target_cost, cost_weights):
                 rtol = max(rtol, np.finfo(dtype).eps)
 
     return rtol
+
+
+def worst_slab_coverage(
+    y_pred: np.ndarray,
+    y_true: np.ndarray,
+    features: np.ndarray,
+    delta: float = 0.2,
+    n_directions: int = 1000,
+    n_cuts: int = 100,
+    search_fraction: float = 0.25,
+    seed: int = 0,
+) -> float:
+    """Coverage of the worst-covered slab of the feature space.
+
+    A slab is ``{x : a <= v @ x <= b}`` for a direction ``v``. Over random
+    directions, the slab holding at least ``delta`` of the points with the lowest
+    coverage is found on a random ``search_fraction`` of the data, and its coverage
+    is measured on the rest, so the estimate is not biased by the search (Romano,
+    Sesia and Candes, "Classification with Valid and Adaptive Coverage", NeurIPS
+    2020, after Cauchois, Gupta and Duchi 2021). A value far below the marginal
+    coverage means some region of the inputs is under-covered.
+
+    Args:
+        y_pred: Prediction sets as a boolean mask of shape ``(n, classes)``.
+        y_true: True class indices of shape ``(n,)``.
+        features: Features or model embeddings of shape ``(n, d)``.
+        delta: Smallest share of the points a slab may hold.
+        n_directions: Number of random directions.
+        n_cuts: Slab ends are taken at this many quantiles of each direction.
+        search_fraction: Share of the data used to find the worst slab.
+        seed: Seed of the split and the directions.
+
+    Returns:
+        The coverage, or NaN if no held-out point falls in the slab found.
+
+    Examples:
+        >>> import numpy as np
+        >>> x = np.linspace(-1, 1, 400)[:, None]
+        >>> covered = x[:, 0] < 0.5
+        >>> sets = np.stack([covered, ~covered], axis=1)
+        >>> worst_slab_coverage(sets, np.zeros(400, int), x, delta=0.2) < 0.2
+        True
+    """
+    y_pred = np.asarray(y_pred).astype(bool)
+    y_true = np.asarray(y_true).astype(int).reshape(-1)
+    x = np.asarray(features, dtype=np.float64)
+    if y_pred.ndim != 2 or x.ndim != 2 or not len(y_pred) == len(y_true) == len(x):
+        raise ValueError("y_pred (n, classes), y_true (n,) and features (n, d) must align")
+    if not 0 < delta <= 1 or not 0 < search_fraction < 1:
+        raise ValueError("delta must be in (0, 1] and search_fraction in (0, 1)")
+    if not np.isfinite(x).all():
+        raise ValueError("features must be finite")
+    n = len(x)
+    n_search = round(search_fraction * n)
+    if n_search < 2 or n_search >= n:
+        raise ValueError("too few samples to search for a slab and measure it")
+
+    covered = y_pred[np.arange(n), y_true].astype(np.float64)
+    rng = np.random.default_rng(seed)
+    order = rng.permutation(n)
+    search, held = order[:n_search], order[n_search:]
+    directions = rng.standard_normal((n_directions, x.shape[1]))
+
+    index, low, high = _worst_slab(
+        x[search] @ directions.T, covered[search], delta, n_cuts
+    )
+    projected = x[held] @ directions[index]
+    inside = (projected >= low) & (projected <= high)
+
+    return float(covered[held][inside].mean()) if inside.any() else float("nan")
+
+
+def _worst_slab(projections, covered, delta, n_cuts):
+    """Direction and ends of the lowest-coverage slab with at least delta of the points.
+
+    ``projections`` is (points, directions). Returns ``(direction, low, high)``. Slab
+    ends are values at ``n_cuts`` quantiles, and a slab holds every point between
+    them, including all points tied with an end.
+    """
+    n = len(projections)
+    rank = np.argsort(projections, axis=0, kind="stable")
+    ordered = np.take_along_axis(projections, rank, axis=0)
+    prefix = np.zeros((n + 1, projections.shape[1]))
+    np.cumsum(covered[rank], axis=0, out=prefix[1:])
+    cuts = np.unique(np.round(np.linspace(0, n, n_cuts + 1)).astype(int))
+    needed = max(1, int(np.ceil(round(delta * n, 8))))
+    start, stop = np.nonzero(cuts[None, :] - cuts[:, None] >= needed)
+    # positions of the first point tied with a slab's low end and past the last
+    # point tied with its high end
+    first = np.empty((len(cuts), projections.shape[1]), dtype=int)
+    past = np.empty_like(first)
+    for j in range(projections.shape[1]):
+        column = ordered[:, j]
+        first[:, j] = np.searchsorted(column, column[np.minimum(cuts, n - 1)], "left")
+        past[:, j] = np.searchsorted(column, column[np.maximum(cuts - 1, 0)], "right")
+    low, high = first[start], past[stop]
+    rates = (
+        np.take_along_axis(prefix, high, axis=0) - np.take_along_axis(prefix, low, axis=0)
+    ) / (high - low)
+    slab, direction = np.unravel_index(np.argmin(rates), rates.shape)
+
+    return (
+        int(direction),
+        ordered[low[slab, direction], direction],
+        ordered[high[slab, direction] - 1, direction],
+    )
