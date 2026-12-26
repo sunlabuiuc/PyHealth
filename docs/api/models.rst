@@ -332,6 +332,7 @@ API Reference
     models/pyhealth.models.LogisticRegressionWithSummaries
     models/pyhealth.models.LSTMNextStateBaseline
     models/pyhealth.models.MLP
+    models/pyhealth.models.KeyClass
     models/pyhealth.models.RASCMLP
     models/pyhealth.models.CausalGatedImputer
     models/pyhealth.models.CNN
