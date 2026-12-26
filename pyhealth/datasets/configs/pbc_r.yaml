@@ -1,0 +1,27 @@
+version: "1.0"
+tables:
+  pbc_r:
+    file_path: "pbc_r.csv"
+    patient_id: "rownames"
+    timestamp: null
+    attributes:
+      - id
+      - time
+      - status
+      - trt
+      - age
+      - sex
+      - ascites
+      - hepato
+      - spiders
+      - edema
+      - bili
+      - chol
+      - albumin
+      - copper
+      - alk.phos
+      - ast
+      - trig
+      - platelet
+      - protime
+      - stage

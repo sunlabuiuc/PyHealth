@@ -27,7 +27,7 @@ Paper:
     average across the population.)
 """
 
-from typing import Dict, Optional, Union
+from typing import Optional, Union
 
 import numpy as np
 import torch
@@ -48,7 +48,7 @@ __all__ = ["ClusterLabel"]
 
 
 class ClusterLabel(SetPredictor):
-    """Cluster-based conformal prediction for multiclass classification.
+    """Cluster-based conformal prediction for binary and multiclass classification.
 
     This method uses K-means clustering on patient embeddings to group similar
     patients into clusters. Each cluster gets its own calibration threshold,
@@ -182,17 +182,15 @@ class ClusterLabel(SetPredictor):
     ) -> None:
         super().__init__(model, **kwargs)
 
-        if model.mode != "multiclass":
+        if self.model.mode != "multiclass":
             raise NotImplementedError(
-                "ClusterLabel only supports multiclass classification"
+                "ClusterLabel only supports binary and multiclass classification"
             )
         if score_type not in SUPPORTED_SCORE_TYPES:
             raise ValueError(
                 f"Unknown score_type: {score_type!r}. Supported: "
                 f"{SUPPORTED_SCORE_TYPES}."
             )
-
-        self.mode = self.model.mode
 
         # Freeze model parameters
         for param in model.parameters():
@@ -376,7 +374,7 @@ class ClusterLabel(SetPredictor):
         if self.debug:
             print(f"Cluster thresholds: {self.cluster_thresholds}")
 
-    def forward(self, **kwargs) -> Dict[str, torch.Tensor]:
+    def _predict(self, **kwargs) -> dict[str, torch.Tensor]:
         """Forward propagation with cluster-specific prediction set construction.
 
         Returns:

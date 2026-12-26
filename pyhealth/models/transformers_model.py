@@ -204,18 +204,25 @@ class TransformersModel(BaseModel):
         texts_out = windows.new_full((len(texts), windows.size(1)), float("-inf"))
         return texts_out.scatter_reduce(0, owner, windows, reduce="amax")
 
-    def forward(self, **kwargs) -> dict[str, torch.Tensor]:
-        """Forward propagation."""
+    def forward(self, embed: bool = False, **kwargs) -> dict[str, torch.Tensor]:
+        """Forward propagation.
+
+        Args:
+            embed: Also return the pooled text vector as ``embed``, which the
+                conformal methods that work in feature space (clustered or
+                neighborhood calibration) read.
+        """
         embeddings = self.encode(kwargs[self.feature_key])
         logits = self.fc(self.dropout(embeddings))
-        y_true = kwargs[self.label_key].to(self.device)
-        loss = self.label_processor.loss(logits, y_true)
-        y_prob = self.label_processor.activation(logits)
-        return {
-            "loss": loss,
-            "y_prob": y_prob,
-            "y_true": y_true,
-        }
+        results = {"y_prob": self.label_processor.activation(logits)}
+        if embed:
+            results["embed"] = embeddings
+        # Inference batches may come without labels; loss needs them.
+        if self.label_key in kwargs:
+            y_true = kwargs[self.label_key].to(self.device)
+            results["loss"] = self.label_processor.loss(logits, y_true)
+            results["y_true"] = y_true
+        return results
 
 
 if __name__ == "__main__":

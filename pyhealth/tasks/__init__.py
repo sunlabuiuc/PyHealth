@@ -1,4 +1,5 @@
 from .base_task import BaseTask
+from .retinamnist_grading import RetinaMNISTGrading as RetinaMNISTGrading
 from .ad_progression import ADProgressionPrediction as ADProgressionPrediction
 from .labtop import LabTOPHiRIDTask as LabTOPHiRIDTask
 from .cdc_covid_mortality import (
@@ -13,6 +14,17 @@ from .task_card import (
 from .competing_risks import CompetingRisksPreprocessor as CompetingRisksPreprocessor
 from .competing_risks_pbc import CompetingRisksPBC as CompetingRisksPBC
 from .seer_survival import SEERSurvivalPrediction as SEERSurvivalPrediction
+from .survival_tabular import (
+    SurvivalTimeToEventRotterdamOS as SurvivalTimeToEventRotterdamOS,
+    CompetingRisksRotterdam as CompetingRisksRotterdam,
+    CompetingRisksPBCR as CompetingRisksPBCR,
+    CompetingRisksMGUS2 as CompetingRisksMGUS2,
+    SurvivalTimeToEventRotterdamRFS as SurvivalTimeToEventRotterdamRFS,
+    SurvivalTimeToEventPBCR as SurvivalTimeToEventPBCR,
+    SurvivalTimeToEventFLChain as SurvivalTimeToEventFLChain,
+    SurvivalTimeToEventNWTCO as SurvivalTimeToEventNWTCO,
+    SurvivalTimeToEventTCGA as SurvivalTimeToEventTCGA,
+)
 from .seer_temporal_survival import (
     SEERTemporalSurvivalPrediction as SEERTemporalSurvivalPrediction,
 )
@@ -66,6 +78,7 @@ from .clinical_presence_mortality_mimic3 import (
     ClinicalPresenceMortalityMIMIC3 as ClinicalPresenceMortalityMIMIC3,
 )
 from .covid19_cxr_classification import COVID19CXRClassification
+from .cross_site_mortality import CrossSiteNextAdmissionMortality as CrossSiteNextAdmissionMortality
 from .covid19_cxr_generation import (
     COVID19CXRImageGeneration as COVID19CXRImageGeneration,
 )
@@ -207,6 +220,9 @@ from .length_of_stay_prediction import (
     LengthOfStayPredictionMIMIC3,
     LengthOfStayPredictionMIMIC4,
     LengthOfStayPredictionOMOP,
+    LengthOfStayRegressioneICU as LengthOfStayRegressioneICU,
+    LengthOfStayRegressionMIMIC3 as LengthOfStayRegressionMIMIC3,
+    LengthOfStayRegressionMIMIC4 as LengthOfStayRegressionMIMIC4,
 )
 from .length_of_stay_stagenet_mimic4 import LengthOfStayStageNetMIMIC4
 from .medical_coding import MIMIC3ICD9Coding
@@ -239,6 +255,11 @@ from .cehrgpt_omop import (
     decode_cehrgpt_timeline as decode_cehrgpt_timeline,
 )
 from .fedweight_eicu import FedWeightMortalityEICU as FedWeightMortalityEICU
+from .in_hospital_mortality_eicu import InHospitalMortality24hEICU as InHospitalMortality24hEICU
+from .in_hospital_mortality_eicu import InHospitalMortality6hEICU as InHospitalMortality6hEICU
+from .in_hospital_mortality_eicu import InHospitalMortality12hEICU as InHospitalMortality12hEICU
+from .in_hospital_mortality_eicu import InHospitalMortality48hEICU as InHospitalMortality48hEICU
+from .in_hospital_mortality_eicu import InHospitalMortality72hEICU as InHospitalMortality72hEICU
 from .fedweight_mimic3 import FedWeightMortalityMIMIC3 as FedWeightMortalityMIMIC3
 from .evicare_diagnosis import (
     CCSMapping as CCSMapping,
@@ -251,6 +272,7 @@ from .next_visit_diagnosis_prediction import (
     NextVisitDiagnosisPredictionMIMIC4 as NextVisitDiagnosisPredictionMIMIC4,
 )
 from .medical_transcriptions_classification import MedicalTranscriptionsClassification
+from .medical_transcriptions_classification import MedicalTranscriptionsSpecialty as MedicalTranscriptionsSpecialty
 from .clinical_jargon_expansion import (
     ClinicalJargonExpansion as ClinicalJargonExpansion,
 )
@@ -272,6 +294,7 @@ from .survival_first_day_mimic4 import (
     FirstDayICUSurvivalMIMIC4 as FirstDayICUSurvivalMIMIC4,
 )
 from .acuity_mimic4 import ICUAcuityMIMIC4 as ICUAcuityMIMIC4
+from .ptbxl_age_regression import PTBXLAgeRegression as PTBXLAgeRegression
 from .survival_preprocess_support2 import SurvivalPreprocessSupport2
 from .survival_time_to_event import (
     SurvivalTimeToEventGBSG as SurvivalTimeToEventGBSG,
@@ -355,6 +378,7 @@ from .abide_classification import (
     ABIDEAutismClassification as ABIDEAutismClassification,
 )
 from .sleep_staging_v2 import SleepStagingSequenceSleepEDF as SleepStagingSequenceSleepEDF
+from .sleepedf_age_regression import SleepEDFAgeRegression as SleepEDFAgeRegression
 from .covid_blues_classification import (
     COVIDBLUESFrameClassification as COVIDBLUESFrameClassification,
 )
@@ -434,6 +458,26 @@ from .variant_classification import (
     VariantClassificationClinVar,
 )
 from .patient_linkage_mimic3 import PatientLinkageMIMIC3Task
+from .novelty import (
+    COVID19CXRClassificationNovelCOVID as COVID19CXRClassificationNovelCOVID,
+    COVID19CXRClassificationNovelLungOpacity as COVID19CXRClassificationNovelLungOpacity,
+    COVID19CXRClassificationNovelNormal as COVID19CXRClassificationNovelNormal,
+    COVID19CXRClassificationNovelViralPneumonia as COVID19CXRClassificationNovelViralPneumonia,
+    ISIC2019ClassificationNovelMEL as ISIC2019ClassificationNovelMEL,
+    ISIC2019ClassificationNovelNV as ISIC2019ClassificationNovelNV,
+    ISIC2019ClassificationNovelBCC as ISIC2019ClassificationNovelBCC,
+    ISIC2019ClassificationNovelAK as ISIC2019ClassificationNovelAK,
+    ISIC2019ClassificationNovelBKL as ISIC2019ClassificationNovelBKL,
+    ISIC2019ClassificationNovelDF as ISIC2019ClassificationNovelDF,
+    ISIC2019ClassificationNovelVASC as ISIC2019ClassificationNovelVASC,
+    ISIC2019ClassificationNovelSCC as ISIC2019ClassificationNovelSCC,
+    EEGEventsTUEVNovelSPSW as EEGEventsTUEVNovelSPSW,
+    EEGEventsTUEVNovelGPED as EEGEventsTUEVNovelGPED,
+    EEGEventsTUEVNovelPLED as EEGEventsTUEVNovelPLED,
+    EEGEventsTUEVNovelEYEM as EEGEventsTUEVNovelEYEM,
+    EEGEventsTUEVNovelARTF as EEGEventsTUEVNovelARTF,
+    EEGEventsTUEVNovelBCKG as EEGEventsTUEVNovelBCKG,
+)
 from .spes_soz_localization import (
     SPESSOZLocalization as SPESSOZLocalization,
 )
@@ -485,6 +529,7 @@ from .yaib_eicu import (
 
 from .tpc_eicu import TPCLengthOfStayEICU as TPCLengthOfStayEICU
 from .tpc_day_one import TPCDayOne as TPCDayOne
+from .cross_site_chestxray import CrossSiteChestXrayBinary as CrossSiteChestXrayBinary
 
 from .tcga_survival_prediction import TCGASurvivalPrediction as TCGASurvivalPrediction
 from .query_focused_ehr import QueryFocusedEHRTask as QueryFocusedEHRTask
@@ -496,6 +541,23 @@ from .vasopressor_onset_mimic3 import VasopressorOnsetMIMIC3 as VasopressorOnset
 from .vasopressor_onset_mimic4 import VasopressorOnsetMIMIC4 as VasopressorOnsetMIMIC4
 from .short_term_survival import (
     ShortTermSurvivalMIMIC3 as ShortTermSurvivalMIMIC3,
+)
+from .planted_signal import (
+    PLANTED_SIGNAL_COMPLEXITIES as PLANTED_SIGNAL_COMPLEXITIES,
+    PlantedSignalTask as PlantedSignalTask,
+    create_planted_signal_dataset as create_planted_signal_dataset,
+    generate_planted_signal_ehr as generate_planted_signal_ehr,
+)
+from .regensburg_pediatric_appendicitis import (
+    ALL_TABULAR_FEATURES as ALL_TABULAR_FEATURES,
+    APPENDICITIS_FEATURE_SETS as APPENDICITIS_FEATURE_SETS,
+    APPENDICITIS_TARGETS as APPENDICITIS_TARGETS,
+    CLINICAL_LAB_FEATURES as CLINICAL_LAB_FEATURES,
+    EXCLUDED_LEAKAGE_COLUMNS as EXCLUDED_LEAKAGE_COLUMNS,
+    SCORE_INPUT_FEATURES as SCORE_INPUT_FEATURES,
+    STRUCTURED_US_FEATURES as STRUCTURED_US_FEATURES,
+    MultiViewUltrasoundProcessor as MultiViewUltrasoundProcessor,
+    PediatricAppendicitisTask as PediatricAppendicitisTask,
 )
 
 # Imported last: this task imports pyhealth.datasets, which imports the tasks
