@@ -415,11 +415,16 @@ API Reference
     models/pyhealth.models.TarDiff
     models/pyhealth.models.Synthea
     models/pyhealth.models.SDOH
+    models/pyhealth.models.forecasters
     models/pyhealth.models.JargonExpansionLLM
     models/pyhealth.models.SurgicalAggregation
+    models/pyhealth.models.LogisticHazard
     models/pyhealth.models.SequenceEmbeddingModel
+    models/pyhealth.models.UNETR
     models/pyhealth.models.VisionEmbeddingModel
+    models/pyhealth.models.DynUNet
     models/pyhealth.models.TextEmbedding
+    models/pyhealth.models.SegResNet
     models/pyhealth.models.BIOT
     models/pyhealth.models.LaBraM
     models/pyhealth.models.BrainNetworkTransformer

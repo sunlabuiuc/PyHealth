@@ -7,6 +7,7 @@ Author:
 from pathlib import Path
 import hashlib
 import io
+import os
 import tarfile
 import tempfile
 import unittest
@@ -14,9 +15,10 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import numpy as np
+import torch
 from PIL import Image
 
-from pyhealth.datasets import ChestXray14Dataset
+from pyhealth.datasets import ChestXray14Dataset, create_sample_dataset, get_dataloader
 from pyhealth.tasks import ChestXray14BinaryClassification
 from pyhealth.tasks import ChestXray14MultilabelClassification
 
@@ -135,6 +137,41 @@ class TestChestXray14Dataset(unittest.TestCase):
 
         self.assertEqual(events[0]['patient_sex'], 'F')
 
+    def test_an_up_to_date_index_is_not_rewritten(self):
+        index = self.root / "chestxray14-metadata-pyhealth.csv"
+        original = index.read_bytes()
+        os.utime(index, (1, 1))
+        self.dataset._index_data(str(self.root))
+        self.assertEqual(index.stat().st_mtime, 1)
+        index.write_bytes(original[: len(original) // 2])
+        self.dataset._index_data(str(self.root))
+        self.assertEqual(index.read_bytes(), original)
+        index.unlink()
+        self.dataset._index_data(str(self.root))
+        self.assertEqual(index.read_bytes(), original)
+
+    def test_rgba_files_batch_with_grayscale_ones(self):
+        # 519 of the release's 112,120 images are RGBA, the rest grayscale
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = {}
+            for mode, color in (("L", 90), ("RGBA", (90, 90, 90, 255))):
+                paths[mode] = str(Path(tmp) / f"{mode}.png")
+                Image.new(mode, (32, 32), color).save(paths[mode])
+            for task, label in (
+                (ChestXray14BinaryClassification(disease="cardiomegaly"), {"label": [0, 1]}),
+                (ChestXray14MultilabelClassification(), {"labels": [["hernia"], []]}),
+            ):
+                key, values = next(iter(label.items()))
+                samples = create_sample_dataset(
+                    [{"patient_id": str(i), "image": path, key: value}
+                     for i, (path, value) in enumerate(zip(paths.values(), values))],
+                    task.input_schema,
+                    task.output_schema,
+                )
+                batch = next(iter(get_dataloader(samples, batch_size=2)))
+                self.assertEqual(tuple(batch["image"].shape), (2, 1, 224, 224))
+                self.assertTrue(torch.equal(batch["image"][0], batch["image"][1]))
+
     def test_default_task(self):
         self.assertIsInstance(self.dataset.default_task, ChestXray14MultilabelClassification)
 
@@ -172,7 +209,6 @@ class TestChestXray14Dataset(unittest.TestCase):
         ]
 
         self.assertCountEqual(actual_labels, expected_labels)
-
 
 class TestChestXray14Download(unittest.TestCase):
     def test_download_data_streams_md5_with_file_digest_and_rejects_mismatch(self):
