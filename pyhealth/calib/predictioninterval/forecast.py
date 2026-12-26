@@ -88,11 +88,6 @@ class ConformalForecastIntervals:
         self.alpha, self.mode, self.gamma, self.scale_floor = float(alpha), mode, float(gamma), float(scale_floor)
         self.errors = None
 
-    @property
-    def needs_context(self) -> bool:
-        """Whether :meth:`calibrate` and :meth:`intervals` need the context windows (the ``"normalized"`` mode)."""
-        return self.mode == "normalized"
-
     def _scale(self, context):
         if context is None:
             raise ValueError("the 'normalized' mode needs the context windows")
@@ -101,7 +96,17 @@ class ConformalForecastIntervals:
         return np.maximum(scale, self.scale_floor)[:, None, :]
 
     def calibrate(self, forecast, truth, context=None):
-        """Store the calibration errors."""
+        """Store the calibration errors.
+
+        Args:
+            forecast: Point forecasts ``[windows, horizon, channels]``.
+            truth: Observed values in the same shape; NaN where nothing was observed.
+            context: The observed series before each forecast, ``[windows, length, channels]``.
+                Only the ``"normalized"`` mode reads it.
+
+        Returns:
+            The instance, calibrated.
+        """
         forecast, truth = np.asarray(forecast, dtype=np.float64), np.asarray(truth, dtype=np.float64)
         if forecast.shape != truth.shape or forecast.ndim != 3:
             raise ValueError("forecast and truth must both have shape [windows, horizon, channels]")
@@ -137,7 +142,15 @@ class ConformalForecastIntervals:
     def intervals(self, forecast, context=None, truth=None):
         """Lower and upper bounds, shaped like ``forecast``.
 
-        ``"aci"`` needs ``truth`` (revealed window by window, in order); the others ignore it.
+        Args:
+            forecast: Point forecasts ``[windows, horizon, channels]``; for ``"aci"`` in time order.
+            context: As in :meth:`calibrate`; only the ``"normalized"`` mode reads it.
+            truth: Observed values in the shape of ``forecast``. ``"aci"`` needs it (revealed
+                window by window, in order; a NaN entry leaves that level unchanged), the
+                other modes ignore it.
+
+        Returns:
+            ``(lower, upper)``.
         """
         if self.errors is None:
             raise RuntimeError("ConformalForecastIntervals must be calibrated before intervals")
@@ -177,6 +190,7 @@ class ConformalForecastIntervals:
                     else:
                         width = conformal_quantile(column, a)
                     half[step, h, c] = width
-                    miss = float(abs(truth[step, h, c] - forecast[step, h, c]) > width) if np.isfinite(truth[step, h, c]) else 0.0
-                    level[h, c] += self.gamma * (self.alpha - miss)
+                    error = abs(truth[step, h, c] - forecast[step, h, c])
+                    if np.isfinite(error):  # a missing value says nothing about coverage
+                        level[h, c] += self.gamma * (self.alpha - float(error > width))
         return half

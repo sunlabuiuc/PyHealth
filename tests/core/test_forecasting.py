@@ -1,39 +1,14 @@
-"""Forecasters, conformal forecast intervals, their metrics and the adapter."""
-
-import types
+"""Conformal forecast intervals and their baselines."""
 
 import numpy as np
 import pytest
-import torch
 
 from pyhealth.calib.predictioninterval.forecast import (
     ConformalForecastIntervals,
     conformal_quantile,
 )
-from pyhealth.datasets import create_sample_dataset
 
 L, H, C = 8, 3, 2
-INPUT = {"x": "tensor", "x_time": "tensor", "y_time": "tensor"}
-OUTPUT = {"y": "tensor"}
-
-
-def _ramp(n, slope):
-    base = np.arange(L + H)[:, None] * slope
-    out = []
-    for i in range(n):
-        offset = np.random.default_rng(i).normal(size=(1, C))
-        series = base + offset
-        out.append({"patient_id": f"p{i}", "x": series[:L].astype(np.float32), "x_time": np.arange(L, dtype=np.float32),
-                    "y_time": np.arange(L, L + H, dtype=np.float32), "y": series[L:].astype(np.float32)})
-    return out
-
-
-def _data(n=64, slope=0.5):
-    return create_sample_dataset(_ramp(n, slope), INPUT, OUTPUT)
-
-
-def _batch(samples):
-    return {k: torch.tensor(np.stack([s[k] for s in samples])) for k in ("x", "x_time", "y_time", "y")}
 
 
 def test_conformal_quantile():
@@ -137,13 +112,6 @@ def test_too_few_calibration_windows_give_unbounded_intervals():
     assert np.isinf(upper).all()
 
 
-def _evaluation(mode="step", metrics=None, options=None):
-    params = {"method": {"class": ConformalForecastIntervals, "params": {"alpha": 0.2, "mode": mode}, "options": options if options is not None else {"calibration_kwargs": {}}},
-              "metrics": metrics or ["coverage", "interval_width", "mae"],
-              "protocol": {"order": "dataset", "feedback": "none", "batch_size": 8}}
-    return types.SimpleNamespace(params=params)
-
-
 def test_gaussian_and_uncorrected_baselines_by_hand():
     forecast = np.zeros((5, 2, 1))
     truth = np.array([1.0, -1.0, 2.0, 0.0, 3.0]).reshape(5, 1, 1).repeat(2, axis=1)
@@ -168,3 +136,18 @@ def test_gaussian_baseline_ignores_unobserved_targets():
     observed = truth[np.isfinite(truth)]
     assert model.bias[0, 0] == pytest.approx(observed.mean())
     assert np.isfinite(model.width).all()
+
+
+def test_aci_does_not_learn_from_unobserved_values():
+    cal_f, cal_t = _world(200, seed=1)
+    test_f, test_t = _world(60, seed=2)
+    model = ConformalForecastIntervals(alpha=0.2, mode="aci", gamma=0.05).calibrate(cal_f, cal_t)
+    lower, upper = ConformalForecastIntervals(alpha=0.2, mode="step").calibrate(cal_f, cal_t).intervals(test_f)
+    start = (upper - lower) / 2
+    nothing = np.full(test_t.shape, np.nan)
+    for forecast, truth in ((test_f, nothing), (nothing, test_t)):
+        np.testing.assert_allclose(model._aci(forecast, truth), start)
+    # with every other window missing, the observed windows get the widths they would get on their own
+    gaps = test_t.copy()
+    gaps[::2] = np.nan
+    np.testing.assert_allclose(model._aci(test_f, gaps)[1::2], model._aci(test_f[1::2], test_t[1::2]))
