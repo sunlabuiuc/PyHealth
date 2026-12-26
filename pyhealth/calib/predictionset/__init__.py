@@ -15,6 +15,7 @@ from pyhealth.calib.predictionset.ltt import LearnThenTest
 from pyhealth.calib.predictionset.ordinal import OrdinalAPS
 from pyhealth.calib.predictionset.pac_conformal import PACConformal
 from pyhealth.calib.predictionset.rc3p import RC3P
+from pyhealth.calib.predictionset.rlcp import RLCP
 from pyhealth.calib.predictionset.scrib import SCRIB
 from pyhealth.calib.predictionset.selective import SelectiveLTT
 from pyhealth.calib.predictionset.sequential_intervals import SPCI, NexCP
@@ -24,6 +25,7 @@ __all__ = [
     "KMMCP",
     "LABEL",
     "RC3P",
+    "RLCP",
     "SCRIB",
     "SPCI",
     "AdaptiveConformalInference",

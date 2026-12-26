@@ -61,6 +61,7 @@ Available Methods
    pyhealth.calib.predictionset.ClusterLabel
    pyhealth.calib.predictionset.NeighborhoodLabel
    pyhealth.calib.predictionset.GroupConditionalConformal
+   pyhealth.calib.predictionset.RLCP
 
 BaseConformal (Standard Split Conformal Prediction)
 ----------------------------------------------------
@@ -266,6 +267,13 @@ GroupConditionalConformal (Fair / Group-Conditional Conformal Prediction)
 .. autoclass:: pyhealth.calib.predictionset.GroupConditionalConformal
    :members:
    :undoc-members:
+   :show-inheritance:
+
+RLCP
+----
+
+.. autoclass:: pyhealth.calib.predictionset.RLCP
+   :members:
    :show-inheritance:
 
 AdaptiveConformalInference (online, under shift)
