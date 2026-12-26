@@ -28,9 +28,11 @@ from pyhealth.models import BaseModel
 
 __all__ = [
     "ConformalizedQuantileRegressor",
+    "EnbPI",
     "ConformalizedSurvivalDistribution",
     "NormalizedResidualRegressor",
     "SplitConformalRegressor",
+    "bootstrap_indices",
 ]
 
 
@@ -294,3 +296,4 @@ class ConformalizedQuantileRegressor(_IntervalPredictor):
 
 
 from .survival import ConformalizedSurvivalDistribution  # last: imports this package
+from .enbpi import EnbPI, bootstrap_indices  # imports this package
