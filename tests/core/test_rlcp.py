@@ -1,0 +1,72 @@
+"""Randomly localized conformal prediction."""
+
+import unittest
+
+import numpy as np
+
+from pyhealth.calib.predictionset.rlcp import rlcp_threshold, rlcp_thresholds
+from pyhealth.datasets import create_sample_dataset
+from pyhealth.models import MLP
+
+
+def _multiclass_model():
+    samples = [{"patient_id": f"p{i}", "x": [float(i)], "label": i % 3} for i in range(30)]
+    return MLP(create_sample_dataset(samples, {"x": "tensor"}, {"label": "multiclass"}))
+
+
+class TestRLCP(unittest.TestCase):
+    def test_equal_weights_give_the_split_conformal_threshold(self):
+        scores = np.array([0.1, 0.2, 0.3, 0.4])
+        got = rlcp_threshold(scores, np.zeros((4, 2)), np.zeros(2), 0.5, 1e6, np.random.default_rng(0))       # a huge bandwidth: no localization
+        self.assertEqual(got, 0.3)                                                    # the ceil(0.5 * 5) = 3rd smallest
+
+    def test_a_far_test_point_has_all_its_weight_on_itself_and_the_set_is_everything(self):
+        got = rlcp_threshold(np.array([0.1, 0.2, 0.3]), np.full((3, 2), 100.0), np.zeros(2), 0.1, 0.1, np.random.default_rng(0))
+        self.assertEqual(got, np.inf)
+
+    def test_marginal_coverage_and_better_local_coverage_than_split_conformal(self):
+        rng = np.random.default_rng(1)
+        n, alpha, reps = 300, 0.1, 500
+        covered, covered_split, tail, tail_split, tail_count = 0, 0, 0, 0, 0
+        for _ in range(reps):
+            x = rng.normal(size=n)
+            scores = (1 + np.abs(x)) * np.abs(rng.normal(size=n))           # the score scale grows with |x|
+            x_test = rng.normal()
+            s_test = (1 + abs(x_test)) * abs(rng.normal())
+            q = rlcp_threshold(scores, x[:, None], np.array([x_test]), alpha, 0.3, rng)
+            q_split = np.sort(scores)[int(np.ceil((n + 1) * (1 - alpha))) - 1]
+            covered += s_test <= q
+            covered_split += s_test <= q_split
+            if abs(x_test) > 1.5:
+                tail_count += 1; tail += s_test <= q; tail_split += s_test <= q_split
+        self.assertGreater(covered / reps, 1 - alpha - 0.04)                           # Theorem 1
+        self.assertGreater(tail / tail_count, tail_split / tail_count)                 # localization helps where the scores are larger
+
+
+class TestRLCPVectorised(unittest.TestCase):
+    def test_batch_thresholds_match_the_weighted_quantile_loop_with_the_same_prototypes(self):
+        from pyhealth.calib.predictionset.base_conformal import _query_weighted_quantile
+
+        rng = np.random.default_rng(5)
+        n, d, batch, alpha, h = 80, 4, 12, 0.2, 1.3
+        scores = rng.uniform(size=n); embeddings = rng.normal(size=(n, d)); tests = rng.normal(size=(batch, d)); noise = rng.normal(size=(batch, d))
+        got = rlcp_thresholds(scores, embeddings, tests, alpha, h, noise)
+        for i in range(batch):
+            prototype = tests[i] + h * noise[i]
+            all_points = np.vstack([embeddings, tests[i][None]])
+            w = np.exp(-np.sum((all_points - prototype) ** 2, axis=1) / (2 * h * h))
+            want = _query_weighted_quantile(scores, 1 - alpha, w[:-1], candidate_weight=float(w[-1]), return_inf_on_exhaustion=True)
+            self.assertEqual(got[i], want)
+
+    def test_large_batches_run_fast(self):
+        import time
+
+        rng = np.random.default_rng(6)
+        scores = rng.uniform(size=3000); embeddings = rng.normal(size=(3000, 64)); tests = rng.normal(size=(2000, 64))
+        start = time.time()
+        rlcp_thresholds(scores, embeddings, tests[:256], 0.1, 8.0, rng.normal(size=(256, 64)))
+        self.assertLess(time.time() - start, 5.0)
+
+
+if __name__ == "__main__":
+    unittest.main()
