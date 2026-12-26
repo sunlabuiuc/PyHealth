@@ -115,6 +115,7 @@ from .msd import (
     MSDLungDataset as MSDLungDataset,
     MSDPancreasDataset as MSDPancreasDataset,
 )
+from .acdc import ACDCDataset as ACDCDataset
 from .meds import MEDSDataset as MEDSDataset
 from .metabric import MetabricDataset as MetabricDataset
 from .rotterdam import RotterdamDataset as RotterdamDataset

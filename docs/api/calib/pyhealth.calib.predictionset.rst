@@ -41,6 +41,9 @@ Available Methods
    pyhealth.calib.predictionset.BaseConformal
    pyhealth.calib.predictionset.OrdinalAPS
    pyhealth.calib.predictionset.AdaptiveConformalInference
+   pyhealth.calib.predictionset.NexCP
+   pyhealth.calib.predictionset.SPCI
+   pyhealth.calib.predictionset.ConditionalCalibration
    pyhealth.calib.predictionset.LABEL
    pyhealth.calib.predictionset.PACConformal
    pyhealth.calib.predictionset.SCRIB
@@ -58,6 +61,7 @@ Available Methods
    pyhealth.calib.predictionset.ClusterLabel
    pyhealth.calib.predictionset.NeighborhoodLabel
    pyhealth.calib.predictionset.GroupConditionalConformal
+   pyhealth.calib.predictionset.RLCP
 
 BaseConformal (Standard Split Conformal Prediction)
 ----------------------------------------------------
@@ -265,10 +269,38 @@ GroupConditionalConformal (Fair / Group-Conditional Conformal Prediction)
    :undoc-members:
    :show-inheritance:
 
+RLCP
+----
+
+.. autoclass:: pyhealth.calib.predictionset.RLCP
+   :members:
+   :show-inheritance:
+
 AdaptiveConformalInference (online, under shift)
 ------------------------------------------------
 
 .. autoclass:: pyhealth.calib.predictionset.AdaptiveConformalInference
+   :members:
+   :show-inheritance:
+
+NexCP
+-----
+
+.. autoclass:: pyhealth.calib.predictionset.NexCP
+   :members:
+   :show-inheritance:
+
+SPCI
+----
+
+.. autoclass:: pyhealth.calib.predictionset.SPCI
+   :members:
+   :show-inheritance:
+
+ConditionalCalibration
+----------------------
+
+.. autoclass:: pyhealth.calib.predictionset.ConditionalCalibration
    :members:
    :show-inheritance:
 

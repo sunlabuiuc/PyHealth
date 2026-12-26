@@ -10,6 +10,20 @@ SplitConformalRegressor
    :members:
    :show-inheritance:
 
+GaussianResidualInterval
+------------------------
+
+.. autoclass:: pyhealth.calib.predictioninterval.GaussianResidualInterval
+   :members:
+   :show-inheritance:
+
+UncorrectedResidualQuantile
+---------------------------
+
+.. autoclass:: pyhealth.calib.predictioninterval.UncorrectedResidualQuantile
+   :members:
+   :show-inheritance:
+
 NormalizedResidualRegressor
 ---------------------------
 
@@ -24,16 +38,25 @@ ConformalizedQuantileRegressor
    :members:
    :show-inheritance:
 
-GaussianResidualInterval
-------------------------
+EnbPI
+-----
 
-.. autoclass:: pyhealth.calib.predictioninterval.GaussianResidualInterval
+.. autoclass:: pyhealth.calib.predictioninterval.EnbPI
    :members:
    :show-inheritance:
 
-UncorrectedResidualQuantile
----------------------------
+.. autofunction:: pyhealth.calib.predictioninterval.bootstrap_indices
 
-.. autoclass:: pyhealth.calib.predictioninterval.UncorrectedResidualQuantile
+ConformalizedSurvivalDistribution
+---------------------------------
+
+.. autoclass:: pyhealth.calib.predictioninterval.ConformalizedSurvivalDistribution
+   :members:
+   :show-inheritance:
+
+ConformalForecastIntervals
+--------------------------
+
+.. autoclass:: pyhealth.calib.predictioninterval.ConformalForecastIntervals
    :members:
    :show-inheritance:
