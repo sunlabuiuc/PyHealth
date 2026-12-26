@@ -1,0 +1,416 @@
+{
+  "metric": "roc_auc",
+  "seeds": {
+    "42": [
+      {
+        "models": [
+          "logistic_regression",
+          "mlp"
+        ],
+        "estimate": -0.05156349869708432,
+        "lower": -0.07407934228459917,
+        "upper": -0.02970161379117209
+      },
+      {
+        "models": [
+          "logistic_regression",
+          "rnn"
+        ],
+        "estimate": -0.08042123506563736,
+        "lower": -0.1110143407684161,
+        "upper": -0.05264345184270894
+      },
+      {
+        "models": [
+          "logistic_regression",
+          "sequence_transformer"
+        ],
+        "estimate": -0.025147192585672773,
+        "lower": -0.055455931214510194,
+        "upper": 0.0012280133947940703
+      },
+      {
+        "models": [
+          "logistic_regression",
+          "tcn"
+        ],
+        "estimate": -0.08538706426077958,
+        "lower": -0.11407632019357732,
+        "upper": -0.05998365300498885
+      },
+      {
+        "models": [
+          "logistic_regression",
+          "transformer"
+        ],
+        "estimate": -0.028409090909090717,
+        "lower": -0.06042081412324279,
+        "upper": 0.0009661022372496798
+      },
+      {
+        "models": [
+          "mlp",
+          "rnn"
+        ],
+        "estimate": -0.028857736368553044,
+        "lower": -0.05524316251561634,
+        "upper": -0.006757808411820227
+      },
+      {
+        "models": [
+          "mlp",
+          "sequence_transformer"
+        ],
+        "estimate": 0.026416306111411547,
+        "lower": -0.009157096432797803,
+        "upper": 0.056285152146500574
+      },
+      {
+        "models": [
+          "mlp",
+          "tcn"
+        ],
+        "estimate": -0.03382356556369526,
+        "lower": -0.058331981999013044,
+        "upper": -0.013286325966524352
+      },
+      {
+        "models": [
+          "mlp",
+          "transformer"
+        ],
+        "estimate": 0.023154407787993603,
+        "lower": -0.006512842964074323,
+        "upper": 0.05012121885705177
+      },
+      {
+        "models": [
+          "rnn",
+          "sequence_transformer"
+        ],
+        "estimate": 0.05527404247996459,
+        "lower": 0.02587885235017507,
+        "upper": 0.08598586032276097
+      },
+      {
+        "models": [
+          "rnn",
+          "tcn"
+        ],
+        "estimate": -0.004965829195142213,
+        "lower": -0.016562783928478236,
+        "upper": 0.007385195903045404
+      },
+      {
+        "models": [
+          "rnn",
+          "transformer"
+        ],
+        "estimate": 0.05201214415654665,
+        "lower": 0.024802607837815332,
+        "upper": 0.0807173814793805
+      },
+      {
+        "models": [
+          "sequence_transformer",
+          "tcn"
+        ],
+        "estimate": -0.060239871675106804,
+        "lower": -0.09052130285942087,
+        "upper": -0.030277328167106685
+      },
+      {
+        "models": [
+          "sequence_transformer",
+          "transformer"
+        ],
+        "estimate": -0.0032618983234179444,
+        "lower": -0.03342334049016398,
+        "upper": 0.026602350741015704
+      },
+      {
+        "models": [
+          "tcn",
+          "transformer"
+        ],
+        "estimate": 0.05697797335168886,
+        "lower": 0.030178354525440206,
+        "upper": 0.08368659249172118
+      }
+    ],
+    "1337": [
+      {
+        "models": [
+          "logistic_regression",
+          "mlp"
+        ],
+        "estimate": -0.04824050863482199,
+        "lower": -0.07168385113893733,
+        "upper": -0.02950225871895402
+      },
+      {
+        "models": [
+          "logistic_regression",
+          "rnn"
+        ],
+        "estimate": -0.07999202005395123,
+        "lower": -0.11549154195087519,
+        "upper": -0.046729578463955625
+      },
+      {
+        "models": [
+          "logistic_regression",
+          "sequence_transformer"
+        ],
+        "estimate": -0.013456617717214847,
+        "lower": -0.05779406049198662,
+        "upper": 0.03136778324392818
+      },
+      {
+        "models": [
+          "logistic_regression",
+          "tcn"
+        ],
+        "estimate": -0.09457103453061433,
+        "lower": -0.12906129235193675,
+        "upper": -0.06319457275829778
+      },
+      {
+        "models": [
+          "logistic_regression",
+          "transformer"
+        ],
+        "estimate": -0.04233881810059936,
+        "lower": -0.06798377586783826,
+        "upper": -0.017456010135917382
+      },
+      {
+        "models": [
+          "mlp",
+          "rnn"
+        ],
+        "estimate": -0.03175151141912924,
+        "lower": -0.05637132007367884,
+        "upper": -0.008499225318758557
+      },
+      {
+        "models": [
+          "mlp",
+          "sequence_transformer"
+        ],
+        "estimate": 0.03478389091760714,
+        "lower": -0.0005264217544259176,
+        "upper": 0.07310276607547987
+      },
+      {
+        "models": [
+          "mlp",
+          "tcn"
+        ],
+        "estimate": -0.04633052589579234,
+        "lower": -0.07009081694394309,
+        "upper": -0.022606774820409334
+      },
+      {
+        "models": [
+          "mlp",
+          "transformer"
+        ],
+        "estimate": 0.005901690534222626,
+        "lower": -0.02010867697987822,
+        "upper": 0.0340984240260851
+      },
+      {
+        "models": [
+          "rnn",
+          "sequence_transformer"
+        ],
+        "estimate": 0.06653540233673638,
+        "lower": 0.03267422429720827,
+        "upper": 0.10345935798521158
+      },
+      {
+        "models": [
+          "rnn",
+          "tcn"
+        ],
+        "estimate": -0.014579014476663099,
+        "lower": -0.03044669613745275,
+        "upper": 0.001423577633355727
+      },
+      {
+        "models": [
+          "rnn",
+          "transformer"
+        ],
+        "estimate": 0.03765320195335187,
+        "lower": 0.009489884830626492,
+        "upper": 0.06620515106742478
+      },
+      {
+        "models": [
+          "sequence_transformer",
+          "tcn"
+        ],
+        "estimate": -0.08111441681339948,
+        "lower": -0.11808906237315303,
+        "upper": -0.04552278691916169
+      },
+      {
+        "models": [
+          "sequence_transformer",
+          "transformer"
+        ],
+        "estimate": -0.028882200383384515,
+        "lower": -0.07129158095719476,
+        "upper": 0.010451960054138135
+      },
+      {
+        "models": [
+          "tcn",
+          "transformer"
+        ],
+        "estimate": 0.052232216430014966,
+        "lower": 0.021897830518020113,
+        "upper": 0.08096613497980171
+      }
+    ],
+    "2024": [
+      {
+        "models": [
+          "logistic_regression",
+          "mlp"
+        ],
+        "estimate": -0.04672334923409194,
+        "lower": -0.07504602744392234,
+        "upper": -0.021558262747224378
+      },
+      {
+        "models": [
+          "logistic_regression",
+          "rnn"
+        ],
+        "estimate": -0.08593751593304944,
+        "lower": -0.12490550814643062,
+        "upper": -0.046633004555355066
+      },
+      {
+        "models": [
+          "logistic_regression",
+          "sequence_transformer"
+        ],
+        "estimate": -0.05806258195960701,
+        "lower": -0.10209730833207194,
+        "upper": -0.012674644302690823
+      },
+      {
+        "models": [
+          "logistic_regression",
+          "tcn"
+        ],
+        "estimate": -0.08723051477261368,
+        "lower": -0.12610054788642544,
+        "upper": -0.04767462408111116
+      },
+      {
+        "models": [
+          "logistic_regression",
+          "transformer"
+        ],
+        "estimate": -0.03373013849771478,
+        "lower": -0.06678140698899476,
+        "upper": 0.0013072488673959036
+      },
+      {
+        "models": [
+          "mlp",
+          "rnn"
+        ],
+        "estimate": -0.0392141666989575,
+        "lower": -0.07023527658571217,
+        "upper": -0.010940337711242401
+      },
+      {
+        "models": [
+          "mlp",
+          "sequence_transformer"
+        ],
+        "estimate": -0.01133923272551507,
+        "lower": -0.05460403206998003,
+        "upper": 0.0340723815439852
+      },
+      {
+        "models": [
+          "mlp",
+          "tcn"
+        ],
+        "estimate": -0.04050716553852174,
+        "lower": -0.07256711077031816,
+        "upper": -0.012337752738915018
+      },
+      {
+        "models": [
+          "mlp",
+          "transformer"
+        ],
+        "estimate": 0.012993210736377159,
+        "lower": -0.012546066592998575,
+        "upper": 0.040024306662158025
+      },
+      {
+        "models": [
+          "rnn",
+          "sequence_transformer"
+        ],
+        "estimate": 0.02787493397344243,
+        "lower": -0.013416092395334964,
+        "upper": 0.07188688644743904
+      },
+      {
+        "models": [
+          "rnn",
+          "tcn"
+        ],
+        "estimate": -0.0012929988395642411,
+        "lower": -0.01980453067032582,
+        "upper": 0.01763660566257194
+      },
+      {
+        "models": [
+          "rnn",
+          "transformer"
+        ],
+        "estimate": 0.052207377435334656,
+        "lower": 0.02229512600657739,
+        "upper": 0.0851476944300571
+      },
+      {
+        "models": [
+          "sequence_transformer",
+          "tcn"
+        ],
+        "estimate": -0.02916793281300667,
+        "lower": -0.06862874553697786,
+        "upper": 0.01033490567856657
+      },
+      {
+        "models": [
+          "sequence_transformer",
+          "transformer"
+        ],
+        "estimate": 0.024332443461892228,
+        "lower": -0.01810770617431229,
+        "upper": 0.06649977729550892
+      },
+      {
+        "models": [
+          "tcn",
+          "transformer"
+        ],
+        "estimate": 0.0535003762748989,
+        "lower": 0.022859006667930636,
+        "upper": 0.08578694914131468
+      }
+    ]
+  }
+}
