@@ -27,12 +27,14 @@ from pyhealth.calib.utils import prepare_numpy_dataset
 from pyhealth.models import BaseModel
 
 __all__ = [
+    "CVPlus",
     "ConformalForecastIntervals",
     "ConformalizedQuantileRegressor",
     "MCDropoutInterval",
     "EnbPI",
     "DRCOSARC",
     "GaussianResidualInterval",
+    "JackknifePlusAfterBootstrap",
     "ConformalizedSurvivalDistribution",
     "NormalizedResidualRegressor",
     "SplitConformalRegressor",
@@ -301,6 +303,7 @@ class ConformalizedQuantileRegressor(_IntervalPredictor):
 
 
 from .forecast import ConformalForecastIntervals  # imports this package
+from .jackknife_plus import CVPlus, JackknifePlusAfterBootstrap  # imports this package
 from .mc_dropout import MCDropoutInterval  # imports this package
 from .survival import ConformalizedSurvivalDistribution  # last: imports this package
 from .drcosarc import DRCOSARC  # imports this package
