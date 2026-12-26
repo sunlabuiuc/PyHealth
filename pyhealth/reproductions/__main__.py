@@ -1,0 +1,159 @@
+"""Validate or run a trusted reproduction experiment.
+
+Target resolution imports Python modules. Only use configurations you trust.
+"""
+
+import argparse
+import json
+import os
+import shlex
+import subprocess
+import tempfile
+from pathlib import Path
+
+import yaml
+
+from pyhealth.benchmarks.model import _write_json
+
+from .base import Reproduction
+from .config import load_experiment
+
+EXPORT_ROOT = Path(__file__).resolve().parents[2] / "leaderboard" / "research" / "rq5"
+
+
+def _portable_command(args: argparse.Namespace) -> str:
+    """Record the CLI invocation without local paths."""
+    source = (
+        '--evaluate-from "$SAVED_RUN"'
+        if args.evaluate_from is not None
+        else '--data-root "$DATA_ROOT"'
+    )
+    command = (
+        'python -m pyhealth.reproductions "$EXPERIMENT" '
+        f'{source} --output-dir "$OUTPUT_DIR" '
+        f"--device {shlex.quote(args.device)}"
+    )
+    for key in args.exclude_paper_gap:
+        command += f" --exclude-paper-gap {shlex.quote(key)}"
+    return command + (" --export" if args.export else "")
+
+
+def _announce(root: Path) -> None:
+    print(f"Private run: {root}", flush=True)
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Validate, train or rescore a trusted reproduction experiment.
+
+    Examples:
+        >>> main(["leaderboard/research/rq5/example.yaml", "--validate-only"])  # doctest: +ELLIPSIS
+        Synthetic binary study...
+    """
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("experiment", type=Path)
+    actions = parser.add_mutually_exclusive_group()
+    actions.add_argument(
+        "--validate-only", action="store_true", help="Check the plan without training."
+    )
+    actions.add_argument(
+        "--export",
+        action="store_true",
+        help="Write aggregate results to the leaderboard tree. Requires clean PyHealth sources.",
+    )
+    inputs = parser.add_mutually_exclusive_group()
+    inputs.add_argument(
+        "--data-root",
+        help="Prepared dataset directory (defaults to PYHEALTH_DATA_ROOT).",
+        type=Path,
+    )
+    inputs.add_argument(
+        "--evaluate-from",
+        type=Path,
+        help="Rescore a trusted private training run without retraining.",
+    )
+    parser.add_argument(
+        "--output-dir",
+        help="Parent for fresh private runs, outside the checkout.",
+        type=Path,
+        default=Path("~/.pyhealth/rq5/runs"),
+    )
+    parser.add_argument("--device", default="cpu", choices=["cpu", "cuda", "mps"])
+    parser.add_argument(
+        "--exclude-paper-gap",
+        action="append",
+        default=[],
+        metavar="METRIC",
+        help="Withhold the paper gap for an incompatible metric. Repeat as needed.",
+    )
+    args = parser.parse_args(argv)
+    args.exclude_paper_gap = list(dict.fromkeys(args.exclude_paper_gap))
+    if args.validate_only and (
+        args.evaluate_from is not None or args.data_root is not None
+    ):
+        parser.error(
+            "--validate-only checks the YAML only. Omit --data-root and --evaluate-from."
+        )
+    try:
+        experiment = load_experiment(args.experiment)
+        print(experiment.paper.title, flush=True)
+        reproduction = Reproduction(
+            experiment, device=args.device, exclude_paper_gap=args.exclude_paper_gap
+        )
+        print(json.dumps(reproduction.plan(), indent=2))
+        print(f"Device: {args.device}")
+        for key in args.exclude_paper_gap:
+            print(f"Withholding paper gap: {key}")
+        for deviation in experiment.controls.deviations:
+            print(f"Deviation: {deviation}")
+        if args.validate_only:
+            print("Preflight passed. No models trained.")
+            return
+        if (
+            args.evaluate_from is None
+            and args.data_root is None
+            and os.getenv("PYHEALTH_DATA_ROOT")
+        ):
+            args.data_root = Path(os.environ["PYHEALTH_DATA_ROOT"])
+        if args.data_root is None and args.evaluate_from is None:
+            raise ValueError(
+                "Provide --data-root or set PYHEALTH_DATA_ROOT for training, or use --evaluate-from for rescoring"
+            )
+        controls = experiment.controls
+        if args.export:
+            destination = (
+                EXPORT_ROOT
+                / controls.dataset.name
+                / controls.task.name
+                / experiment.reproduction.model
+                / "result.json"
+            )
+            if destination.exists():
+                raise ValueError(f"Export already exists: {destination}.")
+        report = reproduction.run(
+            data_root=args.data_root,
+            evaluate_from=args.evaluate_from,
+            output_dir=args.output_dir,
+            command=_portable_command(args),
+            on_start=_announce,
+            require_clean_source=args.export,
+        )
+        if report["local_source_changes"]:
+            if args.export:
+                raise ValueError(
+                    "PyHealth sources changed during the run. Kept results private."
+                )
+            print("Warning: local PyHealth changes are not captured by the commit.")
+        print(json.dumps(report["summary"], indent=2))
+        if args.export:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
+                staged = Path(temp) / "result.json"
+                _write_json(staged, report)
+                os.link(staged, destination)
+            print(f"Aggregate export: {destination}")
+    except (OSError, ValueError, yaml.YAMLError, subprocess.CalledProcessError) as exc:
+        parser.error(f"{args.experiment}: {exc}")
+
+
+if __name__ == "__main__":
+    main()

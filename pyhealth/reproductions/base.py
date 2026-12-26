@@ -1,0 +1,233 @@
+"""Plan and execute a paired reproduction independently of the CLI."""
+
+import json
+import subprocess
+import tempfile
+from collections.abc import Callable, Iterable
+from pathlib import Path
+
+from pyhealth.benchmarks.model import _write_json
+
+from .checkpoints import SavedRun
+from .config import Experiment
+from .model import ModelReproduction
+from .results import collect_scores, compare
+from .validation import preflight
+
+
+def _source_revision(repo: Path) -> tuple[str, bool]:
+    """Read the checkout revision and any local changes under pyhealth/."""
+    try:
+        git_root = Path(
+            subprocess.check_output(
+                ["git", "rev-parse", "--show-toplevel"], cwd=repo, text=True
+            ).strip()
+        )
+        if git_root.resolve() != repo or not (repo / "pyproject.toml").is_file():
+            raise ValueError("Run from an editable PyHealth Git checkout")
+        commit = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=repo, text=True
+        ).strip()
+        modified = bool(
+            subprocess.check_output(
+                [
+                    "git",
+                    "status",
+                    "--porcelain",
+                    "--untracked-files=normal",
+                    "--",
+                    "pyhealth",
+                ],
+                cwd=repo,
+                text=True,
+            ).strip()
+        )
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise ValueError("Run from an editable PyHealth Git checkout") from exc
+    return commit, modified
+
+
+class Reproduction:
+    """Compare a published claim with a PyHealth port and a baseline.
+
+    Construction runs :func:`~pyhealth.reproductions.preflight` on trusted input.
+
+    Args:
+        experiment: Parsed experiment with the paper and both models.
+        device: PyTorch device used by both models.
+        exclude_paper_gap: Metrics whose published definitions are incompatible.
+            These still receive a baseline comparison.
+
+    Examples:
+        >>> from pathlib import Path
+        >>> path = Path("leaderboard/research/rq5/example.yaml")
+        >>> from pyhealth.reproductions import load_experiment
+        >>> run = Reproduction(load_experiment(path))
+        >>> run.plan()["training"]["epochs"]
+        10
+    """
+
+    def __init__(
+        self,
+        experiment: Experiment,
+        *,
+        device: str = "cpu",
+        exclude_paper_gap: Iterable[str] = (),
+    ):
+        self.experiment = experiment
+        self.device = device
+        self.excluded = set(exclude_paper_gap)
+        if not self.excluded.issubset(experiment.metric_names):
+            raise ValueError("Excluded gaps must name paper metrics")
+        preflight(experiment)
+
+    def plan(self, version: str = "HEAD") -> dict:
+        """Return the portable task configuration for both roles.
+
+        Args:
+            version: Source revision used to identify both model configurations.
+        """
+        experiment = self.experiment
+        controls = experiment.controls
+        return {
+            "task": {
+                "id": controls.task.name,
+                "target": f"pyhealth.tasks.{controls.task.name}",
+                "dataset": {
+                    "target": f"pyhealth.datasets.{controls.dataset.name}",
+                    **controls.dataset.params,
+                },
+                **(
+                    {"params": controls.task.params.copy()}
+                    if controls.task.params
+                    else {}
+                ),
+            },
+            "split": controls.benchmark_split(),
+            "training": {
+                "metrics": experiment.metric_names,
+                "epochs": 10,
+                "batch_size": 64,
+                "optimizer": {"target": "torch.optim.AdamW", "params": {"lr": 0.001}},
+                "trainer": {
+                    "weight_decay": 0.0,
+                    "max_grad_norm": 5.0,
+                    "monitor": "loss",
+                    "monitor_criterion": "min",
+                    "load_best_model_at_last": True,
+                },
+            },
+            "models": [
+                {
+                    "id": "reproduction",
+                    "version": version,
+                    "target": experiment.reproduction.model,
+                    **(
+                        {"params": experiment.reproduction.params.copy()}
+                        if experiment.reproduction.params
+                        else {}
+                    ),
+                },
+                {
+                    "id": "baseline",
+                    "version": version,
+                    **experiment.baseline.benchmark_config(),
+                },
+            ],
+        }
+
+    def run(
+        self,
+        *,
+        data_root: Path | None = None,
+        evaluate_from: Path | None = None,
+        output_dir: Path,
+        command: str | None = None,
+        on_start: Callable[[Path], None] | None = None,
+        require_clean_source: bool = False,
+    ) -> dict:
+        """Train or rescore both models and write a private aggregate report.
+
+        Args:
+            data_root: Prepared local cohort for training.
+            evaluate_from: Trusted training run to rescore instead of training.
+            output_dir: Parent for a new run outside the checkout.
+            command: Portable invocation to record in the report.
+            on_start: Optional callback receiving the new private directory.
+            require_clean_source: Reject local source changes and saved runs
+                without a clean training revision before starting an export.
+
+        Returns:
+            Report with configuration, provenance, per-seed scores and summary.
+
+        Raises:
+            ValueError: Invalid inputs, incompatible artifacts or incomplete scores.
+        """
+        experiment = self.experiment
+        if (evaluate_from is None) == (data_root is None):
+            raise ValueError("Choose exactly one of data_root or evaluate_from")
+        if data_root is not None:
+            data_root = data_root.expanduser().resolve()
+            if not data_root.is_dir():
+                raise ValueError(f"Dataset root is not a directory: {data_root}")
+        saved = (
+            SavedRun(evaluate_from, self.plan()) if evaluate_from is not None else None
+        )
+        repo = Path(__file__).resolve().parents[2]
+        commit, modified = _source_revision(repo)
+        if require_clean_source:
+            if modified:
+                raise ValueError("Export requires a clean pyhealth/ source tree")
+            if saved and saved.training_modified is not False:
+                raise ValueError(
+                    "Export requires a saved run trained with clean PyHealth sources"
+                )
+        controls = experiment.controls
+        parent = output_dir.expanduser().resolve()
+        if parent.is_relative_to(repo):
+            raise ValueError("Keep private outputs outside the PyHealth checkout")
+        if saved and parent.is_relative_to(saved.root):
+            raise ValueError("Choose an output parent outside the saved training run")
+        parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        root = Path(tempfile.mkdtemp(prefix="reproduction-", dir=parent))
+        if on_start is not None:
+            on_start(root)
+        task = self.plan(saved.training_commit if saved else commit)
+        if saved:
+            results = saved.rescore(self.device)
+            scores = collect_scores(results, task, saved.root)
+        else:
+            env = {
+                "compute": {"device": self.device},
+                "paths": {"output_dir": str(root), "cache_dir": str(root / "cache")},
+            }
+            task["task"]["dataset"]["root"] = str(data_root)
+            results = ModelReproduction(env, [task]).run()
+            scores = collect_scores(results, task, root)
+        reported = {m.name: m.reported_value for m in experiment.paper.metrics}
+        rows = compare(scores, reported, self.excluded)
+        # Training can span a checkout change. Keep that run private on replay too.
+        modified = modified or _source_revision(repo) != (commit, False)
+        report = {
+            "paper": experiment.paper.model_dump(),
+            "deviations": controls.deviations,
+            "configuration": self.plan(saved.training_commit if saved else commit),
+            "mode": "evaluation" if saved else "training",
+            "device": self.device,
+            "commit": commit,
+            "local_source_changes": modified,
+            "command": command,
+            "scores": scores,
+            "summary": rows,
+        }
+        if saved:
+            report["configuration"]["training"] = saved.training
+            report["evaluation_metrics"] = saved.metrics
+            report["training_commit"] = saved.training_commit
+            report["training_metrics"] = saved.training_metrics
+            report["training_local_source_changes"] = saved.training_modified
+        # Never copy benchmark directories or arbitrary Result metadata into exports.
+        # Reject non-finite derived gaps before writing.
+        json.dumps(report, allow_nan=False)
+        _write_json(root / "result.json", report)
+        return report
