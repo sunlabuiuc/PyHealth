@@ -356,10 +356,12 @@ class TestNestedFloats(unittest.TestCase):
         )
         self.assertEqual(got, [[[1.0], [0.0], [2.0]]])
 
-    def test_empty_sample_with_forward_fill_is_nan_padding(self):
+    def test_empty_sample_stays_empty_and_missing_padding_uses_zero(self):
         legacy = _fit(NestedFloatsProcessor(forward_fill=True), [[1.0, 2.0]])
+        # Empty input stays empty; padding without a prior value for that
+        # feature is zero, not copied from a neighbouring feature (#1467).
         _, got = _bridge_batch(NestedFloatsToUnifiedBridge, legacy, [], [[1.0]])
-        self.assertEqual(got, [[], [[1.0, 1.0]]])
+        self.assertEqual(got, [[], [[1.0, 0.0]]])
 
     def test_forward_fill_carries_into_empty_visits(self):
         legacy = _fit(NestedFloatsProcessor(forward_fill=True), [[1.0]])

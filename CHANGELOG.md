@@ -5,6 +5,31 @@ All notable changes to PyHealth are documented here. Versions follow the
 [releases page](https://github.com/sunlabuiuc/PyHealth/releases) for the
 corresponding tags and wheels.
 
+## Unreleased
+
+### Upgrading from 2.1.0
+
+- **`NestedFloatsProcessor` and `DeepNestedFloatsProcessor` forward fill no
+  longer copies values across features.** With `forward_fill=True` (the
+  default), a missing value was filled first from earlier visits of the same
+  feature, then — if no earlier visit had that feature — from the last value
+  to its left *within the same visit*. For fixed-width feature vectors (e.g.
+  `MultimodalMortalityPredictionMIMIC4`'s lab values) that put one
+  measurement's value into another's slot: a missing potassium was filled
+  with the neighbouring sodium. The within-visit pass is removed: a missing
+  value now falls back to `0.0` when no earlier visit has a value for that
+  feature, as with `forward_fill=False`. A padding position also becomes
+  `0.0` only when no earlier visit has a value for that feature; otherwise
+  temporal forward-fill is unchanged. An entirely empty input still returns
+  NaN padding when `forward_fill=True`. This changes model inputs for affected
+  samples and may change published metrics. Processed caches built with the old
+  behaviour are rebuilt automatically: both processors now carry
+  `_forward_fill_version = 2`, which is part of the cache key.
+  Processors pickled before this change lack that attribute; unpickling them
+  now defaults `_forward_fill_version` to `1` via `__setstate__`, so their
+  `vars()`-based cache key differs from new processors and they do not
+  silently reuse stale cross-feature-filled caches. ([#1467](https://github.com/sunlabuiuc/PyHealth/pull/1467))
+
 ## 2.2.0 — 2026-12-16
 
 A minor release that greatly widens what PyHealth covers. Since 2.1.0 it adds more than
