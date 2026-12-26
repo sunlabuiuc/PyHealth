@@ -4,6 +4,7 @@ from pyhealth.calib.predictionset.aci import AdaptiveConformalInference
 from pyhealth.calib.predictionset.base_conformal import BaseConformal
 from pyhealth.calib.predictionset.calibrated_mass import CALIBRATORS, CalibratedMassSet
 from pyhealth.calib.predictionset.cluster import ClusterLabel, NeighborhoodLabel
+from pyhealth.calib.predictionset.conditional_calibration import ConditionalCalibration
 from pyhealth.calib.predictionset.covariate import KMMCP, CoDrug, CovariateLabel
 from pyhealth.calib.predictionset.crc import ConformalRiskControl
 from pyhealth.calib.predictionset.favmac import FavMac
@@ -15,20 +16,25 @@ from pyhealth.calib.predictionset.mc_dropout import MCDropout
 from pyhealth.calib.predictionset.ordinal import OrdinalAPS
 from pyhealth.calib.predictionset.pac_conformal import PACConformal
 from pyhealth.calib.predictionset.rc3p import RC3P
+from pyhealth.calib.predictionset.rlcp import RLCP
 from pyhealth.calib.predictionset.scrib import SCRIB
 from pyhealth.calib.predictionset.selective import SelectiveLTT
+from pyhealth.calib.predictionset.sequential_intervals import SPCI, NexCP
 
 __all__ = [
     "CALIBRATORS",
     "KMMCP",
     "LABEL",
     "RC3P",
+    "RLCP",
     "SCRIB",
+    "SPCI",
     "AdaptiveConformalInference",
     "BaseConformal",
     "CalibratedMassSet",
     "ClusterLabel",
     "CoDrug",
+    "ConditionalCalibration",
     "ConformalRiskControl",
     "CovariateLabel",
     "FavMac",
@@ -37,6 +43,7 @@ __all__ = [
     "LearnThenTest",
     "MCDropout",
     "NeighborhoodLabel",
+    "NexCP",
     "OrdinalAPS",
     "PACConformal",
     "SelectiveLTT",

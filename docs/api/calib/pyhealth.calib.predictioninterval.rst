@@ -17,6 +17,13 @@ NormalizedResidualRegressor
    :members:
    :show-inheritance:
 
+MCDropoutInterval
+-----------------
+
+.. autoclass:: pyhealth.calib.predictioninterval.MCDropoutInterval
+   :members:
+   :show-inheritance:
+
 ConformalizedQuantileRegressor
 ------------------------------
 
@@ -24,9 +31,25 @@ ConformalizedQuantileRegressor
    :members:
    :show-inheritance:
 
-MCDropoutInterval
------------------
+EnbPI
+-----
 
-.. autoclass:: pyhealth.calib.predictioninterval.MCDropoutInterval
+.. autoclass:: pyhealth.calib.predictioninterval.EnbPI
+   :members:
+   :show-inheritance:
+
+.. autofunction:: pyhealth.calib.predictioninterval.bootstrap_indices
+
+ConformalizedSurvivalDistribution
+---------------------------------
+
+.. autoclass:: pyhealth.calib.predictioninterval.ConformalizedSurvivalDistribution
+   :members:
+   :show-inheritance:
+
+ConformalForecastIntervals
+--------------------------
+
+.. autoclass:: pyhealth.calib.predictioninterval.ConformalForecastIntervals
    :members:
    :show-inheritance:

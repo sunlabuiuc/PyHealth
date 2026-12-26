@@ -41,9 +41,12 @@ Available Methods
    pyhealth.calib.predictionset.BaseConformal
    pyhealth.calib.predictionset.OrdinalAPS
    pyhealth.calib.predictionset.AdaptiveConformalInference
-   pyhealth.calib.predictionset.MCDropout
+   pyhealth.calib.predictionset.NexCP
+   pyhealth.calib.predictionset.SPCI
+   pyhealth.calib.predictionset.ConditionalCalibration
    pyhealth.calib.predictionset.LABEL
    pyhealth.calib.predictionset.PACConformal
+   pyhealth.calib.predictionset.MCDropout
    pyhealth.calib.predictionset.SCRIB
    pyhealth.calib.predictionset.CalibratedMassSet
    pyhealth.calib.predictionset.CALIBRATORS
@@ -59,6 +62,7 @@ Available Methods
    pyhealth.calib.predictionset.ClusterLabel
    pyhealth.calib.predictionset.NeighborhoodLabel
    pyhealth.calib.predictionset.GroupConditionalConformal
+   pyhealth.calib.predictionset.RLCP
 
 BaseConformal (Standard Split Conformal Prediction)
 ----------------------------------------------------
@@ -81,6 +85,13 @@ LABEL (Least Ambiguous Set-valued Classifier)
 .. autoclass:: pyhealth.calib.predictionset.LABEL
    :members:
    :undoc-members:
+   :show-inheritance:
+
+MCDropout
+---------
+
+.. autoclass:: pyhealth.calib.predictionset.MCDropout
+   :members:
    :show-inheritance:
 
 PACConformal
@@ -266,6 +277,13 @@ GroupConditionalConformal (Fair / Group-Conditional Conformal Prediction)
    :undoc-members:
    :show-inheritance:
 
+RLCP
+----
+
+.. autoclass:: pyhealth.calib.predictionset.RLCP
+   :members:
+   :show-inheritance:
+
 AdaptiveConformalInference (online, under shift)
 ------------------------------------------------
 
@@ -273,10 +291,24 @@ AdaptiveConformalInference (online, under shift)
    :members:
    :show-inheritance:
 
-MCDropout
----------
+NexCP
+-----
 
-.. autoclass:: pyhealth.calib.predictionset.MCDropout
+.. autoclass:: pyhealth.calib.predictionset.NexCP
+   :members:
+   :show-inheritance:
+
+SPCI
+----
+
+.. autoclass:: pyhealth.calib.predictionset.SPCI
+   :members:
+   :show-inheritance:
+
+ConditionalCalibration
+----------------------
+
+.. autoclass:: pyhealth.calib.predictionset.ConditionalCalibration
    :members:
    :show-inheritance:
 
