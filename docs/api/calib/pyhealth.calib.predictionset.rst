@@ -41,6 +41,8 @@ Available Methods
    pyhealth.calib.predictionset.BaseConformal
    pyhealth.calib.predictionset.OrdinalAPS
    pyhealth.calib.predictionset.AdaptiveConformalInference
+   pyhealth.calib.predictionset.LearnThenTestDDI
+   pyhealth.calib.predictionset.LearnThenTest
    pyhealth.calib.predictionset.LABEL
    pyhealth.calib.predictionset.PACConformal
    pyhealth.calib.predictionset.SCRIB
