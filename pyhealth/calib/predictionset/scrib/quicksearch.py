@@ -1,4 +1,12 @@
-"""Wrapper for the coordinate descent ("QuickSearch")"""
+"""Wrapper for the coordinate descent ("QuickSearch") used by SCRIB.
+
+Implementation based on https://github.com/zlin7/scrib (``opt/QuickSearch``).
+See the SCRIB paper for the algorithm: Lin, Glass, Westover, Xiao, and Sun,
+AAAI 2022, https://doi.org/10.1609/aaai.v36i7.20714
+"""
+import os
+import warnings
+
 import numpy as np
 
 from pyhealth.calib.utils import one_hot_np
@@ -6,13 +14,30 @@ from pyhealth.calib.utils import one_hot_np
 _CYTHON_ENABLED = False
 try:
     import pyximport
-    pyximport.install()
+
+    # quicksearch_cython.pyx does ``cimport numpy``, so the C compiler needs
+    # NumPy headers; without them the build fails and the (much slower)
+    # pure-Python search below is silently used instead. Set PYHEALTH_PYXBLD to
+    # build somewhere other than ~/.pyxbld (e.g. when the home directory is full).
+    pyximport.install(
+        setup_args={"include_dirs": np.get_include()},
+        build_dir=os.environ.get("PYHEALTH_PYXBLD") or None,
+        language_level=3,
+    )
     from . import quicksearch_cython as cdc
+
     _CYTHON_ENABLED = True
 # pyximport re-raises build failures (CompileError, OSError, ...) as ImportError,
-# so this also covers "no C compiler available".
-except ImportError:
-    print("This is a warning of potentially slow compute. You could uncomment this line and use the Python implementation instead of Cython.")
+# so this also covers "Cython or a C compiler is not available".
+except ImportError as _err:
+    warnings.warn(
+        "The compiled QuickSearch extension used by SCRIB is unavailable "
+        f"({type(_err).__name__}); falling back to a pure-Python search that "
+        "can be orders of magnitude slower on large calibration sets. "
+        "Install Cython and a C compiler to enable it.",
+        RuntimeWarning,
+        stacklevel=2,
+    )
 
 __all__ = ['loss_overall', 'loss_classspecific',
            'coord_desc_overall', 'coord_desc_classspecific']
