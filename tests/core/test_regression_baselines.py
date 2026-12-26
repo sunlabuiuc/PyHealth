@@ -63,8 +63,20 @@ class TestBaselines(unittest.TestCase):
         truth = np.random.default_rng(5).standard_t(df=2, size=200000)
         gaussian_cover = float(np.mean(np.abs(truth - gaussian.mean_residual) <= gaussian.q))
         split_cover = float(np.mean(np.abs(truth) <= split.q))
-        self.assertGreater(abs(gaussian_cover - 0.9), 0.03)      # the variance of a heavy-tailed sample misleads the Gaussian rule (here it overcovers)
+        self.assertGreater(gaussian_cover, 0.93)      # the variance of a heavy-tailed sample misleads the Gaussian rule: it overcovers
         self.assertLess(abs(split_cover - 0.9), 0.02)
+
+    def test_the_gaussian_forward_centres_on_the_mean_residual(self):
+        cal = _data(30, 7)
+        predictor = GaussianResidualInterval(_Zero(cal), alpha=0.2)
+        with self.assertRaises(RuntimeError):
+            predictor(x=torch.zeros(2, 1))
+        predictor.calibrate(cal)
+        out = predictor(x=torch.zeros(2, 1))
+        self.assertEqual(tuple(out["y_interval"].shape), (2, 2))
+        low, high = out["y_interval"][:, 0].numpy(), out["y_interval"][:, 1].numpy()
+        np.testing.assert_allclose((low + high) / 2, predictor.mean_residual, atol=1e-5)
+        np.testing.assert_allclose((high - low) / 2, predictor.q, rtol=1e-5)
 
     def test_forward_adds_the_interval_and_needs_calibration(self):
         cal = _data(30, 6)
