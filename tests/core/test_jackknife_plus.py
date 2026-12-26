@@ -226,7 +226,7 @@ class TestCoverage(unittest.TestCase):
 
 
 class TestSeveralLevels(unittest.TestCase):
-    """One pass for several levels equals one pass per level, and the row matching of the subgroup report."""
+    """One pass for several levels equals one pass per level."""
 
     def test_forward_many_equals_forward_per_level(self):
         rng = np.random.default_rng(3)
@@ -256,6 +256,38 @@ class TestSeveralLevels(unittest.TestCase):
         out = predictor.forward_many([0.01, 0.2], **batch(np.array([0.0]), np.zeros(1)))
         self.assertTrue(np.isneginf(out["y_intervals"][0, 0, 0]) and np.isposinf(out["y_intervals"][0, 0, 1]))     # 12 rows cannot give a 99 percent interval
         self.assertTrue(np.isfinite(out["y_intervals"][0, 1]).all())
+
+
+class TestDebugAndLevels(unittest.TestCase):
+    def test_a_debug_fit_is_usable_and_rests_on_the_rows_it_read(self):
+        rng = np.random.default_rng(5)
+        train = dataset(rng.normal(size=400), rng.normal(size=400))
+        read = np.r_[0:32, 320:352]  # batches 0 and 10 of 32 rows
+        models = [Line(s, o) for s, o in ((0.5, 0.2), (1.0, -0.3), (-0.5, 0.1), (0.2, 0.0), (0.9, 0.4), (0.0, -0.2))]
+        folds, indices = np.arange(400) % 6, bootstrap_indices(400, n_models=6, random_state=1)
+        for build in (lambda **kw: CVPlus(models, folds, **kw), lambda **kw: JackknifePlusAfterBootstrap(models, indices, **kw)):
+            full, quick = build(), build(debug=True)
+            full.fit(train)
+            quick.fit(train)
+            # the bootstrap method keeps residuals only for rows that some model did not see
+            kept = np.ones(400, dtype=bool)
+            if isinstance(full, JackknifePlusAfterBootstrap):
+                kept = ~np.all([np.isin(np.arange(400), rows) for rows in indices], axis=0)
+            residual = np.full(400, np.nan)
+            residual[kept] = full.errors
+            np.testing.assert_allclose(quick.errors, residual[read][kept[read]])
+            self.assertTrue(torch.isfinite(quick(**batch(np.array([0.3, -1.0])))["y_interval"]).all())
+            state = quick.fit_state()
+            again = build(debug=True)
+            again.load_fit_state(state)
+            torch.testing.assert_close(again(**batch(np.array([0.3])))["y_interval"], quick(**batch(np.array([0.3])))["y_interval"])
+
+    def test_forward_many_refuses_levels_outside_the_unit_interval(self):
+        rng = np.random.default_rng(6)
+        predictor = CVPlus([Line(0.5, 0.2), Line(1.0, -0.3)], np.arange(20) % 2)
+        predictor.fit(dataset(rng.normal(size=20), rng.normal(size=20)))
+        with self.assertRaises(ValueError):
+            predictor.forward_many([0.1, 1.5], **batch(np.array([0.0])))
 
 
 if __name__ == "__main__":

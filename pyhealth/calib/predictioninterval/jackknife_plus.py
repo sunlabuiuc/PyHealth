@@ -70,8 +70,11 @@ def _bounds_many(lower: np.ndarray, upper: np.ndarray, alphas) -> np.ndarray:
 
 
 def _predict_members(members, dataset, debug: bool = False):
-    """Every member's predictions ``(models, rows)`` and the true values; the data is read once for all members."""
-    predictions, truth = [], []
+    """Every member's predictions ``(models, rows)``, the true values and the positions of the rows read; the data is read once for all members.
+
+    ``debug`` reads only every tenth batch.
+    """
+    predictions, truth, rows = [], [], []
     with torch.no_grad():
         for index, batch in enumerate(get_dataloader(dataset, 32, shuffle=False)):
             if debug and index % 10 != 0:
@@ -79,7 +82,8 @@ def _predict_members(members, dataset, debug: bool = False):
             outputs = [member(**batch) for member in members]
             predictions.append(np.stack([o["y_prob"].cpu().numpy().reshape(-1) for o in outputs]))
             truth.append(outputs[-1]["y_true"].cpu().numpy().reshape(-1))
-    return np.concatenate(predictions, axis=1).astype(np.float64), np.concatenate(truth).astype(np.float64)
+            rows.append(32 * index + np.arange(len(truth[-1])))
+    return np.concatenate(predictions, axis=1).astype(np.float64), np.concatenate(truth).astype(np.float64), np.concatenate(rows)
 
 
 class _ResidualEnsemble(SetPredictor):
@@ -92,8 +96,7 @@ class _ResidualEnsemble(SetPredictor):
         super().__init__(models[0] if models else None, **kwargs)
         if len(models) < 2:
             raise ValueError("pass at least two models")
-        if isinstance(alpha, bool) or not isinstance(alpha, (int, float, np.floating)) or not 0.0 < float(alpha) < 1.0:
-            raise ValueError(f"alpha must be a float in (0, 1), got {alpha!r}")
+        self._check_alpha(alpha)
         if any(m.mode != "regression" for m in models):
             raise NotImplementedError(f"{type(self).__name__} supports regression models")
         for module in models:
@@ -105,6 +108,11 @@ class _ResidualEnsemble(SetPredictor):
         self.alpha = float(alpha)
         self.debug = debug
         self.errors = None
+
+    @staticmethod
+    def _check_alpha(alpha):
+        if isinstance(alpha, bool) or not isinstance(alpha, (int, float, np.floating)) or not 0.0 < float(alpha) < 1.0:
+            raise ValueError(f"alpha must be a float in (0, 1), got {alpha!r}")
 
     def _require_fit(self):
         if self.errors is None:
@@ -126,11 +134,17 @@ class _ResidualEnsemble(SetPredictor):
         return both[:, 0], both[:, 1]
 
     def forward_many(self, alphas, **kwargs) -> dict:
-        """The outputs of :meth:`forward` for several levels in one pass: ``y_prob``, ``y_true`` (when labelled) and ``y_intervals`` of shape ``(N, len(alphas), 2)``."""
+        """The outputs of :meth:`forward` for several levels in one pass, as NumPy arrays.
+
+        Returns ``y_prob``, ``y_true`` (when labelled) and ``y_intervals`` of shape ``(N, len(alphas), 2)``.
+        """
         self._require_fit()
+        alphas = list(alphas)
+        for alpha in alphas:
+            self._check_alpha(alpha)
         outputs = [member(**kwargs) for member in self.members]
         predictions = np.stack([o["y_prob"].detach().cpu().numpy().reshape(-1) for o in outputs]).astype(np.float64)
-        out = {"y_prob": predictions.mean(axis=0), "y_intervals": self._interval_many(predictions, list(alphas)).transpose(1, 0, 2)}
+        out = {"y_prob": predictions.mean(axis=0), "y_intervals": self._interval_many(predictions, alphas).transpose(1, 0, 2)}
         if "y_true" in outputs[-1]:
             out["y_true"] = outputs[-1]["y_true"].detach().cpu().numpy().reshape(-1)
         return out
@@ -169,6 +183,7 @@ class CVPlus(_ResidualEnsemble):
         fold_of_row: Integer fold of each training row, in ``0 .. len(models) - 1``, every fold used.
         alpha: Target miscoverage in (0, 1).
         variant: ``"plus"`` or ``"minmax"``.
+        debug: :meth:`fit` reads only every tenth batch. A quick check of a pipeline: the intervals then rest on those rows only.
 
     Examples:
         >>> predictor = CVPlus(models, fold_of_row, alpha=0.1)  # doctest: +SKIP
@@ -191,24 +206,22 @@ class CVPlus(_ResidualEnsemble):
         n = len(train_dataset)
         if len(self.fold_of_row) != n:
             raise ValueError("fold_of_row does not refer to this training data")
-        predictions, truth = _predict_members(self.members, train_dataset, self.debug)
-        if self.debug:
-            return
-        self.errors = np.abs(truth - predictions[self.fold_of_row, np.arange(n)])
+        predictions, truth, self.rows = _predict_members(self.members, train_dataset, self.debug)
+        self.errors = np.abs(truth - predictions[self.fold_of_row[self.rows], np.arange(len(self.rows))])
 
     def fit_state(self) -> dict:
         """What :meth:`fit` learned, to reuse with the same models and folds."""
         self._require_fit()
-        return {"errors": self.errors}
+        return {"errors": self.errors, "rows": self.rows}
 
     def load_fit_state(self, state: dict) -> None:
         """Take over another instance's :meth:`fit_state` instead of fitting."""
-        if set(state) != {"errors"} or len(state["errors"]) != len(self.fold_of_row):
+        if set(state) != {"errors", "rows"} or len(state["errors"]) != len(state["rows"]) or np.max(state["rows"]) >= len(self.fold_of_row):
             raise ValueError("not the fit of these folds")
-        self.errors = state["errors"]
+        self.errors, self.rows = state["errors"], state["rows"]
 
     def _centers(self, predictions):
-        return predictions[self.fold_of_row]
+        return predictions[self.fold_of_row[self.rows]]
 
     def _interval_many(self, predictions, alphas):
         if self.variant == "plus":
@@ -229,13 +242,16 @@ class JackknifePlusAfterBootstrap(_ResidualEnsemble):
     ``models[b]`` must have been trained on the training rows ``indices[b]`` (see :func:`~pyhealth.calib.predictioninterval.bootstrap_indices`). Training row ``i``'s
     leave-one-out predictor is the mean of the models whose sample does not contain ``i``; its residual ``R_i`` and the interval follow the module description. Rows in
     every sample have no such predictor and are left out (about ``0.63^B`` of them). ``groups`` (a group id per training row, e.g. the patient) makes a model count as
-    out of bag for a row only if it saw no row of the same group, which keeps a patient's other rows from helping predict it; the paper's rows are independent.
+    out of bag for a row only if it saw no row of the same group, which keeps a patient's other rows from helping predict it; the paper's rows are independent. For time series, where residuals should follow
+    the newest outcomes, see :class:`~pyhealth.calib.predictioninterval.EnbPI`.
 
     Args:
         models: The trained regression models, one per bootstrap sample.
         indices: Their training rows, shape ``(len(models), n_train)``.
         alpha: Target miscoverage in (0, 1).
-        groups: Optional integer group of each training row.
+        groups: Optional integer group of each training row. The cited theorem assumes independent rows: the guarantee is not established for
+            grouped ones.
+        debug: :meth:`fit` reads only every tenth batch. A quick check of a pipeline: the intervals then rest on those rows only.
 
     Examples:
         >>> predictor = JackknifePlusAfterBootstrap(models, indices, alpha=0.1)  # doctest: +SKIP
@@ -258,9 +274,7 @@ class JackknifePlusAfterBootstrap(_ResidualEnsemble):
         n = len(train_dataset)
         if self.indices.shape[1] != n or self.indices.max() >= n or self.indices.min() < 0:
             raise ValueError("indices do not refer to this training data")
-        predictions, truth = _predict_members(self.members, train_dataset, self.debug)
-        if self.debug:
-            return
+        predictions, truth, seen = _predict_members(self.members, train_dataset, self.debug)
         if self.groups is None:
             out_of_bag = np.ones((n, len(self.members)), dtype=bool)
             for b, rows in enumerate(self.indices):
@@ -271,6 +285,7 @@ class JackknifePlusAfterBootstrap(_ResidualEnsemble):
             for b, rows in enumerate(self.indices):
                 in_bag[codes[rows], b] = True
             out_of_bag = ~in_bag[codes]
+        out_of_bag = out_of_bag[seen]  # debug reads only some rows
         count = out_of_bag.sum(axis=1)
         usable = count > 0
         if not usable.any():
