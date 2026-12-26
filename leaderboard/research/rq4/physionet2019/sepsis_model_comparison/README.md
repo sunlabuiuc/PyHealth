@@ -17,6 +17,9 @@ models, per seed.
 
 Mean of three seeds. The two baselines are left out of the rankings.
 
+The files leave out each seed's `missing_history` block, which repeats the scores in
+the seed's `metrics`.
+
 - **Implementation commit**: `27f418f74960e87386d4f9a2ecdc748fbe74b6f1`, plus
   `pyhealth/benchmarks/trivial_baselines.py` from #1896 (`c566c908`) for the
   baselines.

@@ -15,7 +15,6 @@ folder that holds training_setA/ and training_setB/:
 import argparse
 import json
 import math
-import shutil
 import sys
 from pathlib import Path
 
@@ -247,8 +246,10 @@ def main() -> None:
     source = bench.task_output_dir(task, runs)
     target.mkdir(parents=True)
     for model in succeeded:
-        (target / model).mkdir()
-        shutil.copy(source / model / "result.json", target / model)
+        result = json.loads((source / model / "result.json").read_text())
+        for seed in result["metadata"]["seeds"].values():
+            del seed["missing_history"]  # the same scores as in seed["metrics"]
+        _write_json(target / model / "result.json", result)
     gaps = compare(bench.predictions, ranked, args.seeds, args.n_boot)
     _write_json(target / "paired_gaps.json", gaps)
     print(json.dumps({"ranked": ranked, "results": str(target)}))
