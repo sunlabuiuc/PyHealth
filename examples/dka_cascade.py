@@ -113,7 +113,93 @@ def _join(rows, small, big):
     return join_dka_scores(roster, [list(small.items())], [list(big.items())])
 
 
-def _run(seed):
+def _validation_record(seed, rows, cut):
+    return {
+        "schema": "synthetic-dka-validation-v1",
+        "seed": seed,
+        "partition": "validation",
+        "patients": sorted({r.patient for r in rows}),
+        "policy": {
+            "min_screen_sensitivity": 0.9,
+            "min_staged_recall": 0.8,
+            "comparison": ">=",
+            "screen": "highest feasible cutoff",
+            "confirm": "maximize precision, hits, cutoff in that order",
+            "recall_denominator": "all validation positives",
+            "confirm_pools": ["screen referrals", "all validation windows"],
+        },
+        "cutoffs": {
+            "screen": cut[0],
+            "conditional": cut[1],
+            "independent": cut[2],
+        },
+        "windows": [
+            {
+                "key": list(r[:4]),
+                "label": r.label,
+                "screen": r.screen,
+                "full_reference": r.confirm,
+            }
+            for r in rows
+        ],
+    }
+
+
+def _verify_validation(records, seeds):
+    """Rebuild only the synthetic roster and policy. Never call either model."""
+    if not isinstance(records, list) or len(records) != len(seeds):
+        raise ValueError("Incomplete validation capture")
+    for seed, record in zip(seeds, records, strict=True):
+        _, val, _ = _split(seed)
+        if not isinstance(record, dict) or not isinstance(record.get("windows"), list):
+            raise TypeError("Expected validation windows")
+        windows = record["windows"]
+        fields = {"key", "label", "screen", "full_reference"}
+        if any(not isinstance(w, dict) or set(w) != fields for w in windows):
+            raise ValueError("Unexpected validation row fields")
+        paired = join_dka_scores(
+            [(k, y) for k, _, y in val],
+            [[(tuple(w["key"]), w["screen"]) for w in windows]],
+            [[(tuple(w["key"]), w["full_reference"]) for w in windows]],
+        )
+        cut = _freeze(paired)
+        if cut is None:
+            raise ValueError("No frozen policy")
+        expected = _validation_record(seed, paired, cut)
+        # Exact canonical writer format also rejects extra test fields and bool labels.
+        if json.dumps(expected, sort_keys=True) != json.dumps(record, sort_keys=True):
+            raise ValueError("Validation identity, labels or policy mismatch")
+
+
+def _unique(items):
+    data = dict(items)
+    if len(data) != len(items):
+        raise ValueError("Duplicate JSON field")
+    return data
+
+
+def _execute(seeds, output=None, verify=None):
+    if verify is not None:
+        records = json.loads(
+            verify.read_text(encoding="utf-8"), object_pairs_hook=_unique
+        )
+        _verify_validation(records, seeds)
+        print("Synthetic validation capture verified")
+        return
+    if output is not None and output.exists():
+        raise FileExistsError(output)
+    captured = [] if output is not None else None
+    reports = [_run(seed, capture=captured) for seed in seeds]
+    text = json.dumps(reports, allow_nan=False)
+    if output is not None:
+        _verify_validation(captured, seeds)
+        payload = json.dumps(captured, allow_nan=False)
+        with output.open("x", encoding="utf-8") as stream:
+            stream.write(payload + "\n")
+    print(text)
+
+
+def _run(seed, *, capture=None):
     train, val, test = _split(seed)
     if len({y for _, _, y in train}) < 2:
         return {"seed": seed, "status": "single-class training", "metrics": None}
@@ -143,6 +229,8 @@ def _run(seed):
     cut = _freeze(validation)
     if cut is None:
         return {"seed": seed, "status": "no validation positives", "metrics": None}
+    if capture is not None:
+        capture.append(_validation_record(seed, validation, cut))
     gate, conditional, independent = cut
     features = {k: x for k, x, _ in test}
 
@@ -251,7 +339,13 @@ if __name__ == "__main__":
         raise RuntimeError("Run with assertions enabled")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--smoke", action="store_true", help="Run only split 1337")
-    seeds = (1337,) if parser.parse_args().smoke else (42, 1337, 2024)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--validation-out", type=Path, help="New synthetic validation file"
+    )
+    mode.add_argument("--verify-validation", type=Path, help="Verify without training")
+    args = parser.parse_args()
+    seeds = (1337,) if args.smoke else (42, 1337, 2024)
     import_root = Path(__file__).resolve().parents[1] / "pyhealth"
     for symbol in (
         PatientSplit,
@@ -266,7 +360,10 @@ if __name__ == "__main__":
             raise SystemExit(
                 f"Unexpected PyHealth import {origin}. Run from the draft root."
             )
+    if args.verify_validation is not None:
+        _execute(seeds, verify=args.verify_validation)
+        raise SystemExit(0)
     torch.set_num_threads(1)
     torch.set_num_interop_threads(1)
     _edge_cases()
-    print(json.dumps([_run(seed) for seed in seeds], allow_nan=False))
+    _execute(seeds, output=args.validation_out)
