@@ -89,8 +89,8 @@ def test_stricter_interaction_target_never_lowers_the_threshold(monkeypatch):
     cal_p, cal_y = _world(4000, seed=3)
     loose = _fit(monkeypatch, cal_p, cal_y, alpha=0.5, ddi_target=0.3)
     tight = _fit(monkeypatch, cal_p, cal_y, alpha=0.5, ddi_target=0.15)
-    if loose.certified and tight.certified:
-        assert float(tight.t) >= float(loose.t)
+    assert loose.certified and tight.certified
+    assert float(tight.t) >= float(loose.t)
 
 
 def test_infeasible_targets_fall_back_to_every_label_with_a_warning(monkeypatch):

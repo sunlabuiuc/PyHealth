@@ -20,12 +20,11 @@ used, so the set is the largest, and the recall the best, that the safety budget
 If no threshold passes both tests the constraint cannot be certified with this much
 calibration data (or the model cannot meet both targets). The method then uses every
 label (false negative rate 0), ``certified`` is False and a warning says so: the
-coverage requirement comes first, and the benchmark reports the interaction rate that
-results, so an infeasible target is visible instead of hidden.
+coverage requirement comes first. Measure the interaction rate of the returned sets
+with :func:`interaction_rate`, so that an infeasible target is visible.
 
-The interaction table is an input (a symmetric 0/1 matrix over the labels); the default
-benchmark source is the GAMENet drug-interaction pairs of the SafeDrug and GAMENet
-papers, mapped to the ATC level-3 labels.
+The interaction table is an input: a symmetric 0/1 matrix over the labels, passed to
+``calibrate`` as ``ddi_adjacency``. No table is bundled.
 """
 
 import warnings
@@ -44,6 +43,9 @@ __all__ = ["LearnThenTestDDI", "interaction_rate"]
 
 def interaction_rate(sets, adjacency):
     """Share of each set's drug pairs that interact (0 for fewer than two drugs).
+
+    This is one value per sample. :func:`~pyhealth.metrics.ddi_rate_score` instead
+    pools the pairs of all samples, so its value differs from the mean of these.
 
     Args:
         sets: Boolean array (samples, labels): which labels each set holds.

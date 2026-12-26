@@ -42,7 +42,6 @@ Available Methods
    pyhealth.calib.predictionset.OrdinalAPS
    pyhealth.calib.predictionset.AdaptiveConformalInference
    pyhealth.calib.predictionset.LearnThenTestDDI
-   pyhealth.calib.predictionset.LearnThenTest
    pyhealth.calib.predictionset.LABEL
    pyhealth.calib.predictionset.PACConformal
    pyhealth.calib.predictionset.SCRIB
@@ -294,3 +293,13 @@ the ``score_type`` argument described above.
 .. autofunction:: pyhealth.calib.predictionset.scores.all_class_conformity_scores
 .. autofunction:: pyhealth.calib.predictionset.scores.true_class_nc_scores
 .. autofunction:: pyhealth.calib.predictionset.scores.true_class_conformity_scores
+
+LearnThenTestDDI (Learn then Test with a drug-interaction constraint)
+---------------------------------------------------------------------
+
+.. autoclass:: pyhealth.calib.predictionset.LearnThenTestDDI
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. autofunction:: pyhealth.calib.predictionset.ddi_risk.interaction_rate
