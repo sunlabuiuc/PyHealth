@@ -485,6 +485,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `PhysioNet <https://physionet.org/content/mitdb/1.0.0/>`__
      - No
      - —
+   * - :doc:`VitalDB <datasets/pyhealth.datasets.VitalDBDataset>`
+     - Open
+     - `PhysioNet <https://physionet.org/content/vitaldb/1.0.0/>`__
+     - No
+     - —
    * - :doc:`PTB-XL <datasets/pyhealth.datasets.PTBXLDataset>`
      - Open
      - `PhysioNet <https://physionet.org/content/ptb-xl/1.0.3/>`__
@@ -775,6 +780,7 @@ Available Datasets
     datasets/pyhealth.datasets.AHEPADementiaDataset
     datasets/pyhealth.datasets.BCICompetitionIV2aDataset
     MIT-BIH Arrhythmia Dataset <datasets/pyhealth.datasets.MITBIHDataset>
+    VitalDB Dataset <datasets/pyhealth.datasets.VitalDBDataset>
     PTB-XL Dataset <datasets/pyhealth.datasets.PTBXLDataset>
     PhysioNet 2012 Dataset <datasets/pyhealth.datasets.PhysioNet2012Dataset>
     PhysioNet 2019 Dataset <datasets/pyhealth.datasets.PhysioNet2019Dataset>

@@ -185,6 +185,7 @@ from .hup_ieeg import HUPiEEGDataset as HUPiEEGDataset
 from .iiic import IIICDataset as IIICDataset
 from .mitbih import MITBIHAnomalyRatioSplit as MITBIHAnomalyRatioSplit
 from .mitbih import MITBIHDataset as MITBIHDataset
+from .vitaldb import VitalDBDataset as VitalDBDataset
 from .tuab import TUABDataset
 from .tuev import TUEVDataset
 from .chbmit import CHBMITDataset as CHBMITDataset
