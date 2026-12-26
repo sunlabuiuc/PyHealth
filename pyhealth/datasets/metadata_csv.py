@@ -61,6 +61,42 @@ def metadata_csv_exists(root: str | Path, dataset_key: str, csv_name: str) -> bo
     ).exists()
 
 
+def metadata_csv_exists_gz_aware(
+    root: str | Path, dataset_key: str, csv_name: str
+) -> bool:
+    """Check whether the metadata CSV is already in ``root`` or in the cache.
+
+    Like :func:`metadata_csv_exists`, but also matches the ``.csv.gz`` twin
+    (and vice versa), mirroring the base loader's ``.csv`` <-> ``.csv.gz``
+    fallback (see ``BaseDataset`` / ``_csv_tsv_gz_path``). A table stored
+    only as ``.csv.gz`` therefore counts as existing, so callers do not
+    rebuild and shadow it with a plain ``.csv``.
+
+    Args:
+        root: Dataset root directory.
+        dataset_key: Short dataset name, used for the cache directory.
+        csv_name: CSV file name, for example ``"shhs-shhs1-pyhealth.csv"``.
+
+    Returns:
+        True when either location holds the CSV or its gzip twin.
+
+    Examples:
+        >>> from pyhealth.datasets.metadata_csv import metadata_csv_exists_gz_aware
+        >>> metadata_csv_exists_gz_aware("/nonexistent/root", "demo", "demo.csv")
+        False
+    """
+    root = Path(root)
+    candidates = [csv_name]
+    if csv_name.endswith(".csv.gz"):
+        candidates.append(csv_name[:-3])
+    elif csv_name.endswith(".csv"):
+        candidates.append(csv_name + ".gz")
+    locations = (root, metadata_cache_dir(root, dataset_key))
+    return any(
+        (location / name).exists() for location in locations for name in candidates
+    )
+
+
 def resolve_metadata_root(root: str | Path, dataset_key: str, csv_name: str) -> str:
     """Pick the directory ``BaseDataset`` should read the CSV from.
 
