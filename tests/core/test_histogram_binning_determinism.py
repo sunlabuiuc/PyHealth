@@ -189,5 +189,26 @@ class TestUnseeded(unittest.TestCase):
         self.assertFalse(np.array_equal(runs[0], runs[2]))
 
 
+class TestRepeatsAndErrors(unittest.TestCase):
+    def test_output_repeats_only_after_eval(self):
+        probs, labels = tied_data()
+        model = calibrated("multilabel", probs, labels, random_state=3)
+        x = torch.tensor(probs, dtype=torch.float32)
+        model.eval()
+        first = model(x=x)["y_prob"]
+        second = model(x=x)["y_prob"]
+        model.eval()
+        self.assertTrue(torch.equal(first, model(x=x)["y_prob"]))
+        self.assertFalse(torch.equal(first, second))
+
+    def test_predicting_before_fitting_and_mismatched_inputs_are_errors(self):
+        from pyhealth.calib.calibration.hb import HB_binary
+
+        with self.assertRaises(RuntimeError):
+            HB_binary(n_bins=2).predict_proba(np.zeros(3))
+        with self.assertRaises(ValueError):
+            HB_binary(n_bins=2).fit(np.zeros(4), np.zeros(3))
+
+
 if __name__ == "__main__":
     unittest.main()

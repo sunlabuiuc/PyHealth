@@ -198,8 +198,10 @@ class HistogramBinning(PostHocCalibrator):
     ``np.random.seed`` controls it. With a
     ``random_state`` the noise is a deterministic function of the seed and the
     row position (per class), so calibrated probabilities do not depend on the
-    global NumPy random state or on the batch size, and a second pass after
-    ``eval()`` repeats the first.
+    global NumPy random state or on the batch size. The noise stream advances
+    with every row predicted, so output repeats only if ``eval()`` is called
+    before each pass (the Trainer does); two direct calls on the same input
+    without it can differ.
 
     :param model: A trained base model.
     :type model: BaseModel
