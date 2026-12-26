@@ -27,6 +27,7 @@ from pyhealth.calib.utils import prepare_numpy_dataset
 from pyhealth.models import BaseModel
 
 __all__ = [
+    "ConformalForecastIntervals",
     "ConformalizedQuantileRegressor",
     "EnbPI",
     "ConformalizedSurvivalDistribution",
@@ -295,5 +296,6 @@ class ConformalizedQuantileRegressor(_IntervalPredictor):
         return low - self.q, high + self.q
 
 
+from .forecast import ConformalForecastIntervals  # imports this package
 from .survival import ConformalizedSurvivalDistribution  # last: imports this package
 from .enbpi import EnbPI, bootstrap_indices  # imports this package

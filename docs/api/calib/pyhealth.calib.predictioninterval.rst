@@ -39,3 +39,10 @@ ConformalizedSurvivalDistribution
 .. autoclass:: pyhealth.calib.predictioninterval.ConformalizedSurvivalDistribution
    :members:
    :show-inheritance:
+
+ConformalForecastIntervals
+--------------------------
+
+.. autoclass:: pyhealth.calib.predictioninterval.ConformalForecastIntervals
+   :members:
+   :show-inheritance:
