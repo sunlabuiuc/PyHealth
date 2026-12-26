@@ -47,16 +47,22 @@ class GeneralCensoringCSA(SetPredictor):
       those patients represent.
     * ``"fused"`` (Algorithm 3, default): the patients with the event observed plus
       the censored patients ``s_tau(x) = 1`` selects, those whose chance of an observed
-      time below the bound is larger when censored than when not; it interpolates
-      between the two others and stays valid however well ``s`` is estimated.
+      time below the bound is smaller when censored (``e = 0``) than with the event
+      observed (``e = 1``), where using every patient gives the tighter estimate. It
+      interpolates between the two others and stays valid however well ``s`` is
+      estimated. In the paper's experiments it is about as informative as the better
+      of the two.
 
-    ``P(e = 1 | X)`` and ``s_tau`` are fitted on the training data with a binary
-    classifier (any classifier is allowed by the paper). The features are the
-    survival model's predicted curve, a function of the patient's features, so
-    the classifiers need no access to the raw inputs. The finite-sample guarantee
-    holds up to a term ``Delta_w`` (Theorem 3.1) that shrinks as the weights improve
-    and the calibration set grows. ``"fused"`` stacks one copy of the training data
-    per selection level to fit its classifier.
+    ``P(e = 1 | X)`` and ``s_tau`` are fitted on the training data with scikit-learn's
+    ``HistGradientBoostingClassifier`` (the paper allows any binary classifier). The
+    features are the survival model's predicted curve, a function of the patient's
+    features, so the classifiers need no access to the raw inputs.
+
+    With probability ``1 - delta``, coverage is at least ``1 - alpha - Delta``. For
+    ``"naive"``, ``Delta = sqrt(log(1 / delta) / n)`` (Theorem A.1). For ``"focused"``
+    and ``"fused"`` it also depends on the error of the weights (Theorem 3.1) and
+    shrinks as they improve and the calibration set grows. ``"fused"`` stacks one copy
+    of the training data per selection level to fit its classifier.
 
     The model must return ``y_prob``, survival probabilities of shape
     ``(batch, len(time_grid))``, and ``y_true`` of shape ``(batch, 2)`` with duration
@@ -236,7 +242,7 @@ def _fit_selection(features, events, durations, bounds, levels, count, seed):
     """One classifier of ``1{observed time < q(x; tau)}`` given (x, e, tau); returns ``s``.
 
     ``s(features, levels)`` is a boolean (patients, levels): the estimated chance is
-    higher for a censored patient (``e = 0``) than for one with the event (``e = 1``).
+    lower for a censored patient (``e = 0``) than for one with the event (``e = 1``).
     """
     chosen = np.unique(np.linspace(0, len(levels) - 1, count).round().astype(int))
     rows, labels = [], []

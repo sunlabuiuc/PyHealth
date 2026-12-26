@@ -1,12 +1,14 @@
 """GeneralCensoringCSA: naive, focused and fused calibration for general right-censored data."""
 
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 import torch
 
 from pyhealth.calib.predictioninterval import GeneralCensoringCSA
 from pyhealth.calib.predictioninterval.general_censoring import (
+    _fit_selection,
     _last_level,
     _miscoverage_rates,
 )
@@ -174,6 +176,32 @@ class TestPieces(unittest.TestCase):
         self.assertEqual(_last_level(rate, 0.0), 0)
         self.assertEqual(_last_level(rate, 0.5), 4)
         self.assertEqual(_last_level(np.array([0.9, 0.9]), 0.1), 0)
+
+class TestSelection(unittest.TestCase):
+    """Which censored patients the fused calibration takes in (the paper's s_tau)."""
+
+    def test_a_censored_patient_is_taken_when_their_chance_is_the_lower_one(self):
+        class Stub:  # rows are (feature, e, level); e raises the chance for a positive feature and lowers it otherwise
+            def predict_proba(self, rows):
+                chance = np.where(rows[:, 0] > 0, 0.2 + 0.5 * rows[:, 1], 0.7 - 0.5 * rows[:, 1])
+                return np.column_stack([1 - chance, chance])
+
+        levels = np.array([0.1, 0.2, 0.3])
+        with patch("pyhealth.calib.predictioninterval.general_censoring._classifier", return_value=Stub()):
+            selection = _fit_selection(np.ones((4, 1)), np.ones(4, bool), np.ones(4), np.ones((4, 3)), levels, 3, 0)
+        flag = selection(np.array([[1.0], [-1.0]]), levels)
+        np.testing.assert_array_equal(flag, [[True] * 3, [False] * 3])
+
+    def test_the_fused_path_is_focused_with_nobody_selected_and_naive_with_everybody(self):
+        def level(calibration, take=None):
+            if take is None:
+                return run(calibration, 0.3, dependent=True)[0].level
+            chosen = lambda new, grid: np.full((len(new), len(grid)), take)
+            with patch("pyhealth.calib.predictioninterval.general_censoring._fit_selection", return_value=chosen):
+                return run(calibration, 0.3, dependent=True)[0].level
+
+        self.assertEqual(level("fused", take=False), level("focused"))
+        self.assertEqual(level("fused", take=True), level("naive"))
 
 
 if __name__ == "__main__":
