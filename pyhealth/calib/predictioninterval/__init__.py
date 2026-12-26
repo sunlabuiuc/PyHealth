@@ -28,6 +28,7 @@ from pyhealth.models import BaseModel
 
 __all__ = [
     "ConformalizedQuantileRegressor",
+    "MCDropoutInterval",
     "NormalizedResidualRegressor",
     "SplitConformalRegressor",
 ]
@@ -292,3 +293,4 @@ class ConformalizedQuantileRegressor(_IntervalPredictor):
         return low - self.q, high + self.q
 
 
+from .mc_dropout import MCDropoutInterval  # imports this package

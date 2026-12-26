@@ -41,6 +41,7 @@ Available Methods
    pyhealth.calib.predictionset.BaseConformal
    pyhealth.calib.predictionset.OrdinalAPS
    pyhealth.calib.predictionset.AdaptiveConformalInference
+   pyhealth.calib.predictionset.MCDropout
    pyhealth.calib.predictionset.LABEL
    pyhealth.calib.predictionset.PACConformal
    pyhealth.calib.predictionset.SCRIB
@@ -269,6 +270,13 @@ AdaptiveConformalInference (online, under shift)
 ------------------------------------------------
 
 .. autoclass:: pyhealth.calib.predictionset.AdaptiveConformalInference
+   :members:
+   :show-inheritance:
+
+MCDropout
+---------
+
+.. autoclass:: pyhealth.calib.predictionset.MCDropout
    :members:
    :show-inheritance:
 

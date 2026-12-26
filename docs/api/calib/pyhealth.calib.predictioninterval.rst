@@ -23,3 +23,10 @@ ConformalizedQuantileRegressor
 .. autoclass:: pyhealth.calib.predictioninterval.ConformalizedQuantileRegressor
    :members:
    :show-inheritance:
+
+MCDropoutInterval
+-----------------
+
+.. autoclass:: pyhealth.calib.predictioninterval.MCDropoutInterval
+   :members:
+   :show-inheritance:
