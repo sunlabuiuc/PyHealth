@@ -23,3 +23,10 @@ ConformalizedQuantileRegressor
 .. autoclass:: pyhealth.calib.predictioninterval.ConformalizedQuantileRegressor
    :members:
    :show-inheritance:
+
+ConformalForecastIntervals
+--------------------------
+
+.. autoclass:: pyhealth.calib.predictioninterval.ConformalForecastIntervals
+   :members:
+   :show-inheritance:
