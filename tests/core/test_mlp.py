@@ -130,6 +130,14 @@ class TestMLP(unittest.TestCase):
         expected_embed_dim = len(self.model.feature_keys) * self.model.hidden_dim
         self.assertEqual(ret["embed"].shape[1], expected_embed_dim)
 
+    def test_rejects_non_positive_n_layers(self):
+        for n_layers in (0, -1):
+            with self.subTest(n_layers=n_layers):
+                with self.assertRaisesRegex(
+                    ValueError, "n_layers must be at least 1"
+                ):
+                    MLP(dataset=self.dataset, n_layers=n_layers)
+
     def test_custom_hyperparameters(self):
         """Test MLP model with custom hyperparameters."""
         model = MLP(

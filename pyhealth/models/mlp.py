@@ -120,6 +120,8 @@ class MLP(BaseModel, Interpretable):
         activation: str = "relu",
         **kwargs,
     ):
+        if n_layers < 1:
+            raise ValueError("n_layers must be at least 1")
         super(MLP, self).__init__(dataset)
         self.embedding_dim = embedding_dim
         self.hidden_dim = hidden_dim
