@@ -131,6 +131,9 @@ class ROPPlusDiseaseClassification(BaseTask):
         return samples
 
 
+_AGE_TOLERANCE = 0.015
+"""Slack in weeks when comparing ages, which are rounded to two decimals."""
+
 STAGE_CLASSES = ("1", "2", "3+")
 """Stage classes of :class:`ROPStageClassification`: stages 3-5 are merged."""
 
@@ -241,13 +244,15 @@ class ROPOnsetPrediction(BaseTask):
     ``(t, t + window_weeks]``. The label is 1 if an exam in the prediction
     window shows active ROP (``rop_status == "active"``: stage 1-5 or
     aggressive posterior ROP) or ROP that was already treated, which means it
-    was active between the two exams; else 0.
+    was active between the two exams. It is 0 if follow-up reaches the end of
+    the window without ROP: the first exam at or after ``t + window_weeks``,
+    and every exam before it, is ROP-free.
 
     Why ROP onset and not plus-disease onset: in the Ostrava release only
     three infants ever have plus disease and two develop it after a first
     exam without it, too few to train or test on. Active ROP develops after
     an ROP-free exam in eight infants within four weeks (eleven index exams
-    against 180 negative ones), and ten more infants have it from
+    against 122 negative ones), and ten more infants have it from
     their first exam.
 
     Leakage and censoring rules:
@@ -257,6 +262,9 @@ class ROPOnsetPrediction(BaseTask):
       already happened.
     - An index exam with no later exam inside the window is dropped: its
       outcome was not observed.
+    - An index exam is also dropped when no ROP is seen in the window but
+      follow-up stops before the window ends, or the first exam after the
+      window shows ROP, whose onset may lie on either side of the end.
     - Inputs come from the index exam only; later exams only set the label.
     - Exams with a non-ROP finding still count as ROP-free.
 
@@ -314,17 +322,25 @@ class ROPOnsetPrediction(BaseTask):
         samples = []
         for exam_id, exam in sorted(exams.items(), key=lambda x: (x[1]["age"], x[0])):
             start = exam["age"]
+            end = start + self.window_weeks
             seen = [e for e in exams.values() if e["age"] <= start]
             if any(e["status"] & {"active", "treated"} for e in seen):
                 continue
             later = [
-                e
-                for e in exams.values()
-                if start < e["age"] <= start + self.window_weeks
+                e for e in exams.values() if start < e["age"] <= end + _AGE_TOLERANCE
             ]
             if not later:
                 continue
             label = int(any(e["status"] & {"active", "treated"} for e in later))
+            if not label:
+                after = [e for e in exams.values() if e["age"] >= end - _AGE_TOLERANCE]
+                closing = min((e["age"] for e in after), default=None)
+                if closing is None or any(
+                    e["status"] & {"active", "treated"}
+                    for e in after
+                    if e["age"] == closing
+                ):
+                    continue
             for image_id, path in exam["images"]:
                 samples.append(
                     {

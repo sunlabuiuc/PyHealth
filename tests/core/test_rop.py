@@ -279,20 +279,56 @@ class TestTimkovic(_TempRoot):
 
     def test_onset_task_windows(self):
         samples = self.dataset.set_task(
-            ROPOnsetPrediction(window_weeks=3, image_size=16), num_workers=1
+            ROPOnsetPrediction(window_weeks=2, image_size=16), num_workers=1
         )
         by_exam = {s["exam_id"]: int(s["rop_within_window"]) for s in samples}
-        # 3-week windows. 7_S01 (31 wk): the exam at 33.4 is ROP-free -> 0.
-        # 7_S02: stage 2 at 35 -> 1. 7_S03 has ROP and 7_S04 comes after it:
-        # excluded. 8_S01: a hemorrhage is not ROP -> 0. 8_S02: no later exam,
-        # censored. Infant 9: ROP from the first exam.
-        self.assertEqual(by_exam, {"7_S01": 0, "7_S02": 1, "8_S01": 0})
-        self.assertEqual(len(samples), 6)
+        # 2-week windows. 7_S01 (31 wk): no exam until 33.4, dropped. 7_S02:
+        # stage 2 at 35 -> 1. 7_S03 has ROP and 7_S04 comes after it: excluded.
+        # 8_S01: a hemorrhage at 36, the end of the window, is not ROP -> 0.
+        # 8_S02: no later exam, dropped. Infant 9: ROP from the first exam.
+        self.assertEqual(by_exam, {"7_S02": 1, "8_S01": 0})
+        self.assertEqual(len(samples), 4)
+
+    def test_onset_needs_follow_up_to_window_end(self):
+        def labels(*exams):
+            events = [
+                SimpleNamespace(
+                    postmenstrual_age=age,
+                    exam_id=f"p_{age}",
+                    rop_status=status,
+                    image_id=str(age),
+                    path="x.jpg",
+                )
+                for age, status in exams
+            ]
+            patient = SimpleNamespace(patient_id="p", get_events=lambda **_: events)
+            samples = ROPOnsetPrediction(window_weeks=4)(patient)
+            return {s["index_age"]: s["rop_within_window"] for s in samples}
+
+        # Follow-up stops at 33, before the window ends at 35: unknown.
+        self.assertEqual(labels((31, "none"), (33, "none")), {})
+        # It reaches the end, exactly or with a later exam.
+        self.assertEqual(labels((31, "none"), (35, "none")), {31: 0})
+        self.assertEqual(
+            labels((31.43, "none"), (33, "none"), (35.42, "none")), {31.43: 0}
+        )
+        self.assertEqual(labels((31, "none"), (33, "none"), (36, "none")), {31: 0})
+        # ROP first seen after the window: onset before or after 35 is unknown.
+        # From 33 it is within the window.
+        self.assertEqual(labels((31, "none"), (33, "none"), (36, "active")), {33: 1})
+        # ROP inside the window needs no further follow-up.
+        self.assertEqual(labels((31, "none"), (33, "active")), {31: 1})
+
+    def test_metadata_follows_nested_files(self):
+        exam = TIMKOVIC_EXAMS[0]
+        name = timkovic_name(*exam, 3)
+        _image(self.root / "images" / exam[0] / "S01" / f"{name}.jpg")
+        dataset = TimkovicROPDataset(str(self.root), cache_dir=str(self.tmp / "cache"))
+        self.assertEqual(len(pd.read_csv(dataset.metadata_path)), len(self.meta) + 1)
 
     def test_onset_inputs_only_from_index_exam(self):
-        samples = self.dataset.set_task(
-            ROPOnsetPrediction(window_weeks=10, image_size=16), num_workers=1
-        )
+        task = ROPOnsetPrediction(window_weeks=10)
+        samples = [s for p in self.dataset.iter_patients() for s in task(p)]
         for sample in samples:
             self.assertIn(f"_S{sample['exam_id'][-2:]}_", sample["image_id"])
         by_exam = {s["exam_id"]: int(s["rop_within_window"]) for s in samples}
@@ -376,7 +412,7 @@ class TestBenchmarkScript(_TempRoot):
     def test_aggregate_results_only(self):
         # Twelve infants with two exams; every third one develops stage 2.
         for i in range(1, 13):
-            for series, pa in ((1, 32), (2, 34)):
+            for series, pa in ((1, 32), (2, 36)):
                 dg = 3 if series == 2 and i % 3 == 0 else 0
                 name = timkovic_name(
                     f"{i:03d}", "F", 24 + i % 5, 700 + 50 * i, pa, dg, 0, 1, series, 1

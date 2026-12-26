@@ -25,7 +25,9 @@ and ``rop_status`` (``"none"``, ``"active"``, ``"treated"`` or
 own source columns on top.
 """
 
+import hashlib
 import logging
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -210,12 +212,16 @@ class _ROPImageDataset(BaseDataset):
         )
 
     def _source_key(self) -> str:
-        """A string that changes when the source files change."""
-        parts = [f"root={self.source_root}"]
-        for path in sorted(self.source_root.iterdir()):
-            stat = path.stat()
-            parts.append(f"{path.name}:{stat.st_size}:{stat.st_mtime_ns}")
-        return "|".join(parts)
+        """A hash that changes when any file under the root changes."""
+        digest = hashlib.sha256(str(self.source_root).encode())
+        for folder, folders, files in os.walk(self.source_root):
+            folders.sort()
+            for name in sorted(files):
+                path = Path(folder, name)
+                stat = path.stat()
+                entry = f"|{path}:{stat.st_size}:{stat.st_mtime_ns}"
+                digest.update(entry.encode())
+        return digest.hexdigest()
 
     def prepare_metadata(self) -> None:  # pragma: no cover - abstract
         raise NotImplementedError
