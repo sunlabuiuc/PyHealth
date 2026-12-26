@@ -327,7 +327,8 @@ class GPT2(BaseModel):
         """Sample each patient's next visit from their earlier visits.
 
         The last recorded visit is the reference and the earlier ones are the prompt.
-        Sampling stops at the end of the visit.
+        Sampling stops at the end of the visit. A history too long for ``max_len`` keeps
+        its most recent tokens, so it may start in the middle of a visit.
 
         Args:
             visits: Processed visit tensor of a batch, as for :meth:`forward`; every
@@ -335,18 +336,27 @@ class GPT2(BaseModel):
             num_samples: Visits sampled per patient.
             top_k: Top-k sampling cutoff.
             top_p: Nucleus sampling cutoff.
-            max_new_tokens: Longest visit sampled, its end included.
+            max_new_tokens: Longest visit sampled, its end included; capped at
+                ``max_len - 2`` so that the prompt keeps some history.
             seed: Makes the samples repeatable without touching the global RNG.
+                Without one, a seed is drawn from the global generator, so each call
+                gives new samples.
 
         Returns:
             One dict per patient: ``candidates`` (lists of codes in the order
-            sampled), ``log_probs`` (each one's log likelihood under the model),
+            sampled), ``log_probs`` (each one's log likelihood under the model's full
+            distribution, not the top-k/top-p filtered one),
             ``lengths`` (tokens, the end included) and ``reference`` (the codes of
             the last visit).
 
         Examples:
             >>> out = model.sample_next_visit(batch["visits"], num_samples=5)  # doctest: +SKIP
         """
+        if max_new_tokens < 1:
+            raise ValueError(f"max_new_tokens must be positive, got {max_new_tokens}")
+        max_new_tokens = min(max_new_tokens, self.max_len - 2)  # the prompt needs a start token and some history
+        if seed is None:  # advances the global generator, so the next call differs
+            seed = int(torch.randint(2**62, (1,)).item())
         was_training = self.training
         self.eval()
         index_to_code = {v: k for k, v in self.visits_processor.code_vocab.items()}
@@ -358,8 +368,7 @@ class GPT2(BaseModel):
         results = []
         devices = [self.device] if self.device.type == "cuda" else []
         with torch.random.fork_rng(devices=devices):
-            if seed is not None:
-                torch.manual_seed(seed)
+            torch.manual_seed(seed)
             for row in visits.to(self.device):
                 n_visits = int((row.sum(dim=-1) > 0).sum().item())
                 if n_visits < 2:

@@ -27,7 +27,6 @@ class TestSampleNextVisit(unittest.TestCase):
         self.assertEqual(len(out), 2)
         self.assertEqual([sorted(r["reference"]) for r in out], [["d", "e"], ["a", "c"]])
         vocabulary = {"a", "b", "c", "d", "e"}
-        {v: k for k, v in self.model.visits_processor.code_vocab.items()}
         for row, result in enumerate(out):
             self.assertEqual({len(result[k]) for k in ("candidates", "log_probs", "lengths")}, {6})
             for candidate, log_prob, length in zip(result["candidates"], result["log_probs"], result["lengths"]):
@@ -38,7 +37,6 @@ class TestSampleNextVisit(unittest.TestCase):
 
     def test_log_likelihood_equals_a_token_by_token_computation(self):
         model = self.model.eval()
-        {code: i for code, i in model.visits_processor.code_vocab.items()}
         out = model.sample_next_visit(self.batch[:1], num_samples=4, max_new_tokens=6, seed=3)[0]
         history = [model.bos_id]
         for visit in self.visits[0][:-1]:
@@ -95,6 +93,32 @@ class TestSampleNextVisit(unittest.TestCase):
         model.train()
         model.sample_next_visit(batch[1:], num_samples=2)
         self.assertTrue(model.training)
+
+
+class TestSeedsAndLimits(unittest.TestCase):
+    def setUp(self):
+        _, self.model, self.batch = build([[["a", "b"], ["c"], ["d", "e"]], [["b"], ["a", "c"]]])
+
+    def sample(self, **kwargs):
+        return self.model.sample_next_visit(self.batch, num_samples=8, **{"max_new_tokens": 8, **kwargs})
+
+    def test_unseeded_calls_differ_and_follow_the_global_seed(self):
+        torch.manual_seed(5)
+        first, second = self.sample(), self.sample()
+        self.assertNotEqual(first, second)
+        torch.manual_seed(5)
+        self.assertEqual(self.sample(), first)
+
+    def test_a_seed_leaves_the_global_generator_alone(self):
+        state = torch.random.get_rng_state()
+        self.sample(seed=2)
+        self.assertTrue(torch.equal(state, torch.random.get_rng_state()))
+
+    def test_a_long_limit_is_capped_and_a_non_positive_one_refused(self):
+        self.assertEqual(self.sample(max_new_tokens=100, seed=1), self.sample(max_new_tokens=62, seed=1))  # max_len is 64
+        for bad in (0, -3):
+            with self.subTest(max_new_tokens=bad), self.assertRaises(ValueError):
+                self.sample(max_new_tokens=bad)
 
 
 if __name__ == "__main__":
