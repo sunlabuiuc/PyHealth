@@ -369,6 +369,11 @@ from .cmmd_classification import (
 from .cmmd_subtype_classification import (
     CMMDSubtypeClassification as CMMDSubtypeClassification,
 )
+from .rop_classification import (
+    ROPOnsetPrediction as ROPOnsetPrediction,
+    ROPPlusDiseaseClassification as ROPPlusDiseaseClassification,
+    ROPStageClassification as ROPStageClassification,
+)
 from .sleep_staging import (
     sleep_staging_isruc_fn,
     sleep_staging_shhs_fn,

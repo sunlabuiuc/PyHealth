@@ -336,6 +336,9 @@ Available Tasks
     HAM10000 Skin Lesion Classification <tasks/pyhealth.tasks.HAM10000Classification>
     HAM10000 Malignancy with Sensitive Attributes <tasks/pyhealth.tasks.HAM10000MalignancyClassification>
     PH2 Artifact Sensitivity Classification <tasks/pyhealth.tasks.PH2ArtifactClassification>
+    ROP Plus Disease Classification <tasks/pyhealth.tasks.ROPPlusDiseaseClassification>
+    ROP Stage Classification <tasks/pyhealth.tasks.ROPStageClassification>
+    ROP Onset Prediction <tasks/pyhealth.tasks.ROPOnsetPrediction>
     Polyp Detection <tasks/pyhealth.tasks.PolypDetection>
     MSD Segmentation <tasks/pyhealth.tasks.MSDSegmentationTask>
     CHAOS Segmentation Tasks <tasks/pyhealth.tasks.CHAOSSegmentation>
