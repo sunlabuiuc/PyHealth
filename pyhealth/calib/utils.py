@@ -34,6 +34,8 @@ def normalize_alpha(alpha):
     """
     if isinstance(alpha, (bool, np.bool_)):
         raise TypeError("alpha must be a float in (0, 1), not a bool")
+    if np.asarray(alpha).dtype.kind in "SU":
+        raise TypeError(f"alpha must be a number, not text: {alpha!r}")
     arr = np.asarray(alpha, dtype=np.float64)
     if arr.ndim > 1:
         raise ValueError(f"alpha must be a scalar or 1-D, got shape {arr.shape}")

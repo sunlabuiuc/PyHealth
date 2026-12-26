@@ -161,9 +161,10 @@ class NeighborhoodLabel(SetPredictor):
         self.saps_lambda = saps_lambda
         self.rng = np.random.default_rng(random_state)
 
-        if not (0.0 < alpha < 1.0):
-            raise ValueError(f"alpha must be in (0, 1), got {alpha!r}")
-        self.alpha = float(normalize_alpha(alpha))
+        alpha = normalize_alpha(alpha)
+        if not isinstance(alpha, float):
+            raise TypeError("NeighborhoodLabel takes one alpha, not one per class")
+        self.alpha = alpha
 
         if not isinstance(k_neighbors, int) or k_neighbors <= 0:
             raise ValueError(

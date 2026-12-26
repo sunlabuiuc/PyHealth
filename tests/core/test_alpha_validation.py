@@ -14,7 +14,7 @@ from pyhealth.calib.predictionset.cluster import ClusterLabel, NeighborhoodLabel
 from pyhealth.calib.predictionset.covariate import KMMCP, CoDrug, CovariateLabel
 from pyhealth.calib.predictionset.rc3p import RC3P
 from pyhealth.calib.predictionset.selective import SelectiveLTT
-from pyhealth.calib.utils import check_class_alpha, normalize_alpha
+from pyhealth.calib.utils import check_class_alpha, extract_embeddings, normalize_alpha
 from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.models import MLP
 
@@ -38,8 +38,9 @@ class TestNormalizeAlpha(unittest.TestCase):
         for alpha in (0.0, 1.0, 1.5, -0.1, float("nan"), [], [0.1, 1.0], [[0.1]]):
             with self.assertRaises(ValueError, msg=repr(alpha)):
                 normalize_alpha(alpha)
-        with self.assertRaises(TypeError):
-            normalize_alpha(True)
+        for alpha in (True, "0.1", ["0.1"]):
+            with self.assertRaises(TypeError, msg=repr(alpha)):
+                normalize_alpha(alpha)
         with self.assertRaises(ValueError):
             check_class_alpha(np.array([0.1, 0.1]), 3)
 
@@ -71,10 +72,38 @@ class TestPredictors(unittest.TestCase):
             with self.assertRaises(ValueError, msg=cls.__name__):
                 cls(model, alpha=1.5)
 
+    def test_the_neighborhood_predictor_takes_a_single_level(self):
+        _, model = _setup()
+        with self.assertRaises(TypeError):
+            NeighborhoodLabel(model, [0.1, 0.1, 0.1])
+
     def test_per_class_alpha_needs_one_level_per_class(self):
         data, model = _setup()
         with self.assertRaises(ValueError):
             LABEL(model, [0.1, 0.1]).calibrate(data)
+
+
+class TestCalibrate(unittest.TestCase):
+    """The NumPy-scalar fix and the per-class length check, through calibrate() of the other two classes that had the float check."""
+
+    def _sets(self, predictor, batch, data, **calibration):
+        predictor.calibrate(data, **calibration)
+        return predictor(**batch)["y_predset"]
+
+    def test_covariate_label(self):
+        data, model = _setup()
+        batch = next(iter(get_dataloader(data, batch_size=90)))
+        sets = [self._sets(CovariateLabel(model, alpha), batch, data, cal_weights=np.ones(90)) for alpha in (0.1, np.float32(0.1))]
+        self.assertTrue(torch.equal(*sets))
+        with self.assertRaises(ValueError):
+            CovariateLabel(model, [0.1, 0.1]).calibrate(data, cal_weights=np.ones(90))
+
+    def test_cluster_label(self):
+        data, model = _setup()
+        batch = next(iter(get_dataloader(data, batch_size=90)))
+        embeddings = extract_embeddings(model, data)
+        sets = [self._sets(ClusterLabel(model, alpha, n_clusters=2), batch, data, train_embeddings=embeddings) for alpha in (0.1, np.float32(0.1))]
+        self.assertTrue(torch.equal(*sets))
 
 
 if __name__ == "__main__":
