@@ -22,7 +22,8 @@ class AudioProcessor(LegacyFeatureProcessor):
         mean: Precomputed mean for normalization. If None, each recording's own
             mean is used. Defaults to None.
         std: Precomputed std for normalization. If None, each recording's own
-            standard deviation is used. Defaults to None.
+            standard deviation is used. A recording with no spread, such as a
+            silent one, is only centered. Defaults to None.
         n_mels: Number of mel filterbanks. If provided, converts to mel spectrogram.
             Defaults to None (keeps waveform).
         n_fft: Size of FFT for spectrogram. Defaults to 400.
@@ -141,8 +142,9 @@ class AudioProcessor(LegacyFeatureProcessor):
             # of the first recording to all others.
             mean = waveform.mean() if self.mean is None else self.mean
             std = waveform.std() if self.std is None else self.std
-            if self.std is None and not std > 0:
-                std = 1.0  # A silent recording has no spread to scale by.
+            # A constant recording has no spread to scale by, only rounding error.
+            if self.std is None and not std > 1e-6 * waveform.mean().abs():
+                std = 1.0
             waveform = (waveform - mean) / std
 
         return waveform
