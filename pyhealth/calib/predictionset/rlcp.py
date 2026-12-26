@@ -9,8 +9,8 @@ scores by that kernel centred at ``x_tilde``, ``w_i = H(X_i, x_tilde) / sum_{j <
 takes the ``1 - alpha`` quantile of the weighted calibration scores with the mass ``w_{n+1}`` placed at ``+infinity``, and returns every label whose score is at most
 that quantile. It is marginally valid (Theorem 1), has relaxed local coverage over balls (Theorem 2) and is robust to covariate shift. The kernel need only be a
 density in its second argument (Eq. 12); here the Gaussian kernel ``H(x, x') ~ exp(-||x - x'||^2 / (2 h^2))`` on the model's embedding is used, for which the
-prototype is ``x_tilde = x + h * N(0, I)``. Any bandwidth ``h`` is valid; smaller ``h`` localizes more and needs more calibration data (the paper takes ``h -> 0``
-with ``h n^{1/d} -> infinity``).
+prototype is ``x_tilde = x + h * N(0, I)``. Any bandwidth ``h`` fixed in advance gives the guarantee; smaller ``h`` localizes more and needs more calibration data (the paper takes ``h -> 0``
+with ``h n^{1/d} -> infinity``). :class:`RLCP` sets ``h`` from the calibration embeddings, so for it the guarantee holds approximately.
 """
 
 from __future__ import annotations
@@ -97,6 +97,12 @@ def rlcp_threshold(
 class RLCP(SetPredictor):
     """Randomly localized conformal prediction sets (Hore and Barber 2025), see the module description.
 
+    Paper: Hore and Barber, "Conformal prediction with local weights: randomization enables robust guarantees", JRSS-B 2025,
+    https://arxiv.org/abs/2310.07850.
+
+    The guarantee is exact for a bandwidth fixed in advance. Here the bandwidth is ``bandwidth_scale`` times the median distance between
+    calibration embeddings, so it depends on the calibration data and the guarantee is approximate.
+
     Args:
         model: A trained binary or multiclass model that returns embeddings (``embed=True``).
         alpha: Target miscoverage in (0, 1).
@@ -158,7 +164,11 @@ class RLCP(SetPredictor):
         self.bandwidth_ = self.bandwidth_scale * float(np.median(distances)) if len(distances) else 1.0
 
     def train(self, mode: bool = True):
-        """Entering evaluation mode restarts the inference randomness, so passes repeat."""
+        """Entering evaluation mode restarts the random prototypes.
+
+        With ``score_type="threshold"`` repeated passes then return identical sets. The randomized scores (``aps``, ``raps``, ``saps``) draw
+        new noise on every pass, so their sets can differ between passes.
+        """
         super().train(mode)
         if not mode:
             self.rng.reset("inf")
