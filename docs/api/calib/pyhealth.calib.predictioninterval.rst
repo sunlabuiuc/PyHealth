@@ -10,6 +10,20 @@ SplitConformalRegressor
    :members:
    :show-inheritance:
 
+GaussianResidualInterval
+------------------------
+
+.. autoclass:: pyhealth.calib.predictioninterval.GaussianResidualInterval
+   :members:
+   :show-inheritance:
+
+UncorrectedResidualQuantile
+---------------------------
+
+.. autoclass:: pyhealth.calib.predictioninterval.UncorrectedResidualQuantile
+   :members:
+   :show-inheritance:
+
 NormalizedResidualRegressor
 ---------------------------
 

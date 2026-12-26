@@ -31,9 +31,11 @@ __all__ = [
     "ConformalizedQuantileRegressor",
     "MCDropoutInterval",
     "EnbPI",
+    "GaussianResidualInterval",
     "ConformalizedSurvivalDistribution",
     "NormalizedResidualRegressor",
     "SplitConformalRegressor",
+    "UncorrectedResidualQuantile",
     "bootstrap_indices",
 ]
 
@@ -301,3 +303,7 @@ from .forecast import ConformalForecastIntervals  # imports this package
 from .mc_dropout import MCDropoutInterval  # imports this package
 from .survival import ConformalizedSurvivalDistribution  # last: imports this package
 from .enbpi import EnbPI, bootstrap_indices  # imports this package
+from .baselines import (  # imports this package
+    GaussianResidualInterval,
+    UncorrectedResidualQuantile,
+)
