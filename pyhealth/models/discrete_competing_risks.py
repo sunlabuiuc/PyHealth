@@ -20,11 +20,11 @@ from __future__ import annotations
 
 import torch
 import torch.nn.functional as F
-from torch import Tensor, nn
+from torch import Tensor
 
 from pyhealth.datasets import SampleDataset
 from pyhealth.models.base_model import BaseModel
-from pyhealth.models.discrete_survival import _DiscreteSurvival
+from pyhealth.models.discrete_survival import _BatchNorm, _DiscreteSurvival
 from pyhealth.models.neural_fine_gray import NeuralFineGray
 from pyhealth.models.survival_mdn import _infer_input_dim, _value_tensor
 
@@ -62,7 +62,7 @@ class _CompetingRisks(_DiscreteSurvival):
 
 
 class MultinomialHazardCR(_CompetingRisks):
-    """Multinomial cause-specific hazard network (see the module description).
+    """Multinomial cause-specific hazard network: in every interval, a softmax over no event and the causes.
 
     Args:
         dataset: A fitted training ``SampleDataset`` with one dense feature vector and the outputs ``duration`` and ``event`` (0 or a cause in ``1..num_causes``).
@@ -100,7 +100,7 @@ class MultinomialHazardCR(_CompetingRisks):
 
 
 class DeepHitCR(_CompetingRisks):
-    """DeepHit with several competing risks (see the module description).
+    """DeepHit with several competing risks: one softmax over all cause-time cells and survival past the last cut.
 
     Args:
         dataset, num_causes, horizon, feature_key, duration_key, event_key, input_dim, hidden_dims, dropout, num_intervals: As for :class:`MultinomialHazardCR`.
@@ -187,7 +187,7 @@ class NeuralFineGrayCR(BaseModel):
         self.feature_key, self.duration_key, self.event_key = feature_key, duration_key, event_key
         self.num_causes, self.horizon = int(num_causes), float(horizon)
         self.input_dim = int(input_dim) if input_dim is not None else int(_infer_input_dim(dataset, feature_key))
-        self.input_norm = nn.BatchNorm1d(self.input_dim)
+        self.input_norm = _BatchNorm(self.input_dim)  # a last batch of one row has no variance
         self.inner = NeuralFineGray(None, self.input_dim, num_risks=self.num_causes, hidden_dims=tuple(hidden_dims), survival_dims=tuple(survival_dims), dropout=float(dropout))
 
     @property

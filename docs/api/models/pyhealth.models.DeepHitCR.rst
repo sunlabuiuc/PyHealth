@@ -1,7 +1,7 @@
 pyhealth.models.DeepHitCR
 =========================
 
-Multinomial cause-specific hazard network (see the module description).
+Competing-risks models that return the probability of each cause by a fixed horizon: a multinomial cause-specific hazard network, DeepHit with several risks and Neural Fine-Gray.
 
 .. autoclass:: pyhealth.models.MultinomialHazardCR
     :members:

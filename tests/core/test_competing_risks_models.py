@@ -46,6 +46,25 @@ class TestModels(unittest.TestCase):
         expected = torch.where(batch["event"] > 0.5, event, censored).mean()
         self.assertAlmostEqual(float(out["loss"]), float(expected), places=5)
 
+    def test_deephit_cr_ranking_term_matches_a_pairwise_calculation(self):
+        data = _data(); torch.manual_seed(0)
+        model = DeepHitCR(data, num_causes=2, horizon=5.0, alpha=0.0, sigma=0.1, hidden_dims=(4,), num_intervals=4).eval()
+        batch = _batch(data)
+        out = model(**batch)
+        n, causes, cuts = len(data), 2, model.num_cuts
+        incidence = out["logit"].exp()[:, : causes * cuts].reshape(n, causes, cuts).cumsum(dim=2)
+        interval = model._interval(batch["duration"]).tolist()
+        duration, event = batch["duration"].tolist(), batch["event"].tolist()
+        total = 0.0
+        for i in range(n):
+            for j in range(n):
+                cause = int(event[i]) - 1
+                if cause >= 0 and duration[i] < duration[j]:
+                    difference = float(incidence[i, cause, interval[i]] - incidence[j, cause, interval[i]])
+                    total += math.exp(-difference / 0.1)
+        self.assertGreater(total, 0.0)
+        self.assertAlmostEqual(float(out["loss"]) / (total / n), 1.0, places=4)
+
     def test_probabilities_at_a_horizon_past_the_last_cut_follow_the_closed_form(self):
         data = _data(); model = MultinomialHazardCR(data, num_causes=2, horizon=1e6, hidden_dims=(4,), num_intervals=4)
         torch.nn.init.zeros_(model.head.weight); torch.nn.init.zeros_(model.head.bias)
@@ -107,6 +126,13 @@ class TestNeuralFineGrayCR(unittest.TestCase):
         np.testing.assert_allclose(out["y_prob"][:, 1:].numpy(), cif.numpy(), atol=1e-5)
         self.assertTrue(torch.isfinite(out["loss"]))
         self.assertEqual(tuple(out["y_true"].shape), (len(data), 2))
+
+    def test_a_training_batch_of_one_row_is_accepted(self):
+        from pyhealth.models import NeuralFineGrayCR
+        data = _data(causes=2); torch.manual_seed(0)
+        model = NeuralFineGrayCR(data, num_causes=2, horizon=4.0, hidden_dims=(6,), survival_dims=(6,)).train()
+        out = model(**{key: value[:1] for key, value in _batch(data).items()})
+        self.assertTrue(torch.isfinite(out["loss"]))
 
     def test_trains_through_the_loss_and_checks_its_arguments(self):
         from pyhealth.models import NeuralFineGrayCR
