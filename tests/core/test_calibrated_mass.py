@@ -164,3 +164,20 @@ def test_rejects_bad_arguments():
         CalibratedMassSet(_Probs([[0.5, 0.5]], mode="multilabel"))
 
 
+def test_binary_models_are_scored_as_two_classes(monkeypatch):
+    class _Binary(_Probs):
+        def forward(self, rows=None, **_):
+            p = self._probs[torch.as_tensor(rows, dtype=torch.long)].reshape(-1, 1)
+            return {"y_prob": p}
+
+    probs = np.array([[0.9], [0.55], [0.1]])
+    monkeypatch.setattr(
+        module, "prepare_numpy_dataset",
+        lambda model, dataset, keys, **kw: {
+            "y_prob": np.hstack([1 - probs, probs]), "y_true": np.array([1, 1, 0])},
+    )
+    predictor = CalibratedMassSet(_Binary(probs, mode="binary"), alpha=0.2, calibrator="none")
+    predictor.calibrate(object())
+    out = predictor(rows=[0, 1, 2])
+    assert out["y_predset"].shape == (3, 2)
+    assert out["y_predset"].tolist() == [[False, True], [True, True], [True, False]]

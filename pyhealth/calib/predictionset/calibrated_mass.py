@@ -28,6 +28,12 @@ the softmax-based ones, so no logits are needed):
   renormalised to sum to one (Zadrozny and Elkan, "Obtaining calibrated
   probability estimates from decision trees and naive Bayesian classifiers",
   ICML 2001; one-vs-rest with normalisation as in Zadrozny and Elkan 2002).
+* ``"venn_abers"``: binary only. The inductive Venn-Abers predictor (Vovk, Petej and Fedorova, "Large-scale probabilistic prediction with and
+  without validity guarantees", NeurIPS 2015, arXiv:1511.00213, Section 2): for a test score ``s`` an isotonic calibrator is fitted to the
+  calibration scores together with ``(s, 0)`` and then with ``(s, 1)``, giving the pair ``(p0, p1)`` at ``s``. All pairs are precomputed once
+  from the calibration scores with the paper's Algorithms 1-4, so a test row costs a binary search. The pair is merged into one probability by
+  the minimax rule for log loss, ``p = p1 / (1 - p0 + p1)`` (Vovk and Petej, "Venn-Abers predictors", UAI 2014, Eq. 10); the merged
+  probability carries no validity guarantee of its own.
 * ``"dirichlet"``: multinomial logistic regression on ``log p`` with an L2
   penalty, i.e. matrix scaling, the Dirichlet calibration family of Kull,
   Perello-Nieto, Kangsepp, Silva Filho, Song, Flach, "Beyond temperature
@@ -45,9 +51,9 @@ from scipy.optimize import minimize_scalar
 from pyhealth.calib.base_classes import SetPredictor
 from pyhealth.calib.utils import prepare_numpy_dataset
 
-__all__ = ["CALIBRATORS", "CalibratedMassSet"]
+__all__ = ["CALIBRATORS", "CalibratedMassSet", "venn_abers_pair"]
 
-CALIBRATORS = ("none", "temperature", "histogram", "dirichlet")
+CALIBRATORS = ("none", "temperature", "histogram", "dirichlet", "venn_abers")
 _FLOOR = 1e-12
 
 
@@ -101,8 +107,102 @@ def _fit_histogram(probs: np.ndarray, labels: np.ndarray, n_bins: int):
     return apply, {"bins": [len(v) for v in values]}
 
 
+def _turn(a, b, c) -> int:
+    """Cross product of ``b - a`` and ``c - b`` for integer points: negative for a right turn."""
+    return (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
 
 
+def _venn_abers_tables(scores: np.ndarray, labels: np.ndarray):
+    """The distinct calibration scores and every possible ``p0`` and ``p1`` (Vovk, Petej and Fedorova 2015, Algorithms 1-4).
+
+    Returns ``(distinct, p0, p1)`` with ``p0`` and ``p1`` of length ``len(distinct) + 1``: at score ``s`` the pair is
+    ``p0[searchsorted(distinct, s, "right")]``, ``p1[searchsorted(distinct, s, "left")]``. All points are integers, so the
+    turn tests are exact.
+    """
+    distinct, inverse = np.unique(np.asarray(scores, dtype=np.float64), return_inverse=True)
+    k = len(distinct)
+    weights = np.bincount(inverse, minlength=k)
+    positives = np.bincount(inverse, weights=np.asarray(labels, dtype=np.float64), minlength=k)
+    # cumulative sum diagram, tied scores pooled into one corner
+    points = list(zip([0] + np.cumsum(weights).tolist(), [0] + np.cumsum(positives).astype(np.int64).tolist()))
+
+    # p1: corners of the minorant with the extra point (-1, -1) in front (Algorithm 1), then slide it rightwards (Algorithm 2)
+    stack = [(-1, -1), points[0]]
+    for point in points[1:]:
+        while len(stack) > 1 and _turn(stack[-2], stack[-1], point) <= 0:
+            stack.pop()
+        stack.append(point)
+    stack.reverse()
+    p1 = np.ones(k + 1)
+    moved = (-1, -1)
+    for i in range(1, k + 1):
+        top, following = stack[-1], stack[-2]
+        p1[i - 1] = (following[1] - top[1]) / (following[0] - top[0])
+        moved = (moved[0] + points[i][0] - points[i - 1][0], moved[1] + points[i][1] - points[i - 1][1])
+        if (following[0] - top[0]) * (moved[1] - top[1]) - (following[1] - top[1]) * (moved[0] - top[0]) >= 0:
+            continue
+        stack.pop()
+        while len(stack) > 1 and _turn(moved, stack[-1], stack[-2]) <= 0:
+            stack.pop()
+        stack.append(moved)
+
+    # p0: the mirror image, with the extra (label 0) point one step to the right of the last corner (Algorithms 3 and 4)
+    end = (points[k][0] + 1, points[k][1])
+    stack = [end, points[k]]
+    for point in reversed(points[:k]):
+        while len(stack) > 1 and _turn(stack[-2], stack[-1], point) >= 0:
+            stack.pop()
+        stack.append(point)
+    stack.reverse()
+    p0 = np.zeros(k + 1)
+    moved = end
+    for i in range(k, 0, -1):
+        top, following = stack[-1], stack[-2]
+        p0[i] = (top[1] - following[1]) / (top[0] - following[0])
+        moved = (points[i - 1][0] + moved[0] - points[i][0], points[i - 1][1] + moved[1] - points[i][1])
+        if (top[0] - following[0]) * (moved[1] - following[1]) - (top[1] - following[1]) * (moved[0] - following[0]) >= 0:
+            continue
+        stack.pop()
+        while len(stack) > 1 and _turn(moved, stack[-1], stack[-2]) >= 0:
+            stack.pop()
+        stack.append(moved)
+    return distinct, p0, p1
+
+
+def _venn_abers_lookup(tables, scores: np.ndarray):
+    distinct, p0, p1 = tables
+    return p0[np.searchsorted(distinct, scores, side="right")], p1[np.searchsorted(distinct, scores, side="left")]
+
+
+def venn_abers_pair(scores: np.ndarray, labels: np.ndarray, score: float) -> tuple[float, float]:
+    """``(p0, p1)`` of the inductive Venn-Abers predictor at one score (Vovk, Petej and Fedorova 2015).
+
+    Examples:
+        >>> venn_abers_pair(np.array([0.1, 0.4, 0.6, 0.9]), np.array([0, 0, 1, 1]), 0.5)
+        (0.0, 1.0)
+        >>> p0, p1 = venn_abers_pair(np.array([0.1, 0.4, 0.6, 0.9]), np.array([0, 0, 1, 1]), 0.65)
+        >>> round(p0, 3), p1
+        (0.5, 1.0)
+    """
+    p0, p1 = _venn_abers_lookup(_venn_abers_tables(scores, labels), np.float64(score))
+    return float(p0), float(p1)
+
+
+def _fit_venn_abers(probs: np.ndarray, labels: np.ndarray):
+    if probs.shape[1] != 2:
+        raise ValueError("Venn-Abers calibration here is binary only")
+    scores = np.asarray(probs[:, 1], dtype=np.float64)
+    truth = np.asarray(labels).reshape(-1).astype(int)
+    if len(scores) < 2:
+        raise ValueError("Venn-Abers calibration needs at least two calibration rows")
+    tables = _venn_abers_tables(scores, truth)
+
+    def apply(p: np.ndarray) -> np.ndarray:
+        p0, p1 = _venn_abers_lookup(tables, np.asarray(p[:, 1], dtype=np.float64))
+        merged = p1 / (1.0 - p0 + p1)
+        return np.stack([1.0 - merged, merged], axis=1)
+
+    return apply, {"n_calibration": len(scores), "base_rate": float(truth.mean())}
 
 
 def _fit_dirichlet(probs: np.ndarray, labels: np.ndarray, c: float):
@@ -137,7 +237,7 @@ class CalibratedMassSet(SetPredictor):
         alpha: Target miscoverage in (0, 1). A single number: the rule has no
             class-conditional form.
         calibrator: ``"none"``, ``"temperature"`` (default), ``"histogram"``,
-            or ``"dirichlet"``; see the module description.
+            ``"dirichlet"`` or ``"venn_abers"`` (binary only); see the module description.
         n_bins: Equal-mass bins per class for ``"histogram"``. Default 15.
         dirichlet_c: Inverse L2 strength for ``"dirichlet"``. Default 1.0.
         debug: Process fewer calibration batches (testing only).
@@ -199,6 +299,8 @@ class CalibratedMassSet(SetPredictor):
             self._apply, self.fit_info = _fit_temperature(probs, labels)
         elif self.calibrator == "histogram":
             self._apply, self.fit_info = _fit_histogram(probs, labels, self.n_bins)
+        elif self.calibrator == "venn_abers":
+            self._apply, self.fit_info = _fit_venn_abers(probs, labels)
         else:
             self._apply, self.fit_info = _fit_dirichlet(probs, labels, self.dirichlet_c)
 
