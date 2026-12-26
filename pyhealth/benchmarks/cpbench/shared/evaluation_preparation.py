@@ -10,6 +10,7 @@ import torch
 from filelock import FileLock
 
 from pyhealth.benchmarks import Evaluation
+from pyhealth.calib.predictioninterval import bootstrap_indices
 from pyhealth.datasets import (
     BaseDataset,
     SampleBuilder,
@@ -17,11 +18,12 @@ from pyhealth.datasets import (
     Split,
     get_dataloader,
 )
-from pyhealth.models import BaseModel
+from pyhealth.datasets.sample_dataset import InMemorySampleDataset
+from pyhealth.models import BaseModel, GradientBoostedTreeModel
 from pyhealth.trainer import Trainer
 from pyhealth.utils import preserve_rng_state
 
-from .classification import validate_label_encodings
+from .classification import BATCH_PREFIX, validate_label_encodings
 from .model_outputs import (
     _SAMPLE_HASH,
     _CachedModel,
@@ -32,6 +34,8 @@ from .model_outputs import (
     require_model_outputs,
     save_model_predictions,
 )
+from .redraws import budget_rows, calibration_rows, shift_rows
+from .sample_attributes import WithSampleAttributes
 
 # --- Evaluation preparation ---
 
@@ -58,6 +62,8 @@ def prepare_evaluation(
 
     with preserve_rng_state():
         if cache_dir is None:
+            if params["protocol"].get("redraw", {}).get("test_shift"):
+                raise ValueError("a synthetic test shift needs cached model outputs (give a cache directory)")
             return _prepare_model_and_splits(params, required=required)
 
         root = Path(cache_dir) / "cpbench"
@@ -158,9 +164,11 @@ def prediction_cache_path(params, cache_dir):
 
 def _model_cache_key(params):
     protocol = params["protocol"]
+    member = {name: protocol[name] for name in ("bootstrap", "cv") if name in protocol}
 
     return Evaluation(
         {
+            **member,
             "dataset": params["dataset"],
             "task": params["task"],
             "model": params["model"],
@@ -181,6 +189,42 @@ def _prepare_cached(params, required, outputs, root, checkpoint):
     if requested is not None:
         for role in required:
             requested.setdefault(role, ())
+
+    # With re-draws, calibration and test are slices of one held-out pool: its outputs
+    # are produced and cached once and every re-draw selects its own rows from them.
+    redraw = params["protocol"].get("redraw")
+    tuning = params["protocol"].get("tuning", False)
+    wanted_required, wanted_outputs = required, requested
+    if tuning and requested is not None:
+        requested = dict(requested)
+        fields = set(requested.get("validation", ()))
+        for role in HELD_OUT_ROLES:
+            fields.update(requested.pop(role, ()))
+        fields.add(BATCH_PREFIX + "patient_id")
+        requested["validation"] = tuple(sorted(fields))
+        required = tuple(
+            dict.fromkeys("validation" if r in HELD_OUT_ROLES else r for r in required)
+        )
+    elif redraw is not None and requested is not None:
+        requested = dict(requested)
+        fields = set(requested.get("pool", ()))
+        for role in HELD_OUT_ROLES:
+            fields.update(requested.pop(role, ()))
+        fields.add(BATCH_PREFIX + "patient_id")
+        shift = redraw.get("test_shift")
+        if shift and shift["kind"] == "covariate":
+            fields.add("embed")  # every method must see the same shifted rows
+        requested["pool"] = tuple(sorted(fields))
+        if redraw.get("calibrate_on") == "source":
+            requested["source"] = tuple(sorted(fields | set(requested.get("source", ()))))
+        held_out = ("pool", "source") if redraw.get("calibrate_on") == "source" else ("pool",)
+        required = tuple(
+            dict.fromkeys(
+                role
+                for name in required
+                for role in (held_out if name in HELD_OUT_ROLES else (name,))
+            )
+        )
 
     prediction_dir = root / "predictions" / "base" / checkpoint.name
     predictions, metadata = {}, None
@@ -243,7 +287,35 @@ def _prepare_cached(params, required, outputs, root, checkpoint):
             )
             predictions[role] = combined
 
-    require_model_outputs(predictions, required, requested)
+    if tuning:
+        validation = predictions["validation"]
+        first = _tuning_rows(
+            validation[BATCH_PREFIX + "patient_id"], params["protocol"].get("seed", 0)
+        )
+        for role, rows in (("calibration", first), ("test", ~first)):
+            predictions[role] = {name: v[rows] for name, v in validation.items()}
+
+    elif redraw is not None:
+        pool = predictions.pop("pool")
+        calibration, test = _held_out_rows(
+            pool[BATCH_PREFIX + "patient_id"], redraw, params["protocol"].get("seed", 0)
+        )
+        if redraw.get("test_shift"):
+            calibration, test = _shifted(pool, calibration, test, redraw, params["protocol"].get("seed", 0))
+        predictions["test"] = {name: values[test] for name, values in pool.items()}
+        if redraw.get("calibrate_on") == "source":
+            pool = predictions.pop("source")
+            calibration = budget_rows(
+                pool[BATCH_PREFIX + "patient_id"],
+                seed=params["protocol"].get("seed", 0),
+                index=redraw["index"],
+                calibration_patients=redraw.get("calibration_patients"),
+            )
+        predictions["calibration"] = {
+            name: values[calibration] for name, values in pool.items()
+        }
+
+    require_model_outputs(predictions, wanted_required, wanted_outputs)
     model = _CachedModel(
         predictions, metadata, prediction_dir, params["protocol"].get("device", "cpu")
     )
@@ -265,14 +337,130 @@ def _prepare_model_and_splits(
         protocol["split"],
         schema=schema,
         cache_dir=dataset_cache,
+        redraw=protocol.get("redraw"),
+        seed=protocol.get("seed", 0),
+        tuning=protocol.get("tuning", False),
     )
     missing = set(required) - splits.keys()
     if missing:
         raise ValueError(f"adapter requires missing splits: {sorted(missing)}")
 
-    model = prepare_model(model_spec, splits, protocol, checkpoint=checkpoint)
+    model = prepare_model(
+        model_spec,
+        splits if checkpoint is not None else _training_splits(splits, protocol),
+        protocol,
+        checkpoint=checkpoint,
+    )
 
     return params, splits, model
+
+
+def cv_fold_of_row(train, k, seed):
+    """The fold (0..k-1) of every training row, for K-fold cross-validation over patients.
+
+    A fold holds whole patients, so no patient's rows are on both sides of a split; patients are shuffled with ``seed`` and dealt out in turn, so the folds differ in
+    patient count by at most one. ``protocol["cv"]`` is ``{"index", "k"}`` and the model of fold ``index`` trains on the rows outside that fold.
+
+    Examples:
+        >>> class Rows:
+        ...     patient_to_index = {"a": [0, 1], "b": [2], "c": [3], "d": [4, 5]}
+        ...     def __len__(self): return 6
+        >>> folds = cv_fold_of_row(Rows(), 2, seed=0)
+        >>> sorted(set(folds.tolist())), bool(folds[0] == folds[1]), bool(folds[4] == folds[5])
+        ([0, 1], True, True)
+    """
+    owners = train.patient_to_index
+    if int(k) != k or k < 2 or len(owners) < k:
+        raise ValueError("cross-validation needs an integer k >= 2 and at least k patients")
+    patients = sorted(owners, key=str)
+    folds = np.full(len(train), -1, dtype=int)
+    for place, index in enumerate(np.random.default_rng(seed).permutation(len(patients))):
+        folds[list(owners[patients[index]])] = place % k
+    if (folds < 0).any():
+        raise RuntimeError("some training rows belong to no patient")
+    return folds
+
+
+def _same_vocabularies(samples, processors):
+    """Whether ``samples`` assigns every code and label the index ``processors`` does."""
+    return all(
+        getattr(getattr(samples, kind)[name], table, None) == getattr(saved, table, None)
+        for kind, group in processors.items()
+        for name, saved in group.items()
+        for table in ("code_vocab", "label_vocab")
+    )
+
+
+def _training_splits(splits, protocol):
+    """The splits a model trains on: an ensemble member gets its bootstrap sample.
+
+    ``protocol["bootstrap"]`` is ``{"index", "n_models", "block_size"}``. The member is
+    also seeded by its index, so it does not depend on which members were cached.
+    """
+    fold = protocol.get("cv")
+    if fold:
+        seed = protocol.get("seed", 0)
+        keep = np.flatnonzero(cv_fold_of_row(splits["train"], fold["k"], seed) != fold["index"])
+        torch.manual_seed(seed * 1000 + 500 + fold["index"])
+        return {**splits, "train": _HeldRows(splits["train"], [int(i) for i in keep])}
+    spec = protocol.get("bootstrap")
+    if not spec:
+        return splits
+    seed = protocol.get("seed", 0)
+    rows = bootstrap_indices(
+        len(splits["train"]), spec["n_models"], spec["block_size"], seed
+    )[spec["index"]]
+    torch.manual_seed(seed * 1000 + spec["index"])
+
+    return {**splits, "train": _HeldRows(splits["train"], [int(i) for i in rows])}
+
+
+class _HeldRows(InMemorySampleDataset):
+    """Rows of a sample dataset held in memory, in the order and number given.
+
+    A bootstrap sample takes rows at random, some of them twice. Read from disk one
+    at a time that is over ten times slower than reading the set once, which is done
+    for the first member and shared by the others.
+    """
+
+    def __init__(self, source, rows):  # the samples are already processed
+        samples = getattr(source, "_held_samples", None)
+        if samples is None:
+            source.set_shuffle(False)  # a training loader may have left it shuffling
+            samples = list(source)
+            if len(samples) != len(source):
+                raise RuntimeError("could not read every sample of the training split")
+            source._held_samples = samples
+        for name in ("input_schema", "output_schema", "input_processors",
+                     "output_processors", "dataset_name", "task_name"):
+            setattr(self, name, getattr(source, name))
+        owner = {row: patient for patient, mine in source.patient_to_index.items() for row in mine}
+        self.patient_to_index = {}
+        for place, row in enumerate(rows):
+            self.patient_to_index.setdefault(owner[row], []).append(place)
+        self.record_to_index = {}
+        self._data = [samples[row] for row in rows]
+        self._shuffle, self._shuffle_seed, self._epoch = False, 0, 0
+
+
+def prepare_bootstrap_model(params, splits, cache_dir=None):
+    """Train or load one ensemble member on splits that are already loaded.
+
+    Examples:
+        >>> model = prepare_bootstrap_model(params, splits, cache_dir)  # doctest: +SKIP
+    """
+    protocol = params["protocol"]
+    with preserve_rng_state():
+        if cache_dir is None:
+            return prepare_model(params["model"], _training_splits(splits, protocol), protocol)
+        checkpoint = Path(cache_dir) / "cpbench" / "checkpoints" / _model_cache_key(params)
+        checkpoint.parent.mkdir(parents=True, exist_ok=True)
+        with FileLock(str(checkpoint) + ".lock"):
+            if checkpoint.exists():
+                return prepare_model(params["model"], splits, protocol, checkpoint=checkpoint)
+            model = prepare_model(params["model"], _training_splits(splits, protocol), protocol)
+            save_checkpoint(model, splits["train"], checkpoint)
+            return model
 
 
 def _prediction_metadata(model, splits):
@@ -286,13 +474,23 @@ def _prediction_metadata(model, splits):
     if vocabulary is not None:
         vocabulary = validate_label_encodings(model, splits)
 
-    return {
+    metadata = {
         "mode": model.mode,
         "label_key": label_key,
         "class_labels": None
         if vocabulary is None
         else sorted(vocabulary, key=vocabulary.get),
     }
+    if model.mode == "regression":
+        # Cached runs have no label processor: keep what turns outputs back into units.
+        processor = model.dataset.output_processors[label_key]
+        center, scale = getattr(processor, "center", None), getattr(processor, "scale", None)
+        metadata["label_units"] = {
+            "center": None if center is None else float(center),
+            "scale": None if scale is None else float(scale),
+        }
+
+    return metadata
 
 
 def require_protocol(protocol, *, order, feedback):
@@ -315,13 +513,179 @@ def require_protocol(protocol, *, order, feedback):
 # --- Datasets and models ---
 
 
-def load_splits(dataset_spec, task_spec, split_spec, *, schema=None, cache_dir=None):
+DATASET_REF_PREFIX = "@dataset."
+
+
+def resolve_dataset_refs(params, dataset):
+    """Replace ``"@dataset.<attribute>"`` values with that attribute of the dataset.
+
+    Some tasks need a file that belongs to the dataset (PTB-XL tasks take the path of
+    ``scp_statements.csv``). A suite cannot hold that path, since it differs between
+    machines and would change the evaluation's identity. It writes the reference
+    instead, and the harness reads the attribute once the dataset exists. Only whole
+    string values are references; the evaluation keeps the reference, not its value.
+
+    Examples:
+        >>> from types import SimpleNamespace
+        >>> dataset = SimpleNamespace(scp_statements_path="/data/scp.csv")
+        >>> resolve_dataset_refs(
+        ...     {"scp_statements_path": "@dataset.scp_statements_path", "length": 288},
+        ...     dataset,
+        ... )
+        {'scp_statements_path': '/data/scp.csv', 'length': 288}
+        >>> resolve_dataset_refs({"path": "@dataset.missing"}, dataset)
+        Traceback (most recent call last):
+            ...
+        ValueError: task parameter 'path' refers to dataset attribute 'missing', which SimpleNamespace does not have
+    """
+    resolved = {}
+    for name, value in params.items():
+        if isinstance(value, str) and value.startswith(DATASET_REF_PREFIX):
+            attribute = value[len(DATASET_REF_PREFIX) :]
+            if attribute.startswith("_") or not hasattr(dataset, attribute):
+                raise ValueError(
+                    f"task parameter {name!r} refers to dataset attribute "
+                    f"{attribute!r}, which {type(dataset).__name__} does not have"
+                )
+            value = getattr(dataset, attribute)
+        resolved[name] = value
+
+    return resolved
+
+
+HELD_OUT_ROLES = ("calibration", "test")
+
+
+def _tuning_rows(patient_ids, seed):
+    """The half of the validation part that tuning calibrates on."""
+    return calibration_rows(
+        patient_ids, seed=seed, index=0, calibration_fraction=0.5
+    )
+
+
+def _tuning_splits(parts, redraw, seed):
+    """Halve the validation part into calibration and test for choosing parameters."""
+    if redraw is None:
+        expected = 4  # train, validation, calibration, test
+    else:
+        expected = 4 if "calibrate_on" in redraw else 3  # ..., [source,] pool
+    if not isinstance(parts, (list, tuple)) or len(parts) != expected:
+        raise ValueError(
+            f"tuning needs a validation part after the training part: the split must "
+            f"return {expected} parts here"
+        )
+    train, validation = parts[0], parts[1]
+    for name, part in (("train", train), ("validation", validation)):
+        if not isinstance(part, SampleDataset) or len(part) == 0:
+            raise ValueError(f"{name} must be a nonempty SampleDataset")
+
+    first = _tuning_rows(_row_patients(validation), seed)
+    splits = {"train": train, "validation": validation}
+    for role, rows in (("calibration", first), ("test", ~first)):
+        splits[role] = validation.subset([int(i) for i in np.flatnonzero(rows)])
+
+    return splits
+
+
+def _row_patients(part):
+    patient_ids = [None] * len(part)
+    for patient, rows in part.patient_to_index.items():
+        for row in rows:
+            patient_ids[row] = patient
+    return patient_ids
+
+
+def _held_out_rows(patient_ids, redraw, seed):
+    """Calibration and test rows of one re-draw of the pool.
+
+    The test part is what the calibration share leaves, whatever the budget, so
+    different budgets are scored on the same patients.
+    """
+    arguments = {
+        "seed": seed,
+        "index": redraw["index"],
+        "calibration_fraction": redraw["calibration_fraction"],
+    }
+    test = ~calibration_rows(patient_ids, **arguments)
+    if redraw.get("calibrate_on") == "source":
+        return None, test  # calibration comes from the source part
+    calibration = calibration_rows(
+        patient_ids,
+        calibration_patients=redraw.get("calibration_patients"),
+        **arguments,
+    )
+
+    return calibration, test
+
+
+def _shifted(pool, calibration, test, redraw, seed):
+    """Thin the test rows (and with ``calibration: target`` the calibration rows too)."""
+    shift = redraw["test_shift"]
+    keep = shift_rows(
+        pool["y_true"], pool.get("embed"), kind=shift["kind"], strength=shift["strength"],
+        seed=seed, index=redraw["index"], probabilities=pool.get("y_prob"),
+    )
+    if shift.get("calibration", "source") == "target":
+        if calibration is None:
+            raise ValueError("calibration 'target' needs calibration from the pool, not from a source part")
+        calibration = calibration & keep
+
+    return calibration, test & keep
+
+
+def _redraw_splits(parts, redraw, seed):
+    """Name the parts and divide the pool.
+
+    The parts are (train, pool) or (train, validation, pool). With ``calibrate_on``
+    there is also a source calibration part before the pool: (train, source, pool) or
+    (train, validation, source, pool).
+    """
+    held = ("source", "pool") if "calibrate_on" in redraw else ("pool",)
+    layouts = [("train", *held), ("train", "validation", *held)]
+    names = next(
+        (n for n in layouts if isinstance(parts, (list, tuple)) and len(parts) == len(n)),
+        None,
+    )
+    if names is None:
+        raise ValueError(
+            "with re-draws the splitter must return "
+            + " or ".join("(" + ", ".join(n) + ")" for n in layouts)
+        )
+    for name, part in zip(names, parts):
+        if not isinstance(part, SampleDataset) or len(part) == 0:
+            raise ValueError(f"{name} must be a nonempty SampleDataset")
+    splits = dict(zip(names, parts))
+
+    pool = splits["pool"]
+    calibration, test = _held_out_rows(_row_patients(pool), redraw, seed)
+    splits["test"] = pool.subset([int(i) for i in np.flatnonzero(test)])
+    if redraw.get("calibrate_on") == "source":
+        pool = splits["source"]
+        calibration = budget_rows(
+            _row_patients(pool),
+            seed=seed,
+            index=redraw["index"],
+            calibration_patients=redraw.get("calibration_patients"),
+        )
+    splits["calibration"] = pool.subset([int(i) for i in np.flatnonzero(calibration)])
+
+    return splits
+
+
+def load_splits(
+    dataset_spec, task_spec, split_spec, *, schema=None, cache_dir=None,
+    redraw=None, seed=0, tuning=False,
+):
     """Name three split outputs train/calibration/test, or four with validation second.
 
     set_task fits preprocessing on the first (training) partition only.
 
     The example uses the in-memory dataset from ``examples/cpbench``, so run it
     from the repository root.
+
+    With ``redraw`` (``{"index", "calibration_fraction"}``) the splitter returns the
+    training part, optionally a validation part, and a held-out pool; the pool is kept
+    as ``"pool"`` and divided by patient into ``"calibration"`` and ``"test"``.
 
     Examples:
         >>> from examples.cpbench.synthetic_data import SyntheticDataset, SyntheticTask
@@ -333,7 +697,21 @@ def load_splits(dataset_spec, task_spec, split_spec, *, schema=None, cache_dir=N
         >>> sorted(splits)
         ['calibration', 'test', 'train']
     """
-    task = task_spec["class"](**task_spec.get("params", {}))
+    dataset_params = dict(dataset_spec.get("params", {}))
+    dataset_class = dataset_spec["class"]
+    if (
+        cache_dir is not None
+        and isinstance(dataset_class, type)
+        and issubclass(dataset_class, BaseDataset)
+    ):
+        dataset_params["cache_dir"] = str(cache_dir)
+
+    dataset = dataset_class(**dataset_params)
+    task = task_spec["class"](
+        **resolve_dataset_refs(task_spec.get("params", {}), dataset)
+    )
+    if task_spec.get("attributes"):
+        task = WithSampleAttributes(task, task_spec["attributes"])
     processors = {}
     if schema is not None:
         if (
@@ -356,21 +734,19 @@ def load_splits(dataset_spec, task_spec, split_spec, *, schema=None, cache_dir=N
     if not isinstance(splitter, Split):
         raise TypeError("protocol.split must construct a PyHealth Split")
 
-    dataset_params = dict(dataset_spec.get("params", {}))
-    dataset_class = dataset_spec["class"]
-    if (
-        cache_dir is not None
-        and isinstance(dataset_class, type)
-        and issubclass(dataset_class, BaseDataset)
-    ):
-        dataset_params["cache_dir"] = str(cache_dir)
+    # With a native dataset cache, preprocessing is identified by task and training split, so
+    # it is reused. A rebuilt cache need not give every code the same index, though, and a
+    # checkpoint read with other indices silently reads the wrong codes: if the vocabularies
+    # differ from the checkpoint's, its own processors are applied instead.
+    native = cache_dir is not None and isinstance(dataset, BaseDataset)
+    parts = dataset.set_task(task, split=splitter, **({} if native else processors))
+    if native and processors and not _same_vocabularies(parts[0], processors):
+        parts = dataset.set_task(task, split=splitter, **processors)
 
-    dataset = dataset_class(**dataset_params)
-    if cache_dir is not None and isinstance(dataset, BaseDataset):
-        # Native caches already identify preprocessing by task and training split.
-        # Supplying those same processors explicitly would create a second cache.
-        processors = {}
-    parts = dataset.set_task(task, split=splitter, **processors)
+    if tuning:
+        return _tuning_splits(parts, redraw, seed)
+    if redraw is not None:
+        return _redraw_splits(parts, redraw, seed)
 
     if not isinstance(parts, (list, tuple)) or len(parts) not in (3, 4):
         raise ValueError("splitter must return three or four partitions")
@@ -465,6 +841,19 @@ def train_model(
     trainer = Trainer(model, device=device, enable_logging=False)
     if train_kwargs.get("monitor") is not None and validation_dataset is None:
         raise ValueError("training monitor requires a separate validation split")
+
+    if isinstance(model, GradientBoostedTreeModel):
+        # Boosted trees are fitted in one call, on an unshuffled loader (early stopping
+        # uses the validation split); the Trainer's gradient loop does not apply to them.
+        # the trees' own randomness follows the run's seed, as every other model's does
+        params = getattr(model, "xgb_params", None)
+        if isinstance(params, dict):
+            params.setdefault("random_state", int(seed))
+        model.fit(
+            get_dataloader(train_dataset, batch_size),
+            None if validation_dataset is None else get_dataloader(validation_dataset, batch_size),
+        )
+        return
 
     train_loader = get_dataloader(train_dataset, batch_size, shuffle=True, seed=seed)
     validation_loader = None

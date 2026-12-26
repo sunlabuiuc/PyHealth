@@ -7,8 +7,11 @@ import numpy as np
 from pyhealth.datasets import get_dataloader
 
 
-def collect_predictions(dataset, batch_size, predict_batch):
+def collect_predictions(dataset, batch_size, predict_batch, order=None):
     """Call an adapter callback for each batch and collect one row per sample.
+
+    ``order`` lists dataset positions to visit instead of dataset order; the batches
+    are still built with the dataset's own collate function.
 
     The callback receives each batch, including the last partial one, and returns a mapping of names to arrays.
     It owns the native call, input selection, gradient context and tensor-to-array
@@ -26,8 +29,15 @@ def collect_predictions(dataset, batch_size, predict_batch):
 
     def batches():
         remaining = len(dataset)
+        loader = get_dataloader(dataset, batch_size, shuffle=False)
+        if order is not None:
+            collate = loader.collate_fn
+            loader = (
+                collate([dataset[int(i)] for i in order[start : start + batch_size]])
+                for start in range(0, len(order), batch_size)
+            )
 
-        for batch in get_dataloader(dataset, batch_size, shuffle=False):
+        for batch in loader:
             predictions = predict_batch(batch)
             count = _row_count(predictions)
             if count != min(batch_size, remaining):

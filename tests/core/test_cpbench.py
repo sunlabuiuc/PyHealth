@@ -772,7 +772,10 @@ class TestNativeMethods(unittest.TestCase):
         for name, value in expected.items():
             np.testing.assert_allclose(result.metrics[name], value, equal_nan=True)
         self.assertEqual(ev.to_dict(), before)
-        self.assertEqual(result.metadata, {"class_labels": [0, 1, 2]})
+        sizes = {}
+        if method is not FavMac:  # set predictors with a coverage target record split sizes
+            sizes = {"n_calibration": len(splits["calibration"]), "n_test": len(splits["test"])}
+        self.assertEqual(result.metadata, {"class_labels": [0, 1, 2], **sizes})
 
     def test_all_existing_adapter_methods_can_train_mlp(self):
         for method, arguments, options, mode in (

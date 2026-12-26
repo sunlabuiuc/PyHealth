@@ -12,6 +12,7 @@ import numpy as np
 import torch
 from torch.utils.data import Dataset
 
+from .classification import BATCH_PREFIX, encode_binary_labels
 from .collection import _row_count, collect_predictions
 
 _ROW = "__cpbench_row__"
@@ -45,7 +46,7 @@ def save_predictions(predictions: Mapping[str, np.ndarray], path: Path) -> None:
 
 
 def save_model_predictions(
-    predictions, path: Path, *, mode, label_key, class_labels=None
+    predictions, path: Path, *, mode, label_key, class_labels=None, label_units=None
 ) -> None:
     """Save base-model outputs as split-to-array mappings, not conformal sets.
 
@@ -75,6 +76,8 @@ def save_model_predictions(
             for item in class_labels
         ],
     }
+    if label_units is not None:
+        metadata["label_units"] = dict(label_units)
     _validate_predictions(predictions, metadata)
     arrays = {"__metadata__": np.asarray(json.dumps(metadata, allow_nan=False))}
     for role, outputs in predictions.items():
@@ -139,8 +142,13 @@ def _validate_predictions(predictions, metadata):
         not isinstance(labels, list) or not labels or len(set(labels)) != len(labels)
     ):
         raise ValueError("class_labels must contain unique labels in column order")
-    if metadata["mode"] in {"multiclass", "multilabel"} and labels is None:
+    if (
+        metadata["mode"] in {"multiclass", "multilabel", "binary"}
+        and labels is None
+    ):
         raise ValueError("classification model predictions require class_labels")
+    if metadata["mode"] == "binary" and len(labels) != 2:
+        raise ValueError("binary model predictions require exactly two class_labels")
     if not predictions:
         raise ValueError("model predictions must contain at least one split")
 
@@ -159,6 +167,12 @@ def _validate_predictions(predictions, metadata):
             or np.any((truth < 0) | (truth >= len(labels)))
         ):
             raise ValueError(f"{role}.y_true must contain encoded class indices")
+        if metadata["mode"] == "binary" and (
+            truth.ndim != 1
+            or not np.issubdtype(truth.dtype, np.integer)
+            or not np.isin(truth, [0, 1]).all()
+        ):
+            raise ValueError(f"{role}.y_true must contain 0/1 labels")
         if metadata["mode"] == "multilabel" and (
             truth.shape != (len(truth), len(labels)) or not np.isin(truth, [0, 1]).all()
         ):
@@ -167,9 +181,15 @@ def _validate_predictions(predictions, metadata):
             if not isinstance(name, str) or not name or "/" in name:
                 raise ValueError("model prediction field names must not contain '/'")
             values = np.asarray(values)
+            # A forecast of irregularly observed series is scored only where a value was observed: its targets and
+            # the context it was made from may hold NaN for the unobserved ones. Model outputs stay finite.
+            gaps_allowed = metadata["mode"] == "forecast" and (name == "y_true" or name == BATCH_PREFIX + "x")
+            if name.startswith(BATCH_PREFIX):
+                _validate_batch_field(role, name, values, allow_nan=gaps_allowed)
+                continue
             if not np.issubdtype(values.dtype, np.number) and values.dtype != np.bool_:
                 raise ValueError(f"{role}.{name} must contain numeric encoded outputs")
-            if not np.isfinite(values).all():
+            if not gaps_allowed and not np.isfinite(values).all():
                 raise ValueError(f"{role}.{name} contains non-finite model outputs")
             if (
                 metadata["mode"] in {"multiclass", "multilabel"}
@@ -177,6 +197,18 @@ def _validate_predictions(predictions, metadata):
                 and values.shape != (len(outputs["y_true"]), len(labels))
             ):
                 raise ValueError(f"{role}.{name} does not match the class columns")
+            if (
+                metadata["mode"] == "binary"
+                and name in {"y_prob", "logit"}
+                and values.shape not in {(len(truth),), (len(truth), 1)}
+            ):
+                raise ValueError(f"{role}.{name} must hold one value per sample")
+            if (
+                name == "y_prob"
+                and metadata["mode"] == "binary"
+                and np.any((values < 0) | (values > 1))
+            ):
+                raise ValueError(f"{role}.y_prob must contain probabilities in [0, 1]")
             if name == "y_prob" and metadata["mode"] in {"multiclass", "multilabel"}:
                 if np.any((values < 0) | (values > 1)):
                     raise ValueError(
@@ -186,6 +218,29 @@ def _validate_predictions(predictions, metadata):
                     values.sum(axis=1), 1, atol=1e-5
                 ):
                     raise ValueError(f"{role}.y_prob rows must sum to one")
+
+
+def _validate_batch_field(role, name, values, allow_nan=False):
+    if len(name) == len(BATCH_PREFIX):
+        raise ValueError(f"{role}: a batch field needs a name after {BATCH_PREFIX!r}")
+    if values.dtype.kind not in "iufbU":
+        raise ValueError(
+            f"{role}.{name} must be numeric, boolean or text, got {values.dtype}"
+        )
+    if values.dtype.kind == "f":
+        allowed = np.isnan(values) if allow_nan else np.zeros(values.shape, dtype=bool)
+        if not (np.isfinite(values) | allowed).all():
+            raise ValueError(f"{role}.{name} contains non-finite values")
+
+
+def _batch_values(batch, key):
+    if key not in batch:
+        raise ValueError(f"the data batch has no field {key!r}")
+    values = batch[key]
+    if isinstance(values, torch.Tensor):
+        return values.detach().cpu().numpy()
+
+    return np.asarray(values)
 
 
 def require_model_outputs(predictions, required, outputs):
@@ -214,6 +269,18 @@ def require_model_outputs(predictions, required, outputs):
 # --- Base-model inference ---
 
 
+def logit_from_probability(probability, eps=1e-7):
+    """The logit of sigmoid probabilities, clipped to [eps, 1 - eps] (float32 saturates there).
+
+    Examples:
+        >>> p = torch.tensor([0.5, 0.88079708])
+        >>> [round(float(v), 3) for v in logit_from_probability(p)]
+        [0.0, 2.0]
+    """
+    p = probability.clamp(eps, 1.0 - eps)
+    return torch.log(p) - torch.log1p(-p)
+
+
 def collect_model_predictions(model, splits, outputs, batch_size):
     """Collect base outputs once per split, requesting embeddings only when needed.
 
@@ -233,24 +300,47 @@ def collect_model_predictions(model, splits, outputs, batch_size):
     label_key = model.label_keys[0]
     for role, requested in outputs.items():
         dataset = splits[role]
-        fields = set(requested) - {"y_true"}
+        wanted = set(requested) - {"y_true"}
+        fields = {name for name in wanted if not name.startswith(BATCH_PREFIX)}
+        batch_fields = wanted - fields
 
-        def predict_batch(batch, fields=fields):
-            features = {key: batch[key] for key in model.feature_keys}
+        def predict_batch(batch, fields=fields, batch_fields=batch_fields):
+            # a model may read inputs beyond its feature keys (GAMENet reads the drug history)
+            input_keys = (*model.feature_keys, *getattr(model, "extra_input_keys", ()))
+            features = {key: batch[key] for key in input_keys}
             arguments = {"embed": True} if "embed" in fields else {}
             sample_hashes = _sample_hashes(features, len(batch[label_key]))
             with torch.no_grad():
                 result = model(**features, **arguments)
+                if "embed" in result and (fields - {"embed"}) - result.keys():
+                    # some models (torchvision) return only the embedding when it is requested: the other outputs come from a second plain pass
+                    result = {**model(**features), **result}
+            if (
+                "logit" in fields
+                and "logit" not in result
+                and "y_prob" in result
+                and getattr(model, "mode", None) in ("multilabel", "binary")
+            ):
+                # models that return only the sigmoid probability: recover the logit exactly
+                result = {**result, "logit": logit_from_probability(result["y_prob"])}
             missing = fields - result.keys()
             if missing:
                 raise ValueError(
                     f"base model does not return outputs: {sorted(missing)}"
                 )
 
+            labels = torch.as_tensor(batch[label_key]).detach().cpu().numpy()
+            if getattr(model, "mode", None) == "binary":
+                labels = encode_binary_labels(labels)
+
             return {
-                "y_true": torch.as_tensor(batch[label_key]).detach().cpu().numpy(),
+                "y_true": labels,
                 _SAMPLE_HASH: sample_hashes,
                 **{name: result[name].detach().cpu().numpy() for name in fields},
+                **{
+                    name: _batch_values(batch, name[len(BATCH_PREFIX) :])
+                    for name in batch_fields
+                },
             }
 
         predictions[role] = collect_predictions(dataset, batch_size, predict_batch)
@@ -302,14 +392,19 @@ def _hash_value(digest, value):
         digest.update(repr(value).encode())
 
 
+def _same_values(first, second):
+    """Equal arrays; unobserved (NaN) targets of the same sample count as equal."""
+    first, second = np.asarray(first), np.asarray(second)
+    nan_ok = first.dtype.kind == "f" and second.dtype.kind == "f"
+    return bool(np.array_equal(first, second, equal_nan=nan_ok))
+
+
 def _merge_model_predictions(existing, produced):
     if existing is None:
         return produced
 
     for field in ("y_true", _SAMPLE_HASH):
-        if field not in existing or not np.array_equal(
-            existing[field], produced[field]
-        ):
+        if field not in existing or not _same_values(existing[field], produced[field]):
             raise ValueError(
                 "cached predictions and new outputs have different sample ordering or labels"
             )
@@ -321,19 +416,28 @@ def _merge_model_predictions(existing, produced):
 
 
 class _CachedDataset(Dataset):
-    def __init__(self, role, outputs, label_key, vocabulary):
+    def __init__(self, role, outputs, label_key, vocabulary, label_units=None):
         self.role, self.outputs, self.label_key = role, outputs, label_key
-        self.output_processors = {label_key: SimpleNamespace(label_vocab=vocabulary)}
+        self.batch_fields = [
+            name for name in outputs if name.startswith(BATCH_PREFIX)
+        ]
+        self.output_processors = {
+            label_key: SimpleNamespace(label_vocab=vocabulary, **(label_units or {}))
+        }
 
     def __len__(self):
         return len(self.outputs["y_true"])
 
     def __getitem__(self, index):
-        return {
+        item = {
             _ROLE: self.role,
             _ROW: torch.tensor(index),
             self.label_key: torch.as_tensor(self.outputs["y_true"][index]),
         }
+        for name in self.batch_fields:
+            item[name[len(BATCH_PREFIX) :]] = self.outputs[name][index]
+
+        return item
 
 
 class _CachedModel(torch.nn.Module):
@@ -350,7 +454,9 @@ class _CachedModel(torch.nn.Module):
             None if labels is None else {label: i for i, label in enumerate(labels)}
         )
         self.splits = {
-            role: _CachedDataset(role, values, self.label_keys[0], vocabulary)
+            role: _CachedDataset(
+                role, values, self.label_keys[0], vocabulary, metadata.get("label_units")
+            )
             for role, values in predictions.items()
         }
         self.dataset = next(iter(self.splits.values()))
@@ -373,6 +479,7 @@ class _CachedModel(torch.nn.Module):
             name: torch.as_tensor(array[rows]).to(self.device)
             for name, array in values.items()
             if (name != "embed" or embed)
+            and not name.startswith(BATCH_PREFIX)
             and (name != "y_true" or self.label_keys[0] in kwargs)
         }
 
