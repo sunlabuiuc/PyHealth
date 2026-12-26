@@ -39,6 +39,7 @@ Available Methods
    :nosignatures:
 
    pyhealth.calib.predictionset.BaseConformal
+   pyhealth.calib.predictionset.OrdinalAPS
    pyhealth.calib.predictionset.AdaptiveConformalInference
    pyhealth.calib.predictionset.LABEL
    pyhealth.calib.predictionset.PACConformal
@@ -64,6 +65,13 @@ BaseConformal (Standard Split Conformal Prediction)
 .. autoclass:: pyhealth.calib.predictionset.BaseConformal
    :members:
    :undoc-members:
+   :show-inheritance:
+
+OrdinalAPS
+----------
+
+.. autoclass:: pyhealth.calib.predictionset.OrdinalAPS
+   :members:
    :show-inheritance:
 
 LABEL (Least Ambiguous Set-valued Classifier)
