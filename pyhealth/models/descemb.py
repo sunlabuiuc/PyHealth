@@ -1,9 +1,13 @@
-"""DescEmb: Description-based Medical Code Embeddings for EHR.
+"""DescEmb: Description-based Embedding for EHR.
 
-Paper: Sengmin Yoon, Taeuk Kim, Jinyoung Yeo, Dongha Lee, Hwanjo Yu.
-Description-based Medical Code Embeddings for Electronic Health Records.
-Machine Learning for Healthcare (MLHC 2022). Proceedings of Machine
-Learning Research (PMLR) 182:700-721. https://arxiv.org/abs/2208.06648
+Paper: Kyunghoon Hur, Jiyoung Lee, Jungwoo Oh, Wesley Price, Young-Hak Kim,
+Edward Choi. Unifying Heterogeneous Electronic Health Records Systems via
+Text-Based Code Embedding. Conference on Health, Inference, and Learning
+(CHIL 2022). Proceedings of Machine Learning Research (PMLR) 174:183-203.
+https://arxiv.org/abs/2108.03625
+https://proceedings.mlr.press/v174/hur22a.html
+
+Original code: https://github.com/hoon9405/DescEmb
 
 Traditional Electronic Health Record (EHR) predictive architectures assign
 arbitrary integer indices to medical concepts (e.g., ICD-9, ICD-10, OMOP)
@@ -183,11 +187,12 @@ class DescEmbCodeEncoder(nn.Module):
 
 
 class DescEmb(BaseModel):
-    """DescEmb: Description-based Medical Code Embeddings for EHR.
+    """DescEmb: Description-based Embedding for EHR.
 
-    Paper: Sengmin Yoon, Taeuk Kim, Jinyoung Yeo, Dongha Lee, Hwanjo Yu.
-    Description-based Medical Code Embeddings for Electronic Health Records.
-    Machine Learning for Healthcare (MLHC 2022). https://arxiv.org/abs/2208.06648
+    Paper: Kyunghoon Hur, Jiyoung Lee, Jungwoo Oh, Wesley Price, Young-Hak Kim,
+    Edward Choi. Unifying Heterogeneous Electronic Health Records Systems via
+    Text-Based Code Embedding. Conference on Health, Inference, and Learning
+    (CHIL 2022). https://arxiv.org/abs/2108.03625
 
     DescEmb addresses the cross-system transfer and semantic gap of standard
     code embeddings by encoding medical concepts through their textual
