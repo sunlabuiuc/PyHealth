@@ -13,6 +13,9 @@ Split ``known`` by patient into training, validation and calibration data, train
 The label of a novel sample is never used by an outlier detector, but a label processor fitted on the training
 patients would reject a class it has not seen, so a novel sample carries a placeholder label (the first other class).
 
+With ``label_scheme="climb5"`` ISIC 2019 merges AK and SCC into AKIEC and BKL, DF and VASC into OTHER, so only the MEL, NV and BCC
+tasks accept that option; the others raise ``ValueError``.
+
 One task class per (dataset, novel class) is defined, named ``<Task>Novel<Class>``, so that each leave-one-class-out
 scenario is a distinct cell of a suite: ``COVID19CXRClassificationNovelViralPneumonia``,
 ``ISIC2019ClassificationNovelMEL``, ``EEGEventsTUEVNovelGPED``, and so on (see ``NOVELTY_TASKS``).
@@ -51,6 +54,18 @@ class NoveltyMixin:
     label_key: str
     novel_label: object
     placeholder_label: object
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        schema = getattr(self, "output_schema", {}).get(getattr(self, "label_key", None))
+        labels = schema[1].get("labels") if isinstance(schema, tuple) else None
+        if labels is not None and self.novel_label not in labels:
+            # e.g. ISIC with label_scheme="climb5", which merges AK into AKIEC: no
+            # sample would carry the held-out label, so nothing would be marked novel
+            raise ValueError(
+                f"{type(self).__name__}: {self.novel_label!r} is not a label under these "
+                f"settings (labels: {list(labels)})"
+            )
 
     def __call__(self, patient):
         samples = []

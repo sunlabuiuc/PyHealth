@@ -2,6 +2,9 @@
 
 import types
 
+import numpy as np
+import pytest
+
 import pyhealth.tasks as tasks
 from pyhealth.datasets import create_sample_dataset
 from pyhealth.tasks.isic2019_classification import _ISIC8
@@ -81,3 +84,43 @@ def test_the_novel_class_can_be_held_out_by_the_patient_id_prefix():
 
     assert len(samples.subset(novel)) == 3 and len(samples.subset(known)) == 9
     assert samples.output_processors["disease"].size() == 3      # the novel class is not a label
+
+
+def _isic_patient(pid, diagnosis):
+    event = types.SimpleNamespace(path=f"/img/{pid}.jpg", diagnosis=diagnosis, split="train", image_id=pid, is_ham10000="0.0")
+    return types.SimpleNamespace(patient_id=pid, get_events=lambda event_type=None: [event])
+
+
+def test_isic_novel_samples_are_marked_through_the_base_task():
+    task = tasks.ISIC2019ClassificationNovelAK()
+    novel = task(_isic_patient("a", "AK"))[0]
+    known = task(_isic_patient("b", "NV"))[0]
+    assert (novel["patient_id"], novel["diagnosis"]) == ("novel:a", "MEL")
+    assert (known["patient_id"], known["diagnosis"]) == ("known:b", "NV")
+    assert task(_isic_patient("c", "UNK")) == []
+
+
+def test_isic_with_merged_classes_rejects_the_tasks_that_could_mark_nothing():
+    for name in ("MEL", "NV", "BCC"):
+        task = getattr(tasks, f"ISIC2019ClassificationNovel{name}")(label_scheme="climb5")
+        assert task(_isic_patient("a", name))[0]["patient_id"] == "novel:a"
+        assert task(_isic_patient("b", "SCC"))[0]["diagnosis"] == "AKIEC"
+    for name in ("AK", "BKL", "DF", "VASC", "SCC"):
+        with pytest.raises(ValueError, match="is not a label"):
+            getattr(tasks, f"ISIC2019ClassificationNovel{name}")(label_scheme="climb5")
+
+
+def test_tuev_novel_events_are_marked_through_the_base_task(monkeypatch):
+    base = tasks.EEGEventsTUEV
+    monkeypatch.setattr(base, "readEDF", staticmethod(lambda *args, **kwargs: (np.zeros((16, 1000)), None, None, None)))
+    monkeypatch.setattr(base, "convert_signals", staticmethod(lambda signals, raw: signals))
+    # two events with the 1-based codes of the .rec file: 2 is GPED, 6 is BCKG
+    events = (np.ones((2, 16, 1000)), np.zeros((2, 1)), np.array([[2.0], [6.0]]))
+    monkeypatch.setattr(base, "BuildEvents", staticmethod(lambda signals, times, rec, rate: events))
+    recording = types.SimpleNamespace(signal_file="/x.edf")
+    patient = types.SimpleNamespace(patient_id="p", get_events=lambda split: [recording] if split == "train" else [])
+
+    novel, known = tasks.EEGEventsTUEVNovelGPED(compute_stft=False)(patient)
+
+    assert (novel["patient_id"], novel["label"]) == ("novel:p", 0)
+    assert (known["patient_id"], known["label"]) == ("known:p", 5)
