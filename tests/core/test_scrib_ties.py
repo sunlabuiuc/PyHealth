@@ -166,11 +166,12 @@ class TestCompiledSearchImport(unittest.TestCase):
             package.__dict__.pop("quicksearch_cython", None)
             if extension is not None:
                 package.__dict__["quicksearch_cython"] = extension
-            with mock.patch("pyximport.install", return_value=(None, "hook")) as install:
-                with mock.patch("pyximport.uninstall") as uninstall:
-                    spec.loader.exec_module(module)
-        install.assert_called_once()
-        uninstall.assert_called_once_with(None, "hook")
+            # a stand-in, so this also runs where Cython is not installed
+            hook = mock.MagicMock(**{"install.return_value": (None, "hook")})
+            with mock.patch.dict(sys.modules, {"pyximport": hook}):
+                spec.loader.exec_module(module)
+        hook.install.assert_called_once()
+        hook.uninstall.assert_called_once_with(None, "hook")
         return module
 
     def test_the_hook_is_removed_after_a_successful_import(self):
