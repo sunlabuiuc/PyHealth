@@ -77,6 +77,14 @@ report a bug or propose a new feature. For bug reports, please include:
 - What actually happens
 - Why you think this might be happening, and anything you tried that did not work
 
+## Propose a Bounty
+
+Clinicians can ask the community to build something: see
+[Propose a Bounty](https://pyhealth.readthedocs.io/en/latest/propose_a_bounty.html)
+(source: [`docs/propose_a_bounty.rst`](docs/propose_a_bounty.rst)). Anyone can
+propose one in an issue. Someone listed in `.github/bounty_proposers.yml` accepts it
+by commenting `/accept`, and a bot adds it to a pull request for a maintainer to merge.
+
 ## PR Contribution Rules (enforced in CI)
 
 Any pull request that modifies a file under `pyhealth/` must:

@@ -1,0 +1,59 @@
+name: Bounty Proposals
+
+# Turns proposal issues into bounties. Someone listed in
+# .github/bounty_proposers.yml comments /accept on the issue, and
+# tools/accept_bounties.py (which documents the commands) adds it to one open
+# "New bounties" pull request for a maintainer to merge. Merging it rebuilds the
+# board (bounty_board.yml).
+#
+# Runs master's code only. Issue text is read through the API and never reaches
+# a shell.
+on:
+  issue_comment:
+    types: [created]
+  # drops merged bounties, and renumbers waiting ones when an id was taken
+  push:
+    branches: [master]
+    paths:
+      - bounty.yaml
+  workflow_dispatch:
+
+permissions: {}
+
+# A newer run may replace a waiting one; every run handles all open commands.
+concurrency:
+  group: bounty-proposals
+  cancel-in-progress: false
+
+jobs:
+  accept:
+    if: >-
+      github.event_name != 'issue_comment' ||
+      (!github.event.issue.pull_request && github.event.comment.user.type != 'Bot' &&
+       (startsWith(github.event.comment.body, '/accept') ||
+        startsWith(github.event.comment.body, '/unaccept')))
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write        # run the required checks on the bot's branch
+      contents: write       # push bot/new-bounties
+      issues: write         # reply, and put the bounty id in the issue title
+      pull-requests: write
+    steps:
+      - name: Checkout default branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install PyYAML
+        run: pip install 'pyyaml~=6.0'
+
+      - name: Handle accepted proposals
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python tools/accept_bounties.py

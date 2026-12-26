@@ -1,0 +1,45 @@
+name: Propose a clinical bounty
+description: Describe a clinical problem for PyHealth contributors to build code for.
+title: "[Bounty proposal] "
+labels: ["bounty"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Three questions, in plain language. You don't need to write code, and a rough first draft is fine: contributors will ask about the rest here. Give the issue a short title after `[Bounty proposal]`. The [guide](https://pyhealth.readthedocs.io/en/latest/propose_a_bounty.html) has a worked example.
+
+        **This issue is public. Never post real patient data here, even de-identified.**
+  # tools/accept_bounties.py finds the answers by these labels; change both together
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is the problem, and why does it matter?
+      description: Assume the reader isn't a clinician.
+      placeholder: Children with new type 1 diabetes start insulin on a weight-based dose. We then adjust it for days by trial and error.
+    validations:
+      required: true
+  - type: textarea
+    id: build
+    attributes:
+      label: What would you like built, and how would you know it works?
+      placeholder: Something that suggests a starting insulin plan. It works if fewer glucose readings fall below 100 or above 300.
+    validations:
+      required: true
+  - type: textarea
+    id: data
+    attributes:
+      label: What does your data look like?
+      description: List the columns, then make up a row or two from scratch. Contributors generate more fake data from these.
+      placeholder: |
+        patient_id, time, glucose (mg/dL), insulin (units)
+        FAKE_01, 2024-03-15 08:00, 312, 4
+        FAKE_01, 2024-03-15 12:00, 188, 3
+    validations:
+      required: true
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Before you submit
+      options:
+        - label: Everything here is made up. Nothing comes from a real patient.
+          required: true

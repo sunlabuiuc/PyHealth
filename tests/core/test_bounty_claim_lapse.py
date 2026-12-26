@@ -69,7 +69,7 @@ class TestClaimLapse(unittest.TestCase):
         active, lapsed = board.split_lapsed(claims, now=NOW)
         sections = dict(board.build_sections(bounties, active, lapsed))
         remaining = "\n".join(e for _, entries in sections["Open for remaining work"] for e in entries)
-        self.assertIn("BTY-79 · RQ1 part · Partly delivered · Open for the remaining work"
+        self.assertIn("#BTY-79) · RQ1 part · Partly delivered · Open for the remaining work"
                       " (claim through #6 lapsed: no activity since 2026-11-01)", remaining)
         self.assertNotIn("BTY-79", "\n".join(e for _, entries in sections["Unclaimed"] for e in entries))
         self.assertEqual(sections["Claimed"], [])
