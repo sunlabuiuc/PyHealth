@@ -13,6 +13,10 @@ import numpy as np
 logger = logging.getLogger(__name__)
 
 from pyhealth.data.records import (
+    Code,
+    CodeSet,
+    Record,
+    SetNode,
     axes_alignable,
     axis_dimension,
     convert_axis_values,
@@ -113,6 +117,21 @@ class _AgeSpec:
     factor: float  # seconds per age unit
 
 
+@dataclass(frozen=True)
+class _StaticNumericField:
+    index: int
+    code: str
+    unit: str | None
+
+
+@dataclass(frozen=True)
+class _StaticSpec:
+    source_field: str
+    kind: str  # "numeric" | "code"
+    slot: str | None = None
+    numeric_fields: tuple[_StaticNumericField, ...] = ()
+
+
 def _is_time_axis(axis: str | None) -> bool:
     if axis is None:
         return False
@@ -128,6 +147,23 @@ def _age_factor(unit: str | None = None) -> float:
         except (KeyError, ValueError) as exc:
             logger.warning("Unknown age unit %r: %s", unit, exc)
     return _YEAR_SECONDS
+
+
+
+
+def _iter_code_entries(rec: Any) -> list[tuple[str, str | None]]:
+    if isinstance(rec, Code):
+        return [(rec.code, getattr(rec, "namespace", None))]
+    if isinstance(rec, CodeSet):
+        ns = getattr(rec, "namespace", None)
+        return [(c, ns) for c in (rec.codes or [])]
+    if isinstance(rec, SetNode):
+        out: list[tuple[str, str | None]] = []
+        for el in rec.data or []:
+            if isinstance(el, Code):
+                out.append((el.code, getattr(el, "namespace", None)))
+        return out
+    return []
 
 
 @register_view("events")
@@ -168,24 +204,29 @@ class EventView(TaskView):
         age_key: str = "age",
         code_prefix: str | None = None,
         code_overrides: Mapping[str, str] | None = None,
+        include_static_events: bool = True,
         include_fields: Sequence[str] | None = None,
         exclude_fields: Sequence[str] | None = None,
-        on_unsupported: Literal["drop", "error"] = "drop",
+        on_unsupported: Literal["drop", "error"] = "error",
         field_reducers=None,
+        drop_modalities: Sequence[type[Record]] = (),
     ) -> None:
         super().__init__(
             on_unsupported=on_unsupported,
             include_fields=include_fields,
             exclude_fields=exclude_fields,
             field_reducers=field_reducers,
+            drop_modalities=drop_modalities,
         )
         self.origin = origin
         self.age_key = age_key
         self.code_prefix = code_prefix
         self.code_overrides: dict[str, str] = dict(code_overrides or {})
+        self.include_static_events = bool(include_static_events)
         self._primary_origin: str | None = origin
         self._primary_axis: str | None = origin
         self._series_specs: tuple[_SeriesSpec, ...] = ()
+        self._static_specs: tuple[_StaticSpec, ...] = ()
         self._age_spec: _AgeSpec | None = None
 
     @property
@@ -198,34 +239,111 @@ class EventView(TaskView):
             "age_key": self.age_key,
             "code_prefix": self.code_prefix,
             "code_overrides": dict(sorted(self.code_overrides.items())),
+            "include_static_events": self.include_static_events,
         }
 
     def _resolve_code(self, raw: str, formatted: str) -> str:
         return self.code_overrides.get(raw) or self.code_overrides.get(formatted) or formatted
 
-    # -- age extraction ---------------------------------------------------
-    def _extract_age_from_numeric(
+    def _resolve_static_code(self, raw: str, namespace: str | None) -> str:
+        formatted = format_code(raw, namespace)
+        resolved = self._resolve_code(raw, formatted)
+        if resolved != formatted:
+            return resolved
+        if namespace is None and self.code_prefix:
+            prefixed = f"{self.code_prefix}/{raw}"
+            return self._resolve_code(prefixed, prefixed)
+        return resolved
+
+    # -- static extraction ------------------------------------------------
+    def _process_static_numeric(
         self,
         field: str,
+        slot: str | None,
         width: int,
         columns: tuple[str, ...],
         dropped_fields: dict[str, str],
         warnings_list: list[str],
-    ) -> tuple[str, str | None, int, float] | None:
+    ) -> tuple[tuple[str, str | None, int, float] | None, list[_StaticSpec]]:
+        codes, units = self._numeric_codes_units(field, width, columns, slot)
         age_idx: int | None = None
         age_unit: str | None = None
-        for i, col in enumerate(columns):
-            name, unit = parse_label_unit(col)
-            if name.lower() == self.age_key.lower():
-                age_idx = i
-                age_unit = unit
-                break
-        if age_idx is None:
-            if columns:
-                for col in columns:
-                    name, _u = parse_label_unit(col)
+        if slot is not None:
+            slot_name, slot_unit = parse_label_unit(slot)
+            if slot_name.lower() == self.age_key.lower() and width == 1:
+                age_idx = 0
+                age_unit = slot_unit
+            else:
+                for i, col in enumerate(columns):
+                    cname, cunit = parse_label_unit(col)
+                    if cname.lower() == self.age_key.lower():
+                        age_idx = i
+                        age_unit = cunit
+                        break
+                if age_idx is None and slot_name.lower() == self.age_key.lower():
+                    age_idx = 0
+                    age_unit = slot_unit
+        else:
+            for i, col in enumerate(columns):
+                cname, cunit = parse_label_unit(col)
+                if cname.lower() == self.age_key.lower():
+                    age_idx = i
+                    age_unit = cunit
+                    break
+
+        non_age_indices = [
+            i for i in range(width) if age_idx is None or i != age_idx
+        ]
+        age_tuple = (
+            (field, slot, age_idx, _age_factor(age_unit))
+            if age_idx is not None
+            else None
+        )
+        static_specs: list[_StaticSpec] = []
+        if self.include_static_events:
+            numeric_fields = tuple(
+                _StaticNumericField(
+                    index=i,
+                    code=codes[i],
+                    unit=units[i] if i < len(units) else None,
+                )
+                for i in non_age_indices
+                if i < len(codes)
+            )
+            if numeric_fields:
+                static_specs.append(
+                    _StaticSpec(
+                        field, "numeric", slot, numeric_fields=numeric_fields
+                    )
+                )
+        else:
+            if age_idx is not None:
+                for i in non_age_indices:
+                    col = columns[i] if i < len(columns) else f"col_{i}"
+                    cname, _u = parse_label_unit(col)
+                    key = (
+                        f"{field}.{slot}.{cname}"
+                        if slot is not None
+                        else f"{field}.{cname}"
+                    )
                     self._handle_unsupported(
-                        f"{field}.{name}",
+                        key,
+                        "static non-age column cannot be represented as timed events",
+                        dropped_fields,
+                        warnings_list,
+                    )
+            elif slot is not None:
+                self._handle_unsupported(
+                    f"{field}.{slot}",
+                    "static non-age slot cannot be represented as timed events",
+                    dropped_fields,
+                    warnings_list,
+                )
+            elif columns:
+                for col in columns:
+                    cname, _u = parse_label_unit(col)
+                    self._handle_unsupported(
+                        f"{field}.{cname}",
                         "static non-age column cannot be represented as timed events",
                         dropped_fields,
                         warnings_list,
@@ -238,80 +356,7 @@ class EventView(TaskView):
                     dropped_fields,
                     warnings_list,
                 )
-            return None
-        for i, col in enumerate(columns):
-            if i != age_idx:
-                name, _u = parse_label_unit(col)
-                self._handle_unsupported(
-                    f"{field}.{name}",
-                    "static non-age column cannot be represented as timed events",
-                    dropped_fields,
-                    warnings_list,
-                )
-        return (field, None, age_idx, _age_factor(age_unit))
-
-    def _extract_age_from_struct(
-        self,
-        field: str,
-        pattern: _FieldPattern,
-        dropped_fields: dict[str, str],
-        warnings_list: list[str],
-    ) -> tuple[str, str | None, int, float] | None:
-        age_slot = None
-        age_index = 0
-        age_unit: str | None = None
-        for spec in pattern.slots:
-            if spec.kind != "numeric":
-                continue
-            # Slot name match (scalar), else spec-column match.
-            slot_name, slot_unit = parse_label_unit(spec.name)
-            matched: int | None = None
-            matched_unit = slot_unit
-            if slot_name.lower() == self.age_key.lower() and spec.width == 1:
-                matched = 0
-            else:
-                for i, col in enumerate(spec.columns):
-                    cname, cunit = parse_label_unit(col)
-                    if cname.lower() == self.age_key.lower():
-                        matched = i
-                        matched_unit = cunit
-                        break
-                if matched is None and slot_name.lower() == self.age_key.lower():
-                    matched = 0
-            if matched is not None:
-                age_slot = spec
-                age_index = matched
-                age_unit = matched_unit
-                break
-        if age_slot is None:
-            self._handle_unsupported(
-                field,
-                f"StructNode has no numeric slot matching age_key {self.age_key!r}",
-                dropped_fields,
-                warnings_list,
-            )
-            return None
-        for spec in pattern.slots:
-            if spec is age_slot:
-                # Drop any non-age columns inside the age slot itself.
-                for i, col in enumerate(spec.columns):
-                    if i != age_index:
-                        cname, _u = parse_label_unit(col)
-                        if cname.lower() != self.age_key.lower():
-                            self._handle_unsupported(
-                                f"{field}.{spec.name}.{cname}",
-                                "static non-age column cannot be represented as timed events",
-                                dropped_fields,
-                                warnings_list,
-                            )
-                continue
-            self._handle_unsupported(
-                f"{field}.{spec.name}",
-                "static non-age slot cannot be represented as timed events",
-                dropped_fields,
-                warnings_list,
-            )
-        return (field, age_slot.name, age_index, _age_factor(age_unit))
+        return age_tuple, static_specs
 
     # -- fit ---------------------------------------------------------------
     def fit(
@@ -325,16 +370,34 @@ class EventView(TaskView):
         )
         patterns: dict[str, _FieldPattern] = {}
         values_by_field: dict[str, list[Any]] = {}
+        dropped_fields: dict[str, str] = {}
+        warnings_list: list[str] = []
+        all_pruned: set[str] = set()
         for field in candidates:
-            vals = [self._apply_reducer(field, s.get(field)) for s in samples]
+            raw_values = [self._apply_reducer(field, s.get(field)) for s in samples]
+            vals = [
+                self._prune_record(field, rec, dropped_fields, warnings_list)
+                for rec in raw_values
+            ]
             values_by_field[field] = vals
-            patterns[field] = inspect_field_pattern(field, vals)
+            if (
+                self.drop_modalities
+                and any(v is not None for v in raw_values)
+                and all(v is None for v in vals)
+            ):
+                all_pruned.add(field)
+                continue
+            patterns[field] = inspect_field_pattern(
+                field, vals, allow_struct_code_sets=True
+            )
 
         # Primary origin: explicit override, else first time-dimension series.
         primary_origin = self.origin
         primary_axis = self.origin
         if primary_origin is None:
             for field in candidates:
+                if field in all_pruned:
+                    continue
                 pat = patterns[field]
                 axis = pat.axis
                 if pat.kind in (
@@ -348,9 +411,8 @@ class EventView(TaskView):
         self._primary_axis = primary_axis
 
         consumed: dict[str, FieldPlan] = {}
-        dropped_fields: dict[str, str] = {}
-        warnings_list: list[str] = []
         specs: list[_SeriesSpec] = []
+        static_specs: list[_StaticSpec] = []
         age_spec: _AgeSpec | None = None
 
         def _record_age(spec_tuple) -> None:
@@ -376,6 +438,8 @@ class EventView(TaskView):
             "series_codeset", "series_set_code",
         }
         for field in candidates:
+            if field in all_pruned:
+                continue
             pat = patterns[field]
             if pat.kind == "unsupported":
                 for slot_name, reason in pat.dropped_slots:
@@ -390,11 +454,28 @@ class EventView(TaskView):
                 )
                 continue
             if pat.kind == "numeric":
-                _record_age(
-                    self._extract_age_from_numeric(
-                        field, pat.width, pat.columns, dropped_fields, warnings_list
-                    )
+                age_tuple, static = self._process_static_numeric(
+                    field,
+                    None,
+                    pat.width,
+                    tuple(pat.columns),
+                    dropped_fields,
+                    warnings_list,
                 )
+                if self.include_static_events:
+                    static_specs.extend(static)
+                _record_age(age_tuple)
+                continue
+            if pat.kind in ("code", "codeset", "set_code"):
+                if self.include_static_events:
+                    static_specs.append(_StaticSpec(field, "code", None))
+                else:
+                    self._handle_unsupported(
+                        field,
+                        f"field pattern {pat.kind} has no timeline representation",
+                        dropped_fields,
+                        warnings_list,
+                    )
                 continue
             if pat.kind == "struct":
                 for slot_name, reason in pat.dropped_slots:
@@ -402,11 +483,41 @@ class EventView(TaskView):
                     self._handle_unsupported(
                         f"{field}.{slot_name}", reason, dropped_fields, warnings_list
                     )
-                _record_age(
-                    self._extract_age_from_struct(
-                        field, pat, dropped_fields, warnings_list
+                struct_has_age = False
+                for spec in pat.slots:
+                    if spec.kind == "numeric":
+                        age_tuple, static = self._process_static_numeric(
+                            field,
+                            spec.name,
+                            spec.width,
+                            tuple(spec.columns or ()),
+                            dropped_fields,
+                            warnings_list,
+                        )
+                        if self.include_static_events:
+                            static_specs.extend(static)
+                        if age_tuple is not None:
+                            struct_has_age = True
+                            _record_age(age_tuple)
+                    else:
+                        if self.include_static_events:
+                            static_specs.append(
+                                _StaticSpec(field, "code", spec.name)
+                            )
+                        else:
+                            self._handle_unsupported(
+                                f"{field}.{spec.name}",
+                                "static non-age slot cannot be represented as timed events",
+                                dropped_fields,
+                                warnings_list,
+                            )
+                if not self.include_static_events and not struct_has_age:
+                    self._handle_unsupported(
+                        field,
+                        f"StructNode has no numeric slot matching age_key {self.age_key!r}",
+                        dropped_fields,
+                        warnings_list,
                     )
-                )
                 continue
             if pat.kind in series_kinds or pat.kind == "series_struct":
                 axis = pat.axis
@@ -488,8 +599,14 @@ class EventView(TaskView):
             )
 
         self._series_specs = tuple(specs)
+        self._static_specs = tuple(static_specs)
         self._age_spec = age_spec
-        source_fields = tuple(dict.fromkeys(s.source_field for s in specs))
+        source_fields = tuple(
+            dict.fromkeys(
+                [s.source_field for s in specs]
+                + [s.source_field for s in static_specs]
+            )
+        )
         consumed["events"] = FieldPlan(
             source_fields,
             "events",
@@ -571,9 +688,16 @@ class EventView(TaskView):
         events: list[tuple[datetime, str, float | None, str | None]] = []
         for spec in self._series_specs:
             rec = self._apply_reducer(spec.source_field, sample.get(spec.source_field))
+            rec = self._prune_value(rec)
             if rec is None:
                 continue
             self._emit_spec(spec, rec, events)
+        for spec in self._static_specs:
+            rec = self._apply_reducer(spec.source_field, sample.get(spec.source_field))
+            rec = self._prune_value(rec)
+            if rec is None:
+                continue
+            self._emit_static_spec(spec, rec, events)
         events.sort(key=lambda item: item[0])
 
         birth: datetime | None = None
@@ -592,6 +716,36 @@ class EventView(TaskView):
             "events": processed_events,
             "birth_datetime": birth_proc.process(birth),
         }
+
+    def _emit_static_spec(
+        self,
+        spec: _StaticSpec,
+        rec: Any,
+        events: list[tuple[datetime, str, float | None, str | None]],
+    ) -> None:
+        target = rec
+        if spec.slot is not None:
+            target = (getattr(rec, "data", None) or {}).get(spec.slot)
+        if target is None:
+            return
+        if spec.kind == "numeric":
+            arr = _numeric_to_1d(target)
+            for entry in spec.numeric_fields:
+                if entry.index >= arr.size:
+                    continue
+                value = float(arr[entry.index])
+                if np.isnan(value):
+                    continue
+                if np.isinf(value):
+                    raise ValueError(
+                        f"Field {spec.source_field!r}: non-finite value {value} "
+                        f"at static event {entry.index}."
+                    )
+                events.append((ORIGIN, entry.code, value, entry.unit))
+            return
+        for raw, namespace in _iter_code_entries(target):
+            code = self._resolve_static_code(raw, namespace)
+            events.append((ORIGIN, code, None, None))
 
     def _sorted_times(self, rec: Any, spec: _SeriesSpec) -> tuple[np.ndarray, list[int]]:
         time = np.asarray(rec.time, dtype=np.float64).reshape(-1)
@@ -683,6 +837,7 @@ class EventView(TaskView):
         assert self._age_spec is not None
         spec = self._age_spec
         rec = self._apply_reducer(spec.source_field, sample.get(spec.source_field))
+        rec = self._prune_value(rec)
         if rec is None:
             return None
         if spec.slot is not None:

@@ -18,6 +18,7 @@ from pyhealth.data.records import (
     GraphNode,
     Image,
     Numeric,
+    Record,
     SeriesNode,
     SetNode,
     Signal,
@@ -86,14 +87,16 @@ class LLMTextView(TaskView):
         max_events: int | None = 64,
         include_fields: Sequence[str] | None = None,
         exclude_fields: Sequence[str] | None = None,
-        on_unsupported: Literal["drop", "error"] = "drop",
+        on_unsupported: Literal["drop", "error"] = "error",
         field_reducers=None,
+        drop_modalities: Sequence[type[Record]] = (),
     ) -> None:
         super().__init__(
             on_unsupported=on_unsupported,
             include_fields=include_fields,
             exclude_fields=exclude_fields,
             field_reducers=field_reducers,
+            drop_modalities=drop_modalities,
         )
         if max_steps is not None and max_steps < 1:
             raise ValueError(f"max_steps must be >= 1, got {max_steps}.")
@@ -265,7 +268,17 @@ class LLMTextView(TaskView):
         for field in _select_candidate_fields(
             input_keys, self.include_fields, self.exclude_fields
         ):
-            values = [self._apply_reducer(field, s.get(field)) for s in samples]
+            raw_values = [self._apply_reducer(field, s.get(field)) for s in samples]
+            values = [
+                self._prune_record(field, rec, dropped_fields, warnings_list)
+                for rec in raw_values
+            ]
+            if (
+                self.drop_modalities
+                and any(v is not None for v in raw_values)
+                and all(v is None for v in values)
+            ):
+                continue
             if self._inspect_value_support(field, values, dropped_fields, warnings_list):
                 consumed_sources.append(field)
             # Truncation warnings from training lengths.
@@ -423,6 +436,7 @@ class LLMTextView(TaskView):
         sections: list[str] = []
         for field in self._consumed_sources:
             rec = self._apply_reducer(field, sample.get(field))
+            rec = self._prune_value(rec)
             if rec is None:
                 continue
             content = self._format_record(rec, field)

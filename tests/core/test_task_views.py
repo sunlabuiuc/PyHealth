@@ -610,19 +610,59 @@ class TestEventsView(unittest.TestCase):
         for i, sample in enumerate(self.samples):
             values = np.stack([row.data for row in sample["dynamic"].data])
             events = self.dataset[i]["events"]
-            self.assertEqual(len(events), int((~np.isnan(values)).sum()))
+            dynamic_events = [event for event in events if event[1] in names]
+            self.assertEqual(len(dynamic_events), int((~np.isnan(values)).sum()))
             rebuilt = np.full(values.shape, np.nan)
-            for when, code, value, _unit in events:
+            for when, code, value, _unit in dynamic_events:
                 hour = round((when - ORIGIN).total_seconds() / 3600)
                 rebuilt[hour, names.index(code)] = value
             self.assertTrue(np.allclose(rebuilt, values, equal_nan=True))
 
-    def test_static_non_age_columns_are_dropped_in_manifest(self):
-        dropped = self.dataset.view_manifest.dropped_fields
+            # Static non-age fields are admitted as ORIGIN events.
+            static = sample["static"].data
+            by_code = {e[1]: e for e in events if e[1] not in names}
+            if "height" in static:
+                self.assertIn("height", by_code)
+                self.assertEqual(by_code["height"][0], ORIGIN)
+                self.assertAlmostEqual(
+                    by_code["height"][2], float(static["height"].data), places=6
+                )
+                self.assertEqual(by_code["height"][3], "cm")
+            if "weight" in static:
+                self.assertIn("weight", by_code)
+                self.assertEqual(by_code["weight"][0], ORIGIN)
+                self.assertAlmostEqual(
+                    by_code["weight"][2], float(static["weight"].data), places=6
+                )
+                self.assertEqual(by_code["weight"][3], "kg")
+            if "sex" in static:
+                sex_code = f"yaib_sex::{static['sex'].code}"
+                self.assertIn(sex_code, by_code)
+                self.assertEqual(by_code[sex_code][0], ORIGIN)
+                self.assertIsNone(by_code[sex_code][2])
+
+    def test_static_non_age_columns_default_consumed_and_disabled_dropped(self):
+        manifest = self.dataset.view_manifest
+        self.assertEqual(manifest.dropped_fields, {})
+        self.assertIn("events", manifest.consumed_fields)
+        self.assertIn("birth_datetime", manifest.consumed_fields)
+        self.assertIn("static", manifest.consumed_fields["events"].source_fields)
+
+        disabled = _yaib_dataset(
+            EventView(include_static_events=False, on_unsupported="drop"),
+            self.samples,
+        )
+        dropped = disabled.view_manifest.dropped_fields
         for col in ("sex", "height", "weight"):
             self.assertIn(f"static.{col}", dropped)
-        self.assertIn("events", self.dataset.view_manifest.consumed_fields)
-        self.assertIn("birth_datetime", self.dataset.view_manifest.consumed_fields)
+        with self.assertRaises(ValueError):
+            _yaib_dataset(EventView(include_static_events=False), self.samples[:1])
+        names = set(YAIBMortalityMIMIC4.DYNAMIC_FEATURES)
+        for i, sample in enumerate(self.samples):
+            events = disabled[i]["events"]
+            self.assertTrue({e[1] for e in events} <= names)
+            values = np.stack([row.data for row in sample["dynamic"].data])
+            self.assertEqual(len(events), int((~np.isnan(values)).sum()))
 
     def test_missing_age_gives_no_birth_time(self):
         from pyhealth.processors import EventBirthProcessor
@@ -671,6 +711,17 @@ class TestEventsView(unittest.TestCase):
                     "code": f"YAIB/{name}", "type": "numerical_range",
                     "tokenization": {"unit": "None", "range_start": low, "range_end": high},
                 })
+        for name in ("height", "weight"):
+            for low, high in ((-1e308, 0.0), (0.0, 1e308)):
+                tokens.append({
+                    "code": f"YAIB/{name}", "type": "numerical_range",
+                    "tokenization": {"unit": "None", "range_start": low, "range_end": high},
+                })
+        for sex in ("male", "female"):
+            tokens.append({
+                "code": f"yaib_sex::{sex}", "type": "code",
+                "tokenization": {},
+            })
         tokenizer = HFEHRTokenizer({"tokens": tokens})
         backbone = GPT2Model(GPT2Config(
             vocab_size=len(tokenizer), n_positions=64, n_embd=8, n_layer=1, n_head=2,

@@ -9,6 +9,7 @@ from typing import Any, Literal
 import numpy as np
 import torch
 
+from pyhealth.data.records import Record
 from pyhealth.processors.base_processor import FeatureProcessor
 from pyhealth.processors.dense_processor import (
     DenseStaticProcessor,
@@ -280,14 +281,16 @@ class TabularView(TaskView):
         max_vocab_size: int | None = None,
         include_fields: Sequence[str] | None = None,
         exclude_fields: Sequence[str] | None = None,
-        on_unsupported: Literal["drop", "error"] = "drop",
+        on_unsupported: Literal["drop", "error"] = "error",
         field_reducers=None,
+        drop_modalities: Sequence[type[Record]] = (),
     ) -> None:
         super().__init__(
             on_unsupported=on_unsupported,
             include_fields=include_fields,
             exclude_fields=exclude_fields,
             field_reducers=field_reducers,
+            drop_modalities=drop_modalities,
         )
         if bag_mode not in ("binary", "count"):
             raise ValueError(f"bag_mode must be 'binary' or 'count', got {bag_mode!r}.")
@@ -504,7 +507,17 @@ class TabularView(TaskView):
         for field in _select_candidate_fields(
             input_keys, self.include_fields, self.exclude_fields
         ):
-            values = [self._apply_reducer(field, s.get(field)) for s in samples]
+            raw_values = [self._apply_reducer(field, s.get(field)) for s in samples]
+            values = [
+                self._prune_record(field, rec, dropped_fields, warnings_list)
+                for rec in raw_values
+            ]
+            if (
+                self.drop_modalities
+                and any(v is not None for v in raw_values)
+                and all(v is None for v in values)
+            ):
+                continue
             pattern = inspect_field_pattern(field, values)
             if pattern.kind == "unsupported":
                 for slot_name, reason in pattern.dropped_slots:
@@ -553,6 +566,7 @@ class TabularView(TaskView):
         out: dict[str, Any] = {}
         for target, (source, adapter) in self._transforms.items():
             rec = self._apply_reducer(source, sample.get(source))
+            rec = self._prune_value(rec)
             out[target] = self._processors[target].process(adapter(rec))
         return out
 

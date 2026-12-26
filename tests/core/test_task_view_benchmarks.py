@@ -730,7 +730,9 @@ class TestCLIMBAndPhysiologicalSignalBenchmarks(unittest.TestCase):
 
     def test_climb_tabular_and_dense_drop_ecg_and_run_models(self) -> None:
         task = _CLIMBECGBenchmarkTask()
-        tabular_parts = _set_task(self.dataset, task, TabularView())
+        tabular_parts = _set_task(
+            self.dataset, task, TabularView(on_unsupported="drop")
+        )
         train_tab = tabular_parts[0]
         manifest = train_tab.view_manifest
         self.assertIsNotNone(manifest)
@@ -743,7 +745,9 @@ class TestCLIMBAndPhysiologicalSignalBenchmarks(unittest.TestCase):
             with self.subTest(model=model_cls.__name__):
                 _run_grad_model(self, model_cls(train_tab), train_tab)
 
-        dense_parts = _set_task(self.dataset, task, DenseView())
+        dense_parts = _set_task(
+            self.dataset, task, DenseView(on_unsupported="drop")
+        )
         train_dense = dense_parts[0]
         dmanifest = train_dense.view_manifest
         assert dmanifest is not None
@@ -757,7 +761,9 @@ class TestCLIMBAndPhysiologicalSignalBenchmarks(unittest.TestCase):
 
     def test_climb_llm_text_renders_demographics_dx_and_drops_ecg(self) -> None:
         parts = _set_task(
-            self.dataset, _CLIMBECGBenchmarkTask(), LLMTextView()
+            self.dataset,
+            _CLIMBECGBenchmarkTask(),
+            LLMTextView(on_unsupported="drop"),
         )
         train = parts[0]
         manifest = train.view_manifest
@@ -825,7 +831,9 @@ class TestCLIMBAndPhysiologicalSignalBenchmarks(unittest.TestCase):
         self,
     ) -> None:
         task = _SHHSSleepStagingBenchmarkTask()
-        tabular_parts = _set_task(self.dataset, task, TabularView())
+        tabular_parts = _set_task(
+            self.dataset, task, TabularView(on_unsupported="drop")
+        )
         train = tabular_parts[0]
         manifest = train.view_manifest
         assert manifest is not None
@@ -842,7 +850,9 @@ class TestCLIMBAndPhysiologicalSignalBenchmarks(unittest.TestCase):
         self.assertTrue((task_dirs[0] / "task_df.ld" / "index.json").exists())
 
         # Lossless task_df is shared: one llm view reuses the same samples.
-        llm_parts = _set_task(self.dataset, task, LLMTextView())
+        llm_parts = _set_task(
+            self.dataset, task, LLMTextView(on_unsupported="drop")
+        )
         lmanifest = llm_parts[0].view_manifest
         assert lmanifest is not None
         for field in ("eeg", "eog", "emg"):
@@ -852,7 +862,10 @@ class TestCLIMBAndPhysiologicalSignalBenchmarks(unittest.TestCase):
         dense_parts = _set_task(
             self.dataset,
             task,
-            DenseView(field_reducers={"eeg": _ecg_summary_to_numeric}),
+            DenseView(
+                field_reducers={"eeg": _ecg_summary_to_numeric},
+                on_unsupported="drop",
+            ),
         )
         dtrain = dense_parts[0]
         dmanifest = dtrain.view_manifest
@@ -895,7 +908,9 @@ class TestMedModMultimodalICUBenchmark(unittest.TestCase):
         start = _TASK_CALL_COUNTS.get("medmod_icu_benchmark", 0)
         task = self._task()
 
-        tabular_parts = _set_task(self.dataset, task, TabularView())
+        tabular_parts = _set_task(
+            self.dataset, task, TabularView(on_unsupported="drop")
+        )
         train_tab = tabular_parts[0]
         tmanifest = train_tab.view_manifest
         assert tmanifest is not None
@@ -906,7 +921,9 @@ class TestMedModMultimodalICUBenchmark(unittest.TestCase):
         _run_cali_forest(self, train_tab)
         _run_grad_model(self, MLP(train_tab), train_tab)
 
-        dense_parts = _set_task(self.dataset, task, DenseView())
+        dense_parts = _set_task(
+            self.dataset, task, DenseView(on_unsupported="drop")
+        )
         train_dense = dense_parts[0]
         dmanifest = train_dense.view_manifest
         assert dmanifest is not None
@@ -915,7 +932,9 @@ class TestMedModMultimodalICUBenchmark(unittest.TestCase):
         _run_grad_model(self, RNN(train_dense), train_dense)
         _run_grad_model(self, Transformer(train_dense), train_dense)
 
-        jagged_parts = _set_task(self.dataset, task, JaggedView())
+        jagged_parts = _set_task(
+            self.dataset, task, JaggedView(on_unsupported="drop")
+        )
         train_jag = jagged_parts[0]
         jmanifest = train_jag.view_manifest
         assert jmanifest is not None
@@ -927,7 +946,8 @@ class TestMedModMultimodalICUBenchmark(unittest.TestCase):
             self.dataset,
             task,
             EventView(
-                code_overrides={"heart_rate": "220045", "sysbp": "220179"}
+                code_overrides={"heart_rate": "220045", "sysbp": "220179"},
+                on_unsupported="drop",
             ),
         )
         train_ev = event_parts[0]
@@ -960,7 +980,9 @@ class TestMedModMultimodalICUBenchmark(unittest.TestCase):
             ),
         )
 
-        llm_parts = _set_task(self.dataset, task, LLMTextView())
+        llm_parts = _set_task(
+            self.dataset, task, LLMTextView(on_unsupported="drop")
+        )
         train_llm = llm_parts[0]
         lmanifest = train_llm.view_manifest
         assert lmanifest is not None
@@ -1042,7 +1064,9 @@ class TestLLMBenchmarks(unittest.TestCase):
     ) -> None:
         task = _DearLLMMultiVisitTask()
 
-        dense_parts = _set_task(self.dataset, task, DenseView())
+        dense_parts = _set_task(
+            self.dataset, task, DenseView(on_unsupported="drop")
+        )
         train_dense = dense_parts[0]
         dmanifest = train_dense.view_manifest
         assert dmanifest is not None
@@ -1060,7 +1084,9 @@ class TestLLMBenchmarks(unittest.TestCase):
             with self.subTest(model=model_cls.__name__):
                 _run_grad_model(self, model_cls(train_dense), train_dense)
 
-        tabular_parts = _set_task(self.dataset, task, TabularView())
+        tabular_parts = _set_task(
+            self.dataset, task, TabularView(on_unsupported="drop")
+        )
         train_tab = tabular_parts[0]
         tmanifest = train_tab.view_manifest
         assert tmanifest is not None
@@ -1073,7 +1099,9 @@ class TestLLMBenchmarks(unittest.TestCase):
         _run_cali_forest(self, train_tab)
         _run_grad_model(self, MLP(train_tab), train_tab)
 
-        jagged_parts = _set_task(self.dataset, task, JaggedView())
+        jagged_parts = _set_task(
+            self.dataset, task, JaggedView(on_unsupported="drop")
+        )
         train_jag = jagged_parts[0]
         jmanifest = train_jag.view_manifest
         assert jmanifest is not None
@@ -1085,7 +1113,9 @@ class TestLLMBenchmarks(unittest.TestCase):
             self.assertEqual(plan.source_fields, (f"visits.{slot}",))
         _run_rnn_v2(self, train_jag)
 
-        event_parts = _set_task(self.dataset, task, EventView())
+        event_parts = _set_task(
+            self.dataset, task, EventView(on_unsupported="drop")
+        )
         train_ev = event_parts[0]
         eman = train_ev.view_manifest
         assert eman is not None
@@ -1110,8 +1140,9 @@ class TestLLMBenchmarks(unittest.TestCase):
 
     def test_dearllm_mixed_visit_cxr_slot_is_dropped_slots_consumed(self) -> None:
         task = _DearLLMMultiVisitWithCxrTask()
-        for view in (DenseView(), TabularView(), JaggedView(), LLMTextView()):
-            with self.subTest(view=type(view).__name__):
+        for view_cls in (DenseView, TabularView, JaggedView, LLMTextView):
+            with self.subTest(view=view_cls.__name__):
+                view = view_cls(on_unsupported="drop")
                 parts = _set_task(self.dataset, task, view)
                 manifest = parts[0].view_manifest
                 assert manifest is not None
@@ -1138,7 +1169,9 @@ class TestLLMBenchmarks(unittest.TestCase):
         self.assertIn("term:", prompt)
         self.assertIn("specialty::cardiology", prompt)
 
-        tabular_parts = _set_task(self.dataset, task, TabularView())
+        tabular_parts = _set_task(
+            self.dataset, task, TabularView(on_unsupported="drop")
+        )
         ttrain = tabular_parts[0]
         tmanifest = ttrain.view_manifest
         assert tmanifest is not None
@@ -1157,7 +1190,9 @@ class TestLLMBenchmarks(unittest.TestCase):
         )
         _run_grad_model(self, MLP(ttrain), ttrain)
 
-        dense_parts = _set_task(self.dataset, task, DenseView())
+        dense_parts = _set_task(
+            self.dataset, task, DenseView(on_unsupported="drop")
+        )
         dtrain = dense_parts[0]
         dmanifest = dtrain.view_manifest
         assert dmanifest is not None
@@ -1165,11 +1200,24 @@ class TestLLMBenchmarks(unittest.TestCase):
         self.assertIn("term", dmanifest.dropped_fields)
         _run_grad_model(self, MLP(dtrain), dtrain)
 
-        event_parts = _set_task(self.dataset, task, EventView())
+        event_parts = _set_task(
+            self.dataset, task, EventView(on_unsupported="drop")
+        )
         eman = event_parts[0].view_manifest
         assert eman is not None
-        for field in ("term", "context", "specialty"):
+        for field in ("term", "context"):
             self.assertIn(field, eman.dropped_fields)
+        self.assertNotIn("specialty", eman.dropped_fields)
+        event_codes = [str(e[1]) for e in event_parts[0][0]["events"]]
+        self.assertTrue(any(c.startswith("specialty::") for c in event_codes))
+        # Disabling static events routes the static Code through on_unsupported.
+        disabled = _set_task(
+            self.dataset,
+            task,
+            EventView(include_static_events=False, on_unsupported="drop"),
+        )
+        for field in ("term", "context", "specialty"):
+            self.assertIn(field, disabled[0].view_manifest.dropped_fields)
 
         # Raw-expansion variant: views still project, prompt is unchanged.
         raw_parts = _set_task(
@@ -1325,7 +1373,9 @@ class TestNonTimeAxisAndImagingStyles(unittest.TestCase):
             probe["lung_scan_mm"].data[0].spec.columns, ("density [HU]",)
         )
 
-        dense_parts = _set_task(self.dataset, task, DenseView())
+        dense_parts = _set_task(
+            self.dataset, task, DenseView(on_unsupported="drop")
+        )
         dtrain = dense_parts[0]
         dmanifest = dtrain.view_manifest
         assert dmanifest is not None
@@ -1336,18 +1386,24 @@ class TestNonTimeAxisAndImagingStyles(unittest.TestCase):
         self.assertIn("Volume", dmanifest.dropped_fields["ct_volume"])
         _run_grad_model(self, MLP(dtrain), dtrain)
 
-        tabular_parts = _set_task(self.dataset, task, TabularView())
+        tabular_parts = _set_task(
+            self.dataset, task, TabularView(on_unsupported="drop")
+        )
         ttrain = tabular_parts[0]
         _run_grad_model(self, MLP(ttrain), ttrain)
         _run_cali_forest(self, ttrain)
 
-        jagged_parts = _set_task(self.dataset, task, JaggedView())
+        jagged_parts = _set_task(
+            self.dataset, task, JaggedView(on_unsupported="drop")
+        )
         jmanifest = jagged_parts[0].view_manifest
         assert jmanifest is not None
         self.assertIn("ct_volume", jmanifest.dropped_fields)
         _run_rnn_v2(self, jagged_parts[0])
 
-        llm_parts = _set_task(self.dataset, task, LLMTextView())
+        llm_parts = _set_task(
+            self.dataset, task, LLMTextView(on_unsupported="drop")
+        )
         ltrain = llm_parts[0]
         lmanifest = ltrain.view_manifest
         assert lmanifest is not None
@@ -1361,16 +1417,47 @@ class TestNonTimeAxisAndImagingStyles(unittest.TestCase):
 
     def test_event_view_rejects_non_time_axes_and_volume(self) -> None:
         register_unit("genomic", "kb", 1000.0)
+        task = _SpatialAndGenomicAxisBenchmarkTask()
         parts = _set_task(
-            self.dataset, _SpatialAndGenomicAxisBenchmarkTask(), EventView()
+            self.dataset,
+            task,
+            EventView(include_static_events=False, on_unsupported="drop"),
         )
         manifest = parts[0].view_manifest
         assert manifest is not None
-        for field in ("lung_scan_mm", "lung_scan_cm", "genomic_profile", "ct_volume"):
+        for field in (
+            "lung_scan_mm",
+            "lung_scan_cm",
+            "genomic_profile",
+            "ct_volume",
+        ):
             self.assertIn(field, manifest.dropped_fields)
         # Age still becomes birth_datetime; the timeline itself is empty.
         self.assertIn("birth_datetime", manifest.consumed_fields)
         self.assertEqual(parts[0][0]["events"], [])
+
+        # Default static events admit the static non-age sex Code at ORIGIN.
+        from pyhealth.processors.event_processor import ORIGIN
+
+        default_parts = _set_task(
+            self.dataset, task, EventView(on_unsupported="drop")
+        )
+        default_manifest = default_parts[0].view_manifest
+        assert default_manifest is not None
+        for field in (
+            "lung_scan_mm",
+            "lung_scan_cm",
+            "genomic_profile",
+            "ct_volume",
+        ):
+            self.assertIn(field, default_manifest.dropped_fields)
+        self.assertTrue(
+            all(
+                when == ORIGIN and str(code).startswith("sex::")
+                for when, code, _v, _u in default_parts[0][0]["events"]
+            )
+        )
+        self.assertTrue(default_parts[0][0]["events"])
 
 
 if __name__ == "__main__":

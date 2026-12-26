@@ -9,6 +9,7 @@ from typing import Any, Literal
 import numpy as np
 import torch
 
+from pyhealth.data.records import Record
 from pyhealth.processors.base_processor import FeatureProcessor
 from pyhealth.processors.dense_processor import (
     DenseSeriesProcessor,
@@ -256,14 +257,16 @@ class DenseView(TaskView):
         max_event_pivot_codes: int = 256,
         include_fields: Sequence[str] | None = None,
         exclude_fields: Sequence[str] | None = None,
-        on_unsupported: Literal["drop", "error"] = "drop",
+        on_unsupported: Literal["drop", "error"] = "error",
         field_reducers=None,
+        drop_modalities: Sequence[type[Record]] = (),
     ) -> None:
         super().__init__(
             on_unsupported=on_unsupported,
             include_fields=include_fields,
             exclude_fields=exclude_fields,
             field_reducers=field_reducers,
+            drop_modalities=drop_modalities,
         )
         if padding < 0:
             raise ValueError(f"padding must be >= 0, got {padding}.")
@@ -488,7 +491,17 @@ class DenseView(TaskView):
         for field in _select_candidate_fields(
             input_keys, self.include_fields, self.exclude_fields
         ):
-            values = [self._apply_reducer(field, s.get(field)) for s in samples]
+            raw_values = [self._apply_reducer(field, s.get(field)) for s in samples]
+            values = [
+                self._prune_record(field, rec, dropped_fields, warnings_list)
+                for rec in raw_values
+            ]
+            if (
+                self.drop_modalities
+                and any(v is not None for v in raw_values)
+                and all(v is None for v in values)
+            ):
+                continue
             pattern = inspect_field_pattern(field, values)
             if pattern.kind == "unsupported":
                 for slot_name, reason in pattern.dropped_slots:
@@ -543,6 +556,7 @@ class DenseView(TaskView):
         for target, adapter in self._adapters.items():
             source = self._source_by_target[target]
             rec = self._apply_reducer(source, sample.get(source))
+            rec = self._prune_value(rec)
             out[target] = self._processors[target].process(adapter(rec))
         return out
 

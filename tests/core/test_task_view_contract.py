@@ -25,9 +25,11 @@ from pyhealth.data.records import (
     Image,
     Numeric,
     SeriesNode,
+    SetNode,
     Signal,
     StructNode,
     Text,
+    Volume,
 )
 from pyhealth.datasets import (
     BaseDataset,
@@ -255,15 +257,34 @@ class TestArchetype1YAIB(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "accepted_views"):
             TaskView.for_model(models.BaseModel)
 
-    def test_event_view_drops_non_age_static(self):
+    def test_event_view_static_default_and_disabled(self):
+        from pyhealth.processors.event_processor import ORIGIN
+
         _train, _val, _test = self._set(EventView())
         ds = _train
-        dropped = ds.view_manifest.dropped_fields
-        for col in ("sex", "height", "weight"):
-            self.assertIn(f"static.{col}", dropped)
+        self.assertEqual(ds.view_manifest.dropped_fields, {})
         self.assertIn("events", ds.view_manifest.consumed_fields)
         self.assertIn("birth_datetime", ds.view_manifest.consumed_fields)
         self.assertIsNotNone(ds[0]["birth_datetime"])
+
+        # Static non-age attributes are admitted at ORIGIN by default.
+        events = ds[0]["events"]
+        origin_by_code = {code: (val, unit) for when, code, val, unit in events if when == ORIGIN}
+        self.assertIn("height", origin_by_code)
+        self.assertIn("weight", origin_by_code)
+        self.assertTrue(any(code.startswith("yaib_sex::") for code in origin_by_code))
+
+        # With include_static_events=False they go through on_unsupported.
+        _train2, _, _ = self._set(
+            EventView(include_static_events=False, on_unsupported="drop")
+        )
+        dropped = _train2.view_manifest.dropped_fields
+        for col in ("sex", "height", "weight"):
+            self.assertIn(f"static.{col}", dropped)
+        self.assertIn("birth_datetime", _train2.view_manifest.consumed_fields)
+        self.assertIsNotNone(_train2[0]["birth_datetime"])
+        with self.assertRaises(ValueError):
+            self._set(EventView(include_static_events=False))
 
     def test_llm_text_renders_names_units_and_categories(self):
         train, _val, _test = self._set(LLMTextView())
@@ -432,13 +453,27 @@ class TestArchetype2DiscreteCodes(unittest.TestCase):
         val_visits = dense[8]["visits"]
         self.assertIn(1, [int(x) for row in val_visits.tolist() for x in row])
 
-    def test_event_view_drops_untimed_codeset_explicitly(self):
+    def test_event_view_static_codes_and_untimed_codeset(self):
+        from pyhealth.processors.event_processor import ORIGIN
+
         ds = self._ds(EventView())
-        self.assertIn("conditions", ds.view_manifest.dropped_fields)
-        self.assertIn("demog.sex", ds.view_manifest.dropped_fields)
+        self.assertEqual(ds.view_manifest.dropped_fields, {})
         codes = [code for _when, code, _v, _u in ds[0]["events"]]
         self.assertIn("ICD10CM::E000", codes)
         self.assertIn("ICD9CM::E000", codes)
+        # Static standalone CodeSet and static struct Code emit at ORIGIN.
+        origin_codes = {
+            code for when, code, value, _u in ds[0]["events"]
+            if when == ORIGIN and value is None
+        }
+        self.assertIn("ICD10CM::E000", origin_codes)
+        self.assertTrue(any(code.startswith("sex::") for code in origin_codes))
+
+        disabled = self._ds(
+            EventView(include_static_events=False, on_unsupported="drop")
+        )
+        self.assertIn("conditions", disabled.view_manifest.dropped_fields)
+        self.assertIn("demog.sex", disabled.view_manifest.dropped_fields)
 
     def test_real_models(self):
         dense = self._ds(DenseView())
@@ -543,7 +578,10 @@ class TestArchetype3Multimodal(unittest.TestCase):
         )
 
     def test_tabular_and_dense_drop_unsupported_explicitly(self):
-        for view in (TabularView(), DenseView()):
+        for view in (
+            TabularView(on_unsupported="drop"),
+            DenseView(on_unsupported="drop"),
+        ):
             with self.subTest(view=view.name):
                 ds = self._ds(view)
                 dropped = set(ds.view_manifest.dropped_fields)
@@ -563,7 +601,10 @@ class TestArchetype3Multimodal(unittest.TestCase):
                 self.assertIn("vitals", ds[0])
 
     def test_event_view_merges_minutes_and_hours_chronologically(self):
-        ds = self._ds(EventView())
+        # Focus this timeline check on dynamic series (static events off).
+        ds = self._ds(
+            EventView(include_static_events=False, on_unsupported="drop")
+        )
         events = ds[0]["events"]
         offsets = [
             (when - __import__("datetime").datetime(2000, 1, 1)).total_seconds()
@@ -576,8 +617,14 @@ class TestArchetype3Multimodal(unittest.TestCase):
         dropped = set(ds.view_manifest.dropped_fields)
         self.assertTrue({"notes", "cxr", "ecg", "kg", "demographics.sex"} <= dropped)
 
+        # Default EventView handles static demographics at ORIGIN too.
+        static_ds = self._ds(EventView(on_unsupported="drop"))
+        static_codes = [code for _w, code, _v, _u in static_ds[0]["events"]]
+        self.assertTrue(any(code.startswith("sex::") for code in static_codes))
+        self.assertNotIn("demographics.sex", static_ds.view_manifest.dropped_fields)
+
     def test_llm_text_view(self):
-        ds = self._ds(LLMTextView())
+        ds = self._ds(LLMTextView(on_unsupported="drop"))
         prompt = ds[0]["prompt"]
         self.assertIn("chest pain", prompt)
         self.assertIn("LOINC::K", prompt)
@@ -609,7 +656,10 @@ class TestArchetype3Multimodal(unittest.TestCase):
             }
 
         samples = [hetero(i) for i in range(4)]
-        for view in (DenseView(), TabularView()):
+        for view in (
+            DenseView(on_unsupported="drop"),
+            TabularView(on_unsupported="drop"),
+        ):
             with self.subTest(view=view.name):
                 ds = create_sample_dataset(
                     samples, {}, {"label": "binary"}, view=view, input_fields=("dyn",)
@@ -625,6 +675,14 @@ class TestArchetype3Multimodal(unittest.TestCase):
                         {},
                         {"label": "binary"},
                         view=type(view)(on_unsupported="error"),
+                        input_fields=("dyn",),
+                    )
+                with self.assertRaisesRegex(ValueError, "heterogeneous"):
+                    create_sample_dataset(
+                        samples,
+                        {},
+                        {"label": "binary"},
+                        view=type(view)(),
                         input_fields=("dyn",),
                     )
         # Homogeneous control: consistently spec'd rows are consumed.
@@ -653,7 +711,9 @@ class TestArchetype3Multimodal(unittest.TestCase):
         self.assertNotIn("dyn", ds.view_manifest.dropped_fields)
 
     def test_picklable_top_level_field_reducers(self):
-        view = TabularView(field_reducers={"vitals": reduce_vitals})
+        view = TabularView(
+            field_reducers={"vitals": reduce_vitals}, on_unsupported="drop"
+        )
         # Cache config and the view itself pickle by qualified name.
         config = view.cache_config()
         self.assertIn("reduce_vitals", config["field_reducers"]["vitals"])
@@ -662,6 +722,178 @@ class TestArchetype3Multimodal(unittest.TestCase):
         ds = self._ds(view)
         self.assertIn("vitals", ds[0])
         self.assertTrue(REDUCER_CALLS)
+
+
+class TestTaskViewImprovements(unittest.TestCase):
+    def test_all_views_default_on_unsupported_error(self):
+        for view_cls in (
+            DenseView,
+            TabularView,
+            JaggedView,
+            EventView,
+            LLMTextView,
+        ):
+            with self.subTest(view=view_cls.__name__):
+                view = view_cls()
+                self.assertEqual(view.on_unsupported, "error")
+                with self.assertRaises(ValueError):
+                    view.fit([{"bad": Image(path="x.png")}], ["bad"])
+
+    def test_top_level_drop_modalities_and_on_unsupported_drop(self):
+        samples = [
+            {
+                "xray": Image(path="xray.png"),
+                "age": Numeric(
+                    np.array(50.0), ColumnSpec(("age [years]",))
+                ),
+            }
+            for _ in range(2)
+        ]
+        with self.assertRaises(ValueError):
+            TabularView().fit(samples, ["xray", "age"])
+        for view in (
+            TabularView(drop_modalities=(Image,)),
+            TabularView(on_unsupported="drop"),
+        ):
+            manifest = view.fit(samples, ["xray", "age"])
+            self.assertIn("xray", manifest.dropped_fields)
+            self.assertIn("age", manifest.consumed_fields)
+            out = view.transform(samples[0])
+            self.assertIn("age", out)
+            self.assertNotIn("xray", out)
+        dropped_view = TabularView(drop_modalities=(Image,))
+        manifest = dropped_view.fit(samples, ["xray", "age"])
+        self.assertEqual(
+            manifest.dropped_fields["xray"], "dropped modality (Image)"
+        )
+
+    def test_recursive_drop_modalities_series_and_set_node(self):
+        def sample(i, times=(1.0, 2.0, 3.0)):
+            return {
+                "patient_id": f"p{i}",
+                "notes": SeriesNode(
+                    [
+                        Text(text=f"note {i}"),
+                        Image(path=f"img{i}.png"),
+                        Volume(path=f"vol{i}.nii"),
+                    ],
+                    time=np.asarray(times, dtype=np.float64),
+                    axis="admission [days]",
+                ),
+                "codes": SetNode(
+                    [
+                        Code(f"C{i}", "ICD10CM"),
+                        Image(path=f"set_img{i}.png"),
+                    ]
+                ),
+                "label": i % 2,
+            }
+
+        train_samples = [sample(i) for i in range(3)]
+        with self.assertRaises(ValueError):
+            LLMTextView().fit(train_samples, ["notes", "codes"])
+
+        view = LLMTextView(drop_modalities=(Image, Volume, Image))
+        self.assertEqual(view.drop_modalities, (Image, Volume))
+        manifest = view.fit(train_samples, ["notes", "codes"])
+        self.assertIn("notes[Image]", manifest.dropped_fields)
+        self.assertIn("notes[Volume]", manifest.dropped_fields)
+        self.assertIn("codes[Image]", manifest.dropped_fields)
+        self.assertNotIn("notes", manifest.dropped_fields)
+        self.assertNotIn("codes", manifest.dropped_fields)
+        self.assertIn("notes", manifest.consumed_fields["prompt"].source_fields)
+        self.assertIn("codes", manifest.consumed_fields["prompt"].source_fields)
+
+        pruned = view._prune_value(train_samples[0]["notes"])
+        self.assertEqual([el.text for el in pruned.data], ["note 0"])
+        self.assertEqual(pruned.time.tolist(), [1.0])
+        self.assertEqual(pruned.axis, "admission [days]")
+
+        prompt = view.transform(train_samples[0])["prompt"]
+        self.assertIn("note 0", prompt)
+        self.assertIn("t=1", prompt)
+        self.assertNotIn("t=2", prompt)
+        self.assertNotIn("t=3", prompt)
+        self.assertIn("ICD10CM::C0", prompt)
+
+        # Held-out / test-split sample with a different modality order.
+        held_out = {
+            "patient_id": "held_out",
+            "notes": SeriesNode(
+                [
+                    Image(path="held_out.png"),
+                    Text(text="held out note"),
+                    Volume(path="held_out.nii"),
+                ],
+                time=np.array([5.0, 6.0, 7.0]),
+                axis="admission [days]",
+            ),
+            "codes": SetNode(
+                [Image(path="held_out_set.png"), Code("B", "ICD10CM")]
+            ),
+            "label": 1,
+        }
+        held_prompt = view.transform(held_out)["prompt"]
+        self.assertIn("held out note", held_prompt)
+        self.assertIn("t=6", held_prompt)
+        self.assertNotIn("t=5", held_prompt)
+        self.assertNotIn("t=7", held_prompt)
+        self.assertIn("ICD10CM::B", held_prompt)
+
+        restored = pickle.loads(pickle.dumps(view))
+        self.assertEqual(restored.transform(held_out), view.transform(held_out))
+
+    def test_all_elements_pruned_field_skipped_cleanly(self):
+        samples = [
+            {
+                "cxr": SeriesNode(
+                    [Image(path="a.png")],
+                    time=np.array([1.0]),
+                    axis="admission [days]",
+                )
+            }
+            for _ in range(2)
+        ]
+        view = LLMTextView(drop_modalities=(Image,))
+        manifest = view.fit(samples, ["cxr"])
+        self.assertIn("cxr", manifest.dropped_fields)
+        self.assertIn("cxr[Image]", manifest.dropped_fields)
+        self.assertEqual(manifest.consumed_fields["prompt"].source_fields, ())
+        self.assertEqual(view.transform(samples[0]), {"prompt": ""})
+
+    def test_cache_config_includes_drop_modalities_and_static_events(self):
+        for view_cls in (
+            DenseView,
+            TabularView,
+            JaggedView,
+            EventView,
+            LLMTextView,
+        ):
+            with self.subTest(view=view_cls.__name__):
+                base = view_cls().cache_config()
+                dropped = view_cls(drop_modalities=(Image, Volume)).cache_config()
+                self.assertNotEqual(base["drop_modalities"], dropped["drop_modalities"])
+                self.assertEqual(
+                    dropped["drop_modalities"],
+                    sorted(
+                        [
+                            f"{Image.__module__}.{Image.__qualname__}",
+                            f"{Volume.__module__}.{Volume.__qualname__}",
+                        ]
+                    ),
+                )
+                self.assertNotEqual(base, dropped)
+        events_on = EventView().cache_config()
+        events_off = EventView(include_static_events=False).cache_config()
+        self.assertNotEqual(events_on, events_off)
+        self.assertTrue(events_on["params"]["include_static_events"])
+        self.assertFalse(events_off["params"]["include_static_events"])
+
+    def test_drop_modalities_validation(self):
+        with self.assertRaises(TypeError):
+            TabularView(drop_modalities=("Image",))  # type: ignore[arg-type]
+        with self.assertRaises(TypeError):
+            TabularView(drop_modalities=(Image(path="x.png"),))  # type: ignore[arg-type]
 
 
 if __name__ == "__main__":

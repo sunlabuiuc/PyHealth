@@ -16,6 +16,7 @@ from pyhealth.data.records import (
     CodeSet,
     ColumnSpec,
     EventSeries,
+    GraphNode,
     Numeric,
     Record,
     SeriesNode,
@@ -541,6 +542,8 @@ def _inspect_series(
 def inspect_field_pattern(
     field: str,
     values: list[Any],
+    *,
+    allow_struct_code_sets: bool = False,
 ) -> _FieldPattern:
     """Inspects training values of ``field`` and classifies its Record pattern.
 
@@ -614,13 +617,231 @@ def inspect_field_pattern(
         )
     if only_type is StructNode:
         return _inspect_struct(
-            field, [v for v in non_null if isinstance(v, StructNode)]
+            field,
+            [v for v in non_null if isinstance(v, StructNode)],
+            allow_code_sets=allow_struct_code_sets,
         )
     return _FieldPattern(
         kind="unsupported",
         reason=f"unsupported record modality ({describe_record_shape(non_null[0])})",
     )
 
+
+
+def _prune_reason_for(rec: Any) -> str:
+    return f"dropped modality ({type(rec).__name__})"
+
+
+def _prune_append(
+    audits: list[tuple[str, str]], path: str, reason: str
+) -> None:
+    if not any(existing == path for existing, _ in audits):
+        audits.append((path, reason))
+
+
+def _prune_record_tree(
+    rec: Any,
+    drop_modalities: tuple[type[Record], ...],
+    path: str,
+) -> tuple[Any, list[tuple[str, str]]]:
+    """Recursively prunes matching Record modalities from a Record tree.
+
+    Returns ``(pruned_record, audits)`` where ``audits`` is a list of
+    ``(path_key, reason)`` pairs. Pure and module-level so TaskView instances
+    remain fully pickleable.
+    """
+    if rec is None:
+        return None, []
+    if isinstance(rec, drop_modalities):
+        return None, [(path, _prune_reason_for(rec))]
+
+    if isinstance(rec, StructNode):
+        audits: list[tuple[str, str]] = []
+        new_data: dict[str, Record] = {}
+        for slot, value in (rec.data or {}).items():
+            if value is None:
+                continue
+            slot_path = f"{path}.{slot}"
+            child, child_audits = _prune_record_tree(
+                value, drop_modalities, slot_path
+            )
+            if child is None:
+                if child_audits:
+                    for key, reason in child_audits:
+                        _prune_append(audits, key, reason)
+                    _prune_append(audits, slot_path, child_audits[-1][1])
+                else:
+                    _prune_append(
+                        audits, slot_path, _prune_reason_for(value)
+                    )
+                continue
+            for key, reason in child_audits:
+                _prune_append(audits, key, reason)
+            new_data[slot] = child
+        if not new_data:
+            if not audits:
+                return rec, []
+            _prune_append(
+                audits, path, "all StructNode slots dropped by drop_modalities"
+            )
+            return None, audits
+        return StructNode(new_data), audits
+
+    if isinstance(rec, SeriesNode):
+        audits = []
+        new_data: list[Record] = []
+        keep_indices: list[int] = []
+        for index, element in enumerate(rec.data or []):
+            if isinstance(element, drop_modalities):
+                cls_name = type(element).__name__
+                _prune_append(
+                    audits,
+                    f"{path}[{cls_name}]",
+                    f"dropped modality ({cls_name})",
+                )
+                continue
+            child, child_audits = _prune_record_tree(
+                element, drop_modalities, path
+            )
+            if child is None:
+                if child_audits:
+                    for key, reason in child_audits:
+                        _prune_append(audits, key, reason)
+                    _prune_append(
+                        audits,
+                        f"{path}[{type(element).__name__}]",
+                        f"dropped modality ({type(element).__name__})",
+                    )
+                else:
+                    _prune_append(
+                        audits,
+                        f"{path}[{type(element).__name__}]",
+                        _prune_reason_for(element),
+                    )
+                continue
+            for key, reason in child_audits:
+                _prune_append(audits, key, reason)
+            new_data.append(child)
+            keep_indices.append(index)
+        if not new_data:
+            if not audits:
+                return rec, []
+            _prune_append(
+                audits, path, "all SeriesNode elements dropped by drop_modalities"
+            )
+            return None, audits
+        new_time: np.ndarray | None = None
+        if rec.time is not None:
+            time_arr = np.asarray(rec.time)
+            new_time = time_arr[np.asarray(keep_indices, dtype=np.int64)]
+        return (
+            SeriesNode(new_data, time=new_time, axis=rec.axis),
+            audits,
+        )
+
+    if isinstance(rec, SetNode):
+        audits = []
+        new_items: list[Record] = []
+        for element in rec.data or []:
+            if isinstance(element, drop_modalities):
+                cls_name = type(element).__name__
+                _prune_append(
+                    audits,
+                    f"{path}[{cls_name}]",
+                    f"dropped modality ({cls_name})",
+                )
+                continue
+            child, child_audits = _prune_record_tree(
+                element, drop_modalities, path
+            )
+            if child is None:
+                for key, reason in child_audits:
+                    _prune_append(audits, key, reason)
+                _prune_append(
+                    audits,
+                    f"{path}[{type(element).__name__}]",
+                    f"dropped modality ({type(element).__name__})",
+                )
+                continue
+            for key, reason in child_audits:
+                _prune_append(audits, key, reason)
+            new_items.append(child)
+        if not new_items:
+            if not audits:
+                return rec, []
+            _prune_append(
+                audits, path, "all SetNode elements dropped by drop_modalities"
+            )
+            return None, audits
+        return SetNode(new_items), audits
+
+    if isinstance(rec, GraphNode):
+        audits = []
+        new_nodes: list[Record] = []
+        index_map: dict[int, int] = {}
+        for old_index, node in enumerate(rec.nodes or []):
+            if isinstance(node, drop_modalities):
+                cls_name = type(node).__name__
+                _prune_append(
+                    audits,
+                    f"{path}[{cls_name}]",
+                    f"dropped modality ({cls_name})",
+                )
+                continue
+            child, child_audits = _prune_record_tree(
+                node, drop_modalities, path
+            )
+            if child is None:
+                for key, reason in child_audits:
+                    _prune_append(audits, key, reason)
+                _prune_append(
+                    audits, f"{path}[{type(node).__name__}]", _prune_reason_for(node)
+                )
+                continue
+            for key, reason in child_audits:
+                _prune_append(audits, key, reason)
+            index_map[old_index] = len(new_nodes)
+            new_nodes.append(child)
+        new_edges: list[tuple[int, int] | tuple[int, int, Record]] = []
+        for edge in rec.edges or []:
+            source, target = edge[0], edge[1]
+            if source not in index_map or target not in index_map:
+                continue
+            new_source, new_target = index_map[source], index_map[target]
+            if len(edge) == 3:
+                edge_rec = edge[2]
+                if isinstance(edge_rec, drop_modalities):
+                    cls_name = type(edge_rec).__name__
+                    _prune_append(
+                        audits,
+                        f"{path}[{cls_name}]",
+                        f"dropped modality ({cls_name})",
+                    )
+                    continue
+                child, child_audits = _prune_record_tree(
+                    edge_rec, drop_modalities, path
+                )
+                if child is None:
+                    for key, reason in child_audits:
+                        _prune_append(audits, key, reason)
+                    continue
+                for key, reason in child_audits:
+                    _prune_append(audits, key, reason)
+                new_edges.append((new_source, new_target, child))
+            else:
+                new_edges.append((new_source, new_target))
+        if not new_nodes:
+            if not audits:
+                return rec, []
+            _prune_append(
+                audits, path, "all GraphNode vertices dropped by drop_modalities"
+            )
+            return None, audits
+        return GraphNode(
+            new_nodes, new_edges, directed=rec.directed
+        ), audits
+
+    return rec, []
 
 class TaskView(ABC):
     """Abstract non-trainable projection from lossless Record IR to a model view.
@@ -632,7 +853,7 @@ class TaskView(ABC):
         >>> isinstance(view, TaskView)
         True
         >>> view.on_unsupported
-        'drop'
+        'error'
     """
 
     name: ClassVar[str]
@@ -640,15 +861,25 @@ class TaskView(ABC):
     def __init__(
         self,
         *,
-        on_unsupported: Literal["drop", "error"] = "drop",
+        on_unsupported: Literal["drop", "error"] = "error",
         include_fields: Sequence[str] | None = None,
         exclude_fields: Sequence[str] | None = None,
         field_reducers: Mapping[str, Callable[[Record], Record]] | None = None,
+        drop_modalities: Sequence[type[Record]] = (),
     ) -> None:
         if on_unsupported not in ("drop", "error"):
             raise ValueError(
                 f"on_unsupported must be 'drop' or 'error', got {on_unsupported!r}."
             )
+        validated_modalities: list[type[Record]] = []
+        for modality in drop_modalities:
+            if not (isinstance(modality, type) and issubclass(modality, Record)):
+                raise TypeError(
+                    "drop_modalities entries must be Record subclasses, got "
+                    f"{modality!r}."
+                )
+            if modality not in validated_modalities:
+                validated_modalities.append(modality)
         self.on_unsupported: Literal["drop", "error"] = on_unsupported
         self.include_fields: tuple[str, ...] | None = (
             tuple(include_fields) if include_fields is not None else None
@@ -656,6 +887,9 @@ class TaskView(ABC):
         self.exclude_fields: tuple[str, ...] = tuple(exclude_fields or ())
         self.field_reducers: dict[str, Callable[[Record], Record]] = dict(
             field_reducers or {}
+        )
+        self.drop_modalities: tuple[type[Record], ...] = tuple(
+            validated_modalities
         )
         self._manifest: ViewManifest | None = None
 
@@ -686,6 +920,10 @@ class TaskView(ABC):
             "field_reducers": {
                 k: _callable_id(fn) for k, fn in sorted(self.field_reducers.items())
             },
+            "drop_modalities": sorted(
+                f"{modality.__module__}.{modality.__qualname__}"
+                for modality in self.drop_modalities
+            ),
             "params": self._view_cache_params(),
         }
 
@@ -693,6 +931,32 @@ class TaskView(ABC):
         if value is not None and field in self.field_reducers:
             return self.field_reducers[field](value)
         return value
+
+    def _prune_record(
+        self,
+        field: str,
+        rec: Any,
+        dropped_fields: dict[str, str],
+        warnings_list: list[str],
+    ) -> Any:
+        """Recursively prunes ``rec`` by :attr:`drop_modalities`, auditing drops."""
+        if rec is None or not self.drop_modalities:
+            return rec
+        pruned, audits = _prune_record_tree(rec, self.drop_modalities, field)
+        for path, reason in audits:
+            if path not in dropped_fields:
+                dropped_fields[path] = reason
+                msg = f"Dropped {path!r}: {reason}"
+                warnings_list.append(msg)
+                logger.warning("%s: %s", type(self).__name__, msg)
+        return pruned
+
+    def _prune_value(self, rec: Any) -> Any:
+        """Returns ``rec`` with :attr:`drop_modalities` pruned (for transform)."""
+        if rec is None or not self.drop_modalities:
+            return rec
+        pruned, _audits = _prune_record_tree(rec, self.drop_modalities, "")
+        return pruned
 
     def _handle_unsupported(
         self,
