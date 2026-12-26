@@ -99,7 +99,7 @@ class LearnThenTestDDI(SetPredictor):
             GAMENet papers use 0.08.
         delta: Probability that the certified threshold violates either target, in (0, 1).
         ddi_adjacency: Symmetric 0/1 interaction matrix over the labels. May instead be
-            given to :meth:`calibrate` (the benchmark does so from the label vocabulary).
+            given to :meth:`calibrate`.
         n_thresholds: Size of the threshold grid on [0, 1]. Default 1001, as in
             :class:`~pyhealth.calib.predictionset.LearnThenTest`.
         debug: Process fewer calibration batches (testing only).
