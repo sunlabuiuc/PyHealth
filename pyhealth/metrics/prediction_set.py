@@ -438,7 +438,16 @@ def worst_slab_coverage(
         seed: Seed of the split and the directions.
 
     Returns:
-        The coverage, or NaN if no held-out point falls in the slab found.
+        The coverage, or NaN for empty input and when no held-out point falls in
+        the slab found.
+
+    Raises:
+        ValueError: If the inputs do not align, ``features`` are not finite, an
+            argument is out of range, or a non-empty input is too small to split
+            into a search part (at least two points) and a measurement part.
+
+    The search holds several ``(n * search_fraction, n_directions)`` arrays, so on
+    very large inputs lower ``n_directions`` to save memory.
 
     Examples:
         >>> import numpy as np
@@ -455,9 +464,13 @@ def worst_slab_coverage(
         raise ValueError("y_pred (n, classes), y_true (n,) and features (n, d) must align")
     if not 0 < delta <= 1 or not 0 < search_fraction < 1:
         raise ValueError("delta must be in (0, 1] and search_fraction in (0, 1)")
+    if n_directions < 1 or n_cuts < 1:
+        raise ValueError("n_directions and n_cuts must be positive")
     if not np.isfinite(x).all():
         raise ValueError("features must be finite")
     n = len(x)
+    if n == 0:
+        return float("nan")
     n_search = round(search_fraction * n)
     if n_search < 2 or n_search >= n:
         raise ValueError("too few samples to search for a slab and measure it")

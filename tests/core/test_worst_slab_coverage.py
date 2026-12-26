@@ -1,4 +1,4 @@
-"""Worst-slab coverage, and CPBench runs that report it."""
+"""Worst-slab coverage of prediction sets."""
 
 import unittest
 
@@ -69,10 +69,17 @@ class TestMetric(unittest.TestCase):
             [worst_slab_coverage(*args, seed=0)] * 4,
         )
 
+    def test_empty_input_and_a_slab_without_held_out_points_give_nan(self):
+        self.assertTrue(np.isnan(worst_slab_coverage(np.zeros((0, 2), bool), np.zeros(0, int), np.zeros((0, 3)))))
+        # nothing covered and a slab of one point: no held-out point has that exact value
+        x = np.random.default_rng(4).normal(size=(40, 1))
+        self.assertTrue(np.isnan(worst_slab_coverage(*sets_from(np.zeros(40, bool)), x, delta=0.01)))
+
     def test_bad_input(self):
         sets, y = sets_from(np.ones(10, bool))
         x = np.zeros((10, 2))
-        for kwargs in ({"delta": 0}, {"delta": 1.5}, {"search_fraction": 0}, {"search_fraction": 0.99}):
+        for kwargs in ({"delta": 0}, {"delta": 1.5}, {"search_fraction": 0}, {"search_fraction": 0.99},
+                       {"n_directions": 0}, {"n_cuts": 0}):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 worst_slab_coverage(sets, y, x, **kwargs)
         with self.assertRaises(ValueError):
