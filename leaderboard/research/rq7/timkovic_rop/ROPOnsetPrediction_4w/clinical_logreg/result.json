@@ -5,28 +5,28 @@
   "model": "clinical_logreg",
   "unit": "index exam",
   "split": "cross-validation by infant, stratified by ever positive",
-  "n_images": 2053,
-  "n_exams": 191,
+  "n_images": 1379,
+  "n_exams": 133,
   "n_exams_positive": 11,
-  "n_infants": 95,
+  "n_infants": 74,
   "n_infants_positive": 8,
-  "prevalence": 0.0576,
+  "prevalence": 0.0827,
   "metrics_mean": {
-    "roc_auc": 0.9327,
-    "pr_auc": 0.6615
+    "roc_auc": 0.9054,
+    "pr_auc": 0.6522
   },
   "metrics_std": {
-    "roc_auc": 0.0053,
-    "pr_auc": 0.0236
+    "roc_auc": 0.0154,
+    "pr_auc": 0.0321
   },
   "ci95_infant_bootstrap": {
     "roc_auc": [
-      0.8414,
+      0.7959,
       0.9927
     ],
     "pr_auc": [
-      0.3166,
-      0.9366
+      0.3254,
+      0.9434
     ]
   },
   "config": {
@@ -42,5 +42,5 @@
       "index_age"
     ]
   },
-  "commit": "bcf1dfb0e696563480ddeb7ea95f04cfa00d80b7"
+  "commit": "46cbbfb10a93cf58eeaa9c2e5f9509d9c0b0c9da"
 }
