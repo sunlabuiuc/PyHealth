@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -160,6 +161,19 @@ class TestReport(ReportCase):
         }.items():
             with self.subTest(key=key):
                 self.assertAlmostEqual(row[key], expected)
+
+    def test_choosing_the_learned_model_on_test_warns(self):
+        self.save_all()
+        with self.assertWarnsRegex(UserWarning, "best of 2 on test"):
+            self.build()
+
+    def test_learned_model_fixed_in_advance_does_not_warn(self):
+        self.save_all()
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            self.assertEqual(
+                self.build(learned="weak").main[0]["selection"], "fixed in advance"
+            )
 
     def test_learned_model_can_be_fixed_in_advance(self):
         self.save_all()

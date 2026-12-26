@@ -340,8 +340,10 @@ def build_score_report(
               split; without it the score has no net benefit, because a raw
               total is not a risk.
             - ``learned`` (optional): the learned model to compare, fixed in
-              advance. Otherwise it is the one with the highest mean test
-              AUROC, which favours the learned side, and the table says so.
+              advance, which is what a headline comparison needs. Otherwise it
+              is the one with the highest mean test AUROC, which favours the
+              learned side; the table says so and, where there was more than
+              one candidate, the run warns.
             - ``ignore`` (optional): model ids to leave out.
             - ``threshold`` (optional): risk threshold of the table's net
               benefit, 0.2 by default.
@@ -392,6 +394,14 @@ def build_score_report(
                 raise ValueError(f"{task['name']}: no learned model in {folder}.")
             best = max(ranked, key=lambda m: m.metric("roc_auc"))
             selection = f"best of {len(ranked)} on test"
+            if len(ranked) > 1:
+                warnings.warn(
+                    f"{task['name']}: no learned model was fixed in advance, so "
+                    f"{best.id} was chosen as the best of {len(ranked)} on test "
+                    "AUROC. Choosing on the test split favours the learned side. "
+                    "For a headline comparison, name the model under 'learned'.",
+                    stacklevel=2,
+                )
         _check_same_patients(
             task["name"], [best, *(saved[i] for i in dict.fromkeys(named))]
         )
