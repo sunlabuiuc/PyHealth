@@ -137,6 +137,9 @@ class NeighborhoodLabel(SetPredictor):
         saps_lambda: float = 0.1,
         **kwargs,
     ) -> None:
+        alpha = normalize_alpha(alpha)  # refuse a bad level before the model is touched
+        if not isinstance(alpha, float):
+            raise TypeError("NeighborhoodLabel takes one alpha, not one per class")
         super().__init__(model, **kwargs)
 
         if self.model.mode != "multiclass":
@@ -161,9 +164,6 @@ class NeighborhoodLabel(SetPredictor):
         self.saps_lambda = saps_lambda
         self.rng = np.random.default_rng(random_state)
 
-        alpha = normalize_alpha(alpha)
-        if not isinstance(alpha, float):
-            raise TypeError("NeighborhoodLabel takes one alpha, not one per class")
         self.alpha = alpha
 
         if not isinstance(k_neighbors, int) or k_neighbors <= 0:

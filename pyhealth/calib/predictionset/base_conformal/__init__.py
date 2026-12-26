@@ -236,6 +236,7 @@ class BaseConformal(SetPredictor):
         saps_lambda: float = 0.1,
         **kwargs,
     ) -> None:
+        alpha = normalize_alpha(alpha)  # refuse a bad level before the model is touched
         super().__init__(model, **kwargs)
 
         if self.model.mode != "multiclass":
@@ -262,7 +263,7 @@ class BaseConformal(SetPredictor):
         self.rng = np.random.default_rng(random_state)
 
         # Store alpha
-        self.alpha = normalize_alpha(alpha)
+        self.alpha = alpha
 
         # Will be set during calibration
         self.t = None

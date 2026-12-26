@@ -138,18 +138,12 @@ class GroupConditionalConformal(SetPredictor):
                 "GroupConditionalConformal supports multiclass and binary "
                 f"classification, got {self.mode}"
             )
-        # Freeze model parameters and set eval mode
-        if hasattr(self.model, "parameters"):
-            for param in self.model.parameters():
-                param.requires_grad = False
-        if hasattr(self.model, "eval"):
-            self.model.eval()
-
         if isinstance(alpha, np.ndarray) and alpha.ndim == 0:
             alpha = alpha.item()
         if isinstance(alpha, (int, float, np.floating)):
             if not 0.0 < float(alpha) < 1.0:
                 raise ValueError(f"alpha must be in (0, 1), got {alpha}")
+            alpha = float(alpha)
         elif isinstance(alpha, dict):
             if not alpha:
                 raise ValueError("alpha dict must not be empty.")
@@ -163,6 +157,13 @@ class GroupConditionalConformal(SetPredictor):
             raise ValueError(
                 f"Unknown score_type: {score_type!r}. Supported: {SUPPORTED_SCORE_TYPES}."
             )
+
+        # Freeze model parameters and set eval mode
+        if hasattr(self.model, "parameters"):
+            for param in self.model.parameters():
+                param.requires_grad = False
+        if hasattr(self.model, "eval"):
+            self.model.eval()
 
         self.alpha = alpha
         self.score_type = score_type

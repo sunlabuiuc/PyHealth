@@ -114,6 +114,7 @@ class LABEL(SetPredictor):
         saps_lambda: float = 0.1,
         **kwargs,
     ) -> None:
+        alpha = normalize_alpha(alpha)  # refuse a bad level before the model is touched
         super().__init__(model, **kwargs)
         if self.model.mode != "multiclass":
             raise NotImplementedError()
@@ -133,7 +134,7 @@ class LABEL(SetPredictor):
         self.saps_lambda = saps_lambda
         self.rng = np.random.default_rng(random_state)
 
-        self.alpha = normalize_alpha(alpha)
+        self.alpha = alpha
 
         self.t = None
 
@@ -149,7 +150,7 @@ class LABEL(SetPredictor):
         y_prob = cal_dataset["y_prob"]
         y_true = cal_dataset["y_true"]
 
-        N, K = cal_dataset["y_prob"].shape
+        _, K = cal_dataset["y_prob"].shape
         check_class_alpha(self.alpha, K)
         # NC scores: higher = less conforming
         nc_scores = true_class_nc_scores(

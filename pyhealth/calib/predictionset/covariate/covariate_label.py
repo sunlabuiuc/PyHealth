@@ -560,6 +560,7 @@ class CovariateLabel(SetPredictor):
         saps_lambda: float = 0.1,
         **kwargs,
     ) -> None:
+        alpha = normalize_alpha(alpha)  # refuse a bad level before the model is touched
         super().__init__(model, **kwargs)
 
         if self.model.mode != "multiclass":
@@ -586,7 +587,7 @@ class CovariateLabel(SetPredictor):
         self.rng = np.random.default_rng(random_state)
 
         # Store alpha
-        self.alpha = normalize_alpha(alpha)
+        self.alpha = alpha
 
         # Store density estimators
         if kde_test is not None and kde_cal is not None:

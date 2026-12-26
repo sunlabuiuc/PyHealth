@@ -72,6 +72,18 @@ class TestPredictors(unittest.TestCase):
             with self.assertRaises(ValueError, msg=cls.__name__):
                 cls(model, alpha=1.5)
 
+    def test_a_refused_alpha_leaves_the_model_alone(self):
+        _, model = _setup()
+        classes = (LABEL, BaseConformal, ClusterLabel, NeighborhoodLabel, CovariateLabel, GroupConditionalConformal, CoDrug, KMMCP, RC3P,
+                   SelectiveLTT, CalibratedMassSet)
+        for cls in classes:
+            model.train()
+            with self.subTest(cls=cls.__name__):
+                with self.assertRaises(ValueError):
+                    cls(model, alpha=1.5)
+                self.assertTrue(model.training)
+                self.assertTrue(all(p.requires_grad for p in model.parameters()))
+
     def test_the_neighborhood_predictor_takes_a_single_level(self):
         _, model = _setup()
         with self.assertRaises(TypeError):

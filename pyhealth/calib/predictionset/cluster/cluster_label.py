@@ -184,6 +184,7 @@ class ClusterLabel(SetPredictor):
         saps_lambda: float = 0.1,
         **kwargs,
     ) -> None:
+        alpha = normalize_alpha(alpha)  # refuse a bad level before the model is touched
         super().__init__(model, **kwargs)
 
         if self.model.mode != "multiclass":
@@ -209,7 +210,7 @@ class ClusterLabel(SetPredictor):
         self.saps_lambda = saps_lambda
 
         # Store alpha
-        self.alpha = normalize_alpha(alpha)
+        self.alpha = alpha
 
         # Store clustering parameters
         if not isinstance(n_clusters, int) or n_clusters <= 0:
