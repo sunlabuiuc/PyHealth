@@ -135,11 +135,13 @@ class ACDCDataset(MSDSegmentationDataset):
                 info = _read_info(info_path) if info_path.exists() else {}
                 for phase in ("ED", "ES"):
                     if phase not in info:
+                        logger.warning("%s: no %s frame listed in Info.cfg; skipping it", patient.name, phase)
                         continue
                     frame = f"{int(info[phase]):02d}"
                     image = patient / f"{patient.name}_frame{frame}.nii.gz"
                     label = patient / f"{patient.name}_frame{frame}_gt.nii.gz"
                     if not image.exists():
+                        logger.warning("%s: %s not found; skipping it", patient.name, image.name)
                         continue
                     rows.append(
                         {
@@ -156,5 +158,7 @@ class ACDCDataset(MSDSegmentationDataset):
                             "group": info.get("Group", ""),
                         }
                     )
+        if not rows:  # an empty table would be kept and reused by later runs
+            raise ValueError(f"no ED or ES frames found under {self.source_root}")
         pd.DataFrame(rows).to_csv(self.metadata_path, index=False)
         logger.info("Wrote %d ACDC cases to %s", len(rows), self.metadata_path)
