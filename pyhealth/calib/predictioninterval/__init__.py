@@ -32,6 +32,7 @@ __all__ = [
     "MCDropoutInterval",
     "EnbPI",
     "DRCOSARC",
+    "GeneralCensoringCSA",
     "GaussianResidualInterval",
     "ConformalizedSurvivalDistribution",
     "NormalizedResidualRegressor",
@@ -304,6 +305,7 @@ from .forecast import ConformalForecastIntervals  # imports this package
 from .mc_dropout import MCDropoutInterval  # imports this package
 from .survival import ConformalizedSurvivalDistribution  # last: imports this package
 from .drcosarc import DRCOSARC  # imports this package
+from .general_censoring import GeneralCensoringCSA  # imports this package
 from .enbpi import EnbPI, bootstrap_indices  # imports this package
 from .baselines import (  # imports this package
     GaussianResidualInterval,
