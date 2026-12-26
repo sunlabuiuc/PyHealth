@@ -306,14 +306,14 @@ class AgACI(AdaptiveConformalInference):
     def _predict(self, **kwargs) -> dict:
         """Predict row by row, updating after each row when labels are passed; ``y_interval`` is ``[lower, upper]`` per row and ``alpha_t`` the mean expert level.
 
-        A label is used as feedback only: it is not passed to the model, so the output has no ``loss`` or ``y_true``.
+        A label is also passed to the model, so ``loss`` and ``y_true`` come back and ``Trainer.inference`` works.
         """
         import torch
 
         if self.alpha_t is None:
             raise RuntimeError("AgACI must be calibrated before forward")
-        labels = kwargs.pop(self.label_key, None)
-        pred = self.model(**kwargs)
+        labels = kwargs.get(self.label_key)
+        pred = self.model(**kwargs)  # the label stays in, so loss and y_true come back
         device = pred["y_prob"].device
         point = pred["y_prob"].detach().cpu().numpy().astype(np.float64).reshape(-1)
         if labels is not None:

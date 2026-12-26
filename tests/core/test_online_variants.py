@@ -95,11 +95,25 @@ class TestAgACIInference(unittest.TestCase):
         out = method(**batch)
         self.assertEqual(tuple(out["y_interval"].shape), (6, 2))
         self.assertTrue(bool(torch.isfinite(out["y_interval"]).all()))
-        self.assertNotIn("y_true", out)
+        np.testing.assert_allclose(out["y_true"].numpy(), batch["y"].numpy())
+        self.assertTrue(torch.isfinite(out["loss"]))
         # an expert with a positive step size has moved its level
         self.assertTrue((method.expert_alpha[np.asarray(method.gammas) > 0] != 0.2).all())
         method.reset()
         np.testing.assert_array_equal(method.expert_alpha, np.full(len(method.gammas), 0.2))
+
+
+class TestEvaluationThroughTheTrainer(unittest.TestCase):
+    def test_agaci_can_be_evaluated_by_trainer_inference(self):
+        from pyhealth.trainer import Trainer
+
+        data = _data()
+        method = AgACI(MLP(data).eval(), alpha=0.2)
+        method.calibrate(data)
+        y_true, y_prob, loss = Trainer(model=method, enable_logging=False).inference(get_dataloader(data, batch_size=6))
+        self.assertEqual(len(y_true), len(data))
+        self.assertEqual(len(y_prob), len(data))
+        self.assertTrue(np.isfinite(loss))
 
 
 if __name__ == "__main__":
