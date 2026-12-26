@@ -1,0 +1,71 @@
+{
+  "version": "1",
+  "metrics": {
+    "ECE": {
+      "mean": 0.0673568922,
+      "std": 0.0062062125
+    },
+    "loss": {
+      "mean": 0.3593039289,
+      "std": 0.0454338865
+    },
+    "pr_auc": {
+      "mean": 0.1281214156,
+      "std": 0.0176546671
+    },
+    "roc_auc": {
+      "mean": 0.5635067514,
+      "std": 0.0542897214
+    }
+  },
+  "metadata": {
+    "fraction": 1.0,
+    "seeds": {
+      "42": {
+        "metrics": {
+          "roc_auc": 0.4933554817275747,
+          "pr_auc": 0.10321551444074034,
+          "ECE": 0.058619834326363945,
+          "loss": 0.3731885254383087
+        },
+        "n_train_patients": 997,
+        "n_full_train_patients": 997,
+        "n_val_patients": 125,
+        "n_test_patients": 125,
+        "n_train_samples": 1132,
+        "n_val_samples": 145,
+        "n_test_samples": 143
+      },
+      "1337": {
+        "metrics": {
+          "roc_auc": 0.6256038647342995,
+          "pr_auc": 0.1420919196946206,
+          "ECE": 0.07244893709818523,
+          "loss": 0.2980314314365387
+        },
+        "n_train_patients": 997,
+        "n_full_train_patients": 997,
+        "n_val_patients": 125,
+        "n_test_patients": 125,
+        "n_train_samples": 1122,
+        "n_val_samples": 148,
+        "n_test_samples": 150
+      },
+      "2024": {
+        "metrics": {
+          "roc_auc": 0.571560907827698,
+          "pr_auc": 0.13905681269683687,
+          "ECE": 0.0710019051718215,
+          "loss": 0.4066918298602104
+        },
+        "n_train_patients": 997,
+        "n_full_train_patients": 997,
+        "n_val_patients": 125,
+        "n_test_patients": 125,
+        "n_train_samples": 1134,
+        "n_val_samples": 142,
+        "n_test_samples": 144
+      }
+    }
+  }
+}

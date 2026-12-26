@@ -1,0 +1,119 @@
+{
+  "n_boot": 1000,
+  "best": {
+    "foundation": {
+      "model": "llm_ehr_encoder",
+      "chosen_by": "only usable model",
+      "roc_auc": {
+        "estimate": 0.6086930138,
+        "lower": 0.5187823119,
+        "upper": 0.7099246516
+      },
+      "pr_auc": {
+        "estimate": 0.2175367874,
+        "lower": 0.149733615,
+        "upper": 0.3377606289
+      }
+    },
+    "specialized": {
+      "model": "transformer",
+      "chosen_by": "only usable model",
+      "roc_auc": {
+        "estimate": 0.5635067514,
+        "lower": 0.4800599083,
+        "upper": 0.6503808495
+      },
+      "pr_auc": {
+        "estimate": 0.1281214143,
+        "lower": 0.0944125782,
+        "upper": 0.2132535222
+      }
+    }
+  },
+  "test_parts": {
+    "42": {
+      "patients": 125,
+      "with_outcome": 14
+    },
+    "1337": {
+      "patients": 125,
+      "with_outcome": 12
+    },
+    "2024": {
+      "patients": 125,
+      "with_outcome": 17
+    }
+  },
+  "pairs": [
+    {
+      "arms": [
+        "foundation",
+        "specialized"
+      ],
+      "metric": "roc_auc",
+      "difference": {
+        "estimate": 0.0451862624,
+        "lower": -0.0726694582,
+        "upper": 0.1604625105
+      },
+      "seeds": {
+        "42": {
+          "estimate": 0.0592469546,
+          "lower": -0.2013810804,
+          "upper": 0.2799811744
+        },
+        "1337": {
+          "estimate": 0.0253623188,
+          "lower": -0.2009654042,
+          "upper": 0.2296994808
+        },
+        "2024": {
+          "estimate": 0.0509495137,
+          "lower": -0.1428896104,
+          "upper": 0.2160656159
+        }
+      },
+      "winner": null,
+      "result": "not tested: a test part has fewer than 20 patients with or without the outcome"
+    },
+    {
+      "arms": [
+        "foundation",
+        "specialized"
+      ],
+      "metric": "pr_auc",
+      "difference": {
+        "estimate": 0.0894153731,
+        "lower": -0.0011283215,
+        "upper": 0.1984372767
+      },
+      "seeds": {
+        "42": {
+          "estimate": 0.0358684467,
+          "lower": -0.0669424565,
+          "upper": 0.2019777423
+        },
+        "1337": {
+          "estimate": -0.0001928345,
+          "lower": -0.1668941399,
+          "upper": 0.1553283156
+        },
+        "2024": {
+          "estimate": 0.2325705071,
+          "lower": 0.0292179194,
+          "upper": 0.4320878423
+        }
+      },
+      "winner": null,
+      "result": "not tested: a test part has fewer than 20 patients with or without the outcome"
+    }
+  ],
+  "predictions": [
+    "llm_ehr_encoder/test",
+    "llm_ehr_encoder/val",
+    "transformer/test",
+    "transformer/val"
+  ],
+  "unusable": {},
+  "digest": "f8c400395d2b2b73343ae23a423699466bb516c767c4b01ee0ec495010e25250"
+}
