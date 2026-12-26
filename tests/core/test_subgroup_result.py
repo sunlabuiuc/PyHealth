@@ -121,6 +121,37 @@ class TestGap(unittest.TestCase):
         with self.assertRaises(ValueError):
             with_sex_auroc_gap(original, runs, **POLICY)
 
+    def test_five_positive_stays_need_five_patients(self):
+        def cohort(seed):
+            rows, preds = [], []
+            for group in ("A", "B"):
+                for i in range(5):
+                    for y in (0, 1):
+                        key = {
+                            "patient_id": f"{group}{i}",
+                            "stay_id": f"{group}{i}-{y}",
+                            "as_of": "hour-24",
+                        }
+                        rows.append(dict(key, sex=group, label=y))
+                        score = 0.5 if seed == 7 and group == "B" else float(y)
+                        preds.append(dict(key, prob=score))
+            return seed, rows, preds, 0.5
+
+        runs = [cohort(7), cohort(42)]
+        full = augment(runs, min_patients_per_class=5, max_unknown=0.05)
+        # Move one A-positive stay to another A patient. Keep all 20 stays.
+        _, rows, preds, _ = runs[0]
+        for row in rows + preds:
+            if row["stay_id"] == "A4-1":
+                row["patient_id"] = "A3"
+        short = augment(runs, min_patients_per_class=5, max_unknown=0.05)
+        for name in (METRIC, "worst_auc__sex"):
+            self.assertEqual(full.metadata["seeds"]["7"]["metrics"][name], 0.5)
+            self.assertIn(name, full.metrics)
+            self.assertIsNone(short.metadata["seeds"]["7"]["metrics"][name])
+            self.assertNotIn(name, short.metrics)
+        self.assertEqual(short.metadata["seeds"]["42"], full.metadata["seeds"]["42"])
+
     def test_unusable_seed(self):
         for fault in ("unknown", "new_group", "missing", "small", "repeat", "conflict"):
             with self.subTest(fault=fault):
