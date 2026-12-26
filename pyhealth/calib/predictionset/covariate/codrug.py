@@ -203,6 +203,8 @@ class CoDrug(SetPredictor):
         **kwargs,
     ) -> None:
         super().__init__(model, **kwargs)
+        if isinstance(alpha, np.ndarray) and alpha.ndim == 0:
+            alpha = alpha.item()
         if isinstance(alpha, bool) or not isinstance(alpha, (int, float, np.floating)) or not 0.0 < alpha < 1.0:
             raise ValueError(f"alpha must be a float in (0, 1), got {alpha!r}")
         if input not in ("logit", "embed"):

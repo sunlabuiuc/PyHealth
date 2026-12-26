@@ -62,7 +62,7 @@ class TestPredictors(unittest.TestCase):
         classes = (LABEL, BaseConformal, ClusterLabel, NeighborhoodLabel, CovariateLabel, GroupConditionalConformal, CoDrug, KMMCP, RC3P,
                    SelectiveLTT, CalibratedMassSet)
         for cls in classes:
-            for alpha in SCALARS[:3]:
+            for alpha in SCALARS:
                 with self.subTest(cls=cls.__name__, alpha=type(alpha).__name__):
                     cls(model, alpha=alpha)
 
@@ -76,6 +76,11 @@ class TestPredictors(unittest.TestCase):
         _, model = _setup()
         with self.assertRaises(TypeError):
             NeighborhoodLabel(model, [0.1, 0.1, 0.1])
+
+    def test_label_refuses_an_unknown_score_type(self):
+        _, model = _setup()
+        with self.assertRaisesRegex(ValueError, "score_type"):
+            LABEL(model, 0.1, score_type="other")
 
     def test_per_class_alpha_needs_one_level_per_class(self):
         data, model = _setup()

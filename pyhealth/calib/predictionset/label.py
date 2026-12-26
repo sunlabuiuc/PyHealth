@@ -195,7 +195,7 @@ class LABEL(SetPredictor):
         pred["y_predset"] = nc_scores <= self.t
         return pred
 
-if __name__ == "__main__":
+if __name__ == "__main__":  # pragma: no cover
 
     from pyhealth.datasets import ISRUCDataset, split_by_patient, get_dataloader
     from pyhealth.models import SparcNet

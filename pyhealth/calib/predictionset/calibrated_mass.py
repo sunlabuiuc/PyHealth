@@ -164,6 +164,8 @@ class CalibratedMassSet(SetPredictor):
             raise NotImplementedError(
                 "CalibratedMassSet only supports binary and multiclass classification"
             )
+        if isinstance(alpha, np.ndarray) and alpha.ndim == 0:
+            alpha = alpha.item()
         if isinstance(alpha, bool) or not isinstance(alpha, (int, float, np.floating)):
             raise TypeError("alpha must be a single number (no class-conditional form)")
         if not 0.0 < float(alpha) < 1.0:
