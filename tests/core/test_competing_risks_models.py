@@ -127,6 +127,17 @@ class TestNeuralFineGrayCR(unittest.TestCase):
         self.assertTrue(torch.isfinite(out["loss"]))
         self.assertEqual(tuple(out["y_true"].shape), (len(data), 2))
 
+    def test_a_duration_past_the_last_cut_is_scored_in_the_last_interval(self):
+        data = _data()
+        for cls in (MultinomialHazardCR, DeepHitCR):
+            torch.manual_seed(0)
+            model = cls(data, num_causes=2, horizon=4.0, hidden_dims=(4,), num_intervals=4).eval()
+            batch = _batch(data)
+            last = float(model.cuts[-1])
+            at_end = {**batch, "duration": torch.full_like(batch["duration"], last)}
+            beyond = {**batch, "duration": torch.full_like(batch["duration"], last + 100.0)}
+            self.assertAlmostEqual(float(model(**beyond)["loss"]), float(model(**at_end)["loss"]), places=6)
+
     def test_a_training_batch_of_one_row_is_accepted(self):
         from pyhealth.models import NeuralFineGrayCR
         data = _data(causes=2); torch.manual_seed(0)
