@@ -29,6 +29,7 @@ from pyhealth.models import BaseModel
 __all__ = [
     "ConformalForecastIntervals",
     "ConformalizedQuantileRegressor",
+    "ConformalizedSurvivalDistribution",
     "NormalizedResidualRegressor",
     "SplitConformalRegressor",
 ]
@@ -294,3 +295,4 @@ class ConformalizedQuantileRegressor(_IntervalPredictor):
 
 
 from .forecast import ConformalForecastIntervals  # imports this package
+from .survival import ConformalizedSurvivalDistribution  # last: imports this package

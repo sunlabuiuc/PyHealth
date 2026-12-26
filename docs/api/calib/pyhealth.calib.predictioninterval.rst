@@ -24,6 +24,13 @@ ConformalizedQuantileRegressor
    :members:
    :show-inheritance:
 
+ConformalizedSurvivalDistribution
+---------------------------------
+
+.. autoclass:: pyhealth.calib.predictioninterval.ConformalizedSurvivalDistribution
+   :members:
+   :show-inheritance:
+
 ConformalForecastIntervals
 --------------------------
 
