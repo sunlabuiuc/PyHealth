@@ -172,5 +172,22 @@ class TestValidation(unittest.TestCase):
             calibrated("multilabel", probs, labels, nbins=15)
 
 
+class TestUnseeded(unittest.TestCase):
+    def test_without_a_seed_the_global_numpy_generator_decides_the_noise(self):
+        probs, labels = tied_data()
+        state = np.random.get_state()
+        runs = []
+        try:
+            for seed in (7, 7, 8):
+                np.random.seed(seed)
+                model = calibrated("multilabel", probs, labels, random_state=None)
+                runs.append(predict(model, probs, batch_size=50))
+        finally:
+            np.random.set_state(state)
+        self.assertTrue(all(calibrator.rng is None for calibrator in model.calib))
+        np.testing.assert_array_equal(runs[0], runs[1])
+        self.assertFalse(np.array_equal(runs[0], runs[2]))
+
+
 if __name__ == "__main__":
     unittest.main()

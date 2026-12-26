@@ -193,7 +193,9 @@ class HistogramBinning(PostHocCalibrator):
         In Proceedings of the seventh ACM SIGKDD international conference on Knowledge
         discovery and data mining, pp. 204-213. 2001.
 
-    Ties between scores are broken by delta-randomization. With a
+    Ties between scores are broken by delta-randomization. Without a
+    ``random_state`` the noise comes from the global NumPy generator, so
+    ``np.random.seed`` controls it. With a
     ``random_state`` the noise is a deterministic function of the seed and the
     row position (per class), so calibrated probabilities do not depend on the
     global NumPy random state or on the batch size, and a second pass after
@@ -201,8 +203,8 @@ class HistogramBinning(PostHocCalibrator):
 
     :param model: A trained base model.
     :type model: BaseModel
-    :param random_state: Seed of the delta-randomization noise. ``None`` draws a
-        fresh seed, defaults to None
+    :param random_state: Seed of the delta-randomization noise. ``None`` uses the
+        global NumPy generator, defaults to None
     :type random_state: int, optional
 
     Examples:
@@ -275,7 +277,7 @@ class HistogramBinning(PostHocCalibrator):
     def _class_rng(self, k):
         """One independent position-keyed noise stream per class."""
         if self.random_state is None:
-            return RowStream(None)
+            return None  # the global NumPy generator, as without this argument
         seed = np.random.SeedSequence([int(self.random_state), int(k)])
         return RowStream(int(seed.generate_state(1, dtype=np.uint64)[0]))
 
