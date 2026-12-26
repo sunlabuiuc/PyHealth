@@ -1,24 +1,25 @@
-import unittest
+import json
 import tempfile
-import shutil
+import unittest
+import uuid
 from pathlib import Path
+from typing import ClassVar
 from unittest.mock import patch
+
 import polars as pl
 import torch
-import json
-import uuid
 
-from tests.base import BaseTestCase
 from pyhealth.datasets.base_dataset import BaseDataset
-from pyhealth.tasks.base_task import BaseTask
 from pyhealth.datasets.sample_dataset import SampleDataset
+from pyhealth.tasks.base_task import BaseTask
+from tests.base import BaseTestCase
 
 
 class MockTask(BaseTask):
     """Mock task for testing purposes."""
     task_name = "test_task"
-    input_schema = {"test_attribute": "raw"}
-    output_schema = {"test_label": "binary"}
+    input_schema: ClassVar[dict[str, str]] = {"test_attribute": "raw"}
+    output_schema: ClassVar[dict[str, str]] = {"test_label": "binary"}
 
     def __init__(self, param=0):
         self.param = param
@@ -43,8 +44,8 @@ class MockTask(BaseTask):
 class MockTask2(BaseTask):
     """Second mock task with a different output schema than the first"""
     task_name = "test_task"
-    input_schema = {"test_attribute": "raw"}
-    output_schema = {"test_label": "multiclass"}
+    input_schema: ClassVar[dict[str, str]] = {"test_attribute": "raw"}
+    output_schema: ClassVar[dict[str, str]] = {"test_label": "multiclass"}
 
     def __init__(self, param=0):
         self.param = param
@@ -69,7 +70,9 @@ class MockTask2(BaseTask):
 class MockDataset(BaseDataset):
     """Mock dataset for testing purposes."""
 
-    def __init__(self, root: str = "", tables = [], dataset_name = "TestDataset", cache_dir: str | Path | None = None, dev = False):
+    def __init__(self, root: str = "", tables = None, dataset_name = "TestDataset", cache_dir: str | Path | None = None, dev = False):
+        if tables is None:
+            tables = []
         super().__init__(
             root=root,
             tables=tables,
@@ -119,6 +122,7 @@ class TestCachingFunctionality(BaseTestCase):
             "input_processors",
             "output_processors",
             "split",
+            "view",
         ]
         self.assertEqual(params, expected_params)
 

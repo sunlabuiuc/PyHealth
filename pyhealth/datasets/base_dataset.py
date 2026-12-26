@@ -3,8 +3,9 @@ import os
 import pickle
 import posixpath
 from abc import ABC
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
-from typing import Dict, Iterator, Iterable, List, Optional, Any, Callable
+from typing import TYPE_CHECKING, Any, Optional
 from urllib.parse import urlparse, urlunparse
 import json
 import glob
@@ -43,6 +44,9 @@ from .sample_dataset import (
 )
 from .splitter import Split
 from ..utils import download_file, preserve_rng_state, set_env
+
+if TYPE_CHECKING:
+    from ..views.base import TaskView
 
 logger = logging.getLogger(__name__)
 
@@ -426,7 +430,7 @@ class BaseDataset(ABC):
 
     Attributes:
         root (Path): The root directory where dataset files are stored.
-        tables (List[str]): List of table names to load.
+        tables (list[str]): List of table names to load.
         dataset_name (str): Name of the dataset.
         config (dict): Configuration loaded from a YAML file.
         global_event_df (pl.LazyFrame): The global event data frame.
@@ -451,7 +455,7 @@ class BaseDataset(ABC):
     def __init__(
         self,
         root: str,
-        tables: List[str],
+        tables: list[str],
         dataset_name: Optional[str] = None,
         config_path: Optional[str] = None,
         cache_dir: str | Path | None = None,
@@ -462,7 +466,7 @@ class BaseDataset(ABC):
 
         Args:
             root (str): The root directory where dataset files are stored.
-            tables (List[str]): List of table names to load.
+            tables (list[str]): List of table names to load.
             dataset_name (Optional[str]): Name of the dataset. Defaults to class name.
             config_path (Optional[str]): Path to the configuration YAML file.
             cache_dir (Optional[str | Path]): Directory for caching processed data.
@@ -571,15 +575,23 @@ class BaseDataset(ABC):
 
         The name holds the task name and a hash of the task's attributes and
         schemas, so tasks that differ in any argument get their own cache.
-        The views of a task share it: their input schemas key the processed
-        samples instead (see :meth:`set_task`).
+        This key is completely independent of any view, so all views share
+        ``task_df.ld``; the view keys the processed samples instead (see
+        :meth:`set_task`).
         """
-        params = {**vars(task), "output_schema": task.output_schema}
-        if task.views:
-            params.pop("input_schema", None)
-            params.pop("view", None)
-        else:
-            params["input_schema"] = task.input_schema
+        params = {
+            **vars(task),
+            "input_schema": getattr(task, "input_schema", {}),
+            "output_schema": getattr(task, "output_schema", {}),
+        }
+        # Views must not fragment the shared task cache. Note: a task's own
+        # ``view`` attribute (e.g. PH2ArtifactClassification's image crop) is
+        # NOT stripped — it distinguishes tasks and must key the cache.
+        params.pop("views", None)
+        params.pop("default_view", None)
+        input_fields = getattr(task, "input_fields", ())
+        if input_fields:
+            params["input_fields"] = tuple(input_fields)
         task_params = json.dumps(params, sort_keys=True, default=str)
         return (
             self.cache_dir
@@ -1036,11 +1048,11 @@ class BaseDataset(ABC):
         return _source_row_as_int32(event_frame)
 
     @property
-    def unique_patient_ids(self) -> List[str]:
+    def unique_patient_ids(self) -> list[str]:
         """Returns a list of unique patient IDs.
 
         Returns:
-            List[str]: List of unique patient IDs.
+            list[str]: List of unique patient IDs.
         """
         if self._unique_patient_ids is None:
             self._unique_patient_ids = (
@@ -1276,11 +1288,12 @@ class BaseDataset(ABC):
     @preserve_rng_state()
     def set_task(
         self,
-        task: Optional[BaseTask] = None,
-        num_workers: Optional[int] = None,
-        input_processors: Optional[Dict[str, FeatureProcessor]] = None,
-        output_processors: Optional[Dict[str, FeatureProcessor]] = None,
+        task: BaseTask | None = None,
+        num_workers: int | None = None,
+        input_processors: dict[str, FeatureProcessor] | None = None,
+        output_processors: dict[str, FeatureProcessor] | None = None,
         split: Split | None = None,
+        view: "TaskView | str | None" = None,
     ) -> SampleDataset | tuple[SampleDataset, ...]:
         """Processes the base dataset to generate the task-specific sample dataset.
         The cache structure is as follows::
@@ -1330,6 +1343,34 @@ class BaseDataset(ABC):
             assert self.default_task is not None, "No default tasks found"
             task = self.default_task
 
+        # Resolve / validate the optional view.
+        if isinstance(view, str):
+            from pyhealth.views import get_view
+
+            view = get_view(view)
+        if view is not None:
+            from pyhealth.views.base import TaskView
+
+            if not isinstance(view, TaskView):
+                raise TypeError(
+                    f"view must be a TaskView or a view name (str), got "
+                    f"{type(view).__name__}: {view!r}"
+                )
+        if (
+            view is None
+            and not getattr(task, "input_schema", None)
+            and getattr(task, "input_fields", ())
+        ):
+            raise ValueError(
+                f"Task {getattr(task, 'task_name', type(task).__name__)!r} is a "
+                "Record-based (lossless) task: it has input_fields but no "
+                "input_schema, so a view is required to project its records "
+                "into model inputs. Pass view=..., e.g. "
+                "dataset.set_task(task, view=DenseView()), "
+                "dataset.set_task(task, view=TabularView()), or "
+                "dataset.set_task(task, view=TaskView.for_model(Model))."
+            )
+
         if num_workers is None:
             num_workers = self.num_workers
 
@@ -1360,12 +1401,16 @@ class BaseDataset(ABC):
                 ),
                 # Layout of processed samples on disk; a new layout gets a new cache.
                 "storage_format": STORAGE_FORMAT,
-                # The views of a task share its task cache, so each view's input
-                # schema keys its processed samples. A task without views has
-                # its schema in the task cache key already.
+                # Each view keys its own processed samples; the task samples
+                # themselves are shared (see _task_cache_dir).
                 **(
-                    {"view": task.view, "input_schema": task.input_schema}
-                    if task.views
+                    {
+                        "view": view.name,
+                        "view_config": view.cache_config()
+                        if callable(getattr(view, "cache_config", None))
+                        else {},
+                    }
+                    if view is not None
                     else {}
                 ),
                 # Only present with a split, so existing unsplit caches keep their key.
@@ -1429,13 +1474,16 @@ class BaseDataset(ABC):
                         output_schema=task.output_schema,  # type: ignore
                         input_processors=input_processors,
                         output_processors=output_processors,
+                        view=view,
+                        input_fields=getattr(task, "input_fields", ()),
                     )
-                    # Only a task with views names one; another task may use a
-                    # "view" attribute of its own (PH2: the image crop).
-                    builder.view = task.view if task.views else None
-                    # A task with views is compared across models, so its
-                    # processors may only learn from the training part.
-                    builder.fit(dataset, split=split, require_split=bool(task.views))
+                    builder.fit(
+                        dataset,
+                        split=split,
+                        require_split=bool(view.requires_fit)
+                        if view is not None and hasattr(view, "requires_fit")
+                        else False,
+                    )
                     builder.save(str(samples_path / "schema.pkl"))
                     if split is not None:
                         # Written before the samples, whose index.json marks the

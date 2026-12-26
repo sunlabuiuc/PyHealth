@@ -1,18 +1,17 @@
 import unittest
-from typing import cast
 from datetime import datetime, timedelta
+from typing import cast
 
 import numpy as np
 import polars as pl
 import torch
 
 from pyhealth.data import Patient
+from pyhealth.data.records import Code, ColumnSpec, Numeric, SeriesNode, StructNode
 from pyhealth.datasets import create_sample_dataset, get_dataloader
-from pyhealth.models import LevelEmbedding, RNN_V2
+from pyhealth.models import RNN_V2, LevelEmbedding
 from pyhealth.processors import (
     LabelProcessor,
-    LevelConfig,
-    JaggedFeatureProcessor,
     TensorProcessor,
     TimeseriesProcessor,
 )
@@ -23,6 +22,7 @@ from pyhealth.tasks import (
     YAIBMortalityMIMIC4,
     YAIBSepsisMIMIC4,
 )
+from pyhealth.views import JaggedView, TaskView
 
 T0 = datetime(2150, 1, 1, 8, 0, 0)
 MICU = "Medical Intensive Care Unit (MICU)"
@@ -35,6 +35,25 @@ CREA = YAIBMortalityMIMIC4.DYNAMIC_FEATURES.index("crea")
 def _labels(records):
     """The label values of a ``timeseries_*`` label series."""
     return [value[0] for value in records["values"]]
+
+
+def _dynamic_values(sample):
+    """Lossless dynamic matrix of a YAIB sample: SeriesNode[Numeric] rows."""
+    return np.stack([row.data for row in sample["dynamic"].data])
+
+
+def _dynamic_time(sample):
+    return sample["dynamic"].time.tolist()
+
+
+AGE_SPEC = ColumnSpec(("age [years]",))
+HEIGHT_SPEC = ColumnSpec(("height [cm]",))
+WEIGHT_SPEC = ColumnSpec(("weight [kg]",))
+
+
+def _static_numeric(sample, name):
+    return float(sample["static"].data[name].data)
+
 
 
 def _event(event_type, timestamp, **attrs):
@@ -148,10 +167,10 @@ class TestYAIBMortalityMIMIC4(unittest.TestCase):
         self.assertEqual(sample["stay_id"], 10)
         self.assertEqual(sample["mortality"], 0)
 
-        values = sample["dynamic"]["values"]
+        values = _dynamic_values(sample)
         self.assertEqual(values.shape, (25, len(self.task.DYNAMIC_FEATURES)))
         # Hours since ICU admission.
-        self.assertEqual(sample["dynamic"]["time"], [float(h) for h in range(25)])
+        self.assertEqual(_dynamic_time(sample), [float(h) for h in range(25)])
         np.testing.assert_allclose(values[:, HR], 80 + np.arange(25))
         self.assertAlmostEqual(values[3, TEMP], 37.0)
         self.assertEqual(values[4, URINE], 150)
@@ -159,10 +178,20 @@ class TestYAIBMortalityMIMIC4(unittest.TestCase):
         self.assertEqual(np.isfinite(values[:, CREA]).sum(), 1)
 
         # The stay's one record, with no time.
-        self.assertNotIn("time", sample["static"])
-        ((age, sex, height, weight),) = sample["static"]["values"]
-        self.assertEqual((age, sex, weight), (60.0, 1.0, 80.0))
-        self.assertAlmostEqual(height, 177.8)
+        self.assertIsInstance(sample["dynamic"], SeriesNode)
+        self.assertTrue(all(isinstance(r, Numeric) for r in sample["dynamic"].data))
+        self.assertTrue(all(r.spec == self.task.DYNAMIC_SPEC for r in sample["dynamic"].data))
+        self.assertEqual(sample["dynamic"].axis, "icu_admission [hours]")
+        self.assertIsInstance(sample["static"], StructNode)
+        self.assertEqual(_static_numeric(sample, "age"), 60.0)
+        self.assertEqual(_static_numeric(sample, "weight"), 80.0)
+        self.assertAlmostEqual(_static_numeric(sample, "height"), 177.8)
+        sex = sample["static"].data["sex"]
+        self.assertIsInstance(sex, Code)
+        self.assertEqual((sex.code, sex.namespace), ("male", "yaib_sex"))
+        self.assertEqual(sample["static"].data["age"].spec, AGE_SPEC)
+        self.assertEqual(sample["static"].data["height"].spec, HEIGHT_SPEC)
+        self.assertEqual(sample["static"].data["weight"].spec, WEIGHT_SPEC)
 
     def test_icu_death_label(self):
         death = T0 + timedelta(hours=40)
@@ -263,7 +292,7 @@ class TestYAIBMortalityMIMIC4(unittest.TestCase):
             extra=extra,
         )
         crea = {
-            s["stay_id"]: np.nonzero(np.isfinite(s["dynamic"]["values"][:, CREA]))[0]
+            s["stay_id"]: np.nonzero(np.isfinite(_dynamic_values(s)[:, CREA]))[0]
             for s in self.task(patient)
         }
         np.testing.assert_array_equal(crea[10], [2])
@@ -282,7 +311,7 @@ class TestYAIBMortalityMIMIC4(unittest.TestCase):
             admissions=[_admission()],
             extra=extra,
         )
-        values = self.task(patient)[0]["dynamic"]["values"]
+        values = _dynamic_values(self.task(patient)[0])
         o2sat = values[:, YAIBMortalityMIMIC4.DYNAMIC_FEATURES.index("o2sat")]
         self.assertEqual(o2sat[1], 90)
         self.assertEqual(o2sat[2], 94)
@@ -337,7 +366,7 @@ class TestYAIBKidneyFunctionMIMIC4(unittest.TestCase):
         samples = self.task(patient)
         self.assertEqual(len(samples), 1)
         self.assertEqual(samples[0]["creatinine"], 4.0)
-        values = samples[0]["dynamic"]["values"]
+        values = _dynamic_values(samples[0])
         self.assertEqual(values.shape[0], 25)
         self.assertEqual(values[10, CREA], 9.0)
 
@@ -377,8 +406,8 @@ class TestYAIBLengthOfStayMIMIC4(unittest.TestCase):
             stays=[(10, 1, T0, 20.5, range(20))], admissions=[_admission()]
         )
         sample = self.task(patient)[0]
-        self.assertEqual(sample["dynamic"]["time"], [float(h) for h in range(21)])
-        self.assertEqual(sample["los"]["time"], sample["dynamic"]["time"])
+        self.assertEqual(_dynamic_time(sample), [float(h) for h in range(21)])
+        self.assertEqual(sample["los"]["time"], _dynamic_time(sample))
         self.assertEqual(_labels(sample["los"]), [float(20 - h) for h in range(21)])
 
     def test_capped_at_seven_days(self):
@@ -412,7 +441,7 @@ class TestYAIBAKIMIMIC4(unittest.TestCase):
         self.assertEqual(len(samples), 1)
         aki = samples[0]["aki"]
         # Observed until 6 hours after the onset at hour 20, on the same hours.
-        self.assertEqual(aki["time"], samples[0]["dynamic"]["time"])
+        self.assertEqual(aki["time"], _dynamic_time(samples[0]))
         self.assertEqual(len(aki["time"]), 27)
         self.assertEqual(_labels(aki), [0.0] * 14 + [1.0] * 13)
 
@@ -603,108 +632,112 @@ class TestYAIBSepsisMIMIC4(unittest.TestCase):
 
 
 class TestYAIBProcessing(unittest.TestCase):
-    """The tasks' schemas: processors, and a model, on task samples."""
+    """Lossless records -> JaggedView processors, and a model, on task samples."""
 
+    def test_dynamic_spec_describes_the_records(self):
+        self.assertEqual(
+            YAIBMortalityMIMIC4.DYNAMIC_SPEC.names, tuple(YAIBMortalityMIMIC4.DYNAMIC_FEATURES)
+        )
+        self.assertEqual(len(YAIBMortalityMIMIC4.DYNAMIC_SPEC), len(YAIBMortalityMIMIC4.DYNAMIC_FEATURES))
+        self.assertEqual(AGE_SPEC.columns, ("age [years]",))
+        self.assertEqual(HEIGHT_SPEC.columns, ("height [cm]",))
+        self.assertEqual(WEIGHT_SPEC.columns, ("weight [kg]",))
     def test_dynamic_matches_the_previous_timeseries_preprocessing(self):
-        # The sequence_v2 configuration reproduces TimeseriesProcessor with
-        # z-score, forward fill (0 before the first value) and indicators.
         rng = np.random.default_rng(0)
         grids = []
         for steps in (5, 9, 3):
             values = rng.normal(loc=2.0, scale=3.0, size=(steps, 4))
             values[rng.random(values.shape) < 0.4] = np.nan
             grids.append(values)
-        grids[0][:, 3] = np.nan  # a feature never seen in one sample
-        yaib: LevelConfig = YAIBMortalityMIMIC4.input_schema["dynamic"][1]["levels"][0]
-        levels: list[LevelConfig] = [{**yaib, "values": [4]}]  # 4 features here
-        v2 = JaggedFeatureProcessor(levels=levels)
-        v2.fit([{"x": {"time": list(range(len(g))), "values": g}} for g in grids], "x")
-        def hourly(grid):  # the previous input format: datetimes and values
+        grids[0][:, 3] = np.nan
+        spec4 = ColumnSpec(("a", "b", "c", "d"))
+        def record(grid):
+            return {"dynamic": SeriesNode(
+                [Numeric(np.asarray(r, dtype=np.float64), spec=spec4) for r in grid],
+                time=np.arange(len(grid), dtype=np.float64),
+                axis="icu_admission [hours]",
+            )}
+        view = JaggedView()
+        view.fit([record(g) for g in grids], ["dynamic"])
+        def hourly(grid):
             return [T0 + timedelta(hours=h) for h in range(len(grid))], grid
-
         v1 = TimeseriesProcessor(normalization="zscore", missing_indicators=True)
         v1.fit([{"x": hourly(g)} for g in grids], "x")
         for grid in grids:
-            values, mask, _ = v2.process({"time": list(range(len(grid))), "values": grid})
+            values, mask, _time = view.transform(record(grid))["dynamic"]
             old = v1.process(hourly(grid))
             torch.testing.assert_close(values, old[:, :4])
             torch.testing.assert_close(mask.float(), old[:, 4:])
 
     def test_static_matches_the_previous_tensor_preprocessing(self):
-        # The single level reproduces TensorProcessor with z-score, missing
-        # indicators and zero fill.
+        # Struct static: numeric slots age/height/weight standardized (sex
+        # is a Code token), reproducing TensorProcessor on [age, height, weight].
         rows = [
             [60.0, 1.0, 170.0, np.nan],
             [70.0, 0.0, np.nan, 80.0],
-            [50.0, np.nan, 160.0, 90.0],
+            [50.0, 1.0, 160.0, 90.0],
             [80.0, 1.0, 180.0, np.nan],
         ]
-        schema = YAIBMortalityMIMIC4.input_schema["static"][1]
-        v2 = JaggedFeatureProcessor(**schema)
-        v2.fit([{"x": YAIBMortalityMIMIC4._static_record(r)} for r in rows], "x")
-        v1 = TensorProcessor(
-            normalization="zscore", missing_indicators=True, impute_strategy="zero"
-        )
-        v1.fit([{"x": r} for r in rows], "x")
-        for row in rows:
-            values, mask = v2.process(YAIBMortalityMIMIC4._static_record(row))
-            old = v1.process(row)
-            torch.testing.assert_close(values[0], old[:4])
-            torch.testing.assert_close(mask[0].float(), old[4:])
+        def record(row):
+            slots = {
+                "age": Numeric(np.asarray(row[0], dtype=np.float64), spec=AGE_SPEC),
+                "sex": Code("male" if row[1] >= 0.5 else "female", "yaib_sex"),
+                "height": Numeric(np.asarray(row[2], dtype=np.float64), spec=HEIGHT_SPEC),
+            }
+            if not np.isnan(row[3]):
+                slots["weight"] = Numeric(np.asarray(row[3], dtype=np.float64), spec=WEIGHT_SPEC)
+            else:
+                # Keep the slot learnable from other rows by NaN only in fit;
+                # transform still omits it here. For fit rows missing weight
+                # is represented by omission plus presence in other rows.
+                slots["weight"] = Numeric(np.asarray(np.nan, dtype=np.float64), spec=WEIGHT_SPEC)
+            return {"static": StructNode(slots)}
+        view = JaggedView()
+        view.fit([record(r) for r in rows], ["static"])
+        v1 = TensorProcessor(normalization="zscore", missing_indicators=True, impute_strategy="zero")
+        numeric_rows = [[r[0], r[2], r[3]] for r in rows]
+        v1.fit([{"x": r} for r in numeric_rows], "x")
+        for row, numeric in zip(rows, numeric_rows):
+            _tokens, values, mask = view.transform(record(row))["static"]
+            old = v1.process(numeric)
+            torch.testing.assert_close(values[0], old[:3])
+            torch.testing.assert_close(mask[0].float(), old[3:])
 
     def test_regression_labels_are_minmax_scaled_on_the_fitted_samples(self):
-        # As YAIB: min-max on the training labels, other splits not clipped,
-        # metrics back in the original units.
         def kidney(stay_id, creatinine):
             return _patient(
                 stays=[(stay_id, 1, T0, 60, range(60))],
                 admissions=[_admission(hours=70)],
                 extra=[_crea(T0 + timedelta(hours=30), creatinine)],
             )
-
         def los(stay_id, hours):
             return _patient(
                 stays=[(stay_id, 1, T0, hours, range(int(hours)))],
                 admissions=[_admission(hours=hours + 10)],
             )
-
         for task, label, train, held_out, original in (
-            (
-                YAIBKidneyFunctionMIMIC4(),
-                "creatinine",
-                [kidney(10, 2.0), kidney(11, 4.0)],
-                kidney(12, 5.0),
-                5.0,
-            ),
-            (
-                YAIBLengthOfStayMIMIC4(),
-                "los",
-                [los(10, 10.5), los(11, 20.5)],
-                los(12, 30.5),
-                30.0,  # the label at hour 0
-            ),
+            (YAIBKidneyFunctionMIMIC4(), "creatinine", [kidney(10, 2.0), kidney(11, 4.0)], kidney(12, 5.0), 5.0),
+            (YAIBLengthOfStayMIMIC4(), "los", [los(10, 10.5), los(11, 20.5)], los(12, 30.5), 30.0),
         ):
             with self.subTest(task=task.task_name):
                 samples = [sample for patient in train for sample in task(patient)]
                 dataset = create_sample_dataset(
-                    samples, task.input_schema, task.output_schema
+                    samples, {}, task.output_schema,
+                    view=TaskView.for_model(RNN_V2),
+                    input_fields=tuple(task.input_fields),
                 )
                 processor = cast(LabelProcessor, dataset.output_processors[label])
                 ys = torch.cat(
-                    [
-                        dataset[i][label][0] if label == "los" else dataset[i][label]
-                        for i in range(len(dataset))
-                    ]
+                    [dataset[i][label][0] if label == "los" else dataset[i][label] for i in range(len(dataset))]
                 )
                 self.assertEqual((float(ys.min()), float(ys.max())), (0.0, 1.0))
-
                 y_true = processor.process(task(held_out)[0][label])
                 if label == "los":
                     batch = (y_true[0], y_true[1], torch.tensor([0, len(y_true[0])]))
-                    self.assertAlmostEqual(float(y_true[0][0]), 1.5)  # 30 on 0..20
+                    self.assertAlmostEqual(float(y_true[0][0]), 1.5)
                     (values,), _ = processor.to_numpy(batch, y_true[0])
                 else:
-                    self.assertAlmostEqual(float(y_true[0]), 1.5)  # 5 on 2..4
+                    self.assertAlmostEqual(float(y_true[0]), 1.5)
                     (values,), _ = processor.to_numpy(y_true, y_true)
                 self.assertAlmostEqual(float(values.reshape(-1)[0]), original, 5)
 
@@ -718,7 +751,7 @@ class TestYAIBProcessing(unittest.TestCase):
         ]
         dims: dict[str, list[LevelEmbedding]] = {
             "dynamic": [{"values": 8}],
-            "static": [{"values": 4}],
+            "static": [{"values": 4, "tokens": [4]}],
         }
         for task, label in (
             (YAIBMortalityMIMIC4(), "mortality"),
@@ -727,19 +760,18 @@ class TestYAIBProcessing(unittest.TestCase):
         ):
             with self.subTest(task=task.task_name):
                 samples = [sample for patient in patients for sample in task(patient)]
-                if label == "mortality":  # a binary label needs both classes
+                if label == "mortality":
                     samples[0]["mortality"], samples[1]["mortality"] = 0, 1
                 dataset = create_sample_dataset(
-                    samples, task.input_schema, task.output_schema
+                    samples, {}, task.output_schema,
+                    view=TaskView.for_model(RNN_V2),
+                    input_fields=tuple(task.input_fields),
                 )
                 model = RNN_V2(dataset, embedding_dim=dims, hidden_dim=8, mask="concat")
                 out = model(**next(iter(get_dataloader(dataset, batch_size=2))))
                 self.assertTrue(torch.isfinite(out["loss"]))
-                expected = 2 if label == "mortality" else sum(
-                    len(s[label]["time"]) for s in samples
-                )
+                expected = 2 if label == "mortality" else sum(len(s[label]["time"]) for s in samples)
                 self.assertEqual(out["logit"].shape[0], expected)
-
 
 if __name__ == "__main__":
     unittest.main()

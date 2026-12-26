@@ -13,6 +13,7 @@ from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.models import SequenceTransformerNetwork
 from pyhealth.processors import BinaryLabelProcessor
 from pyhealth.tasks import YAIBMortalityMIMIC3
+from pyhealth.views import JaggedView
 
 
 def _patient(future_weight: float, future_height: float) -> Patient:
@@ -98,23 +99,30 @@ def test_late_height_and_weight_do_not_change_dynamic_only_model_input():
     task = example.DynamicOnlyMortality()
     patients = [_patient(80.0, 70.0), _patient(120.0, 80.0)]
     stock = [YAIBMortalityMIMIC3()(patient)[0] for patient in patients]
-    assert stock[0]["static"]["values"][0][2:] != stock[1]["static"]["values"][0][2:]
+    # ``static`` is a StructNode; the later height/weight Numeric slots differ.
+    for slot in ("height", "weight"):
+        assert float(stock[0]["static"].data[slot].data) != float(
+            stock[1]["static"].data[slot].data
+        )
     samples = [task(patient)[0] for patient in patients]
+    # ``dynamic`` is a SeriesNode[Numeric]: one Numeric row per hourly bin.
     np.testing.assert_allclose(
-        samples[0]["dynamic"]["values"],
-        samples[1]["dynamic"]["values"],
+        np.stack([row.data for row in samples[0]["dynamic"].data]),
+        np.stack([row.data for row in samples[1]["dynamic"].data]),
         equal_nan=True,
     )
-    assert set(task.input_schema) == {"dynamic"}
+    assert task.input_fields == ("dynamic",)
     # Fix the binary vocabulary independently of this same-outcome pair.
     labels = BinaryLabelProcessor()
     labels.fit([{"mortality": 0}, {"mortality": 1}], "mortality")
     dataset = create_sample_dataset(
         samples=samples,
-        input_schema=task.input_schema,
+        input_schema={},
         output_schema=task.output_schema,
         output_processors={"mortality": labels},
         in_memory=True,
+        view=JaggedView(),
+        input_fields=task.input_fields,
     )
     batch = next(iter(get_dataloader(dataset, batch_size=2)))
     previous_threads = torch.get_num_threads()

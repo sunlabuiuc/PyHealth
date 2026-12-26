@@ -291,6 +291,8 @@ class SequenceEmbeddingModel(BaseModel):
         (torch.Size([4, 8]), [0, 2, 3, 4], [0, 2, 3])
     """
 
+    building_block = True
+
     def __init__(
         self,
         dataset: SampleDataset,

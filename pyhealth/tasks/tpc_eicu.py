@@ -24,7 +24,7 @@ from typing import Any, ClassVar
 import numpy as np
 import polars as pl
 
-from .yaib_eicu import _DYNAMIC_FEATURES, YAIBLengthOfStayEICU, _lab
+from .yaib_eicu import _DYNAMIC_FEATURES, _STATIC_FEATURES, YAIBLengthOfStayEICU, _lab
 
 _NON_LAB_ONLY_FEATURES = {
     name: (lower, upper, [item for item in items if item.table != "lab"])
@@ -334,6 +334,44 @@ class TPCLengthOfStayEICU(YAIBLengthOfStayEICU):
     """
 
     task_name: str = "TPCLengthOfStayEICU"
+    input_fields: ClassVar[tuple[str, ...]] = ()
+    input_schema: ClassVar[dict[str, Any]] = {
+        "dynamic": (
+            "jagged",
+            {
+                "levels": [
+                    {
+                        "ordering": "series",
+                        "values": [len(_DYNAMIC_FEATURES)],
+                        "impute": [
+                            {"method": "forward_fill"},
+                            {"method": "mean", "by_dims": ()},  # per feature
+                            {"method": "zero"},
+                        ],
+                        "normalize": {"method": "zscore"},
+                        "missing_indicator": True,
+                    }
+                ]
+            },
+        ),
+        "static": (
+            "jagged",
+            {
+                "levels": [
+                    {
+                        "ordering": "single",
+                        "values": [len(_STATIC_FEATURES)],
+                        "impute": [
+                            {"method": "mean", "by_dims": ()},  # per feature
+                            {"method": "zero"},
+                        ],
+                        "normalize": {"method": "zscore"},
+                        "missing_indicator": True,
+                    }
+                ]
+            },
+        ),
+    }
 
     MAX_HOURS: ClassVar[int] = 14 * 24
     START_HOUR: ClassVar[int] = 5

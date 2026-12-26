@@ -18,6 +18,7 @@ import numpy as np
 import torch
 from packaging.version import Version
 
+from ..data.records import contains_records
 from ..processors import get_processor, IgnoreProcessor
 from ..processors.base_processor import FeatureProcessor
 from ..processors.label_processor import LabelProcessor
@@ -49,6 +50,13 @@ def _decode_record(item: Any) -> Any:
     payload = pickle.loads(item[_OBJECTS_KEY])
     values = payload["values"]
     return {k: values[k] if k in values else item[k] for k in payload["order"]}
+
+
+def _is_record(obj: Any) -> bool:
+    """Whether ``obj`` is a lossless ``Record`` (from ``pyhealth.data.records``)."""
+    from ..data.records import is_record
+
+    return bool(is_record(obj))
 
 
 def _draw_seed() -> int:
@@ -140,13 +148,17 @@ class SampleBuilder:
 
     def __init__(
         self,
-        input_schema: Dict[str, Any],
-        output_schema: Dict[str, Any],
-        input_processors: Optional[Dict[str, FeatureProcessor]] = None,
-        output_processors: Optional[Dict[str, FeatureProcessor]] = None,
+        input_schema: dict[str, Any] | None = None,
+        output_schema: dict[str, Any] | None = None,
+        input_processors: dict[str, FeatureProcessor] | None = None,
+        output_processors: dict[str, FeatureProcessor] | None = None,
+        view=None,
+        input_fields=(),
     ) -> None:
-        self.input_schema = input_schema
-        self.output_schema = output_schema
+        self.input_schema = dict(input_schema) if input_schema is not None else {}
+        self.output_schema = (
+            dict(output_schema) if output_schema is not None else {}
+        )
         self._input_processors = (
             dict(input_processors) if input_processors is not None else {}
         )
@@ -158,8 +170,16 @@ class SampleBuilder:
         self._fitted = False
         self._split = None
         self._split_indices: list[np.ndarray] | None = None
+        #: The TaskView instance, if any.
+        self.view_obj = view
         #: Name of the task view these samples are built for, if any.
-        self.view: str | None = None
+        self.view: str | None = getattr(view, "name", None) if view is not None else None
+        #: Manifest produced when the view was fitted, if any.
+        self.view_manifest = None
+        self._input_fields = tuple(input_fields) if input_fields else ()
+        self.input_fields = self._input_fields
+        self._fitted_input_keys: tuple[str, ...] = ()
+        self.fitted_input_keys = self._fitted_input_keys
 
     @property
     def input_processors(self) -> Dict[str, FeatureProcessor]:
@@ -270,13 +290,46 @@ class SampleBuilder:
               has none. Pre-fitted processors supplied to the constructor are
               used as they are; any remaining fields still get fitted ones.
         """
-        # Validate the samples
+        # A view that requires fitting must be fitted on a training split
+        # only; raise BEFORE fitting anything.
+        if (
+            self.view_obj is not None
+            and split is None
+            and getattr(self.view_obj, "requires_fit", False)
+            and require_split
+        ):
+            view_name = getattr(self.view_obj, "name", self.view or "view")
+            raise ValueError(
+                f"View {view_name!r} requires fit on the training split only, "
+                "but no split was given. Pass a split, e.g. "
+                "dataset.set_task(task, view=..., split=PatientSplit(...)), "
+                "so the view is fitted strictly on training samples."
+            )
+
+        # Validate the samples.
         input_keys = set(self.input_schema.keys())
         output_keys = set(self.output_schema.keys())
+        first_sample = True
         for sample in samples:
-            assert input_keys.issubset(
-                sample.keys()
-            ), "Input schema does not match samples."
+            if first_sample:
+                first_sample = False
+                if self.view_obj is None and not self.input_schema:
+                    has_records = contains_records(sample)
+                    if has_records:
+                        raise ValueError(
+                            "Samples contain lossless Record values but no "
+                            "input_schema and no view, so there is no way to "
+                            "project the records into model inputs. Pass "
+                            "view=..., e.g. view=DenseView(), "
+                            "view=TabularView(), or "
+                            "view=TaskView.for_model(Model) (via "
+                            "dataset.set_task(task, view=...) or "
+                            "create_sample_dataset(..., view=...))."
+                        )
+            if self.view_obj is None:
+                assert input_keys.issubset(
+                    sample.keys()
+                ), "Input schema does not match samples."
             assert output_keys.issubset(
                 sample.keys()
             ), "Output schema does not match samples."
@@ -301,9 +354,74 @@ class SampleBuilder:
         fit_samples = samples
         if split is not None:
             self._split_indices = split.split_indices(self._patient_to_index)
+            train_indices = self._split_indices[0] if self._split_indices else []
+            if len(train_indices) == 0:
+                raise ValueError(
+                    "The training split is empty (0 samples), so processors "
+                    "and views cannot be fitted. Pass a split with a non-empty "
+                    "training part, e.g. PatientSplit(ratios=(0.7, 0.1, 0.2))."
+                )
             train_mask = np.zeros(n_samples, dtype=bool)
             train_mask[self._split_indices[0]] = True
             fit_samples = _MaskedSamples(samples, train_mask)
+
+        if self.view_obj is not None:
+            if self._input_fields:
+                input_keys = tuple(self._input_fields)
+            else:
+                inferred_input_keys: list[str] = []
+                for sample in fit_samples:
+                    for key, value in sample.items():
+                        if key in output_keys or key in (
+                            "patient_id",
+                            "visit_id",
+                            "record_id",
+                        ):
+                            continue
+                        if key not in inferred_input_keys and _is_record(value):
+                            inferred_input_keys.append(key)
+                input_keys = tuple(inferred_input_keys)
+            self._fitted_input_keys = tuple(input_keys)
+            self.fitted_input_keys = self._fitted_input_keys
+            self.view_manifest = self.view_obj.fit(fit_samples, input_keys)
+            self._input_processors = dict(self.view_obj.output_processors())
+            self.input_schema = dict(self._input_processors)
+            # Fit output (label) processors only.
+            new = [
+                (self._output_processors, key, self._get_processor_instance(spec))
+                for key, spec in self.output_schema.items()
+                if key not in self._output_processors
+            ]
+            learned_on_all = [
+                key
+                for _, key, processor in new
+                if split is None and getattr(processor, "learns_statistics", False)
+            ]
+            if learned_on_all and require_split:
+                raise ValueError(
+                    f"Processors for {', '.join(learned_on_all)} learn statistics "
+                    "from the data, so they must be fitted on the training "
+                    "patients only. Pass a split: "
+                    "set_task(task, split=PatientSplit(...))."
+                )
+            for processors, key, processor in new:
+                processor.fit(fit_samples, key)
+                if (
+                    split is not None
+                    and isinstance(processor, LabelProcessor)
+                    and getattr(processor, "need_fit_test", False)
+                ):
+                    processor.fit_test(samples, key)
+                processors[key] = processor
+            if learned_on_all:
+                logger.warning(
+                    "Processors for %s learn statistics from the data and were fitted "
+                    "on all samples, so validation/test patients shaped them. Fit on "
+                    "the training patients with set_task(task, split=PatientSplit(...)).",
+                    ", ".join(learned_on_all),
+                )
+            self._fitted = True
+            return
 
         # Fit a processor for every schema field that has none. Supplied
         # (pre-fitted) processors are used as they are, never refitted.
@@ -371,7 +489,55 @@ class SampleBuilder:
         if not self._fitted:
             raise RuntimeError("SampleBuilder.fit must be called before transform().")
 
-        transformed: Dict[str, Any] = {}
+        if self.view_obj is not None:
+            raw = pickle.loads(sample["sample"])
+            transformed = dict(self.view_obj.transform(raw))
+            # Process output (label) fields from the raw sample.
+            for key, value in raw.items():
+                if key in self._output_processors:
+                    if isinstance(self._output_processors[key], IgnoreProcessor):
+                        transformed.pop(key, None)
+                        continue
+                    transformed[key] = self._output_processors[key].process(value)
+            # Keep only non-input/non-output metadata keys.
+            consumed: set[str] = set(self._fitted_input_keys or ())
+            dropped: set[str] = set()
+            manifest = self.view_manifest
+            if manifest is not None:
+                dropped = set(getattr(manifest, "dropped_fields", {}) or {})
+                consumed_fields = getattr(manifest, "consumed_fields", {}) or {}
+                try:
+                    consumed_items = consumed_fields.values()
+                except AttributeError:
+                    consumed_items = []
+                for plan in consumed_items:
+                    for src in getattr(plan, "source_fields", ()) or ():
+                        consumed.add(src)
+            for key, value in raw.items():
+                if key in self._output_processors:
+                    continue
+                if key in consumed or key in dropped:
+                    continue
+                if key in self._fitted_input_keys:
+                    continue
+                if _is_record(value):
+                    continue
+                # Explicitly exclude consumed/dropped input keys (above) and
+                # any Record values; keep metadata such as patient_id,
+                # visit_id and record_id, plus other non-input metadata.
+                # View output already provides this key (and raw key is an
+                # input that happened to share the name): keep view output.
+                # Only metadata keys are added from raw.
+                if (
+                    key in transformed
+                    and key not in ("patient_id", "visit_id", "record_id")
+                    and key in self.input_schema
+                ):
+                    continue
+                transformed[key] = value
+            return transformed
+
+        transformed: dict[str, Any] = {}
         for key, value in pickle.loads(sample["sample"]).items():
             if key in self._input_processors:
                 # Skip ignored features
@@ -472,6 +638,10 @@ class SampleBuilder:
             "fit_split": self._split.to_dict() if self._split is not None else None,
             "storage_format": STORAGE_FORMAT,
             "view": self.view,
+            "view_manifest": self.view_manifest,
+            "view_obj": self.view_obj,
+            "input_fields": self._input_fields,
+            "fitted_input_keys": self._fitted_input_keys,
         }
         with open(path, "wb") as f:
             pickle.dump(metadata, f)
@@ -489,10 +659,20 @@ class SampleBuilder:
         with open(path, "rb") as f:
             metadata = pickle.load(f)
 
+        view_obj = metadata.get("view_obj")
+        input_fields = metadata.get("input_fields") or ()
         builder = SampleBuilder(
             input_schema=metadata["input_schema"],
             output_schema=metadata["output_schema"],
+            view=view_obj,
+            input_fields=input_fields,
         )
+        # ``view`` in schema.pkl is the name (str); view_obj carries the object.
+        if metadata.get("view") is not None:
+            builder.view = metadata["view"]
+        builder.view_manifest = metadata.get("view_manifest")
+        builder._fitted_input_keys = tuple(metadata.get("fitted_input_keys") or ())
+        builder.fitted_input_keys = builder._fitted_input_keys
         builder._input_processors = metadata["input_processors"]
         builder._output_processors = metadata["output_processors"]
         builder._patient_to_index = metadata["patient_to_index"]
@@ -585,6 +765,9 @@ class SampleDataset(litdata.StreamingDataset):
         self.storage_format: int = metadata.get("storage_format", 1)
         #: Name of the task view the samples were built for, or None.
         self.view: str | None = metadata.get("view")
+        #: Manifest of the view the samples were built with, or None.
+        self.view_manifest = metadata.get("view_manifest")
+        self.view_obj = metadata.get("view_obj")
 
     def __getitem__(self, index: Any) -> Any:
         """Returns the sample(s) at ``index`` as the original Python objects.
@@ -787,6 +970,10 @@ class InMemorySampleDataset(SampleDataset):
         task_name: Optional[str] = None,
         input_processors: Optional[Dict[str, FeatureProcessor]] = None,
         output_processors: Optional[Dict[str, FeatureProcessor]] = None,
+        view=None,
+        input_fields=(),
+        split=None,
+        require_split: bool = False,
     ) -> None:
         """Initialize an InMemorySampleDataset from in-memory samples.
 
@@ -809,11 +996,16 @@ class InMemorySampleDataset(SampleDataset):
             output_schema=output_schema,
             input_processors=input_processors,
             output_processors=output_processors,
+            view=view,
+            input_fields=input_fields,
         )
-        builder.fit(samples)
+        builder.fit(samples, split=split, require_split=require_split)
 
         self.dataset_name = "" if dataset_name is None else dataset_name
         self.task_name = "" if task_name is None else task_name
+        self.view = builder.view
+        self.view_manifest = builder.view_manifest
+        self.view_obj = builder.view_obj
 
         self.input_schema = builder.input_schema
         self.output_schema = builder.output_schema
@@ -1027,6 +1219,10 @@ def create_sample_dataset(
     input_processors: Optional[Dict[str, FeatureProcessor]] = None,
     output_processors: Optional[Dict[str, FeatureProcessor]] = None,
     in_memory: bool = True,
+    view=None,
+    input_fields=(),
+    split=None,
+    require_split: bool = False,
 ):
     """Convenience helper to create an on-disk SampleDataset from in-memory samples.
 
@@ -1081,6 +1277,10 @@ def create_sample_dataset(
             task_name=task_name,
             input_processors=input_processors,
             output_processors=output_processors,
+            view=view,
+            input_fields=input_fields,
+            split=split,
+            require_split=require_split,
         )
     else:
         path = Path(tempfile.mkdtemp())
@@ -1090,8 +1290,10 @@ def create_sample_dataset(
             output_schema=output_schema,  # type: ignore
             input_processors=input_processors,
             output_processors=output_processors,
+            view=view,
+            input_fields=input_fields,
         )
-        builder.fit(samples)
+        builder.fit(samples, split=split, require_split=require_split)
         builder.save(str(path / "schema.pkl"))
         _write_samples(builder, samples, path)
 
