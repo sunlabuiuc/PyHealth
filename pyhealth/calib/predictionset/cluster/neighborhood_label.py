@@ -18,7 +18,11 @@ from pyhealth.calib.predictionset.scores import (
     all_class_conformity_scores,
     true_class_conformity_scores,
 )
-from pyhealth.calib.utils import extract_embeddings, prepare_numpy_dataset
+from pyhealth.calib.utils import (
+    extract_embeddings,
+    normalize_alpha,
+    prepare_numpy_dataset,
+)
 from pyhealth.models import BaseModel
 
 __all__ = ["NeighborhoodLabel"]
@@ -133,6 +137,9 @@ class NeighborhoodLabel(SetPredictor):
         saps_lambda: float = 0.1,
         **kwargs,
     ) -> None:
+        alpha = normalize_alpha(alpha)  # refuse a bad level before the model is touched
+        if not isinstance(alpha, float):
+            raise TypeError("NeighborhoodLabel takes one alpha, not one per class")
         super().__init__(model, **kwargs)
 
         if self.model.mode != "multiclass":
@@ -157,9 +164,7 @@ class NeighborhoodLabel(SetPredictor):
         self.saps_lambda = saps_lambda
         self.rng = np.random.default_rng(random_state)
 
-        if not (0.0 < alpha < 1.0):
-            raise ValueError(f"alpha must be in (0, 1), got {alpha!r}")
-        self.alpha = float(alpha)
+        self.alpha = alpha
 
         if not isinstance(k_neighbors, int) or k_neighbors <= 0:
             raise ValueError(

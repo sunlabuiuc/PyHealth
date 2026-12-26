@@ -34,7 +34,7 @@ from pyhealth.calib.predictionset.scores import (
     all_class_nc_scores,
     true_class_nc_scores,
 )
-from pyhealth.calib.utils import prepare_numpy_dataset
+from pyhealth.calib.utils import normalize_alpha, prepare_numpy_dataset
 from pyhealth.models import BaseModel
 
 __all__ = ["BaseConformal"]
@@ -236,6 +236,7 @@ class BaseConformal(SetPredictor):
         saps_lambda: float = 0.1,
         **kwargs,
     ) -> None:
+        alpha = normalize_alpha(alpha)  # refuse a bad level before the model is touched
         super().__init__(model, **kwargs)
 
         if self.model.mode != "multiclass":
@@ -262,8 +263,6 @@ class BaseConformal(SetPredictor):
         self.rng = np.random.default_rng(random_state)
 
         # Store alpha
-        if not isinstance(alpha, float):
-            alpha = np.asarray(alpha)
         self.alpha = alpha
 
         # Will be set during calibration

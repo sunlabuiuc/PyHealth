@@ -37,7 +37,7 @@ from pyhealth.calib.predictionset.scores import (
     all_class_conformity_scores,
     true_class_conformity_scores,
 )
-from pyhealth.calib.utils import prepare_numpy_dataset
+from pyhealth.calib.utils import check_class_alpha, normalize_alpha, prepare_numpy_dataset
 from pyhealth.datasets import get_dataloader
 from pyhealth.models import BaseModel
 
@@ -560,6 +560,7 @@ class CovariateLabel(SetPredictor):
         saps_lambda: float = 0.1,
         **kwargs,
     ) -> None:
+        alpha = normalize_alpha(alpha)  # refuse a bad level before the model is touched
         super().__init__(model, **kwargs)
 
         if self.model.mode != "multiclass":
@@ -586,8 +587,6 @@ class CovariateLabel(SetPredictor):
         self.rng = np.random.default_rng(random_state)
 
         # Store alpha
-        if not isinstance(alpha, float):
-            alpha = np.asarray(alpha)
         self.alpha = alpha
 
         # Store density estimators
@@ -676,6 +675,7 @@ class CovariateLabel(SetPredictor):
         y_prob = cal_dataset_dict["y_prob"]
         y_true = cal_dataset_dict["y_true"]
         N, K = y_prob.shape
+        check_class_alpha(self.alpha, K)
 
         # Determine weights: either custom or KDE-based
         if cal_weights is not None:

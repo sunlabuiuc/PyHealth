@@ -20,7 +20,7 @@ from pyhealth.calib.predictionset.scores import (
     all_class_nc_scores,
     true_class_nc_scores,
 )
-from pyhealth.calib.utils import prepare_numpy_dataset
+from pyhealth.calib.utils import check_class_alpha, normalize_alpha, prepare_numpy_dataset
 from pyhealth.models import BaseModel
 
 __all__ = ["LABEL"]
@@ -114,6 +114,7 @@ class LABEL(SetPredictor):
         saps_lambda: float = 0.1,
         **kwargs,
     ) -> None:
+        alpha = normalize_alpha(alpha)  # refuse a bad level before the model is touched
         super().__init__(model, **kwargs)
         if self.model.mode != "multiclass":
             raise NotImplementedError()
@@ -133,8 +134,6 @@ class LABEL(SetPredictor):
         self.saps_lambda = saps_lambda
         self.rng = np.random.default_rng(random_state)
 
-        if not isinstance(alpha, float):
-            alpha = np.asarray(alpha)
         self.alpha = alpha
 
         self.t = None
@@ -151,7 +150,8 @@ class LABEL(SetPredictor):
         y_prob = cal_dataset["y_prob"]
         y_true = cal_dataset["y_true"]
 
-        N, K = cal_dataset["y_prob"].shape
+        _, K = cal_dataset["y_prob"].shape
+        check_class_alpha(self.alpha, K)
         # NC scores: higher = less conforming
         nc_scores = true_class_nc_scores(
             y_prob,
@@ -196,7 +196,7 @@ class LABEL(SetPredictor):
         pred["y_predset"] = nc_scores <= self.t
         return pred
 
-if __name__ == "__main__":
+if __name__ == "__main__":  # pragma: no cover
 
     from pyhealth.datasets import ISRUCDataset, split_by_patient, get_dataloader
     from pyhealth.models import SparcNet
