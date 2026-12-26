@@ -17,6 +17,12 @@ from pyhealth.calib.predictionset.ordinal import OrdinalAPS
 from pyhealth.calib.predictionset.pac_conformal import PACConformal
 from pyhealth.calib.predictionset.rc3p import RC3P
 from pyhealth.calib.predictionset.rlcp import RLCP
+from pyhealth.calib.predictionset.sanity import (
+    FixedThreshold,
+    FixedTopK,
+    FullSet,
+    TrivialRandomized,
+)
 from pyhealth.calib.predictionset.scrib import SCRIB
 from pyhealth.calib.predictionset.selective import SelectiveLTT
 from pyhealth.calib.predictionset.sequential_intervals import SPCI, NexCP
@@ -38,6 +44,9 @@ __all__ = [
     "ConformalRiskControl",
     "CovariateLabel",
     "FavMac",
+    "FixedThreshold",
+    "FixedTopK",
+    "FullSet",
     "GroupConditionalConformal",
     "LabelShift",
     "LearnThenTest",
@@ -47,6 +56,7 @@ __all__ = [
     "OrdinalAPS",
     "PACConformal",
     "SelectiveLTT",
+    "TrivialRandomized",
     "bbse",
     "em",
 ]
