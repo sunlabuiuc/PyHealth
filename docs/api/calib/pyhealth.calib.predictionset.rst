@@ -53,6 +53,7 @@ Available Methods
    pyhealth.calib.predictionset.SCRIB
    pyhealth.calib.predictionset.CalibratedMassSet
    pyhealth.calib.predictionset.CALIBRATORS
+   pyhealth.calib.predictionset.venn_abers_pair
    pyhealth.calib.predictionset.FavMac
    pyhealth.calib.predictionset.ConformalRiskControl
    pyhealth.calib.predictionset.CovariateLabel
@@ -129,6 +130,11 @@ CalibratedMassSet
 .. autoclass:: pyhealth.calib.predictionset.CalibratedMassSet
    :members:
    :show-inheritance:
+
+venn_abers_pair
+---------------
+
+.. autofunction:: pyhealth.calib.predictionset.venn_abers_pair
 
 CALIBRATORS
 -----------

@@ -28,12 +28,9 @@ the softmax-based ones, so no logits are needed):
   renormalised to sum to one (Zadrozny and Elkan, "Obtaining calibrated
   probability estimates from decision trees and naive Bayesian classifiers",
   ICML 2001; one-vs-rest with normalisation as in Zadrozny and Elkan 2002).
-* ``"venn_abers"``: binary only. The inductive Venn-Abers predictor (Vovk, Petej and Fedorova, "Large-scale probabilistic prediction with and
-  without validity guarantees", NeurIPS 2015, arXiv:1511.00213, Section 2): for a test score ``s`` an isotonic calibrator is fitted to the
-  calibration scores together with ``(s, 0)`` and then with ``(s, 1)``, giving the pair ``(p0, p1)`` at ``s``. All pairs are precomputed once
-  from the calibration scores with the paper's Algorithms 1-4, so a test row costs a binary search. The pair is merged into one probability by
-  the minimax rule for log loss, ``p = p1 / (1 - p0 + p1)`` (Vovk and Petej, "Venn-Abers predictors", UAI 2014, Eq. 10); the merged
-  probability carries no validity guarantee of its own.
+* ``"venn_abers"``: binary only. The inductive Venn-Abers predictor (Vovk, Petej and Fedorova, NeurIPS 2015, arXiv:1511.00213), with
+  the pair ``(p0, p1)`` merged into ``p1 / (1 - p0 + p1)`` (Vovk and Petej, UAI 2014, Eq. 10). The merged probability itself carries
+  no validity guarantee.
 * ``"dirichlet"``: multinomial logistic regression on ``log p`` with an L2
   penalty, i.e. matrix scaling, the Dirichlet calibration family of Kull,
   Perello-Nieto, Kangsepp, Silva Filho, Song, Flach, "Beyond temperature
@@ -260,6 +257,7 @@ class CalibratedMassSet(SetPredictor):
         **kwargs,
     ) -> None:
         super().__init__(model, **kwargs)
+        # SetPredictor hands a binary model over as two classes (mode "multiclass"), so binary models pass this check.
         if self.model.mode != "multiclass":
             raise NotImplementedError(
                 "CalibratedMassSet only supports binary and multiclass classification"

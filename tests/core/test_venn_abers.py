@@ -51,7 +51,9 @@ class TestVennAbers(unittest.TestCase):
     def test_binary_model_end_to_end(self):
         samples = [{"patient_id": f"p{i}", "x": [float(i % 7)], "label": i % 2} for i in range(40)]
         data = create_sample_dataset(samples, {"x": "tensor"}, {"label": "binary"}, in_memory=True)
-        predictor = CalibratedMassSet(MLP(data).eval(), alpha=0.1, calibrator="venn_abers")
+        model = MLP(data).eval()
+        self.assertEqual(model.mode, "binary")
+        predictor = CalibratedMassSet(model, alpha=0.1, calibrator="venn_abers")
         predictor.calibrate(data)
         out = predictor(**next(iter(get_dataloader(data, batch_size=8))))
         self.assertEqual(tuple(out["y_predset"].shape), (8, 2))

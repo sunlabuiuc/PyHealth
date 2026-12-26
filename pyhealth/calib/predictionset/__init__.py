@@ -2,7 +2,11 @@
 
 from pyhealth.calib.predictionset.aci import AdaptiveConformalInference
 from pyhealth.calib.predictionset.base_conformal import BaseConformal
-from pyhealth.calib.predictionset.calibrated_mass import CALIBRATORS, CalibratedMassSet
+from pyhealth.calib.predictionset.calibrated_mass import (
+    CALIBRATORS,
+    CalibratedMassSet,
+    venn_abers_pair,
+)
 from pyhealth.calib.predictionset.cluster import ClusterLabel, NeighborhoodLabel
 from pyhealth.calib.predictionset.conditional_calibration import ConditionalCalibration
 from pyhealth.calib.predictionset.covariate import KMMCP, CoDrug, CovariateLabel
@@ -69,4 +73,5 @@ __all__ = [
     "TrivialRandomized",
     "bbse",
     "em",
+    "venn_abers_pair",
 ]
