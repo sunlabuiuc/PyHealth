@@ -29,6 +29,7 @@ from pyhealth.models import BaseModel
 __all__ = [
     "ConformalForecastIntervals",
     "ConformalizedQuantileRegressor",
+    "MCDropoutInterval",
     "EnbPI",
     "ConformalizedSurvivalDistribution",
     "NormalizedResidualRegressor",
@@ -297,5 +298,6 @@ class ConformalizedQuantileRegressor(_IntervalPredictor):
 
 
 from .forecast import ConformalForecastIntervals  # imports this package
+from .mc_dropout import MCDropoutInterval  # imports this package
 from .survival import ConformalizedSurvivalDistribution  # last: imports this package
 from .enbpi import EnbPI, bootstrap_indices  # imports this package

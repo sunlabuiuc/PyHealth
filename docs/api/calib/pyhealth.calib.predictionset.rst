@@ -46,6 +46,7 @@ Available Methods
    pyhealth.calib.predictionset.ConditionalCalibration
    pyhealth.calib.predictionset.LABEL
    pyhealth.calib.predictionset.PACConformal
+   pyhealth.calib.predictionset.MCDropout
    pyhealth.calib.predictionset.SCRIB
    pyhealth.calib.predictionset.CalibratedMassSet
    pyhealth.calib.predictionset.CALIBRATORS
@@ -84,6 +85,13 @@ LABEL (Least Ambiguous Set-valued Classifier)
 .. autoclass:: pyhealth.calib.predictionset.LABEL
    :members:
    :undoc-members:
+   :show-inheritance:
+
+MCDropout
+---------
+
+.. autoclass:: pyhealth.calib.predictionset.MCDropout
+   :members:
    :show-inheritance:
 
 PACConformal
