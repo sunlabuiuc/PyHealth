@@ -62,6 +62,7 @@ from .robustness import (
     masked_history_batches,
     rank_stability_report,
 )
+from .score_report import ScoreReport, build_score_report, score_comparison_details
 
 __all__ = [
     "APPENDICITIS_BENCHMARK_SEEDS",
@@ -94,10 +95,12 @@ __all__ = [
     "PlantedSignalBenchmark",
     "Prediction",
     "Result",
+    "ScoreReport",
     "TabularHistGBM",
     "TabularUltrasoundFusion",
     "autoimprove_model_entry",
     "build_interpreter",
+    "build_score_report",
     "check_future_inputs",
     "check_patient_overlap",
     "check_processor_fit",
@@ -113,6 +116,7 @@ __all__ = [
     "masked_history_batches",
     "rank_stability_report",
     "run_autoimprove_seed",
+    "score_comparison_details",
     "subsample_patient_count",
     "subsample_training_patients",
     "yaib_mimic4_predictions",

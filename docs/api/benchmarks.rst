@@ -137,6 +137,23 @@ seeds ``(42, 1337, 2024)``.
 .. autodata:: pyhealth.benchmarks.DEFAULT_APPENDICITIS_MODELS
 .. autodata:: pyhealth.benchmarks.APPENDICITIS_BENCHMARK_SEEDS
 
+Clinical scores against learned models
+--------------------------------------
+
+The main table and decision curves of :doc:`../research/rq6_clinical_scores`,
+built from saved ``result.json`` files:
+
+.. code-block:: bash
+
+    python examples/clinical_scores/rq6_report.py --results leaderboard/research/rq6
+
+.. autofunction:: pyhealth.benchmarks.build_score_report
+
+.. autofunction:: pyhealth.benchmarks.score_comparison_details
+
+.. autoclass:: pyhealth.benchmarks.ScoreReport
+    :members:
+
 Leakage checks
 --------------
 
