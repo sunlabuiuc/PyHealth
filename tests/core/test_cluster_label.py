@@ -510,5 +510,250 @@ class TestClusterLabel(unittest.TestCase):
             self.assertEqual(output["y_predset"].device.type, device.type)
 
 
+class _ClusterStubModel(torch.nn.Module):
+    """Return known probabilities and cluster-informative embeddings."""
+
+    mode = "multiclass"
+
+    def __init__(self):
+        super().__init__()
+        self.register_buffer("_device", torch.empty(0))
+
+    @property
+    def device(self):
+        return self._device.device
+
+    def forward(self, p0, p1, p2, e0, e1, label=None, embed=False):
+        def column(values):
+            return torch.as_tensor(values, dtype=torch.float64, device=self.device)
+
+        result = {"y_prob": torch.stack([column(p0), column(p1), column(p2)], dim=1)}
+        if label is not None:
+            result["y_true"] = torch.as_tensor(label, device=self.device).long()
+        if embed:
+            result["embed"] = torch.stack([column(e0), column(e1)], dim=1)
+        return result
+
+
+CLUSTER_CENTERS = np.array([[0.0, 0.0], [10.0, 0.0], [0.0, 10.0]])
+# Share of labels drawn uniformly instead of from the model's probabilities.
+# Cluster 2's model is far less reliable than cluster 0's, so one global threshold
+# cannot give every cluster its target coverage.
+CLUSTER_LABEL_NOISE = (0.0, 0.3, 0.8)
+
+
+def _cluster_samples(seed, count):
+    rng = np.random.default_rng(seed)
+    cluster = rng.integers(0, 3, size=count)
+    embedding = CLUSTER_CENTERS[cluster] + rng.normal(scale=0.5, size=(count, 2))
+    probabilities = rng.dirichlet(np.full(3, 0.5), size=count)
+    labels = np.empty(count, dtype=int)
+    for i, c in enumerate(cluster):
+        if rng.random() < CLUSTER_LABEL_NOISE[c]:
+            labels[i] = rng.integers(0, 3)
+        else:
+            labels[i] = rng.choice(3, p=probabilities[i])
+    samples = [
+        {"p0": p[0], "p1": p[1], "p2": p[2], "e0": e[0], "e1": e[1], "label": int(y)}
+        for p, e, y in zip(probabilities, embedding, labels)
+    ]
+    return samples, embedding, labels
+
+
+class TestClusterLabelPerClusterCoverage(unittest.TestCase):
+    """Per-cluster (Mondrian) coverage through ClusterLabel.calibrate() and forward()."""
+
+    ALPHA = 0.1
+
+    def _per_cluster_coverage(self, sets, labels, clusters):
+        covered = sets[np.arange(len(labels)), labels]
+        return [covered[clusters == c].mean() for c in range(3)]
+
+    def test_every_cluster_reaches_its_target_coverage(self):
+        train, train_embedding, _ = _cluster_samples(0, 600)
+        calibration, calibration_embedding, _ = _cluster_samples(1, 3000)
+        test, test_embedding, test_labels = _cluster_samples(2, 6000)
+
+        predictor = ClusterLabel(
+            _ClusterStubModel(), alpha=self.ALPHA, n_clusters=3, random_state=0
+        )
+        predictor.calibrate(
+            calibration, train_embeddings=train_embedding,
+            cal_embeddings=calibration_embedding,
+        )
+        batch = next(iter(get_dataloader(test, batch_size=len(test), shuffle=False)))
+        with torch.no_grad():
+            sets = predictor(**batch)["y_predset"].numpy().astype(bool)
+        clusters = predictor.kmeans_model.predict(test_embedding)
+
+        self.assertEqual(sorted(set(clusters)), [0, 1, 2])
+        coverage = self._per_cluster_coverage(sets, test_labels, clusters)
+        self.assertGreaterEqual(min(coverage), 1 - self.ALPHA - 0.03, coverage)
+
+    def test_one_global_threshold_does_not_cover_every_cluster(self):
+        """The same data defeats a single threshold, so the test above is not vacuous."""
+        from pyhealth.calib.predictionset import BaseConformal
+
+        calibration, _, _ = _cluster_samples(1, 3000)
+        test, test_embedding, test_labels = _cluster_samples(2, 6000)
+        predictor = BaseConformal(_ClusterStubModel(), alpha=self.ALPHA)
+        predictor.calibrate(calibration)
+        batch = next(iter(get_dataloader(test, batch_size=len(test), shuffle=False)))
+        with torch.no_grad():
+            sets = predictor(**batch)["y_predset"].numpy().astype(bool)
+        clusters = np.argmin(
+            ((test_embedding[:, None, :] - CLUSTER_CENTERS[None]) ** 2).sum(-1), axis=1
+        )
+
+        coverage = self._per_cluster_coverage(sets, test_labels, clusters)
+        self.assertLess(min(coverage), 1 - self.ALPHA - 0.05, coverage)
+
+    def test_too_few_training_embeddings_for_n_clusters_raises(self):
+        calibration, calibration_embedding, _ = _cluster_samples(1, 50)
+        predictor = ClusterLabel(_ClusterStubModel(), alpha=0.1, n_clusters=5)
+        with self.assertRaisesRegex(ValueError, "needs at least n_clusters"):
+            predictor.calibrate(
+                calibration, train_embeddings=calibration_embedding[:3],
+                cal_embeddings=calibration_embedding,
+            )
+
+
+class TestClusterLabelValidationAndBranches(unittest.TestCase):
+    def setUp(self):
+        self.train, self.train_emb, _ = _cluster_samples(0, 300)
+        self.cal, self.cal_emb, _ = _cluster_samples(1, 600)
+
+    def _calibrated(self, **params):
+        predictor = ClusterLabel(
+            _ClusterStubModel(), n_clusters=3, random_state=0, **params
+        )
+        predictor.calibrate(
+            self.cal, train_embeddings=self.train_emb, cal_embeddings=self.cal_emb
+        )
+        return predictor
+
+    def test_unknown_score_type_raises(self):
+        with self.assertRaises(ValueError):
+            ClusterLabel(_ClusterStubModel(), alpha=0.1, score_type="nope")
+
+    def test_missing_train_embeddings_raises(self):
+        predictor = ClusterLabel(_ClusterStubModel(), alpha=0.1, n_clusters=3)
+        with self.assertRaisesRegex(ValueError, "train_embeddings must be provided"):
+            predictor.calibrate(self.cal, cal_embeddings=self.cal_emb)
+
+    def test_class_conditional_alpha_of_the_wrong_length_raises(self):
+        predictor = ClusterLabel(
+            _ClusterStubModel(), alpha=np.array([0.1, 0.1]), n_clusters=3
+        )
+        with self.assertRaisesRegex(ValueError, "alpha must have length 3"):
+            predictor.calibrate(
+                self.cal, train_embeddings=self.train_emb, cal_embeddings=self.cal_emb
+            )
+
+    def test_class_conditional_alpha_gives_one_threshold_per_class_and_cluster(self):
+        predictor = self._calibrated(alpha=np.array([0.1, 0.2, 0.3]))
+        self.assertEqual(sorted(predictor.cluster_thresholds), [0, 1, 2])
+        for threshold in predictor.cluster_thresholds.values():
+            self.assertEqual(np.shape(threshold), (3,))
+
+    def test_a_class_missing_from_a_cluster_gets_an_infinite_threshold(self):
+        keep = [i for i, s in enumerate(self.cal) if s["label"] != 2]
+        cal = [self.cal[i] for i in keep]
+        predictor = ClusterLabel(
+            _ClusterStubModel(), alpha=np.array([0.1, 0.1, 0.1]), n_clusters=3,
+            random_state=0,
+        )
+        predictor.calibrate(
+            cal, train_embeddings=self.train_emb, cal_embeddings=self.cal_emb[keep]
+        )
+        self.assertTrue(
+            all(np.isinf(t[2]) for t in predictor.cluster_thresholds.values())
+        )
+
+    def test_calibrate_extracts_embeddings_when_none_are_given(self):
+        predictor = ClusterLabel(_ClusterStubModel(), alpha=0.1, n_clusters=3,
+                                 random_state=0)
+        predictor.calibrate(self.cal, train_embeddings=self.train_emb)
+        self.assertEqual(sorted(predictor.cluster_thresholds), [0, 1, 2])
+
+    def test_forward_before_calibrate_raises(self):
+        predictor = ClusterLabel(_ClusterStubModel(), alpha=0.1, n_clusters=3)
+        with self.assertRaises(RuntimeError):
+            predictor(p0=[0.5], p1=[0.3], p2=[0.2], e0=[0.0], e1=[0.0])
+
+    def test_forward_requires_a_model_that_returns_embeddings(self):
+        predictor = self._calibrated(alpha=0.1)
+
+        class NoEmbed(_ClusterStubModel):
+            def forward(self, *args, **kwargs):
+                kwargs["embed"] = False
+                return super().forward(*args, **kwargs)
+
+        predictor.model = NoEmbed()
+        with self.assertRaisesRegex(ValueError, "does not return embeddings"):
+            predictor(p0=[0.5], p1=[0.3], p2=[0.2], e0=[0.0], e1=[0.0])
+
+
+class TestClusterLabelKMeansFitIsOutOfSample(unittest.TestCase):
+    """K-means is fitted on train_embeddings only; calibration points are assigned
+    out-of-sample with predict()."""
+
+    def setUp(self):
+        np.random.seed(0)
+        torch.manual_seed(0)
+        self.samples = [
+            {
+                "patient_id": f"p{i}",
+                "visit_id": f"v{i}",
+                "conditions": [f"c{i}"],
+                "procedures": [float(i % 3)],
+                "label": i % 3,
+            }
+            for i in range(12)
+        ]
+        self.dataset = create_sample_dataset(
+            samples=self.samples,
+            input_schema={"conditions": "sequence", "procedures": "sequence"},
+            output_schema={"label": "multiclass"},
+            dataset_name="test_cluster_out_of_sample",
+        )
+        self.model = MLP(
+            dataset=self.dataset,
+            feature_keys=["conditions", "procedures"],
+            label_key="label",
+            mode="multiclass",
+        )
+
+    def test_kmeans_fit_receives_only_train_embeddings(self):
+        from unittest.mock import patch
+        from sklearn.cluster import KMeans
+
+        train_ds = self.dataset.subset(list(range(6)))
+        cal_ds = self.dataset.subset(list(range(6, 12)))
+        train_embeddings = extract_embeddings(self.model, train_ds, batch_size=32)
+        cal_embeddings = extract_embeddings(self.model, cal_ds, batch_size=32)
+
+        cluster_predictor = ClusterLabel(model=self.model, alpha=0.2, n_clusters=2)
+
+        with patch.object(KMeans, "fit", autospec=True) as mock_fit, \
+             patch.object(KMeans, "predict", autospec=True, return_value=np.zeros(6, dtype=int)) as mock_predict:
+            mock_fit.side_effect = lambda self, X, *a, **kw: setattr(
+                self, "cluster_centers_", np.zeros((2, X.shape[1]))
+            )
+            cluster_predictor.calibrate(
+                cal_dataset=cal_ds,
+                train_embeddings=train_embeddings,
+                cal_embeddings=cal_embeddings,
+            )
+
+        fit_X = mock_fit.call_args.args[1]
+        self.assertEqual(fit_X.shape[0], len(train_embeddings))
+        np.testing.assert_array_equal(fit_X, train_embeddings)
+
+        predict_X = mock_predict.call_args.args[1]
+        self.assertEqual(predict_X.shape[0], len(cal_embeddings))
+        np.testing.assert_array_equal(predict_X, cal_embeddings)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -289,6 +289,12 @@ TrivialRandomized
 ClusterLabel (K-means Cluster-based Conformal)
 ----------------------------------------------
 
+.. note::
+
+   ClusterLabel is Mondrian conformal prediction with K-means clusters as the
+   categories, so coverage holds within each cluster. K-means is fitted on
+   training embeddings only. See the class docstring for the details.
+
 .. autoclass:: pyhealth.calib.predictionset.ClusterLabel
    :members:
    :undoc-members:
