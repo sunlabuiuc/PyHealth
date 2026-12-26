@@ -19,7 +19,10 @@ Multiclass targets must have an integer dtype and index prediction-set columns.
 
 Undefined measurements return NaN. Class averages exclude undefined classes and
 retain genuine zeros; if no defined classes remain, the average is NaN. Empty
-batches return NaN without RuntimeWarning.
+batches return NaN without RuntimeWarning. ``worst_slab_coverage`` also raises
+``ValueError`` for a non-empty batch too small to split into a search part and a
+measurement part, and, like the other metrics, for labels that are not integer
+class indices.
 
 Request ``miscoverage_mean_ps`` or ``error_mean_ps`` for class averages, or use
 ``np.nanmean`` on a class array after checking that at least one rate is defined.
