@@ -27,7 +27,11 @@ which adds a penalty for low-ranked classes and takes hyperparameters
 ``raps_lambda`` (default 0.1) and ``raps_kreg`` (default 1), or
 ``"saps"`` (Sorted Adaptive Prediction Sets, Huang et al. 2024), which only
 uses each row's maximum probability and takes a ranking-weight
-hyperparameter ``saps_lambda`` (default 0.1). See
+hyperparameter ``saps_lambda`` (default 0.1), or
+``"margin"`` (Papadopoulos, Vovk, and Gammerman 2007's nonconformity measure for
+neural-network classifiers: how far the strongest competing class is ahead of
+class ``k``). Every class here that takes a ``score_type`` accepts all of them.
+See
 :mod:`pyhealth.calib.predictionset.scores` for the exact score formulas.
 ``SCRIB`` and ``FavMac`` are not included since their calibration
 procedures aren't a score-then-quantile pattern.
@@ -72,8 +76,17 @@ Available Methods
    pyhealth.calib.predictionset.GroupConditionalConformal
    pyhealth.calib.predictionset.RLCP
 
-BaseConformal (Standard Split Conformal Prediction)
-----------------------------------------------------
+BaseConformal (Standard "Naive" Split Conformal Prediction)
+--------------------------------------------------------------
+
+.. note::
+
+   ``BaseConformal`` and ``LABEL`` share the same split-conformal calibration
+   (Vovk, Gammerman, and Shafer 2005) and the same default score,
+   ``"threshold"`` (``1 - p(true class)``, Sadinle, Lei, and Wasserman 2019).
+   ``score_type="margin"`` (``max_{j!=k} p(j) - p(k)``, Papadopoulos, Vovk, and
+   Gammerman 2007) is also accepted by every class that takes a ``score_type``.
+   Coverage does not depend on the score; only the set sizes change.
 
 .. autoclass:: pyhealth.calib.predictionset.BaseConformal
    :members:
