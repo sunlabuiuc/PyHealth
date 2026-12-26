@@ -170,13 +170,36 @@ class TestAudioProcessor(unittest.TestCase):
         processor = AudioProcessor(duration=None, normalize=True)
         result = processor.process(self.mono_path)
 
-        # Should be normalized, and mean/std should now be computed
-        self.assertIsNotNone(processor.mean)
-        self.assertIsNotNone(processor.std)
+        # Should be normalized with the mean and std of this recording
         self.assertIsInstance(result, torch.Tensor)
-        # Values should be normalized (roughly)
-        self.assertTrue(torch.all(result >= -10))  # Allow some tolerance
-        self.assertTrue(torch.all(result <= 10))
+        self.assertAlmostEqual(result.mean().item(), 0.0, places=4)
+        self.assertAlmostEqual(result.std().item(), 1.0, places=4)
+
+    def test_process_normalize_does_not_depend_on_earlier_recordings(self):
+        quiet_path = os.path.join(self.temp_dir, "test_quiet.wav")
+        quiet_waveform = 0.01 * torch.randn(1, self.sample_rate)
+        torchaudio.save(quiet_path, quiet_waveform, self.sample_rate)
+
+        expected = AudioProcessor(duration=None, normalize=True).process(quiet_path)
+
+        processor = AudioProcessor(duration=None, normalize=True)
+        processor.process(self.mono_path)
+        result = processor.process(quiet_path)
+
+        self.assertTrue(torch.equal(result, expected))
+        self.assertAlmostEqual(result.std().item(), 1.0, places=4)
+        self.assertIsNone(processor.mean)
+        self.assertIsNone(processor.std)
+
+    def test_process_normalize_silent_recording(self):
+        silent_path = os.path.join(self.temp_dir, "test_silent.wav")
+        silent_waveform = torch.zeros(1, self.sample_rate)
+        torchaudio.save(silent_path, silent_waveform, self.sample_rate)
+
+        processor = AudioProcessor(duration=None, normalize=True)
+        result = processor.process(silent_path)
+
+        self.assertTrue(torch.equal(result, silent_waveform))
 
     def test_process_invalid_path(self):
         processor = AudioProcessor()

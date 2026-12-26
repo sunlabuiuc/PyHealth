@@ -17,9 +17,12 @@ class AudioProcessor(LegacyFeatureProcessor):
             If shorter than audio, truncates. If longer, pads with zeros.
             Defaults to 20.0.
         to_mono: Whether to convert stereo audio to mono. Defaults to True.
-        normalize: Whether to normalize audio values to [-1, 1]. Defaults to False.
-        mean: Precomputed mean for normalization. Defaults to None.
-        std: Precomputed std for normalization. Defaults to None.
+        normalize: Whether to subtract the mean and divide by the standard
+            deviation. Defaults to False.
+        mean: Precomputed mean for normalization. If None, each recording's own
+            mean is used. Defaults to None.
+        std: Precomputed std for normalization. If None, each recording's own
+            standard deviation is used. Defaults to None.
         n_mels: Number of mel filterbanks. If provided, converts to mel spectrogram.
             Defaults to None (keeps waveform).
         n_fft: Size of FFT for spectrogram. Defaults to 400.
@@ -134,11 +137,13 @@ class AudioProcessor(LegacyFeatureProcessor):
 
         # Normalize if specified
         if self.normalize:
-            if self.mean is None:
-                self.mean = waveform.mean()
-            if self.std is None:
-                self.std = waveform.std()
-            waveform = (waveform - self.mean) / self.std
+            # Computed per recording. Storing them would apply the statistics
+            # of the first recording to all others.
+            mean = waveform.mean() if self.mean is None else self.mean
+            std = waveform.std() if self.std is None else self.std
+            if self.std is None and not std > 0:
+                std = 1.0  # A silent recording has no spread to scale by.
+            waveform = (waveform - mean) / std
 
         return waveform
 
