@@ -89,3 +89,16 @@ def test_trivial_randomized_rejects_bad_alpha():
 def test_inference_before_calibrate_raises(cls):
     with pytest.raises(RuntimeError):
         cls(_Probs(PROBS), alpha=0.1)(rows=[0])
+
+
+def test_trivial_randomized_repeats_after_eval_only():
+    probs = np.tile([0.5, 0.5], (500, 1))
+    predictor = _make(TrivialRandomized, probs, alpha=0.5, random_state=2)
+    rows = list(range(500))
+    predictor.eval()
+    first = predictor(rows=rows)["y_predset"]
+    second = predictor(rows=rows)["y_predset"]
+    predictor.eval()
+    third = predictor(rows=rows)["y_predset"]
+    assert torch.equal(first, third)
+    assert not torch.equal(first, second)

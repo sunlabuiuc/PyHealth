@@ -45,7 +45,6 @@ Available Methods
    pyhealth.calib.predictionset.FixedTopK
    pyhealth.calib.predictionset.FullSet
    pyhealth.calib.predictionset.TrivialRandomized
-   pyhealth.calib.predictionset.ConformalRiskControl
    pyhealth.calib.predictionset.LABEL
    pyhealth.calib.predictionset.PACConformal
    pyhealth.calib.predictionset.SCRIB

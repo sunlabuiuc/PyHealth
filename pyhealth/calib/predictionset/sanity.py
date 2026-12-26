@@ -121,7 +121,8 @@ class TrivialRandomized(_Reference):
 
     The flips come from a counter-based per-row stream
     (:class:`~pyhealth.calib.randomness.RowStream`), so they do not depend on the
-    batch size or on how often inference is repeated.
+    batch size. The stream advances with every row: call ``eval()`` before a pass
+    to repeat the previous one, otherwise a second pass draws new sets.
 
     Args:
         model: A trained classifier.
@@ -180,7 +181,8 @@ class FixedThreshold(SetPredictor):
         model: A trained multilabel or segmentation model.
         alpha: Accepted so it can sit beside calibrated methods; it is not used.
         threshold: Probability a label needs to be kept, in ``[0, 1]``.
-        loss: ``"fnr"`` or ``"miscoverage"``: the risk the adapter reports.
+        loss: ``"fnr"`` or ``"miscoverage"``: the risk to report for these sets.
+            Stored for parity with ``ConformalRiskControl``; this class computes none.
         target_class: Segmentation only: the class to protect. Default: every
             class but 0 (the background).
         ignore_index: Segmentation only: mask value that is never foreground.
