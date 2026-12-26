@@ -23,8 +23,9 @@ def bootstrap_indices(
 ) -> np.ndarray:
     """Training rows of each ensemble member, drawn with replacement.
 
-    With ``block_size`` above 1, runs of consecutive rows are drawn together (the
-    block bootstrap the paper uses for dependent data); 1 is the ordinary bootstrap.
+    With ``block_size`` above 1, runs of consecutive rows are drawn together,
+    starting at any row (a moving block bootstrap, for dependent data), so every
+    row can be drawn; 1 is the ordinary bootstrap.
 
     Returns:
         An integer array of shape ``(n_models, n_samples)``.
@@ -37,7 +38,7 @@ def bootstrap_indices(
     if n_samples < 1 or n_models < 2 or not 1 <= block_size <= n_samples:
         raise ValueError("need n_samples >= 1, n_models >= 2 and 1 <= block_size <= n_samples")
     rng = np.random.default_rng(random_state)
-    starts = np.arange(0, n_samples - block_size + 1, block_size)
+    starts = np.arange(n_samples - block_size + 1)
     needed = int(np.ceil(n_samples / block_size))
     chosen = rng.choice(starts, size=(n_models, needed), replace=True)
     rows = chosen[:, :, None] + np.arange(block_size)
@@ -93,6 +94,7 @@ class EnbPI(SetPredictor):
         alpha: Target miscoverage in (0, 1).
         update_every: The paper's batch size ``s``.
         n_beta: Number of values of ``beta`` searched.
+        debug: Read only every tenth batch of 32 rows, for a quick run.
 
     Examples:
         >>> from pyhealth.calib.predictioninterval import EnbPI, bootstrap_indices
@@ -145,22 +147,25 @@ class EnbPI(SetPredictor):
         self._sorted, self._sorted_of = None, None  # the window in order of size
 
     def _predict_all(self, dataset):
-        """Every member's predictions (models, rows) and the true values.
+        """Every member's predictions (models, rows), the true values and the rows read.
 
         The data is read once and every member sees each batch: reading it once per
         member makes loading, not the models, most of the work.
         """
-        predictions, truth = [], []
+        predictions, truth, rows = [], [], []
         with torch.no_grad():
             for index, batch in enumerate(get_dataloader(dataset, 32, shuffle=False)):
                 if self.debug and index % 10 != 0:
                     continue
                 outputs = [member(**batch) for member in self.members]
+                size = len(outputs[-1]["y_true"])
+                rows.append(np.arange(index * 32, index * 32 + size))
                 predictions.append(np.stack([o["y_prob"].cpu().numpy().reshape(-1) for o in outputs]))
                 truth.append(outputs[-1]["y_true"].cpu().numpy().reshape(-1))
         return (
             np.concatenate(predictions, axis=1).astype(np.float64),
             np.concatenate(truth).astype(np.float64),
+            np.concatenate(rows),
         )
 
     def fit(self, train_dataset):
@@ -172,10 +177,11 @@ class EnbPI(SetPredictor):
         n = len(train_dataset)
         if self.indices.shape[1] != n or self.indices.max() >= n or self.indices.min() < 0:
             raise ValueError("indices do not refer to this training data")
-        predictions, truth = self._predict_all(train_dataset)
+        predictions, truth, seen = self._predict_all(train_dataset)
         left_out = np.ones((n, len(self.members)), dtype=bool)
         for b, rows in enumerate(self.indices):
             left_out[rows, b] = False
+        left_out = left_out[seen]  # debug reads only every tenth batch
         count = left_out.sum(axis=1)
         usable = count > 0  # a row in every sample has no leave-one-out prediction
         if not usable.any():
@@ -211,7 +217,7 @@ class EnbPI(SetPredictor):
             cal_dataset: Data used to train no member, in time order if there is one.
         """
         self._require_fit()
-        predictions, truth = self._predict_all(cal_dataset)
+        predictions, truth, _ = self._predict_all(cal_dataset)
         self._window = self._fitted_errors.copy()
         self._pending = []
         for center, value in zip(self.weights @ predictions, truth):

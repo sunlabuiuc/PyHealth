@@ -52,12 +52,15 @@ class TestBootstrap(unittest.TestCase):
         self.assertFalse(np.array_equal(rows, bootstrap_indices(1000, n_models=20, random_state=2)))
 
     def test_blocks(self):
-        rows = bootstrap_indices(10, n_models=50, block_size=4, random_state=0)
-        self.assertEqual(rows.shape, (50, 10))
+        rows = bootstrap_indices(10, n_models=200, block_size=4, random_state=0)
+        self.assertEqual(rows.shape, (200, 10))
         for row in rows:
-            for start in (0, 4):
-                self.assertIn(row[start], (0, 4))
-                np.testing.assert_array_equal(row[start : start + 4], np.arange(row[start], row[start] + 4))
+            for start in (0, 4, 8):
+                block = row[start : start + 4]
+                np.testing.assert_array_equal(block, np.arange(block[0], block[0] + len(block)))
+        # blocks start anywhere, so the last rows are drawn too
+        self.assertEqual(set(rows[:, 0].tolist()), set(range(7)))
+        self.assertEqual(set(rows.ravel().tolist()), set(range(10)))
 
     def test_bad_arguments(self):
         for args in ((0, 2, 1), (5, 1, 1), (5, 2, 0), (5, 2, 6)):
@@ -179,7 +182,7 @@ class TestEnbPI(unittest.TestCase):
         models = [Line(1, 0), Line(2, 1), Line(0, 5)]
         data = dataset(np.arange(70.0), np.arange(70.0) * 3)
         predictor = EnbPI(models, bootstrap_indices(70, n_models=3), alpha=0.2)
-        predictions, truth = predictor._predict_all(data)
+        predictions, truth, _ = predictor._predict_all(data)
         x = np.arange(70.0)
         np.testing.assert_array_equal(predictions, np.stack([x, 2 * x + 1, np.full(70, 5.0)]))
         np.testing.assert_array_equal(truth, 3 * x)
@@ -218,6 +221,30 @@ class TestEnbPI(unittest.TestCase):
             predictor.fit(dataset(np.zeros(5), np.zeros(5)))
         with self.assertRaisesRegex(ValueError, "every sample"):
             EnbPI([Line(), Line()], np.tile(np.arange(4), (2, 1))).fit(dataset(np.zeros(4), np.zeros(4)))
+
+
+class TestDebug(unittest.TestCase):
+    def test_debug_fits_on_the_batches_it_reads(self):
+        from pyhealth.datasets import create_sample_dataset
+        from pyhealth.models import MLP
+
+        rng = np.random.default_rng(0)
+        samples = [
+            {"patient_id": f"p{i}", "x": rng.normal(size=4).tolist(), "y": float(rng.normal())}
+            for i in range(100)
+        ]
+        data = create_sample_dataset(samples, {"x": "tensor"}, {"y": "regression"}, in_memory=True)
+        models = [MLP(data).eval() for _ in range(3)]
+        rows = bootstrap_indices(100, n_models=3, random_state=0)
+        full = EnbPI(models, rows, alpha=0.2)
+        full.fit(data)
+        quick = EnbPI(models, rows, alpha=0.2, debug=True)
+        quick.fit(data)
+        quick.calibrate(data)
+        # rows 0-31 are read; their leave-one-out errors are those of the full fit
+        kept = len(quick.fit_state()["errors"])
+        self.assertTrue(0 < kept <= 32)
+        np.testing.assert_allclose(quick.fit_state()["errors"], full.fit_state()["errors"][:kept], rtol=1e-6)
 
 
 if __name__ == "__main__":
