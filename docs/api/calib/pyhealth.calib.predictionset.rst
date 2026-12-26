@@ -45,6 +45,9 @@ Available Methods
    pyhealth.calib.predictionset.SPCI
    pyhealth.calib.predictionset.ConditionalCalibration
    pyhealth.calib.predictionset.LABEL
+   pyhealth.calib.predictionset.AgACI
+   pyhealth.calib.predictionset.ConformalPID
+   pyhealth.calib.predictionset.DynamicallyTunedACI
    pyhealth.calib.predictionset.PACConformal
    pyhealth.calib.predictionset.MCDropout
    pyhealth.calib.predictionset.SCRIB
@@ -352,6 +355,27 @@ ConditionalCalibration
 ----------------------
 
 .. autoclass:: pyhealth.calib.predictionset.ConditionalCalibration
+   :members:
+   :show-inheritance:
+
+AgACI
+-----
+
+.. autoclass:: pyhealth.calib.predictionset.AgACI
+   :members:
+   :show-inheritance:
+
+ConformalPID
+------------
+
+.. autoclass:: pyhealth.calib.predictionset.ConformalPID
+   :members:
+   :show-inheritance:
+
+DynamicallyTunedACI
+-------------------
+
+.. autoclass:: pyhealth.calib.predictionset.DynamicallyTunedACI
    :members:
    :show-inheritance:
 
