@@ -17,6 +17,7 @@ from pyhealth.calib.predictionset.pac_conformal import PACConformal
 from pyhealth.calib.predictionset.rc3p import RC3P
 from pyhealth.calib.predictionset.scrib import SCRIB
 from pyhealth.calib.predictionset.selective import SelectiveLTT
+from pyhealth.calib.predictionset.sequential_intervals import SPCI, NexCP
 
 __all__ = [
     "CALIBRATORS",
@@ -24,6 +25,7 @@ __all__ = [
     "LABEL",
     "RC3P",
     "SCRIB",
+    "SPCI",
     "AdaptiveConformalInference",
     "BaseConformal",
     "CalibratedMassSet",
@@ -37,6 +39,7 @@ __all__ = [
     "LabelShift",
     "LearnThenTest",
     "NeighborhoodLabel",
+    "NexCP",
     "OrdinalAPS",
     "PACConformal",
     "SelectiveLTT",
