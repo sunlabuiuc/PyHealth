@@ -18,7 +18,7 @@
 from __future__ import annotations
 
 import math
-from bisect import bisect_left
+from bisect import bisect_left, insort
 
 import numpy as np
 
@@ -108,8 +108,6 @@ class DynamicallyTunedACI(AdaptiveConformalInference):
         self.expert_alpha = self.expert_alpha + np.asarray(self.gammas) * (self.alpha - errors)
         super_scores = self._scores
         # the scores seen so far gain the new one (as in ACI)
-        from bisect import insort
-
         if super_scores.maxlen is not None and len(super_scores) == super_scores.maxlen:
             del self._sorted[bisect_left(self._sorted, super_scores[0])]
         super_scores.append(score)
@@ -129,6 +127,8 @@ class ConformalPID(AdaptiveConformalInference):
         horizon: ``T`` used for ``C_sat`` (Appendix B, a heuristic). Default 1000.
         delta: Coverage slack of ``C_sat``. Default 0.1.
         score_bound: ``K_I``, the hypothesised bound on the score magnitude. Default 1 (scores of the form ``1 - p``).
+
+    The threshold has no floor. After a long run of covered rows it can turn negative, and a regression interval is then inverted (empty).
 
     Examples:
         >>> from pyhealth.calib.predictionset import ConformalPID
@@ -298,15 +298,16 @@ class AgACI(AdaptiveConformalInference):
         beta_low, beta_up = self.alpha / 2.0, 1.0 - self.alpha / 2.0
         self._boa_lower.update((float(truth < agg_lower) - beta_low) * (lower - agg_lower))      # gradient trick on the pinball loss
         self._boa_upper.update((float(truth < agg_upper) - beta_up) * (upper - agg_upper))
-        from bisect import insort
-
         if self._scores.maxlen is not None and len(self._scores) == self._scores.maxlen:
             del self._sorted[bisect_left(self._sorted, self._scores[0])]
         self._scores.append(score)
         insort(self._sorted, score)
 
     def _predict(self, **kwargs) -> dict:
-        """Predict row by row, updating after each row when labels are passed; ``y_interval`` is ``[lower, upper]`` per row and ``alpha_t`` the mean expert level."""
+        """Predict row by row, updating after each row when labels are passed; ``y_interval`` is ``[lower, upper]`` per row and ``alpha_t`` the mean expert level.
+
+        A label is used as feedback only: it is not passed to the model, so the output has no ``loss`` or ``y_true``.
+        """
         import torch
 
         if self.alpha_t is None:
