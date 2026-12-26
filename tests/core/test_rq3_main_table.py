@@ -1,6 +1,7 @@
 """Synthetic checks for the RQ3 aggregate-only analysis command."""
 
 import csv
+import importlib.util
 import json
 from pathlib import Path
 import subprocess
@@ -8,7 +9,11 @@ import sys
 import tempfile
 import unittest
 
-from leaderboard.research.rq3 import main_table as table
+# Import the standalone CLI without loading the Google Sheets leaderboard.
+SCRIPT = Path(__file__).resolve().parents[2] / "leaderboard/research/rq3/main_table.py"
+spec = importlib.util.spec_from_file_location("rq3_main_table", SCRIPT)
+table = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(table)
 
 
 class TestMainTable(unittest.TestCase):
