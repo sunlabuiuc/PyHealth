@@ -160,7 +160,8 @@ class NeuralFineGrayCR(BaseModel):
     Args:
         dataset: A fitted training ``SampleDataset`` with one dense feature vector and the outputs ``duration`` and ``event``.
         num_causes: Number of competing causes (at least 2).
-        horizon: The time of ``y_prob``, in the units of ``duration``.
+        horizon: The time of ``y_prob``, in the units of ``duration``. The model is continuous in time, so a horizon past the longest training time is
+            extrapolated, not clipped as in the two discrete models.
         feature_key, duration_key, event_key, input_dim: As for ``LogisticHazard``.
         hidden_dims, survival_dims, dropout: Passed to ``NeuralFineGray`` (encoder/balance widths, monotonic-head widths, encoder dropout).
 
