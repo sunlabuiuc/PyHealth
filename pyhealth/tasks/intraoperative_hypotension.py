@@ -74,6 +74,19 @@ def find_hypotensive_events(
     ]
 
 
+def _seconds(value: Any) -> float | None:
+    """Returns ``value`` as a number of seconds, or None if it is unusable.
+
+    A missing cell of the clinical table arrives as None, and a few cases carry
+    a non-finite operation time, so a caller cannot assume a usable number.
+    """
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return None
+    return out if np.isfinite(out) else None
+
+
 class IntraoperativeHypotensionPrediction(BaseTask):
     """Predicts whether hypotension starts within the next few minutes.
 
@@ -257,8 +270,8 @@ class IntraoperativeHypotensionPrediction(BaseTask):
             waves.append((recording.to_numpy([track], 1 / fs)[:, 0], fs))
 
         samples = []
-        op_start, op_end = float(event["opstart"]), float(event["opend"])
-        if not (np.isfinite(op_start) and np.isfinite(op_end)):
+        op_start, op_end = _seconds(event["opstart"]), _seconds(event["opend"])
+        if op_start is None or op_end is None:
             return []
         first_end = max(op_start, 0.0) + self.window
         for end in np.arange(first_end, op_end, self.stride):

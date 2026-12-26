@@ -1,17 +1,25 @@
 """Offline tests of the VitalDB dataset and hypotension task; no real records.
 
 Contributor: Md Ahsan Karim.
-Three synthetic cases of two subjects are written as ``.vital`` files at test
-time. Their arterial pressure is scripted, so every label is known in advance.
+Three synthetic cases of two subjects are written at test time, with scripted
+arterial pressure, so every label is known in advance. The same checks run
+twice: once against a small stand-in for the reader, which needs nothing
+installed, and once against the real ``vitaldb`` package, which parses the
+recording format itself. The stand-in covers the logic of this module; only the
+second pair of runs covers the file format.
 """
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import shutil
+import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 import pandas as pd
@@ -35,16 +43,99 @@ CONFIG = Path(vitaldb_module.__file__).parent / "configs" / "vitaldb.yaml"
 TASK_ARGS = {"window": 10, "stride": 30, "horizon": 120, "target_fs": 50}
 
 
+class _FakeTrack:
+    """One track of the stand-in reader: its records and its sampling rate."""
+
+    def __init__(self, recs: list[dict], srate: float | None) -> None:
+        self.recs = recs
+        self.srate = srate
+
+
+class _FakeVitalFile:
+    """A stand-in for ``vitaldb.VitalFile`` over a plain ``.npz`` file.
+
+    It implements only what this module asks of a recording: the tracks with
+    their records and rates, and ``to_numpy``, which samples one track at a
+    fixed interval from ``dtstart`` and leaves gaps as NaN. The on-disk layout
+    is not the real ``.vital`` format, so it proves nothing about parsing; it
+    exercises the windowing, labelling and resampling around it.
+    """
+
+    def __init__(self, path: str | None = None, track_names=None) -> None:
+        self.dtstart = 0.0
+        self.trks: dict[str, _FakeTrack] = {}
+        if path is None:
+            return
+        with np.load(path) as data:
+            self.dtstart = float(data["dtstart"])
+            for i, name in enumerate(str(n) for n in data["tracks"]):
+                if track_names is not None and name not in track_names:
+                    continue
+                rate = float(data[f"t{i}|srate"])
+                self.trks[name] = _FakeTrack(
+                    [
+                        {"dt": float(t), "val": v if rate else float(v)}
+                        for t, v in zip(data[f"t{i}|dt"], data[f"t{i}|val"])
+                    ],
+                    rate or None,
+                )
+
+    def add_track(self, name: str, recs: list[dict], srate: float | None = None):
+        """Adds one track, like the real reader's method of the same name."""
+        self.trks[name] = _FakeTrack(recs, srate)
+
+    def to_vital(self, path: str) -> None:
+        """Writes the tracks to ``path``, whatever its extension."""
+        arrays: dict[str, np.ndarray] = {
+            "dtstart": np.array(self.dtstart),
+            "tracks": np.array(list(self.trks)),
+        }
+        for i, track in enumerate(self.trks.values()):
+            arrays[f"t{i}|dt"] = np.array([r["dt"] for r in track.recs], dtype=float)
+            arrays[f"t{i}|val"] = np.array([r["val"] for r in track.recs])
+            arrays[f"t{i}|srate"] = np.array(float(track.srate or 0.0))
+        # A file object, because np.savez would otherwise append ".npz".
+        with open(path, "wb") as handle:
+            np.savez(handle, **arrays)
+
+    def to_numpy(self, track_names, interval: float) -> np.ndarray:
+        """Samples one track at ``interval`` seconds, with NaN where it is silent."""
+        track = self.trks[track_names[0]]
+        rate = track.srate or 1.0
+        ends = [
+            r["dt"] + np.atleast_1d(r["val"]).size / rate - self.dtstart
+            for r in track.recs
+        ]
+        out = np.full((int(np.ceil(max(ends) / interval)), 1), np.nan)
+        for record in track.recs:
+            values = np.atleast_1d(record["val"]).astype(float)
+            start = round((record["dt"] - self.dtstart) / interval)
+            room = max(0, min(len(values), len(out) - start))
+            out[start : start + room, 0] = values[:room]
+        return out
+
+
+@contextlib.contextmanager
+def _fake_reader():
+    """Makes ``from vitaldb import VitalFile`` give the stand-in instead."""
+    module = types.ModuleType("vitaldb")
+    module.VitalFile = _FakeVitalFile
+    with mock.patch.dict(sys.modules, {"vitaldb": module}):
+        yield
+
+
 def _pressure() -> np.ndarray:
     """MAP every 2 s: 80 mmHg, except 55 mmHg from 300 s to 400 s."""
     times = np.arange(0, DURATION, 2.0)
     return np.where((times >= 300) & (times <= 400), 55.0, 80.0)
 
 
-def _write_case(path: Path, pressure: np.ndarray | None) -> None:
-    from vitaldb import VitalFile
+def _write_case(path: Path, pressure: np.ndarray | None, reader=None) -> None:
+    if reader is None:
+        from vitaldb import VitalFile
 
-    recording = VitalFile()
+        reader = VitalFile
+    recording = reader()
     recording.dtstart = CASE_START
     wave = 40 + 10 * np.sin(2 * np.pi * np.arange(DURATION * FS) / FS)
     recording.add_track(
@@ -109,13 +200,20 @@ class TestTaskConfig(unittest.TestCase):
                 IntraoperativeHypotensionPrediction(**kwargs)
 
 
-@unittest.skipUnless(
-    importlib.util.find_spec("vitaldb"),
-    "vitaldb not installed; run `pip install vitaldb`",
-)
-class TestVitalDBDatasetAndTask(unittest.TestCase):
+class _DatasetAndTaskTests:
+    """The checks that read a recording, run against whichever reader is set.
+
+    ``reader`` is the class that writes and reads the synthetic cases, and
+    ``context`` is what makes the task import it.
+    """
+
+    reader: type | None = None
+    context = staticmethod(contextlib.nullcontext)
+
     @classmethod
     def setUpClass(cls):
+        cls.enter = cls.context()
+        cls.enter.__enter__()
         cls.tmp = Path(tempfile.mkdtemp())
         cls.root = cls.tmp / "vitaldb"
         (cls.root / "vital_files").mkdir(parents=True)
@@ -134,9 +232,10 @@ class TestVitalDBDatasetAndTask(unittest.TestCase):
         # The real file starts with a byte order mark.
         cases.to_csv(cls.root / "clinical_data.csv", index=False, encoding="utf-8-sig")
 
-        _write_case(cls.root / "vital_files" / "0001.vital", _pressure())
-        _write_case(cls.root / "vital_files" / "0002.vital", None)
-        _write_case(cls.root / "vital_files" / "0003.vital", np.full(310, 80.0))
+        files = cls.root / "vital_files"
+        _write_case(files / "0001.vital", _pressure(), cls.reader)
+        _write_case(files / "0002.vital", None, cls.reader)
+        _write_case(files / "0003.vital", np.full(310, 80.0), cls.reader)
 
         cls.dataset = VitalDBDataset(root=cls.root, cache_dir=cls.tmp / "cache")
         # Pays one-time import and indexing costs here, not in the first test.
@@ -147,11 +246,12 @@ class TestVitalDBDatasetAndTask(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         shutil.rmtree(cls.tmp, ignore_errors=True)
+        cls.enter.__exit__(None, None, None)
 
     def _samples_for(self, pressure: np.ndarray, **kwargs) -> dict[float, int]:
         """Labels by prediction time for a case with the given MAP readings."""
         path = self.tmp / f"{self.id()}.vital"
-        _write_case(path, pressure)
+        _write_case(path, pressure, self.reader)
         event = {"vital_file": str(path), "caseid": "9", "opstart": 0}
         event["opend"] = DURATION
         task = IntraoperativeHypotensionPrediction(**{**TASK_ARGS, **kwargs})
@@ -220,6 +320,8 @@ class TestVitalDBDatasetAndTask(unittest.TestCase):
         self.assertEqual(times, {40, 70, 310, 340, 370, 400, 430, 460, 490})
 
     def test_unreadable_recording_is_skipped_with_a_warning(self):
+        if self.reader is not None:
+            self.skipTest("the stand-in reader does not parse the recording format")
         path = self.tmp / "damaged.vital"
         path.write_bytes(b"not a gzip file at all")
         event = {"vital_file": str(path), "caseid": "9", "opstart": 0, "opend": 600}
@@ -230,7 +332,14 @@ class TestVitalDBDatasetAndTask(unittest.TestCase):
     def test_missing_operation_times_give_no_samples(self):
         task = IntraoperativeHypotensionPrediction(**TASK_ARGS)
         path = self.root / "vital_files" / "0001.vital"
-        for start, end in ((float("nan"), 600), (0, float("nan")), (0, float("inf"))):
+        for start, end in (
+            (float("nan"), 600),
+            (0, float("nan")),
+            (0, float("inf")),
+            (None, 600),
+            (0, None),
+            ("", 600),
+        ):
             event = {
                 "vital_file": str(path),
                 "caseid": "1",
@@ -253,6 +362,21 @@ class TestVitalDBDatasetAndTask(unittest.TestCase):
         )
         self.assertEqual(tuple(samples[0]["signal"].shape), (500, 1))
         self.assertEqual(sum(int(s["label"]) for s in samples), 4)
+
+
+class TestWithStandInReader(_DatasetAndTaskTests, unittest.TestCase):
+    """Runs everywhere: the logic of this module, without the real format."""
+
+    reader = _FakeVitalFile
+    context = staticmethod(_fake_reader)
+
+
+@unittest.skipUnless(
+    importlib.util.find_spec("vitaldb"),
+    "vitaldb not installed; run `pip install vitaldb`",
+)
+class TestWithRealReader(_DatasetAndTaskTests, unittest.TestCase):
+    """Runs the same checks through the real reader and the real format."""
 
 
 if __name__ == "__main__":
