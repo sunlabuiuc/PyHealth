@@ -7,6 +7,12 @@ from .autoimprove import (
     run_autoimprove_seed,
 )
 from .base import Benchmark, Evaluation, Result
+from .clinical_scores import (
+    AlvaradoScore,
+    ClinicalScore,
+    PediatricAppendicitisScore,
+    ScoreItem,
+)
 from .label_efficiency import (
     LABEL_EFFICIENCY_FRACTIONS,
     LABEL_EFFICIENCY_SEEDS,
@@ -78,8 +84,10 @@ __all__ = [
     "PLANTED_SIGNAL_PERCENTAGES",
     "PLANTED_SIGNAL_SEEDS",
     "YAIB_VALUE_COLUMNS",
+    "AlvaradoScore",
     "AlvaradoScoreModel",
     "Benchmark",
+    "ClinicalScore",
     "Evaluation",
     "InputXGradient",
     "LabelEfficiencyBenchmark",
@@ -90,10 +98,12 @@ __all__ = [
     "MissingHistoryReport",
     "ModelBenchmark",
     "PediatricAppendicitisBenchmark",
+    "PediatricAppendicitisScore",
     "PediatricAppendicitisScoreModel",
     "PlantedSignalBenchmark",
     "Prediction",
     "Result",
+    "ScoreItem",
     "TabularHistGBM",
     "TabularUltrasoundFusion",
     "autoimprove_model_entry",
