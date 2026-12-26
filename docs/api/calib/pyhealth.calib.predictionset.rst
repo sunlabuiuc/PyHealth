@@ -40,6 +40,9 @@ Available Methods
 
    pyhealth.calib.predictionset.BaseConformal
    pyhealth.calib.predictionset.OrdinalAPS
+   pyhealth.calib.predictionset.AgACI
+   pyhealth.calib.predictionset.ConformalPID
+   pyhealth.calib.predictionset.DynamicallyTunedACI
    pyhealth.calib.predictionset.AdaptiveConformalInference
    pyhealth.calib.predictionset.LABEL
    pyhealth.calib.predictionset.PACConformal
@@ -269,6 +272,27 @@ AdaptiveConformalInference (online, under shift)
 ------------------------------------------------
 
 .. autoclass:: pyhealth.calib.predictionset.AdaptiveConformalInference
+   :members:
+   :show-inheritance:
+
+AgACI
+-----
+
+.. autoclass:: pyhealth.calib.predictionset.AgACI
+   :members:
+   :show-inheritance:
+
+ConformalPID
+------------
+
+.. autoclass:: pyhealth.calib.predictionset.ConformalPID
+   :members:
+   :show-inheritance:
+
+DynamicallyTunedACI
+-------------------
+
+.. autoclass:: pyhealth.calib.predictionset.DynamicallyTunedACI
    :members:
    :show-inheritance:
 
