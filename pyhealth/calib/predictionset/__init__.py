@@ -12,6 +12,7 @@ from pyhealth.calib.predictionset.group_conditional import GroupConditionalConfo
 from pyhealth.calib.predictionset.label import LABEL
 from pyhealth.calib.predictionset.label_shift import LabelShift, bbse, em
 from pyhealth.calib.predictionset.ltt import LearnThenTest
+from pyhealth.calib.predictionset.mc_dropout import MCDropout
 from pyhealth.calib.predictionset.online_adaptive import (
     AgACI,
     ConformalPID,
@@ -20,15 +21,25 @@ from pyhealth.calib.predictionset.online_adaptive import (
 from pyhealth.calib.predictionset.ordinal import OrdinalAPS
 from pyhealth.calib.predictionset.pac_conformal import PACConformal
 from pyhealth.calib.predictionset.rc3p import RC3P
+from pyhealth.calib.predictionset.rlcp import RLCP
+from pyhealth.calib.predictionset.sanity import (
+    FixedThreshold,
+    FixedTopK,
+    FullSet,
+    TrivialRandomized,
+)
 from pyhealth.calib.predictionset.scrib import SCRIB
 from pyhealth.calib.predictionset.selective import SelectiveLTT
+from pyhealth.calib.predictionset.sequential_intervals import SPCI, NexCP
 
 __all__ = [
     "CALIBRATORS",
     "KMMCP",
     "LABEL",
     "RC3P",
+    "RLCP",
     "SCRIB",
+    "SPCI",
     "AdaptiveConformalInference",
     "AgACI",
     "BaseConformal",
@@ -41,13 +52,19 @@ __all__ = [
     "CovariateLabel",
     "DynamicallyTunedACI",
     "FavMac",
+    "FixedThreshold",
+    "FixedTopK",
+    "FullSet",
     "GroupConditionalConformal",
     "LabelShift",
     "LearnThenTest",
+    "MCDropout",
     "NeighborhoodLabel",
+    "NexCP",
     "OrdinalAPS",
     "PACConformal",
     "SelectiveLTT",
+    "TrivialRandomized",
     "bbse",
     "em",
 ]
