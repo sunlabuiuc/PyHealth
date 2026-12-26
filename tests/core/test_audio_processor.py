@@ -1,7 +1,10 @@
+import sys
 import unittest
 import tempfile
 import os
 from pathlib import Path
+from types import ModuleType
+from unittest import mock
 import torch
 import numpy as np
 
@@ -221,6 +224,110 @@ class TestAudioProcessor(unittest.TestCase):
         self.assertIn("sample_rate=4000", repr_str)
         self.assertIn("to_mono=True", repr_str)
         self.assertIn("normalize=False", repr_str)
+
+
+class TestAudioProcessorWithoutTorchaudio(unittest.TestCase):
+    """Tests that replace torchaudio with a fake, so they run without it.
+
+    The fake returns the waveform set by each test instead of reading a file.
+    """
+
+    def setUp(self):
+        fake = ModuleType("torchaudio")
+        fake.transforms = ModuleType("torchaudio.transforms")
+        fake.load = lambda path: (self.waveforms[path.name], 4000)
+        fake.transforms.Resample = mock.Mock(return_value=lambda x: x[:, ::2])
+        fake.transforms.MelSpectrogram = mock.Mock(
+            return_value=lambda x: x.reshape(1, 4, -1)
+        )
+        self.transforms = fake.transforms
+
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        self.temp_dir = Path(temp_dir.name)
+        self.waveforms = {}
+
+        patcher = mock.patch.dict(
+            sys.modules,
+            {"torchaudio": fake, "torchaudio.transforms": fake.transforms},
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _process(self, processor, waveform, name="recording.wav"):
+        self.waveforms[name] = waveform
+        (self.temp_dir / name).touch()
+        return processor.process(self.temp_dir / name)
+
+    def test_normalize_each_recording_on_its_own(self):
+        loud = torch.tensor([[1.0, 3.0, 5.0, 7.0]])
+        quiet = 0.01 * loud + 2.0
+
+        processor = AudioProcessor(duration=None, normalize=True)
+        first = self._process(processor, loud, "loud.wav")
+        second = self._process(processor, quiet, "quiet.wav")
+
+        expected = (loud - loud.mean()) / loud.std()
+        self.assertTrue(torch.allclose(first, expected))
+        self.assertTrue(torch.allclose(second, expected, atol=1e-4))
+        self.assertIsNone(processor.mean)
+        self.assertIsNone(processor.std)
+
+    def test_normalize_with_given_mean_and_std(self):
+        processor = AudioProcessor(duration=None, normalize=True, mean=1.0, std=2.0)
+        result = self._process(processor, torch.tensor([[1.0, 3.0, 5.0]]))
+        self.assertTrue(torch.equal(result, torch.tensor([[0.0, 1.0, 2.0]])))
+
+    def test_normalize_constant_recordings(self):
+        processor = AudioProcessor(duration=None, normalize=True)
+        for level in (0.0, 0.1, -0.3):
+            with self.subTest(level=level):
+                result = self._process(processor, torch.full((1, 4001), level))
+                self.assertLess(result.abs().max().item(), 1e-6)
+
+    def test_normalize_very_quiet_recording(self):
+        processor = AudioProcessor(duration=None, normalize=True)
+        result = self._process(processor, 1e-10 * torch.tensor([[1.0, 2.0, 3.0]]))
+        self.assertAlmostEqual(result.std().item(), 1.0, places=4)
+
+    def test_mono_and_duration(self):
+        stereo = torch.tensor([[1.0] * 8, [3.0] * 8])
+
+        shorter = self._process(AudioProcessor(duration=4 / 4000), stereo)
+        self.assertTrue(torch.equal(shorter, torch.full((1, 4), 2.0)))
+
+        longer = self._process(AudioProcessor(duration=10 / 4000), stereo)
+        self.assertTrue(torch.equal(longer[:, :8], torch.full((1, 8), 2.0)))
+        self.assertTrue(torch.equal(longer[:, 8:], torch.zeros(1, 2)))
+
+    def test_resample_and_mel_spectrogram(self):
+        processor = AudioProcessor(sample_rate=2000, duration=None, n_mels=4)
+        result = self._process(processor, torch.randn(1, 16))
+
+        self.transforms.Resample.assert_called_once_with(4000, 2000)
+        kwargs = self.transforms.MelSpectrogram.call_args.kwargs
+        self.assertEqual(kwargs["sample_rate"], 2000)
+        self.assertEqual(kwargs["n_mels"], 4)
+        self.assertEqual(result.shape, (1, 4, 2))
+
+    def test_schema(self):
+        waveform, mel = AudioProcessor(), AudioProcessor(n_mels=4)
+        self.assertEqual(waveform.schema(), ("value",))
+        self.assertFalse(waveform.is_token())
+        self.assertEqual((waveform.dim(), mel.dim()), ((2,), (3,)))
+        self.assertEqual(waveform.spatial(), (False, True))
+        self.assertEqual(mel.spatial(), (False, True, True))
+
+    def test_invalid_arguments(self):
+        with self.assertRaises(ValueError):
+            AudioProcessor(mean=0.0, std=1.0)
+        with self.assertRaises(FileNotFoundError):
+            AudioProcessor().process(self.temp_dir / "missing.wav")
+
+    def test_missing_torchaudio(self):
+        with mock.patch.dict(sys.modules, {"torchaudio": None}):
+            with self.assertRaisesRegex(ImportError, "requires torchaudio"):
+                AudioProcessor()
 
 
 if __name__ == "__main__":
