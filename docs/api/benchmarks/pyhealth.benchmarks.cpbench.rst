@@ -21,6 +21,11 @@ Complete Evaluation
 
 Run this example from the repository root:
 
+.. toctree::
+    :maxdepth: 2
+
+    Dataset Registry <pyhealth.benchmarks.cpbench.registry>
+
 .. code-block:: python
 
     from examples.cpbench.synthetic_data import SyntheticDataset, SyntheticTask
