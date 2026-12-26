@@ -173,27 +173,41 @@ class _CoordDescent:
         return best_ts, best_loss
 
 
-def _tie_jitter_scale(y_prob: np.ndarray) -> float:
-    """Size of the tie-breaking jitter for ``y_prob``, or 0.0 if no ties exist.
+# Largest jitter added to a probability; also used above a column's largest value.
+_TIE_JITTER_MAX = 1e-9
+
+
+def _distinct_if_tied(y_prob: np.ndarray) -> list | None:
+    """The sorted distinct values of every class column, or None without ties.
+
+    None means every column already has distinct entries, so continuous outputs
+    are left untouched.
+    """
+    values = [np.unique(y_prob[:, k]) for k in range(y_prob.shape[1])]
+    if all(len(column) == len(y_prob) for column in values):
+        return None
+    return values
+
+
+def _tie_jitter_scale(y_prob: np.ndarray, values: list) -> np.ndarray:
+    """Width of the tie-breaking jitter of every entry of ``y_prob``.
 
     The threshold search ranks each class column, so tied values must be put in
     a definite order; the deployed rule ``y_prob > t`` cannot. Adding
-    ``eps * U(0, 1)`` noise with ``eps`` below half the smallest gap between
-    distinct values orders ties at random without ever reordering distinct
-    values. Returns 0.0 when every column already has distinct entries, so
-    continuous outputs are left untouched.
+    ``scale * U(0, 1)`` noise orders ties at random. The width is set entry by
+    entry: half the gap to the next larger calibration value of the column, at
+    most ``_TIE_JITTER_MAX``. A jitter therefore never lifts a value past a
+    larger calibration value, and a very small gap in one place (two
+    probabilities near 0) does not shrink the jitter of ties elsewhere below
+    floating-point resolution (ties at 1).
     """
-    gaps = []
-    has_ties = False
-    for k in range(y_prob.shape[1]):
-        distinct = np.unique(y_prob[:, k])
-        has_ties = has_ties or len(distinct) < len(y_prob)
-        if len(distinct) > 1:
-            gaps.append(np.diff(distinct).min())
-    if not has_ties:
-        return 0.0
-    # No gap to respect when every column is constant: any small jitter will do.
-    return float(0.5 * min(gaps)) if gaps else 1e-6
+    scale = np.full(y_prob.shape, _TIE_JITTER_MAX)
+    for k, column in enumerate(values):
+        above = np.searchsorted(column, y_prob[:, k], side="right")
+        inside = above < len(column)
+        gap = column[above[inside]] - y_prob[inside, k]
+        scale[inside, k] = np.minimum(_TIE_JITTER_MAX, 0.5 * gap)
+    return scale
 
 
 class SCRIB(SetPredictor):
@@ -236,7 +250,14 @@ class SCRIB(SetPredictor):
             Only takes effect when ``loss_kwargs`` is left as None. Defaults to True.
         random_state (int, optional): Seed of the jitter that breaks exact ties
             in the model outputs (see :func:`_tie_jitter_scale`). Unused when the
-            outputs have no ties.
+            outputs have no ties. With None (the default) a fresh seed is drawn,
+            so thresholds fitted on tied outputs differ between runs.
+
+    Note:
+        When the calibration outputs have ties, inference draws new noise for
+        every row, in order. Call ``eval()`` before a pass to repeat the previous
+        one; predicting the same rows again without it can decide tied rows
+        differently.
 
 
     Examples:
@@ -304,7 +325,7 @@ class SCRIB(SetPredictor):
 
         # Random tie-breaking for outputs with exact ties (see _tie_jitter_scale).
         self.rng = RowStream(random_state)
-        self._tie_eps = 0.0
+        self._tie_values = None
 
         self.t = None
 
@@ -330,11 +351,10 @@ class SCRIB(SetPredictor):
         # deployed one. Break ties with a tiny random jitter, identical at
         # calibration and at inference.
         y_prob = np.asarray(y_prob, dtype=np.float64)
-        self._tie_eps = _tie_jitter_scale(y_prob)
-        if self._tie_eps > 0:
-            y_prob = y_prob + self._tie_eps * self.rng.draw(
-                y_prob.shape[0], y_prob.shape[1], "cal"
-            )
+        self._tie_values = _distinct_if_tied(y_prob)
+        if self._tie_values is not None:
+            noise = self.rng.draw(y_prob.shape[0], y_prob.shape[1], "cal")
+            y_prob = y_prob + _tie_jitter_scale(y_prob, self._tie_values) * noise
 
         if self.loss_name == CLASSPECIFIC_LOSSFUNC:
             assert len(self.risk) == y_prob.shape[1]
@@ -359,13 +379,11 @@ class SCRIB(SetPredictor):
         ret = self.model(**kwargs)
         y_prob = ret["y_prob"]
         scores = y_prob
-        if self._tie_eps > 0:
-            noise = torch.as_tensor(
-                self.rng.draw(y_prob.shape[0], y_prob.shape[1], "inf"),
-                dtype=torch.float64,
-                device=y_prob.device,
-            )
-            scores = y_prob.double() + self._tie_eps * noise
+        if self._tie_values is not None:
+            values = y_prob.detach().cpu().numpy().astype(np.float64)
+            noise = self.rng.draw(values.shape[0], values.shape[1], "inf")
+            values = values + _tie_jitter_scale(values, self._tie_values) * noise
+            scores = torch.as_tensor(values, device=y_prob.device)
         y_predset = scores > self.t
         if self.fill_max:
             # Match the calibration-time assumption: when no class clears

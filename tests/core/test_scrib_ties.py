@@ -57,13 +57,39 @@ def _calibrate_capturing_search(probs, labels, thresholds, **kwargs):
 class TestTieJitterScale(unittest.TestCase):
     def test_no_ties_means_no_jitter(self):
         p = np.random.default_rng(0).random((50, 3))
-        self.assertEqual(scrib_mod._tie_jitter_scale(p), 0.0)
+        self.assertIsNone(scrib_mod._distinct_if_tied(p))
 
-    def test_ties_give_a_jitter_below_half_the_smallest_gap(self):
+    def test_the_jitter_stays_below_half_the_gap_to_the_next_value(self):
         p = np.array([[0.0, 0.5], [0.0, 0.5], [0.25, 0.75], [0.25, 0.5]])
-        eps = scrib_mod._tie_jitter_scale(p)
-        self.assertGreater(eps, 0.0)
-        self.assertLessEqual(eps, 0.5 * 0.25)
+        scale = scrib_mod._tie_jitter_scale(p, scrib_mod._distinct_if_tied(p))
+        self.assertTrue((scale > 0).all())
+        self.assertTrue((scale <= 0.5 * 0.25).all())
+
+    def test_a_tiny_gap_elsewhere_does_not_stop_ties_at_one_from_breaking(self):
+        p = np.array([[1.0], [1.0], [1.0], [1e-30], [1.5e-30]])
+        scale = scrib_mod._tie_jitter_scale(p, scrib_mod._distinct_if_tied(p))
+        jittered = p + scale * np.array([[0.2], [0.5], [0.9], [0.9], [0.1]])
+        self.assertEqual(len(np.unique(jittered[:3])), 3)
+        self.assertLess(jittered[3, 0], jittered[4, 0])
+
+
+class TestRealSearch(unittest.TestCase):
+    def test_calibration_and_inference_run_end_to_end_on_tied_outputs(self):
+        probs, labels = _tied(n=150)
+        predictor = SCRIB(_Stub(), np.full(3, 0.2), random_state=0)
+        with mock.patch.object(
+            scrib_mod,
+            "prepare_numpy_dataset",
+            return_value={"y_prob": probs, "y_true": labels},
+        ):
+            predictor.calibrate(cal_dataset=None)
+        predictor.eval()
+        first = predictor(x=torch.tensor(probs))["y_predset"].numpy()
+        predictor.eval()
+        np.testing.assert_array_equal(
+            first, predictor(x=torch.tensor(probs))["y_predset"].numpy()
+        )
+        self.assertTrue(first.any(axis=1).all())
 
 
 class TestTieHandling(unittest.TestCase):
@@ -73,12 +99,12 @@ class TestTieHandling(unittest.TestCase):
     def test_continuous_outputs_are_passed_through_untouched(self):
         probs = np.random.default_rng(1).random((60, 3)).astype(np.float64)
         predictor, seen = _calibrate_capturing_search(probs, self.labels[:60], [0.5, 0.5, 0.5])
-        self.assertEqual(predictor._tie_eps, 0.0)
+        self.assertIsNone(predictor._tie_values)
         np.testing.assert_array_equal(seen, probs)
 
     def test_tied_outputs_reach_the_search_without_ties_and_in_the_same_order(self):
         predictor, seen = _calibrate_capturing_search(self.probs, self.labels, [0.5, 0.5, 0.5])
-        self.assertGreater(predictor._tie_eps, 0.0)
+        self.assertIsNotNone(predictor._tie_values)
         for k in range(self.probs.shape[1]):
             self.assertEqual(len(np.unique(seen[:, k])), len(seen), "ties must be broken")
             original = self.probs[:, k].astype(np.float64)

@@ -19,12 +19,17 @@ try:
     # NumPy headers; without them the build fails and the (much slower)
     # pure-Python search below is silently used instead. Set PYHEALTH_PYXBLD to
     # build somewhere other than ~/.pyxbld (e.g. when the home directory is full).
-    pyximport.install(
+    # The import hook is process-wide, so it is installed only while this one
+    # extension is imported and removed again: other modules are not affected.
+    _importers = pyximport.install(
         setup_args={"include_dirs": np.get_include()},
         build_dir=os.environ.get("PYHEALTH_PYXBLD") or None,
         language_level=3,
     )
-    from . import quicksearch_cython as cdc
+    try:
+        from . import quicksearch_cython as cdc
+    finally:
+        pyximport.uninstall(*_importers)
 
     _CYTHON_ENABLED = True
 # pyximport re-raises build failures (CompileError, OSError, ...) as ImportError,
