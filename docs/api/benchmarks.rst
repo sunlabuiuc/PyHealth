@@ -208,6 +208,23 @@ demo suites:
 
 .. autofunction:: pyhealth.benchmarks.format_mask_rate_tag
 
+Uncertainty and Calibration
+---------------------------
+
+:mod:`pyhealth.benchmarks.uncertainty` evaluates benchmark predictions with
+calibration scores (``ECE`` and ``brier`` for binary tasks; ``ECE`` and
+``brier_top1``—top-1 confidence Brier—for multiclass tasks) and clustered
+percentile bootstrap confidence intervals built on
+:func:`pyhealth.metrics.bootstrap.bootstrap_metrics_ci`.
+
+.. autofunction:: pyhealth.benchmarks.evaluate_prediction_uncertainty
+
+.. autofunction:: pyhealth.benchmarks.evaluate_binary_uncertainty
+
+.. autofunction:: pyhealth.benchmarks.pool_binary_predictions
+
+.. autofunction:: pyhealth.benchmarks.summarize_bootstrap_cis
+
 CPBench
 -------
 
