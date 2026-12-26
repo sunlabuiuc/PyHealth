@@ -40,9 +40,10 @@ Available Methods
 
    pyhealth.calib.predictionset.BaseConformal
    pyhealth.calib.predictionset.OrdinalAPS
+   pyhealth.calib.predictionset.AdaptiveConformalInference
    pyhealth.calib.predictionset.NexCP
    pyhealth.calib.predictionset.SPCI
-   pyhealth.calib.predictionset.AdaptiveConformalInference
+   pyhealth.calib.predictionset.ConditionalCalibration
    pyhealth.calib.predictionset.LABEL
    pyhealth.calib.predictionset.PACConformal
    pyhealth.calib.predictionset.SCRIB
@@ -285,6 +286,13 @@ SPCI
 ----
 
 .. autoclass:: pyhealth.calib.predictionset.SPCI
+   :members:
+   :show-inheritance:
+
+ConditionalCalibration
+----------------------
+
+.. autoclass:: pyhealth.calib.predictionset.ConditionalCalibration
    :members:
    :show-inheritance:
 
