@@ -108,8 +108,12 @@ class RLCP(SetPredictor):
         alpha: Target miscoverage in (0, 1).
         bandwidth_scale: The Gaussian bandwidth as a multiple of the median distance between two calibration embeddings. Default 0.5.
         score_type: Nonconformity score, as :class:`BaseConformal`.
-        random_state: Seed of the random prototypes.
-        debug: Process fewer samples.
+        random_state: Seed of the random prototypes and of the randomized scores.
+        debug: Calibrate on every tenth batch of 32 rows only.
+        raps_lambda, raps_kreg: Penalty and first penalised rank of ``score_type="raps"``.
+        saps_lambda: Rank weight of ``score_type="saps"``.
+
+    A test row's prototype depends on how many rows were predicted since the last ``eval()``, so its set depends on the order of calls.
 
     Examples:
         >>> from pyhealth.calib.predictionset import RLCP
@@ -150,6 +154,9 @@ class RLCP(SetPredictor):
         if cal_embeddings is None:
             cal_embeddings = extract_embeddings(self.model, cal_dataset, batch_size=batch_size, device=self.device)
         embeddings = np.atleast_2d(np.asarray(cal_embeddings, dtype=np.float64))
+        if self.debug and len(embeddings) != len(data["y_prob"]):
+            # the outputs above come from every tenth batch of 32 rows: keep those rows
+            embeddings = embeddings[(np.arange(len(embeddings)) // 32) % 10 == 0]
         if len(embeddings) != len(data["y_prob"]):
             raise ValueError("cal_embeddings must have one row per calibration sample")
         self.rng.reset("cal")

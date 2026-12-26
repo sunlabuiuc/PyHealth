@@ -74,5 +74,23 @@ class TestRLCPVectorised(unittest.TestCase):
         self.assertEqual(thresholds.shape, (256,))
 
 
+class TestRLCPDebug(unittest.TestCase):
+    def test_debug_calibrates_on_the_rows_it_reads(self):
+        from pyhealth.calib.predictionset.rlcp import RLCP
+        from pyhealth.calib.utils import extract_embeddings
+        from pyhealth.datasets import create_sample_dataset
+        from pyhealth.models import MLP
+
+        rng = np.random.default_rng(0)
+        samples = [{"patient_id": str(i), "x": rng.normal(size=4).tolist(), "label": int(rng.integers(3))} for i in range(400)]
+        data = create_sample_dataset(samples, {"x": "tensor"}, {"label": "multiclass"}, in_memory=True)
+        model = MLP(data)
+        predictor = RLCP(model, alpha=0.2, debug=True, random_state=0)
+        predictor.calibrate(data)
+        rows = list(range(32)) + list(range(320, 352))  # batches 0 and 10
+        self.assertEqual(len(predictor.cal_scores_), len(rows))
+        np.testing.assert_allclose(predictor.cal_embeddings_, extract_embeddings(model, data)[rows], rtol=1e-6)
+
+
 if __name__ == "__main__":
     unittest.main()
