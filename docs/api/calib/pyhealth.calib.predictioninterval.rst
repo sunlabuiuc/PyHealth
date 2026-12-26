@@ -45,6 +45,20 @@ ConformalizedQuantileRegressor
    :members:
    :show-inheritance:
 
+CVPlus
+------
+
+.. autoclass:: pyhealth.calib.predictioninterval.CVPlus
+   :members:
+   :show-inheritance:
+
+JackknifePlusAfterBootstrap
+---------------------------
+
+.. autoclass:: pyhealth.calib.predictioninterval.JackknifePlusAfterBootstrap
+   :members:
+   :show-inheritance:
+
 EnbPI
 -----
 
