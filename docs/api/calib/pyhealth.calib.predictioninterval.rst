@@ -32,3 +32,10 @@ EnbPI
    :show-inheritance:
 
 .. autofunction:: pyhealth.calib.predictioninterval.bootstrap_indices
+
+ConformalizedSurvivalDistribution
+---------------------------------
+
+.. autoclass:: pyhealth.calib.predictioninterval.ConformalizedSurvivalDistribution
+   :members:
+   :show-inheritance:

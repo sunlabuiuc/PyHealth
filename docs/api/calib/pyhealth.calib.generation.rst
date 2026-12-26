@@ -15,3 +15,24 @@ local or behind an API, can be used.
 .. autofunction:: pyhealth.calib.generation.jaccard_similarity
 
 .. autofunction:: pyhealth.calib.generation.rouge_l
+
+ConformalFactuality
+-------------------
+
+.. autoclass:: pyhealth.calib.generation.ConformalFactuality
+   :members:
+   :show-inheritance:
+
+FixedClaimThreshold
+-------------------
+
+.. autoclass:: pyhealth.calib.generation.FixedClaimThreshold
+   :members:
+   :show-inheritance:
+
+KeepAllClaims
+-------------
+
+.. autoclass:: pyhealth.calib.generation.KeepAllClaims
+   :members:
+   :show-inheritance:
