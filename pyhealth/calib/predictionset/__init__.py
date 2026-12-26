@@ -4,6 +4,7 @@ from pyhealth.calib.predictionset.aci import AdaptiveConformalInference
 from pyhealth.calib.predictionset.base_conformal import BaseConformal
 from pyhealth.calib.predictionset.calibrated_mass import CALIBRATORS, CalibratedMassSet
 from pyhealth.calib.predictionset.cluster import ClusterLabel, NeighborhoodLabel
+from pyhealth.calib.predictionset.competing_risks import CauseSetConformal
 from pyhealth.calib.predictionset.conditional_calibration import ConditionalCalibration
 from pyhealth.calib.predictionset.covariate import KMMCP, CoDrug, CovariateLabel
 from pyhealth.calib.predictionset.crc import ConformalRiskControl
@@ -48,6 +49,7 @@ __all__ = [
     "ClusterLabel",
     "CoDrug",
     "ConformalPID",
+    "CauseSetConformal",
     "ConditionalCalibration",
     "ConformalRiskControl",
     "CovariateLabel",

@@ -43,6 +43,7 @@ Available Methods
    pyhealth.calib.predictionset.AdaptiveConformalInference
    pyhealth.calib.predictionset.NexCP
    pyhealth.calib.predictionset.SPCI
+   pyhealth.calib.predictionset.CauseSetConformal
    pyhealth.calib.predictionset.ConditionalCalibration
    pyhealth.calib.predictionset.LABEL
    pyhealth.calib.predictionset.AgACI
@@ -354,6 +355,13 @@ SPCI
 ----
 
 .. autoclass:: pyhealth.calib.predictionset.SPCI
+   :members:
+   :show-inheritance:
+
+CauseSetConformal
+-----------------
+
+.. autoclass:: pyhealth.calib.predictionset.CauseSetConformal
    :members:
    :show-inheritance:
 
