@@ -80,6 +80,11 @@ class _SequentialIntervals(AdaptiveConformalInference):
         self._history.append(float(residual))
 
     def forward(self, **kwargs):
+        """``y_prob`` and ``y_interval`` for every row, in order.
+
+        A label in ``kwargs`` is used as feedback only: it is not passed to the model,
+        so the output has no ``loss`` or ``y_true``.
+        """
         if self._history is None:
             raise RuntimeError(f"{type(self).__name__} must be calibrated before forward")
         labels = kwargs.pop(self.label_key, None)
@@ -117,8 +122,15 @@ class NexCP(_SequentialIntervals):
 
     Examples:
         >>> from pyhealth.calib.predictionset import NexCP
-        >>> NexCP.__mro__[1].__name__
-        '_SequentialIntervals'
+        >>> from pyhealth.datasets import create_sample_dataset, get_dataloader
+        >>> from pyhealth.models import MLP
+        >>> samples = [{"patient_id": f"p{i}", "x": [float(i)], "y": 2.0 * i} for i in range(60)]
+        >>> data = create_sample_dataset(samples, {"x": "tensor"}, {"y": "regression"}, in_memory=True)
+        >>> predictor = NexCP(MLP(data), alpha=0.2)
+        >>> predictor.calibrate(data)
+        >>> batch = next(iter(get_dataloader(data, batch_size=4)))
+        >>> tuple(predictor(**batch)["y_interval"].shape)
+        (4, 2)
     """
 
     def __init__(self, model, alpha: float, rho: float = 0.99, tolerance: float = 1e-12, debug: bool = False, **kwargs) -> None:
@@ -167,8 +179,15 @@ class SPCI(_SequentialIntervals):
 
     Examples:
         >>> from pyhealth.calib.predictionset import SPCI
-        >>> SPCI.__mro__[1].__name__
-        '_SequentialIntervals'
+        >>> from pyhealth.datasets import create_sample_dataset, get_dataloader
+        >>> from pyhealth.models import MLP
+        >>> samples = [{"patient_id": f"p{i}", "x": [float(i)], "y": 2.0 * i} for i in range(60)]
+        >>> data = create_sample_dataset(samples, {"x": "tensor"}, {"y": "regression"}, in_memory=True)
+        >>> predictor = SPCI(MLP(data), alpha=0.2, n_trees=5)
+        >>> predictor.calibrate(data)
+        >>> batch = next(iter(get_dataloader(data, batch_size=4)))
+        >>> tuple(predictor(**batch)["y_interval"].shape)
+        (4, 2)
     """
 
     def __init__(self, model, alpha: float, lags: int = 10, history: int | None = None, stride: int = 1, n_trees: int = 50,
