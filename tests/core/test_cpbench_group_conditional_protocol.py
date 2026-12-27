@@ -85,11 +85,6 @@ class TestRegistration(unittest.TestCase):
         self.assertEqual(outputs, {"calibration": ("y_prob",), "test": ("y_prob",)})
 
 
-    def test_default_group_key(self):
-        evaluation = make_evaluation(method_params={"alpha": 0.2})
-        self.assertEqual(group_conditional.group_key(evaluation), "subgroup")
-
-
 class TestEvaluation(unittest.TestCase):
     def test_runs_and_reports_group_thresholds(self):
         result = run(make_evaluation())

@@ -1,5 +1,5 @@
-"""The methods added to the fixed-calibration adapter, the base-model fallbacks and
-the checkpoint-processor fallback."""
+"""The methods added to the fixed-calibration adapter, the base-model fallbacks,
+AUROC with a missing class and the checkpoint-processor fallback."""
 
 import unittest
 from types import SimpleNamespace
@@ -8,6 +8,7 @@ import numpy as np
 import torch
 
 from pyhealth.benchmarks.cpbench.adapters import ADAPTERS, fixed_calibration
+from pyhealth.benchmarks.cpbench.shared.classification import score_multiclass_predictions
 from pyhealth.benchmarks.cpbench.shared.evaluation_preparation import load_splits
 from pyhealth.benchmarks.cpbench.shared.model_outputs import collect_model_predictions
 from pyhealth.calib.predictionset import (
@@ -133,6 +134,22 @@ class TestBaseModelFallbacks(unittest.TestCase):
         model.extra_input_keys = ("extra",)
         collect_model_predictions(model, {"test": samples([0, 1])}, {"test": ("y_prob",)}, 2)
         self.assertEqual(seen, [["extra", "x"]])
+
+
+class TestAurocWithAMissingClass(unittest.TestCase):
+    def test_auroc_is_nan_and_the_other_metrics_are_kept(self):
+        probability = np.array([[0.7, 0.2, 0.1], [0.2, 0.7, 0.1], [0.6, 0.3, 0.1]])
+        predictions = {
+            "y_true": np.array([0, 1, 0]),  # class 2 never occurs
+            "y_prob": probability,
+            "y_predset": probability >= 0.2,
+        }
+        result = score_multiclass_predictions(
+            predictions, ["accuracy", "roc_auc_macro_ovr"], {"a": 0, "b": 1, "c": 2}
+        )
+        self.assertEqual(result.status, "success")
+        self.assertTrue(np.isnan(result.metrics["roc_auc_macro_ovr"]))
+        self.assertEqual(result.metrics["accuracy"], 1.0)
 
 
 class TestCheckpointVocabulary(unittest.TestCase):

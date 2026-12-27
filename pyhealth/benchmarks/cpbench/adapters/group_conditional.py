@@ -26,24 +26,6 @@ from pyhealth.benchmarks.cpbench.shared.evaluation_preparation import (
 )
 from pyhealth.benchmarks.cpbench.shared.model_outputs import save_predictions
 
-DEFAULT_GROUP_KEY = "subgroup"
-
-
-def group_key(evaluation) -> str:
-    """Name of the sample field that holds each sample's group.
-
-    Examples:
-        >>> from types import SimpleNamespace
-        >>> group_key(SimpleNamespace(params={"method": {"params": {"group_key": "site"}}}))
-        'site'
-        >>> group_key(SimpleNamespace(params={"method": {}}))
-        'subgroup'
-    """
-    return evaluation.params["method"].get("params", {}).get(
-        "group_key", DEFAULT_GROUP_KEY
-    )
-
-
 def required_model_outputs(evaluation):
     """Declare the base outputs required by this adapter.
 

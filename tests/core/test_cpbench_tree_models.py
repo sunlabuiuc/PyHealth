@@ -3,15 +3,18 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import torch
 
+from pyhealth.benchmarks.cpbench.shared import evaluation_preparation
 from pyhealth.benchmarks.cpbench.shared.evaluation_preparation import (
     save_checkpoint,
     train_model,
 )
 from pyhealth.datasets import create_sample_dataset, get_dataloader
+from pyhealth.models import GradientBoostedTreeModel
 
 try:
     import xgboost  # noqa: F401
@@ -28,6 +31,36 @@ def _dataset(n=200, seed=0):
         samples.append({"patient_id": f"p{i}", "visit_id": f"v{i}", "conditions": codes, "label": int(positive)})
     return create_sample_dataset(samples=samples, input_schema={"conditions": "sequence"},
                                  output_schema={"label": "binary"}, dataset_name="trees")
+
+
+class TestEveryTreeLibraryIsSeeded(unittest.TestCase):
+    """A stand-in for the two libraries' models, so this runs without either installed."""
+
+    def test_both_parameter_sets_take_the_run_seed_unless_one_is_given(self):
+        class Trees(GradientBoostedTreeModel):
+            def __init__(self, name, **given):
+                torch.nn.Module.__init__(self)
+                self._device = torch.device("cpu")
+                setattr(self, name, dict(given))
+                self.fitted = False
+
+            @property
+            def device(self):
+                return self._device
+
+            def fit(self, train, validation=None):
+                self.fitted = True
+
+        data = _dataset(20)
+        for name in ("xgb_params", "lgb_params"):
+            with self.subTest(params=name):
+                free, pinned = Trees(name), Trees(name, random_state=3)
+                for model in (free, pinned):
+                    with patch.object(evaluation_preparation, "Trainer"):
+                        train_model(model, data, None, {}, batch_size=10, seed=7, device="cpu")
+                    self.assertTrue(model.fitted)
+                self.assertEqual(getattr(free, name)["random_state"], 7)
+                self.assertEqual(getattr(pinned, name)["random_state"], 3)
 
 
 @unittest.skipUnless(xgboost is not None, "xgboost is not installed")

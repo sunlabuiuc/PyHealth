@@ -526,9 +526,10 @@ def train_model(
         # Boosted trees are fitted in one call, on an unshuffled loader (early stopping
         # uses the validation split); the Trainer's gradient loop does not apply to them.
         # the trees' own randomness follows the run's seed, as every other model's does
-        params = getattr(model, "xgb_params", None)
-        if isinstance(params, dict):
-            params.setdefault("random_state", int(seed))
+        for name in ("xgb_params", "lgb_params"):  # XGBoost and LightGBM
+            params = getattr(model, name, None)
+            if isinstance(params, dict):
+                params.setdefault("random_state", int(seed))
         model.fit(
             get_dataloader(train_dataset, batch_size),
             None if validation_dataset is None else get_dataloader(validation_dataset, batch_size),
