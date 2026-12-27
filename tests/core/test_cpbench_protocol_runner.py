@@ -369,6 +369,35 @@ class TestRecordedDeviceAndVersions(unittest.TestCase):
         self.assertTrue(row["mixed_code"])
 
 
+class TestOneBadRunDoesNotStopTheSuite(unittest.TestCase):
+    def test_a_method_without_an_adapter_is_a_failed_run(self):
+        suite = make_suite(seeds=(1,), alphas=(0.1,))
+        unadapted = dataclasses.replace(
+            suite.methods[0],
+            name="unadapted",
+            cls="tests.core.cpbench_protocol_utils.MethodWithoutAdapter",
+        )
+        suite = dataclasses.replace(suite, methods=(unadapted, suite.methods[0]))
+        runs = expand(suite, dataset_blocks=BLOCKS)
+        with tempfile.TemporaryDirectory() as directory:
+            counts = run_suite(runs, directory, log=lambda line: None)
+            records = list(load_records(directory).values())
+        self.assertEqual((counts["ran"], counts["succeeded"], counts["failed"]), (2, 1, 1))
+        failed = next(r for r in records if r["status"] == "failed")
+        self.assertEqual(failed["cell"]["method"], "unadapted")
+        self.assertEqual(failed["metadata"]["error_type"], "ValueError")
+        self.assertIn("No CPBench adapter", failed["private"]["error"])
+
+    def test_a_result_that_cannot_be_saved_is_a_failed_run(self):
+        def evaluate(evaluation, cache_dir):
+            return Result("success", {"accuracy": 1.0}, {"odd": {1: "a key that is not a string"}})
+
+        runs = expand(make_suite(seeds=(1, 2), alphas=(0.1,)), dataset_blocks=BLOCKS)
+        with tempfile.TemporaryDirectory() as directory:
+            counts = run_suite(runs, directory, evaluate=evaluate, log=lambda line: None)
+        self.assertEqual((counts["ran"], counts["failed"]), (len(runs), len(runs)))
+
+
 class TestPackagedSmokeSuite(unittest.TestCase):
     def test_it_loads_expands_and_runs(self):
         suite = load_suite()

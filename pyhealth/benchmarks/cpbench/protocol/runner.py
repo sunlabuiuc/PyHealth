@@ -233,8 +233,14 @@ def run_suite(
         if limit is not None and counts["ran"] >= limit:
             break
         started = time.time()
-        result = evaluate(run.evaluation, cache_dir)
-        record = make_record(run, result, time.time() - started, environment=environment)
+        # CPBench raises for a method without an adapter before it runs anything. One
+        # bad run must not stop the suite, so it is recorded like any other failure.
+        try:
+            result = evaluate(run.evaluation, cache_dir)
+            record = make_record(run, result, time.time() - started, environment=environment)
+        except Exception as exc:  # noqa: BLE001 - isolate the failure to its run
+            result = Result("failed", {}, {"error": str(exc), "error_type": type(exc).__name__})
+            record = make_record(run, result, time.time() - started, environment=environment)
         _write_record(record_path(out_dir, portable), record)
         counts["ran"] += 1
         counts["succeeded" if result.status == "success" else "failed"] += 1

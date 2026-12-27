@@ -1,8 +1,13 @@
 """A suite on synthetic data, shared by the CPBench protocol tests."""
 
 from examples.cpbench.synthetic_data import SyntheticDataset
+from pyhealth.calib.predictionset import BaseConformal
 
 BLOCKS = {"synthetic": {"class": SyntheticDataset, "params": {}}}
+
+
+class MethodWithoutAdapter(BaseConformal):
+    """A CP method CPBench has no adapter for."""
 
 
 def document(**overrides):

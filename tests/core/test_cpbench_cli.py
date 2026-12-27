@@ -173,6 +173,13 @@ class TestRun(CliCase):
         code, _, _, fake = self.run_cli("--retry-failed")
         self.assertEqual((code, fake.calls), (0, 1))
 
+    def test_show_errors_prints_the_message_of_each_failure(self):
+        code, out, _, _ = self.run_cli(fake=FakeEvaluate(fail_seeds={2}))
+        self.assertNotIn("555444", out)
+        code, out, _, _ = self.run_cli("--retry-failed", "--show-errors", fake=FakeEvaluate(fail_seeds={2}))
+        self.assertEqual(code, 1)
+        self.assertIn("555444", out)
+
     def test_a_bad_shard_is_a_clean_error(self):
         code, _, err, _ = self.run_cli("--shard", "9/2")
         self.assertEqual(code, 1)
