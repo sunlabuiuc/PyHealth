@@ -17,6 +17,7 @@ from pathlib import Path
 
 from filelock import FileLock
 
+
 def once(path: Path | None, compute):
     """``compute()``, saved at ``path`` and reused.
 
