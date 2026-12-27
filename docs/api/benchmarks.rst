@@ -208,6 +208,65 @@ demo suites:
 
 .. autofunction:: pyhealth.benchmarks.format_mask_rate_tag
 
+RQ7 Translation Analysis
+------------------------
+
+The main table and figure of :doc:`../research/rq7_clinical_tasks`: do model
+rankings on the existing benchmark tasks carry over to newer clinical tasks?
+One command builds them from saved ``result.json`` files:
+
+.. code-block:: console
+
+    python examples/clinical_tasks/rq7_report.py --results leaderboard/research/rq7 --output rq7_report
+
+It reads ``<results>/<dataset>/<task>/<model>/result.json`` and writes
+
+- ``rq7_table.md`` and ``rq7_table.csv``: AUROC, AUPRC, calibration (ECE and
+  calibration slope) and sensitivity at fixed alert rates per model family and
+  task, with 95% bootstrap intervals;
+- ``rq7_tau.csv``: Kendall's tau-b between the families' ranking on the existing
+  tasks and on each new task, with its interval, and the ranks;
+- ``rq7_ranks.png``: each family's rank on the existing tasks against its rank on
+  each new task.
+
+``examples/clinical_tasks/rq7_report.yaml`` says which tasks are existing or
+new, and which models form a family. With ``--synthetic`` instead of
+``--results``, the command reports on simulated results, marked as such.
+
+A plain :class:`~pyhealth.benchmarks.ModelBenchmark` result has only metric
+values. For the intervals and the alert rates, run the models with
+:class:`~pyhealth.benchmarks.TranslationBenchmark`, which takes the same configs
+and adds aggregates to each seed's entry, never patient ids or predictions:
+
+.. code-block:: python
+
+    from pyhealth.benchmarks import TranslationBenchmark
+
+    env = {"paths": {"output_dir": "leaderboard/research/rq7/mimic4"}}
+    TranslationBenchmark(env, tasks).run()
+
+A run folder also holds each seed's checkpoints, processors and patient split;
+share only the ``result.json`` files.
+
+.. automodule:: pyhealth.benchmarks.translation_report
+    :no-members:
+
+.. autoclass:: pyhealth.benchmarks.TranslationBenchmark
+    :members:
+
+.. autofunction:: pyhealth.benchmarks.translation_details
+
+.. autofunction:: pyhealth.benchmarks.load_results
+
+.. autofunction:: pyhealth.benchmarks.load_report_config
+
+.. autofunction:: pyhealth.benchmarks.build_translation_report
+
+.. autoclass:: pyhealth.benchmarks.TranslationReport
+    :members:
+
+.. autofunction:: pyhealth.benchmarks.plot_translation_report
+
 CPBench
 -------
 
