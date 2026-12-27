@@ -4,8 +4,8 @@ PyHealth has no compatibility checks between datasets, tasks, models and CP meth
 and a hand-kept table would rot. The *canary suite* answers the question empirically:
 the same suite with one seed, one alpha and every dataset on its small dev profile. Each
 (dataset, task, model, method) combination runs once and is recorded as a success or a
-failure with its error type. The matrix then separates what works from what does not,
-and a method added to PyHealth appears in it with no other change.
+failure with its error type. The matrix then separates what works from what does not.
+Only the methods the suite lists are run.
 
 A failure is a finding, not a verdict: it can mean an incompatible combination or a
 bug. The error *type* is shown; the message may contain patient data and is not.

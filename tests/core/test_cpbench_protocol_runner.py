@@ -10,7 +10,7 @@ from unittest import mock
 
 from examples.cpbench.synthetic_data import SyntheticDataset
 from pyhealth.benchmarks import Result
-from pyhealth.benchmarks.cpbench.protocol import expand, parse_suite
+from pyhealth.benchmarks.cpbench.protocol import expand, load_suite, parse_suite
 from pyhealth.benchmarks.cpbench.protocol.manifest import portable_id
 from pyhealth.benchmarks.cpbench.protocol.runner import (
     load_records,
@@ -311,6 +311,61 @@ class TestEndToEnd(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertTrue(rows[0]["complete"])
         self.assertEqual(rows[0]["gpu_classes"], ["cpu"])
+
+
+class TestRecordedDeviceAndVersions(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.out = Path(self.tmp.name)
+
+    def run_once(self, device, commit, out):
+        suite = dataclasses.replace(make_suite(seeds=(1, 2), alphas=(0.1,)), device=device)
+        runs = expand(suite, dataset_blocks=BLOCKS)
+        with mock.patch.dict("os.environ", {"CPBENCH_COMMIT": commit, "CPBENCH_DIRTY": "0"}):
+            run_suite(runs, out, evaluate=FakeEvaluate(), log=lambda line: None)
+        return suite, runs
+
+    def test_a_cpu_run_on_a_gpu_machine_is_labelled_cpu(self):
+        with mock.patch("torch.cuda.is_available", return_value=True), mock.patch(
+            "torch.cuda.get_device_name", return_value="Fake GPU"
+        ):
+            self.run_once("cpu", "aaa", self.out / "cpu")
+            self.run_once("cuda", "aaa", self.out / "gpu")
+        self.assertEqual({r["gpu"] for r in load_records(self.out / "cpu").values()}, {"cpu"})
+        self.assertEqual({r["gpu"] for r in load_records(self.out / "gpu").values()}, {"Fake GPU"})
+
+    def test_pooled_records_of_different_code_are_flagged(self):
+        suite, runs = self.run_once("cpu", "aaa", self.out / "one")
+        records = load_records(self.out / "one")
+        self.assertEqual({r["environment"]["pyhealth_commit"] for r in records.values()}, {"aaa"})
+        paths = write_report(suite, runs, self.out / "one")
+        row = json.loads(paths["json"].read_text())[0]
+        self.assertFalse(row["mixed_code"])
+        self.assertEqual(len(json.loads(paths["manifest"].read_text())["record_versions"]), 1)
+
+        # the second seed again, on other code, pooled from another directory
+        (self.out / "two" / "runs").mkdir(parents=True)
+        path = record_path(self.out / "one", portable_id(runs[1].evaluation))
+        record = json.loads(path.read_text())
+        record["environment"]["pyhealth_commit"] = "bbb"
+        record_path(self.out / "two", record["portable_id"]).write_text(json.dumps(record))
+        path.unlink()
+        paths = write_report(suite, runs, self.out / "one", self.out / "two")
+        row = json.loads(paths["json"].read_text())[0]
+        self.assertTrue(row["mixed_code"])
+        self.assertEqual(len(row["code_versions"]), 2)
+        self.assertEqual(len(json.loads(paths["manifest"].read_text())["record_versions"]), 2)
+
+
+class TestPackagedSmokeSuite(unittest.TestCase):
+    def test_it_loads_expands_and_runs(self):
+        suite = load_suite()
+        runs = expand(suite, dataset_blocks={"mimic4": BLOCKS["synthetic"]})
+        with tempfile.TemporaryDirectory() as directory:
+            counts = run_suite(runs, directory, evaluate=FakeEvaluate(), log=lambda line: None)
+        self.assertEqual(counts["succeeded"], len(runs))
+        self.assertEqual({run.cell["method"] for run in runs}, {"naive", "label"})
 
 
 if __name__ == "__main__":

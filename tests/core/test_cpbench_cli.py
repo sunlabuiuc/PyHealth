@@ -230,5 +230,32 @@ class TestWiring(unittest.TestCase):
         self.assertEqual(set(choices), {"list-datasets", "check", "compat", "run", "report"})
 
 
+class TestPoolingAndCompatData(CliCase):
+    def test_strict_report_warns_and_fails_on_differing_versions(self):
+        common = ("--suite", str(self.suite), "--roots", str(self.roots), "--out", str(self.out))
+        with mock.patch(RUNNER, FakeEvaluate()):
+            code, _, err = cli("run", *common, "--cache", str(self.cache))
+        self.assertEqual(code, 0, err)
+        code, out, _ = cli("report", *common, "--strict")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("warning", out)
+        first = sorted((self.out / "runs").glob("*.json"))[0]
+        record = json.loads(first.read_text())
+        record["environment"]["pyhealth_commit"] = "another"
+        first.write_text(json.dumps(record))
+        code, out, _ = cli("report", *common, "--strict")
+        self.assertEqual(code, 2, out)
+        self.assertIn("2 code or library versions", out)
+
+    def test_compat_takes_data(self):
+        with mock.patch(RUNNER, FakeEvaluate()):
+            code, out, err = cli(
+                "compat", "--suite", str(self.suite), "--data", str(DEMO),
+                "--cache", str(self.cache), "--out", str(self.out),
+            )
+        self.assertEqual(code, 0, err)
+        self.assertEqual(os.environ["CPBENCH_ROOT_MIMIC3"], str(DEMO))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -12,9 +12,10 @@ needs:
 * **Merging across machines.** Records from any machine match their runs by portable
   id, so :func:`load_results` pools them.
 
-Records also store the GPU class each run used. A cell whose seeds ran on different
-GPU classes is flagged by :func:`write_report`, since hardware differences can move
-numbers the seeds are supposed to explain.
+Records also store the GPU class each run used (``cpu`` for a run on the CPU) and the
+code and library versions that produced it. :func:`write_report` flags a cell whose
+seeds ran on different GPU classes or versions, since either can move numbers the
+seeds are supposed to explain.
 
 A record's ``private`` section holds the raw error text, which may contain patient
 data. It never appears in a report, and records must not be published.
@@ -25,6 +26,7 @@ from __future__ import annotations
 import datetime
 import json
 import os
+import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -35,7 +37,7 @@ from pyhealth.benchmarks.cpbench.results import _result_value
 
 from .aggregate import aggregate, write_csv, write_json
 from .grid import Run
-from .manifest import build_manifest, portable_id, write_manifest
+from .manifest import build_manifest, code_version, portable_id, write_manifest
 from .spec import SuiteSpec
 from .timing import TIMING_KEYS, method_timing
 
@@ -83,12 +85,37 @@ def record_path(out_dir: os.PathLike, portable: str) -> Path:
     return Path(out_dir) / "runs" / f"{portable}.json"
 
 
-def _gpu_class() -> str:
+def _device_class(device: str) -> str:
+    """The GPU model a run on ``device`` used, or the device type if it used none."""
     import torch
 
-    if torch.cuda.is_available():
-        return torch.cuda.get_device_name(0)
-    return "cpu"
+    if str(device).startswith("cuda") and torch.cuda.is_available():
+        return torch.cuda.get_device_name(torch.device(device))
+    return str(device).split(":")[0]
+
+
+def _environment() -> dict[str, Any]:
+    """The code and library versions of this process."""
+    import numpy
+    import torch
+
+    return {
+        **code_version(),
+        "python": sys.version.split()[0],
+        "torch": torch.__version__,
+        "numpy": numpy.__version__,
+    }
+
+
+def _version_label(environment: Mapping[str, Any] | None) -> str:
+    """One line naming the versions that must match for results to be pooled."""
+    if not environment:
+        return "unknown"
+    dirty = "+modified" if environment.get("pyhealth_dirty") else ""
+    return (
+        f"{environment.get('pyhealth_commit') or 'unknown commit'}{dirty} "
+        f"torch {environment.get('torch')} numpy {environment.get('numpy')}"
+    )
 
 
 def _write_record(path: Path, record: Mapping[str, Any]) -> None:
@@ -115,11 +142,16 @@ def read_record(path: os.PathLike) -> dict[str, Any] | None:
 
 
 def make_record(
-    run: Run, result: Result, seconds: float, timing: Mapping[str, float] | None = None
+    run: Run,
+    result: Result,
+    seconds: float,
+    timing: Mapping[str, float] | None = None,
+    environment: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Serialize one finished run. Error text goes only into ``private``.
 
-    ``timing`` holds the seconds the method spent calibrating and predicting.
+    ``timing`` holds the seconds the method spent calibrating and predicting, and
+    ``environment`` the code and library versions (this process's if not given).
 
     Examples:
         >>> record = make_record(run, result, seconds=1.5)  # doctest: +SKIP
@@ -136,7 +168,8 @@ def make_record(
         "metrics": _result_value(dict(result.metrics)),
         "metadata": _result_value(metadata),
         "private": {"error": None if error is None else str(error)[:2000]},
-        "gpu": _gpu_class(),
+        "gpu": _device_class(run.evaluation.params["protocol"].get("device", "cpu")),
+        "environment": dict(environment or _environment()),
         "seconds": round(seconds, 3),
         "timing": {key: round(value, 4) for key, value in (timing or {}).items()},
         "finished": datetime.datetime.now(datetime.UTC).isoformat(),
@@ -194,6 +227,7 @@ def run_suite(
         if shard_of(portable_id(run.evaluation), count) == index
     ]
     counts = {"selected": len(selected), "skipped": 0, "ran": 0, "succeeded": 0, "failed": 0}
+    environment = _environment()  # the code that is loaded now, not at each record
     for run, portable in selected:
         existing = read_record(record_path(out_dir, portable))
         if existing is not None and (existing["status"] == "success" or not retry_failed):
@@ -204,7 +238,7 @@ def run_suite(
         started = time.time()
         with method_timing(run.evaluation.params["method"]["class"]) as timing:
             result = evaluate(run.evaluation, cache_dir)
-        record = make_record(run, result, time.time() - started, timing)
+        record = make_record(run, result, time.time() - started, timing, environment)
         _write_record(record_path(out_dir, portable), record)
         counts["ran"] += 1
         counts["succeeded" if result.status == "success" else "failed"] += 1
@@ -290,8 +324,12 @@ def write_report(
 ) -> dict[str, Path]:
     """Aggregate pooled records into ``summary.json``, ``summary.csv`` and ``manifest.json``.
 
-    Every row also carries ``gpu_classes`` (the GPU classes its runs used) and
-    ``mixed_hardware``, true when one cell's seeds ran on more than one class.
+    Every row also carries ``gpu_classes`` (the GPU classes its runs used),
+    ``mixed_hardware``, true when one cell's seeds ran on more than one class,
+    ``code_versions`` and ``mixed_code``, true when they ran on more than one
+    code or library version. The manifest lists every version the pooled records
+    came from under ``record_versions``: more than one means cells may not be
+    comparable with each other.
 
     Examples:
         >>> write_report(suite, runs, "runs/demo")  # doctest: +SKIP
@@ -299,18 +337,23 @@ def write_report(
     results, records = load_results(runs, out_dir, *more_dirs)
     rows = aggregate(runs, results)
     _add_timing(rows, runs, records)
-    by_cell: dict[tuple, set] = {}  # in the order aggregate builds its rows
+    by_cell: dict[tuple, tuple[set, set]] = {}  # in the order aggregate builds its rows
     for run in runs:
-        used = by_cell.setdefault(run.cell_key, set())
+        devices, versions = by_cell.setdefault(run.cell_key, (set(), set()))
         record = records.get(portable_id(run.evaluation))
         if record is not None:
-            used.add(record.get("gpu", "unknown"))
-    for row, used in zip(rows, by_cell.values()):
-        classes = sorted(used)
-        row["gpu_classes"] = classes
-        row["mixed_hardware"] = len(classes) > 1
+            devices.add(record.get("gpu", "unknown"))
+            versions.add(_version_label(record.get("environment")))
+    for row, (devices, versions) in zip(rows, by_cell.values()):
+        row["gpu_classes"] = sorted(devices)
+        row["mixed_hardware"] = len(devices) > 1
+        row["code_versions"] = sorted(versions)
+        row["mixed_code"] = len(versions) > 1
     out = Path(out_dir)
     manifest = build_manifest(suite, runs, results, roots=roots)
+    manifest["record_versions"] = sorted(
+        {_version_label(record.get("environment")) for record in records.values()}
+    )
     return {
         "json": write_json(rows, out / "summary.json"),
         "csv": write_csv(rows, out / "summary.csv"),

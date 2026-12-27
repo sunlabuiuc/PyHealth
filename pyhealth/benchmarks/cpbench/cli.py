@@ -124,8 +124,7 @@ def _require_cache(arguments) -> str | None:
 
 
 def _command_compat(arguments) -> int:
-    _environment(arguments)
-    suite = _load(arguments.suite)
+    suite = _select(arguments)
     cache = _require_cache(arguments)
     if not cache:
         return 1
@@ -216,10 +215,15 @@ def _command_report(arguments) -> int:
     complete = sum(1 for row in rows if row["complete"])
     mixed = sum(1 for row in rows if row.get("mixed_hardware"))
     print(f"{len(rows)} cells, {complete} complete, {len(rows) - complete} incomplete, {mixed} on mixed hardware")
+    versions = json.loads(paths["manifest"].read_text())["record_versions"]
+    if len(versions) > 1:
+        print(f"warning: the records come from {len(versions)} code or library versions:")
+        for version in versions:
+            print(f"  {version}")
     for kind, path in paths.items():
         print(f"  {kind}: {path}")
     incomplete = len(rows) - complete
-    return 2 if arguments.strict and (incomplete or mixed) else 0
+    return 2 if arguments.strict and (incomplete or mixed or len(versions) > 1) else 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -264,8 +268,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     report = commands.add_parser("report", help="aggregate records into summary and manifest")
     common(report, out=True)
-    report.add_argument("--also", nargs="*", help="more record directories to pool (other machines)")
-    report.add_argument("--strict", action="store_true", help="exit 2 if any cell is incomplete or on mixed hardware")
+    report.add_argument("--also", nargs="*", help="more record directories to pool (other machines); differing versions are warned about")
+    report.add_argument("--strict", action="store_true", help="exit 2 if any cell is incomplete or on mixed hardware, or versions differ")
     report.set_defaults(function=_command_report)
     return parser
 

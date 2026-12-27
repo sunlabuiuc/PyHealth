@@ -77,7 +77,7 @@ model, which takes hours on large datasets.
 ``check`` shows whether each dataset root resolves and how many runs are asked for.
 ``run`` exits with status 1 if any run failed (``--show-errors`` prints why; the
 messages may quote the data), and ``report`` with status 2 under ``--strict`` if any
-cell is incomplete or ran on mixed hardware. To spread a campaign over GPUs or servers,
+cell is incomplete or ran on mixed hardware, or the records differ in versions. To spread a campaign over GPUs or servers,
 start one ``run`` per shard, each with its own ``CUDA_VISIBLE_DEVICES``, and
 ``report`` over the directories they wrote.
 
@@ -166,7 +166,11 @@ Code launched from a copy without a ``.git`` directory can pass its commit in th
 ``CPBENCH_COMMIT`` (and ``CPBENCH_DIRTY``, ``0`` or ``1``) environment variables.
 
 Results should only be pooled when they come from the same code, library versions and
-suite. :func:`~pyhealth.benchmarks.cpbench.protocol.require_comparable` raises
+suite. Each run record stores its code and library versions, and ``report`` does not
+refuse records that differ: it marks a cell whose seeds differ (``mixed_code``), lists
+every version under ``record_versions`` in the manifest, warns when there is more than
+one, and exits with status 2 under ``--strict``. To compare two whole manifests,
+:func:`~pyhealth.benchmarks.cpbench.protocol.require_comparable` raises
 :class:`~pyhealth.benchmarks.cpbench.protocol.ManifestMismatch` otherwise. Different GPU
 classes do not block pooling, but they stay recorded in each manifest.
 
@@ -178,8 +182,9 @@ compatibility table would rot. :func:`~pyhealth.benchmarks.cpbench.protocol.comp
 finds out by running: a *canary suite* (the suite with its first seed, one alpha and every
 dataset on its small dev profile) runs each dataset, task, model and method combination once.
 Each is recorded as a success or a failure with its error type, and
-:func:`~pyhealth.benchmarks.cpbench.protocol.compat.format_matrix` tabulates them. A method
-added to PyHealth appears in the matrix with no other change. A failure is a finding, not a
+:func:`~pyhealth.benchmarks.cpbench.protocol.compat.format_matrix` tabulates them. Only the methods
+the suite lists are run: a new method joins the matrix once the suite names it and CPBench
+has an adapter for it. A failure is a finding, not a
 verdict: it can mean an incompatible combination or a bug. The error type is shown; the
 message may contain patient data and is not.
 
