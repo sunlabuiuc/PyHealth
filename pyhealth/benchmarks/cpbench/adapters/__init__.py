@@ -1,11 +1,8 @@
 """Select the evaluation procedure for each explicitly supported method."""
 
-from functools import partial
 from pathlib import Path
 
 from pyhealth.benchmarks import Evaluation, Result
-from pyhealth.benchmarks.cpbench.shared.subgroups import run_with_subgroups
-from pyhealth.benchmarks.cpbench.shared.worst_slab import run_with_worst_slab
 from pyhealth.calib.predictionset import (
     LABEL,
     RC3P,
@@ -76,9 +73,7 @@ def run(evaluation: Evaluation, cache_dir: Path | None) -> Result:
     except KeyError:
         raise ValueError(f"No CPBench adapter for {method!r}") from None
 
-    return run_with_subgroups(
-        evaluation, cache_dir, partial(run_with_worst_slab, run=adapter.run)
-    )
+    return adapter.run(evaluation, cache_dir)
 
 
 def required_model_outputs(evaluation):

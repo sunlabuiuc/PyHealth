@@ -35,7 +35,6 @@ from .model_outputs import (
     save_model_predictions,
 )
 from .redraws import budget_rows, calibration_rows, shift_rows
-from .sample_attributes import WithSampleAttributes
 
 # --- Evaluation preparation ---
 
@@ -710,8 +709,6 @@ def load_splits(
     task = task_spec["class"](
         **resolve_dataset_refs(task_spec.get("params", {}), dataset)
     )
-    if task_spec.get("attributes"):
-        task = WithSampleAttributes(task, task_spec["attributes"])
     processors = {}
     if schema is not None:
         if (

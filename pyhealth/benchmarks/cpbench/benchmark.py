@@ -125,8 +125,7 @@ def validate_evaluation(*, dataset, task, model, method, metrics, protocol):
     """Validate configuration before adapter dispatch or model/data preparation.
 
     Requires dataset, task, model, method, metrics and protocol blocks. The model
-    supplies training settings; ``task.attributes`` may add patient record fields to
-    samples. Generated artifact paths are not accepted. Split
+    supplies training settings; Generated artifact paths are not accepted. Split
     outputs use train/calibration/test, with optional validation second.
     See :ref:`cpbench-guide` for a complete evaluation.
 
@@ -134,8 +133,7 @@ def validate_evaluation(*, dataset, task, model, method, metrics, protocol):
         >>> validate_evaluation(**evaluation.params)  # doctest: +SKIP
     """
     _component(dataset, "dataset")
-    _component(task, "task", {"attributes"})
-    _mapping(task.get("attributes", {}), "task.attributes")
+    _component(task, "task")
     _component(model, "model", {"training"})
     _mapping(model.get("training"), "model.training")
     _component(method, "method", {"options"})
@@ -175,12 +173,9 @@ def _component(value, name, extra_keys=()):
 
 def _validate_protocol(
     *, split, seed=0, batch_size=32, device="cpu", order="dataset", feedback="none",
-    redraw=None, tuning=False, subgroups=None,
+    redraw=None, tuning=False,
 ):
     _component(split, "protocol.split")
-
-    if subgroups is not None and not _field_names(subgroups):
-        raise ValueError("protocol.subgroups must list distinct sample field names")
 
     if not isinstance(tuning, bool):
         raise ValueError("protocol.tuning must be a boolean")  # noqa: TRY004 - a bad config value is a ValueError here
@@ -239,14 +234,6 @@ def _validate_protocol(
     ):
         raise TypeError("protocol.order and protocol.feedback must be nonempty strings")
 
-
-def _field_names(value):
-    return (
-        isinstance(value, (list, tuple))
-        and len(value) > 0
-        and all(isinstance(name, str) and name for name in value)
-        and len(set(value)) == len(value)
-    )
 
 
 @contextmanager
