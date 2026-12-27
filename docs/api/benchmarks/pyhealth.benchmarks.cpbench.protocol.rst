@@ -8,6 +8,8 @@ registered datasets, with which task and models, which CP methods, and the share
 protocol (seeds, target miscoverage levels, split, batch size, device and metrics).
 :func:`~pyhealth.benchmarks.cpbench.protocol.expand` turns it into one
 :class:`~pyhealth.benchmarks.Evaluation` per dataset, model, method, alpha and seed.
+The same run can be named with :ref:`command-line flags <cpbench-flags>` instead of a
+file.
 
 .. code-block:: yaml
 
@@ -34,7 +36,8 @@ protocol (seeds, target miscoverage levels, split, batch size, device and metric
             training: {epochs: 20}
 
 The classification adapters take multiclass tasks (FavMac takes multilabel ones);
-binary tasks are not supported yet, and such a run is recorded as failed.
+binary tasks are not supported yet. A suite that asks for one records a failed run;
+flags reject it before anything runs.
 
 ``split.ratios`` takes three parts (training, calibration, test) or four (training,
 validation, calibration, test).
@@ -62,12 +65,68 @@ did not fix it, so a method added to PyHealth runs on every compatible dataset
 without any change here. A method with no ``alpha`` runs once per seed. Parameters
 a method does not accept raise instead of being ignored.
 
+.. _cpbench-flags:
+
+Running from flags
+------------------
+
+``run``, ``check`` and ``report`` take either ``--suite`` or four flags that name what
+to run:
+
+.. code-block:: console
+
+    python -m pyhealth.benchmarks.cpbench run \
+        --dataset mimic4 --data /path/to/mimiciv \
+        --task LengthOfStayPredictionMIMIC4 --model RNN \
+        --method LABEL aps --alpha 0.1 0.05 --seed 0 1 2 \
+        --cache cache/ --out runs/
+
+``--dataset`` is a registered dataset (``list-datasets``) or any
+:mod:`pyhealth.datasets` class, ``--task`` and ``--model`` are any PyHealth task and
+model classes, and ``--method`` is any method CPBench has an adapter for, or a score
+name of ``BaseConformal`` (``aps``, ``raps``, ...). ``list-methods`` shows them with
+the task modes each takes. Several models, methods, alphas and seeds run every
+combination.
+
+.. list-table::
+    :header-rows: 1
+    :widths: 35 65
+
+    * - Flag
+      - Meaning
+    * - ``--alpha``, ``--seed``
+      - Miscoverage levels (default 0.1) and seeds (default 0).
+    * - ``--ratios``, ``--splitter``, ``--split-arg``
+      - Split ratios (default 0.6 0.2 0.2), or another split class and its arguments.
+    * - ``--epochs``, ``--batch-size``, ``--device``, ``--train-arg``
+      - Training of the base model.
+    * - ``--metrics``
+      - Metrics to report; each task mode has a default set.
+    * - ``--risk``
+      - ``SCRIB``: target risk (required). Several values run several variants.
+    * - ``--target-label-dist``
+      - ``LabelShift``: target label distribution, one value per class (required).
+    * - ``--group-key``
+      - ``GroupConditionalConformal``: the sample field that defines the groups.
+    * - ``--model-arg``, ``--method-arg``, ``--method-option``, ``--task-arg``, ``--dataset-arg``
+      - Any other setting as ``KEY=VALUE``, or ``NAME.KEY=VALUE`` for one model or method.
+    * - ``--profile smoke``
+      - The small development subset of the dataset.
+
+A choice that cannot work stops the command with a message before anything is trained:
+an unknown name, a missing or misplaced flag, or a method that does not take the
+task's mode. ``run`` then builds the data and each model once and tries one batch, so
+that a model that cannot read the task, missing embeddings or a missing group field
+also stop it first (``--no-preflight`` skips this). ``--save-suite PATH`` writes the
+flags as a suite file.
+
 Command line
 ------------
 
 .. code-block:: console
 
     python -m pyhealth.benchmarks.cpbench list-datasets
+    python -m pyhealth.benchmarks.cpbench list-methods
     python -m pyhealth.benchmarks.cpbench check  --suite smoke --roots roots.yaml
     python -m pyhealth.benchmarks.cpbench run    --suite suite.yaml --out runs/ --cache cache/ --shard 0/8
     python -m pyhealth.benchmarks.cpbench report --suite suite.yaml --out runs/ --also other_runs/ --strict
@@ -242,6 +301,22 @@ API Reference
 .. autofunction:: pyhealth.benchmarks.cpbench.protocol.compat.canary_suite
 
 .. autofunction:: pyhealth.benchmarks.cpbench.protocol.compat.format_matrix
+
+.. autofunction:: pyhealth.benchmarks.cpbench.flags.suite_from_flags
+
+.. autofunction:: pyhealth.benchmarks.cpbench.flags.add_selection_flags
+
+.. autofunction:: pyhealth.benchmarks.cpbench.flags.given_flags
+
+.. autofunction:: pyhealth.benchmarks.cpbench.flags.method_catalogue
+
+.. autofunction:: pyhealth.benchmarks.cpbench.flags.preflight
+
+.. autofunction:: pyhealth.benchmarks.cpbench.flags.task_kind
+
+.. autoclass:: pyhealth.benchmarks.cpbench.flags.Selection
+
+.. autofunction:: pyhealth.benchmarks.cpbench.adapters.supported_kinds
 
 .. autoclass:: pyhealth.benchmarks.cpbench.protocol.SuiteSpec
     :members:

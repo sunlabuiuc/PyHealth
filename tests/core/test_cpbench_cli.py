@@ -234,7 +234,7 @@ class TestWiring(unittest.TestCase):
     def test_every_command_is_registered(self):
         parser = build_parser()
         choices = next(a for a in parser._actions if a.dest == "command").choices
-        self.assertEqual(set(choices), {"list-datasets", "check", "compat", "run", "report"})
+        self.assertEqual(set(choices), {"list-datasets", "list-methods", "check", "compat", "run", "report"})
 
 
 class TestPoolingAndCompatData(CliCase):
