@@ -228,10 +228,6 @@ class TestUnseenGroups(unittest.TestCase):
         self.assertEqual(result.metadata["unseen_group_rows"], 6)
 
 
-class TestRedraws(unittest.TestCase):
-    """Re-drawn rows carry their own group, so thresholds follow the rows drawn."""
-
-
 class TestFailureModes(unittest.TestCase):
     def test_a_dataset_without_the_group_field_fails_and_names_it(self):
         evaluation = make_evaluation(dataset_params={"groups": None})

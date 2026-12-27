@@ -296,23 +296,13 @@ def _prediction_metadata(model, splits):
     if vocabulary is not None:
         vocabulary = validate_label_encodings(model, splits)
 
-    metadata = {
+    return {
         "mode": model.mode,
         "label_key": label_key,
         "class_labels": None
         if vocabulary is None
         else sorted(vocabulary, key=vocabulary.get),
     }
-    if model.mode == "regression":
-        # Cached runs have no label processor: keep what turns outputs back into units.
-        processor = model.dataset.output_processors[label_key]
-        center, scale = getattr(processor, "center", None), getattr(processor, "scale", None)
-        metadata["label_units"] = {
-            "center": None if center is None else float(center),
-            "scale": None if scale is None else float(scale),
-        }
-
-    return metadata
 
 
 def require_protocol(protocol, *, order, feedback):

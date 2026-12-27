@@ -6,7 +6,7 @@ from pathlib import Path
 
 from pyhealth.benchmarks.cpbench.adapters import ADAPTERS
 from pyhealth.benchmarks.cpbench.shared.classification import per_class_alpha
-from pyhealth.benchmarks.cpbench.shared.reuse import account, charge, once, patient_ids
+from pyhealth.benchmarks.cpbench.shared.reuse import account, charge, once
 from pyhealth.calib.predictionset import LABEL, CovariateLabel
 from pyhealth.models import MLP
 from tests.core.test_cpbench import evaluation
@@ -43,15 +43,6 @@ class TestSharedWork(unittest.TestCase):
             with account(inner):
                 charge(2.0)
         self.assertEqual((outer["calibration_seconds"], inner["calibration_seconds"]), (1.0, 2.0))
-
-    def test_patient_ids_follow_the_rows(self):
-        class Rows:
-            patient_to_index = {"b": [1], "a": [0, 2]}
-
-            def __len__(self):
-                return 3
-
-        self.assertEqual(patient_ids(Rows()), ["a", "b", "a"])
 
 
 def classification_evaluation(method, method_params, options):

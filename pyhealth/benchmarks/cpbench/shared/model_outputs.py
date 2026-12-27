@@ -46,7 +46,7 @@ def save_predictions(predictions: Mapping[str, np.ndarray], path: Path) -> None:
 
 
 def save_model_predictions(
-    predictions, path: Path, *, mode, label_key, class_labels=None, label_units=None
+    predictions, path: Path, *, mode, label_key, class_labels=None
 ) -> None:
     """Save base-model outputs as split-to-array mappings, not conformal sets.
 
@@ -76,8 +76,6 @@ def save_model_predictions(
             for item in class_labels
         ],
     }
-    if label_units is not None:
-        metadata["label_units"] = dict(label_units)
     _validate_predictions(predictions, metadata)
     arrays = {"__metadata__": np.asarray(json.dumps(metadata, allow_nan=False))}
     for role, outputs in predictions.items():
@@ -181,15 +179,12 @@ def _validate_predictions(predictions, metadata):
             if not isinstance(name, str) or not name or "/" in name:
                 raise ValueError("model prediction field names must not contain '/'")
             values = np.asarray(values)
-            # A forecast of irregularly observed series is scored only where a value was observed: its targets and
-            # the context it was made from may hold NaN for the unobserved ones. Model outputs stay finite.
-            gaps_allowed = metadata["mode"] == "forecast" and (name == "y_true" or name == BATCH_PREFIX + "x")
             if name.startswith(BATCH_PREFIX):
-                _validate_batch_field(role, name, values, allow_nan=gaps_allowed)
+                _validate_batch_field(role, name, values)
                 continue
             if not np.issubdtype(values.dtype, np.number) and values.dtype != np.bool_:
                 raise ValueError(f"{role}.{name} must contain numeric encoded outputs")
-            if not gaps_allowed and not np.isfinite(values).all():
+            if not np.isfinite(values).all():
                 raise ValueError(f"{role}.{name} contains non-finite model outputs")
             if (
                 metadata["mode"] in {"multiclass", "multilabel"}
@@ -220,17 +215,15 @@ def _validate_predictions(predictions, metadata):
                     raise ValueError(f"{role}.y_prob rows must sum to one")
 
 
-def _validate_batch_field(role, name, values, allow_nan=False):
+def _validate_batch_field(role, name, values):
     if len(name) == len(BATCH_PREFIX):
         raise ValueError(f"{role}: a batch field needs a name after {BATCH_PREFIX!r}")
     if values.dtype.kind not in "iufbU":
         raise ValueError(
             f"{role}.{name} must be numeric, boolean or text, got {values.dtype}"
         )
-    if values.dtype.kind == "f":
-        allowed = np.isnan(values) if allow_nan else np.zeros(values.shape, dtype=bool)
-        if not (np.isfinite(values) | allowed).all():
-            raise ValueError(f"{role}.{name} contains non-finite values")
+    if values.dtype.kind == "f" and not np.isfinite(values).all():
+        raise ValueError(f"{role}.{name} contains non-finite values")
 
 
 def _batch_values(batch, key):
@@ -392,19 +385,14 @@ def _hash_value(digest, value):
         digest.update(repr(value).encode())
 
 
-def _same_values(first, second):
-    """Equal arrays; unobserved (NaN) targets of the same sample count as equal."""
-    first, second = np.asarray(first), np.asarray(second)
-    nan_ok = first.dtype.kind == "f" and second.dtype.kind == "f"
-    return bool(np.array_equal(first, second, equal_nan=nan_ok))
-
-
 def _merge_model_predictions(existing, produced):
     if existing is None:
         return produced
 
     for field in ("y_true", _SAMPLE_HASH):
-        if field not in existing or not _same_values(existing[field], produced[field]):
+        if field not in existing or not np.array_equal(
+            existing[field], produced[field]
+        ):
             raise ValueError(
                 "cached predictions and new outputs have different sample ordering or labels"
             )
@@ -416,13 +404,13 @@ def _merge_model_predictions(existing, produced):
 
 
 class _CachedDataset(Dataset):
-    def __init__(self, role, outputs, label_key, vocabulary, label_units=None):
+    def __init__(self, role, outputs, label_key, vocabulary):
         self.role, self.outputs, self.label_key = role, outputs, label_key
         self.batch_fields = [
             name for name in outputs if name.startswith(BATCH_PREFIX)
         ]
         self.output_processors = {
-            label_key: SimpleNamespace(label_vocab=vocabulary, **(label_units or {}))
+            label_key: SimpleNamespace(label_vocab=vocabulary)
         }
 
     def __len__(self):
@@ -454,9 +442,7 @@ class _CachedModel(torch.nn.Module):
             None if labels is None else {label: i for i, label in enumerate(labels)}
         )
         self.splits = {
-            role: _CachedDataset(
-                role, values, self.label_keys[0], vocabulary, metadata.get("label_units")
-            )
+            role: _CachedDataset(role, values, self.label_keys[0], vocabulary)
             for role, values in predictions.items()
         }
         self.dataset = next(iter(self.splits.values()))

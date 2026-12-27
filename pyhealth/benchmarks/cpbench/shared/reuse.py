@@ -4,6 +4,9 @@ Some work done for a method depends only on inputs that many runs share, such as
 helper model of the training data or weights that do not depend on the level. It is
 computed once and saved, and every run that uses it is charged the time it took, so
 the reported calibration time does not depend on which run happened to come first.
+
+Saved values are read with ``pickle``, which can run code: point ``cache_dir`` only at
+a folder you trust, as for model checkpoints.
 """
 
 from __future__ import annotations
@@ -45,19 +48,6 @@ def charge(spent: float, key: str = "calibration_seconds") -> None:
     """
     if _accounts:
         _accounts[-1][key] += spent
-
-
-def patient_ids(dataset) -> list:
-    """The patient of every row of a sample dataset, without reading the samples.
-
-    Examples:
-        >>> patients = patient_ids(sample_dataset)  # doctest: +SKIP
-    """
-    ids = [None] * len(dataset)
-    for patient, rows in dataset.patient_to_index.items():
-        for row in rows:
-            ids[row] = str(patient)
-    return ids
 
 
 def once(path: Path | None, compute):

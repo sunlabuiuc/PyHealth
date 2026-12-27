@@ -163,14 +163,21 @@ def run(evaluation: Evaluation, cache_dir: Path | None) -> Result:
     batch_size = params["protocol"].get("batch_size", 32)
 
     method_kwargs = dict(params["method"].get("params", {}))
+    embedded = {}
+
+    def embeddings_of(role):  # one pass over each split, however many steps need it
+        if role not in embedded:
+            embedded[role] = _extract_embeddings(model, splits[role], batch_size)
+        return embedded[role]
+
     if weights in ("logistic", "forest"):
         # Tibshirani et al. 2019, Section 2.3: weights from a classifier that tells the
         # calibration covariates from the test covariates; one fit serves every level
         settings = dict(options.get("weight_params") or {})
         clip = tuple(settings.pop("clip", (0.01, 0.99)))
         fitted = _fitted_classifier(
-            _extract_embeddings(model, splits["calibration"], batch_size),
-            _extract_embeddings(model, splits["test"], batch_size),
+            embeddings_of("calibration"),
+            embeddings_of("test"),
             weights,
             settings,
             cache_dir,
@@ -185,21 +192,19 @@ def run(evaluation: Evaluation, cache_dir: Path | None) -> Result:
     rows = None
     if weights == "kmm":
         calibration["cal_weights"] = _matched_weights(
-            _extract_embeddings(model, splits["calibration"], batch_size),
-            _extract_embeddings(model, splits["test"], batch_size),
+            embeddings_of("calibration"),
+            embeddings_of("test"),
             options.get("weight_params") or {},
             cache_dir,
             params["protocol"].get("device", "cpu"),
         )
 
     elif calibration.get("cal_weights") is None:
-        calibration["cal_embeddings"] = _extract_embeddings(
-            model, splits["calibration"], batch_size
-        )
+        calibration["cal_embeddings"] = embeddings_of("calibration")
 
         # Every test point's own embedding sets its own threshold (Corollary 1 of
         # Tibshirani et al. 2019); without them the method falls back to one threshold.
-        test_embeddings = _extract_embeddings(model, splits["test"], batch_size)
+        test_embeddings = embeddings_of("test")
         if not has_source_density:
             calibration["test_embeddings"] = test_embeddings
 
