@@ -102,6 +102,7 @@ class TestReproduction(unittest.TestCase):
             (set(), {"roc_auc"}, "Not withheld"),
             ({"pr_auc"}, {"pr_auc"}, "Conflicting"),
             (set(), {"pr_auc"}, None),
+            (set(), set(), "Forgot to request reinstatement"),
         ):
             with (
                 self.subTest(excluded=excluded, reinstated=reinstated, reason=reason),
@@ -118,6 +119,24 @@ class TestReproduction(unittest.TestCase):
             unknown.evaluation_disclosures(paper, [], set(), set(), None)[1],
             set(metrics),
         )
+
+    def test_legacy_reinstatement_eligibility(self):
+        paper = self.load().paper.model_dump()
+        for report, metrics, requested, reason in (
+            (
+                {"excluded_paper_gaps": []},
+                ["roc_auc", "pr_auc"],
+                "pr_auc",
+                "Already eligible",
+            ),
+            ({}, ["roc_auc"], "pr_auc", "New scoring key"),
+            ({}, ["roc_auc", "pr_auc", "brier"], "brier", "Not being scored"),
+            ({}, ["roc_auc", "pr_auc"], "pr_auc", None),
+        ):
+            with self.subTest(reason=reason), self.assertRaises(ValueError):
+                TrainingProvenance(report, metrics).evaluation_disclosures(
+                    paper, [], set(), {requested}, reason
+                )
 
     def test_saved_documentation_requires_complete_consistent_notes(self):
         notes = {"assumptions": [], "deviations": [], "changelog": []}
@@ -2077,6 +2096,37 @@ class TestRun(unittest.TestCase):
             self.assertIsNone(replay["summary"]["pr_auc"]["port_minus_paper"])
             self.assertNotIn("selection", replay)
             self.assertEqual(replay["scores"], report["scores"])
+
+            del report["summary"]
+            (run / "result.json").write_text(json.dumps(report))
+            output = root / "restored"
+            args = [
+                str(path),
+                "--evaluate-from",
+                str(run),
+                "--output-dir",
+                str(output),
+                "--correction-reason",
+                "Verified average precision",
+            ]
+            with (
+                redirect_stderr(io.StringIO()) as errors,
+                self.assertRaises(SystemExit),
+            ):
+                cli.main(args)
+            self.assertIn("--reinstate-paper-gap", errors.getvalue())
+            self.assertFalse(output.exists())
+            cli.main(args + ["--reinstate-paper-gap", "pr_auc"] * 2)
+            (result,) = output.glob("*/result.json")
+            restored = json.loads(result.read_text())
+            self.assertIsNone(restored["training_provenance"]["excluded_paper_gaps"])
+            self.assertEqual(restored["excluded_paper_gaps"], ["roc_auc"])
+            self.assertIsNone(restored["summary"]["roc_auc"]["port_minus_paper"])
+            self.assertIsNotNone(restored["summary"]["pr_auc"]["port_minus_paper"])
+            self.assertEqual(
+                restored["correction"]["reinstated_paper_gaps"], ["pr_auc"]
+            )
+            self.assertEqual(restored["command"].count("--reinstate-paper-gap"), 1)
 
     def test_configured_training(self):
         with tempfile.TemporaryDirectory() as tmp:

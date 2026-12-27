@@ -154,11 +154,13 @@ class TrainingProvenance:
         reason: str | None,
     ) -> tuple[list[str], set[str], dict | None]:
         """Inherit withheld gaps and deviations; require reasons for corrections."""
-        inherited = self.excluded or set()
+        # Missing legacy evidence withholds original metrics by default. An
+        # explicit empty exclusion list instead confirms every gap was eligible.
+        inherited = self.metrics if self.excluded is None else self.excluded
         metrics = {m["name"]: m["reported_value"] for m in paper["metrics"]}
         if not reinstated.issubset(inherited.intersection(metrics)):
             raise ValueError(
-                "Reinstated gaps must be originally withheld and requested metrics"
+                "Only withheld original metrics requested for replay can be reinstated"
             )
         if reinstated.intersection(excluded):
             raise ValueError("Cannot withhold and reinstate the same paper gap")
@@ -178,6 +180,11 @@ class TrainingProvenance:
             raise ValueError(
                 "Paper corrections and reinstated gaps require a correction reason"
             )
+        if reason and not (changed or reinstated):
+            raise ValueError(
+                "A correction reason requires a paper change or an explicit "
+                "reinstatement (--reinstate-paper-gap)"
+            )
         correction = (
             {
                 "reason": reason,
@@ -188,10 +195,6 @@ class TrainingProvenance:
             else None
         )
         effective = excluded | ((inherited & metrics.keys()) - reinstated)
-        # A legacy report without a comparison summary cannot establish that
-        # any original comparison was eligible. Withhold those metrics.
-        if self.excluded is None:
-            effective |= self.metrics & metrics.keys()
         return (
             list(dict.fromkeys((self.deviations or []) + deviations)),
             effective,

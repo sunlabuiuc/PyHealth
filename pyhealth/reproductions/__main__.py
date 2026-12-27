@@ -169,6 +169,7 @@ def main(argv: list[str] | None = None) -> None:
     ) and args.evaluate_from is None:
         parser.error("Corrections and reinstatement require --evaluate-from.")
     args.exclude_paper_gap = list(dict.fromkeys(args.exclude_paper_gap))
+    args.reinstate_paper_gap = list(dict.fromkeys(args.reinstate_paper_gap))
     if args.validate_only and (
         args.evaluate_from is not None or args.data_root is not None
     ):

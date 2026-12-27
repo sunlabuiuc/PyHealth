@@ -358,7 +358,8 @@ python -m pyhealth.reproductions "$EXPERIMENT" \
   --correction-reason "Confirmed the paper uses average precision."
 ```
 
-Adding or removing scoring keys does not require a correction reason.
+A reason alone is rejected. Adding or removing scoring keys alone does
+not count as a correction.
 Changing a previously cited value or other paper metadata does. The original
 paper record, deviations and exclusions remain in `training_provenance`;
 the correction is recorded separately. Deviations are append-only on replay:
@@ -394,8 +395,10 @@ do not establish that the data, source code or reported settings were correct.
 
 Existing training reports without explicit exclusions recover them from
 null paper gaps in the original summary. Missing evidence is recorded as
-null, not as an empty disclosure, and gaps are conservatively withheld
-if the original comparison summary and explicit exclusions are both absent.
+`null`. If both the summary and explicit exclusions are missing, replay
+withholds each original metric's gap by default. After verifying a comparison,
+use `--reinstate-paper-gap` with a reason to restore that specific gap for
+this evaluation. The training snapshot still records the missing evidence.
 
 The report preserves the original training settings and lists the requested
 scoring keys in `evaluation_metrics` alongside the original `training_metrics`.
