@@ -185,7 +185,9 @@ class Reproduction:
                     "Export requires a saved run trained with clean PyHealth sources"
                 )
         paper = experiment.paper.model_dump()
-        deviations = experiment.deviation_summaries
+        notes = experiment.documentation
+        documentation = notes.model_dump(exclude_none=True)
+        deviations = notes.deviation_summaries
         excluded = self.excluded
         reinstated = set(reinstate_paper_gap)
         if correction_reason is not None:
@@ -264,6 +266,7 @@ class Reproduction:
             "run_id": run_id,
             "training_run_id": saved.provenance.run_id if saved else run_id,
             "paper": paper,
+            "documentation": documentation,
             "deviations": deviations,
             "excluded_paper_gaps": sorted(excluded),
             "configuration": task,

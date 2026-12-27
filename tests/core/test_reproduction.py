@@ -117,6 +117,27 @@ class TestReproduction(unittest.TestCase):
             set(metrics),
         )
 
+    def test_saved_documentation_requires_complete_consistent_notes(self):
+        notes = {"assumptions": [], "deviations": [], "changelog": []}
+        for invalid in (
+            None,
+            {"deviations": []},
+            {**notes, "unknown": "unrecognized metadata"},
+            {**notes, "assumptions": [{"scope": "controls"}]},
+            {
+                **notes,
+                "deviations": [{"scope": "paper", "reason": "Missing from summary"}],
+            },
+        ):
+            with self.subTest(notes=invalid), self.assertRaises(ValueError):
+                TrainingProvenance(
+                    {"deviations": [], "documentation": invalid}, ["roc_auc"]
+                )
+        saved = TrainingProvenance(
+            {"deviations": [], "documentation": notes}, ["roc_auc"]
+        )
+        self.assertEqual(saved.snapshot()["documentation"], notes)
+
     def test_saved_run_rejects_incompatible_experiment(self):
         run = Reproduction(self.load())
         root = self.path.parent
@@ -1380,6 +1401,13 @@ class TestReproduction(unittest.TestCase):
         self.assertFalse((self.path.parent / "rescored").exists())
 
     def test_isolated_runs_and_export(self):
+        self.config["changelog"] = [
+            {
+                "scope": "baseline",
+                "finding": "The reference omits a baseline.",
+                "decision": "Include logistic regression.",
+            }
+        ]
         self.load()
         base = self.path.parent
         args = [
@@ -1472,6 +1500,14 @@ class TestReproduction(unittest.TestCase):
             self.assertEqual(
                 json.loads(original)["configuration"], report["configuration"]
             )
+            self.assertEqual(
+                report["documentation"],
+                {
+                    "assumptions": [],
+                    "deviations": [],
+                    "changelog": self.config["changelog"],
+                },
+            )
             self.assertIsNone(report["summary"]["pr_auc"]["port_minus_paper"])
             self.assertNotEqual(
                 report["training_run_id"], json.loads(original)["training_run_id"]
@@ -1491,6 +1527,22 @@ class TestRun(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             config = synthetic_cohort(root)
+            config["assumptions"] = [
+                {
+                    "scope": "controls",
+                    "parameter": "training.optimizer.params.lr",
+                    "availability": "unreported",
+                    "reference": "Methods, section 2",
+                    "reason": "Use the inherited rate.",
+                }
+            ]
+            config["changelog"] = [
+                {
+                    "scope": "paper",
+                    "finding": "PR area definitions differ.",
+                    "decision": "Withhold the comparison.",
+                }
+            ]
             config["deviations"] = [
                 {
                     "scope": "paper",
@@ -1558,6 +1610,15 @@ class TestRun(unittest.TestCase):
             )
             (run / "result.json").write_text(json.dumps(report))
             original = snapshot()
+            self.assertEqual(
+                report["documentation"],
+                {
+                    key: config[key]
+                    for key in ("assumptions", "deviations", "changelog")
+                },
+            )
+            del config["assumptions"]
+            config["changelog"][0]["decision"] = "Revisit after checking the scorer."
             config["deviations"] = [
                 {
                     "scope": "paper",
@@ -1610,6 +1671,17 @@ class TestRun(unittest.TestCase):
             self.assertEqual(replay["training_run_id"], report["run_id"])
             self.assertNotEqual(replay["run_id"], report["run_id"])
             self.assertEqual(replay["training_provenance"]["paper"], report["paper"])
+            self.assertEqual(
+                replay["training_provenance"]["documentation"], report["documentation"]
+            )
+            self.assertEqual(
+                replay["documentation"],
+                {
+                    "assumptions": [],
+                    "deviations": config["deviations"],
+                    "changelog": config["changelog"],
+                },
+            )
             self.assertEqual(
                 replay["training_provenance"]["deviations"], report["deviations"]
             )
@@ -1731,6 +1803,7 @@ class TestRun(unittest.TestCase):
             runner = Reproduction(load_experiment(path), exclude_paper_gap=["pr_auc"])
             report = runner.run(data_root=root, output_dir=root / "runs")
             (run,) = (root / "runs").iterdir()
+            del report["documentation"]
             report["deviations"] = ["Originally disclosed"]
             del report["configuration"]["training_by_role"]
             del report["selection"]
@@ -1751,6 +1824,11 @@ class TestRun(unittest.TestCase):
             self.assertNotIn("checkpoint_sha256", replay)
             self.assertEqual(
                 replay["training_provenance"]["excluded_paper_gaps"], ["pr_auc"]
+            )
+            self.assertIsNone(replay["training_provenance"]["documentation"])
+            self.assertEqual(
+                replay["documentation"],
+                {"assumptions": [], "deviations": [], "changelog": []},
             )
             self.assertEqual(replay["deviations"], ["Originally disclosed"])
             self.assertIsNone(replay["summary"]["pr_auc"]["port_minus_paper"])

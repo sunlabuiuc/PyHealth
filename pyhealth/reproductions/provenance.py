@@ -6,7 +6,7 @@ from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from pydantic import TypeAdapter
 
-from .config import ExperimentId, Paper
+from .config import Documentation, ExperimentId, Paper
 
 
 def experiment_key(paper: dict, model: str) -> str:
@@ -68,6 +68,16 @@ class TrainingProvenance:
         ):
             raise ValueError("Invalid saved training deviations")
         self.deviations = deviations
+        # Older reports only stored summaries. Never reconstruct missing notes
+        # from the evaluation YAML or validate historical paths against it.
+        self.documentation = None
+        if "documentation" in report:
+            notes = Documentation.model_validate(report["documentation"])
+            if notes.deviation_summaries != deviations:
+                raise ValueError(
+                    "Saved documentation disagrees with training deviations"
+                )
+            self.documentation = notes.model_dump(exclude_none=True)
 
         summary = report.get("summary")
         inferred = None
@@ -110,6 +120,7 @@ class TrainingProvenance:
         """Retain original disclosures; null means unavailable, not none."""
         return {
             "paper": self.paper,
+            "documentation": self.documentation,
             "deviations": self.deviations,
             "excluded_paper_gaps": sorted(self.excluded)
             if self.excluded is not None

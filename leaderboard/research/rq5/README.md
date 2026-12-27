@@ -123,9 +123,22 @@ changelog:
 When a question is resolved, update the current lists and retain the finding
 in the changelog if it matters. Individual trial results belong in run reports.
 
-Aggregate reports keep a list of text summaries such as
-`controls.dataset: Different study cohort`. The full notes live in the YAML.
-Review all text for private information before sharing.
+Every run captures the validated notes before training or rescoring. The
+private report and any aggregate export include the following fields.
+
+| Report field | Contents |
+| --- | --- |
+| `documentation` | This invocation's structured `assumptions`, `deviations` and `changelog`, including references. Omitted lists become empty lists. |
+| `training_provenance.documentation` | On replay, the original training snapshot. A value of `null` means the older report did not record structured notes. |
+| `deviations` | Text summaries for the comparison table, such as `controls.dataset: Different study cohort`. Replay retains original summaries and appends new ones. |
+
+For example, if an author later confirms the learning rate, remove the
+assumption from the current YAML and record the finding in the changelog.
+On replay the original assumption remains under `training_provenance.documentation`.
+Changing the fitted learning rate itself requires a new fit.
+
+Review both the original and current notes, including references, for
+private information before exporting.
 
 ## What a pass means
 

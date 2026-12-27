@@ -447,6 +447,19 @@ class Change(_ExperimentNote):
     decision: str
 
 
+class Documentation(_Config):
+    """A complete record of the three optional lists at the start of a run."""
+
+    assumptions: list[Assumption]
+    deviations: list[Deviation]
+    changelog: list[Change]
+
+    @property
+    def deviation_summaries(self) -> list[str]:
+        """Format each deviation for the CLI and aggregate report."""
+        return [f"{note.location}: {note.reason}" for note in self.deviations]
+
+
 def _check_location(note: Assumption | Deviation, section: type[_Config]) -> None:
     """Check current references against the schema even for inherited settings."""
     if note.parameter is None:
@@ -502,9 +515,14 @@ class Experiment(_Config):
         return self
 
     @property
+    def documentation(self) -> Documentation:
+        """Select only the author notes for inclusion in a report."""
+        return Documentation.model_validate(self, from_attributes=True)
+
+    @property
     def deviation_summaries(self) -> list[str]:
         """Format each deviation for the CLI and aggregate report."""
-        return [f"{note.location}: {note.reason}" for note in self.deviations]
+        return self.documentation.deviation_summaries
 
     @property
     def metric_names(self) -> list[str]:

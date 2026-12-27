@@ -29,6 +29,9 @@ The optional top-level lists ``assumptions``, ``deviations`` and ``changelog``
 document unresolved choices, known differences and selected findings.
 They leave the executable plan unchanged. Use ``experiment.deviation_summaries``
 for the same text list that the runner uses for aggregate reports.
+Each report and export records the current structured notes in
+``documentation``. On replay, ``training_provenance.documentation`` holds
+the original training notes or ``None`` if the saved report predates snapshots.
 
 Train or rescore
 ----------------
