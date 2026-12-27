@@ -281,6 +281,14 @@ class TestBinary(unittest.TestCase):
                 with torch.no_grad():
                     out = predictor(**self.batch)
                 self.assertEqual(tuple(out["y_predset"].shape), (120, 2))
+                if predictor.mondrian:
+                    # Algorithm 2: every label is compared with the predicted class's quantile
+                    both = torch.cat([1 - out["y_prob"], out["y_prob"]], dim=1).numpy()
+                    quantile = predictor.threshold_[both.argmax(axis=1)][:, None]
+                    np.testing.assert_array_equal(out["y_predset"].numpy(), 1.0 - both <= quantile)
+                else:
+                    covered = out["y_predset"][torch.arange(120), out["y_true"].reshape(-1).long()]
+                    self.assertGreaterEqual(covered.float().mean().item(), 0.75)
 
 
 if __name__ == "__main__":

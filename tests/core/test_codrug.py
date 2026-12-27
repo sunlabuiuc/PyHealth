@@ -12,6 +12,7 @@ from pyhealth.calib.predictionset.covariate.codrug import (
     log_density,
     select_bandwidth,
 )
+from pyhealth.calib.utils import extract_embeddings
 from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.models import MLP
 
@@ -165,6 +166,18 @@ class TestBinary(unittest.TestCase):
         self.assertEqual(tuple(out["y_predset"].shape), (120, 2))
         torch.testing.assert_close(out["y_prob"], own["y_prob"])
         torch.testing.assert_close(out["y_true"], own["y_true"])
+        covered = out["y_predset"][torch.arange(120), own["y_true"].reshape(-1).long()]
+        self.assertGreaterEqual(covered.float().mean().item(), 0.75)
+
+    def test_embedding_input_reads_the_binary_models_embeddings(self):
+        embeddings = extract_embeddings(self.model, self.test, batch_size=120)
+        predictor = CoDrug(self.model, alpha=0.1, input="embed", folds=3, random_state=0)
+        predictor.calibrate(self.calibration, test_dataset=self.test)
+        with torch.no_grad():
+            own = self.model(**self.batch)
+            out = predictor(test_embeddings=embeddings, **self.batch)
+        self.assertEqual(tuple(out["y_predset"].shape), (120, 2))
+        torch.testing.assert_close(out["y_prob"], own["y_prob"])
         covered = out["y_predset"][torch.arange(120), own["y_true"].reshape(-1).long()]
         self.assertGreaterEqual(covered.float().mean().item(), 0.75)
 
