@@ -19,6 +19,9 @@ from pyhealth.benchmarks.cpbench.shared.evaluation_preparation import (
 from pyhealth.benchmarks.cpbench.shared.model_outputs import save_predictions
 from pyhealth.metrics import multilabel_metrics_fn
 
+#: Task modes this adapter accepts; the command line checks choices against it.
+TASK_MODES = ("multilabel",)
+
 
 def required_model_outputs(evaluation):
     """Declare the base outputs required by this adapter.
@@ -108,7 +111,7 @@ def run(evaluation: Evaluation, cache_dir: Path | None) -> Result:
         cache_dir=cache_dir,
     )
 
-    if model.mode != "multilabel":
+    if model.mode not in TASK_MODES:
         raise ValueError("FavMac requires a multilabel model")
 
     vocabulary = validate_label_encodings(model, splits)

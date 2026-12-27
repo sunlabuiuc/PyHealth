@@ -10,6 +10,7 @@ import torch
 from pyhealth.benchmarks import Evaluation, Result
 from pyhealth.benchmarks.cpbench.shared.classification import (
     BATCH_PREFIX,
+    CLASSIFICATION_MODES,
     encode_binary_labels,
     predict_classification_set_batch,
     require_classification_model,
@@ -25,6 +26,10 @@ from pyhealth.benchmarks.cpbench.shared.evaluation_preparation import (
     require_protocol,
 )
 from pyhealth.benchmarks.cpbench.shared.model_outputs import save_predictions
+
+#: Task modes this adapter accepts; the command line checks choices against it.
+TASK_MODES = CLASSIFICATION_MODES
+
 
 def required_model_outputs(evaluation):
     """Declare the base outputs required by this adapter.

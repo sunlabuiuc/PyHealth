@@ -6,6 +6,7 @@ from pathlib import Path
 
 from pyhealth.benchmarks import Evaluation, Result
 from pyhealth.benchmarks.cpbench.shared.classification import (
+    CLASSIFICATION_MODES,
     predict_classification_sets,
     require_classification_model,
     score_multiclass_predictions,
@@ -19,6 +20,9 @@ from pyhealth.benchmarks.cpbench.shared.evaluation_preparation import (
 )
 from pyhealth.benchmarks.cpbench.shared.model_outputs import save_predictions
 from pyhealth.calib.utils import extract_embeddings
+
+#: Task modes this adapter accepts; the command line checks choices against it.
+TASK_MODES = CLASSIFICATION_MODES
 
 
 def required_model_outputs(evaluation):

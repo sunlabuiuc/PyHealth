@@ -14,6 +14,7 @@ from filelock import FileLock
 
 from pyhealth.benchmarks import Evaluation, Result
 from pyhealth.benchmarks.cpbench.shared.classification import (
+    CLASSIFICATION_MODES,
     predict_classification_sets,
     require_classification_model,
     score_multiclass_predictions,
@@ -33,6 +34,9 @@ from pyhealth.calib.predictionset.covariate import (
     kmm_weights,
     weights_from_classifier,
 )
+
+#: Task modes this adapter accepts; the command line checks choices against it.
+TASK_MODES = CLASSIFICATION_MODES
 
 
 def required_model_outputs(evaluation):

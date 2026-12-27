@@ -6,6 +6,7 @@ from pathlib import Path
 
 from pyhealth.benchmarks import Evaluation, Result
 from pyhealth.benchmarks.cpbench.shared.classification import (
+    CLASSIFICATION_MODES,
     per_class_alpha,
     predict_classification_sets,
     require_classification_model,
@@ -28,6 +29,9 @@ from pyhealth.benchmarks.cpbench.shared.model_outputs import (
 )
 from pyhealth.calib.predictionset import RLCP, LabelShift, NeighborhoodLabel
 from pyhealth.calib.utils import binary_to_two_columns
+
+#: Task modes this adapter accepts; the command line checks choices against it.
+TASK_MODES = CLASSIFICATION_MODES
 
 
 def required_model_outputs(evaluation):

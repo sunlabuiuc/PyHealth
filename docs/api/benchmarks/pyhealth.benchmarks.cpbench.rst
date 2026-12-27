@@ -16,6 +16,16 @@ that every evaluation has exactly one Result with a valid status and a metric
 mapping. Invalid adapter return values raise. Metric-specific checks belong to
 adapters and scorers.
 
+Datasets and Shift Scenarios
+----------------------------
+
+.. toctree::
+    :maxdepth: 2
+
+    Dataset Registry <pyhealth.benchmarks.cpbench.registry>
+    Shift Scenarios <pyhealth.benchmarks.cpbench.scenarios>
+    Suites and the Command Line <pyhealth.benchmarks.cpbench.protocol>
+
 Complete Evaluation
 -------------------
 

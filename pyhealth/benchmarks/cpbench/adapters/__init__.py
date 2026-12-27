@@ -56,6 +56,16 @@ ADAPTERS = {
 }
 
 
+def supported_kinds(method_class) -> tuple[str, ...]:
+    """The task modes the adapter of a method accepts.
+
+    Examples:
+        >>> supported_kinds(FavMac)
+        ('multilabel',)
+    """
+    return ADAPTERS[method_class].TASK_MODES
+
+
 def run(evaluation: Evaluation, cache_dir: Path | None) -> Result:
     """Dispatch by exact method identity, without guessing from its base classes.
 
