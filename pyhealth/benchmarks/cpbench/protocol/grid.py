@@ -100,6 +100,10 @@ def method_parameters(method: MethodSpec, method_class, alpha, seed) -> dict[str
     """
     accepted = accepted_parameters(method_class)
     params = dict(method.params)
+    if alpha is not None and "alpha" in params:
+        raise ValueError(
+            f"method {method.name!r}: set the levels with the suite's alphas, not in params"
+        )
     if alpha is not None:
         params["alpha"] = alpha
     if "random_state" in accepted and "random_state" not in method.params:

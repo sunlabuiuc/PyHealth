@@ -1,6 +1,7 @@
 """The empirical compatibility matrix: canary suite, table, and the compat command."""
 
 import contextlib
+import dataclasses
 import io
 import json
 import os
@@ -24,6 +25,7 @@ from pyhealth.benchmarks.cpbench.protocol.runner import load_records, run_suite
 DEMO = Path(__file__).resolve().parents[2] / "test-resources" / "core"
 RUNNER = "pyhealth.benchmarks.cpbench.protocol.runner.default_evaluate"
 SECRET = "patient 112233 admitted 2151-02-02"
+from pyhealth.benchmarks.cpbench.protocol import load_suite
 
 
 def document(**overrides):
@@ -235,6 +237,23 @@ class TestCompatCommand(unittest.TestCase):
                          "--out", str(self.root / "out")])
         self.assertEqual(code, 1)
         self.assertIn("no cache directory", err.getvalue())
+
+
+class TestCanaryKeepsEveryCombination(unittest.TestCase):
+    def test_a_setup_listed_twice_runs_the_union_of_its_methods_once(self):
+        suite = load_suite()
+        entry = suite.datasets[0]
+        first = dataclasses.replace(entry, profile="smoke", methods=("naive",))
+        second = dataclasses.replace(entry, profile="full", methods=("label",))
+        again = dataclasses.replace(entry, profile="full", methods=("naive",))
+        other = dataclasses.replace(entry.models[0], name="wider", params={"hidden_dim": 64})
+        third = dataclasses.replace(entry, models=(other,), methods=("label",))
+        canary = canary_suite(dataclasses.replace(suite, datasets=(first, second, again, third)))
+        self.assertEqual(
+            {(d.models[0].name, d.methods, d.profile) for d in canary.datasets},
+            {("rnn", ("naive", "label"), "smoke"), ("wider", ("label",), "smoke")},
+        )
+        self.assertEqual(len(canary.datasets), 2)
 
 
 if __name__ == "__main__":

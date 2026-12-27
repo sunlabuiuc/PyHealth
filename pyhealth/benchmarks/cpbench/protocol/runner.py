@@ -76,7 +76,7 @@ def parse_shard(text: str) -> tuple[int, int]:
 
 
 def record_path(out_dir: os.PathLike, portable: str) -> Path:
-    """Record path.
+    """Where the record of a run is written under ``out_dir``.
 
     Examples:
         >>> record_path("runs/demo", "abc").name

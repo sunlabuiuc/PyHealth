@@ -19,6 +19,9 @@ from pyhealth.benchmarks.cpbench.protocol import (
 from pyhealth.datasets import PatientSplit
 
 DEMO = Path(__file__).resolve().parents[2] / "test-resources" / "core"
+from pyhealth.benchmarks.cpbench.protocol.grid import method_parameters
+from pyhealth.benchmarks.cpbench.protocol.spec import MethodSpec
+from pyhealth.calib.predictionset import BaseConformal
 
 
 class NoAlphaMethod:
@@ -307,6 +310,13 @@ class TestEndToEnd(unittest.TestCase):
             result = results[run.evaluation]
             self.assertEqual(result.status, "success", result.metadata)
             self.assertIn("accuracy", result.metrics)
+
+
+class TestAlphaBelongsToTheSuite(unittest.TestCase):
+    def test_a_level_in_method_params_is_refused(self):
+        method = MethodSpec("naive", "pyhealth.calib.predictionset.BaseConformal", params={"alpha": 0.5})
+        with self.assertRaisesRegex(ValueError, "suite's alphas"):
+            method_parameters(method, BaseConformal, alpha=0.1, seed=1)
 
 
 if __name__ == "__main__":

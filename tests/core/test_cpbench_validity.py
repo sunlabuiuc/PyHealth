@@ -2,12 +2,18 @@
 
 import math
 import unittest
+from unittest import mock
 
 import numpy as np
 from scipy.stats import betabinom
 
 from pyhealth.benchmarks import Result
-from pyhealth.benchmarks.cpbench.protocol import aggregate, expand, parse_suite
+from pyhealth.benchmarks.cpbench.protocol import (
+    aggregate,
+    expand,
+    parse_suite,
+    validity,
+)
 from pyhealth.benchmarks.cpbench.protocol.validity import (
     coverage_reference,
     patient_bootstrap_interval,
@@ -122,6 +128,16 @@ class TestReportColumns(unittest.TestCase):
         self.assertNotIn("meets_target", self.row([0.2] * 2, metadata={"class_labels": [0, 1]}))
         results = {r.evaluation: Result("success", {"accuracy": 1.0}, {"n_calibration": 9, "n_test": 9}) for r in self.runs}
         self.assertNotIn("meets_target", aggregate(self.runs, results)[0])
+
+
+class TestBootstrapBlocks(unittest.TestCase):
+    def test_drawing_in_blocks_gives_the_same_interval(self):
+        covered = np.random.default_rng(0).integers(0, 2, 500)
+        ids = np.arange(500) // 2
+        whole = patient_bootstrap_interval(covered, ids, n_resamples=300, seed=4)
+        for at_once in (1, 250, 1000, 7 * 250):
+            with self.subTest(at_once=at_once), mock.patch.object(validity, "_DRAWS_AT_ONCE", at_once):
+                self.assertEqual(patient_bootstrap_interval(covered, ids, n_resamples=300, seed=4), whole)
 
 
 if __name__ == "__main__":

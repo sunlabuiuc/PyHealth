@@ -45,6 +45,9 @@ def coverage_reference(n_calibration, n_test, alpha):
     return a / total, math.sqrt(variance)
 
 
+_DRAWS_AT_ONCE = 2_000_000  # patient indices held in memory together
+
+
 def patient_bootstrap_interval(
     covered, patient_ids, *, n_resamples=2000, level=0.95, seed=0
 ):
@@ -80,10 +83,16 @@ def patient_bootstrap_interval(
     _, patient = np.unique(ids, return_inverse=True)
     sums = np.bincount(patient, weights=values)
     counts = np.bincount(patient)
-    draws = np.random.default_rng(seed).integers(
-        0, len(counts), size=(n_resamples, len(counts))
-    )
-    rates = sums[draws].sum(axis=1) / counts[draws].sum(axis=1)
+    # A block of resamples at a time: all of them at once would take several GB
+    # for tens of thousands of patients. The draws are the same either way.
+    rng = np.random.default_rng(seed)
+    block = max(1, _DRAWS_AT_ONCE // len(counts))
+    rates = []
+    for start in range(0, n_resamples, block):
+        size = (min(block, n_resamples - start), len(counts))
+        draws = rng.integers(0, len(counts), size=size)
+        rates.append(sums[draws].sum(axis=1) / counts[draws].sum(axis=1))
+    rates = np.concatenate(rates)
     tail = (1.0 - level) / 2.0
 
     return float(np.quantile(rates, tail)), float(np.quantile(rates, 1.0 - tail))

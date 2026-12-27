@@ -227,7 +227,7 @@ def _command_report(arguments) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Build parser.
+    """The command-line parser, one subcommand per command.
 
     Examples:
         >>> build_parser().prog is not None

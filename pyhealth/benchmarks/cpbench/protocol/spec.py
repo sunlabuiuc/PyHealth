@@ -48,7 +48,7 @@ class ClassRef:
 
 @dataclass(frozen=True)
 class ModelSpec:
-    """Modelspec.
+    """A base model: its class, constructor parameters and training settings.
 
     Examples:
         >>> ModelSpec("mlp", "pyhealth.models.MLP").name
@@ -62,7 +62,7 @@ class ModelSpec:
 
 @dataclass(frozen=True)
 class MethodSpec:
-    """Methodspec.
+    """A CP method: its class, constructor parameters and adapter options.
 
     Examples:
         >>> MethodSpec("label", "pyhealth.calib.predictionset.LABEL").name
@@ -76,7 +76,7 @@ class MethodSpec:
 
 @dataclass(frozen=True)
 class DatasetEntry:
-    """Datasetentry.
+    """A registered dataset with the task, models and methods run on it.
 
     Examples:
         >>> entry = DatasetEntry("mimic3", task, models)  # doctest: +SKIP
@@ -90,7 +90,7 @@ class DatasetEntry:
 
 @dataclass(frozen=True)
 class SplitSpec:
-    """Splitspec.
+    """How patients are split: the split class, and its ratios or parameters.
 
     Examples:
         >>> SplitSpec().ratios
@@ -103,7 +103,7 @@ class SplitSpec:
 
 @dataclass(frozen=True)
 class SuiteSpec:
-    """Suitespec.
+    """A validated suite: what to run and the protocol its runs share.
 
     Examples:
         >>> suite = load_suite()  # doctest: +SKIP

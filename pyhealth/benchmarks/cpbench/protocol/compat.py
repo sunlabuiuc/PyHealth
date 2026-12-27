@@ -35,12 +35,30 @@ def canary_suite(suite: SuiteSpec) -> SuiteSpec:
         >>> small = canary_suite(load_suite())  # doctest: +SKIP
     """
     alpha = CANARY_ALPHA if CANARY_ALPHA in suite.alphas else suite.alphas[0]
-    datasets, seen = [], set()
+    # A setup listed twice (two profiles, or two method lists) becomes one entry per
+    # model that runs the union of the methods, so no combination is dropped or repeated.
+    setups: dict[str, tuple] = {}
+    methods: dict[str, set] = {}
     for entry in suite.datasets:
-        key = (entry.name, entry.task.path, tuple(model.name for model in entry.models))
-        if key not in seen:  # the same setup listed under two profiles runs once
-            seen.add(key)
-            datasets.append(dataclasses.replace(entry, profile="smoke"))
+        for model in entry.models:
+            key = json.dumps(
+                [entry.name, entry.task.path, dict(entry.task.params), dataclasses.asdict(model)],
+                sort_keys=True,
+                default=str,
+            )
+            setups.setdefault(key, (entry, model))
+            methods.setdefault(key, set()).update(
+                entry.methods if entry.methods is not None else (m.name for m in suite.methods)
+            )
+    datasets = [
+        dataclasses.replace(
+            entry,
+            profile="smoke",
+            models=(model,),
+            methods=tuple(m.name for m in suite.methods if m.name in methods[key]),
+        )
+        for key, (entry, model) in setups.items()
+    ]
     return dataclasses.replace(
         suite,
         name=f"{suite.name}-canary",
