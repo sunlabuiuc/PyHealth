@@ -131,6 +131,12 @@ def preflight(experiment: Experiment) -> None:
         >>> from pyhealth.reproductions import load_experiment
         >>> preflight(load_experiment(path))
     """
+    mode = _preflight_scoring(experiment)
+    _preflight_training(experiment, mode)
+
+
+def _preflight_scoring(experiment: Experiment) -> str:
+    """Check requested constructors and metrics without resolving an optimizer."""
     controls = experiment.controls
     dataset = _target(
         "controls.dataset", controls.dataset.name, BaseDataset, "pyhealth.datasets"
@@ -183,8 +189,13 @@ def preflight(experiment: Experiment) -> None:
     ):
         raise ValueError(f"controls.task: unsupported output mode {mode!r}")
     _probe(mode, experiment.metric_names)
+    return mode
 
+
+def _preflight_training(experiment: Experiment, mode: str) -> tuple[dict, dict]:
+    """Resolve and check exactly the settings a new fit would use."""
     shared = _shared_training(experiment)
+    roles = _role_training(experiment)
     options = shared["trainer"]
     _selection(
         "controls.training.trainer",
@@ -194,7 +205,7 @@ def preflight(experiment: Experiment) -> None:
     )
     # The shared plan is reported even when both roles override it.
     _optimizer("controls.training.optimizer", shared)
-    for role, plan in _role_training(experiment).items():
+    for role, plan in roles.items():
         override = getattr(experiment, role).controls_override
         if (
             override
@@ -205,3 +216,4 @@ def preflight(experiment: Experiment) -> None:
             )
         ):
             _optimizer(f"{role}.controls_override.training.optimizer", plan)
+    return shared, roles

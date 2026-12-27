@@ -14,8 +14,8 @@ from .config import Experiment
 from .model import ModelReproduction
 from .provenance import experiment_key, new_run_id
 from .results import ROLES, collect_scores, compare
-from .training import DEFAULT_TRAINING, _role_training, _shared_training
-from .validation import preflight
+from .training import DEFAULT_TRAINING
+from .validation import _preflight_scoring, _preflight_training
 from .variants import Variant
 
 
@@ -54,7 +54,10 @@ def _source_revision(repo: Path) -> tuple[str, bool]:
 class Reproduction:
     """Compare a published claim with a PyHealth port and a baseline.
 
-    Construction runs :func:`~pyhealth.reproductions.preflight` on trusted input.
+    Construction checks trusted model and task targets and scoring keys.
+    Previewing a plan or starting a new fit also checks training settings.
+    Replay compares those settings against the saved fit without constructing
+    an optimizer.
 
     Args:
         experiment: Parsed experiment with the paper and both models.
@@ -80,6 +83,9 @@ class Reproduction:
         exclude_paper_gap: Iterable[str] = (),
         variant: Variant | None = None,
     ):
+        # Preserve the base recipe for replay. Applying a variant can discard
+        # optimizer parameters depending on the default class at fit time.
+        self._base_experiment = experiment
         self.variant = variant.model_copy(deep=True) if variant else None
         if self.variant is not None:
             experiment = self.variant.apply(experiment)
@@ -88,7 +94,7 @@ class Reproduction:
         self.excluded = set(exclude_paper_gap)
         if not self.excluded.issubset(experiment.metric_names):
             raise ValueError("Excluded gaps must name paper metrics")
-        preflight(experiment)
+        self._mode = _preflight_scoring(experiment)
 
     def plan(self, version: str = "HEAD") -> dict:
         """Return the portable task configuration for both roles.
@@ -100,6 +106,14 @@ class Reproduction:
         Args:
             version: Source revision used to identify both model configurations.
         """
+        shared, roles = _preflight_training(self.experiment, self._mode)
+        task = self._scoring_plan(version)
+        task["training"] = shared
+        task["training_by_role"] = roles
+        return task
+
+    def _scoring_plan(self, version: str) -> dict:
+        """Build the task, model pair and scoring keys shared by fit and replay."""
         experiment = self.experiment
         controls = experiment.controls
         return {
@@ -117,8 +131,7 @@ class Reproduction:
                 ),
             },
             "split": controls.benchmark_split(),
-            "training": _shared_training(experiment),
-            "training_by_role": _role_training(experiment),
+            "training": {"metrics": experiment.metric_names},
             "models": [
                 {
                     "id": "reproduction",
@@ -178,7 +191,10 @@ class Reproduction:
                 raise ValueError(f"Dataset root is not a directory: {data_root}")
         saved = (
             SavedRun(
-                evaluate_from, self.plan(), experiment=experiment, variant=self.variant
+                evaluate_from,
+                self._scoring_plan("HEAD"),
+                experiment=self._base_experiment,
+                variant=self.variant,
             )
             if evaluate_from is not None
             else None
@@ -210,6 +226,7 @@ class Reproduction:
             )
         elif reinstated or correction_reason is not None:
             raise ValueError("Corrections and reinstatement require evaluate_from")
+        task = self._scoring_plan(saved.training_commit) if saved else self.plan(commit)
         parent = output_dir.expanduser().resolve()
         if parent.is_relative_to(repo):
             raise ValueError("Keep private outputs outside the PyHealth checkout")
@@ -219,7 +236,6 @@ class Reproduction:
         root = Path(tempfile.mkdtemp(prefix="reproduction-", dir=parent))
         if on_start is not None:
             on_start(root)
-        task = self.plan(saved.training_commit if saved else commit)
         if saved:
             results = saved.rescore(self.device)
             scores = collect_scores(results, task, saved.root)

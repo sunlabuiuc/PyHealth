@@ -25,6 +25,12 @@ Use only trusted configurations because resolving a model imports Python code.
    run = Reproduction(load_experiment(example))
    print(run.plan())
 
+Constructing ``Reproduction`` checks the requested targets and scoring keys.
+Call ``plan()`` to validate the optimizer and selection settings for a new fit.
+Training also checks these settings before creating the output directory.
+Replay compares the recipe with the saved training defaults without constructing
+an optimizer. Use ``preflight(experiment)`` for a full check without a runner.
+
 The optional top-level lists ``assumptions``, ``deviations`` and ``changelog``
 document unresolved choices, known differences and selected findings.
 They leave the executable plan unchanged. Use ``experiment.deviation_summaries``
@@ -37,8 +43,8 @@ Explore named variants
 ----------------------
 
 Use a separate variants file to try explicit training or model parameter
-changes. Each variant starts from the same experiment. Construct all runners
-before training to preflight every trial.
+changes. Each variant starts from the same experiment. Call ``plan()`` on
+every runner before starting the first fit.
 
 .. code-block:: python
 

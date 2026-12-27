@@ -197,6 +197,8 @@ class SavedRun:
         if experiment is not None:
             # Apply explicit YAML settings over the defaults at fit time. Never
             # resolve or instantiate the optimizer named by the saved report.
+            if variant is not None:
+                experiment = variant._apply(experiment, self.defaults)
             requested = _role_training(experiment, self.defaults)
         if not isinstance(requested, dict) or requested.keys() != self.models.keys():
             raise ValueError("Invalid requested training_by_role")

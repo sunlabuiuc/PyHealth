@@ -333,6 +333,10 @@ same checkpoints support them.
 Each role's effective training settings must match the fitted run. Replay
 applies the YAML settings to the defaults recorded at training time, so a
 later change to a runner default does not invalidate an unchanged recipe.
+This also applies when a variant switches optimizers. Replay uses the original
+default class to decide which parameters the switch discards. It never imports
+an optimizer from the saved report. A preview of a new fit uses today's defaults
+and can fail even when the original fit can still be rescored.
 Older reports use the original fixed defaults. Removing a configured
 override still fails if it changes the effective settings. Explicitly
 stating a default is equivalent to inheriting it. Requesting 10 epochs for

@@ -66,9 +66,16 @@ class Variant(_Config):
 
     def apply(self, experiment: Experiment) -> Experiment:
         """Build an independent experiment while retaining unset training fields."""
+        return self._apply(experiment, defaults=None)
+
+    def _apply(self, experiment: Experiment, defaults: dict | None) -> Experiment:
+        """Use the fit-time optimizer targets when interpreting replay overrides."""
         data = experiment.model_dump(exclude_unset=True)
         changes = self.model_dump(exclude_unset=True, exclude={"name", "description"})
-        plans = {"controls": _shared_training(experiment), **_role_training(experiment)}
+        plans = {
+            "controls": _shared_training(experiment, defaults),
+            **_role_training(experiment, defaults),
+        }
         for section, settings in changes.items():
             _overlay(data[section], settings, plans[section]["optimizer"]["target"])
         return Experiment.model_validate(data)

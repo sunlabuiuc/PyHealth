@@ -2128,6 +2128,70 @@ class TestRun(unittest.TestCase):
             )
             self.assertEqual(restored["command"].count("--reinstate-paper-gap"), 1)
 
+    def test_replay_uses_fit_time_optimizer_defaults(self):
+        with tempfile.TemporaryDirectory() as tmp, synthetic_classes():
+            root = Path(tmp)
+            config = synthetic_cohort(root)
+            config["controls"].update(seeds=[42], training={"epochs": 1})
+            path = root / "experiment.yaml"
+            sgd = {"optimizer": {"target": "torch.optim.SGD", "params": {"lr": 0.01}}}
+            for case, variant in (
+                ("plain", None),
+                ("shared", Variant(name="shared", controls={"training": sgd})),
+                (
+                    "role",
+                    Variant(
+                        name="role", baseline={"controls_override": {"training": sgd}}
+                    ),
+                ),
+            ):
+                with self.subTest(case=case):
+                    recipe = copy.deepcopy(config)
+                    training = recipe["controls"]["training"]
+                    if case == "role":
+                        training = {}
+                        recipe["baseline"]["controls_override"] = {"training": training}
+                    training["optimizer"] = {"params": {"amsgrad": True}}
+                    path.write_text(yaml.safe_dump(recipe))
+                    experiment = load_experiment(path)
+                    output = root / case
+                    fit = Reproduction(experiment, variant=variant).run(
+                        data_root=root, output_dir=output
+                    )
+                    (run,) = output.iterdir()
+                    with patch.dict(
+                        DEFAULT_TRAINING["optimizer"], target="torch.optim.SGD"
+                    ):
+                        runner = Reproduction(experiment, variant=variant)
+                        # The same YAML is invalid for a new fit under today's default.
+                        with self.assertRaisesRegex(ValueError, "amsgrad"):
+                            runner.plan()
+                        with self.assertRaisesRegex(ValueError, "amsgrad"):
+                            runner.run(data_root=root, output_dir=root / "rejected")
+                        self.assertFalse((root / "rejected").exists())
+                        with (
+                            patch.object(
+                                validation,
+                                "_optimizer",
+                                side_effect=AssertionError(
+                                    "unexpected optimizer probe"
+                                ),
+                            ),
+                            patch.object(
+                                Trainer,
+                                "train",
+                                side_effect=AssertionError("unexpected training"),
+                            ),
+                        ):
+                            replay = runner.run(
+                                evaluate_from=run, output_dir=root / "rescored"
+                            )
+                    self.assertEqual(replay["configuration"], fit["configuration"])
+                    self.assertEqual(
+                        replay["training_defaults"], fit["training_defaults"]
+                    )
+                    self.assertEqual(replay["scores"], fit["scores"])
+
     def test_configured_training(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
