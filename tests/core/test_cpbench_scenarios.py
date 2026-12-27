@@ -22,7 +22,7 @@ from pyhealth.benchmarks.cpbench.scenarios import (
 )
 from pyhealth.benchmarks.cpbench.scenarios import splits as splits_module
 from pyhealth.datasets import eICUDataset
-from pyhealth.tasks import MortalityPredictionEICU
+from pyhealth.tasks import LengthOfStayPredictioneICU
 
 DEMO = Path(__file__).resolve().parents[2] / "test-resources" / "core"
 EICU = DEMO / "eicudemo"
@@ -321,7 +321,7 @@ class TestSplitThroughSetTask(ScenarioCase):
         held_out = sorted(set(region_of.values()))[0]
         with tempfile.TemporaryDirectory() as tmp:
             dataset = eICUDataset(root=str(EICU), tables=["diagnosis", "medication", "physicalexam"], cache_dir=tmp)
-            parts = dataset.set_task(MortalityPredictionEICU(), split=ShiftSplit("eicu", "region", (held_out,)))
+            parts = dataset.set_task(LengthOfStayPredictioneICU(), split=ShiftSplit("eicu", "region", (held_out,)))
             patients = [set(part.patient_to_index) for part in parts]
         self.assertEqual({region_of[p] for p in patients[2]}, {held_out})
         self.assertNotIn(held_out, {region_of[p] for p in patients[0] | patients[1]})
