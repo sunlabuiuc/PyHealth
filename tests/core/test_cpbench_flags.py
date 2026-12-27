@@ -25,6 +25,7 @@ from pyhealth.benchmarks.cpbench.flags import (
     task_kind,
 )
 from pyhealth.benchmarks.cpbench.protocol import load_suite, resolve
+from pyhealth.medcode import CrossMap
 from pyhealth.models import BaseModel
 from pyhealth.tasks import LengthOfStayPredictionMIMIC4
 
@@ -241,6 +242,9 @@ class TestCommandLine(unittest.TestCase):
         self.assertIn(f"{len(names)} ran ({len(names)} succeeded, 0 failed)", out)
 
     def test_a_multilabel_method_runs(self):
+        # Fetch the task's code mapping here: on a fresh machine the dataset workers
+        # would download it at the same time and collide.
+        CrossMap.load("NDC", "ATC")
         flags = ["--dataset", "mimic3", "--profile", "smoke", "--data", str(CORE / "mimic3demo"),
                  "--task", "DrugRecommendationMIMIC3", "--model", "RNN", "--method", "FavMac",
                  "--epochs", "1", "--device", "cpu", "--cache", self.cache]
