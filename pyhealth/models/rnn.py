@@ -1087,13 +1087,15 @@ class RNN_V2(BaseModel):
             )
         embed = torch.cat(parts, dim=-1)
         logits = self.fc(embed)
-        y_true = label if self.per_step else batch[self.label_key].to(self.device)
         results = {
-            "loss": self.label_processor.loss(logits, y_true),
             "y_prob": self.label_processor.activation(logits),
-            "y_true": y_true,
             "logit": logits,
         }
+        # Inference batches may come without labels (the loss needs them); per-step labels are needed to place the outputs.
+        if self.per_step or self.label_key in batch:
+            y_true = label if self.per_step else batch[self.label_key].to(self.device)
+            results["loss"] = self.label_processor.loss(logits, y_true)
+            results["y_true"] = y_true
         if batch.get("embed", False):
             results["embed"] = embed
         return results

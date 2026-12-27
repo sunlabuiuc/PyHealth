@@ -18,6 +18,8 @@ Multi-seed usage (recommended for papers):
 Notes:
 - ClusterLabel uses K-means clustering on embeddings to compute cluster-specific thresholds.
 - Different K values can be tested to find the optimal cluster count.
+- Coverage holds within each cluster (Mondrian conformal prediction; see the
+  ClusterLabel docstring), assuming calibration and test embeddings are exchangeable.
 
 Data: TUEV v2.0.x (TUH EEG Events) from the Temple University EEG Corpus,
 https://isip.piconepress.com/projects/nedc/html/tuh_eeg/ (free, registration

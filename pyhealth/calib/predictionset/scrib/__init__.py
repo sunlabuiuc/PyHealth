@@ -13,6 +13,7 @@ import pandas as pd
 import torch
 
 from pyhealth.calib.base_classes import SetPredictor
+from pyhealth.calib.randomness import RowStream
 from pyhealth.calib.utils import prepare_numpy_dataset
 from pyhealth.models import BaseModel
 from pyhealth.utils import preserve_rng_state
@@ -172,6 +173,43 @@ class _CoordDescent:
         return best_ts, best_loss
 
 
+# Largest jitter added to a probability; also used above a column's largest value.
+_TIE_JITTER_MAX = 1e-9
+
+
+def _distinct_if_tied(y_prob: np.ndarray) -> list | None:
+    """The sorted distinct values of every class column, or None without ties.
+
+    None means every column already has distinct entries, so continuous outputs
+    are left untouched.
+    """
+    values = [np.unique(y_prob[:, k]) for k in range(y_prob.shape[1])]
+    if all(len(column) == len(y_prob) for column in values):
+        return None
+    return values
+
+
+def _tie_jitter_scale(y_prob: np.ndarray, values: list) -> np.ndarray:
+    """Width of the tie-breaking jitter of every entry of ``y_prob``.
+
+    The threshold search ranks each class column, so tied values must be put in
+    a definite order; the deployed rule ``y_prob > t`` cannot. Adding
+    ``scale * U(0, 1)`` noise orders ties at random. The width is set entry by
+    entry: half the gap to the next larger calibration value of the column, at
+    most ``_TIE_JITTER_MAX``. A jitter therefore never lifts a value past a
+    larger calibration value, and a very small gap in one place (two
+    probabilities near 0) does not shrink the jitter of ties elsewhere below
+    floating-point resolution (ties at 1).
+    """
+    scale = np.full(y_prob.shape, _TIE_JITTER_MAX)
+    for k, column in enumerate(values):
+        above = np.searchsorted(column, y_prob[:, k], side="right")
+        inside = above < len(column)
+        gap = column[above[inside]] - y_prob[inside, k]
+        scale[inside, k] = np.minimum(_TIE_JITTER_MAX, 0.5 * gap)
+    return scale
+
+
 class SCRIB(SetPredictor):
     """SCRIB: Set-classifier with Class-specific Risk Bounds
 
@@ -210,6 +248,20 @@ class SCRIB(SetPredictor):
             Defaults to {'lk': 1e4, 'fill_max': fill_max} (see the ``fill_max`` argument below).
         fill_max (bool, optional): Whether to fill the empty prediction set with the max-predicted class.
             Only takes effect when ``loss_kwargs`` is left as None. Defaults to True.
+        random_state (int, optional): Seed of the jitter that breaks exact ties
+            in the model outputs (see :func:`_tie_jitter_scale`). Unused when the
+            outputs have no ties. With None (the default) a fresh seed is drawn,
+            so thresholds fitted on tied outputs differ between runs.
+
+    Note:
+        If any class column has ties, every entry is jittered (by at most 1e-9
+        and never past a larger calibration value); outputs without any tie are
+        left untouched.
+
+        When the calibration outputs have ties, inference draws new noise for
+        every row, in order. Call ``eval()`` before a pass to repeat the previous
+        one; predicting the same rows again without it can decide tied rows
+        differently.
 
 
     Examples:
@@ -249,6 +301,7 @@ class SCRIB(SetPredictor):
         loss_kwargs: dict = None,
         debug=False,
         fill_max=True,
+        random_state: int | None = None,
         **kwargs,
     ) -> None:
         super().__init__(model, **kwargs)
@@ -274,7 +327,16 @@ class SCRIB(SetPredictor):
         # apply the same fill-max behavior it was calibrated under.
         self.fill_max = loss_kwargs.get("fill_max", False)
 
+        # Random tie-breaking for outputs with exact ties (see _tie_jitter_scale).
+        self.rng = RowStream(random_state)
+        self._tie_values = None
+
         self.t = None
+
+    def eval(self):
+        """Evaluation mode; the inference jitter restarts, so passes repeat."""
+        self.rng.reset("inf")
+        return super().eval()
 
     def calibrate(self, cal_dataset):
         """Calibrate/Search for the thresholds used to construct the prediction set.
@@ -285,11 +347,24 @@ class SCRIB(SetPredictor):
         cal_dataset = prepare_numpy_dataset(
             self.model, cal_dataset, ["y_prob", "y_true"], debug=self.debug
         )
+        y_prob, y_true = cal_dataset["y_prob"], cal_dataset["y_true"]
+
+        # The search orders each class column by rank, but the deployed rule
+        # compares values, so exact ties (tree ensembles, saturated or rounded
+        # probabilities) make the optimiser minimise a loss that is not the
+        # deployed one. Break ties with a tiny random jitter, identical at
+        # calibration and at inference.
+        y_prob = np.asarray(y_prob, dtype=np.float64)
+        self._tie_values = _distinct_if_tied(y_prob)
+        if self._tie_values is not None:
+            noise = self.rng.draw(y_prob.shape[0], y_prob.shape[1], "cal")
+            y_prob = y_prob + _tie_jitter_scale(y_prob, self._tie_values) * noise
+
         if self.loss_name == CLASSPECIFIC_LOSSFUNC:
-            assert len(self.risk) == cal_dataset["y_prob"].shape[1]
+            assert len(self.risk) == y_prob.shape[1]
         best_ts, _ = _CoordDescent.search(
-            cal_dataset["y_prob"],
-            cal_dataset["y_true"],
+            y_prob,
+            y_true,
             self.risk,
             self.loss_name,
             loss_kwargs=self.loss_kwargs,
@@ -306,14 +381,21 @@ class SCRIB(SetPredictor):
         :rtype: Dict[str, torch.Tensor]
         """
         ret = self.model(**kwargs)
-        y_predset = ret["y_prob"] > self.t
+        y_prob = ret["y_prob"]
+        scores = y_prob
+        if self._tie_values is not None:
+            values = y_prob.detach().cpu().numpy().astype(np.float64)
+            noise = self.rng.draw(values.shape[0], values.shape[1], "inf")
+            values = values + _tie_jitter_scale(values, self._tie_values) * noise
+            scores = torch.as_tensor(values, device=y_prob.device)
+        y_predset = scores > self.t
         if self.fill_max:
             # Match the calibration-time assumption: when no class clears
             # its threshold, fall back to the max-predicted class instead
             # of returning an empty set.
             empty = y_predset.sum(dim=1) == 0
             if empty.any():
-                argmax_idx = ret["y_prob"].argmax(dim=1)
+                argmax_idx = scores.argmax(dim=1)
                 y_predset[empty, argmax_idx[empty]] = True
         ret["y_predset"] = y_predset
         return ret
@@ -321,8 +403,7 @@ class SCRIB(SetPredictor):
 
 if __name__ == "__main__":
     from pyhealth.calib.predictionset import SCRIB
-    from pyhealth.datasets import (ISRUCDataset, get_dataloader,
-                                   split_by_patient)
+    from pyhealth.datasets import ISRUCDataset, get_dataloader, split_by_patient
     from pyhealth.models import SparcNet
     from pyhealth.tasks import sleep_staging_isruc_fn
     from pyhealth.trainer import get_metrics_fn

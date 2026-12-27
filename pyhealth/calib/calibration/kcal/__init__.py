@@ -169,6 +169,14 @@ class KCal(PostHocCalibrator):
         self.cal_data = {}
         self.num_classes = None
 
+    def _model_num_classes(self) -> int:
+        """Number of classes the base model outputs.
+
+        It is not read off the labels of a dataset: a class missing from the calibration
+        or training samples would otherwise shrink ``y_prob`` below the model's width.
+        """
+        return int(self.model.label_processor.output_size())
+
     def fit(
         self,
         train_dataset,
@@ -213,7 +221,8 @@ class KCal(PostHocCalibrator):
             self.model, train_dataset, self.record_id_name, self.debug
         )
 
-        self.num_classes = max(_train_data["labels"]) + 1
+        if self.num_classes is None:
+            self.num_classes = self._model_num_classes()
         if not split_by_patient:
             # Allow using other samples from the same patient to make the prediction
             _train_data.pop("group")
@@ -296,10 +305,11 @@ class KCal(PostHocCalibrator):
             self.model, cal_dataset, self.record_id_name, self.debug
         )
         if self.num_classes is None:
-            self.num_classes = max(_cal_data["labels"]) + 1
-        assert (
-            self.num_classes == max(_cal_data["labels"]) + 1
-        ), "Train/Calibration data seem to have different classes"
+            self.num_classes = self._model_num_classes()
+        if max(_cal_data["labels"]) >= self.num_classes:
+            raise ValueError(
+                "calibration labels contain a class the base model does not output"
+            )
         self.cal_data["Y"] = torch.tensor(
             _cal_data["labels"], dtype=torch.long, device=self.device
         )
@@ -332,7 +342,8 @@ class KCal(PostHocCalibrator):
         ret["y_prob"] = KDE_classification(
             kern=self.kern, X_pred=X_pred, **self.cal_data
         )
-        ret["loss"] = self.proj.criterion.log_loss(ret["y_prob"], ret["y_true"])
+        if "y_true" in ret:  # a batch without labels has no loss
+            ret["loss"] = self.proj.criterion.log_loss(ret["y_prob"], ret["y_true"])
         return ret
 
 

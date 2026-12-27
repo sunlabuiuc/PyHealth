@@ -453,8 +453,9 @@ class SurgicalAggregationModel(TorchvisionModel):
         """Forward propagation with the per-client loss.
 
         Args:
-            **kwargs: Must contain the image and label keys of the dataset. Pass
-                ``embed=True`` to get the pooled features instead.
+            **kwargs: Must contain the image key of the dataset; with the label key
+                the loss is computed too. Pass ``embed=True`` to get the pooled
+                features instead.
 
         Returns:
             A dict with ``loss``, ``y_prob``, ``y_true`` and ``logit``, or only
@@ -464,6 +465,8 @@ class SurgicalAggregationModel(TorchvisionModel):
         if kwargs.get("embed", False):
             return {"embed": self._extract_embeddings(x)}
         logits = self.model(x)
+        if self.label_key not in kwargs:  # prediction without labels
+            return {"y_prob": torch.sigmoid(logits), "logit": logits}
         y_true = kwargs[self.label_key].to(self.device)
         return self._loss_and_outputs(logits, y_true)
 

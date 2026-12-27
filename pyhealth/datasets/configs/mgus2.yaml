@@ -1,0 +1,18 @@
+version: "1.0"
+tables:
+  mgus2:
+    file_path: "mgus2.csv"
+    patient_id: "rownames"
+    timestamp: null
+    attributes:
+      - id
+      - age
+      - sex
+      - dxyr
+      - hgb
+      - creat
+      - mspike
+      - ptime
+      - pstat
+      - futime
+      - death

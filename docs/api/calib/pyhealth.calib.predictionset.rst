@@ -6,8 +6,7 @@ coverage guarantees. These methods are based on conformal prediction and related
 techniques for uncertainty quantification.
 
 These methods support binary and multiclass classification, except ``FavMac``,
-which supports multilabel classification, and ``GroupConditionalConformal``,
-which supports multiclass classification only. Binary models retain ``y_prob`` with
+which supports multilabel classification. Binary models retain ``y_prob`` with
 shape ``(N, 1)`` and return ``y_predset`` with shape ``(N, 2)`` for labels 0 and 1.
 A predictor built on a binary model wraps it, so its ``state_dict`` keys carry an
 extra ``model.`` prefix compared with the raw model's. A custom ``SetPredictor``
@@ -40,15 +39,42 @@ Available Methods
    :nosignatures:
 
    pyhealth.calib.predictionset.BaseConformal
+   pyhealth.calib.predictionset.OrdinalAPS
+   pyhealth.calib.predictionset.AdaptiveConformalInference
+   pyhealth.calib.predictionset.NexCP
+   pyhealth.calib.predictionset.SPCI
+   pyhealth.calib.predictionset.CauseSetConformal
+   pyhealth.calib.predictionset.ConditionalCalibration
    pyhealth.calib.predictionset.LABEL
+   pyhealth.calib.predictionset.AgACI
+   pyhealth.calib.predictionset.ConformalPID
+   pyhealth.calib.predictionset.DynamicallyTunedACI
+   pyhealth.calib.predictionset.PACConformal
+   pyhealth.calib.predictionset.MCDropout
+   pyhealth.calib.predictionset.DeepEnsemble
+   pyhealth.calib.predictionset.ConformalMaskDilation
    pyhealth.calib.predictionset.SCRIB
+   pyhealth.calib.predictionset.CalibratedMassSet
+   pyhealth.calib.predictionset.CALIBRATORS
+   pyhealth.calib.predictionset.venn_abers_pair
    pyhealth.calib.predictionset.FavMac
+   pyhealth.calib.predictionset.ConformalRiskControl
    pyhealth.calib.predictionset.CovariateLabel
+   pyhealth.calib.predictionset.LearnThenTest
+   pyhealth.calib.predictionset.LearnThenTestDDI
+   pyhealth.calib.predictionset.CoDrug
+   pyhealth.calib.predictionset.KMMCP
    pyhealth.calib.predictionset.LabelShift
+   pyhealth.calib.predictionset.SelectiveLTT
    pyhealth.calib.predictionset.RC3P
    pyhealth.calib.predictionset.ClusterLabel
+   pyhealth.calib.predictionset.FixedThreshold
+   pyhealth.calib.predictionset.FixedTopK
+   pyhealth.calib.predictionset.FullSet
+   pyhealth.calib.predictionset.TrivialRandomized
    pyhealth.calib.predictionset.NeighborhoodLabel
    pyhealth.calib.predictionset.GroupConditionalConformal
+   pyhealth.calib.predictionset.RLCP
 
 BaseConformal (Standard Split Conformal Prediction)
 ----------------------------------------------------
@@ -58,12 +84,47 @@ BaseConformal (Standard Split Conformal Prediction)
    :undoc-members:
    :show-inheritance:
 
+OrdinalAPS
+----------
+
+.. autoclass:: pyhealth.calib.predictionset.OrdinalAPS
+   :members:
+   :show-inheritance:
+
 LABEL (Least Ambiguous Set-valued Classifier)
 ----------------------------------------------
 
 .. autoclass:: pyhealth.calib.predictionset.LABEL
    :members:
    :undoc-members:
+   :show-inheritance:
+
+DeepEnsemble
+------------
+
+.. autoclass:: pyhealth.calib.predictionset.DeepEnsemble
+   :members:
+   :show-inheritance:
+
+ConformalMaskDilation
+---------------------
+
+.. autoclass:: pyhealth.calib.predictionset.ConformalMaskDilation
+   :members:
+   :show-inheritance:
+
+MCDropout
+---------
+
+.. autoclass:: pyhealth.calib.predictionset.MCDropout
+   :members:
+   :show-inheritance:
+
+PACConformal
+------------
+
+.. autoclass:: pyhealth.calib.predictionset.PACConformal
+   :members:
    :show-inheritance:
 
 SCRIB (Set-classifier with Class-specific Risk Bounds)
@@ -78,6 +139,25 @@ doesn't actually apply.
 .. autoclass:: pyhealth.calib.predictionset.SCRIB
    :members:
    :undoc-members:
+   :show-inheritance:
+
+CalibratedMassSet
+-----------------
+
+.. autoclass:: pyhealth.calib.predictionset.CalibratedMassSet
+   :members:
+   :show-inheritance:
+
+venn_abers_pair
+---------------
+
+.. autofunction:: pyhealth.calib.predictionset.venn_abers_pair
+
+CALIBRATORS
+-----------
+
+.. autoclass:: pyhealth.calib.predictionset.CALIBRATORS
+   :members:
    :show-inheritance:
 
 FavMac (Fast Value-Maximizing Prediction Sets)
@@ -123,6 +203,14 @@ For example, given these test labels and prediction sets::
     )
     assert scores == {"fp_cost": 1.5, "tp_value": 2.5, "fp_cost_violation_rate": 0.5}
 
+ConformalRiskControl (Conformal Risk Control)
+---------------------------------------------
+
+.. autoclass:: pyhealth.calib.predictionset.ConformalRiskControl
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 CovariateLabel (Covariate Shift Adaptive)
 ------------------------------------------
 
@@ -130,6 +218,27 @@ CovariateLabel (Covariate Shift Adaptive)
    :members:
    :undoc-members:
    :show-inheritance:
+
+CoDrug (Covariate Shift, kernel density weights)
+------------------------------------------------
+
+.. autoclass:: pyhealth.calib.predictionset.CoDrug
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+KMMCP (Covariate Shift, kernel mean matching)
+---------------------------------------------
+
+.. autoclass:: pyhealth.calib.predictionset.KMMCP
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. autofunction:: pyhealth.calib.predictionset.covariate.kmm_weights
+.. autofunction:: pyhealth.calib.predictionset.covariate.skmm_weights
+.. autofunction:: pyhealth.calib.predictionset.covariate.skmm_cp_weights
+.. autofunction:: pyhealth.calib.predictionset.covariate.kmm_cp_weights
 
 LabelShift (Label Shift Adaptive)
 ---------------------------------
@@ -139,6 +248,24 @@ LabelShift (Label Shift Adaptive)
    :undoc-members:
    :show-inheritance:
 
+LearnThenTest (Learn then Test)
+-------------------------------
+
+.. autoclass:: pyhealth.calib.predictionset.LearnThenTest
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+LearnThenTestDDI (Learn then Test with a drug-interaction constraint)
+---------------------------------------------------------------------
+
+.. autoclass:: pyhealth.calib.predictionset.LearnThenTestDDI
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. autofunction:: pyhealth.calib.predictionset.ddi_risk.interaction_rate
+
 RC3P (Rank Calibrated Class-conditional Conformal Prediction)
 -------------------------------------------------------------
 
@@ -147,8 +274,49 @@ RC3P (Rank Calibrated Class-conditional Conformal Prediction)
    :undoc-members:
    :show-inheritance:
 
+SelectiveLTT
+------------
+
+.. autoclass:: pyhealth.calib.predictionset.SelectiveLTT
+   :members:
+   :show-inheritance:
+
+FixedThreshold
+--------------
+
+.. autoclass:: pyhealth.calib.predictionset.FixedThreshold
+   :members:
+   :show-inheritance:
+
+FixedTopK
+---------
+
+.. autoclass:: pyhealth.calib.predictionset.FixedTopK
+   :members:
+   :show-inheritance:
+
+FullSet
+-------
+
+.. autoclass:: pyhealth.calib.predictionset.FullSet
+   :members:
+   :show-inheritance:
+
+TrivialRandomized
+-----------------
+
+.. autoclass:: pyhealth.calib.predictionset.TrivialRandomized
+   :members:
+   :show-inheritance:
+
 ClusterLabel (K-means Cluster-based Conformal)
 ----------------------------------------------
+
+.. note::
+
+   ClusterLabel is Mondrian conformal prediction with K-means clusters as the
+   categories, so coverage holds within each cluster. K-means is fitted on
+   training embeddings only. See the class docstring for the details.
 
 .. autoclass:: pyhealth.calib.predictionset.ClusterLabel
    :members:
@@ -184,10 +352,76 @@ GroupConditionalConformal (Fair / Group-Conditional Conformal Prediction)
    :undoc-members:
    :show-inheritance:
 
+RLCP
+----
+
+.. autoclass:: pyhealth.calib.predictionset.RLCP
+   :members:
+   :show-inheritance:
+
+AdaptiveConformalInference (online, under shift)
+------------------------------------------------
+
+.. autoclass:: pyhealth.calib.predictionset.AdaptiveConformalInference
+   :members:
+   :show-inheritance:
+
+NexCP
+-----
+
+.. autoclass:: pyhealth.calib.predictionset.NexCP
+   :members:
+   :show-inheritance:
+
+SPCI
+----
+
+.. autoclass:: pyhealth.calib.predictionset.SPCI
+   :members:
+   :show-inheritance:
+
+CauseSetConformal
+-----------------
+
+.. autoclass:: pyhealth.calib.predictionset.CauseSetConformal
+   :members:
+   :show-inheritance:
+
+ConditionalCalibration
+----------------------
+
+.. autoclass:: pyhealth.calib.predictionset.ConditionalCalibration
+   :members:
+   :show-inheritance:
+
+AgACI
+-----
+
+.. autoclass:: pyhealth.calib.predictionset.AgACI
+   :members:
+   :show-inheritance:
+
+ConformalPID
+------------
+
+.. autoclass:: pyhealth.calib.predictionset.ConformalPID
+   :members:
+   :show-inheritance:
+
+DynamicallyTunedACI
+-------------------
+
+.. autoclass:: pyhealth.calib.predictionset.DynamicallyTunedACI
+   :members:
+   :show-inheritance:
+
 Helper Functions
 ----------------
 
 .. autofunction:: pyhealth.calib.predictionset.covariate.fit_kde
+.. autofunction:: pyhealth.calib.predictionset.covariate.fit_classifier_weights
+.. autofunction:: pyhealth.calib.predictionset.covariate.fit_classifier
+.. autofunction:: pyhealth.calib.predictionset.covariate.weights_from_classifier
 .. autofunction:: pyhealth.calib.predictionset.bbse
 .. autofunction:: pyhealth.calib.predictionset.em
 

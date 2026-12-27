@@ -23,3 +23,18 @@ Task Classes
     :members:
     :undoc-members:
     :show-inheritance:
+
+.. autoclass:: pyhealth.tasks.LengthOfStayRegressioneICU
+    :members:
+    :undoc-members:
+    :show-inheritance:
+
+.. autoclass:: pyhealth.tasks.LengthOfStayRegressionMIMIC3
+    :members:
+    :undoc-members:
+    :show-inheritance:
+
+.. autoclass:: pyhealth.tasks.LengthOfStayRegressionMIMIC4
+    :members:
+    :undoc-members:
+    :show-inheritance:

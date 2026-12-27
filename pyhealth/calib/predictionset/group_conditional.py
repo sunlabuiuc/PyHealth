@@ -19,6 +19,7 @@ import torch
 from torch import Tensor
 
 from pyhealth.calib.base_classes import SetPredictor
+from pyhealth.calib.utils import binary_to_two_columns
 from pyhealth.calib.predictionset.scores import (
     SUPPORTED_SCORE_TYPES,
     all_class_nc_scores,
@@ -131,15 +132,12 @@ class GroupConditionalConformal(SetPredictor):
         raps_kreg: int = 1,
         saps_lambda: float = 0.1,
     ) -> None:
-        # Check the mode first: this class is multiclass-only by design, so a binary
-        # model should get this message and not SetPredictor's advice to use _predict().
-        mode = getattr(model, "mode", None)
-        if mode not in (None, "multiclass"):
-            raise NotImplementedError(
-                f"GroupConditionalConformal only supports multiclass classification, "
-                f"got {mode}"
-            )
         super().__init__(model)
+        if self.mode not in (None, "multiclass", "binary"):
+            raise NotImplementedError(
+                "GroupConditionalConformal supports multiclass and binary "
+                f"classification, got {self.mode}"
+            )
         # Freeze model parameters and set eval mode
         if hasattr(self.model, "parameters"):
             for param in self.model.parameters():
@@ -206,7 +204,7 @@ class GroupConditionalConformal(SetPredictor):
 
         Raises:
             ValueError: If neither ``cal_dataset`` nor array inputs are provided,
-                or if shapes do not match, or if task is not multiclass.
+                or if shapes do not match.
         """
         if hasattr(self.model, "eval"):
             self.model.eval()
@@ -242,6 +240,12 @@ class GroupConditionalConformal(SetPredictor):
             raise ValueError(
                 "Either cal_dataset or all of (scores, labels, groups) must be provided."
             )
+
+        # A binary model's scores may be the positive-label probability alone.
+        if self.mode == "binary" and (
+            y_prob.ndim == 1 or (y_prob.ndim == 2 and y_prob.shape[1] == 1)
+        ):
+            y_prob = binary_to_two_columns(y_prob)
 
         if y_prob.ndim != 2 or y_prob.shape[1] < 2:
             raise ValueError(
@@ -288,7 +292,7 @@ class GroupConditionalConformal(SetPredictor):
 
         self.calibrated = True
 
-    def forward(self, **kwargs: Any) -> dict[str, Any]:
+    def _predict(self, **kwargs: Any) -> dict[str, Any]:
         """Runs inference and constructs prediction sets using group thresholds.
 
         Args:
@@ -326,6 +330,9 @@ class GroupConditionalConformal(SetPredictor):
             y_prob = res["y_prob"]
 
         y_prob_np = y_prob.detach().cpu().numpy()
+        # A binary probability passed in directly is scored as the two classes.
+        if self.mode == "binary" and (y_prob_np.ndim == 1 or y_prob_np.shape[1] == 1):
+            y_prob_np = binary_to_two_columns(y_prob_np)
         n_samples, _n_classes = y_prob_np.shape
 
         # Retrieve subgroup values from kwargs
