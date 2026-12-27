@@ -1,133 +1,306 @@
-"""In-hospital survival prediction from the first ICU hours on eICU-CRD.
+"""In-hospital survival prediction on eICU-CRD, as in TrajSurv.
 
-The survival setting of TrajSurv (Zeng et al., MLHC 2025,
-https://arxiv.org/abs/2508.00657) on eICU, one of the paper's two datasets,
-built like :class:`~pyhealth.tasks.InHospitalSurvivalMIMIC4`: hourly labs and
-vitals over the first 36 hours predict the time to in-hospital death,
-censored at hospital discharge.
+Contributor: Kavish Shah (GitHub: thekavishshah)
+Paper: Zeng et al., "TrajSurv: Learning Continuous Latent Trajectories from
+Electronic Health Records for Trustworthy Survival Prediction", MLHC 2025
+(https://arxiv.org/abs/2508.00657). The variables are those of the paper's
+Appendix B.2, under the names of the authors' code
+(https://github.com/zengsihang/TrajSurv, MIT License, Copyright (c) 2026
+Sihang Zeng).
+
+Hourly labs and vitals of the first 36 hours after hospital admission predict
+the time to in-hospital death, censored at hospital discharge.
 """
 
 from __future__ import annotations
 
 from typing import Any, ClassVar
 
-import numpy as np
 import polars as pl
 
-from .yaib_eicu import _YAIBEICUTask
-
-_FLAT = (
-    "tensor",
-    {
-        "normalization": "zscore",
-        "missing_indicators": True,
-        "impute_strategy": "zero",
-    },
+from ._trajsurv_survival import (
+    FLAT_SCHEMA,
+    MEASUREMENT_SCHEMA,
+    HospitalStay,
+    TrajSurvSurvivalTask,
+    body_mass_index,
+    in_bounds,
+    series_schema,
 )
+from .yaib_eicu import _eicu_age
+
+# eICU lab name to variable name.
+_LABS: dict[str, str] = {
+    "glucose": "glucose",
+    "bedside glucose": "bedside_glucose",
+    "Hct": "hematocrit",
+    "potassium": "potassium",
+    "sodium": "sodium",
+    "chloride": "chloride",
+    "Hgb": "hemoglobin",
+    "creatinine": "creatinine",
+    "BUN": "urea_nitrogen",
+    "bicarbonate": "bicarbonate",
+    "anion gap": "anion_gap",
+    "platelets x 1000": "platelet",
+    "magnesium": "magnesium",
+    "WBC x 1000": "wbc",
+    "MCHC": "mchc",
+    "RBC": "red_blood_cells",
+    "MCH": "mch",
+    "MCV": "mcv",
+    "RDW": "rdw",
+    "MPV": "mpv",
+    "phosphate": "phosphate",
+    "calcium": "calcium_total",
+    "albumin": "albumin",
+    "total protein": "total_protein",
+    "pH": "ph",
+    "PT - INR": "inr",
+    "PT": "pt",
+    "paO2": "po2",
+    "paCO2": "pco2",
+    "FiO2": "fio2",
+    "total bilirubin": "bilirubin_total",
+    "ALT (SGPT)": "alanine_aminotransferase",
+    "AST (SGOT)": "asparate_aminotransferase",
+    "alkaline phos.": "alkaline_phosphatase",
+    "-lymphs": "lymphocytes",
+    "-monos": "monocytes",
+    "-eos": "eosinophils",
+    "-basos": "basophils",
+    "-polys": "neutrophils",
+}
+# vitalperiodic column to variable name.
+_VITALS: dict[str, str] = {
+    "heartrate": "heart_rate",
+    "systemicsystolic": "abp_systolic",
+    "systemicdiastolic": "abp_diastolic",
+    "systemicmean": "abp_mean",
+    "respiration": "respiratory_rate",
+    "temperature": "temperature",
+    "sao2": "oxygen_saturation",
+}
 
 
-class InHospitalSurvivalEICU(_YAIBEICUTask):
-    """Time to in-hospital death after the first 36 ICU hours, on eICU-CRD.
+class InHospitalSurvivalEICU(TrajSurvSurvivalTask):
+    """Time to in-hospital death from the first 36 hospital hours, eICU-CRD.
 
-    Works with :class:`~pyhealth.datasets.eICUDataset`. The fields are those
-    of :class:`~pyhealth.tasks.InHospitalSurvivalMIMIC4`: ``dynamic``,
-    ``static``, ``summary``, ``duration`` and ``event``. Cohort: the YAIB
-    eICU base cohort, ICU stays of at least ``observation_hours`` hours, the
-    first such stay of each hospital admission
-    (``patienthealthsystemstayid``). Stays that end in the hospital within
-    the observation window, or have no hospital discharge status, are dropped.
+    Works with :class:`~pyhealth.datasets.eICUDataset` and gives the fields
+    of :class:`~pyhealth.tasks.InHospitalSurvivalMIMIC4`, so
+    :class:`~pyhealth.models.TrajSurv` and
+    :class:`~pyhealth.models.SurvivalMDN` run on both. Unlike that task, it
+    counts time from hospital admission, as the paper does.
+
+    Cohort: hospital stays (``patienthealthsystemstayid``) with a known
+    discharge status that last more than ``observation_hours`` hours, to
+    death or discharge, and have an ICU admission within the window. That
+    last rule is the authors' (their demographics come from those ICU
+    stays), and keeps the ICU stay's height and weight out of the future.
+
+    eICU gives times relative to each ICU admission; the task moves them to
+    the hospital clock with ``hospitaladmitoffset`` and pools all ICU stays
+    of the hospital stay. Labs can precede the ICU admission; vitals cannot.
+
+    Each sample is one hospital stay:
+
+    - ``dynamic``: 46 labs and vitals (:attr:`DYNAMIC_FEATURES`), as hourly
+      means, a ``jagged`` series that the processor forward-fills,
+      standardizes and masks. ``time`` is the hour since hospital admission.
+      Hours are irregular by default, see ``min_observed_features``. The
+      paper's central venous, pulmonary artery (3) and end-tidal CO2 channels
+      are missing, because PyHealth's eICU config does not load them.
+    - ``static``: age (``"> 89"`` becomes 90), sex (1 for male) and body mass
+      index at ICU admission; missing values get indicators.
+    - ``summary``: the last measured value of each variable among the records
+      of ``dynamic``, then ``static``, for models that need one flat vector.
+    - ``duration`` and ``event``: the time to death (``event`` 1) or hospital
+      discharge (``event`` 0), in ``time_unit``.
+    - ``stay_id``, the ``patientunitstayid`` of the ICU stay, and
+      ``hospital_stay_id``, the ``patienthealthsystemstayid``.
+
+    Fit the processors on the training patients only, with
+    ``set_task(task, split=...)``. Requires the ``lab`` and ``vitalperiodic``
+    tables.
 
     Args:
-        observation_hours: Length of the observation window (36 in TrajSurv).
+        observation_hours: Length of the observation window (36 in the paper).
         time_unit: ``"days"`` (default) or ``"hours"`` for ``duration``.
+        time_origin: ``"hospital"`` (default, the paper) starts the window at
+            hospital admission. ``"icu"`` starts it at the first ICU stay of
+            at least ``observation_hours`` hours, as
+            :class:`~pyhealth.tasks.InHospitalSurvivalMIMIC4` does, whenever
+            that stay begins.
+        duration_from: ``"last_record"`` (default, the paper) measures
+            ``duration`` from the end of the last hour in ``dynamic``;
+            ``"window_end"`` from the end of the window. Every patient
+            survives the window, so with ``"last_record"`` a patient whose
+            records stop early cannot have an event before the window ends.
+        min_observed_features: Keep only hours with more than this many
+            observed variables, static ones included (20 in the paper, of
+            five more variables). The first hour is always kept, and a
+            hospital stay needs two records. ``None`` keeps every hour of the
+            window, measured or not.
 
     Examples:
-        >>> from pyhealth.tasks.survival_eicu import InHospitalSurvivalEICU
-        >>> InHospitalSurvivalEICU().observation_hours
-        36
+        >>> from pyhealth.datasets import eICUDataset
+        >>> from pyhealth.tasks import InHospitalSurvivalEICU
+        >>> task = InHospitalSurvivalEICU()
+        >>> len(task.DYNAMIC_FEATURES), task.STATIC_FEATURES
+        (46, ['age', 'sex', 'bmi'])
+        >>> dataset = eICUDataset(
+        ...     root="/path/to/eicu-crd/2.0", tables=["lab", "vitalperiodic"],
+        ... )  # doctest: +SKIP
+        >>> samples = dataset.set_task(task)  # doctest: +SKIP
     """
 
     task_name: str = "InHospitalSurvivalEICU"
+    DYNAMIC_FEATURES: ClassVar[list[str]] = [*_LABS.values(), *_VITALS.values()]
     input_schema: ClassVar[dict[str, Any]] = {
-        "dynamic": _YAIBEICUTask.input_schema["dynamic"],
-        "static": _FLAT,
-        "summary": _FLAT,
+        "dynamic": series_schema(len(DYNAMIC_FEATURES)),
+        "static": FLAT_SCHEMA,
+        "summary": FLAT_SCHEMA,
     }
-    output_schema: ClassVar[dict[str, Any]] = {"duration": "tensor", "event": "tensor"}
+    _TABLES: ClassVar[tuple[str, ...]] = ("patient", "lab", "vitalperiodic")
+    _ICU_IN_WINDOW: ClassVar[bool] = True
 
-    def __init__(self, observation_hours: int = 36, time_unit: str = "days") -> None:
-        super().__init__()
-        if observation_hours < 2:
-            raise ValueError("observation_hours must be at least 2")
-        if time_unit not in ("days", "hours"):
-            raise ValueError("time_unit must be 'days' or 'hours'")
-        self.observation_hours = int(observation_hours)
-        self.time_unit = time_unit
+    def _rows_read(self) -> dict[str, pl.Expr]:
+        return {"lab": pl.col("lab/labname").is_in(list(_LABS))}
 
     @staticmethod
-    def _outcomes(patient: Any) -> dict[int, tuple[int, float, float, bool]]:
-        """Per ICU stay: hospital stay ID, admission and end hour, death.
+    def _icu_stays(patient: Any) -> pl.DataFrame:
+        """ICU stays with their hours on the hospital clock."""
 
-        Hours count from ICU admission, so hospital admission is usually
-        negative. Stays without a known outcome are left out.
-        """
-        events = patient.get_events(event_type="patient", return_df=True)
-        outcomes = {}
-        for stay_id, hospital_stay, admit, discharge, status in events.select(
-            pl.col("patient/patientunitstayid").cast(pl.Int64),
-            pl.col("patient/patienthealthsystemstayid").cast(pl.Int64),
-            pl.col("patient/hospitaladmitoffset").cast(pl.Float64, strict=False),
-            pl.col("patient/hospitaldischargeoffset").cast(pl.Float64, strict=False),
-            pl.col("patient/hospitaldischargestatus"),
-        ).iter_rows():
-            died = {"Expired": True, "Alive": False}.get(str(status).strip())
-            if died is None or admit is None or discharge is None:
-                continue
-            outcomes[stay_id] = (hospital_stay, admit / 60, discharge / 60, died)
-        return outcomes
+        def hours(column: str) -> pl.Expr:
+            return pl.col(f"patient/{column}").cast(pl.Float64, strict=False) / 60
 
-    @staticmethod
-    def _summary(values: np.ndarray, static: list[float]) -> list[float]:
-        """The last measured value of each hourly variable, then ``static``."""
-        last = np.full(values.shape[1], np.nan)
-        for feature in range(values.shape[1]):
-            observed = values[~np.isnan(values[:, feature]), feature]
-            if observed.size:
-                last[feature] = observed[-1]
-        return [float(v) for v in last] + [float(v) for v in static]
-
-    def __call__(self, patient: Any) -> list[dict[str, Any]]:
-        all_stays = self._stays(patient)
-        if all_stays.height == 0:
-            return []
-        stays, hourly, static = self._base_cohort(patient, all_stays)
-        outcomes = self._outcomes(patient)
-        scale = 24.0 if self.time_unit == "days" else 1.0
-
-        eligible = []
-        for stay_id, los_hours in stays.select("stay_id", "los_hours").iter_rows():
-            if los_hours < self.observation_hours or stay_id not in outcomes:
-                continue
-            hospital_stay, admit, end, died = outcomes[stay_id]
-            if end > self.observation_hours:
-                # The earliest ICU stay is the closest to hospital admission.
-                eligible.append((hospital_stay, -admit, stay_id, end, died))
-
-        samples, seen = [], set()
-        for hospital_stay, _, stay_id, end, died in sorted(eligible):
-            if hospital_stay in seen:
-                continue
-            seen.add(hospital_stay)
-            dynamic = self._dynamic(hourly, stay_id, self.observation_hours - 1)
-            samples.append(
-                {
-                    "patient_id": patient.patient_id,
-                    "stay_id": stay_id,
-                    "dynamic": dynamic,
-                    "static": static[stay_id],
-                    "summary": self._summary(dynamic["values"], static[stay_id]),
-                    "duration": [(end - self.observation_hours) / scale],
-                    "event": [float(died)],
-                }
+        admit = hours("hospitaladmitoffset")  # relative to ICU admission
+        return (
+            patient.get_events(event_type="patient", return_df=True)
+            .select(
+                pl.col("patient/patienthealthsystemstayid")
+                .cast(pl.Int64)
+                .alias("hospital_stay_id"),
+                pl.col("patient/patientunitstayid").cast(pl.Int64).alias("stay_id"),
+                (-admit).alias("start"),
+                (hours("unitdischargeoffset") - admit).alias("stop"),
+                (hours("hospitaldischargeoffset") - admit).alias("end"),
+                pl.col("patient/hospitaldischargestatus")
+                .str.strip_chars()
+                .alias("status"),
             )
-        return samples
+            .drop_nulls(["hospital_stay_id", "stay_id", "start"])
+            .sort("start", "stay_id")
+        )
+
+    def _hospital_stays(self, patient: Any) -> list[HospitalStay]:
+        stays = []
+        icu = self._icu_stays(patient)
+        for _, group in icu.group_by("hospital_stay_id", maintain_order=True):
+            known = group.drop_nulls("end").filter(
+                pl.col("status").is_in(["Alive", "Expired"])
+            )
+            if known.height == 0:
+                continue
+            first = known.row(0, named=True)
+            stays.append(
+                HospitalStay(
+                    first["hospital_stay_id"],
+                    first["end"],
+                    first["status"] == "Expired",
+                    list(
+                        group.drop_nulls("stop")
+                        .select("stay_id", "start", "stop")
+                        .iter_rows()
+                    ),
+                )
+            )
+        return stays
+
+    def _measurements(self, patient: Any) -> pl.DataFrame:
+        frames = [pl.DataFrame(schema=MEASUREMENT_SCHEMA)]
+        stays = self._icu_stays(patient).select("stay_id", "hospital_stay_id", "start")
+        lab = patient.get_events(event_type="lab", return_df=True)
+        if lab.height:
+            name = pl.col("lab/labname")
+            unit = pl.col("lab/labmeasurenameinterface").str.to_lowercase()
+            unit = unit.fill_null("")
+            value = pl.col("lab/labresult").cast(pl.Float64, strict=False)
+            # Unit handling as in PyHealth's YAIB eICU tasks.
+            frames.append(
+                lab.filter(name.is_in(list(_LABS)))
+                .filter(~((name == "FiO2") & unit.str.contains("mm(hg)", literal=True)))
+                .select(
+                    pl.col("lab/patientunitstayid").cast(pl.Int64).alias("stay_id"),
+                    pl.col("lab/labresultoffset")
+                    .cast(pl.Float64, strict=False)
+                    .alias("offset"),
+                    name.replace_strict(_LABS).alias("feature"),
+                    pl.when((name == "calcium") & unit.str.contains("mmol/l"))
+                    .then(value * 4.0)
+                    .when((name == "magnesium") & unit.str.contains("meq/l"))
+                    .then(value / 1.215)
+                    .otherwise(value)
+                    .alias("value"),
+                )
+            )
+        vitals = patient.get_events(event_type="vitalperiodic", return_df=True)
+        if vitals.height:
+            frames.append(
+                vitals.select(
+                    pl.col("vitalperiodic/patientunitstayid")
+                    .cast(pl.Int64)
+                    .alias("stay_id"),
+                    pl.col("vitalperiodic/observationoffset")
+                    .cast(pl.Float64, strict=False)
+                    .alias("offset"),
+                    *(
+                        pl.col(f"vitalperiodic/{column}")
+                        .cast(pl.Float64, strict=False)
+                        .alias(feature)
+                        for column, feature in _VITALS.items()
+                    ),
+                ).unpivot(
+                    index=["stay_id", "offset"],
+                    variable_name="feature",
+                    value_name="value",
+                )
+            )
+        return pl.concat(
+            [
+                frames[0],
+                *(
+                    frame.join(stays, on="stay_id")
+                    .with_columns(
+                        (pl.col("offset") / 60 + pl.col("start")).alias("hours")
+                    )
+                    .select(list(MEASUREMENT_SCHEMA))
+                    .drop_nulls()
+                    .filter(in_bounds())
+                    for frame in frames[1:]
+                ),
+            ]
+        )
+
+    def _static(
+        self, patient: Any, stay: HospitalStay, icu_stay_id: int, window: pl.DataFrame
+    ) -> list[float]:
+        gender, age, height, weight = (
+            patient.get_events(event_type="patient", return_df=True)
+            .filter(
+                pl.col("patient/patientunitstayid").cast(pl.Int64) == icu_stay_id
+            )
+            .select(
+                "patient/gender",
+                "patient/age",
+                pl.col("patient/admissionheight").cast(pl.Float64, strict=False),
+                pl.col("patient/admissionweight").cast(pl.Float64, strict=False),
+            )
+            .row(0)
+        )
+        nan = float("nan")
+        bmi = body_mass_index(
+            nan if height is None else height, nan if weight is None else weight
+        )
+        sex = {"Male": 1.0, "Female": 0.0}.get(str(gender).strip(), nan)
+        return [_eicu_age(age), sex, bmi]

@@ -357,7 +357,9 @@ Available Tasks
     Cancer Survival Prediction (TCGA) <tasks/pyhealth.tasks.CancerSurvivalPrediction>
     CMMD Malignancy Classification <tasks/pyhealth.tasks.CMMDMalignancyClassification>
     CMMD Molecular Subtype Classification <tasks/pyhealth.tasks.CMMDSubtypeClassification>
+    In-Hospital Survival (MIMIC-III) <tasks/pyhealth.tasks.InHospitalSurvivalMIMIC3>
     In-Hospital Survival (MIMIC-IV) <tasks/pyhealth.tasks.InHospitalSurvivalMIMIC4>
+    In-Hospital Survival (eICU) <tasks/pyhealth.tasks.InHospitalSurvivalEICU>
     First-Day ICU Survival (MIMIC-IV) <tasks/pyhealth.tasks.FirstDayICUSurvivalMIMIC4>
     BCSS Tile Classification <tasks/pyhealth.tasks.BCSSTileClassification>
     BCSS Tissue Segmentation <tasks/pyhealth.tasks.BCSSTissueSegmentation>

@@ -289,6 +289,8 @@ from .mortality_prediction import (
 from .survival_metabric import (
     MetabricSurvivalPrediction as MetabricSurvivalPrediction,
 )
+from .survival_eicu import InHospitalSurvivalEICU as InHospitalSurvivalEICU
+from .survival_mimic3 import InHospitalSurvivalMIMIC3 as InHospitalSurvivalMIMIC3
 from .survival_mimic4 import InHospitalSurvivalMIMIC4 as InHospitalSurvivalMIMIC4
 from .survival_first_day_mimic4 import (
     FirstDayICUSurvivalMIMIC4 as FirstDayICUSurvivalMIMIC4,
