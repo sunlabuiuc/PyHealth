@@ -1,0 +1,24 @@
+# Pipeline check on real data: the registry's dev subset, one seed, one alpha.
+# These numbers exercise the machinery; they are not results.
+name: smoke
+description: Real-data pipeline smoke test (dev subset, one seed, one alpha).
+seeds: [42]
+alphas: [0.1]
+split:
+  class: pyhealth.datasets.PatientSplit
+  ratios: [0.6, 0.2, 0.2]
+batch_size: 64
+device: cpu
+metrics: [accuracy, miscoverage_overall_ps, set_size]
+methods:
+  - {name: naive, class: pyhealth.calib.predictionset.BaseConformal}
+  - {name: label, class: pyhealth.calib.predictionset.LABEL}
+datasets:
+  - name: mimic4
+    profile: smoke
+    task: {class: pyhealth.tasks.MortalityPredictionMIMIC4}
+    models:
+      - name: rnn
+        class: pyhealth.models.RNN
+        params: {embedding_dim: 32, hidden_dim: 32, num_layers: 1, dropout: 0.1}
+        training: {epochs: 2}

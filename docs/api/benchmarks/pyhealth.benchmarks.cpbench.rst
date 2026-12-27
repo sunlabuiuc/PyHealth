@@ -24,6 +24,7 @@ Datasets and Shift Scenarios
 
     Dataset Registry <pyhealth.benchmarks.cpbench.registry>
     Shift Scenarios <pyhealth.benchmarks.cpbench.scenarios>
+    Suites and the Command Line <pyhealth.benchmarks.cpbench.protocol>
 
 Complete Evaluation
 -------------------
