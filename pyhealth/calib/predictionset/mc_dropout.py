@@ -235,6 +235,9 @@ class MCDropout(SetPredictor):
         if label_key in kwargs:
             labels = kwargs[label_key].to(probs.device)
             out["y_true"] = labels.reshape(-1).long() if self.mode == "binary" else labels
+            # negative log likelihood of the averaged probabilities; Trainer.inference needs a loss
+            picked = probs.gather(1, labels.reshape(-1, 1).long())
+            out["loss"] = -picked.clamp_min(1e-12).log().mean()
         if self.mode == "binary":
             out["_binary_outputs"] = {"y_prob": probs[:, 1:]}
             if label_key in kwargs:
