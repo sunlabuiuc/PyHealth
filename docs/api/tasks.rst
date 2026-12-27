@@ -374,6 +374,7 @@ Available Tasks
     COVID-BLUES Severity Classification <tasks/pyhealth.tasks.COVIDBLUESSeverityClassification>
     TMED-2 Aortic Stenosis Severity <tasks/pyhealth.tasks.tmed2_as>
     ICU Acuity and Therapies (MIMIC-IV) <tasks/pyhealth.tasks.ICUAcuityMIMIC4>
+    ICU Acuity and Therapies (eICU) <tasks/pyhealth.tasks.ICUAcuityEICU>
     Brain Tumor MRI Classification <tasks/pyhealth.tasks.BrainTumorMRIClassification>
     Cancer Mutation Burden (TCGA) <tasks/pyhealth.tasks.CancerMutationBurden>
     Alzheimer's Disease Progression (TADPOLE) <tasks/pyhealth.tasks.ADProgressionPrediction>

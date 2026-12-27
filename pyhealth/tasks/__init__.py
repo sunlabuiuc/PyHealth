@@ -293,6 +293,7 @@ from .survival_mimic4 import InHospitalSurvivalMIMIC4 as InHospitalSurvivalMIMIC
 from .survival_first_day_mimic4 import (
     FirstDayICUSurvivalMIMIC4 as FirstDayICUSurvivalMIMIC4,
 )
+from .acuity_eicu import ICUAcuityEICU as ICUAcuityEICU
 from .acuity_mimic4 import ICUAcuityMIMIC4 as ICUAcuityMIMIC4
 from .ptbxl_age_regression import PTBXLAgeRegression as PTBXLAgeRegression
 from .survival_preprocess_support2 import SurvivalPreprocessSupport2

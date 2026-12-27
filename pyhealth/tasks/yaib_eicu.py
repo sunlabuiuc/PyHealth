@@ -615,8 +615,16 @@ class _YAIBEICUTask(BaseTask):
         patient: Any,
         stays: pl.DataFrame,
         features: dict[str, tuple[float | None, float | None, list[_Item]]],
+        exact_hours: bool = False,
     ) -> pl.DataFrame:
-        """Returns valid measurements as (stay_id, hour, feature, value, is_sum)."""
+        """Returns valid measurements as (stay_id, hour, feature, value, is_sum).
+
+        With ``exact_hours``, a last column ``hours`` holds the fractional
+        hours since ICU admission (``hour`` is its floor).
+        """
+        schema = dict(_MEASUREMENT_SCHEMA)
+        if exact_hours:
+            schema["hours"] = pl.Float64
         names = list(features)
         frames: list[pl.DataFrame] = []
 
@@ -683,19 +691,20 @@ class _YAIBEICUTask(BaseTask):
                     frames.append(frame)
 
         if not frames:
-            return pl.DataFrame(schema=_MEASUREMENT_SCHEMA)
+            return pl.DataFrame(schema=schema)
 
         return (
             pl.concat(frames, how="diagonal_relaxed")
             .join(stays.select("stay_id"), on="stay_id", how="inner")
-            .with_columns((pl.col("offset") / 60).floor().cast(pl.Int64).alias("hour"))
+            .with_columns((pl.col("offset") / 60).alias("hours"))
+            .with_columns(pl.col("hours").floor().cast(pl.Int64).alias("hour"))
             .filter(
                 pl.col("value").is_not_null()
                 & ~pl.col("value").is_nan()
                 & (pl.col("lower").is_null() | (pl.col("value") >= pl.col("lower")))
                 & (pl.col("upper").is_null() | (pl.col("value") <= pl.col("upper")))
             )
-            .select(list(_MEASUREMENT_SCHEMA))
+            .select(list(schema))
         )
 
     @staticmethod
