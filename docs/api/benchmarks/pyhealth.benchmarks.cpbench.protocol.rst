@@ -115,7 +115,7 @@ Aggregating across seeds
 ------------------------
 
 :func:`~pyhealth.benchmarks.cpbench.protocol.aggregate` returns one row per cell
-with the mean, the sample standard deviation (``ddof=1``; NaN for a single run), the
+with the mean, the half-width of its 95% t-interval (``ci95``), the sample standard deviation (``ddof=1``; NaN for a single run), the
 minimum and the maximum of every metric. Nothing is dropped silently:
 
 * failed runs are counted and listed by seed and error type, and a cell with any
@@ -142,15 +142,6 @@ results. For confidence intervals on one run's coverage, resample whole patients
 .. autofunction:: pyhealth.benchmarks.cpbench.protocol.validity.coverage_reference
 
 .. autofunction:: pyhealth.benchmarks.cpbench.protocol.validity.patient_bootstrap_interval
-
-Timing
-------
-
-Run records keep ``calibration_seconds`` and ``prediction_seconds`` of the method under
-``timing``, and report rows give their means over successful runs. With cached model
-outputs these are the times of the conformal procedure alone.
-
-.. autofunction:: pyhealth.benchmarks.cpbench.protocol.timing.method_timing
 
 Manifests
 ---------

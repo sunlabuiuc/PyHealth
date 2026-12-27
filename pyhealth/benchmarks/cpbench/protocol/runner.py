@@ -39,7 +39,6 @@ from .aggregate import aggregate, write_csv, write_json
 from .grid import Run
 from .manifest import build_manifest, code_version, portable_id, write_manifest
 from .spec import SuiteSpec
-from .timing import TIMING_KEYS, method_timing
 
 RECORD_VERSION = 1
 
@@ -145,13 +144,11 @@ def make_record(
     run: Run,
     result: Result,
     seconds: float,
-    timing: Mapping[str, float] | None = None,
     environment: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Serialize one finished run. Error text goes only into ``private``.
 
-    ``timing`` holds the seconds the method spent calibrating and predicting, and
-    ``environment`` the code and library versions (this process's if not given).
+    ``environment`` holds the code and library versions (this process's if not given).
 
     Examples:
         >>> record = make_record(run, result, seconds=1.5)  # doctest: +SKIP
@@ -171,7 +168,6 @@ def make_record(
         "gpu": _device_class(run.evaluation.params["protocol"].get("device", "cpu")),
         "environment": dict(environment or _environment()),
         "seconds": round(seconds, 3),
-        "timing": {key: round(value, 4) for key, value in (timing or {}).items()},
         "finished": datetime.datetime.now(datetime.UTC).isoformat(),
     }
 
@@ -236,9 +232,8 @@ def run_suite(
         if limit is not None and counts["ran"] >= limit:
             break
         started = time.time()
-        with method_timing(run.evaluation.params["method"]["class"]) as timing:
-            result = evaluate(run.evaluation, cache_dir)
-        record = make_record(run, result, time.time() - started, timing, environment)
+        result = evaluate(run.evaluation, cache_dir)
+        record = make_record(run, result, time.time() - started, environment=environment)
         _write_record(record_path(out_dir, portable), record)
         counts["ran"] += 1
         counts["succeeded" if result.status == "success" else "failed"] += 1
@@ -302,19 +297,6 @@ def load_results(
     return results, matched
 
 
-def _add_timing(rows, runs, records) -> None:
-    """Give each row the mean method seconds of its successful runs."""
-    cells: dict[tuple, dict[str, list]] = {}  # in the order aggregate builds its rows
-    for run in runs:
-        cell = cells.setdefault(run.cell_key, {key: [] for key in TIMING_KEYS})
-        record = records.get(portable_id(run.evaluation))
-        if record is not None and record["status"] == "success":
-            for key, value in (record.get("timing") or {}).items():
-                cell[key].append(value)
-    for row, cell in zip(rows, cells.values()):
-        row.update({key: sum(v) / len(v) for key, v in cell.items() if v})
-
-
 def write_report(
     suite: SuiteSpec,
     runs: Sequence[Run],
@@ -336,7 +318,6 @@ def write_report(
     """
     results, records = load_results(runs, out_dir, *more_dirs)
     rows = aggregate(runs, results)
-    _add_timing(rows, runs, records)
     by_cell: dict[tuple, tuple[set, set]] = {}  # in the order aggregate builds its rows
     for run in runs:
         devices, versions = by_cell.setdefault(run.cell_key, (set(), set()))

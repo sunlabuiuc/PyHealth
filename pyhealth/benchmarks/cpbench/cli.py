@@ -33,6 +33,8 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+import yaml
+
 from .protocol import (
     default_suite_path,
     expand,
@@ -107,8 +109,10 @@ def _command_check(arguments) -> int:
         f"({len(suite.seeds)} seeds, alphas {list(suite.alphas)})"
     )
     for entry in suite.datasets:
-        count = sum(1 for run in runs if run.cell["dataset"] == entry.name and run.cell["profile"] == entry.profile)
-        print(f"  {entry.name} [{entry.profile}]: {count} runs")
+        task = entry.task.path.rsplit(".", 1)[-1]  # a dataset may be listed with several tasks
+        wanted = (entry.name, entry.profile, task)
+        count = sum(1 for run in runs if (run.cell["dataset"], run.cell["profile"], run.cell["task"]) == wanted)
+        print(f"  {entry.name} [{entry.profile}] {task}: {count} runs")
     return 1 if problems else 0
 
 
@@ -283,6 +287,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments = build_parser().parse_args(argv)
     try:
         return arguments.function(arguments)
-    except (ValueError, FileNotFoundError, KeyError) as error:
+    except (ValueError, FileNotFoundError, KeyError, yaml.YAMLError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

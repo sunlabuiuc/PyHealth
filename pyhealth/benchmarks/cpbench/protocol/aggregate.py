@@ -84,7 +84,7 @@ def _coverage_check(alpha, seeds, results) -> dict[str, Any]:
     for seed, result in zip(seeds, results):
         metadata = dict(result.metadata or {})
         value = result.metrics.get(metadata.get("coverage_metric", "miscoverage_overall_ps"))
-        if alpha is None or value is None or "n_calibration" not in metadata:
+        if alpha is None or value is None or not {"n_calibration", "n_test"} <= set(metadata):
             return {}
         mean, sd = coverage_reference(metadata["n_calibration"], metadata["n_test"], alpha)
         expected.append(mean)

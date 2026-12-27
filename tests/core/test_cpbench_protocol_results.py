@@ -365,5 +365,14 @@ class TestPortableIdIgnoresEveryRegistryPath(unittest.TestCase):
         self.assertEqual(portable_id(here[0].evaluation), portable_id(there[0].evaluation))
 
 
+class TestCoverageNeedsBothSizes(unittest.TestCase):
+    def test_one_recorded_size_gives_no_coverage_columns(self):
+        runs = expand(load_suite(), dataset_blocks={"mimic4": {"class": dict, "params": {}}})[:1]
+        results = {
+            runs[0].evaluation: Result("success", {"miscoverage_overall_ps": 0.1}, {"n_calibration": 9})
+        }
+        self.assertNotIn("meets_target", aggregate(runs, results)[0])
+
+
 if __name__ == "__main__":
     unittest.main()

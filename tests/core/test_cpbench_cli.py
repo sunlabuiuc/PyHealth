@@ -89,7 +89,7 @@ class TestListAndCheck(CliCase):
         self.assertEqual(code, 0, out)
         self.assertIn("ok", out)
         self.assertIn("2 runs in 1 cells", out)
-        self.assertIn("mimic3 [smoke]: 2 runs", out)
+        self.assertIn("mimic3 [smoke] MortalityPredictionMIMIC3: 2 runs", out)
 
     def test_check_fails_when_a_root_is_missing(self):
         bad = self.root / "bad.yaml"
@@ -255,6 +255,22 @@ class TestPoolingAndCompatData(CliCase):
             )
         self.assertEqual(code, 0, err)
         self.assertEqual(os.environ["CPBENCH_ROOT_MIMIC3"], str(DEMO))
+
+
+class TestCheckAndBadFiles(CliCase):
+    def test_a_suite_that_is_not_yaml_is_a_message_not_a_traceback(self):
+        self.suite.write_text("name: [unclosed\n")
+        code, _, err = cli("check", "--suite", str(self.suite), "--roots", str(self.roots))
+        self.assertEqual(code, 1)
+        self.assertTrue(err.startswith("error:"), err)
+
+    def test_check_counts_each_task_of_a_dataset_on_its_own(self):
+        second = SUITE.split("datasets:")[1].replace("MortalityPredictionMIMIC3", "ReadmissionPredictionMIMIC3")
+        self.suite.write_text(SUITE.rstrip() + "\n" + second.lstrip("\n"))
+        code, out, err = cli("check", "--suite", str(self.suite), "--roots", str(self.roots))
+        self.assertEqual(code, 0, out + err)
+        for task in ("MortalityPredictionMIMIC3", "ReadmissionPredictionMIMIC3"):
+            self.assertIn(f"mimic3 [smoke] {task}: 2 runs", out)
 
 
 if __name__ == "__main__":
