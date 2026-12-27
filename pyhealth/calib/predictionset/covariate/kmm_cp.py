@@ -257,7 +257,7 @@ class KMMCP(SetPredictor):
     not guaranteed in finite samples.
 
     Args:
-        model: A trained multiclass model that returns ``embed`` when asked.
+        model: A trained binary or multiclass model that returns ``embed`` when asked.
         alpha: Miscoverage level in ``(0, 1)``.
         weight_bound: Largest weight ``B``. The paper uses 30.
         bandwidth_multipliers: Candidate multiples of the median distance for the
@@ -300,8 +300,8 @@ class KMMCP(SetPredictor):
         super().__init__(model, **kwargs)
         if isinstance(alpha, bool) or not isinstance(alpha, (int, float)) or not 0.0 < alpha < 1.0:
             raise ValueError(f"alpha must be a float in (0, 1), got {alpha!r}")
-        if getattr(model, "mode", None) != "multiclass":
-            raise NotImplementedError("KMMCP builds sets for multiclass models")
+        if getattr(model, "mode", None) not in ("multiclass", "binary"):
+            raise NotImplementedError("KMMCP builds sets for binary and multiclass models")
         if not weight_bound > 0:
             raise ValueError("weight_bound must be positive")
         # calibration scores must be the trained model's own: no dropout or batch-norm updates
@@ -400,7 +400,7 @@ class KMMCP(SetPredictor):
         else:
             self.threshold_ = weighted_quantile(scores, cal_weights, level)
 
-    def forward(self, **kwargs) -> dict:
+    def _predict(self, **kwargs) -> dict:
         if self.threshold_ is None:
             raise RuntimeError("Must call calibrate() before forward().")
         pred = self.model(**kwargs)
