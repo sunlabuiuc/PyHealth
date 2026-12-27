@@ -8,38 +8,47 @@ import torch.nn as nn
 
 from ..datasets import SampleDataset
 from ..processors import (
+    AncestorRollupProcessor,
     AudioProcessor,
+    BandPowerProcessor,
+    DeepNestedFloatsProcessor,
+    DeepNestedSequenceProcessor,
+    DicomSeriesProcessor,
     GraphProcessor,
-    IgnoreProcessor,
+    ImageMaskDirectoryProcessor,
     ImageProcessor,
+    IgnoreProcessor,
     JaggedFeatureProcessor,
     MultiHotProcessor,
     NestedFloatsProcessor,
     NestedMultiHotProcessor,
     NestedSequenceProcessor,
+    NiftiProcessor,
     RawProcessor,
     SequenceProcessor,
     SignalProcessor,
     StageNetProcessor,
     StageNetTensorProcessor,
     TensorProcessor,
+    TimeRegionImageProcessor,
     TimeseriesProcessor,
-    DeepNestedSequenceProcessor,
-    DeepNestedFloatsProcessor,
+    ViTEmbeddingProcessor,
 )
+from ..processors.medmod_ehr_processor import MedModEHRProcessor
 from .base_model import BaseModel
 
 # Processors EmbeddingModel deliberately does not embed: their fields are
 # passed through unchanged in forward() (see the "no embedding layer"
-# passthrough there). RawProcessor values are read directly by models as
-# Python objects (e.g. BEHRT's age/segment) and IgnoreProcessor fields are
-# dropped; image/signal/audio/graph and jagged fields are read by the
-# models built for those modalities (e.g. CNN reads ImageProcessor
-# tensors itself), following the classification in
-# docs/api/processors/compatibility.rst. NestedMultiHotProcessor output is
-# consumed at vocabulary width, not embedding_dim, by models such as
-# ConCare/GRASP, so it also passes through. Every other processor that
-# reaches the final else-branch in __init__ is unsupported and raises.
+# passthrough there). This covers raw/ignore fields and non-token modality
+# or feature processors: image processors (ImageProcessor and subclasses
+# such as DicomProcessor, NiftiProcessor, DicomSeriesProcessor,
+# TimeRegionImageProcessor and ImageMaskDirectoryProcessor), signal/audio,
+# graph/jagged fields (including SequenceProcessorV2 and UnifiedBridge),
+# NestedMultiHotProcessor (consumed at vocabulary width by ConCare/GRASP),
+# and computed feature processors (BandPowerProcessor, MedModEHRProcessor
+# and MedModEHRSequenceProcessor, ViTEmbeddingProcessor and
+# AncestorRollupProcessor). Every other processor that reaches the final
+# else-branch in __init__ is unsupported and raises.
 _PASSTHROUGH_PROCESSORS = (
     RawProcessor,
     IgnoreProcessor,
@@ -49,7 +58,24 @@ _PASSTHROUGH_PROCESSORS = (
     GraphProcessor,
     JaggedFeatureProcessor,
     NestedMultiHotProcessor,
+    NiftiProcessor,
+    DicomSeriesProcessor,
+    TimeRegionImageProcessor,
+    ImageMaskDirectoryProcessor,
+    BandPowerProcessor,
+    MedModEHRProcessor,
+    ViTEmbeddingProcessor,
+    AncestorRollupProcessor,
 )
+
+
+def _is_token_processor(processor: Any) -> bool:
+    if not hasattr(processor, "is_token"):
+        return False
+    try:
+        return bool(processor.is_token())
+    except NotImplementedError:
+        return False
 
 
 def _iter_text_vectors(
@@ -169,11 +195,14 @@ class EmbeddingModel(BaseModel):
     - MultiHotProcessor: nn.Linear over multi-hot vector
 
     Fields whose processor is RawProcessor or IgnoreProcessor, a modality
-    processor (image, signal, audio, graph, jagged), or
-    NestedMultiHotProcessor get no embedding layer and are passed through
-    unchanged; models built for those fields read them directly. Any other
-    unsupported processor raises a ValueError at construction naming the
-    field and processor, instead of failing later inside a downstream
+    or feature processor listed in ``_PASSTHROUGH_PROCESSORS`` (image,
+    signal, audio, graph, jagged, NIfTI/DICOM, time-region image, image
+    mask, band power, MedMod EHR, ViT embedding, ancestor rollup, or a
+    subclass of one of these), or NestedMultiHotProcessor get no embedding
+    layer and are passed through unchanged; models built for those fields
+    read them directly. Any other processor, including one that does not
+    implement ``is_token()``, raises a ValueError at construction naming
+    the field and processor, instead of failing later inside a downstream
     model with a shape or type error.
 
     Examples:
@@ -291,7 +320,7 @@ class EmbeddingModel(BaseModel):
                 )
 
             # Smart Processor (Token-based) -> Transformers
-            elif hasattr(processor, "is_token") and processor.is_token():
+            elif _is_token_processor(processor):
                 try:
                     from transformers import AutoModel
                 except ImportError:
