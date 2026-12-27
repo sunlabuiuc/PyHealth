@@ -52,6 +52,7 @@ Available Methods
    pyhealth.calib.predictionset.PACConformal
    pyhealth.calib.predictionset.MCDropout
    pyhealth.calib.predictionset.DeepEnsemble
+   pyhealth.calib.predictionset.ConformalMaskDilation
    pyhealth.calib.predictionset.SCRIB
    pyhealth.calib.predictionset.CalibratedMassSet
    pyhealth.calib.predictionset.CALIBRATORS
@@ -102,6 +103,13 @@ DeepEnsemble
 ------------
 
 .. autoclass:: pyhealth.calib.predictionset.DeepEnsemble
+   :members:
+   :show-inheritance:
+
+ConformalMaskDilation
+---------------------
+
+.. autoclass:: pyhealth.calib.predictionset.ConformalMaskDilation
    :members:
    :show-inheritance:
 
