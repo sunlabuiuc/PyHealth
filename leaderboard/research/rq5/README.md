@@ -120,6 +120,10 @@ changelog:
     decision: Keep the cached probe as an exploratory result and disclose the difference.
 ```
 
+If adapting a draft YAML with `controls.deviations`, move each reason to a
+top-level `deviations` entry and supply its scope. The old key is invalid.
+Older saved reports retain their original text alongside newer scoped summaries.
+
 When a question is resolved, update the current lists and retain the finding
 in the changelog if it matters. Individual trial results belong in run reports.
 

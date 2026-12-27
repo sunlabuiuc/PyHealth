@@ -27,7 +27,20 @@ def _digest(path: Path) -> bytes:
 
 
 def checkpoint_hashes(root: Path, plan: dict) -> dict:
-    """Fingerprint the selected weights for each role and seed without loading them."""
+    """Fingerprint the selected weights for each role and seed without loading them.
+
+    Examples:
+        >>> from tempfile import TemporaryDirectory
+        >>> plan = {"task": {"id": "Task"}, "models": [{"id": "baseline"}],
+        ...         "split": {"params": {"seeds": [42]}}}
+        >>> with TemporaryDirectory() as tmp:
+        ...     folder = Path(tmp) / "Task" / "baseline" / "seed42"
+        ...     folder.mkdir(parents=True)
+        ...     (folder / "best.ckpt").touch()
+        ...     hashes = checkpoint_hashes(Path(tmp), plan)
+        >>> hashes["baseline"]["42"] == hashlib.sha256(b"").hexdigest()
+        True
+    """
     task = root / plan["task"]["id"]
     return {
         model["id"]: {

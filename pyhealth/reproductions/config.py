@@ -428,27 +428,53 @@ class _ExperimentNote(_Config):
 
 
 class Assumption(_ExperimentNote):
-    """A current choice made with incomplete or inconsistent source evidence."""
+    """A current choice made with incomplete or inconsistent source evidence.
+
+    Examples:
+        >>> note = Assumption(scope="controls", parameter="training.batch_size",
+        ...                   availability="unreported", reason="Use the default.")
+        >>> note.location
+        'controls.training.batch_size'
+    """
 
     availability: Literal["unreported", "code_unavailable", "ambiguous", "conflicting"]
     reason: str
 
 
 class Deviation(_ExperimentNote):
-    """A known difference between the current reproduction and its reference."""
+    """A known difference between the current reproduction and its reference.
+
+    Examples:
+        >>> Deviation(scope="reproduction", reason="Encoder dropout disabled.").location
+        'reproduction'
+    """
 
     reason: str
 
 
 class Change(_ExperimentNote):
-    """A selected finding and the decision it informed, independent of run history."""
+    """A selected finding and the decision it informed, independent of run history.
+
+    Examples:
+        >>> change = Change(scope="paper", finding="Definitions differ.",
+        ...                 decision="Withhold the gap.")
+        >>> change.decision
+        'Withhold the gap.'
+    """
 
     finding: str
     decision: str
 
 
 class Documentation(_Config):
-    """A complete record of the three optional lists at the start of a run."""
+    """A complete record of the three optional lists at the start of a run.
+
+    Examples:
+        >>> note = Deviation(scope="controls", reason="Different cohort")
+        >>> notes = Documentation(assumptions=[], deviations=[note], changelog=[])
+        >>> notes.deviation_summaries
+        ['controls: Different cohort']
+    """
 
     assumptions: list[Assumption]
     deviations: list[Deviation]

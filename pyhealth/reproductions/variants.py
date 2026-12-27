@@ -41,7 +41,15 @@ def _overlay(base: dict, changes: dict, optimizer_target: str) -> None:
 
 
 class Variant(_Config):
-    """One named trial. A name alone requests an unchanged reference fit."""
+    """One named trial. A name alone requests an unchanged reference fit.
+
+    Examples:
+        >>> from pyhealth.reproductions import load_experiment
+        >>> base = load_experiment(Path("leaderboard/research/rq5/example.yaml"))
+        >>> trial = Variant(name="short", controls={"training": {"epochs": 1}})
+        >>> trial.apply(base).controls.training.epochs
+        1
+    """
 
     name: ExperimentId
     description: str | None = None
@@ -78,6 +86,12 @@ class _Variants(_Config):
 
 
 def load_variants(path: Path) -> list[Variant]:
-    """Read a nonempty list of named trials in declaration order."""
+    """Read a nonempty list of named trials in declaration order.
+
+    Examples:
+        >>> trials = load_variants(Path("leaderboard/research/rq5/variants.yaml"))
+        >>> trials[0].name
+        'reference'
+    """
     with path.open(encoding="utf-8") as stream:
         return _Variants.model_validate(yaml.load(stream, Loader=_Loader)).variants

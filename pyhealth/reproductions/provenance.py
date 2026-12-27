@@ -10,14 +10,26 @@ from .config import Documentation, ExperimentId, Paper
 
 
 def experiment_key(paper: dict, model: str) -> str:
-    """Group fits of one cited outcome and port across training recipes."""
+    """Group fits of one cited outcome and port across training recipes.
+
+    Examples:
+        >>> paper = {"citation": "Example, 2025", "dataset": "ICU", "task": "Mortality"}
+        >>> key = experiment_key(paper, "pyhealth.models.RNN")
+        >>> key == experiment_key(dict(paper, metrics=[]), "pyhealth.models.RNN")
+        True
+    """
     identity = [paper.get(k) for k in ("citation", "locator", "dataset", "task")]
     name = json.dumps(["pyhealth.reproductions", *identity, model])
     return str(uuid5(NAMESPACE_URL, name))
 
 
 def new_run_id() -> str:
-    """Generate an identity independent of paths, seeds and scores."""
+    """Generate an identity independent of paths, seeds and scores.
+
+    Examples:
+        >>> UUID(new_run_id()).version
+        4
+    """
     return str(uuid4())
 
 
@@ -30,7 +42,13 @@ def _report_digest(report: dict) -> str:
 
 
 class TrainingProvenance:
-    """Read only the aggregate provenance of a completed training report."""
+    """Read only the aggregate provenance of a completed training report.
+
+    Examples:
+        >>> saved = TrainingProvenance({"deviations": ["Other cohort"]}, ["roc_auc"])
+        >>> saved.snapshot()["deviations"]
+        ['Other cohort']
+    """
 
     def __init__(self, report: dict, metrics: list[str]):
         self.metrics = set(metrics)

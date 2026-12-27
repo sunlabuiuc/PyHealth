@@ -133,6 +133,12 @@ API reference
 
 .. autofunction:: pyhealth.reproductions.load_experiment
 
+.. autoclass:: pyhealth.reproductions.Variant
+   :no-inherited-members:
+   :members: apply
+
+.. autofunction:: pyhealth.reproductions.load_variants
+
 .. autofunction:: pyhealth.reproductions.preflight
 
 .. autoclass:: pyhealth.reproductions.Reproduction
