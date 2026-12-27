@@ -40,6 +40,7 @@ from pyhealth.tasks import (
 )
 from pyhealth.trainer import Trainer
 from pyhealth.utils import set_seed
+from pyhealth.views import JaggedView
 
 TASKS = {
     "mortality": YAIBMortalityMIMIC3,
@@ -104,6 +105,7 @@ def run_task(base_dataset, name, args, output_dir):
     # between tasks, so the same seed need not assign shared patients identically.
     train_data, val_data, test_data = base_dataset.set_task(
         task,
+        view=JaggedView(),
         split=PatientSplit(ratios=(0.8, 0.1, 0.1), seed=args.seed),
         num_workers=args.num_workers,
     )
@@ -128,7 +130,7 @@ def run_task(base_dataset, name, args, output_dir):
         dataset=train_data,
         embedding_dim={
             "dynamic": [{"values": args.embedding_dim}],
-            "static": [{"values": args.embedding_dim}],
+            "static": [{"values": args.embedding_dim, "tokens": [4]}],
         },
         hidden_dim=args.hidden_dim,
         rnn_type=args.rnn_type,

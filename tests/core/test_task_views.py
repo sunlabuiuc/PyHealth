@@ -273,6 +273,40 @@ class TestSetTaskWithViews(unittest.TestCase):
         dirs = list((Path(self.dataset.cache_dir) / "tasks").glob("record_view_task_*"))
         self.assertEqual(len(dirs), 2)
 
+    def test_a_view_attribute_of_a_task_without_views_is_not_a_view(self):
+        """PH2ArtifactClassification keeps its image crop in ``self.view``."""
+
+        class LegacyViewTask(BaseTask):
+            task_name = "legacy_view_attribute_task"
+            input_schema: ClassVar[dict[str, str]] = {"value": "raw"}
+            output_schema: ClassVar[dict[str, str]] = {"label": "binary"}
+
+            def __init__(self, view: str = "whole"):
+                super().__init__()
+                self.view = view
+
+            def __call__(self, patient):
+                index = int(patient.patient_id[1:])
+                return [
+                    {
+                        "patient_id": patient.patient_id,
+                        "value": float(event.value),
+                        "label": index % 2,
+                    }
+                    for event in patient.get_events("events")
+                ]
+
+        first_task = LegacyViewTask(view="whole")
+        second_task = LegacyViewTask(view="bbox70")
+        first = self.dataset.set_task(first_task, split=self.plan, num_workers=1)[0]
+        second = self.dataset.set_task(second_task, split=self.plan, num_workers=1)[0]
+        self.assertIsNone(first.view)
+        self.assertIsNone(second.view)
+        self.assertNotEqual(
+            self.dataset._task_cache_dir(first_task),
+            self.dataset._task_cache_dir(second_task),
+        )
+
     def test_cache_isolation_across_view_configs(self):
         normalized, _, _ = self._set(RecordValueTask(), DenseView(normalize=True))
         plain, _, _ = self._set(RecordValueTask(), DenseView(normalize=False))

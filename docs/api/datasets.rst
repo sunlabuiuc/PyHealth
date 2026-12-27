@@ -58,10 +58,12 @@ directory, in two layers:
 - ``tasks/<task_name>_<hash>/task_df.ld`` holds the raw samples the task
   returned. The hash covers the task's attributes (its constructor arguments
   and anything else set on ``self``) and its ``input_schema`` and
-  ``output_schema``.
+  ``output_schema``. It is independent of any task view, so all views of one
+  task share the same raw samples.
 - ``samples_<hash>.ld`` inside it holds the processed samples. This hash also
-  covers any processors you passed in, the split (with ``set_task(split=...)``)
-  and the storage format.
+  covers any processors you passed in, the view and its configuration (with
+  ``set_task(view=...)``), the split (with ``set_task(split=...)``) and the
+  storage format.
 
 So changing a task argument, a schema, the processors or the split gives a new
 cache automatically. **Editing the task's code does not**: the hash does not see

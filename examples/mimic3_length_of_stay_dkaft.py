@@ -104,6 +104,43 @@ class LengthOfStayMIMIC3(_YAIBMIMIC3Task):
     """
 
     task_name: str = "DKAFTLengthOfStayMIMIC3"
+    input_schema: ClassVar[dict[str, Any]] = {
+        "dynamic": (
+            "jagged",
+            {
+                "levels": [
+                    {
+                        "ordering": "series",
+                        "values": [len(_YAIBMIMIC3Task.DYNAMIC_FEATURES)],
+                        "impute": [
+                            {"method": "forward_fill"},
+                            {"method": "mean", "by_dims": ()},
+                            {"method": "zero"},
+                        ],
+                        "normalize": {"method": "zscore"},
+                        "missing_indicator": True,
+                    }
+                ]
+            },
+        ),
+        "static": (
+            "jagged",
+            {
+                "levels": [
+                    {
+                        "ordering": "single",
+                        "values": [len(_YAIBMIMIC3Task.STATIC_FEATURES)],
+                        "impute": [
+                            {"method": "mean", "by_dims": ()},
+                            {"method": "zero"},
+                        ],
+                        "normalize": {"method": "zscore"},
+                        "missing_indicator": True,
+                    }
+                ]
+            },
+        ),
+    }
     output_schema: ClassVar[dict[str, Any]] = {
         "duration": "tensor",
         "event": "tensor",

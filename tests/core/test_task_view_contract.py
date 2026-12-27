@@ -9,6 +9,7 @@
 import pickle
 import tempfile
 import unittest
+import warnings
 from pathlib import Path
 from typing import ClassVar
 
@@ -894,6 +895,64 @@ class TestTaskViewImprovements(unittest.TestCase):
             TabularView(drop_modalities=("Image",))  # type: ignore[arg-type]
         with self.assertRaises(TypeError):
             TabularView(drop_modalities=(Image(path="x.png"),))  # type: ignore[arg-type]
+
+    def test_fitted_view_without_split_warns_about_leakage(self):
+        def samples():
+            return [
+                {
+                    "patient_id": f"p{i}",
+                    "dynamic": SeriesNode(
+                        [Numeric(np.asarray([float(i + 1)]), spec=HR_SPEC)],
+                        time=np.asarray([0.0]),
+                        axis="admission [hours]",
+                    ),
+                    "label": i % 2,
+                }
+                for i in range(4)
+            ]
+
+        def leakage_warnings(caught):
+            return [
+                w for w in caught if "fitted on all samples" in str(w.message)
+            ]
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            create_sample_dataset(
+                samples(),
+                {},
+                {"label": "binary"},
+                view=DenseView(),
+                input_fields=("dynamic",),
+            )
+        self.assertTrue(leakage_warnings(caught), [str(w.message) for w in caught])
+
+        for view in (EventView(), LLMTextView()):
+            with self.subTest(view=view.name):
+                with warnings.catch_warnings(record=True) as caught:
+                    warnings.simplefilter("always")
+                    create_sample_dataset(
+                        samples(),
+                        {},
+                        {"label": "binary"},
+                        view=view,
+                        input_fields=("dynamic",),
+                    )
+                self.assertFalse(
+                    leakage_warnings(caught), [str(w.message) for w in caught]
+                )
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            create_sample_dataset(
+                samples(),
+                {},
+                {"label": "binary"},
+                view=DenseView(),
+                input_fields=("dynamic",),
+                split=SubjectSplit((["p0", "p1"], ["p2", "p3"])),
+            )
+        self.assertFalse(leakage_warnings(caught), [str(w.message) for w in caught])
 
 
 if __name__ == "__main__":

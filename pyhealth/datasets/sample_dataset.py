@@ -13,6 +13,7 @@ from ..utils import preserve_rng_state
 from litdata.utilities.train_test_split import deepcopy_dataset
 import copy
 import logging
+import warnings
 
 import numpy as np
 import torch
@@ -291,19 +292,29 @@ class SampleBuilder:
               used as they are; any remaining fields still get fitted ones.
         """
         # A view that requires fitting must be fitted on a training split
-        # only; raise BEFORE fitting anything.
+        # only; raise BEFORE fitting anything. Without require_split (e.g.
+        # create_sample_dataset called directly), warn instead.
         if (
             self.view_obj is not None
             and split is None
             and getattr(self.view_obj, "requires_fit", False)
-            and require_split
         ):
             view_name = getattr(self.view_obj, "name", self.view or "view")
-            raise ValueError(
-                f"View {view_name!r} requires fit on the training split only, "
-                "but no split was given. Pass a split, e.g. "
-                "dataset.set_task(task, view=..., split=PatientSplit(...)), "
-                "so the view is fitted strictly on training samples."
+            if require_split:
+                raise ValueError(
+                    f"View {view_name!r} requires fit on the training split only, "
+                    "but no split was given. Pass a split, e.g. "
+                    "dataset.set_task(task, view=..., split=PatientSplit(...)), "
+                    "so the view is fitted strictly on training samples."
+                )
+            warnings.warn(
+                f"View {view_name!r} learns statistics/vocabularies from the "
+                "data and was fitted on all samples, so validation/test "
+                "patients shaped them. Fit on the training patients with "
+                "split=PatientSplit(...), e.g. "
+                "dataset.set_task(task, view=..., split=PatientSplit(...)).",
+                UserWarning,
+                stacklevel=2,
             )
 
         # Validate the samples.
