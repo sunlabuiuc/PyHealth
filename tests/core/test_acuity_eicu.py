@@ -249,7 +249,8 @@ class TestLabels(unittest.TestCase):
         # 2,000 mL, reached at hour 5; of any product, not of blood loss.
         reached = [_blood(1, 1000), _blood(5, 1000, "Volume-Transfuse plasma")]
         self.assertEqual(_labels(*reached)[0], {"unstable", "stable_to_unstable"})
-        for label in ("Blood Loss", "Plasmalyte", "Cryoprecipitate",
+        for label in ("Blood Loss", "Plasmalyte", "Plasma-Lyte A",
+                      "PLASMA LYTE", "Cryoprecipitate",
                       "SN Total Blood Product Volume(ml)"):
             self.assertEqual(_labels(_blood(5, 3000, label))[0], {"stable"}, label)
         off = ICUAcuityEICU(include_massive_transfusion=False)

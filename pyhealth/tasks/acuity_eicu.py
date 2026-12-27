@@ -54,7 +54,8 @@ BLOOD_PRODUCT_REGEX = (
     r"(?i)(\bp?rbcs?\b|red (blood )?cells?|whole blood|\bffp\b|\bplasma\b"
     r"|platelet|cell saver|^blood products?$)"
 )
-_NOT_TRANSFUSED_REGEX = r"(?i)(output|loss|cryo)"
+# Plasma-Lyte is a crystalloid fluid, not plasma.
+_NOT_TRANSFUSED_REGEX = r"(?i)(output|loss|cryo|plasma[- ]?lyte)"
 # One unit of blood product, and the units in 24 hours of a massive transfusion.
 TRANSFUSION_UNIT_ML = 200.0
 MASSIVE_TRANSFUSION_UNITS = 10.0
