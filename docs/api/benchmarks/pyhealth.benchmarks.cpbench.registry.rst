@@ -41,6 +41,9 @@ on the dataset root, tables, config and ``dev`` flag, so the event table is buil
 once and reused by every later run. ``load_dataset`` uses
 ``<cache_root>/<name>/<profile>``.
 
+Each entry names a class of ``pyhealth.datasets``, whose own documentation gives the
+source of the data and the terms of access.
+
 Profiles
 --------
 

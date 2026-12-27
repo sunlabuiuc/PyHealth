@@ -89,7 +89,7 @@ def patient_groups(
         DatasetRootError: If the dataset root cannot be resolved.
 
     Examples:
-        >>> groups = patient_groups("mimic4", "anchor_year_group")  # doctest: +SKIP
+        >>> groups = patient_groups("mimic4", "temporal")  # doctest: +SKIP
     """
     spec = get_spec(dataset, specs)
     if axis not in spec.shift_axes:
@@ -115,7 +115,7 @@ def available_groups(dataset: str, axis: str, **kwargs) -> dict[str, int]:
     """Group labels along an axis with their patient counts, in sorted order.
 
     Examples:
-        >>> counts = available_groups("mimic4", "anchor_year_group")  # doctest: +SKIP
+        >>> counts = available_groups("mimic4", "temporal")  # doctest: +SKIP
     """
     counts: dict[str, int] = {}
     for group in patient_groups(dataset, axis, **kwargs).values():
