@@ -62,6 +62,12 @@ from .robustness import (
     masked_history_batches,
     rank_stability_report,
 )
+from .uncertainty import (
+    evaluate_binary_uncertainty,
+    evaluate_prediction_uncertainty,
+    pool_binary_predictions,
+    summarize_bootstrap_cis,
+)
 
 __all__ = [
     "APPENDICITIS_BENCHMARK_SEEDS",
@@ -104,16 +110,20 @@ __all__ = [
     "check_task",
     "compute_alvarado_score",
     "compute_pas_score",
+    "evaluate_binary_uncertainty",
     "evaluate_missing_history",
+    "evaluate_prediction_uncertainty",
     "format_fraction_tag",
     "format_mask_rate_tag",
     "historical_feature_keys",
     "is_autoimprove_target",
     "kendall_tau_b",
     "masked_history_batches",
+    "pool_binary_predictions",
     "rank_stability_report",
     "run_autoimprove_seed",
     "subsample_patient_count",
     "subsample_training_patients",
+    "summarize_bootstrap_cis",
     "yaib_mimic4_predictions",
 ]
