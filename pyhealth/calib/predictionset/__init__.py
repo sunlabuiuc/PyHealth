@@ -18,6 +18,7 @@ from pyhealth.calib.predictionset.group_conditional import GroupConditionalConfo
 from pyhealth.calib.predictionset.label import LABEL
 from pyhealth.calib.predictionset.label_shift import LabelShift, bbse, em
 from pyhealth.calib.predictionset.ltt import LearnThenTest
+from pyhealth.calib.predictionset.mask_dilation import ConformalMaskDilation
 from pyhealth.calib.predictionset.mc_dropout import MCDropout
 from pyhealth.calib.predictionset.online_adaptive import (
     AgACI,
@@ -52,6 +53,7 @@ __all__ = [
     "CalibratedMassSet",
     "ClusterLabel",
     "CoDrug",
+    "ConformalMaskDilation",
     "ConformalPID",
     "CauseSetConformal",
     "ConditionalCalibration",
