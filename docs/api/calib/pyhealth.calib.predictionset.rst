@@ -51,6 +51,7 @@ Available Methods
    pyhealth.calib.predictionset.DynamicallyTunedACI
    pyhealth.calib.predictionset.PACConformal
    pyhealth.calib.predictionset.MCDropout
+   pyhealth.calib.predictionset.DeepEnsemble
    pyhealth.calib.predictionset.ConformalMaskDilation
    pyhealth.calib.predictionset.SCRIB
    pyhealth.calib.predictionset.CalibratedMassSet
@@ -96,6 +97,13 @@ LABEL (Least Ambiguous Set-valued Classifier)
 .. autoclass:: pyhealth.calib.predictionset.LABEL
    :members:
    :undoc-members:
+   :show-inheritance:
+
+DeepEnsemble
+------------
+
+.. autoclass:: pyhealth.calib.predictionset.DeepEnsemble
+   :members:
    :show-inheritance:
 
 ConformalMaskDilation
