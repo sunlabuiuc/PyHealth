@@ -264,7 +264,7 @@ class EnbPI(SetPredictor):
 
         Returns:
             ``y_prob`` (the ensemble prediction), ``y_interval`` of shape (N, 2) and,
-            when labels are given, ``y_true``.
+            when labels are given, ``y_true`` and ``loss`` (the mean squared error).
         """
         self._require_fit()
         label_key = self.members[0].label_keys[0]
@@ -286,4 +286,6 @@ class EnbPI(SetPredictor):
         }
         if label is not None:
             out["y_true"] = torch.as_tensor(label, device=self.device)
+            errors = out["y_prob"].reshape(-1) - out["y_true"].reshape(-1).to(out["y_prob"].dtype)
+            out["loss"] = torch.mean(errors**2)  # Trainer.inference needs a loss
         return out

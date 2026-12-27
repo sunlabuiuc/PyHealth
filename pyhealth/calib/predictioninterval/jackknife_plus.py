@@ -153,7 +153,7 @@ class _ResidualEnsemble(SetPredictor):
         """Intervals for a batch.
 
         Returns:
-            ``y_prob`` (the mean of the members), ``y_interval`` of shape ``(N, 2)`` and ``y_true`` when the label is in ``kwargs``.
+            ``y_prob`` (the mean of the members), ``y_interval`` of shape ``(N, 2)`` and, when the label is in ``kwargs``, ``y_true`` and ``loss`` (the mean squared error).
         """
         self._require_fit()
         outputs = [member(**kwargs) for member in self.members]
@@ -166,6 +166,8 @@ class _ResidualEnsemble(SetPredictor):
         }
         if "y_true" in outputs[-1]:
             out["y_true"] = outputs[-1]["y_true"]
+            errors = out["y_prob"] - out["y_true"].reshape(-1).to(like.dtype)
+            out["loss"] = torch.mean(errors**2)  # Trainer.inference needs a loss
         return out
 
 
