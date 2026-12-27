@@ -48,7 +48,7 @@ def summarize(source, target, draws, seed):
 
 def build_table(manifest, draws=10000, seed=0, keys=DEFAULT_KEYS):
     """Keep distinct models and shifts separate even within a family."""
-    if draws < 2 or len(set(keys)) != 3:
+    if draws < 2 or len(keys) != 3 or len(set(keys)) != 3:
         raise ValueError("Provide at least two draws and three distinct metric keys")
     pairs = json.loads(manifest.read_text(encoding="utf-8"))
     if not isinstance(pairs, list) or not pairs:

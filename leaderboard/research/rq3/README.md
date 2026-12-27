@@ -1,5 +1,17 @@
 # RQ3 main table (BTY-92)
 
+## Reproduce the synthetic example
+
+From a clean checkout with NumPy installed, run
+
+```sh
+python leaderboard/research/rq3/main_table.py leaderboard/research/rq3/demo/pairs.json rq3-demo.csv --draws 10000 --seed 0
+```
+
+The demo contains invented aggregate scores for three model families with five paired training seeds each. It produces nine rows. Every family has mean shifted-minus-ID changes of −0.04 AUROC, −0.06 AUPRC and +0.03 ECE. These values test arithmetic and direction only. They provide no evidence about clinical transfer or model-family rankings. Use a new output filename on subsequent runs.
+
+## Analyze benchmark outputs
+
 Run from the repository root with Python and NumPy. Choose a new output filename.
 
 ```sh

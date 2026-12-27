@@ -74,3 +74,34 @@ class TestMainTable(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.manifest.write_text(json.dumps(pairs))
                 table.build_table(self.manifest)
+
+    def test_demo_across_families(self):
+        rows = table.build_table(SCRIPT.parent / "demo" / "pairs.json")
+        expected = {"AUROC": -0.04, "AUPRC": -0.06, "ECE": 0.03}
+        families = {"specialized", "foundation", "feature-engineered"}
+        self.assertEqual(len(rows), 9)
+        self.assertEqual(
+            {(r["family"], r["metric"]) for r in rows},
+            {(f, m) for f in families for m in expected},
+        )
+        for row in rows:
+            self.assertEqual(row["n_seeds"], 5)
+            delta = expected[row["metric"]]
+            self.assertAlmostEqual(float(row["shifted_minus_id_mean"]), delta)
+            self.assertLessEqual(float(row["shifted_minus_id_low95"]), delta)
+            self.assertGreaterEqual(float(row["shifted_minus_id_high95"]), delta)
+
+    def test_excess_metric_keys(self):
+        keys = table.DEFAULT_KEYS + ("ece",)
+        with self.assertRaises(ValueError):
+            table.build_table(self.manifest, keys=keys)
+
+    def test_cli_preserves_existing_output(self):
+        out = self.root / "existing.csv"
+        out.write_text("preserve me")
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), str(self.manifest), str(out)],
+            capture_output=True, text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(out.read_text(), "preserve me")

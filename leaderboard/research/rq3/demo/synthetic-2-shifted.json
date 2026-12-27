@@ -1,0 +1,42 @@
+{
+  "synthetic": true,
+  "metadata": {
+    "seeds": {
+      "0": {
+        "metrics": {
+          "roc_auc": 0.78,
+          "pr_auc": 0.58,
+          "ece": 0.065
+        }
+      },
+      "1": {
+        "metrics": {
+          "roc_auc": 0.78,
+          "pr_auc": 0.585,
+          "ece": 0.072
+        }
+      },
+      "2": {
+        "metrics": {
+          "roc_auc": 0.78,
+          "pr_auc": 0.59,
+          "ece": 0.079
+        }
+      },
+      "3": {
+        "metrics": {
+          "roc_auc": 0.78,
+          "pr_auc": 0.595,
+          "ece": 0.086
+        }
+      },
+      "4": {
+        "metrics": {
+          "roc_auc": 0.78,
+          "pr_auc": 0.6,
+          "ece": 0.093
+        }
+      }
+    }
+  }
+}
