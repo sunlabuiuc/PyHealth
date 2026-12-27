@@ -16,6 +16,7 @@ from .provenance import experiment_key, new_run_id
 from .results import ROLES, collect_scores, compare
 from .training import DEFAULT_TRAINING, _role_training, _shared_training
 from .validation import preflight
+from .variants import Variant
 
 
 def _source_revision(repo: Path) -> tuple[str, bool]:
@@ -60,6 +61,7 @@ class Reproduction:
         device: PyTorch device used by both models.
         exclude_paper_gap: Metrics whose published definitions are incompatible.
             These still receive a baseline comparison.
+        variant: Optional named exploratory changes applied before preflight.
 
     Examples:
         >>> from pathlib import Path
@@ -76,7 +78,11 @@ class Reproduction:
         *,
         device: str = "cpu",
         exclude_paper_gap: Iterable[str] = (),
+        variant: Variant | None = None,
     ):
+        self.variant = variant.model_copy(deep=True) if variant else None
+        if self.variant is not None:
+            experiment = self.variant.apply(experiment)
         self.experiment = experiment
         self.device = device
         self.excluded = set(exclude_paper_gap)
@@ -175,6 +181,13 @@ class Reproduction:
             if evaluate_from is not None
             else None
         )
+        variant = saved.variant if saved else self.variant
+        if (
+            saved
+            and self.variant
+            and (not variant or variant.name != self.variant.name)
+        ):
+            raise ValueError("Select the variant used for the original training run")
         repo = Path(__file__).resolve().parents[2]
         commit, modified = _source_revision(repo)
         if require_clean_source:
@@ -279,6 +292,8 @@ class Reproduction:
             **({"selection": selection} if selection is not None else {}),
             "summary": rows,
         }
+        if variant:
+            report["variant"] = variant.model_dump(exclude_unset=True)
         if saved:
             report["training_provenance"] = saved.provenance.snapshot()
             report["training_report_sha256"] = saved.provenance.digest

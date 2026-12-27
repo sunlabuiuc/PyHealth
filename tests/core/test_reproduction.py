@@ -20,7 +20,9 @@ from pyhealth.models import RNN, LogisticRegression
 from pyhealth.reproductions import (
     ModelReproduction,
     Reproduction,
+    Variant,
     load_experiment,
+    load_variants,
     validation,
 )
 from pyhealth.reproductions import __main__ as cli
@@ -259,6 +261,110 @@ class TestReproduction(unittest.TestCase):
         self.assertIn("Synthetic binary study", output.getvalue())
         self.assertIn("passed", output.getvalue())
         self.assertEqual(list(self.path.parent.iterdir()), [self.path])
+
+    def test_variant_overlay_is_independent(self):
+        self.config["controls"]["training"] = {
+            "batch_size": 16,
+            "optimizer": {"params": {"lr": 0.002, "amsgrad": True}},
+            "trainer": {"weight_decay": 0.01},
+        }
+        self.config["reproduction"]["params"] = {"hidden_dim": 32}
+        experiment = self.load()
+        original = Reproduction(experiment).plan()
+        variant = Variant.model_validate(
+            {
+                "name": "sgd",
+                "controls": {
+                    "training": {
+                        "optimizer": {
+                            "target": "torch.optim.SGD",
+                            "params": {"lr": 0.01},
+                        },
+                        "trainer": {"max_grad_norm": None},
+                    }
+                },
+                "reproduction": {"params": {"hidden_dim": 64}},
+                "baseline": {"controls_override": {"training": {"epochs": 2}}},
+            }
+        )
+        plan = Reproduction(experiment, variant=variant).plan()
+        self.assertEqual(plan["training"]["optimizer"]["params"], {"lr": 0.01})
+        self.assertEqual(plan["training"]["trainer"]["weight_decay"], 0.01)
+        self.assertIsNone(plan["training"]["trainer"]["max_grad_norm"])
+        self.assertEqual(plan["training"]["batch_size"], 16)
+        self.assertEqual(plan["models"][0]["params"]["hidden_dim"], 64)
+        self.assertEqual(plan["training_by_role"]["baseline"]["epochs"], 2)
+        self.assertEqual(plan["training_by_role"]["reproduction"]["epochs"], 10)
+        self.assertEqual(Reproduction(experiment).plan(), original)
+        self.assertEqual(
+            Reproduction(experiment, variant=Variant(name="reference")).plan(), original
+        )
+
+    def test_variant_file_rejects_ambiguous_or_out_of_scope_changes(self):
+        path = self.path.parent / "variants.yaml"
+        for variants in (
+            [],
+            [{"name": "same"}, {"name": "same"}],
+            [{"name": "../private"}],
+            [{"name": "bad", "paper": {"title": "Different"}}],
+            [{"name": "bad", "controls": {"seeds": [12]}}],
+            [{"name": "bad", "baseline": {"model": "gru"}}],
+            [{"name": "bad", "reproduction": None}],
+        ):
+            path.write_text(yaml.safe_dump({"variants": variants}))
+            with self.subTest(variants=variants), self.assertRaises(ValueError):
+                load_variants(path)
+        path.write_text("variants:\n  - name: first\n    name: repeated\n")
+        with self.assertRaisesRegex(ValueError, "unique string key"):
+            load_variants(path)
+
+    def test_preflight_all_selected_variants_before_training(self):
+        self.load()
+        root = self.path.parent
+        path = root / "variants.yaml"
+        path.write_text(
+            yaml.safe_dump(
+                {
+                    "variants": [
+                        {"name": "first"},
+                        {
+                            "name": "broken",
+                            "controls": {
+                                "training": {"optimizer": {"params": {"lr": -1.0}}}
+                            },
+                        },
+                    ]
+                }
+            )
+        )
+        args = [str(self.path), "--variants", str(path)]
+        with (
+            patch.object(Reproduction, "run") as run,
+            redirect_stdout(io.StringIO()) as output,
+            redirect_stderr(io.StringIO()) as errors,
+        ):
+            with self.assertRaises(SystemExit):
+                cli.main(
+                    [
+                        *args,
+                        "--data-root",
+                        str(root),
+                        "--output-dir",
+                        str(root / "runs"),
+                    ]
+                )
+            self.assertIn("lr", errors.getvalue())
+            self.assertFalse((root / "runs").exists())
+            for option in (
+                ["--export"],
+                ["--variant", "unknown"],
+                ["--evaluate-from", str(root)],
+            ):
+                with self.subTest(option=option), self.assertRaises(SystemExit):
+                    cli.main([*args, *option])
+            cli.main([*args, "--variant", "first", "--validate-only"])
+            self.assertIn("Preflight passed", output.getvalue())
+            run.assert_not_called()
 
     def test_constructor_settings(self):
         controls = self.config["controls"]
@@ -1523,6 +1629,83 @@ class TestReproduction(unittest.TestCase):
 
 
 class TestRun(unittest.TestCase):
+    def test_variant_training_and_replay(self):
+        with tempfile.TemporaryDirectory() as tmp, synthetic_classes():
+            root = Path(tmp)
+            config = synthetic_cohort(root)
+            config["controls"]["seeds"] = [42]
+            config["controls"]["training"] = {"epochs": 1}
+            path = root / "experiment.yaml"
+            path.write_text(yaml.safe_dump(config))
+            variants = [
+                {"name": "reference"},
+                {
+                    "name": "lower-rate",
+                    "description": "Explore a slower update.",
+                    "reproduction": {
+                        "controls_override": {
+                            "training": {"optimizer": {"params": {"lr": 0.0001}}}
+                        }
+                    },
+                },
+            ]
+            trials = root / "variants.yaml"
+            trials.write_text(yaml.safe_dump({"variants": variants}))
+            args = [str(path), "--variants", str(trials)]
+            output = root / "runs"
+            cli.main([*args, "--data-root", tmp, "--output-dir", str(output)])
+            runs = {}
+            for folder in output.iterdir():
+                report = json.loads((folder / "result.json").read_text())
+                runs[report["variant"]["name"]] = (folder, report)
+            self.assertEqual(set(runs), {"reference", "lower-rate"})
+            reference_folder, reference = runs["reference"]
+            folder, trial = runs["lower-rate"]
+            renamed = Reproduction(
+                load_experiment(path), variant=Variant(name="renamed")
+            )
+            with self.assertRaisesRegex(ValueError, "original training run"):
+                renamed.run(
+                    evaluate_from=reference_folder, output_dir=root / "rejected"
+                )
+            self.assertFalse((root / "rejected").exists())
+            self.assertEqual(trial["variant"], variants[1])
+            self.assertEqual(trial["experiment_id"], reference["experiment_id"])
+            self.assertNotEqual(trial["training_run_id"], reference["training_run_id"])
+            self.assertEqual(
+                trial["configuration"]["split"], reference["configuration"]["split"]
+            )
+            roles = trial["configuration"]["training_by_role"]
+            self.assertEqual(roles["reproduction"]["optimizer"]["params"]["lr"], 0.0001)
+            self.assertEqual(
+                roles["baseline"],
+                reference["configuration"]["training_by_role"]["baseline"],
+            )
+            self.assertIn(
+                '--variants "$VARIANTS" --variant lower-rate', trial["command"]
+            )
+            self.assertNotIn(tmp, json.dumps(trial))
+            replay = root / "replay"
+            with patch.object(
+                Trainer, "train", side_effect=AssertionError("unexpected training")
+            ):
+                cli.main(
+                    [
+                        *args,
+                        "--variant",
+                        "lower-rate",
+                        "--evaluate-from",
+                        str(folder),
+                        "--output-dir",
+                        str(replay),
+                    ]
+                )
+            (rescored,) = replay.iterdir()
+            report = json.loads((rescored / "result.json").read_text())
+            self.assertEqual(report["variant"], trial["variant"])
+            self.assertEqual(report["training_run_id"], trial["run_id"])
+            self.assertEqual(report["scores"], trial["scores"])
+
     def test_cpu_training(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

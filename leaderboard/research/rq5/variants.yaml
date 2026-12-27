@@ -1,0 +1,15 @@
+# Optional exploratory trials for example.yaml. Each starts from that same file.
+variants:
+  - name: reference
+  - name: lower-learning-rate
+    description: Reduce the learning rate for the port only.
+    reproduction:
+      controls_override:
+        training:
+          optimizer:
+            params: {lr: 0.0001}
+  - name: shared-weight-decay
+    description: Apply the same weight decay to both models.
+    controls:
+      training:
+        trainer: {weight_decay: 0.01}

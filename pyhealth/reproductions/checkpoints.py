@@ -18,6 +18,7 @@ from pyhealth.utils import set_seed
 from .config import Experiment
 from .provenance import TrainingProvenance
 from .training import LEGACY_TRAINING, _role_training
+from .variants import Variant
 
 
 def _digest(path: Path) -> bytes:
@@ -116,6 +117,9 @@ class SavedRun:
         }
         if "run_id" in report and any(report.get(k) is None for k in required):
             raise ValueError("Incomplete saved training provenance")
+        self.variant = (
+            Variant.model_validate(report["variant"]) if "variant" in report else None
+        )
         saved = report["configuration"]
         for key in ("task", "split"):
             if saved.get(key) != plan[key]:

@@ -33,6 +33,27 @@ Each report and export records the current structured notes in
 ``documentation``. On replay, ``training_provenance.documentation`` holds
 the original training notes or ``None`` if the saved report predates snapshots.
 
+Explore named variants
+----------------------
+
+Use a separate variants file to try explicit training or model parameter
+changes. Each variant starts from the same experiment. Construct all runners
+before training to preflight every trial.
+
+.. code-block:: python
+
+   from pyhealth.reproductions import load_variants
+
+   experiment = load_experiment(example)
+   variants = load_variants(example.with_name("variants.yaml"))
+   trials = [Reproduction(experiment, variant=v) for v in variants]
+   for trial in trials:
+       print(trial.variant.name, trial.plan()["training_by_role"])
+
+Each call to a trial's ``run()`` trains a new pair unless you supply
+``evaluate_from`` for rescoring. The report records the exploratory changes
+under ``variant`` and the effective configuration under ``configuration``.
+
 Train or rescore
 ----------------
 

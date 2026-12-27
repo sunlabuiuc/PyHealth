@@ -17,11 +17,12 @@ from pyhealth.benchmarks.model import _write_json
 
 from .base import Reproduction
 from .config import load_experiment
+from .variants import load_variants
 
 EXPORT_ROOT = Path(__file__).resolve().parents[2] / "leaderboard" / "research" / "rq5"
 
 
-def _portable_command(args: argparse.Namespace) -> str:
+def _portable_command(args: argparse.Namespace, variant_name: str | None = None) -> str:
     """Record the CLI invocation without local paths."""
     source = (
         '--evaluate-from "$SAVED_RUN"'
@@ -33,6 +34,8 @@ def _portable_command(args: argparse.Namespace) -> str:
         f'{source} --output-dir "$OUTPUT_DIR" '
         f"--device {shlex.quote(args.device)}"
     )
+    if variant_name:
+        command += f' --variants "$VARIANTS" --variant {shlex.quote(variant_name)}'
     for key in args.exclude_paper_gap:
         command += f" --exclude-paper-gap {shlex.quote(key)}"
     for key in args.reinstate_paper_gap:
@@ -46,6 +49,56 @@ def _announce(root: Path) -> None:
     print(f"Private run: {root}", flush=True)
 
 
+def _execute(args: argparse.Namespace, reproduction: Reproduction) -> None:
+    """Run one preflighted experiment and optionally publish its aggregate report."""
+    experiment = reproduction.experiment
+    name = reproduction.variant.name if reproduction.variant else None
+    if name:
+        print(f"Running exploratory variant: {name}", flush=True)
+    controls = experiment.controls
+    if args.export:
+        destination = (
+            EXPORT_ROOT
+            / controls.dataset.name
+            / controls.task.name
+            / experiment.reproduction.model
+            / "result.json"
+        )
+        if destination.exists():
+            raise ValueError(f"Export already exists: {destination}.")
+    report = reproduction.run(
+        data_root=args.data_root,
+        evaluate_from=args.evaluate_from,
+        output_dir=args.output_dir,
+        command=_portable_command(args, name),
+        on_start=_announce,
+        require_clean_source=args.export,
+        reinstate_paper_gap=args.reinstate_paper_gap,
+        correction_reason=args.correction_reason,
+    )
+    if args.evaluate_from is not None:
+        print(json.dumps(report["configuration"], indent=2))
+    print(f"Experiment: {report['experiment_id']}")
+    print(f"Run: {report['run_id']}")
+    print(f"Training run: {report['training_run_id']}")
+    if report["local_source_changes"]:
+        if args.export:
+            raise ValueError(
+                "PyHealth sources changed during the run. Kept results private."
+            )
+        print("Warning: local PyHealth changes are not captured by the commit.")
+    print(json.dumps(report["summary"], indent=2))
+    if args.export:
+        if "variant" in report:
+            raise ValueError("Exploratory variant results cannot be exported")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
+            staged = Path(temp) / "result.json"
+            _write_json(staged, report)
+            os.link(staged, destination)
+        print(f"Aggregate export: {destination}")
+
+
 def main(argv: list[str] | None = None) -> None:
     """Validate, train or rescore a trusted reproduction experiment.
 
@@ -55,6 +108,10 @@ def main(argv: list[str] | None = None) -> None:
     """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("experiment", type=Path)
+    parser.add_argument(
+        "--variants", type=Path, help="YAML file of named exploratory trials."
+    )
+    parser.add_argument("--variant", help="Select one trial by name from --variants.")
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument(
         "--validate-only", action="store_true", help="Check the plan without training."
@@ -101,6 +158,12 @@ def main(argv: list[str] | None = None) -> None:
         help="Public explanation for a paper correction or reinstatement on replay.",
     )
     args = parser.parse_args(argv)
+    if args.variant is not None and args.variants is None:
+        parser.error("--variant requires --variants.")
+    if args.variants and args.export:
+        parser.error("Exploratory variants cannot be exported.")
+    if args.variants and args.evaluate_from and args.variant is None:
+        parser.error("Select one --variant when rescoring with --variants.")
     if (
         args.reinstate_paper_gap or args.correction_reason is not None
     ) and args.evaluate_from is None:
@@ -115,11 +178,28 @@ def main(argv: list[str] | None = None) -> None:
     try:
         experiment = load_experiment(args.experiment)
         print(experiment.paper.title, flush=True)
-        reproduction = Reproduction(
-            experiment, device=args.device, exclude_paper_gap=args.exclude_paper_gap
-        )
-        if args.evaluate_from is None:
-            print(json.dumps(reproduction.plan(), indent=2))
+        if args.variants:
+            variants = load_variants(args.variants)
+            if args.variant is not None:
+                variants = [v for v in variants if v.name == args.variant]
+                if not variants:
+                    raise ValueError(f"Unknown variant: {args.variant}")
+        else:
+            variants = [None]
+        # Preflight every selected plan before creating the first run directory.
+        runners = []
+        for variant in variants:
+            if variant:
+                print(f"Variant: {variant.name}", flush=True)
+            runner = Reproduction(
+                experiment,
+                device=args.device,
+                exclude_paper_gap=args.exclude_paper_gap,
+                variant=variant,
+            )
+            runners.append(runner)
+            if args.evaluate_from is None:
+                print(json.dumps(runner.plan(), indent=2))
         print(f"Device: {args.device}")
         for key in args.exclude_paper_gap:
             print(f"Withholding paper gap: {key}")
@@ -140,46 +220,8 @@ def main(argv: list[str] | None = None) -> None:
             raise ValueError(
                 "Provide --data-root or set PYHEALTH_DATA_ROOT for training, or use --evaluate-from for rescoring"
             )
-        controls = experiment.controls
-        if args.export:
-            destination = (
-                EXPORT_ROOT
-                / controls.dataset.name
-                / controls.task.name
-                / experiment.reproduction.model
-                / "result.json"
-            )
-            if destination.exists():
-                raise ValueError(f"Export already exists: {destination}.")
-        report = reproduction.run(
-            data_root=args.data_root,
-            evaluate_from=args.evaluate_from,
-            output_dir=args.output_dir,
-            command=_portable_command(args),
-            on_start=_announce,
-            require_clean_source=args.export,
-            reinstate_paper_gap=args.reinstate_paper_gap,
-            correction_reason=args.correction_reason,
-        )
-        if args.evaluate_from is not None:
-            print(json.dumps(report["configuration"], indent=2))
-        print(f"Experiment: {report['experiment_id']}")
-        print(f"Run: {report['run_id']}")
-        print(f"Training run: {report['training_run_id']}")
-        if report["local_source_changes"]:
-            if args.export:
-                raise ValueError(
-                    "PyHealth sources changed during the run. Kept results private."
-                )
-            print("Warning: local PyHealth changes are not captured by the commit.")
-        print(json.dumps(report["summary"], indent=2))
-        if args.export:
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
-                staged = Path(temp) / "result.json"
-                _write_json(staged, report)
-                os.link(staged, destination)
-            print(f"Aggregate export: {destination}")
+        for runner in runners:
+            _execute(args, runner)
     except (OSError, ValueError, yaml.YAMLError, subprocess.CalledProcessError) as exc:
         parser.error(f"{args.experiment}: {exc}")
 

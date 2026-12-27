@@ -250,6 +250,62 @@ plan under `training_by_role`. The report keeps both. It also records a
 validations, the zero-based best epoch and its validation score. A validation monitor
 that is missing or not finite stops the run before it can select a checkpoint.
 
+## Explore named variants
+
+Keep the main experiment in one YAML and put optional trials in a separate
+file. The [example variants](variants.yaml) run an unchanged reference, a lower
+learning rate for the port, and shared weight decay. Preview all three before
+loading the cohort.
+
+```sh
+EXPERIMENT=leaderboard/research/rq5/example.yaml
+VARIANTS=leaderboard/research/rq5/variants.yaml
+python -m pyhealth.reproductions "$EXPERIMENT" --variants "$VARIANTS" --validate-only
+```
+
+For your own experiment, set those variables to the files you prepared.
+Run all listed variants or select one by its unique name.
+
+```sh
+python -m pyhealth.reproductions "$EXPERIMENT" --variants "$VARIANTS" \
+  --data-root "$DATA_ROOT" --output-dir "$OUTPUT_DIR"
+
+python -m pyhealth.reproductions "$EXPERIMENT" --variants "$VARIANTS" \
+  --variant lower-learning-rate --data-root "$DATA_ROOT" --output-dir "$OUTPUT_DIR"
+```
+
+Each entry starts from the same base YAML. Only the named entries run.
+A name alone requests an unchanged fit. Use an optional `description` to
+explain the question behind a trial. Names follow the `experiment_id` character
+rules and must be unique within the file.
+
+- Change shared settings through `controls.training`. Under either model role,
+  change constructor `params` or `controls_override.training`. The paper,
+  dataset, task, split, seeds and model classes stay fixed.
+- Explicit settings replace the corresponding YAML fields. Lists replace
+  earlier lists. Changing the optimizer class discards the previous class's
+  parameters at that level. Role overrides still take precedence over shared
+  training settings. Check `training_by_role` in the preview.
+- The CLI preflights all selected plans before the first fit. It then trains
+  both roles for each trial in file order. Each fit gets a fresh private
+  directory, cache, checkpoints and training ID. A runtime failure stops the
+  remaining trials and leaves completed reports in place.
+- Reports share the base `experiment_id`. The `variant` field records the name,
+  description when supplied and explicit changes. Read it alongside the base
+  documentation and the resolved `configuration`. A variant is exploratory,
+  even when named `reference`. The CLI keeps it out of the main export.
+
+To rescore a specific trial, point `SAVED_RUN` at its original private directory.
+
+```sh
+python -m pyhealth.reproductions "$EXPERIMENT" --variants "$VARIANTS" \
+  --variant lower-learning-rate --evaluate-from "$SAVED_RUN" --output-dir "$OUTPUT_DIR"
+```
+
+The selected name and fitted settings must match. Replay preserves the original
+variant record. If a finding changes the main recipe, update the experiment
+YAML and its changelog, then run the main experiment without `--variants`.
+
 ## Evaluate saved weights
 
 Point `SAVED_RUN` at the complete private directory printed by a training run.
