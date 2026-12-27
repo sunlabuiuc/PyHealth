@@ -34,6 +34,7 @@ Older examples that no longer run, or that duplicated a maintained one, are in
 
 | Folder | Contents |
 |---|---|
+| [`novartis/`](novartis/README.md) | Novartis breast-cancer progression competition: custom dataset/task, three PyHealth survival models and XGBoost; requires accepting Kaggle competition terms and obtaining data yourself |
 | [`mortality_prediction/`](mortality_prediction/) | In-hospital mortality on MIMIC-III, MIMIC-IV and eICU: RNN, StageNet, StageAttentionNet, Transformer, AdaCare, ConCare, GRASP, Agent, TCN, XGBoost, EHRMamba, multimodal (labs, notes, CXR) |
 | [`readmission/`](readmission/) | Readmission on MIMIC-III, MIMIC-IV, eICU and OMOP, plus fairness metrics |
 | [`length_of_stay/`](length_of_stay/) | Length of stay on MIMIC-III, MIMIC-IV and eICU: RNN, StageNet, StageAttentionNet, Transformer, EHRMamba |
