@@ -6,10 +6,11 @@ Communications 2025, https://doi.org/10.1038/s41467-025-62121-1) on
 The MIMIC-IV version is ``examples/apricotm_mimic4_acuity.ipynb``.
 
 Smoke test on the open eICU demo (2,520 ICU stays, no credentials; downloads
-about 50 MB)::
+about 50 MB). It gives about 30,000 windows, which is slow without a GPU, so
+this uses 512 random windows of each part and the last 64 events of each::
 
     python examples/apricotm_eicu_acuity.py --root eicu-demo --download-demo \
-        --epochs 3
+        --epochs 1 --max-windows 512 --max-seq-len 64
 
 With the full, credentialed eICU-CRD, the paper's split: hospitals with at
 least 800 ICU stays for development (80% training, 20% validation, by
@@ -195,6 +196,10 @@ def main():
     parser.add_argument("--patience", type=int, default=5)
     parser.add_argument("--batch-size", type=int, default=128)
     parser.add_argument("--max-seq-len", type=int, default=512)
+    parser.add_argument(
+        "--max-windows", type=int, default=None,
+        help="random windows kept of each part, for a quick smoke test",
+    )
     parser.add_argument("--num-workers", type=int, default=1)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
@@ -219,6 +224,12 @@ def main():
         split = PatientSplit((0.7, 0.15, 0.15), seed=args.seed)
     task = ICUAcuityEICU(discharge_home_only=args.discharge_home_only)
     parts = dataset.set_task(task, split=split, num_workers=args.num_workers)
+    if args.max_windows:
+        rng = np.random.default_rng(args.seed)
+        parts = [
+            part.subset(np.sort(rng.permutation(len(part))[: args.max_windows]))
+            for part in parts
+        ]
     for name, part in zip(names, parts):
         print(f"{name}: {len(part)} windows, {len(part.patient_to_index)} patients")
 
