@@ -26,12 +26,15 @@ protocol (seeds, target miscoverage levels, split, batch size, device and metric
     datasets:
       - name: mimic4            # a name from the dataset registry
         profile: full           # "smoke" loads the dev subset
-        task: {class: pyhealth.tasks.MortalityPredictionMIMIC4}
+        task: {class: pyhealth.tasks.LengthOfStayPredictionMIMIC4}
         models:
           - name: rnn
             class: pyhealth.models.RNN
             params: {embedding_dim: 128, hidden_dim: 128}
             training: {epochs: 20}
+
+The classification adapters take multiclass tasks (FavMac takes multilabel ones);
+binary tasks are not supported yet, and such a run is recorded as failed.
 
 ``split.ratios`` takes three parts (training, calibration, test) or four (training,
 validation, calibration, test).

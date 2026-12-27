@@ -407,6 +407,17 @@ class TestPackagedSmokeSuite(unittest.TestCase):
         self.assertEqual(counts["succeeded"], len(runs))
         self.assertEqual({run.cell["method"] for run in runs}, {"naive", "label"})
 
+    def test_it_succeeds_on_the_demo_data(self):
+        """Run for real: a stand-in evaluator cannot tell that a task is unsupported."""
+        demo = Path(__file__).resolve().parents[2] / "test-resources" / "core" / "mimic4demo"
+        runs = expand(load_suite(), roots={"mimic4": demo})
+        with tempfile.TemporaryDirectory() as directory:
+            counts = run_suite(
+                runs, Path(directory) / "out", cache_dir=Path(directory) / "cache", log=lambda line: None
+            )
+            errors = [r["private"]["error"] for r in load_records(Path(directory) / "out").values()]
+        self.assertEqual(counts["succeeded"], len(runs), errors)
+
 
 if __name__ == "__main__":
     unittest.main()

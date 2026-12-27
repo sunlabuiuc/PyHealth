@@ -16,7 +16,7 @@ methods:
 datasets:
   - name: mimic4
     profile: smoke
-    task: {class: pyhealth.tasks.MortalityPredictionMIMIC4}
+    task: {class: pyhealth.tasks.LengthOfStayPredictionMIMIC4}  # multiclass
     models:
       - name: rnn
         class: pyhealth.models.RNN
