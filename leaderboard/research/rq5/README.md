@@ -18,7 +18,8 @@ file or unsupported output returns a nonzero status.
 
 ## YAML fields
 
-All four sections are required. Use unique keys and nonblank text.
+Every experiment needs `paper`, `controls`, `reproduction` and `baseline`.
+Use unique keys and nonblank text.
 
 | Field | Meaning |
 | --- | --- |
@@ -31,7 +32,9 @@ All four sections are required. Use unique keys and nonblank text.
 | `controls.dataset`, `controls.task` | Public class names exported by `pyhealth.datasets` and `pyhealth.tasks`. Use a name or a mapping with `name` and `params`. |
 | `controls.split.strategy` | Required. Only `patient` is supported. |
 | `controls.split.ratios` | Exactly three finite positive fractions in train, validation, test order. Their sum must be within 0.000001 of 1. |
-| `controls.deviations` | Optional list of nonblank descriptions of differences from the paper. An empty or omitted list means no deviations were recorded. |
+| `assumptions` | Optional current decisions made with incomplete evidence. |
+| `deviations` | Optional known departures from the reference. |
+| `changelog` | Optional findings and decisions worth retaining for future contributors. |
 | `controls.seeds` | Nonempty list of distinct integers from 0 through 4294967295. |
 | `controls.training` | Optional training settings shared by both roles. See [Configure training](#configure-training). |
 | `reproduction.model` | Fully qualified public class path to a PyHealth BaseModel subclass. |
@@ -59,6 +62,70 @@ patient partitions.
 Check the citation, cohort, metric definition and scale manually. For instance,
 binary `pr_auc` uses average precision. A paper reporting a percentage must be
 converted to the corresponding fraction for a scorer returning fractions.
+
+## Document reproduction decisions
+
+Keep the YAML focused on the current recipe. A missing `paper.training` value
+means no value was recorded. If you checked the paper or author code, say
+which sources you checked and what was missing. Do not fill in the paper's
+settings with runner defaults.
+
+These optional lists describe the experiment. They have no effect on training,
+checkpoint selection or which comparisons are withheld.
+
+| List | Required fields besides `scope` | When to use it |
+| --- | --- | --- |
+| `assumptions` | `availability`, `reason` | Explain how you chose a setting with incomplete evidence. |
+| `deviations` | `reason` | Describe the reference behavior, the difference and why it remains. |
+| `changelog` | `finding`, `decision` | Keep selected findings that explain the current recipe or prevent repeated investigations. |
+
+Set `scope` to `paper`, `controls`, `reproduction` or `baseline`. Each entry
+can include a public `reference` and a dotted `parameter` relative to that
+section. For example, use `training.batch_size` under `controls` and
+`controls_override.training.batch_size` under `baseline`. Omit the parameter
+for a broader finding. The validator checks current field names, including
+inherited settings. Author-defined paper training fields and constructor
+option names remain open. A changelog can refer to a removed setting.
+
+For a conventional EHR experiment, a short note may suffice. This fictional
+example documents a choice when the author code is unavailable.
+
+```yaml
+assumptions:
+  - scope: controls
+    parameter: training.trainer.monitor
+    availability: code_unavailable
+    reference: "Methods, early stopping"
+    reason: The paper omits the monitor and the script is unavailable. Use validation loss.
+```
+
+Use `unreported` when the sources you inspected omit the value,
+`code_unavailable` when you could not inspect the implementation,
+`ambiguous` for multiple interpretations or `conflicting` for disagreement
+between sources. The [complete example](example.yaml) shows how to record
+a learning rate missing from both the paper and example code.
+
+The [HeartLang notebook](../../../examples/heartlang_ptbxl_linear_probe.ipynb)
+illustrates a difference outside the training controls. A documentation
+fragment for that probe could read as follows.
+
+```yaml
+deviations:
+  - scope: reproduction
+    reason: The probe caches evaluation-mode features. The author script keeps encoder dropout active during training.
+    reference: "PyHealth HeartLang PTB-XL linear probe notebook"
+changelog:
+  - scope: reproduction
+    finding: Cached features cannot reproduce a new dropout mask on each training pass.
+    decision: Keep the cached probe as an exploratory result and disclose the difference.
+```
+
+When a question is resolved, update the current lists and retain the finding
+in the changelog if it matters. Individual trial results belong in run reports.
+
+Aggregate reports keep a list of text summaries such as
+`controls.dataset: Different study cohort`. The full notes live in the YAML.
+Review all text for private information before sharing.
 
 ## What a pass means
 
@@ -138,7 +205,7 @@ baseline:
 
 - `paper.training` records only what the source reports, so it never changes
   a training plan. Structured values cannot contain slashes or backslashes.
-  Use `comment` for free text and `controls.deviations` for known departures.
+  Use `comment` for free text and `deviations` for known departures.
   Review both for private information before exporting.
 - `epochs` and `batch_size` must be positive integers.
 - `optimizer.target` is a fully qualified `torch.optim.Optimizer` subclass and
@@ -276,7 +343,7 @@ reported values, deviations, configuration, commit, portable command,
 per-seed scores and arithmetic means. Each summary row shows the port mean
 minus the paper value and the port mean minus the baseline mean. Use
 `--exclude-paper-gap pr_auc` to withhold a gap when definitions differ.
-Repeat for additional metrics and record the reasons in `controls.deviations`.
+Repeat for additional metrics and record the reasons in `deviations`.
 
 | Metrics | Preferred mean |
 | --- | --- |

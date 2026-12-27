@@ -3,7 +3,7 @@
 import keyword
 import math
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
 import yaml
 from pydantic import (
@@ -338,7 +338,6 @@ class Controls(_Config):
     task: _Component
     split: PatientSplitConfig
     seeds: list[Annotated[int, Field(ge=0, lt=2**32)]] = Field(min_length=1)
-    deviations: list[str] = Field(default_factory=list)
     training: Training | None = None
 
     @field_validator("dataset", "task", mode="before")
@@ -408,6 +407,70 @@ class Baseline(_Parameterized):
         }
 
 
+class _ExperimentNote(_Config):
+    """A decision about one part of the experiment, optionally tied to a field."""
+
+    scope: Literal["paper", "controls", "reproduction", "baseline"]
+    parameter: str | None = None
+    reference: str | None = None
+
+    @field_validator("parameter")
+    @classmethod
+    def check_parameter(cls, value):
+        if value is not None:
+            for part in value.split("."):
+                _public_name(part)
+        return value
+
+    @property
+    def location(self) -> str:
+        return f"{self.scope}.{self.parameter}" if self.parameter else self.scope
+
+
+class Assumption(_ExperimentNote):
+    """A current choice made with incomplete or inconsistent source evidence."""
+
+    availability: Literal["unreported", "code_unavailable", "ambiguous", "conflicting"]
+    reason: str
+
+
+class Deviation(_ExperimentNote):
+    """A known difference between the current reproduction and its reference."""
+
+    reason: str
+
+
+class Change(_ExperimentNote):
+    """A selected finding and the decision it informed, independent of run history."""
+
+    finding: str
+    decision: str
+
+
+def _check_location(note: Assumption | Deviation, section: type[_Config]) -> None:
+    """Check current references against the schema even for inherited settings."""
+    if note.parameter is None:
+        return
+    parts = note.parameter.split(".")
+    for index, part in enumerate(parts):
+        # Paper training fields are author-defined. Constructor options vary
+        # by target and may be omitted when documenting an inherited default.
+        if section is PaperTraining:
+            return
+        field = section.model_fields.get(part)
+        if field is None:
+            break
+        if index == len(parts) - 1 or (part == "params" and index == len(parts) - 2):
+            return
+        annotation = field.annotation
+        if type(None) in get_args(annotation):
+            annotation = next(t for t in get_args(annotation) if t is not type(None))
+        if not isinstance(annotation, type) or not issubclass(annotation, _Config):
+            break
+        section = annotation
+    raise ValueError(f"Unknown experiment parameter: {note.location}")
+
+
 ExperimentId = Annotated[
     str, Field(strict=True, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$")
 ]
@@ -427,6 +490,21 @@ class Experiment(_Config):
     controls: Controls
     reproduction: Port
     baseline: Baseline
+    assumptions: list[Assumption] = Field(default_factory=list)
+    deviations: list[Deviation] = Field(default_factory=list)
+    changelog: list[Change] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def check_documentation(self):
+        # Historical entries may refer to fields that no longer exist.
+        for note in (*self.assumptions, *self.deviations):
+            _check_location(note, type(getattr(self, note.scope)))
+        return self
+
+    @property
+    def deviation_summaries(self) -> list[str]:
+        """Format each deviation for the CLI and aggregate report."""
+        return [f"{note.location}: {note.reason}" for note in self.deviations]
 
     @property
     def metric_names(self) -> list[str]:

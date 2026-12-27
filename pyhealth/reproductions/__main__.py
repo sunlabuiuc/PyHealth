@@ -123,7 +123,9 @@ def main(argv: list[str] | None = None) -> None:
         print(f"Device: {args.device}")
         for key in args.exclude_paper_gap:
             print(f"Withholding paper gap: {key}")
-        for deviation in experiment.controls.deviations:
+        for note in experiment.assumptions:
+            print(f"Assumption ({note.availability}) {note.location}: {note.reason}")
+        for deviation in experiment.deviation_summaries:
             print(f"Deviation: {deviation}")
         if args.validate_only:
             print("Preflight passed. No models trained.")

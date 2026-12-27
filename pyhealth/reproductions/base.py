@@ -184,9 +184,8 @@ class Reproduction:
                 raise ValueError(
                     "Export requires a saved run trained with clean PyHealth sources"
                 )
-        controls = experiment.controls
         paper = experiment.paper.model_dump()
-        deviations = controls.deviations
+        deviations = experiment.deviation_summaries
         excluded = self.excluded
         reinstated = set(reinstate_paper_gap)
         if correction_reason is not None:

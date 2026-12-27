@@ -61,7 +61,6 @@ class TestReproduction(unittest.TestCase):
                 "dataset": "PhysioNet2012Dataset",
                 "task": "PhysioNet2012Mortality",
                 "split": {"strategy": "patient", "ratios": [0.8, 0.1, 0.1]},
-                "deviations": [],
                 "seeds": [42, 1337],
             },
             "reproduction": {"model": "pyhealth.models.rnn.RNN"},
@@ -338,18 +337,89 @@ class TestReproduction(unittest.TestCase):
         self.load()
 
     def test_deviations(self):
-        controls = self.config["controls"]
-        del controls["deviations"]
-        self.assertEqual(self.load().controls.deviations, [])
-        controls["deviations"] = ["  Different cohort  ", "Shorter follow-up"]
+        self.assertEqual(self.load().deviations, [])
+        self.config["deviations"] = [
+            {"scope": "controls", "reason": "  Different cohort  "}
+        ]
         self.assertEqual(
-            self.load().controls.deviations, ["Different cohort", "Shorter follow-up"]
+            self.load().deviation_summaries, ["controls: Different cohort"]
         )
         for value in ["text", ["  "], [False], None]:
-            controls["deviations"] = value
+            self.config["deviations"] = value
             with (
                 self.subTest(value=value),
-                self.assertRaisesRegex(ValueError, "controls.deviations"),
+                self.assertRaisesRegex(ValueError, "deviations"),
+            ):
+                self.load()
+
+    def test_documentation_does_not_configure_training(self):
+        original = Reproduction(self.load()).plan()
+        self.config["assumptions"] = [
+            {
+                "scope": "controls",
+                "parameter": "training.optimizer.params.lr",
+                "availability": "code_unavailable",
+                "reason": "Use the inherited rate until the script is available.",
+                "reference": "Methods, section 2",
+            },
+            {
+                "scope": "paper",
+                "parameter": "training.schedule.warmup",
+                "availability": "ambiguous",
+                "reason": "The source does not identify the warmup unit.",
+            },
+        ]
+        self.config["deviations"] = [
+            {"scope": "reproduction", "reason": "Encoder dropout is disabled."},
+            {
+                "scope": "baseline",
+                "parameter": "controls_override.training.epochs",
+                "reason": "Use the shared epoch budget.",
+            },
+        ]
+        self.config["changelog"] = [
+            {
+                "scope": "reproduction",
+                "parameter": "removed_option",
+                "finding": "The earlier option duplicated a default.",
+                "decision": "Remove the override.",
+            }
+        ]
+        experiment = self.load()
+        self.assertEqual(original, Reproduction(experiment).plan())
+        self.assertEqual(experiment.changelog[0].parameter, "removed_option")
+        self.assertEqual(
+            experiment.deviation_summaries,
+            [
+                "reproduction: Encoder dropout is disabled.",
+                "baseline.controls_override.training.epochs: Use the shared epoch budget.",
+            ],
+        )
+        with redirect_stdout(io.StringIO()) as output:
+            cli.main([str(self.path), "--validate-only"])
+        self.assertIn("Assumption (code_unavailable)", output.getvalue())
+        self.assertIn("Deviation: reproduction: Encoder dropout", output.getvalue())
+
+    def test_invalid_documentation(self):
+        note = {"scope": "controls", "reason": "Different protocol"}
+        for section, entry in [
+            ("deviations", "text"),
+            ("deviations", {**note, "scope": "trainer"}),
+            ("deviations", {**note, "reason": " "}),
+            ("deviations", {**note, "reference": " "}),
+            ("deviations", {**note, "parameter": "training.epohs"}),
+            ("deviations", {**note, "parameter": "training.epochs.extra"}),
+            ("deviations", {**note, "parameter": "training..epochs"}),
+            ("deviations", {**note, "parameter": "training.optimizer.params.lr.extra"}),
+            ("assumptions", note),
+            ("assumptions", {**note, "availability": "guess"}),
+            ("changelog", {"scope": "paper", "finding": "Missing citation"}),
+            ("changelog", {"scope": "paper", "finding": " ", "decision": "Keep"}),
+        ]:
+            with (
+                self.subTest(entry=entry),
+                patch.dict(self.config, {section: [entry]}),
+                self.assertRaises(ValueError),
             ):
                 self.load()
 
@@ -359,6 +429,7 @@ class TestReproduction(unittest.TestCase):
             ("paper", "citation", ""),
             ("paper", "metrics", []),
             ("paper", "metrics", self.config["paper"]["metrics"] * 2),
+            ("controls", "deviations", []),
             ("controls", "seeds", []),
             ("controls", "seeds", [42, 42]),
             ("controls", "seeds", [True]),
@@ -1420,8 +1491,12 @@ class TestRun(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             config = synthetic_cohort(root)
-            config["controls"]["deviations"] = [
-                "Paper PR area uses a different definition"
+            config["deviations"] = [
+                {
+                    "scope": "paper",
+                    "parameter": "metrics",
+                    "reason": "Paper PR area uses a different definition",
+                }
             ]
             path = root / "test.yaml"
             path.write_text(yaml.safe_dump(config))
@@ -1483,7 +1558,13 @@ class TestRun(unittest.TestCase):
             )
             (run / "result.json").write_text(json.dumps(report))
             original = snapshot()
-            config["controls"]["deviations"] = ["Additional scoring note"]
+            config["deviations"] = [
+                {
+                    "scope": "paper",
+                    "parameter": "metrics",
+                    "reason": "Additional scoring note",
+                }
+            ]
             config["paper"]["metrics"].append({"name": "brier", "reported_value": 0.15})
             path.write_text(yaml.safe_dump(config))
             with (
@@ -1536,7 +1617,8 @@ class TestRun(unittest.TestCase):
                 replay["training_provenance"]["excluded_paper_gaps"], ["pr_auc"]
             )
             self.assertEqual(
-                replay["deviations"], report["deviations"] + ["Additional scoring note"]
+                replay["deviations"],
+                report["deviations"] + ["paper.metrics: Additional scoring note"],
             )
             self.assertEqual(replay["excluded_paper_gaps"], ["pr_auc"])
             self.assertIsNone(replay["summary"]["pr_auc"]["port_minus_paper"])
@@ -1646,11 +1728,10 @@ class TestRun(unittest.TestCase):
             config["controls"]["seeds"] = [42]
             path = root / "test.yaml"
             path.write_text(yaml.safe_dump(config))
-            config["controls"]["deviations"] = ["Originally disclosed"]
-            path.write_text(yaml.safe_dump(config))
             runner = Reproduction(load_experiment(path), exclude_paper_gap=["pr_auc"])
             report = runner.run(data_root=root, output_dir=root / "runs")
             (run,) = (root / "runs").iterdir()
+            report["deviations"] = ["Originally disclosed"]
             del report["configuration"]["training_by_role"]
             del report["selection"]
             for key in (
@@ -1663,8 +1744,6 @@ class TestRun(unittest.TestCase):
             ):
                 del report[key]
             (run / "result.json").write_text(json.dumps(report))
-            config["controls"]["deviations"] = []
-            path.write_text(yaml.safe_dump(config))
             replay = Reproduction(load_experiment(path)).run(
                 evaluate_from=run, output_dir=root / "rescored"
             )

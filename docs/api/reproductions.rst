@@ -25,6 +25,11 @@ Use only trusted configurations because resolving a model imports Python code.
    run = Reproduction(load_experiment(example))
    print(run.plan())
 
+The optional top-level lists ``assumptions``, ``deviations`` and ``changelog``
+document unresolved choices, known differences and selected findings.
+They leave the executable plan unchanged. Use ``experiment.deviation_summaries``
+for the same text list that the runner uses for aggregate reports.
+
 Train or rescore
 ----------------
 
