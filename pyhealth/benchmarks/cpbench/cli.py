@@ -47,6 +47,7 @@ from .protocol.runner import read_record, record_path
 from .registry import CACHE_ENV, ROOTS_FILE_ENV, check_roots, list_datasets, load_specs
 from .registry.datasets import ROOT_ENV_PREFIX
 
+
 def _load(name_or_path: str):
     path = Path(name_or_path)
     if not path.is_file():

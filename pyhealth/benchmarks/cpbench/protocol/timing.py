@@ -8,7 +8,6 @@ import torch
 
 from pyhealth.calib.base_classes import SetPredictor
 
-
 TIMING_KEYS = ("calibration_seconds", "prediction_seconds")
 _PHASES = (("fit", TIMING_KEYS[0]), ("calibrate", TIMING_KEYS[0]), ("forward", TIMING_KEYS[1]))
 
