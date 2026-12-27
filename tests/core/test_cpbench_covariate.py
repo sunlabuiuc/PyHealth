@@ -125,7 +125,7 @@ def compare_native(test, ev):
                 calibration["test_embeddings"] = test_rows
 
         native.calibrate(splits["calibration"], **calibration)
-        rows = (
+        (
             native_embeddings(model, splits["test"], 5) if per_point else None
         )
 
