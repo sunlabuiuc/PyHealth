@@ -6,7 +6,7 @@ from pathlib import Path
 
 from pyhealth.benchmarks.cpbench.adapters import ADAPTERS
 from pyhealth.benchmarks.cpbench.shared.classification import per_class_alpha
-from pyhealth.benchmarks.cpbench.shared.reuse import account, charge, once
+from pyhealth.benchmarks.cpbench.shared.reuse import once
 from pyhealth.calib.predictionset import LABEL, CovariateLabel
 from pyhealth.models import MLP
 from tests.core.test_cpbench import evaluation
@@ -34,15 +34,6 @@ class TestSharedWork(unittest.TestCase):
         value, spent, reused = once(None, lambda: 7)
         self.assertEqual((value, reused), (7, False))
         self.assertGreaterEqual(spent, 0.0)
-
-    def test_charges_go_to_the_innermost_open_account_only(self):
-        charge(5.0)  # no account is open
-        outer, inner = {"calibration_seconds": 0.0}, {"calibration_seconds": 0.0}
-        with account(outer):
-            charge(1.0)
-            with account(inner):
-                charge(2.0)
-        self.assertEqual((outer["calibration_seconds"], inner["calibration_seconds"]), (1.0, 2.0))
 
 
 def classification_evaluation(method, method_params, options):

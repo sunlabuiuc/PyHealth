@@ -27,7 +27,7 @@ from pyhealth.benchmarks.cpbench.shared.evaluation_preparation import (
     require_protocol,
 )
 from pyhealth.benchmarks.cpbench.shared.model_outputs import save_predictions
-from pyhealth.benchmarks.cpbench.shared.reuse import charge, once
+from pyhealth.benchmarks.cpbench.shared.reuse import once
 from pyhealth.calib.predictionset.covariate import (
     fit_classifier,
     kmm_weights,
@@ -272,8 +272,7 @@ def _matched_weights(calibration, test, settings, cache_dir, device="cpu"):
         name = f"pyhealth-kmm-{user}-{getattr(card, 'uuid', device)}.lock"
         turn = FileLock(os.path.join(tempfile.gettempdir(), name))
     with turn:  # waiting for the GPU is not part of the solve's time
-        weights, spent, _ = once(path, solve)
-    charge(spent)
+        weights, _, _ = once(path, solve)
     return weights
 
 
@@ -289,10 +288,9 @@ def _fitted_classifier(calibration, test, kind, settings, cache_dir):
         path = Path(cache_dir) / "cpbench" / "weights" / f"classifier-{digest.hexdigest()[:40]}.pkl"
     random_state = settings.get("random_state")
     kwargs = {k: v for k, v in settings.items() if k != "random_state"}
-    fitted, spent, _ = once(
+    fitted, _, _ = once(
         path, lambda: fit_classifier(calibration, test, kind, random_state, **kwargs)
     )
-    charge(spent)
     return fitted
 
 

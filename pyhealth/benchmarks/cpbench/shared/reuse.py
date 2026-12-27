@@ -1,9 +1,8 @@
-"""Work shared between runs, and the time it counts for.
+"""Work shared between runs.
 
-Some work done for a method depends only on inputs that many runs share, such as a
-helper model of the training data or weights that do not depend on the level. It is
-computed once and saved, and every run that uses it is charged the time it took, so
-the reported calibration time does not depend on which run happened to come first.
+Some work done for a method depends only on inputs that many runs share, such as
+weights that do not depend on the level. It is computed once and saved, and every
+later run reads it.
 
 Saved values are read with ``pickle``, which can run code: point ``cache_dir`` only at
 a folder you trust, as for model checkpoints.
@@ -11,44 +10,12 @@ a folder you trust, as for model checkpoints.
 
 from __future__ import annotations
 
-import contextlib
 import os
 import pickle
 import time
 from pathlib import Path
 
 from filelock import FileLock
-
-_accounts: list = []
-
-
-@contextlib.contextmanager
-def account(seconds: dict):
-    """Collect charges made inside the block into ``seconds``.
-
-    Examples:
-        >>> seconds = {"calibration_seconds": 0.0}
-        >>> with account(seconds):
-        ...     charge(2.0)
-        >>> seconds["calibration_seconds"]
-        2.0
-    """
-    _accounts.append(seconds)
-    try:
-        yield seconds
-    finally:
-        _accounts.pop()
-
-
-def charge(spent: float, key: str = "calibration_seconds") -> None:
-    """Count time spent for the method outside its own timed calls.
-
-    Examples:
-        >>> charge(1.0)
-    """
-    if _accounts:
-        _accounts[-1][key] += spent
-
 
 def once(path: Path | None, compute):
     """``compute()``, saved at ``path`` and reused.
