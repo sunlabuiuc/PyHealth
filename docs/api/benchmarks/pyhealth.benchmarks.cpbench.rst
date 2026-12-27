@@ -25,6 +25,7 @@ Run this example from the repository root:
     :maxdepth: 2
 
     Dataset Registry <pyhealth.benchmarks.cpbench.registry>
+    Shift Scenarios <pyhealth.benchmarks.cpbench.scenarios>
 
 .. code-block:: python
 

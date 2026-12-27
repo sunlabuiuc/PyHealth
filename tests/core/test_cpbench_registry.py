@@ -112,6 +112,53 @@ class TestPackagedRegistry(unittest.TestCase):
             get_spec("not_a_dataset")
 
 
+class TestPooled(unittest.TestCase):
+    """Entries that read two registered datasets as one."""
+
+    def setUp(self):
+        self.pooled = {name: spec for name, spec in load_specs().items() if spec.pooled}
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.roots = {}
+        for spec in self.pooled.values():
+            for site in spec.pooled:
+                root = Path(tmp.name) / site
+                marker = root / get_spec(site).root_marker.replace("*", "")
+                marker.parent.mkdir(parents=True, exist_ok=True)
+                marker.touch()
+                self.roots[site] = str(root)
+
+    def test_members_are_registered_datasets_with_real_classes(self):
+        self.assertTrue(self.pooled)
+        for name, spec in self.pooled.items():
+            for site, member in spec.pooled.items():
+                with self.subTest(dataset=name, site=site):
+                    self.assertIn(site, load_specs())
+                    self.assertTrue(hasattr(datasets_module, member["dataset"]), member["dataset"])
+
+    def test_the_block_takes_each_members_root_and_tables(self):
+        for name, spec in self.pooled.items():
+            with self.subTest(dataset=name):
+                block = dataset_block(name, profile="full", roots=self.roots)
+                self.assertIs(block["class"], getattr(datasets_module, spec.dataset_class))
+                sources = block["params"]["sources"]
+                self.assertEqual(set(sources), set(spec.pooled))
+                for site, member in spec.pooled.items():
+                    self.assertEqual(Path(sources[site]["root"]).resolve(), Path(self.roots[site]).resolve())
+                    self.assertEqual(sources[site]["tables"], list(member["tables"]))
+                self.assertFalse(block["params"]["dev"])
+
+    def test_check_roots_names_every_members_root_or_fails(self):
+        name = sorted(self.pooled)[0]
+        ok, detail = check_roots((name,), roots=self.roots)[name]
+        self.assertTrue(ok, detail)
+        for site in self.pooled[name].pooled:
+            self.assertIn(f"{site}=", detail)
+        with mock.patch.dict(os.environ, {}, clear=True):
+            ok, _ = check_roots((name,), roots={})[name]
+        self.assertFalse(ok)
+
+
 class TestSpecValidation(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

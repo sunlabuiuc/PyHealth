@@ -19,7 +19,7 @@ import itertools
 import logging
 import os
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
@@ -174,6 +174,8 @@ class ShiftSplit(Split):
         ratios: Training and calibration shares of the remaining (source) patients, or
             training, validation and calibration shares.
         seed: Seed of the random training/calibration assignment.
+        roots: Optional data roots, ``{dataset name: folder}``. Without them the root
+            is found as for the dataset registry (environment or roots file).
 
     Examples:
         >>> split = ShiftSplit("eicu", "site", ["59"], ratios=[0.75, 0.25], seed=1)  # doctest: +SKIP
@@ -186,6 +188,9 @@ class ShiftSplit(Split):
     test_groups: tuple[str, ...]
     ratios: tuple[float, ...] = (0.75, 0.25)
     seed: int = 0
+    #: Data roots, as for :func:`patient_groups`. Where the data lives is not part of
+    #: the split, so they are left out of ``to_dict`` and of comparisons.
+    roots: Mapping[str, os.PathLike] | None = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         groups = tuple(str(g) for g in self.test_groups)
@@ -202,7 +207,7 @@ class ShiftSplit(Split):
             raise ValueError(f"seed must be an integer, got {self.seed!r}")  # noqa: TRY004 - a bad config value is a ValueError here
 
     def _groups(self) -> dict[str, str]:
-        return patient_groups(self.dataset, self.axis)
+        return patient_groups(self.dataset, self.axis, roots=self.roots)
 
     def split_indices(self, patient_to_index: Mapping[str, Sequence[int]]) -> list[np.ndarray]:
         groups = self._groups()
