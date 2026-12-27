@@ -109,7 +109,14 @@ class SavedRun:
         >>> saved = SavedRun(Path("private-run"), plan)  # doctest: +SKIP
     """
 
-    def __init__(self, root: Path, plan: dict, *, experiment: Experiment | None = None):
+    def __init__(
+        self,
+        root: Path,
+        plan: dict,
+        *,
+        experiment: Experiment | None = None,
+        variant: Variant | None = None,
+    ):
         self.root = root.expanduser().resolve()
         report = json.loads((self.root / "result.json").read_text(encoding="utf-8"))
         if (
@@ -119,6 +126,8 @@ class SavedRun:
             or not isinstance(report.get("configuration"), dict)
         ):
             raise ValueError("Expected a completed reproduction report")
+        if report.get("mode", "training") != "training":
+            raise ValueError("Select the original training run, not a rescore")
         required = {
             "experiment_id",
             "training_defaults",
@@ -133,6 +142,10 @@ class SavedRun:
         self.variant = (
             Variant.model_validate(report["variant"]) if "variant" in report else None
         )
+        saved_name = self.variant.name if self.variant else None
+        requested_name = variant.name if variant else None
+        if saved_name != requested_name:
+            raise ValueError("Select the variant used for the original training run")
         saved = report["configuration"]
         for key in ("task", "split"):
             if saved.get(key) != plan[key]:
@@ -142,8 +155,6 @@ class SavedRun:
         expected = [{**model, "version": report["commit"]} for model in plan["models"]]
         if saved.get("models") != expected:
             raise ValueError("Saved models differ from the requested experiment")
-        if report.get("mode", "training") != "training":
-            raise ValueError("Select the original training run, not a rescore")
         training = saved.get("training")
         metrics = training.get("metrics") if isinstance(training, dict) else None
         if (

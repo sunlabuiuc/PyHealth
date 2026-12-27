@@ -177,17 +177,13 @@ class Reproduction:
             if not data_root.is_dir():
                 raise ValueError(f"Dataset root is not a directory: {data_root}")
         saved = (
-            SavedRun(evaluate_from, self.plan(), experiment=experiment)
+            SavedRun(
+                evaluate_from, self.plan(), experiment=experiment, variant=self.variant
+            )
             if evaluate_from is not None
             else None
         )
         variant = saved.variant if saved else self.variant
-        if (
-            saved
-            and self.variant
-            and (not variant or variant.name != self.variant.name)
-        ):
-            raise ValueError("Select the variant used for the original training run")
         repo = Path(__file__).resolve().parents[2]
         commit, modified = _source_revision(repo)
         if require_clean_source:

@@ -160,6 +160,54 @@ class TestReproduction(unittest.TestCase):
             ):
                 SavedRun(root, requested)
 
+    def test_variant_mismatch_precedes_artifact_checks_and_output(self):
+        experiment = self.load()
+        root = self.path.parent / "fit"
+        root.mkdir()
+        output = self.path.parent / "rejected"
+        reference = Variant(name="reference")
+        plain = Reproduction(experiment)
+        report = {"configuration": plain.plan("revision"), "commit": "revision"}
+        path = root / "result.json"
+        path.write_text(json.dumps(report))
+        with (
+            patch.object(SavedRun, "rescore") as rescore,
+            patch("pyhealth.reproductions.checkpoints.checkpoint_hashes") as hashes,
+            patch(
+                "pyhealth.reproductions.base._source_revision",
+                return_value=("revision", False),
+            ),
+            patch.object(cli, "EXPORT_ROOT", root / "export"),
+            patch.object(cli, "_announce") as announce,
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(io.StringIO()) as errors,
+        ):
+            with self.assertRaisesRegex(ValueError, "original training run"):
+                Reproduction(experiment, variant=reference).run(
+                    evaluate_from=root, output_dir=output
+                )
+            report["variant"] = {"name": "reference"}
+            path.write_text(json.dumps(report))
+            with self.assertRaisesRegex(ValueError, "original training run"):
+                plain.run(evaluate_from=root, output_dir=output)
+            with self.assertRaises(SystemExit):
+                cli.main(
+                    [
+                        str(self.path),
+                        "--evaluate-from",
+                        str(root),
+                        "--output-dir",
+                        str(output),
+                        "--export",
+                    ]
+                )
+            self.assertIn("original training run", errors.getvalue())
+            rescore.assert_not_called()
+            hashes.assert_not_called()
+            announce.assert_not_called()
+            self.assertFalse(output.exists())
+            self.assertFalse((root / "export").exists())
+
     def test_saved_run_requires_each_best_checkpoint(self):
         plan = Reproduction(self.load()).plan("revision")
         root = self.path.parent
@@ -1669,6 +1717,12 @@ class TestRun(unittest.TestCase):
                     evaluate_from=reference_folder, output_dir=root / "rejected"
                 )
             self.assertFalse((root / "rejected").exists())
+            changed = Variant(name="lower-rate", controls={"training": {"epochs": 2}})
+            with self.assertRaisesRegex(ValueError, "Saved training settings differ"):
+                Reproduction(load_experiment(path), variant=changed).run(
+                    evaluate_from=folder, output_dir=root / "rejected"
+                )
+            self.assertFalse((root / "rejected").exists())
             self.assertEqual(trial["variant"], variants[1])
             self.assertEqual(trial["experiment_id"], reference["experiment_id"])
             self.assertNotEqual(trial["training_run_id"], reference["training_run_id"])
@@ -1702,6 +1756,9 @@ class TestRun(unittest.TestCase):
                 )
             (rescored,) = replay.iterdir()
             report = json.loads((rescored / "result.json").read_text())
+            self.assertIn(
+                '--variants "$VARIANTS" --variant lower-rate', report["command"]
+            )
             self.assertEqual(report["variant"], trial["variant"])
             self.assertEqual(report["training_run_id"], trial["run_id"])
             self.assertEqual(report["scores"], trial["scores"])
@@ -2003,6 +2060,9 @@ class TestRun(unittest.TestCase):
             replay = Reproduction(load_experiment(path)).run(
                 evaluate_from=run, output_dir=root / "rescored"
             )
+            (rescored,) = (root / "rescored").iterdir()
+            with self.assertRaisesRegex(ValueError, "Select the original training run"):
+                SavedRun(rescored, runner.plan())
             self.assertTrue(replay["training_run_id"].startswith("legacy-sha256:"))
             self.assertNotIn("checkpoint_sha256", replay)
             self.assertEqual(
