@@ -30,7 +30,7 @@ it; a natural cubic spline and fixed-step RK4 instead of torchcde; the split
 is by patient, not by admission; the horizons are quartiles of the training
 durations, not of all durations; the C-index is Harrell's, not the IPCW one.
 
-Paper's test results (Table 2), mean and standard deviation:
+Paper's test results (Table 1), mean and standard deviation:
 
     MIMIC-III  C-index 0.803 (0.011)  Brier 0.056 (0.002)  AUC 0.790 (0.013)
     eICU       C-index 0.823 (0.006)  Brier 0.044 (0.001)  AUC 0.803 (0.006)
