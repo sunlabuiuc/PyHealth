@@ -125,7 +125,7 @@ def validate_evaluation(*, dataset, task, model, method, metrics, protocol):
     """Validate configuration before adapter dispatch or model/data preparation.
 
     Requires dataset, task, model, method, metrics and protocol blocks. The model
-    supplies training settings; Generated artifact paths are not accepted. Split
+    supplies training settings; generated artifact paths are not accepted. Split
     outputs use train/calibration/test, with optional validation second.
     See :ref:`cpbench-guide` for a complete evaluation.
 
