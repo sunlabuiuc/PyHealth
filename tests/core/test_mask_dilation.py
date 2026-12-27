@@ -67,6 +67,22 @@ def dilate(mask, steps, structure):
     return ndimage.binary_dilation(mask, element, iterations=steps)
 
 
+def simulate_classes(n, seed, size=18):
+    """Two classes, one square each: class 1 is found 0 or 1 pixel too small a side,
+    class 2 is found 1 or 2 too small. The bottom row is ignored (255)."""
+    rng = np.random.default_rng(seed)
+    images = np.zeros((n, 3, size, size), np.float32)
+    images[:, 0] = 0.6  # background unless another class is more probable
+    masks = np.zeros((n, size, size), np.float32)
+    for i in range(n):
+        for label, start, shrink in ((1, 1, rng.integers(0, 2)), (2, 10, rng.integers(1, 3))):
+            top, left = start, int(rng.integers(1, 10))
+            masks[i, top : top + 6, left : left + 6] = label
+            images[i, label, top + shrink : top + 6 - shrink, left + shrink : left + 6 - shrink] = 0.9
+    masks[:, -1] = 255
+    return images, masks
+
+
 def calibrated(images, masks, **kwargs):
     model = Passthrough()
     predictor = ConformalMaskDilation(model, **{"alpha": 0.1, **kwargs})
@@ -174,6 +190,35 @@ class TestPredictor(unittest.TestCase):
         predictor, _ = calibrated(images, masks)
         self.assertFalse(predictor(image=torch.zeros(1, 1, 16, 16))["y_predset"].any())
 
+    def test_multiclass_foreground_or_one_class(self):
+        images, masks = simulate_classes(20, 4)
+        labels = images.argmax(axis=1)
+        margins = {}
+        for target in (None, 1, 2):
+            with self.subTest(target_class=target):
+                predictor = ConformalMaskDilation(
+                    Passthrough("segmentation_multiclass"), alpha=0.1, coverage=1.0, target_class=target
+                )
+                predictor.calibrate(dataset(images, masks))
+
+                def chosen(mask, target=target):
+                    return (mask != 0) & (mask != 255) if target is None else mask == target
+
+                scores = []
+                for label, mask in zip(labels, masks):
+                    steps = 0
+                    while (chosen(mask) & ~dilate(chosen(label), steps, "cross")).any():
+                        steps += 1
+                    scores.append(steps)
+                expected = sorted(scores)[18]  # ceil(21 * 0.9) = 19th smallest of 20
+                self.assertEqual(predictor.margin, expected)
+                got = predictor(image=torch.tensor(images))["y_predset"].numpy()
+                for label, out in zip(labels, got):
+                    np.testing.assert_array_equal(out, dilate(chosen(label), expected, "cross"))
+                margins[target] = predictor.margin
+        # the class left out does not count: class 1 alone needs a smaller margin
+        self.assertLess(margins[1], margins[2])
+
     def test_ignored_pixels_are_not_foreground(self):
         images, masks = simulate(30, 2)
         padded_images = np.concatenate([images, np.zeros((30, 16, 3), np.float32)], axis=2)
@@ -205,6 +250,7 @@ class TestPredictor(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             ConformalMaskDilation(Passthrough(), alpha=0.1)(image=torch.zeros(1, 1, 2, 2))
 
+    # skipped without MONAI, like the UNet test of ConformalRiskControl
     @unittest.skipUnless(importlib.util.find_spec("monai"), "UNet needs MONAI")
     def test_runs_with_unet(self):
         from pyhealth.models import UNet2D
