@@ -1,5 +1,6 @@
 """Deployment-shift scenarios: patient groups from registered axes and ShiftSplit."""
 
+import gzip
 import os
 import shutil
 import tempfile
@@ -20,6 +21,8 @@ from pyhealth.benchmarks.cpbench.scenarios import (
     patient_groups,
 )
 from pyhealth.benchmarks.cpbench.scenarios import splits as splits_module
+from pyhealth.datasets import eICUDataset
+from pyhealth.tasks import MortalityPredictionEICU
 
 DEMO = Path(__file__).resolve().parents[2] / "test-resources" / "core"
 EICU = DEMO / "eicudemo"
@@ -137,7 +140,10 @@ class TestPatientGroups(ScenarioCase):
         with tempfile.TemporaryDirectory() as tmp:
             copy_root = Path(tmp) / "eicu"
             shutil.copytree(EICU, copy_root)
-            os.system(f"gzip -q {copy_root / 'patient.csv'}")
+            table = copy_root / "patient.csv"
+            with open(table, "rb") as source, gzip.open(f"{table}.gz", "wb") as packed:
+                shutil.copyfileobj(source, packed)
+            table.unlink()
             with mock.patch.dict(os.environ, {"CPBENCH_ROOT_EICU": str(copy_root)}):
                 self.assertEqual(
                     patient_groups("eicu", "site"),
@@ -297,33 +303,6 @@ class TestShiftSplit(ScenarioCase):
         self.assertTrue(all(groups[by_sample[i]] == "2008 - 2010" for i in source))
 
 
-def suite_document(split):
-    return {
-        "name": "shift",
-        "seeds": [1, 2],
-        "alphas": [0.1],
-        "metrics": ["accuracy"],
-        "split": split,
-        "methods": [{"name": "naive", "class": "pyhealth.calib.predictionset.BaseConformal"}],
-        "datasets": [
-            {
-                "name": "eicu",
-                "profile": "smoke",
-                "task": {"class": "pyhealth.tasks.MortalityPredictionEICU"},
-                "models": [{"name": "rnn", "class": "pyhealth.models.RNN"}],
-            }
-        ],
-    }
-
-
-SHIFT = {
-    "class": "pyhealth.benchmarks.cpbench.scenarios.ShiftSplit",
-    "params": {"dataset": "eicu", "axis": "site", "test_groups": ["59"], "ratios": [0.75, 0.25]},
-}
-
-
-
-
 class TestRootsArgument(ScenarioCase):
     def test_a_split_reads_the_roots_it_is_given_and_does_not_record_them(self):
         with mock.patch.dict(os.environ, {}, clear=False):
@@ -334,6 +313,18 @@ class TestRootsArgument(ScenarioCase):
             described = split.to_dict()
         self.assertNotIn("roots", described)
         self.assertNotIn(roots["eicu"], str(described) + repr(split))
+
+
+class TestSplitThroughSetTask(ScenarioCase):
+    def test_set_task_holds_out_the_region(self):
+        region_of = patient_groups("eicu", "region")
+        held_out = sorted(set(region_of.values()))[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            dataset = eICUDataset(root=str(EICU), tables=["diagnosis", "medication", "physicalexam"], cache_dir=tmp)
+            parts = dataset.set_task(MortalityPredictionEICU(), split=ShiftSplit("eicu", "region", (held_out,)))
+            patients = [set(part.patient_to_index) for part in parts]
+        self.assertEqual({region_of[p] for p in patients[2]}, {held_out})
+        self.assertNotIn(held_out, {region_of[p] for p in patients[0] | patients[1]})
 
 
 class TestSiteSplit(unittest.TestCase):
@@ -356,6 +347,9 @@ class TestSiteSplit(unittest.TestCase):
             SiteSplit(("a", "b")).split_indices(self.patients)
         with self.assertRaisesRegex(ValueError, "ratios must be"):
             SiteSplit(("b",), ratios=(1.0,))
+        for build in (lambda: SiteSplit("b"), lambda: ShiftSplit("eicu", "site", "59")):
+            with self.assertRaisesRegex(ValueError, "must be a list"):
+                build()
 
 
 if __name__ == "__main__":

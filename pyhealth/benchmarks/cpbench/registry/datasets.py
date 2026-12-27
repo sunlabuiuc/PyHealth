@@ -441,8 +441,10 @@ def dataset_block(
 ) -> dict[str, Any]:
     """Return the ``{"class", "params"}`` dataset block of an Evaluation.
 
-    The block has no ``cache_dir``: CPBench injects its own managed dataset cache
-    when an evaluation runs with a ``cache_dir``. The resolved root does appear in
+    The block has no ``cache_dir``: ``CPBench().evaluate(..., cache_dir=...)`` already
+    gives a ``BaseDataset`` that directory as its dataset cache. Without a
+    ``cache_dir`` there, add one to ``params`` yourself or PyHealth uses its default
+    cache under the home directory. The resolved root does appear in
     ``params``, so the same dataset mounted at different paths yields different
     Evaluation ids; the run manifest, not the raw id, is the portable identity.
 

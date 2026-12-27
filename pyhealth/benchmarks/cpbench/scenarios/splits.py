@@ -193,6 +193,8 @@ class ShiftSplit(Split):
     roots: Mapping[str, os.PathLike] | None = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:
+        if isinstance(self.test_groups, str):  # it would be split into characters
+            raise ValueError(f"test_groups must be a list of groups, got the string {self.test_groups!r}")
         groups = tuple(str(g) for g in self.test_groups)
         if not groups or len(set(groups)) != len(groups):
             raise ValueError("test_groups must be a nonempty list of distinct groups")

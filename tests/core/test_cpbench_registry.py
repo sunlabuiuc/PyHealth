@@ -9,6 +9,8 @@ from pathlib import Path
 from unittest import mock
 
 import pyhealth.datasets as datasets_module
+from pyhealth.benchmarks.cpbench.shared.evaluation_preparation import load_splits
+from pyhealth.datasets import BaseDataset, PatientSplit
 from pyhealth.benchmarks.cpbench.registry import (
     CACHE_ENV,
     PROFILES,
@@ -157,6 +159,28 @@ class TestPooled(unittest.TestCase):
         with mock.patch.dict(os.environ, {}, clear=True):
             ok, _ = check_roots((name,), roots={})[name]
         self.assertFalse(ok)
+
+
+class TestManagedCache(unittest.TestCase):
+    def test_cpbench_gives_a_registry_block_its_cache_directory(self):
+        class Built(Exception):
+            pass
+
+        class Capturing(BaseDataset):
+            def __init__(self, **kwargs):
+                raise Built(kwargs)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            block = dataset_block("mimic3", roots={"mimic3": str(DEMO_ROOT / "mimic3demo")})
+            self.assertNotIn("cache_dir", block["params"])
+            with self.assertRaises(Built) as raised:
+                load_splits(
+                    {**block, "class": Capturing},
+                    {"class": dict},
+                    {"class": PatientSplit, "params": {"ratios": [0.5, 0.25, 0.25]}},
+                    cache_dir=tmp,
+                )
+        self.assertEqual(raised.exception.args[0]["cache_dir"], tmp)
 
 
 class TestSpecValidation(unittest.TestCase):

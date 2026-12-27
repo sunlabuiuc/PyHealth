@@ -51,8 +51,10 @@ Use in evaluations
 ------------------
 
 ``dataset_block`` returns the ``{"class", "params"}`` block an ``Evaluation``
-expects. It omits ``cache_dir`` because CPBench supplies its own managed dataset
-cache when an evaluation runs with a ``cache_dir``.
+expects. It omits ``cache_dir``: ``CPBench().evaluate(..., cache_dir=...)`` already
+gives a ``BaseDataset`` that directory as its dataset cache. Without a
+``cache_dir`` there, add one to ``params`` yourself or PyHealth uses its default
+cache under the home directory.
 
 .. code-block:: python
 
