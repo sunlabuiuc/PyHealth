@@ -35,6 +35,10 @@ def _portable_command(args: argparse.Namespace) -> str:
     )
     for key in args.exclude_paper_gap:
         command += f" --exclude-paper-gap {shlex.quote(key)}"
+    for key in args.reinstate_paper_gap:
+        command += f" --reinstate-paper-gap {shlex.quote(key)}"
+    if args.correction_reason is not None:
+        command += ' --correction-reason "$CORRECTION_REASON"'
     return command + (" --export" if args.export else "")
 
 
@@ -85,7 +89,22 @@ def main(argv: list[str] | None = None) -> None:
         metavar="METRIC",
         help="Withhold the paper gap for an incompatible metric. Repeat as needed.",
     )
+    parser.add_argument(
+        "--reinstate-paper-gap",
+        action="append",
+        default=[],
+        metavar="METRIC",
+        help="Explicitly compare a previously withheld paper gap on replay.",
+    )
+    parser.add_argument(
+        "--correction-reason",
+        help="Public explanation for a paper correction or reinstatement on replay.",
+    )
     args = parser.parse_args(argv)
+    if (
+        args.reinstate_paper_gap or args.correction_reason is not None
+    ) and args.evaluate_from is None:
+        parser.error("Corrections and reinstatement require --evaluate-from.")
     args.exclude_paper_gap = list(dict.fromkeys(args.exclude_paper_gap))
     if args.validate_only and (
         args.evaluate_from is not None or args.data_root is not None
@@ -99,7 +118,8 @@ def main(argv: list[str] | None = None) -> None:
         reproduction = Reproduction(
             experiment, device=args.device, exclude_paper_gap=args.exclude_paper_gap
         )
-        print(json.dumps(reproduction.plan(), indent=2))
+        if args.evaluate_from is None:
+            print(json.dumps(reproduction.plan(), indent=2))
         print(f"Device: {args.device}")
         for key in args.exclude_paper_gap:
             print(f"Withholding paper gap: {key}")
@@ -136,7 +156,14 @@ def main(argv: list[str] | None = None) -> None:
             command=_portable_command(args),
             on_start=_announce,
             require_clean_source=args.export,
+            reinstate_paper_gap=args.reinstate_paper_gap,
+            correction_reason=args.correction_reason,
         )
+        if args.evaluate_from is not None:
+            print(json.dumps(report["configuration"], indent=2))
+        print(f"Experiment: {report['experiment_id']}")
+        print(f"Run: {report['run_id']}")
+        print(f"Training run: {report['training_run_id']}")
         if report["local_source_changes"]:
             if args.export:
                 raise ValueError(

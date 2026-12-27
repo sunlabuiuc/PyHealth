@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 import zipfile
 from functools import cached_property
 from pathlib import Path
@@ -14,30 +15,73 @@ from pyhealth.datasets import PatientSplit, SampleDataset, get_dataloader
 from pyhealth.trainer import Trainer
 from pyhealth.utils import set_seed
 
+from .config import Experiment
+from .provenance import TrainingProvenance
+from .training import LEGACY_TRAINING, _role_training
+
 
 def _digest(path: Path) -> bytes:
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").digest()
 
 
-def _validate_training(training, expected: dict, role: str = "shared") -> None:
-    """Check saved plans before comparing them or using their batch sizes."""
+def checkpoint_hashes(root: Path, plan: dict) -> dict:
+    """Fingerprint the selected weights for each role and seed without loading them."""
+    task = root / plan["task"]["id"]
+    return {
+        model["id"]: {
+            str(seed): _digest(task / model["id"] / f"seed{seed}" / "best.ckpt").hex()
+            for seed in plan["split"]["params"]["seeds"]
+        }
+        for model in plan["models"]
+    }
+
+
+def _validate_training(training, role: str, metrics: list[str] | None = None) -> None:
+    """Require fitted fields, allowing additional descriptive metadata."""
     if (
         not isinstance(training, dict)
-        or training.keys() != expected.keys()
         or not all(
-            type(training[k]) is int and training[k] > 0
+            type(training.get(k)) is int and training[k] > 0
             for k in ("epochs", "batch_size")
         )
-        or not all(isinstance(training[k], dict) for k in ("optimizer", "trainer"))
-        or (role != "shared" and training["metrics"] != expected["metrics"])
+        or not isinstance(training.get("optimizer"), dict)
+        or not isinstance(training["optimizer"].get("target"), str)
+        or not training["optimizer"]["target"].strip()
+        or not isinstance(training["optimizer"].get("params"), dict)
+        or type(training["optimizer"]["params"].get("lr")) not in (float, int)
+        or training["optimizer"]["params"]["lr"] <= 0
+        or not isinstance(training.get("trainer"), dict)
+        or not LEGACY_TRAINING["trainer"].keys() <= training["trainer"].keys()
+        or training["trainer"]["load_best_model_at_last"] is not True
+        or (metrics is not None and training.get("metrics") != metrics)
     ):
         raise ValueError(f"Invalid saved {role} training configuration")
 
 
 def _fitted(role_plan: dict) -> dict:
-    """Exclude scoring keys because replay may request different metrics."""
-    return {key: value for key, value in role_plan.items() if key != "metrics"}
+    """Compare only settings used to fit and select the weights."""
+    return {key: role_plan[key] for key in LEGACY_TRAINING}
+
+
+def _valid_selection(entry, training: dict) -> bool:
+    if not isinstance(entry, dict):
+        return False
+    epoch = entry.get("best_epoch")
+    score = entry.get("best_score")
+    count = entry.get("validations")
+    return (
+        type(count) is int
+        and 0 < count <= training["epochs"]
+        and type(epoch) is int
+        and 0 <= epoch < count
+        and type(score) in (float, int)
+        and math.isfinite(score)
+        and all(
+            entry.get(k) == training["trainer"][k]
+            for k in ("monitor", "monitor_criterion")
+        )
+    )
 
 
 class SavedRun:
@@ -51,7 +95,7 @@ class SavedRun:
         >>> saved = SavedRun(Path("private-run"), plan)  # doctest: +SKIP
     """
 
-    def __init__(self, root: Path, plan: dict):
+    def __init__(self, root: Path, plan: dict, *, experiment: Experiment | None = None):
         self.root = root.expanduser().resolve()
         report = json.loads((self.root / "result.json").read_text(encoding="utf-8"))
         if (
@@ -61,6 +105,17 @@ class SavedRun:
             or not isinstance(report.get("configuration"), dict)
         ):
             raise ValueError("Expected a completed reproduction report")
+        required = {
+            "experiment_id",
+            "training_defaults",
+            "checkpoint_sha256",
+            "selection",
+            "paper",
+            "deviations",
+            "excluded_paper_gaps",
+        }
+        if "run_id" in report and any(report.get(k) is None for k in required):
+            raise ValueError("Incomplete saved training provenance")
         saved = report["configuration"]
         for key in ("task", "split"):
             if saved.get(key) != plan[key]:
@@ -77,31 +132,50 @@ class SavedRun:
         if (
             not metrics
             or not isinstance(metrics, list)
-            or not all(isinstance(key, str) for key in metrics)
+            or not all(isinstance(key, str) and key.strip() for key in metrics)
+            or len(set(metrics)) != len(metrics)
         ):
             raise ValueError("Missing saved training metrics")
-        _validate_training(training, plan["training"])
+        _validate_training(training, "shared")
         self.training = training
         self.training_metrics = metrics
+        self.provenance = TrainingProvenance(report, metrics)
+        self.experiment_id = self.provenance.experiment_id(
+            report, self.models["reproduction"]["target"]
+        )
+        if (
+            experiment
+            and experiment.experiment_id
+            and experiment.experiment_id != self.experiment_id
+        ):
+            raise ValueError(
+                "Saved experiment_id differs from the requested experiment"
+            )
+        self.defaults = report.get("training_defaults", LEGACY_TRAINING)
+        _validate_training(self.defaults, "default")
         self.training_commit = report["commit"]
         self.training_modified = report.get("local_source_changes")
         # Rescoring never changes how the weights were fitted. A request whose
         # per-role settings differ from the fitted run's would report settings
         # that never trained these checkpoints.
-        if "training_by_role" in saved:
-            fitted = saved["training_by_role"]
+        if "training_by_role" in saved or "run_id" in report:
+            fitted = saved.get("training_by_role")
         else:
             # Runs recorded before per-role settings trained both roles alike.
             fitted = {model["id"]: training for model in plan["models"]}
         requested = plan.get(
             "training_by_role", {role: plan["training"] for role in self.models}
         )
+        if experiment is not None:
+            # Apply explicit YAML settings over the defaults at fit time. Never
+            # resolve or instantiate the optimizer named by the saved report.
+            requested = _role_training(experiment, self.defaults)
         if not isinstance(requested, dict) or requested.keys() != self.models.keys():
             raise ValueError("Invalid requested training_by_role")
         if not isinstance(fitted, dict) or fitted.keys() != requested.keys():
             raise ValueError("Invalid saved training_by_role")
         for role, role_plan in fitted.items():
-            _validate_training(role_plan, training, role)
+            _validate_training(role_plan, role, metrics)
             if _fitted(role_plan) != _fitted(requested[role]):
                 raise ValueError(
                     f"Saved training settings differ from the requested experiment for {role}"
@@ -118,8 +192,13 @@ class SavedRun:
                 not isinstance(self.selection, dict)
                 or self.selection.keys() != self.models.keys()
                 or any(
-                    not isinstance(entries, dict) or entries.keys() != seeds
-                    for entries in self.selection.values()
+                    not isinstance(entries, dict)
+                    or entries.keys() != seeds
+                    or any(
+                        not _valid_selection(entry, fitted[role])
+                        for entry in entries.values()
+                    )
+                    for role, entries in self.selection.items()
                 )
             ):
                 raise ValueError("Invalid saved selection evidence")
@@ -134,6 +213,15 @@ class SavedRun:
                 for artifact in ("best.ckpt", "processors.pkl", "split.json"):
                     if not (self.seed_dir(role, seed) / artifact).is_file():
                         raise ValueError(f"{role} seed {seed}: missing {artifact}")
+
+        self.checkpoint_hashes = report.get("checkpoint_sha256")
+        if (
+            "checkpoint_sha256" in report
+            and self.checkpoint_hashes != checkpoint_hashes(self.root, plan)
+        ):
+            raise ValueError(
+                "Saved checkpoint fingerprints differ from the selected weights"
+            )
 
     def seed_dir(self, role: str, seed: int) -> Path:
         """Return the private artifact directory for one fitted model."""

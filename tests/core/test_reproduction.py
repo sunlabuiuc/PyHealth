@@ -29,7 +29,9 @@ from pyhealth.reproductions import (
 )
 from pyhealth.reproductions.checkpoints import SavedRun
 from pyhealth.reproductions.config import PaperTraining
+from pyhealth.reproductions.provenance import TrainingProvenance
 from pyhealth.reproductions.results import collect_scores, compare
+from pyhealth.reproductions.training import DEFAULT_TRAINING
 from pyhealth.tasks import PhysioNet2012Mortality
 from pyhealth.trainer import Trainer
 from tests.core.reproduction_test_utils import (
@@ -69,6 +71,52 @@ class TestReproduction(unittest.TestCase):
     def load(self):
         self.path.write_text(yaml.safe_dump(self.config), encoding="utf-8")
         return load_experiment(self.path)
+
+    def test_experiment_id_validation(self):
+        for invalid in ("", "../local", "two words", 42, "a" * 129):
+            self.config["experiment_id"] = invalid
+            with (
+                self.subTest(invalid=invalid),
+                self.assertRaisesRegex(ValueError, "experiment_id"),
+            ):
+                self.load()
+
+    def test_training_provenance_disclosure_validation(self):
+        paper = self.load().paper.model_dump()
+        metrics = ["roc_auc", "pr_auc"]
+        original = {
+            "paper": paper,
+            "deviations": ["Different definition"],
+            "summary": {
+                "roc_auc": {"port_minus_paper": 0.01},
+                "pr_auc": {"port_minus_paper": None},
+            },
+        }
+        provenance = TrainingProvenance(original, metrics)
+        reordered = dict(reversed(list(original.items())))
+        self.assertEqual(
+            provenance.run_id, TrainingProvenance(reordered, metrics).run_id
+        )
+        for excluded, reinstated, reason in (
+            (set(), {"roc_auc"}, "Not withheld"),
+            ({"pr_auc"}, {"pr_auc"}, "Conflicting"),
+            (set(), {"pr_auc"}, None),
+        ):
+            with (
+                self.subTest(excluded=excluded, reinstated=reinstated, reason=reason),
+                self.assertRaises(ValueError),
+            ):
+                provenance.evaluation_disclosures(
+                    paper, [], excluded, reinstated, reason
+                )
+        with self.assertRaisesRegex(ValueError, "Invalid saved withheld"):
+            TrainingProvenance({**original, "excluded_paper_gaps": []}, metrics)
+        unknown = TrainingProvenance({}, metrics)
+        self.assertIsNone(unknown.snapshot()["excluded_paper_gaps"])
+        self.assertEqual(
+            unknown.evaluation_disclosures(paper, [], set(), set(), None)[1],
+            set(metrics),
+        )
 
     def test_saved_run_rejects_incompatible_experiment(self):
         run = Reproduction(self.load())
@@ -1232,6 +1280,12 @@ class TestReproduction(unittest.TestCase):
         )
         saved = SavedRun(legacy_run, default)
         self.assertEqual(saved.batch_sizes, {"reproduction": 64, "baseline": 64})
+        experiment = load_experiment(default_path)
+        with patch.dict(DEFAULT_TRAINING, epochs=20):
+            current = Reproduction(experiment).plan()
+            self.assertEqual(current["training"]["epochs"], 20)
+            replay = SavedRun(legacy_run, current, experiment=experiment)
+            self.assertEqual(replay.training["epochs"], 10)
         # A configured request cannot claim an older run trained with defaults.
         with self.assertRaisesRegex(ValueError, "Saved training settings differ"):
             SavedRun(legacy_run, request)
@@ -1284,6 +1338,7 @@ class TestReproduction(unittest.TestCase):
                             "test": ["private3"],
                         }
                     )
+                    (folder / "best.ckpt").touch()
                     (folder / "split.json").write_text(json.dumps(groups))
                     score = 0.75 if seed == 42 else 0.5
                     if bad_score and model["id"] == "baseline" and seed == 1337:
@@ -1347,6 +1402,12 @@ class TestReproduction(unittest.TestCase):
                 json.loads(original)["configuration"], report["configuration"]
             )
             self.assertIsNone(report["summary"]["pr_auc"]["port_minus_paper"])
+            self.assertNotEqual(
+                report["training_run_id"], json.loads(original)["training_run_id"]
+            )
+            self.assertEqual(
+                report["experiment_id"], json.loads(original)["experiment_id"]
+            )
             self.assertNotIn(str(base), path.read_text())
             self.assertNotIn("private1", path.read_text())
             self.assertEqual(
@@ -1359,6 +1420,9 @@ class TestRun(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             config = synthetic_cohort(root)
+            config["controls"]["deviations"] = [
+                "Paper PR area uses a different definition"
+            ]
             path = root / "test.yaml"
             path.write_text(yaml.safe_dump(config))
             output = root / "runs"
@@ -1368,7 +1432,17 @@ class TestRun(unittest.TestCase):
                 ) as restore,
                 synthetic_classes(),
             ):
-                cli.main([str(path), "--data-root", tmp, "--output-dir", str(output)])
+                cli.main(
+                    [
+                        str(path),
+                        "--data-root",
+                        tmp,
+                        "--output-dir",
+                        str(output),
+                        "--exclude-paper-gap",
+                        "pr_auc",
+                    ]
+                )
             self.assertEqual(restore.call_count, 4)
             self.assertTrue(
                 all(
@@ -1404,12 +1478,17 @@ class TestRun(unittest.TestCase):
                 }
 
             report["configuration"]["training"]["epochs"] = 17
+            report["configuration"]["training_by_role"]["baseline"]["comment"] = (
+                "fit note"
+            )
             (run / "result.json").write_text(json.dumps(report))
             original = snapshot()
+            config["controls"]["deviations"] = ["Additional scoring note"]
             config["paper"]["metrics"].append({"name": "brier", "reported_value": 0.15})
             path.write_text(yaml.safe_dump(config))
             with (
                 synthetic_classes(),
+                patch.dict(DEFAULT_TRAINING, batch_size=99),
                 patch.object(
                     Trainer, "train", side_effect=AssertionError("unexpected training")
                 ),
@@ -1439,6 +1518,30 @@ class TestRun(unittest.TestCase):
                 replay["configuration"]["training"], report["configuration"]["training"]
             )
             self.assertEqual(replay["mode"], "evaluation")
+            self.assertEqual(replay["experiment_id"], report["experiment_id"])
+            self.assertEqual(replay["training_defaults"], report["training_defaults"])
+            self.assertEqual(replay["checkpoint_sha256"], report["checkpoint_sha256"])
+            self.assertEqual(
+                replay["configuration"]["training_by_role"],
+                report["configuration"]["training_by_role"],
+            )
+            self.assertEqual(report["run_id"], report["training_run_id"])
+            self.assertEqual(replay["training_run_id"], report["run_id"])
+            self.assertNotEqual(replay["run_id"], report["run_id"])
+            self.assertEqual(replay["training_provenance"]["paper"], report["paper"])
+            self.assertEqual(
+                replay["training_provenance"]["deviations"], report["deviations"]
+            )
+            self.assertEqual(
+                replay["training_provenance"]["excluded_paper_gaps"], ["pr_auc"]
+            )
+            self.assertEqual(
+                replay["deviations"], report["deviations"] + ["Additional scoring note"]
+            )
+            self.assertEqual(replay["excluded_paper_gaps"], ["pr_auc"])
+            self.assertIsNone(replay["summary"]["pr_auc"]["port_minus_paper"])
+            self.assertNotIn("correction", replay)
+
             self.assertEqual(replay["training_metrics"], ["roc_auc", "pr_auc"])
             self.assertEqual(
                 replay["evaluation_metrics"],
@@ -1454,7 +1557,59 @@ class TestRun(unittest.TestCase):
                     for key, value in metrics.items():
                         self.assertAlmostEqual(actual[key], value)
             self.assertEqual(replay["selection"], report["selection"])
+            with synthetic_classes():
+                config["paper"]["citation"] = "Revised citation"
+                config["paper"]["metrics"][1]["reported_value"] = 0.75
+                path.write_text(yaml.safe_dump(config))
+                runner = Reproduction(load_experiment(path))
+                with self.assertRaisesRegex(ValueError, "correction reason"):
+                    runner.run(evaluate_from=run, output_dir=root / "rejected")
+                self.assertFalse((root / "rejected").exists())
+                corrected = runner.run(
+                    evaluate_from=run,
+                    output_dir=root / "corrected",
+                    reinstate_paper_gap=["pr_auc"],
+                    correction_reason="Verified average precision",
+                )
+            self.assertEqual(corrected["experiment_id"], replay["experiment_id"])
+            self.assertEqual(corrected["training_run_id"], replay["training_run_id"])
+            self.assertNotEqual(corrected["run_id"], replay["run_id"])
+            self.assertEqual(
+                corrected["training_report_sha256"], replay["training_report_sha256"]
+            )
+            self.assertEqual(
+                corrected["training_provenance"], replay["training_provenance"]
+            )
+            self.assertEqual(
+                corrected["correction"]["paper_fields"],
+                ["citation", "metrics.pr_auc.reported_value"],
+            )
+            self.assertEqual(
+                corrected["correction"]["reinstated_paper_gaps"], ["pr_auc"]
+            )
+            self.assertIsNotNone(corrected["summary"]["pr_auc"]["port_minus_paper"])
+            self.assertEqual(snapshot(), original)
+            for field, value in (
+                ("best_epoch", -1),
+                ("monitor", "unknown"),
+                ("best_score", None),
+            ):
+                with patch.dict(
+                    report["selection"]["baseline"]["1337"], {field: value}
+                ):
+                    (run / "result.json").write_text(json.dumps(report))
+                    with (
+                        self.subTest(field=field),
+                        self.assertRaisesRegex(ValueError, "selection evidence"),
+                    ):
+                        SavedRun(run, report["configuration"])
+            (run / "result.json").write_text(json.dumps(report))
             saved = SavedRun(run, report["configuration"])
+            checkpoint = saved.seed_dir("baseline", 1337) / "best.ckpt"
+            checkpoint.write_bytes(b"replaced weights")
+            with self.assertRaisesRegex(ValueError, "checkpoint fingerprints"):
+                SavedRun(run, report["configuration"])
+
             for seed in (42, 1337):
                 samples = saved.samples(seed)
                 self.assertEqual(samples.fit_split["seed"], seed)
@@ -1491,13 +1646,35 @@ class TestRun(unittest.TestCase):
             config["controls"]["seeds"] = [42]
             path = root / "test.yaml"
             path.write_text(yaml.safe_dump(config))
-            runner = Reproduction(load_experiment(path))
+            config["controls"]["deviations"] = ["Originally disclosed"]
+            path.write_text(yaml.safe_dump(config))
+            runner = Reproduction(load_experiment(path), exclude_paper_gap=["pr_auc"])
             report = runner.run(data_root=root, output_dir=root / "runs")
             (run,) = (root / "runs").iterdir()
             del report["configuration"]["training_by_role"]
             del report["selection"]
+            for key in (
+                "experiment_id",
+                "training_defaults",
+                "checkpoint_sha256",
+                "run_id",
+                "training_run_id",
+                "excluded_paper_gaps",
+            ):
+                del report[key]
             (run / "result.json").write_text(json.dumps(report))
-            replay = runner.run(evaluate_from=run, output_dir=root / "rescored")
+            config["controls"]["deviations"] = []
+            path.write_text(yaml.safe_dump(config))
+            replay = Reproduction(load_experiment(path)).run(
+                evaluate_from=run, output_dir=root / "rescored"
+            )
+            self.assertTrue(replay["training_run_id"].startswith("legacy-sha256:"))
+            self.assertNotIn("checkpoint_sha256", replay)
+            self.assertEqual(
+                replay["training_provenance"]["excluded_paper_gaps"], ["pr_auc"]
+            )
+            self.assertEqual(replay["deviations"], ["Originally disclosed"])
+            self.assertIsNone(replay["summary"]["pr_auc"]["port_minus_paper"])
             self.assertNotIn("selection", replay)
             self.assertEqual(replay["scores"], report["scores"])
 
@@ -1505,6 +1682,7 @@ class TestRun(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             config = synthetic_cohort(root)
+            config["experiment_id"] = "synthetic-table-1"
             config["paper"]["training"] = {"epochs": 50, "comment": "Section 4.2"}
             config["controls"]["training"] = {
                 "epochs": 2,
@@ -1663,6 +1841,16 @@ class TestRun(unittest.TestCase):
                 for scores in seeds.values():
                     self.assertEqual(set(scores), {"roc_auc"})
 
+            self.assertEqual(replay["experiment_id"], "synthetic-table-1")
+            with (
+                patch.dict(config, experiment_id="different-claim"),
+                synthetic_classes(),
+            ):
+                path.write_text(yaml.safe_dump(config))
+                with self.assertRaisesRegex(ValueError, "experiment_id"):
+                    Reproduction(load_experiment(path)).run(
+                        evaluate_from=run, output_dir=root / "rejected"
+                    )
             # Dropping an override changes the requested training settings.
             del config["baseline"]["controls_override"]
             path.write_text(yaml.safe_dump(config))

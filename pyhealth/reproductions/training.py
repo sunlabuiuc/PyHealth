@@ -11,7 +11,8 @@ import copy
 from .config import Experiment, Optimizer, TrainingOverride
 from .results import ROLES
 
-DEFAULT_TRAINING = {
+# Reports predating the defaults snapshot used this fixed recipe.
+LEGACY_TRAINING = {
     "epochs": 10,
     "batch_size": 64,
     "optimizer": {"target": "torch.optim.AdamW", "params": {"lr": 0.001}},
@@ -23,6 +24,8 @@ DEFAULT_TRAINING = {
         "load_best_model_at_last": True,
     },
 }
+
+DEFAULT_TRAINING = copy.deepcopy(LEGACY_TRAINING)
 
 
 def _optimizer(shared: dict, override: Optimizer) -> dict:
@@ -57,16 +60,18 @@ def _apply(plan: dict, settings: TrainingOverride | None) -> dict:
     return plan
 
 
-def _shared_training(experiment: Experiment) -> dict:
+def _shared_training(experiment: Experiment, defaults: dict | None = None) -> dict:
     """The plan both roles inherit: runner defaults, then controls.training."""
-    plan = copy.deepcopy(DEFAULT_TRAINING)
+    plan = copy.deepcopy(DEFAULT_TRAINING if defaults is None else defaults)
     plan["metrics"] = experiment.metric_names
     return _apply(plan, experiment.controls.training)
 
 
-def _role_training(experiment: Experiment) -> dict[str, dict]:
+def _role_training(
+    experiment: Experiment, defaults: dict | None = None
+) -> dict[str, dict]:
     """Each role's effective plan. No nested value is shared between roles."""
-    shared = _shared_training(experiment)
+    shared = _shared_training(experiment, defaults)
     roles = dict(
         zip(ROLES, (experiment.reproduction, experiment.baseline), strict=True)
     )

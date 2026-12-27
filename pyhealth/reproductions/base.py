@@ -9,11 +9,12 @@ from pathlib import Path
 
 from pyhealth.benchmarks.model import _write_json
 
-from .checkpoints import SavedRun
+from .checkpoints import SavedRun, checkpoint_hashes
 from .config import Experiment
 from .model import ModelReproduction
+from .provenance import experiment_key, new_run_id
 from .results import ROLES, collect_scores, compare
-from .training import _role_training, _shared_training
+from .training import DEFAULT_TRAINING, _role_training, _shared_training
 from .validation import preflight
 
 
@@ -140,6 +141,8 @@ class Reproduction:
         command: str | None = None,
         on_start: Callable[[Path], None] | None = None,
         require_clean_source: bool = False,
+        reinstate_paper_gap: Iterable[str] = (),
+        correction_reason: str | None = None,
     ) -> dict:
         """Train or rescore both models and write a private aggregate report.
 
@@ -151,6 +154,8 @@ class Reproduction:
             on_start: Optional callback receiving the new private directory.
             require_clean_source: Reject local source changes and saved runs
                 without a clean training revision before starting an export.
+            reinstate_paper_gap: Previously withheld metrics to compare on replay.
+            correction_reason: Explanation for corrected paper metadata or reinstated gaps.
 
         Returns:
             Report with configuration, provenance, per-seed scores and summary.
@@ -166,7 +171,9 @@ class Reproduction:
             if not data_root.is_dir():
                 raise ValueError(f"Dataset root is not a directory: {data_root}")
         saved = (
-            SavedRun(evaluate_from, self.plan()) if evaluate_from is not None else None
+            SavedRun(evaluate_from, self.plan(), experiment=experiment)
+            if evaluate_from is not None
+            else None
         )
         repo = Path(__file__).resolve().parents[2]
         commit, modified = _source_revision(repo)
@@ -178,6 +185,21 @@ class Reproduction:
                     "Export requires a saved run trained with clean PyHealth sources"
                 )
         controls = experiment.controls
+        paper = experiment.paper.model_dump()
+        deviations = controls.deviations
+        excluded = self.excluded
+        reinstated = set(reinstate_paper_gap)
+        if correction_reason is not None:
+            if not isinstance(correction_reason, str) or not correction_reason.strip():
+                raise ValueError("Correction reason must be nonblank text")
+            correction_reason = correction_reason.strip()
+        correction = None
+        if saved:
+            deviations, excluded, correction = saved.provenance.evaluation_disclosures(
+                paper, deviations, excluded, reinstated, correction_reason
+            )
+        elif reinstated or correction_reason is not None:
+            raise ValueError("Corrections and reinstatement require evaluate_from")
         parent = output_dir.expanduser().resolve()
         if parent.is_relative_to(repo):
             raise ValueError("Keep private outputs outside the PyHealth checkout")
@@ -222,12 +244,29 @@ class Reproduction:
                 for role in ROLES
             }
         reported = {m.name: m.reported_value for m in experiment.paper.metrics}
-        rows = compare(scores, reported, self.excluded)
+        rows = compare(scores, reported, excluded)
         # Training can span a checkout change. Keep that run private on replay too.
         modified = modified or _source_revision(repo) != (commit, False)
+        run_id = new_run_id()
+        fingerprints = (
+            saved.checkpoint_hashes if saved else checkpoint_hashes(root, task)
+        )
         report = {
-            "paper": experiment.paper.model_dump(),
-            "deviations": controls.deviations,
+            "experiment_id": saved.experiment_id
+            if saved
+            else (
+                experiment.experiment_id
+                or experiment_key(paper, experiment.reproduction.model)
+            ),
+            "training_defaults": copy.deepcopy(
+                saved.defaults if saved else DEFAULT_TRAINING
+            ),
+            **({"checkpoint_sha256": fingerprints} if fingerprints is not None else {}),
+            "run_id": run_id,
+            "training_run_id": saved.provenance.run_id if saved else run_id,
+            "paper": paper,
+            "deviations": deviations,
+            "excluded_paper_gaps": sorted(excluded),
             "configuration": task,
             "mode": "evaluation" if saved else "training",
             "device": self.device,
@@ -239,6 +278,10 @@ class Reproduction:
             "summary": rows,
         }
         if saved:
+            report["training_provenance"] = saved.provenance.snapshot()
+            report["training_report_sha256"] = saved.provenance.digest
+            if correction is not None:
+                report["correction"] = correction
             report["evaluation_metrics"] = saved.metrics
             report["training_commit"] = saved.training_commit
             report["training_metrics"] = saved.training_metrics

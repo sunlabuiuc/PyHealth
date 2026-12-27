@@ -44,7 +44,19 @@ cited metrics and pass the original directory as ``evaluate_from`` in place of
 ``data_root``. Only open trusted saved runs because processors use pickle.
 Rescoring preserves the original training settings and requires matching
 dataset, task, models, seeds, splits and per-role training settings. It does
-not resume training.
+not resume training. Original deviations and withheld gaps carry forward.
+An explicit ``reinstate_paper_gap`` iterable and ``correction_reason`` argument
+to ``run()`` allow a previously withheld paper comparison to be reinstated.
+A corrected paper value or metadata also requires a reason. Each evaluation
+has a new ``run_id`` and retains the original ``training_run_id``, so repeated
+evaluations are not independent fits. ``training_provenance`` retains the
+original paper record and disclosures.
+
+An optional top-level ``experiment_id`` groups fits of the same cited outcome
+and port. Otherwise the runner derives a stable key from the original paper
+metadata and model path. Replay checks any explicit key, resolves the YAML
+against the original training defaults and verifies the selected checkpoint
+hashes when recorded. Legacy reports use the original fixed defaults.
 
 Both roles train with shared defaults: 10 epochs, batches of 64, AdamW with a
 learning rate of 0.001, weight decay 0, gradient clipping at 5 and selection

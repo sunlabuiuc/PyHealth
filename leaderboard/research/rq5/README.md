@@ -22,6 +22,7 @@ All four sections are required. Use unique keys and nonblank text.
 
 | Field | Meaning |
 | --- | --- |
+| `experiment_id` | Optional stable key for the cited outcome and port. Use 1–128 ASCII letters, digits, dots, underscores or hyphens, starting with a letter or digit. |
 | `paper.title`, `paper.citation` | Published title and full reference, including a DOI or stable URL when available. |
 | `paper.locator` | Optional table, row or figure identifying the claim. |
 | `paper.dataset`, `paper.task` | Descriptions from the paper. |
@@ -189,7 +190,11 @@ Keep the dataset, task, patient split, seeds and model pair unchanged. You
 can add or remove cited metrics as long as at least one remains and the
 same checkpoints support them.
 
-Each role's effective training settings must match the fitted run. Explicitly
+Each role's effective training settings must match the fitted run. Replay
+applies the YAML settings to the defaults recorded at training time, so a
+later change to a runner default does not invalidate an unchanged recipe.
+Older reports use the original fixed defaults. Removing a configured
+override still fails if it changes the effective settings. Explicitly
 stating a default is equivalent to inheriting it. Requesting 10 epochs for
 a role fitted with 50 stops replay before any report is written.
 
@@ -199,6 +204,58 @@ each role's `best.ckpt`. It scores the original test samples without loading raw
 refitting processors or training. Missing or inconsistent artifacts stop the
 comparison. Use a compatible checkout and dependencies. The runner does not
 verify code equivalence across revisions or restore optimizer state.
+
+The report preserves training disclosures even if the evaluation YAML omits
+them. Its `deviations` list includes the original entries followed by new
+entries, and `excluded_paper_gaps` lists the effective withheld comparisons.
+To correct previously reported paper metadata or reinstate a withheld gap,
+record an explicit reason. For example:
+
+```sh
+python -m pyhealth.reproductions "$EXPERIMENT" \
+  --evaluate-from "$SAVED_RUN" --output-dir "$OUTPUT_DIR" \
+  --reinstate-paper-gap pr_auc \
+  --correction-reason "Confirmed the paper uses average precision."
+```
+
+Adding or removing scoring keys does not require a correction reason.
+Changing a previously cited value or other paper metadata does. The original
+paper record, deviations and exclusions remain in `training_provenance`;
+the correction is recorded separately. Deviations are append-only on replay:
+explain a correction in a new deviation rather than silently deleting one.
+Review correction reasons for private information before export.
+
+### Identify experiments and verify checkpoints
+
+| Report field | What it identifies |
+| --- | --- |
+| `experiment_id` | One cited outcome and port, shared across repeated fits and evaluations. |
+| `training_run_id` | The original fit of both roles across all seeds. Every evaluation refers back to this fit. |
+| `run_id` | A unique invocation. It equals `training_run_id` when training and changes on each rescore. |
+
+For example, set `experiment_id: study-table-2-mortality` at the top of
+the YAML to keep the same key across edits to the citation. Otherwise the
+runner generates a deterministic UUID from the citation, locator, published
+dataset and task descriptions, and reproduction model path. Give distinct
+claims explicit keys if those fields coincide. A rescore inherits the saved
+key even when correcting the citation. A conflicting explicit key stops replay.
+These keys support joins across reports. There is no central registry.
+
+For older fits without run IDs, replay derives the training identity from the
+canonical aggregate report. Identical legacy reports cannot be distinguished.
+If the original paper record is unavailable, the experiment key is specific
+to that legacy fit.
+
+Each evaluation includes `training_report_sha256` for the original report.
+New fits also record `checkpoint_sha256` for each role and seed. Replay
+checks all selected weight files against those hashes before loading them.
+Older runs lack this check and omit the field on replay. Matching hashes
+do not establish that the data, source code or reported settings were correct.
+
+Existing training reports without explicit exclusions recover them from
+null paper gaps in the original summary. Missing evidence is recorded as
+null, not as an empty disclosure, and gaps are conservatively withheld
+if the original comparison summary and explicit exclusions are both absent.
 
 The report preserves the original training settings and lists the requested
 scoring keys in `evaluation_metrics` alongside the original `training_metrics`.

@@ -1,0 +1,170 @@
+"""Preserve disclosures and identify the fitted run behind each evaluation."""
+
+import hashlib
+import json
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
+
+from pydantic import TypeAdapter
+
+from .config import ExperimentId, Paper
+
+
+def experiment_key(paper: dict, model: str) -> str:
+    """Group fits of one cited outcome and port across training recipes."""
+    identity = [paper.get(k) for k in ("citation", "locator", "dataset", "task")]
+    name = json.dumps(["pyhealth.reproductions", *identity, model])
+    return str(uuid5(NAMESPACE_URL, name))
+
+
+def new_run_id() -> str:
+    """Generate an identity independent of paths, seeds and scores."""
+    return str(uuid4())
+
+
+def _report_digest(report: dict) -> str:
+    return hashlib.sha256(
+        json.dumps(
+            report, sort_keys=True, separators=(",", ":"), allow_nan=False
+        ).encode()
+    ).hexdigest()
+
+
+class TrainingProvenance:
+    """Read only the aggregate provenance of a completed training report."""
+
+    def __init__(self, report: dict, metrics: list[str]):
+        self.metrics = set(metrics)
+        self.digest = _report_digest(report)
+        run_id = report.get("run_id")
+        if "run_id" not in report and "training_run_id" not in report:
+            # Legacy reports have no generated identity. Identical legacy
+            # reports cannot be distinguished; do not invent an independent run.
+            self.run_id = f"legacy-sha256:{self.digest}"
+        else:
+            try:
+                if (
+                    str(UUID(run_id)) != run_id
+                    or report.get("training_run_id") != run_id
+                ):
+                    raise ValueError
+            except (ValueError, TypeError, AttributeError) as exc:
+                raise ValueError("Invalid saved training run identity") from exc
+            self.run_id = run_id
+
+        paper = report.get("paper")
+        self.paper = (
+            Paper.model_validate(paper).model_dump() if paper is not None else None
+        )
+        if (
+            self.paper is not None
+            and [m["name"] for m in self.paper["metrics"]] != metrics
+        ):
+            raise ValueError("Saved paper metrics differ from training metrics")
+
+        deviations = report.get("deviations")
+        if deviations is not None and (
+            not isinstance(deviations, list)
+            or any(not isinstance(d, str) or not d.strip() for d in deviations)
+        ):
+            raise ValueError("Invalid saved training deviations")
+        self.deviations = deviations
+
+        summary = report.get("summary")
+        inferred = None
+        if summary is not None:
+            if (
+                not isinstance(summary, dict)
+                or set(summary) != set(metrics)
+                or any(
+                    not isinstance(row, dict) or "port_minus_paper" not in row
+                    for row in summary.values()
+                )
+            ):
+                raise ValueError("Invalid saved training comparison summary")
+            inferred = {
+                key for key, row in summary.items() if row["port_minus_paper"] is None
+            }
+        excluded = report.get("excluded_paper_gaps")
+        if excluded is not None:
+            if (
+                not isinstance(excluded, list)
+                or any(not isinstance(key, str) for key in excluded)
+                or not set(excluded).issubset(metrics)
+                or len(set(excluded)) != len(excluded)
+                or (inferred is not None and set(excluded) != inferred)
+            ):
+                raise ValueError("Invalid saved withheld paper gaps")
+            inferred = set(excluded)
+        self.excluded = inferred
+
+    def experiment_id(self, report: dict, model: str) -> str:
+        """Use the original identity even when a later citation is corrected."""
+        if "experiment_id" in report:
+            return TypeAdapter(ExperimentId).validate_python(report["experiment_id"])
+        if self.paper is not None:
+            return experiment_key(self.paper, model)
+        # No source information to support grouping unrelated legacy fits.
+        return str(uuid5(NAMESPACE_URL, self.run_id))
+
+    def snapshot(self) -> dict:
+        """Retain original disclosures; null means unavailable, not none."""
+        return {
+            "paper": self.paper,
+            "deviations": self.deviations,
+            "excluded_paper_gaps": sorted(self.excluded)
+            if self.excluded is not None
+            else None,
+        }
+
+    def evaluation_disclosures(
+        self,
+        paper: dict,
+        deviations: list[str],
+        excluded: set[str],
+        reinstated: set[str],
+        reason: str | None,
+    ) -> tuple[list[str], set[str], dict | None]:
+        """Inherit withheld gaps and deviations; require reasons for corrections."""
+        inherited = self.excluded or set()
+        metrics = {m["name"]: m["reported_value"] for m in paper["metrics"]}
+        if not reinstated.issubset(inherited.intersection(metrics)):
+            raise ValueError(
+                "Reinstated gaps must be originally withheld and requested metrics"
+            )
+        if reinstated.intersection(excluded):
+            raise ValueError("Cannot withhold and reinstate the same paper gap")
+
+        changed = []
+        if self.paper is not None:
+            for key in ("title", "citation", "locator", "dataset", "task", "training"):
+                if self.paper.get(key) != paper.get(key):
+                    changed.append(key)
+            original = {m["name"]: m["reported_value"] for m in self.paper["metrics"]}
+            changed.extend(
+                f"metrics.{key}.reported_value"
+                for key in metrics.keys() & original.keys()
+                if metrics[key] != original[key]
+            )
+        if (changed or reinstated) and not reason:
+            raise ValueError(
+                "Paper corrections and reinstated gaps require a correction reason"
+            )
+        correction = (
+            {
+                "reason": reason,
+                "paper_fields": sorted(changed),
+                "reinstated_paper_gaps": sorted(reinstated),
+            }
+            if reason
+            else None
+        )
+        effective = excluded | ((inherited & metrics.keys()) - reinstated)
+        # A legacy report without a comparison summary cannot establish that
+        # any original comparison was eligible. Withhold those metrics.
+        if self.excluded is None:
+            effective |= self.metrics & metrics.keys()
+        return (
+            list(dict.fromkeys((self.deviations or []) + deviations)),
+            effective,
+            correction,
+        )

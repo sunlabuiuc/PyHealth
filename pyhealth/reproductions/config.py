@@ -408,6 +408,11 @@ class Baseline(_Parameterized):
         }
 
 
+ExperimentId = Annotated[
+    str, Field(strict=True, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$")
+]
+
+
 class Experiment(_Config):
     """One cited outcome and the shared conditions for a paired comparison.
 
@@ -417,6 +422,7 @@ class Experiment(_Config):
         >>> experiment = Experiment.model_validate(yaml.safe_load(path.read_text()))
     """
 
+    experiment_id: ExperimentId | None = None
     paper: Paper
     controls: Controls
     reproduction: Port
