@@ -1,6 +1,7 @@
 """Strict YAML schema and loading for a single published experiment."""
 
 import keyword
+import re
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -94,6 +95,9 @@ class PatientSplitConfig(_Config):
 
 _Scalar = str | bool | int | FiniteFloat
 
+# Slashes alone also occur in public identifiers and URIs.
+_LOCAL_PATH = re.compile(r"^(?:[/\\~]|\.{1,2}[/\\]|[a-z]:|file:)", re.IGNORECASE)
+
 
 class _Parameterized(_Config):
     params: dict[str, _Scalar | list[_Scalar]] = Field(default_factory=dict)
@@ -126,8 +130,8 @@ class _Parameterized(_Config):
             ):
                 raise ValueError(f"Reserved or local argument: {key}")
             for item in value if isinstance(value, list) else [value]:
-                if isinstance(item, str) and ("/" in item or chr(92) in item):
-                    raise ValueError(f"Paths are not supported in params: {key}")
+                if isinstance(item, str) and _LOCAL_PATH.match(item):
+                    raise ValueError(f"Local paths are not supported in params: {key}")
         return params
 
 

@@ -213,6 +213,34 @@ class TestReproduction(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 self.load()
 
+    def test_params_allow_public_identifiers_and_uris(self):
+        params = {
+            "label": "ICD9/CM",
+            "sources": ["https://example.org/codes", "urn:example:codes", r"A\B"],
+        }
+        self.config["reproduction"]["params"] = params
+        self.assertEqual(self.load().reproduction.params, params)
+
+    def test_params_reject_local_paths(self):
+        for path in (
+            "/tmp/data",
+            "~/data",
+            "./data",
+            "../data",
+            r"..\data",
+            r"C:\data",
+            "d:/data",
+            r"\\server\share",
+            "file:///tmp/data",
+        ):
+            for value in (path, ["ICD9/CM", path]):
+                self.config["reproduction"]["params"] = {"source": value}
+                with (
+                    self.subTest(value=value),
+                    self.assertRaisesRegex(ValueError, "Local paths"),
+                ):
+                    self.load()
+
     def test_one_metric_and_gru(self):
         self.config["paper"]["metrics"].pop()
         self.config["reproduction"]["model"] = "pyhealth.models.LogisticRegression"
