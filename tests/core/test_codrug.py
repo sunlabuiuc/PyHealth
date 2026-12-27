@@ -151,7 +151,7 @@ class TestBinary(unittest.TestCase):
             for i in range(240)
         ]
         dataset = create_sample_dataset(samples, {"x": "tensor"}, {"label": "binary"}, in_memory=True)
-        self.calibration, self.test = dataset.subset(range(0, 120)), dataset.subset(range(120, 240))
+        self.calibration, self.test = dataset.subset(range(120)), dataset.subset(range(120, 240))
         self.model = MLP(dataset=dataset).eval()
         self.batch = next(iter(get_dataloader(self.test, batch_size=120)))
 
