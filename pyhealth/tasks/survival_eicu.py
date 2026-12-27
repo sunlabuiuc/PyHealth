@@ -19,13 +19,13 @@ from typing import Any, ClassVar
 import polars as pl
 
 from ._trajsurv_survival import (
-    FLAT_SCHEMA,
-    MEASUREMENT_SCHEMA,
-    HospitalStay,
-    TrajSurvSurvivalTask,
-    body_mass_index,
-    in_bounds,
-    series_schema,
+    _FLAT_SCHEMA,
+    _MEASUREMENT_SCHEMA,
+    _body_mass_index,
+    _HospitalStay,
+    _in_bounds,
+    _series_schema,
+    _TrajSurvSurvivalTask,
 )
 from .yaib_eicu import _eicu_age
 
@@ -83,7 +83,7 @@ _VITALS: dict[str, str] = {
 }
 
 
-class InHospitalSurvivalEICU(TrajSurvSurvivalTask):
+class InHospitalSurvivalEICU(_TrajSurvSurvivalTask):
     """Time to in-hospital death from the first 36 hospital hours, eICU-CRD.
 
     Works with :class:`~pyhealth.datasets.eICUDataset` and gives the fields
@@ -157,9 +157,9 @@ class InHospitalSurvivalEICU(TrajSurvSurvivalTask):
     task_name: str = "InHospitalSurvivalEICU"
     DYNAMIC_FEATURES: ClassVar[list[str]] = [*_LABS.values(), *_VITALS.values()]
     input_schema: ClassVar[dict[str, Any]] = {
-        "dynamic": series_schema(len(DYNAMIC_FEATURES)),
-        "static": FLAT_SCHEMA,
-        "summary": FLAT_SCHEMA,
+        "dynamic": _series_schema(len(DYNAMIC_FEATURES)),
+        "static": _FLAT_SCHEMA,
+        "summary": _FLAT_SCHEMA,
     }
     _TABLES: ClassVar[tuple[str, ...]] = ("patient", "lab", "vitalperiodic")
     _ICU_IN_WINDOW: ClassVar[bool] = True
@@ -193,7 +193,7 @@ class InHospitalSurvivalEICU(TrajSurvSurvivalTask):
             .sort("start", "stay_id")
         )
 
-    def _hospital_stays(self, patient: Any) -> list[HospitalStay]:
+    def _hospital_stays(self, patient: Any) -> list[_HospitalStay]:
         stays = []
         icu = self._icu_stays(patient)
         for _, group in icu.group_by("hospital_stay_id", maintain_order=True):
@@ -204,7 +204,7 @@ class InHospitalSurvivalEICU(TrajSurvSurvivalTask):
                 continue
             first = known.row(0, named=True)
             stays.append(
-                HospitalStay(
+                _HospitalStay(
                     first["hospital_stay_id"],
                     first["end"],
                     first["status"] == "Expired",
@@ -218,7 +218,7 @@ class InHospitalSurvivalEICU(TrajSurvSurvivalTask):
         return stays
 
     def _measurements(self, patient: Any) -> pl.DataFrame:
-        frames = [pl.DataFrame(schema=MEASUREMENT_SCHEMA)]
+        frames = [pl.DataFrame(schema=_MEASUREMENT_SCHEMA)]
         stays = self._icu_stays(patient).select("stay_id", "hospital_stay_id", "start")
         lab = patient.get_events(event_type="lab", return_df=True)
         if lab.height:
@@ -274,16 +274,16 @@ class InHospitalSurvivalEICU(TrajSurvSurvivalTask):
                     .with_columns(
                         (pl.col("offset") / 60 + pl.col("start")).alias("hours")
                     )
-                    .select(list(MEASUREMENT_SCHEMA))
+                    .select(list(_MEASUREMENT_SCHEMA))
                     .drop_nulls()
-                    .filter(in_bounds())
+                    .filter(_in_bounds())
                     for frame in frames[1:]
                 ),
             ]
         )
 
     def _static(
-        self, patient: Any, stay: HospitalStay, icu_stay_id: int, window: pl.DataFrame
+        self, patient: Any, stay: _HospitalStay, icu_stay_id: int, window: pl.DataFrame
     ) -> list[float]:
         gender, age, height, weight = (
             patient.get_events(event_type="patient", return_df=True)
@@ -299,7 +299,7 @@ class InHospitalSurvivalEICU(TrajSurvSurvivalTask):
             .row(0)
         )
         nan = float("nan")
-        bmi = body_mass_index(
+        bmi = _body_mass_index(
             nan if height is None else height, nan if weight is None else weight
         )
         sex = {"Male": 1.0, "Female": 0.0}.get(str(gender).strip(), nan)

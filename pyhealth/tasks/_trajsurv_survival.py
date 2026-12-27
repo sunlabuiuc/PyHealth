@@ -22,7 +22,7 @@ from .yaib_mimic4 import _YAIBMIMIC4Task
 # Plausible range per variable, in the variable's usual US unit; values
 # outside are dropped. The authors apply no such filter. The ranges are YAIB's
 # where YAIB has the variable, and wide ones of our own otherwise.
-BOUNDS: dict[str, tuple[float, float]] = {
+_BOUNDS: dict[str, tuple[float, float]] = {
     "glucose": (0, 1000),
     "bedside_glucose": (0, 1000),
     "hematocrit": (5, 75),
@@ -84,7 +84,7 @@ BOUNDS: dict[str, tuple[float, float]] = {
 }
 
 
-class HospitalStay(NamedTuple):
+class _HospitalStay(NamedTuple):
     """One hospital admission; times are hours since hospital admission."""
 
     hospital_stay_id: int
@@ -94,14 +94,14 @@ class HospitalStay(NamedTuple):
     icu_stays: list[tuple[int, float, float]]
 
 
-def series_schema(n_features: int) -> tuple[str, dict[str, Any]]:
+def _series_schema(n_features: int) -> tuple[str, dict[str, Any]]:
     """The MIMIC-IV task's ``dynamic`` schema, for ``n_features`` variables."""
     name, config = deepcopy(_YAIBMIMIC4Task.input_schema["dynamic"])
     config["levels"][0]["values"] = [n_features]
     return name, config
 
 
-FLAT_SCHEMA: tuple[str, dict[str, Any]] = (
+_FLAT_SCHEMA: tuple[str, dict[str, Any]] = (
     "tensor",
     {
         "normalization": "zscore",
@@ -111,16 +111,16 @@ FLAT_SCHEMA: tuple[str, dict[str, Any]] = (
 )
 
 
-def body_mass_index(height: float, weight: float) -> float:
+def _body_mass_index(height: float, weight: float) -> float:
     """BMI from cm and kg, NaN when either is missing or implausible."""
     for name, value in (("height", height), ("weight", weight)):
-        low, high = BOUNDS[name]
+        low, high = _BOUNDS[name]
         if not low <= value <= high:  # also False for NaN
             return float("nan")
     return weight / (height / 100) ** 2
 
 
-class TrajSurvSurvivalTask(BaseTask):
+class _TrajSurvSurvivalTask(BaseTask):
     """Base of :class:`~pyhealth.tasks.InHospitalSurvivalMIMIC3` and
     :class:`~pyhealth.tasks.InHospitalSurvivalEICU`, which document it.
 
@@ -167,7 +167,7 @@ class TrajSurvSurvivalTask(BaseTask):
         """The rows the task reads, for tables it does not read whole."""
         raise NotImplementedError
 
-    def _hospital_stays(self, patient: Any) -> list[HospitalStay]:
+    def _hospital_stays(self, patient: Any) -> list[_HospitalStay]:
         """The patient's eligible hospital stays, before any time limit."""
         raise NotImplementedError
 
@@ -177,7 +177,7 @@ class TrajSurvSurvivalTask(BaseTask):
         raise NotImplementedError
 
     def _static(
-        self, patient: Any, stay: HospitalStay, icu_stay_id: int, window: pl.DataFrame
+        self, patient: Any, stay: _HospitalStay, icu_stay_id: int, window: pl.DataFrame
     ) -> list[float]:
         """``STATIC_FEATURES``; ``window`` holds the stay's measurements in
         the observation window."""
@@ -203,7 +203,7 @@ class TrajSurvSurvivalTask(BaseTask):
             keep = keep | ((pl.col("event_type") == table) & selected)
         return df.filter(keep)
 
-    def _index(self, stay: HospitalStay) -> tuple[int, float] | None:
+    def _index(self, stay: _HospitalStay) -> tuple[int, float] | None:
         """The sample's ICU stay and time origin, or None to leave it out."""
         window = self.observation_hours
         for icu_stay_id, start, end in stay.icu_stays:
@@ -302,14 +302,14 @@ def _last_values(values: np.ndarray) -> list[float]:
     return last
 
 
-def in_bounds(feature: str = "feature", value: str = "value") -> pl.Expr:
+def _in_bounds(feature: str = "feature", value: str = "value") -> pl.Expr:
     """Whether a measurement is a number in its variable's plausible range."""
-    low = pl.col(feature).replace_strict({k: float(v[0]) for k, v in BOUNDS.items()})
-    high = pl.col(feature).replace_strict({k: float(v[1]) for k, v in BOUNDS.items()})
+    low = pl.col(feature).replace_strict({k: float(v[0]) for k, v in _BOUNDS.items()})
+    high = pl.col(feature).replace_strict({k: float(v[1]) for k, v in _BOUNDS.items()})
     return pl.col(value).is_not_nan() & pl.col(value).is_between(low, high)
 
 
-MEASUREMENT_SCHEMA = {
+_MEASUREMENT_SCHEMA = {
     "hospital_stay_id": pl.Int64,
     "hours": pl.Float64,
     "feature": pl.String,

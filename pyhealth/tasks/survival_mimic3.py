@@ -18,13 +18,13 @@ from typing import Any, ClassVar
 import polars as pl
 
 from ._trajsurv_survival import (
-    FLAT_SCHEMA,
-    MEASUREMENT_SCHEMA,
-    HospitalStay,
-    TrajSurvSurvivalTask,
-    body_mass_index,
-    in_bounds,
-    series_schema,
+    _FLAT_SCHEMA,
+    _MEASUREMENT_SCHEMA,
+    _body_mass_index,
+    _HospitalStay,
+    _in_bounds,
+    _series_schema,
+    _TrajSurvSurvivalTask,
 )
 from .yaib_mimic4 import _parse_time
 
@@ -99,7 +99,7 @@ _ITEMS: dict[str, dict[str, str]] = {
 }
 
 
-class InHospitalSurvivalMIMIC3(TrajSurvSurvivalTask):
+class InHospitalSurvivalMIMIC3(_TrajSurvSurvivalTask):
     """Time to in-hospital death from the first 36 hospital hours, MIMIC-III.
 
     Works with :class:`~pyhealth.datasets.MIMIC3Dataset` and gives the fields
@@ -167,9 +167,9 @@ class InHospitalSurvivalMIMIC3(TrajSurvSurvivalTask):
     task_name: str = "InHospitalSurvivalMIMIC3"
     DYNAMIC_FEATURES: ClassVar[list[str]] = [*_LAB_ITEMS, *_CHART_ITEMS]
     input_schema: ClassVar[dict[str, Any]] = {
-        "dynamic": series_schema(len(DYNAMIC_FEATURES)),
-        "static": FLAT_SCHEMA,
-        "summary": FLAT_SCHEMA,
+        "dynamic": _series_schema(len(DYNAMIC_FEATURES)),
+        "static": _FLAT_SCHEMA,
+        "summary": _FLAT_SCHEMA,
     }
     _TABLES: ClassVar[tuple[str, ...]] = (
         "patients",
@@ -195,7 +195,7 @@ class InHospitalSurvivalMIMIC3(TrajSurvSurvivalTask):
             _parse_time("admissions/deathtime").alias("deathtime"),
         )
 
-    def _hospital_stays(self, patient: Any) -> list[HospitalStay]:
+    def _hospital_stays(self, patient: Any) -> list[_HospitalStay]:
         icu = patient.get_events(event_type="icustays", return_df=True)
         if icu.height == 0:
             return []
@@ -221,12 +221,12 @@ class InHospitalSurvivalMIMIC3(TrajSurvSurvivalTask):
             if icu_stays:
                 hours = _hours(end, admittime)
                 stays.append(
-                    HospitalStay(hadm_id, hours, deathtime is not None, icu_stays)
+                    _HospitalStay(hadm_id, hours, deathtime is not None, icu_stays)
                 )
         return stays
 
     def _measurements(self, patient: Any) -> pl.DataFrame:
-        frames = [pl.DataFrame(schema=MEASUREMENT_SCHEMA)]
+        frames = [pl.DataFrame(schema=_MEASUREMENT_SCHEMA)]
         admissions = self._admissions(patient).select("hospital_stay_id", "admittime")
         for table, items in _ITEMS.items():
             events = patient.get_events(event_type=table, return_df=True)
@@ -257,14 +257,14 @@ class InHospitalSurvivalMIMIC3(TrajSurvSurvivalTask):
                         / 3600
                     ).alias("hours")
                 )
-                .select(list(MEASUREMENT_SCHEMA))
+                .select(list(_MEASUREMENT_SCHEMA))
                 .drop_nulls()
-                .filter(in_bounds())
+                .filter(_in_bounds())
             )
         return pl.concat(frames)
 
     def _static(
-        self, patient: Any, stay: HospitalStay, icu_stay_id: int, window: pl.DataFrame
+        self, patient: Any, stay: _HospitalStay, icu_stay_id: int, window: pl.DataFrame
     ) -> list[float]:
         gender, dob = (
             patient.get_events(event_type="patients", return_df=True)
@@ -285,7 +285,7 @@ class InHospitalSurvivalMIMIC3(TrajSurvSurvivalTask):
             .agg(pl.col("value").median())
             .iter_rows()
         )
-        bmi = body_mass_index(
+        bmi = _body_mass_index(
             body.get("height", float("nan")), body.get("weight", float("nan"))
         )
         return [age, {"M": 1.0, "F": 0.0}.get(gender, float("nan")), bmi]
