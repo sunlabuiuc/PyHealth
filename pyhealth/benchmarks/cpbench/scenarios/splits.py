@@ -264,6 +264,11 @@ class SiteSplit(Split):
         object.__setattr__(self, "ratios", checked.ratios)
 
     def split_indices(self, patient_to_index: Mapping[str, Sequence[int]]) -> list[np.ndarray]:
+        unprefixed = sum(":" not in str(p) for p in patient_to_index)
+        if unprefixed:
+            raise ValueError(
+                f"{unprefixed} patient ids carry no 'site:' prefix; SiteSplit is for pooled data"
+            )
         groups = {str(p): str(p).split(":", 1)[0] for p in patient_to_index}
         unknown = set(self.test_sites) - set(groups.values())
         if unknown:

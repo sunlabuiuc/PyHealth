@@ -9,13 +9,16 @@ PyHealth :class:`~pyhealth.datasets.Split` classes and work wherever one does.
 declares (hospital, region, period, recording site). It reads the groups from the
 dataset's tables, so it needs the data root: give ``roots``, or configure it as for
 the :doc:`registry <pyhealth.benchmarks.cpbench.registry>`. ``SiteSplit`` holds out
-sites of pooled data, read from the ``site:`` prefix of each patient id.
+sites of pooled data, read from the ``site:`` prefix of each patient id, and rejects
+ids without one.
 
 .. code-block:: python
 
     from pyhealth.benchmarks.cpbench.scenarios import ShiftSplit, available_groups
+    from pyhealth.datasets import eICUDataset
 
     roots = {"eicu": "/path/to/eicu"}
+    dataset = eICUDataset(root=roots["eicu"], tables=["diagnosis", "medication", "physicalexam"])
     print(available_groups("eicu", "region", roots=roots))
     split = ShiftSplit("eicu", "region", ("South",), ratios=(0.75, 0.25), roots=roots)
     train, calibration, test = dataset.set_task(task, split=split)

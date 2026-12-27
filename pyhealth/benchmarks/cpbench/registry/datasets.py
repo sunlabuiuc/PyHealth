@@ -83,7 +83,8 @@ class DatasetSpec:
     Attributes:
         name: Registry key, for example ``"mimic4"``.
         dataset_class: Name of the class in ``pyhealth.datasets``.
-        modality: ``ehr``, ``eeg``, ``ecg`` or ``imaging``.
+        modality: One of ``ecg``, ``eeg``, ``ehr``, ``ehr_timeseries``, ``imaging``,
+            ``omics``, ``sleep``, ``text``.
         root_marker: Glob, relative to the root, that must match at least one file
             or directory. It catches a wrong or partially mounted path early.
         root_kwarg: Constructor argument that receives the root.
@@ -341,7 +342,7 @@ def resolve_root(
         raise DatasetRootError(
             f"{spec.name}: root {str(root)!r} (from {source}) is not a directory"
         )
-    if not glob.glob(str(root / spec.root_marker)):
+    if not glob.glob(os.path.join(glob.escape(str(root)), spec.root_marker)):
         raise DatasetRootError(
             f"{spec.name}: root {str(root)!r} (from {source}) has nothing matching "
             f"{spec.root_marker!r}; this does not look like the expected dataset"

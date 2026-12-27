@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 import pyhealth.datasets as datasets_module
+from pyhealth.benchmarks.cpbench.scenarios import SiteSplit
 from pyhealth.benchmarks.cpbench.shared.evaluation_preparation import load_splits
 from pyhealth.datasets import BaseDataset, PatientSplit
 from pyhealth.benchmarks.cpbench.registry import (
@@ -149,6 +150,26 @@ class TestPooled(unittest.TestCase):
                     self.assertEqual(Path(sources[site]["root"]).resolve(), Path(self.roots[site]).resolve())
                     self.assertEqual(sources[site]["tables"], list(member["tables"]))
                 self.assertFalse(block["params"]["dev"])
+
+    def test_a_pooled_dataset_is_built_from_the_demos_and_split_by_site(self):
+        roots = {"mimic4": str(DEMO_ROOT / "mimic4demo"), "eicu": str(DEMO_ROOT / "eicudemo")}
+        with tempfile.TemporaryDirectory() as tmp:
+            block = dataset_block("mimic4_eicu", roots=roots, num_workers=1)
+            dataset = block["class"](**block["params"], cache_dir=tmp)
+            patients = {p: [i] for i, p in enumerate(dataset.unique_patient_ids)}
+        self.assertEqual({p.split(":", 1)[0] for p in patients}, {"mimic4", "eicu"})
+        parts = SiteSplit(("eicu",)).split_indices(patients)
+        ids = list(patients)
+        self.assertEqual({ids[i].split(":", 1)[0] for i in parts[-1]}, {"eicu"})
+        self.assertEqual({ids[i].split(":", 1)[0] for part in parts[:-1] for i in part}, {"mimic4"})
+
+    def test_a_root_with_pattern_characters_is_still_found(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "eicu [v2.0]"
+            root.mkdir()
+            (root / get_spec("eicu").root_marker.replace("*", "")).touch()
+            ok, detail = check_roots(("eicu",), roots={"eicu": str(root)})["eicu"]
+        self.assertTrue(ok, detail)
 
     def test_check_roots_names_every_members_root_or_fails(self):
         name = sorted(self.pooled)[0]

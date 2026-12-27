@@ -345,6 +345,8 @@ class TestSiteSplit(unittest.TestCase):
             SiteSplit(("c",)).split_indices(self.patients)
         with self.assertRaisesRegex(ValueError, "both parts need patients"):
             SiteSplit(("a", "b")).split_indices(self.patients)
+        with self.assertRaisesRegex(ValueError, "no 'site:' prefix"):
+            SiteSplit(("b",)).split_indices({"a:1": [0], "b:2": [1], "3": [2]})
         with self.assertRaisesRegex(ValueError, "ratios must be"):
             SiteSplit(("b",), ratios=(1.0,))
         for build in (lambda: SiteSplit("b"), lambda: ShiftSplit("eicu", "site", "59")):
