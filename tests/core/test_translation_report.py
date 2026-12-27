@@ -1,6 +1,7 @@
 """Tests of the RQ7 translation details and report, on synthetic data."""
 
 import functools
+import itertools
 import json
 import math
 import random
@@ -14,6 +15,8 @@ from unittest import mock
 
 import numpy as np
 import yaml
+from matplotlib.figure import Figure
+from matplotlib.text import Text
 
 from pyhealth.autoimprove import ModelSpec, Param, SearchSpace
 from pyhealth.benchmarks import (
@@ -23,6 +26,7 @@ from pyhealth.benchmarks import (
     build_translation_report,
     load_report_config,
     load_results,
+    plot_translation_report,
     translation_details,
 )
 from pyhealth.benchmarks.translation import _pooled
@@ -274,6 +278,30 @@ class TestReport(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             names = [path.name for path in report.write(root)]
         self.assertEqual(names, ["rq7_table.md", "rq7_table.csv", "rq7_tau.csv"])
+
+
+class TestFigure(unittest.TestCase):
+    def test_labels_of_tied_families_do_not_overlap(self):
+        families = {name: [name] for name in ("Logistic regression", "RNN", "Boosting",
+                                              "Transformer", "StageNet", "Foundation")}
+        config = {**CONFIG, "families": families}
+        # On the new task: a tie of all six, or of the last four.
+        for new in ([0.7] * 6, [0.9, 0.8, 0.7, 0.7, 0.7, 0.7]):
+            results = [
+                saved(task, model, auroc)
+                for task, scores in (("mortality", np.linspace(0.6, 0.9, 6)), ("dka", new))
+                for model, auroc in zip(families, scores)
+            ]
+            report = build_translation_report(results, config)
+            with mock.patch.object(Figure, "savefig", autospec=True) as savefig:
+                self.assertEqual(plot_translation_report(report, "unused.png"), 1)
+            figure = savefig.call_args.args[0]
+            figure.canvas.draw()
+            labels = [t for t in figure.axes[0].texts if t.get_text() in families]
+            self.assertEqual(len(labels), 6)
+            boxes = [Text.get_window_extent(label) for label in labels]
+            for a, b in itertools.combinations(boxes, 2):
+                self.assertFalse(a.overlaps(b))
 
 
 class TestCommand(unittest.TestCase):

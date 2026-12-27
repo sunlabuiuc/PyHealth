@@ -619,26 +619,33 @@ def plot_translation_report(report: TranslationReport, path: str | Path) -> int:
     for ax, tau in zip(axes, panels):
         n = len(tau["ranks"])
         ax.plot([1, n], [1, n], color=muted, linewidth=0.8, zorder=1)
-        points: dict[tuple[float, float], list[str]] = {}
-        for family, at in tau["ranks"].items():
-            points.setdefault(at, []).append(family)
-        for (before, after), names in points.items():
-            ax.scatter(
-                before, after, s=64, color=accent, edgecolor="white", linewidth=2, zorder=3
-            )
-            left = before < (n + 1) / 2  # the x axis is reversed
-            ax.annotate(
-                ", ".join(names),
-                (before, after),
-                xytext=(-8 if left else 8, 0),
-                textcoords="offset points",
-                ha="right" if left else "left",
-                va="center",
-                fontsize=8,
-                color=ink,
-                zorder=4,
-                bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.8, "pad": 1},
-            )
+        rows: dict[float, list[tuple[float, str]]] = {}
+        for family, (before, after) in tau["ranks"].items():
+            rows.setdefault(after, []).append((before, family))
+        for after, row in rows.items():
+            for k, (before, family) in enumerate(sorted(row)):
+                ax.scatter(
+                    before, after, s=64, color=accent, edgecolor="white", linewidth=2, zorder=3
+                )
+                # m tied families leave m rows free, so their labels are stacked
+                # above and below the dots: 1, -1, 2, -2, ... steps away.
+                step = 0 if len(row) == 1 else (k // 2 + 1) * (1 if k % 2 else -1)
+                left = before < (n + 1) / 2  # the x axis is reversed
+                ax.annotate(
+                    family,
+                    (before, after),
+                    xytext=(-8 if left else 8, after + 0.36 * step),
+                    textcoords=("offset points", "data"),
+                    ha="right" if left else "left",
+                    va="center",
+                    fontsize=8,
+                    color=ink,
+                    zorder=4,
+                    bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.8, "pad": 1},
+                    arrowprops={"arrowstyle": "-", "color": muted, "linewidth": 0.6}
+                    if step
+                    else None,
+                )
         interval = _cell({**tau, "estimate": tau["tau"]}, digits=2)
         ax.set_title(f"{tau['name']}\ntau-b {interval}", fontsize=9, color=ink)
         ax.set_xlim(n + 0.5, 0.5)
