@@ -176,6 +176,7 @@ def main(argv: list[str] | None = None) -> None:
         parser.error(
             "--validate-only checks the YAML only. Omit --data-root and --evaluate-from."
         )
+    active_variant = None
     try:
         experiment = load_experiment(args.experiment)
         print(experiment.paper.title, flush=True)
@@ -190,6 +191,7 @@ def main(argv: list[str] | None = None) -> None:
         # Preflight every selected plan before creating the first run directory.
         runners = []
         for variant in variants:
+            active_variant = variant
             if variant:
                 print(f"Variant: {variant.name}", flush=True)
             runner = Reproduction(
@@ -201,6 +203,7 @@ def main(argv: list[str] | None = None) -> None:
             runners.append(runner)
             if args.evaluate_from is None:
                 print(json.dumps(runner.plan(), indent=2))
+        active_variant = None
         print(f"Device: {args.device}")
         for key in args.exclude_paper_gap:
             print(f"Withholding paper gap: {key}")
@@ -222,9 +225,17 @@ def main(argv: list[str] | None = None) -> None:
                 "Provide --data-root or set PYHEALTH_DATA_ROOT for training, or use --evaluate-from for rescoring"
             )
         for runner in runners:
+            active_variant = runner.variant
             _execute(args, runner)
-    except (OSError, ValueError, yaml.YAMLError, subprocess.CalledProcessError) as exc:
-        parser.error(f"{args.experiment}: {exc}")
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+        yaml.YAMLError,
+        subprocess.CalledProcessError,
+    ) as exc:
+        context = f" (variant {active_variant.name})" if active_variant else ""
+        parser.error(f"{args.experiment}{context}: {exc}")
 
 
 if __name__ == "__main__":

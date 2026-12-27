@@ -68,6 +68,11 @@ def _optimizer(field: str, plan: dict) -> None:
             f"{field}: {spec['target']} does not support trainer.weight_decay"
         )
     lr = spec["params"].get("lr")
+    if lr is None:
+        raise ValueError(
+            f"{field}.params: lr must be a positive finite number. "
+            f"Set lr for {spec['target']}. Changing the optimizer class resets inherited parameters."
+        )
     if type(lr) not in (int, float) or not math.isfinite(lr) or lr <= 0:
         raise ValueError(
             f"{field}.params: lr must be a positive finite number, got {lr!r}"

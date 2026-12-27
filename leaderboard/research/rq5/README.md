@@ -370,6 +370,10 @@ the correction is recorded separately. Deviations are append-only on replay:
 explain a correction in a new deviation rather than silently deleting one.
 Review correction reasons for private information before export.
 
+Replay validates the original paper record against the current `paper` schema.
+Unrecognized top-level paper fields stop replay. Keep extra reported training
+settings under `paper.training` and cite the source in its `comment` field.
+
 ### Identify experiments and verify checkpoints
 
 | Report field | What it identifies |

@@ -63,14 +63,17 @@ def _validate_training(training, role: str, metrics: list[str] | None = None) ->
         or not isinstance(training["optimizer"].get("target"), str)
         or not training["optimizer"]["target"].strip()
         or not isinstance(training["optimizer"].get("params"), dict)
-        or type(training["optimizer"]["params"].get("lr")) not in (float, int)
-        or training["optimizer"]["params"]["lr"] <= 0
         or not isinstance(training.get("trainer"), dict)
         or not LEGACY_TRAINING["trainer"].keys() <= training["trainer"].keys()
         or training["trainer"]["load_best_model_at_last"] is not True
         or (metrics is not None and training.get("metrics") != metrics)
     ):
         raise ValueError(f"Invalid saved {role} training configuration")
+    lr = training["optimizer"]["params"].get("lr")
+    if type(lr) not in (float, int) or not math.isfinite(lr) or lr <= 0:
+        raise ValueError(
+            f"Invalid saved {role} training configuration: lr must be positive and finite"
+        )
 
 
 def _fitted(role_plan: dict) -> dict:

@@ -29,7 +29,7 @@ from pyhealth.reproductions import __main__ as cli
 from pyhealth.reproductions import (
     metrics as scoring,
 )
-from pyhealth.reproductions.checkpoints import SavedRun
+from pyhealth.reproductions.checkpoints import SavedRun, _validate_training
 from pyhealth.reproductions.config import PaperTraining
 from pyhealth.reproductions.provenance import TrainingProvenance
 from pyhealth.reproductions.results import collect_scores, compare
@@ -137,6 +137,30 @@ class TestReproduction(unittest.TestCase):
                 TrainingProvenance(report, metrics).evaluation_disclosures(
                     paper, [], set(), {requested}, reason
                 )
+
+    def test_saved_paper_rejects_unrecognized_fields(self):
+        paper = self.load().paper.model_dump()
+        paper["unrecognized"] = "extra metadata"
+        with self.assertRaisesRegex(ValueError, "unrecognized"):
+            TrainingProvenance({"paper": paper}, ["roc_auc", "pr_auc"])
+
+    def test_saved_learning_rate_must_be_finite(self):
+        plan = Reproduction(self.load()).plan("revision")
+        root = self.path.parent
+        for lr in (float("nan"), float("inf"), -float("inf")):
+            with self.subTest(lr=lr):
+                plan["training"]["optimizer"]["params"]["lr"] = lr
+                with self.assertRaisesRegex(
+                    ValueError, "lr must be positive and finite"
+                ):
+                    _validate_training(plan["training"], "shared")
+                (root / "result.json").write_text(
+                    json.dumps({"configuration": plan, "commit": "revision"})
+                )
+                with self.assertRaisesRegex(
+                    ValueError, "lr must be positive and finite"
+                ):
+                    SavedRun(root, plan)
 
     def test_saved_documentation_requires_complete_consistent_notes(self):
         notes = {"assumptions": [], "deviations": [], "changelog": []}
@@ -421,6 +445,7 @@ class TestReproduction(unittest.TestCase):
                     ]
                 )
             self.assertIn("lr", errors.getvalue())
+            self.assertIn("variant broken", errors.getvalue())
             self.assertFalse((root / "runs").exists())
             for option in (
                 ["--export"],
@@ -432,6 +457,43 @@ class TestReproduction(unittest.TestCase):
             cli.main([*args, "--variant", "first", "--validate-only"])
             self.assertIn("Preflight passed", output.getvalue())
             run.assert_not_called()
+
+    def test_execution_error_identifies_failing_variant(self):
+        self.load()
+        root = self.path.parent
+        path = root / "variants.yaml"
+        path.write_text(
+            yaml.safe_dump({"variants": [{"name": "first"}, {"name": "second"}]})
+        )
+        with (
+            patch.object(
+                cli, "_execute", side_effect=[None, RuntimeError("fit failed")]
+            ),
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(io.StringIO()) as errors,
+            self.assertRaises(SystemExit),
+        ):
+            cli.main(
+                [str(self.path), "--variants", str(path), "--data-root", str(root)]
+            )
+        self.assertIn("(variant second): fit failed", errors.getvalue())
+
+    def test_variant_optimizer_reset_explains_missing_rate(self):
+        self.config["baseline"]["controls_override"] = {
+            "training": {"optimizer": {"target": "torch.optim.AdamW"}}
+        }
+        variant = Variant(
+            name="sgd",
+            controls={
+                "training": {
+                    "optimizer": {"target": "torch.optim.SGD", "params": {"lr": 0.01}}
+                }
+            },
+        )
+        with self.assertRaisesRegex(
+            ValueError, "baseline.*lr.*AdamW.*resets inherited parameters"
+        ):
+            Reproduction(self.load(), variant=variant).plan()
 
     def test_constructor_settings(self):
         controls = self.config["controls"]
