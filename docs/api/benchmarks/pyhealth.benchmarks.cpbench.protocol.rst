@@ -147,8 +147,8 @@ Manifests
 ---------
 
 :func:`~pyhealth.benchmarks.cpbench.protocol.build_manifest` records what produced a
-set of results: the suite and its hash, the PyHealth commit and whether the checkout
-was modified, the Python, torch and numpy versions, the hardware (GPU classes, CUDA
+set of results: the suite and its hash, the PyHealth release, its commit (none for a
+pip install) and whether the checkout was modified, the Python, torch and numpy versions, the hardware (GPU classes, CUDA
 version, CPU count), the dataset roots with the sizes of their marker files, and every
 run's evaluation id, portable id, cell, seed and status.
 

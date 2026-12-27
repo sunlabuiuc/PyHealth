@@ -112,6 +112,7 @@ def _version_label(environment: Mapping[str, Any] | None) -> str:
         return "unknown"
     dirty = "+modified" if environment.get("pyhealth_dirty") else ""
     return (
+        f"pyhealth {environment.get('pyhealth_version')} "
         f"{environment.get('pyhealth_commit') or 'unknown commit'}{dirty} "
         f"torch {environment.get('torch')} numpy {environment.get('numpy')}"
     )

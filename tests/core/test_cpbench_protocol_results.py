@@ -13,6 +13,7 @@ from unittest import mock
 
 import numpy as np
 
+import pyhealth
 from examples.cpbench.synthetic_data import SyntheticDataset
 from pyhealth.benchmarks import Evaluation, Result
 from pyhealth.benchmarks.cpbench import CPBench
@@ -268,7 +269,10 @@ class TestManifest(unittest.TestCase):
 
     def test_commit_can_be_supplied_when_there_is_no_git_checkout(self):
         with mock.patch.dict(os.environ, {"CPBENCH_COMMIT": "abc123", "CPBENCH_DIRTY": "0"}):
-            self.assertEqual(code_version(), {"pyhealth_commit": "abc123", "pyhealth_dirty": False})
+            self.assertEqual(
+                code_version(),
+                {"pyhealth_version": pyhealth.__version__, "pyhealth_commit": "abc123", "pyhealth_dirty": False},
+            )
         with mock.patch.dict(os.environ, {"CPBENCH_COMMIT": "abc123", "CPBENCH_DIRTY": "1"}):
             self.assertTrue(code_version()["pyhealth_dirty"])
 
@@ -289,6 +293,7 @@ class TestManifest(unittest.TestCase):
         self.assertEqual(compare_manifests(base, dict(base)), [])
         for field, other in (
             ("pyhealth_commit", "b"), ("pyhealth_dirty", True), ("torch", "2.15"),
+            ("pyhealth_version", "9.9.9"),
             ("numpy", "2.6"), ("suite_hash", "t"),
         ):
             with self.subTest(field=field):

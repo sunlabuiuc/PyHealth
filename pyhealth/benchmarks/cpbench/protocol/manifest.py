@@ -33,7 +33,14 @@ MACHINE_PARAMETERS = frozenset(
 )
 
 # Versions and the suite must match for results to be pooled.
-COMPARABLE_FIELDS = ("pyhealth_commit", "pyhealth_dirty", "torch", "numpy", "suite_hash")
+COMPARABLE_FIELDS = (
+    "pyhealth_version",
+    "pyhealth_commit",
+    "pyhealth_dirty",
+    "torch",
+    "numpy",
+    "suite_hash",
+)
 
 
 class ManifestMismatch(ValueError):
@@ -87,7 +94,7 @@ def _git(directory: Path, *args: str) -> str | None:
 
 
 def code_version() -> dict[str, Any]:
-    """Commit and cleanliness of the checkout PyHealth was imported from.
+    """PyHealth's release, and the commit and cleanliness of its checkout.
 
     Examples:
         >>> version = code_version()  # doctest: +SKIP
@@ -98,6 +105,7 @@ def code_version() -> dict[str, Any]:
     # the launcher passes what it knows: CPBENCH_COMMIT and CPBENCH_DIRTY (0 or 1).
     if os.environ.get("CPBENCH_COMMIT"):
         return {
+            "pyhealth_version": pyhealth.__version__,
             "pyhealth_commit": os.environ["CPBENCH_COMMIT"],
             "pyhealth_dirty": os.environ.get("CPBENCH_DIRTY", "0") not in ("", "0"),
         }
@@ -105,6 +113,7 @@ def code_version() -> dict[str, Any]:
     commit = _git(directory, "rev-parse", "HEAD")
     status = _git(directory, "status", "--porcelain", "--untracked-files=no")
     return {
+        "pyhealth_version": pyhealth.__version__,  # all a pip install can tell
         "pyhealth_commit": commit,
         "pyhealth_dirty": None if status is None else bool(status),
     }

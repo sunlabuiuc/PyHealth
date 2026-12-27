@@ -357,6 +357,17 @@ class TestRecordedDeviceAndVersions(unittest.TestCase):
         self.assertEqual(len(row["code_versions"]), 2)
         self.assertEqual(len(json.loads(paths["manifest"].read_text())["record_versions"]), 2)
 
+    def test_two_releases_without_a_checkout_are_told_apart(self):
+        with mock.patch("pyhealth.__version__", "1.0.0"):
+            suite, runs = self.run_once("cpu", "aaa", self.out / "one")
+        path = record_path(self.out / "one", portable_id(runs[1].evaluation))
+        record = json.loads(path.read_text())
+        self.assertEqual(record["environment"]["pyhealth_version"], "1.0.0")
+        record["environment"]["pyhealth_version"] = "1.1.0"
+        path.write_text(json.dumps(record))
+        row = json.loads(write_report(suite, runs, self.out / "one")["json"].read_text())[0]
+        self.assertTrue(row["mixed_code"])
+
 
 class TestPackagedSmokeSuite(unittest.TestCase):
     def test_it_loads_expands_and_runs(self):
