@@ -64,20 +64,6 @@ def make_evaluation(
     )
 
 
-def redraw_evaluation(index=0, mode="multiclass", method_params=None):
-    evaluation = make_evaluation(
-        mode=mode,
-        method_params=method_params,
-        split={"class": PatientSplit, "params": {"ratios": [0.4, 0.6], "seed": 5}},
-    )
-    params = dict(evaluation.params)
-    params["protocol"] = {
-        **params["protocol"],
-        "redraw": {"index": index, "calibration_fraction": 0.5},
-    }
-    return Evaluation(params)
-
-
 def run(evaluation, **kwargs):
     return CPBench().evaluate([evaluation], **kwargs)[evaluation]
 
@@ -93,13 +79,11 @@ def coverage_by_group(arrays, groups):
 
 
 class TestRegistration(unittest.TestCase):
-    def test_adapter_is_registered_and_declares_the_group_field(self):
+    def test_adapter_is_registered_and_declares_only_probabilities(self):
         self.assertIs(ADAPTERS[GroupConditionalConformal], group_conditional)
         outputs = group_conditional.required_model_outputs(make_evaluation())
-        self.assertEqual(outputs["calibration"], ("y_prob",))
-        redrawn = group_conditional.required_model_outputs(redraw_evaluation())
-        self.assertEqual(redrawn["calibration"], ("y_prob", "batch:group"))
-        self.assertEqual(redrawn["test"], ("y_prob", "batch:group"))
+        self.assertEqual(outputs, {"calibration": ("y_prob",), "test": ("y_prob",)})
+
 
     def test_default_group_key(self):
         evaluation = make_evaluation(method_params={"alpha": 0.2})
@@ -246,28 +230,6 @@ class TestUnseenGroups(unittest.TestCase):
 
 class TestRedraws(unittest.TestCase):
     """Re-drawn rows carry their own group, so thresholds follow the rows drawn."""
-
-    def test_redraws_report_thresholds_that_follow_the_drawn_rows(self):
-        for mode in ("multiclass", "binary"):
-            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
-                results = [
-                    run(redraw_evaluation(index, mode), cache_dir=Path(tmp))
-                    for index in (0, 1)
-                ]
-                for result in results:
-                    self.assertEqual(result.status, "success", result.metadata)
-                    self.assertEqual(result.metadata["unseen_group_rows"], 0)
-                    with np.load(result.artifact) as saved:
-                        self.assertEqual(len(saved["batch:group"]), len(saved["y_true"]))
-                self.assertNotEqual(
-                    results[0].metadata["group_thresholds"],
-                    results[1].metadata["group_thresholds"],
-                )
-
-    def test_a_redraw_without_the_group_field_fails_and_names_it(self):
-        result = run(redraw_evaluation(method_params={"alpha": 0.2, "group_key": "nope"}))
-        self.assertEqual(result.status, "failed")
-        self.assertIn("nope", result.metadata["error"])
 
 
 class TestFailureModes(unittest.TestCase):

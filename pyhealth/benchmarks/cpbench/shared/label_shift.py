@@ -16,7 +16,9 @@ def target_label_distribution(source, calibration, test, n_classes):
     with soft predictions: with ``C_ij = E[p_i(x) 1{y = j}]`` on the calibration data
     and ``mu_i = E[p_i(x)]`` on the unlabeled test data, the class ratios solve
     ``C w = mu`` and the target frequencies are ``w`` times the calibration ones.
-    Negative ratios are set to 0. Test labels are not used.
+    Negative ratios are set to 0. Test labels are not used. The paper calls this
+    BBSE-soft; :func:`pyhealth.calib.predictionset.label_shift.bbse` is its BBSE-hard,
+    which takes predicted labels instead of probabilities.
 
     Examples:
         >>> eye = np.eye(2)

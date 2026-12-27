@@ -13,7 +13,6 @@ from pyhealth.utils import preserve_rng_state
 
 from . import adapters
 from .results import save_results
-from .shared.tuning import run_tuned
 
 
 class CPBench(Benchmark):
@@ -97,14 +96,8 @@ class CPBench(Benchmark):
 
         for evaluation in evaluations:
             try:
-                seed = evaluation.params["protocol"].get("seed", 0)
-
-                def run_seeded(item, directory, seed=seed):
-                    # Every adapter call, tuning candidates included, starts from the seed.
-                    with _seeded(seed):
-                        return adapters.run(item, directory)
-
-                result = run_tuned(evaluation, cache_dir, run_seeded)
+                with _seeded(evaluation.params["protocol"].get("seed", 0)):
+                    result = adapters.run(evaluation, cache_dir)
 
                 results[evaluation] = result
 
@@ -172,46 +165,9 @@ def _component(value, name, extra_keys=()):
 
 
 def _validate_protocol(
-    *, split, seed=0, batch_size=32, device="cpu", order="dataset", feedback="none",
-    redraw=None, tuning=False,
+    *, split, seed=0, batch_size=32, device="cpu", order="dataset", feedback="none"
 ):
     _component(split, "protocol.split")
-
-    if not isinstance(tuning, bool):
-        raise ValueError("protocol.tuning must be a boolean")  # noqa: TRY004 - a bad config value is a ValueError here
-
-    if redraw is not None:
-        required = {"index", "calibration_fraction"}
-        optional = {"calibration_patients", "calibrate_on", "test_shift"}
-        if not isinstance(redraw, Mapping) or not required <= set(redraw) <= required | optional:
-            raise ValueError(
-                "protocol.redraw needs index and calibration_fraction, "
-                "and optionally calibration_patients, calibrate_on and test_shift"
-            )
-        shift = redraw.get("test_shift")
-        if shift is not None and (
-            not isinstance(shift, Mapping)
-            or set(shift) - {"kind", "strength", "calibration"}
-            or not {"kind", "strength"} <= set(shift)
-            or shift["kind"] not in ("label", "covariate", "confidence")
-            or isinstance(shift["strength"], bool)
-            or not isinstance(shift["strength"], (int, float))
-            or shift.get("calibration", "source") not in ("source", "target")
-        ):
-                raise ValueError(
-                    "protocol.redraw.test_shift needs kind ('label', 'covariate' or 'confidence'), a numeric "
-                    "strength and optionally calibration ('source' or 'target')"
-                )
-        if redraw.get("calibrate_on", "pool") not in ("source", "pool"):
-            raise ValueError("protocol.redraw.calibrate_on must be 'source' or 'pool'")
-        budget = redraw.get("calibration_patients", 1)
-        if isinstance(budget, bool) or not isinstance(budget, int) or budget < 1:
-            raise ValueError("protocol.redraw.calibration_patients must be a positive integer")
-        index, fraction = redraw["index"], redraw["calibration_fraction"]
-        if isinstance(index, bool) or not isinstance(index, int) or index < 0:
-            raise ValueError("protocol.redraw.index must be a non-negative integer")
-        if not isinstance(fraction, float) or not 0.0 < fraction < 1.0:
-            raise ValueError("protocol.redraw.calibration_fraction must be in (0, 1)")
 
     if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2**32:
         raise ValueError("protocol.seed must be an integer in [0, 2**32)")
@@ -233,7 +189,6 @@ def _validate_protocol(
         or not feedback
     ):
         raise TypeError("protocol.order and protocol.feedback must be nonempty strings")
-
 
 
 @contextmanager

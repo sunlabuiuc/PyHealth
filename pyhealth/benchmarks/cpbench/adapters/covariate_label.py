@@ -225,7 +225,6 @@ def run(evaluation: Evaluation, cache_dir: Path | None) -> Result:
         vocabulary,
         model_predictions=getattr(model, "predictions_path", None),
         n_calibration=len(splits["calibration"]),
-        alpha=evaluation.params["method"].get("params", {}).get("alpha"),
     )
 
     if cache_dir is not None:
@@ -264,7 +263,8 @@ def _matched_weights(calibration, test, settings, cache_dir, device="cpu"):
     turn = nullcontext()
     if on_gpu and (path is None or not path.exists()):
         card = torch.cuda.get_device_properties(device)
-        name = f"pyhealth-kmm-{os.getuid()}-{getattr(card, 'uuid', device)}.lock"
+        user = os.getuid() if hasattr(os, "getuid") else "user"  # no user ids on Windows
+        name = f"pyhealth-kmm-{user}-{getattr(card, 'uuid', device)}.lock"
         turn = FileLock(os.path.join(tempfile.gettempdir(), name))
     with turn:  # waiting for the GPU is not part of the solve's time
         weights, spent, _ = once(path, solve)

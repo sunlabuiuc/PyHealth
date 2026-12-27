@@ -44,17 +44,8 @@ def group_key(evaluation) -> str:
     )
 
 
-def _draws_cached_rows(protocol) -> bool:
-    """Whether calibration and test rows are picked from one pool of cached outputs."""
-    return bool(protocol.get("redraw") or protocol.get("tuning"))
-
-
 def required_model_outputs(evaluation):
     """Declare the base outputs required by this adapter.
-
-    Under re-draws or tuning, calibration and test rows are picked from one
-    cached pool, so each row's group is cached with its outputs instead of
-    being reloaded from the dataset.
 
     Examples:
         >>> from types import SimpleNamespace
@@ -62,10 +53,7 @@ def required_model_outputs(evaluation):
         >>> required_model_outputs(ev)
         {'calibration': ('y_prob',), 'test': ('y_prob',)}
     """
-    fields = ("y_prob",)
-    if _draws_cached_rows(getattr(evaluation, "params", {}).get("protocol", {})):
-        fields += (BATCH_PREFIX + group_key(evaluation),)
-    return {"calibration": fields, "test": fields}
+    return {"calibration": ("y_prob",), "test": ("y_prob",)}
 
 
 def run(evaluation: Evaluation, cache_dir: Path | None) -> Result:
@@ -150,12 +138,9 @@ def run(evaluation: Evaluation, cache_dir: Path | None) -> Result:
 
     predictor = params["method"]["class"](model, **params["method"].get("params", {}))
     key, roles = predictor.group_key, ("calibration", "test")
-    if _draws_cached_rows(params["protocol"]):
-        groups = {role: _row_groups(splits[role], key) for role in roles}
-    else:
-        groups = load_sample_field(
-            params, splits, model, key, roles, cache_dir=cache_dir
-        )
+    groups = load_sample_field(
+        params, splits, model, key, roles, cache_dir=cache_dir
+    )
 
     label_key = model.label_keys[0]
     calibration = collect_predictions(
@@ -194,7 +179,6 @@ def run(evaluation: Evaluation, cache_dir: Path | None) -> Result:
         vocabulary,
         model_predictions=getattr(model, "predictions_path", None),
         n_calibration=len(splits["calibration"]),
-        alpha=evaluation.params["method"].get("params", {}).get("alpha"),
     )
     result = replace(
         result,
@@ -219,18 +203,6 @@ def run(evaluation: Evaluation, cache_dir: Path | None) -> Result:
         result = replace(result, artifact=path)
 
     return result
-
-
-def _row_groups(rows, key):
-    """The group of every row, in order."""
-    values = []
-    for index in range(len(rows)):
-        row = rows[index]
-        if key not in row:
-            raise ValueError(f"samples must provide the field {key!r}")
-        value = row[key]
-        values.append(value.item() if isinstance(value, torch.Tensor) else value)
-    return np.asarray(values)
 
 
 def _model_scores(model, batch, label_key):

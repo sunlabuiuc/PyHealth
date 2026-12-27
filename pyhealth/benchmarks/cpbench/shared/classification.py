@@ -8,7 +8,6 @@ from pyhealth.calib.utils import binary_to_two_columns
 from pyhealth.metrics import multiclass_metrics_fn
 
 from .collection import collect_predictions
-from .set_metrics import SET_METRICS, set_metrics
 
 CLASSIFICATION_MODES = ("multiclass", "binary")
 
@@ -174,7 +173,7 @@ def validate_multiclass_predictions(predictions, class_count) -> None:
 
 
 def predict_classification_sets(
-    predictor, model, dataset, batch_size, extra_keys=(), extra_inputs=None
+    predictor, model, dataset, batch_size, extra_inputs=None
 ):
     """Collect classification sets through the format-independent collector.
 
@@ -200,15 +199,13 @@ def predict_classification_sets(
             model.feature_keys,
             model.label_keys[0],
             binary=getattr(model, "mode", None) == "binary",
-            extra_keys=extra_keys,
             extra_inputs=extra_inputs,
         ),
     )
 
 
 def predict_classification_set_batch(
-    predictor, batch, feature_keys, label_key, binary=False, extra_keys=(),
-    extra_inputs=None,
+    predictor, batch, feature_keys, label_key, extra_inputs=None, *, binary=False
 ):
     """Call a PyTorch set predictor with features only, returning NumPy views.
 
@@ -218,10 +215,6 @@ def predict_classification_set_batch(
     A binary predictor reports its native probability of the positive label.
     With ``binary=True`` the result is expressed over the two class columns,
     [1 - p, p], and the labels become integer 0/1, matching the prediction sets.
-
-    ``extra_keys`` names data fields, such as a demographic group, that the
-    predictor needs besides the model's features. They are passed to the
-    predictor and returned under ``batch:<key>`` so callers can keep them.
 
     ``extra_inputs`` is a function of the batch returning more keyword arguments for the
     predictor, for inputs that do not come from the data (for example per-row embeddings
@@ -236,7 +229,7 @@ def predict_classification_set_batch(
         >>> predictions["y_true"].tolist()
         [0]
     """
-    features = {key: batch[key] for key in (*feature_keys, *extra_keys)}
+    features = {key: batch[key] for key in feature_keys}
     if extra_inputs is not None:
         features.update(extra_inputs(batch))
 
@@ -254,18 +247,11 @@ def predict_classification_set_batch(
         y_true = encode_binary_labels(y_true)
         y_prob = binary_to_two_columns(y_prob)
 
-    predictions = {
+    return {
         "y_true": y_true,
         "y_prob": y_prob,
         "y_predset": output["y_predset"].detach().cpu().numpy(),
     }
-    for key in extra_keys:
-        values = batch[key]
-        if isinstance(values, torch.Tensor):
-            values = values.detach().cpu().numpy()
-        predictions[BATCH_PREFIX + key] = np.asarray(values)
-
-    return predictions
 
 
 # --- Scoring ---
@@ -273,7 +259,6 @@ def predict_classification_set_batch(
 
 def score_multiclass_predictions(
     predictions, metric_names, vocabulary, *, model_predictions=None, n_calibration=None,
-    alpha=None,
 ):
     """Score multiclass sets, preserving native metric arrays and NaNs.
 
@@ -289,9 +274,7 @@ def score_multiclass_predictions(
         >>> float(result.metrics["miscoverage_overall_ps"])
         0.5
     """
-    names = list(metric_names)
-    extra = [name for name in names if name in SET_METRICS]
-    native = [name for name in names if name not in SET_METRICS]
+    native = list(metric_names)
     # AUROC needs every class among the test labels; without one it is NaN, which the
     # report counts, and the run keeps its other metrics.
     classes = np.asarray(predictions["y_prob"]).shape[1] if native else 0
@@ -302,11 +285,6 @@ def score_multiclass_predictions(
     native = [name for name in native if name not in undefined]
     metrics = dict(multiclass_metrics_fn(**predictions, metrics=native)) if native else {}
     metrics.update({name: float("nan") for name in undefined})
-    if extra:
-        metrics.update(
-            set_metrics(predictions["y_true"], predictions["y_predset"], extra, alpha)
-        )
-
     metadata = {"class_labels": sorted(vocabulary, key=vocabulary.get)}
     if model_predictions is not None:
         metadata["model_predictions"] = str(model_predictions)
