@@ -29,7 +29,7 @@ from .spec import SuiteSpec
 
 # Dataset parameters that name a place or a worker count, not the experiment.
 MACHINE_PARAMETERS = frozenset(
-    {"root", "ehr_root", "cache_dir", "metadata_cache_dir", "num_workers"}
+    {"root", "ehr_root", "cache_dir", "metadata_cache_dir", "metadata_dir", "num_workers"}
 )
 
 # Versions and the suite must match for results to be pooled.

@@ -1,6 +1,7 @@
 """Aggregation across seeds and run manifests."""
 
 import csv
+import dataclasses
 import json
 import math
 import os
@@ -35,6 +36,9 @@ from pyhealth.benchmarks.cpbench.protocol.manifest import (
 
 BLOCKS = {"synthetic": {"class": SyntheticDataset, "params": {"seed": 5, "mode": "multiclass"}}}
 SEEDS = [1, 2, 3]
+from pyhealth.benchmarks.cpbench.protocol import load_suite
+from pyhealth.benchmarks.cpbench.protocol.manifest import MACHINE_PARAMETERS
+from pyhealth.benchmarks.cpbench.registry import load_specs
 
 
 def make_suite(seeds=SEEDS, alphas=(0.1,)):
@@ -332,6 +336,33 @@ class TestEndToEnd(unittest.TestCase):
             self.assertAlmostEqual(row["metrics"]["accuracy"]["mean"], manual)
         manifest = build_manifest(suite, runs, results)
         self.assertEqual({r["status"] for r in manifest["runs"]}, {"success"})
+
+
+class TestPortableIdIgnoresEveryRegistryPath(unittest.TestCase):
+    def test_every_path_the_registry_fills_in_is_machine_specific(self):
+        for name, spec in load_specs().items():
+            filled = {
+                key
+                for key, value in spec.init_kwargs.items()
+                if isinstance(value, str) and "{cache_root}" in value
+            }
+            if not spec.pooled:
+                filled.add(spec.root_kwarg)
+            with self.subTest(dataset=name):
+                self.assertLessEqual(filled, MACHINE_PARAMETERS)
+
+    def test_moving_the_data_and_cache_keeps_the_id(self):
+        suite = load_suite()
+        entry = dataclasses.replace(suite.datasets[0], name="msd_heart")
+        suite = dataclasses.replace(suite, datasets=(entry,))
+        with tempfile.TemporaryDirectory() as here_dir, tempfile.TemporaryDirectory() as there_dir:
+            for directory in (here_dir, there_dir):
+                (Path(directory) / "dataset.json").write_text("{}")  # the registry's marker
+            here = expand(suite, roots={"msd_heart": here_dir}, cache_root=Path(here_dir) / "cache")
+            there = expand(suite, roots={"msd_heart": there_dir}, cache_root=Path(there_dir) / "cache")
+        self.assertIn("metadata_dir", here[0].evaluation.params["dataset"]["params"])
+        self.assertNotEqual(here[0].evaluation.id, there[0].evaluation.id)
+        self.assertEqual(portable_id(here[0].evaluation), portable_id(there[0].evaluation))
 
 
 if __name__ == "__main__":

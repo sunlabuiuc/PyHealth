@@ -18,7 +18,6 @@ from pyhealth.benchmarks.cpbench.protocol.validity import (
     coverage_reference,
     patient_bootstrap_interval,
 )
-from pyhealth.calib.predictionset.base_conformal import _query_quantile
 from tests.core.cpbench_protocol_utils import BLOCKS, document
 
 
@@ -38,7 +37,8 @@ class TestCoverageReference(unittest.TestCase):
         covered = []
         for _ in range(20000):
             order = rng.permutation(len(pool))
-            q = _query_quantile(pool[order[:n]], alpha)
+            rank = int(np.ceil((n + 1) * (1 - alpha) - 1e-9))  # the split conformal quantile
+            q = np.sort(pool[order[:n]])[rank - 1]
             covered.append(np.mean(pool[order[n:]] <= q))
         mean, sd = coverage_reference(n, len(pool) - n, alpha)
         self.assertAlmostEqual(np.mean(covered), mean, delta=0.002)

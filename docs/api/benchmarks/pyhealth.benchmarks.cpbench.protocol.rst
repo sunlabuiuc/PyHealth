@@ -33,6 +33,9 @@ protocol (seeds, target miscoverage levels, split, batch size, device and metric
             params: {embedding_dim: 128, hidden_dim: 128}
             training: {epochs: 20}
 
+``split.ratios`` takes three parts (training, calibration, test) or four (training,
+validation, calibration, test).
+
 What a seed controls
 --------------------
 

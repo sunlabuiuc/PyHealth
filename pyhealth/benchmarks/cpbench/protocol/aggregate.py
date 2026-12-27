@@ -116,7 +116,8 @@ def aggregate(runs: Sequence[Run], results: Mapping[Any, Any]) -> list[dict[str,
         Rows with the cell's fields and ``n_expected``, ``n_success``, ``n_failed``,
         ``n_missing``, ``complete``, ``failures`` (seed and error type of each
         failed run; the error message may hold patient data and is never copied), ``missing_seeds``, and ``metrics``: for every metric the
-        mean, sample standard deviation (``ddof=1``; NaN for one run), min, max over
+        mean, the half-width of its 95% t-interval (``ci95``), the sample standard
+        deviation (``ddof=1``; NaN for one run), min, max over
         finite values, ``n`` runs and ``n_nan`` undefined values.
 
     Examples:
