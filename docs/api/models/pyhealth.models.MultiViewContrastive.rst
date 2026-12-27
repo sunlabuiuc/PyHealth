@@ -39,7 +39,7 @@ the prediction head is copied.
 
     # source domain: sleep EEG, labels unused
     sleep = SleepEDFDataset(root="/path/to/sleep-edf")
-    source = sleep.set_task(MVCLTrainingSleepEEG())
+    source = sleep.set_task(MVCLTrainingSleepEEG(subjects=range(20)))
     source_model = MultiViewContrastiveTimeSeriesModel(source)
     Trainer(model=source_model).train(
         get_dataloader(source, batch_size=128, shuffle=True),
@@ -64,6 +64,37 @@ the prediction head is copied.
         stage="finetune",
     )
     print(trainer.evaluate(get_dataloader(test, batch_size=128)))
+
+Results on Epilepsy
+-------------------
+
+The time-series model fine-tuned on Epilepsy, on PyTorch 2.13 (mean ± standard
+deviation over 10 fine-tuning seeds, one pretraining run per row). Both
+pretraining runs used 371,055 windows for 10 epochs:
+
+=========================================  ============  ============  ============
+Pretraining data                           Accuracy      Macro-F1      AUROC
+=========================================  ============  ============  ============
+Raw Sleep-EDF, ``MVCLTrainingSleepEEG``    93.7 ± 0.8    90.3 ± 1.0    97.5 ± 0.3
+TF-C ``.pt`` file                          93.3 ± 0.9    89.9 ± 1.2    97.4 ± 0.6
+None (random initialization)               92.2 ± 1.5    88.8 ± 1.7    97.9 ± 0.1
+Paper, pretrained (up to 200 epochs)       95.6 ± 0.2    93.1 ± 0.3
+Paper, random initialization               94.8 ± 0.4    92.0 ± 0.4
+=========================================  ============  ============  ============
+
+The fine-tuning settings were searched separately for each row, over the same 24
+candidates (learning rate, weight decay, schedule, batch size, contrastive weight
+and encoder learning rate), by cross-validation on the 80 training and validation
+samples. The test split was not used for the search.
+
+Pretraining gave 1.1 to 1.5 points more accuracy than random initialization, but
+a slightly lower AUROC and no better cross-validation loss, so this is not clear
+evidence that 10 epochs of pretraining help. Epilepsy leaves little room for it: in
+the paper pretraining adds 0.8 points of accuracy. Compare against a randomly
+initialized model before relying on a short pretraining run.
+
+The raw windows are a random subset of subjects 0 to 19, without the wake before
+and after sleep (see :class:`~pyhealth.tasks.MVCLTrainingSleepEEG`).
 
 API Reference
 -------------

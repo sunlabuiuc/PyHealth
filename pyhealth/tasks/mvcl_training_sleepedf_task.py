@@ -12,18 +12,17 @@ module also loads TF-C's own ``.pt`` files, the paper's target domains.
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, ClassVar
 
-import mne
 import numpy as np
+import polars as pl
 import torch
 
 from .base_task import BaseTask
-
-# PyHealth's six stages to the five AASM-style ones (N3 and N4 are merged).
-_FIVE_CLASS = np.array([0, 1, 2, 3, 3, 4], dtype=np.int64)
+from .sleep_staging_v2 import SleepStagingSequenceSleepEDF
 
 
 class MVCLTrainingSleepEEG(BaseTask):
@@ -31,19 +30,25 @@ class MVCLTrainingSleepEEG(BaseTask):
 
     Works with :class:`~pyhealth.datasets.SleepEDFDataset`.
 
-    Each scored 30 s epoch of one EEG channel (100 Hz) is cut into
-    non-overlapping windows of ``window_size`` points, labeled with the epoch's
-    stage: W=0, N1=1, N2=2, N3 and N4=3, REM=4. A window has the views of Oh and
-    Bui (2025): the signal (``xt``), its derivative (``xd``) and its amplitude
-    spectrum (``xf``), each normalized with the statistics of its recording.
+    The recordings are read by :class:`~pyhealth.tasks.SleepStagingSequenceSleepEDF`,
+    which gives the scored 30 s epochs of one EEG channel (100 Hz), labeled W=0,
+    N1=1, N2=2, N3=3 (with stage 4) and REM=4, and trims the wake before and after
+    sleep. This task adds what multi-view contrastive learning needs: it cuts each
+    epoch into non-overlapping windows of ``window_size`` points and gives every
+    window the views of Oh and Bui (2025): the signal (``xt``), its derivative
+    (``xd``) and its amplitude spectrum (``xf``), each normalized with the
+    statistics of its recording.
 
     The views are float32 tensors of shape ``(L, 1)``, where ``L`` is
     ``crop_length``. With ``time_as_feature=True`` a time channel in [0, 1] comes
     first, so the shape is ``(L, 2)``.
 
-    The whole cassette subset gives about 5.9 million windows. The paper
-    pretrains on a smaller set of 371,055, distributed by TF-C as a ``.pt``
-    file: load that with :func:`~pyhealth.tasks.pt_file_to_sample_dataset`.
+    The cassette recordings last about 20 hours, so without trimming about 69% of
+    the windows are wake. The defaults follow the data that the paper pretrains on,
+    distributed by TF-C as ``.pt`` files (569,100 windows, 10% wake): its stage
+    counts are those of subjects 0 to 19 without the wake around sleep. Select
+    these with ``subjects=range(20)``. The files themselves are loaded by
+    :func:`~pyhealth.tasks.pt_file_to_sample_dataset`.
 
     Attributes:
         task_name (str): The name of the task.
@@ -54,8 +59,8 @@ class MVCLTrainingSleepEEG(BaseTask):
         >>> from pyhealth.datasets import SleepEDFDataset
         >>> from pyhealth.tasks import MVCLTrainingSleepEEG
         >>> dataset = SleepEDFDataset(root="/path/to/sleep-edf")  # doctest: +SKIP
-        >>> task = MVCLTrainingSleepEEG()
-        >>> samples = dataset.set_task(task)  # doctest: +SKIP
+        >>> task = MVCLTrainingSleepEEG(subjects=range(20))
+        >>> samples = dataset.set_task(task, num_workers=4)  # doctest: +SKIP
         >>> samples[0]["xt"].shape  # doctest: +SKIP
         torch.Size([178, 1])
     """
@@ -70,42 +75,62 @@ class MVCLTrainingSleepEEG(BaseTask):
 
     def __init__(
         self,
-        chunk_duration: float = 30.0,
         window_size: int = 200,
         crop_length: int | None = 178,
-        eeg_channel: str | None = "EEG Fpz-Cz",
+        eeg_channel: str = "EEG Fpz-Cz",
+        wake_edge_minutes: float | None = 0.0,
+        subjects: Iterable[int | str] | None = None,
         time_as_feature: bool = False,
         root_path: str | Path | None = None,
     ) -> None:
         """Initializes the task object.
 
         Args:
-            chunk_duration: How long each chunk of EEG signal is (in seconds). Defaults
-                to 30.0.
             window_size: Number of samples per window. Defaults to 200.
             crop_length: Optional length to crop the windows to. Defaults to 178.
             eeg_channel: Which EEG channel to pick. Defaults to "EEG Fpz-Cz".
+            wake_edge_minutes: Wake kept before the first and after the last sleep
+                epoch of a night, in minutes. None keeps the whole recording.
+                Defaults to 0.
+            subjects: Subject numbers to use, e.g. ``range(20)``. Defaults to None,
+                which uses all of them.
             time_as_feature: Whether to add a time feature channel. Defaults to False.
             root_path: Dataset root, needed only if the metadata CSV holds paths
                 relative to it. Defaults to None.
         """
-        self.chunk_duration = float(chunk_duration)
         self.window_size = int(window_size)
         self.crop_length = int(crop_length) if crop_length is not None else None
         self.eeg_channel = eeg_channel
+        self.wake_edge_minutes = wake_edge_minutes
+        self.subjects = None if subjects is None else [str(s) for s in subjects]
         # False is the default of ``preprocess_data`` in the authors' code.
         self.time_as_feature = bool(time_as_feature)
         self.root_path = root_path
 
         super().__init__()
 
-    def _pick_eeg_index(self, ch_names: list[str]) -> int:
-        if self.eeg_channel and self.eeg_channel in ch_names:
-            return ch_names.index(self.eeg_channel)
-        for i, n in enumerate(ch_names):
-            if "eeg" in n.lower():
-                return i
-        return 0
+    def pre_filter(self, df: pl.LazyFrame) -> pl.LazyFrame:
+        """Keeps the events of ``subjects`` only."""
+        if self.subjects is None:
+            return df
+        return df.filter(pl.col("patient_id").is_in(self.subjects))
+
+    def _read_epochs(self, patient_id: str, event: Any) -> list[dict[str, Any]]:
+        """The scored 30 s epochs of one recording, read by the existing task."""
+        root = self.root_path or ""
+        recording = SimpleNamespace(
+            signal_file=os.path.join(root, event.signal_file),
+            label_file=os.path.join(root, event.label_file),
+            night=event.night,
+        )
+        read = SleepStagingSequenceSleepEDF(
+            seq_len=1,
+            channel=self.eeg_channel,
+            wake_edge_minutes=self.wake_edge_minutes,
+        )
+        return read(
+            SimpleNamespace(patient_id=patient_id, get_events=lambda: [recording])
+        )
 
     def __call__(self, patient: Any) -> list[dict[str, Any]]:
         """
@@ -119,129 +144,44 @@ class MVCLTrainingSleepEEG(BaseTask):
                 sample with:
                 - 'patient_id': Patient identifier.
                 - 'night': The night number of the recording.
-                - 'patient_age': Age of the patient.
-                - 'patient_sex': Sex of the patient.
-                - 'epoch_index': Global index of the 30s epoch.
+                - 'start': Onset of the window's 30 s epoch in the recording, in
+                  seconds.
                 - 'window_in_epoch': Index of the window within the epoch.
-                - 'signal': Original raw signal slice.
                 - 'xt': Time-domain view tensor.
                 - 'xd': Derivative view tensor.
                 - 'xf': Frequency-domain view tensor.
                 - 'label': Mapped 5-class sleep stage label.
         """
-        pid = patient.patient_id
-        events = patient.get_events()
         samples: list[dict[str, Any]] = []
-
-        event_id = {
-            "Sleep stage W": 0,
-            "Sleep stage 1": 1,
-            "Sleep stage 2": 2,
-            "Sleep stage 3": 3,
-            "Sleep stage 4": 4,
-            "Sleep stage R": 5,
-        }
-
-        win = self.window_size
-        crop = self.crop_length
-
-        global_epoch = 0
-        for event in events:
+        for event in patient.get_events():
             if not event.signal_file or not event.label_file:
                 continue
-            signal_file = (
-                os.path.join(self.root_path, event.signal_file)
-                if self.root_path
-                else event.signal_file
-            )
-            label_file = (
-                os.path.join(self.root_path, event.label_file)
-                if self.root_path
-                else event.label_file
-            )
-            data = mne.io.read_raw_edf(
-                signal_file,
-                stim_channel="Event marker",
-                infer_types=True,
-                preload=False,
-                verbose="error",
-            )
-            ann = mne.read_annotations(label_file)
-            data.set_annotations(ann, emit_warning=False)
-            if not set(ann.description) & set(event_id):
-                # No scored stage in this night: events_from_annotations would raise.
+            epochs = self._read_epochs(patient.patient_id, event)
+            if not epochs:
                 continue
-
-            ann_events, event_id_used = mne.events_from_annotations(
-                data, event_id=event_id, chunk_duration=self.chunk_duration
-            )
-            if ann_events.size == 0:
+            signals = np.stack([epoch["signal"].reshape(-1) for epoch in epochs])
+            n_windows = signals.shape[1] // self.window_size
+            if n_windows == 0:
                 continue
-
-            # Pick only the required EEG channel to save memory (7x reduction)
-            ch_i = self._pick_eeg_index(list(data.ch_names))
-            data.pick([data.ch_names[ch_i]])
-
-            epochs_train = mne.Epochs(
-                data,
-                ann_events,
-                event_id_used,
-                tmin=0.0,
-                tmax=self.chunk_duration - 1.0 / data.info["sfreq"],
-                baseline=None,
-                preload=True,
-                on_missing="ignore",
-                verbose="error",
+            windows = signals[:, : n_windows * self.window_size]
+            windows = windows.reshape(-1, self.window_size)[:, : self.crop_length]
+            xt, xd, xf = preprocess_mvcl_views_numpy(
+                windows[..., np.newaxis], time_as_feature=self.time_as_feature
             )
-
-            # Since we picked exactly 1 channel, it is now at index 0
-            signals = epochs_train.get_data()[:, 0, :]
-            labels = epochs_train.events[:, 2]
-
-            n_epochs, n_times = signals.shape
-            n_windows = n_times // win
-            n_full = n_windows * win
-
-            if n_epochs == 0 or n_windows == 0:
-                continue
-
-            # Vectorized window extraction
-            segs = signals[:, :n_full].reshape(n_epochs, n_windows, win)
-            if crop is not None:
-                segs = segs[:, :, :crop]
-            segs = segs.reshape(-1, segs.shape[-1]).astype(np.float32)
-
-            # Vectorized metadata mapping
-            mapped_labels = _FIVE_CLASS[labels.astype(np.int64)]
-            labels_rep = np.repeat(mapped_labels, n_windows)
-            epoch_indices = np.repeat(
-                np.arange(global_epoch, global_epoch + n_epochs), n_windows
-            )
-            window_indices = np.tile(np.arange(n_windows), n_epochs)
-
-            global_epoch += n_epochs
-
-            # Create numpy array directly
-            X_np = segs[..., np.newaxis]
-            xt_np, dx_np, xf_np = preprocess_mvcl_views_numpy(
-                X_np, time_as_feature=self.time_as_feature
-            )
-
-            # Construct samples in a single loop
-            for i in range(len(segs)):
+            for i in range(len(windows)):
+                epoch = epochs[i // n_windows]
                 samples.append(
                     {
-                        "patient_id": pid,
+                        "patient_id": patient.patient_id,
                         "night": event.night,
-                        "patient_age": event.age,
-                        "patient_sex": event.sex,
-                        "epoch_index": int(epoch_indices[i]),
-                        "window_in_epoch": int(window_indices[i]),
-                        "signal": segs[i][np.newaxis, :].copy(),
-                        "xt": torch.from_numpy(xt_np[i]),
-                        "xd": torch.from_numpy(dx_np[i]),
-                        "xf": torch.from_numpy(xf_np[i]),
-                        "label": int(labels_rep[i]),
+                        "start": epoch["start"],
+                        "window_in_epoch": i % n_windows,
+                        # torch.tensor copies: a sample must not hold on to the
+                        # arrays of the whole recording when it is pickled.
+                        "xt": torch.tensor(xt[i]),
+                        "xd": torch.tensor(xd[i]),
+                        "xf": torch.tensor(xf[i]),
+                        "label": int(epoch["label"][0]),
                     }
                 )
 
@@ -452,10 +392,9 @@ def pt_dict_to_pyhealth_samples(
             {
                 "patient_id": f"{patient_id_prefix}_{i}",
                 "record_id": f"{record_id_prefix}_{i}",
-                "signal": signal_array[i][np.newaxis, :].copy(),
-                "xt": torch.from_numpy(xt_np[i]),
-                "xd": torch.from_numpy(dx_np[i]),
-                "xf": torch.from_numpy(xf_np[i]),
+                "xt": torch.tensor(xt_np[i]),  # a copy, not a view of the file
+                "xd": torch.tensor(dx_np[i]),
+                "xf": torch.tensor(xf_np[i]),
                 "label": int(label_array[i]),
             }
         )

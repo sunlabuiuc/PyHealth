@@ -1,14 +1,18 @@
 """Tests for training in stages with ``Trainer.train(..., stage=...)``."""
 
+import copy
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 
+import numpy as np
 import torch
+from torch import nn
 
 from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.models import MLP, MultiViewContrastiveTimeSeriesModel
-from pyhealth.trainer import Trainer
+from pyhealth.trainer import Trainer, get_metrics_fn
 
 VIEWS = ("xt", "xd", "xf")
 
@@ -126,6 +130,150 @@ class TestTrainerStages(unittest.TestCase):
         )
         self.assertEqual(self.model.training_stage, "finetune")
         self.assertEqual(self._files(trainer), {"last.ckpt", "best.ckpt"})
+
+    def test_stage_restores_the_best_epoch_from_memory(self):
+        # Without an output directory there are no checkpoint files.
+        trainer = Trainer(model=self.model, device="cpu", enable_logging=False)
+        states, losses = [], iter([1.0, 2.0, 3.0])
+
+        def evaluate(_):
+            states.append(copy.deepcopy(self.model.state_dict()))
+            return {"loss": next(losses)}
+
+        with patch.object(trainer, "evaluate", side_effect=evaluate):
+            trainer.train(
+                self.loader,
+                val_dataloader=self.loader,
+                epochs=3,
+                stage="pretrain",
+                monitor="loss",
+                monitor_criterion="min",
+                patience=2,
+            )
+        self.assertEqual(len(states), 3)
+        weight = "temporal_projection.weight"
+        self.assertFalse(torch.equal(states[0][weight], states[2][weight]))
+        for key, value in self.model.state_dict().items():
+            torch.testing.assert_close(value, states[0][key])
+
+    def test_early_stopping_and_test_split_while_pretraining(self):
+        trainer = self._trainer()
+        scores = [{"loss": 1.0}, {"loss": 2.0}, {"loss": 0.5}]
+        with patch.object(trainer, "evaluate", side_effect=scores) as evaluate:
+            trainer.train(
+                self.loader,
+                val_dataloader=self.loader,
+                test_dataloader=self.loader,
+                epochs=5,
+                steps_per_epoch=3,  # more than the loader's two batches
+                max_grad_norm=1.0,
+                stage="pretrain",
+                monitor="loss",
+                monitor_criterion="min",
+                patience=1,
+            )
+        # two epochs, then the test split
+        self.assertEqual(evaluate.call_count, 3)
+
+    def test_last_weights_are_kept_without_memory_or_files(self):
+        trainer = Trainer(model=self.model, device="cpu", enable_logging=False)
+        states, losses = [], iter([1.0, 2.0])
+
+        def evaluate(_):
+            states.append(copy.deepcopy(self.model.state_dict()))
+            return {"loss": next(losses)}
+
+        with (
+            patch.object(trainer, "evaluate", side_effect=evaluate),
+            self.assertLogs("pyhealth.trainer", "WARNING"),
+        ):
+            trainer.train(
+                self.loader,
+                val_dataloader=self.loader,
+                epochs=2,
+                stage="pretrain",
+                monitor="loss",
+                monitor_criterion="min",
+                keep_best_in_memory=False,
+            )
+        for key, value in self.model.state_dict().items():
+            torch.testing.assert_close(value, states[1][key])
+
+    def test_unknown_monitor_criterion_raises(self):
+        with self.assertRaisesRegex(ValueError, "median"):
+            self._trainer().train(
+                self.loader,
+                val_dataloader=self.loader,
+                epochs=1,
+                stage="pretrain",
+                monitor="loss",
+                monitor_criterion="median",
+            )
+
+    def test_model_fit_outside_the_trainer_raises(self):
+        self.model.fit_outside_trainer = True
+        with self.assertRaisesRegex(TypeError, "model.fit"):
+            self._trainer().train(self.loader, epochs=1, stage="pretrain")
+
+    def test_patient_ids_without_predictions(self):
+        self.model.set_stage("pretrain")
+        y_true, y_prob, _, patient_ids = self._trainer().inference(
+            self.loader, return_patient_ids=True
+        )
+        self.assertIsNone(y_true)
+        self.assertIsNone(y_prob)
+        self.assertEqual(patient_ids, ["p0", "p1", "p2", "p3"])
+
+
+class PlainModel(nn.Module):
+    """A module that is no BaseModel; it has a ``mode`` only if one is given."""
+
+    def __init__(self, mode=None):
+        super().__init__()
+        self.linear = nn.Linear(1, 1)
+        if mode is not None:
+            self.mode = mode
+
+    def forward(self, x, y, **kwargs):
+        logit = self.linear(x)
+        loss = nn.functional.binary_cross_entropy_with_logits(logit, y)
+        return {"loss": loss, "y_true": y, "y_prob": torch.sigmoid(logit)}
+
+
+class TestInferenceWithoutLabelProcessor(unittest.TestCase):
+    def setUp(self):
+        self.batches = [
+            {"x": torch.tensor([[0.0], [1.0]]), "y": torch.tensor([[0.0], [1.0]])},
+            {"x": torch.tensor([[2.0]]), "y": torch.tensor([[1.0]])},
+        ]
+
+    def _trainer(self, mode=None):
+        return Trainer(model=PlainModel(mode), device="cpu", enable_logging=False)
+
+    def test_predictions_are_concatenated(self):
+        trainer = self._trainer()
+        y_true, y_prob, loss = trainer.inference(self.batches)
+        np.testing.assert_array_equal(y_true, [[0.0], [1.0], [1.0]])
+        with torch.no_grad():
+            expected = torch.sigmoid(
+                trainer.model.linear(torch.tensor([[0.0], [1.0], [2.0]]))
+            )
+        np.testing.assert_allclose(y_prob, expected.numpy(), rtol=1e-6)
+        self.assertEqual(trainer.evaluate(self.batches), {"loss": loss})
+
+    def test_metrics_function_of_a_mode(self):
+        scores = get_metrics_fn("binary")(
+            np.array([0, 1]), np.array([0.2, 0.9]), metrics=["roc_auc"]
+        )
+        self.assertEqual(scores, {"roc_auc": 1.0})
+        with self.assertRaises(ValueError):
+            get_metrics_fn("no_such_mode")
+
+    def test_mode_selects_the_metrics(self):
+        scores = self._trainer("binary").evaluate(self.batches)
+        self.assertIn("roc_auc", scores)
+        with self.assertRaises(ValueError):
+            self._trainer("no_such_mode").evaluate(self.batches)
 
 
 if __name__ == "__main__":

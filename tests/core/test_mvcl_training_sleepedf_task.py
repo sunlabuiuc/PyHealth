@@ -1,3 +1,4 @@
+import pickle
 import shutil
 import subprocess
 import sys
@@ -129,7 +130,7 @@ class TestMVCLTrainingSleepEEGTask(unittest.TestCase):
             description=descriptions,
         )
 
-    def _run_on_one_night(self, stages):
+    def _run_on_one_night(self, stages, **kwargs):
         """Runs the task on a mocked patient whose night has the given stages."""
         event = SimpleNamespace(
             signal_file=str(self.cassette_dir / "SC4011E0-PSG.edf"),
@@ -139,13 +140,13 @@ class TestMVCLTrainingSleepEEGTask(unittest.TestCase):
             sex="F",
         )
         patient = SimpleNamespace(patient_id="1", get_events=lambda: [event])
-        module = "pyhealth.tasks.mvcl_training_sleepedf_task.mne"
+        module = "pyhealth.tasks.sleep_staging_v2.mne"
         annotations = Annotations([0.0, 30.0], [30.0, 30.0], stages)
         with (
             patch(f"{module}.io.read_raw_edf", side_effect=self._mock_read_raw_edf),
             patch(f"{module}.read_annotations", return_value=annotations),
         ):
-            return MVCLTrainingSleepEEG()(patient)
+            return MVCLTrainingSleepEEG(**kwargs)(patient)
 
     def test_unscored_epochs_and_nights_are_skipped(self):
         self.assertEqual(self._run_on_one_night(["Sleep stage ?", "Movement time"]), [])
@@ -155,6 +156,38 @@ class TestMVCLTrainingSleepEEGTask(unittest.TestCase):
     def test_stages_three_and_four_are_merged(self):
         samples = self._run_on_one_night(["Sleep stage 3", "Sleep stage 4"])
         self.assertEqual({s["label"] for s in samples}, {3})
+
+    def assert_views_own_their_memory(self, samples):
+        """``set_task`` pickles each sample, so no view may drag in the others."""
+        for key in ("xt", "xd", "xf"):
+            view = samples[0][key]
+            self.assertEqual(
+                view.untyped_storage().nbytes(), view.numel() * view.element_size()
+            )
+        payload = sum(samples[0][key].numel() * 4 for key in ("xt", "xd", "xf"))
+        # what is left is the pickle's own overhead, about 1 KB
+        self.assertLess(len(pickle.dumps(samples[0])), payload + 4096)
+
+    def test_pickled_samples_hold_one_window_only(self):
+        for time_as_feature in (False, True):
+            tensors = {"samples": torch.randn(500, 1, 178), "labels": torch.zeros(500)}
+            self.assert_views_own_their_memory(
+                pt_dict_to_pyhealth_samples(tensors, time_as_feature=time_as_feature)
+            )
+        self.assert_views_own_their_memory(
+            self._run_on_one_night(["Sleep stage W", "Sleep stage R"])
+        )
+
+    def test_wake_around_sleep_is_trimmed(self):
+        night = ["Sleep stage W", "Sleep stage R"]
+        labels = [s["label"] for s in self._run_on_one_night(night)]
+        self.assertEqual(labels, [4] * 15)
+        for minutes in (0.5, None):
+            samples = self._run_on_one_night(night, wake_edge_minutes=minutes)
+            self.assertEqual([s["label"] for s in samples], [0] * 15 + [4] * 15)
+            self.assertEqual([s["start"] for s in samples], [0.0] * 15 + [30.0] * 15)
+        # a night without sleep has no sleep period to keep
+        self.assertEqual(self._run_on_one_night(["Sleep stage W"] * 2), [])
 
     def test_import_from_pyhealth_tasks(self):
         """Matches notebook usage: from pyhealth.tasks import MVCLTrainingSleepEEG."""
@@ -171,20 +204,29 @@ class TestMVCLTrainingSleepEEGTask(unittest.TestCase):
 
         dataset = SleepEDFDataset(root=str(self.dummy_dataset_dir), subset="cassette")
         task = MVCLTrainingSleepEEG(
-            window_size=200, crop_length=178, eeg_channel="EEG Fpz-Cz"
+            window_size=200, crop_length=178, wake_edge_minutes=None
         )
 
         with (
             patch(
-                "pyhealth.tasks.mvcl_training_sleepedf_task.mne.io.read_raw_edf",
+                "pyhealth.tasks.sleep_staging_v2.mne.io.read_raw_edf",
                 side_effect=self._mock_read_raw_edf,
             ),
             patch(
-                "pyhealth.tasks.mvcl_training_sleepedf_task.mne.read_annotations",
+                "pyhealth.tasks.sleep_staging_v2.mne.read_annotations",
                 side_effect=self._mock_read_annotations,
             ),
         ):
             sample_dataset = dataset.set_task(task, num_workers=1)
+
+            # another selection must not reuse the cache of the first
+            one_subject = dataset.set_task(
+                MVCLTrainingSleepEEG(wake_edge_minutes=None, subjects=[2]),
+                num_workers=1,
+            )
+
+        self.assertEqual({s["patient_id"] for s in one_subject}, {"2"})
+        self.assertEqual(len(one_subject), 30)
 
         # 2 patients x 2 epochs each x (3000 / 200) windows = 60 windows
         self.assertEqual(len(sample_dataset), 60)
