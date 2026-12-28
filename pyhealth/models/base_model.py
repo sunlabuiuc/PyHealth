@@ -50,7 +50,8 @@ class BaseModel(ABC, nn.Module):
         A task may offer several views of its samples (see
         :class:`~pyhealth.tasks.BaseTask`). A model class lists the view
         names it reads in :attr:`accepted_views`, most preferred first;
-        ``MyTask(model=MyModel)`` then selects a fitting view, and building
+        ``dataset.set_task(task, view=TaskView.for_model(MyModel))`` then
+        selects a fitting view, and building
         the model on a dataset of another view raises an error that says
         which view to use. An empty tuple means the model does not say: on
         a dataset of a named view it builds, with a warning that names the
@@ -137,12 +138,12 @@ class BaseModel(ABC, nn.Module):
                     name, view, view, fitting,
                 )
             elif view not in accepted:
-                how = f"{task}(model={name})" if task else f"model={name}"
                 raise ValueError(
                     f"{name} reads the views "
                     f"{', '.join(repr(v) for v in accepted)}; this dataset was "
-                    f"built with the view {view!r}. Create the task with "
-                    f"{how} to select a view {name} reads, or use a model "
+                    f"built with the view {view!r}. Build the dataset with "
+                    f"dataset.set_task(task, view=TaskView.for_model({name})) "
+                    f"to select a view {name} reads, or use a model "
                     f"that reads {view!r}: {fitting}."
                 )
         processors = getattr(dataset, "output_processors", None) or {}
@@ -158,7 +159,7 @@ class BaseModel(ABC, nn.Module):
                 f"{model} (reads "
                 f"{', '.join(repr(v) for v in getattr(exported, model).accepted_views)})"
                 for model in models_reading(
-                    ["jagged", "dense", "tabular", "events"], per_step=True
+                    ["jagged", "dense", "tabular", "events", "llm_text"], per_step=True
                 )
             ]
             raise ValueError(

@@ -21,6 +21,7 @@ from typing import Any, ClassVar
 import numpy as np
 import polars as pl
 
+from ..data.records import Code, Numeric, SeriesNode, StructNode
 from .knowrare_mimic4 import icd_category
 from .yaib_eicu import YAIBMortalityEICU
 
@@ -119,6 +120,50 @@ def _eicu_icd_category(raw_code: str | None) -> str | None:
     """Returns the first preferred ICD category from an eICU ``icd9code`` cell."""
     categories = _eicu_icd_categories(raw_code)
     return categories[0] if categories else None
+
+
+def _dynamic_values(record: Any, n_features: int) -> np.ndarray:
+    """Values of a YAIB ``dynamic`` field as a 2D array (``Record`` or legacy dict)."""
+    if isinstance(record, SeriesNode):
+        if not record.data:
+            return np.empty((0, n_features), dtype=np.float64)
+        return np.stack(
+            [np.asarray(row.data, dtype=np.float64) for row in record.data]
+        )
+    return np.asarray(record["values"], dtype=np.float64)
+
+
+def _slot_float(record: StructNode, name: str) -> float:
+    node = record.data.get(name)
+    if isinstance(node, Numeric):
+        return float(np.asarray(node.data, dtype=np.float64).item())
+    return float("nan")
+
+
+def _static_values(record: Any) -> list[float]:
+    """YAIB ``static`` as ``[age, sex, height, weight]`` floats.
+
+    The YAIB tasks emit a ``StructNode`` whose ``sex`` slot is a ``Code``
+    (``"male"``/``"female"``) and whose other slots are ``Numeric``;
+    omitted slots become ``nan``. Legacy ``Numeric``/dict records are
+    still accepted.
+    """
+    if isinstance(record, StructNode):
+        sex_node = record.data.get("sex")
+        sex = float("nan")
+        if isinstance(sex_node, Code):
+            sex = {"male": 1.0, "female": 0.0}.get(sex_node.code, float("nan"))
+        elif isinstance(sex_node, Numeric):
+            sex = float(np.asarray(sex_node.data, dtype=np.float64).item())
+        return [
+            _slot_float(record, "age"),
+            sex,
+            _slot_float(record, "height"),
+            _slot_float(record, "weight"),
+        ]
+    if isinstance(record, Numeric):
+        return list(np.asarray(record.data, dtype=np.float64))
+    return list(record["values"][0])
 
 
 class KnowRareICUMortalityEICU(YAIBMortalityEICU):
@@ -220,6 +265,7 @@ class KnowRareICUMortalityEICU(YAIBMortalityEICU):
     """
 
     task_name: str = "KnowRareICUMortalityEICU"
+    input_fields: ClassVar[tuple[str, ...]] = ()
     input_schema: ClassVar[dict[str, Any]] = {
         "dynamic": ("tensor", {"normalization": "zscore", "impute_strategy": "zero"}),
         "static": (
@@ -396,16 +442,14 @@ class KnowRareICUMortalityEICU(YAIBMortalityEICU):
             info = stay_info.get(stay_id)
             if info is None or info["condition"] is None:
                 continue
-            values = np.asarray(sample["dynamic"]["values"], dtype=np.float64)
+            values = _dynamic_values(sample["dynamic"], len(self.DYNAMIC_FEATURES))
             dynamic = _fill_both_ways(values[: self.observation_hours])
             out.append(
                 {
                     **sample,
                     "patienthealthsystemstayid": stay_to_visit.get(stay_id),
                     "dynamic": dynamic.astype(np.float32),
-                    # The YAIB tasks emit static as a t = 0 series; KnowRare
-                    # reads it as one flat vector.
-                    "static": list(sample["static"]["values"][0]),
+                    "static": _static_values(sample["static"]),
                     "condition": info["condition"],
                     "diagnoses": sorted(info["diagnoses"]),
                     "drugs": sorted(info["drugs"]),

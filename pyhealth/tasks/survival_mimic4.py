@@ -15,7 +15,7 @@ from typing import Any, ClassVar
 import numpy as np
 import polars as pl
 
-from .yaib_mimic4 import _parse_time, _YAIBMIMIC4Task
+from .yaib_mimic4 import _DYNAMIC_FEATURES, _parse_time, _YAIBMIMIC4Task
 
 
 class InHospitalSurvivalMIMIC4(_YAIBMIMIC4Task):
@@ -72,8 +72,26 @@ class InHospitalSurvivalMIMIC4(_YAIBMIMIC4Task):
     """
 
     task_name: str = "InHospitalSurvivalMIMIC4"
+    input_fields: ClassVar[tuple[str, ...]] = ()
     input_schema: ClassVar[dict[str, Any]] = {
-        "dynamic": _YAIBMIMIC4Task.input_schema["dynamic"],
+        "dynamic": (
+            "jagged",
+            {
+                "levels": [
+                    {
+                        "ordering": "series",
+                        "values": [len(_DYNAMIC_FEATURES)],
+                        "impute": [
+                            {"method": "forward_fill"},
+                            {"method": "mean", "by_dims": ()},  # per feature
+                            {"method": "zero"},
+                        ],
+                        "normalize": {"method": "zscore"},
+                        "missing_indicator": True,
+                    }
+                ]
+            },
+        ),
         "static": (
             "tensor",
             {

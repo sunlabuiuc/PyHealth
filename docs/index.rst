@@ -233,6 +233,7 @@ Quick Navigation
    api/datasets
    api/graph
    api/tasks
+   api/views
    api/models
    api/processors
    api/sampler

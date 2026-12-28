@@ -1,6 +1,7 @@
 import os
 import time
 import uuid
+import inspect
 import warnings
 from typing import List
 
@@ -229,6 +230,12 @@ def models_reading(views, per_step: bool = False) -> list[str]:
     for value in vars(exported).values():
         if not (isinstance(value, type) and issubclass(value, BaseModel)):
             continue
+        if inspect.isabstract(value):
+            continue
+        if getattr(value, "building_block", False):
+            continue
+        if value.__name__ in ("EHRFoundationModelBase", "GradientBoostedTreeModel"):
+            continue
         if wanted & set(value.accepted_views or ()) and (
             value.per_step_output or not per_step
         ):
@@ -284,10 +291,10 @@ def unpack_feature(processor, feature):
         >>> unpack_feature(None, (torch.arange(3), value))[0] is value
         True
     """
-    if not isinstance(feature, (tuple, list)):
+    if not isinstance(feature, tuple):
         return feature, None
     names = schema_names(processor)
-    if len(names) == len(feature) and "value" in names:
+    if names and len(names) == len(feature) and "value" in names:
         parts = dict(zip(names, feature))
         return parts["value"], parts.get("mask")
     if len(feature) == 2:

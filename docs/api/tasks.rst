@@ -123,106 +123,154 @@ a single property.
 Task Views
 ----------
 
-A task defines the cohort, prediction time, label and measurements. A task
-can also offer several *views*: named input schemas that turn those same
-samples into the input different model families read.
+Tasks define the cohort, prediction time, label and the raw input fields. A
+task does **not** define model-specific tensor layouts. Instead, record-based
+tasks emit lossless :class:`~pyhealth.data.records.Record` values from
+``pyhealth.data.records`` (such as ``Numeric``, ``Code``, ``CodeSet``,
+``SeriesNode``, ``StructNode`` and ``EventSeries``) and declare the emitted
+field names in ``input_fields``. ``BaseTask`` is decoupled from both views and
+models: tasks are not constructed with a view or model argument and do not
+carry view tables or per-task view settings; the view is chosen externally.
+
+A :class:`~pyhealth.views.TaskView` projects those same task samples into the
+input layout a model family reads. The view is chosen when the task is applied
+to a dataset, through ``dataset.set_task(task, view=..., split=...)`` or
+``create_sample_dataset(..., view=...)``:
 
 .. code-block:: python
 
     from pyhealth.datasets import PatientSplit, SubjectSplit
-    from pyhealth.models import Transformer
+    from pyhealth.models import RNN_V2, Transformer
     from pyhealth.tasks import YAIBMortalityMIMIC4
+    from pyhealth.views import JaggedView, TaskView
 
-    task = YAIBMortalityMIMIC4()                  # the default view
-    task = YAIBMortalityMIMIC4(view="dense")      # a view by name
-    task = YAIBMortalityMIMIC4(model=Transformer) # the view Transformer reads
+    task = YAIBMortalityMIMIC4()
+    split = SubjectSplit.load_or_draw(
+        dataset, "seed0", PatientSplit((0.8, 0.1, 0.1))
+    )
+    train, val, test = dataset.set_task(task, view=JaggedView(), split=split)
 
-    split = SubjectSplit.load_or_draw(dataset, "seed0", PatientSplit((0.8, 0.1, 0.1)))
-    train, val, test = dataset.set_task(task, split=split)
-    model = Transformer(train)
+    # Pick the view a model class accepts, or pass a registered view name.
+    dense_train, dense_val, dense_test = dataset.set_task(
+        task, view=TaskView.for_model(Transformer), split=split
+    )
+    # TaskView.for_model(Transformer) is DenseView(); view="dense" is equivalent.
 
-Every view of a task uses the same samples, labels and split: ``__call__``
-runs once and is cached once, and ``SubjectSplit.load_or_draw`` saves one
-assignment of patients to parts for every task on the dataset. Everything
-else may differ per view: imputation, scaling, encoding, layout. Whatever a
-view learns from data is learned on the training part, so ``set_task``
-requires ``split=`` for such a view.
+Every view of a task uses the same samples, labels, split and task cache:
+``__call__`` runs once and is cached once, and ``SubjectSplit.load_or_draw``
+saves one patient-to-part assignment for every task on the dataset. Everything
+else may differ per view: imputation, scaling, encoding and layout. View state
+that learns from data is fitted on the training split only, so such views
+require ``split=`` (``dataset.set_task`` raises without it). Calling
+``create_sample_dataset(..., view=...)`` directly with a fitted view and
+``split=None`` emits a warning because validation/test samples shaped the view.
 
-The per-stay YAIB tasks (mortality, kidney function) offer four views, one
-per input layout that model families read. The per-hour tasks (length of
-stay, AKI, sepsis) offer ``jagged`` alone: their labels need a per-step
-output, which only RNN_V2 has.
+The built-in views live in :mod:`pyhealth.views` (see :doc:`views`):
 
 .. list-table::
    :header-rows: 1
-   :widths: 15 40 45
+   :widths: 16 42 42
 
    * - View
-     - Input
+     - Output
      - Read by
-   * - ``jagged`` (default)
-     - Record structures
-     - RNN_V2, SequenceTransformerNetwork
-   * - ``dense``
-     - Padded ``(value, mask)`` and a static vector, same values as ``jagged``
+   * - :class:`~pyhealth.views.DenseView` (``"dense"``)
+     - Padded ``(value, mask)`` series tensors and dense static vectors (with
+       missing indicators and training-split standardization)
      - RNN, MultimodalRNN, Transformer, TCN, RETAIN, MultimodalRETAIN,
        AdaCare, MultimodalAdaCare, ConCare, StageNet, StageAttentionNet,
        GRASP, Agent, JambaEHR, KnowRare, BEHRT, BiteNet, UDC, CNN, GCN, GAT,
        Deepr, EHRMamba, MAESTRO, MLP, LogisticRegression
-   * - ``tabular``
-     - One fixed-width vector per stay: each feature's last, mean, minimum and
-       maximum of the ``jagged`` values and the fraction of hours measured,
-       plus the static vector
+   * - :class:`~pyhealth.views.JaggedView` (``"jagged"``)
+     - Packed hierarchical records via ``JaggedFeatureProcessor``, without
+       padding; static records are a ``single`` level
+     - RNN_V2, SequenceTransformerNetwork
+   * - :class:`~pyhealth.views.TabularView` (``"tabular"``)
+     - One fixed-width vector per sample: configurable series summaries
+       (last, mean, min, max, fraction measured) plus static features and
+       optional code bags
      - XGBoostModel, LightGBMModel, CaliForest, LogisticRegression, MLP,
        SequenceTransformerNetwork
-   * - ``events``
-     - One ``(time, code, value, unit)`` event per measured value, nothing imputed
+   * - :class:`~pyhealth.views.EventView` (``"events"``)
+     - Chronological ``(time, code, value, unit)`` ``events`` and
+       ``birth_datetime``; by default static non-age values and codes are
+       emitted as origin events (``include_static_events=True``), and
+       ``code_prefix`` / ``code_overrides`` rename or map event codes
      - HFEHRFoundationModel, CLMBR
+   * - :class:`~pyhealth.views.LLMTextView` (``"llm_text"``)
+     - A single serialized clinical ``prompt`` string for LLM encoders
+     - LLM / text-encoder pipelines
 
-A model lists the views it reads in ``accepted_views``, most preferred first;
-building it on another view raises an error naming the one to use. A model
-that reads a view takes each field's parts by the names in its processor's
-``schema()`` (``pyhealth.models.utils.unpack_feature``), not by position:
-``dense`` gives ``(value, mask)``, where the StageNet processors give
-``(time, value)``. The ``dense`` models leave padded steps out by that mask,
-so a stay's prediction does not depend on the padding its batch adds. Three
-are batch-dependent by design: GRASP clusters the patients of a batch, Agent
-samples its actions even in evaluation, and MAESTRO's sparse attention
-samples keys and downsamples over the padded length.
+A model lists the views it accepts in ``accepted_views``, most preferred
+first. ``TaskView.for_model(ModelClass)`` returns the first matching registered
+view; building a model on a dataset built with a view it does not read raises
+an error naming the view to use. A model that reads a view takes each field's
+parts by the names in its processor's ``schema()``
+(``pyhealth.models.utils.unpack_feature``), not by position. ``DenseView``
+gives ``(value, mask)`` (StageNet processors give ``(time, value)``), and the
+dense models leave padded steps out by that mask, so a sample's prediction does
+not depend on batch padding. Three are batch-dependent by design: GRASP
+clusters the patients of a batch, Agent samples actions even in evaluation,
+and MAESTRO's sparse attention samples keys over the padded length.
 
-**Your own version of a view.** Change settings field by field with
-``view_overrides``. The given settings replace the processor's (a nested
-setting, such as ``levels``, is replaced whole); a processor spec instead
-of settings swaps the processor:
+**Unsupported fields, dropped modalities and the manifest.** Every view
+defaults to ``on_unsupported="error"``: an unsupported field or record modality
+raises instead of being silently ignored. Pass ``on_unsupported="drop"`` to
+drop and record such fields, and/or ``drop_modalities=(Image, Volume)`` to
+recursively prune matching record types from nested series, sets, structs and
+graphs. Each built dataset exposes the fitted view through
+``dataset.view_obj``, the view name through ``dataset.view`` (``None`` for
+legacy tasks without a view), and the audit manifest through
+``dataset.view_manifest`` (a :class:`~pyhealth.views.ViewManifest` with
+``view_name``, ``consumed_fields``, ``dropped_fields`` and ``warnings``). For
+example:
+
+.. code-block:: python
+
+    from pyhealth.data.records import Image
+    from pyhealth.views import TabularView
+
+    view = TabularView(on_unsupported="drop", drop_modalities=(Image,))
+    samples = create_sample_dataset(
+        records, {}, task.output_schema, view=view, input_fields=task.input_fields
+    )
+    print(samples.view_manifest.dropped_fields)
+
+**EventView details.** ``EventView`` merges timed record fields into one
+chronological event stream and derives ``birth_datetime`` from the static age
+field (``age_key="age"``). Static non-age numerics and codes become origin
+events by default (``include_static_events=True``); set
+``include_static_events=False`` to send them through ``on_unsupported``.
+Codes default to bare column/feature names; ``code_prefix="YAIB"`` emits
+``YAIB/<feature>`` and ``code_overrides={...}`` maps specific codes (for
+example to a pretrained vocabulary's LOINC code). ``model.coverage_report()``
+shows how many events a foundation model recognized.
+
+**Writing a record-based task.** Declare ``input_fields`` and emit lossless
+records; then any view above can project the same task output:
 
 .. code-block:: python
 
-    YAIBMortalityMIMIC4(view="dense", view_overrides={"dynamic": {"normalize": False}})
-    YAIBMortalityMIMIC4(view="events",
-                        view_overrides={"dynamic": {"codes": {"crea": "LOINC/2160-0"}}})
-
-Event codes default to ``"YAIB/<feature>"``, which no pretrained vocabulary
-knows; ``model.coverage_report()`` shows how many events a model recognised.
-The birth time comes from the static ``age``; a stay without one has no birth
-time, and CLMBR then counts ages from the stay's first event.
-Pass a whole input schema as ``view`` for anything further, or subclass the
-task and extend ``views`` to name a view.
-
-To give your own task views, set ``views`` (and optionally ``default_view``,
-else the first) instead of ``input_schema``:
-
-.. code-block:: python
+    from pyhealth.tasks import BaseTask
+    from pyhealth.views import DenseView
 
     class MyICUTask(BaseTask):
         task_name = "MyICUTask"
-        views = {
-            "dense": {"dynamic": ("dense_series", {}), "static": ("dense_static", {})},
-            "events": {"dynamic": ("event_stream", {"names": ["hr", "crea"]})},
-        }
+        input_fields = ("dynamic", "static")
         output_schema = {"mortality": "binary"}
 
         def __call__(self, patient):
-            ...  # emit "dynamic" and "static" with NaN where not measured
+            ...  # return lossless Record values in "dynamic" and "static"
+
+    train, val, test = dataset.set_task(
+        MyICUTask(), view=DenseView(), split=PatientSplit((0.8, 0.1, 0.1))
+    )
+
+Legacy tasks can continue to declare an ``input_schema`` of processor specs
+and work without a view. Record-based tasks have ``input_schema == {}`` and
+require a view at ``set_task`` / ``create_sample_dataset`` time. For custom
+projection behavior, subclass :class:`~pyhealth.views.TaskView` and register
+it with ``register_view`` instead of adding view logic to a task.
 
 Processor String Keys
 ----------------------

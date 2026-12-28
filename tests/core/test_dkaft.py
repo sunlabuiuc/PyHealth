@@ -207,7 +207,29 @@ def test_yaib_mimic3_single_record_static():
     ]
     dataset = create_sample_dataset(
         samples=samples,
-        input_schema=YAIBMortalityMIMIC3.input_schema,
+        # YAIB tasks now emit lossless Records (``input_schema == {}``), so
+        # declare the legacy jagged schema this test exercises directly:
+        # a series of dynamic values and one single-record static row whose
+        # NaN height gets a missing indicator (4 values + 4 mask entries).
+        input_schema={
+            "dynamic": (
+                "jagged",
+                {"levels": [{"ordering": "series", "values": [features]}]},
+            ),
+            "static": (
+                "jagged",
+                {
+                    "levels": [
+                        {
+                            "ordering": "single",
+                            "values": [4],
+                            "impute": {"method": "zero"},
+                            "missing_indicator": True,
+                        }
+                    ]
+                },
+            ),
+        },
         output_schema={"duration": "tensor", "event": "tensor"},
         dataset_name="dkaft_yaib_mimic3",
     )

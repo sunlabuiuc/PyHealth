@@ -75,7 +75,6 @@ from copy import deepcopy
 from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
-from typing import Any, ClassVar
 
 import numpy as np
 import torch
@@ -86,6 +85,7 @@ from pyhealth.models import SequenceTransformerNetwork
 from pyhealth.tasks import YAIBMortalityMIMIC3
 from pyhealth.trainer import Trainer
 from pyhealth.utils import set_seed
+from pyhealth.views import JaggedView
 
 # Folder with the MIMIC-III CSV files (the unzipped demo, or full MIMIC-III).
 # Set it here, or pass --root on the command line.
@@ -112,13 +112,17 @@ class DynamicOnlyMortality(YAIBMortalityMIMIC3):
     """YAIB mortality with only the dynamic features.
 
     YAIB still computes static values to select patients, but the model
-    only uses the dynamic field.
+    only uses the dynamic field. Pair it with a view such as
+    ``dataset.set_task(DynamicOnlyMortality(), view=JaggedView(), ...)``,
+    which projects the lossless Record onto the dynamic field alone.
+
+    Examples:
+        >>> DynamicOnlyMortality.input_fields
+        ('dynamic',)
     """
 
     task_name = "SequenceTransformerDynamicOnlyMortalityMIMIC3"
-    input_schema: ClassVar[dict[str, Any]] = {
-        "dynamic": deepcopy(YAIBMortalityMIMIC3.input_schema["dynamic"])
-    }
+    input_fields = ("dynamic",)
 
 
 def run(train, val, test, config, seed, initial_cnn):
@@ -256,6 +260,7 @@ def main():
     for seed in range(args.seeds):
         train, val, test = dataset.set_task(
             DynamicOnlyMortality(),
+            view=JaggedView(),
             split=PatientSplit(ratios=(0.6, 0.2, 0.2), seed=seed),
             num_workers=1,
         )
