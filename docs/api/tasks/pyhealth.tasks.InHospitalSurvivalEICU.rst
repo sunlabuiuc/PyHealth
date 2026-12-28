@@ -21,7 +21,7 @@ Differences from the paper
   last one.
 - 46 of the paper's 51 hourly variables: PyHealth's eICU config does not load
   central venous pressure, the three pulmonary artery pressures and end-tidal
-  CO2. The threshold of 20 is unchanged, so slightly fewer hours pass it.
+  CO2. The threshold of 20 is unchanged.
 - Sex is a static variable; the paper's eICU list has only age and body mass
   index.
 - Demographics come from the first ICU stay, not the mean over ICU stays.

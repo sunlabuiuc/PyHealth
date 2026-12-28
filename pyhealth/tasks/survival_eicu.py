@@ -139,9 +139,9 @@ class InHospitalSurvivalEICU(_TrajSurvSurvivalTask):
         min_observed_features: Keep only hours with more than this many
             observed variables (20 in the paper). Static variables that are
             known count in every hour. The paper's list also has the five
-            variables named above, so slightly fewer hours pass here. The
-            first hour is always kept, and a hospital stay needs two records.
-            ``None`` keeps every hour of the window, measured or not.
+            hourly variables named above, but not sex. The first hour is
+            always kept, and a hospital stay needs two records. ``None`` keeps
+            every hour of the window, measured or not.
 
     Examples:
         >>> from pyhealth.datasets import eICUDataset
