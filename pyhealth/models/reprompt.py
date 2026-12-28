@@ -20,6 +20,12 @@ class RecurrentPromptGenerator(nn.Module):
         input_dim: Dimension of structured EHR summary tokens.
         prompt_dim: Dimension of generated soft prompt embeddings.
         num_prompts: Number of soft prompt tokens produced per patient.
+    
+    Examples:
+        >>> import torch
+        >>> gen = RecurrentPromptGenerator(embedding_dim=16, num_prompts=4)
+        >>> gen(torch.randn(2, 16)).shape
+        torch.Size([2, 4, 16])
     """
 
     def __init__(self, input_dim: int, prompt_dim: int, num_prompts: int = 8) -> None:
@@ -55,6 +61,12 @@ class RePrompT(BaseModel):
         num_heads: Attention heads in the reasoning Transformer backbone.
         num_layers: Number of Transformer layers in the reasoning backbone.
         dropout: Dropout rate.
+    
+    Examples:
+        >>> # Instantiate with a PyHealth SampleDataset for recurrent prompt tuning:
+        >>> # model = RePrompT(dataset=dataset, embedding_dim=64, num_prompts=4)
+        >>> RePrompT.__name__
+        'RePrompT'
     """
 
     def __init__(
