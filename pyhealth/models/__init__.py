@@ -340,5 +340,5 @@ from .time_delta_gru import (
 from .tardiff import (
     ConditionalDenoiser1D as ConditionalDenoiser1D,
     SinusoidalTimestepEmbedding as SinusoidalTimestepEmbedding,
-    TarDiff as TarDiffClassifier,
+    TarDiff as TarDiffClassifier,  # noqa: F401
 )
