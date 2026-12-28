@@ -7,12 +7,16 @@ from typing import Any, ClassVar, Dict, List, Optional, Set, Tuple
 import polars as pl
 
 from .base_task import BaseTask
+from .prediction_window import PredictionWindow, _date, _measurements, _views, _WindowTask
 
 
 class DKAPredictionMIMIC4(BaseTask):
     """Task for predicting Diabetic Ketoacidosis (DKA) in the general patient population.
 
     Works with :class:`~pyhealth.datasets.MIMIC4Dataset`.
+
+    For a fixed horizon at each discharge, use :meth:`windowed`. The
+    original constructor retains the retrospective patient-level target.
 
     This task creates PATIENT-LEVEL samples from ALL patients in the dataset,
     predicting whether they will develop DKA. Features are collected from
@@ -97,7 +101,19 @@ class DKAPredictionMIMIC4(BaseTask):
         }
         self.output_schema: Dict[str, str] = {"label": "binary"} # type: ignore
 
-    def _is_dka_code(self, code: str, version: Any) -> bool:
+    @classmethod
+    def windowed(cls, **kwargs: Any) -> "WindowedDKAPredictionMIMIC4":
+        """Build the incident, time-windowed version of this task.
+
+        Examples:
+            >>> task = DKAPredictionMIMIC4.windowed()
+            >>> task.window.horizon.days
+            90
+        """
+        return WindowedDKAPredictionMIMIC4(**kwargs)
+
+    @classmethod
+    def _is_dka_code(cls, code: str, version: Any) -> bool:
         """Check if an ICD code represents Diabetic Ketoacidosis."""
         if not code:
             return False
@@ -105,9 +121,9 @@ class DKAPredictionMIMIC4(BaseTask):
         version_str = str(version) if version is not None else ""
 
         if version_str == "10":
-            return any(normalized.startswith(p) for p in self.DKA_ICD10_PREFIXES)
+            return any(normalized.startswith(p) for p in cls.DKA_ICD10_PREFIXES)
         if version_str == "9":
-            return normalized in self.DKA_ICD9_CODES
+            return normalized in cls.DKA_ICD9_CODES
         return False
 
     def _build_lab_vector(self, lab_df: pl.DataFrame) -> List[float]:
@@ -271,6 +287,118 @@ class DKAPredictionMIMIC4(BaseTask):
             "labs": (all_lab_times, all_lab_values),
             "label": int(has_dka),
         }]
+
+
+_DKA_WINDOW = PredictionWindow(timedelta(days=30), timedelta(days=90))
+
+
+class WindowedDKAPredictionMIMIC4(_WindowTask):
+    """Predict the first DKA-coded admission using pre-discharge lab history.
+
+    Use admissions, diagnoses_icd and labevents. At each live discharge,
+    predict a subsequent admission with a DKA diagnosis. Its admission
+    time is a proxy for a coded encounter, not the clinical onset of DKA.
+    A control needs a recorded encounter reaching the end of the horizon.
+    This restricts the cohort to observed follow-up. Care elsewhere is
+    unobserved. No data from the outcome admission enter the input.
+
+    Args:
+        window: Observation, outcome and lead intervals. Defaults to 30 days
+            of lab history and the next 90 days as the outcome interval.
+        bins: Number of equal-width bins of mean observed lab values.
+        view: Input layout, defaulting to jagged records.
+        model: Choose the layout by model on versions supporting task views.
+        view_overrides: Processor settings on versions supporting task views.
+
+    Examples:
+        >>> from pyhealth.tasks import WindowedDKAPredictionMIMIC4
+        >>> task = WindowedDKAPredictionMIMIC4(bins=10)
+        >>> task.output_schema
+        {'label': 'binary'}
+    """
+
+    task_name = "WindowedDKAPredictionMIMIC4"
+    # Keep one assay per channel. For example, measured osmolality and
+    # calculated osmolality must not be averaged into one observation.
+    _labs: ClassVar[dict[str, str]] = {
+        "50983": "sodium",
+        "50971": "potassium",
+        "50902": "chloride",
+        "50882": "bicarbonate",
+        "50931": "glucose",
+        "50893": "total_calcium",
+        "50960": "magnesium",
+        "50868": "anion_gap",
+        "50964": "measured_osmolality",
+        "50970": "phosphate",
+    }
+    features = tuple(_labs.values())
+    views = _views(features)
+    history_tables = ("admissions", "diagnoses_icd")
+    measurement_items: ClassVar[dict[str, tuple[str, ...]]] = {
+        "labevents": tuple(_labs)
+    }
+
+    def __init__(
+        self,
+        window: PredictionWindow = _DKA_WINDOW,
+        bins: int = 30,
+        *,
+        view=None,
+        model=None,
+        view_overrides=None,
+    ):
+        super().__init__(
+            window, bins, view=view, model=model, view_overrides=view_overrides
+        )
+
+    def __call__(self, patient: Any) -> list[dict[str, Any]]:
+        """Use the same discharge landmarks for future cases and controls."""
+        admissions = patient.get_events(event_type="admissions")
+        if not admissions:
+            return []
+        if "diagnoses_icd/icd_code" not in patient.data_source.columns:
+            raise ValueError("Load diagnoses_icd to ascertain DKA outcomes")
+        cases = {
+            str(dx.hadm_id)
+            for dx in patient.get_events(event_type="diagnoses_icd")
+            if DKAPredictionMIMIC4._is_dka_code(dx.icd_code, dx.icd_version)
+        }
+        starts = {
+            str(a.hadm_id): a.timestamp
+            for a in admissions
+            if a.hadm_id is not None and a.timestamp is not None
+        }
+        if cases.difference(starts):
+            return []  # The first event cannot be placed on the time line.
+        first = min((starts[key] for key in cases), default=None)
+        anchors = []
+        follow_up = max(starts.values(), default=None)
+        if follow_up is None:
+            return []
+        for admission in admissions:
+            end = _date(admission.dischtime)
+            if (
+                not end
+                or admission.hadm_id is None
+                or not admission.timestamp
+                or end < admission.timestamp
+            ):
+                continue
+            follow_up = max(follow_up, end)
+            if str(getattr(admission, "hospital_expire_flag", 0)) != "1":
+                anchors.append((end, str(admission.hadm_id)))
+        labs = list(
+            _measurements(patient, "labevents", self._labs, admission_starts=starts)
+        )
+        samples = []
+        for index, record_id in sorted(anchors):
+            label = self.window.label(index, first, follow_up)
+            if label is not None:
+                sample = self._sample(patient.patient_id, record_id, index, label, labs)
+                if sample is not None:
+                    samples.append(sample)
+        return samples
 
 
 class T1DDKAPredictionMIMIC4(BaseTask):

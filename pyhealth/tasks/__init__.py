@@ -137,6 +137,12 @@ from .physionet2012_stepwise_mortality import (
 )
 from .deid_ner import DeIDNERTask
 from .dka import DKAPredictionMIMIC4, T1DDKAPredictionMIMIC4
+from .dka import WindowedDKAPredictionMIMIC4 as WindowedDKAPredictionMIMIC4
+from .icu_events_mimic4 import (
+    InHospitalCardiacArrestMIMIC4 as InHospitalCardiacArrestMIMIC4,
+    UnplannedIntubationMIMIC4 as UnplannedIntubationMIMIC4,
+)
+from .prediction_window import PredictionWindow as PredictionWindow
 # New exports must use the redundant `X as X` form: this module has no
 # __all__, and the PR lint gate flags F401 on newly added import lines.
 from .disease_progression_mimic4 import (
