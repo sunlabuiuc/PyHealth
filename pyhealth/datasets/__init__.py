@@ -195,7 +195,7 @@ from .nhanes import NHANESDataset as NHANESDataset
 from .regensburg_pediatric_appendicitis import (
     RegensburgPediatricAppendicitisDataset as RegensburgPediatricAppendicitisDataset,
 )
-from .pecarn_head_trauma import (  # noqa: E402
+from .pecarn_head_trauma import (
     PECARNHeadTraumaDataset as PECARNHeadTraumaDataset,
 )
 from .utils import (
