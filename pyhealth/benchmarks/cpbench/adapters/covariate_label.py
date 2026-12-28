@@ -21,6 +21,9 @@ from pyhealth.benchmarks.cpbench.shared.evaluation_preparation import (
 )
 from pyhealth.benchmarks.cpbench.shared.model_outputs import save_predictions
 
+#: Task modes this adapter accepts; the command line checks choices against it.
+TASK_MODES = ("multiclass",)
+
 
 def required_model_outputs(evaluation):
     """Declare the base outputs required by this adapter.
@@ -126,7 +129,7 @@ def run(evaluation: Evaluation, cache_dir: Path | None) -> Result:
         cache_dir=cache_dir,
     )
 
-    if model.mode != "multiclass":
+    if model.mode not in TASK_MODES:
         raise ValueError("multiclass prediction requires a multiclass model")
 
     vocabulary = validate_label_encodings(model, splits)

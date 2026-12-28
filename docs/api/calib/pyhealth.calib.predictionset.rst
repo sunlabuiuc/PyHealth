@@ -24,10 +24,11 @@ nonconformity/conformity score used for calibration and set construction:
 adapts the prediction set size to the model's per-input confidence,
 ``"raps"`` (Regularized Adaptive Prediction Sets, Angelopoulos et al. 2021),
 which adds a penalty for low-ranked classes and takes hyperparameters
-``raps_lambda`` (default 0.1) and ``raps_kreg`` (default 1), or
+``raps_lambda`` (default 0.1) and ``raps_kreg`` (default 1),
 ``"saps"`` (Sorted Adaptive Prediction Sets, Huang et al. 2024), which only
 uses each row's maximum probability and takes a ranking-weight
-hyperparameter ``saps_lambda`` (default 0.1). See
+hyperparameter ``saps_lambda`` (default 0.1), or ``"topk"`` (the top-k sets of
+Angelopoulos et al. 2021), which only uses the rank of each class. See
 :mod:`pyhealth.calib.predictionset.scores` for the exact score formulas.
 ``SCRIB`` and ``FavMac`` are not included since their calibration
 procedures aren't a score-then-quantile pattern.
@@ -51,6 +52,8 @@ Available Methods
    pyhealth.calib.predictionset.DynamicallyTunedACI
    pyhealth.calib.predictionset.PACConformal
    pyhealth.calib.predictionset.MCDropout
+   pyhealth.calib.predictionset.DeepEnsemble
+   pyhealth.calib.predictionset.ConformalMaskDilation
    pyhealth.calib.predictionset.SCRIB
    pyhealth.calib.predictionset.CalibratedMassSet
    pyhealth.calib.predictionset.CALIBRATORS
@@ -95,6 +98,20 @@ LABEL (Least Ambiguous Set-valued Classifier)
 .. autoclass:: pyhealth.calib.predictionset.LABEL
    :members:
    :undoc-members:
+   :show-inheritance:
+
+DeepEnsemble
+------------
+
+.. autoclass:: pyhealth.calib.predictionset.DeepEnsemble
+   :members:
+   :show-inheritance:
+
+ConformalMaskDilation
+---------------------
+
+.. autoclass:: pyhealth.calib.predictionset.ConformalMaskDilation
+   :members:
    :show-inheritance:
 
 MCDropout

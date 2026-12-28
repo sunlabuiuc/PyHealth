@@ -12,6 +12,7 @@ from pyhealth.calib.predictionset.covariate.codrug import (
     log_density,
     select_bandwidth,
 )
+from pyhealth.calib.utils import extract_embeddings
 from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.models import MLP
 
@@ -138,6 +139,47 @@ class TestCoDrug(unittest.TestCase):
         batch = next(iter(get_dataloader(self.test, 4)))
         with self.assertRaises(RuntimeError):
             CoDrug(self.model).eval()(**batch)
+
+
+class TestBinary(unittest.TestCase):
+    """A binary model's sets have the two classes; its own outputs come back unchanged."""
+
+    def setUp(self):
+        torch.manual_seed(0)
+        rng = np.random.default_rng(0)
+        samples = [
+            {"patient_id": f"p{i}", "x": (rng.normal(size=4) + 2 * (i % 2)).tolist(), "label": i % 2}
+            for i in range(240)
+        ]
+        dataset = create_sample_dataset(samples, {"x": "tensor"}, {"label": "binary"}, in_memory=True)
+        self.calibration, self.test = dataset.subset(range(120)), dataset.subset(range(120, 240))
+        self.model = MLP(dataset=dataset).eval()
+        self.batch = next(iter(get_dataloader(self.test, batch_size=120)))
+
+    def test_sets_cover_both_classes_and_keep_the_models_own_outputs(self):
+        with torch.no_grad():
+            own = self.model(**self.batch)
+        predictor = CoDrug(self.model, alpha=0.1, random_state=0)
+        predictor.calibrate(self.calibration, test_dataset=self.test)
+        with torch.no_grad():
+            out = predictor(**self.batch)
+        self.assertEqual(tuple(out["y_predset"].shape), (120, 2))
+        torch.testing.assert_close(out["y_prob"], own["y_prob"])
+        torch.testing.assert_close(out["y_true"], own["y_true"])
+        covered = out["y_predset"][torch.arange(120), own["y_true"].reshape(-1).long()]
+        self.assertGreaterEqual(covered.float().mean().item(), 0.75)
+
+    def test_embedding_input_reads_the_binary_models_embeddings(self):
+        embeddings = extract_embeddings(self.model, self.test, batch_size=120)
+        predictor = CoDrug(self.model, alpha=0.1, input="embed", folds=3, random_state=0)
+        predictor.calibrate(self.calibration, test_dataset=self.test)
+        with torch.no_grad():
+            own = self.model(**self.batch)
+            out = predictor(test_embeddings=embeddings, **self.batch)
+        self.assertEqual(tuple(out["y_predset"].shape), (120, 2))
+        torch.testing.assert_close(out["y_prob"], own["y_prob"])
+        covered = out["y_predset"][torch.arange(120), own["y_true"].reshape(-1).long()]
+        self.assertGreaterEqual(covered.float().mean().item(), 0.75)
 
 
 if __name__ == "__main__":
