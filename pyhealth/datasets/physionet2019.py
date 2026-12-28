@@ -135,10 +135,12 @@ def download_physionet2019(
 ) -> None:
     """Downloads PhysioNet 2019 ``.psv`` stay files into ``root``.
 
-    Reads the official ``SHA256SUMS.txt`` manifest to enumerate every
-    ``training/training_setA/p*.psv`` and ``training/training_setB/p*.psv``
-    file for the requested hospital ``sets``, skips files already present,
-    and writes each new file atomically.
+    Reads the HTML file listing of ``training/training_setA/`` and
+    ``training/training_setB/`` to enumerate every ``p*.psv`` file for the
+    requested hospital ``sets``, skips files already present, and writes
+    each new file atomically. Each listing is kept in ``root`` as
+    ``training_setA_index.html`` or ``training_setB_index.html``, so later
+    calls do not request it again.
 
     Args:
         root: Directory to download into; ``training_setA/`` and/or
@@ -147,7 +149,8 @@ def download_physionet2019(
         retries: Retry attempts per file when using the default fetcher.
         timeout: Per-request socket timeout in seconds (default ``60.0``).
         max_workers: Concurrent download threads (default ``8``).
-        base_url: Base URL hosting ``SHA256SUMS.txt`` and ``training/``.
+        base_url: Base URL whose ``training/`` set directories serve HTML
+            file listings, as physionet.org does.
         fetcher: Optional ``(url, dest) -> None`` callable used in place of
             the built-in HTTP downloader (handy for offline tests).
 
@@ -174,23 +177,28 @@ def download_physionet2019(
         else:
             _fetch_atomic(url, dest, retries=retries, timeout=timeout)
 
-    manifest_path = root_path / "SHA256SUMS.txt"
-    _run_fetch(base + "SHA256SUMS.txt", manifest_path)
-
-    set_pattern = "|".join(selected_sets)
-    rel_re = re.compile(rf"^training/(training_set(?:{set_pattern})/p\d+\.psv)$")
+    # The top-level SHA256SUMS.txt no longer names the training records, and
+    # no checksum file exists under training/, so the HTML directory listing
+    # is the only complete index of record names. Record numbers have gaps,
+    # so the names cannot be generated from a range instead.
+    link_re = re.compile(r'href="(p\d+\.psv)"')
     tasks: list[tuple[str, Path]] = []
-    for line in manifest_path.read_text(encoding="utf-8").splitlines():
-        parts = line.strip().split()
-        if len(parts) < 2:
-            continue
-        rel = parts[-1]
-        match = rel_re.match(rel)
-        if not match:
-            continue
-        dest = root_path / match.group(1)
-        if not dest.exists():
-            tasks.append((base + rel, dest))
+    for s in selected_sets:
+        set_dir = f"training_set{s}"
+        set_url = f"{base}training/{set_dir}/"
+        listing_path = root_path / f"{set_dir}_index.html"
+        _run_fetch(set_url, listing_path)
+        names = link_re.findall(listing_path.read_text(encoding="utf-8"))
+        if not names:
+            # Fail loudly, because a file list that named no records once let
+            # this function return having downloaded nothing. The cached copy
+            # is removed so that the next call requests the listing again.
+            listing_path.unlink()
+            raise RuntimeError(f"The listing at {set_url} names no .psv records.")
+        for name in names:
+            dest = root_path / set_dir / name
+            if not dest.exists():
+                tasks.append((set_url + name, dest))
 
     if not tasks:
         return

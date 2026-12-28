@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import math
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -342,28 +343,70 @@ class TestPhysioNet2019Dataset:
         assert ds_b.unique_patient_ids == ["p100001"]
 
 
+def _directory_listing(names: list[str]) -> str:
+    """Return an HTML file listing in the format physionet.org serves."""
+    rows = "".join(
+        f'<a href="{name}">{name}</a>                    27-Mar-2019 18:57    9062\n'
+        for name in names
+    )
+    return (
+        "<html>\n<head><title>Index of /training/</title></head>\n<body>\n"
+        '<h1>Index of /training/</h1><hr><pre><a href="../">../</a>\n'
+        f"{rows}</pre><hr></body>\n</html>\n"
+    )
+
+
+def _fake_fetcher(
+    pages: dict[str, str], fetched_urls: list[str]
+) -> Callable[[str, Path], None]:
+    """Return a fetcher that serves ``pages`` and any ``.psv`` record."""
+
+    def fetch(url: str, dest: Path) -> None:
+        fetched_urls.append(url)
+        if url.endswith(".psv"):
+            _write_psv(
+                dest,
+                [{"HR": 80, "Age": 50, "Gender": 1, "ICULOS": 1, "SepsisLabel": 0}],
+            )
+        elif url in pages:
+            dest.write_text(pages[url], encoding="utf-8")
+        else:
+            raise FileNotFoundError(url)
+
+    return fetch
+
+
 class TestDownloadPhysioNet2019:
-    """Offline tests for manifest-driven download with injected fetcher."""
+    """Offline tests for listing-driven download with injected fetcher."""
+
+    BASE_URL = "https://example.test/p19/"
+
+    # The top-level checksum file as physionet.org served it in December 2026.
+    # It names no training records, so a downloader that lists records from it
+    # fetches nothing.
+    TOP_LEVEL_SHA256SUMS = (
+        "bcdfcd4f31c790e30fb645dc36414907172405897adff329ad379eed85d12017 "
+        "LICENSE.txt\n"
+        "c85f48a42a86fbf96fca38ff29f0f22fca4e79a4cda78aaac55cdc895032c83e "
+        "utility_nonsepsis_diagram.svg\n"
+        "17aea1892266e7ce3c7003e3678952fcc4e2fb61e36c42745294a6cfb8f36bef "
+        "utility_sepsis_diagram.svg\n"
+    )
 
     def test_fetches_selected_sets_and_skips_existing_files(
         self, tmp_path: Path
     ) -> None:
-        manifest = (
-            "abc123 training/training_setA/p000001.psv\n"
-            "def456 training/training_setB/p100001.psv\n"
-            "999999 README.txt\n"
-        )
+        base = self.BASE_URL
+        pages = {
+            base + "SHA256SUMS.txt": self.TOP_LEVEL_SHA256SUMS,
+            # Set A skips p000002 because the real record numbers have gaps,
+            # so record names cannot be generated from a numeric range.
+            base + "training/training_setA/": _directory_listing(
+                ["p000001.psv", "p000003.psv"]
+            ),
+            base + "training/training_setB/": _directory_listing(["p100001.psv"]),
+        }
         fetched_urls: list[str] = []
-
-        def fake_fetcher(url: str, dest: Path) -> None:
-            fetched_urls.append(url)
-            if url.endswith("SHA256SUMS.txt"):
-                dest.write_text(manifest, encoding="utf-8")
-            else:
-                _write_psv(
-                    dest,
-                    [{"HR": 80, "Age": 50, "Gender": 1, "ICULOS": 1, "SepsisLabel": 0}],
-                )
 
         # Pre-populate p000001.psv so it must be skipped
         pre = tmp_path / "training_setA" / "p000001.psv"
@@ -373,14 +416,29 @@ class TestDownloadPhysioNet2019:
         download_physionet2019(
             tmp_path,
             sets=("A", "B"),
-            base_url="https://example.test/p19/",
-            fetcher=fake_fetcher,
+            base_url=base,
+            fetcher=_fake_fetcher(pages, fetched_urls),
             max_workers=2,
         )
 
         assert pre.read_text(encoding="utf-8") == "existing"
+        assert (tmp_path / "training_setA" / "p000003.psv").is_file()
         assert (tmp_path / "training_setB" / "p100001.psv").is_file()
-        assert fetched_urls == [
-            "https://example.test/p19/SHA256SUMS.txt",
-            "https://example.test/p19/training/training_setB/p100001.psv",
+        assert sorted(url for url in fetched_urls if url.endswith(".psv")) == [
+            base + "training/training_setA/p000003.psv",
+            base + "training/training_setB/p100001.psv",
         ]
+
+    def test_raises_when_a_set_listing_names_no_records(self, tmp_path: Path) -> None:
+        base = self.BASE_URL
+        pages = {base + "training/training_setA/": _directory_listing([])}
+
+        with pytest.raises(RuntimeError, match="training_setA"):
+            download_physionet2019(
+                tmp_path,
+                sets=("A",),
+                base_url=base,
+                fetcher=_fake_fetcher(pages, []),
+            )
+        # The empty listing is not kept, so the next call requests it again.
+        assert not (tmp_path / "training_setA_index.html").exists()
