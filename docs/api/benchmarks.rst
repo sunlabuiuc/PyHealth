@@ -137,6 +137,22 @@ seeds ``(42, 1337, 2024)``.
 .. autodata:: pyhealth.benchmarks.DEFAULT_APPENDICITIS_MODELS
 .. autodata:: pyhealth.benchmarks.APPENDICITIS_BENCHMARK_SEEDS
 
+Paper ports against their papers
+--------------------------------
+
+The main table and figure of :doc:`../research/rq5_port_reproducibility`, built
+from saved ``result.json`` files:
+
+.. code-block:: bash
+
+    python examples/rq5_report.py --results leaderboard/research/rq5
+
+.. autofunction:: pyhealth.benchmarks.load_port_results
+
+.. autofunction:: pyhealth.benchmarks.format_port_report
+
+.. autofunction:: pyhealth.benchmarks.plot_port_report
+
 Leakage checks
 --------------
 

@@ -95,14 +95,15 @@ class ClusterLabel(SetPredictor):
             - array: class-conditional P(Y not in C(X) | Y=k) <= alpha[k]
         n_clusters: Number of K-means clusters. Default is 5.
         random_state: Random seed for K-means clustering, and (if
-            score_type="aps", score_type="raps", or score_type="saps") for the score's U ~ Uniform(0,1) draws.
+            score_type="aps", "raps", "saps" or "topk") for the score's U ~ Uniform(0,1) draws.
             Default is 42.
         score_type: Nonconformity score to use: "threshold" (default,
             NC score = 1 - p(true class), Sadinle, Lei, and Wasserman 2019)
             or "aps" (Adaptive Prediction Sets, Romano, Sesia, and Candes
             2020), "raps" (Regularized Adaptive Prediction Sets,
-            Angelopoulos et al. 2021), or "saps" (Sorted Adaptive
-            Prediction Sets, Huang et al. 2024). See
+            Angelopoulos et al. 2021), "saps" (Sorted Adaptive
+            Prediction Sets, Huang et al. 2024), or "topk" (top-k sets,
+            Angelopoulos et al. 2021). See
             :mod:`pyhealth.calib.predictionset.scores`.
         raps_lambda: Penalty weight for score_type="raps"
             (Angelopoulos et al. 2021); default 0.1. Ignored for other
