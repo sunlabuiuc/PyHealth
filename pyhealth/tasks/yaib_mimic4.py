@@ -253,9 +253,11 @@ class _YAIBMIMIC4Task(BaseTask):
     training mean (0 once standardized), standardized, and get a
     missing-value mask; the static features get a missing-value mask,
     are standardized and set to the training mean (0 once standardized)
-    where missing. Unlike YAIB, which label-encodes sex as a category,
-    sex is standardized like the other static features by views that
-    standardize numeric fields.
+    where missing. Unlike YAIB, which label-encodes sex as a single
+    integer column, sex is emitted as a categorical ``Code``
+    (``"male"`` / ``"female"``, namespace ``"yaib_sex"``) and encoded
+    per view (e.g. one-hot in dense/tabular views, token in jagged
+    views, or event in events views).
 
     Choose a view such as ``view="jagged"`` (or ``DenseView()``) and a
     model that reads its output together with the per-hour label

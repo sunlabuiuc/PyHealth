@@ -25,6 +25,7 @@ from pyhealth.data.records import (
     SetNode,
     StructNode,
     axes_alignable,
+    convert_axis_values,
     describe_record_shape,
     is_record,
 )
@@ -319,6 +320,30 @@ def _sort_series_indices(time: Any) -> np.ndarray:
     if arr.size < 2 or bool(np.all(np.diff(arr) >= 0)):
         return np.arange(arr.size, dtype=np.int64)
     return np.argsort(arr, kind="mergesort")
+
+
+def _align_series_time(
+    rec: Any,
+    fitted_axis: str | None,
+    field: str = "",
+) -> np.ndarray:
+    """Extracts 1D float64 coordinates from ``rec.time``, aligning to ``fitted_axis``."""
+    arr = np.asarray(rec.time, dtype=np.float64).reshape(-1)
+    if fitted_axis is None:
+        return arr
+    rec_axis = getattr(rec, "axis", None)
+    if rec_axis is None:
+        raise ValueError(
+            f"Field {field!r}: expected axis alignable with {fitted_axis!r}, got None."
+        )
+    if rec_axis == fitted_axis:
+        return arr
+    if not axes_alignable(rec_axis, fitted_axis):
+        raise ValueError(
+            f"Field {field!r}: axis {rec_axis!r} is not alignable with "
+            f"fitted axis {fitted_axis!r}."
+        )
+    return np.asarray(convert_axis_values(arr, rec_axis, fitted_axis), dtype=np.float64)
 
 
 def _series_elements(

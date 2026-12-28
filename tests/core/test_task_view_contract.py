@@ -37,6 +37,7 @@ from pyhealth.data.records import (
 )
 from pyhealth.datasets import (
     BaseDataset,
+    PatientSplit,
     SubjectSplit,
     create_sample_dataset,
     get_dataloader,
@@ -1279,6 +1280,356 @@ class _ScaleNumericReducer:
 
     def __call__(self, rec):
         return Numeric(np.asarray(rec.data, dtype=np.float64) * self.factor, spec=rec.spec)
+
+
+class _LegacyCountingTask(BaseTask):
+    """Legacy input_schema task used to verify 0ms fast-fail with view=."""
+
+    task_name = "legacy_fast_fail_task"
+    input_schema: ClassVar[dict[str, str]] = {"value": "tensor"}
+    output_schema: ClassVar[dict[str, str]] = {"label": "binary"}
+
+    def __call__(self, patient):
+        CALLS["count"] += 1
+        return [
+            {
+                "patient_id": patient.patient_id,
+                "value": [float(ev.value)],
+                "label": 0,
+            }
+            for ev in patient.get_events("events")
+        ]
+
+
+class _MultimodalWorkerTask(BaseTask):
+    """Top-level record task with Image + Numeric for num_workers=2 E2E test."""
+
+    task_name = "multimodal_mp_task"
+    input_fields = ("vitals", "cxr")
+    output_schema: ClassVar[dict[str, str]] = {"label": "binary"}
+
+    def __call__(self, patient):
+        idx = int(patient.patient_id[1:])
+        evs = list(patient.get_events("events"))
+        val = float(evs[0].value) if evs else 0.0
+        return [
+            {
+                "patient_id": patient.patient_id,
+                "vitals": Numeric(np.asarray([val], dtype=np.float64), spec=HR_SPEC),
+                "cxr": Image(path=f"p{idx}.png"),
+                "label": idx % 2,
+            }
+        ]
+
+
+class TestMVPRegressions(unittest.TestCase):
+    """Regression suite for P0 correctness, safety, and multiprocessing."""
+
+    def test_transform_time_axis_validation_and_unit_conversion(self):
+        spec = ColumnSpec(("hr [bpm]",))
+        train = [
+            {
+                "dyn": SeriesNode(
+                    [
+                        Numeric(np.array([80.0]), spec=spec),
+                        Numeric(np.array([90.0]), spec=spec),
+                    ],
+                    time=np.array([1.0, 2.0]),
+                    axis="icu_admission [hours]",
+                ),
+                "ev": EventSeries(
+                    time=np.array([1.0, 3.0]),
+                    axis="icu_admission [hours]",
+                    codes=["HR", "HR"],
+                    values=np.array([80.0, 90.0]),
+                    namespace="LAB",
+                ),
+            }
+            for _ in range(3)
+        ]
+        # Alignable axis (minutes -> hours) converts cleanly.
+        held_out_minutes = {
+            "dyn": SeriesNode(
+                [Numeric(np.array([85.0]), spec=spec)],
+                time=np.array([120.0]),
+                axis="icu_admission [minutes]",
+            ),
+            "ev": EventSeries(
+                time=np.array([180.0]),
+                axis="icu_admission [minutes]",
+                codes=["HR"],
+                values=np.array([85.0]),
+                namespace="LAB",
+            ),
+        }
+        # Incompatible origin axis must raise ValueError at transform time.
+        held_out_wrong_origin = {
+            "dyn": SeriesNode(
+                [Numeric(np.array([85.0]), spec=spec)],
+                time=np.array([1.0]),
+                axis="birth [hours]",
+            ),
+            "ev": EventSeries(
+                time=np.array([1.0]),
+                axis="birth [hours]",
+                codes=["HR"],
+                values=np.array([85.0]),
+                namespace="LAB",
+            ),
+        }
+        # Missing axis (None) must raise ValueError when fitted axis is set.
+        held_out_none_axis = {
+            "dyn": SeriesNode(
+                [Numeric(np.array([85.0]), spec=spec)],
+                time=np.array([1.0]),
+                axis=None,
+            ),
+            "ev": EventSeries(
+                time=np.array([1.0]),
+                axis=None,
+                codes=["HR"],
+                values=np.array([85.0]),
+                namespace="LAB",
+            ),
+        }
+        # Untimed SeriesNode on a timed fitted view must raise ValueError.
+        held_out_untimed = {
+            "dyn": SeriesNode([Numeric(np.array([85.0]), spec=spec)]),
+            "ev": held_out_minutes["ev"],
+        }
+
+        for view_cls in (DenseView, JaggedView, TabularView, EventView):
+            view = view_cls()
+            view.fit(train, ["dyn", "ev"])
+            converted = view.transform(held_out_minutes)
+            if view_cls is EventView:
+                from pyhealth.views.events import ORIGIN
+
+                # 120 minutes == 2.0 hours, 180 minutes == 3.0 hours from ORIGIN
+                self.assertEqual(
+                    converted["events"][0][0] - ORIGIN,
+                    timedelta(hours=2.0),
+                )
+                self.assertEqual(
+                    converted["events"][1][0] - ORIGIN,
+                    timedelta(hours=3.0),
+                )
+            elif view_cls is JaggedView:
+                # JaggedFeatureProcessor stores time tensor as part of the tuple.
+                # Verify 120 min converted to 2.0 h and 180 min converted to 3.0 h.
+                self.assertAlmostEqual(
+                    float(view._adapters["dyn"](held_out_minutes["dyn"])["time"][0]),
+                    2.0,
+                    places=6,
+                )
+                self.assertAlmostEqual(
+                    float(view._adapters["ev"](held_out_minutes["ev"])["time"][0]),
+                    3.0,
+                    places=6,
+                )
+            with self.assertRaises(ValueError):
+                view.transform(held_out_wrong_origin)
+            with self.assertRaises(ValueError):
+                view.transform(held_out_none_axis)
+            if view_cls is not EventView:
+                with self.assertRaises(ValueError):
+                    view.transform(held_out_untimed)
+
+        # EventView overflow (e.g. 1e308 hours) raises clean ValueError.
+        ev_view = EventView()
+        ev_view.fit(train, ["dyn"])
+        overflow_sample = {
+            "dyn": SeriesNode(
+                [Numeric(np.array([80.0]), spec=spec)],
+                time=np.array([1e308]),
+                axis="icu_admission [hours]",
+            )
+        }
+        with self.assertRaisesRegex(ValueError, "overflow"):
+            ev_view.transform(overflow_sample)
+
+    def test_event_and_llm_views_require_fit_before_transform(self):
+        sample = {
+            "note": Text("chest pain"),
+            "label": 1,
+        }
+        with self.assertRaises(RuntimeError):
+            EventView().transform(sample)
+        with self.assertRaises(RuntimeError):
+            LLMTextView().transform(sample)
+
+    def test_sample_builder_string_view_and_in_memory_parity(self):
+        samples = [
+            {
+                "patient_id": f"p{i}",
+                "vitals": Numeric(np.array([60.0 + i]), spec=HR_SPEC),
+                "label": i % 2,
+            }
+            for i in range(6)
+        ]
+        split = PatientSplit(ratios=(0.5, 0.25, 0.25), seed=7)
+        ds = create_sample_dataset(
+            samples=samples,
+            input_schema={},
+            output_schema={"label": "binary"},
+            view="dense",
+            input_fields=("vitals",),
+            split=split,
+            in_memory=True,
+        )
+        self.assertEqual(ds.view, "dense")
+        self.assertEqual(ds.fit_split, split.to_dict())
+        self.assertIsInstance(ds.storage_format, int)
+
+        with self.assertRaises(TypeError):
+            create_sample_dataset(
+                samples=samples,
+                input_schema={},
+                output_schema={"label": "binary"},
+                view=123,
+                input_fields=("vitals",),
+                in_memory=True,
+            )
+
+    def test_dense_view_empty_series_held_out_runs_rnn_without_crash(self):
+        spec = ColumnSpec(("hr [bpm]", "rr [bpm]"))
+        samples = [
+            {
+                "patient_id": f"p{i}",
+                "dynamic": SeriesNode(
+                    [
+                        Numeric(np.array([70.0 + i, 16.0]), spec=spec),
+                        Numeric(np.array([72.0 + i, 18.0]), spec=spec),
+                    ],
+                    time=np.array([0.0, 1.0]),
+                    axis="icu_admission [hours]",
+                ),
+                "label": i % 2,
+            }
+            for i in range(6)
+        ]
+        # Replace last patient's series with an empty SeriesNode([]) (held-out).
+        samples[-1]["dynamic"] = SeriesNode(
+            [],
+            time=np.array([], dtype=np.float64),
+            axis="icu_admission [hours]",
+        )
+        ds = create_sample_dataset(
+            samples=samples,
+            input_schema={},
+            output_schema={"label": "binary"},
+            view=DenseView(),
+            input_fields=("dynamic",),
+            split=PatientSplit(ratios=(0.67, 0.16, 0.17), seed=0),
+            in_memory=True,
+        )
+        val, mask = ds[-1]["dynamic"]
+        self.assertEqual(val.shape[0], 1)
+        self.assertEqual(mask.tolist(), [0.0])
+
+        # An all-empty batch (containing only the empty-series sample) runs RNN cleanly.
+        model = RNN(dataset=ds, embedding_dim=8, hidden_dim=8)
+        empty_only = ds.subset([len(ds) - 1])
+        batch = next(iter(get_dataloader(empty_only, batch_size=1, shuffle=False)))
+        out = model(**batch)
+        self.assertEqual(tuple(out["logit"].shape), (1, 1))
+        self.assertTrue(torch.isfinite(out["logit"]).all())
+
+    def test_set_task_fast_fails_legacy_task_and_input_processors_with_view(self):
+        from pyhealth.processors import TensorProcessor
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = _make_base_dataset(tmp, n_patients=4)
+            CALLS["count"] = 0
+            legacy = _LegacyCountingTask()
+            with self.assertRaisesRegex(ValueError, "legacy input_schema"):
+                base.set_task(legacy, view="dense")
+            self.assertEqual(CALLS["count"], 0)
+            self.assertFalse((base.cache_dir / "tasks").exists())
+
+            rec_task = CountingYAIBTask()
+            with self.assertRaisesRegex(ValueError, "Cannot pass both 'view' and 'input_processors'"):
+                base.set_task(
+                    rec_task,
+                    view="dense",
+                    input_processors={"dynamic": TensorProcessor()},
+                )
+            self.assertEqual(CALLS["count"], 0)
+            self.assertFalse((base.cache_dir / "tasks").exists())
+
+    def test_tabular_view_rejects_non_finite_event_time_and_inf_values(self):
+        valid = [
+            {
+                "ev": EventSeries(
+                    time=np.array([1.0, 2.0]),
+                    axis="adm [hours]",
+                    codes=["A", "A"],
+                    values=np.array([10.0, np.nan]),
+                    namespace="LAB",
+                )
+            }
+            for _ in range(2)
+        ]
+        view = TabularView()
+        view.fit(valid, ["ev"])
+        # NaN measurement value is permitted (treated as missing).
+        out = view.transform(valid[0])
+        self.assertTrue(torch.isfinite(out["ev"]).all())
+
+        # NaN timestamp must raise ValueError.
+        bad_time = {
+            "ev": EventSeries(
+                time=np.array([np.nan, 2.0]),
+                axis="adm [hours]",
+                codes=["A", "A"],
+                values=np.array([10.0, 12.0]),
+                namespace="LAB",
+            )
+        }
+        with self.assertRaisesRegex(ValueError, "finite"):
+            view.transform(bad_time)
+
+        # +/-Inf measurement value must raise ValueError.
+        bad_val = {
+            "ev": EventSeries(
+                time=np.array([1.0, 2.0]),
+                axis="adm [hours]",
+                codes=["A", "A"],
+                values=np.array([10.0, np.inf]),
+                namespace="LAB",
+            )
+        }
+        with self.assertRaisesRegex(ValueError, "inf"):
+            view.transform(bad_val)
+
+    def test_set_task_multiprocessing_workers_with_reducers_and_drop_modalities(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = _make_base_dataset(tmp, n_patients=12)
+            task = _MultimodalWorkerTask()
+            split = PatientSplit(ratios=(0.6, 0.2, 0.2), seed=11)
+            view = DenseView(
+                field_reducers={"vitals": _ScaleNumericReducer(2.0)},
+                drop_modalities=(Image,),
+                normalize=False,
+                missing_indicator=False,
+            )
+            train, val, test = base.set_task(
+                task, view=view, split=split, num_workers=2
+            )
+            try:
+                self.assertEqual(len(train) + len(val) + len(test), 12)
+                self.assertEqual(train.view, "dense")
+                self.assertIn("cxr", train.view_manifest.dropped_fields)
+                # Verify reducer was applied inside worker processes and DataLoader works.
+                loader = get_dataloader(train, batch_size=4, shuffle=False)
+                batches = list(loader)
+                self.assertGreater(len(batches), 0)
+                total = sum(b["vitals"].shape[0] for b in batches)
+                self.assertEqual(total, len(train))
+            finally:
+                train.close()
+                val.close()
+                test.close()
 
 
 if __name__ == "__main__":

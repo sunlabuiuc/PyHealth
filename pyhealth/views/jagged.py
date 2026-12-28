@@ -15,6 +15,7 @@ from pyhealth.views.base import (
     FieldPlan,
     TaskView,
     ViewManifest,
+    _align_series_time,
     _codes_of,
     _FieldPattern,
     _FieldStream,
@@ -32,11 +33,21 @@ from pyhealth.views.base import (
 from pyhealth.views.vocab import format_code
 
 
-def _series_time(record: Any, elements_len: int) -> list[float]:
+def _series_time(
+    record: Any,
+    elements_len: int,
+    axis: str | None = None,
+    field: str = "",
+) -> list[float]:
     if record is not None and getattr(record, "time", None) is not None:
-        idx_time = np.asarray(record.time, dtype=np.float64).reshape(-1)
-        order = np.argsort(idx_time, kind="mergesort") if elements_len else []
+        idx_time = _align_series_time(record, axis, field)
+        order = np.argsort(idx_time, kind="mergesort") if elements_len else np.arange(0)
         return [float(idx_time[i]) for i in order.tolist()] if elements_len else []
+    if axis is not None and record is not None and elements_len > 0:
+        raise ValueError(
+            f"Field {field!r}: expected timed series on axis "
+            f"{axis!r}, got untimed record (time=None)."
+        )
     return [float(i) for i in range(elements_len)]
 
 
@@ -45,6 +56,8 @@ class _SeriesNumericAdapter:
     width: int
     timed: bool
     slot: str | None = None
+    axis: str | None = None
+    field: str = ""
 
     def __call__(self, rec: Any) -> dict[str, Any]:
         elements, _ = _series_elements(rec, self.slot)
@@ -55,9 +68,11 @@ class _SeriesNumericAdapter:
             else np.empty((0, self.width), dtype=np.float64)
         )
         out: dict[str, Any] = {"values": values}
-        out["time"] = _series_time(rec, len(elements)) if self.timed else [
-            float(i) for i in range(len(elements))
-        ]
+        out["time"] = (
+            _series_time(rec, len(elements), self.axis, self.field)
+            if self.timed
+            else [float(i) for i in range(len(elements))]
+        )
         return out
 
 
@@ -113,13 +128,17 @@ class _CodeSetAdapter:
 class _SeriesCodeSetAdapter:
     timed: bool
     slot: str | None = None
+    axis: str | None = None
+    field: str = ""
 
     def __call__(self, rec: Any) -> dict[str, Any]:
         elements, _ = _series_elements(rec, self.slot)
         return {
-            "time": _series_time(rec, len(elements)) if self.timed else [
-                float(i) for i in range(len(elements))
-            ],
+            "time": (
+                _series_time(rec, len(elements), self.axis, self.field)
+                if self.timed
+                else [float(i) for i in range(len(elements))]
+            ),
             "children": [{"tokens": _codes_of(el)} for el in elements],
         }
 
@@ -128,6 +147,8 @@ class _SeriesCodeSetAdapter:
 class _SeriesCodeAdapter:
     timed: bool
     slot: str | None = None
+    axis: str | None = None
+    field: str = ""
 
     def __call__(self, rec: Any) -> dict[str, Any]:
         elements, _ = _series_elements(rec, self.slot)
@@ -136,9 +157,11 @@ class _SeriesCodeAdapter:
             codes = _codes_of(el)
             tokens.append(codes[0] if codes else "<unk>")
         return {
-            "time": _series_time(rec, len(elements)) if self.timed else [
-                float(i) for i in range(len(elements))
-            ],
+            "time": (
+                _series_time(rec, len(elements), self.axis, self.field)
+                if self.timed
+                else [float(i) for i in range(len(elements))]
+            ),
             "tokens": tokens,
         }
 
@@ -146,6 +169,8 @@ class _SeriesCodeAdapter:
 @dataclass
 class _EventSeriesAdapter:
     has_values: bool
+    axis: str | None = None
+    field: str = ""
 
     def __call__(self, rec: Any) -> dict[str, Any]:
         if rec is None:
@@ -153,7 +178,7 @@ class _EventSeriesAdapter:
             if self.has_values:
                 out["values"] = np.empty((0, 1), dtype=np.float64)
             return out
-        time = np.asarray(rec.time, dtype=np.float64).reshape(-1)
+        time = _align_series_time(rec, self.axis, self.field)
         order = np.argsort(time, kind="mergesort") if time.size else np.arange(0)
         codes = list(rec.codes or [])
         out = {
@@ -270,7 +295,9 @@ class JaggedView(TaskView):
                     )
                 ]
             )
-            adapter: Any = _SeriesNumericAdapter(pattern.width, pattern.timed, slot)
+            adapter: Any = _SeriesNumericAdapter(
+                pattern.width, pattern.timed, slot, axis=pattern.axis, field=target
+            )
             rule = f"series_numeric_to_jagged_{ordering}"
             feature_names = (
                 tuple(pattern.columns)
@@ -349,7 +376,9 @@ class JaggedView(TaskView):
             proc = JaggedFeatureProcessor(
                 levels=[{"ordering": "set", "tokens": 1}, {"ordering": ordering}]
             )
-            adapter = _SeriesCodeSetAdapter(pattern.timed, slot)
+            adapter = _SeriesCodeSetAdapter(
+                pattern.timed, slot, axis=pattern.axis, field=target
+            )
             rule = f"_to_jagged_{ordering}_of_sets"
             feature_names = ()
         elif kind == "series_code":
@@ -357,7 +386,9 @@ class JaggedView(TaskView):
             proc = JaggedFeatureProcessor(
                 levels=[{"ordering": ordering, "tokens": 1}]
             )
-            adapter = _SeriesCodeAdapter(pattern.timed, slot)
+            adapter = _SeriesCodeAdapter(
+                pattern.timed, slot, axis=pattern.axis, field=target
+            )
             rule = f"series_code_to_jagged_{ordering}"
             feature_names = ()
         elif kind == "event_series":
@@ -372,7 +403,9 @@ class JaggedView(TaskView):
                     level["normalize"] = built["normalize"]
                 level["missing_indicator"] = built["missing_indicator"]
             proc = JaggedFeatureProcessor(levels=[level])
-            adapter = _EventSeriesAdapter(pattern.has_values)
+            adapter = _EventSeriesAdapter(
+                pattern.has_values, axis=pattern.axis, field=target
+            )
             rule = (
                 "event_series_to_jagged_token_value_series"
                 if pattern.has_values

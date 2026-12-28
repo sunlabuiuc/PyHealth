@@ -19,6 +19,7 @@ from pyhealth.views.base import (
     FieldPlan,
     TaskView,
     ViewManifest,
+    _align_series_time,
     _codes_of,
     _DenseVectorDescriptor,
     _FieldPattern,
@@ -60,6 +61,8 @@ class _SeriesAdapter:
     width: int
     timed: bool
     slot: str | None = None
+    axis: str | None = None
+    field: str = ""
 
     def adapt_fit(self, rec: Any) -> dict[str, Any]:
         return self._adapt(rec, empty_row=False)
@@ -73,6 +76,8 @@ class _SeriesAdapter:
     def _adapt(self, rec: Any, *, empty_row: bool) -> dict[str, Any]:
         elements, _ = _series_elements(rec, self.slot)
         if not elements:
+            if self.timed and rec is not None and getattr(rec, "time", None) is not None:
+                _align_series_time(rec, self.axis, self.field)
             if empty_row:
                 return {
                     "time": [0.0],
@@ -81,9 +86,14 @@ class _SeriesAdapter:
             return {"time": [], "values": np.empty((0, self.width), dtype=np.float64)}
         values = np.stack([_numeric_to_1d(el, self.width) for el in elements])
         if self.timed and rec is not None and getattr(rec, "time", None) is not None:
-            time = np.asarray(rec.time, dtype=np.float64).reshape(-1)
+            time = _align_series_time(rec, self.axis, self.field)
             order = _sort_series_indices(time)
             time_list = [float(time[i]) for i in order.tolist()]
+        elif self.timed and self.axis is not None and rec is not None:
+            raise ValueError(
+                f"Field {self.field!r}: expected timed series on axis "
+                f"{self.axis!r}, got untimed record (time=None)."
+            )
         else:
             time_list = [float(i) for i in range(len(elements))]
         return {"time": time_list, "values": values}
@@ -162,11 +172,21 @@ class _BagTransform:
         return vec
 
 
-def _event_per_code(rec: Any) -> tuple[list[str], list[float]]:
+def _event_per_code(
+    rec: Any,
+    axis: str | None = None,
+    field: str = "",
+) -> tuple[list[str], list[float]]:
     """(formatted codes, values) time-sorted stably; values NaN when absent."""
-    if rec is None or not getattr(rec, "codes", None):
+    if rec is None:
         return [], []
-    time = np.asarray(rec.time, dtype=np.float64).reshape(-1)
+    time = _align_series_time(rec, axis, field)
+    if time.size and not bool(np.all(np.isfinite(time))):
+        raise ValueError(
+            f"Field {field!r}: EventSeries time must contain only finite values."
+        )
+    if not getattr(rec, "codes", None):
+        return [], []
     order = _sort_series_indices(time)
     codes = list(rec.codes or [])
     ns = getattr(rec, "namespace", None)
@@ -176,6 +196,10 @@ def _event_per_code(rec: Any) -> tuple[list[str], list[float]]:
         if values is not None
         else np.full((len(codes),), np.nan)
     )
+    if vals.size and bool(np.any(np.isinf(vals))):
+        raise ValueError(
+            f"Field {field!r}: EventSeries values must not contain +/-inf."
+        )
     out_codes: list[str] = []
     out_vals: list[float] = []
     for i in order.tolist():
@@ -187,9 +211,15 @@ def _event_per_code(rec: Any) -> tuple[list[str], list[float]]:
 
 
 def _event_raw_summaries(
-    rec: Any, codes: list[str], code_to_idx: dict[str, int], summaries: Sequence[str]
+    rec: Any,
+    codes: list[str],
+    code_to_idx: dict[str, int],
+    summaries: Sequence[str],
+    *,
+    axis: str | None = None,
+    field: str = "",
 ) -> np.ndarray:
-    ev_codes, ev_vals = _event_per_code(rec)
+    ev_codes, ev_vals = _event_per_code(rec, axis=axis, field=field)
     by_code: dict[str, list[float]] = {c: [] for c in codes}
     for code, val in zip(ev_codes, ev_vals):
         if code in by_code and np.isfinite(val):
@@ -223,9 +253,18 @@ class _EventSeriesValueTransform:
     means: np.ndarray
     stds: np.ndarray
     summaries: tuple[str, ...]
+    axis: str | None = None
+    field: str = ""
 
     def __call__(self, rec: Any) -> torch.Tensor:
-        raw = _event_raw_summaries(rec, list(self.codes), self.code_to_idx, self.summaries)
+        raw = _event_raw_summaries(
+            rec,
+            list(self.codes),
+            self.code_to_idx,
+            self.summaries,
+            axis=self.axis,
+            field=self.field,
+        )
         std = np.asarray(self.stds, dtype=np.float64)
         mean = np.asarray(self.means, dtype=np.float64)
         out = np.where(std > 0, (raw - mean) / np.where(std > 0, std, 1.0), raw - mean)
@@ -236,9 +275,11 @@ class _EventSeriesValueTransform:
 class _EventSeriesCountTransform:
     codes: tuple[str, ...]
     code_to_idx: dict[str, int]
+    axis: str | None = None
+    field: str = ""
 
     def __call__(self, rec: Any) -> torch.Tensor:
-        ev_codes, _ = _event_per_code(rec)
+        ev_codes, _ = _event_per_code(rec, axis=self.axis, field=self.field)
         vec = torch.zeros(len(self.codes), dtype=torch.float32)
         for code in ev_codes:
             idx = self.code_to_idx.get(code)
@@ -334,7 +375,9 @@ class TabularView(TaskView):
         source_fields = (_source_field_name(field, slot),)
         vocab_dict: dict[str, int] | None = None
         if kind == "series_numeric":
-            adapter = _SeriesAdapter(pattern.width, pattern.timed, slot)
+            adapter = _SeriesAdapter(
+                pattern.width, pattern.timed, slot, axis=pattern.axis, field=target
+            )
             proc: FeatureProcessor = TabularSeriesProcessor(
                 summaries=self.summaries,
                 forward_fill=self.forward_fill,
@@ -454,7 +497,9 @@ class TabularView(TaskView):
             return FieldPlan(source_fields, target, rule, tuple(cols), vocab.to_dict())
         if kind == "event_series":
             vocab = self._make_vocab(
-                t for r in raw_values for t in _event_per_code(r)[0]
+                t
+                for r in raw_values
+                for t in _event_per_code(r, axis=pattern.axis, field=target)[0]
             )
             cols = vocab.non_special_tokens()
             if not cols:
@@ -473,7 +518,14 @@ class TabularView(TaskView):
                 mean = np.zeros(width, dtype=np.float64)
                 m2 = np.zeros(width, dtype=np.float64)
                 for r in raw_values:
-                    row = _event_raw_summaries(r, cols, code_to_idx, summaries)
+                    row = _event_raw_summaries(
+                        r,
+                        cols,
+                        code_to_idx,
+                        summaries,
+                        axis=pattern.axis,
+                        field=target,
+                    )
                     count += 1
                     delta = row - mean
                     mean += delta / count
@@ -485,7 +537,13 @@ class TabularView(TaskView):
                     else np.ones(width, dtype=np.float64)
                 )
                 transform = _EventSeriesValueTransform(
-                    tuple(cols), code_to_idx, means, stds, summaries
+                    tuple(cols),
+                    code_to_idx,
+                    means,
+                    stds,
+                    summaries,
+                    axis=pattern.axis,
+                    field=target,
                 )
                 feature_names = tuple(
                     f"{code}_{summary}" for code in cols for summary in summaries
@@ -495,7 +553,12 @@ class TabularView(TaskView):
                     len(feature_names), feature_names, learns_statistics=True
                 )
             else:
-                transform = _EventSeriesCountTransform(tuple(cols), code_to_idx)
+                transform = _EventSeriesCountTransform(
+                    tuple(cols),
+                    code_to_idx,
+                    axis=pattern.axis,
+                    field=target,
+                )
                 feature_names = tuple(f"{code}_count" for code in cols)
                 rule = "event_series_to_per_code_counts"
                 self._processors[target] = _DenseVectorDescriptor(

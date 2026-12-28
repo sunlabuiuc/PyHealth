@@ -50,7 +50,8 @@ class BaseModel(ABC, nn.Module):
         A task may offer several views of its samples (see
         :class:`~pyhealth.tasks.BaseTask`). A model class lists the view
         names it reads in :attr:`accepted_views`, most preferred first;
-        ``MyTask(model=MyModel)`` then selects a fitting view, and building
+        ``dataset.set_task(task, view=TaskView.for_model(MyModel))`` then
+        selects a fitting view, and building
         the model on a dataset of another view raises an error that says
         which view to use. An empty tuple means the model does not say: on
         a dataset of a named view it builds, with a warning that names the

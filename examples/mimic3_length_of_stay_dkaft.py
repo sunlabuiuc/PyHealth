@@ -104,6 +104,7 @@ class LengthOfStayMIMIC3(_YAIBMIMIC3Task):
     """
 
     task_name: str = "DKAFTLengthOfStayMIMIC3"
+    input_fields: ClassVar[tuple[str, ...]] = ()
     input_schema: ClassVar[dict[str, Any]] = {
         "dynamic": (
             "jagged",

@@ -472,8 +472,7 @@ class LLMTextView(TaskView):
         return "\n".join(lines)
 
     def transform(self, sample: dict[str, Any]) -> dict[str, Any]:
-        if self._manifest is None:
-            self.fit([sample], list(sample.keys()))
+        self._require_fitted()
         sections: list[str] = []
         for field in self._consumed_sources:
             rec = self._apply_reducer(field, sample.get(field))

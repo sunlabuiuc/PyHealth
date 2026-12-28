@@ -1356,6 +1356,21 @@ class BaseDataset(ABC):
                     f"view must be a TaskView or a view name (str), got "
                     f"{type(view).__name__}: {view!r}"
                 )
+            if input_processors:
+                raise ValueError(
+                    "Cannot pass both 'view' and 'input_processors': a TaskView "
+                    "builds its own input processors. Omit 'input_processors' "
+                    "when using a view."
+                )
+            if getattr(task, "input_schema", None) and not getattr(
+                task, "input_fields", ()
+            ):
+                raise ValueError(
+                    f"Task {getattr(task, 'task_name', type(task).__name__)!r} "
+                    "defines a legacy input_schema without lossless Record "
+                    f"input_fields and cannot be combined with view={view.name!r}. "
+                    "Omit view= for legacy tasks."
+                )
         if (
             view is None
             and not getattr(task, "input_schema", None)

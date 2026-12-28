@@ -21,6 +21,7 @@ from pyhealth.views.base import (
     FieldPlan,
     TaskView,
     ViewManifest,
+    _align_series_time,
     _codes_of,
     _DenseVectorDescriptor,
     _FieldPattern,
@@ -62,16 +63,25 @@ class _SeriesNumericAdapter:
     width: int
     timed: bool
     slot: str | None = None
+    axis: str | None = None
+    field: str = ""
 
     def __call__(self, rec: Any) -> dict[str, Any]:
         elements, _ = _series_elements(rec, self.slot)
         if not elements:
+            if self.timed and rec is not None and getattr(rec, "time", None) is not None:
+                _align_series_time(rec, self.axis, self.field)
             return {"time": [], "values": np.empty((0, self.width), dtype=np.float64)}
         values = np.stack([_numeric_to_1d(el, self.width) for el in elements])
         if self.timed and rec is not None and getattr(rec, "time", None) is not None:
-            time = np.asarray(rec.time, dtype=np.float64).reshape(-1)
+            time = _align_series_time(rec, self.axis, self.field)
             order = _sort_series_indices(time)
             time_list = [float(time[i]) for i in order.tolist()]
+        elif self.timed and self.axis is not None and rec is not None:
+            raise ValueError(
+                f"Field {self.field!r}: expected timed series on axis "
+                f"{self.axis!r}, got untimed record (time=None)."
+            )
         else:
             time_list = [float(i) for i in range(len(elements))]
         return {"time": time_list, "values": values}
@@ -180,12 +190,16 @@ class _NestedCodeSetAdapter:
 class _EventPivotAdapter:
     code_to_col: dict[str, int]
     fallback_width: int = 0
+    axis: str | None = None
+    field: str = ""
 
     def __call__(self, rec: Any) -> dict[str, Any]:
         width = len(self.code_to_col)
-        if rec is None or not getattr(rec, "codes", None):
+        if rec is None:
             return {"time": [], "values": np.empty((0, width), dtype=np.float64)}
-        time = np.asarray(rec.time, dtype=np.float64).reshape(-1)
+        time = _align_series_time(rec, self.axis, self.field)
+        if not getattr(rec, "codes", None):
+            return {"time": [], "values": np.empty((0, width), dtype=np.float64)}
         order = _sort_series_indices(time)
         codes = list(rec.codes or [])
         ns = getattr(rec, "namespace", None)
@@ -211,10 +225,15 @@ class _EventPivotAdapter:
 
 @dataclass
 class _EventSeqAdapter:
+    axis: str | None = None
+    field: str = ""
+
     def __call__(self, rec: Any) -> list[str]:
-        if rec is None or not getattr(rec, "codes", None):
+        if rec is None:
             return []
-        time = np.asarray(rec.time, dtype=np.float64).reshape(-1)
+        time = _align_series_time(rec, self.axis, self.field)
+        if not getattr(rec, "codes", None):
+            return []
         order = _sort_series_indices(time)
         codes = list(rec.codes or [])
         ns = getattr(rec, "namespace", None)
@@ -323,7 +342,9 @@ class DenseView(TaskView):
                 normalize=self.normalize,
                 missing_indicator=self.missing_indicator,
             )
-            adapter: Any = _SeriesNumericAdapter(pattern.width, pattern.timed, slot)
+            adapter: Any = _SeriesNumericAdapter(
+                pattern.width, pattern.timed, slot, axis=pattern.axis, field=target
+            )
             rule = "series_numeric_to_dense_series"
             base_names = (
                 _get_col_names(None, pattern.width, target)
@@ -442,7 +463,7 @@ class DenseView(TaskView):
             vocab_dict = vocab.to_dict()
             feature_names = tuple(vocab.non_special_tokens())
         elif kind == "event_series":
-            adapter_seq = _EventSeqAdapter()
+            adapter_seq = _EventSeqAdapter(axis=pattern.axis, field=target)
             vocab = self._make_vocab(
                 t for r in records for t in adapter_seq(r)
             )
@@ -458,7 +479,9 @@ class DenseView(TaskView):
                     missing_indicator=self.missing_indicator,
                 )
                 code_to_col = {tok: i for i, tok in enumerate(non_special)}
-                adapter = _EventPivotAdapter(code_to_col)
+                adapter = _EventPivotAdapter(
+                    code_to_col, axis=pattern.axis, field=target
+                )
                 rule = "event_series_pivoted_to_dense_series"
                 base_names = tuple(non_special)
                 feature_names = (
@@ -577,7 +600,20 @@ class DenseView(TaskView):
             source = self._source_by_target[target]
             rec = self._apply_reducer(source, sample.get(source))
             rec = self._prune_value(rec)
-            out[target] = self._processors[target].process(adapter(rec))
+            proc = self._processors[target]
+            val = proc.process(adapter(rec))
+            if (
+                isinstance(proc, DenseSeriesProcessor)
+                and isinstance(val, tuple)
+                and len(val) == 2
+                and val[0].shape[0] == 0
+            ):
+                width = int(proc.size() or val[0].shape[1])
+                val = (
+                    torch.zeros((1, width), dtype=torch.float32),
+                    torch.zeros(1, dtype=torch.float32),
+                )
+            out[target] = val
         return out
 
     def output_processors(self) -> dict[str, FeatureProcessor]:

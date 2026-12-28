@@ -662,21 +662,35 @@ class EventView(TaskView):
             raise ValueError(f"Field {field!r}: timestamps must be finite.")
         _origin, unit = parse_label_unit(src_axis)
         if unit is None:
-            return arr
+            raise ValueError(
+                f"Field {field!r}: axis {src_axis!r} has no time unit."
+            )
         if axis_dimension(unit) != "time":
             raise ValueError(f"Field {field!r}: axis unit {unit!r} is not a time unit.")
         primary = self._primary_axis
-        if primary is not None and primary != src_axis and axes_alignable(src_axis, primary):
+        if primary is not None and primary != src_axis:
+            if not axes_alignable(src_axis, primary):
+                raise ValueError(
+                    f"Field {field!r}: axis {src_axis!r} is not alignable with "
+                    f"primary axis {primary!r}."
+                )
             converted = convert_axis_values(arr, src_axis, primary)
             _po, primary_unit = parse_label_unit(primary)
             factor = float(unit_to_seconds(primary_unit)) if primary_unit is not None else 1.0
-            return np.asarray(converted, dtype=np.float64) * factor
-        return arr * float(unit_to_seconds(unit))
+            with np.errstate(over="ignore", invalid="ignore"):
+                seconds = np.asarray(converted, dtype=np.float64) * factor
+        else:
+            with np.errstate(over="ignore", invalid="ignore"):
+                seconds = arr * float(unit_to_seconds(unit))
+        if not bool(np.all(np.isfinite(seconds))):
+            raise ValueError(
+                f"Field {field!r}: timestamps overflowed during conversion to seconds."
+            )
+        return seconds
 
     # -- transform ----------------------------------------------------------
     def transform(self, sample: dict[str, Any]) -> dict[str, Any]:
-        if self._manifest is None:
-            self.fit([sample], list(sample.keys()))
+        self._require_fitted()
         events: list[tuple[datetime, str, float | None, str | None]] = []
         for spec in self._series_specs:
             rec = self._apply_reducer(spec.source_field, sample.get(spec.source_field))
@@ -742,7 +756,7 @@ class EventView(TaskView):
     def _sorted_times(self, rec: Any, spec: _SeriesSpec) -> tuple[np.ndarray, list[int]]:
         time = np.asarray(rec.time, dtype=np.float64).reshape(-1)
         order = np.argsort(time, kind="mergesort") if time.size else np.arange(0)
-        axis = getattr(rec, "axis", None) or spec.axis
+        axis = getattr(rec, "axis", None)
         seconds = self._to_seconds(
             time[order] if time.size else time, axis, spec.source_field
         )

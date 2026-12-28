@@ -156,6 +156,18 @@ class SampleBuilder:
         view=None,
         input_fields=(),
     ) -> None:
+        if isinstance(view, str):
+            from pyhealth.views import get_view
+
+            view = get_view(view)
+        if view is not None:
+            from pyhealth.views.base import TaskView
+
+            if not isinstance(view, TaskView):
+                raise TypeError(
+                    f"view must be a TaskView or a view name (str), got "
+                    f"{type(view).__name__}: {view!r}"
+                )
         if view is not None and input_processors:
             raise ValueError(
                 "Cannot pass both 'view' and 'input_processors': a TaskView "
@@ -1032,6 +1044,10 @@ class InMemorySampleDataset(SampleDataset):
 
         self.patient_to_index = builder.patient_to_index
         self.record_to_index = builder.record_to_index
+        self.fit_split: dict | None = (
+            builder._split.to_dict() if builder._split is not None else None
+        )
+        self.storage_format: int = STORAGE_FORMAT
 
         self._data = [builder.transform({"sample": pickle.dumps(s)}) for s in samples]
 
