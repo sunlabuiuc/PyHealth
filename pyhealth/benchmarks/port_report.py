@@ -7,9 +7,10 @@
 one row per port and metric. :func:`format_port_report` writes the main table and
 :func:`plot_port_report` draws the main figure.
 
-Two layouts are read: the paired report of ``pyhealth.reproductions``, which has a
-``summary`` per metric, and the single-metric report of the signal ports, which has
-``bootstrap_95``. No patient-level value is read or written.
+Three layouts are read: the paired report of ``pyhealth.reproductions``, which has a
+``summary`` per metric, the single-metric report of the ECG ports, which has
+``bootstrap_95``, and the report of the sleep ports, which has ``metrics``. No
+patient-level value is read or written.
 """
 
 import json
@@ -89,6 +90,26 @@ def _single_rows(report: Mapping[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
+def _sleep_rows(report: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Rows of a report with an entry and its intervals under ``metrics``."""
+    return [
+        {
+            "metric": metric,
+            "reported": row["reported"],
+            "reproduced": row["port"]["mean"],
+            "baseline": row["gru"]["mean"],
+            "gap_to_paper": row["gap_to_reported"]["value"],
+            "gap_to_baseline": row["gap_to_gru"]["value"],
+            "gap_to_paper_ci": row["gap_to_reported"]["ci_95"],
+            "gap_to_baseline_ci": row["gap_to_gru"]["ci_95"],
+            "direction": _direction(metric),
+            "seeds": len(row["port"]["per_seed"]),
+            "deviations": list(report["controls"].get("deviations") or []),
+        }
+        for metric, row in report["metrics"].items()
+    ]
+
+
 def _domain(folder: str, domains: Mapping[str, Sequence[str]]) -> str:
     """The domain with the longest prefix of ``<dataset>/<task>/<port>``."""
     matches = [
@@ -116,7 +137,7 @@ def load_port_results(
         the gap, or None without an interval or a known direction.
 
     Raises:
-        ValueError: If a file has neither layout, or a value is not finite.
+        ValueError: If a file has none of these layouts, or a value is not finite.
 
     Examples:
         >>> from pyhealth.benchmarks import load_port_results
@@ -132,6 +153,8 @@ def load_port_results(
             found = _paired_rows(report)
         elif "gap_to_reported" in report:
             found = _single_rows(report)
+        elif "paper" in report and "metrics" in report:
+            found = _sleep_rows(report)
         else:
             raise ValueError(f"{path}: not an RQ5 result")
         dataset, task, port = folder.split("/")
@@ -271,6 +294,7 @@ def plot_port_report(rows: Sequence[Mapping[str, Any]], path: str | Path) -> int
             axes.axhline(y - 0.5, color="0.85", linewidth=0.8)
     axes.set_yticks(range(len(shown)), labels)
     axes.set_ylim(len(shown) - 0.5, -0.5)
+    axes.locator_params(axis="x", nbins=4)
     axes.set_xlabel("Reproduced minus reported")
     axes.spines[["top", "right"]].set_visible(False)
     figure.savefig(path, dpi=200)
