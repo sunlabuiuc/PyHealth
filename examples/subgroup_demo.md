@@ -4,7 +4,7 @@ From the repository root with the project's dependencies already available, use 
 
 ```sh
 python -m examples.subgroup_demo --output subgroup-smoke
-python -m unittest discover -s tests/core -p 'test_subgroup*.py'
+python -m pytest -q --doctest-modules tests/core/test_benchmark_subgroups.py tests/core/test_subgroup_*.py pyhealth/benchmarks/subgroup*.py
 ```
 
 The driver calls subgroup_row, subgroup_scores and with_sex_auroc_gap using ordinary package imports. The example constructs PyHealth Patient objects with Polars tables so that get_events reads namespaced fields through the library’s own event parser. Scores and binary outcomes are fixed fixtures. No dataset loader, training or clinical threshold selection is involved.
