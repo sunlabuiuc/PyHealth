@@ -16,15 +16,20 @@ architectures with strict anti-leakage guarantees.
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable, Sequence
 from datetime import datetime, timedelta
-from typing import Any, ClassVar, Dict, Iterable, List, Literal, Optional, Sequence, Tuple
+from typing import (
+    Any,
+    ClassVar,
+    Literal,
+)
 
 from .base_task import BaseTask
 from .task_card import FeatureInfo, TaskCard
 
 TaskView = Literal["all", "sequence", "tabular"]
 
-EMPIRICAL_ANTIBIOTICS: Tuple[str, ...] = (
+EMPIRICAL_ANTIBIOTICS: tuple[str, ...] = (
     "VANCOMYCIN",
     "PIPERACILLIN/TAZO",
     "CEFEPIME",
@@ -38,7 +43,7 @@ EMPIRICAL_ANTIBIOTICS: Tuple[str, ...] = (
 )
 """Default panel of common empirical respiratory antibiotics in MIMIC-IV."""
 
-RESPIRATORY_SPECIMEN_KEYWORDS: Tuple[str, ...] = (
+RESPIRATORY_SPECIMEN_KEYWORDS: tuple[str, ...] = (
     "SPUTUM",
     "BRONCHOALVEOLAR",
     "BRONCHIAL",
@@ -52,7 +57,7 @@ RESPIRATORY_SPECIMEN_KEYWORDS: Tuple[str, ...] = (
 )
 """Substrings matching respiratory specimens in ``microbiologyevents.spec_type_desc``."""
 
-_ANTIBIOTIC_ALIASES: Dict[str, str] = {
+_ANTIBIOTIC_ALIASES: dict[str, str] = {
     "PIPERACILLIN/TAZOBACTAM": "PIPERACILLIN/TAZO",
     "PIPERACILLIN-TAZOBACTAM": "PIPERACILLIN/TAZO",
     "ZOSYN": "PIPERACILLIN/TAZO",
@@ -60,7 +65,7 @@ _ANTIBIOTIC_ALIASES: Dict[str, str] = {
     "UNASYN": "AMPICILLIN/SULBACTAM",
 }
 
-_ANTIBIOTIC_DRUG_PATTERNS: Tuple[Tuple[str, str], ...] = (
+_ANTIBIOTIC_DRUG_PATTERNS: tuple[tuple[str, str], ...] = (
     ("vancomycin", "VANCOMYCIN"),
     ("piperacillin", "PIPERACILLIN/TAZO"),
     ("zosyn", "PIPERACILLIN/TAZO"),
@@ -88,7 +93,7 @@ _ANTIBIOTIC_DRUG_PATTERNS: Tuple[Tuple[str, str], ...] = (
 )
 
 # MIMIC-IV d_labitems itemids for core pre-culture clinical labs.
-LAB_CATEGORIES: Dict[str, Tuple[str, ...]] = {
+LAB_CATEGORIES: dict[str, tuple[str, ...]] = {
     "wbc": ("51300", "51301", "51755"),
     "hemoglobin": ("50811", "51222"),
     "platelets": ("51265",),
@@ -102,12 +107,12 @@ LAB_CATEGORIES: Dict[str, Tuple[str, ...]] = {
     "glucose": ("50809", "50931", "52027", "52569"),
     "crp": ("50889",),
 }
-LAB_ORDER: Tuple[str, ...] = tuple(LAB_CATEGORIES.keys())
-_ITEMID_TO_LAB: Dict[str, str] = {
+LAB_ORDER: tuple[str, ...] = tuple(LAB_CATEGORIES.keys())
+_ITEMID_TO_LAB: dict[str, str] = {
     itemid: name for name, ids in LAB_CATEGORIES.items() for itemid in ids
 }
 
-_DATETIME_FORMATS: Tuple[str, ...] = (
+_DATETIME_FORMATS: tuple[str, ...] = (
     "%Y-%m-%d %H:%M:%S",
     "%Y-%m-%dT%H:%M:%S",
     "%Y-%m-%d %H:%M",
@@ -115,8 +120,13 @@ _DATETIME_FORMATS: Tuple[str, ...] = (
 )
 
 
-def parse_mimic_datetime(value: Any) -> Optional[datetime]:
-    """Parse a MIMIC-IV timestamp string or datetime; return ``None`` if absent."""
+def parse_mimic_datetime(value: Any) -> datetime | None:
+    """Parse a MIMIC-IV timestamp string or datetime; return ``None`` if absent.
+
+    Examples:
+        >>> parse_mimic_datetime("2021-05-10 12:30:00").year
+        2021
+    """
     if value is None:
         return None
     if isinstance(value, datetime):
@@ -135,8 +145,13 @@ def parse_mimic_datetime(value: Any) -> Optional[datetime]:
         return None
 
 
-def normalize_antibiotic_name(name: Any) -> Optional[str]:
-    """Normalize a MIMIC-IV ``ab_name`` string to canonical uppercase form."""
+def normalize_antibiotic_name(name: Any) -> str | None:
+    """Normalize a MIMIC-IV ``ab_name`` string to canonical uppercase form.
+
+    Examples:
+        >>> normalize_antibiotic_name("Piperacillin/Tazobactam")
+        'PIPERACILLIN/TAZO'
+    """
     if name is None:
         return None
     cleaned = " ".join(str(name).strip().upper().split())
@@ -146,7 +161,14 @@ def normalize_antibiotic_name(name: Any) -> Optional[str]:
 
 
 def is_respiratory_specimen(spec_type_desc: Any) -> bool:
-    """Return True iff ``spec_type_desc`` describes a respiratory specimen."""
+    """Return True iff ``spec_type_desc`` describes a respiratory specimen.
+
+    Examples:
+        >>> is_respiratory_specimen("BRONCHOALVEOLAR LAVAGE")
+        True
+        >>> is_respiratory_specimen("URINE")
+        False
+    """
     if spec_type_desc is None:
         return False
     upper = str(spec_type_desc).strip().upper()
@@ -155,8 +177,13 @@ def is_respiratory_specimen(spec_type_desc: Any) -> bool:
     return any(kw in upper for kw in RESPIRATORY_SPECIMEN_KEYWORDS)
 
 
-def match_antibiotic_prescription(drug_name: Any) -> Optional[str]:
-    """Map a prescription drug string to a canonical antibiotic token, or None."""
+def match_antibiotic_prescription(drug_name: Any) -> str | None:
+    """Map a prescription drug string to a canonical antibiotic token, or None.
+
+    Examples:
+        >>> match_antibiotic_prescription("Cefepime 2g IV")
+        'CEFEPIME'
+    """
     if drug_name is None:
         return None
     low = str(drug_name).strip().lower()
@@ -168,7 +195,7 @@ def match_antibiotic_prescription(drug_name: Any) -> Optional[str]:
     return None
 
 
-def _safe_float(val: Any) -> Optional[float]:
+def _safe_float(val: Any) -> float | None:
     if val is None:
         return None
     try:
@@ -234,11 +261,16 @@ class AntibioticSusceptibilityMIMIC4(BaseTask):
             when a prior culture lacks ``storetime``/``storedate``. Default: ``48``.
         treat_intermediate_as_resistant: If ``True`` (default), ``"I"`` maps to
             ``0`` (non-susceptible); if ``False``, ``"I"`` rows are excluded.
+
+    Examples:
+        >>> task = AntibioticSusceptibilityMIMIC4(antibiotic="CEFEPIME", view="tabular")
+        >>> task.task_name
+        'AntibioticSusceptibilityMIMIC4_cefepime'
     """
 
     task_name: str = "AntibioticSusceptibilityMIMIC4"
 
-    TABULAR_COLUMNS: ClassVar[Tuple[str, ...]] = (
+    TABULAR_COLUMNS: ClassVar[tuple[str, ...]] = (
         "age_years",
         "sex_female",
         "hours_since_admission",
@@ -256,7 +288,7 @@ class AntibioticSusceptibilityMIMIC4(BaseTask):
 
     def __init__(
         self,
-        antibiotic: Optional[str] = None,
+        antibiotic: str | None = None,
         antibiotics: Sequence[str] = EMPIRICAL_ANTIBIOTICS,
         view: TaskView = "all",
         observation_window_days: int = 90,
@@ -288,7 +320,7 @@ class AntibioticSusceptibilityMIMIC4(BaseTask):
         )
         if not panel:
             raise ValueError("antibiotics panel must contain at least one valid name")
-        self.antibiotics: Tuple[str, ...] = (
+        self.antibiotics: tuple[str, ...] = (
             (self.antibiotic,) if self.antibiotic is not None else panel
         )
         self.view: TaskView = view
@@ -328,7 +360,7 @@ class AntibioticSusceptibilityMIMIC4(BaseTask):
             if self.antibiotic is not None
             else ", ".join(self.antibiotics)
         )
-        features: Dict[str, FeatureInfo] = {
+        features: dict[str, FeatureInfo] = {
             "age_years": FeatureInfo(
                 "Patient age in years at index encounter",
                 group="demographics",
@@ -460,13 +492,13 @@ class AntibioticSusceptibilityMIMIC4(BaseTask):
             return store_date + timedelta(days=1)
         return collection_time + timedelta(hours=self.fallback_result_delay_hours)
 
-    def _specimen_collection_time(self, event: Any) -> Optional[datetime]:
+    def _specimen_collection_time(self, event: Any) -> datetime | None:
         ct = parse_mimic_datetime(_event_attr(event, "charttime"))
         if ct is not None:
             return ct
         return parse_mimic_datetime(getattr(event, "timestamp", None))
 
-    def _interpretation_to_label(self, interp: Any) -> Optional[int]:
+    def _interpretation_to_label(self, interp: Any) -> int | None:
         if interp is None:
             return None
         code = str(interp).strip().upper()
@@ -480,14 +512,14 @@ class AntibioticSusceptibilityMIMIC4(BaseTask):
 
     def _extract_patient_records(
         self, patient: Any
-    ) -> Tuple[List[Dict[str, Any]], List[Tuple[datetime, Dict[str, Any]]]]:
+    ) -> tuple[list[dict[str, Any]], list[tuple[datetime, dict[str, Any]]]]:
         """Core extractor returning (samples, [(index_time, inputs_only), ...])."""
         micro_events = list(patient.get_events(event_type="microbiologyevents") or [])
         if not micro_events:
             return [], []
 
         # Parse all microbiology rows once.
-        parsed_micro: List[Dict[str, Any]] = []
+        parsed_micro: list[dict[str, Any]] = []
         for ev in micro_events:
             ctime = self._specimen_collection_time(ev)
             if ctime is None:
@@ -519,7 +551,7 @@ class AntibioticSusceptibilityMIMIC4(BaseTask):
 
         # Group target respiratory (specimen, antibiotic) labels.
         target_set = set(self.antibiotics)
-        grouped_targets: Dict[Tuple[str, str], Dict[str, Any]] = {}
+        grouped_targets: dict[tuple[str, str], dict[str, Any]] = {}
         for row in parsed_micro:
             if not row["is_resp"]:
                 continue
@@ -539,8 +571,7 @@ class AntibioticSusceptibilityMIMIC4(BaseTask):
                 # Conservative aggregation: any non-susceptible row sets label=0.
                 existing = grouped_targets[key]
                 existing["label"] = min(existing["label"], row["label"])
-                if row["charttime"] < existing["index_time"]:
-                    existing["index_time"] = row["charttime"]
+                existing["index_time"] = min(existing["index_time"], row["charttime"])
 
         if not grouped_targets:
             return [], []
@@ -563,7 +594,7 @@ class AntibioticSusceptibilityMIMIC4(BaseTask):
 
         # Admissions and ICU stays.
         admissions = list(patient.get_events(event_type="admissions") or [])
-        parsed_adm: List[Dict[str, Any]] = []
+        parsed_adm: list[dict[str, Any]] = []
         for adm in admissions:
             atime = parse_mimic_datetime(getattr(adm, "timestamp", None))
             dtime = parse_mimic_datetime(_event_attr(adm, "dischtime"))
@@ -577,7 +608,7 @@ class AntibioticSusceptibilityMIMIC4(BaseTask):
                 )
 
         icustays = list(patient.get_events(event_type="icustays") or [])
-        parsed_icu: List[Tuple[datetime, Optional[datetime]]] = []
+        parsed_icu: list[tuple[datetime, datetime | None]] = []
         for stay in icustays:
             intime = parse_mimic_datetime(getattr(stay, "timestamp", None))
             outtime = parse_mimic_datetime(_event_attr(stay, "outtime"))
@@ -586,7 +617,7 @@ class AntibioticSusceptibilityMIMIC4(BaseTask):
 
         # Prescriptions (antibiotic exposures).
         prescriptions = list(patient.get_events(event_type="prescriptions") or [])
-        parsed_rx: List[Tuple[datetime, str]] = []
+        parsed_rx: list[tuple[datetime, str]] = []
         for rx in prescriptions:
             stime = parse_mimic_datetime(getattr(rx, "timestamp", None))
             if stime is None:
@@ -598,7 +629,7 @@ class AntibioticSusceptibilityMIMIC4(BaseTask):
 
         # Diagnoses (timestamped at admission dischtime in mimic4_ehr.yaml).
         diagnoses = list(patient.get_events(event_type="diagnoses_icd") or [])
-        parsed_diag: List[Tuple[datetime, str]] = []
+        parsed_diag: list[tuple[datetime, str]] = []
         for diag in diagnoses:
             dtime = parse_mimic_datetime(getattr(diag, "timestamp", None))
             code = _event_attr(diag, "icd_code")
@@ -611,7 +642,7 @@ class AntibioticSusceptibilityMIMIC4(BaseTask):
 
         # Lab events.
         lab_events = list(patient.get_events(event_type="labevents") or [])
-        parsed_labs: List[Tuple[datetime, Optional[datetime], str, float]] = []
+        parsed_labs: list[tuple[datetime, datetime | None, str, float]] = []
         for lab in lab_events:
             itemid = str(_event_attr(lab, "itemid") or "").strip()
             lab_name = _ITEMID_TO_LAB.get(itemid)
@@ -627,8 +658,8 @@ class AntibioticSusceptibilityMIMIC4(BaseTask):
             parsed_labs.append((ctime, stime, lab_name, val))
         parsed_labs.sort(key=lambda item: item[0])
 
-        samples: List[Dict[str, Any]] = []
-        leakage_records: List[Tuple[datetime, Dict[str, Any]]] = []
+        samples: list[dict[str, Any]] = []
+        leakage_records: list[tuple[datetime, dict[str, Any]]] = []
 
         obs_delta = timedelta(days=self.observation_window_days)
         lab_delta = timedelta(hours=self.lab_window_hours)
@@ -687,7 +718,7 @@ class AntibioticSusceptibilityMIMIC4(BaseTask):
             prior_target_abx_cnt = sum(1 for tok in prior_abx_tokens if tok == target_ab)
 
             # Prior finalized microbiology susceptibility history strictly before index_time.
-            prior_culture_tokens: List[str] = []
+            prior_culture_tokens: list[str] = []
             prior_target_res = 0
             prior_target_sus = 0
             prior_any_res = 0
@@ -711,7 +742,7 @@ class AntibioticSusceptibilityMIMIC4(BaseTask):
                     prior_target_sus += 1
 
             # Prior discharge diagnoses strictly before index_time.
-            prior_diag_tokens: List[str] = []
+            prior_diag_tokens: list[str] = []
             seen_diag: set[str] = set()
             for dtime, code in parsed_diag:
                 if window_start <= dtime < index_time and code not in seen_diag:
@@ -719,7 +750,7 @@ class AntibioticSusceptibilityMIMIC4(BaseTask):
                     prior_diag_tokens.append(code)
 
             # Most recent pre-culture lab value per category strictly before index_time.
-            latest_lab: Dict[str, float] = {}
+            latest_lab: dict[str, float] = {}
             for ctime, stime, lab_name, val in parsed_labs:
                 if not (lab_start <= ctime < index_time):
                     continue
@@ -727,8 +758,8 @@ class AntibioticSusceptibilityMIMIC4(BaseTask):
                     continue
                 latest_lab[lab_name] = val
 
-            lab_values: List[float] = []
-            lab_missing: List[float] = []
+            lab_values: list[float] = []
+            lab_missing: list[float] = []
             for lab_name in LAB_ORDER:
                 if lab_name in latest_lab:
                     lab_values.append(float(latest_lab[lab_name]))
@@ -737,7 +768,7 @@ class AntibioticSusceptibilityMIMIC4(BaseTask):
                     lab_values.append(0.0)
                     lab_missing.append(1.0)
 
-            tabular_vec: List[float] = [
+            tabular_vec: list[float] = [
                 float(age_years),
                 float(sex_female),
                 float(hours_since_adm),
@@ -757,7 +788,7 @@ class AntibioticSusceptibilityMIMIC4(BaseTask):
             seq_cult = prior_culture_tokens if prior_culture_tokens else ["NONE"]
             seq_diag = prior_diag_tokens if prior_diag_tokens else ["NONE"]
 
-            inputs: Dict[str, Any] = {}
+            inputs: dict[str, Any] = {}
             if self.view in ("all", "sequence"):
                 inputs["prior_antibiotics"] = seq_abx
                 inputs["prior_cultures"] = seq_cult
@@ -767,7 +798,7 @@ class AntibioticSusceptibilityMIMIC4(BaseTask):
             if self.view in ("all", "tabular"):
                 inputs["tabular"] = tabular_vec
 
-            sample: Dict[str, Any] = {
+            sample: dict[str, Any] = {
                 "patient_id": patient.patient_id,
                 "specimen_id": spec_key,
                 "antibiotic": target_ab,
@@ -780,7 +811,7 @@ class AntibioticSusceptibilityMIMIC4(BaseTask):
 
         return samples, leakage_records
 
-    def __call__(self, patient: Any) -> List[Dict[str, Any]]:
+    def __call__(self, patient: Any) -> list[dict[str, Any]]:
         samples, _ = self._extract_patient_records(patient)
         return samples
 
@@ -790,7 +821,7 @@ class AntibioticSusceptibilityMIMIC4(BaseTask):
 
         input_keys = tuple(self.input_schema.keys())
 
-        def _extract(_patient: Any, sample: Dict[str, Any]) -> Iterable[Prediction]:
+        def _extract(_patient: Any, sample: dict[str, Any]) -> Iterable[Prediction]:
             idx_time = parse_mimic_datetime(sample.get("index_time"))
             if idx_time is None:
                 return
@@ -808,8 +839,14 @@ def make_antibiotic_tasks(
     antibiotics: Sequence[str] = EMPIRICAL_ANTIBIOTICS,
     view: TaskView = "all",
     **kwargs: Any,
-) -> Dict[str, AntibioticSusceptibilityMIMIC4]:
-    """Create a mapping of canonical antibiotic name -> per-antibiotic task."""
+) -> dict[str, AntibioticSusceptibilityMIMIC4]:
+    """Create a mapping of canonical antibiotic name -> per-antibiotic task.
+
+    Examples:
+        >>> tasks = make_antibiotic_tasks(("CEFEPIME", "MEROPENEM"), view="tabular")
+        >>> sorted(tasks)
+        ['CEFEPIME', 'MEROPENEM']
+    """
     return {
         ab: AntibioticSusceptibilityMIMIC4(antibiotic=ab, view=view, **kwargs)
         for ab in antibiotics

@@ -18,9 +18,10 @@ import csv
 import json
 import math
 import subprocess
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any
 
 import numpy as np
 import torch
@@ -35,19 +36,18 @@ from ..metrics.calibration import ece_confidence_binary
 from ..metrics.clinical import alert_rate_metrics
 from ..models import MLP, RNN, Transformer
 from ..tasks.antibiotic_susceptibility_mimic4 import (
-    EMPIRICAL_ANTIBIOTICS,
     AntibioticSusceptibilityMIMIC4,
 )
 from ..trainer import Trainer
 
-RQ7_SEEDS: Tuple[int, ...] = (42, 1337, 2024)
-DEFAULT_SYNTHETIC_ANTIBIOTICS: Tuple[str, ...] = (
+RQ7_SEEDS: tuple[int, ...] = (42, 1337, 2024)
+DEFAULT_SYNTHETIC_ANTIBIOTICS: tuple[str, ...] = (
     "CEFEPIME",
     "PIPERACILLIN/TAZO",
     "MEROPENEM",
     "LEVOFLOXACIN",
 )
-DEFAULT_ALERT_RATES: Tuple[float, ...] = (0.10, 0.20, 0.30)
+DEFAULT_ALERT_RATES: tuple[float, ...] = (0.10, 0.20, 0.30)
 
 
 def _git_sha() -> str:
@@ -60,7 +60,7 @@ def _git_sha() -> str:
             ).strip()
             or "unknown"
         )
-    except Exception:
+    except (subprocess.SubprocessError, OSError):
         return "unknown"
 
 
@@ -76,6 +76,13 @@ def generate_synthetic_mimic4_microbiology(
     d_labitems,microbiologyevents}.csv.gz`` and ``icu/icustays.csv.gz`` using
     realistic resistance-risk structure (ICU stay, hospital length of stay,
     prior resistant cultures, prior antibiotic exposure, and elevated WBC/lactate).
+
+    Examples:
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as tmp:
+        ...     out = generate_synthetic_mimic4_microbiology(tmp, n_patients=4)
+        ...     (out / "hosp" / "microbiologyevents.csv.gz").is_file()
+        True
     """
     import gzip
 
@@ -88,13 +95,13 @@ def generate_synthetic_mimic4_microbiology(
     rng = np.random.default_rng(seed)
     base_time = datetime(2020, 1, 15, 8, 0, 0)
 
-    patients_rows: List[Dict[str, Any]] = []
-    adm_rows: List[Dict[str, Any]] = []
-    icu_rows: List[Dict[str, Any]] = []
-    diag_rows: List[Dict[str, Any]] = []
-    rx_rows: List[Dict[str, Any]] = []
-    lab_rows: List[Dict[str, Any]] = []
-    micro_rows: List[Dict[str, Any]] = []
+    patients_rows: list[dict[str, Any]] = []
+    adm_rows: list[dict[str, Any]] = []
+    icu_rows: list[dict[str, Any]] = []
+    diag_rows: list[dict[str, Any]] = []
+    rx_rows: list[dict[str, Any]] = []
+    lab_rows: list[dict[str, Any]] = []
+    micro_rows: list[dict[str, Any]] = []
 
     d_labitems_rows = [
         {"itemid": "51301", "label": "White Blood Cells", "fluid": "Blood", "category": "Hematology"},
@@ -356,7 +363,7 @@ def generate_synthetic_mimic4_microbiology(
                 }
             )
 
-    def _write_gz(path: Path, fieldnames: Sequence[str], rows: Sequence[Dict[str, Any]]) -> None:
+    def _write_gz(path: Path, fieldnames: Sequence[str], rows: Sequence[dict[str, Any]]) -> None:
         with gzip.open(path, "wt", encoding="utf-8", newline="") as fh:
             writer = csv.DictWriter(fh, fieldnames=fieldnames)
             writer.writeheader()
@@ -373,7 +380,7 @@ def generate_synthetic_mimic4_microbiology(
     return root_path
 
 
-def _extract_tabular_xy(sample_ds: Any) -> Tuple[np.ndarray, np.ndarray]:
+def _extract_tabular_xy(sample_ds: Any) -> tuple[np.ndarray, np.ndarray]:
     xs, ys = [], []
     for sample in sample_ds:
         x = sample["tabular"]
@@ -389,7 +396,7 @@ def _score_predictions(
     alert_rates: Sequence[float] = DEFAULT_ALERT_RATES,
     n_bootstrap: int = 200,
     seed: int = 42,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     y_true = np.asarray(y_true, dtype=float).ravel()
     y_prob = np.clip(np.asarray(y_prob, dtype=float).ravel(), 1e-7, 1.0 - 1e-7)
     base = binary_metrics_fn(y_true, y_prob, metrics=["roc_auc", "pr_auc", "f1"])
@@ -421,13 +428,13 @@ def _score_predictions(
         "f1": float(base["f1"]),
         "ece": ece,
         "prevalence_susceptible": float(np.mean(y_true)),
-        "n_test": int(len(y_true)),
+        "n_test": len(y_true),
         "resistance_alert_metrics": alerts,
     }
 
 
-def _aggregate_seed_runs(seed_runs: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
-    out: Dict[str, Any] = {}
+def _aggregate_seed_runs(seed_runs: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
     for metric in ("roc_auc", "pr_auc", "f1", "ece", "prevalence_susceptible"):
         vals = [r[metric] for r in seed_runs if math.isfinite(r[metric])]
         if vals:
@@ -436,7 +443,7 @@ def _aggregate_seed_runs(seed_runs: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
                 "std": round(float(np.std(vals)), 6),
             }
     # Aggregate sensitivity at each alert rate across seeds.
-    alert_summary: Dict[str, Dict[str, Dict[str, float]]] = {}
+    alert_summary: dict[str, dict[str, dict[str, float]]] = {}
     rate_keys = sorted(seed_runs[0]["resistance_alert_metrics"].keys())
     for rk in rate_keys:
         alert_summary[rk] = {}
@@ -466,8 +473,17 @@ def run_antibiotic_susceptibility_benchmark(
     batch_size: int = 32,
     dataset_label: str = "mimic4_synthetic",
     command: str = "",
-) -> Dict[str, Any]:
-    """Run per-antibiotic susceptibility benchmark and write aggregate result.json files."""
+) -> dict[str, Any]:
+    """Run per-antibiotic susceptibility benchmark and write aggregate result.json files.
+
+    Examples:
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as tmp:  # doctest: +SKIP
+        ...     root = generate_synthetic_mimic4_microbiology(f"{tmp}/data", n_patients=30, antibiotics=("CEFEPIME",))
+        ...     res = run_antibiotic_susceptibility_benchmark(root, f"{tmp}/out", antibiotics=("CEFEPIME",), models=("LogisticRegression",), seeds=(42,))
+        ...     "CEFEPIME" in res["antibiotics"]
+        True
+    """
     output_root = Path(output_dir)
     dataset = MIMIC4EHRDataset(
         root=str(dataset_root),
@@ -475,7 +491,7 @@ def run_antibiotic_susceptibility_benchmark(
     )
 
     commit_sha = _git_sha()
-    summary: Dict[str, Any] = {
+    summary: dict[str, Any] = {
         "dataset": dataset_label,
         "commit": commit_sha,
         "command": command,
@@ -494,7 +510,7 @@ def run_antibiotic_susceptibility_benchmark(
             if len(samples) < 10:
                 continue
 
-            seed_results: List[Dict[str, Any]] = []
+            seed_results: list[dict[str, Any]] = []
             for seed in seeds:
                 torch.manual_seed(seed)
                 np.random.seed(seed)
