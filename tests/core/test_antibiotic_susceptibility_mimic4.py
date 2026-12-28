@@ -6,16 +6,19 @@ import json
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Dict, List
+from typing import Any
 
+import numpy as np
 import pytest
 
 from pyhealth.benchmarks.antibiotic_susceptibility import (
+    _score_predictions,
     generate_synthetic_mimic4_microbiology,
     run_antibiotic_susceptibility_benchmark,
 )
 from pyhealth.benchmarks.leakage import check_future_inputs
 from pyhealth.datasets import MIMIC4EHRDataset
+from pyhealth.metrics.bootstrap import bootstrap_ci
 from pyhealth.tasks import (
     EMPIRICAL_ANTIBIOTICS,
     AntibioticSusceptibilityMIMIC4,
@@ -26,11 +29,11 @@ from pyhealth.tasks import (
 class _StubPatient:
     """Minimal in-memory Patient stub matching PyHealth's Event interface."""
 
-    def __init__(self, patient_id: str, events: Dict[str, List[SimpleNamespace]]):
+    def __init__(self, patient_id: str, events: dict[str, list[SimpleNamespace]]):
         self.patient_id = patient_id
         self._events = events
 
-    def get_events(self, event_type: str, **kwargs: Any) -> List[SimpleNamespace]:
+    def get_events(self, event_type: str, **kwargs: Any) -> list[SimpleNamespace]:
         return list(self._events.get(event_type, []))
 
 
@@ -197,7 +200,7 @@ def test_task_extraction_and_strict_temporal_boundaries():
 
     # Expect 2 samples: S1 (prior sputum) and S_IDX (index BAL); urine excluded.
     assert len(samples) == 2
-    idx_sample = [s for s in samples if s["specimen_id"] == "S_IDX"][0]
+    idx_sample = next(s for s in samples if s["specimen_id"] == "S_IDX")
 
     # Duplicate S + I on S_IDX must conservatively resolve to 0 (non-susceptible).
     assert idx_sample["susceptible"] == 0
@@ -241,6 +244,38 @@ def test_views_and_task_card(view: str):
     assert card is not None
     assert "MEROPENEM" in card.outcome["text"]
     assert "surveillance" in card.notes.lower()
+
+
+def test_panel_keeps_distinct_targets_for_one_specimen():
+    task = AntibioticSusceptibilityMIMIC4(antibiotic=None)
+    rows = task(_make_rich_stub_patient())
+    assert sorted((r["specimen_id"], r["antibiotic"], r["susceptible"]) for r in rows) == [
+        ("S1", "CEFEPIME", 0),
+        ("S_IDX", "CEFEPIME", 0),
+        ("S_IDX", "MEROPENEM", 1),
+    ]
+
+
+def test_intermediate_excluded_before_duplicate_resolution():
+    task = AntibioticSusceptibilityMIMIC4(
+        antibiotic="CEFEPIME", treat_intermediate_as_resistant=False
+    )
+    rows = task(_make_rich_stub_patient())
+    assert {r["specimen_id"]: r["susceptible"] for r in rows} == {"S1": 0, "S_IDX": 1}
+
+
+def test_bootstrap_resamples_patients_with_all_their_samples():
+    labels = np.array([0, 1, 1, 0, 1, 0, 0, 1])
+    probs = np.array([0.1, 0.3, 0.9, 0.7, 0.4, 0.2, 0.8, 0.6])
+    groups = np.repeat(["a", "b", "c", "d"], 2)
+    scores = _score_predictions(labels, probs, patient_ids=groups, n_bootstrap=50, seed=7)
+    assert scores["ci_resampling"] == "patient"
+    assert scores["n_test_patients"] == 4
+    for metric in ("roc_auc", "pr_auc"):
+        ci = bootstrap_ci(labels, probs, metric, groups=groups, n_boot=50, seed=7)
+        assert scores[f"{metric}_ci95"] == pytest.approx([ci["lower"], ci["upper"]])
+    with pytest.raises(ValueError, match="patient_ids"):
+        _score_predictions(labels, probs, patient_ids=groups[:-1])
 
 
 def test_make_antibiotic_tasks_panel():
@@ -306,3 +341,7 @@ def test_end_to_end_benchmark_runner_writes_result_json(tmp_path: Path):
             assert data["bounty"] == "BTY-122"
             assert "roc_auc" in data["summary"]
             assert "resistance_alert_metrics" in data["summary"]
+            for run in data["per_seed"]:
+                assert run["ci_resampling"] == "patient"
+                assert 0 < run["n_test_patients"] <= run["n_test"]
+                assert "patient_ids" not in run

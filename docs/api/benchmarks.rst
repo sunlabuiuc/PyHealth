@@ -43,6 +43,17 @@ The reported score includes features awaiting review. Each seed's
 
 .. autofunction:: pyhealth.benchmarks.run_autoimprove_seed
 
+Antibiotic Susceptibility (RQ7)
+-------------------------------
+
+See :doc:`benchmarks/pyhealth.benchmarks.antibiotic_susceptibility` for the
+per-antibiotic comparison and patient-level uncertainty estimates.
+
+.. toctree::
+    :hidden:
+
+    benchmarks/pyhealth.benchmarks.antibiotic_susceptibility
+
 Label-Efficiency Protocol
 -------------------------
 

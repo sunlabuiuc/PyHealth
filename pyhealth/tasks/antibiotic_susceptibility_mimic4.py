@@ -250,7 +250,8 @@ class AntibioticSusceptibilityMIMIC4(BaseTask):
               ``prior_diagnoses`` (sequence processors) and ``tabular`` (dense
               float vector).
             - ``"sequence"``: emits ``prior_antibiotics``, ``prior_cultures``,
-              ``prior_diagnoses`` and ``demographics`` (tensor).
+              ``prior_diagnoses`` and ``demographics`` (age, sex, hours since
+              admission, ICU flag and prior admission count).
             - ``"tabular"``: emits ``tabular`` (dense numeric vector suitable
               for logistic regression, gradient boosting, or MLP).
         observation_window_days: Lookback window (days) for prior cultures,

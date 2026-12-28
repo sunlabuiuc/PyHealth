@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import csv
 import json
+import logging
 import math
 import subprocess
 from collections.abc import Sequence
@@ -49,19 +50,33 @@ DEFAULT_SYNTHETIC_ANTIBIOTICS: tuple[str, ...] = (
 )
 DEFAULT_ALERT_RATES: tuple[float, ...] = (0.10, 0.20, 0.30)
 
+#: Minimum number of task samples needed to benchmark one antibiotic.
+MIN_SAMPLES_PER_ANTIBIOTIC: int = 10
+
+logger = logging.getLogger(__name__)
+
 
 def _git_sha() -> str:
+    """Return the short HEAD SHA, suffixed with ``-dirty`` for uncommitted changes."""
     try:
-        return (
-            subprocess.check_output(
-                ["git", "rev-parse", "--short", "HEAD"],
-                stderr=subprocess.DEVNULL,
-                text=True,
-            ).strip()
-            or "unknown"
-        )
+        sha = subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"],
+            stderr=subprocess.DEVNULL,
+            text=True,
+        ).strip()
     except (subprocess.SubprocessError, OSError):
         return "unknown"
+    if not sha:
+        return "unknown"
+    try:
+        status = subprocess.check_output(
+            ["git", "status", "--porcelain", "--untracked-files=no"],
+            stderr=subprocess.DEVNULL,
+            text=True,
+        ).strip()
+    except (subprocess.SubprocessError, OSError):
+        return sha
+    return f"{sha}-dirty" if status else sha
 
 
 def generate_synthetic_mimic4_microbiology(
@@ -380,36 +395,71 @@ def generate_synthetic_mimic4_microbiology(
     return root_path
 
 
-def _extract_tabular_xy(sample_ds: Any) -> tuple[np.ndarray, np.ndarray]:
-    xs, ys = [], []
+def _extract_tabular_xy(
+    sample_ds: Any,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Return the tabular design matrix, labels and patient ids of a split."""
+    xs, ys, pids = [], [], []
     for sample in sample_ds:
         x = sample["tabular"]
         y = sample["susceptible"]
         xs.append(x.detach().cpu().numpy().ravel() if torch.is_tensor(x) else np.asarray(x, dtype=float).ravel())
         ys.append(float(y.item() if torch.is_tensor(y) else y))
-    return np.asarray(xs, dtype=float), np.asarray(ys, dtype=float)
+        pids.append(str(sample["patient_id"]))
+    return (
+        np.asarray(xs, dtype=float),
+        np.asarray(ys, dtype=float),
+        np.asarray(pids, dtype=object),
+    )
 
 
 def _score_predictions(
     y_true: np.ndarray,
     y_prob: np.ndarray,
+    patient_ids: Sequence[Any] | None = None,
     alert_rates: Sequence[float] = DEFAULT_ALERT_RATES,
     n_bootstrap: int = 200,
     seed: int = 42,
 ) -> dict[str, Any]:
+    """Score one seed's test predictions.
+
+    When ``patient_ids`` is given, the 95% CIs come from a patient-level
+    (cluster) bootstrap: whole patients are resampled with all their cultures,
+    matching the patient-level train/val/test split. Without it the CIs are
+    sample-level and optimistic when patients contribute several cultures;
+    ``ci_resampling`` in the output records which one was used.
+
+    Examples:
+        >>> import numpy as np
+        >>> y = np.array([1, 0, 1, 0, 1, 0, 1, 0])
+        >>> p = np.array([0.9, 0.2, 0.8, 0.3, 0.7, 0.4, 0.6, 0.1])
+        >>> out = _score_predictions(y, p, patient_ids=[1, 1, 2, 2, 3, 3, 4, 4])
+        >>> out["ci_resampling"], out["n_test"], out["n_test_patients"]
+        ('patient', 8, 4)
+    """
     y_true = np.asarray(y_true, dtype=float).ravel()
     y_prob = np.clip(np.asarray(y_prob, dtype=float).ravel(), 1e-7, 1.0 - 1e-7)
+    groups = None
+    if patient_ids is not None:
+        groups = np.asarray([str(p) for p in patient_ids], dtype=object)
+        if groups.shape[0] != y_true.shape[0]:
+            msg = (
+                f"patient_ids has {groups.shape[0]} entries but there are "
+                f"{y_true.shape[0]} predictions"
+            )
+            raise ValueError(msg)
     base = binary_metrics_fn(y_true, y_prob, metrics=["roc_auc", "pr_auc", "f1"])
     ece = float(ece_confidence_binary(y_prob, y_true))
     # Alert rate metrics target non-susceptibility (resistance risk = 1 - p_susceptible).
     alerts = alert_rate_metrics(
-        1.0 - y_true, 1.0 - y_prob, rates=alert_rates, min_count=0
+        1.0 - y_true, 1.0 - y_prob, rates=alert_rates, min_count=0, groups=groups
     )
 
     ci_roc = bootstrap_ci(
         y_true,
         y_prob,
         "roc_auc",
+        groups=groups,
         n_boot=n_bootstrap,
         seed=seed,
     )
@@ -417,6 +467,7 @@ def _score_predictions(
         y_true,
         y_prob,
         "pr_auc",
+        groups=groups,
         n_boot=n_bootstrap,
         seed=seed,
     )
@@ -425,10 +476,14 @@ def _score_predictions(
         "roc_auc_ci95": [float(ci_roc["lower"]), float(ci_roc["upper"])],
         "pr_auc": float(base["pr_auc"]),
         "pr_auc_ci95": [float(ci_pr["lower"]), float(ci_pr["upper"])],
+        "ci_resampling": "patient" if groups is not None else "sample",
         "f1": float(base["f1"]),
         "ece": ece,
         "prevalence_susceptible": float(np.mean(y_true)),
         "n_test": len(y_true),
+        "n_test_patients": (
+            len(set(groups.tolist())) if groups is not None else len(y_true)
+        ),
         "resistance_alert_metrics": alerts,
     }
 
@@ -476,6 +531,12 @@ def run_antibiotic_susceptibility_benchmark(
 ) -> dict[str, Any]:
     """Run per-antibiotic susceptibility benchmark and write aggregate result.json files.
 
+    Unlike the standard ModelBenchmark training path, which returns scalar
+    Trainer.evaluate metrics, this protocol needs aligned test predictions
+    and patient IDs for cluster CIs and resistance alerts. It also compares
+    a scikit-learn pipeline with Trainer models using different input views.
+    Only aggregate metrics are written to disk.
+
     Examples:
         >>> import tempfile
         >>> with tempfile.TemporaryDirectory() as tmp:  # doctest: +SKIP
@@ -507,7 +568,18 @@ def run_antibiotic_susceptibility_benchmark(
             view = "tabular" if model_name == "LogisticRegression" else "all"
             task = AntibioticSusceptibilityMIMIC4(antibiotic=ab, view=view)
             samples = dataset.set_task(task)
-            if len(samples) < 10:
+            if len(samples) < MIN_SAMPLES_PER_ANTIBIOTIC:
+                logger.warning(
+                    "Skipping %s / %s: only %d samples (< %d required).",
+                    ab,
+                    model_name,
+                    len(samples),
+                    MIN_SAMPLES_PER_ANTIBIOTIC,
+                )
+                summary["antibiotics"][ab][model_name] = {
+                    "skipped": True,
+                    "n_samples": len(samples),
+                }
                 continue
 
             seed_results: list[dict[str, Any]] = []
@@ -519,8 +591,8 @@ def run_antibiotic_susceptibility_benchmark(
                 )
 
                 if model_name == "LogisticRegression":
-                    x_tr, y_tr = _extract_tabular_xy(train_ds)
-                    x_te, y_te = _extract_tabular_xy(test_ds)
+                    x_tr, y_tr, _ = _extract_tabular_xy(train_ds)
+                    x_te, y_te, test_pids = _extract_tabular_xy(test_ds)
                     clf = make_pipeline(
                         StandardScaler(),
                         LogisticRegression(max_iter=500, random_state=seed),
@@ -550,10 +622,17 @@ def run_antibiotic_susceptibility_benchmark(
                         monitor="roc_auc",
                         optimizer_params={"lr": 1e-3},
                     )
-                    y_true, y_prob, _ = trainer.inference(test_loader)
+                    y_true, y_prob, _, test_pids = trainer.inference(
+                        test_loader, return_patient_ids=True
+                    )
 
                 seed_results.append(
-                    {"seed": int(seed), **_score_predictions(y_true, y_prob, seed=seed)}
+                    {
+                        "seed": int(seed),
+                        **_score_predictions(
+                            y_true, y_prob, patient_ids=test_pids, seed=seed
+                        ),
+                    }
                 )
 
             agg = _aggregate_seed_runs(seed_results)

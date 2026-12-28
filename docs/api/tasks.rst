@@ -219,6 +219,7 @@ Available Tasks
     SEER Survival Prediction <tasks/pyhealth.tasks.SEERSurvivalPrediction>
     SEER Temporal Survival Prediction <tasks/pyhealth.tasks.SEERTemporalSurvivalPrediction>
     Competing-Risk Preprocessing <tasks/pyhealth.tasks.competing_risks>
+    Antibiotic Susceptibility (MIMIC-IV) <tasks/pyhealth.tasks.AntibioticSusceptibilityMIMIC4>
     In-Hospital Mortality (MIMIC-IV) <tasks/pyhealth.tasks.InHospitalMortalityMIMIC4>
     In-Hospital Mortality (MEDS) <tasks/pyhealth.tasks.InHospitalMortalityMEDS>
     In-ICU Mortality over Time (EMDOT, MIMIC-IV) <tasks/pyhealth.tasks.InICUMortalityEMDOTMIMIC4>
