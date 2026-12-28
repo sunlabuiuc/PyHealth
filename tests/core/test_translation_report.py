@@ -34,6 +34,7 @@ from pyhealth.benchmarks.translation_report import SavedResult, ranking_tau
 from pyhealth.datasets import create_sample_dataset
 from pyhealth.metrics.bootstrap import bootstrap_ci
 from pyhealth.metrics.clinical import alert_rate_metrics
+from pyhealth.models import MLP
 from pyhealth.tasks import BaseTask
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples" / "clinical_tasks"
@@ -333,6 +334,32 @@ class TestCommand(unittest.TestCase):
             self.assertTrue(figure.startswith(b"\x89PNG"))
             self.assertIn("True", (root / "out" / "rq7_tau.csv").read_text())
 
+    def test_synthetic_option_simulates_and_marks_its_results(self):
+        config = {
+            "tasks": {"existing": {"m4/mortality": "Mortality"}, "new": {"m4/dka": "DKA"}},
+            "families": {"Linear": ["lr"], "RNN": ["gru"]},
+            "rank_metrics": ["roc_auc"],
+        }
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            (root / "config.yaml").write_text(yaml.safe_dump(config))
+            with mock.patch.object(
+                Figure, "savefig", autospec=True, side_effect=Figure.savefig
+            ) as savefig:
+                self.run_script(
+                    "--synthetic", "--output", root / "out",
+                    "--config", root / "config.yaml",
+                )
+            simulated = load_results(root / "out" / "synthetic_results")
+            self.assertEqual([r.version for r in simulated], ["synthetic"] * 4)
+            table = (root / "out" / "rq7_table.md").read_text()
+            self.assertIn("SYNTHETIC", table)
+            # The last new task has the reversed order.
+            self.assertIn("| AUROC | DKA | 1 | 2 | -1.00 [-1.00, -1.00] |", table)
+            title = savefig.call_args.args[0].get_suptitle()
+            self.assertIn("SYNTHETIC", title)
+            self.assertTrue((root / "out" / "rq7_ranks.png").is_file())
+
 
 class CodesTask(BaseTask):
     """Codes to a binary label."""
@@ -414,6 +441,12 @@ class SyntheticDataset:
             }
             parts.append(dataset)
         return parts
+
+
+class OtherModeMLP(MLP):
+    """Trained on a binary label, but does not report a binary mode."""
+
+    mode = "score"
 
 
 def small_space() -> SearchSpace:
@@ -533,6 +566,71 @@ class TestTranslationBenchmark(unittest.TestCase):
         task = self.task(self.MLP, target=ClassesTask, metrics=["accuracy"])
         (result,) = self.run_benchmark(TranslationBenchmark, "classes", task)
         self.assertEqual({tuple(s) for s in result.seeds.values()}, {("metrics",)})
+
+    def run_counting(self, cls, name, task, **kwargs):
+        """The one result, and how many times its model was run for it."""
+        with mock.patch.object(
+            ModelBenchmark, "_evaluate_one", autospec=True,
+            side_effect=ModelBenchmark._evaluate_one,
+        ) as evaluate_one:
+            (result,) = self.run_benchmark(cls, name, task, **kwargs)
+        return result, evaluate_one.call_count
+
+    def test_plain_results_in_the_same_folder_are_run_again_once(self):
+        task = self.task(self.MLP)
+        plain, _ = self.run_counting(ModelBenchmark, "same", task)
+        self.assertNotIn("translation", plain.seeds["42"])
+        ours, runs = self.run_counting(TranslationBenchmark, "same", task, n_boot=5)
+        self.assertEqual(runs, 1)
+        self.assert_details_match_metrics(ours)
+        # The complete result is reused, by either benchmark.
+        for cls in (TranslationBenchmark, ModelBenchmark):
+            self.assertEqual(self.run_counting(cls, "same", task), (ours, 0))
+
+    def test_result_with_details_for_some_seeds_is_run_again(self):
+        task = self.task(self.MLP)
+        self.run_benchmark(TranslationBenchmark, "part", task, n_boot=5)
+        (path,) = (self.root / "part").rglob("result.json")
+        data = json.loads(path.read_text())
+        del data["metadata"]["seeds"]["1337"]["translation"]
+        path.write_text(json.dumps(data))
+        ours, runs = self.run_counting(TranslationBenchmark, "part", task, n_boot=5)
+        self.assertEqual(runs, 1)
+        self.assert_details_match_metrics(ours)
+
+    def test_withheld_details_are_reused(self):
+        task = self.task(self.MLP)
+        kwargs = {"n_boot": 5, "min_count": 1000}
+        first, _ = self.run_counting(TranslationBenchmark, "few", task, **kwargs)
+        self.assertEqual(first.seeds["42"]["translation"], {"suppressed": True})
+        again = self.run_counting(TranslationBenchmark, "few", task, **kwargs)
+        self.assertEqual(again, (first, 0))
+
+    def test_plain_results_of_other_label_kinds_are_reused(self):
+        task = self.task(self.MLP, target=ClassesTask, metrics=["accuracy"])
+        plain, _ = self.run_counting(ModelBenchmark, "classes", task)
+        ours = self.run_counting(TranslationBenchmark, "classes", task)
+        self.assertEqual(ours, (plain, 0))
+
+    def test_model_without_a_binary_mode_is_run_again_only_once(self):
+        task = self.task({**self.MLP, "target": OtherModeMLP})
+        self.run_benchmark(ModelBenchmark, "mode", task)
+        for expected in (1, 0):
+            ours, runs = self.run_counting(TranslationBenchmark, "mode", task)
+            self.assertEqual(runs, expected)
+            self.assertIsNone(ours.seeds["42"]["translation"])
+        config = {**CONFIG, "families": {"MLP": ["mlp"]}}
+        value = build_translation_report([ours], config).rows[0]["metrics"]["roc_auc"]
+        self.assertIsNotNone(value["estimate"])
+        self.assertIsNone(value["lower"])
+
+    def test_keeps_a_plain_result_whose_task_cannot_be_built(self):
+        task = self.task(self.MLP)
+        plain, _ = self.run_counting(ModelBenchmark, "gone", task)
+        task["task"]["target"] = "pyhealth.tasks.NoSuchTask"
+        with self.assertLogs("pyhealth.benchmarks.translation", "ERROR"):
+            ours = self.run_counting(TranslationBenchmark, "gone", task)
+        self.assertEqual(ours, (plain, 0))
 
     def test_works_without_an_output_folder(self):
         bench = TranslationBenchmark({}, [self.task(self.MLP)], n_boot=2)

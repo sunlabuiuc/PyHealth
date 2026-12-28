@@ -16,6 +16,7 @@ computation and can be called on predictions from any other runner.
 from __future__ import annotations
 
 import hashlib
+import logging
 import math
 import tempfile
 from collections.abc import Mapping, Sequence
@@ -28,8 +29,10 @@ from pyhealth.metrics.binary import binary_metrics_fn
 from pyhealth.metrics.bootstrap import _resample_indices
 from pyhealth.metrics.clinical import MIN_CELL, alert_rate_metrics
 
-from .base import Result
+from .base import Evaluation, Result
 from .model import ModelBenchmark, _resolve_or_callable, deep_merge
+
+logger = logging.getLogger(__name__)
 
 ALERT_RATES = (0.05, 0.10, 0.20)
 RANK_METRICS = ("roc_auc", "pr_auc")
@@ -56,7 +59,7 @@ def _interval(estimate: float, draws: Sequence[float], alpha: float) -> dict[str
 
 
 def _cohort_digest(y_true: np.ndarray, patients: np.ndarray) -> str:
-    """Short digest of the test set's patients and labels, in any order."""
+    """Short unkeyed hash of the test set's patients and labels, in any order."""
     rows = sorted(f"{p}\t{int(y)}" for p, y in zip(patients.tolist(), y_true.tolist()))
     return hashlib.sha256("\n".join(rows).encode()).hexdigest()[:16]
 
@@ -104,7 +107,9 @@ def translation_details(
         too small.
 
         - ``cohort``: a digest of the test patients and their labels, to check
-          that two models were tested on the same ones.
+          that two models were tested on the same ones. It is an unkeyed hash,
+          so whoever has a list of patient ids and labels can check whether it
+          is this test set.
         - ``n_boot`` and ``prevalence``.
         - ``metrics``: ``roc_auc``, ``pr_auc``, ``ECE`` and
           ``calibration_slope``, each ``{"estimate", "lower", "upper"}``.
@@ -154,6 +159,11 @@ def translation_details(
     )
     shown = {k: a["rate"] for k, a in alerts.items() if not a.get("suppressed")}
 
+    # Not bootstrap_ci: it returns the bounds but not the draws, which are saved
+    # here to bootstrap the ranking of separately run models, and it drops draws
+    # with one class instead of keeping their place. It also takes one metric per
+    # call, so it would resample for each of them. The resampling is the same, so
+    # the intervals are too.
     draws: dict[str, list[float]] = {name: [] for name in [*names, *shown]}
     for idx in _resample_indices(len(y_true), patients, n_boot, seed):
         y, p = y_true[idx], y_prob[idx]
@@ -203,6 +213,16 @@ def _pooled(
     return np.concatenate(steps), np.concatenate(risks), patients
 
 
+def _has_binary_label(task_cfg: Mapping[str, Any]) -> bool:
+    """Whether an output of the configured task is a binary label."""
+    task = _resolve_or_callable(task_cfg["target"])(**task_cfg.get("params", {}))
+    specs = [s[0] if isinstance(s, tuple) else s for s in task.output_schema.values()]
+    return any(
+        (spec if isinstance(spec, str) else getattr(spec, "mode", None)) in _MODES
+        for spec in specs
+    )
+
+
 class TranslationBenchmark(ModelBenchmark):
     """A :class:`ModelBenchmark` whose results also hold :func:`translation_details`.
 
@@ -216,6 +236,12 @@ class TranslationBenchmark(ModelBenchmark):
     otherwise the run fails instead of describing another model.
     :class:`~pyhealth.autoimprove.AutoImprover` arms return their test
     predictions, which are used directly.
+
+    A saved result of the same ``version`` is reused as in
+    :class:`ModelBenchmark`, unless its task has a binary label and a seed has
+    no ``translation`` key, as after a plain :class:`ModelBenchmark` run in the
+    same folder. That model is trained again and its run folder replaced. The
+    key is null if the model itself does not report a binary mode.
 
     Args:
         env: As in :class:`ModelBenchmark`. For the report's folder layout, set
@@ -248,6 +274,22 @@ class TranslationBenchmark(ModelBenchmark):
         self.alert_rates = tuple(alert_rates)
         self.min_count = min_count
         self._details: list[dict[str, Any] | None] = []
+
+    @override
+    def saved(self, ev: Evaluation, output_dir: Path | None) -> Result | None:
+        """The saved result, or None (must run) if it lacks binary-task details."""
+        hit = super().saved(ev, output_dir)
+        if hit is None or all("translation" in s for s in hit.metadata["seeds"].values()):
+            return hit
+        try:
+            binary = _has_binary_label(self.run_configs[ev][0]["task"])
+        except Exception:  # it could not run again either, so keep what is saved
+            logger.exception(f"[no translation details] {ev.params}")
+            return hit
+        if binary:
+            logger.info(f"[no translation details, runs again] {ev.params}")
+            return None
+        return hit
 
     def _describe(
         self, mode: Any, y_true: Any, y_prob: Any, patient_ids: Any, seed: int
@@ -282,8 +324,10 @@ class TranslationBenchmark(ModelBenchmark):
                 result = super()._evaluate_one(task, model, dataset, Path(folder))
         else:
             result = super()._evaluate_one(task, model, dataset, output_dir)
+        # A null entry tells saved() that this model has no details to add.
+        keep_null = None in self._details and _has_binary_label(task["task"])
         for seed, details in zip(seeds, self._details, strict=True):
-            if details is not None:
+            if details is not None or keep_null:
                 result.metadata["seeds"][str(seed)]["translation"] = details
         return result
 

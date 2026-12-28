@@ -261,6 +261,15 @@ and adds aggregates to each seed's entry, never patient ids or predictions:
     env = {"paths": {"output_dir": "leaderboard/research/rq7/mimic4"}}
     TranslationBenchmark(env, tasks).run()
 
+If the folder already holds plain ``ModelBenchmark`` results of the same model
+versions, those of binary tasks are run again to add the aggregates, and their
+run folders are replaced.
+
+Each entry's ``cohort`` digest, which shows whether two models were tested on
+the same patients, is an unkeyed hash of the test patients' ids and labels. It
+does not list them, but whoever has a list of ids and labels can check whether
+it is that test set.
+
 A run folder also holds each seed's checkpoints, processors and patient split;
 share only the ``result.json`` files.
 
