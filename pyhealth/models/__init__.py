@@ -338,3 +338,8 @@ from .time_delta_gru import (
     TimeDeltaGRULayer as TimeDeltaGRULayer,
     elapsed_time_to_delta as elapsed_time_to_delta,
 )
+
+from .clinical_fusion import (
+    ClinicalFusion as ClinicalFusion,
+    GatedModalityFusion as GatedModalityFusion,
+)
