@@ -57,18 +57,22 @@ Ablations, reproduction checks and extensions
   ``baseline`` rows; the test score is optimistic by construction.
 
 * ``retain_tuned`` RETAIN with tuned settings instead of PyHealth's
-  defaults at the script's learning rate and batch size. Two rows: the
-  recommended setting (``RETAIN_TUNED``: embedding 128, dropout 0.6,
-  learning rate 5e-4, batch 23) and the best-scoring one (learning rate
-  2e-4, batch 12), which scores slightly higher but takes more than twice
-  as long. Both may train for up to ``RETAIN_TUNED_EPOCHS`` (500) epochs
-  unless ``--epochs`` is given, because small batches at a low learning
-  rate can still be improving at 300.
+  defaults. Each row uses its own learning rate and batch size, given
+  here; ``--lr`` and ``--batch-size`` do not apply to it or to
+  ``retain_hparams``. Two rows: the recommended setting (``RETAIN_TUNED``:
+  embedding 128, dropout 0.6, learning rate 5e-4, batch 23) and the
+  best-scoring one (learning rate 2e-4, batch 12), which scores slightly
+  higher but takes more than twice as long. Both may train for up to
+  ``RETAIN_TUNED_EPOCHS`` (500) epochs unless ``--epochs`` is given,
+  because small batches at a low learning rate can still be improving at
+  300.
 * ``retain_hparams`` the grid those settings were chosen from: learning rate
   x batch size (5 x 7) at dropout 0.6, then the embedding size. Choose on
   the ``val_recall@20`` column of ``results.csv``, never on the test
   columns. Not part of ``all`` (37 runs, about 2 GPU days); ask for it by
-  name.
+  name. One call runs the grid for one ``--seed`` and rewrites
+  ``results.csv``. The settings were chosen on the mean of seeds 0, 1 and
+  2: run it once per seed, each with its own ``--output`` folder.
 ``omega``, ``protocol`` and ``retain_tuned`` compare against the ``baseline``
 rows. Every other group retrains its control row (the ``baseline``
 configuration) so it is self-contained; the repeated runs double as a
@@ -76,7 +80,10 @@ run-to-run noise estimate.
 
 Results
 -------
-Each run prints a table and saves it to ``<output>/results.csv``. The
+Each run prints a table and saves it to ``<output>/results.csv``. Its
+``val_recall@20`` column is the validation score of the chosen checkpoint,
+except in the ``protocol`` rows: they have no validation split, so there it
+repeats the test Recall@20. The
 MIMIC-III v1.4 results (reproduction and ablations) are in
 ``examples/mimic3_next_visit_diagnosis_prediction_shy.md``.
 
@@ -86,6 +93,12 @@ Usage:
         --root /path/to/mimic-iii/1.4 --experiments baseline recovery
     python examples/mimic3_next_visit_diagnosis_prediction_shy.py \\
         --root /path/to/mimic-iii/1.4 --experiments baseline retain_tuned
+
+    The ``retain_hparams`` grid, one seed per call (repeat with ``--seed 1``
+    and ``--seed 2``, changing the output folder to match):
+    python examples/mimic3_next_visit_diagnosis_prediction_shy.py \\
+        --root /path/to/mimic-iii/1.4 --experiments retain_hparams \\
+        --seed 0 --output ./output/retain_grid_seed0
 """
 
 import argparse
@@ -389,6 +402,31 @@ def experiment_configs(name: str, shy: dict[str, Any], lr: float) -> list[Config
     raise ValueError(f"Unknown experiment {name!r}.")
 
 
+def run_settings(
+    task_kwargs: dict[str, Any], args: argparse.Namespace
+) -> tuple[dict[str, Any], str, int, int]:
+    """Separates a configuration's special keys from its task kwargs.
+
+    Args:
+        task_kwargs: Task kwargs of a ``Config``, which may carry
+            ``_protocol``, ``_batch_size`` and ``_epochs``.
+        args: Command-line arguments (``batch_size``, ``epochs`` and
+            ``epochs_given``).
+
+    Returns:
+        The task kwargs without the special keys, the protocol, the batch
+        size and the epoch cap. ``_batch_size`` overrides ``--batch-size``;
+        ``_epochs`` applies unless ``--epochs`` or ``--quick`` was given.
+    """
+    task_kwargs = dict(task_kwargs)
+    protocol = task_kwargs.pop("_protocol", "validation")
+    batch_size = task_kwargs.pop("_batch_size", args.batch_size)
+    epochs = task_kwargs.pop("_epochs", args.epochs)
+    if args.epochs_given:
+        epochs = args.epochs
+    return task_kwargs, protocol, batch_size, epochs
+
+
 def run(
     dataset: MIMIC3Dataset,
     config: Config,
@@ -410,12 +448,7 @@ def run(
         A result row with the label, the test metrics and the run time.
     """
     label, model_name, model_kwargs, task_kwargs, lr = config
-    task_kwargs = dict(task_kwargs)
-    protocol = task_kwargs.pop("_protocol", "validation")
-    batch_size = task_kwargs.pop("_batch_size", args.batch_size)
-    epochs = task_kwargs.pop("_epochs", args.epochs)
-    if args.epochs_given:
-        epochs = args.epochs
+    task_kwargs, protocol, batch_size, epochs = run_settings(task_kwargs, args)
     key = repr((protocol, sorted(task_kwargs.items())))
     if key not in cache:
         # Processors (code and label vocabularies) are fit on all samples so

@@ -49,6 +49,7 @@ from .planted_signal import (
     PlantedSignalBenchmark,
     build_interpreter,
 )
+from .port_report import format_port_report, load_port_results, plot_port_report
 from .recalibration import (
     RECALIBRATION_BUDGETS,
     RECALIBRATION_METHODS,
@@ -123,10 +124,13 @@ __all__ = [
     "evaluate_recalibration_curve",
     "format_fraction_tag",
     "format_mask_rate_tag",
+    "format_port_report",
     "historical_feature_keys",
     "is_autoimprove_target",
     "kendall_tau_b",
+    "load_port_results",
     "masked_history_batches",
+    "plot_port_report",
     "rank_stability_report",
     "run_autoimprove_seed",
     "split_target_patients",
