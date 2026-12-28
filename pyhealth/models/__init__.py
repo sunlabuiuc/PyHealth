@@ -338,3 +338,9 @@ from .time_delta_gru import (
     TimeDeltaGRULayer as TimeDeltaGRULayer,
     elapsed_time_to_delta as elapsed_time_to_delta,
 )
+
+from .conv_medical_ner import (
+    ConvolutionMedicalNer as ConvolutionMedicalNer,
+    MultiScaleEntityCNN as MultiScaleEntityCNN,
+    TemporalConvEncoder as TemporalConvEncoder,
+)
