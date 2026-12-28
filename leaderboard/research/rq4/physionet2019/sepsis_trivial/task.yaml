@@ -1,0 +1,59 @@
+# ==============================================================================
+# RQ4 Public Trivial-Baseline Suite: PhysioNet/CinC Challenge 2019 Sepsis
+# ==============================================================================
+version: "1.0"
+
+task:
+  id: "physionet2019_sepsis_trivial"
+  name: "PhysioNet 2019 Early Sepsis Prediction (Trivial Baselines)"
+  description: "Trivial non-clinical baselines on PhysioNet 2019 sepsis (40,336 raw / 38,739 eligible ICU stays)."
+  tags: ["rq4", "bty-97", "physionet2019", "icu", "sepsis", "binary", "public", "trivial-baselines"]
+  target: "pyhealth.tasks.PhysioNet2019Sepsis"
+  params:
+    clean_clinical_units: true
+    missing_mode: "vital_ffill"
+  dataset:
+    target: "pyhealth.datasets.PhysioNet2019Dataset"
+    root: "physionet.org/files/challenge-2019/1.0.0"
+    download: false
+
+split:
+  target: "pyhealth.datasets.PatientSplit"
+  params:
+    ratios: [0.8, 0.1, 0.1]
+    seeds: [42, 1337, 2024]
+
+training:
+  batch_size: 256
+  epochs: 5
+  metrics: ["roc_auc", "pr_auc", "accuracy", "f1"]
+  optimizer:
+    target: "torch.optim.AdamW"
+    params:
+      lr: 0.05
+  trainer:
+    weight_decay: 0.0
+    monitor: "loss"
+    monitor_criterion: "min"
+    load_best_model_at_last: true
+
+models:
+  - id: "sequence_length"
+    name: "SequenceLengthBaseline"
+    version: "e92c79fc40fc479df6bef115b9ff8429085239f8"
+    target: "pyhealth.benchmarks.SequenceLengthBaseline"
+    params: {}
+
+  - id: "observed_count"
+    name: "CountBaseline (codes)"
+    version: "e92c79fc40fc479df6bef115b9ff8429085239f8"
+    target: "pyhealth.benchmarks.CountBaseline"
+    params:
+      feature_key: "x"
+      count_mode: "codes"
+
+  - id: "time_since_admission"
+    name: "TimeSinceAdmissionBaseline"
+    version: "e92c79fc40fc479df6bef115b9ff8429085239f8"
+    target: "pyhealth.benchmarks.TimeSinceAdmissionBaseline"
+    params: {}
