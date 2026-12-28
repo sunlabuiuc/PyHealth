@@ -7,6 +7,7 @@ import torch
 from pyhealth.datasets import  get_dataloader
 from pyhealth.datasets import create_sample_dataset
 from pyhealth.models import Deepr
+from pyhealth.models.deepr import DeeprLayer
 
 
 class TestDeepr(unittest.TestCase):
@@ -234,6 +235,49 @@ class TestDeeprInputShapes(unittest.TestCase):
         ]
         ret = self._train_step(samples, {"visits": "deep_nested_sequence"})
         self.assertFalse(torch.allclose(ret["y_prob"][0], ret["y_prob"][1]))
+
+
+class TestDeeprPadding(unittest.TestCase):
+    """Padded steps must not take part in the max pooling."""
+
+    def test_layer_output_ignores_padding(self):
+        """A sequence gives the same output with and without padded steps."""
+        torch.manual_seed(0)
+        layer = DeeprLayer(feature_size=4, window=1, hidden_size=8)
+        # Positive biases make the response to an all-zero window non-zero.
+        torch.nn.init.constant_(layer.conv.bias, 1.0)
+        x = torch.randn(1, 3, 4)
+        padded = torch.cat([x, torch.zeros(1, 4, 4)], dim=1)
+        mask = torch.tensor([[1, 1, 1, 0, 0, 0, 0]])
+
+        with torch.no_grad():
+            expected = layer(x, torch.ones(1, 3))
+            actual = layer(padded, mask)
+
+        torch.testing.assert_close(actual, expected)
+
+    def test_prediction_does_not_depend_on_batch(self):
+        """A patient scored alone and next to a longer patient agree."""
+        samples = [
+            {"patient_id": "p0", "codes": ["a", "b"], "label": 0},
+            {"patient_id": "p1", "codes": ["a", "b", "c", "d", "e", "f"], "label": 1},
+        ]
+        dataset = create_sample_dataset(
+            samples=samples,
+            input_schema={"codes": "sequence"},
+            output_schema={"label": "binary"},
+            dataset_name="test_deepr_padding",
+        )
+        torch.manual_seed(0)
+        model = Deepr(dataset=dataset, embedding_dim=8, hidden_dim=8)
+        torch.nn.init.constant_(model.deepr["codes"].conv.bias, 1.0)
+        model.eval()
+
+        with torch.no_grad():
+            alone = model(**next(iter(get_dataloader(dataset, batch_size=1))))
+            batched = model(**next(iter(get_dataloader(dataset, batch_size=2))))
+
+        torch.testing.assert_close(batched["logit"][0], alone["logit"][0])
 
 
 if __name__ == "__main__":

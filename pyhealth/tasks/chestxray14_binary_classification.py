@@ -18,6 +18,7 @@ Author:
 """
 
 import logging
+from typing import ClassVar
 from typing import Dict, List
 
 from pyhealth.data import Event, Patient
@@ -35,7 +36,8 @@ class ChestXray14BinaryClassification(BaseTask):
 
     Attributes:
         task_name (str): The name of the task.
-        input_schema (Dict[str, str]): The schema for the task input.
+        input_schema (Dict): The schema for the task input. Images are read as
+            grayscale: a few of the release's files are RGBA.
         output_schema (Dict[str, str]): The schema for the task output.
         disease (str): The disease label to classify.
 
@@ -48,7 +50,7 @@ class ChestXray14BinaryClassification(BaseTask):
     """
 
     task_name: str = "ChestXray14BinaryClassification"
-    input_schema: Dict[str, str] = {"image": "image"}
+    input_schema: ClassVar[dict] = {"image": ("image", {"mode": "L"})}
     output_schema: Dict[str, str] = {"label": "binary"}
 
     def __init__(self, disease: str) -> None:
