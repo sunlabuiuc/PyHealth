@@ -267,6 +267,9 @@ versions, those of binary tasks are run again to add the aggregates. A run
 folder is replaced, with its checkpoints, once its new run succeeds; if that
 fails, the plain result stays.
 
+The samples need a ``patient_id``, since whole patients are resampled. Without
+it, the entry is null and the report shows the plain metrics without intervals.
+
 Each entry's ``cohort`` digest, which shows whether two models were tested on
 the same patients, is an unkeyed hash of the test patients' ids and labels. It
 does not list them, but whoever has a list of ids and labels can check whether

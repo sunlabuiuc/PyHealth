@@ -381,6 +381,16 @@ class CodesTask(BaseTask):
         return samples
 
 
+class NoPatientTask(CodesTask):
+    """Samples without a ``patient_id``, which ``SampleDataset`` allows."""
+
+    task_name: str = "rq7_no_patient"
+
+    def __call__(self, patient: int) -> list[dict[str, Any]]:
+        samples = super().__call__(patient)
+        return [{k: v for k, v in s.items() if k != "patient_id"} for s in samples]
+
+
 class ClassesTask(CodesTask):
     """A three-class label, which has no details."""
 
@@ -520,8 +530,8 @@ class TestTranslationBenchmark(unittest.TestCase):
                 estimate = entry["translation"]["metrics"][name]["estimate"]
                 self.assertAlmostEqual(estimate, entry["metrics"][name], 4)
 
-    def test_adds_details_and_changes_nothing_else(self):
-        improver = autoimprove_model_entry(
+    def improver(self):
+        return autoimprove_model_entry(
             model_id="auto",
             version="v1",
             config={
@@ -532,7 +542,9 @@ class TestTranslationBenchmark(unittest.TestCase):
             space={"target": f"{__name__}.small_space", "params": {}},
             n_boot=5,
         )
-        task = self.task(self.MLP, improver)
+
+    def test_adds_details_and_changes_nothing_else(self):
+        task = self.task(self.MLP, self.improver())
         plain = self.run_benchmark(ModelBenchmark, "plain", task)
         ours = self.run_benchmark(TranslationBenchmark, "ours", task, n_boot=10)
         for a, b in zip(plain, ours, strict=True):
@@ -649,6 +661,20 @@ class TestTranslationBenchmark(unittest.TestCase):
         value = build_translation_report([ours], config).rows[0]["metrics"]["roc_auc"]
         self.assertIsNotNone(value["estimate"])
         self.assertIsNone(value["lower"])
+
+    def test_samples_without_patient_ids_get_no_details(self):
+        task = self.task(self.MLP, self.improver(), target=NoPatientTask)
+        with self.assertLogs("pyhealth.benchmarks.translation", "WARNING") as logs:
+            results = self.run_benchmark(TranslationBenchmark, "no_ids", task)
+        self.assertEqual(len(logs.output), 4)  # two models, two seeds
+        for result in results:
+            for entry in result.seeds.values():
+                self.assertIsNone(entry["translation"])
+                self.assertIsNotNone(entry["metrics"]["roc_auc"])
+        with mock.patch.object(ModelBenchmark, "_evaluate_one") as evaluate_one:
+            again = self.run_benchmark(TranslationBenchmark, "no_ids", task)
+        evaluate_one.assert_not_called()
+        self.assertEqual(again, results)
 
     def test_keeps_a_plain_result_whose_task_cannot_be_built(self):
         task = self.task(self.MLP)

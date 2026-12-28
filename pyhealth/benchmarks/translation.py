@@ -115,7 +115,8 @@ def translation_details(
         - ``metrics``: ``roc_auc``, ``pr_auc``, ``ECE`` and
           ``calibration_slope``, each ``{"estimate", "lower", "upper"}``.
         - ``alerts``: the same for the sensitivity per alert rate
-          (``"top 10%"``), or ``{"suppressed": True}``.
+          (``"top 10%"``), with its ``"rate"``. A withheld one is only
+          ``{"rate", "suppressed": True}``.
         - ``replicates``: the draws of ``roc_auc`` and ``pr_auc``, in draw
           order, as one space-separated string each (``nan`` for a draw
           with one class).
@@ -243,7 +244,9 @@ class TranslationBenchmark(ModelBenchmark):
     no ``translation`` key, as after a plain :class:`ModelBenchmark` run in the
     same folder. That model is trained again, and its run folder is replaced
     once that succeeds; if it fails, the folder stays as it was. The key is
-    null if the model itself does not report a binary mode.
+    null if the model itself does not report a binary mode, or if the samples
+    have no ``patient_id``: without it, whole patients cannot be resampled. The
+    report then shows the plain metrics without intervals.
 
     Args:
         env: As in :class:`ModelBenchmark`. For the report's folder layout, set
@@ -324,6 +327,9 @@ class TranslationBenchmark(ModelBenchmark):
     ) -> dict[str, Any] | None:
         if mode not in _MODES:
             return None
+        if not len(patient_ids):
+            logger.warning("No translation details: the samples have no patient_id.")
+            return None
         return translation_details(
             *_pooled(y_true, y_prob, patient_ids),
             seed=seed,
@@ -403,6 +409,9 @@ class TranslationBenchmark(ModelBenchmark):
         mode = getattr(built, "mode", None)
         if mode not in _MODES:
             self._details.append(None)
+            return scores
+        if "patient_id" not in test[0]:
+            self._details.append(self._describe(mode, [], [], [], seed))
             return scores
 
         training = deep_merge(task["training"], model.get("training", {}))
