@@ -199,9 +199,10 @@ class Delphi(BaseModel):
     metrics) and ``time_to_next`` (days until that event). The loss is
     next-event cross-entropy plus the exponential competing-risks
     log-likelihood of the wait. Cross-entropy uses the label vocabulary.
-    The time loss and ``dt_pred`` use every token except padding, which is
-    the rate ``generate_trajectory`` samples before ``no_repeat`` or
-    ``top_k``.
+    The time loss, ``dt_pred`` and ``generate_trajectory`` all sum the rate
+    over every token except padding. ``dt_pred`` and
+    ``generate_trajectory`` compute it from the full history. With
+    ``mask_ties`` the losses first hide tokens at the target event's age.
 
     Args:
         dataset: Sample dataset whose processors supply the code and label
@@ -221,8 +222,9 @@ class Delphi(BaseModel):
             being predicted and count the wait from the last token left.
             The model then learns to predict the next event on a later
             date, so leave samples with ``time_to_next == 0`` out of an
-            evaluation. Predictions always use the full history.
-            Default True.
+            evaluation: ``test.subset([i for i, sample in enumerate(test)
+            if float(sample["time_to_next"]) > 0])``. Predictions always
+            use the full history. Default True.
         causal_sequence_loss: Add teacher-forced next-token losses on
             prefix steps, as well as the labeled next event. Default True.
 
@@ -369,14 +371,15 @@ class Delphi(BaseModel):
             and ``dt_pred`` when labels are present. ``dt_pred`` is the
             expected waiting time in days. It is ``exp(-logsumexp)`` over
             the full vocabulary at the last real token, with padding
-            removed, the same rate as the time loss. ``t_min`` shifts only
-            that loss, so it is not included. Class logits stay on the
-            label vocabulary for cross-entropy. ``attn`` is the attention
-            averaged over layers and heads. Everything except the losses
-            uses the full history and is the same with or without labels.
-            With ``mask_ties``, a batch that has tokens to hide gets a
-            second pass for the losses, so ``loss_ce`` may not equal the
-            cross-entropy of ``logit``.
+            removed. The time loss sums the same tokens, but with
+            ``mask_ties`` it can come from the masked pass below. ``t_min``
+            shifts only that loss, so it is not included. Class logits
+            stay on the label vocabulary for cross-entropy. ``attn`` is the
+            attention averaged over layers and heads. Everything except the
+            losses uses the full history and is the same with or without
+            labels. With ``mask_ties``, a batch that has tokens to hide
+            gets a second pass for the losses, so ``loss_ce`` may not
+            equal the cross-entropy of ``logit``.
         """
         codes, ages = self._codes_and_ages(kwargs["codes"], kwargs["ages"])
         hidden, attn = self._hidden(codes, ages)
@@ -464,8 +467,10 @@ class Delphi(BaseModel):
         """Sample a continuation of each trajectory.
 
         Waiting time is the minimum of independent exponential races, one
-        per token except padding. That total rate is the same one the time
-        loss and ``dt_pred`` use. The sampled disease is which race wins.
+        per token except padding. Each step takes its rates from the full
+        history, like ``dt_pred``, including every code of the last visit.
+        A model trained with ``mask_ties`` has learned those rates for the
+        next event on a later date. The sampled disease is which race wins.
         Padding (index 0) is never sampled. Tokens already in the history
         are blocked when ``no_repeat`` is set, except ``<unk>`` (index 1),
         and ``top_k`` can drop further tokens before the draw. Generation

@@ -389,6 +389,24 @@ class TestDelphiModel(unittest.TestCase):
         loss = float(self.model(**self._tied_batch([0.0, 100.0, 100.0], 50.0))["loss_dt"])
         self.assertAlmostEqual(loss, expected([100.0, 0.0, 50.0]), places=3)
 
+    def test_matches_reference_values(self):
+        # Expected numbers come from model.py in gerstung-lab/Delphi at fb72166,
+        # run with these weights and with padding left out of the rate.
+        model = _model(self.dataset, n_embd=8).eval()
+        with torch.no_grad():
+            for param in model.parameters():
+                steps = torch.arange(1.0, param.numel() + 1)
+                param.copy_(torch.sin(steps).view_as(param))
+            model.lm_head.weight[0].zero_()
+        a, b, c = (self.vocab[code] for code in "ABC")
+        batch = self._labeled_batch(
+            [[a, b, c, a]], [[0.0, 100.0, 100.0, 100.0]], ["B"], [50.0]
+        )
+        output = model(**batch)
+        logit = torch.tensor([[-0.873613, -1.042816, 1.177072, 0.700287]])
+        self.assertTrue(torch.allclose(output["logit"], logit, atol=1e-4))
+        self.assertAlmostEqual(float(output["loss_dt"]), 79.39341, places=2)
+
     def test_single_step_loss_without_prefix(self):
         model = _model(self.dataset, causal_sequence_loss=False)
         token_a = self.vocab["A"]
