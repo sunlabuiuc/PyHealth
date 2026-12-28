@@ -82,10 +82,12 @@ class GroupConditionalConformal(SetPredictor):
             - ``"saps"``: Sorted Adaptive Prediction Sets from Huang
               et al. (2024), which only uses each row's maximum
               probability and the label ranking.
+            - ``"topk"``: the top-k sets of Angelopoulos et al. (2021), which
+              only use the rank of each class.
         group_key: Key in the sample/batch dictionary identifying the demographic
             or sensitive subgroup. Default is ``"subgroup"``.
         random_state: Optional seed for the random number generator used by the
-            ``"aps"``, ``"raps"``, and ``"saps"`` scores. Ignored for
+            ``"aps"``, ``"raps"``, ``"saps"``, and ``"topk"`` scores. Ignored for
             ``"threshold"``.
         debug: Whether to run in debug mode (evaluating fewer batches during
             calibration). Default is False.
