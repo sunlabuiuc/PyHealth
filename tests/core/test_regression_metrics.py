@@ -15,10 +15,14 @@ class TestRegressionMetrics(unittest.TestCase):
         self.assertTrue(np.isfinite(res["kl_divergence"]))
 
     def test_empty_input_raises_value_error(self):
-        with self.assertRaises(ValueError):
-            regression_metrics_fn(np.array([]), np.array([]), metrics=["kl_divergence"])
-        with self.assertRaises(ValueError):
-            regression_metrics_fn([], [], metrics=["mse"])
+        for metrics in (["kl_divergence"], ["mse"], None):
+            with self.subTest(metrics=metrics):
+                with self.assertRaisesRegex(ValueError, "must be non-empty"):
+                    regression_metrics_fn(np.array([]), np.array([]), metrics=metrics)
+
+    def test_unknown_metric_raises_value_error(self):
+        with self.assertRaisesRegex(ValueError, "Unknown metric for regression task"):
+            regression_metrics_fn([1.0, 2.0], [1.0, 2.0], metrics=["unknown"])
 
 
 if __name__ == "__main__":

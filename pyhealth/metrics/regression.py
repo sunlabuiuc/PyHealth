@@ -43,8 +43,8 @@ def regression_metrics_fn(
         >>> from pyhealth.metrics import regression_metrics_fn
         >>> x = np.array([1.0, 2.0, 3.0])
         >>> x_rec = np.array([1.0, 2.5, 2.5])
-        >>> regression_metrics_fn(x, x_rec, metrics=["mae"])
-        {'mae': np.float64(0.3333333333333333)}
+        >>> float(regression_metrics_fn(x, x_rec, metrics=["mae"])["mae"])
+        0.3333333333333333
     """
     if metrics is None:
         metrics = ["kl_divergence", "mse", "mae"]
