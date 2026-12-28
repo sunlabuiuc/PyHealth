@@ -235,7 +235,7 @@ class Lime(BaseInterpreter):
                     # rather than per-element, so valid 0.0 values are
                     # not masked out.
                     if val.dim() >= 3:
-                        masks[k] = self._step_mask(val)
+                        masks[k] = self._step_mask(k, val)
                     else:
                         masks[k] = (val != 0).int()
                 

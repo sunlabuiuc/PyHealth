@@ -858,7 +858,7 @@ class LLMAgentInterpreter(BaseInterpreter):
             elif tok:
                 mask = (val != 0).int()
             elif val.dim() >= 3:
-                mask = self._step_mask(val)
+                mask = self._step_mask(key, val)
             else:
                 mask = (val != 0).int()
             masks[key] = mask

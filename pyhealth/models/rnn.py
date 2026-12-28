@@ -303,8 +303,10 @@ class RNN(BaseModel):
                     raise ValueError("Visit mask must have shape [B, T]")
                 if ((~mask[:, :-1]) & mask[:, 1:]).any():
                     raise ValueError("RNN visit masks must be right-padded")
-            if mask is None and value.dim() == 3 and not (
-                self.dataset.input_processors[feature_key].is_token()
+            if (
+                mask is None
+                and value.dim() == 3
+                and self.embedding_model.is_linear(feature_key)
             ):
                 # A biased projection maps zero padding to a nonzero vector.
                 mask = get_series_mask(value)

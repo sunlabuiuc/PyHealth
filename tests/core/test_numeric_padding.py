@@ -6,13 +6,14 @@ patient became nonzero vectors that the models read as data.
 
 import unittest
 import warnings
+from itertools import product
 
 import torch
 
 from pyhealth import models
 from pyhealth.datasets import create_sample_dataset
 from pyhealth.datasets.utils import collate_fn_dict_with_padding
-from pyhealth.interpret.methods import IntegratedGradients
+from pyhealth.interpret.methods import DeepLift, IntegratedGradients
 from pyhealth.models.utils import get_series_mask
 
 # The first step is a real one without measurements.
@@ -71,6 +72,27 @@ class TestNumericPadding(unittest.TestCase):
         expected = [[True, True, True, True, False], [True] + [False] * 4]
         self.assertEqual(get_series_mask(x).tolist(), expected)
 
+    def test_empty_multi_hot_visits_are_still_left_out(self):
+        visits = [[["a"], ["b", "c"]], [["a"], [], ["b", "c"]], [["a"], ["b", "c"], []]]
+        dataset = create_sample_dataset(
+            [
+                {"patient_id": f"p{i}", "codes": value, "label": i % 2}
+                for i, value in enumerate(visits)
+            ],
+            {"codes": "nested_multihot"}, {"label": "binary"},
+            dataset_name="multi_hot",
+        )
+        # These have no embedding layer, so the vocabulary is the embedding size.
+        size = dataset[0]["codes"].shape[-1]
+        model = models.Transformer(dataset=dataset, embedding_dim=size, heads=1).eval()
+        with torch.no_grad():
+            full, middle, last = (
+                model(**collate_fn_dict_with_padding([dataset[i]]))["logit"]
+                for i in range(3)
+            )
+        torch.testing.assert_close(middle, full)
+        torch.testing.assert_close(last, full)
+
     def test_a_leading_zero_step_is_read(self):
         dataset = make_dataset(SHORT, SHORT[1:])
         full, cut = (collate_fn_dict_with_padding([dataset[i]]) for i in (0, 1))
@@ -102,14 +124,13 @@ class TestNumericPadding(unittest.TestCase):
         dataset = make_dataset(SHORT, LONG)
         alone = collate_fn_dict_with_padding([dataset[0]])
         batch = collate_fn_dict_with_padding([dataset[0], dataset[1]])
-        for name in MODELS[1:]:
-            with self.subTest(model=name):
+        for name, method in product(MODELS[1:], (IntegratedGradients, DeepLift)):
+            with self.subTest(model=name, method=method.__name__):
                 torch.manual_seed(0)
                 model = getattr(models, name)(dataset=dataset).eval()
-                method = IntegratedGradients(model, use_embeddings=True)
                 expected, actual = (
-                    method.attribute(
-                        **data, steps=5, target_class_idx=0,
+                    method(model, use_embeddings=True).attribute(
+                        **data, target_class_idx=0,
                         baseline={"labs": torch.zeros_like(data["labs"])},
                     )["labs"][0]
                     for data in (alone, batch)

@@ -587,8 +587,10 @@ class Transformer(BaseModel, CheferInterpretable):
             else:
                 value = value.to(self.device)
 
-            if value.dim() == 3 and len(feature) == len(schema) and not (
-                self.dataset.input_processors[feature_key].is_token()
+            if (
+                value.dim() == 3
+                and len(feature) == len(schema)
+                and self.embedding_model.is_linear(feature_key)
             ):
                 # The embedding bias makes padded steps nonzero, so take the mask
                 # from the raw values.
