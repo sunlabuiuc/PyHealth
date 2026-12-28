@@ -21,7 +21,10 @@ from examples.nhanes_synthetic import (
 )
 from pyhealth.datasets import nhanes
 from pyhealth.datasets.nhanes import NHANESDataset
-from pyhealth.tasks.nhanes_mortality_prediction import NHANESMortalityPrediction
+from pyhealth.tasks.nhanes_mortality_prediction import (
+    LEADING_CAUSES,
+    NHANESMortalityPrediction,
+)
 from tests.core.survival_test_utils import threaded_csv_loading
 
 
@@ -53,9 +56,27 @@ def _all_worn(counts: np.ndarray) -> np.ndarray:
     return np.zeros(counts.size, dtype=bool)
 
 
-def _mortality_line(seqn, elig, mort=".", months_int=".", months_exm="."):
-    """Formats one line of the NCHS fixed-width linked mortality file."""
-    return f"{seqn:<14}{elig}{mort}" + " " * 26 + f"{months_int:>3}{months_exm:>3}"
+def _mortality_line(
+    seqn,
+    elig,
+    mort=".",
+    months_int=".",
+    months_exm=".",
+    ucod="   ",
+    diabetes=".",
+    hyperten=".",
+):
+    """Formats one line of the NCHS fixed-width linked mortality file.
+
+    Columns (1-based): SEQN 1-14, ELIGSTAT 15, MORTSTAT 16, UCOD_LEADING
+    17-19 (zero-padded, blank when missing), DIABETES 20, HYPERTEN 21,
+    PERMTH_INT 43-45, PERMTH_EXM 46-48.
+    """
+    return (
+        f"{seqn:<14}{elig}{mort}{ucod:>3}{diabetes}{hyperten}"
+        + " " * 21
+        + f"{months_int:>3}{months_exm:>3}"
+    )
 
 
 class TestNonwearRules(unittest.TestCase):
@@ -208,7 +229,7 @@ class TestParticipantTable(unittest.TestCase):
         lines = [
             _mortality_line(1, 1, 0, 180, 179),
             _mortality_line(2, 2),
-            _mortality_line(3, 1, 1, 40, 39),
+            _mortality_line(3, 1, 1, 40, 39, ucod="005", diabetes=1, hyperten=0),
             _mortality_line(4, 3),
         ]
         (root / "NHANES_2003_2004_MORT_2019_PUBLIC.dat").write_text("\n".join(lines))
@@ -231,6 +252,14 @@ class TestParticipantTable(unittest.TestCase):
         self.assertEqual(self.table.loc[3, "MORTSTAT"], 1)
         self.assertEqual(self.table.loc[3, "PERMTH_INT"], 40)
         self.assertEqual(self.table.loc[1, "PERMTH_EXM"], 179)
+
+    def test_cause_of_death_fields(self):
+        """UCOD_LEADING (17-19), DIABETES (20) and HYPERTEN (21) are read."""
+        self.assertEqual(self.table.loc[3, "UCOD_LEADING"], 5)
+        self.assertEqual(self.table.loc[3, "DIABETES"], 1)
+        self.assertEqual(self.table.loc[3, "HYPERTEN"], 0)
+        for column in ("UCOD_LEADING", "DIABETES", "HYPERTEN"):
+            self.assertTrue(np.isnan(self.table.loc[1, column]))  # Survivor.
 
     def test_blood_pressure_means_ignore_zero_diastolic(self):
         """BP is the mean of available readings; diastolic 0 is missing."""
@@ -441,6 +470,32 @@ class TestNHANESDataset(unittest.TestCase):
         self.assertEqual(labels.get(self.seqn("died_within_5y")), 1)
         if self.seqn("died_after_5y") in labels:
             self.assertEqual(labels[self.seqn("died_after_5y")], 0)
+
+    def test_cause_of_death_round_trips(self):
+        """Cause and MCOD flags match columns 17-21 of the mortality file."""
+        lines = Path(self.data.paths["mortality"]).read_text().splitlines()
+        raw = {int(line[:14]): line.ljust(48) for line in lines}
+        columns = ("ucod_leading", "mcod_diabetes", "mcod_hyperten")
+        for seqn, row in self.table.iterrows():
+            line = raw[seqn]
+            if line[15] == "1":
+                expected = (int(line[16:19]), int(line[19]), int(line[20]))
+                self.assertEqual(tuple(row[c] for c in columns), expected)
+            else:
+                self.assertTrue(row[list(columns)].isna().all())
+        died = self.table.loc[self.seqn("died_within_5y")]
+        self.assertFalse(np.isnan(died.ucod_leading))
+
+    def test_cause_specific_task_on_dataset_patients(self):
+        """With cause set, a death counts only for its own underlying cause."""
+        seqn = self.seqn("died_within_5y")
+        code = int(self.table.loc[seqn, "ucod_leading"])
+        names = {number: name for name, number in LEADING_CAUSES.items()}
+        patient = self.dataset.get_patient(str(seqn))
+        same = NHANESMortalityPrediction(seq_len=288, cause=names[code])
+        other = NHANESMortalityPrediction(seq_len=288, cause=names[code % 10 + 1])
+        self.assertEqual({s["mortality"] for s in same(patient)}, {1})
+        self.assertEqual({s["mortality"] for s in other(patient)}, {0})
 
 
 class TestPreparedFolders(unittest.TestCase):

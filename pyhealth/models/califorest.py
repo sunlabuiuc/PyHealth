@@ -414,13 +414,10 @@ class CaliForest(BaseModel):
             torch.clamp(y_prob, eps, 1 - eps) / torch.clamp(1 - y_prob, eps, 1 - eps)
         )
 
-        y_true = kwargs[self.label_key].to(self.device)
-
-        loss = self.label_processor.loss(logits, y_true)
-
-        return {
-            "loss": loss,
-            "y_prob": y_prob,
-            "y_true": y_true,
-            "logit": logits,
-        }
+        results = {"y_prob": y_prob, "logit": logits}
+        # Inference batches may come without labels; loss needs them.
+        if self.label_key in kwargs:
+            y_true = kwargs[self.label_key].to(self.device)
+            results["loss"] = self.label_processor.loss(logits, y_true)
+            results["y_true"] = y_true
+        return results

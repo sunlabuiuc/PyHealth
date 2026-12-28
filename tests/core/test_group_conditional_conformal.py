@@ -73,10 +73,43 @@ class TestGroupConditionalConformal(unittest.TestCase):
         conf = GroupConditionalConformal(train_model)
         self.assertFalse(conf.model.training)
 
-    def test_non_multiclass_model_raises(self):
-        binary_model = DummyModel(mode="binary")
+    def test_multilabel_model_raises(self):
         with self.assertRaises(NotImplementedError):
-            GroupConditionalConformal(binary_model)
+            GroupConditionalConformal(DummyModel(mode="multilabel"))
+
+    def test_binary_sets_match_two_class_sets(self):
+        rng = np.random.default_rng(0)
+        p = rng.uniform(0.02, 0.98, 300)
+        labels = rng.binomial(1, p)
+        groups = np.array(["A", "B", "C"])[np.arange(300) % 3]
+        two = np.column_stack([1 - p, p])
+        sets = {}
+        for mode, scores in (("binary", p), ("multiclass", two)):
+            conf = GroupConditionalConformal(DummyModel(mode=mode), alpha=0.2)
+            conf.calibrate(scores=scores, labels=labels, groups=groups)
+            batch = scores[:, None] if mode == "binary" else scores
+            out = conf(y_prob=torch.tensor(batch), subgroup=list(groups))
+            sets[mode] = out["y_predset"].numpy()
+            self.assertEqual(out["y_prob"].shape[1], 1 if mode == "binary" else 2)
+        np.testing.assert_array_equal(sets["binary"], sets["multiclass"])
+
+    def test_model_without_a_mode_attribute_still_works(self):
+        class NoModeModel(torch.nn.Module):
+            def forward(self, **kwargs):
+                probs = kwargs["y_prob"]
+                return {"logit": probs, "y_prob": probs}
+
+        conf = GroupConditionalConformal(NoModeModel(), alpha=0.2)
+        self.assertIsNone(conf.mode)
+        y_prob = np.array([[0.8, 0.15, 0.05], [0.1, 0.8, 0.1], [0.2, 0.2, 0.6],
+                           [0.7, 0.2, 0.1], [0.3, 0.6, 0.1], [0.1, 0.1, 0.8]])
+        conf.calibrate(
+            scores=y_prob,
+            labels=np.array([0, 1, 2, 0, 1, 2]),
+            groups=np.array(["A", "A", "A", "B", "B", "B"]),
+        )
+        out = conf(y_prob=torch.tensor(y_prob[:2]), subgroup=["A", "B"])
+        self.assertEqual(tuple(out["y_predset"].shape), (2, 3))
 
     def test_binary_scores_in_calibrate_raises(self):
         conf = GroupConditionalConformal(self.model)

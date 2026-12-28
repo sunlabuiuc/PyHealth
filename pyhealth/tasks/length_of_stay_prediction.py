@@ -1,5 +1,5 @@
-from datetime import datetime, timedelta
-from typing import Dict, List
+from datetime import datetime
+from typing import ClassVar
 
 from pyhealth.data.data import Patient
 
@@ -68,14 +68,14 @@ class LengthOfStayPredictionMIMIC3(BaseTask):
     """
 
     task_name: str = "LengthOfStayPredictionMIMIC3"
-    input_schema: Dict[str, str] = {
+    input_schema: ClassVar[dict[str, str]] = {
         "conditions": "sequence",
         "procedures": "sequence",
         "drugs": "sequence",
     }
-    output_schema: Dict[str, str] = {"los": "multiclass"}
+    output_schema: ClassVar[dict[str, str]] = {"los": "multiclass"}
 
-    def __call__(self, patient: Patient) -> List[Dict]:
+    def __call__(self, patient: Patient) -> list[dict]:
         samples = []
 
         # Get all admissions
@@ -168,14 +168,14 @@ class LengthOfStayPredictionMIMIC4(BaseTask):
     """
 
     task_name: str = "LengthOfStayPredictionMIMIC4"
-    input_schema: Dict[str, str] = {
+    input_schema: ClassVar[dict[str, str]] = {
         "conditions": "sequence",
         "procedures": "sequence",
         "drugs": "sequence",
     }
-    output_schema: Dict[str, str] = {"los": "multiclass"}
+    output_schema: ClassVar[dict[str, str]] = {"los": "multiclass"}
 
-    def __call__(self, patient: Patient) -> List[Dict]:
+    def __call__(self, patient: Patient) -> list[dict]:
         samples = []
 
         # Get all admissions
@@ -238,6 +238,47 @@ class LengthOfStayPredictionMIMIC4(BaseTask):
         return samples
 
 
+class LengthOfStayRegressionMIMIC4(LengthOfStayPredictionMIMIC4):
+    """Length of stay in days on MIMIC-IV, as a regression target.
+
+    Same visits and inputs as :class:`LengthOfStayPredictionMIMIC4`, with the label
+    ``los`` the stay's duration in days (a fraction for partial days) instead of one
+    of ten categories. Visits whose discharge precedes admission are left out.
+
+    Note:
+        As in the classification task, the inputs include the visit's own diagnosis
+        and procedure codes, which are assigned at discharge. Results therefore
+        describe retrospective prediction, not prediction at admission.
+
+    Attributes:
+        output_schema (Dict): ``los`` as a z-scored regression label, with the
+            statistics learned on the training split.
+
+    Examples:
+        >>> from pyhealth.datasets import MIMIC4Dataset
+        >>> dataset = MIMIC4Dataset(  # doctest: +SKIP
+        ...     ehr_root="/data/mimiciv/3.1",
+        ...     ehr_tables=["diagnoses_icd", "procedures_icd", "prescriptions"],
+        ... )
+        >>> samples = dataset.set_task(LengthOfStayRegressionMIMIC4())  # doctest: +SKIP
+    """
+
+    task_name: str = "LengthOfStayRegressionMIMIC4"
+    output_schema: ClassVar[dict] = {"los": ("regression", {"normalization": "zscore"})}
+
+    def __call__(self, patient: Patient) -> list[dict]:
+        days = {}
+        for admission in patient.get_events(event_type="admissions"):
+            discharge = datetime.strptime(admission.dischtime, "%Y-%m-%d %H:%M:%S")
+            days[admission.hadm_id] = (discharge - admission.timestamp).total_seconds() / 86400.0
+
+        return [
+            {**sample, "los": days[sample["visit_id"]]}
+            for sample in super().__call__(patient)
+            if days[sample["visit_id"]] >= 0
+        ]
+
+
 class LengthOfStayPredictioneICU(BaseTask):
     """Task for predicting length of stay using eICU dataset.
 
@@ -274,14 +315,14 @@ class LengthOfStayPredictioneICU(BaseTask):
     """
 
     task_name: str = "LengthOfStayPredictioneICU"
-    input_schema: Dict[str, str] = {
+    input_schema: ClassVar[dict[str, str]] = {
         "conditions": "sequence",
         "procedures": "sequence",
         "drugs": "sequence",
     }
-    output_schema: Dict[str, str] = {"los": "multiclass"}
+    output_schema: ClassVar[dict[str, str]] = {"los": "multiclass"}
 
-    def __call__(self, patient: Patient) -> List[Dict]:
+    def __call__(self, patient: Patient) -> list[dict]:
         samples = []
 
         # In the new BaseDataset, each row of the patient table is an ICU stay.
@@ -400,14 +441,14 @@ class LengthOfStayPredictionOMOP(BaseTask):
     """
 
     task_name: str = "LengthOfStayPredictionOMOP"
-    input_schema: Dict[str, str] = {
+    input_schema: ClassVar[dict[str, str]] = {
         "conditions": "sequence",
         "procedures": "sequence",
         "drugs": "sequence",
     }
-    output_schema: Dict[str, str] = {"los": "multiclass"}
+    output_schema: ClassVar[dict[str, str]] = {"los": "multiclass"}
 
-    def __call__(self, patient: Patient) -> List[Dict]:
+    def __call__(self, patient: Patient) -> list[dict]:
         samples = []
 
         # Get all visit occurrences
@@ -515,3 +556,79 @@ if __name__ == "__main__":
     sample_dataset = base_dataset.set_task(task)
     sample_dataset.stats()
     print(sample_dataset.samples[0] if sample_dataset.samples else "No samples")
+
+
+class LengthOfStayRegressionMIMIC3(LengthOfStayPredictionMIMIC3):
+    """Length of stay in days on MIMIC-III, as a regression target.
+
+    Same visits and inputs as :class:`LengthOfStayPredictionMIMIC3`, with the label
+    ``los`` the stay's duration in days (a fraction for partial days) instead of one
+    of ten categories. Visits whose discharge precedes admission are left out.
+
+    Note:
+        As in the classification task, the inputs include the visit's own diagnosis
+        and procedure codes, which are assigned at discharge. Results therefore
+        describe retrospective prediction, not prediction at admission.
+
+    Attributes:
+        output_schema (Dict): ``los`` as a z-scored regression label, with the
+            statistics learned on the training split.
+
+    Examples:
+        >>> samples = dataset.set_task(LengthOfStayRegressionMIMIC3())  # doctest: +SKIP
+    """
+
+    task_name: str = "LengthOfStayRegressionMIMIC3"
+    output_schema: ClassVar[dict] = {"los": ("regression", {"normalization": "zscore"})}
+
+    def __call__(self, patient: Patient) -> list[dict]:
+        days = {}
+        for admission in patient.get_events(event_type="admissions"):
+            discharge = datetime.strptime(admission.dischtime, "%Y-%m-%d %H:%M:%S")
+            days[admission.hadm_id] = (discharge - admission.timestamp).total_seconds() / 86400.0
+
+        return [
+            {**sample, "los": days[sample["visit_id"]]}
+            for sample in super().__call__(patient)
+            if days[sample["visit_id"]] >= 0
+        ]
+
+
+class LengthOfStayRegressioneICU(LengthOfStayPredictioneICU):
+    """ICU length of stay in days on eICU, as a regression target.
+
+    Same stays and inputs as :class:`LengthOfStayPredictioneICU`, with the label ``los``
+    the ICU stay's duration in days (a fraction for partial days, from
+    ``unitdischargeoffset``, minutes from ICU admission to ICU discharge) instead of
+    one of ten categories. Stays with a negative or missing duration are left out.
+
+    Note:
+        As in the classification task, the inputs include diagnoses, physical exams
+        and medications charted during the stay, so results describe retrospective
+        prediction, not prediction at admission.
+
+    Attributes:
+        output_schema (Dict): ``los`` as a z-scored regression label, with the
+            statistics learned on the training split.
+
+    Examples:
+        >>> samples = dataset.set_task(LengthOfStayRegressioneICU())  # doctest: +SKIP
+    """
+
+    task_name: str = "LengthOfStayRegressioneICU"
+    output_schema: ClassVar[dict] = {"los": ("regression", {"normalization": "zscore"})}
+
+    def __call__(self, patient: Patient) -> list[dict]:
+        days = {}
+        for stay in patient.get_events(event_type="patient"):
+            stay_id = str(getattr(stay, "patientunitstayid", ""))
+            try:
+                days[stay_id] = int(getattr(stay, "unitdischargeoffset", None)) / (60.0 * 24.0)
+            except (ValueError, TypeError):
+                continue
+
+        return [
+            {**sample, "los": days[sample["visit_id"]]}
+            for sample in super().__call__(patient)
+            if days.get(sample["visit_id"], -1.0) >= 0
+        ]

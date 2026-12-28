@@ -15,6 +15,10 @@ minute. The dataset joins these recordings with demographics, body measures,
 blood pressure and the NCHS 2019 linked mortality files by ``SEQN``. It keeps
 adults (18 and older) who are eligible for mortality linkage and have
 accelerometer data, and writes one file of 5-minute epochs per participant.
+From the mortality files it keeps the follow-up status and months, the NCHS
+recode of the underlying cause of death (``ucod_leading``) and the diabetes
+and hypertension flags from the multiple causes of death (``mcod_diabetes``
+and ``mcod_hyperten``).
 
 Non-wear is detected from runs of zero counts. ``nonwear="authors"`` (the
 default) uses the MotionAge authors' version of the rule, and

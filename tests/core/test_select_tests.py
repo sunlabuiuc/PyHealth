@@ -162,6 +162,10 @@ class SelectTestsTest(unittest.TestCase):
     def test_config_maps_to_module_naming_it(self):
         self.assertEqual(self.select("pyhealth/datasets/configs/toy.yaml"), {"test_toy"})
 
+    def test_bounty_yaml_selects_config_test(self):
+        self.add("tests/core/test_bounty_config.py", 'CONFIG = "bounty.yaml"\n')
+        self.assertEqual(self.select("bounty.yaml"), {"test_bounty_config"})
+
     def test_resource_maps_to_tests_naming_it(self):
         self.assertEqual(self.select("test-resources/core/toydemo/a.csv"), {"test_toy"})
 

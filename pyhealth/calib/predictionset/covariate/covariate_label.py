@@ -22,7 +22,9 @@ Papers:
     https://arxiv.org/abs/2310.12033
 """
 
-from typing import Callable, Dict, Optional, Union
+import warnings
+from collections.abc import Callable
+from typing import Optional, Union
 
 import numpy as np
 import torch
@@ -39,7 +41,13 @@ from pyhealth.calib.utils import prepare_numpy_dataset
 from pyhealth.datasets import get_dataloader
 from pyhealth.models import BaseModel
 
-__all__ = ["CovariateLabel", "fit_kde"]
+__all__ = [
+    "CovariateLabel",
+    "fit_classifier",
+    "fit_classifier_weights",
+    "fit_kde",
+    "weights_from_classifier",
+]
 
 
 def fit_kde(
@@ -155,6 +163,153 @@ def fit_kde(
     return kde_cal, kde_test
 
 
+# Likelihood-ratio weights from a classifier (Tibshirani, Barber, Candes, and Ramdas,
+# "Conformal Prediction Under Covariate Shift", NeurIPS 2019, Section 2.3): the ratio is
+# estimated by logistic regression or random forests fitted to the calibration covariates
+# (class 0) and the test covariates (class 1); the weight is the odds p / (1 - p) of the
+# test-class probability, clipped to [0.01, 0.99].
+
+
+def fit_classifier(
+    cal_embeddings: np.ndarray,
+    test_embeddings: np.ndarray,
+    classifier: str = "logistic",
+    random_state=None,
+    **classifier_kwargs,
+):
+    """Fit the calibration-versus-test classifier (calibration is class 0).
+
+    Args:
+        cal_embeddings: Calibration covariates, shape ``(n, d)``.
+        test_embeddings: Test covariates, shape ``(m, d)``.
+        classifier: ``"logistic"`` (scikit-learn ``LogisticRegression``) or
+            ``"forest"`` (``RandomForestClassifier``).
+        random_state: Seed of the random forest.
+        **classifier_kwargs: Passed to the scikit-learn classifier. Logistic
+            regression defaults to ``max_iter=1000`` so that it converges.
+
+    Returns:
+        The fitted scikit-learn classifier.
+
+    Examples:
+        >>> import numpy as np
+        >>> rng = np.random.default_rng(0)
+        >>> model = fit_classifier(rng.normal(size=(50, 2)), rng.normal(1.0, 1.0, size=(50, 2)))
+        >>> model.predict_proba(np.zeros((1, 2))).shape
+        (1, 2)
+    """
+    cal = np.asarray(cal_embeddings, dtype=np.float64)
+    test = np.asarray(test_embeddings, dtype=np.float64)
+    if cal.ndim != 2 or test.ndim != 2 or cal.shape[1] != test.shape[1]:
+        raise ValueError("embeddings must be (n, d) and (m, d) arrays with the same d")
+    if not len(cal) or not len(test):
+        raise ValueError("need at least one calibration and one test point")
+    if classifier == "logistic":
+        from sklearn.linear_model import LogisticRegression
+
+        model = LogisticRegression(**{"max_iter": 1000, **classifier_kwargs})
+    elif classifier == "forest":
+        from sklearn.ensemble import RandomForestClassifier
+
+        model = RandomForestClassifier(**{"random_state": random_state, **classifier_kwargs})
+    else:
+        raise ValueError(f"classifier must be 'logistic' or 'forest', got {classifier!r}")
+    model.fit(
+        np.concatenate([cal, test]),
+        np.concatenate([np.zeros(len(cal)), np.ones(len(test))]),
+    )
+    return model
+
+
+def weights_from_classifier(
+    model, clip: tuple[float, float] = (0.01, 0.99)
+) -> tuple[Callable, Callable]:
+    """Turn a fitted classifier into ``(reference, weight)`` callables.
+
+    Args:
+        model: A classifier from :func:`fit_classifier`.
+        clip: Bounds for the estimated test-class probability.
+
+    Returns:
+        ``(reference, weight)``: the first returns ones, the second the odds
+        ``p / (1 - p)`` of the clipped test-class probability.
+
+    Examples:
+        >>> import numpy as np
+        >>> rng = np.random.default_rng(0)
+        >>> model = fit_classifier(rng.normal(size=(50, 2)), rng.normal(1.0, 1.0, size=(50, 2)))
+        >>> reference, weight = weights_from_classifier(model)
+        >>> reference(np.zeros((2, 2))).tolist()
+        [1.0, 1.0]
+    """
+    low, high = clip
+    if not 0.0 <= low < high < 1.0:
+        raise ValueError(f"clip must satisfy 0 <= low < high < 1, got {clip!r}")
+
+    def weight(data):
+        data = np.atleast_2d(np.asarray(data, dtype=np.float64))
+        probability = np.clip(model.predict_proba(data)[:, 1], low, high)
+        return probability / (1.0 - probability)
+
+    def reference(data):
+        return np.ones(len(np.atleast_2d(data)))
+
+    return reference, weight
+
+
+def fit_classifier_weights(
+    cal_embeddings: np.ndarray,
+    test_embeddings: np.ndarray,
+    classifier: str = "logistic",
+    clip: tuple[float, float] = (0.01, 0.99),
+    random_state=None,
+    **classifier_kwargs,
+) -> tuple[Callable, Callable]:
+    """Fit a calibration-versus-test classifier and return its odds as weights.
+
+    The classifier sees covariates only, never labels of the prediction task. One
+    fit gives the weight of every calibration point and of every new test point.
+
+    Calibration points are therefore scored by the classifier that was fitted on
+    them. That is mild for logistic regression, but fully grown forest trees tend
+    to give their own calibration points a test-class probability near 0, so those
+    weights collapse to the lower clip and coverage can be lost. With
+    ``classifier="forest"``, regularise the trees (for example
+    ``min_samples_leaf=20``) and check the calibration weights.
+    The class prior only rescales the odds, which conformal prediction ignores
+    (Tibshirani et al. 2019, Remark 3).
+
+    The two returned callables have the form of :func:`fit_kde`'s output, so they
+    can be passed to :class:`CovariateLabel` as ``kde_cal`` and ``kde_test``. The
+    first returns ones, the second the weights, so their ratio is the weight.
+
+    Args:
+        cal_embeddings: Calibration covariates, shape ``(n, d)``.
+        test_embeddings: Test covariates, shape ``(m, d)``.
+        classifier: ``"logistic"`` or ``"forest"``.
+        clip: Bounds for the estimated test-class probability. The paper clips to
+            ``[0.01, 0.99]`` because the estimate was sometimes exactly 1.
+        random_state: Seed of the random forest.
+        **classifier_kwargs: Passed to the scikit-learn classifier.
+
+    Returns:
+        ``(reference, weight)``, each mapping an ``(k, d)`` array to ``k`` values.
+
+    Examples:
+        >>> import numpy as np
+        >>> rng = np.random.default_rng(0)
+        >>> cal = rng.normal(0.0, 1.0, size=(300, 2))
+        >>> test = rng.normal(1.0, 1.0, size=(300, 2))
+        >>> reference, weight = fit_classifier_weights(cal, test)
+        >>> bool(weight(np.array([[2.0, 2.0]]))[0] > weight(np.array([[-2.0, -2.0]]))[0])
+        True
+        >>> reference(np.zeros((3, 2))).tolist()
+        [1.0, 1.0, 1.0]
+    """
+    model = fit_classifier(cal_embeddings, test_embeddings, classifier, random_state, **classifier_kwargs)
+    return weights_from_classifier(model, clip)
+
+
 def _compute_likelihood_ratio(
     kde_test: Callable, kde_cal: Callable, data: np.ndarray
 ) -> np.ndarray:
@@ -196,10 +351,29 @@ def _query_weighted_quantile(
             direct callers of this helper).
 
     Returns:
-        The weighted alpha-quantile of scores. Returns ``-inf`` if the
-        reserved test-point mass alone already meets or exceeds ``alpha``,
-        since there isn't enough calibration mass to justify a stricter,
-        finite threshold without risking under-coverage.
+        The largest calibration score ``t`` whose weighted mass strictly
+        below it, including the reserved test-point mass, is at most
+        ``alpha``. With equal weights this is the floor(alpha*(n+1))-th
+        smallest score, the same threshold as standard split conformal
+        prediction. Returns ``-inf`` if the reserved test-point mass alone
+        exceeds ``alpha``.
+
+    Note:
+        This implements Corollary 1 of Tibshirani, Barber, Candes, and
+        Ramdas, "Conformal Prediction Under Covariate Shift" (NeurIPS 2019,
+        https://arxiv.org/abs/1904.06019): the (1-alpha)-quantile of
+        sum_i p_i^w(x) * delta_{V_i} + p_{n+1}^w(x) * delta_infinity, where
+        p_i^w(x) = w(X_i) / (sum_j w(X_j) + w(x)) and p_{n+1}^w(x) is the
+        reserved test-point mass. The paper's V is a nonconformity score
+        (higher = worse) with the reserved mass placed at +infinity; this
+        codebase uses the opposite convention (conformity, higher = better),
+        so the reserved mass is placed at -infinity here instead. Crucially,
+        that reserved mass must be inserted as an actual point in the
+        weighted empirical distribution, not merely folded into the
+        normalizing denominator -- otherwise it dilutes every real
+        calibration weight without ever contributing to the cumulative sum
+        used to pick the threshold, which produces under-coverage instead of
+        the intended finite-sample guarantee.
     """
     sorted_indices = np.argsort(scores)
     sorted_scores = scores[sorted_indices]
@@ -210,17 +384,22 @@ def _query_weighted_quantile(
         return -np.inf
 
     p_test = test_weight / total_weight
-    if p_test >= alpha:
-        # Not enough calibration mass to reach the target coverage without
-        # dipping into the mass reserved for the test point itself: fall
-        # back to the maximally permissive (safe) threshold.
+    if p_test > alpha:
+        # The reserved test-point mass (at -inf) alone exceeds alpha, so no
+        # finite threshold is valid: include every class.
         return -np.inf
 
-    # Compute cumulative weights over the reserved-mass-inclusive total.
-    cum_weights = np.cumsum(sorted_weights) / total_weight
+    # Cumulative weights over the reserved-mass-inclusive total, with the
+    # test point's reserved mass prepended as an actual point at -inf
+    # (equivalent to inserting it at the head of the sorted array before
+    # taking the cumulative sum).
+    cum_weights = (test_weight + np.cumsum(sorted_weights)) / total_weight
 
-    # Find the index where cumulative weight exceeds alpha
-    idx = np.searchsorted(cum_weights, alpha, side="left")
+    # First index whose cumulative weight strictly exceeds alpha. Using
+    # side="right" keeps a score whose mass below it equals alpha exactly
+    # (the paper's quantile); side="left" would be one rank too
+    # conservative whenever alpha*(n+1) is an integer.
+    idx = np.searchsorted(cum_weights, alpha, side="right")
 
     # Handle edge cases
     if idx >= len(sorted_scores):
@@ -230,7 +409,7 @@ def _query_weighted_quantile(
 
 
 class CovariateLabel(SetPredictor):
-    """Covariate shift adaptive conformal prediction for multiclass.
+    """Covariate shift adaptive conformal prediction for binary and multiclass classification.
 
     This extends the LABEL method to handle covariate shift between
     calibration and test distributions using likelihood ratio weighting.
@@ -271,7 +450,9 @@ class CovariateLabel(SetPredictor):
         score_type: Conformity score to use: "threshold" (default,
             conformity score = p(true class), Sadinle, Lei, and Wasserman
             2019) or "aps" (Adaptive Prediction Sets, Romano, Sesia, and
-            Candes 2020) or "raps" (Regularized Adaptive Prediction Sets,
+            Candes 2020), "raps" (Regularized Adaptive Prediction Sets,
+            Angelopoulos et al. 2021), "saps" (Sorted Adaptive
+            Prediction Sets, Huang et al. 2024), or "topk" (top-k sets,
             Angelopoulos et al. 2021). See
             :mod:`pyhealth.calib.predictionset.scores`.
         raps_lambda: Penalty weight for score_type="raps"
@@ -279,8 +460,12 @@ class CovariateLabel(SetPredictor):
             score types.
         raps_kreg: Ranks above k_reg are penalized for
             score_type="raps"; default 1. Ignored for other score types.
+        saps_lambda: Ranking-weight hyperparameter for score_type="saps"
+            (Huang et al. 2024); default 0.1. Ignored for other score
+            types.
         random_state: Optional int seed for the RNG used by
-            score_type="aps" and score_type="raps". Ignored for score_type="threshold".
+            score_type="aps", "raps", "saps" and "topk".
+            Ignored for score_type="threshold".
         debug: Whether to use debug mode (processes fewer samples for
             faster iteration)
 
@@ -325,7 +510,13 @@ class CovariateLabel(SetPredictor):
         >>> cal_model.calibrate(cal_dataset=val_data,
         ...     cal_embeddings=cal_embs, test_embeddings=test_embs)
         >>>
-        >>> # Evaluate
+        >>> # Evaluate. Trainer.inference() cannot pass test_embeddings, so
+        >>> # this uses one threshold from the mean calibration weight (an
+        >>> # approximation of Tibshirani et al.'s per-point threshold) and
+        >>> # warns once. For per-point thresholds, call
+        >>> # cal_model(test_embeddings=<this batch's rows of test_embs>,
+        >>> # **batch) batch by batch with shuffle=False; see
+        >>> # examples/conformal_eeg/tuev_covariate_shift_conformal.py.
         >>> test_dl = get_dataloader(test_data, batch_size=32,
         ...     shuffle=False)
         >>> from pyhealth.trainer import Trainer, get_metrics_fn
@@ -367,21 +558,20 @@ class CovariateLabel(SetPredictor):
         debug: bool = False,
         raps_lambda: float = 0.1,
         raps_kreg: int = 1,
+        saps_lambda: float = 0.1,
         **kwargs,
     ) -> None:
         super().__init__(model, **kwargs)
 
-        if model.mode != "multiclass":
+        if self.model.mode != "multiclass":
             raise NotImplementedError(
-                "CovariateLabel only supports multiclass classification"
+                "CovariateLabel only supports binary and multiclass classification"
             )
         if score_type not in SUPPORTED_SCORE_TYPES:
             raise ValueError(
                 f"Unknown score_type: {score_type!r}. Supported: "
                 f"{SUPPORTED_SCORE_TYPES}."
             )
-
-        self.mode = self.model.mode
 
         # Freeze model parameters
         for param in model.parameters():
@@ -393,6 +583,7 @@ class CovariateLabel(SetPredictor):
         self.score_type = score_type
         self.raps_lambda = raps_lambda
         self.raps_kreg = raps_kreg
+        self.saps_lambda = saps_lambda
         self.rng = np.random.default_rng(random_state)
 
         # Store alpha
@@ -411,6 +602,18 @@ class CovariateLabel(SetPredictor):
         # Will be set during calibration
         self.t = None
         self._sum_cal_weights = None
+        # Calibration conformity scores/weights, kept so forward() can
+        # recompute a threshold per-test-point using that point's own
+        # likelihood ratio w(x), as Corollary 1 of Tibshirani et al. (2019)
+        # requires, when test_embeddings are provided.
+        self._cal_conformity_scores = None
+        self._cal_likelihood_ratios = None
+        self._cal_class_scores = None
+        self._cal_class_weights = None
+        self._warned_fixed_threshold = False
+        # True after calibrate(cal_weights=...): such weights are not on the
+        # scale of the KDE ratios forward() would compute for test points.
+        self._custom_cal_weights = False
 
     def calibrate(
         self,
@@ -530,9 +733,30 @@ class CovariateLabel(SetPredictor):
             rng=self.rng,
             raps_lambda=self.raps_lambda,
             raps_kreg=self.raps_kreg,
+            saps_lambda=self.saps_lambda,
         )
 
-        # Compute weighted quantile thresholds
+        # Keep the raw calibration scores/weights so forward() can, when
+        # given test_embeddings, recompute a threshold per-test-point using
+        # that point's own likelihood ratio w(x) -- the construction
+        # Corollary 1 actually specifies -- rather than only the
+        # mean-weight approximation computed below.
+        self._cal_conformity_scores = conformity_scores
+        self._cal_likelihood_ratios = likelihood_ratios
+        self._custom_cal_weights = cal_weights is not None
+        if not isinstance(self.alpha, float):
+            self._cal_class_scores = [
+                conformity_scores[y_true == k] for k in range(K)
+            ]
+            self._cal_class_weights = [
+                likelihood_ratios[y_true == k] for k in range(K)
+            ]
+
+        # Compute weighted quantile thresholds using the mean calibration
+        # weight as a stand-in for a "typical" test point's weight. This is
+        # the fallback used when forward() isn't given test_embeddings (see
+        # forward()'s docstring for why that's only an approximation of
+        # Corollary 1, not an exact instance of it).
         if isinstance(self.alpha, float):
             test_weight = float(np.mean(likelihood_ratios))
             t = _query_weighted_quantile(
@@ -557,8 +781,36 @@ class CovariateLabel(SetPredictor):
 
         self.t = torch.tensor(t, device=self.device)
 
-    def forward(self, **kwargs) -> Dict[str, torch.Tensor]:
+    def _predict(
+        self, test_embeddings: np.ndarray | None = None, **kwargs
+    ) -> dict[str, torch.Tensor]:
         """Forward propagation with prediction set construction.
+
+        Args:
+            test_embeddings: Optional embeddings for this batch's test
+                points, shape ``(batch_size, embedding_dim)``, aligned with
+                the batch order. When provided (and KDEs are available from
+                :meth:`calibrate`), the threshold is recomputed per test
+                point using that point's own likelihood ratio w(x) via
+                :func:`_query_weighted_quantile` -- exactly the construction
+                in Corollary 1 of Tibshirani, Barber, Candes, and Ramdas,
+                "Conformal Prediction Under Covariate Shift" (NeurIPS 2019,
+                https://arxiv.org/abs/1904.06019).
+
+                If :meth:`calibrate` was given ``cal_weights``, passing
+                ``test_embeddings`` here raises ValueError (``calibrate`` itself
+                does not): the weights are on a different scale than the KDE
+                ratios used for test points.
+
+                When omitted, falls back to the single threshold computed
+                during :meth:`calibrate` using the *mean* calibration
+                likelihood ratio as a stand-in for w(x). That fallback is
+                only an approximation of Corollary 1 -- the paper's formula
+                is defined per test point via that point's actual w(x), not
+                an aggregate over the calibration set -- so results from the
+                fallback do not carry the same finite-sample coverage
+                guarantee as the paper's construction. A warning is emitted
+                (once) the first time this fallback is used.
 
         Returns:
             Dictionary with all results from base model, plus:
@@ -575,174 +827,99 @@ class CovariateLabel(SetPredictor):
             rng=self.rng,
             raps_lambda=self.raps_lambda,
             raps_kreg=self.raps_kreg,
+            saps_lambda=self.saps_lambda,
         )
+        N, K = conformity_scores.shape
+
+        if test_embeddings is not None:
+            if self._custom_cal_weights:
+                raise ValueError(
+                    "test_embeddings cannot be used after calibrate(cal_weights=...): "
+                    "KDE likelihood ratios for test points are not on the same "
+                    "scale as custom calibration weights. Call forward() without "
+                    "test_embeddings, or calibrate without cal_weights."
+                )
+            if self.kde_test is None or self.kde_cal is None:
+                raise ValueError(
+                    "test_embeddings was provided but no KDEs are available. "
+                    "Per-test-point thresholding requires calibrate() to have "
+                    "been called with cal_embeddings/test_embeddings or with "
+                    "pre-fitted kde_test/kde_cal."
+                )
+            if self._cal_conformity_scores is None:
+                raise RuntimeError("Must call calibrate() before forward().")
+            if len(test_embeddings) != N:
+                raise ValueError(
+                    f"test_embeddings has {len(test_embeddings)} rows but "
+                    f"the batch has {N} examples; they must be aligned "
+                    "one-to-one in the same order."
+                )
+
+            test_weights = _compute_likelihood_ratio(
+                self.kde_test, self.kde_cal, test_embeddings
+            )
+            thresholds = np.empty((N, K), dtype=np.float64)
+            if isinstance(self.alpha, float):
+                for i in range(N):
+                    t_i = _query_weighted_quantile(
+                        self._cal_conformity_scores,
+                        self.alpha,
+                        self._cal_likelihood_ratios,
+                        float(test_weights[i]),
+                    )
+                    thresholds[i, :] = t_i
+            else:
+                for i in range(N):
+                    for k in range(K):
+                        if len(self._cal_class_scores[k]) > 0:
+                            thresholds[i, k] = _query_weighted_quantile(
+                                self._cal_class_scores[k],
+                                self.alpha[k],
+                                self._cal_class_weights[k],
+                                float(test_weights[i]),
+                            )
+                        else:
+                            thresholds[i, k] = -np.inf
+            threshold_tensor = torch.as_tensor(
+                thresholds,
+                device=pred["y_prob"].device,
+                dtype=pred["y_prob"].dtype,
+            )
+        else:
+            if not self._warned_fixed_threshold:
+                if self._custom_cal_weights:
+                    advice = (
+                        "custom cal_weights give no likelihood ratio for a test "
+                        "point, so the paper's per-point guarantee does not apply."
+                    )
+                else:
+                    advice = (
+                        "pass test_embeddings to get the paper's exact "
+                        "finite-sample coverage guarantee."
+                    )
+                warnings.warn(
+                    "CovariateLabel.forward() was called without "
+                    "test_embeddings: falling back to a single fixed "
+                    "threshold computed from the mean calibration "
+                    "likelihood ratio. This is only an approximation of "
+                    "Corollary 1 of Tibshirani et al. (2019), which defines "
+                    "the threshold per test point using that point's own "
+                    f"likelihood ratio w(x); {advice}",
+                    UserWarning,
+                    stacklevel=2,
+                )
+                self._warned_fixed_threshold = True
+            threshold_tensor = self.t
+
         conformity_scores = torch.as_tensor(
             conformity_scores, device=pred["y_prob"].device, dtype=pred["y_prob"].dtype
         )
-        pred["y_predset"] = conformity_scores > self.t
+        # Corollary 1 (Tibshirani et al. 2019) includes a class whose score
+        # is *exactly* at the threshold: the weighted quantile is defined as
+        # the smallest score whose cumulative weight reaches alpha, so that
+        # score's own mass is part of what clears the target -- excluding it
+        # with a strict ">" would count it against coverage it was actually
+        # counted toward, under-covering whenever ties land on the threshold.
+        pred["y_predset"] = conformity_scores >= threshold_tensor
 
         return pred
-
-
-if __name__ == "__main__":
-    """
-    Demonstration of three approaches for covariate shift correction:
-    1. Embeddings approach: Automatic KDE computation (CoDrug method)
-    2. Pre-fitted KDEs approach: User provides KDE estimators
-    3. Custom weights approach: User provides custom importance weights
-    """
-    from pyhealth.datasets import ISRUCDataset, split_by_patient, get_dataloader
-    from pyhealth.models import SparcNet
-    from pyhealth.tasks import sleep_staging_isruc_fn
-    from pyhealth.trainer import Trainer, get_metrics_fn
-
-    # Setup data and model
-    sleep_ds = ISRUCDataset("/srv/local/data/trash", dev=True).set_task(
-        sleep_staging_isruc_fn
-    )
-    train_data, val_data, test_data = split_by_patient(sleep_ds, [0.6, 0.2, 0.2])
-
-    model = SparcNet(
-        dataset=sleep_ds, feature_keys=["signal"], label_key="label", mode="multiclass"
-    )
-    # ... Train the model here ...
-
-    # Helper function to extract embeddings (mock implementation)
-    def extract_embeddings(model, dataset):
-        """Extract embeddings from model for a dataset."""
-        # In practice, you would do:
-        # loader = get_dataloader(dataset, batch_size=32, shuffle=False)
-        # all_embs = []
-        # for batch in loader:
-        #     batch['embed'] = True
-        #     output = model(**batch)
-        #     all_embs.append(output['embed'].cpu().numpy())
-        # return np.concatenate(all_embs, axis=0)
-        
-        # For demo, return random embeddings
-        n_samples = len(dataset)
-        embedding_dim = 64
-        return np.random.randn(n_samples, embedding_dim)
-
-    print("=" * 80)
-    print("APPROACH 1: Embeddings (Automatic KDE - CoDrug Method)")
-    print("=" * 80)
-    print("This approach automatically computes KDEs from embeddings.")
-    print("Best for: When you have model embeddings and want automatic density estimation.\n")
-
-    # Extract embeddings from calibration and test sets
-    cal_embeddings = extract_embeddings(model, val_data)
-    test_embeddings = extract_embeddings(model, test_data)
-
-    # Create model and calibrate with embeddings
-    cal_model_1 = CovariateLabel(model, alpha=0.1)
-    cal_model_1.calibrate(
-        cal_dataset=val_data,
-        cal_embeddings=cal_embeddings,
-        test_embeddings=test_embeddings
-    )
-
-    # Evaluate
-    test_dl = get_dataloader(test_data, batch_size=32, shuffle=False)
-    y_true, y_prob, _, extra = Trainer(model=cal_model_1).inference(
-        test_dl, additional_outputs=["y_predset"]
-    )
-    metrics_1 = get_metrics_fn(cal_model_1.mode)(
-        y_true, y_prob,
-        metrics=["accuracy", "miscoverage_ps"],
-        y_predset=extra["y_predset"]
-    )
-    print(f"Results: {metrics_1}\n")
-
-    print("=" * 80)
-    print("APPROACH 2: Pre-fitted KDEs")
-    print("=" * 80)
-    print("This approach uses pre-computed KDE estimators.")
-    print("Best for: When you want control over KDE parameters or reuse KDEs.\n")
-
-    # Fit KDEs separately with custom parameters
-    kde_cal, kde_test = fit_kde(
-        cal_embeddings,
-        test_embeddings,
-        bandwidth=0.5,  # Custom bandwidth
-        kernel="rbf"
-    )
-
-    # Create model with pre-fitted KDEs
-    cal_model_2 = CovariateLabel(
-        model,
-        alpha=0.1,
-        kde_test=kde_test,
-        kde_cal=kde_cal
-    )
-    cal_model_2.calibrate(
-        cal_dataset=val_data,
-        cal_embeddings=cal_embeddings  # Still need embeddings for likelihood ratio computation
-    )
-
-    # Evaluate
-    y_true, y_prob, _, extra = Trainer(model=cal_model_2).inference(
-        test_dl, additional_outputs=["y_predset"]
-    )
-    metrics_2 = get_metrics_fn(cal_model_2.mode)(
-        y_true, y_prob,
-        metrics=["accuracy", "miscoverage_ps"],
-        y_predset=extra["y_predset"]
-    )
-    print(f"Results: {metrics_2}\n")
-
-    print("=" * 80)
-    print("APPROACH 3: Custom Weights")
-    print("=" * 80)
-    print("This approach uses user-provided importance weights.")
-    print("Best for: Alternative covariate shift methods (importance sampling,")
-    print("          propensity scores, discriminator-based, domain-specific).\n")
-
-    # Compute custom weights using your own method
-    # Examples of custom weight computation:
-    
-    # Option A: Uniform weights (no covariate shift correction)
-    custom_weights = np.ones(len(val_data))
-    
-    # Option B: Importance sampling weights (mock example)
-    # In practice, you might use:
-    # - Discriminator-based methods
-    # - Propensity score matching
-    # - Domain adaptation techniques
-    # - Energy-based models
-    # custom_weights = compute_importance_weights(val_data, test_data)
-    
-    # Option C: Exponential weights based on distance (mock example)
-    # distances = compute_distribution_distances(val_data, test_data)
-    # custom_weights = np.exp(-distances)
-    
-    print(f"Using custom weights (shape: {custom_weights.shape})")
-
-    # Create model and calibrate with custom weights
-    cal_model_3 = CovariateLabel(model, alpha=0.1)
-    cal_model_3.calibrate(
-        cal_dataset=val_data,
-        cal_weights=custom_weights  # Provide weights directly
-    )
-
-    # Evaluate
-    y_true, y_prob, _, extra = Trainer(model=cal_model_3).inference(
-        test_dl, additional_outputs=["y_predset"]
-    )
-    metrics_3 = get_metrics_fn(cal_model_3.mode)(
-        y_true, y_prob,
-        metrics=["accuracy", "miscoverage_ps"],
-        y_predset=extra["y_predset"]
-    )
-    print(f"Results: {metrics_3}\n")
-
-    print("=" * 80)
-    print("SUMMARY")
-    print("=" * 80)
-    print("Approach 1 (Embeddings):     ", metrics_1)
-    print("Approach 2 (Pre-fitted KDEs):", metrics_2)
-    print("Approach 3 (Custom Weights): ", metrics_3)
-    print("\nAll three approaches are valid and can be chosen based on your needs!")
-    print("- Use Approach 1 for simplicity with embeddings (CoDrug method)")
-    print("- Use Approach 2 for fine-grained control over KDE parameters")
-    print("- Use Approach 3 for alternative covariate shift correction methods")
