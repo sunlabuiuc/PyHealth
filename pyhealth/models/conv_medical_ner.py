@@ -3,15 +3,14 @@
 
 from __future__ import annotations
 
-from typing import Dict, Sequence, Tuple
+from collections.abc import Sequence
 
 import torch
-import torch.nn as nn
+from torch import nn
 
 from pyhealth.datasets import SampleDataset
 from pyhealth.models.base_model import BaseModel
 from pyhealth.models.embedding import EmbeddingModel
-
 
 class MultiScaleEntityCNN(nn.Module):
     """Multi-scale 1D CNN over embedded medical named-entity sequences.
@@ -63,7 +62,6 @@ class MultiScaleEntityCNN(nn.Module):
             pooled.append(h.max(dim=-1).values)
         return self.dropout(torch.cat(pooled, dim=-1))
 
-
 class TemporalConvEncoder(nn.Module):
     """Residual 1D temporal convolution encoder for clinical vital/lab time series.
 
@@ -102,7 +100,6 @@ class TemporalConvEncoder(nn.Module):
         h = self.act2(h + self.proj(xt))
         return self.dropout(h.mean(dim=-1))
 
-
 class ConvolutionMedicalNer(BaseModel):
     """Multimodal CNN over extracted medical entities fused with clinical time series.
 
@@ -131,7 +128,7 @@ class ConvolutionMedicalNer(BaseModel):
         dataset: SampleDataset,
         embedding_dim: int = 128,
         num_filters: int = 64,
-        kernel_sizes: Tuple[int, ...] = (2, 3, 4),
+        kernel_sizes: tuple[int, ...] = (2, 3, 4),
         ts_hidden_dim: int = 128,
         dropout: float = 0.3,
     ) -> None:
@@ -167,9 +164,9 @@ class ConvolutionMedicalNer(BaseModel):
 
     def forward_from_embedding(
         self,
-        feature_embeddings: Dict[str, torch.Tensor],
+        feature_embeddings: dict[str, torch.Tensor],
         **kwargs,
-    ) -> Dict[str, torch.Tensor]:
+    ) -> dict[str, torch.Tensor]:
         """Forward pass consuming pre-computed per-feature embeddings."""
         reps = []
         for key in self.feature_keys:
@@ -182,7 +179,7 @@ class ConvolutionMedicalNer(BaseModel):
         logits = self.fusion_mlp(patient_emb)
         y_prob = self.label_processor.activation(logits)
 
-        out: Dict[str, torch.Tensor] = {"logit": logits, "y_prob": y_prob}
+        out: dict[str, torch.Tensor] = {"logit": logits, "y_prob": y_prob}
         if self.label_key in kwargs:
             y_true = kwargs[self.label_key].to(self.device)
             out["y_true"] = y_true
@@ -191,7 +188,7 @@ class ConvolutionMedicalNer(BaseModel):
             out["embed"] = patient_emb
         return out
 
-    def forward(self, **kwargs) -> Dict[str, torch.Tensor]:
+    def forward(self, **kwargs) -> dict[str, torch.Tensor]:
         """Forward propagation over a PyHealth batch dictionary."""
         feature_embeddings = self.embedding_model({k: kwargs[k] for k in self.feature_keys})
         return self.forward_from_embedding(feature_embeddings, **kwargs)
