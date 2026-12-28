@@ -4,15 +4,13 @@
 from __future__ import annotations
 
 import math
-from typing import Dict, Optional
 
 import torch
-import torch.nn as nn
+from torch import nn
 
 from pyhealth.datasets import SampleDataset
 from pyhealth.models.base_model import BaseModel
 from pyhealth.models.embedding import EmbeddingModel
-
 
 class SinusoidalTimestepEmbedding(nn.Module):
     """Sinusoidal diffusion step embedding followed by an MLP projection.
@@ -43,7 +41,6 @@ class SinusoidalTimestepEmbedding(nn.Module):
             emb = torch.cat([emb, torch.zeros_like(emb[:, :1])], dim=-1)
         return self.mlp(emb)
 
-
 class ConditionalDenoiser1D(nn.Module):
     """1D residual temporal denoiser conditioned on diffusion step and target label embedding.
     Examples:
@@ -71,7 +68,6 @@ class ConditionalDenoiser1D(nn.Module):
         h = self.in_proj(xt) + self.cond_proj(cond).unsqueeze(-1)
         h = self.act(h + self.block1(h))
         return self.out_proj(h).transpose(1, 2)
-
 
 class TarDiff(BaseModel):
     """Target-oriented diffusion model for synthetic EHR time-series generation.
@@ -140,7 +136,7 @@ class TarDiff(BaseModel):
             nn.Linear(hidden_dim, out_size),
         )
 
-    def _stack_temporal(self, feature_embeddings: Dict[str, torch.Tensor]) -> torch.Tensor:
+    def _stack_temporal(self, feature_embeddings: dict[str, torch.Tensor]) -> torch.Tensor:
         seqs = []
         for k in self.feature_keys:
             e = feature_embeddings[k]
@@ -151,7 +147,7 @@ class TarDiff(BaseModel):
             seqs.append(e)
         return torch.cat(seqs, dim=1)  # [B, sum(T_k), D]
 
-    def _target_vector(self, y_true: Optional[torch.Tensor], batch_size: int, device: torch.device) -> torch.Tensor:
+    def _target_vector(self, y_true: torch.Tensor | None, batch_size: int, device: torch.device) -> torch.Tensor:
         out_size = self.label_processor.output_size()
         if y_true is None:
             return torch.zeros(batch_size, out_size, device=device)
@@ -162,9 +158,9 @@ class TarDiff(BaseModel):
 
     def forward_from_embedding(
         self,
-        feature_embeddings: Dict[str, torch.Tensor],
+        feature_embeddings: dict[str, torch.Tensor],
         **kwargs,
-    ) -> Dict[str, torch.Tensor]:
+    ) -> dict[str, torch.Tensor]:
         x0 = self._stack_temporal(feature_embeddings)
         bsz = x0.size(0)
         device = x0.device
@@ -185,7 +181,7 @@ class TarDiff(BaseModel):
         eps_pred = self.denoiser(x_t, cond)
         diff_loss = self.mse(eps_pred, noise)
 
-        out: Dict[str, torch.Tensor] = {
+        out: dict[str, torch.Tensor] = {
             "logit": logits,
             "y_prob": y_prob,
             "diffusion_loss": diff_loss,
@@ -202,7 +198,7 @@ class TarDiff(BaseModel):
             out["embed"] = pooled
         return out
 
-    def forward(self, **kwargs) -> Dict[str, torch.Tensor]:
+    def forward(self, **kwargs) -> dict[str, torch.Tensor]:
         feature_embeddings = self.embedding_model({k: kwargs[k] for k in self.feature_keys})
         return self.forward_from_embedding(feature_embeddings, **kwargs)
 
@@ -211,7 +207,7 @@ class TarDiff(BaseModel):
         self,
         num_samples: int,
         seq_len: int,
-        target_condition: Optional[torch.Tensor] = None,
+        target_condition: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """Generate synthetic target-conditioned EHR trajectories of shape ``[N, seq_len, D]``."""
         device = self.betas.device
