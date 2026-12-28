@@ -23,7 +23,7 @@ import numpy as np
 import polars as pl
 
 from .acuity_mimic4 import _REQUIRED_VITALS, ICUAcuityMIMIC4
-from .yaib_eicu import _DYNAMIC_FEATURES, _YAIBEICUTask
+from .yaib_eicu import _DYNAMIC_FEATURES, _TABLE_OFFSETS, _YAIBEICUTask
 
 # respiratoryCharting labels charted for a ventilated patient.
 VENTILATOR_LABELS = (
@@ -110,6 +110,22 @@ def therapy_periods(
     if start is not None:
         periods.append((start, previous))
     return periods
+
+
+class _MinutesAsHours:
+    """A patient whose measurement offsets are 60 times too large.
+
+    :meth:`ICUAcuityEICU._measurements` reads the parent's measurements
+    through it.
+    """
+
+    def __init__(self, patient: Any) -> None:
+        self._patient = patient
+
+    def get_events(self, event_type: str, return_df: bool = True) -> pl.DataFrame:
+        events = self._patient.get_events(event_type=event_type, return_df=return_df)
+        offset = pl.col(f"{event_type}/{_TABLE_OFFSETS[event_type]}")
+        return events.with_columns(offset.cast(pl.Float64, strict=False) * 60)
 
 
 class ICUAcuityEICU(_YAIBEICUTask):
@@ -386,6 +402,23 @@ class ICUAcuityEICU(_YAIBEICUTask):
                 )
         return therapies
 
+    # ------------------------------------------------------------ inputs
+    def _measurements(
+        self, patient: Any, stays: pl.DataFrame, features: dict[str, Any]
+    ) -> pl.DataFrame:
+        """The parent's measurements plus ``hours``, the fractional hours.
+
+        The parent only returns the whole hour, ``floor(offset / 60)``. eICU
+        offsets are whole minutes, so with offsets 60 times larger that
+        column holds the exact minute.
+        """
+        minute = pl.col("hour")
+        return (
+            super()
+            ._measurements(_MinutesAsHours(patient), stays, features)
+            .with_columns((minute / 60).alias("hours"), minute // 60)
+        )
+
     # ------------------------------------------------------------ outcomes
     def _final_states(self, patient: Any) -> dict[int, str | None]:
         """Per stay with a known outcome: the last interval's state.
@@ -414,9 +447,7 @@ class ICUAcuityEICU(_YAIBEICUTask):
         if stays.height == 0:
             return []
         static = self._static(patient, stays)
-        events = self._measurements(
-            patient, stays, _DYNAMIC_FEATURES, exact_hours=True
-        )
+        events = self._measurements(patient, stays, _DYNAMIC_FEATURES)
         therapies = self._therapies(
             patient, dict(stays.select("stay_id", "los_minutes").iter_rows())
         )

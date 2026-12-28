@@ -323,6 +323,26 @@ class TestInputs(unittest.TestCase):
         self.assertEqual(samples[0]["static"], [60.0, 0.0, 165.0, 70.0])
         self.assertEqual(samples[0]["hospital_id"], 7)
 
+    def test_event_times_are_exact_to_the_minute(self):
+        # 247 minutes, in every table that measurements come from.
+        time = 247 / 60
+        rows = [
+            _heart_rate(time),
+            _at("vitalaperiodic", "observationoffset", time, 1, noninvasivemean=75),
+            _at("lab", "labresultoffset", time, 1, labname="potassium", labresult=4),
+            _at("intakeoutput", "intakeoutputoffset", time, 1, celllabel="Urine",
+                cellvaluenumeric=100),
+            _at("respiratorycharting", "respchartoffset", time, 1,
+                respchartvaluelabel="FiO2", respchartvalue=40),
+            _at("nursecharting", "nursingchartoffset", time, 1,
+                nursingchartcelltypevalname="Temperature (C)", nursingchartvalue=37),
+        ]
+        events = ICUAcuityEICU()(_patient(*rows, hr_hours=()))[1]["events"]
+        self.assertEqual(
+            sorted(events["tokens"]), ["fio2", "hr", "k", "map", "temp", "urine"]
+        )
+        self.assertEqual(events["time"], [time] * 6)
+
     def test_later_records_do_not_change_the_inputs(self):
         later = [_heart_rate(8.1), _vent(8), _drug(8), _crrt(8, active=True),
                  _plan(8, "Intubated/oral ETT"), _blood(8, 5000)]
