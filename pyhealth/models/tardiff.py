@@ -12,6 +12,7 @@ from pyhealth.datasets import SampleDataset
 from pyhealth.models.base_model import BaseModel
 from pyhealth.models.embedding import EmbeddingModel
 
+
 class SinusoidalTimestepEmbedding(nn.Module):
     """Sinusoidal diffusion step embedding followed by an MLP projection.
     Examples:
