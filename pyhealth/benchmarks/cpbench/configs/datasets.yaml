@@ -1,0 +1,351 @@
+# CPBench dataset registry. Structure only: no machine-specific paths live here.
+# Roots come from an explicit mapping, CPBENCH_ROOT_<NAME>, or the YAML file named by
+# CPBENCH_DATA_ROOTS (see pyhealth.benchmarks.cpbench.registry.datasets).
+#
+# shift_axes maps an axis name to the "table.column" it is derived from; the shift
+# splitters read it to build site / temporal scenarios. Axes are only declared when the
+# column exists in the released data.
+
+datasets:
+  mimic3:
+    dataset_class: MIMIC3Dataset
+    modality: ehr
+    root_marker: "ADMISSIONS.csv*"
+    tables_kwarg: tables
+    tables: [DIAGNOSES_ICD, PROCEDURES_ICD, PRESCRIPTIONS]
+    description: MIMIC-III clinical database; the root holds the CSV tables directly.
+
+  mimic4:
+    dataset_class: MIMIC4Dataset
+    modality: ehr
+    root_marker: "hosp/admissions.csv*"
+    root_kwarg: ehr_root
+    tables_kwarg: ehr_tables
+    tables: [patients, admissions, diagnoses_icd, procedures_icd, prescriptions]
+    shift_axes:
+      temporal: patients.anchor_year_group
+    axis_sources:
+      temporal: {file: hosp/patients.csv.gz, patient_id: subject_id, column: anchor_year_group}
+    description: MIMIC-IV EHR; the root is the version folder holding hosp/ and icu/.
+
+  mimic4_icu:
+    dataset_class: MIMIC4Dataset
+    modality: ehr
+    root_marker: "hosp/admissions.csv*"
+    root_kwarg: ehr_root
+    tables_kwarg: ehr_tables
+    tables: [patients, admissions, icustays, labevents, chartevents, outputevents]
+    description: MIMIC-IV with the ICU and measurement tables the YAIB cohort tasks (and so the survival task) need; the root is the version folder holding hosp/ and icu/.
+
+  eicu:
+    dataset_class: eICUDataset
+    modality: ehr
+    root_marker: "patient.csv*"
+    tables_kwarg: tables
+    tables: [diagnosis, medication, physicalexam]
+    shift_axes:
+      site: patient.hospitalid
+      region: hospital.region
+    axis_sources:
+      site: {file: patient.csv.gz, patient_id: uniquepid, column: hospitalid}
+      region:
+        file: patient.csv.gz
+        patient_id: uniquepid
+        column: hospitalid
+        lookup: {file: hospital.csv.gz, column: region}
+    description: eICU Collaborative Research Database; the root holds the CSV tables.
+
+  mimic4_eicu:
+    dataset_class: PooledDataset
+    modality: ehr
+    pooled:
+      mimic4: {dataset: MIMIC4EHRDataset, tables: [patients, admissions, diagnoses_icd]}
+      eicu: {dataset: eICUDataset, tables: [diagnosis]}
+    description: MIMIC-IV and eICU read as one dataset, to train on one and test on the other.
+
+  tuev:
+    dataset_class: TUEVDataset
+    modality: eeg
+    root_marker: eval
+    num_workers: 16
+    description: TUH EEG Events corpus; the root is the release's edf/ folder.
+
+  tuab:
+    dataset_class: TUABDataset
+    modality: eeg
+    root_marker: eval
+    num_workers: 16
+    description: TUH EEG Abnormal corpus; the root is the release's edf/ folder.
+
+  chestxray14:
+    dataset_class: ChestXray14Dataset
+    modality: imaging
+    root_marker: Data_Entry_2017_v2020.csv
+    init_kwargs:
+      download: false
+    description: NIH ChestX-ray14; the root holds the label CSV and images/.
+
+  mimic_cxr:
+    dataset_class: MIMIC4CXRDataset
+    modality: imaging
+    root_marker: mimic-cxr-2.0.0-metadata.csv.gz
+    tables_kwarg: tables
+    tables: [metadata, chexpert]
+    description: MIMIC-CXR-JPG labels and metadata (CheXpert labeler); the root holds mimic-cxr-2.0.0-metadata.csv.gz and mimic-cxr-2.0.0-chexpert.csv.gz. The class writes a metadata file into the root, so give a folder of links.
+
+  chestxray14_mimic_cxr:
+    dataset_class: PooledDataset
+    modality: imaging
+    pooled:
+      chestxray14: {dataset: ChestXray14Dataset, tables: []}
+      mimic_cxr: {dataset: MIMIC4CXRDataset, tables: [metadata, chexpert]}
+    description: ChestX-ray14 and MIMIC-CXR read as one dataset, to train on one hospital's images and test on the other's.
+
+  ehrshot:
+    dataset_class: EHRShotDataset
+    modality: ehr
+    root_marker: data/ehrshot.csv
+    tables_kwarg: tables
+    tables: [ehrshot, splits, guo_los, guo_readmission, guo_icu, new_hypertension, new_hyperlipidemia, lab_anemia]
+    description: Stanford EHRSHOT (OMOP events of 6,739 patients and its benchmark labels); the root is the EHRSHOT_ASSETS folder with data/, splits/ and benchmark/.
+
+  covid19cxr:
+    dataset_class: COVID19CXRDataset
+    modality: imaging
+    root_marker: COVID.metadata.xlsx
+    description: COVID-19 Radiography Database (chest X-rays, four classes); the root holds the metadata xlsx files and one folder per class.
+
+  isic2019:
+    dataset_class: ISIC2019Dataset
+    modality: imaging
+    root_marker: ISIC_2019_Training_GroundTruth.csv
+    description: ISIC 2019 dermoscopy training images (25,331, eight diagnoses); the root holds the ground-truth and metadata CSVs and the ISIC_2019_Training_Input folder.
+
+  sleepedf:
+    dataset_class: SleepEDFDataset
+    modality: eeg
+    root_marker: SC-subjects.xls
+    num_workers: 8
+    description: Sleep-EDF Database Expanded (cassette study, 153 whole-night polysomnograms of healthy and mildly impaired sleepers); the root is the version folder with SC-subjects.xls and the edf files.
+
+  isruc:
+    dataset_class: ISRUCDataset
+    modality: eeg
+    root_marker: "1"
+    num_workers: 8
+    description: ISRUC-Sleep subgroup I (100 subjects with sleep disorders, scored by two experts); the root holds one folder per subject.
+
+  chbmit:
+    dataset_class: CHBMITDataset
+    modality: eeg
+    root_marker: chb01
+    num_workers: 8
+    description: CHB-MIT Scalp EEG Database (24 cases of paediatric epilepsy, 686 recordings with seizure annotations); the root holds the chb01 to chb24 folders.
+
+  medical_transcriptions:
+    dataset_class: MedicalTranscriptionsDataset
+    modality: text
+    root_marker: mtsamples.csv
+    description: MTSamples medical transcriptions (4,999 transcribed reports, 40 medical specialties); the root holds mtsamples.csv.
+
+  rotterdam:
+    dataset_class: RotterdamDataset
+    modality: ehr
+    root_marker: rotterdam.csv
+    tables_kwarg: tables
+    tables: [rotterdam]
+    description: Rotterdam tumour bank, 2,982 primary breast cancers (recurrence and death with censoring); the root holds rotterdam.csv.
+
+  pbc_r:
+    dataset_class: PBCRDataset
+    modality: ehr
+    root_marker: pbc_r.csv
+    tables_kwarg: tables
+    tables: [pbc_r]
+    description: Mayo Clinic primary biliary cirrhosis trial and registry (418 patients, death with transplant censoring); the root holds pbc_r.csv (R survival::pbc).
+
+  mgus2:
+    dataset_class: MGUS2Dataset
+    modality: ehr
+    root_marker: mgus2.csv
+    tables_kwarg: tables
+    tables: [mgus2]
+    description: Monoclonal gammopathy of undetermined significance, 1,384 patients (progression to a plasma cell malignancy and death with censoring); the root holds mgus2.csv (R survival::mgus2).
+
+  flchain:
+    dataset_class: FLChainDataset
+    modality: ehr
+    root_marker: flchain.csv
+    tables_kwarg: tables
+    tables: [flchain]
+    description: Serum free light chain study, 7,874 residents of Olmsted County (time to death); the root holds flchain.csv (R survival::flchain).
+
+  nwtco:
+    dataset_class: NWTCODataset
+    modality: ehr
+    root_marker: nwtco.csv
+    tables_kwarg: tables
+    tables: [nwtco]
+    description: National Wilms Tumor Study, case-cohort sample of 4,028 children (time to relapse); the root holds nwtco.csv (R survival::nwtco).
+
+  msd_hippocampus:
+    dataset_class: MSDHippocampusDataset
+    modality: imaging
+    root_marker: dataset.json
+    init_kwargs:
+      download: false
+      metadata_dir: "{cache_root}/metadata/msd_hippocampus"
+    description: Medical Segmentation Decathlon, hippocampus MRI (3D); the root is Task04_Hippocampus.
+
+  rsna_pneumonia:
+    dataset_class: RSNAPneumoniaDataset
+    modality: imaging
+    root_marker: "pneumonia-challenge-annotations-adjudicated*.json"
+    init_kwargs:
+      metadata_dir: "{cache_root}/metadata/rsna_pneumonia"
+    description: RSNA Pneumonia Detection Challenge chest X-rays (DICOM, lung opacity vs not); the root holds the annotation JSON and the image folders.
+
+  msd_prostate:
+    dataset_class: MSDProstateDataset
+    modality: imaging
+    root_marker: dataset.json
+    init_kwargs:
+      download: false
+      metadata_dir: "{cache_root}/metadata/msd_prostate"
+    description: Medical Segmentation Decathlon, prostate MRI (3D); the root is Task05_Prostate.
+
+  msd_spleen:
+    dataset_class: MSDSpleenDataset
+    modality: imaging
+    root_marker: dataset.json
+    init_kwargs:
+      download: false
+      metadata_dir: "{cache_root}/metadata/msd_spleen"
+    description: Medical Segmentation Decathlon, spleen CT (3D); the root is Task09_Spleen.
+  support2:
+    dataset_class: Support2Dataset
+    modality: ehr
+    root_marker: support2.csv
+    tables_kwarg: tables
+    tables: [support2]
+    description: SUPPORT2 (seriously ill hospitalised adults, time to death with censoring); the root holds support2.csv with the row-number column named sno.
+
+  gbsg:
+    dataset_class: GBSGDataset
+    modality: ehr
+    root_marker: gbsg.csv
+    description: Rotterdam/GBSG breast cancer trials, recurrence-free survival (the DeepSurv benchmark release); the root holds gbsg.csv made by prepare_gbsg_csv.
+
+  metabric:
+    dataset_class: MetabricDataset
+    modality: ehr
+    root_marker: metabric.csv
+    init_kwargs:
+      download: false
+    description: METABRIC breast cancer cohort, survival; the root holds metabric.csv made by prepare_metabric.
+
+  nsrr_shhs:
+    dataset_class: NSRRSleepDataset
+    modality: sleep
+    root_marker: "shhs*.edf"
+    init_kwargs:
+      cohort: shhs
+    num_workers: 8
+    description: Sleep Heart Health Study polysomnography with profusion sleep stages. The root holds the EDF and XML files and receives the dataset's index file, so for a read-only release point it at a folder of links.
+
+  ptbxl:
+    dataset_class: PTBXLDataset
+    modality: ecg
+    root_marker: ptbxl_database.csv
+    init_kwargs:
+      sampling_rate: 100
+      metadata_cache_dir: "{cache_root}/metadata/ptbxl"
+    shift_axes:
+      site: ptbxl_database.site
+    axis_sources:
+      site: {file: ptbxl_database.csv, patient_id: patient_id, column: site}
+    description: PTB-XL 12-lead ECG; the root is the version folder (for example 1.0.3).
+
+  physionet2012:
+    dataset_class: PhysioNet2012Dataset
+    modality: ehr_timeseries
+    root_marker: Outcomes-a.txt
+    description: PhysioNet/Computing in Cardiology Challenge 2012 (12,000 ICU stays, 37 irregularly sampled vital signs and labs over 48 hours); the root holds set-a, set-b, set-c and the Outcomes files, and receives the dataset's index tables.
+
+  msd_braintumour:
+    dataset_class: MSDBrainTumourDataset
+    modality: imaging
+    root_marker: dataset.json
+    init_kwargs:
+      download: false
+      metadata_dir: "{cache_root}/metadata/msd_braintumour"
+    description: Medical Segmentation Decathlon, brain MRI (four sequences FLAIR, T1w, T1gd and T2w) with edema, non-enhancing and enhancing tumour masks (3D); the root is Task01_BrainTumour.
+
+  msd_heart:
+    dataset_class: MSDHeartDataset
+    modality: imaging
+    root_marker: dataset.json
+    init_kwargs:
+      download: false
+      metadata_dir: "{cache_root}/metadata/msd_heart"
+    description: Medical Segmentation Decathlon, cardiac MRI with a left atrium mask (3D); the root is Task02_Heart.
+
+  msd_liver:
+    dataset_class: MSDLiverDataset
+    modality: imaging
+    root_marker: dataset.json
+    init_kwargs:
+      download: false
+      metadata_dir: "{cache_root}/metadata/msd_liver"
+    description: Medical Segmentation Decathlon, abdominal CT with liver and tumour masks (3D); the root is Task03_Liver.
+
+  msd_lung:
+    dataset_class: MSDLungDataset
+    modality: imaging
+    root_marker: dataset.json
+    init_kwargs:
+      download: false
+      metadata_dir: "{cache_root}/metadata/msd_lung"
+    description: Medical Segmentation Decathlon, chest CT with a lung tumour mask (3D); the root is Task06_Lung.
+
+  msd_pancreas:
+    dataset_class: MSDPancreasDataset
+    modality: imaging
+    root_marker: dataset.json
+    init_kwargs:
+      download: false
+      metadata_dir: "{cache_root}/metadata/msd_pancreas"
+    description: Medical Segmentation Decathlon, abdominal CT with pancreas and tumour masks (3D); the root is Task07_Pancreas.
+
+  acdc:
+    dataset_class: ACDCDataset
+    modality: imaging
+    root_marker: training
+    init_kwargs:
+      metadata_dir: "{cache_root}/metadata/acdc"
+    description: ACDC cardiac cine MRI (100 training and 50 test patients, end-diastolic and end-systolic frames with right ventricle, myocardium and left ventricle masks); the root holds training and testing.
+
+  chaos:
+    dataset_class: CHAOSDataset
+    modality: imaging
+    root_marker: Train_Sets
+    init_kwargs:
+      download: false
+      metadata_dir: "{cache_root}/metadata/chaos"
+    description: CHAOS abdominal CT and MRI (20 CT and 20 MRI cases with liver, and for MRI spleen and kidney, masks); the root holds Train_Sets and Test_Sets.
+
+  retinamnist:
+    dataset_class: RetinaMNISTDataset
+    modality: imaging
+    root_marker: retinamnist_224.npz
+    init_kwargs:
+      metadata_dir: "{cache_root}/metadata/retinamnist"
+    description: RetinaMNIST (1,600 fundus images graded 0 to 4 for diabetic retinopathy, 224 px); the root holds retinamnist_224.npz.
+
+  tcga_rna_seq:
+    dataset_class: TCGARNASeqDataset
+    modality: omics
+    root_marker: tcga_rna_seq.csv
+    tables_kwarg: tables
+    tables: [tcga_rna_seq]
+    description: TCGA bulk RNA-seq (10,400 patients, 33 cohorts) as 256-dimensional BulkRNABert embeddings with overall survival; the root holds tcga_rna_seq.csv (Hugging Face cstein2/TCGABulkBertRNAEmbeddings, open access GDC data).

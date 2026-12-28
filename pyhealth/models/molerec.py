@@ -788,7 +788,13 @@ class MoleRec(BaseModel):
         patient_emb = torch.cat([condition_emb, procedure_emb], dim=-1)
         
         # get labels (already processed by dataloader via MultiLabelProcessor)
-        y_true = kwargs[self.label_key].to(self.device)
+        y_true = kwargs.get(self.label_key)
+        # the labels only enter the loss: without them, a placeholder target
+        target = (
+            torch.zeros(patient_emb.size(0), self.label_size, device=self.device)
+            if y_true is None
+            else y_true.to(self.device)
+        )
         
         # check if we have valid molecular data
         if not self.has_valid_smiles:
@@ -809,12 +815,14 @@ class MoleRec(BaseModel):
             # parameters are registered with the optimizer).
             logits = self.simple_predictor(last_patient_emb)
             y_prob = torch.sigmoid(logits)
-            loss = binary_cross_entropy_with_logits(logits, y_true)
+            loss = binary_cross_entropy_with_logits(logits, target)
             
+            if y_true is None:
+                return {"y_prob": y_prob}
             return {
                 "loss": loss,
                 "y_prob": y_prob,
-                "y_true": y_true,
+                "y_true": target,
             }
         
         # normal path with molecular graphs
@@ -822,7 +830,7 @@ class MoleRec(BaseModel):
         substruct_rela = self.substructure_relation(patient_emb)
 
         # prepare drug indexes for multilabel margin loss
-        labels_np = y_true.cpu().numpy()
+        labels_np = target.cpu().numpy()
         index_labels = -np.ones((labels_np.shape[0], self.label_size), dtype=np.int64)
         for idx, row in enumerate(labels_np):
             drug_indices = np.where(row > 0)[0]
@@ -832,7 +840,7 @@ class MoleRec(BaseModel):
 
         loss, y_prob = self.layer(
             patient_emb=substruct_rela,
-            drugs=y_true,
+            drugs=target,
             ddi_adj=self.ddi_adj,
             average_projection=self.average_projection,
             substructure_mask=self.substructure_mask,
@@ -842,8 +850,10 @@ class MoleRec(BaseModel):
             drug_indexes=index_labels,
         )
 
+        if y_true is None:
+            return {"y_prob": y_prob}
         return {
             "loss": loss,
             "y_prob": y_prob,
-            "y_true": y_true,
+            "y_true": target,
         }

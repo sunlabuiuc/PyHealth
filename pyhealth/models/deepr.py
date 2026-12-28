@@ -19,6 +19,15 @@ class DeeprLayer(nn.Module):
         window: Sliding window radius d; the convolution uses kernel_size = 2*d + 1
             and padding=d to maintain sequence length.
         hidden_size: Number of convolution filters.
+
+    Examples:
+        >>> import torch
+        >>> from pyhealth.models.deepr import DeeprLayer
+        >>> layer = DeeprLayer(feature_size=4, window=1, hidden_size=8)
+        >>> x = torch.randn(2, 5, 4)
+        >>> mask = torch.tensor([[1, 1, 1, 1, 1], [1, 1, 0, 0, 0]])
+        >>> layer(x, mask).shape
+        torch.Size([2, 8])
     """
 
     def __init__(self, feature_size: int, window: int = 1, hidden_size: int = 128):
@@ -57,6 +66,11 @@ class DeeprLayer(nn.Module):
 
         x = x.permute(0, 2, 1)  # [B, C, T]
         x = torch.relu(self.conv(x))
+        if mask is not None:
+            # The convolution also responds at padded steps (its bias, and the
+            # last valid steps inside the window). ReLU outputs are >= 0, so
+            # zeroing those steps leaves them out of the max.
+            x = x * mask.unsqueeze(1)
         x = x.max(dim=-1).values  # [B, hidden]
         return x
 
@@ -260,16 +274,15 @@ class Deepr(BaseModel):
         patient_emb = torch.cat(patient_emb, dim=1)
         logits = self.fc(patient_emb)
 
-        y_true = kwargs[self.label_key].to(self.device)
-        loss = self.label_processor.loss(logits, y_true)
-        y_prob = self.label_processor.activation(logits)
-
         results = {
-            "loss": loss,
-            "y_prob": y_prob,
-            "y_true": y_true,
+            "y_prob": self.label_processor.activation(logits),
             "logit": logits,
         }
+        # Inference batches may come without labels; loss needs them.
+        if self.label_key in kwargs:
+            y_true = kwargs[self.label_key].to(self.device)
+            results["loss"] = self.label_processor.loss(logits, y_true)
+            results["y_true"] = y_true
         if kwargs.get("embed", False):
             results["embed"] = patient_emb
         return results

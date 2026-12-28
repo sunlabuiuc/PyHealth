@@ -8,7 +8,12 @@ from pathlib import Path
 from unittest import mock
 
 from pyhealth.datasets import (
+    MSDBrainTumourDataset,
+    MSDHeartDataset,
     MSDHippocampusDataset,
+    MSDLiverDataset,
+    MSDLungDataset,
+    MSDPancreasDataset,
     MSDProstateDataset,
     MSDSegmentationDataset,
     MSDSpleenDataset,
@@ -127,6 +132,30 @@ class TestMSDDatasets(unittest.TestCase):
             {"0": "background", "1": "spleen"},
             1,
         )
+
+    def test_other_decathlon_tasks_are_registered_with_their_download_url(self):
+        for cls, task, name in (
+            (MSDBrainTumourDataset, "Task01_BrainTumour", "msd_braintumour"),
+            (MSDHeartDataset, "Task02_Heart", "msd_heart"),
+            (MSDLiverDataset, "Task03_Liver", "msd_liver"),
+            (MSDLungDataset, "Task06_Lung", "msd_lung"),
+            (MSDPancreasDataset, "Task07_Pancreas", "msd_pancreas"),
+        ):
+            self.assertEqual(cls.default_dataset_name, name)
+            self.assertTrue(cls.download_url.endswith(f"/{task}.tar"))
+
+    def test_brain_tumour_has_four_channels_and_four_labels(self):
+        self._check_dataset(
+            MSDBrainTumourDataset,
+            {"0": "FLAIR", "1": "T1w", "2": "t1gd", "3": "T2w"},
+            {"0": "background", "1": "edema", "2": "non-enhancing tumor", "3": "enhancing tumour"},
+            4,
+        )
+
+    def test_liver_and_pancreas_have_a_tumour_label(self):
+        for cls, labels in ((MSDLiverDataset, {"0": "background", "1": "Liver", "2": "Tumour"}),
+                            (MSDPancreasDataset, {"0": "background", "1": "Pancreas", "2": "Cancer"})):
+            self._check_dataset(cls, {"0": "CT"}, labels, 1)
 
     def test_missing_dataset_json_raises(self):
         empty_root = self.root / "empty_msd"
