@@ -335,8 +335,9 @@ class DelphiTrajectoryUKB(DelphiTrajectoryMEDS):
     Biobank table has the same shape as MEDS. Build one event per code with
     ``event_type="ukb"``, a timestamp, and a ``code`` attribute (stored as
     ``ukb/code``). This class only sets that event type and adds
-    ``UKB_BIRTH`` to the MEDS and SNOMED birth codes. No dataset loader
-    produces these rows. UK Biobank access is credentialed and is not
+    ``UKB_BIRTH`` to the MEDS and SNOMED birth codes.
+    :class:`~pyhealth.datasets.UKBiobankDataset` builds these events from a
+    participant table. UK Biobank access is credentialed and is not
     downloaded here.
 
     Examples:
