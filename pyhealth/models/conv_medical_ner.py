@@ -12,6 +12,7 @@ from pyhealth.datasets import SampleDataset
 from pyhealth.models.base_model import BaseModel
 from pyhealth.models.embedding import EmbeddingModel
 
+
 class MultiScaleEntityCNN(nn.Module):
     """Multi-scale 1D CNN over embedded medical named-entity sequences.
 
