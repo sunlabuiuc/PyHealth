@@ -35,8 +35,8 @@ from pyhealth.views.base import (
     FieldPlan,
     TaskView,
     ViewManifest,
-    _materialize_samples,
     _numeric_to_1d,
+    _reiterable_samples,
     _select_candidate_fields,
     _series_elements,
     register_view,
@@ -55,6 +55,177 @@ def _format_number(val: Any) -> str:
     if f.is_integer() and abs(f) < 1e15:
         return str(int(f))
     return format(f, ".6g")
+
+
+class _LLMSupportAccumulator:
+    """Streaming support tracker for LLMTextView across training samples."""
+
+    def __init__(self, path: str) -> None:
+        self.path = path
+        self.seen_non_null = False
+        self.non_record_type: str | None = None
+        self.types: set[type] = set()
+        self.sample_shapes: set[str] = set()
+        self.struct_slots: dict[str, _LLMSupportAccumulator] = {}
+        self.seq_has_elements = False
+        self.seq_elem_types: set[type] = set()
+        self.seq_struct_acc: _LLMSupportAccumulator | None = None
+
+    def update(self, value: Any) -> None:
+        if value is None:
+            return
+        self.seen_non_null = True
+        if not is_record(value):
+            if self.non_record_type is None:
+                self.non_record_type = type(value).__name__
+            return
+        vtype = type(value)
+        self.types.add(vtype)
+        if len(self.sample_shapes) < 10:
+            self.sample_shapes.add(describe_record_shape(value))
+        if vtype is StructNode:
+            for slot, slot_val in (value.data or {}).items():
+                acc = self.struct_slots.get(slot)
+                if acc is None:
+                    acc = _LLMSupportAccumulator(f"{self.path}.{slot}")
+                    self.struct_slots[slot] = acc
+                acc.update(slot_val)
+        elif vtype in (SeriesNode, SetNode):
+            for el in value.data or []:
+                self.seq_has_elements = True
+                etype = type(el)
+                self.seq_elem_types.add(etype)
+                if etype is StructNode:
+                    if self.seq_struct_acc is None:
+                        self.seq_struct_acc = _LLMSupportAccumulator(self.path)
+                    self.seq_struct_acc.update(el)
+
+    def finalize(
+        self,
+        view: LLMTextView,
+        dropped_fields: dict[str, str],
+        warnings_list: list[str],
+    ) -> bool:
+        path = self.path
+        if not self.seen_non_null:
+            view._handle_unsupported(
+                path, "all training values are None/missing", dropped_fields, warnings_list
+            )
+            return False
+        if self.non_record_type is not None:
+            view._handle_unsupported(
+                path,
+                f"expected Record, got {self.non_record_type}",
+                dropped_fields,
+                warnings_list,
+            )
+            return False
+        types = self.types
+        first_shape = next(iter(sorted(self.sample_shapes)), path)
+        if types <= set(_UNSUPPORTED_LEAF_TYPES):
+            view._handle_unsupported(
+                path,
+                f"non-text modality ({first_shape}, {path})",
+                dropped_fields,
+                warnings_list,
+            )
+            return False
+        if types <= {GraphNode}:
+            view._handle_unsupported(
+                path,
+                f"non-text modality ({first_shape}, {path})",
+                dropped_fields,
+                warnings_list,
+            )
+            return False
+        if types <= {StructNode}:
+            if not self.struct_slots:
+                view._handle_unsupported(
+                    path,
+                    "StructNode has no slots in training samples",
+                    dropped_fields,
+                    warnings_list,
+                )
+                return False
+            supported_slots: list[str] = []
+            for slot in sorted(self.struct_slots):
+                if self.struct_slots[slot].finalize(view, dropped_fields, warnings_list):
+                    supported_slots.append(slot)
+            view._allowed_struct_slots[path] = tuple(supported_slots)
+            if not supported_slots:
+                view._handle_unsupported(
+                    path,
+                    "StructNode has no supported child slots",
+                    dropped_fields,
+                    warnings_list,
+                )
+                return False
+            return True
+        if types <= {SeriesNode, SetNode}:
+            if not self.seq_has_elements:
+                view._handle_unsupported(
+                    path,
+                    f"{path} has no elements in training samples",
+                    dropped_fields,
+                    warnings_list,
+                )
+                return False
+            elem_types = self.seq_elem_types
+            supported_types = elem_types - set(_UNSUPPORTED_LEAF_TYPES) - {GraphNode}
+            if supported_types == {StructNode} and self.seq_struct_acc is not None:
+                unsupported = elem_types & (set(_UNSUPPORTED_LEAF_TYPES) | {GraphNode})
+                if unsupported:
+                    names = ", ".join(sorted(t.__name__ for t in unsupported))
+                    view._handle_unsupported(
+                        f"{path}.item",
+                        f"series/set of unsupported modality ({names}, {path}.item)",
+                        dropped_fields,
+                        warnings_list,
+                    )
+                return self.seq_struct_acc.finalize(view, dropped_fields, warnings_list)
+            unsupported = elem_types & (set(_UNSUPPORTED_LEAF_TYPES) | {GraphNode})
+            if unsupported:
+                names = ", ".join(sorted(t.__name__ for t in unsupported))
+                if not supported_types:
+                    view._handle_unsupported(
+                        path,
+                        f"series/set of unsupported modality ({names}, {path})",
+                        dropped_fields,
+                        warnings_list,
+                    )
+                else:
+                    view._handle_unsupported(
+                        f"{path}.item",
+                        f"series/set of unsupported modality ({names}, {path}.item)",
+                        dropped_fields,
+                        warnings_list,
+                    )
+            return bool(supported_types) and not (
+                supported_types <= set(_UNSUPPORTED_LEAF_TYPES)
+            )
+        if types <= {Numeric, Code, CodeSet, Text, EventSeries}:
+            return True
+        if types & {Numeric, Code, CodeSet, Text, EventSeries, StructNode, SeriesNode, SetNode}:
+            unsupported = types & (set(_UNSUPPORTED_LEAF_TYPES) | {GraphNode})
+            if unsupported and not (
+                types <= (set(_UNSUPPORTED_LEAF_TYPES) | {GraphNode})
+            ):
+                names = ", ".join(sorted(t.__name__ for t in unsupported))
+                view._handle_unsupported(
+                    path,
+                    f"unsupported {names} element in multimodal {path}",
+                    dropped_fields,
+                    warnings_list,
+                )
+            return True
+        shapes = ", ".join(sorted(self.sample_shapes))
+        view._handle_unsupported(
+            path,
+            f"unsupported or heterogeneous record shape ({shapes})",
+            dropped_fields,
+            warnings_list,
+        )
+        return False
 
 
 @register_view("llm_text")
@@ -114,196 +285,66 @@ class LLMTextView(TaskView):
     def _view_cache_params(self) -> dict[str, Any]:
         return {"max_steps": self.max_steps, "max_events": self.max_events}
 
-    # -- fit-time support inspection ---------------------------------------
-    def _inspect_value_support(
-        self,
-        path: str,
-        values: list[Any],
-        dropped_fields: dict[str, str],
-        warnings_list: list[str],
-    ) -> bool:
-        """Inspects whether ``path`` (recursively for StructNode) has supported records."""
-        non_null = [v for v in values if v is not None]
-        if not non_null:
-            self._handle_unsupported(
-                path, "all training values are None/missing", dropped_fields, warnings_list
-            )
-            return False
-        non_records = [v for v in non_null if not is_record(v)]
-        if non_records:
-            self._handle_unsupported(
-                path,
-                f"expected Record, got {type(non_records[0]).__name__}",
-                dropped_fields,
-                warnings_list,
-            )
-            return False
-        types = {type(v) for v in non_null}
-        if types <= set(_UNSUPPORTED_LEAF_TYPES):
-            self._handle_unsupported(
-                path,
-                f"non-text modality ({describe_record_shape(non_null[0])}, {path})",
-                dropped_fields,
-                warnings_list,
-            )
-            return False
-        if types <= {GraphNode}:
-            self._handle_unsupported(
-                path,
-                f"non-text modality ({describe_record_shape(non_null[0])}, {path})",
-                dropped_fields,
-                warnings_list,
-            )
-            return False
-        if types <= {StructNode}:
-            slot_values: dict[str, list[Any]] = {}
-            for node in non_null:
-                for slot, value in (node.data or {}).items():
-                    slot_values.setdefault(slot, []).append(value)
-            if not slot_values:
-                self._handle_unsupported(
-                    path,
-                    "StructNode has no slots in training samples",
-                    dropped_fields,
-                    warnings_list,
-                )
-                return False
-            supported_slots: list[str] = []
-            for slot in sorted(slot_values):
-                if self._inspect_value_support(
-                    f"{path}.{slot}", slot_values[slot], dropped_fields, warnings_list
-                ):
-                    supported_slots.append(slot)
-            self._allowed_struct_slots[path] = tuple(supported_slots)
-            if not supported_slots:
-                self._handle_unsupported(
-                    path,
-                    "StructNode has no supported child slots",
-                    dropped_fields,
-                    warnings_list,
-                )
-                return False
-            return True
-        if types <= {SeriesNode, SetNode}:
-            elements: list[Any] = []
-            for node in non_null:
-                elements.extend(list(node.data or []))
-            if not elements:
-                self._handle_unsupported(
-                    path,
-                    f"{path} has no elements in training samples",
-                    dropped_fields,
-                    warnings_list,
-                )
-                return False
-            elem_types = {type(e) for e in elements}
-            supported_types = elem_types - set(_UNSUPPORTED_LEAF_TYPES) - {GraphNode}
-            # StructNode elements: inspect at ``path`` so slot drops are
-            # recorded as ``f"{path}.{slot}"`` (e.g. ``visits.cxr``).
-            if supported_types == {StructNode}:
-                return self._inspect_value_support(
-                    path,
-                    elements,
-                    dropped_fields,
-                    warnings_list,
-                )
-            unsupported = elem_types & (set(_UNSUPPORTED_LEAF_TYPES) | {GraphNode})
-            if unsupported:
-                names = ", ".join(sorted(t.__name__ for t in unsupported))
-                if not supported_types:
-                    # Entire SeriesNode/SetNode field unsupported: audit under
-                    # the field's own path (e.g. "cxr"), like other views.
-                    self._handle_unsupported(
-                        path,
-                        f"series/set of unsupported modality ({names}, {path})",
-                        dropped_fields,
-                        warnings_list,
-                    )
-                else:
-                    self._handle_unsupported(
-                        f"{path}.item",
-                        f"series/set of unsupported modality ({names}, {path}.item)",
-                        dropped_fields,
-                        warnings_list,
-                    )
-            return bool(supported_types) and not (
-                supported_types <= set(_UNSUPPORTED_LEAF_TYPES)
-            )
-        if types <= {Numeric, Code, CodeSet, Text, EventSeries}:
-            return True
-        # Heterogeneous mix: supported if any supported type is present;
-        # unsupported instances are skipped at render time.
-        if types & {Numeric, Code, CodeSet, Text, EventSeries, StructNode, SeriesNode, SetNode}:
-            unsupported = types & (set(_UNSUPPORTED_LEAF_TYPES) | {GraphNode})
-            if unsupported and not (
-                types <= (set(_UNSUPPORTED_LEAF_TYPES) | {GraphNode})
-            ):
-                names = ", ".join(sorted(t.__name__ for t in unsupported))
-                self._handle_unsupported(
-                    path,
-                    f"unsupported {names} element in multimodal {path}",
-                    dropped_fields,
-                    warnings_list,
-                )
-            return True
-        shapes = ", ".join(sorted({describe_record_shape(v) for v in non_null[:10]}))
-        self._handle_unsupported(
-            path,
-            f"unsupported or heterogeneous record shape ({shapes})",
-            dropped_fields,
-            warnings_list,
-        )
-        return False
-
     def fit(
         self,
         samples: Iterable[dict[str, Any]],
         input_keys: Sequence[str],
     ) -> ViewManifest:
-        samples = _materialize_samples(samples)
+        samples = _reiterable_samples(samples)
         self._allowed_struct_slots = {}
         consumed_sources: list[str] = []
         dropped_fields: dict[str, str] = {}
         warnings_list: list[str] = []
-        for field in _select_candidate_fields(
+        candidates = _select_candidate_fields(
             input_keys, self.include_fields, self.exclude_fields
-        ):
-            raw_values = [self._apply_reducer(field, s.get(field)) for s in samples]
-            values = [
-                self._prune_record(field, rec, dropped_fields, warnings_list)
-                for rec in raw_values
-            ]
-            if (
-                self.drop_modalities
-                and any(v is not None for v in raw_values)
-                and all(v is None for v in values)
-            ):
-                continue
-            if self._inspect_value_support(field, values, dropped_fields, warnings_list):
-                consumed_sources.append(field)
-            # Truncation warnings from training lengths.
-            for v in values:
+        )
+        accs = {field: _LLMSupportAccumulator(field) for field in candidates}
+        raw_non_null: dict[str, bool] = {field: False for field in candidates}
+        truncated_series: set[str] = set()
+        truncated_events: set[str] = set()
+        for sample in samples:
+            for field in candidates:
+                raw = self._apply_reducer(field, sample.get(field))
+                if raw is not None:
+                    raw_non_null[field] = True
+                pruned = self._prune_record(field, raw, dropped_fields, warnings_list)
+                accs[field].update(pruned)
                 if (
-                    isinstance(v, SeriesNode)
-                    and v.time is not None
+                    field not in truncated_series
+                    and isinstance(pruned, SeriesNode)
+                    and pruned.time is not None
                     and self.max_steps is not None
-                    and len(v.data or []) > self.max_steps
+                    and len(pruned.data or []) > self.max_steps
                 ):
-                    warnings_list.append(
-                        f"Field {field!r}: series truncated to last "
-                        f"{self.max_steps} step(s)."
-                    )
-                    break
+                    truncated_series.add(field)
                 if (
-                    isinstance(v, EventSeries)
+                    field not in truncated_events
+                    and isinstance(pruned, EventSeries)
                     and self.max_events is not None
-                    and len(v.codes or []) > self.max_events
+                    and len(pruned.codes or []) > self.max_events
                 ):
-                    warnings_list.append(
-                        f"Field {field!r}: EventSeries truncated to last "
-                        f"{self.max_events} event(s)."
-                    )
-                    break
+                    truncated_events.add(field)
+        for field in candidates:
+            acc = accs[field]
+            if self.drop_modalities and raw_non_null[field] and not acc.seen_non_null:
+                continue
+            if acc.finalize(self, dropped_fields, warnings_list):
+                consumed_sources.append(field)
+            if field in truncated_series:
+                warnings_list.append(
+                    f"Field {field!r}: series truncated to last "
+                    f"{self.max_steps} step(s)."
+                )
+            if field in truncated_events:
+                warnings_list.append(
+                    f"Field {field!r}: EventSeries truncated to last "
+                    f"{self.max_events} event(s)."
+                )
+        if not consumed_sources:
+            raise ValueError(
+                f"{type(self).__name__} could not consume any input fields "
+                f"(candidates={list(candidates)}, dropped={sorted(dropped_fields)})."
+            )
         self._consumed_sources = tuple(consumed_sources)
         consumed = {
             "prompt": FieldPlan(

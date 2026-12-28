@@ -156,6 +156,12 @@ class SampleBuilder:
         view=None,
         input_fields=(),
     ) -> None:
+        if view is not None and input_processors:
+            raise ValueError(
+                "Cannot pass both 'view' and 'input_processors': a TaskView "
+                "builds its own input processors. Omit 'input_processors' "
+                "when using a view."
+            )
         self.input_schema = dict(input_schema) if input_schema is not None else {}
         self.output_schema = (
             dict(output_schema) if output_schema is not None else {}

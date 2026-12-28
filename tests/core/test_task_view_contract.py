@@ -8,8 +8,11 @@
 
 import pickle
 import tempfile
+import tracemalloc
 import unittest
 import warnings
+from dataclasses import dataclass
+from datetime import timedelta
 from pathlib import Path
 from typing import ClassVar
 
@@ -645,6 +648,9 @@ class TestArchetype3Multimodal(unittest.TestCase):
         def hetero(i):
             return {
                 "patient_id": f"h{i}",
+                "age": Numeric(
+                    np.array([50.0 + i]), spec=ColumnSpec(("age [years]",))
+                ),
                 "dyn": SeriesNode(
                     [
                         Numeric(np.array([1.0, 2.0]), spec=spec_a),
@@ -663,19 +669,24 @@ class TestArchetype3Multimodal(unittest.TestCase):
         ):
             with self.subTest(view=view.name):
                 ds = create_sample_dataset(
-                    samples, {}, {"label": "binary"}, view=view, input_fields=("dyn",)
+                    samples,
+                    {},
+                    {"label": "binary"},
+                    view=view,
+                    input_fields=("age", "dyn"),
                 )
+                self.assertIn("age", ds[0])
                 self.assertNotIn("dyn", ds[0])
                 self.assertIn("dyn", ds.view_manifest.dropped_fields)
                 self.assertIn(
                     "heterogeneous", ds.view_manifest.dropped_fields["dyn"].lower()
                 )
-                with self.assertRaisesRegex(ValueError, "heterogeneous"):
+                with self.assertRaisesRegex(ValueError, "could not consume any input fields"):
                     create_sample_dataset(
                         samples,
                         {},
                         {"label": "binary"},
-                        view=type(view)(on_unsupported="error"),
+                        view=type(view)(on_unsupported="drop"),
                         input_fields=("dyn",),
                     )
                 with self.assertRaisesRegex(ValueError, "heterogeneous"):
@@ -683,8 +694,16 @@ class TestArchetype3Multimodal(unittest.TestCase):
                         samples,
                         {},
                         {"label": "binary"},
+                        view=type(view)(on_unsupported="error"),
+                        input_fields=("age", "dyn"),
+                    )
+                with self.assertRaisesRegex(ValueError, "heterogeneous"):
+                    create_sample_dataset(
+                        samples,
+                        {},
+                        {"label": "binary"},
                         view=type(view)(),
-                        input_fields=("dyn",),
+                        input_fields=("age", "dyn"),
                     )
         # Homogeneous control: consistently spec'd rows are consumed.
         def homo(i):
@@ -847,20 +866,24 @@ class TestTaskViewImprovements(unittest.TestCase):
     def test_all_elements_pruned_field_skipped_cleanly(self):
         samples = [
             {
+                "note": Text(text="stable"),
                 "cxr": SeriesNode(
                     [Image(path="a.png")],
                     time=np.array([1.0]),
                     axis="admission [days]",
-                )
+                ),
             }
             for _ in range(2)
         ]
         view = LLMTextView(drop_modalities=(Image,))
-        manifest = view.fit(samples, ["cxr"])
+        manifest = view.fit(samples, ["note", "cxr"])
         self.assertIn("cxr", manifest.dropped_fields)
         self.assertIn("cxr[Image]", manifest.dropped_fields)
-        self.assertEqual(manifest.consumed_fields["prompt"].source_fields, ())
-        self.assertEqual(view.transform(samples[0]), {"prompt": ""})
+        self.assertEqual(manifest.consumed_fields["prompt"].source_fields, ("note",))
+        self.assertIn("stable", view.transform(samples[0])["prompt"])
+        # If every candidate field is pruned, fit refuses to build an empty dataset.
+        with self.assertRaisesRegex(ValueError, "could not consume any input fields"):
+            LLMTextView(drop_modalities=(Image,)).fit(samples, ["cxr"])
 
     def test_cache_config_includes_drop_modalities_and_static_events(self):
         for view_cls in (
@@ -953,6 +976,309 @@ class TestTaskViewImprovements(unittest.TestCase):
                 split=SubjectSplit((["p0", "p1"], ["p2", "p3"])),
             )
         self.assertFalse(leakage_warnings(caught), [str(w.message) for w in caught])
+
+    def test_event_view_unsorted_times_preserve_value_alignment(self):
+        from pyhealth.processors.event_processor import ORIGIN
+
+        spec = ColumnSpec(("hr [bpm]",))
+        samples = [
+            {
+                "vitals": SeriesNode(
+                    [
+                        Numeric(np.array([200.0]), spec=spec),
+                        Numeric(np.array([100.0]), spec=spec),
+                        Numeric(np.array([150.0]), spec=spec),
+                    ],
+                    time=np.array([2.0, 0.0, 1.0]),
+                    axis="icu_admission [hours]",
+                ),
+                "dx": SeriesNode(
+                    [
+                        Code("C_AT_2", "ICD10"),
+                        Code("C_AT_0", "ICD10"),
+                        Code("C_AT_1", "ICD10"),
+                    ],
+                    time=np.array([2.0, 0.0, 1.0]),
+                    axis="icu_admission [hours]",
+                ),
+                "labs": EventSeries(
+                    time=np.array([2.0, 0.0, 1.0]),
+                    axis="icu_admission [hours]",
+                    codes=["L2", "L0", "L1"],
+                    namespace="LOINC",
+                    values=np.array([20.0, 10.0, 15.0]),
+                ),
+            }
+        ]
+        view = EventView()
+        view.fit(samples, ["vitals", "dx", "labs"])
+        events = view.transform(samples[0])["events"]
+
+        hr_by_hour = {
+            int((when - ORIGIN) / timedelta(hours=1)): val
+            for when, code, val, _unit in events
+            if code == "hr"
+        }
+        self.assertEqual(hr_by_hour, {0: 100.0, 1: 150.0, 2: 200.0})
+
+        dx_by_hour = {
+            int((when - ORIGIN) / timedelta(hours=1)): code
+            for when, code, _val, _unit in events
+            if code.startswith("ICD10::")
+        }
+        self.assertEqual(
+            dx_by_hour,
+            {0: "ICD10::C_AT_0", 1: "ICD10::C_AT_1", 2: "ICD10::C_AT_2"},
+        )
+
+        lab_by_hour = {
+            int((when - ORIGIN) / timedelta(hours=1)): (code, val)
+            for when, code, val, _unit in events
+            if code.startswith("LOINC::")
+        }
+        self.assertEqual(
+            lab_by_hour,
+            {
+                0: ("LOINC::L0", 10.0),
+                1: ("LOINC::L1", 15.0),
+                2: ("LOINC::L2", 20.0),
+            },
+        )
+
+    def test_field_reducers_reject_unpickleable_and_distinguish_state(self):
+        with self.assertRaisesRegex(TypeError, "lambda"):
+            DenseView(field_reducers={"x": lambda rec: rec})
+
+        factor = 2.0
+
+        def local_closure(rec):
+            return Numeric(np.asarray(rec.data) * factor)
+
+        with self.assertRaisesRegex(TypeError, "pickleable"):
+            DenseView(field_reducers={"x": local_closure})
+
+        v1 = DenseView(field_reducers={"x": _ScaleNumericReducer(2.0)})
+        v2 = DenseView(field_reducers={"x": _ScaleNumericReducer(5.0)})
+        self.assertNotEqual(
+            v1.cache_config()["field_reducers"]["x"],
+            v2.cache_config()["field_reducers"]["x"],
+        )
+        restored = pickle.loads(pickle.dumps(v1))
+        self.assertEqual(restored.cache_config(), v1.cache_config())
+
+    def test_sample_builder_rejects_view_with_input_processors(self):
+        from pyhealth.datasets.sample_dataset import SampleBuilder
+        from pyhealth.processors import SequenceProcessor
+
+        with self.assertRaisesRegex(ValueError, "input_processors"):
+            SampleBuilder(
+                input_schema={},
+                output_schema={"label": "binary"},
+                input_processors={"x": SequenceProcessor()},
+                view=DenseView(),
+            )
+
+    def test_dense_view_feature_names_include_missing_indicators(self):
+        spec = ColumnSpec(("hr [bpm]", "sbp [mmHg]"))
+        samples = [
+            {
+                "dyn": SeriesNode(
+                    [
+                        Numeric(np.array([80.0, 120.0]), spec=spec),
+                        Numeric(np.array([float("nan"), 118.0]), spec=spec),
+                    ],
+                    time=np.array([0.0, 1.0]),
+                    axis="icu_admission [hours]",
+                ),
+                "stat": Numeric(np.array([65.0, 175.0]), spec=ColumnSpec(("age [years]", "height [cm]"))),
+                "ev": EventSeries(
+                    time=np.array([0.0, 1.0]),
+                    axis="icu_admission [hours]",
+                    codes=["A", "B"],
+                    namespace="LAB",
+                    values=np.array([1.0, 2.0]),
+                ),
+            }
+            for _ in range(3)
+        ]
+        view = DenseView(missing_indicator=True)
+        manifest = view.fit(samples, ["dyn", "stat", "ev"])
+        procs = view.output_processors()
+
+        self.assertEqual(
+            manifest.consumed_fields["dyn"].feature_names,
+            ("hr [bpm]", "sbp [mmHg]", "hr [bpm]_missing", "sbp [mmHg]_missing"),
+        )
+        self.assertEqual(
+            len(manifest.consumed_fields["dyn"].feature_names), procs["dyn"].size()
+        )
+        self.assertEqual(
+            manifest.consumed_fields["stat"].feature_names,
+            ("age [years]", "height [cm]", "age [years]_missing", "height [cm]_missing"),
+        )
+        self.assertEqual(
+            len(manifest.consumed_fields["stat"].feature_names), procs["stat"].size()
+        )
+        self.assertEqual(
+            manifest.consumed_fields["ev"].feature_names,
+            ("LAB::A", "LAB::B", "LAB::A_missing", "LAB::B_missing"),
+        )
+        self.assertEqual(
+            len(manifest.consumed_fields["ev"].feature_names), procs["ev"].size()
+        )
+
+        view_no_mi = DenseView(missing_indicator=False)
+        manifest_no_mi = view_no_mi.fit(samples, ["dyn", "stat", "ev"])
+        self.assertEqual(
+            manifest_no_mi.consumed_fields["dyn"].feature_names,
+            ("hr [bpm]", "sbp [mmHg]"),
+        )
+        self.assertEqual(
+            len(manifest_no_mi.consumed_fields["dyn"].feature_names),
+            view_no_mi.output_processors()["dyn"].size(),
+        )
+
+    def test_empty_consumed_fields_raises_even_with_drop(self):
+        samples = [{"img": Image(path="cxr.png")} for _ in range(2)]
+        for view_cls in (DenseView, TabularView, JaggedView, EventView, LLMTextView):
+            with (
+                self.subTest(view=view_cls.__name__, mode="on_unsupported=drop"),
+                self.assertRaisesRegex(
+                    ValueError, "could not consume any input fields"
+                ),
+            ):
+                view_cls(on_unsupported="drop").fit(samples, ["img"])
+            with (
+                self.subTest(view=view_cls.__name__, mode="drop_modalities"),
+                self.assertRaisesRegex(
+                    ValueError, "could not consume any input fields"
+                ),
+            ):
+                view_cls(drop_modalities=(Image,)).fit(samples, ["img"])
+
+    def test_streaming_fit_stays_bounded_in_memory_and_supports_iterators(self):
+        spec = ColumnSpec(tuple(f"f{i}" for i in range(16)))
+        n_stays = 1200
+        n_steps = 80
+
+        class _SyntheticStream:
+            def __iter__(self):
+                for i in range(n_stays):
+                    rows = [
+                        Numeric(
+                            np.full(16, float((i + t) % 7), dtype=np.float64),
+                            spec=spec,
+                        )
+                        for t in range(n_steps)
+                    ]
+                    yield {
+                        "dynamic": SeriesNode(
+                            rows,
+                            time=np.arange(n_steps, dtype=np.float64),
+                            axis="icu_admission [hours]",
+                        )
+                    }
+
+        stream = _SyntheticStream()
+        tracemalloc.start()
+        try:
+            view = DenseView()
+            manifest = view.fit(stream, ["dynamic"])
+            _, peak_bytes = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+
+        self.assertIn("dynamic", manifest.consumed_fields)
+        # Materializing 1,200 stays x 80 steps x 16 floats would exceed 50+ MB;
+        # streaming keeps peak Python allocation well under 15 MB.
+        self.assertLess(peak_bytes, 15 * 1024 * 1024)
+
+        # Single-pass iterator callers continue to work safely.
+        one_shot = iter(
+            [
+                {
+                    "dynamic": SeriesNode(
+                        [Numeric(np.array([1.0, 2.0]), spec=ColumnSpec(("a", "b")))],
+                        time=np.array([0.0]),
+                        axis="icu_admission [hours]",
+                    )
+                }
+                for _ in range(3)
+            ]
+        )
+        m2 = DenseView().fit(one_shot, ["dynamic"])
+        self.assertIn("dynamic", m2.consumed_fields)
+
+    def test_heterogeneous_axis_origins_and_empty_candidates_rejected(self):
+        spec = ColumnSpec(("hr [bpm]",))
+        mixed_origin_samples = [
+            {
+                "dyn": SeriesNode(
+                    [Numeric(np.array([80.0]), spec=spec)],
+                    time=np.array([1.0]),
+                    axis="adm [days]",
+                )
+            },
+            {
+                "dyn": SeriesNode(
+                    [Numeric(np.array([85.0]), spec=spec)],
+                    time=np.array([1.0]),
+                    axis="birth [days]",
+                )
+            },
+        ]
+        with self.assertRaisesRegex(ValueError, "heterogeneous axis origins"):
+            EventView().fit(mixed_origin_samples, ["dyn"])
+
+        # Alignable same-origin units (hours vs minutes) remain valid.
+        alignable_samples = [
+            {
+                "dyn": SeriesNode(
+                    [Numeric(np.array([80.0]), spec=spec)],
+                    time=np.array([1.0]),
+                    axis="adm [hours]",
+                )
+            },
+            {
+                "dyn": SeriesNode(
+                    [Numeric(np.array([85.0]), spec=spec)],
+                    time=np.array([120.0]),
+                    axis="adm [minutes]",
+                )
+            },
+        ]
+        ev_view = EventView()
+        ev_view.fit(alignable_samples, ["dyn"])
+        self.assertIn("events", ev_view.manifest.consumed_fields)
+
+        # Empty candidate selection (e.g. include_fields=[]) is rejected.
+        with self.assertRaisesRegex(ValueError, "could not consume any input fields"):
+            DenseView(include_fields=[]).fit(alignable_samples, ["dyn"])
+
+        # TabularView(on_unsupported="drop") drops empty EventSeries cleanly.
+        empty_es_samples = [
+            {
+                "e": EventSeries(
+                    time=np.array([], dtype=np.float64),
+                    axis="adm [hours]",
+                    codes=[],
+                ),
+                "x": Numeric(np.array([1.0]), spec=ColumnSpec(("x",))),
+            }
+            for _ in range(2)
+        ]
+        t_view = TabularView(on_unsupported="drop")
+        t_man = t_view.fit(empty_es_samples, ["e", "x"])
+        self.assertIn("x", t_man.consumed_fields)
+        self.assertIn("e", t_man.dropped_fields)
+
+
+@dataclass(frozen=True)
+class _ScaleNumericReducer:
+    factor: float
+
+    def __call__(self, rec):
+        return Numeric(np.asarray(rec.data, dtype=np.float64) * self.factor, spec=rec.spec)
 
 
 if __name__ == "__main__":

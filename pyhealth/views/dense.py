@@ -24,14 +24,16 @@ from pyhealth.views.base import (
     _codes_of,
     _DenseVectorDescriptor,
     _FieldPattern,
+    _FieldStream,
     _get_col_names,
-    _materialize_samples,
+    _inspect_fields_streaming,
+    _MappedStream,
     _numeric_to_1d,
+    _reiterable_samples,
     _select_candidate_fields,
     _series_elements,
     _source_field_name,
     _target_field_name,
-    inspect_field_pattern,
     register_view,
 )
 from pyhealth.views.vocab import RuntimeVocab, format_code
@@ -306,7 +308,7 @@ class DenseView(TaskView):
         self,
         target: str,
         source: str,
-        records: list[Any],
+        records: Iterable[Any],
         pattern: _FieldPattern,
         slot: str | None,
         dropped_fields: dict[str, str],
@@ -323,20 +325,34 @@ class DenseView(TaskView):
             )
             adapter: Any = _SeriesNumericAdapter(pattern.width, pattern.timed, slot)
             rule = "series_numeric_to_dense_series"
-            feature_names = _get_col_names(
-                None, pattern.width, target
-            ) if not pattern.columns else tuple(pattern.columns)
-            proc.fit([{target: adapter(r)} for r in records], target)
+            base_names = (
+                _get_col_names(None, pattern.width, target)
+                if not pattern.columns
+                else tuple(pattern.columns)
+            )
+            feature_names = (
+                base_names + tuple(f"{n}_missing" for n in base_names)
+                if self.missing_indicator
+                else base_names
+            )
+            proc.fit(_MappedStream(records, target, adapter), target)
         elif kind == "numeric":
             proc = DenseStaticProcessor(
                 normalize=self.normalize, missing_indicator=self.missing_indicator
             )
             adapter = _StaticNumericAdapter(pattern.width)
             rule = "numeric_to_dense_static"
-            feature_names = _get_col_names(
-                None, pattern.width, target
-            ) if not pattern.columns else tuple(pattern.columns)
-            proc.fit([{target: adapter(r)} for r in records], target)
+            base_names = (
+                _get_col_names(None, pattern.width, target)
+                if not pattern.columns
+                else tuple(pattern.columns)
+            )
+            feature_names = (
+                base_names + tuple(f"{n}_missing" for n in base_names)
+                if self.missing_indicator
+                else base_names
+            )
+            proc.fit(_MappedStream(records, target, adapter), target)
         elif kind == "struct":
             num_slots: list[tuple[str, int, int]] = []
             code_slots: list[str] = []
@@ -356,9 +372,7 @@ class DenseView(TaskView):
                 )
 
                 row_adapter = _StructRowAdapter(tuple(num_slots))
-                num_proc.fit(
-                    [{target: row_adapter(r)} for r in records], target
-                )
+                num_proc.fit(_MappedStream(records, target, row_adapter), target)
                 for spec in pattern.slots:
                     if spec.kind == "numeric":
                         if spec.columns and len(spec.columns) == spec.width:
@@ -374,11 +388,11 @@ class DenseView(TaskView):
             slot_vocabs: dict[str, RuntimeVocab] = {}
             vocab_dict = {}
             for cs in code_slots:
-                toks = [
-                    _codes_of((getattr(r, "data", None) or {}).get(cs))
+                v = self._make_vocab(
+                    t
                     for r in records
-                ]
-                v = self._make_vocab(t for sub in toks for t in sub)
+                    for t in _codes_of((getattr(r, "data", None) or {}).get(cs))
+                )
                 slot_vocabs[cs] = v
                 for tok in v.non_special_tokens():
                     vocab_dict[f"{cs}={tok}"] = v.encode(tok)
@@ -446,8 +460,13 @@ class DenseView(TaskView):
                 code_to_col = {tok: i for i, tok in enumerate(non_special)}
                 adapter = _EventPivotAdapter(code_to_col)
                 rule = "event_series_pivoted_to_dense_series"
-                feature_names = tuple(non_special)
-                proc.fit([{target: adapter(r)} for r in records], target)
+                base_names = tuple(non_special)
+                feature_names = (
+                    base_names + tuple(f"{n}_missing" for n in base_names)
+                    if self.missing_indicator
+                    else base_names
+                )
+                proc.fit(_MappedStream(records, target, adapter), target)
             else:
                 proc = self._sequence_processor(vocab)
                 adapter = adapter_seq
@@ -475,7 +494,7 @@ class DenseView(TaskView):
         samples: Iterable[dict[str, Any]],
         input_keys: Sequence[str],
     ) -> ViewManifest:
-        samples = _materialize_samples(samples)
+        samples = _reiterable_samples(samples)
         self._processors = {}
         self._adapters = {}
         self._source_by_target = {}
@@ -488,21 +507,16 @@ class DenseView(TaskView):
             "codeset": "series_codeset",
             "set_code": "series_set_code",
         }
-        for field in _select_candidate_fields(
+        candidates = _select_candidate_fields(
             input_keys, self.include_fields, self.exclude_fields
-        ):
-            raw_values = [self._apply_reducer(field, s.get(field)) for s in samples]
-            values = [
-                self._prune_record(field, rec, dropped_fields, warnings_list)
-                for rec in raw_values
-            ]
-            if (
-                self.drop_modalities
-                and any(v is not None for v in raw_values)
-                and all(v is None for v in values)
-            ):
+        )
+        patterns, all_pruned = _inspect_fields_streaming(
+            samples, candidates, self, dropped_fields, warnings_list
+        )
+        for field in candidates:
+            if field in all_pruned:
                 continue
-            pattern = inspect_field_pattern(field, values)
+            pattern = patterns[field]
             if pattern.kind == "unsupported":
                 for slot_name, reason in pattern.dropped_slots:
                     self._handle_unsupported(
@@ -515,6 +529,7 @@ class DenseView(TaskView):
                     warnings_list,
                 )
                 continue
+            field_stream = _FieldStream(samples, field, self)
             if pattern.kind == "series_struct":
                 for slot_name, reason in pattern.dropped_slots:
                     self._handle_unsupported(
@@ -530,7 +545,7 @@ class DenseView(TaskView):
                         columns=spec.columns,
                     )
                     plan = self._fit_one(
-                        target, field, values, virtual, spec.name,
+                        target, field, field_stream, virtual, spec.name,
                         dropped_fields, warnings_list,
                     )
                     consumed[plan.target_field] = plan
@@ -541,10 +556,15 @@ class DenseView(TaskView):
                         f"{field}.{slot_name}", reason, dropped_fields, warnings_list
                     )
             plan = self._fit_one(
-                _target_field_name(field), field, values, pattern, None,
+                _target_field_name(field), field, field_stream, pattern, None,
                 dropped_fields, warnings_list,
             )
             consumed[plan.target_field] = plan
+        if not consumed:
+            raise ValueError(
+                f"{type(self).__name__} could not consume any input fields "
+                f"(candidates={list(candidates)}, dropped={sorted(dropped_fields)})."
+            )
         self._manifest = ViewManifest(
             self.name, consumed, dropped_fields, tuple(warnings_list)
         )

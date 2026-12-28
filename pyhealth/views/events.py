@@ -34,12 +34,11 @@ from pyhealth.views.base import (
     TaskView,
     ViewManifest,
     _codes_of,
-    _FieldPattern,
-    _materialize_samples,
+    _inspect_fields_streaming,
     _numeric_to_1d,
+    _reiterable_samples,
     _select_candidate_fields,
     _series_elements,
-    inspect_field_pattern,
     register_view,
 )
 from pyhealth.views.vocab import format_code
@@ -364,32 +363,20 @@ class EventView(TaskView):
         samples: Iterable[dict[str, Any]],
         input_keys: Sequence[str],
     ) -> ViewManifest:
-        samples = _materialize_samples(samples)
+        samples = _reiterable_samples(samples)
         candidates = _select_candidate_fields(
             input_keys, self.include_fields, self.exclude_fields
         )
-        patterns: dict[str, _FieldPattern] = {}
-        values_by_field: dict[str, list[Any]] = {}
         dropped_fields: dict[str, str] = {}
         warnings_list: list[str] = []
-        all_pruned: set[str] = set()
-        for field in candidates:
-            raw_values = [self._apply_reducer(field, s.get(field)) for s in samples]
-            vals = [
-                self._prune_record(field, rec, dropped_fields, warnings_list)
-                for rec in raw_values
-            ]
-            values_by_field[field] = vals
-            if (
-                self.drop_modalities
-                and any(v is not None for v in raw_values)
-                and all(v is None for v in vals)
-            ):
-                all_pruned.add(field)
-                continue
-            patterns[field] = inspect_field_pattern(
-                field, vals, allow_struct_code_sets=True
-            )
+        patterns, all_pruned = _inspect_fields_streaming(
+            samples,
+            candidates,
+            self,
+            dropped_fields,
+            warnings_list,
+            allow_struct_code_sets=True,
+        )
 
         # Primary origin: explicit override, else first time-dimension series.
         primary_origin = self.origin
@@ -598,6 +585,11 @@ class EventView(TaskView):
                 warnings_list,
             )
 
+        if not specs and not static_specs and age_spec is None:
+            raise ValueError(
+                f"{type(self).__name__} could not consume any input fields "
+                f"(candidates={list(candidates)}, dropped={sorted(dropped_fields)})."
+            )
         self._series_specs = tuple(specs)
         self._static_specs = tuple(static_specs)
         self._age_spec = age_spec
@@ -793,14 +785,11 @@ class EventView(TaskView):
 
         elements, _t = _series_elements(rec, spec.slot)
         if spec.kind == "series_numeric":
-            seconds, order = self._sorted_times(rec, spec)
-            rows = [
-                _numeric_to_1d(elements[i], len(spec.codes)) if elements else None
-                for i in order
-            ]
-            for pos, row in enumerate(rows):
-                if row is None:
-                    continue
+            seconds, _order = self._sorted_times(rec, spec)
+            for pos, el in enumerate(elements):
+                if pos >= len(seconds):
+                    break
+                row = _numeric_to_1d(el, len(spec.codes))
                 when = ORIGIN + timedelta(seconds=float(seconds[pos]))
                 for col_idx, v in enumerate(row):
                     fv = float(v)
@@ -822,12 +811,12 @@ class EventView(TaskView):
             return
 
         # Code-bearing series: one event per code present at each step.
-        seconds, order = self._sorted_times(rec, spec)
-        for pos, idx in enumerate(order):
-            if idx >= len(elements):
-                continue
+        seconds, _order = self._sorted_times(rec, spec)
+        for pos, el in enumerate(elements):
+            if pos >= len(seconds):
+                break
             when = ORIGIN + timedelta(seconds=float(seconds[pos]))
-            for raw in _codes_of(elements[idx]):
+            for raw in _codes_of(el):
                 code = self._resolve_code(raw, raw)
                 # _resolve_code expects (raw, formatted); both are the
                 # formatted token here, overrides keyed by it still apply.

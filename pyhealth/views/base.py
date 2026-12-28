@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
+import pickle
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, ClassVar, Literal
 
@@ -22,6 +24,7 @@ from pyhealth.data.records import (
     SeriesNode,
     SetNode,
     StructNode,
+    axes_alignable,
     describe_record_shape,
     is_record,
 )
@@ -193,12 +196,70 @@ class _DenseVectorDescriptor(DenseStaticProcessor):
 def _callable_id(fn: Callable[..., Any]) -> str:
     module = getattr(fn, "__module__", "") or ""
     qualname = getattr(fn, "__qualname__", None) or type(fn).__name__
-    return f"{module}.{qualname}" if module else qualname
+    base = f"{module}.{qualname}" if module else qualname
+    hasher = hashlib.sha256()
+    code = getattr(fn, "__code__", None)
+    if code is not None:
+        hasher.update(code.co_code)
+        hasher.update(repr(code.co_consts).encode("utf-8"))
+        hasher.update(repr(getattr(fn, "__defaults__", None)).encode("utf-8"))
+        hasher.update(repr(getattr(fn, "__kwdefaults__", None)).encode("utf-8"))
+    try:
+        hasher.update(pickle.dumps(fn))
+    except (pickle.PicklingError, TypeError, AttributeError):
+        if code is None:
+            return base
+    return f"{base}:{hasher.hexdigest()[:16]}"
 
 
-def _materialize_samples(samples: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Materializes an iterable of samples once so single-pass iterators are safe."""
-    return list(samples)
+def _reiterable_samples(
+    samples: Iterable[dict[str, Any]],
+) -> Iterable[dict[str, Any]]:
+    """Returns ``samples`` as a re-iterable stream, materializing only iterators."""
+    if isinstance(samples, Iterator):
+        return list(samples)
+    return samples
+
+
+class _FieldStream:
+    """Re-iterable streaming view yielding reduced and pruned records of one field."""
+
+    def __init__(
+        self,
+        samples: Iterable[dict[str, Any]],
+        field: str,
+        view: TaskView,
+    ) -> None:
+        self._samples = samples
+        self._field = field
+        self._view = view
+
+    def __iter__(self) -> Iterator[Any]:
+        apply_reducer = self._view._apply_reducer
+        prune_value = self._view._prune_value
+        field = self._field
+        for sample in self._samples:
+            yield prune_value(apply_reducer(field, sample.get(field)))
+
+
+class _MappedStream:
+    """Re-iterable streaming view yielding ``{target: adapter(rec)}`` dicts."""
+
+    def __init__(
+        self,
+        records: Iterable[Any],
+        target: str,
+        adapter: Callable[[Any], Any],
+    ) -> None:
+        self._records = records
+        self._target = target
+        self._adapter = adapter
+
+    def __iter__(self) -> Iterator[dict[str, Any]]:
+        target = self._target
+        adapter = self._adapter
+        for rec in self._records:
+            yield {target: adapter(rec)}
 
 
 def _select_candidate_fields(
@@ -222,25 +283,6 @@ def _get_col_names(
     if spec is not None and len(getattr(spec, "columns", ()) or ()) == n_cols:
         return tuple(spec.columns)
     return tuple(f"{prefix}_{i}" for i in range(n_cols))
-
-
-def _numeric_spec(records: Any) -> tuple[ColumnSpec | None, str | None]:
-    """Single non-None ColumnSpec among Numeric records, or an error."""
-    found: ColumnSpec | None = None
-    for rec in records or []:
-        if rec is None or not isinstance(rec, Numeric):
-            continue
-        spec = getattr(rec, "spec", None)
-        if spec is None:
-            continue
-        if found is None:
-            found = spec
-        elif tuple(getattr(spec, "columns", ()) or ()) != tuple(found.columns):
-            return None, (
-                "heterogeneous Numeric ColumnSpec across samples "
-                f"({found.columns!r} vs {tuple(getattr(spec, 'columns', ()) or ())!r})"
-            )
-    return found, None
 
 
 def _numeric_width(record: Any) -> int:
@@ -350,198 +392,434 @@ class _FieldPattern:
     columns: tuple[str, ...] = ()
 
 
-def _inspect_numeric_list(
-    records: list[Numeric], context: str
-) -> tuple[int | None, ColumnSpec | None, str | None]:
-    width: int | None = None
-    spec, spec_err = _numeric_spec(records)
-    if spec_err is not None:
-        return None, None, f"{context}: {spec_err}"
-    try:
-        for rec in records:
+def _validate_axes(
+    axes: list[str], has_none: bool, context: str
+) -> tuple[str | None, str | None]:
+    if not axes:
+        return None, None
+    if has_none:
+        return None, f"{context}: inconsistent None vs non-None axis across samples"
+    first = axes[0]
+    for ax in axes[1:]:
+        if not axes_alignable(first, ax):
+            return (
+                None,
+                (
+                    f"{context}: heterogeneous axis origins across samples "
+                    f"({first!r} vs {ax!r})"
+                ),
+            )
+    return first, None
+
+
+class _NumericAccumulator:
+    """Streaming validator for Numeric widths and ColumnSpec consistency."""
+
+    def __init__(self, context: str) -> None:
+        self.context = context
+        self.width: int | None = None
+        self.spec: ColumnSpec | None = None
+        self.error: str | None = None
+
+    def update(self, rec: Numeric) -> None:
+        if self.error is not None:
+            return
+        spec = getattr(rec, "spec", None)
+        if spec is not None:
+            if self.spec is None:
+                self.spec = spec
+            elif tuple(getattr(spec, "columns", ()) or ()) != tuple(self.spec.columns):
+                self.error = (
+                    f"{self.context}: heterogeneous Numeric ColumnSpec across samples "
+                    f"({self.spec.columns!r} vs "
+                    f"{tuple(getattr(spec, 'columns', ()) or ())!r})"
+                )
+                return
+        try:
             w = _numeric_width(rec)
-            if w == 0:
-                return None, None, f"{context}: empty Numeric vector (width 0)"
-            if width is None:
-                width = w
-            elif w != width:
-                return None, None, f"{context}: inconsistent Numeric widths ({width} vs {w})"
-    except ValueError as exc:
-        return None, None, f"{context}: {exc}"
-    if spec is not None and width is not None and len(spec.columns) != width:
-        return None, None, (
-            f"{context}: ColumnSpec has {len(spec.columns)} columns "
-            f"but Numeric width is {width}"
-        )
-    return width, spec, None
+        except ValueError as exc:
+            self.error = f"{self.context}: {exc}"
+            return
+        if w == 0:
+            self.error = f"{self.context}: empty Numeric vector (width 0)"
+            return
+        if self.width is None:
+            self.width = w
+        elif w != self.width:
+            self.error = (
+                f"{self.context}: inconsistent Numeric widths ({self.width} vs {w})"
+            )
+
+    def finalize(self) -> tuple[int | None, ColumnSpec | None, str | None]:
+        if self.error is not None:
+            return None, None, self.error
+        if (
+            self.spec is not None
+            and self.width is not None
+            and len(self.spec.columns) != self.width
+        ):
+            return (
+                None,
+                None,
+                (
+                    f"{self.context}: ColumnSpec has {len(self.spec.columns)} columns "
+                    f"but Numeric width is {self.width}"
+                ),
+            )
+        return self.width, self.spec, None
 
 
-def _classify_slot_values(
-    slot: str, values: list[Any], *, allow_code_sets: bool
-) -> tuple[_StructSlotSpec | None, str | None]:
-    """Classifies all non-None values of one struct slot."""
-    non_null = [v for v in values if v is not None]
-    if not non_null:
-        return None, "all slot values are None"
-    types = {type(v) for v in non_null}
-    if types == {Numeric}:
-        width, spec, err = _inspect_numeric_list(non_null, f"StructNode slot '{slot}'")
-        if err is not None or width is None:
-            return None, err or "invalid Numeric slot"
-        return (
-            _StructSlotSpec(
-                slot, "numeric", width, tuple(spec.columns) if spec else ()
-            ),
-            None,
-        )
-    if types == {Code}:
-        return _StructSlotSpec(slot, "code", 1), None
-    if allow_code_sets and types == {CodeSet}:
-        return _StructSlotSpec(slot, "codeset", 1), None
-    if allow_code_sets and types == {SetNode}:
-        inner = [c for s in non_null for c in (s.data or [])]
-        if all(isinstance(c, Code) for c in inner):
-            return _StructSlotSpec(slot, "set_code", 1), None
-    shapes = ", ".join(sorted({describe_record_shape(v) for v in non_null[:10]}))
-    return None, f"unsupported StructNode slot shape ({shapes})"
+class _SlotAccumulator:
+    """Streaming classifier for one StructNode slot."""
+
+    def __init__(self, slot: str, *, allow_code_sets: bool) -> None:
+        self.slot = slot
+        self.allow_code_sets = allow_code_sets
+        self.seen_non_null = False
+        self.types: set[type] = set()
+        self.num = _NumericAccumulator(f"StructNode slot '{slot}'")
+        self.set_all_codes = True
+        self.sample_shapes: set[str] = set()
+
+    def update(self, value: Any) -> None:
+        if value is None:
+            return
+        self.seen_non_null = True
+        vtype = type(value)
+        self.types.add(vtype)
+        if len(self.sample_shapes) < 10:
+            self.sample_shapes.add(describe_record_shape(value))
+        if vtype is Numeric:
+            self.num.update(value)
+        elif vtype is SetNode and self.set_all_codes:
+            for item in value.data or []:
+                if not isinstance(item, Code):
+                    self.set_all_codes = False
+                    break
+
+    def finalize(self) -> tuple[_StructSlotSpec | None, str | None]:
+        if not self.seen_non_null:
+            return None, "all slot values are None"
+        if self.types == {Numeric}:
+            width, spec, err = self.num.finalize()
+            if err is not None or width is None:
+                return None, err or "invalid Numeric slot"
+            return (
+                _StructSlotSpec(
+                    self.slot, "numeric", width, tuple(spec.columns) if spec else ()
+                ),
+                None,
+            )
+        if self.types == {Code}:
+            return _StructSlotSpec(self.slot, "code", 1), None
+        if self.allow_code_sets and self.types == {CodeSet}:
+            return _StructSlotSpec(self.slot, "codeset", 1), None
+        if self.allow_code_sets and self.types == {SetNode} and self.set_all_codes:
+            return _StructSlotSpec(self.slot, "set_code", 1), None
+        shapes = ", ".join(sorted(self.sample_shapes))
+        return None, f"unsupported StructNode slot shape ({shapes})"
 
 
-def _inspect_struct(
-    field: str, nodes: list[StructNode], *, allow_code_sets: bool = False
-) -> _FieldPattern:
-    slot_names: list[str] = []
-    slot_values: dict[str, list[Any]] = {}
-    for node in nodes:
-        for slot, value in (node.data or {}).items():
-            if slot not in slot_values:
-                slot_values[slot] = []
-                slot_names.append(slot)
-            slot_values[slot].append(value)
-    if not slot_values:
-        return _FieldPattern(
-            kind="unsupported",
-            reason="StructNode has no slots in training samples",
-        )
-    specs: list[_StructSlotSpec] = []
-    dropped: list[tuple[str, str]] = []
-    for slot in sorted(slot_values):
-        spec, err = _classify_slot_values(
-            slot, slot_values[slot], allow_code_sets=allow_code_sets
-        )
-        if spec is not None:
-            specs.append(spec)
-        else:
-            dropped.append((slot, err or "unsupported slot"))
-    if not specs:
-        detail = "; ".join(f"{s}: {r}" for s, r in dropped)
-        return _FieldPattern(
-            kind="unsupported",
-            dropped_slots=tuple(dropped),
-            reason=f"StructNode has no supported Numeric/Code slots ({detail})",
-        )
-    return _FieldPattern(
-        kind="struct",
-        slots=tuple(specs),
-        dropped_slots=tuple(dropped),
-    )
+class _FieldPatternAccumulator:
+    """Streaming classifier for one input field across training samples."""
 
+    def __init__(
+        self, field: str, *, allow_struct_code_sets: bool = False
+    ) -> None:
+        self.field = field
+        self.allow_struct_code_sets = allow_struct_code_sets
+        self.seen_non_null = False
+        self.non_record_type: str | None = None
+        self.top_types: set[type] = set()
+        self.sample_shapes: set[str] = set()
+        self.num = _NumericAccumulator(f"field {field!r}")
+        self.set_all_codes = True
+        self.event_has_values = False
+        self.event_axes: list[str] = []
+        self.event_axis_none = False
+        self.struct_slots: dict[str, _SlotAccumulator] = {}
+        self.series_timed = False
+        self.series_untimed = False
+        self.series_axes: list[str] = []
+        self.series_axis_none = False
+        self.series_has_elements = False
+        self.series_elem_types: set[type] = set()
+        self.series_elem_shapes: set[str] = set()
+        self.series_num = _NumericAccumulator(f"SeriesNode[{field}]")
+        self.series_set_all_codes = True
+        self.series_struct_slots: dict[str, _SlotAccumulator] = {}
 
-def _inspect_series_struct(
-    field: str, elements: list[StructNode], timed: bool, axis: Any
-) -> _FieldPattern:
-    slot_values: dict[str, list[Any]] = {}
-    for el in elements:
-        for slot, value in (el.data or {}).items():
-            slot_values.setdefault(slot, []).append(value)
-    if not slot_values:
-        return _FieldPattern(
-            kind="unsupported",
-            reason="StructNode has no slots in training samples",
-        )
-    specs: list[_StructSlotSpec] = []
-    dropped: list[tuple[str, str]] = []
-    for slot in sorted(slot_values):
-        spec, err = _classify_slot_values(
-            slot, slot_values[slot], allow_code_sets=True
-        )
-        if spec is not None:
-            specs.append(spec)
-        else:
-            dropped.append((slot, err or "unsupported slot"))
-    if not specs:
-        detail = "; ".join(f"{s}: {r}" for s, r in dropped)
-        return _FieldPattern(
-            kind="unsupported",
-            dropped_slots=tuple(dropped),
-            reason=f"StructNode has no supported slots ({detail})",
-        )
-    return _FieldPattern(
-        kind="series_struct",
-        timed=timed,
-        axis=axis,
-        slots=tuple(specs),
-        dropped_slots=tuple(dropped),
-    )
+    def update(self, value: Any) -> None:
+        if value is None:
+            return
+        self.seen_non_null = True
+        if not is_record(value):
+            if self.non_record_type is None:
+                self.non_record_type = type(value).__name__
+            return
+        vtype = type(value)
+        self.top_types.add(vtype)
+        if len(self.sample_shapes) < 10:
+            self.sample_shapes.add(describe_record_shape(value))
+        if vtype is Numeric:
+            self.num.update(value)
+        elif vtype is SetNode:
+            if self.set_all_codes:
+                for item in value.data or []:
+                    if not isinstance(item, Code):
+                        self.set_all_codes = False
+                        break
+        elif vtype is EventSeries:
+            if getattr(value, "values", None) is not None:
+                self.event_has_values = True
+            ax = getattr(value, "axis", None)
+            if ax is None:
+                self.event_axis_none = True
+            elif ax not in self.event_axes:
+                self.event_axes.append(ax)
+        elif vtype is StructNode:
+            for slot, slot_val in (value.data or {}).items():
+                acc = self.struct_slots.get(slot)
+                if acc is None:
+                    acc = _SlotAccumulator(
+                        slot, allow_code_sets=self.allow_struct_code_sets
+                    )
+                    self.struct_slots[slot] = acc
+                acc.update(slot_val)
+        elif vtype is SeriesNode:
+            if value.time is not None:
+                self.series_timed = True
+            else:
+                self.series_untimed = True
+            if value.axis is None:
+                self.series_axis_none = True
+            elif value.axis not in self.series_axes:
+                self.series_axes.append(value.axis)
+            for el in value.data or []:
+                self.series_has_elements = True
+                etype = type(el)
+                self.series_elem_types.add(etype)
+                if len(self.series_elem_shapes) < 10:
+                    self.series_elem_shapes.add(describe_record_shape(el))
+                if etype is Numeric:
+                    self.series_num.update(el)
+                elif etype is SetNode and self.series_set_all_codes:
+                    for item in el.data or []:
+                        if not isinstance(item, Code):
+                            self.series_set_all_codes = False
+                            break
+                elif etype is StructNode:
+                    for slot, slot_val in (el.data or {}).items():
+                        acc = self.series_struct_slots.get(slot)
+                        if acc is None:
+                            acc = _SlotAccumulator(slot, allow_code_sets=True)
+                            self.series_struct_slots[slot] = acc
+                        acc.update(slot_val)
 
-
-def _inspect_series(
-    field: str,
-    nodes: list[SeriesNode],
-) -> _FieldPattern:
-    timed = any(n.time is not None for n in nodes)
-    untimed = any(n.time is None for n in nodes)
-    if timed and untimed:
-        return _FieldPattern(
-            kind="unsupported",
-            reason="inconsistent timed vs untimed SeriesNode across samples",
-        )
-    axis = None
-    for n in nodes:
-        if axis is None:
-            axis = n.axis
-    elements: list[Any] = [el for n in nodes for el in (n.data or [])]
-    if not elements:
-        return _FieldPattern(
-            kind="unsupported",
-            reason="SeriesNode has no elements in training samples",
-        )
-    elem_types = {type(e) for e in elements}
-    if elem_types == {Numeric}:
-        numeric_els = [e for e in elements if isinstance(e, Numeric)]
-        width, spec, err = _inspect_numeric_list(numeric_els, f"SeriesNode[{field}]")
-        if err is not None or width is None:
+    def _finalize_struct(
+        self,
+        slots_map: dict[str, _SlotAccumulator],
+        *,
+        kind: str,
+        timed: bool = False,
+        axis: str | None = None,
+    ) -> _FieldPattern:
+        if not slots_map:
             return _FieldPattern(
-                kind="unsupported", reason=err or "invalid Numeric"
+                kind="unsupported",
+                reason="StructNode has no slots in training samples",
+            )
+        specs: list[_StructSlotSpec] = []
+        dropped: list[tuple[str, str]] = []
+        for slot in sorted(slots_map):
+            spec, err = slots_map[slot].finalize()
+            if spec is not None:
+                specs.append(spec)
+            else:
+                dropped.append((slot, err or "unsupported slot"))
+        if not specs:
+            detail = "; ".join(f"{s}: {r}" for s, r in dropped)
+            label = (
+                "StructNode has no supported Numeric/Code slots"
+                if kind == "struct"
+                else "StructNode has no supported slots"
+            )
+            return _FieldPattern(
+                kind="unsupported",
+                dropped_slots=tuple(dropped),
+                reason=f"{label} ({detail})",
             )
         return _FieldPattern(
-            kind="series_numeric",
-            width=width,
+            kind=kind,
             timed=timed,
             axis=axis,
-            columns=tuple(spec.columns) if spec else (),
+            slots=tuple(specs),
+            dropped_slots=tuple(dropped),
         )
-    if elem_types == {CodeSet}:
-        return _FieldPattern(kind="series_codeset", timed=timed, axis=axis)
-    if elem_types == {SetNode}:
-        inner = [c for s in elements for c in (s.data or [])]
-        if all(isinstance(c, Code) for c in inner):
-            return _FieldPattern(kind="series_set_code", timed=timed, axis=axis)
-    if elem_types == {Code}:
-        return _FieldPattern(kind="series_code", timed=timed, axis=axis)
-    if elem_types == {StructNode}:
-        return _inspect_series_struct(
-            field, [e for e in elements if isinstance(e, StructNode)], timed, axis
+
+    def _finalize_series(self) -> _FieldPattern:
+        if self.series_timed and self.series_untimed:
+            return _FieldPattern(
+                kind="unsupported",
+                reason="inconsistent timed vs untimed SeriesNode across samples",
+            )
+        series_axis: str | None = None
+        if self.series_timed:
+            series_axis, axis_err = _validate_axes(
+                self.series_axes, self.series_axis_none, f"SeriesNode[{self.field}]"
+            )
+            if axis_err is not None:
+                return _FieldPattern(kind="unsupported", reason=axis_err)
+        if not self.series_has_elements:
+            return _FieldPattern(
+                kind="unsupported",
+                reason="SeriesNode has no elements in training samples",
+            )
+        if self.series_elem_types == {Numeric}:
+            width, spec, err = self.series_num.finalize()
+            if err is not None or width is None:
+                return _FieldPattern(
+                    kind="unsupported", reason=err or "invalid Numeric"
+                )
+            return _FieldPattern(
+                kind="series_numeric",
+                width=width,
+                timed=self.series_timed,
+                axis=series_axis,
+                columns=tuple(spec.columns) if spec else (),
+            )
+        if self.series_elem_types == {CodeSet}:
+            return _FieldPattern(
+                kind="series_codeset",
+                timed=self.series_timed,
+                axis=series_axis,
+            )
+        if self.series_elem_types == {SetNode} and self.series_set_all_codes:
+            return _FieldPattern(
+                kind="series_set_code",
+                timed=self.series_timed,
+                axis=series_axis,
+            )
+        if self.series_elem_types == {Code}:
+            return _FieldPattern(
+                kind="series_code",
+                timed=self.series_timed,
+                axis=series_axis,
+            )
+        if self.series_elem_types == {StructNode}:
+            return self._finalize_struct(
+                self.series_struct_slots,
+                kind="series_struct",
+                timed=self.series_timed,
+                axis=series_axis,
+            )
+        shapes = ", ".join(sorted(self.series_elem_shapes))
+        return _FieldPattern(
+            kind="unsupported",
+            reason=f"unsupported or heterogeneous SeriesNode elements ({shapes})",
         )
-    shapes = ", ".join(sorted({describe_record_shape(e) for e in elements[:10]}))
-    return _FieldPattern(
-        kind="unsupported",
-        reason=f"unsupported or heterogeneous SeriesNode elements ({shapes})",
-    )
+
+    def finalize(self) -> _FieldPattern:
+        if not self.seen_non_null:
+            return _FieldPattern(
+                kind="unsupported", reason="all training values are None/missing"
+            )
+        if self.non_record_type is not None:
+            return _FieldPattern(
+                kind="unsupported",
+                reason=f"expected Record, got {self.non_record_type}",
+            )
+        if len(self.top_types) > 1:
+            shapes = ", ".join(sorted(self.sample_shapes))
+            return _FieldPattern(
+                kind="unsupported",
+                reason=f"heterogeneous record types across samples ({shapes})",
+            )
+        only_type = next(iter(self.top_types))
+        if only_type is Numeric:
+            width, spec, err = self.num.finalize()
+            if err is not None or width is None:
+                return _FieldPattern(
+                    kind="unsupported", reason=err or "invalid Numeric"
+                )
+            return _FieldPattern(
+                kind="numeric",
+                width=width,
+                columns=tuple(spec.columns) if spec else (),
+            )
+        if only_type is Code:
+            return _FieldPattern(kind="code")
+        if only_type is CodeSet:
+            return _FieldPattern(kind="codeset")
+        if only_type is SetNode:
+            if self.set_all_codes:
+                return _FieldPattern(kind="set_code")
+            shape = next(iter(sorted(self.sample_shapes)), "SetNode")
+            return _FieldPattern(
+                kind="unsupported",
+                reason=f"unsupported SetNode ({shape})",
+            )
+        if only_type is EventSeries:
+            event_axis, axis_err = _validate_axes(
+                self.event_axes, self.event_axis_none, f"EventSeries[{self.field}]"
+            )
+            if axis_err is not None:
+                return _FieldPattern(kind="unsupported", reason=axis_err)
+            return _FieldPattern(
+                kind="event_series",
+                has_values=self.event_has_values,
+                timed=True,
+                axis=event_axis,
+            )
+        if only_type is SeriesNode:
+            return self._finalize_series()
+        if only_type is StructNode:
+            return self._finalize_struct(self.struct_slots, kind="struct")
+        shape = next(iter(sorted(self.sample_shapes)), only_type.__name__)
+        return _FieldPattern(
+            kind="unsupported",
+            reason=f"unsupported record modality ({shape})",
+        )
+
+
+def _inspect_fields_streaming(
+    samples: Iterable[dict[str, Any]],
+    candidates: Sequence[str],
+    view: TaskView,
+    dropped_fields: dict[str, str],
+    warnings_list: list[str],
+    *,
+    allow_struct_code_sets: bool = False,
+) -> tuple[dict[str, _FieldPattern], set[str]]:
+    """Inspects all ``candidates`` in a single streaming pass over ``samples``."""
+    accs = {
+        field: _FieldPatternAccumulator(
+            field, allow_struct_code_sets=allow_struct_code_sets
+        )
+        for field in candidates
+    }
+    raw_non_null: dict[str, bool] = {field: False for field in candidates}
+    for sample in samples:
+        for field in candidates:
+            raw = view._apply_reducer(field, sample.get(field))
+            if raw is not None:
+                raw_non_null[field] = True
+            pruned = view._prune_record(field, raw, dropped_fields, warnings_list)
+            accs[field].update(pruned)
+    patterns: dict[str, _FieldPattern] = {}
+    all_pruned: set[str] = set()
+    for field in candidates:
+        acc = accs[field]
+        if view.drop_modalities and raw_non_null[field] and not acc.seen_non_null:
+            all_pruned.add(field)
+            continue
+        patterns[field] = acc.finalize()
+    return patterns, all_pruned
 
 
 def inspect_field_pattern(
     field: str,
-    values: list[Any],
+    values: Iterable[Any],
     *,
     allow_struct_code_sets: bool = False,
 ) -> _FieldPattern:
@@ -560,71 +838,12 @@ def inspect_field_pattern(
         >>> inspect_field_pattern("dx", [Code("I50.9", "ICD10CM")]).kind
         'code'
     """
-    non_null = [v for v in values if v is not None]
-    if not non_null:
-        return _FieldPattern(
-            kind="unsupported", reason="all training values are None/missing"
-        )
-    non_records = [v for v in non_null if not is_record(v)]
-    if non_records:
-        return _FieldPattern(
-            kind="unsupported",
-            reason=f"expected Record, got {type(non_records[0]).__name__}",
-        )
-    top_types = {type(v) for v in non_null}
-    if len(top_types) > 1:
-        shapes = ", ".join(
-            sorted({describe_record_shape(v) for v in non_null[:10]})
-        )
-        return _FieldPattern(
-            kind="unsupported",
-            reason=f"heterogeneous record types across samples ({shapes})",
-        )
-    only_type = next(iter(top_types))
-    if only_type is Numeric:
-        numerics = [v for v in non_null if isinstance(v, Numeric)]
-        width, spec, err = _inspect_numeric_list(numerics, f"field {field!r}")
-        if err is not None or width is None:
-            return _FieldPattern(
-                kind="unsupported", reason=err or "invalid Numeric"
-            )
-        return _FieldPattern(
-            kind="numeric", width=width, columns=tuple(spec.columns) if spec else ()
-        )
-    if only_type is Code:
-        return _FieldPattern(kind="code")
-    if only_type is CodeSet:
-        return _FieldPattern(kind="codeset")
-    if only_type is SetNode:
-        inner = [c for s in non_null for c in (s.data or [])]  # type: ignore[attr-defined]
-        if all(isinstance(c, Code) for c in inner):
-            return _FieldPattern(kind="set_code")
-        return _FieldPattern(
-            kind="unsupported",
-            reason=f"unsupported SetNode ({describe_record_shape(non_null[0])})",
-        )
-    if only_type is EventSeries:
-        has_values = any(
-            getattr(es, "values", None) is not None for es in non_null
-        )
-        axis = getattr(non_null[0], "axis", None)
-        return _FieldPattern(
-            kind="event_series", has_values=has_values, timed=True, axis=axis
-        )
-    if only_type is SeriesNode:
-        return _inspect_series(
-            field, [v for v in non_null if isinstance(v, SeriesNode)]
-        )
-    if only_type is StructNode:
-        return _inspect_struct(
-            field,
-            [v for v in non_null if isinstance(v, StructNode)],
-            allow_code_sets=allow_struct_code_sets,
-        )
-    return _FieldPattern(
-        kind="unsupported",
-        reason=f"unsupported record modality ({describe_record_shape(non_null[0])})",
+    acc = _FieldPatternAccumulator(
+        field, allow_struct_code_sets=allow_struct_code_sets
     )
+    for value in values:
+        acc.update(value)
+    return acc.finalize()
 
 
 
@@ -846,6 +1065,11 @@ def _prune_record_tree(
 class TaskView(ABC):
     """Abstract non-trainable projection from lossless Record IR to a model view.
 
+    Note:
+        Any callable supplied in ``field_reducers`` must be pure, non-mutating,
+        and pickleable (a module-level function or pickleable callable class),
+        as streaming ``fit()`` may evaluate reducers across multiple passes.
+
     Examples:
         >>> import pyhealth.views  # noqa: F401  (registers the built-in views)
         >>> from pyhealth.views.base import TaskView, get_view
@@ -888,6 +1112,26 @@ class TaskView(ABC):
         self.field_reducers: dict[str, Callable[[Record], Record]] = dict(
             field_reducers or {}
         )
+        for field_name, fn in self.field_reducers.items():
+            if not callable(fn):
+                raise TypeError(
+                    f"field_reducers[{field_name!r}] must be callable, got "
+                    f"{type(fn).__name__}."
+                )
+            if getattr(fn, "__name__", None) == "<lambda>":
+                raise TypeError(
+                    f"field_reducers[{field_name!r}] cannot be a lambda "
+                    "(lambdas are not pickleable and cannot produce stable "
+                    "cache keys); use a module-level function or pickleable "
+                    "callable class."
+                )
+            try:
+                pickle.dumps(fn)
+            except (pickle.PicklingError, TypeError, AttributeError) as exc:
+                raise TypeError(
+                    f"field_reducers[{field_name!r}] must be pickleable so "
+                    f"fitted views can be saved and cached reliably: {exc}"
+                ) from exc
         self.drop_modalities: tuple[type[Record], ...] = tuple(
             validated_modalities
         )

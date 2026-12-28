@@ -22,14 +22,16 @@ from pyhealth.views.base import (
     _codes_of,
     _DenseVectorDescriptor,
     _FieldPattern,
+    _FieldStream,
     _get_col_names,
-    _materialize_samples,
+    _inspect_fields_streaming,
+    _MappedStream,
     _numeric_to_1d,
+    _reiterable_samples,
     _select_candidate_fields,
     _series_elements,
     _source_field_name,
     _target_field_name,
-    inspect_field_pattern,
     register_view,
 )
 from pyhealth.views.vocab import RuntimeVocab, format_code
@@ -322,7 +324,9 @@ class TabularView(TaskView):
         self,
         field: str,
         pattern: _FieldPattern,
-        raw_values: list[Any],
+        raw_values: Iterable[Any],
+        dropped_fields: dict[str, str],
+        warnings_list: list[str],
         slot: str | None = None,
     ) -> FieldPlan | None:
         kind = pattern.kind
@@ -336,7 +340,7 @@ class TabularView(TaskView):
                 forward_fill=self.forward_fill,
                 normalize=self.normalize,
             )
-            proc.fit([{target: adapter.adapt_fit(r)} for r in raw_values], target)
+            proc.fit(_MappedStream(raw_values, target, adapter.adapt_fit), target)
             col_names = (
                 tuple(pattern.columns)
                 if pattern.columns and len(pattern.columns) == pattern.width
@@ -356,7 +360,7 @@ class TabularView(TaskView):
                 normalize=self.normalize, missing_indicator=self.missing_indicator
             )
             adapter = _StaticAdapter(pattern.width)
-            proc.fit([{target: adapter(r)} for r in raw_values], target)
+            proc.fit(_MappedStream(raw_values, target, adapter), target)
             names = list(
                 tuple(pattern.columns)
                 if pattern.columns and len(pattern.columns) == pattern.width
@@ -387,7 +391,7 @@ class TabularView(TaskView):
                 )
 
                 row_adapter = _StructRowAdapter(tuple(num_slots))
-                num_proc.fit([{target: row_adapter(r)} for r in raw_values], target)
+                num_proc.fit(_MappedStream(raw_values, target, row_adapter), target)
                 for spec in pattern.slots:
                     if spec.kind == "numeric":
                         if spec.columns and len(spec.columns) == spec.width:
@@ -428,10 +432,15 @@ class TabularView(TaskView):
             )
         if kind in ("code", "codeset", "set_code", "series_code", "series_codeset", "series_set_code"):
             is_series = kind.startswith("series_")
-            tokens_all: list[str] = []
-            for r in raw_values:
-                tokens_all.extend(_collect_all_tokens(r, slot) if (is_series or slot is not None) else _codes_of(r))
-            vocab = self._make_vocab(tokens_all)
+            vocab = self._make_vocab(
+                t
+                for r in raw_values
+                for t in (
+                    _collect_all_tokens(r, slot)
+                    if (is_series or slot is not None)
+                    else _codes_of(r)
+                )
+            )
             cols = vocab.non_special_tokens()
             code_to_idx = {tok: i for i, tok in enumerate(cols)}
             transform = _BagTransform(
@@ -449,23 +458,32 @@ class TabularView(TaskView):
             )
             cols = vocab.non_special_tokens()
             if not cols:
-                raise ValueError(
-                    "EventSeries vocabulary is empty after frequency filtering"
+                self._handle_unsupported(
+                    _source_field_name(field, slot),
+                    "EventSeries vocabulary is empty after frequency filtering",
+                    dropped_fields,
+                    warnings_list,
                 )
+                return None
             code_to_idx = {tok: i for i, tok in enumerate(cols)}
             if pattern.has_values:
                 summaries = _EVENT_SUMMARIES
-                raw_rows = [
-                    _event_raw_summaries(r, cols, code_to_idx, summaries)
-                    for r in raw_values
-                ]
-                mat = (
-                    np.stack(raw_rows)
-                    if raw_rows
-                    else np.zeros((0, len(cols) * len(summaries)))
+                width = len(cols) * len(summaries)
+                count = 0
+                mean = np.zeros(width, dtype=np.float64)
+                m2 = np.zeros(width, dtype=np.float64)
+                for r in raw_values:
+                    row = _event_raw_summaries(r, cols, code_to_idx, summaries)
+                    count += 1
+                    delta = row - mean
+                    mean += delta / count
+                    m2 += delta * (row - mean)
+                means = mean if count else np.zeros(width, dtype=np.float64)
+                stds = (
+                    np.sqrt(m2 / count)
+                    if count
+                    else np.ones(width, dtype=np.float64)
                 )
-                means = mat.mean(axis=0) if mat.size else np.zeros(mat.shape[1:])
-                stds = mat.std(axis=0) if mat.size else np.ones(mat.shape[1:])
                 transform = _EventSeriesValueTransform(
                     tuple(cols), code_to_idx, means, stds, summaries
                 )
@@ -492,7 +510,7 @@ class TabularView(TaskView):
         samples: Iterable[dict[str, Any]],
         input_keys: Sequence[str],
     ) -> ViewManifest:
-        samples = _materialize_samples(samples)
+        samples = _reiterable_samples(samples)
         self._processors = {}
         self._transforms = {}
         consumed: dict[str, FieldPlan] = {}
@@ -504,21 +522,16 @@ class TabularView(TaskView):
             "codeset": "series_codeset",
             "set_code": "series_set_code",
         }
-        for field in _select_candidate_fields(
+        candidates = _select_candidate_fields(
             input_keys, self.include_fields, self.exclude_fields
-        ):
-            raw_values = [self._apply_reducer(field, s.get(field)) for s in samples]
-            values = [
-                self._prune_record(field, rec, dropped_fields, warnings_list)
-                for rec in raw_values
-            ]
-            if (
-                self.drop_modalities
-                and any(v is not None for v in raw_values)
-                and all(v is None for v in values)
-            ):
+        )
+        patterns, all_pruned = _inspect_fields_streaming(
+            samples, candidates, self, dropped_fields, warnings_list
+        )
+        for field in candidates:
+            if field in all_pruned:
                 continue
-            pattern = inspect_field_pattern(field, values)
+            pattern = patterns[field]
             if pattern.kind == "unsupported":
                 for slot_name, reason in pattern.dropped_slots:
                     self._handle_unsupported(
@@ -531,6 +544,7 @@ class TabularView(TaskView):
                     warnings_list,
                 )
                 continue
+            field_stream = _FieldStream(samples, field, self)
             if pattern.kind == "series_struct":
                 for slot_name, reason in pattern.dropped_slots:
                     self._handle_unsupported(
@@ -544,7 +558,14 @@ class TabularView(TaskView):
                         axis=pattern.axis,
                         columns=spec.columns,
                     )
-                    plan = self._fit_one(field, virtual, values, slot=spec.name)
+                    plan = self._fit_one(
+                        field,
+                        virtual,
+                        field_stream,
+                        dropped_fields,
+                        warnings_list,
+                        slot=spec.name,
+                    )
                     if plan is not None:
                         consumed[plan.target_field] = plan
                 continue
@@ -553,9 +574,16 @@ class TabularView(TaskView):
                     self._handle_unsupported(
                         f"{field}.{slot_name}", reason, dropped_fields, warnings_list
                     )
-            plan = self._fit_one(field, pattern, values, slot=None)
+            plan = self._fit_one(
+                field, pattern, field_stream, dropped_fields, warnings_list, slot=None
+            )
             if plan is not None:
                 consumed[plan.target_field] = plan
+        if not consumed:
+            raise ValueError(
+                f"{type(self).__name__} could not consume any input fields "
+                f"(candidates={list(candidates)}, dropped={sorted(dropped_fields)})."
+            )
         self._manifest = ViewManifest(
             self.name, consumed, dropped_fields, tuple(warnings_list)
         )

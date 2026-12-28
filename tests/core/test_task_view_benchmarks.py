@@ -1210,14 +1210,13 @@ class TestLLMBenchmarks(unittest.TestCase):
         self.assertNotIn("specialty", eman.dropped_fields)
         event_codes = [str(e[1]) for e in event_parts[0][0]["events"]]
         self.assertTrue(any(c.startswith("specialty::") for c in event_codes))
-        # Disabling static events routes the static Code through on_unsupported.
-        disabled = _set_task(
-            self.dataset,
-            task,
-            EventView(include_static_events=False, on_unsupported="drop"),
-        )
-        for field in ("term", "context", "specialty"):
-            self.assertIn(field, disabled[0].view_manifest.dropped_fields)
+        # Disabling static events leaves no consumable timeline fields and raises.
+        with self.assertRaisesRegex(ValueError, "could not consume any input fields"):
+            _set_task(
+                self.dataset,
+                task,
+                EventView(include_static_events=False, on_unsupported="drop"),
+            )
 
         # Raw-expansion variant: views still project, prompt is unchanged.
         raw_parts = _set_task(
