@@ -1,20 +1,16 @@
 # Author: Aditya Kumar
-# Description: Tests of the rule-based clinical scores (BTY-110).
+# Description: Tests of the clinical score machinery (BTY-110).
 
 import math
 import tempfile
 import unittest
+from collections.abc import Mapping
 from pathlib import Path
 from typing import ClassVar
 
 import torch
 
-from pyhealth.benchmarks import (
-    AlvaradoScore,
-    ModelBenchmark,
-    PediatricAppendicitisScore,
-    ScoreItem,
-)
+from pyhealth.benchmarks import ClinicalScore, ModelBenchmark, ScoreItem
 from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.tasks import BaseTask
 
@@ -43,28 +39,6 @@ PRESENT = {
     "neutrophil_percentage": (75.0, 1),
 }
 ALL_PRESENT = {name: value for name, (value, _) in PRESENT.items()}
-# The PAS, with the points of Samuel 2002. Its cutoffs are inclusive, so the
-# measurements are just below them when absent and exactly at them when present.
-PAS_ABSENT = {
-    "cough_hop_tenderness": 0.0,
-    "anorexia": 0.0,
-    "temperature": 37.9,
-    "nausea_vomiting": 0.0,
-    "rlq_tenderness": 0.0,
-    "wbc_count": 9.9,
-    "neutrophil_percentage": 74.9,
-    "migration_of_pain": 0.0,
-}
-PAS_PRESENT = {
-    "cough_hop_tenderness": (1.0, 2),
-    "anorexia": (1.0, 1),
-    "temperature": (38.0, 1),
-    "nausea_vomiting": (1.0, 1),
-    "rlq_tenderness": (1.0, 2),
-    "wbc_count": (10.0, 1),
-    "neutrophil_percentage": (75.0, 1),
-    "migration_of_pain": (1.0, 1),
-}
 CONFIG = """version: "1.0"
 tables:
   visits:
@@ -86,13 +60,35 @@ def make_dataset(rows, schema=None, output_schema=None):
     )
 
 
-def run(rows, model=AlvaradoScore):
+class DemoScore(ClinicalScore):
+    """A score invented for these tests, not a published one.
+
+    Its items cover every kind the machinery supports: yes/no findings, an
+    inclusive ``at_least`` cutoff, a strict ``above`` one, and an item worth
+    more than a point. The published scores live with the benchmark that uses
+    them and are tested there.
+    """
+
+    items: ClassVar[tuple[ScoreItem, ...]] = (
+        ScoreItem("migration_of_pain", 1),
+        ScoreItem("anorexia", 1),
+        ScoreItem("nausea_vomiting", 1),
+        ScoreItem("rlq_tenderness", 2),
+        ScoreItem("rebound_tenderness", 1),
+        ScoreItem("temperature", 1, at_least=37.3, unit="Celsius"),
+        ScoreItem("wbc_count", 2, above=10.0, unit="x10^9/L"),
+        ScoreItem("neutrophil_percentage", 1, at_least=75.0, unit="%"),
+    )
+    cutoffs: ClassVar[Mapping[str, int]] = {"low": 5, "likely": 7, "high": 9}
+
+
+def run(rows, model=DemoScore):
     dataset = make_dataset(rows)
     batch = next(iter(get_dataloader(dataset, batch_size=len(rows))))
     return model(dataset)(**batch)
 
 
-def totals(rows, model=AlvaradoScore):
+def totals(rows, model=DemoScore):
     return run(rows, model)["score"].flatten().tolist()
 
 
@@ -112,13 +108,13 @@ class AppendicitisTask(BaseTask):
         ]
 
 
-class TestAlvaradoScore(unittest.TestCase):
-    def test_each_item_adds_its_published_points(self):
+class TestClinicalScore(unittest.TestCase):
+    def test_each_item_adds_its_points(self):
         rows = [{**ABSENT, name: value} for name, (value, _) in PRESENT.items()]
         self.assertEqual(totals(rows), [float(p) for _, p in PRESENT.values()])
 
     def test_range_is_zero_to_ten(self):
-        self.assertEqual(AlvaradoScore.max_score(), 10)
+        self.assertEqual(DemoScore.max_score(), 10)
         self.assertEqual(totals([ABSENT, ALL_PRESENT]), [0.0, 10.0])
 
     def test_missing_values_add_no_points(self):
@@ -136,7 +132,7 @@ class TestAlvaradoScore(unittest.TestCase):
         schema = dict.fromkeys(ABSENT, ("tensor", {"impute_strategy": "zero"}))
         dataset = make_dataset(rows, schema)
         batch = next(iter(get_dataloader(dataset, batch_size=2)))
-        score = AlvaradoScore(dataset)(**batch)["score"]
+        score = DemoScore(dataset)(**batch)["score"]
         self.assertEqual(score.flatten().tolist(), totals(rows))
         self.assertEqual(score.flatten().tolist(), [7.0, 0.0])
 
@@ -147,13 +143,9 @@ class TestAlvaradoScore(unittest.TestCase):
             row = {**row, name: value}
             rows.append(row)
         output = run(rows)
-        for cutoff, total in {
-            "compatible": 5,
-            "probable": 7,
-            "very_probable": 9,
-        }.items():
+        for cutoff, total in {"low": 5, "likely": 7, "high": 9}.items():
             with self.subTest(cutoff=cutoff):
-                flagged = output["y_prob"] >= AlvaradoScore.threshold(cutoff)
+                flagged = output["y_prob"] >= DemoScore.threshold(cutoff)
                 self.assertEqual(flagged.tolist(), (output["score"] >= total).tolist())
 
     def test_feature_keys_rename_input_fields(self):
@@ -163,15 +155,15 @@ class TestAlvaradoScore(unittest.TestCase):
         ]
         dataset = make_dataset(rows)
         with self.assertRaisesRegex(ValueError, "wbc_count"):
-            AlvaradoScore(dataset)
-        model = AlvaradoScore(dataset, feature_keys={"wbc_count": "WBC_Count"})
+            DemoScore(dataset)
+        model = DemoScore(dataset, feature_keys={"wbc_count": "WBC_Count"})
         batch = next(iter(get_dataloader(dataset, batch_size=2)))
         self.assertEqual(model(**batch)["score"].flatten().tolist(), [0.0, 10.0])
 
     def test_rejects_inputs_it_would_score_wrongly(self):
         rows = [ABSENT, ALL_PRESENT]
         with self.assertRaisesRegex(ValueError, "no items"):
-            AlvaradoScore(make_dataset(rows), feature_keys={"fever": "temperature"})
+            DemoScore(make_dataset(rows), feature_keys={"fever": "temperature"})
         for options in (
             {"normalization": "zscore"},
             {"missing_indicators": True},
@@ -184,11 +176,11 @@ class TestAlvaradoScore(unittest.TestCase):
                 self.subTest(options=options),
                 self.assertRaisesRegex(ValueError, "raw values"),
             ):
-                AlvaradoScore(make_dataset(rows, schema))
+                DemoScore(make_dataset(rows, schema))
         with self.assertRaisesRegex(ValueError, "yes/no"):
             totals([{**ABSENT, "anorexia": 2.0}, ABSENT])
         with self.assertRaisesRegex(ValueError, "binary"):
-            AlvaradoScore(make_dataset(rows, output_schema={"label": "regression"}))
+            DemoScore(make_dataset(rows, output_schema={"label": "regression"}))
 
     def test_score_item_cutoffs(self):
         values = torch.tensor([9.9, 10.0, 10.1, math.nan])
@@ -201,35 +193,6 @@ class TestAlvaradoScore(unittest.TestCase):
         self.assertEqual(fever.score(torch.tensor([37.5, 37.6])).tolist(), [0.0, 1.0])
         with self.assertRaisesRegex(ValueError, "not both"):
             ScoreItem("wbc_count", 2, above=10.0, at_least=10.0)
-
-
-class TestPediatricAppendicitisScore(unittest.TestCase):
-    def test_each_item_adds_its_published_points(self):
-        rows = [{**PAS_ABSENT, name: v} for name, (v, _) in PAS_PRESENT.items()]
-        self.assertEqual(
-            totals(rows, PediatricAppendicitisScore),
-            [float(points) for _, points in PAS_PRESENT.values()],
-        )
-
-    def test_range_and_missing_values(self):
-        present = {name: value for name, (value, _) in PAS_PRESENT.items()}
-        rows = [PAS_ABSENT, present, {**present, "cough_hop_tenderness": math.nan}]
-        self.assertEqual(PediatricAppendicitisScore.max_score(), 10)
-        self.assertEqual(totals(rows, PediatricAppendicitisScore), [0.0, 10.0, 8.0])
-
-    def test_thresholds_select_totals_at_or_above_the_cutoff(self):
-        rows, row = [PAS_ABSENT], dict(PAS_ABSENT)
-        for name, (value, _) in PAS_PRESENT.items():
-            row = {**row, name: value}
-            rows.append(row)  # totals 2, 3, 4, 5, 7, 8, 9, 10
-        output = run(rows, PediatricAppendicitisScore)
-        for cutoff, total in {"intermediate": 4, "appendicitis": 6, "high": 8}.items():
-            with self.subTest(cutoff=cutoff):
-                threshold = PediatricAppendicitisScore.threshold(cutoff)
-                self.assertEqual(
-                    (output["y_prob"] >= threshold).tolist(),
-                    (output["score"] >= total).tolist(),
-                )
 
 
 class TestModelBenchmark(unittest.TestCase):
@@ -268,9 +231,9 @@ class TestModelBenchmark(unittest.TestCase):
                 },
                 "models": [
                     {
-                        "id": "alvarado",
+                        "id": "demo_score",
                         "version": "1",
-                        "target": "pyhealth.benchmarks.AlvaradoScore",
+                        "target": f"{__name__}.DemoScore",
                         "training": {"epochs": 0},
                     },
                     {
@@ -294,7 +257,7 @@ class TestModelBenchmark(unittest.TestCase):
             }
             for model_id, result in results.items():
                 self.assertEqual(result.status, "success", (model_id, result.metadata))
-            metrics = results["alvarado"].metrics
+            metrics = results["demo_score"].metrics
             self.assertEqual(metrics["roc_auc"], {"mean": 1.0, "std": 0.0})
             for seed in (42, 1337):
                 splits = [

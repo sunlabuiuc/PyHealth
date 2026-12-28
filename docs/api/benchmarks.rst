@@ -151,16 +151,10 @@ give them ``epochs: 0``:
       - id: alvarado
         name: Alvarado score
         version: <commit SHA>
-        target: pyhealth.benchmarks.AlvaradoScore
+        target: pyhealth.benchmarks.AlvaradoScoreModel
         params:
           feature_keys: {wbc_count: WBC_Count}
         training: {epochs: 0}
-
-.. autoclass:: pyhealth.benchmarks.AlvaradoScore
-    :members:
-
-.. autoclass:: pyhealth.benchmarks.PediatricAppendicitisScore
-    :members:
 
 .. autoclass:: pyhealth.benchmarks.ClinicalScore
     :members:
