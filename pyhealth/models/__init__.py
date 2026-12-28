@@ -338,7 +338,6 @@ from .time_delta_gru import (
     elapsed_time_to_delta as elapsed_time_to_delta,
 )
 
-from .tardiff import (
     TarDiff as TarDiff,
     SinusoidalTimestepEmbedding as SinusoidalTimestepEmbedding,
     ConditionalDenoiser1D as ConditionalDenoiser1D,
