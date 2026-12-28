@@ -91,6 +91,33 @@ class TestMainTable(unittest.TestCase):
             self.assertLessEqual(float(row["shifted_minus_id_low95"]), delta)
             self.assertGreaterEqual(float(row["shifted_minus_id_high95"]), delta)
 
+    def test_cli_custom_metric_keys(self):
+        for name in ("a.json", "b.json"):
+            path = self.root / name
+            result = json.loads(path.read_text())
+            for seed in result["metadata"]["seeds"].values():
+                metrics = seed["metrics"]
+                seed["metrics"] = {
+                    "calibration": metrics["ece"],
+                    "roc": metrics["roc_auc"],
+                    "precision_recall": metrics["pr_auc"],
+                }
+            path.write_text(json.dumps(result))
+
+        out = self.root / "custom.csv"
+        subprocess.run(
+            [sys.executable, str(SCRIPT), str(self.manifest), str(out),
+             "--keys", "roc", "precision_recall", "calibration"],
+            check=True,
+        )
+        with out.open() as stream:
+            rows = csv.DictReader(stream)
+            means = [(r["metric"], float(r["id_mean"]), float(r["shifted_mean"]))
+                     for r in rows]
+        self.assertEqual(
+            means, [("AUROC", .8, .7), ("AUPRC", .45, .45), ("ECE", .12, .12)]
+        )
+
     def test_excess_metric_keys(self):
         keys = table.DEFAULT_KEYS + ("ece",)
         with self.assertRaises(ValueError):
