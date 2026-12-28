@@ -587,6 +587,32 @@ class TestTranslationBenchmark(unittest.TestCase):
         for cls in (TranslationBenchmark, ModelBenchmark):
             self.assertEqual(self.run_counting(cls, "same", task), (ours, 0))
 
+    def test_failed_rerun_keeps_the_plain_result(self):
+        task = self.task(self.MLP)
+        self.run_benchmark(ModelBenchmark, "kept", task)
+        folder = self.root / "kept" / "m4"
+
+        def files():
+            return {p: p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+
+        before = files()
+        self.assertIn(folder / "dka" / "mlp" / "seed42" / "best.ckpt", before)
+        env = {"paths": {"output_dir": str(folder)}}
+        with mock.patch.object(
+            TranslationBenchmark, "_describe", side_effect=RuntimeError("no details")
+        ):
+            (result,) = TranslationBenchmark(env, [task]).run().values()
+        self.assertEqual(result.status, "failed")
+        self.assertIn("no details", result.metadata["error"])
+        self.assertEqual(files(), before)
+        # The next run tries again, and leaves only its own files.
+        ours, runs = self.run_counting(TranslationBenchmark, "kept", task, n_boot=5)
+        self.assertEqual(runs, 1)
+        self.assert_details_match_metrics(ours)
+        self.assertEqual([p.name for p in folder.iterdir()], ["dka"])
+        self.assertEqual([p.name for p in (folder / "dka").iterdir()], ["mlp"])
+        self.assertEqual(files().keys(), before.keys())
+
     def test_result_with_details_for_some_seeds_is_run_again(self):
         task = self.task(self.MLP)
         self.run_benchmark(TranslationBenchmark, "part", task, n_boot=5)

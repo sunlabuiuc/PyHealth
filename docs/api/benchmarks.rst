@@ -246,7 +246,8 @@ It reads ``<results>/<dataset>/<task>/<model>/result.json`` and writes
   each new task.
 
 ``examples/clinical_tasks/rq7_report.yaml`` says which tasks are existing or
-new, and which models form a family. With ``--synthetic`` instead of
+new, and which models form a family. Its task and model ids are placeholders
+until the RQ7 benchmark suite exists. With ``--synthetic`` instead of
 ``--results``, the command reports on simulated results, marked as such.
 
 A plain :class:`~pyhealth.benchmarks.ModelBenchmark` result has only metric
@@ -262,8 +263,9 @@ and adds aggregates to each seed's entry, never patient ids or predictions:
     TranslationBenchmark(env, tasks).run()
 
 If the folder already holds plain ``ModelBenchmark`` results of the same model
-versions, those of binary tasks are run again to add the aggregates, and their
-run folders are replaced.
+versions, those of binary tasks are run again to add the aggregates. A run
+folder is replaced, with its checkpoints, once its new run succeeds; if that
+fails, the plain result stays.
 
 Each entry's ``cohort`` digest, which shows whether two models were tested on
 the same patients, is an unkeyed hash of the test patients' ids and labels. It

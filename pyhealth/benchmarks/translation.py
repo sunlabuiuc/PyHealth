@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import math
+import os
 import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -240,8 +241,9 @@ class TranslationBenchmark(ModelBenchmark):
     A saved result of the same ``version`` is reused as in
     :class:`ModelBenchmark`, unless its task has a binary label and a seed has
     no ``translation`` key, as after a plain :class:`ModelBenchmark` run in the
-    same folder. That model is trained again and its run folder replaced. The
-    key is null if the model itself does not report a binary mode.
+    same folder. That model is trained again, and its run folder is replaced
+    once that succeeds; if it fails, the folder stays as it was. The key is
+    null if the model itself does not report a binary mode.
 
     Args:
         env: As in :class:`ModelBenchmark`. For the report's folder layout, set
@@ -290,6 +292,32 @@ class TranslationBenchmark(ModelBenchmark):
             logger.info(f"[no translation details, runs again] {ev.params}")
             return None
         return hit
+
+    @override
+    def _evaluate(
+        self,
+        evaluations: Sequence[Evaluation],
+        cache_dir: Path | None,
+        output_dir: Path | None,
+    ) -> dict[Evaluation, Result]:
+        """As usual, but a result that lacks details is kept until it is replaced."""
+        results: dict[Evaluation, Result] = {}
+        for ev in evaluations:
+            lacks_details = (
+                self.saved(ev, output_dir) is None
+                and super().saved(ev, output_dir) is not None
+            )
+            if not lacks_details:
+                results |= super()._evaluate([ev], cache_dir, output_dir)
+                continue
+            # The base class empties the run folder first, so run elsewhere.
+            with tempfile.TemporaryDirectory(dir=output_dir, prefix=".rerun-") as tmp:
+                results |= super()._evaluate([ev], cache_dir, Path(tmp))
+                if results[ev].status == "success":
+                    run_dir = self.run_output_dir(ev, output_dir)
+                    os.replace(run_dir, Path(tmp) / "replaced")
+                    os.replace(self.run_output_dir(ev, Path(tmp)), run_dir)
+        return results
 
     def _describe(
         self, mode: Any, y_true: Any, y_prob: Any, patient_ids: Any, seed: int
