@@ -1,0 +1,437 @@
+{
+  "version": "1aa8147642ef056bd6f574ce4ee586c9396efc9c",
+  "metrics": {
+    "change/ECE": {
+      "mean": -0.0014419997,
+      "std": 0.0024200744
+    },
+    "change/brier": {
+      "mean": -0.0096433243,
+      "std": 0.0027386534
+    },
+    "change/calibration_intercept": {
+      "mean": -0.1852259253,
+      "std": 0.0982065506
+    },
+    "change/calibration_slope": {
+      "mean": -0.4498946867,
+      "std": 0.0559749418
+    },
+    "change/pr_auc": {
+      "mean": -0.2889118876,
+      "std": 0.0110138674
+    },
+    "change/pr_auc_lift": {
+      "mean": -3.1061833196,
+      "std": 0.7699687065
+    },
+    "change/roc_auc": {
+      "mean": -0.1653060918,
+      "std": 0.00744305
+    },
+    "in_dist/ECE": {
+      "mean": 0.0120418325,
+      "std": 0.0023378284
+    },
+    "in_dist/brier": {
+      "mean": 0.0363857299,
+      "std": 0.0027189702
+    },
+    "in_dist/calibration_intercept": {
+      "mean": 0.0122504333,
+      "std": 0.101209031
+    },
+    "in_dist/calibration_slope": {
+      "mean": 1.0185787385,
+      "std": 0.0642381882
+    },
+    "in_dist/pr_auc": {
+      "mean": 0.4588537036,
+      "std": 0.0092079078
+    },
+    "in_dist/pr_auc_lift": {
+      "mean": 8.9220708876,
+      "std": 0.7104073478
+    },
+    "in_dist/prevalence": {
+      "mean": 0.0516888434,
+      "std": 0.0032635835
+    },
+    "in_dist/roc_auc": {
+      "mean": 0.8446591943,
+      "std": 0.0056229266
+    },
+    "shifted/ECE": {
+      "mean": 0.0105998328,
+      "std": 0.0005440645
+    },
+    "shifted/brier": {
+      "mean": 0.0267424056,
+      "std": 2.8368e-05
+    },
+    "shifted/calibration_intercept": {
+      "mean": -0.172975492,
+      "std": 0.0033997896
+    },
+    "shifted/calibration_slope": {
+      "mean": 0.5686840518,
+      "std": 0.0148801819
+    },
+    "shifted/pr_auc": {
+      "mean": 0.169941816,
+      "std": 0.0020857087
+    },
+    "shifted/pr_auc_lift": {
+      "mean": 5.815887568,
+      "std": 0.071378826
+    },
+    "shifted/prevalence": {
+      "mean": 0.0292202719,
+      "std": 0.0
+    },
+    "shifted/roc_auc": {
+      "mean": 0.6793531026,
+      "std": 0.003006136
+    }
+  },
+  "metadata": {
+    "seeds": {
+      "42": {
+        "metrics": {
+          "in_dist/roc_auc": 0.8505071365521377,
+          "in_dist/pr_auc": 0.46396125691834034,
+          "in_dist/ECE": 0.011442329974782136,
+          "in_dist/brier": 0.03441067785024643,
+          "in_dist/calibration_intercept": -0.08597457955559333,
+          "in_dist/calibration_slope": 0.9878877978192556,
+          "in_dist/prevalence": 0.0496417604912999,
+          "in_dist/pr_auc_lift": 9.346188618746774,
+          "shifted/roc_auc": 0.6753971291664681,
+          "shifted/pr_auc": 0.17045537077775824,
+          "shifted/ECE": 0.01136119734324933,
+          "shifted/brier": 0.026731770485639572,
+          "shifted/calibration_intercept": -0.17751764272675546,
+          "shifted/calibration_slope": 0.5488727745954117,
+          "shifted/prevalence": 0.029220271889160893,
+          "shifted/pr_auc_lift": 5.833462858399609,
+          "change/roc_auc": -0.17511000738566962,
+          "change/pr_auc": -0.2935058861405821,
+          "change/ECE": -8.113263153280634e-05,
+          "change/brier": -0.007678907364606857,
+          "change/calibration_intercept": -0.09154306317116213,
+          "change/calibration_slope": -0.4390150232238439,
+          "change/pr_auc_lift": -3.5127257603471653
+        },
+        "intervals": {
+          "in_dist/roc_auc": [
+            0.8041879059773797,
+            0.8914998566740562
+          ],
+          "in_dist/pr_auc": [
+            0.36290335018380376,
+            0.5702698259386021
+          ],
+          "in_dist/ECE": [
+            0.010567865849538357,
+            0.02302739759516295
+          ],
+          "in_dist/brier": [
+            0.028249965514987707,
+            0.04125432213768363
+          ],
+          "in_dist/calibration_intercept": [
+            -0.30833731038083684,
+            0.13485290250962384
+          ],
+          "in_dist/calibration_slope": [
+            0.8387777655734671,
+            1.1612742252654231
+          ],
+          "in_dist/prevalence": [
+            0.04094165813715456,
+            0.05886642784032752
+          ],
+          "in_dist/pr_auc_lift": [
+            7.288343778107657,
+            11.954215122920314
+          ],
+          "shifted/roc_auc": [
+            0.6473052478399934,
+            0.7007326123099307
+          ],
+          "shifted/pr_auc": [
+            0.1392932013799734,
+            0.20484770726668988
+          ],
+          "shifted/ECE": [
+            0.009621256204999215,
+            0.014048586570787258
+          ],
+          "shifted/brier": [
+            0.024687266163527965,
+            0.0287651470862329
+          ],
+          "shifted/calibration_intercept": [
+            -0.27448546814544206,
+            -0.09459216620516064
+          ],
+          "shifted/calibration_slope": [
+            0.4647362767376399,
+            0.6280796650744782
+          ],
+          "shifted/prevalence": [
+            0.026824313766341996,
+            0.03151205791968332
+          ],
+          "shifted/pr_auc_lift": [
+            4.803765352722637,
+            7.141135114712501
+          ]
+        },
+        "n": {
+          "in_dist": 1954,
+          "shifted": 19199,
+          "train": 15632,
+          "val": 1954
+        },
+        "fit": {
+          "C": 0.01
+        }
+      },
+      "1337": {
+        "metrics": {
+          "in_dist/roc_auc": 0.8370686255176495,
+          "in_dist/pr_auc": 0.44592625729165625,
+          "in_dist/ECE": 0.01515736254342015,
+          "in_dist/brier": 0.04023045301437378,
+          "in_dist/calibration_intercept": 0.1515227260707219,
+          "in_dist/calibration_slope": 0.9598744495269426,
+          "in_dist/prevalence": 0.05629477993858751,
+          "in_dist/pr_auc_lift": 7.921271879526331,
+          "shifted/roc_auc": 0.6799827619153096,
+          "shifted/pr_auc": 0.17220048438144292,
+          "shifted/ECE": 0.010315339085791742,
+          "shifted/brier": 0.026714222505688667,
+          "shifted/calibration_intercept": -0.16933894806047115,
+          "shifted/calibration_slope": 0.5724443923214113,
+          "shifted/prevalence": 0.029220271889160893,
+          "shifted/pr_auc_lift": 5.893185560854407,
+          "change/roc_auc": -0.1570858636023399,
+          "change/pr_auc": -0.2737257729102133,
+          "change/ECE": -0.004842023457628408,
+          "change/brier": -0.013516230508685112,
+          "change/calibration_intercept": -0.32086167413119304,
+          "change/calibration_slope": -0.38743005720553125,
+          "change/pr_auc_lift": -2.0280863186719236
+        },
+        "intervals": {
+          "in_dist/roc_auc": [
+            0.7907110541811015,
+            0.8820093123304426
+          ],
+          "in_dist/pr_auc": [
+            0.3502645904001383,
+            0.5477370587046355
+          ],
+          "in_dist/ECE": [
+            0.011603448003675397,
+            0.02595789030067024
+          ],
+          "in_dist/brier": [
+            0.033176364935934545,
+            0.04768166150897741
+          ],
+          "in_dist/calibration_intercept": [
+            -0.07651187078934817,
+            0.3540881420837295
+          ],
+          "in_dist/calibration_slope": [
+            0.8047705980286896,
+            1.1361746441535678
+          ],
+          "in_dist/prevalence": [
+            0.0465711361310133,
+            0.066542988741044
+          ],
+          "in_dist/pr_auc_lift": [
+            6.24176277069082,
+            10.01684482849117
+          ],
+          "shifted/roc_auc": [
+            0.6530272412362814,
+            0.7087864461095318
+          ],
+          "shifted/pr_auc": [
+            0.1426606197808351,
+            0.2073938192124384
+          ],
+          "shifted/ECE": [
+            0.008172976309969118,
+            0.012836980979965882
+          ],
+          "shifted/brier": [
+            0.02474881294183433,
+            0.028645283076912165
+          ],
+          "shifted/calibration_intercept": [
+            -0.26828720872309336,
+            -0.07188588154432127
+          ],
+          "shifted/calibration_slope": [
+            0.49569610936382597,
+            0.6533900691344757
+          ],
+          "shifted/prevalence": [
+            0.026927183707484766,
+            0.03156544611698526
+          ],
+          "shifted/pr_auc_lift": [
+            4.91105455450525,
+            7.056821394543519
+          ]
+        },
+        "n": {
+          "in_dist": 1954,
+          "shifted": 19199,
+          "train": 15632,
+          "val": 1954
+        },
+        "fit": {
+          "C": 0.01
+        }
+      },
+      "2024": {
+        "metrics": {
+          "in_dist/roc_auc": 0.8464018209544313,
+          "in_dist/pr_auc": 0.4666735966188609,
+          "in_dist/ECE": 0.009525804998717267,
+          "in_dist/brier": 0.03451605886220932,
+          "in_dist/calibration_intercept": -0.028796846595511873,
+          "in_dist/calibration_slope": 1.1079739681958483,
+          "in_dist/prevalence": 0.04912998976458546,
+          "in_dist/pr_auc_lift": 9.498752164513064,
+          "shifted/roc_auc": 0.6826794165753786,
+          "shifted/pr_auc": 0.16716959288348593,
+          "shifted/ECE": 0.010122961890959662,
+          "shifted/brier": 0.026781223714351654,
+          "shifted/calibration_intercept": -0.1720698852468218,
+          "shifted/calibration_slope": 0.5847349886057046,
+          "shifted/prevalence": 0.029220271889160893,
+          "shifted/pr_auc_lift": 5.721014284795092,
+          "change/roc_auc": -0.16372240437905272,
+          "change/pr_auc": -0.29950400373537495,
+          "change/ECE": 0.0005971568922423943,
+          "change/brier": -0.007734835147857666,
+          "change/calibration_intercept": -0.14327303865130991,
+          "change/calibration_slope": -0.5232389795901436,
+          "change/pr_auc_lift": -3.7777378797179724
+        },
+        "intervals": {
+          "in_dist/roc_auc": [
+            0.7986353697113916,
+            0.8899001987204606
+          ],
+          "in_dist/pr_auc": [
+            0.36203824598941986,
+            0.5640429052036372
+          ],
+          "in_dist/ECE": [
+            0.00879705582314982,
+            0.020961337022201192
+          ],
+          "in_dist/brier": [
+            0.027936464035883547,
+            0.041396637354046105
+          ],
+          "in_dist/calibration_intercept": [
+            -0.27627970678036357,
+            0.1843756007001808
+          ],
+          "in_dist/calibration_slope": [
+            0.9298739475860643,
+            1.3169377570618914
+          ],
+          "in_dist/prevalence": [
+            0.03991811668372569,
+            0.05885363357215967
+          ],
+          "in_dist/pr_auc_lift": [
+            7.437443956324051,
+            12.243549055754364
+          ],
+          "shifted/roc_auc": [
+            0.6550068812934288,
+            0.709937535948215
+          ],
+          "shifted/pr_auc": [
+            0.13566936803182947,
+            0.20162264959482434
+          ],
+          "shifted/ECE": [
+            0.008192799193277676,
+            0.012796227502525475
+          ],
+          "shifted/brier": [
+            0.024604360898956658,
+            0.028891681181266903
+          ],
+          "shifted/calibration_intercept": [
+            -0.27346034151112547,
+            -0.0864726312527984
+          ],
+          "shifted/calibration_slope": [
+            0.49591480736840804,
+            0.66639886453596
+          ],
+          "shifted/prevalence": [
+            0.026720141674045524,
+            0.03161623001197979
+          ],
+          "shifted/pr_auc_lift": [
+            4.669100398075643,
+            6.931235764670856
+          ]
+        },
+        "n": {
+          "in_dist": 1954,
+          "shifted": 19199,
+          "train": 15632,
+          "val": 1954
+        },
+        "fit": {
+          "C": 0.01
+        }
+      }
+    },
+    "protocol": {
+      "source": "A",
+      "target": "B",
+      "ratios": [
+        0.8,
+        0.1,
+        0.1
+      ],
+      "parts": [
+        "train",
+        "val",
+        "in_dist",
+        "shifted"
+      ],
+      "max_stay_hours": 60,
+      "missing_mode": "raw",
+      "clean_clinical_units": true,
+      "processors_fit_on": "train"
+    },
+    "bootstrap": {
+      "resamples": 1000,
+      "unit": "patient, within each test part",
+      "interval": "percentile, 95 percent"
+    },
+    "command": "python leaderboard/research/rq3/physionet2019/run_shift.py --root <data> --cache-dir <cache> --work-dir <work> --output-dir leaderboard/research/rq3/physionet2019 --source A --max-stay-hours 60 --num-workers 4 --threads 8",
+    "environment": {
+      "python": "3.12.16",
+      "torch": "2.13.0",
+      "device": "cpu"
+    }
+  }
+}
