@@ -108,6 +108,9 @@ hf = [
 ptbxl = [
   "wfdb>=4.2.0",
 ]
+vitaldb = [
+  "vitaldb>=1.7.0",
+]
 xgboost = [
   "xgboost>=2.0",
 ]
@@ -190,7 +193,7 @@ datasets = ">=3.0.0"
 # the solver floats the unbounded core range, so pin the pair for the test env.
 transformers = "==4.53.2"
 msgpack = ">=1.0"
-pyhealth = { path = ".", editable = true, extras = ["ptbxl"] }
+pyhealth = { path = ".", editable = true, extras = ["ptbxl", "vitaldb"] }
 
 [tool.pixi.feature.nlp.pypi-dependencies]
 pyhealth = { path = ".", editable = true, extras = ["nlp"] }

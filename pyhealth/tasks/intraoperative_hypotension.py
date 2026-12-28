@@ -13,7 +13,6 @@ windows deliberately does not: see ``IntraoperativeHypotensionPrediction``.
 from __future__ import annotations
 
 import logging
-import zlib
 from collections.abc import Sequence
 from fractions import Fraction
 from typing import Any, ClassVar
@@ -26,7 +25,11 @@ from .base_task import BaseTask
 
 logger = logging.getLogger(__name__)
 
-# Every case in the release is de-identified to start at 2100-01-01 00:00 UTC.
+# The release de-identifies its recording times by moving every case to
+# 2100-01-01 00:00 UTC, so the absolute times in a .vital file carry no date.
+# This is an assumption about the data, not something the format records: a
+# wrong origin shifts the MAP times away from ``opstart`` and ``opend``, which
+# come from the clinical table, and the case then yields no usable window.
 CASE_START = 4102444800.0
 
 
@@ -103,13 +106,21 @@ class IntraoperativeHypotensionPrediction(BaseTask):
     from stable periods. That makes the current MAP look more predictive than
     it is (Enevoldsen and Vistisen, Anesthesiology 2022,
     https://doi.org/10.1097/ALN.0000000000004320). Here a window is skipped only
-    for reasons that do not depend on its label:
+    for these reasons:
 
     - the last MAP reading is already below ``threshold``, or is older than
       ``max_gap`` seconds;
     - more than ``1 - min_coverage`` of the MAP in the horizon, or of a
       waveform in the window, is missing;
     - a waveform is constant (disconnected sensor).
+
+    The first and last of those do not depend on the window's label, but the
+    horizon-coverage rule does: it reads the MAP after ``t``, which is what the
+    label is made from. Readings go missing when the arterial line is flushed
+    or disturbed, which can happen during an event, so this rule may drop
+    positive windows more often than negative ones. Set ``min_coverage`` to 0
+    to keep every window whose input is usable, at the cost of labelling some
+    windows 0 on sparse MAP.
 
     Each sample also has ``current_map``, the last MAP reading at ``t``. It is
     not a model input. Use it to score the baseline that a model has to beat:
@@ -139,6 +150,7 @@ class IntraoperativeHypotensionPrediction(BaseTask):
             near 300, and zeroing it gives negative ones.
         max_gap: Longest time a MAP reading stays valid, in seconds.
         min_coverage: Fraction of the MAP and waveforms that must be present.
+            The MAP part of this test looks after ``t``; see above.
 
     Raises:
         ValueError: If a duration or frequency is not positive, no signal track
@@ -238,8 +250,11 @@ class IntraoperativeHypotensionPrediction(BaseTask):
         tracks = [*self.signal_tracks, self.map_track]
         try:
             recording = VitalFile(event["vital_file"], tracks)
-        except (OSError, EOFError, zlib.error) as exc:
-            # One damaged download should not stop a run over thousands of cases.
+        except Exception as exc:  # noqa: BLE001 - the parser's errors vary
+            # One damaged download should not stop a run over thousands of
+            # cases. A truncated file reaches the reader as an OSError,
+            # EOFError or zlib.error, but the parser raises its own errors on
+            # malformed headers, so anything it throws is treated as damage.
             logger.warning(
                 f"Skipping unreadable recording {event['vital_file']}: {exc}"
             )

@@ -48,7 +48,9 @@ class VitalDBDataset(BaseDataset):
 
     Args:
         root: Directory containing ``clinical_data.csv`` and ``vital_files/``.
-        dataset_name: Name of the dataset. Defaults to ``"vitaldb"``.
+        dataset_name: Prefix of the stored dataset name, which also
+            carries a hash of the available recordings, as in
+            ``"vitaldb_1a2b3c4d"``. Defaults to ``"vitaldb"``.
         config_path: YAML config. Defaults to the packaged
             ``configs/vitaldb.yaml``.
         cache_dir: Cache directory, see :class:`BaseDataset`.
