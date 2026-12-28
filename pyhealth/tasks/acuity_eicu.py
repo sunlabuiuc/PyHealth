@@ -167,10 +167,19 @@ class ICUAcuityEICU(_YAIBEICUTask):
       rate of 0 ends the period, and so do 24 hours without a record.
     - **CRRT**: from the first to the last CVVH or CVVHD entry in
       ``treatment``, or to ICU discharge if one is active upon discharge.
-    - **Massive transfusion** (``include_massive_transfusion``): present when
-      a blood product is recorded in ``intakeoutput`` and at least 10 units
-      (2,000 mL, at 200 mL per unit) were recorded in the 24 hours up to
-      then. It sets the state, and has no label of its own.
+    - **Massive transfusion** (``include_massive_transfusion``): present for
+      as long as the blood products recorded in ``intakeoutput`` over the
+      past 24 hours add up to at least 10 units (2,000 mL, at 200 mL per
+      unit), so up to 24 hours after the last one. It sets the state, and
+      has no label of its own. The paper gives no separate duration. It
+      calls a patient unstable who "had a massive blood transfusion (> 10
+      units in the last 24 h)" and takes its acuity definition from Ren et
+      al. (2020, https://arxiv.org/abs/2005.05163), who check "for each
+      four-hour interval" whether the total "in the prior 24 hours met or
+      exceeded 10 units". The authors' eICU code instead marks only the
+      times of the records that reach the total, and
+      :class:`~pyhealth.tasks.ICUAcuityMIMIC4` uses the charted start and
+      end of MIMIC-IV's massive transfusion procedure.
 
     A period that is never charted off ends at the last observation, so a
     "stop" can mean that charting stopped. A ventilation or CRRT period also
@@ -181,6 +190,10 @@ class ICUAcuityEICU(_YAIBEICUTask):
     inputs such as FiO2 may already reflect a therapy whose labeled onset is
     in the next interval. The care plan and therapy records themselves are
     used for the labels only.
+
+    The CVVH and CVVHD ``treatment`` strings and the care plan values were
+    checked only on synthetic data and the open eICU demo, not on the full
+    eICU-CRD, which may chart these therapies under other values too.
 
     One sample per stay and interval ``j >= 1`` (the prediction window) whose
     observation window, hours ``[4(j - 1), 4j)``, has at least one event:
@@ -362,7 +375,7 @@ class ICUAcuityEICU(_YAIBEICUTask):
     def _massive_transfusions(
         self, patient: Any
     ) -> dict[int, list[tuple[float, float]]]:
-        """Per stay: times with at least 10 units in the 24 hours up to then."""
+        """Per stay: periods with at least 10 units in the past 24 hours."""
         volumes: dict[int, list[tuple[float, float]]] = {}
         for stay_id, offset, volume in _rows(
             patient,
@@ -374,14 +387,22 @@ class ICUAcuityEICU(_YAIBEICUTask):
             if volume is not None and volume > 0:
                 volumes.setdefault(stay_id, []).append((offset, volume))
         needed = MASSIVE_TRANSFUSION_UNITS * TRANSFUSION_UNIT_ML
-        return {
-            stay_id: [
-                (now, now)
-                for now in sorted({offset for offset, _ in rows})
-                if sum(v for t, v in rows if now - 24 * 60 <= t <= now) >= needed
-            ]
-            for stay_id, rows in volumes.items()
-        }
+        day = 24 * 60
+        periods: dict[int, list[tuple[float, float]]] = {}
+        for stay_id, rows in volumes.items():
+            for now in sorted({offset for offset, _ in rows}):
+                past = sorted((t, v) for t, v in rows if now - day <= t <= now)
+                if sum(v for _, v in past) < needed:
+                    continue
+                # Lasts until enough of these volumes are a day old. A later
+                # record that keeps the total up has a period of its own.
+                end = next(
+                    t + day
+                    for t, _ in past
+                    if sum(v for s, v in past if s > t) < needed
+                )
+                periods.setdefault(stay_id, []).append((now, end))
+        return periods
 
     def _therapies(
         self, patient: Any, ends: dict[int, float]

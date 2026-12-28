@@ -12,6 +12,13 @@ ventilation, vasopressors and CRRT. Same fields and labels as
 ``examples/apricotm_eicu_acuity.py`` trains APRICOT-M on the task, with a
 patient split or the paper's split by hospital.
 
+.. note::
+
+    The CVVH and CVVHD strings of the ``treatment`` table and the care plan
+    values that mark ventilation were checked only on synthetic data and the
+    open eICU demo, not on the full eICU-CRD. Check them against your copy
+    before relying on the CRRT and ventilation labels.
+
 .. autoclass:: pyhealth.tasks.ICUAcuityEICU
     :members:
     :undoc-members:

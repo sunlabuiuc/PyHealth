@@ -263,6 +263,20 @@ class TestLabels(unittest.TestCase):
         far = _labels(_blood(0.9, 1000), _blood(25, 1000), hours=30, hr_hours=hours)
         self.assertFalse(any("unstable" in labels for labels in far))
 
+    def test_massive_transfusion_lasts_while_the_24_hour_total_does(self):
+        def unstable(*rows):
+            hours = tuple(range(1, 48, 4))
+            samples = ICUAcuityEICU()(_patient(*rows, hours=48, hr_hours=hours))
+            return [s["window"] for s in samples if "unstable" in _positives(s)]
+
+        # Reached at hour 9; the first 1,000 mL are a day old at hour 25.
+        reached = [_blood(1, 1000), _blood(9, 1000)]
+        self.assertEqual(unstable(*reached), [2, 3, 4, 5, 6])
+        # One more record at hour 21 keeps the total up until hour 33.
+        self.assertEqual(unstable(*reached, _blood(21, 1000)), [2, 3, 4, 5, 6, 7, 8])
+        # A volume above the threshold on its own lasts for the full 24 hours.
+        self.assertEqual(unstable(_blood(1, 50), _blood(9, 2000)), list(range(2, 9)))
+
 
 class TestOutcomesAndCohort(unittest.TestCase):
     def test_death(self):
