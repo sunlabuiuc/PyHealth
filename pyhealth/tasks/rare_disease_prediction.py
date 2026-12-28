@@ -87,7 +87,7 @@ def split_common_rare_codes(
     if not sorted_codes:
         return {"rare_codes": set(), "common_codes": set(), "counts": {}, "eta": eta}
 
-    n_rare = max(1, int(round(len(sorted_codes) * eta)))
+    n_rare = max(1, round(len(sorted_codes) * eta))
     if n_rare >= len(sorted_codes) and len(sorted_codes) > 1:
         n_rare = len(sorted_codes) - 1
     rare_codes = set(sorted_codes[:n_rare])
