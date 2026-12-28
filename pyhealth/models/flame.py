@@ -3,15 +3,12 @@
 
 from __future__ import annotations
 
-from typing import Dict, Optional
-
 import torch
-import torch.nn as nn
+from torch import nn
 
 from pyhealth.datasets import SampleDataset
 from pyhealth.models.base_model import BaseModel
 from pyhealth.models.embedding import EmbeddingModel
-
 
 class ListwiseDrugScorer(nn.Module):
     """Cross-attention scorer between patient state and learnable drug prototypes.
@@ -38,7 +35,6 @@ class ListwiseDrugScorer(nn.Module):
         attn_out, _ = self.cross_attn(query=q, key=patient_seq, value=patient_seq)
         h = self.norm(q + attn_out)
         return self.score_head(h).squeeze(-1)
-
 
 class FLAME(BaseModel):
     """Fine-grained Listwise Medication Recommendation (FLAME, NeurIPS 2025).
@@ -112,10 +108,10 @@ class FLAME(BaseModel):
 
     def forward_from_embedding(
         self,
-        feature_embeddings: Dict[str, torch.Tensor],
-        ddi_adj: Optional[torch.Tensor] = None,
+        feature_embeddings: dict[str, torch.Tensor],
+        ddi_adj: torch.Tensor | None = None,
         **kwargs,
-    ) -> Dict[str, torch.Tensor]:
+    ) -> dict[str, torch.Tensor]:
         tokens = []
         for k in self.feature_keys:
             e = feature_embeddings[k]
@@ -128,7 +124,7 @@ class FLAME(BaseModel):
         logits = self.scorer(seq)
         y_prob = self.label_processor.activation(logits)
 
-        out: Dict[str, torch.Tensor] = {"logit": logits, "y_prob": y_prob}
+        out: dict[str, torch.Tensor] = {"logit": logits, "y_prob": y_prob}
         if self.label_key in kwargs:
             y_true = kwargs[self.label_key].to(self.device)
             base_loss = self.label_processor.loss(logits, y_true)
@@ -146,6 +142,6 @@ class FLAME(BaseModel):
             out["embed"] = seq.mean(dim=1)
         return out
 
-    def forward(self, **kwargs) -> Dict[str, torch.Tensor]:
+    def forward(self, **kwargs) -> dict[str, torch.Tensor]:
         feature_embeddings = self.embedding_model({k: kwargs[k] for k in self.feature_keys})
         return self.forward_from_embedding(feature_embeddings, **kwargs)
