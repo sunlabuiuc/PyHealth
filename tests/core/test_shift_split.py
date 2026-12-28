@@ -2,7 +2,9 @@
 
 Synthetic data only. The end-to-end test gives target-site patients a code
 that never occurs at the source site, so a processor fitted on anything but
-source training patients would show it in its vocabulary.
+source training patients would show it in its vocabulary. (Label
+vocabularies are built from every part by design, so only input processors
+are checked.)
 """
 
 import json

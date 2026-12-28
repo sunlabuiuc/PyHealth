@@ -1,8 +1,8 @@
 """A split that trains on one population and tests on another (RQ3 shift).
 
-Used by the RQ3 shift protocols (hospital, temporal and dataset shift): the
-model and every processor see only source patients, and the target patients
-form a separate, shifted test part.
+Used by the RQ3 shift protocols (hospital, temporal and dataset shift): input
+processors are fitted on source training patients only, and the target
+patients form a separate, shifted test part.
 """
 
 import hashlib
@@ -39,7 +39,9 @@ def patient_groups(dataset: Any, attribute: str) -> dict[str, str]:
     Args:
         dataset: A loaded :class:`~pyhealth.datasets.BaseDataset`.
         attribute: ``"<table>/<column>"``, e.g. ``"patients/hospital"`` for
-            :class:`~pyhealth.datasets.PhysioNet2019Dataset`. Values are
+            :class:`~pyhealth.datasets.PhysioNet2019Dataset`,
+            ``"patient/hospitalid"`` for eICU or
+            ``"patients/anchor_year_group"`` for MIMIC-IV. Values are
             compared as strings.
 
     Returns:
@@ -90,10 +92,25 @@ class ShiftSplit(Split):
     ``seed``, so they get exactly the parts ``PatientSplit`` would give them
     alone (usually train, validation and in-distribution test). Every target
     patient then goes into one last part, the shifted test. Patients in
-    neither population are left out.
+    neither population are left out. Reusing ``PatientSplit`` for the source
+    cut, its ratio check and its cache-key entry is deliberate: the source
+    parts follow the same cut rule as a plain patient split with the same
+    seed, so a model's in-distribution score is comparable with PyHealth's
+    usual random-split results.
 
     ``set_task`` fits processors on part 0 only, so with this split no target
-    patient shapes preprocessing (vocabularies, scaling statistics).
+    patient shapes the input processors (code vocabularies, learned input
+    statistics). Label vocabularies are the exception: ``set_task`` builds them
+    from every part by design (see ``LabelProcessor.fit_test``), so they cover
+    target labels too. Statistics a task computes itself, outside the
+    processors, are not covered either.
+
+    Unlike :func:`~pyhealth.tasks.physionet2019_sepsis.split_by_hospital`,
+    which splits an already processed ``SampleDataset`` whose processors saw
+    both hospitals, this is a :class:`Split` for ``set_task``. It works for any
+    patient attribute (PhysioNet 2019 hospital, eICU ``hospitalid``, MIMIC-IV
+    ``anchor_year_group``), and it keeps an in-distribution test part, so the
+    loss under shift can be measured.
 
     Args:
         groups: Patient ID to group value, e.g. from :func:`patient_groups`.
