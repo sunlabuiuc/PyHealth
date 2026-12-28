@@ -157,10 +157,12 @@ from regressing the outcome on the predicted log odds; both are computed by
 `pyhealth.metrics.binary`. Bootstrap intervals are percentile intervals, and a resample
 whose classes separate perfectly is left out of the calibration slope's interval.
 
-**Data.** `download_physionet2019` currently downloads nothing. It lists files from
-PhysioNet's top-level `SHA256SUMS.txt`, which no longer names the training records. The
-40,336 files were therefore fetched from the directory listing at
-`https://physionet.org/files/challenge-2019/1.0.0/training/`.
+**Data.** When these runs were made, `download_physionet2019` downloaded nothing. It
+listed files from PhysioNet's top-level `SHA256SUMS.txt`, which no longer names the
+training records. The 40,336 files were therefore fetched from the directory listing at
+`https://physionet.org/files/challenge-2019/1.0.0/training/`. Pull request 1939 has since
+fixed the downloader on `master`. It now reads each set's directory listing and fetches
+the records.
 
 **Compute.** The runs used CPU nodes of the Harvard Business School research grid rather
 than the GPU allocation named above, with eight cores per job, Python 3.12 and PyTorch
