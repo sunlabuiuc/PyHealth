@@ -429,6 +429,20 @@ class TestDownloadPhysioNet2019:
             base + "training/training_setB/p100001.psv",
         ]
 
+    def test_second_call_reuses_cached_listing(self, tmp_path: Path) -> None:
+        base = self.BASE_URL
+        pages = {base + "training/training_setA/": _directory_listing(["p000001.psv"])}
+        fetched_urls: list[str] = []
+        fetcher = _fake_fetcher(pages, fetched_urls)
+
+        download_physionet2019(tmp_path, sets=("A",), base_url=base, fetcher=fetcher)
+        fetched_urls.clear()
+        download_physionet2019(tmp_path, sets=("A",), base_url=base, fetcher=fetcher)
+
+        # PhysioNet2019Dataset(download=True) calls the downloader on every
+        # load, so a call with the data in place must not request anything.
+        assert fetched_urls == []
+
     def test_raises_when_a_set_listing_names_no_records(self, tmp_path: Path) -> None:
         base = self.BASE_URL
         pages = {base + "training/training_setA/": _directory_listing([])}
