@@ -1,0 +1,252 @@
+import unittest
+from types import SimpleNamespace
+
+import numpy as np
+import torch
+
+from pyhealth.datasets import create_sample_dataset, get_dataloader
+from pyhealth.models import (
+    UDC,
+    ConditionAwareCalibration,
+    SharedEMACodebook,
+    TaskAwareContrastiveLoss,
+    UDCDisentangledAligner,
+)
+from pyhealth.tasks import (
+    RareDiseaseDiagnosisEICU,
+    RareDiseaseDiagnosisMIMIC3,
+    RareDiseaseDiagnosisMIMIC4,
+    RareDiseaseDrugRecommendationEICU,
+    RareDiseaseDrugRecommendationMIMIC3,
+    RareDiseaseDrugRecommendationMIMIC4,
+    compute_rare_disease_metrics,
+    split_common_rare_codes,
+)
+
+
+class _DummyPatient:
+    def __init__(self, patient_id: str, tables: dict[str, list[SimpleNamespace]]) -> None:
+        self.patient_id = patient_id
+        self._tables = tables
+
+    def get_events(self, event_type: str, filters=None):
+        events = list(self._tables.get(event_type, []))
+        if filters:
+            for attr, op, val in filters:
+                if op == "==":
+                    events = [e for e in events if getattr(e, attr, None) == val]
+        return events
+
+
+class TestUDCRareDiseaseFramework(unittest.TestCase):
+    def setUp(self):
+        self.samples = [
+            {
+                "patient_id": "p0",
+                "visit_id": "v0",
+                "conditions": ["401.9", "250.00", "428.0"],
+                "procedures": ["38.93"],
+                "drugs": ["metformin", "lisinopril"],
+                "labels": ["428.0", "401.9"],
+            },
+            {
+                "patient_id": "p1",
+                "visit_id": "v1",
+                "conditions": ["401.9", "496"],
+                "procedures": ["96.71"],
+                "drugs": ["albuterol"],
+                "labels": ["401.9", "496"],
+            },
+            {
+                "patient_id": "p2",
+                "visit_id": "v2",
+                "conditions": ["250.00", "710.0"],
+                "procedures": ["38.93"],
+                "drugs": ["metformin"],
+                "labels": ["250.00", "710.0"],
+            },
+            {
+                "patient_id": "p3",
+                "visit_id": "v3",
+                "conditions": ["401.9", "250.00"],
+                "procedures": ["38.93"],
+                "drugs": ["lisinopril"],
+                "labels": ["401.9", "250.00"],
+            },
+        ]
+        self.dataset = create_sample_dataset(
+            samples=self.samples,
+            input_schema={
+                "conditions": "sequence",
+                "procedures": "sequence",
+                "drugs": "sequence",
+            },
+            output_schema={"labels": "multilabel"},
+            dataset_name="test_udc_rare_disease",
+        )
+        self.model = UDC(
+            dataset=self.dataset,
+            embedding_dim=16,
+            hidden_dim=16,
+            n_codebooks=2,
+            codebook_size=8,
+            temporal_model="transformer",
+            num_layers=1,
+        )
+        self.aligner = UDCDisentangledAligner(
+            pcf_dim=16,
+            plm_dim=32,
+            hidden_dim=16,
+            n_codebook=2,
+            n_embeddings=8,
+            num_heads=2,
+        )
+
+    def test_shared_ema_codebook_updates(self):
+        cb = SharedEMACodebook(n_embeddings=8, n_codebook=2, embedding_dim=16)
+        before = cb.codebooks.clone()
+        out = cb(torch.randn(6, 16), torch.randn(6, 16))
+        self.assertEqual(out["pcf_quantized"].shape, (6, 16))
+        self.assertEqual(out["plm_quantized"].shape, (6, 16))
+        self.assertGreater(float(out["pcf_perplexity"]), 0.0)
+        self.assertFalse(torch.allclose(before, cb.codebooks))
+
+    def test_condition_aware_calibration_handles_empty_mask(self):
+        cal = ConditionAwareCalibration(pcf_dim=16, plm_dim=32, hidden_dim=16, num_heads=2)
+        mask = torch.tensor(
+            [
+                [True, True, False],
+                [False, False, False],
+                [True, False, False],
+                [True, True, True],
+            ]
+        )
+        out = cal(
+            torch.randn(4, 16),
+            torch.randn(4, 32),
+            torch.randn(4, 16),
+            torch.randn(4, 16),
+            torch.randn(4, 16),
+            torch.randn(4, 16),
+            torch.randn(4, 3, 16),
+            torch.randn(4, 3, 32),
+            mask,
+        )
+        self.assertTrue(torch.isfinite(out["pcf_recon_loss"]))
+        self.assertTrue(torch.isfinite(out["plm_recon_loss"]))
+
+    def test_task_aware_contrastive_loss(self):
+        loss_fn = TaskAwareContrastiveLoss(embedding_dim=16)
+        a = torch.randn(4, 16, requires_grad=True)
+        b = torch.randn(4, 16, requires_grad=True)
+        loss = loss_fn(a, b, a.detach() + 0.05, b.detach() + 0.05)
+        self.assertTrue(torch.isfinite(loss))
+        loss.backward()
+        self.assertIsNotNone(a.grad)
+
+    def test_staged_training_and_rare_embedding_replacement(self):
+        loader = get_dataloader(self.dataset, batch_size=2, shuffle=False)
+        batch = next(iter(loader))
+
+        # Stage 1: Existing UDC forward/backward
+        out = self.model(**batch)
+        self.assertIn("loss", out)
+        out["loss"].backward()
+
+        # Stage 2: Disentangled aligner over per-disease PCF & PLM embeddings
+        cond_emb = UDCDisentangledAligner._find_embedding_layer(self.model, "conditions")
+        n_codes = cond_emb.num_embeddings
+        plm_emb = torch.randn(n_codes, 32)
+        drl = self.aligner(
+            cond_emb.weight.detach(),
+            plm_emb,
+            pcf_cond=torch.randn(n_codes, 2, 16),
+            plm_cond=torch.randn(n_codes, 2, 32),
+            cond_mask=torch.ones(n_codes, 2, dtype=torch.bool),
+        )
+        self.assertTrue(torch.isfinite(drl["loss"]))
+        drl["loss"].backward()
+
+        # Stage 3: Replace rare-disease embeddings in UDC
+        rare_idx = [n_codes - 1]
+        before_row = cond_emb.weight.data[rare_idx].clone()
+        n_updated = self.aligner.replace_rare_embeddings(
+            self.model, "conditions", rare_idx, plm_emb[rare_idx], blend_alpha=1.0
+        )
+        self.assertEqual(n_updated, 1)
+        self.assertFalse(torch.allclose(before_row, cond_emb.weight.data[rare_idx]))
+
+    def test_common_rare_split_and_metrics(self):
+        split = split_common_rare_codes(self.samples, label_key="labels", eta=0.20)
+        self.assertEqual(len(split["rare_codes"]), 1)
+        self.assertTrue(split["rare_codes"].isdisjoint(split["common_codes"]))
+
+        y_true = np.array([[1, 0, 1, 0], [0, 1, 0, 1], [1, 1, 0, 0]])
+        y_prob = np.array([[0.9, 0.1, 0.8, 0.2], [0.2, 0.85, 0.1, 0.7], [0.8, 0.75, 0.2, 0.1]])
+        rare_mask = np.array([False, False, True, True])
+        m = compute_rare_disease_metrics(y_true, y_prob, rare_mask=rare_mask, k_values=(2,))
+        self.assertAlmostEqual(m["acc@2"], 1.0, places=5)
+        self.assertAlmostEqual(m["pres@2"], 1.0, places=5)
+        self.assertGreater(m["auroc"], 0.99)
+        self.assertIn("rare_acc@2", m)
+        self.assertIn("common_auprc", m)
+
+    def test_mimic3_mimic4_eicu_tasks(self):
+        m3_patient = _DummyPatient(
+            "p1",
+            {
+                "admissions": [SimpleNamespace(hadm_id="1"), SimpleNamespace(hadm_id="2")],
+                "diagnoses_icd": [
+                    SimpleNamespace(hadm_id="1", icd9_code="401.9"),
+                    SimpleNamespace(hadm_id="2", icd9_code="428.0"),
+                ],
+                "procedures_icd": [SimpleNamespace(hadm_id="1", icd9_code="38.93")],
+                "prescriptions": [SimpleNamespace(hadm_id="1", ndc="0001")],
+            },
+        )
+        s3 = RareDiseaseDiagnosisMIMIC3(eta=0.20)(m3_patient)
+        self.assertEqual(len(s3), 1)
+        self.assertEqual(s3[0]["labels"], ["428.0"])
+
+        m4_patient = _DummyPatient(
+            "p2",
+            {
+                "admissions": [SimpleNamespace(hadm_id="10"), SimpleNamespace(hadm_id="20")],
+                "diagnoses_icd": [
+                    SimpleNamespace(hadm_id="10", icd_code="I10"),
+                    SimpleNamespace(hadm_id="20", icd_code="I50"),
+                ],
+                "procedures_icd": [SimpleNamespace(hadm_id="10", icd_code="02HV")],
+                "prescriptions": [SimpleNamespace(hadm_id="10", ndc="0002")],
+            },
+        )
+        s4 = RareDiseaseDiagnosisMIMIC4(eta=0.20)(m4_patient)
+        self.assertEqual(len(s4), 1)
+        self.assertEqual(s4[0]["labels"], ["I50"])
+
+        eicu_patient = _DummyPatient(
+            "p3",
+            {
+                "patient": [
+                    SimpleNamespace(patientunitstayid="100"),
+                    SimpleNamespace(patientunitstayid="200"),
+                ],
+                "diagnosis": [
+                    SimpleNamespace(patientunitstayid="100", icd9code="401.9"),
+                    SimpleNamespace(patientunitstayid="200", icd9code="584.9"),
+                ],
+                "treatment": [SimpleNamespace(patientunitstayid="100", treatmentstring="vent")],
+                "medication": [SimpleNamespace(patientunitstayid="100", drugname="furosemide")],
+            },
+        )
+        se = RareDiseaseDiagnosisEICU(eta=0.20)(eicu_patient)
+        self.assertEqual(len(se), 1)
+        self.assertEqual(se[0]["labels"], ["584.9"])
+
+        self.assertEqual(RareDiseaseDrugRecommendationMIMIC3(eta=0.20).eta, 0.20)
+        self.assertEqual(RareDiseaseDrugRecommendationMIMIC4(eta=0.20).eta, 0.20)
+        self.assertEqual(RareDiseaseDrugRecommendationEICU(eta=0.20).eta, 0.20)
+
+
+if __name__ == "__main__":
+    unittest.main()

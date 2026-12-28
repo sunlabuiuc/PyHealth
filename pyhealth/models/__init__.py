@@ -338,3 +338,10 @@ from .time_delta_gru import (
     TimeDeltaGRULayer as TimeDeltaGRULayer,
     elapsed_time_to_delta as elapsed_time_to_delta,
 )
+from .udc_drl import (
+    ConditionAwareCalibration as ConditionAwareCalibration,
+    SharedEMACodebook as SharedEMACodebook,
+    TaskAwareContrastiveLoss as TaskAwareContrastiveLoss,
+    UDCDisentangledAligner as UDCDisentangledAligner,
+    extract_sapbert_embeddings as extract_sapbert_embeddings,
+)

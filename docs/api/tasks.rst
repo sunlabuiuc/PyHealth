@@ -401,3 +401,4 @@ Available Tasks
     Planted-Signal Attribution Benchmark <tasks/pyhealth.tasks.planted_signal>
     Pediatric Appendicitis Prediction (UCI 938) <tasks/pyhealth.tasks.PediatricAppendicitisTask>
     Novel-class tasks <tasks/pyhealth.tasks.novelty>
+    Rare-Disease Prediction (UDC, MIMIC-III/IV & eICU) <tasks/pyhealth.tasks.RareDiseasePrediction>
