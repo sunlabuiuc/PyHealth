@@ -338,3 +338,8 @@ from .time_delta_gru import (
     TimeDeltaGRULayer as TimeDeltaGRULayer,
     elapsed_time_to_delta as elapsed_time_to_delta,
 )
+
+from .flame import (
+    FLAME as FLAME,
+    ListwiseDrugScorer as ListwiseDrugScorer,
+)
