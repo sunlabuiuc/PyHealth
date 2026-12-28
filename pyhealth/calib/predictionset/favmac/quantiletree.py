@@ -1,3 +1,14 @@
+"""Weighted red-black tree for online cumulative-weight quantile queries.
+
+FavMac (Lin, Trivedi, Xiao, and Sun, ICML 2023, https://arxiv.org/abs/2302.00839)
+updates its conformal threshold after every example. This balanced tree, whose
+nodes also carry their subtree's total weight, makes each insertion and each
+"smallest value whose cumulative weight reaches c" query O(log n).
+
+Implementation based on the ``quantiletree`` package of
+https://github.com/zlin7/FavMac (``rbwbst.py``).
+"""
+
 import math
 
 RED, BLACK, DOUBLEBLACK = 0, 1, 2

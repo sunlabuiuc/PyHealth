@@ -137,6 +137,21 @@ seeds ``(42, 1337, 2024)``.
 .. autodata:: pyhealth.benchmarks.DEFAULT_APPENDICITIS_MODELS
 .. autodata:: pyhealth.benchmarks.APPENDICITIS_BENCHMARK_SEEDS
 
+Paper ports against their papers
+--------------------------------
+
+The main table and figure of :doc:`../research/rq5_port_reproducibility`, built
+from saved ``result.json`` files:
+
+.. code-block:: bash
+
+    python examples/rq5_report.py --results leaderboard/research/rq5
+
+.. autofunction:: pyhealth.benchmarks.load_port_results
+
+.. autofunction:: pyhealth.benchmarks.format_port_report
+
+.. autofunction:: pyhealth.benchmarks.plot_port_report
 Pediatric Head Trauma Decision-Rule Benchmark
 ---------------------------------------------
 
@@ -265,9 +280,12 @@ methods:
 - :class:`~pyhealth.calib.predictionset.LABEL`: Conformal prediction with bounded error
 - :class:`~pyhealth.calib.predictionset.SCRIB`: Class-specific risk control
 - :class:`~pyhealth.calib.predictionset.FavMac`: Value-maximizing sets with cost control
+- :class:`~pyhealth.calib.predictionset.CovariateLabel`: Covariate shift adaptive conformal prediction
 - :class:`~pyhealth.calib.predictionset.LabelShift`: Label shift adaptive conformal prediction
 - :class:`~pyhealth.calib.predictionset.RC3P`: Rank-calibrated class-conditional conformal prediction
+- :class:`~pyhealth.calib.predictionset.ClusterLabel`: K-means cluster-based conformal prediction
 - :class:`~pyhealth.calib.predictionset.NeighborhoodLabel`: Neighborhood Conformal Prediction (NCP)
+- :class:`~pyhealth.calib.predictionset.GroupConditionalConformal`: Group-conditional conformal prediction
 
 Getting Started
 ~~~~~~~~~~~~~~~

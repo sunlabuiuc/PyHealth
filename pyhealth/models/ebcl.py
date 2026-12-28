@@ -342,18 +342,19 @@ class EBCL(BaseModel):
         # Binary classification
         logits = self.classifier(pre_embeds)     
         
-        y_true = torch.as_tensor(kwargs["label"],dtype=torch.float32,device=logits.device,
-        ).reshape(-1, 1)
-
-        # Reuse PyHealth's loss function
-        loss = self.label_processor.loss(logits, y_true)
-
-        return {
-            "loss": loss,
+        results = {
             "y_prob": self.label_processor.activation(logits),
-            "y_true": y_true,
             "logit": logits,
         }
+        # Inference batches may come without labels; loss needs them.
+        if "label" in kwargs:
+            y_true = torch.as_tensor(
+                kwargs["label"], dtype=torch.float32, device=logits.device
+            ).reshape(-1, 1)
+            # Reuse PyHealth's loss function
+            results["loss"] = self.label_processor.loss(logits, y_true)
+            results["y_true"] = y_true
+        return results
 
 
 

@@ -688,6 +688,7 @@ Available Datasets
     :maxdepth: 3
 
     datasets/pyhealth.datasets.BaseDataset
+    datasets/pyhealth.datasets.RetinaMNISTDataset
     datasets/pyhealth.datasets.CDCCOVIDDataset
     datasets/pyhealth.datasets.PBCDataset
     datasets/pyhealth.datasets.SampleDataset
@@ -696,10 +697,20 @@ Available Datasets
     datasets/pyhealth.datasets.MSDHippocampusDataset
     datasets/pyhealth.datasets.MSDProstateDataset
     datasets/pyhealth.datasets.MSDSpleenDataset
+    datasets/pyhealth.datasets.MSDBrainTumourDataset
+    datasets/pyhealth.datasets.MSDHeartDataset
+    datasets/pyhealth.datasets.MSDLiverDataset
+    datasets/pyhealth.datasets.MSDLungDataset
+    datasets/pyhealth.datasets.MSDPancreasDataset
     datasets/pyhealth.datasets.CHAOSDataset
+    datasets/pyhealth.datasets.ACDCDataset
     datasets/pyhealth.datasets.RSNAPneumoniaDataset
     datasets/pyhealth.datasets.PADUFES20Dataset
     datasets/pyhealth.datasets.ISIC2020Dataset
+    datasets/pyhealth.datasets.MGUS2Dataset
+    datasets/pyhealth.datasets.PBCRDataset
+    datasets/pyhealth.datasets.NWTCODataset
+    datasets/pyhealth.datasets.FLChainDataset
     datasets/pyhealth.datasets.CBISDDSMDataset
     datasets/pyhealth.datasets.MIMIC3Dataset
     datasets/pyhealth.datasets.JichiDRDataset
@@ -711,6 +722,7 @@ Available Datasets
     datasets/pyhealth.datasets.BCSSDataset
     datasets/pyhealth.datasets.MIMIC4CXRDataset
     datasets/pyhealth.datasets.ABIDEDataset
+    datasets/pyhealth.datasets.PooledDataset
     datasets/pyhealth.datasets.MIMIC4EDDataset
     datasets/pyhealth.datasets.KiTS23Dataset
     datasets/pyhealth.datasets.MIMIC4ImaGenomeDataset

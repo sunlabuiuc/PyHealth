@@ -312,3 +312,129 @@ class MSDSpleenDataset(MSDSegmentationDataset):
         "https://msd-for-monai.s3-us-west-2.amazonaws.com/"
         "Task09_Spleen.tar"
     )
+
+
+class MSDBrainTumourDataset(MSDSegmentationDataset):
+    """MSD Task01 BrainTumour segmentation dataset: brain MRI (four sequences: FLAIR, T1w, T1gd, T2w) with edema, non-enhancing and enhancing tumour masks.
+
+    Getting the data:
+        - Source: http://medicaldecathlon.com/ (``Task01_BrainTumour``)
+        - Access: open, licensed CC-BY-SA 4.0.
+        - Download: pass ``download=True`` to fetch and extract
+          ``Task01_BrainTumour.tar``; see :class:`MSDSegmentationDataset` for details.
+        - ``root``: the extracted ``Task01_BrainTumour`` folder holding ``dataset.json``.
+
+    Examples:
+        >>> from pyhealth.datasets import MSDBrainTumourDataset
+        >>> dataset = MSDBrainTumourDataset(  # doctest: +SKIP
+        ...     root="/path/to/Task01_BrainTumour", download=True
+        ... )
+        >>> dataset.stats()  # doctest: +SKIP
+    """
+
+    default_dataset_name = "msd_braintumour"
+    download_url = (
+        "https://msd-for-monai.s3-us-west-2.amazonaws.com/"
+        "Task01_BrainTumour.tar"
+    )
+
+
+class MSDHeartDataset(MSDSegmentationDataset):
+    """MSD Task02 Heart segmentation dataset: cardiac MRI with a left atrium mask.
+
+    Getting the data:
+        - Source: http://medicaldecathlon.com/ (``Task02_Heart``)
+        - Access: open, licensed CC-BY-SA 4.0.
+        - Download: pass ``download=True`` to fetch and extract
+          ``Task02_Heart.tar``; see :class:`MSDSegmentationDataset` for details.
+        - ``root``: the extracted ``Task02_Heart`` folder holding ``dataset.json``.
+
+    Examples:
+        >>> from pyhealth.datasets import MSDHeartDataset
+        >>> dataset = MSDHeartDataset(  # doctest: +SKIP
+        ...     root="/path/to/Task02_Heart", download=True
+        ... )
+        >>> dataset.stats()  # doctest: +SKIP
+    """
+
+    default_dataset_name = "msd_heart"
+    download_url = (
+        "https://msd-for-monai.s3-us-west-2.amazonaws.com/"
+        "Task02_Heart.tar"
+    )
+
+
+class MSDLiverDataset(MSDSegmentationDataset):
+    """MSD Task03 Liver segmentation dataset: abdominal CT with liver and tumour masks.
+
+    Getting the data:
+        - Source: http://medicaldecathlon.com/ (``Task03_Liver``)
+        - Access: open, licensed CC-BY-SA 4.0.
+        - Download: pass ``download=True`` to fetch and extract
+          ``Task03_Liver.tar``; see :class:`MSDSegmentationDataset` for details.
+        - ``root``: the extracted ``Task03_Liver`` folder holding ``dataset.json``.
+
+    Examples:
+        >>> from pyhealth.datasets import MSDLiverDataset
+        >>> dataset = MSDLiverDataset(  # doctest: +SKIP
+        ...     root="/path/to/Task03_Liver", download=True
+        ... )
+        >>> dataset.stats()  # doctest: +SKIP
+    """
+
+    default_dataset_name = "msd_liver"
+    download_url = (
+        "https://msd-for-monai.s3-us-west-2.amazonaws.com/"
+        "Task03_Liver.tar"
+    )
+
+
+class MSDLungDataset(MSDSegmentationDataset):
+    """MSD Task06 Lung segmentation dataset: chest CT with a lung tumour mask.
+
+    Getting the data:
+        - Source: http://medicaldecathlon.com/ (``Task06_Lung``)
+        - Access: open, licensed CC-BY-SA 4.0.
+        - Download: pass ``download=True`` to fetch and extract
+          ``Task06_Lung.tar``; see :class:`MSDSegmentationDataset` for details.
+        - ``root``: the extracted ``Task06_Lung`` folder holding ``dataset.json``.
+
+    Examples:
+        >>> from pyhealth.datasets import MSDLungDataset
+        >>> dataset = MSDLungDataset(  # doctest: +SKIP
+        ...     root="/path/to/Task06_Lung", download=True
+        ... )
+        >>> dataset.stats()  # doctest: +SKIP
+    """
+
+    default_dataset_name = "msd_lung"
+    download_url = (
+        "https://msd-for-monai.s3-us-west-2.amazonaws.com/"
+        "Task06_Lung.tar"
+    )
+
+
+class MSDPancreasDataset(MSDSegmentationDataset):
+    """MSD Task07 Pancreas segmentation dataset: abdominal CT with pancreas and tumour masks.
+
+    Getting the data:
+        - Source: http://medicaldecathlon.com/ (``Task07_Pancreas``)
+        - Access: open, licensed CC-BY-SA 4.0.
+        - Download: pass ``download=True`` to fetch and extract
+          ``Task07_Pancreas.tar``; see :class:`MSDSegmentationDataset` for details.
+        - ``root``: the extracted ``Task07_Pancreas`` folder holding ``dataset.json``.
+
+    Examples:
+        >>> from pyhealth.datasets import MSDPancreasDataset
+        >>> dataset = MSDPancreasDataset(  # doctest: +SKIP
+        ...     root="/path/to/Task07_Pancreas", download=True
+        ... )
+        >>> dataset.stats()  # doctest: +SKIP
+    """
+
+    default_dataset_name = "msd_pancreas"
+    download_url = (
+        "https://msd-for-monai.s3-us-west-2.amazonaws.com/"
+        "Task07_Pancreas.tar"
+    )
+

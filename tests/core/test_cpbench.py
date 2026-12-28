@@ -42,6 +42,7 @@ from pyhealth.calib.predictionset import (
     RC3P,
     SCRIB,
     BaseConformal,
+    ClusterLabel,
     FavMac,
     LabelShift,
     NeighborhoodLabel,
@@ -813,6 +814,7 @@ class TestNativeMethods(unittest.TestCase):
     def test_unsupported_protocol_and_options_fail_before_preparation(self):
         for method, mode, adapter in (
             (BaseConformal, "multiclass", "fixed_calibration"),
+            (ClusterLabel, "multiclass", "cluster_label"),
             (FavMac, "multilabel", "favmac"),
         ):
             base = evaluation(method, mode=mode)
