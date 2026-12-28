@@ -3,15 +3,12 @@
 
 from __future__ import annotations
 
-from typing import Dict
-
 import torch
-import torch.nn as nn
+from torch import nn
 
 from pyhealth.datasets import SampleDataset
 from pyhealth.models.base_model import BaseModel
 from pyhealth.models.embedding import EmbeddingModel
-
 
 class RecurrentPromptGenerator(nn.Module):
     """Generates visit-conditioned soft prompt tokens via recurrent state updates.
@@ -44,7 +41,6 @@ class RecurrentPromptGenerator(nn.Module):
         base = self.base_prompts.unsqueeze(0).expand(bsz, -1, -1)
         g = self.gate(torch.cat([base, ctx], dim=-1))
         return self.norm(base + g * ctx)
-
 
 class RePrompT(BaseModel):
     """Recurrent Prompt Tuning integrating structured EHR encoders with a Transformer backbone.
@@ -108,9 +104,9 @@ class RePrompT(BaseModel):
 
     def forward_from_embedding(
         self,
-        feature_embeddings: Dict[str, torch.Tensor],
+        feature_embeddings: dict[str, torch.Tensor],
         **kwargs,
-    ) -> Dict[str, torch.Tensor]:
+    ) -> dict[str, torch.Tensor]:
         ehr_tokens = []
         for k in self.feature_keys:
             e = feature_embeddings[k]
@@ -128,7 +124,7 @@ class RePrompT(BaseModel):
         logits = self.classifier(prompt_summary)
         y_prob = self.label_processor.activation(logits)
 
-        out: Dict[str, torch.Tensor] = {"logit": logits, "y_prob": y_prob}
+        out: dict[str, torch.Tensor] = {"logit": logits, "y_prob": y_prob}
         if self.label_key in kwargs:
             y_true = kwargs[self.label_key].to(self.device)
             out["y_true"] = y_true
@@ -137,6 +133,6 @@ class RePrompT(BaseModel):
             out["embed"] = prompt_summary
         return out
 
-    def forward(self, **kwargs) -> Dict[str, torch.Tensor]:
+    def forward(self, **kwargs) -> dict[str, torch.Tensor]:
         feature_embeddings = self.embedding_model({k: kwargs[k] for k in self.feature_keys})
         return self.forward_from_embedding(feature_embeddings, **kwargs)
