@@ -10,6 +10,7 @@ from pyhealth.datasets import SampleDataset
 from pyhealth.models.base_model import BaseModel
 from pyhealth.models.embedding import EmbeddingModel
 
+
 class RecurrentPromptGenerator(nn.Module):
     """Generates visit-conditioned soft prompt tokens via recurrent state updates.
 
