@@ -17,6 +17,17 @@ Each task's `root` is relative to `paths.input_dir`. To try the grid on an open 
 put the demo (or a link to it) at that path. A full run also rewrites
 `leaderboard/model/leaderboard.json`, so don't commit that change with RQ1 results.
 
+Two of the roots aren't PhysioNet folders:
+
+- `EHRSHOT_ASSETS` is the folder of that name from
+  [EHRSHOT](https://som-shahlab.github.io/ehrshot-website/), which needs a signed
+  agreement. The grid reads `data/ehrshot.csv`, `splits/person_id_map.csv` and
+  `benchmark/<task>/labeled_patients.csv`, for example
+  `benchmark/guo_icu/labeled_patients.csv`.
+- `omop` is any OMOP CDM export as CSV files, all in this one folder: `person.csv`,
+  `visit_occurrence.csv`, `death.csv`, `condition_occurrence.csv`,
+  `procedure_occurrence.csv` and `drug_exposure.csv`.
+
 ## What runs today
 
 | Tasks | Files | Specialized | Feature-engineered | Foundation |
