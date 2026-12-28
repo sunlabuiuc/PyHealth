@@ -10,6 +10,7 @@ from pyhealth.datasets import SampleDataset
 from pyhealth.models.base_model import BaseModel
 from pyhealth.models.embedding import EmbeddingModel
 
+
 class GatedModalityFusion(nn.Module):
     """Learned sigmoid gate weighting per-modality representations.
 
