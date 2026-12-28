@@ -10,6 +10,7 @@ from pyhealth.datasets import SampleDataset
 from pyhealth.models.base_model import BaseModel
 from pyhealth.models.embedding import EmbeddingModel
 
+
 class ListwiseDrugScorer(nn.Module):
     """Cross-attention scorer between patient state and learnable drug prototypes.
     Examples:
