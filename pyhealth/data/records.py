@@ -125,21 +125,31 @@ def _unit_factor(unit: str | None) -> float | None:
     return None
 
 
-def register_unit(dimension: str, unit: str, to_base: float) -> None:
+def register_unit(
+    dimension: str, unit: str, to_base: float, *, override: bool = False
+) -> None:
     """Register ``unit`` in physical ``dimension`` with factor ``to_base``.
 
     ``to_base`` converts a value in ``unit`` to the dimension's base unit
     (e.g. registering ``"fortnight"`` in ``"time"`` with ``14 * 86400.0``).
     Lookup is case-insensitive: dimension and unit are normalized to lower
-    case, and later lookups normalize the same way. Re-registering a unit
-    overwrites its factor.
+    case, and later lookups normalize the same way.
+
+    If ``unit`` is already registered with the same dimension and factor,
+    re-registering it is an idempotent no-op. If it is already registered
+    under a different dimension or with a different factor, a
+    ``ValueError`` is raised unless ``override=True`` is passed, in which
+    case the existing registration is replaced (removed from its old
+    dimension, if any) and the new one is written.
 
     Raises:
-        ValueError: If ``dimension``/``unit`` is empty or ``to_base`` is not
-            a positive finite number.
+        ValueError: If ``dimension``/``unit`` is empty, ``to_base`` is not
+            a positive finite number, or ``unit`` conflicts with an existing
+            registration (see above) and ``override`` is not set.
 
     Example:
         >>> register_unit("doctest_time", "doctest_tick", 2.0)
+        >>> register_unit("doctest_time", "doctest_tick", 2.0)  # idempotent
         >>> axis_dimension("doctest_tick")
         'doctest_time'
     """
@@ -153,9 +163,24 @@ def register_unit(dimension: str, unit: str, to_base: float) -> None:
         raise ValueError(f"to_base must be a positive number, got {to_base!r}") from err
     if not math.isfinite(factor) or factor <= 0:
         raise ValueError(f"to_base must be > 0, got {to_base!r}")
-    _UNIT_REGISTRY.setdefault(_normalize_name(dimension), {})[
-        _normalize_name(unit)
-    ] = factor
+    norm_dim = _normalize_name(dimension)
+    norm_unit = _normalize_name(unit)
+    for existing_dim, units in _UNIT_REGISTRY.items():
+        if norm_unit not in units:
+            continue
+        existing_factor = units[norm_unit]
+        if existing_dim == norm_dim and existing_factor == factor:
+            return
+        if not override:
+            raise ValueError(
+                f"unit {norm_unit!r} is already registered in dimension "
+                f"{existing_dim!r} with factor {existing_factor!r}; pass "
+                "override=True to replace that registration"
+            )
+        if existing_dim != norm_dim:
+            del _UNIT_REGISTRY[existing_dim][norm_unit]
+        break
+    _UNIT_REGISTRY.setdefault(norm_dim, {})[norm_unit] = factor
 
 
 def axis_dimension(unit: str | None) -> str | None:
@@ -499,9 +524,18 @@ class SeriesNode(StructureNode):
     axis: str | None = None
 
     def __post_init__(self) -> None:
-        if self.time is not None and len(self.time) != len(self.data):
+        if self.time is None:
+            if self.axis is not None:
+                raise ValueError("SeriesNode axis must be None when time is None")
+            return
+        time_arr = np.asarray(self.time)
+        if time_arr.ndim != 1:
             raise ValueError(
-                f"SeriesNode time length {len(self.time)} does not match "
+                f"SeriesNode time must be 1D, got shape {time_arr.shape}"
+            )
+        if len(time_arr) != len(self.data):
+            raise ValueError(
+                f"SeriesNode time length {len(time_arr)} does not match "
                 f"data length {len(self.data)}"
             )
 
@@ -544,6 +578,26 @@ class GraphNode(StructureNode):
     nodes: list[Record]
     edges: list[tuple[int, int] | tuple[int, int, Record]]
     directed: bool = True
+
+    def __post_init__(self) -> None:
+        n = len(self.nodes)
+        for edge in self.edges:
+            if not isinstance(edge, tuple) or len(edge) not in (2, 3):
+                raise ValueError(
+                    "GraphNode edges must be tuples of length 2 or 3, "
+                    f"got {edge!r}"
+                )
+            source, target = edge[0], edge[1]
+            for idx in (source, target):
+                if not isinstance(idx, int) or isinstance(idx, bool):
+                    raise ValueError(  # noqa: TRY004
+                        f"GraphNode edge indices must be ints, got {edge!r}"
+                    )
+            if not (0 <= source < n and 0 <= target < n):
+                raise ValueError(
+                    f"GraphNode edge indices ({source}, {target}) out of "
+                    f"range for {n} nodes"
+                )
 
 
 @dataclass(eq=False)
@@ -618,12 +672,13 @@ class Numeric(LeafNode):
     spec: ColumnSpec | None = None
 
     def __post_init__(self) -> None:
+        self.data = np.asarray(self.data)
         if self.spec is not None:
             if not isinstance(self.spec, ColumnSpec):
                 raise TypeError(
                     f"spec must be a ColumnSpec or None, got {type(self.spec).__name__}"
                 )
-            arr = np.asarray(self.data)
+            arr = self.data
             if arr.ndim == 0:
                 if len(self.spec.columns) != 1:
                     raise ValueError(
@@ -681,6 +736,26 @@ class Image(LeafNode):
     path: Path | str | None = None
     data: np.ndarray | None = None
 
+    def load(self) -> None:
+        """Read ``path`` into ``data``; decoding is not yet implemented.
+
+        Lazy decoding is suffix-based at the IR level and will be
+        filled in with decoders in future multimodal work. When ``data``
+        is ``None`` and ``path`` is set, this raises
+        ``NotImplementedError``; otherwise it is a safe no-op.
+
+        Example:
+            >>> image = Image(data=np.zeros((2, 2)))
+            >>> image.load()
+            >>> image.data.shape
+            (2, 2)
+        """
+        if self.data is None and self.path is not None:
+            raise NotImplementedError(
+                f"{type(self).__name__}.load() is not yet implemented "
+                f"for path {self.path!r}."
+            )
+
 
 @dataclass(eq=False)
 class Volume(LeafNode):
@@ -712,6 +787,26 @@ class Volume(LeafNode):
     spacing: tuple[float, float, float] | None = None
     affine: np.ndarray | None = None
 
+    def load(self) -> None:
+        """Read ``path`` into ``data``; decoding is not yet implemented.
+
+        Lazy decoding is suffix-based at the IR level and will be
+        filled in with decoders in future multimodal work. When ``data``
+        is ``None`` and ``path`` is set, this raises
+        ``NotImplementedError``; otherwise it is a safe no-op.
+
+        Example:
+            >>> scan = Volume(data=np.zeros((2, 2)))
+            >>> scan.load()
+            >>> scan.data.shape
+            (2, 2)
+        """
+        if self.data is None and self.path is not None:
+            raise NotImplementedError(
+                f"{type(self).__name__}.load() is not yet implemented "
+                f"for path {self.path!r}."
+            )
+
 
 @dataclass(eq=False)
 class Video(LeafNode):
@@ -738,6 +833,26 @@ class Video(LeafNode):
     path: Path | str | None = None
     data: np.ndarray | None = None
     fps: float | None = None
+
+    def load(self) -> None:
+        """Read ``path`` into ``data``; decoding is not yet implemented.
+
+        Lazy decoding is suffix-based at the IR level and will be
+        filled in with decoders in future multimodal work. When ``data``
+        is ``None`` and ``path`` is set, this raises
+        ``NotImplementedError``; otherwise it is a safe no-op.
+
+        Example:
+            >>> clip = Video(data=np.zeros((2, 2)))
+            >>> clip.load()
+            >>> clip.data.shape
+            (2, 2)
+        """
+        if self.data is None and self.path is not None:
+            raise NotImplementedError(
+                f"{type(self).__name__}.load() is not yet implemented "
+                f"for path {self.path!r}."
+            )
 
 
 @dataclass(eq=False)
@@ -767,6 +882,26 @@ class Audio(LeafNode):
     path: Path | str | None = None
     data: np.ndarray | None = None
     sampling_rate: float | None = None
+
+    def load(self) -> None:
+        """Read ``path`` into ``data``; decoding is not yet implemented.
+
+        Lazy decoding is suffix-based at the IR level and will be
+        filled in with decoders in future multimodal work. When ``data``
+        is ``None`` and ``path`` is set, this raises
+        ``NotImplementedError``; otherwise it is a safe no-op.
+
+        Example:
+            >>> sound = Audio(data=np.zeros((1, 2)))
+            >>> sound.load()
+            >>> sound.data.shape
+            (1, 2)
+        """
+        if self.data is None and self.path is not None:
+            raise NotImplementedError(
+                f"{type(self).__name__}.load() is not yet implemented "
+                f"for path {self.path!r}."
+            )
 
 
 @dataclass(eq=False)
@@ -806,6 +941,26 @@ class Signal(LeafNode):
     data: np.ndarray | None = None
     sampling_rate: float | None = None
     channels: list[str] | None = None
+
+    def load(self) -> None:
+        """Read ``path`` into ``data``; decoding is not yet implemented.
+
+        Lazy decoding is suffix-based at the IR level and will be
+        filled in with decoders in future multimodal work. When ``data``
+        is ``None`` and ``path`` is set, this raises
+        ``NotImplementedError``; otherwise it is a safe no-op.
+
+        Example:
+            >>> signal = Signal(data=np.zeros((1, 2)))
+            >>> signal.load()
+            >>> signal.data.shape
+            (1, 2)
+        """
+        if self.data is None and self.path is not None:
+            raise NotImplementedError(
+                f"{type(self).__name__}.load() is not yet implemented "
+                f"for path {self.path!r}."
+            )
 
 
 @dataclass(eq=False)
@@ -854,6 +1009,13 @@ class CodeSet(SpecializedLeafNode):
 
     codes: list[str]
     namespace: str | None = None
+
+    def __post_init__(self) -> None:
+        if isinstance(self.codes, (str, bytes)):
+            raise TypeError(
+                "CodeSet.codes must be a sequence of code strings, "
+                "not a bare str/bytes"
+            )
 
     def expand(self) -> SetNode:
         """Return ``SetNode([Code(c, namespace) for c in codes])``."""
@@ -910,16 +1072,32 @@ class EventSeries(SpecializedLeafNode):
     values: np.ndarray | None = None
 
     def __post_init__(self) -> None:
-        if len(self.time) != len(self.codes):
+        if isinstance(self.codes, (str, bytes)):
+            raise TypeError(
+                "EventSeries.codes must be a sequence of code strings, "
+                "not a bare str/bytes"
+            )
+        time_arr = np.asarray(self.time)
+        if time_arr.ndim != 1:
             raise ValueError(
-                f"EventSeries time length {len(self.time)} does not match "
+                f"EventSeries time must be 1D, got shape {time_arr.shape}"
+            )
+        if len(time_arr) != len(self.codes):
+            raise ValueError(
+                f"EventSeries time length {len(time_arr)} does not match "
                 f"codes length {len(self.codes)}"
             )
-        if self.values is not None and len(self.values) != len(self.codes):
-            raise ValueError(
-                f"EventSeries values length {len(self.values)} does not match "
-                f"codes length {len(self.codes)}"
-            )
+        if self.values is not None:
+            val_arr = np.asarray(self.values)
+            if val_arr.ndim != 1:
+                raise ValueError(
+                    f"EventSeries values must be 1D, got shape {val_arr.shape}"
+                )
+            if len(val_arr) != len(self.codes):
+                raise ValueError(
+                    f"EventSeries values length {len(val_arr)} does not match "
+                    f"codes length {len(self.codes)}"
+                )
 
     def expand(self) -> SeriesNode:
         """Return the equivalent ``SeriesNode`` of per-event ``StructNode``s."""

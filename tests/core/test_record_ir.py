@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 
 import pyhealth.data as data_module
+import pyhealth.data.records as records_module
 from pyhealth.data import (
     Audio,
     Code,
@@ -477,9 +478,9 @@ class TestTextLoad(unittest.TestCase):
         self.assertIsNone(empty.text)
 
     def test_base_leaf_load_is_noop(self):
-        image = Image(path="does-not-exist.png")
-        image.load()
-        self.assertIsNone(image.data)
+        # LeafNode's own load (inherited by e.g. Code/Numeric) is a no-op;
+        # Image/Volume/Video/Audio/Signal override it (see TestMultimodalLoad).
+        Code("I50.9").load()
         Numeric(np.array(1.0)).load()
 
 
@@ -646,6 +647,332 @@ class TestHelpers(unittest.TestCase):
         self.assertIn(
             "CodeSet", describe_record_shape(CodeSet(["A", "B"]))
         )
+
+
+class TestNumericCoercion(unittest.TestCase):
+    def test_list_is_coerced_to_ndarray(self):
+        numeric = Numeric([1.0, 2.0])
+        self.assertIsInstance(numeric.data, np.ndarray)
+        np.testing.assert_array_equal(numeric.data, [1.0, 2.0])
+        self.assertEqual(
+            describe_record_shape(numeric),
+            "Numeric(shape=(2,), dtype=float64)",
+        )
+
+    def test_scalar_is_coerced_to_zero_dim_ndarray(self):
+        numeric = Numeric(65.0)
+        self.assertIsInstance(numeric.data, np.ndarray)
+        self.assertEqual(numeric.data.shape, ())
+        self.assertEqual(float(numeric.data), 65.0)
+        self.assertEqual(
+            describe_record_shape(numeric),
+            "Numeric(shape=(), dtype=float64)",
+        )
+        self.assertEqual(Numeric(65).data.shape, ())
+
+    def test_ndarray_is_not_copied(self):
+        arr = np.array([1.0, 2.0])
+        self.assertIs(Numeric(arr).data, arr)
+
+    def test_spec_validation_uses_coerced_data(self):
+        Numeric([70.0, 16.0], spec=ColumnSpec(("hr [bpm]", "rr")))
+        Numeric(65.0, spec=ColumnSpec(("age [years]",)))
+        with self.assertRaises(ValueError):
+            Numeric([70.0], spec=ColumnSpec(("hr [bpm]", "rr")))
+        with self.assertRaises(ValueError):
+            Numeric(65.0, spec=ColumnSpec(("age [years]", "sex")))
+
+
+class TestRegisterUnitConflict(unittest.TestCase):
+    """Conflict protection for register_unit; always cleans the registry."""
+
+    _UNIT = "zzcontract_tick_xyz"
+    _DIM = "zzcontract_time_xyz"
+    _OTHER_DIM = "zzcontract_length_xyz"
+
+    def _cleanup(self):
+        for dim in (self._DIM, self._OTHER_DIM):
+            units = records_module._UNIT_REGISTRY.get(dim)
+            if units is not None:
+                units.pop(self._UNIT, None)
+                if not units:
+                    records_module._UNIT_REGISTRY.pop(dim, None)
+
+    def test_idempotent_same_dimension_and_factor(self):
+        self._cleanup()
+        try:
+            register_unit(self._DIM, self._UNIT, 2.0)
+            register_unit(self._DIM, self._UNIT, 2.0)  # no-op, no error
+            # Case-insensitive dimension/unit are the same registration.
+            register_unit(self._DIM.upper(), self._UNIT.upper(), 2.0)
+            register_unit(self._DIM, self._UNIT, 2.0, override=True)
+            self.assertEqual(axis_dimension(self._UNIT), self._DIM)
+            self.assertEqual(
+                records_module._UNIT_REGISTRY[self._DIM][self._UNIT], 2.0
+            )
+        finally:
+            self._cleanup()
+
+    def test_different_factor_same_dimension_raises(self):
+        self._cleanup()
+        try:
+            register_unit(self._DIM, self._UNIT, 2.0)
+            with self.assertRaises(ValueError) as ctx:
+                register_unit(self._DIM, self._UNIT, 3.0)
+            message = str(ctx.exception)
+            self.assertIn(self._DIM, message)
+            self.assertIn("2.0", message)
+            self.assertIn("override=True", message)
+            # Registry is unchanged after the rejected registration.
+            self.assertEqual(
+                records_module._UNIT_REGISTRY[self._DIM][self._UNIT], 2.0
+            )
+        finally:
+            self._cleanup()
+
+    def test_different_dimension_same_factor_raises(self):
+        self._cleanup()
+        try:
+            register_unit(self._DIM, self._UNIT, 2.0)
+            with self.assertRaises(ValueError) as ctx:
+                register_unit(self._OTHER_DIM, self._UNIT, 2.0)
+            message = str(ctx.exception)
+            self.assertIn(self._DIM, message)
+            self.assertIn("override=True", message)
+            self.assertNotIn(
+                self._UNIT,
+                records_module._UNIT_REGISTRY.get(self._OTHER_DIM, {}),
+            )
+        finally:
+            self._cleanup()
+
+    def test_different_dimension_and_factor_raises(self):
+        self._cleanup()
+        try:
+            register_unit(self._DIM, self._UNIT, 2.0)
+            with self.assertRaises(ValueError):
+                register_unit(self._OTHER_DIM, self._UNIT, 9.0)
+            self.assertEqual(axis_dimension(self._UNIT), self._DIM)
+        finally:
+            self._cleanup()
+
+    def test_override_different_factor_same_dimension(self):
+        self._cleanup()
+        try:
+            register_unit(self._DIM, self._UNIT, 2.0)
+            register_unit(self._DIM, self._UNIT, 3.0, override=True)
+            self.assertEqual(
+                records_module._UNIT_REGISTRY[self._DIM][self._UNIT], 3.0
+            )
+            self.assertEqual(axis_dimension(self._UNIT), self._DIM)
+        finally:
+            self._cleanup()
+
+    def test_override_moves_between_dimensions(self):
+        self._cleanup()
+        try:
+            register_unit(self._DIM, self._UNIT, 2.0)
+            register_unit(self._OTHER_DIM, self._UNIT, 5.0, override=True)
+            self.assertEqual(axis_dimension(self._UNIT), self._OTHER_DIM)
+            self.assertNotIn(
+                self._UNIT, records_module._UNIT_REGISTRY.get(self._DIM, {})
+            )
+            self.assertEqual(
+                records_module._UNIT_REGISTRY[self._OTHER_DIM][self._UNIT],
+                5.0,
+            )
+        finally:
+            self._cleanup()
+
+    def test_override_for_new_unit_registers_normally(self):
+        self._cleanup()
+        try:
+            register_unit(self._DIM, self._UNIT, 4.0, override=True)
+            self.assertEqual(axis_dimension(self._UNIT), self._DIM)
+        finally:
+            self._cleanup()
+
+    def test_builtin_unit_conflicts_without_polluting_registry(self):
+        # 's' is time with factor 1.0: identical re-register is a no-op,
+        # any conflicting registration raises and must not mutate it.
+        register_unit("time", "s", 1.0)
+        with self.assertRaises(ValueError) as ctx:
+            register_unit("time", "s", 999.0)
+        self.assertIn("'time'", str(ctx.exception))
+        self.assertIn("1.0", str(ctx.exception))
+        with self.assertRaises(ValueError):
+            register_unit("length", "s", 1.0)
+        self.assertEqual(unit_to_seconds("s"), 1.0)
+        self.assertEqual(axis_dimension("s"), "time")
+
+
+class TestLightweightValidation(unittest.TestCase):
+    def test_codeset_bare_str_or_bytes_raises_type_error(self):
+        for bad in ("I50.9", b"I50.9"):
+            with self.assertRaises(TypeError) as ctx:
+                CodeSet(bad)  # type: ignore[arg-type]
+            self.assertEqual(
+                str(ctx.exception),
+                "CodeSet.codes must be a sequence of code strings, "
+                "not a bare str/bytes",
+            )
+        # Genuine sequences are accepted.
+        CodeSet(["I50.9"])
+        CodeSet(("I50.9",))  # type: ignore[arg-type]
+        CodeSet([])
+
+    def test_event_series_bare_str_or_bytes_raises_type_error(self):
+        for bad in ("50912", b"50912"):
+            with self.assertRaises(TypeError) as ctx:
+                EventSeries(np.array([1.0]), "adm [days]", bad)  # type: ignore[arg-type]
+            self.assertIn("EventSeries.codes", str(ctx.exception))
+            self.assertIn("not a bare str/bytes", str(ctx.exception))
+
+    def test_event_series_non_1d_time_raises(self):
+        for bad_time in (np.zeros((1, 1)), np.array(1.0), np.zeros((1, 1, 1))):
+            with self.assertRaises(ValueError):
+                EventSeries(bad_time, "adm [days]", ["a"])
+
+    def test_event_series_non_1d_values_raises(self):
+        for bad_values in (np.zeros((1, 1)), np.array(1.0)):
+            with self.assertRaises(ValueError):
+                EventSeries(
+                    np.array([1.0]),
+                    "adm [days]",
+                    ["a"],
+                    values=bad_values,
+                )
+
+    def test_event_series_length_mismatch_still_raises(self):
+        with self.assertRaises(ValueError):
+            EventSeries(np.array([1.0, 2.0]), "adm [days]", ["a"])
+        with self.assertRaises(ValueError):
+            EventSeries(
+                np.array([1.0]), "adm [days]", ["a"], values=np.array([1.0, 2.0])
+            )
+        # Plain lists (1D once asarray-ed) keep working.
+        EventSeries([1.0], "adm [days]", ["a"], values=[1.2])  # type: ignore[arg-type]
+
+    def test_series_node_axis_without_time_raises(self):
+        with self.assertRaises(ValueError) as ctx:
+            SeriesNode([Code("A")], axis="adm [days]")
+        self.assertEqual(
+            str(ctx.exception), "SeriesNode axis must be None when time is None"
+        )
+        with self.assertRaises(ValueError):
+            SeriesNode([Code("A")], time=None, axis="adm [days]")
+        # No time and no axis, or time with an axis, are both fine.
+        SeriesNode([Code("A")])
+        SeriesNode(
+            [Code("A")], time=np.array([1.0]), axis="adm [days]"
+        )
+
+    def test_series_node_non_1d_time_raises(self):
+        for bad_time in (np.zeros((1, 1)), np.array(1.0)):
+            with self.assertRaises(ValueError):
+                SeriesNode([Code("A")], time=bad_time, axis="adm [days]")
+
+    def test_series_node_time_length_mismatch_still_raises(self):
+        with self.assertRaises(ValueError):
+            SeriesNode(
+                [Code("A")], time=np.array([1.0, 2.0]), axis="adm [days]"
+            )
+
+    def test_graph_node_valid_edges(self):
+        nodes = [Code("A"), Code("B"), Code("C")]
+        GraphNode(nodes, [])
+        GraphNode(nodes, [(0, 1)])
+        GraphNode(nodes, [(0, 1, Code("bond", "type")), (2, 0), (1, 1)])
+        GraphNode([], [])
+
+    def test_graph_node_edge_must_be_tuple_of_len_2_or_3(self):
+        nodes = [Code("A"), Code("B")]
+        bad_edges = [
+            [(0,)],
+            [(0, 1, Code("x"), 4)],
+            [()],
+            [[0, 1]],  # list, not tuple
+            ["01"],
+            [0],
+            [None],
+        ]
+        for edges in bad_edges:
+            with self.assertRaises(ValueError, msg=f"edges={edges!r}"):
+                GraphNode(nodes, edges)  # type: ignore[arg-type]
+
+    def test_graph_node_edge_indices_must_be_int_not_bool(self):
+        nodes = [Code("A"), Code("B")]
+        bad_edges = [
+            [(0.0, 1)],
+            [(0, 1.0)],
+            [(True, 1)],
+            [(0, False)],
+            [("0", 1)],
+            [(None, 1)],
+        ]
+        for edges in bad_edges:
+            with self.assertRaises(ValueError, msg=f"edges={edges!r}"):
+                GraphNode(nodes, edges)  # type: ignore[arg-type]
+
+    def test_graph_node_edge_indices_must_be_in_range(self):
+        nodes = [Code("A"), Code("B")]
+        bad_edges = [
+            [(-1, 0)],
+            [(0, -1)],
+            [(2, 0)],
+            [(0, 2)],
+            [(0, 100)],
+            [(5, 6, Code("x"))],
+        ]
+        for edges in bad_edges:
+            with self.assertRaises(ValueError, msg=f"edges={edges!r}"):
+                GraphNode(nodes, edges)
+        with self.assertRaises(ValueError):
+            GraphNode([], [(0, 0)])
+
+
+class TestMultimodalLoad(unittest.TestCase):
+    _CLASSES = (Image, Volume, Video, Audio, Signal)
+
+    def test_path_without_data_raises_not_implemented(self):
+        for cls in self._CLASSES:
+            with self.subTest(cls=cls.__name__):
+                record = cls(path="some_file.dat")
+                with self.assertRaises(NotImplementedError) as ctx:
+                    record.load()
+                self.assertEqual(
+                    str(ctx.exception),
+                    f"{cls.__name__}.load() is not yet implemented "
+                    "for path 'some_file.dat'.",
+                )
+                self.assertIsNone(record.data)
+
+    def test_path_repr_in_message_for_path_objects(self):
+        path = Path("some_file.dat")
+        with self.assertRaises(NotImplementedError) as ctx:
+            Image(path=path).load()
+        self.assertIn(repr(path), str(ctx.exception))
+        self.assertIn("Image.load()", str(ctx.exception))
+
+    def test_load_noop_when_data_present(self):
+        for cls in self._CLASSES:
+            with self.subTest(cls=cls.__name__):
+                data = np.zeros((2, 2))
+                cls(path="does-not-exist.dat", data=data).load()
+                cls(data=data).load()
+
+    def test_load_noop_when_no_path(self):
+        for cls in self._CLASSES:
+            with self.subTest(cls=cls.__name__):
+                record = cls()
+                record.load()  # safe no-op
+                self.assertIsNone(record.data)
+
+    def test_construction_with_path_alone_does_not_raise(self):
+        # No __post_init__ decoding/checks: load() is where it surfaces.
+        for cls in self._CLASSES:
+            with self.subTest(cls=cls.__name__):
+                self.assertEqual(cls(path="x.dat").path, "x.dat")
 
 
 if __name__ == "__main__":
