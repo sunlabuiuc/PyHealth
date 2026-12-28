@@ -53,6 +53,7 @@ SampleSignalDataset = _removed_1x_class(
 
 
 from .base_dataset import BaseDataset
+from .retinamnist import RetinaMNISTDataset as RetinaMNISTDataset
 from .cdc_covid import CDCCOVIDDataset as CDCCOVIDDataset
 from .tmed2 import TMED2Dataset as TMED2Dataset
 from .pbc import PBCDataset as PBCDataset
@@ -66,6 +67,10 @@ from .ccep_ecog import CCEPECoGDataset as CCEPECoGDataset
 from .brain_tumor_mri import BrainTumorMRIDataset as BrainTumorMRIDataset
 from .chaos import CHAOSDataset as CHAOSDataset
 from .chest_imagenome import ChestImaGenomeDataset as ChestImaGenomeDataset
+from .tabular_survival import FLChainDataset as FLChainDataset
+from .tabular_survival import NWTCODataset as NWTCODataset
+from .tabular_survival import MGUS2Dataset as MGUS2Dataset
+from .tabular_survival import PBCRDataset as PBCRDataset
 from .chestxray14 import ChestXray14Dataset
 from .ham10000 import HAM10000Dataset as HAM10000Dataset
 from .ph2 import PH2Dataset as PH2Dataset
@@ -83,6 +88,7 @@ from .covid19_cxr import COVID19CXRDataset
 from .isic2019 import ISIC2019Dataset as ISIC2019Dataset
 from .ptbxl import PTBXLDataset as PTBXLDataset
 from .covid_blues import COVIDBLUESDataset as COVIDBLUESDataset
+from .pooled import PooledDataset as PooledDataset
 from .chapman_shaoxing import ChapmanShaoxingDataset as ChapmanShaoxingDataset
 from .physionet2012 import PhysioNet2012Dataset as PhysioNet2012Dataset
 from .physionet2019 import PhysioNet2019Dataset as PhysioNet2019Dataset
@@ -103,7 +109,13 @@ from .msd import (
     MSDProstateDataset as MSDProstateDataset,
     MSDSegmentationDataset as MSDSegmentationDataset,
     MSDSpleenDataset as MSDSpleenDataset,
+    MSDBrainTumourDataset as MSDBrainTumourDataset,
+    MSDHeartDataset as MSDHeartDataset,
+    MSDLiverDataset as MSDLiverDataset,
+    MSDLungDataset as MSDLungDataset,
+    MSDPancreasDataset as MSDPancreasDataset,
 )
+from .acdc import ACDCDataset as ACDCDataset
 from .meds import MEDSDataset as MEDSDataset
 from .metabric import MetabricDataset as MetabricDataset
 from .rotterdam import RotterdamDataset as RotterdamDataset

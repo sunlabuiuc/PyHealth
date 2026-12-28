@@ -35,6 +35,19 @@ def _make_dataset(label_schema="binary"):
     )
 
 
+class TestTransformersEmbed(unittest.TestCase):
+    def test_embed_returns_the_vector_the_classifier_reads(self):
+        dataset = _make_dataset()
+        model = TransformersModel(dataset, model_name=BERT).eval()
+        with torch.no_grad():
+            plain = model(text=[SHORT, "fever"])
+            both = model(text=[SHORT, "fever"], embed=True)
+        self.assertNotIn("embed", plain)
+        self.assertEqual(both["embed"].shape[0], 2)
+        self.assertTrue(torch.allclose(model.label_processor.activation(model.fc(both["embed"])), both["y_prob"], atol=1e-6))
+        dataset.close()
+
+
 class TestTransformersModelBase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -110,6 +123,9 @@ class TestChunking(TestTransformersModelBase):
             self.model(max_chunks=0)
 
     def test_windows_need_a_fast_tokenizer(self):
+        slow = transformers_model.AutoTokenizer.from_pretrained("hf-internal-testing/tiny-random-bert", use_fast=False)
+        if slow.is_fast:
+            self.skipTest("this transformers version returns a fast tokenizer even when a slow one is requested")
         load = transformers_model.AutoTokenizer.from_pretrained
         with mock.patch.object(
             transformers_model.AutoTokenizer, "from_pretrained",

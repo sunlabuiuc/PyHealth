@@ -35,7 +35,7 @@ _PREPARED_DIR = "nhanes-prepared"
 _PARTICIPANTS_FILE = "nhanes-participants.parquet"
 _EPOCH_DIR = "epochs"
 _INFO_FILE = "nhanes-prepare.json"
-_FORMAT_VERSION = 2
+_FORMAT_VERSION = 3
 _NONWEAR_METHODS = ("authors", "choi")
 
 _EPOCH_MINUTES = 5
@@ -66,8 +66,30 @@ _PAXRAW_COLUMNS = [
     "PAXINTEN",
 ]
 _BP_COLUMNS = [f"BPX{kind}{k}" for kind in ("SY", "DI") for k in range(1, 5)]
-_MORTALITY_COLSPECS = [(0, 14), (14, 15), (15, 16), (42, 45), (45, 48)]
-_MORTALITY_NAMES = ["SEQN", "ELIGSTAT", "MORTSTAT", "PERMTH_INT", "PERMTH_EXM"]
+# Fixed-width layout of the NCHS 2019 public-use linked mortality files, as in
+# the NCHS read-in programs (R_ReadInProgramAllSurveys.R and the SAS and Stata
+# versions): ELIGSTAT 15, MORTSTAT 16, UCOD_LEADING 17-19, DIABETES 20,
+# HYPERTEN 21, PERMTH_INT 43-45 and PERMTH_EXM 46-48 (1-based, inclusive).
+_MORTALITY_COLSPECS = [
+    (0, 14),
+    (14, 15),
+    (15, 16),
+    (16, 19),
+    (19, 20),
+    (20, 21),
+    (42, 45),
+    (45, 48),
+]
+_MORTALITY_NAMES = [
+    "SEQN",
+    "ELIGSTAT",
+    "MORTSTAT",
+    "UCOD_LEADING",
+    "DIABETES",
+    "HYPERTEN",
+    "PERMTH_INT",
+    "PERMTH_EXM",
+]
 
 
 class NHANESDataset(BaseDataset):
@@ -105,7 +127,19 @@ class NHANESDataset(BaseDataset):
     ``eligstat`` (1 = eligible for linkage), ``mortstat`` (1 = died, 0 =
     alive at the end of follow-up), ``permth_int`` and ``permth_exm``
     (months of follow-up from the interview and from the exam),
-    ``n_epochs``, ``n_wear_epochs`` and ``epoch_file``.
+    ``ucod_leading`` (the NCHS recode of the underlying cause of death:
+    1 = diseases of heart, 2 = malignant neoplasms, 3 = chronic lower
+    respiratory diseases, 4 = accidents, 5 = cerebrovascular diseases,
+    6 = Alzheimer's disease, 7 = diabetes mellitus, 8 = influenza and
+    pneumonia, 9 = nephritis, nephrotic syndrome and nephrosis, 10 = all
+    other causes; missing for survivors and for deaths without cause data),
+    ``mcod_diabetes`` and ``mcod_hyperten`` (1 if the death record lists
+    diabetes or hypertension among the multiple causes of death, 0 if it
+    does not; missing for survivors and for deaths without multiple-cause
+    data), ``n_epochs``, ``n_wear_epochs`` and ``epoch_file``. To protect
+    confidentiality, NCHS replaced the follow-up time or the underlying
+    cause of death with synthetic values for select records in the
+    public-use mortality files.
 
     Each epoch file has one row per 5-minute epoch: ``epoch``, ``day``
     (0 = Sunday ... 6 = Saturday), ``hour`` (0-23), ``minute`` (0-59, at the
@@ -311,6 +345,9 @@ _OUTPUT_NAMES = {
     "MORTSTAT": "mortstat",
     "PERMTH_INT": "permth_int",
     "PERMTH_EXM": "permth_exm",
+    "UCOD_LEADING": "ucod_leading",
+    "DIABETES": "mcod_diabetes",
+    "HYPERTEN": "mcod_hyperten",
     "n_epochs": "n_epochs",
     "n_wear_epochs": "n_wear_epochs",
     "epoch_file": "epoch_file",
