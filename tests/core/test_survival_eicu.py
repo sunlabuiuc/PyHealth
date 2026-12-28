@@ -1,14 +1,17 @@
 """Tests of the TrajSurv survival task on eICU, on synthetic patients."""
 
 import math
+import tempfile
 import unittest
+from pathlib import Path
 
 import numpy as np
 import polars as pl
 import torch
+import yaml
 
 from pyhealth.data import Patient
-from pyhealth.datasets import create_sample_dataset, get_dataloader
+from pyhealth.datasets import create_sample_dataset, eicu, eICUDataset, get_dataloader
 from pyhealth.models import SurvivalMDN, TrajSurv
 from pyhealth.tasks import InHospitalSurvivalEICU
 
@@ -244,6 +247,60 @@ class TestInHospitalSurvivalEICU(unittest.TestCase):
         self.assertTrue(torch.isfinite(model.initial.weight.grad).all())
         mdn = SurvivalMDN(dataset, feature_key="summary", hidden_dim=8)
         self.assertTrue(torch.isfinite(mdn(**batch)["loss"]))
+
+    def test_through_the_dataset_into_trajsurv(self):
+        """CSV files, eICUDataset, set_task and one TrajSurv step."""
+        records = {"patient": [], "lab": [], "vitalperiodic": []}
+        for i in range(4):
+            status = "Expired" if i % 2 else "Alive"
+            # The ICU stay starts at hour 2 of the hospital stay.
+            rows = [
+                stay(10 + i, hospital_stay=100 + i, end=60 + i, status=status),
+                *panel(10 + i, 60 * (2 + i)),
+                *panel(10 + i, 60 * 18),
+                lab(10 + i, 60 * 18, "unused", 1),
+                vital(10 + i, 60 * 18 + 5, heartrate=70 + i),
+            ]
+            for row in rows:
+                table = row["event_type"]
+                record = {k.split("/")[1]: v for k, v in row.items() if "/" in k}
+                if table == "patient":
+                    record["uniquepid"] = f"p{i}"
+                records[table].append(record)
+        config = Path(eicu.__file__).parent / "configs" / "eicu.yaml"
+        tables = yaml.safe_load(config.read_text())["tables"]
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as root:
+            for table, rows in records.items():
+                frame = pl.from_dicts(rows, infer_schema_length=None)
+                frame.with_columns(
+                    pl.lit(None, dtype=pl.String).alias(column)
+                    for column in tables[table]["attributes"]
+                    if column not in frame.columns
+                ).write_csv(Path(root) / tables[table]["file_path"])
+            dataset = eICUDataset(
+                root=root,
+                tables=["lab", "vitalperiodic"],
+                cache_dir=f"{root}/cache",
+                num_workers=1,
+            )
+            samples = dataset.set_task(InHospitalSurvivalEICU(), num_workers=1)
+            self.assertEqual(len(samples), 4)
+            by_stay = {int(s["hospital_stay_id"]): s for s in samples}
+            self.assertEqual(sorted(by_stay), [100, 101, 102, 103])
+            for i in range(4):  # days from the end of hour 20 to end=60 + i
+                sample = by_stay[100 + i]
+                self.assertAlmostEqual(
+                    sample["duration"].item(), (60 + i - 21) / 24, places=5
+                )
+                self.assertEqual(sample["event"].item(), i % 2)
+            batch = next(iter(get_dataloader(samples, batch_size=4)))
+            model = TrajSurv(samples, hidden_dim=8, static_key="static")
+            path, _ = model._path(batch["dynamic"])
+            hours = sorted(tuple(h) for h in (path[..., 0] * 36).round().tolist())
+            self.assertEqual(hours, [(0.0, 4.0 + i, 20.0) for i in range(4)])
+            out = model(**batch)
+            out["loss"].backward()
+            self.assertTrue(torch.isfinite(model.initial.weight.grad).all())
 
 
 if __name__ == "__main__":

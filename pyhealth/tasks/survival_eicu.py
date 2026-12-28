@@ -137,10 +137,13 @@ class InHospitalSurvivalEICU(_TrajSurvSurvivalTask):
             survives the window, so with ``"last_record"`` a patient whose
             records stop early cannot have an event before the window ends.
         min_observed_features: Keep only hours with more than this many
-            observed variables, static ones included (20 in the paper, of
-            five more variables). The first hour is always kept, and a
-            hospital stay needs two records. ``None`` keeps every hour of the
-            window, measured or not.
+            observed variables, out of the 46 hourly and 3 static ones (a
+            known static variable counts in every hour). The paper also uses
+            20, but out of 53 features: 51 hourly ones, five of which
+            PyHealth's eICU config does not load, plus age and body mass
+            index. The first hour is always kept, and a hospital stay needs
+            two records. ``None`` keeps every hour of the window, measured or
+            not.
 
     Examples:
         >>> from pyhealth.datasets import eICUDataset

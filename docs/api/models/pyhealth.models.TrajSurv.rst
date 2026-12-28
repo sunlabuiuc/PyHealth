@@ -37,7 +37,7 @@ Evaluate with :mod:`pyhealth.metrics.survival`. ``mode`` is ``None``, as for
 SurvivalMDN, so use a survival training loop and these metrics rather than
 the classification metric dispatcher. The example notebook
 ``examples/trajsurv_mimic4_survival.ipynb`` trains TrajSurv, SurvivalMDN and a
-linear Cox baseline on MIMIC-IV.; ``examples/trajsurv_mimic3_eicu_survival.py``
+linear Cox baseline on MIMIC-IV. ``examples/trajsurv_mimic3_eicu_survival.py``
 trains TrajSurv and SurvivalMDN on MIMIC-III and eICU, the paper's datasets.
 
 API

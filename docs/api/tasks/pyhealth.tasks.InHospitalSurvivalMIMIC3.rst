@@ -14,9 +14,6 @@ Differences from the paper
 
 - Values outside a plausible range are dropped (YAIB's ranges where YAIB has
   the variable). The authors apply no such filter.
-- An hour counts as observed with more than 20 variables, as the paper says.
-  The authors' eICU code instead asks for at least 20 filled columns, counting
-  the ID, time and outcome columns.
 - Records cover ``[hour, hour + 1)``, and ``duration`` starts at the end of the
   last one.
 - Temperature charted in Fahrenheit (item 223761) is converted and used too. The
