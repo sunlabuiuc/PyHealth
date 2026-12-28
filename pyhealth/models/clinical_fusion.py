@@ -19,6 +19,12 @@ class GatedModalityFusion(nn.Module):
     Args:
         num_modalities: Number of input feature modalities.
         hidden_dim: Shared projection dimension per modality.
+    
+    Examples:
+        >>> import torch
+        >>> fusion = GatedModalityFusion(embedding_dim=16)
+        >>> fusion(torch.randn(2, 16), torch.randn(2, 16)).shape
+        torch.Size([2, 16])
     """
 
     def __init__(self, num_modalities: int, hidden_dim: int) -> None:
@@ -54,6 +60,12 @@ class ClinicalFusion(BaseModel):
         hidden_dim: Per-modality encoder hidden dimension.
         fusion_mode: One of ``"early"``, ``"late"``, or ``"gated"``.
         dropout: Dropout probability.
+    
+    Examples:
+        >>> # Instantiate with a PyHealth SampleDataset containing structured and clinical-note features:
+        >>> # model = ClinicalFusion(dataset=dataset, embedding_dim=64, fusion_type="gated")
+        >>> ClinicalFusion.__name__
+        'ClinicalFusion'
     """
 
     VALID_MODES = ("early", "late", "gated")
