@@ -6,7 +6,7 @@
   "antibiotic": "LEVOFLOXACIN",
   "model": "LogisticRegression",
   "view": "tabular",
-  "commit": "5d37e7d",
+  "commit": "f66b12d",
   "command": "python examples/antibiotic_susceptibility_benchmark.py --output-dir leaderboard/research/rq7",
   "seeds": [
     42,
@@ -72,18 +72,20 @@
       "seed": 42,
       "roc_auc": 0.6919191919191919,
       "roc_auc_ci95": [
-        0.4558781464530892,
-        0.9074124396135266
+        0.47960030165912515,
+        0.8696798284531205
       ],
       "pr_auc": 0.4538319704986372,
       "pr_auc_ci95": [
-        0.2569651875901876,
-        0.7906910949674109
+        0.2301858167509428,
+        0.806011865549909
       ],
+      "ci_resampling": "patient",
       "f1": 0.35294117647058826,
       "ece": 0.2532912250952127,
       "prevalence_susceptible": 0.2903225806451613,
       "n_test": 31,
+      "n_test_patients": 27,
       "resistance_alert_metrics": {
         "top 10%": {
           "rate": 0.1,
@@ -115,18 +117,20 @@
       "seed": 1337,
       "roc_auc": 0.7238095238095238,
       "roc_auc_ci95": [
-        0.5216342486651411,
-        0.9254692982456141
+        0.5344539473684211,
+        0.908050903774588
       ],
       "pr_auc": 0.5390608465608465,
       "pr_auc_ci95": [
-        0.29442245733194006,
-        0.8451110082190771
+        0.34848912198912196,
+        0.8710236960396808
       ],
+      "ci_resampling": "patient",
       "f1": 0.5,
       "ece": 0.16437556280204504,
       "prevalence_susceptible": 0.3225806451612903,
       "n_test": 31,
+      "n_test_patients": 27,
       "resistance_alert_metrics": {
         "top 10%": {
           "rate": 0.1,
@@ -158,18 +162,20 @@
       "seed": 2024,
       "roc_auc": 0.7010869565217391,
       "roc_auc_ci95": [
-        0.49402976190476194,
-        0.9847282608695652
+        0.3790289750957854,
+        0.9616250000000001
       ],
       "pr_auc": 0.6468008803138113,
       "pr_auc_ci95": [
-        0.39982905982905986,
-        0.9350198412698415
+        0.2944927757427757,
+        0.9057554713804714
       ],
+      "ci_resampling": "patient",
       "f1": 0.6666666666666666,
       "ece": 0.2189778315212688,
       "prevalence_susceptible": 0.25806451612903225,
       "n_test": 31,
+      "n_test_patients": 27,
       "resistance_alert_metrics": {
         "top 10%": {
           "rate": 0.1,
