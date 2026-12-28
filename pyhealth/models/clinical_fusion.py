@@ -3,15 +3,12 @@
 
 from __future__ import annotations
 
-from typing import Dict
-
 import torch
-import torch.nn as nn
+from torch import nn
 
 from pyhealth.datasets import SampleDataset
 from pyhealth.models.base_model import BaseModel
 from pyhealth.models.embedding import EmbeddingModel
-
 
 class GatedModalityFusion(nn.Module):
     """Learned sigmoid gate weighting per-modality representations.
@@ -39,7 +36,6 @@ class GatedModalityFusion(nn.Module):
         concat = torch.cat(reps, dim=-1)    # [B, M*H]
         weights = self.gate(concat).unsqueeze(-1)  # [B, M, 1]
         return (stacked * weights).sum(dim=1)
-
 
 class ClinicalFusion(BaseModel):
     """Structured EHR + unstructured clinical notes multimodal fusion baseline.
@@ -129,9 +125,9 @@ class ClinicalFusion(BaseModel):
 
     def forward_from_embedding(
         self,
-        feature_embeddings: Dict[str, torch.Tensor],
+        feature_embeddings: dict[str, torch.Tensor],
         **kwargs,
-    ) -> Dict[str, torch.Tensor]:
+    ) -> dict[str, torch.Tensor]:
         reps = [self._encode_modality(k, feature_embeddings[k]) for k in self.feature_keys]
 
         if self.fusion_mode == "early":
@@ -146,7 +142,7 @@ class ClinicalFusion(BaseModel):
             logits = torch.stack(mod_logits, dim=0).mean(dim=0)
 
         y_prob = self.label_processor.activation(logits)
-        out: Dict[str, torch.Tensor] = {"logit": logits, "y_prob": y_prob}
+        out: dict[str, torch.Tensor] = {"logit": logits, "y_prob": y_prob}
         if self.label_key in kwargs:
             y_true = kwargs[self.label_key].to(self.device)
             out["y_true"] = y_true
@@ -155,6 +151,6 @@ class ClinicalFusion(BaseModel):
             out["embed"] = fused
         return out
 
-    def forward(self, **kwargs) -> Dict[str, torch.Tensor]:
+    def forward(self, **kwargs) -> dict[str, torch.Tensor]:
         feature_embeddings = self.embedding_model({k: kwargs[k] for k in self.feature_keys})
         return self.forward_from_embedding(feature_embeddings, **kwargs)
