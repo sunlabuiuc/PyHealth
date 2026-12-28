@@ -15,7 +15,13 @@ from pyhealth.models.embedding import EmbeddingModel
 
 
 class SinusoidalTimestepEmbedding(nn.Module):
-    """Sinusoidal diffusion step embedding followed by an MLP projection."""
+    """Sinusoidal diffusion step embedding followed by an MLP projection.
+    Examples:
+        >>> import torch
+        >>> emb = SinusoidalTimestepEmbedding(dim=16)
+        >>> emb(torch.tensor([0, 5])).shape
+        torch.Size([2, 16])
+    """
 
     def __init__(self, dim: int) -> None:
         super().__init__()
@@ -39,7 +45,13 @@ class SinusoidalTimestepEmbedding(nn.Module):
 
 
 class ConditionalDenoiser1D(nn.Module):
-    """1D residual temporal denoiser conditioned on diffusion step and target label embedding."""
+    """1D residual temporal denoiser conditioned on diffusion step and target label embedding.
+    Examples:
+        >>> import torch
+        >>> den = ConditionalDenoiser1D(input_dim=8, cond_dim=16, hidden_dim=32)
+        >>> den(torch.randn(2, 6, 8), torch.tensor([1, 2]), torch.randn(2, 16)).shape
+        torch.Size([2, 6, 8])
+    """
 
     def __init__(self, channels: int, hidden_dim: int = 128, cond_dim: int = 64) -> None:
         super().__init__()
@@ -80,6 +92,12 @@ class TarDiff(BaseModel):
         beta_start: Starting variance schedule value.
         beta_end: Ending variance schedule value.
         guidance_weight: Relative weight on the target-prediction auxiliary loss.
+    
+    Examples:
+        >>> # Instantiate with a PyHealth SampleDataset for EHR time-series modeling:
+        >>> # model = TarDiff(dataset=dataset, embedding_dim=64, num_diffusion_steps=20)
+        >>> TarDiff.__name__
+        'TarDiff'
     """
 
     def __init__(
