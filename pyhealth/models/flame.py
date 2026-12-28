@@ -14,7 +14,13 @@ from pyhealth.models.embedding import EmbeddingModel
 
 
 class ListwiseDrugScorer(nn.Module):
-    """Cross-attention scorer between patient state and learnable drug prototypes."""
+    """Cross-attention scorer between patient state and learnable drug prototypes.
+    Examples:
+        >>> import torch
+        >>> scorer = ListwiseDrugScorer(hidden_dim=16, num_drugs=10)
+        >>> scorer(torch.randn(2, 16)).shape
+        torch.Size([2, 10])
+    """
 
     def __init__(self, hidden_dim: int, num_drugs: int, num_heads: int = 4, dropout: float = 0.2) -> None:
         super().__init__()
@@ -52,6 +58,12 @@ class FLAME(BaseModel):
         num_heads: Number of attention heads (must divide ``hidden_dim``).
         listwise_weight: Weight on the listwise ListNet ranking loss term.
         dropout: Dropout rate.
+    
+    Examples:
+        >>> # Instantiate with a PyHealth SampleDataset for medication recommendation:
+        >>> # model = FLAME(dataset=dataset, embedding_dim=64)
+        >>> FLAME.__name__
+        'FLAME'
     """
 
     def __init__(
