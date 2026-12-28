@@ -357,8 +357,9 @@ def _icd10_to_icd9(code: str) -> str | None:
         The ICD-9-CM code, for example ``"4289"``, or None if the mapping has none.
     """
     codes = [_clean_code(target) for target in _icd10_to_icd9_map().map(code)]
-    # The mapping table marks codes without an ICD-9 equivalent as "NoDx",
-    # which _clean_code turns into upper case.
+    # For a code it doesn't know, such as I50810, CrossMap returns an empty list.
+    # For a code without an ICD-9 equivalent, such as Y95, the icd-mappings table
+    # has "NoDx". CrossMap returns it as "NoD.x", and _clean_code makes it "NODX".
     return codes[0] if codes and codes[0] != "NODX" else None
 
 

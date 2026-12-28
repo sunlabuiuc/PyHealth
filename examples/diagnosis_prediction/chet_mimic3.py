@@ -149,6 +149,8 @@ def main() -> None:
     random.seed(args.seed)
     np.random.seed(args.seed)
     torch.manual_seed(args.seed)
+    # If a part has only one label, AUROC is nan with this warning, not an error
+    # (scikit-learn 1.6 and later, which PyHealth requires).
     warnings.filterwarnings("ignore", category=UndefinedMetricWarning)
 
     train, val, test = load_splits(args)

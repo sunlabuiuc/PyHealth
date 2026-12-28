@@ -299,7 +299,8 @@ class TestNextVisitHeartFailurePredictionMIMIC4(unittest.TestCase):
                     )
 
     def test_codes_that_cannot_be_mapped_are_left_out_of_inputs(self):
-        # The mapping table has no row for the first two and marks Y95 "NoDx".
+        # CrossMap returns nothing for the first two and "NoD.x" for Y95, because
+        # the icd-mappings table has "NoDx" there.
         for code in ["I50810", "U071", "Y95"]:
             with self.subTest(code=code):
                 visits = [
