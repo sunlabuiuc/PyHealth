@@ -162,6 +162,14 @@ give them ``epochs: 0``:
 .. autoclass:: pyhealth.benchmarks.ScoreItem
     :members:
 
+An item reads one input field, or adds several together through ``sum_of``
+where a finding is recorded in parts, as the Glasgow Coma Scale is. Its cutoff
+may run in either direction: ``above`` and ``at_least`` upwards, ``below`` and
+``at_most`` downwards.
+
+.. autoclass:: pyhealth.benchmarks.QSOFAScore
+    :members:
+
 Paper ports against their papers
 --------------------------------
 

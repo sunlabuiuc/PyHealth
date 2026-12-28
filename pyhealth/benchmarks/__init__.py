@@ -11,6 +11,7 @@ from .clinical_scores import (
     ClinicalScore,
     ScoreItem,
 )
+from .critical_care_scores import QSOFAScore
 from .label_efficiency import (
     LABEL_EFFICIENCY_FRACTIONS,
     LABEL_EFFICIENCY_SEEDS,
@@ -99,6 +100,7 @@ __all__ = [
     "PediatricAppendicitisScoreModel",
     "PlantedSignalBenchmark",
     "Prediction",
+    "QSOFAScore",
     "Result",
     "ScoreItem",
     "TabularHistGBM",

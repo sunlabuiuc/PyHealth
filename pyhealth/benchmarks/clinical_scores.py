@@ -41,11 +41,20 @@ class ScoreItem:
         above: For a measurement, the finding is present when the value is
             strictly above this.
         at_least: As ``above``, but a value equal to the cutoff counts too.
-            With neither, the item is a yes/no finding recorded as 0 or 1.
+        below: The finding is present when the value is strictly below this.
+        at_most: As ``below``, but a value equal to the cutoff counts too.
+            Give at most one of the four. With none, the item is a yes/no
+            finding recorded as 0 or 1.
+        sum_of: Input fields to add together, for a finding recorded in parts
+            rather than in one field. The Glasgow Coma Scale is the usual case,
+            stored as its eye, verbal and motor components. The item then reads
+            these fields instead of one named after it, and a missing part
+            leaves the total missing.
         unit: The unit of the cutoff.
 
     Raises:
-        ValueError: If both ``above`` and ``at_least`` are given.
+        ValueError: If more than one comparison is given, or ``sum_of`` names
+            fewer than two fields.
 
     Examples:
         >>> import torch
@@ -53,17 +62,43 @@ class ScoreItem:
         >>> fever = ScoreItem("temperature", 1, above=37.3, unit="Celsius")
         >>> fever.score(torch.tensor([37.3, 38.0, float("nan")]))
         tensor([0., 1., 0.])
+        >>> low = ScoreItem("sbp", 1, at_most=100.0, unit="mmHg")
+        >>> low.score(torch.tensor([100.0, 101.0, float("nan")]))
+        tensor([1., 0., 0.])
     """
 
     name: str
     points: int
     above: float | None = None
     at_least: float | None = None
+    below: float | None = None
+    at_most: float | None = None
+    sum_of: tuple[str, ...] | None = None
     unit: str | None = None
 
     def __post_init__(self) -> None:
-        if self.above is not None and self.at_least is not None:
-            raise ValueError(f"{self.name!r}: give above or at_least, not both.")
+        given = [
+            label
+            for label, bound in (
+                ("above", self.above),
+                ("at_least", self.at_least),
+                ("below", self.below),
+                ("at_most", self.at_most),
+            )
+            if bound is not None
+        ]
+        if len(given) > 1:
+            raise ValueError(f"{self.name!r}: give one of {given}, not several.")
+        if self.sum_of is not None and len(self.sum_of) < 2:
+            raise ValueError(
+                f"{self.name!r}: sum_of needs two or more fields; for one field "
+                "name the item after it."
+            )
+
+    @property
+    def inputs(self) -> tuple[str, ...]:
+        """The input fields this item reads, in the order they are added."""
+        return self.sum_of if self.sum_of is not None else (self.name,)
 
     def score(self, value: torch.Tensor) -> torch.Tensor:
         """Points for each value; a missing (NaN) value adds none."""
@@ -71,6 +106,10 @@ class ScoreItem:
             return (value > self.above).float() * self.points
         if self.at_least is not None:
             return (value >= self.at_least).float() * self.points
+        if self.below is not None:
+            return (value < self.below).float() * self.points
+        if self.at_most is not None:
+            return (value <= self.at_most).float() * self.points
         if not ((value == 0) | (value == 1) | value.isnan()).all():
             raise ValueError(f"{self.name!r} is a yes/no finding: use 0, 1 or NaN.")
         return (value == 1).float() * self.points
@@ -117,7 +156,7 @@ class ClinicalScore(BaseModel):
         name = type(self).__name__
         if self.mode != "binary":
             raise ValueError(f"{name} needs one binary label, got {self.mode!r}.")
-        names = [item.name for item in self.items]
+        names = [f for item in self.items for f in item.inputs]
         feature_keys = dict(feature_keys or {})
         if unknown := sorted(set(feature_keys) - set(names)):
             raise ValueError(f"{name} has no items {unknown}; its items are {names}.")
@@ -170,13 +209,18 @@ class ClinicalScore(BaseModel):
         """Points per patient and item, ``(batch, items)`` in item order."""
         points = []
         for item in self.items:
-            value = batch[self.fields[item.name]].to(self.device)
-            if value.numel() != len(value):
-                raise ValueError(
-                    f"{self.fields[item.name]!r} must hold one value per patient, "
-                    f"got shape {tuple(value.shape)}."
-                )
-            points.append(item.score(value.reshape(-1)))
+            parts = []
+            for field in item.inputs:
+                value = batch[self.fields[field]].to(self.device)
+                if value.numel() != len(value):
+                    raise ValueError(
+                        f"{self.fields[field]!r} must hold one value per patient, "
+                        f"got shape {tuple(value.shape)}."
+                    )
+                parts.append(value.reshape(-1))
+            # A missing part leaves the total missing, which adds no points.
+            total = parts[0] if len(parts) == 1 else torch.stack(parts).sum(dim=0)
+            points.append(item.score(total))
         return torch.stack(points, dim=1)
 
     def forward(self, **batch: Any) -> dict[str, torch.Tensor]:

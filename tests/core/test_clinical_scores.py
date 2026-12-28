@@ -191,8 +191,24 @@ class TestClinicalScore(unittest.TestCase):
         # 37.6 is below 37.6 once stored as float32, which must not matter.
         fever = ScoreItem("temperature", 1, at_least=37.6)
         self.assertEqual(fever.score(torch.tensor([37.5, 37.6])).tolist(), [0.0, 1.0])
-        with self.assertRaisesRegex(ValueError, "not both"):
+        with self.assertRaisesRegex(ValueError, "not several"):
             ScoreItem("wbc_count", 2, above=10.0, at_least=10.0)
+
+    def test_downward_cutoffs(self):
+        values = torch.tensor([99.0, 100.0, 101.0, math.nan])
+        below = ScoreItem("sbp", 1, below=100.0)
+        self.assertEqual(below.score(values).tolist(), [1.0, 0.0, 0.0, 0.0])
+        at_most = ScoreItem("sbp", 1, at_most=100.0)
+        self.assertEqual(at_most.score(values).tolist(), [1.0, 1.0, 0.0, 0.0])
+        with self.assertRaisesRegex(ValueError, "not several"):
+            ScoreItem("sbp", 1, below=100.0, at_most=100.0)
+
+    def test_sum_of_adds_the_parts_of_one_finding(self):
+        item = ScoreItem("gcs", 1, below=15.0, sum_of=("egcs", "vgcs", "mgcs"))
+        self.assertEqual(item.inputs, ("egcs", "vgcs", "mgcs"))
+        self.assertEqual(ScoreItem("anorexia", 1).inputs, ("anorexia",))
+        with self.assertRaisesRegex(ValueError, "two or more fields"):
+            ScoreItem("gcs", 1, sum_of=("egcs",))
 
 
 class TestModelBenchmark(unittest.TestCase):
