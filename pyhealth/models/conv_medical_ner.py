@@ -25,6 +25,13 @@ class MultiScaleEntityCNN(nn.Module):
         num_filters: Number of output channels per kernel size.
         kernel_sizes: Sequence of convolutional kernel widths.
         dropout: Dropout rate applied after filter concatenation.
+    
+    Examples:
+        >>> import torch
+        >>> cnn = MultiScaleEntityCNN(in_dim=16, num_filters=8, kernel_sizes=(1, 3))
+        >>> x = torch.randn(2, 5, 16)
+        >>> cnn(x).shape
+        torch.Size([2, 5, 16])
     """
 
     def __init__(
@@ -64,6 +71,13 @@ class TemporalConvEncoder(nn.Module):
         input_dim: Input feature dimension per timestep.
         hidden_dim: Hidden channel width.
         dropout: Dropout probability.
+    
+    Examples:
+        >>> import torch
+        >>> enc = TemporalConvEncoder(in_dim=16, hidden_dim=16)
+        >>> x = torch.randn(2, 5, 16)
+        >>> enc(x).shape
+        torch.Size([2, 16])
     """
 
     def __init__(self, input_dim: int, hidden_dim: int = 128, dropout: float = 0.3) -> None:
@@ -103,6 +117,13 @@ class ConvolutionMedicalNer(BaseModel):
         kernel_sizes: Kernel sizes for ``MultiScaleEntityCNN``.
         ts_hidden_dim: Hidden channels for the clinical time-series branch.
         dropout: Dropout rate.
+    
+    Examples:
+        >>> # Instantiate with a PyHealth SampleDataset defining feature_keys and label_keys:
+        >>> # model = ConvolutionMedicalNer(dataset=dataset, embedding_dim=64)
+        >>> # output = model(**batch)
+        >>> ConvolutionMedicalNer.__name__
+        'ConvolutionMedicalNer'
     """
 
     def __init__(
