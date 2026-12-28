@@ -13,8 +13,8 @@ least 20, so every comparison says "not tested".
 Means of three seeds. `rnn` has a higher test AUROC (0.627), but the best model is
 chosen on validation.
 
-- **Implementation commit**: the commit before this one, "Add the RQ1 main table and
-  figure".
+- **Implementation commit**: `5704eef94dc1a4bfaf88c962683dccc4975d68c1`, "Add the RQ1
+  main table and figure" (#2032).
 - **Data**: eICU Collaborative Research Database Demo 2.0.1 (open access),
   `InHospitalMortality24hEICU`: 1,247 patients, split 0.8/0.1/0.1 by patient with seeds
   42, 1337 and 2024; 125 test patients per seed.
