@@ -1,0 +1,201 @@
+{
+  "bounty": "BTY-122",
+  "rq": "RQ7",
+  "dataset": "mimic4_synthetic",
+  "task": "AntibioticSusceptibilityMIMIC4_piperacillin_tazo",
+  "antibiotic": "PIPERACILLIN/TAZO",
+  "model": "Transformer",
+  "view": "all",
+  "commit": "5d37e7d",
+  "command": "python examples/antibiotic_susceptibility_benchmark.py --output-dir leaderboard/research/rq7",
+  "seeds": [
+    42,
+    1337,
+    2024
+  ],
+  "summary": {
+    "roc_auc": {
+      "mean": 0.654342,
+      "std": 0.046979
+    },
+    "pr_auc": {
+      "mean": 0.527173,
+      "std": 0.110333
+    },
+    "f1": {
+      "mean": 0.422575,
+      "std": 0.052585
+    },
+    "ece": {
+      "mean": 0.264648,
+      "std": 0.021505
+    },
+    "prevalence_susceptible": {
+      "mean": 0.337938,
+      "std": 0.055788
+    },
+    "resistance_alert_metrics": {
+      "top 10%": {
+        "sensitivity": {
+          "mean": 0.177019,
+          "std": 0.009965
+        },
+        "ppv": {
+          "mean": 1.0,
+          "std": 0.0
+        }
+      },
+      "top 20%": {
+        "sensitivity": {
+          "mean": 0.281401,
+          "std": 0.036989
+        },
+        "ppv": {
+          "mean": 0.863095,
+          "std": 0.008418
+        }
+      },
+      "top 30%": {
+        "sensitivity": {
+          "mean": 0.369306,
+          "std": 0.050874
+        },
+        "ppv": {
+          "mean": 0.778788,
+          "std": 0.055711
+        }
+      }
+    }
+  },
+  "per_seed": [
+    {
+      "seed": 42,
+      "roc_auc": 0.625,
+      "roc_auc_ci95": [
+        0.4082127192982456,
+        0.8371306818181818
+      ],
+      "pr_auc": 0.43727425447677165,
+      "pr_auc_ci95": [
+        0.1956232019224306,
+        0.7575157134384278
+      ],
+      "f1": 0.35294117647058826,
+      "ece": 0.2370326103409752,
+      "prevalence_susceptible": 0.29411764705882354,
+      "n_test": 34,
+      "resistance_alert_metrics": {
+        "top 10%": {
+          "rate": 0.1,
+          "n_flagged": 4,
+          "threshold": 0.9845373001880944,
+          "sensitivity": 0.16666666666666666,
+          "ppv": 1.0,
+          "nne": 1.0
+        },
+        "top 20%": {
+          "rate": 0.2,
+          "n_flagged": 7,
+          "threshold": 0.9743813080713153,
+          "sensitivity": 0.25,
+          "ppv": 0.8571428571428571,
+          "nne": 1.1666666666666667
+        },
+        "top 30%": {
+          "rate": 0.3,
+          "n_flagged": 11,
+          "threshold": 0.9420628864318132,
+          "sensitivity": 0.375,
+          "ppv": 0.8181818181818182,
+          "nne": 1.222222222222222
+        }
+      }
+    },
+    {
+      "seed": 1337,
+      "roc_auc": 0.6173913043478261,
+      "roc_auc_ci95": [
+        0.3996153846153846,
+        0.8352733686067019
+      ],
+      "pr_auc": 0.46167323481116584,
+      "pr_auc_ci95": [
+        0.20996600130234422,
+        0.7350152758114116
+      ],
+      "f1": 0.43478260869565216,
+      "ece": 0.28949005032579106,
+      "prevalence_susceptible": 0.30303030303030304,
+      "n_test": 33,
+      "resistance_alert_metrics": {
+        "top 10%": {
+          "rate": 0.1,
+          "n_flagged": 4,
+          "threshold": 0.9253996647894382,
+          "sensitivity": 0.17391304347826086,
+          "ppv": 1.0,
+          "nne": 1.0
+        },
+        "top 20%": {
+          "rate": 0.2,
+          "n_flagged": 7,
+          "threshold": 0.8712856620550156,
+          "sensitivity": 0.2608695652173913,
+          "ppv": 0.8571428571428571,
+          "nne": 1.1666666666666667
+        },
+        "top 30%": {
+          "rate": 0.3,
+          "n_flagged": 10,
+          "threshold": 0.8233293816447258,
+          "sensitivity": 0.30434782608695654,
+          "ppv": 0.7,
+          "nne": 1.4285714285714286
+        }
+      }
+    },
+    {
+      "seed": 2024,
+      "roc_auc": 0.7206349206349206,
+      "roc_auc_ci95": [
+        0.5483217592592592,
+        0.8464062500000001
+      ],
+      "pr_auc": 0.6825700979335192,
+      "pr_auc_ci95": [
+        0.474870961491302,
+        0.8575402745460288
+      ],
+      "f1": 0.48,
+      "ece": 0.2674202653191363,
+      "prevalence_susceptible": 0.4166666666666667,
+      "n_test": 36,
+      "resistance_alert_metrics": {
+        "top 10%": {
+          "rate": 0.1,
+          "n_flagged": 4,
+          "threshold": 0.9878195957280695,
+          "sensitivity": 0.19047619047619047,
+          "ppv": 1.0,
+          "nne": 1.0
+        },
+        "top 20%": {
+          "rate": 0.2,
+          "n_flagged": 8,
+          "threshold": 0.9759894097223878,
+          "sensitivity": 0.3333333333333333,
+          "ppv": 0.875,
+          "nne": 1.1428571428571428
+        },
+        "top 30%": {
+          "rate": 0.3,
+          "n_flagged": 11,
+          "threshold": 0.9570622695609927,
+          "sensitivity": 0.42857142857142855,
+          "ppv": 0.8181818181818182,
+          "nne": 1.222222222222222
+        }
+      }
+    }
+  ]
+}

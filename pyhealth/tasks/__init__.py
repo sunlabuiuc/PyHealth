@@ -1,6 +1,11 @@
 from .base_task import BaseTask
 from .retinamnist_grading import RetinaMNISTGrading as RetinaMNISTGrading
 from .ad_progression import ADProgressionPrediction as ADProgressionPrediction
+from .antibiotic_susceptibility_mimic4 import (
+    AntibioticSusceptibilityMIMIC4 as AntibioticSusceptibilityMIMIC4,
+    EMPIRICAL_ANTIBIOTICS as EMPIRICAL_ANTIBIOTICS,
+    make_antibiotic_tasks as make_antibiotic_tasks,
+)
 from .labtop import LabTOPHiRIDTask as LabTOPHiRIDTask
 from .cdc_covid_mortality import (
     CDCCOVIDMortalityPrediction as CDCCOVIDMortalityPrediction,
