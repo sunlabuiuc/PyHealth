@@ -220,6 +220,10 @@ against the best trivial baseline of each task. The gaps come from
 from the test predictions; without that file they are shown as n/a. The script
 writes the tables and a figure of each task's ranks and baseline.
 
+``rank_stability_report`` above compares one metric's clean ranking with the same
+metric's rankings under missing history. The table here also compares the AUROC
+ranking with those of other metrics, and leaves the trivial baselines out.
+
 .. code-block:: bash
 
     python examples/rq4_report.py --results leaderboard/research/rq4 \

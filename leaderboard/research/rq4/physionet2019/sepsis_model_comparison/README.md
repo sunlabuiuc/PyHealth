@@ -38,7 +38,8 @@ the seed's `metrics`.
   inputs standardized on the training split, with missing values at the training
   mean.
 - Vital signs are forward-filled before hours are hidden, so a hidden value can
-  survive in later hours, and the last column may look better than it should.
+  survive in later hours, and the last column may look better than it should. The
+  tau-b of 1.00 between that column and the AUROC ranking has the same limit.
 - All ECE values of the six models are small (about 0.015 at most in any seed), so
   their ECE ranking rests on small differences.
 - The report ranks the means of three seeds. Within a single seed, tau-b with the

@@ -2,11 +2,13 @@
 # Description: Unit tests for the RQ4 main analysis (BTY-98), on made-up results.
 
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 import numpy as np
+import torch
 
 from pyhealth.benchmarks.trust_report import (
     format_trust_report,
@@ -18,6 +20,9 @@ from pyhealth.benchmarks.trust_report import (
     trust_report,
 )
 from pyhealth.metrics import binary_metrics_fn
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "examples"))
+from rq4_physionet2019 import _unhide, compare
 
 
 def result(seeds=("42", "1337"), **metrics):
@@ -162,6 +167,28 @@ class TestTrustReport(unittest.TestCase):
                 path = Path(tmp) / f"{i}.png"
                 plot_trust_report(tables, path)
                 self.assertGreater(path.stat().st_size, 0)
+
+    def test_hidden_hours_become_missing(self):
+        # Hour 1 is hidden; the single 0 in hour 0 is a real value.
+        x = torch.tensor([[[80.0, 0.0], [0.0, 0.0], [75.0, 36.5]]])
+        missing = torch.isnan(_unhide(x))
+        self.assertEqual(missing.any(-1).tolist(), [[False, True, False]])
+        self.assertTrue(missing[0, 1].all())
+
+    def test_models_must_share_their_test_rows(self):
+        y_true = np.array([0, 1] * 5)
+        rows = {"y_true": y_true, "y_prob": y_true * 0.5, "patient_ids": np.arange(10)}
+        with tempfile.TemporaryDirectory() as tmp:
+            for model in ("mlp", "rnn"):
+                (Path(tmp) / model).mkdir()
+                np.savez(Path(tmp) / model / "seed42.npz", **rows)
+            gaps = compare(Path(tmp), ["mlp", "rnn"], [42], n_boot=20)
+            self.assertEqual(gaps["seeds"]["42"][0]["estimate"], 0.0)
+            for key in ("y_true", "patient_ids"):
+                other = {**rows, key: rows[key][::-1]}
+                np.savez(Path(tmp) / "rnn" / "seed42.npz", **other)
+                with self.assertRaisesRegex(ValueError, f"rnn has a different {key}"):
+                    compare(Path(tmp), ["mlp", "rnn"], [42], n_boot=20)
 
 
 if __name__ == "__main__":
