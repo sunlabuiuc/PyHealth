@@ -29,7 +29,7 @@ __all__ = ["LABEL"]
 class LABEL(SetPredictor):
     """LABEL: Least ambiguous set-valued classifiers with bounded error levels.
 
-    This is a prediction-set constructor for multi-class classification problems.
+    This is a prediction-set constructor for binary and multiclass classification problems.
     It controls either :math:`\\mathbb{P}\\{Y \\not \\in C(X) | Y=k\\}\\leq \\alpha_k`
     (when ``alpha`` is an array), or :math:`\\mathbb{P}\\{Y \\not \\in C(X)\\}\\leq \\alpha` (when ``alpha`` is a float).
     Here, :math:`C(X)` denotes the final prediction set.
@@ -50,12 +50,13 @@ class LABEL(SetPredictor):
         the LAC score from Sadinle, Lei, and Wasserman 2019, NC score
         = 1 - p(true class)), "aps" (Adaptive Prediction Sets, Romano,
         Sesia, and Candes 2020), "raps" (Regularized Adaptive
-        Prediction Sets, Angelopoulos et al. 2021), or "saps" (Sorted
-        Adaptive Prediction Sets, Huang et al. 2024). See
+        Prediction Sets, Angelopoulos et al. 2021), "saps" (Sorted
+        Adaptive Prediction Sets, Huang et al. 2024), or "topk" (top-k
+        sets, Angelopoulos et al. 2021). See
         :mod:`pyhealth.calib.predictionset.scores` for the exact formulas.
     :type score_type: str
     :param random_state: Optional int seed for the RNG used by
-        score_type="aps", score_type="raps", and score_type="saps".
+        score_type="aps", "raps", "saps" and "topk".
         Ignored for score_type="threshold".
     :type random_state: int | None
     :param raps_lambda: Penalty weight for score_type="raps"
@@ -115,14 +116,13 @@ class LABEL(SetPredictor):
         **kwargs,
     ) -> None:
         super().__init__(model, **kwargs)
-        if model.mode != "multiclass":
+        if self.model.mode != "multiclass":
             raise NotImplementedError()
         if score_type not in SUPPORTED_SCORE_TYPES:
             raise ValueError(
                 f"Unknown score_type: {score_type!r}. Supported: "
                 f"{SUPPORTED_SCORE_TYPES}."
             )
-        self.mode = self.model.mode  # multiclass
         for param in model.parameters():
             param.requires_grad = False
         self.model.eval()
@@ -172,7 +172,7 @@ class LABEL(SetPredictor):
             ]
         self.t = torch.tensor(t, device=self.device)
 
-    def forward(self, **kwargs) -> dict[str, torch.Tensor]:
+    def _predict(self, **kwargs) -> dict[str, torch.Tensor]:
         """Forward propagation (just like the original model).
 
         :return: A dictionary with all results from the base model, with the following updates:

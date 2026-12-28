@@ -493,10 +493,12 @@ class GCN(BaseModel):
                 x = F.dropout(x, self.dropout, training=self.training)
 
         logits = x.mean(dim=1)
-        y_true = kwargs[self.label_key].to(self.device)
-        loss = self.label_processor.loss(logits, y_true)
-        y_prob = self.label_processor.activation(logits)
-        results = {"loss": loss, "y_prob": y_prob, "y_true": y_true, "logit": logits}
+        results = {"y_prob": self.label_processor.activation(logits), "logit": logits}
+        # Inference batches may come without labels; loss needs them.
+        if self.label_key in kwargs:
+            y_true = kwargs[self.label_key].to(self.device)
+            results["loss"] = self.label_processor.loss(logits, y_true)
+            results["y_true"] = y_true
         if kwargs.get("embed", False):
             results["embed"] = logits
         return results
@@ -689,10 +691,12 @@ class GAT(BaseModel):
                 x = F.dropout(F.elu(x), self.dropout, training=self.training)
 
         logits = x.mean(dim=1)
-        y_true = kwargs[self.label_key].to(self.device)
-        loss = self.label_processor.loss(logits, y_true)
-        y_prob = self.label_processor.activation(logits)
-        results = {"loss": loss, "y_prob": y_prob, "y_true": y_true, "logit": logits}
+        results = {"y_prob": self.label_processor.activation(logits), "logit": logits}
+        # Inference batches may come without labels; loss needs them.
+        if self.label_key in kwargs:
+            y_true = kwargs[self.label_key].to(self.device)
+            results["loss"] = self.label_processor.loss(logits, y_true)
+            results["y_true"] = y_true
         if kwargs.get("embed", False):
             results["embed"] = logits
         return results

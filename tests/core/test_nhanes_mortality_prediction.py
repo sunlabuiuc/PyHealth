@@ -17,6 +17,7 @@ import torch
 from pyhealth.datasets import create_sample_dataset
 from pyhealth.tasks.nhanes_mortality_prediction import (
     CATEGORY_SIZES,
+    LEADING_CAUSES,
     NHANESMortalityPrediction,
 )
 
@@ -117,6 +118,70 @@ class TestLabels(_TaskTestCase):
         task = NHANESMortalityPrediction(seq_len=SEQ_LEN, followup_months=12)
         self.assertEqual(self.label(task, mortstat=1, permth_int=20), 0)
         self.assertEqual(self.label(task, mortstat=1, permth_int=12), 1)
+
+
+class TestCauseSpecificLabels(_TaskTestCase):
+    """``cause`` counts only deaths from one NCHS leading cause."""
+
+    def label(self, cause="heart", **kwargs):
+        task = NHANESMortalityPrediction(seq_len=SEQ_LEN, cause=cause)
+        samples = task(self.patient(np.ones(SEQ_LEN), **kwargs))
+        return samples[0]["mortality"] if samples else None
+
+    def test_leading_cause_codes(self):
+        """The names map to the ten NCHS UCOD_LEADING codes."""
+        self.assertEqual(sorted(LEADING_CAUSES.values()), list(range(1, 11)))
+        self.assertEqual(LEADING_CAUSES["heart"], 1)
+        self.assertEqual(LEADING_CAUSES["cerebrovascular"], 5)
+
+    def test_death_from_the_cause_is_positive(self):
+        """A heart death within the horizon is 1 for cause='heart'."""
+        self.assertEqual(self.label(mortstat=1, permth_int=30, ucod_leading=1), 1)
+        self.assertEqual(
+            self.label("cancer", mortstat=1, permth_int=30, ucod_leading=2), 1
+        )
+
+    def test_competing_death_is_negative(self):
+        """A death from another cause within the horizon is labeled 0."""
+        self.assertEqual(self.label(mortstat=1, permth_int=30, ucod_leading=2), 0)
+        self.assertEqual(self.label(mortstat=1, permth_int=30, ucod_leading=10), 0)
+
+    def test_horizon_and_survivors_as_before(self):
+        """Later deaths and survivors are 0; short follow-up is skipped."""
+        self.assertEqual(self.label(mortstat=1, permth_int=61, ucod_leading=1), 0)
+        self.assertEqual(self.label(mortstat=0, permth_int=60), 0)
+        self.assertIsNone(self.label(mortstat=0, permth_int=59))
+
+    def test_death_without_cause_is_skipped(self):
+        """A death within the horizon with no cause gives no samples."""
+        self.assertIsNone(self.label(mortstat=1, permth_int=30, ucod_leading=None))
+        self.assertIsNone(self.label(mortstat=1, permth_int=30, ucod_leading=math.nan))
+        # Beyond the horizon the cause does not matter.
+        self.assertEqual(self.label(mortstat=1, permth_int=61, ucod_leading=None), 0)
+
+    def test_events_without_the_cause_attribute_raise(self):
+        """Events without ucod_leading raise AttributeError when a cause is set."""
+        with self.assertRaises(AttributeError):
+            self.label(mortstat=1, permth_int=30)
+
+    def test_string_codes(self):
+        """Codes read back as strings (e.g. '1.0') still match."""
+        self.assertEqual(self.label(mortstat=1, permth_int=30, ucod_leading="1.0"), 1)
+
+    def test_default_is_all_cause(self):
+        """cause=None labels every death within the horizon 1, as before."""
+        for ucod in (1, 2, None):
+            self.assertEqual(
+                self.label(None, mortstat=1, permth_int=30, ucod_leading=ucod), 1
+            )
+        # The default never reads ucod_leading, so older events still work.
+        self.assertEqual(self.label(None, mortstat=1, permth_int=30), 1)
+        self.assertIsNone(NHANESMortalityPrediction().cause)
+
+    def test_unknown_cause_raises(self):
+        """A name outside LEADING_CAUSES is a ValueError."""
+        with self.assertRaises(ValueError):
+            NHANESMortalityPrediction(cause="stroke")
 
 
 class TestWindows(_TaskTestCase):

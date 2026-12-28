@@ -7,7 +7,8 @@ Cuts each :class:`~pyhealth.datasets.NHANESDataset` participant's wear-aware
 5-minute epochs into fixed-length windows, each labeled with whether the
 participant died within the follow-up horizon. The defaults follow the paper:
 3.5-day windows, no overlap, at least 30% of epochs worn, and a 60-month
-horizon measured from the NHANES interview.
+horizon measured from the NHANES interview. Optionally, the label counts only
+deaths from one NCHS leading cause (``cause``).
 """
 
 import math
@@ -33,6 +34,20 @@ CATEGORICAL_COVARIATES = {
 # Number of codes per categorical covariate, including code 0 for missing:
 # sex 1 = male, 2 = female; income = NHANES INDHHINC codes 1-13.
 CATEGORY_SIZES = {"sex": 3, "income": 14}
+# Underlying cause of death groups (UCOD_LEADING) in the NCHS public-use
+# linked mortality files, by the names ``cause`` accepts.
+LEADING_CAUSES = {
+    "heart": 1,  # Diseases of heart (I00-I09, I11, I13, I20-I51)
+    "cancer": 2,  # Malignant neoplasms (C00-C97)
+    "chronic_lower_respiratory": 3,  # J40-J47
+    "accidents": 4,  # Unintentional injuries (V01-X59, Y85-Y86)
+    "cerebrovascular": 5,  # I60-I69
+    "alzheimers": 6,  # Alzheimer's disease (G30)
+    "diabetes": 7,  # Diabetes mellitus (E10-E14)
+    "influenza_pneumonia": 8,  # J09-J18
+    "kidney": 9,  # Nephritis etc. (N00-N07, N17-N19, N25-N27)
+    "other": 10,  # All other causes (residual)
+}
 
 
 class NHANESMortalityPrediction(BaseTask):
@@ -47,6 +62,23 @@ class NHANESMortalityPrediction(BaseTask):
     Label: 1 if ``mortstat == 1`` and ``permth_int <= followup_months``,
     else 0. Survivors followed for less than ``followup_months`` have an
     unknown label and are skipped, as are participants without follow-up.
+
+    With ``cause`` set, the label is 1 only for a death within the horizon
+    whose underlying cause (``ucod_leading``) is that cause. Deaths from
+    other causes within the horizon are labeled 0, the same as survivors.
+    Deaths within the horizon with no cause code are skipped. The valid
+    names are the keys of ``LEADING_CAUSES`` in this module.
+
+    The cumulative incidence function is the quantity Austin, Lee and Fine
+    recommend for estimating incidence when other causes of death compete
+    (Circulation 2016, https://doi.org/10.1161/CIRCULATIONAHA.115.017719).
+    When no participant is censored before the horizon, its nonparametric
+    estimate at the horizon is the share of participants labeled 1. In the
+    2003-2004 and 2005-2006 linked mortality files every eligible survivor
+    is followed for at least 155 months, so no survivor is skipped and the
+    share is that estimate for any ``followup_months`` up to 155. With a
+    longer horizon, survivors followed for less are skipped, and the share
+    overstates the cumulative incidence.
 
     Sample fields:
 
@@ -86,9 +118,14 @@ class NHANESMortalityPrediction(BaseTask):
             activity: ``intensity`` keeps their 0 counts and ``wear_mask`` is
             all ones. The same windows are kept either way, so the two
             settings can be compared directly.
+        cause: ``None`` (the default) for all-cause mortality, or one of the
+            keys of ``LEADING_CAUSES`` (for example ``"heart"`` or
+            ``"cancer"``) to label only deaths from that NCHS leading cause.
+            The events then need the ``ucod_leading`` attribute that
+            :class:`~pyhealth.datasets.NHANESDataset` provides.
 
     Raises:
-        ValueError: If an argument is out of range.
+        ValueError: If an argument is out of range or ``cause`` is unknown.
 
     Examples:
         With :class:`~pyhealth.datasets.NHANESDataset`, use
@@ -121,6 +158,19 @@ class NHANESMortalityPrediction(BaseTask):
         (2, 1, (12, 1))
         >>> int(np.isnan(samples[1]["intensity"]).sum())  # epochs not worn
         6
+
+        With ``cause="heart"``, the same death counts only if its underlying
+        cause is heart disease (code 1), so a cancer death (code 2) is 0:
+
+        >>> heart = NHANESMortalityPrediction(
+        ...     seq_len=12, covariate_set=None, cause="heart"
+        ... )
+        >>> event.ucod_leading = 1
+        >>> heart(patient)[0]["mortality"]
+        1
+        >>> event.ucod_leading = 2
+        >>> heart(patient)[0]["mortality"]
+        0
     """
 
     task_name: str = "NHANESMortalityPrediction"
@@ -133,6 +183,7 @@ class NHANESMortalityPrediction(BaseTask):
         followup_months: int = 60,
         covariate_set: str | None = "clinical",
         wear_aware: bool = True,
+        cause: str | None = None,
     ) -> None:
         if seq_len < 1:
             raise ValueError(f"seq_len must be at least 1, got {seq_len}")
@@ -149,6 +200,10 @@ class NHANESMortalityPrediction(BaseTask):
                 "covariate_set must be None or one of "
                 f"{sorted(NUMERIC_COVARIATES)}, got {covariate_set!r}"
             )
+        if cause is not None and cause not in LEADING_CAUSES:
+            raise ValueError(
+                f"cause must be None or one of {list(LEADING_CAUSES)}, got {cause!r}"
+            )
         super().__init__()
         self.seq_len = seq_len
         self.stride = seq_len if stride is None else stride
@@ -156,6 +211,7 @@ class NHANESMortalityPrediction(BaseTask):
         self.followup_months = followup_months
         self.covariate_set = covariate_set
         self.wear_aware = wear_aware
+        self.cause = cause
         self.numeric_covariates = list(NUMERIC_COVARIATES.get(covariate_set, []))
         self.categorical_covariates = list(
             CATEGORICAL_COVARIATES.get(covariate_set, [])
@@ -231,7 +287,14 @@ class NHANESMortalityPrediction(BaseTask):
         if math.isnan(months) or mortstat not in (0.0, 1.0):
             return None
         if mortstat == 1.0:
-            return int(months <= self.followup_months)
+            if months > self.followup_months:
+                return 0
+            if self.cause is None:
+                return 1
+            ucod = _number(event.ucod_leading)
+            if math.isnan(ucod):
+                return None  # Died within the horizon, cause not recorded.
+            return int(ucod == LEADING_CAUSES[self.cause])
         if months < self.followup_months:
             return None  # Alive when follow-up ended, before the horizon.
         return 0

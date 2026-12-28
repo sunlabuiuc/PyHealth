@@ -342,28 +342,42 @@ class TestPhysioNet2019Dataset:
         assert ds_b.unique_patient_ids == ["p100001"]
 
 
+def _listing_html(names: list[str]) -> str:
+    """Builds a directory listing page in the format physionet.org serves."""
+    rows = "".join(
+        f'<a href="{name}">{name}</a>          27-Mar-2019 18:57     9062\n'
+        for name in names
+    )
+    return f'<html><body><pre><a href="../">../</a>\n{rows}</pre></body></html>'
+
+
 class TestDownloadPhysioNet2019:
-    """Offline tests for manifest-driven download with injected fetcher."""
+    """Offline tests for listing-driven download with injected fetcher."""
 
     def test_fetches_selected_sets_and_skips_existing_files(
         self, tmp_path: Path
     ) -> None:
-        manifest = (
-            "abc123 training/training_setA/p000001.psv\n"
-            "def456 training/training_setB/p100001.psv\n"
-            "999999 README.txt\n"
-        )
+        listings = {
+            "https://example.test/p19/training/training_setA/": _listing_html(
+                ["p000001.psv", "p000002.psv"]
+            ),
+            "https://example.test/p19/training/training_setB/": _listing_html(
+                ["p100001.psv"]
+            ),
+        }
         fetched_urls: list[str] = []
 
         def fake_fetcher(url: str, dest: Path) -> None:
             fetched_urls.append(url)
-            if url.endswith("SHA256SUMS.txt"):
-                dest.write_text(manifest, encoding="utf-8")
-            else:
+            if url in listings:
+                dest.write_text(listings[url], encoding="utf-8")
+            elif url.endswith(".psv"):
                 _write_psv(
                     dest,
                     [{"HR": 80, "Age": 50, "Gender": 1, "ICULOS": 1, "SepsisLabel": 0}],
                 )
+            else:
+                raise OSError(f"unexpected url {url}")
 
         # Pre-populate p000001.psv so it must be skipped
         pre = tmp_path / "training_setA" / "p000001.psv"
@@ -379,8 +393,27 @@ class TestDownloadPhysioNet2019:
         )
 
         assert pre.read_text(encoding="utf-8") == "existing"
+        assert (tmp_path / "training_setA" / "p000002.psv").is_file()
         assert (tmp_path / "training_setB" / "p100001.psv").is_file()
-        assert fetched_urls == [
-            "https://example.test/p19/SHA256SUMS.txt",
+        assert sorted(fetched_urls) == [
+            "https://example.test/p19/training/training_setA/",
+            "https://example.test/p19/training/training_setA/p000002.psv",
+            "https://example.test/p19/training/training_setB/",
             "https://example.test/p19/training/training_setB/p100001.psv",
         ]
+        assert sorted(p.name for p in tmp_path.iterdir()) == [
+            "training_setA",
+            "training_setB",
+        ]
+
+    def test_raises_when_listing_has_no_psv_files(self, tmp_path: Path) -> None:
+        def fake_fetcher(url: str, dest: Path) -> None:
+            dest.write_text(_listing_html(["README.txt"]), encoding="utf-8")
+
+        with pytest.raises(RuntimeError, match="training_setB"):
+            download_physionet2019(
+                tmp_path,
+                sets=("B",),
+                base_url="https://example.test/p19/",
+                fetcher=fake_fetcher,
+            )

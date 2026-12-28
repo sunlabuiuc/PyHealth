@@ -1,7 +1,7 @@
 """
 Base Conformal Prediction (Split Conformal)
 
-Standard split conformal prediction for multiclass classification without
+Standard split conformal prediction for binary and multiclass classification without
 covariate shift correction. 
 
 This method constructs prediction sets with coverage guarantees by calibrating
@@ -116,7 +116,7 @@ def _query_weighted_quantile(
 
 
 class BaseConformal(SetPredictor):
-    """Base Conformal Prediction for multiclass classification.
+    """Base Conformal Prediction for binary and multiclass classification.
 
     This implements standard split conformal prediction, which constructs
     prediction sets with distribution-free coverage guarantees. The method
@@ -166,10 +166,14 @@ class BaseConformal(SetPredictor):
               (default 0.1). See
               :mod:`pyhealth.calib.predictionset.scores` for the exact
               formula.
+            - "topk": the top-k sets of Angelopoulos et al. (2021). Only the
+              rank of a class counts; a set holds k* - 1 or k* classes, where
+              k* is found on the calibration set. See
+              :mod:`pyhealth.calib.predictionset.scores` for the exact
+              formula.
         random_state: Optional int seed for the RNG used by score_type="aps",
-            score_type="raps", and score_type="saps" (the U ~ Uniform(0,1)
-            draws and the rank tie-breaking). Ignored for
-            score_type="threshold".
+            "raps", "saps" and "topk" (the U ~ Uniform(0,1) draws and the
+            rank tie-breaking). Ignored for score_type="threshold".
         debug: Whether to use debug mode (processes fewer samples)
         raps_lambda: Penalty weight for score_type="raps" (Angelopoulos
             et al. 2021); default 0.1. Ignored for other score types.
@@ -238,17 +242,15 @@ class BaseConformal(SetPredictor):
     ) -> None:
         super().__init__(model, **kwargs)
 
-        if model.mode != "multiclass":
+        if self.model.mode != "multiclass":
             raise NotImplementedError(
-                "BaseConformal only supports multiclass classification"
+                "BaseConformal only supports binary and multiclass classification"
             )
         if score_type not in SUPPORTED_SCORE_TYPES:
             raise ValueError(
                 f"Unknown score_type: {score_type!r}. Supported: "
                 f"{SUPPORTED_SCORE_TYPES}."
             )
-
-        self.mode = self.model.mode
 
         # Freeze model parameters
         for param in model.parameters():
@@ -345,7 +347,7 @@ class BaseConformal(SetPredictor):
         if self.debug:
             print(f"Calibrated thresholds: {self.t}")
 
-    def forward(self, **kwargs) -> dict[str, torch.Tensor]:
+    def _predict(self, **kwargs) -> dict[str, torch.Tensor]:
         """Forward propagation with prediction set construction.
 
         Returns:
