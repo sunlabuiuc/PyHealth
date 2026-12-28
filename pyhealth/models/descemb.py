@@ -192,7 +192,9 @@ class DescEmb(BaseModel):
     Paper: Kyunghoon Hur, Jiyoung Lee, Jungwoo Oh, Wesley Price, Young-Hak Kim,
     Edward Choi. Unifying Heterogeneous Electronic Health Records Systems via
     Text-Based Code Embedding. Conference on Health, Inference, and Learning
-    (CHIL 2022). https://arxiv.org/abs/2108.03625
+    (CHIL 2022). Proceedings of Machine Learning Research (PMLR) 174:183-203.
+    https://arxiv.org/abs/2108.03625
+    https://proceedings.mlr.press/v174/hur22a.html
 
     DescEmb addresses the cross-system transfer and semantic gap of standard
     code embeddings by encoding medical concepts through their textual
