@@ -1,7 +1,11 @@
 # Tasks of the RQ6 main table. See pyhealth.benchmarks.build_score_report.
 # dir is relative to --results; each model below it has its own result.json.
 # threshold must be one at which the benchmark saved net benefit; the
-# appendicitis benchmark saves 0.2, 0.4, 0.5, 0.6 and 0.7.
+# appendicitis benchmark saves 0.2, 0.4, 0.5, 0.6, 0.7 and 0.8. It is the risk
+# at which a unit would act, so it is a reporting choice, not a recommendation.
+# The cutoffs below are the published diagnostic ones. On management and
+# severity they are read on an outcome they were not derived for, which is the
+# comparison this table is for; it is not a validated cutoff for that outcome.
 tasks:
   - name: "Pediatric appendicitis: diagnosis"
     dir: regensburg_pediatric_appendicitis/pediatric_appendicitis_diagnosis
@@ -21,3 +25,42 @@ tasks:
       partly circular. Patients managed without surgery were labelled as having
       appendicitis if their Alvarado score or PAS was at least 4 and the appendix
       diameter at least 6 mm.
+
+  - name: "Pediatric appendicitis: management"
+    dir: regensburg_pediatric_appendicitis/pediatric_appendicitis_management
+    threshold: 0.5
+    scores:
+      - id: alvarado_score
+        name: Alvarado
+        cutoff: 0.7
+        cutoff_label: ">= 7"
+        calibrated: alvarado_platt
+      - id: pas_score
+        name: PAS
+        cutoff: 0.6
+        cutoff_label: ">= 6"
+        calibrated: pas_platt
+    note: >-
+      not circular: the label is whether the patient had surgery, which was not
+      derived from the scores. It was, however, decided by clinicians who could
+      see them, so a score can appear to predict a decision it helped to make.
+      Read the comparison, not the absolute numbers.
+
+  - name: "Pediatric appendicitis: severity"
+    dir: regensburg_pediatric_appendicitis/pediatric_appendicitis_severity
+    threshold: 0.4
+    scores:
+      - id: alvarado_score
+        name: Alvarado
+        cutoff: 0.7
+        cutoff_label: ">= 7"
+        calibrated: alvarado_platt
+      - id: pas_score
+        name: PAS
+        cutoff: 0.6
+        cutoff_label: ">= 6"
+        calibrated: pas_platt
+    note: >-
+      the label is the recorded severity, complicated against uncomplicated,
+      which is established after the fact rather than from the scores. Of the
+      three tasks this is the one least affected by how the labels were made.

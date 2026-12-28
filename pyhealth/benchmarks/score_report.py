@@ -11,6 +11,14 @@ Two halves share one format:
 - :func:`build_score_report` reads those files and returns the rows of the main
   table, the subgroup table and the decision curves.
 
+The per-cutoff operating points and the paired score-against-model comparison
+come from the appendicitis benchmark's
+:func:`~pyhealth.benchmarks.cutoff_operating_metrics` and
+:func:`~pyhealth.benchmarks.compare_appendicitis_models`. What this module adds
+is the learned model read at the score's own alert rate, which a probability
+cutoff cannot express: the two are only comparable when they flag the same
+number of patients.
+
 No patient-level value is written or read.
 """
 
@@ -24,8 +32,17 @@ from typing import Any
 
 import numpy as np
 
-from ..metrics.bootstrap import bootstrap_ci, paired_bootstrap_diff
-from ..metrics.clinical import MIN_CELL, net_benefit, subgroup_metrics
+from ..metrics.bootstrap import bootstrap_ci
+from ..metrics.clinical import (
+    MIN_CELL,
+    confusion_cells_too_small,
+    net_benefit,
+    subgroup_metrics,
+)
+from .pediatric_appendicitis import (
+    compare_appendicitis_models,
+    cutoff_operating_metrics,
+)
 
 _RANKING = ("roc_auc", "pr_auc")
 
@@ -33,12 +50,16 @@ _RANKING = ("roc_auc", "pr_auc")
 def _operating_point(
     y_true: np.ndarray, flagged: np.ndarray, min_count: int, ids: np.ndarray | None
 ) -> dict[str, Any]:
-    """Sensitivity and specificity of a yes/no rule, withheld if a cell is small."""
-    sick = y_true == 1
-    cells = [flagged & sick, flagged & ~sick, ~flagged & sick, ~flagged & ~sick]
-    counts = [len(set(ids[c])) if ids is not None else int(c.sum()) for c in cells]
-    if min(counts) < min_count or not sick.any() or sick.all():
+    """Sensitivity and specificity of a yes/no rule, withheld if a cell is small.
+
+    For a rule that flags a fixed *number* of samples, which a probability
+    cutoff cannot express; everything stated as a cutoff goes through
+    :func:`~pyhealth.benchmarks.cutoff_operating_metrics` instead. Both withhold
+    on the same shared check.
+    """
+    if confusion_cells_too_small(y_true, flagged, min_count=min_count, groups=ids):
         return {"suppressed": True}
+    sick = y_true == 1
     return {
         "sensitivity": float(flagged[sick].mean()),
         "specificity": float((~flagged[~sick]).mean()),
@@ -120,13 +141,9 @@ def score_comparison_details(
             m: bootstrap_ci(truth, prob, m, groups=ids, n_boot=n_boot, seed=seed)
             for m in _RANKING
         },
-        "cutoffs": {
-            f"{c:g}": {
-                "cutoff": c,
-                **_operating_point(truth, prob >= c, min_count, ids),
-            }
-            for c in cutoffs
-        },
+        "cutoffs": cutoff_operating_metrics(
+            truth, prob, cutoffs=cutoffs, min_count=min_count, groups=ids
+        ),
         "net_benefit": net_benefit(truth, prob, thresholds, min_count, groups=ids),
         "subgroups": subgroup_metrics(
             truth, prob, subgroups or {}, min_count=min_count, groups=ids
@@ -137,12 +154,9 @@ def score_comparison_details(
         order = np.argsort(-prob, kind="stable")
         paired, matched = {}, {}
         for name, (values, cuts) in others.items():
-            paired[name] = {
-                m: paired_bootstrap_diff(
-                    truth, prob, values, m, groups=ids, n_boot=n_boot, seed=seed
-                )
-                for m in _RANKING
-            }
+            paired[name] = compare_appendicitis_models(
+                truth, prob, values, groups=ids, n_boot=n_boot, seed=seed
+            )
             matched[name] = {}
             for c in cuts:
                 flagged = np.zeros(len(truth), dtype=bool)

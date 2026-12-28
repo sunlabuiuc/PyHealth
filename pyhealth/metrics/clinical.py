@@ -71,6 +71,62 @@ def _checked_inputs(
     return y_true, y_prob, ids
 
 
+def confusion_cells_too_small(
+    y_true: Sequence[float],
+    flagged: Sequence[bool],
+    min_count: int = MIN_CELL,
+    groups: Sequence[Any] | None = None,
+) -> bool:
+    """Whether a yes/no rule puts too few in a cell of its 2x2 table to report.
+
+    Checks all four cells, not just the class totals: at an extreme cutoff both
+    classes can be large while the flagged-and-sick cell holds two patients, and
+    a positive predictive value read off that cell discloses them. Whole patients
+    are counted when ``groups`` is given, so repeated samples of one patient
+    count once.
+
+    Args:
+        y_true: Binary labels.
+        flagged: The rule's decision for each sample.
+        min_count: Smallest count that may be reported.
+        groups: Patient id per sample.
+
+    Returns:
+        ``True`` when a cell is below ``min_count``, or one class is absent.
+
+    Examples:
+        >>> from pyhealth.metrics.clinical import confusion_cells_too_small
+        >>> y = [1] * 50 + [0] * 50
+        >>> flagged = [True, True] + [False] * 98   # two flagged, both sick
+        >>> confusion_cells_too_small(y, flagged, min_count=11)
+        True
+        >>> half = [True] * 25 + [False] * 25
+        >>> confusion_cells_too_small(y, half + half, min_count=11)
+        False
+    """
+    truth = np.asarray(y_true, dtype=float).ravel()
+    act = np.asarray(flagged, dtype=bool).ravel()
+    if len(act) != len(truth):
+        raise ValueError(
+            f"flagged must have one decision per sample, "
+            f"got {len(act)} for {len(truth)} samples"
+        )
+    ids = None if groups is None else np.asarray(groups)
+    if ids is not None and len(ids) != len(truth):
+        raise ValueError(
+            f"groups must have one patient id per sample, "
+            f"got {len(ids)} for {len(truth)} samples"
+        )
+    sick = truth == 1
+    if not sick.any() or sick.all():
+        return True
+    cells = (act & sick, act & ~sick, ~act & sick, ~act & ~sick)
+    counts = [
+        len(set(ids[c].tolist())) if ids is not None else int(c.sum()) for c in cells
+    ]
+    return min(counts) < int(min_count)
+
+
 def alert_rate_metrics(
     y_true: Sequence[float],
     y_prob: Sequence[float],

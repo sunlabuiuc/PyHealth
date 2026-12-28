@@ -111,6 +111,26 @@ class TestDetails(unittest.TestCase):
         hidden = score_comparison_details(y, score, cutoffs=[0.7], n_boot=10)
         self.assertEqual(hidden["cutoffs"]["0.7"], {"cutoff": 0.7, "suppressed": True})
 
+    def test_a_small_cell_is_withheld_though_both_classes_are_large(self):
+        """A cutoff is judged on its own four cells, not on the class totals."""
+        # 100 sick and 100 well, so both totals clear min_count by a distance.
+        # At 0.95 only two patients are flagged: reporting there would publish
+        # a positive predictive value worked out from two people.
+        y = [1] * 100 + [0] * 100
+        score = [0.99] * 2 + [0.60] * 48 + [0.30] * 50 + [0.60] * 48 + [0.20] * 52
+        top = score_comparison_details(
+            y, score, cutoffs=[0.95], n_boot=10, min_count=11
+        )["cutoffs"]["0.95"]
+        self.assertEqual(top, {"cutoff": 0.95, "suppressed": True})
+        # Where every cell is large the same call reports, and reports the
+        # predictive values the shared helper adds.
+        wide = score_comparison_details(
+            y, score, cutoffs=[0.5], n_boot=10, min_count=11
+        )["cutoffs"]["0.5"]
+        self.assertNotIn("suppressed", wide)
+        self.assertAlmostEqual(wide["sensitivity"], 0.5)
+        self.assertIn("ppv", wide)
+
     def test_rejects_inputs_that_would_compare_different_patients(self):
         with self.assertRaisesRegex(ValueError, "missing"):
             score_comparison_details([0, 1], [0.1, 0.2], {"s": ([0.1, np.nan], [])})
