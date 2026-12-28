@@ -49,6 +49,7 @@ from .planted_signal import (
     PlantedSignalBenchmark,
     build_interpreter,
 )
+from .port_report import format_port_report, load_port_results, plot_port_report
 from .robustness import (
     MISSING_HISTORY_CURVE_RATES,
     MISSING_HISTORY_RATES,
@@ -118,12 +119,15 @@ __all__ = [
     "evaluate_missing_history",
     "format_fraction_tag",
     "format_mask_rate_tag",
+    "format_port_report",
     "historical_feature_keys",
     "is_autoimprove_target",
     "kendall_tau_b",
+    "load_port_results",
     "load_report_config",
     "load_results",
     "masked_history_batches",
+    "plot_port_report",
     "plot_translation_report",
     "rank_stability_report",
     "run_autoimprove_seed",

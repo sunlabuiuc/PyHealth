@@ -1,0 +1,3 @@
+# Domains of the RQ5 main table, as folder prefixes below --results:
+# <dataset>, <dataset>/<task> or <dataset>/<task>/<port>. The longest match wins.
+Signals: [ptbxl]

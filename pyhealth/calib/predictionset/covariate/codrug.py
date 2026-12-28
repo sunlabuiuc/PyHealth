@@ -175,7 +175,7 @@ class CoDrug(SetPredictor):
     (Eq. 18 is a plain sum); this uses a Gaussian kernel and the plain sum.
 
     Args:
-        model: A trained multiclass classification model.
+        model: A trained binary or multiclass classification model.
         alpha: Miscoverage level in ``(0, 1)``.
         input: ``"logit"`` or ``"embed"``.
         folds: Cross-validation folds (10 in the paper).
@@ -207,8 +207,8 @@ class CoDrug(SetPredictor):
             raise ValueError(f"alpha must be a float in (0, 1), got {alpha!r}")
         if input not in ("logit", "embed"):
             raise ValueError(f"input must be 'logit' or 'embed', got {input!r}")
-        if getattr(model, "mode", None) != "multiclass":
-            raise NotImplementedError("CoDrug builds sets for multiclass models")
+        if getattr(model, "mode", None) not in ("multiclass", "binary"):
+            raise NotImplementedError("CoDrug builds sets for binary and multiclass models")
         self.alpha = float(alpha)
         self.input = input
         self.folds = int(folds)
@@ -291,7 +291,7 @@ class CoDrug(SetPredictor):
         self._cumulative = np.cumsum(weights[order])
         self.weights_ = weights
 
-    def forward(self, test_embeddings: np.ndarray | None = None, **kwargs) -> dict:
+    def _predict(self, test_embeddings: np.ndarray | None = None, **kwargs) -> dict:
         if self._reference is None:
             raise RuntimeError("Must call calibrate() before forward().")
         pred = self.model(**kwargs)

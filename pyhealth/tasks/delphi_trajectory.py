@@ -226,8 +226,8 @@ class DelphiTrajectoryMIMIC4(BaseTask):
     Works with :class:`~pyhealth.datasets.MIMIC4EHRDataset` loaded with
     ``tables=["diagnoses_icd"]``. Birth is ``anchor_age * 365.25`` days
     before 1 January of ``anchor_year``. Diagnoses in one admission share
-    that admission's timestamp and are ordered by ``seq_num``, so
-    ``mask_ties=True`` hides co-occurring codes from each other. An
+    that admission's timestamp and are ordered by ``seq_num``. With
+    ``mask_ties=True`` the losses never use one of them to predict another. An
     in-hospital ``deathtime``, or else ``dod``, adds a terminal ``DEATH``
     token. A death time earlier than the last diagnosis, whether
     ``deathtime`` or ``dod``, is moved forward to that diagnosis.
