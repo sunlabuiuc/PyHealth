@@ -5,7 +5,6 @@ from pyhealth.data.data import Patient
 
 from .base_task import BaseTask
 
-
 # Part of the cache key of the tasks that label stays with categorize_los, so that
 # samples cached while day 14 was still in category 8 are rebuilt.
 _LOS_CATEGORY_CACHE_VERSION = "two_week_boundary_v1"
