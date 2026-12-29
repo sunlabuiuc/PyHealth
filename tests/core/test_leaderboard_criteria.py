@@ -122,6 +122,17 @@ class TestLeaderboardCriteria(unittest.TestCase):
         column = add_criteria(self.built, self.config, self.out)[0]["criteria"][-1]
         self.assertTrue(column["higher_is_better"])
 
+    def test_baseline_without_a_result_is_logged(self):
+        self.config["criteria"][-1]["baselines"] = ["len", "lenn"]
+        self.write("rnn", {"roc_auc": _stat(0.8)})
+        self.write("len", {"roc_auc": _stat(0.7)})
+        with self.assertLogs(
+            "pyhealth.benchmarks.leaderboard_criteria", "WARNING"
+        ) as logs:
+            self.assertEqual(self.values()["gain"], {"gain": 0.1, "baseline": "len"})
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn("['lenn']", logs.output[0])
+
     def test_declared_regression_criteria_read_the_saved_values(self):
         config = yaml.safe_load(
             (REPO / "leaderboard/model/leaderboard.yaml").read_text("utf-8")

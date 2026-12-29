@@ -88,6 +88,7 @@ criteria:
     kind: "baseline"
     source: "model"
     path: ["metrics", "mae"]
+    # Direction of the metric; the gain itself is always better when higher.
     higher_is_better: false
     baselines: *baselines
 

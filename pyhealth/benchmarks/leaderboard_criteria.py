@@ -308,6 +308,11 @@ def add_criteria(
                         result = _load(folder, task, model, cell["version"])
                         values[model] = read_criterion(result, criterion)
                 if criterion["kind"] == "baseline":
+                    absent = [b for b in criterion["baselines"] if not values.get(b)]
+                    if absent and output_dir is not None:
+                        logger.warning(
+                            f"[{task}] {criterion['id']}: no result for baselines {absent}"
+                        )
                     values = _gains(values, criterion)
                 for model, cell in cells.items():
                     cell["criteria"][criterion["id"]] = values[model]
