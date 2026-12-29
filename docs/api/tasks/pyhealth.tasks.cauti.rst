@@ -84,9 +84,13 @@ credentialed data. Do not share patient records or patient-level outputs.
 Reproduction
 ------------
 
-The task-views API in PR #1590 is a prerequisite. The following commands
-exercise the task with generated MIMIC-format rows on CPU (not actual
-clinical records):
+The task-views API in PR #1590 is a prerequisite for processing samples
+into model inputs. Before that API is available on master, the test suite
+still exercises cohort selection, labeling, leakage prevention, and
+declared view schemas; only the test that instantiates the four views is
+explicitly skipped. The full test suite and the following example commands
+require #1590 to exercise every view with generated MIMIC-format rows
+on CPU (not actual clinical records):
 
 .. code-block:: bash
 
