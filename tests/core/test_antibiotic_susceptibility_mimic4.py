@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 
 from pyhealth.benchmarks.antibiotic_susceptibility import (
+    _report_fields,
     _score_predictions,
     generate_synthetic_mimic4_microbiology,
     run_antibiotic_susceptibility_benchmark,
@@ -239,6 +240,9 @@ def test_views_and_task_card(view: str):
     assert samples[0]["susceptible"] == 1
     for key in task.input_schema:
         assert key in samples[0]
+    if view == "sequence":
+        assert samples[0]["patient_context"] == pytest.approx([67, 1, 48, 1, 1])
+        assert "demographics" not in task.input_schema
 
     card = task.task_card()
     assert card is not None
@@ -309,6 +313,23 @@ def test_synthetic_mimic4_zero_future_leakage(tmp_path: Path):
     assert report.passed, f"Future input leakage detected: {report.to_dict()}"
 
 
+def test_report_does_not_export_nonfinite_scores_or_invent_intervals():
+    run = {"seed": 42, "roc_auc": np.nan, "pr_auc": 0.7, "f1": 0.5, "ece": 0.1}
+    fields = _report_fields([run], "mimic4_synthetic", "abc1234")
+    assert fields["version"] == "synthetic-abc1234"
+    assert "roc_auc" not in fields["metrics"]
+    entry = fields["metadata"]["seeds"]["42"]
+    assert entry["metrics"]["roc_auc"] is None
+    assert "translation" not in entry
+    json.dumps(fields, allow_nan=False)
+
+
+@pytest.mark.parametrize("seeds", [(), (42, 42)])
+def test_report_requires_distinct_nonempty_seeds(tmp_path: Path, seeds):
+    with pytest.raises(ValueError, match="seeds"):
+        run_antibiotic_susceptibility_benchmark(tmp_path, tmp_path, seeds=seeds)
+
+
 def test_end_to_end_benchmark_runner_writes_result_json(tmp_path: Path):
     syn_root = generate_synthetic_mimic4_microbiology(
         tmp_path / "mimic4_syn",
@@ -341,7 +362,16 @@ def test_end_to_end_benchmark_runner_writes_result_json(tmp_path: Path):
             assert data["bounty"] == "BTY-122"
             assert "roc_auc" in data["summary"]
             assert "resistance_alert_metrics" in data["summary"]
+            assert data["version"].startswith("synthetic")
+            assert set(data["metrics"]) == {"roc_auc", "pr_auc", "ECE", "f1"}
+            by_seed = data["metadata"]["seeds"]
+            assert set(by_seed) == {"42", "1337"}
+            for name, metric in data["metrics"].items():
+                assert metric == pytest.approx(data["summary"][name.lower()], abs=1e-6)
             for run in data["per_seed"]:
+                assert by_seed[str(run["seed"])] == {
+                    "metrics": {name: run[name.lower()] for name in data["metrics"]}
+                }
                 assert run["ci_resampling"] == "patient"
                 assert 0 < run["n_test_patients"] <= run["n_test"]
                 assert "patient_ids" not in run

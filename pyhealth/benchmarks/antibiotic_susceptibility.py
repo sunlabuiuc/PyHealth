@@ -15,7 +15,6 @@ Provides:
 from __future__ import annotations
 
 import csv
-import json
 import logging
 import math
 import subprocess
@@ -40,6 +39,7 @@ from ..tasks.antibiotic_susceptibility_mimic4 import (
     AntibioticSusceptibilityMIMIC4,
 )
 from ..trainer import Trainer
+from .model import _write_json, summarize
 
 RQ7_SEEDS: tuple[int, ...] = (42, 1337, 2024)
 DEFAULT_SYNTHETIC_ANTIBIOTICS: tuple[str, ...] = (
@@ -518,6 +518,31 @@ def _aggregate_seed_runs(seed_runs: Sequence[dict[str, Any]]) -> dict[str, Any]:
     return out
 
 
+def _report_fields(
+    runs: Sequence[dict[str, Any]], dataset_label: str, commit: str
+) -> dict[str, Any]:
+    """Plain ModelBenchmark scores for the RQ7 reader, not resistance alerts."""
+    scores = {
+        str(run["seed"]): {
+            "roc_auc": run["roc_auc"],
+            "pr_auc": run["pr_auc"],
+            "f1": run["f1"],
+            "ECE": run["ece"],
+        }
+        for run in runs
+    }
+    seeds = {
+        seed: {"metrics": {k: v if math.isfinite(v) else None for k, v in row.items()}}
+        for seed, row in scores.items()
+    }
+    synthetic = dataset_label == "mimic4_synthetic"
+    return {
+        "version": f"synthetic-{commit}" if synthetic else commit,
+        "metrics": summarize(list(scores.values())),
+        "metadata": {"seeds": seeds},
+    }
+
+
 def run_antibiotic_susceptibility_benchmark(
     dataset_root: Path | str,
     output_dir: Path | str,
@@ -545,6 +570,8 @@ def run_antibiotic_susceptibility_benchmark(
         ...     "CEFEPIME" in res["antibiotics"]
         True
     """
+    if len(seeds) == 0 or len(set(seeds)) != len(seeds):
+        raise ValueError("seeds must be nonempty and distinct")
     output_root = Path(output_dir)
     dataset = MIMIC4EHRDataset(
         root=str(dataset_root),
@@ -649,6 +676,7 @@ def run_antibiotic_susceptibility_benchmark(
                 "seeds": list(seeds),
                 "summary": agg,
                 "per_seed": seed_results,
+                **_report_fields(seed_results, dataset_label, commit_sha),
             }
             out_file = (
                 output_root
@@ -657,8 +685,7 @@ def run_antibiotic_susceptibility_benchmark(
                 / model_name
                 / "result.json"
             )
-            out_file.parent.mkdir(parents=True, exist_ok=True)
-            out_file.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+            _write_json(out_file, payload)
             summary["antibiotics"][ab][model_name] = agg
 
     return summary

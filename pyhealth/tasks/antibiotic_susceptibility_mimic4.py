@@ -250,7 +250,7 @@ class AntibioticSusceptibilityMIMIC4(BaseTask):
               ``prior_diagnoses`` (sequence processors) and ``tabular`` (dense
               float vector).
             - ``"sequence"``: emits ``prior_antibiotics``, ``prior_cultures``,
-              ``prior_diagnoses`` and ``demographics`` (age, sex, hours since
+              ``prior_diagnoses`` and ``patient_context`` (age, sex, hours since
               admission, ICU flag and prior admission count).
             - ``"tabular"``: emits ``tabular`` (dense numeric vector suitable
               for logistic regression, gradient boosting, or MLP).
@@ -343,7 +343,7 @@ class AntibioticSusceptibilityMIMIC4(BaseTask):
                 "prior_antibiotics": "sequence",
                 "prior_cultures": "sequence",
                 "prior_diagnoses": "sequence",
-                "demographics": "tensor",
+                "patient_context": "tensor",
             }
         else:
             self.input_schema = {
@@ -769,12 +769,15 @@ class AntibioticSusceptibilityMIMIC4(BaseTask):
                     lab_values.append(0.0)
                     lab_missing.append(1.0)
 
-            tabular_vec: list[float] = [
+            patient_context = [
                 float(age_years),
                 float(sex_female),
                 float(hours_since_adm),
                 float(in_icu),
                 float(prior_adms_90d),
+            ]
+            tabular_vec: list[float] = [
+                *patient_context,
                 float(len(prior_abx_tokens)),
                 float(prior_target_abx_cnt),
                 float(len(prior_culture_tokens)),
@@ -795,7 +798,7 @@ class AntibioticSusceptibilityMIMIC4(BaseTask):
                 inputs["prior_cultures"] = seq_cult
                 inputs["prior_diagnoses"] = seq_diag
             if self.view == "sequence":
-                inputs["demographics"] = tabular_vec[:5]
+                inputs["patient_context"] = patient_context
             if self.view in ("all", "tabular"):
                 inputs["tabular"] = tabular_vec
 
