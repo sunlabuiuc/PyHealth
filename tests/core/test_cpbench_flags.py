@@ -33,6 +33,8 @@ SUITES = Path(resolve("pyhealth.benchmarks.cpbench").__file__).parent / "configs
 LOS = ["--dataset", "mimic4", "--task", "LengthOfStayPredictionMIMIC4", "--model", "RNN"]
 MORTALITY = ["--dataset", "mimic4", "--task", "MortalityPredictionMIMIC4", "--model", "RNN"]
 TENTHS = ["0.1"] * 10  # LengthOfStay has ten classes
+# The MIMIC-IV demo has no stay of 8 to 14 days, so its labels have nine classes.
+DEMO_DIST = ["0.2", *["0.1"] * 8]
 
 
 class GroupedLengthOfStay(LengthOfStayPredictionMIMIC4):
@@ -235,7 +237,7 @@ class TestCommandLine(unittest.TestCase):
     def test_every_multiclass_method_runs(self):
         names = sorted(cls.__name__ for cls in ADAPTERS if "multiclass" in supported_kinds(cls))
         flags = self.flags(f"{__name__}.GroupedLengthOfStay") + [
-            "--method", *names, "--risk", "0.3", "--target-label-dist", *TENTHS]
+            "--method", *names, "--risk", "0.3", "--target-label-dist", *DEMO_DIST]
         code, out, err = cli("run", *flags, "--out", self.out, "--show-errors")
         self.assertEqual(code, 0, out + err)
         self.assertIn(f"{len(names)} ran ({len(names)} succeeded, 0 failed)", out)
@@ -273,7 +275,7 @@ class TestCommandLine(unittest.TestCase):
              "NeighborhoodLabel, ClusterLabel, CovariateLabel need embeddings"),
             (self.flags() + ["--method", "GroupConditionalConformal"], "no field 'subgroup' to group by"),
             (self.flags() + ["--method", "LabelShift", "--target-label-dist", "0.5", "0.5"],
-             "has 2 values, but LengthOfStayPredictionMIMIC4 has 10 classes"),
+             "has 2 values, but LengthOfStayPredictionMIMIC4 has 9 classes"),
         ]
         for flags, message in cases:
             with self.subTest(message=message):
