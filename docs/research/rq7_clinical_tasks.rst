@@ -38,9 +38,12 @@ The paper
 - **Main table**: AUROC, AUPRC and sensitivity at a fixed alert rate per model family on existing and new tasks, and Kendall tau between the rankings.
 - **Main figure**: Each model family's rank on the existing tasks against its rank on each new task.
 
+``examples/clinical_tasks/rq7_benchmark.py`` runs the unified
+``RQ7BenchmarkSuite`` (using the configs in ``leaderboard/model/rq7/`` or
+``--synthetic`` for offline verification) to write the ``result.json`` files.
 ``examples/clinical_tasks/rq7_report.py`` builds both from the saved
-``result.json`` files; see *RQ7 Translation Analysis* in
-:doc:`../api/benchmarks` for the command, for how seeds, tasks and model
+``result.json`` files; see *RQ7 Benchmark Suite* and *RQ7 Translation Analysis*
+in :doc:`../api/benchmarks` for the commands, for how seeds, tasks and model
 families are combined, and for ``TranslationBenchmark``, which saves what the
 confidence intervals need.
 

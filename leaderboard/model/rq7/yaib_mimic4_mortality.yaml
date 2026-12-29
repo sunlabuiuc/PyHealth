@@ -1,0 +1,137 @@
+# ==============================================================================
+# RQ7 Benchmark (Existing): YAIB MIMIC-IV ICU Mortality
+# ==============================================================================
+version: "1.0"
+
+task:
+  id: "yaib_mimic4_mortality"
+  name: "YAIB ICU mortality"
+  description: "Predict ICU death from the first 24 hours of the ICU stay."
+  tags: ["rq7", "existing", "yaib", "mimic4", "icu", "mortality", "binary"]
+  target: "pyhealth.tasks.YAIBMortalityMIMIC4"
+  params: {}
+  dataset:
+    target: "pyhealth.datasets.MIMIC4EHRDataset"
+    root: "physionet.org/files/mimiciv/3.1"
+    tables:
+      - "labevents"
+      - "chartevents"
+      - "outputevents"
+      - "inputevents"
+      - "procedureevents"
+      - "microbiologyevents"
+      - "transfers"
+    num_workers: 4
+
+split:
+  target: "pyhealth.datasets.PatientSplit"
+  params:
+    ratios: [0.8, 0.1, 0.1]
+    seeds: [42, 1337, 2024]
+
+training:
+  batch_size: 64
+  epochs: 10
+  metrics: ["roc_auc", "pr_auc"]
+  optimizer:
+    target: "torch.optim.AdamW"
+    params:
+      lr: 0.001
+  trainer:
+    weight_decay: 0.0
+    max_grad_norm: 5.0
+    monitor: "loss"
+    monitor_criterion: "min"
+    load_best_model_at_last: true
+
+models:
+  - id: "logistic_regression"
+    name: "Logistic Regression"
+    version: "5186bb9e6b40cb64cf3fd23d7bb272983951eba6"
+    view: "tabular"
+    target: "pyhealth.models.LogisticRegression"
+    params:
+      embedding_dim: 64
+
+  - id: "gradient_boosting"
+    name: "Gradient Boosting"
+    version: "5186bb9e6b40cb64cf3fd23d7bb272983951eba6"
+    view: "tabular"
+    target: "pyhealth.benchmarks.HistGradientBoostingModel"
+    params:
+      max_iter: 200
+      max_depth: 5
+      learning_rate: 0.05
+      min_samples_leaf: 20
+      l2_regularization: 1.0
+      bag_of_codes: true
+
+  - id: "rnn_gru"
+    name: "RNN (GRU)"
+    version: "5186bb9e6b40cb64cf3fd23d7bb272983951eba6"
+    view: "jagged"
+    target: "pyhealth.models.RNN_V2"
+    params:
+      embedding_dim:
+        dynamic:
+          - values: 64
+        static:
+          - values: 16
+      hidden_dim: 128
+      rnn_type: "GRU"
+      dropout: 0.3
+      bidirectional: false
+      mask: "concat"
+
+  - id: "rnn_lstm"
+    name: "RNN (LSTM)"
+    version: "5186bb9e6b40cb64cf3fd23d7bb272983951eba6"
+    view: "jagged"
+    target: "pyhealth.models.RNN_V2"
+    params:
+      embedding_dim:
+        dynamic:
+          - values: 64
+        static:
+          - values: 16
+      hidden_dim: 128
+      rnn_type: "LSTM"
+      dropout: 0.3
+      bidirectional: false
+      mask: "concat"
+
+  - id: "transformer"
+    name: "Transformer"
+    version: "5186bb9e6b40cb64cf3fd23d7bb272983951eba6"
+    view: "sequence"
+    target: "pyhealth.models.Transformer"
+    params:
+      embedding_dim: 64
+      heads: 2
+      num_layers: 2
+      dropout: 0.2
+
+  - id: "stagenet"
+    name: "StageNet"
+    version: "5186bb9e6b40cb64cf3fd23d7bb272983951eba6"
+    view: "stagenet"
+    target: "pyhealth.models.StageNet"
+    params:
+      embedding_dim: 64
+      chunk_size: 64
+      levels: 3
+      conv_size: 10
+      dropout: 0.3
+      dropconnect: 0.3
+      dropres: 0.3
+
+  - id: "ehr_foundation_model"
+    name: "EHR Foundation Model (CLMBR)"
+    version: "5186bb9e6b40cb64cf3fd23d7bb272983951eba6"
+    view: "events"
+    target: "pyhealth.benchmarks.RQ7FoundationModel"
+    params:
+      auto_vocab: false
+      model_name: "StanfordShahLab/clmbr-t-base"
+      mode: "frozen"
+      max_length: 496
