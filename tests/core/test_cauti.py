@@ -1,5 +1,6 @@
 """Deterministic synthetic CAUTI task tests. No patient data."""
 
+import inspect
 import unittest
 from datetime import datetime, timedelta
 
@@ -8,6 +9,7 @@ import polars as pl
 
 from pyhealth.data import Event, Patient
 from pyhealth.tasks import CAUTIPredictionMIMIC4
+from pyhealth.tasks.base_task import BaseTask
 
 T0 = datetime(2020, 1, 1, 8)
 HOUR = timedelta(hours=1)
@@ -258,6 +260,17 @@ class TestCAUTIPredictionMIMIC4(unittest.TestCase):
             set(s), {"patient_id", "visit_id", "stay_id", "dynamic", "static", "label"}
         )
 
+    def test_declared_view_schemas(self):
+        task = CAUTIPredictionMIMIC4
+        self.assertEqual(task.default_view, "jagged")
+        self.assertEqual(set(task.views), {"jagged", "dense", "events", "tabular"})
+        for schema in task.views.values():
+            self.assertEqual(set(schema), {"dynamic", "static"})
+
+    @unittest.skipUnless(
+        "view" in inspect.signature(BaseTask.__init__).parameters,
+        "requires upstream task-views API (PR #1590); cohort tests still run",
+    )
     def test_views_agree_on_samples(self):
         p = _patient([_culture(52), _diagnosis()])
         reference = self.task(p)[0]
