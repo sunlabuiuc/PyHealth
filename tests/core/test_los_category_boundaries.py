@@ -5,6 +5,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
+import polars as pl
+
 from pyhealth.datasets.base_dataset import BaseDataset
 from pyhealth.tasks import (
     DiffmvLengthOfStayEICU,
@@ -37,7 +39,7 @@ def benchmark_bin(hours):
 
 
 class StayPatient:
-    """One stay per length in ``minutes``; every stay has a code of each kind."""
+    """One stay per length in ``minutes``; each has a code of every kind and a lab."""
 
     patient_id = "p1"
     admit = datetime(2150, 1, 1, 8)
@@ -62,12 +64,22 @@ class StayPatient:
             for i, m in enumerate(minutes)
         ]
 
-    def get_events(self, event_type, filters=None):
+    def get_events(self, event_type, filters=None, start=None, **kwargs):
         if event_type in self.stay_tables:
             return self.stays
+        if event_type == "labevents":  # one sodium value at admission
+            return pl.DataFrame(
+                {
+                    "timestamp": [start],
+                    "labevents/itemid": ["50824"],
+                    "labevents/storetime": [start.strftime(FORMAT)],
+                    "labevents/valuenum": [140.0],
+                }
+            )
         stays = [filters[0][2]] if filters else [s.hadm_id for s in self.stays]
         return [
             SimpleNamespace(
+                anchor_age="60",
                 icd9_code="4019",
                 icd_version=9,
                 icd_code="4019",
@@ -120,6 +132,15 @@ class TestTaskLabelsAtTwoWeeks(unittest.TestCase):
             with self.subTest(task=task.__name__):
                 samples = task()(StayPatient(self.minutes))
                 self.assertEqual([s["los"] for s in samples], expected)
+
+    def test_stagenet_task_labels_the_last_stay_the_same_way(self):
+        # This task gives one sample per patient, labelled by the last stay. The
+        # one-day stay before it supplies the codes the task requires.
+        labels = [
+            LengthOfStayStageNetMIMIC4()(StayPatient((DAY, m)))[0]["los"]
+            for m in self.minutes
+        ]
+        self.assertEqual(labels, [8, 9, 9])
 
     def test_samples_cached_with_the_old_boundary_are_rebuilt(self):
         dataset = SimpleNamespace(cache_dir=Path("cache"))

@@ -33,7 +33,7 @@ SUITES = Path(resolve("pyhealth.benchmarks.cpbench").__file__).parent / "configs
 LOS = ["--dataset", "mimic4", "--task", "LengthOfStayPredictionMIMIC4", "--model", "RNN"]
 MORTALITY = ["--dataset", "mimic4", "--task", "MortalityPredictionMIMIC4", "--model", "RNN"]
 TENTHS = ["0.1"] * 10  # LengthOfStay has ten classes
-# The MIMIC-IV demo has no stay of 8 to 14 days, so its labels have nine classes.
+# The MIMIC-IV demo has no stay of 8 to 14 days, so a run on it sees nine of them.
 DEMO_DIST = ["0.2", *["0.1"] * 8]
 
 
