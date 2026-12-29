@@ -7,6 +7,7 @@ import random
 import shutil
 import sys
 import urllib.request
+import uuid
 import warnings
 
 import numpy as np
@@ -38,10 +39,12 @@ def _warn_user(message: str, category: type[Warning] = UserWarning) -> None:
 def download_file(url: str, path: str, timeout: float = 60.0) -> str:
     """Downloads ``url`` to ``path`` without leaving a partial file behind.
 
-    The file is written to ``path + ".part"`` and moved into place only after
-    the whole response has been read, so an interrupted download never
-    produces a truncated file that later calls would mistake for a valid
-    cache. ``timeout`` (seconds) applies to connecting and to each read.
+    The file is written to a temporary ``.part`` file next to ``path`` and moved
+    into place only after the whole response has been read, so an interrupted
+    download never produces a truncated file that later calls would mistake for a
+    valid cache. Each call has its own temporary file, so processes fetching the
+    same file at once (for example dataset workers) do not disturb each other.
+    ``timeout`` (seconds) applies to connecting and to each read.
 
     Args:
         url: The URL to download.
@@ -60,7 +63,7 @@ def download_file(url: str, path: str, timeout: float = 60.0) -> str:
         '/tmp/ICD9CM.csv'
     """
     path = str(path)
-    part = path + ".part"
+    part = f"{path}.{uuid.uuid4().hex}.part"
     try:
         with urllib.request.urlopen(url, timeout=timeout) as response, open(
             part, "wb"

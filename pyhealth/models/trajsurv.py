@@ -268,8 +268,12 @@ class TrajSurv(BaseModel):
     The CDE's control path has ``1 + 2F`` channels: time (divided by
     ``time_scale``), the ``F`` values, and for each feature the fraction of
     steps observed so far (from the processor's missing-value mask; omitted
-    without a mask). The natural cubic spline through the hourly knots is
-    the continuous path, as in the paper.
+    without a mask). The natural cubic spline through the records is the
+    continuous path, as in the paper. Records need not be hourly, as in
+    :class:`~pyhealth.tasks.InHospitalSurvivalMIMIC3`: the time channel holds
+    the series' own times, and the spline's knots are the records, one unit
+    apart, as in the authors' code. A dense tensor has no times, so its steps
+    count as hours.
 
     A Cox head on the last latent state gives ``risk`` (the log hazard
     ratio). Labels follow :class:`~pyhealth.models.SurvivalMDN`: output
@@ -303,7 +307,7 @@ class TrajSurv(BaseModel):
         vector_field_layers: Linear layers in the vector field (3 in the
             paper's best configuration).
         interpolation: ``"cubic"`` (natural cubic spline) or ``"linear"``.
-        substeps: Runge-Kutta steps per hour.
+        substeps: Runge-Kutta steps between two records.
         time_scale: Divides the time channel (hours / 36 by default).
         alignment_weight: Weight of the alignment loss.
         alignment_temperature: Temperature of the alignment loss.
@@ -504,11 +508,25 @@ class TrajSurv(BaseModel):
             observed = (~missing).to(torch.float32)
         return values, observed, lengths
 
+    def _hours(self, value, lengths: Tensor, steps: int) -> Tensor:
+        """The time of every step, ``[B, steps]``: the series' own times, held
+        after its end, or the step number for a tensor without times."""
+        position = torch.arange(steps, device=self.device)
+        if not isinstance(value, tuple) or not {"time", "offsets"} <= set(self._roles):
+            return position.to(torch.float32).expand(len(lengths), steps)
+        offsets = value[self._roles["offsets"]].to(self.device)
+        index = offsets[:-1, None] + torch.minimum(
+            position[None, :], (lengths - 1)[:, None]
+        )
+        time = value[self._roles["time"]].to(self.device, torch.float32)
+        return time.reshape(-1)[index]
+
     def _path(self, value) -> tuple[Tensor, Tensor]:
         values, observed, lengths = self._dense(value)
-        batch, steps, _ = values.shape
+        steps = values.shape[1]
         time = torch.arange(steps, device=self.device, dtype=torch.float32)
-        channels = [time.expand(batch, steps).unsqueeze(-1) / self.time_scale, values]
+        hours = self._hours(value, lengths, steps)
+        channels = [hours.unsqueeze(-1) / self.time_scale, values]
         if observed is not None:
             observed = observed * (time[None, :, None] < lengths[:, None, None])
             seen = torch.cumsum(observed, dim=1) / (time[None, :, None] + 1.0)
@@ -550,7 +568,9 @@ class TrajSurv(BaseModel):
             cumhaz = padded[index + 1]
         return torch.exp(-cumhaz[None, :] * torch.exp(risk)[:, None])
 
-    def _alignment_loss(self, states: Tensor, lengths: Tensor, target) -> Tensor:
+    def _alignment_loss(
+        self, states: Tensor, lengths: Tensor, target, hours: Tensor
+    ) -> Tensor:
         target = torch.as_tensor(_first(target)).to(self.device, torch.float32)
         if target.ndim == 2:
             target = target.unsqueeze(-1)
@@ -560,8 +580,8 @@ class TrajSurv(BaseModel):
         features = self.projection(states[:, :steps].detach())[valid]
         labels = target[:, :steps][valid]
         if self.alignment_time_weight:
-            hours = time.expand(states.shape[0], steps)[valid].unsqueeze(-1)
-            labels = torch.cat([labels, self.alignment_time_weight * hours], dim=-1)
+            elapsed = hours[:, :steps][valid].unsqueeze(-1)
+            labels = torch.cat([labels, self.alignment_time_weight * elapsed], dim=-1)
         if features.shape[0] > self.alignment_samples:
             pick = torch.randperm(features.shape[0], device=self.device)
             pick = pick[: self.alignment_samples]
@@ -598,7 +618,10 @@ class TrajSurv(BaseModel):
             loss = cox_partial_likelihood_loss(risk, duration, event)
             if self.alignment_key is not None and self.alignment_key in kwargs:
                 loss = loss + self.alignment_weight * self._alignment_loss(
-                    states, lengths, kwargs[self.alignment_key]
+                    states,
+                    lengths,
+                    kwargs[self.alignment_key],
+                    self._hours(kwargs[self.feature_key], lengths, states.shape[1]),
                 )
             out["loss"] = loss
             out["y_true"] = torch.stack([duration, event], dim=-1)

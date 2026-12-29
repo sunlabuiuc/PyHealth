@@ -68,6 +68,21 @@ Supported score types:
       ``saps_lambda`` argument of the score functions (and of the
       predictors that accept ``score_type``).
 
+    - "topk" (the top-k sets of Angelopoulos, Bates, Malik, and Jordan 2021,
+      "Uncertainty Sets for Image Classifiers using Conformal Prediction",
+      Section 2.4 and Appendix B, https://arxiv.org/abs/2009.14193): only the
+      rank of a class counts. With rank(x, k) the 1-indexed rank of class k in
+      descending probability order and U ~ Uniform(0,1) drawn once per
+      example::
+
+          S(x, k) = rank(x, k) - 1 + U
+
+      Without randomization (U = 1) the score is the rank itself, the threshold
+      is the paper's k* (the smallest k whose top-k sets cover enough
+      calibration examples) and every set holds k* classes. With randomization a
+      set holds k* - 1 or k* classes, mixed so that coverage is not rounded up
+      to the next whole k (Appendix B).
+
 All scores are computed here in *nonconformity* convention (higher = less
 conforming, i.e. 1 minus a probability-like quantity) since that's the
 convention BaseConformal/LABEL/ClusterLabel use internally. A *conformity*
@@ -87,7 +102,7 @@ __all__ = [
     "true_class_nc_scores",
 ]
 
-SUPPORTED_SCORE_TYPES = ("threshold", "aps", "raps", "saps")
+SUPPORTED_SCORE_TYPES = ("threshold", "aps", "raps", "saps", "topk")
 
 
 def _validate_score_type(score_type: str) -> None:
@@ -334,6 +349,34 @@ def _saps_all_class_nc_scores(
     return scores
 
 
+def _topk_all_class_nc_scores(
+    y_prob: np.ndarray,
+    rng: np.random.Generator,
+    randomize: bool,
+) -> np.ndarray:
+    """Computes the top-k nonconformity score for every class, every row.
+
+    S(x, k) = rank(x, k) - 1 + U (Angelopoulos et al. 2021; see the module
+    docstring). Tied probabilities are ranked in random order, as for APS,
+    RAPS and SAPS.
+
+    Args:
+        y_prob: Predicted probabilities, shape (N, K).
+        rng: Random generator for the tie-breaking and the per-row U draws.
+        randomize: If False, uses U=1 for every row, so the score is the rank.
+
+    Returns:
+        Nonconformity scores of shape (N, K) in original class order.
+    """
+    n, k = y_prob.shape
+    tie_break = rng.uniform(0.0, 1e-12, size=y_prob.shape)
+    order = np.argsort(-(y_prob + tie_break), axis=1)  # descending, per row
+    u = rng.uniform(0.0, 1.0, size=(n, 1)) if randomize else np.ones((n, 1))
+    sorted_scores = np.arange(k) + u  # rank - 1 + U, most probable first
+    inverse_order = np.argsort(order, axis=1)
+    return np.take_along_axis(sorted_scores, inverse_order, axis=1)
+
+
 def all_class_nc_scores(
     y_prob: np.ndarray,
     score_type: str = "threshold",
@@ -349,11 +392,12 @@ def all_class_nc_scores(
         y_prob: Predicted probabilities, shape (N, K).
         score_type: "threshold" (Sadinle, Lei, and Wasserman 2019), "aps"
             (Romano, Sesia, and Candes 2020), "raps" (Angelopoulos et
-            al. 2021), or "saps" (Huang et al. 2024). Default "threshold".
-        rng: Random generator, required (and only used) if score_type is
-            "aps", "raps", or "saps" and randomize=True.
+            al. 2021), "saps" (Huang et al. 2024), or "topk" (Angelopoulos
+            et al. 2021). Default "threshold".
+        rng: Random generator for the "aps", "raps", "saps" and "topk"
+            draws and tie-breaking. A fresh one is made if not given.
         randomize: Whether to use the randomized ("exact coverage") variant
-            of APS/RAPS/SAPS. Ignored for score_type="threshold".
+            of APS/RAPS/SAPS/top-k. Ignored for score_type="threshold".
         raps_lambda: Penalty weight for score_type="raps" (default 0.1, a
             convenience default; the paper tunes it on a validation
             split). Ignored for other score types.
@@ -387,6 +431,9 @@ def all_class_nc_scores(
         ...     np.array([[0.7, 0.2, 0.1]]), score_type="saps",
         ...     randomize=False, saps_lambda=0.1)
         array([[0.7, 0.8, 0.9]])
+        >>> all_class_nc_scores(
+        ...     np.array([[0.2, 0.7, 0.1]]), score_type="topk", randomize=False)
+        array([[2., 1., 3.]])
     """
     _validate_score_type(score_type)
     if score_type == "threshold":
@@ -399,6 +446,8 @@ def all_class_nc_scores(
         return _saps_all_class_nc_scores(
             y_prob, rng, randomize, _validate_saps_lambda(saps_lambda)
         )
+    if score_type == "topk":
+        return _topk_all_class_nc_scores(y_prob, rng, randomize)
     # score_type == "raps"
     return _raps_all_class_nc_scores(
         y_prob,

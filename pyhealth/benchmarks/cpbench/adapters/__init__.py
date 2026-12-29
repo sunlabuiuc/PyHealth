@@ -8,12 +8,21 @@ from pyhealth.calib.predictionset import (
     RC3P,
     SCRIB,
     BaseConformal,
+    ClusterLabel,
+    CovariateLabel,
     FavMac,
+    GroupConditionalConformal,
     LabelShift,
     NeighborhoodLabel,
 )
 
-from . import favmac, fixed_calibration
+from . import (
+    cluster_label,
+    covariate_label,
+    favmac,
+    fixed_calibration,
+    group_conditional,
+)
 
 ADAPTERS = {
     BaseConformal: fixed_calibration,
@@ -23,7 +32,20 @@ ADAPTERS = {
     NeighborhoodLabel: fixed_calibration,
     LabelShift: fixed_calibration,
     FavMac: favmac,
+    ClusterLabel: cluster_label,
+    CovariateLabel: covariate_label,
+    GroupConditionalConformal: group_conditional,
 }
+
+
+def supported_kinds(method_class) -> tuple[str, ...]:
+    """The task modes the adapter of a method accepts.
+
+    Examples:
+        >>> supported_kinds(FavMac)
+        ('multilabel',)
+    """
+    return ADAPTERS[method_class].TASK_MODES
 
 
 def run(evaluation: Evaluation, cache_dir: Path | None) -> Result:

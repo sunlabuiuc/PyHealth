@@ -55,6 +55,7 @@ from .planted_signal import (
     PlantedSignalBenchmark,
     build_interpreter,
 )
+from .port_report import format_port_report, load_port_results, plot_port_report
 from .robustness import (
     MISSING_HISTORY_CURVE_RATES,
     MISSING_HISTORY_RATES,
@@ -67,6 +68,14 @@ from .robustness import (
     kendall_tau_b,
     masked_history_batches,
     rank_stability_report,
+)
+from .translation import TranslationBenchmark, translation_details
+from .translation_report import (
+    TranslationReport,
+    build_translation_report,
+    load_report_config,
+    load_results,
+    plot_translation_report,
 )
 
 __all__ = [
@@ -103,9 +112,12 @@ __all__ = [
     "Result",
     "TabularHistGBM",
     "TabularUltrasoundFusion",
+    "TranslationBenchmark",
+    "TranslationReport",
     "add_criteria",
     "autoimprove_model_entry",
     "build_interpreter",
+    "build_translation_report",
     "check_criteria",
     "check_future_inputs",
     "check_patient_overlap",
@@ -116,14 +128,21 @@ __all__ = [
     "evaluate_missing_history",
     "format_fraction_tag",
     "format_mask_rate_tag",
+    "format_port_report",
     "historical_feature_keys",
     "is_autoimprove_target",
     "kendall_tau_b",
+    "load_port_results",
+    "load_report_config",
+    "load_results",
     "masked_history_batches",
+    "plot_port_report",
+    "plot_translation_report",
     "rank_stability_report",
     "read_criterion",
     "run_autoimprove_seed",
     "subsample_patient_count",
     "subsample_training_patients",
+    "translation_details",
     "yaib_mimic4_predictions",
 ]
