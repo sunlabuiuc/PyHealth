@@ -1,0 +1,361 @@
+{
+  "paper": {
+    "title": "Teacher Assistant-Based Knowledge Distillation Extracting Multi-level Features on Single Channel Sleep EEG",
+    "citation": "Liang H, Liu Y, Wang H, Jia Z. IJCAI 2023. https://doi.org/10.24963/ijcai.2023/439",
+    "locator": "Table 2, SleepKD, Sleep-EDF",
+    "dataset": "Sleep-EDF-20",
+    "task": "5-stage sleep staging, SalientSleepNet student distilled through a teacher assistant",
+    "metrics": [
+      {
+        "name": "accuracy",
+        "reported_value": 0.8705
+      },
+      {
+        "name": "f1_macro",
+        "reported_value": 0.814
+      }
+    ]
+  },
+  "controls": {
+    "dataset": {
+      "name": "SleepEDFDataset",
+      "params": {
+        "subset": "cassette"
+      }
+    },
+    "task": {
+      "name": "SleepStagingSequenceSleepEDF",
+      "params": {
+        "seq_len": 20,
+        "channel": "EEG Fpz-Cz"
+      }
+    },
+    "split": {
+      "strategy": "subject_folds",
+      "subjects": 20,
+      "folds": 10,
+      "pooled": true
+    },
+    "seeds": [
+      0
+    ],
+    "deviations": [
+      "The paper gives an 8:1:1 split without its unit. This spec uses 10 folds of 16, 2 and 2 subjects.",
+      "The student trained without distillation is reported as a second reference. The paper does not report it.",
+      "The paper does not say which checkpoint it scores. This spec keeps the best validation macro-F1.",
+      "The paper does not say how the assistant and the student were made smaller. The port keeps the first levels of the teacher.",
+      "Windows do not overlap. The end of a run of scored epochs that is shorter than 20 is left out.",
+      "The GRU reads the same windows, as raw 0.5 s steps or as log power up to 30 Hz of every 2 s, whichever validates better in the fold."
+    ]
+  },
+  "reproduction": {
+    "model": "pyhealth.models.SleepKD",
+    "params": {
+      "network": "SalientSleepNet",
+      "shared": {},
+      "sizes": {
+        "teacher": {
+          "n_units": 5
+        },
+        "assistant": {
+          "n_units": 3
+        },
+        "student": {
+          "n_units": 2
+        }
+      },
+      "loss": {
+        "alpha": 0.3,
+        "beta": 0.2,
+        "gamma": 0.4,
+        "delta": 0.1
+      }
+    }
+  },
+  "baseline": {
+    "model": "gru",
+    "training": {
+      "inputs": [
+        "raw",
+        "spectrum"
+      ],
+      "learning_rates": [
+        0.0003,
+        0.001,
+        0.003
+      ],
+      "batch_size": 16,
+      "max_epochs": 60,
+      "patience": 10,
+      "max_grad_norm": 5.0,
+      "monitor": "f1_macro"
+    }
+  },
+  "training": {
+    "source": "paper, Section 5.3",
+    "student": "SalientSleepNet",
+    "optimizer": "Adam",
+    "learning_rate": 0.001,
+    "batch_size": 8,
+    "epochs": 60,
+    "monitor": "f1_macro"
+  },
+  "commit": "8e99db328b4aae8a7d8024ec3fefe9491bff2ae7",
+  "subjects": 20,
+  "test_epochs": 41400,
+  "stage_epochs": [
+    7943,
+    2797,
+    17541,
+    5602,
+    7517
+  ],
+  "metrics": {
+    "accuracy": {
+      "reported": 0.8705,
+      "teacher": {
+        "mean": 0.828841,
+        "std": 0.0,
+        "per_seed": [
+          0.828841
+        ],
+        "ci_95": [
+          0.797904,
+          0.856684
+        ]
+      },
+      "student_alone": {
+        "mean": 0.832367,
+        "std": 0.0,
+        "per_seed": [
+          0.832367
+        ],
+        "ci_95": [
+          0.796828,
+          0.862686
+        ]
+      },
+      "assistant": {
+        "mean": 0.818937,
+        "std": 0.0,
+        "per_seed": [
+          0.818937
+        ],
+        "ci_95": [
+          0.784809,
+          0.849752
+        ]
+      },
+      "port": {
+        "mean": 0.812995,
+        "std": 0.0,
+        "per_seed": [
+          0.812995
+        ],
+        "ci_95": [
+          0.779164,
+          0.844473
+        ]
+      },
+      "gru": {
+        "mean": 0.836232,
+        "std": 0.0,
+        "per_seed": [
+          0.836232
+        ],
+        "ci_95": [
+          0.808678,
+          0.862862
+        ]
+      },
+      "gap_to_reported": {
+        "value": -0.057505,
+        "ci_95": [
+          -0.091336,
+          -0.026027
+        ]
+      },
+      "gap_to_teacher": {
+        "value": -0.015845,
+        "ci_95": [
+          -0.025319,
+          -0.005639
+        ]
+      },
+      "gap_to_student_alone": {
+        "value": -0.019372,
+        "ci_95": [
+          -0.028116,
+          -0.010409
+        ]
+      },
+      "gap_to_assistant": {
+        "value": -0.005942,
+        "ci_95": [
+          -0.019439,
+          0.006127
+        ]
+      },
+      "gap_to_gru": {
+        "value": -0.023237,
+        "ci_95": [
+          -0.038649,
+          -0.009312
+        ]
+      }
+    },
+    "f1_macro": {
+      "reported": 0.814,
+      "teacher": {
+        "mean": 0.768779,
+        "std": 0.0,
+        "per_seed": [
+          0.768779
+        ],
+        "ci_95": [
+          0.736105,
+          0.796715
+        ]
+      },
+      "student_alone": {
+        "mean": 0.773393,
+        "std": 0.0,
+        "per_seed": [
+          0.773393
+        ],
+        "ci_95": [
+          0.737125,
+          0.802874
+        ]
+      },
+      "assistant": {
+        "mean": 0.762965,
+        "std": 0.0,
+        "per_seed": [
+          0.762965
+        ],
+        "ci_95": [
+          0.729118,
+          0.792262
+        ]
+      },
+      "port": {
+        "mean": 0.755154,
+        "std": 0.0,
+        "per_seed": [
+          0.755154
+        ],
+        "ci_95": [
+          0.720562,
+          0.785436
+        ]
+      },
+      "gru": {
+        "mean": 0.779675,
+        "std": 0.0,
+        "per_seed": [
+          0.779675
+        ],
+        "ci_95": [
+          0.747323,
+          0.808695
+        ]
+      },
+      "gap_to_reported": {
+        "value": -0.058846,
+        "ci_95": [
+          -0.093438,
+          -0.028564
+        ]
+      },
+      "gap_to_teacher": {
+        "value": -0.013625,
+        "ci_95": [
+          -0.025706,
+          -0.001988
+        ]
+      },
+      "gap_to_student_alone": {
+        "value": -0.018239,
+        "ci_95": [
+          -0.031421,
+          -0.005997
+        ]
+      },
+      "gap_to_assistant": {
+        "value": -0.007811,
+        "ci_95": [
+          -0.022016,
+          0.00566
+        ]
+      },
+      "gap_to_gru": {
+        "value": -0.024521,
+        "ci_95": [
+          -0.041595,
+          -0.007884
+        ]
+      }
+    }
+  },
+  "stage_f1": {
+    "teacher": [
+      0.897693,
+      0.436104,
+      0.870427,
+      0.851704,
+      0.787968
+    ],
+    "student_alone": [
+      0.863167,
+      0.445134,
+      0.874148,
+      0.871478,
+      0.813039
+    ],
+    "assistant": [
+      0.863401,
+      0.442034,
+      0.868213,
+      0.858691,
+      0.782485
+    ],
+    "port": [
+      0.865544,
+      0.434202,
+      0.863044,
+      0.849243,
+      0.763738
+    ],
+    "gru": [
+      0.880636,
+      0.453338,
+      0.876891,
+      0.863454,
+      0.824055
+    ]
+  },
+  "bootstrap": {
+    "draws": 1000,
+    "unit": "subject"
+  },
+  "mean_validation_f1": {
+    "teacher": 0.803648,
+    "student_alone": 0.797703,
+    "assistant": 0.807246,
+    "port": 0.804173,
+    "gru": 0.805645
+  },
+  "mean_best_epoch": {
+    "teacher": 38.3,
+    "student_alone": 34.4,
+    "assistant": 43.0,
+    "port": 42.8,
+    "gru": 15.4
+  },
+  "gru_settings": {
+    "spectrum, 0.003": 5,
+    "spectrum, 0.0003": 3,
+    "spectrum, 0.001": 2
+  }
+}

@@ -18,31 +18,37 @@ controls:
     params: {seq_len: 20, channel: F3, sfreq: 100, annotator: 1}
   split:
     strategy: subject_folds
+    subjects: 10
     folds: 10
     pooled: true
-  seeds: [0]
+  seeds: [0, 1, 2]
   deviations:
     - "The paper gives an 8:1:1 split without its unit. This spec cross-validates over the 10 subjects."
     - "The paper does not say which expert's scoring it uses. This spec uses the first expert's."
     - "The authors' code pre-trains the CNN on single epochs, which the paper does not describe. The port trains end to end."
     - "The authors' ISRUC code trains the sequence model for 200 epochs. This spec uses the 300 of the paper."
     - "The student trained without distillation is reported as a second reference. The paper does not report it."
+    - "Each fold tests one subject and validates on the next. Checkpoints are selected by validation macro-F1."
+    - "The GRU uses the same 20-epoch windows. Validation macro-F1 selects raw or spectral input and the learning rate."
 
 reproduction:
   model: pyhealth.models.SleepKD
-  params: {alpha: 1.0, beta: 0.1, gamma: 1.0, delta: 1.0}
+  params:
+    network: DeepSleepNet
+    shared: {layout: sleepkd, n_rnn_layers: 1}
+    sizes: {teacher: {n_conv: 4, hidden_dim: 512}, assistant: {n_conv: 2, hidden_dim: 256}, student: {n_conv: 1, hidden_dim: 128}}
+    loss: {alpha: 1.0, beta: 0.1, gamma: 1.0, delta: 1.0}
 
 baseline:
   model: gru
   training:
+    inputs: [raw, spectrum]
     learning_rates: [0.0003, 0.001, 0.003]
-    batch_size: 64
-    max_epochs: 50
+    batch_size: 16
+    max_epochs: 60
     patience: 10
-    weight_decay: 0.0
     max_grad_norm: 5.0
     monitor: f1_macro
-    samples_per_step: 100
 
 training:
   source: "paper, Section 5.3 and Table 1"

@@ -18,30 +18,36 @@ controls:
     params: {seq_len: 20, channel: F3, sfreq: 100, annotator: 1}
   split:
     strategy: subject_folds
+    subjects: 10
     folds: 10
     pooled: true
-  seeds: [0]
+  seeds: [0, 1, 2]
   deviations:
     - "The paper gives an 8:1:1 split without its unit. This spec cross-validates over the 10 subjects."
     - "The paper does not say which expert's scoring it uses. This spec uses the first expert's."
     - "The paper does not say how the student was made smaller. The port keeps the first 2 levels and has 55,165 parameters, against 120,181 in Table 4."
     - "The student trained without distillation is reported as a second reference. The paper does not report it."
+    - "Each fold tests one subject and validates on the next. Checkpoints are selected by validation macro-F1."
+    - "The GRU uses the same 20-epoch windows. Validation macro-F1 selects raw or spectral input and the learning rate."
 
 reproduction:
   model: pyhealth.models.SleepKD
-  params: {alpha: 0.3, beta: 0.2, gamma: 0.4, delta: 0.1}
+  params:
+    network: SalientSleepNet
+    shared: {}
+    sizes: {teacher: {n_units: 5}, assistant: {n_units: 3}, student: {n_units: 2}}
+    loss: {alpha: 0.3, beta: 0.2, gamma: 0.4, delta: 0.1}
 
 baseline:
   model: gru
   training:
+    inputs: [raw, spectrum]
     learning_rates: [0.0003, 0.001, 0.003]
-    batch_size: 64
-    max_epochs: 50
+    batch_size: 16
+    max_epochs: 60
     patience: 10
-    weight_decay: 0.0
     max_grad_norm: 5.0
     monitor: f1_macro
-    samples_per_step: 100
 
 training:
   source: "paper, Section 5.3 and Table 1"
