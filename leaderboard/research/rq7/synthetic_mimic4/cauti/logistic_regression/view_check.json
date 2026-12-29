@@ -1,0 +1,73 @@
+{
+  "data_kind": "synthetic_schema_smoke_test",
+  "all_view_rosters_equal": true,
+  "patient_splits_disjoint": true,
+  "sizes_by_seed_and_view": {
+    "42": {
+      "jagged": [
+        80,
+        10,
+        10
+      ],
+      "dense": [
+        80,
+        10,
+        10
+      ],
+      "tabular": [
+        80,
+        10,
+        10
+      ],
+      "events": [
+        80,
+        10,
+        10
+      ]
+    },
+    "1337": {
+      "jagged": [
+        80,
+        10,
+        10
+      ],
+      "dense": [
+        80,
+        10,
+        10
+      ],
+      "tabular": [
+        80,
+        10,
+        10
+      ],
+      "events": [
+        80,
+        10,
+        10
+      ]
+    },
+    "2024": {
+      "jagged": [
+        80,
+        10,
+        10
+      ],
+      "dense": [
+        80,
+        10,
+        10
+      ],
+      "tabular": [
+        80,
+        10,
+        10
+      ],
+      "events": [
+        80,
+        10,
+        10
+      ]
+    }
+  }
+}
