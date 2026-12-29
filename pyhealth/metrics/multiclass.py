@@ -223,7 +223,12 @@ def multiclass_metrics_fn(
 
 
 def _true_label_ranks(y_true: np.ndarray, y_prob: np.ndarray) -> np.ndarray:
-    """Returns the 1-based rank of the true class in each row of ``y_prob``."""
+    """Returns the 1-based rank of the true class in each row of ``y_prob``.
+
+    A class tied with another for the same probability shares the better rank:
+    the rank counts only classes with a strictly higher probability, so the
+    result depends on the model's scores and not on the order of the columns.
+    """
     y_true = np.asarray(y_true)
     num_classes = y_prob.shape[1]
     invalid = (y_true < 0) | (y_true >= num_classes)
@@ -233,8 +238,10 @@ def _true_label_ranks(y_true: np.ndarray, y_prob: np.ndarray) -> np.ndarray:
             f"y_true contains label {bad} outside the valid range "
             f"[0, {num_classes - 1}] for y_prob with {num_classes} classes."
         )
-    argsort = np.argsort(-y_prob, axis=1)
-    return np.argmax(argsort == np.asarray(y_true)[:, None], axis=1) + 1
+    if len(y_true) == 0:
+        return np.empty(0, dtype=int)
+    true_prob = y_prob[np.arange(len(y_true)), y_true]
+    return (y_prob > true_prob[:, None]).sum(axis=1) + 1
 
 
 def _hits_at_k(ranking: np.ndarray, k: int) -> float:
