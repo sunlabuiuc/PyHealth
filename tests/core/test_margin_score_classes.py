@@ -7,11 +7,14 @@ import torch
 from pyhealth.calib.predictionset import (
     LABEL,
     RC3P,
+    RLCP,
     BaseConformal,
     ClusterLabel,
+    ConditionalCalibration,
     CovariateLabel,
     LabelShift,
     NeighborhoodLabel,
+    PACConformal,
 )
 from pyhealth.datasets import get_dataloader
 
@@ -76,7 +79,7 @@ def _calibrate(predictor, samples):
         predictor.calibrate(
             samples, train_embeddings=embeddings[:600], cal_embeddings=embeddings
         )
-    elif isinstance(predictor, NeighborhoodLabel):
+    elif isinstance(predictor, (NeighborhoodLabel, RLCP)):
         predictor.calibrate(samples, cal_embeddings=embeddings)
     elif isinstance(predictor, CovariateLabel):
         predictor.calibrate(samples, cal_weights=np.ones(len(samples)))
@@ -95,7 +98,18 @@ def _predict_sets(predictor, test):
         return predictor(**batch)["y_predset"].numpy().astype(bool)
 
 
-METHODS = [LABEL, BaseConformal, ClusterLabel, CovariateLabel, NeighborhoodLabel, RC3P, LabelShift]
+METHODS = [
+    LABEL,
+    BaseConformal,
+    ClusterLabel,
+    CovariateLabel,
+    NeighborhoodLabel,
+    RC3P,
+    LabelShift,
+    PACConformal,
+    RLCP,
+    ConditionalCalibration,
+]
 
 
 @pytest.mark.parametrize("method", METHODS, ids=lambda m: m.__name__)

@@ -71,9 +71,10 @@ class NeighborhoodLabel(SetPredictor):
             2019) or "aps" (Adaptive Prediction Sets, Romano, Sesia, and
             Candes 2020), "raps" (Regularized Adaptive Prediction Sets,
             Angelopoulos et al. 2021), "saps" (Sorted Adaptive
-            Prediction Sets, Huang et al. 2024), or "margin"
-            (Papadopoulos, Vovk, and Gammerman 2007; conformity is one
-            minus its nonconformity score). See
+            Prediction Sets, Huang et al. 2024), "topk" (top-k sets,
+            Angelopoulos et al. 2021), or "margin" (Papadopoulos, Vovk, and
+            Gammerman 2007; conformity is one minus its nonconformity score).
+            See
             :mod:`pyhealth.calib.predictionset.scores`.
         raps_lambda: Penalty weight for score_type="raps"
             (Angelopoulos et al. 2021); default 0.1. Ignored for other
@@ -84,7 +85,7 @@ class NeighborhoodLabel(SetPredictor):
             (Huang et al. 2024); default 0.1. Ignored for other score
             types.
         random_state: Optional int seed for the RNG used by
-            score_type="aps", score_type="raps", and score_type="saps".
+            score_type="aps", "raps", "saps" and "topk".
             Ignored for score_type="threshold" and "margin".
         debug: If True, process fewer samples for faster iteration.
 

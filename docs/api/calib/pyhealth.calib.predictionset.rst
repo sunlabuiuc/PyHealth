@@ -24,10 +24,11 @@ nonconformity/conformity score used for calibration and set construction:
 adapts the prediction set size to the model's per-input confidence,
 ``"raps"`` (Regularized Adaptive Prediction Sets, Angelopoulos et al. 2021),
 which adds a penalty for low-ranked classes and takes hyperparameters
-``raps_lambda`` (default 0.1) and ``raps_kreg`` (default 1), or
+``raps_lambda`` (default 0.1) and ``raps_kreg`` (default 1),
 ``"saps"`` (Sorted Adaptive Prediction Sets, Huang et al. 2024), which only
 uses each row's maximum probability and takes a ranking-weight
-hyperparameter ``saps_lambda`` (default 0.1), or
+hyperparameter ``saps_lambda`` (default 0.1), ``"topk"`` (the top-k sets of
+Angelopoulos et al. 2021), which only uses the rank of each class, or
 ``"margin"`` (Papadopoulos, Vovk, and Gammerman 2007's nonconformity measure for
 neural-network classifiers: how far the strongest competing class is ahead of
 class ``k``). Every class here that takes a ``score_type`` accepts all of them.
@@ -47,6 +48,7 @@ Available Methods
    pyhealth.calib.predictionset.AdaptiveConformalInference
    pyhealth.calib.predictionset.NexCP
    pyhealth.calib.predictionset.SPCI
+   pyhealth.calib.predictionset.CauseSetConformal
    pyhealth.calib.predictionset.ConditionalCalibration
    pyhealth.calib.predictionset.LABEL
    pyhealth.calib.predictionset.AgACI
@@ -54,9 +56,12 @@ Available Methods
    pyhealth.calib.predictionset.DynamicallyTunedACI
    pyhealth.calib.predictionset.PACConformal
    pyhealth.calib.predictionset.MCDropout
+   pyhealth.calib.predictionset.DeepEnsemble
+   pyhealth.calib.predictionset.ConformalMaskDilation
    pyhealth.calib.predictionset.SCRIB
    pyhealth.calib.predictionset.CalibratedMassSet
    pyhealth.calib.predictionset.CALIBRATORS
+   pyhealth.calib.predictionset.venn_abers_pair
    pyhealth.calib.predictionset.FavMac
    pyhealth.calib.predictionset.ConformalRiskControl
    pyhealth.calib.predictionset.CovariateLabel
@@ -108,6 +113,20 @@ LABEL (Least Ambiguous Set-valued Classifier)
    :undoc-members:
    :show-inheritance:
 
+DeepEnsemble
+------------
+
+.. autoclass:: pyhealth.calib.predictionset.DeepEnsemble
+   :members:
+   :show-inheritance:
+
+ConformalMaskDilation
+---------------------
+
+.. autoclass:: pyhealth.calib.predictionset.ConformalMaskDilation
+   :members:
+   :show-inheritance:
+
 MCDropout
 ---------
 
@@ -142,6 +161,11 @@ CalibratedMassSet
 .. autoclass:: pyhealth.calib.predictionset.CalibratedMassSet
    :members:
    :show-inheritance:
+
+venn_abers_pair
+---------------
+
+.. autofunction:: pyhealth.calib.predictionset.venn_abers_pair
 
 CALIBRATORS
 -----------
@@ -302,6 +326,12 @@ TrivialRandomized
 ClusterLabel (K-means Cluster-based Conformal)
 ----------------------------------------------
 
+.. note::
+
+   ClusterLabel is Mondrian conformal prediction with K-means clusters as the
+   categories, so coverage holds within each cluster. K-means is fitted on
+   training embeddings only. See the class docstring for the details.
+
 .. autoclass:: pyhealth.calib.predictionset.ClusterLabel
    :members:
    :undoc-members:
@@ -361,6 +391,13 @@ SPCI
 ----
 
 .. autoclass:: pyhealth.calib.predictionset.SPCI
+   :members:
+   :show-inheritance:
+
+CauseSetConformal
+-----------------
+
+.. autoclass:: pyhealth.calib.predictionset.CauseSetConformal
    :members:
    :show-inheritance:
 

@@ -137,6 +137,22 @@ seeds ``(42, 1337, 2024)``.
 .. autodata:: pyhealth.benchmarks.DEFAULT_APPENDICITIS_MODELS
 .. autodata:: pyhealth.benchmarks.APPENDICITIS_BENCHMARK_SEEDS
 
+Paper ports against their papers
+--------------------------------
+
+The main table and figure of :doc:`../research/rq5_port_reproducibility`, built
+from saved ``result.json`` files:
+
+.. code-block:: bash
+
+    python examples/rq5_report.py --results leaderboard/research/rq5
+
+.. autofunction:: pyhealth.benchmarks.load_port_results
+
+.. autofunction:: pyhealth.benchmarks.format_port_report
+
+.. autofunction:: pyhealth.benchmarks.plot_port_report
+
 Leakage checks
 --------------
 
@@ -207,6 +223,79 @@ demo suites:
 .. autofunction:: pyhealth.benchmarks.rank_stability_report
 
 .. autofunction:: pyhealth.benchmarks.format_mask_rate_tag
+
+RQ7 Translation Analysis
+------------------------
+
+The main table and figure of :doc:`../research/rq7_clinical_tasks`: do model
+rankings on the existing benchmark tasks carry over to newer clinical tasks?
+One command builds them from saved ``result.json`` files:
+
+.. code-block:: console
+
+    python examples/clinical_tasks/rq7_report.py --results leaderboard/research/rq7 --output rq7_report
+
+It reads ``<results>/<dataset>/<task>/<model>/result.json`` and writes
+
+- ``rq7_table.md`` and ``rq7_table.csv``: AUROC, AUPRC, calibration (ECE and
+  calibration slope) and sensitivity at fixed alert rates per model family and
+  task, with 95% bootstrap intervals;
+- ``rq7_tau.csv``: Kendall's tau-b between the families' ranking on the existing
+  tasks and on each new task, with its interval, and the ranks;
+- ``rq7_ranks.png``: each family's rank on the existing tasks against its rank on
+  each new task.
+
+``examples/clinical_tasks/rq7_report.yaml`` says which tasks are existing or
+new, and which models form a family. Its task and model ids are placeholders
+until the RQ7 benchmark suite exists. With ``--synthetic`` instead of
+``--results``, the command reports on simulated results, marked as such.
+
+A plain :class:`~pyhealth.benchmarks.ModelBenchmark` result has only metric
+values. For the intervals and the alert rates, run the models with
+:class:`~pyhealth.benchmarks.TranslationBenchmark`, which takes the same configs
+and adds aggregates to each seed's entry, never patient ids or predictions:
+
+.. code-block:: python
+
+    from pyhealth.benchmarks import TranslationBenchmark
+
+    env = {"paths": {"output_dir": "leaderboard/research/rq7/mimic4"}}
+    TranslationBenchmark(env, tasks).run()
+
+If the folder already holds plain ``ModelBenchmark`` results of the same model
+versions, those of binary tasks are run again to add the aggregates. A run
+folder is replaced, with its checkpoints, once its new run succeeds; if that
+fails, the plain result stays.
+
+The samples need a ``patient_id``, since whole patients are resampled. Without
+it, the entry is null and the report shows the plain metrics without intervals.
+
+Each entry's ``cohort`` digest, which shows whether two models were tested on
+the same patients, is an unkeyed hash of the test patients' ids and labels. It
+does not list them, but whoever has a list of ids and labels can check whether
+it is that test set.
+
+A run folder also holds each seed's checkpoints, processors and patient split;
+share only the ``result.json`` files.
+
+.. automodule:: pyhealth.benchmarks.translation_report
+    :no-members:
+
+.. autoclass:: pyhealth.benchmarks.TranslationBenchmark
+    :members:
+
+.. autofunction:: pyhealth.benchmarks.translation_details
+
+.. autofunction:: pyhealth.benchmarks.load_results
+
+.. autofunction:: pyhealth.benchmarks.load_report_config
+
+.. autofunction:: pyhealth.benchmarks.build_translation_report
+
+.. autoclass:: pyhealth.benchmarks.TranslationReport
+    :members:
+
+.. autofunction:: pyhealth.benchmarks.plot_translation_report
 
 CPBench
 -------

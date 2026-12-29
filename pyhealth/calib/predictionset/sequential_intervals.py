@@ -82,8 +82,8 @@ class _SequentialIntervals(AdaptiveConformalInference):
     def forward(self, **kwargs):
         """``y_prob`` and ``y_interval`` for every row, in order.
 
-        A label in ``kwargs`` is used as feedback only: it is not passed to the model,
-        so the output has no ``loss`` or ``y_true``.
+        A label in ``kwargs`` is used as feedback only and is not passed to the model.
+        The output then holds it as ``y_true``, with ``loss``, the mean squared error.
         """
         if self._history is None:
             raise RuntimeError(f"{type(self).__name__} must be calibrated before forward")
@@ -91,8 +91,10 @@ class _SequentialIntervals(AdaptiveConformalInference):
         pred = self.model(**kwargs)
         device = pred["y_prob"].device
         point = pred["y_prob"].detach().cpu().numpy().astype(np.float64).reshape(-1)
+        target = None
         if labels is not None:
-            labels = torch.as_tensor(labels).detach().cpu().numpy().astype(np.float64).reshape(-1)
+            target = torch.as_tensor(labels).detach().to(device)
+            labels = target.cpu().numpy().astype(np.float64).reshape(-1)
             if len(labels) != len(point):
                 raise ValueError("one label per row is needed for feedback")
         intervals = []
@@ -103,6 +105,10 @@ class _SequentialIntervals(AdaptiveConformalInference):
                 self._observe(labels[i] - point[i])
         pred["y_interval"] = torch.as_tensor(np.asarray(intervals), device=device)
         pred["alpha_t"] = torch.full((len(point),), self.alpha, device=device, dtype=torch.float64)
+        if target is not None:
+            pred["y_true"] = target
+            errors = pred["y_prob"].reshape(-1) - target.reshape(-1).to(pred["y_prob"].dtype)
+            pred["loss"] = torch.mean(errors**2)  # Trainer.inference needs a loss
         return pred
 
 
