@@ -1,0 +1,12 @@
+version: "1.0"
+tables:
+  ppmi:
+    file_path: "ppmi_multimodal.csv"
+    patient_id: "id"
+    timestamp: null
+    attributes:
+      - "pheno"
+      - "clinical_values"
+      - "genetics_values"
+      - "transcriptomics_values"
+      - "confounder_values"

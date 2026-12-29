@@ -214,3 +214,10 @@ from .support2 import (
     support2_paper_time_transform as support2_paper_time_transform,
     support2_released_split_ids as support2_released_split_ids,
 )
+from .ppmi import (
+    PPMIDataset as PPMIDataset,
+    generate_synthetic_ppmi as generate_synthetic_ppmi,
+    infer_ppmi_modality_columns as infer_ppmi_modality_columns,
+    merge_ppmi_tables as merge_ppmi_tables,
+    write_ppmi_fixture as write_ppmi_fixture,
+)
