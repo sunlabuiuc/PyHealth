@@ -45,6 +45,7 @@ from pyhealth.benchmarks.rq7 import (
     _default_task_specs,
     _SyntheticCodeTask,
     _SyntheticDKATask,
+    _SyntheticInHospitalMortalityTask,
     _SyntheticMIMIC4Cohort,
     _SyntheticYAIBAKITask,
     _SyntheticYAIBMortalityTask,
@@ -120,6 +121,15 @@ class TestRQ7TaskRegistry(unittest.TestCase):
                 "dka",
             ],
         )
+        self.assertEqual(
+            registry["mimic4/mortality"].target,
+            "pyhealth.tasks.InHospitalMortalityMIMIC4",
+        )
+        self.assertEqual(
+            registry["mimic4/mortality"].display_name,
+            "In-hospital mortality",
+        )
+        self.assertEqual(registry["mimic4/mortality"].tables, ("labevents",))
         self.assertFalse(registry["mimic4/cauti"].implemented)
         self.assertEqual(registry["mimic4/cauti"].bounty, "BTY-119")
         self.assertEqual(registry["fundus_rop/rop"].bounty, "BTY-123")
@@ -130,7 +140,7 @@ class TestRQ7TaskRegistry(unittest.TestCase):
             dataset="mimic4",
             role="new",
             display_name="Catheter-associated UTI",
-            target="pyhealth.tasks.MortalityPredictionMIMIC4",
+            target="pyhealth.tasks.InHospitalMortalityMIMIC4",
             dataset_target="pyhealth.datasets.MIMIC4EHRDataset",
             tables=("diagnoses_icd", "labevents"),
             bounty="BTY-119",
@@ -141,7 +151,7 @@ class TestRQ7TaskRegistry(unittest.TestCase):
         self.assertTrue(registered.implemented)
         self.assertEqual(
             get_rq7_task_registry()["mimic4/cauti"].target,
-            "pyhealth.tasks.MortalityPredictionMIMIC4",
+            "pyhealth.tasks.InHospitalMortalityMIMIC4",
         )
 
     def test_spec_and_filter_validation(self) -> None:
@@ -195,6 +205,23 @@ class TestRQ7LeaderboardConfigs(unittest.TestCase):
                     model_cfg["view"], RQ7_DEFAULT_VIEWS[model_cfg["id"]]
                 )
 
+        by_id = {cfg["task"]["id"]: cfg for cfg in tasks}
+        self.assertEqual(
+            by_id["mortality"]["task"]["target"],
+            "pyhealth.tasks.InHospitalMortalityMIMIC4",
+        )
+        self.assertEqual(
+            by_id["mortality"]["task"]["name"],
+            "In-hospital mortality",
+        )
+        self.assertEqual(
+            by_id["mortality"]["task"]["dataset"]["tables"],
+            ["labevents"],
+        )
+        for model_cfg in by_id["mortality"]["models"]:
+            if model_cfg["target"] == "pyhealth.models.RNN_V2":
+                self.assertIn("labs", model_cfg["params"]["embedding_dim"])
+
         self.assertEqual(
             found_ids,
             {
@@ -238,6 +265,16 @@ class TestRQ7LeaderboardConfigs(unittest.TestCase):
                 del m["params"]["embedding_dim"]["static"]
         errs = validate_rq7_suite_config(broken_yaib)
         self.assertTrue(any("static" in err for err in errs), errs)
+
+        # Missing labs embedding_dim on InHospitalMortalityMIMIC4 RNN_V2 must be flagged.
+        mort_cfg = build_rq7_task_config("mimic4/mortality")
+        self.assertEqual(validate_rq7_suite_config(mort_cfg), [])
+        broken_mort = copy.deepcopy(mort_cfg)
+        for m in broken_mort["models"]:
+            if m["id"] == "rnn_gru":
+                del m["params"]["embedding_dim"]["labs"]
+        errs = validate_rq7_suite_config(broken_mort)
+        self.assertTrue(any("labs" in err for err in errs), errs)
 
         # Wrong seeds / split / view / duplicate model ID must be flagged.
         broken = copy.deepcopy(cfg)
@@ -295,9 +332,10 @@ class TestTaskViewAdapters(unittest.TestCase):
             self.assertEqual(len(adapted(0)), 1)
             self.assertEqual(len(adapted(1)), 1)
 
-    def test_views_across_yaib_code_and_dka_schemas(self) -> None:
+    def test_views_across_yaib_timeseries_code_and_dka_schemas(self) -> None:
         for base_task in (
             _SyntheticYAIBMortalityTask(),
+            _SyntheticInHospitalMortalityTask(),
             _SyntheticCodeTask(),
             _SyntheticDKATask(),
         ):
@@ -322,6 +360,42 @@ class TestTaskViewAdapters(unittest.TestCase):
                     in_memory=True,
                 )
                 self.assertEqual(len(ds), 6)
+
+    def test_timeseries_view_edge_cases(self) -> None:
+        class _EdgeTimeseriesTask(BaseTask):
+            task_name: str = "edge_ts"
+            input_schema: ClassVar[dict[str, Any]] = {"labs": "timeseries"}
+            output_schema: ClassVar[dict[str, Any]] = {"mortality": "binary"}
+
+            def __call__(self, patient: Any) -> list[dict[str, Any]]:
+                if patient == 0:
+                    # Numeric timestamps and 1D values with NaN
+                    return [
+                        {
+                            "patient_id": "p0",
+                            "labs": ([0.0, 2.5], [1.0, float("nan")]),
+                            "mortality": 1,
+                        }
+                    ]
+                # Plain ndarray fallback without timestamps
+                return [
+                    {
+                        "patient_id": "p1",
+                        "labs": np.array([[float("nan"), 3.0]]),
+                        "mortality": 0,
+                    }
+                ]
+
+        base = _EdgeTimeseriesTask()
+        tab = adapt_task_for_view(base, "tabular")
+        self.assertEqual(len(tab(0)[0]["labs"]), 5)
+        self.assertEqual(len(tab(1)[0]["labs"]), 10)
+        stg = adapt_task_for_view(base, "stagenet")
+        self.assertEqual(stg.input_schema["labs"], ("stagenet_tensor", {}))
+        self.assertEqual(stg(0)[0]["labs"][0], [0.0, 2.5])
+        ev = adapt_task_for_view(base, "events")
+        self.assertEqual(ev(0)[0]["events"][0][1], "labs/f0")
+        self.assertEqual(ev(1)[0]["events"][0][1], "labs/f1")
 
     def test_hourly_causal_prefix_expansion_has_zero_future_leakage(self) -> None:
         base = _SyntheticYAIBAKITask()

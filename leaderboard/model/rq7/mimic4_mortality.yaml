@@ -6,17 +6,15 @@ version: "1.0"
 task:
   id: "mortality"
   name: "In-hospital mortality"
-  description: "Predict mortality in the next hospital admission from visit codes."
+  description: "Predict current-stay in-hospital mortality from the first 48 hours of lab results."
   tags: ["rq7", "existing", "mimic4", "mortality", "binary"]
-  target: "pyhealth.tasks.MortalityPredictionMIMIC4"
+  target: "pyhealth.tasks.InHospitalMortalityMIMIC4"
   params: {}
   dataset:
     target: "pyhealth.datasets.MIMIC4EHRDataset"
     root: "physionet.org/files/mimiciv/3.1"
     tables:
-      - "diagnoses_icd"
-      - "procedures_icd"
-      - "prescriptions"
+      - "labevents"
     num_workers: 4
 
 split:
@@ -69,12 +67,8 @@ models:
     target: "pyhealth.models.RNN_V2"
     params:
       embedding_dim:
-        conditions:
-          - tokens: [64]
-        procedures:
-          - tokens: [64]
-        drugs:
-          - tokens: [64]
+        labs:
+          - values: 64
       hidden_dim: 128
       rnn_type: "GRU"
       dropout: 0.3
@@ -88,12 +82,8 @@ models:
     target: "pyhealth.models.RNN_V2"
     params:
       embedding_dim:
-        conditions:
-          - tokens: [64]
-        procedures:
-          - tokens: [64]
-        drugs:
-          - tokens: [64]
+        labs:
+          - values: 64
       hidden_dim: 128
       rnn_type: "LSTM"
       dropout: 0.3

@@ -116,6 +116,7 @@ _YAIB_TABLES: tuple[str, ...] = (
     "microbiologyevents",
     "transfers",
 )
+_LAB_TABLES: tuple[str, ...] = ("labevents",)
 _HOSP_CODE_TABLES: tuple[str, ...] = (
     "diagnoses_icd",
     "procedures_icd",
@@ -242,11 +243,14 @@ def _default_task_specs() -> dict[str, RQ7TaskSpec]:
             dataset="mimic4",
             role="existing",
             display_name="In-hospital mortality",
-            target="pyhealth.tasks.MortalityPredictionMIMIC4",
+            target="pyhealth.tasks.InHospitalMortalityMIMIC4",
             dataset_target="pyhealth.datasets.MIMIC4EHRDataset",
-            tables=_HOSP_CODE_TABLES,
+            tables=_LAB_TABLES,
             label_mode="binary",
-            notes="Predict mortality in the next hospital admission from codes.",
+            notes=(
+                "Predict current-stay in-hospital mortality from the first "
+                "48 hours of lab results."
+            ),
         ),
         RQ7TaskSpec(
             task_id="readmission",
@@ -532,6 +536,28 @@ def _summarize_static(values: Any) -> list[float]:
     return [float(v) for v in np.concatenate([filled, mask])]
 
 
+def _timeseries_hours_and_matrix(val: Any) -> tuple[list[float], np.ndarray]:
+    """Unpacks a ``timeseries`` ``(timestamps, values)`` pair to hours and 2D array."""
+    if isinstance(val, tuple) and len(val) == 2:
+        raw_times, raw_vals = val
+    else:
+        raw_times, raw_vals = None, val
+    arr = np.asarray(raw_vals, dtype=np.float64)
+    if arr.ndim == 1:
+        arr = arr[:, None]
+    elif arr.ndim != 2:
+        arr = arr.reshape(-1, 1) if arr.size else np.empty((0, 1), dtype=np.float64)
+    n_steps = arr.shape[0]
+    if raw_times is None or len(raw_times) != n_steps or n_steps == 0:
+        return ([float(i) for i in range(n_steps)], arr)
+    if isinstance(raw_times[0], datetime):
+        t0 = raw_times[0]
+        hours = [max(0.0, (t - t0).total_seconds() / 3600.0) for t in raw_times]
+    else:
+        hours = [float(t) for t in raw_times]
+    return (hours, arr)
+
+
 def _as_stagenet_numeric(
     times: Sequence[float] | None, values: Any, *, deltas: bool = False
 ) -> tuple[list[float], list[list[float]]]:
@@ -653,6 +679,16 @@ def _sample_to_events(
                     for col, num in enumerate(arr[step]):
                         if math.isfinite(num):
                             events.append((ts, f"{field}/f{col}", float(num), None))
+        elif kind == "timeseries":
+            hours, arr = _timeseries_hours_and_matrix(val)
+            for step in range(arr.shape[0]):
+                hour = hours[step] if step < len(hours) else float(step)
+                ts = _ANCHOR_TIME + timedelta(hours=max(0.0, hour))
+                for col, num in enumerate(arr[step]):
+                    if math.isfinite(num):
+                        events.append(
+                            (ts, f"{field}/f{col}", float(num), None)
+                        )
         elif kind in ("tensor", "multi_hot"):
             flat = np.asarray(val, dtype=np.float64).reshape(-1)
             for col, num in enumerate(flat):
@@ -780,6 +816,8 @@ class RQ7TaskViewAdapter(BaseTask):
                     out[field] = spec
                 elif kind in ("sequence", "nested_sequence"):
                     out[field] = ("stagenet", {"padding": 0})
+                elif kind == "timeseries":
+                    out[field] = ("stagenet_tensor", {})
                 elif kind == "jagged":
                     out[field] = (
                         "tensor"
@@ -869,7 +907,10 @@ class RQ7TaskViewAdapter(BaseTask):
                         out[field] = _summarize_static(val["values"])
                     else:
                         out[field] = _summarize_matrix(val["values"])
-                elif kind in ("tensor", "timeseries"):
+                elif kind == "timeseries":
+                    _, arr = _timeseries_hours_and_matrix(val)
+                    out[field] = _summarize_matrix(arr)
+                elif kind == "tensor":
                     out[field] = _summarize_static(val)
                 else:
                     out[field] = val
@@ -893,6 +934,9 @@ class RQ7TaskViewAdapter(BaseTask):
                     out[field] = val
                 elif kind in ("sequence", "nested_sequence"):
                     out[field] = _as_stagenet_codes(val)
+                elif kind == "timeseries":
+                    hours, arr = _timeseries_hours_and_matrix(val)
+                    out[field] = _as_stagenet_numeric(hours, arr, deltas=True)
                 elif kind == "jagged" and isinstance(val, Mapping):
                     if _is_single_jagged(spec) or "time" not in val:
                         out[field] = _summarize_static(val["values"])
@@ -933,9 +977,15 @@ def adapt_task_for_view(task: BaseTask, view: str = "native") -> BaseTask:
         A :class:`~pyhealth.tasks.BaseTask` instance for ``view``.
 
     Examples:
-        >>> from pyhealth.tasks import MortalityPredictionMIMIC4
-        >>> adapted = adapt_task_for_view(MortalityPredictionMIMIC4(), "stagenet")
-        >>> adapted.input_schema["conditions"]
+        >>> from pyhealth.tasks import (
+        ...     InHospitalMortalityMIMIC4,
+        ...     ReadmissionPredictionMIMIC4,
+        ... )
+        >>> adapt_task_for_view(InHospitalMortalityMIMIC4(), "stagenet").input_schema["labs"]
+        ('stagenet_tensor', {})
+        >>> adapt_task_for_view(
+        ...     ReadmissionPredictionMIMIC4(), "stagenet"
+        ... ).input_schema["conditions"]
         ('stagenet', {'padding': 0})
     """
     if view not in RQ7_TASK_VIEWS:
@@ -1471,6 +1521,10 @@ def _default_rnn_embedding_dim(spec: RQ7TaskSpec) -> dict[str, Any]:
             "dynamic": [{"values": 64}],
             "static": [{"values": 16}],
         }
+    if spec.task_id == "mortality":
+        return {
+            "labs": [{"values": 64}],
+        }
     if spec.task_id == "dka":
         return {
             "icd_codes": [{"tokens": [64]}, {}],
@@ -1827,6 +1881,16 @@ def validate_rq7_suite_config(
                     f"Model {mid!r} on {task_id!r} must configure both "
                     "'dynamic' and 'static' in params.embedding_dim."
                 )
+        if (
+            model.get("target") == "pyhealth.models.RNN_V2"
+            and task_info.get("target") == "pyhealth.tasks.InHospitalMortalityMIMIC4"
+        ):
+            emb = (model.get("params") or {}).get("embedding_dim") or {}
+            if "labs" not in emb:
+                errors.append(
+                    f"Model {mid!r} on {task_id!r} must configure 'labs' "
+                    "in params.embedding_dim."
+                )
     return errors
 
 
@@ -2001,8 +2065,38 @@ class _SyntheticYAIBAKITask(BaseTask):
         ]
 
 
+class _SyntheticInHospitalMortalityTask(BaseTask):
+    """Synthetic 48-hour lab task matching ``InHospitalMortalityMIMIC4`` schema."""
+
+    task_name: str = "SyntheticInHospitalMortalityMIMIC4"
+    input_schema: ClassVar[dict[str, Any]] = {"labs": "timeseries"}
+    output_schema: ClassVar[dict[str, Any]] = {"mortality": "binary"}
+
+    def __call__(self, patient: int) -> list[dict[str, Any]]:
+        rng = np.random.default_rng(3000 + patient)
+        risk = float(rng.normal(0.0, 1.0))
+        label = int(rng.random() < 1.0 / (1.0 + math.exp(-(1.4 * risk - 0.7))))
+        n_obs = int(rng.integers(3, 9))
+        offsets = sorted(float(h) for h in rng.uniform(0.0, 47.0, size=n_obs))
+        timestamps = [_ANCHOR_TIME + timedelta(hours=h) for h in offsets]
+        trend = np.linspace(0.0, 1.0, n_obs)[:, None]
+        vals = rng.normal(0.0, 0.9, size=(n_obs, 10))
+        vals[:, 0] += 1.5 * risk * trend[:, 0]
+        vals[:, 1] += 1.2 * label - 0.4
+        vals[:, 2] -= 1.0 * label
+        vals[rng.random(vals.shape) < 0.2] = np.nan
+        return [
+            {
+                "patient_id": f"syn_p{patient:04d}",
+                "admission_id": f"syn_a{patient:04d}",
+                "labs": (timestamps, vals),
+                "mortality": label,
+            }
+        ]
+
+
 class _SyntheticCodeTask(BaseTask):
-    """Synthetic hospital code task matching MIMIC-IV mortality/readmission."""
+    """Synthetic hospital code task matching MIMIC-IV readmission."""
 
     task_name: str = "SyntheticCodeTaskMIMIC4"
     input_schema: ClassVar[dict[str, Any]] = {
@@ -2198,7 +2292,7 @@ def run_rq7_synthetic_suite(
 
     synthetic_targets: list[tuple[str, Any, dict[str, Any]]] = [
         ("mimic4/yaib_mimic4_mortality", _SyntheticYAIBMortalityTask, {}),
-        ("mimic4/mortality", _SyntheticCodeTask, {"seed_offset": 3000, "label_key": "mortality"}),
+        ("mimic4/mortality", _SyntheticInHospitalMortalityTask, {}),
         ("mimic4/readmission", _SyntheticCodeTask, {"seed_offset": 4000, "label_key": "readmission"}),
         ("mimic4/dka", _SyntheticDKATask, {}),
     ]

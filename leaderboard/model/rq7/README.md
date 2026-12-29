@@ -10,7 +10,7 @@ translate to newer ones?*, `docs/research/rq7_clinical_tasks.rst`).
 | Existing | `yaib_mimic4_mortality` | `yaib_mimic4_mortality.yaml` | `YAIBMortalityMIMIC4` | `binary` |
 | Existing | `yaib_mimic4_aki` | `yaib_mimic4_aki.yaml` | `YAIBAKIMIMIC4` | `timeseries_binary` |
 | Existing | `yaib_mimic4_sepsis` | `yaib_mimic4_sepsis.yaml` | `YAIBSepsisMIMIC4` | `timeseries_binary` |
-| Existing | `mortality` | `mimic4_mortality.yaml` | `MortalityPredictionMIMIC4` | `binary` |
+| Existing | `mortality` | `mimic4_mortality.yaml` | `InHospitalMortalityMIMIC4` | `binary` |
 | Existing | `readmission` | `mimic4_readmission.yaml` | `ReadmissionPredictionMIMIC4` | `binary` |
 | New | `dka` | `mimic4_dka.yaml` | `DKAPredictionMIMIC4` | `binary` |
 
