@@ -26,9 +26,9 @@ python examples/clinical_tasks/cauti_mimic4.py --output-dir /tmp/cauti-demo --ve
 Environment: Python 3.12, PyTorch 2.16.0+cpu, Polars 2.2.0, litdata 0.2.76,
 NumPy/scikit-learn installed in the local environment. CPU; patient-level
 splits 0.8/0.1/0.1; fixed seeds 42, 1337, 2024. The synthetic smoke runner
-uses real `MIMIC4EHRDataset`, `BaseTask.set_task`, `ModelBenchmark`, and the
+uses real `MIMIC4EHRDataset`, `BaseDataset.set_task`, `ModelBenchmark`, and the
 logistic-regression model. The reported mean/std are the harness's outputs
-over all three seeds (including poor results). The second command verifies
+over all three seeds (including poor results). The third command verifies
 all four actual processors with shared patient-level split, identical label
 rosters, and no overlap between train, validation and test in each seed.
 
