@@ -64,6 +64,14 @@ from .robustness import (
     rank_stability_report,
 )
 from .score_report import ScoreReport, build_score_report, score_comparison_details
+from .translation import TranslationBenchmark, translation_details
+from .translation_report import (
+    TranslationReport,
+    build_translation_report,
+    load_report_config,
+    load_results,
+    plot_translation_report,
+)
 
 __all__ = [
     "APPENDICITIS_BENCHMARK_SEEDS",
@@ -99,9 +107,12 @@ __all__ = [
     "ScoreReport",
     "TabularHistGBM",
     "TabularUltrasoundFusion",
+    "TranslationBenchmark",
+    "TranslationReport",
     "autoimprove_model_entry",
     "build_interpreter",
     "build_score_report",
+    "build_translation_report",
     "check_future_inputs",
     "check_patient_overlap",
     "check_processor_fit",
@@ -116,12 +127,16 @@ __all__ = [
     "is_autoimprove_target",
     "kendall_tau_b",
     "load_port_results",
+    "load_report_config",
+    "load_results",
     "masked_history_batches",
     "plot_port_report",
+    "plot_translation_report",
     "rank_stability_report",
     "run_autoimprove_seed",
     "score_comparison_details",
     "subsample_patient_count",
     "subsample_training_patients",
+    "translation_details",
     "yaib_mimic4_predictions",
 ]
