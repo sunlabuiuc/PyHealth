@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shlex
 import tempfile
 from pathlib import Path
 
@@ -56,10 +57,17 @@ def main() -> None:
     parser.add_argument("--n-synthetic-patients", type=int, default=180)
     args = parser.parse_args()
 
-    cmd = (
-        "python examples/antibiotic_susceptibility_benchmark.py "
-        f"--output-dir {args.output_dir}"
-    )
+    # Record the effective options, not the local path to a credentialed dataset.
+    options = [
+        "python", "examples/antibiotic_susceptibility_benchmark.py",
+        "--output-dir", args.output_dir,
+        "--antibiotics", *args.antibiotics,
+        "--models", *args.models,
+        "--epochs", str(args.epochs),
+    ]
+    if not args.mimic4_root:
+        options.extend(["--n-synthetic-patients", str(args.n_synthetic_patients)])
+    cmd = shlex.join(options)
 
     if args.mimic4_root:
         summary = run_antibiotic_susceptibility_benchmark(
@@ -70,7 +78,7 @@ def main() -> None:
             seeds=RQ7_SEEDS,
             epochs=args.epochs,
             dataset_label="mimic4",
-            command=cmd + f" --mimic4-root {args.mimic4_root}",
+            command=cmd + ' --mimic4-root "$MIMIC4_ROOT"',
         )
     else:
         with tempfile.TemporaryDirectory(prefix="pyhealth_bty122_") as tmp:

@@ -8,8 +8,16 @@ PyHealth in editable mode::
 
 The synthetic results check the pipeline, not clinical performance. The
 runner keeps all samples from a patient together in each bootstrap draw.
-Each seed reports the number of test samples and distinct patients, and
 ``ci_resampling`` identifies the resampling unit. No patient IDs are exported.
+When calling the runner directly, specify ``dataset_label``. Only the generated
+fixture uses ``mimic4_synthetic``. Other datasets with fewer than 11 distinct
+patients in either test class omit counts, prevalence and alerts for that seed.
+Alert summaries exclude rates suppressed in any seed. Undefined scores and
+infinite values are written as JSON ``null``, not zero.
+
+The CLI records the model and antibiotic lists, epochs and synthetic cohort
+size. For a local clinical run, set ``MIMIC4_ROOT`` when replaying the saved
+command; the data directory itself is not recorded.
 
 Each antibiotic and model has its own ``result.json``. The RQ7 report reads
 susceptibility AUROC, AUPRC and ECE from ``metadata.seeds``; ``metrics`` holds

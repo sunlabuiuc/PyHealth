@@ -12,6 +12,8 @@ import numpy as np
 import pytest
 
 from pyhealth.benchmarks.antibiotic_susceptibility import (
+    _aggregate_seed_runs,
+    _json_scores,
     _report_fields,
     _score_predictions,
     generate_synthetic_mimic4_microbiology,
@@ -272,7 +274,7 @@ def test_bootstrap_resamples_patients_with_all_their_samples():
     labels = np.array([0, 1, 1, 0, 1, 0, 0, 1])
     probs = np.array([0.1, 0.3, 0.9, 0.7, 0.4, 0.2, 0.8, 0.6])
     groups = np.repeat(["a", "b", "c", "d"], 2)
-    scores = _score_predictions(labels, probs, patient_ids=groups, n_bootstrap=50, seed=7)
+    scores = _score_predictions(labels, probs, patient_ids=groups, n_bootstrap=50, seed=7, min_count=0)
     assert scores["ci_resampling"] == "patient"
     assert scores["n_test_patients"] == 4
     for metric in ("roc_auc", "pr_auc"):
@@ -280,6 +282,32 @@ def test_bootstrap_resamples_patients_with_all_their_samples():
         assert scores[f"{metric}_ci95"] == pytest.approx([ci["lower"], ci["upper"]])
     with pytest.raises(ValueError, match="patient_ids"):
         _score_predictions(labels, probs, patient_ids=groups[:-1])
+
+
+def test_small_cells_count_patients_and_do_not_mix_seeds():
+    y = np.repeat([0, 1], 12)
+    p = np.linspace(0.1, 0.9, len(y))
+    small = _score_predictions(y, p, np.repeat([0, 1], 12), n_bootstrap=5)
+    assert small["n_test"] is small["n_test_patients"] is None
+    assert small["prevalence_susceptible"] is None
+    assert small["resistance_alert_metrics"] == {}
+    large = _score_predictions(y, p, range(len(y)), n_bootstrap=5)
+    assert large["n_test_patients"] == 24
+    assert large["resistance_alert_metrics"]["top 10%"]["suppressed"]
+    synthetic = _score_predictions(y, p, range(len(y)), n_bootstrap=5, min_count=0)
+    assert synthetic["resistance_alert_metrics"]["top 10%"]["ppv"] == 1
+    for runs in ([small, synthetic], [synthetic, small]):
+        result = _aggregate_seed_runs(runs)
+        assert result["resistance_alert_metrics"] == {}
+        assert "prevalence_susceptible" not in result
+    assert _aggregate_seed_runs([large, synthetic])["resistance_alert_metrics"] == {}
+
+
+def test_undefined_intervals_and_unbounded_alert_cost_are_json_null():
+    row = {"roc_auc_ci95": [np.nan, np.nan], "alerts": {"nne": np.inf, "ppv": 0.0}}
+    saved = _json_scores([row])
+    assert saved == [{"roc_auc_ci95": [None, None], "alerts": {"nne": None, "ppv": 0.0}}]
+    json.dumps(saved, allow_nan=False)
 
 
 def test_make_antibiotic_tasks_panel():
@@ -327,7 +355,9 @@ def test_report_does_not_export_nonfinite_scores_or_invent_intervals():
 @pytest.mark.parametrize("seeds", [(), (42, 42)])
 def test_report_requires_distinct_nonempty_seeds(tmp_path: Path, seeds):
     with pytest.raises(ValueError, match="seeds"):
-        run_antibiotic_susceptibility_benchmark(tmp_path, tmp_path, seeds=seeds)
+        run_antibiotic_susceptibility_benchmark(
+            tmp_path, tmp_path, seeds=seeds, dataset_label="mimic4_synthetic"
+        )
 
 
 def test_end_to_end_benchmark_runner_writes_result_json(tmp_path: Path):
@@ -341,6 +371,7 @@ def test_end_to_end_benchmark_runner_writes_result_json(tmp_path: Path):
     summary = run_antibiotic_susceptibility_benchmark(
         dataset_root=syn_root,
         output_dir=out_dir,
+        dataset_label="mimic4_synthetic",
         antibiotics=("CEFEPIME", "MEROPENEM"),
         models=("LogisticRegression", "MLP", "RNN"),
         seeds=(42, 1337),
@@ -359,6 +390,7 @@ def test_end_to_end_benchmark_runner_writes_result_json(tmp_path: Path):
             )
             assert res_path.is_file()
             data = json.loads(res_path.read_text(encoding="utf-8"))
+            json.dumps(data, allow_nan=False)
             assert data["bounty"] == "BTY-122"
             assert "roc_auc" in data["summary"]
             assert "resistance_alert_metrics" in data["summary"]

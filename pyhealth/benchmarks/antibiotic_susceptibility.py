@@ -33,7 +33,7 @@ from ..datasets import MIMIC4EHRDataset, get_dataloader, split_by_patient
 from ..metrics import binary_metrics_fn
 from ..metrics.bootstrap import bootstrap_ci
 from ..metrics.calibration import ece_confidence_binary
-from ..metrics.clinical import alert_rate_metrics
+from ..metrics.clinical import MIN_CELL, alert_rate_metrics
 from ..models import MLP, RNN, Transformer
 from ..tasks.antibiotic_susceptibility_mimic4 import (
     AntibioticSusceptibilityMIMIC4,
@@ -70,7 +70,7 @@ def _git_sha() -> str:
         return "unknown"
     try:
         status = subprocess.check_output(
-            ["git", "status", "--porcelain", "--untracked-files=no"],
+            ["git", "status", "--porcelain"],
             stderr=subprocess.DEVNULL,
             text=True,
         ).strip()
@@ -420,6 +420,7 @@ def _score_predictions(
     alert_rates: Sequence[float] = DEFAULT_ALERT_RATES,
     n_bootstrap: int = 200,
     seed: int = 42,
+    min_count: int = MIN_CELL,
 ) -> dict[str, Any]:
     """Score one seed's test predictions.
 
@@ -433,7 +434,7 @@ def _score_predictions(
         >>> import numpy as np
         >>> y = np.array([1, 0, 1, 0, 1, 0, 1, 0])
         >>> p = np.array([0.9, 0.2, 0.8, 0.3, 0.7, 0.4, 0.6, 0.1])
-        >>> out = _score_predictions(y, p, patient_ids=[1, 1, 2, 2, 3, 3, 4, 4])
+        >>> out = _score_predictions(y, p, patient_ids=[1, 1, 2, 2, 3, 3, 4, 4], min_count=0)
         >>> out["ci_resampling"], out["n_test"], out["n_test_patients"]
         ('patient', 8, 4)
     """
@@ -450,10 +451,15 @@ def _score_predictions(
             raise ValueError(msg)
     base = binary_metrics_fn(y_true, y_prob, metrics=["roc_auc", "pr_auc", "f1"])
     ece = float(ece_confidence_binary(y_prob, y_true))
-    # Alert rate metrics target non-susceptibility (resistance risk = 1 - p_susceptible).
-    alerts = alert_rate_metrics(
-        1.0 - y_true, 1.0 - y_prob, rates=alert_rates, min_count=0, groups=groups
-    )
+    # Count distinct patients in each class, not cultures from the same patient.
+    ids = groups if groups is not None else np.arange(len(y_true))
+    enough = all(len(set(ids[y_true == label])) >= min_count for label in (0, 1))
+    # Alerts target non-susceptibility, the opposite of the classifier label.
+    alerts = {}
+    if enough:
+        alerts = alert_rate_metrics(
+            1.0 - y_true, 1.0 - y_prob, rates=alert_rates, min_count=min_count, groups=groups
+        )
 
     ci_roc = bootstrap_ci(
         y_true,
@@ -479,11 +485,9 @@ def _score_predictions(
         "ci_resampling": "patient" if groups is not None else "sample",
         "f1": float(base["f1"]),
         "ece": ece,
-        "prevalence_susceptible": float(np.mean(y_true)),
-        "n_test": len(y_true),
-        "n_test_patients": (
-            len(set(groups.tolist())) if groups is not None else len(y_true)
-        ),
+        "prevalence_susceptible": float(np.mean(y_true)) if enough else None,
+        "n_test": len(y_true) if enough else None,
+        "n_test_patients": len(set(ids)) if enough else None,
         "resistance_alert_metrics": alerts,
     }
 
@@ -491,7 +495,12 @@ def _score_predictions(
 def _aggregate_seed_runs(seed_runs: Sequence[dict[str, Any]]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for metric in ("roc_auc", "pr_auc", "f1", "ece", "prevalence_susceptible"):
-        vals = [r[metric] for r in seed_runs if math.isfinite(r[metric])]
+        vals = [
+            r[metric] for r in seed_runs
+            if r[metric] is not None and math.isfinite(r[metric])
+        ]
+        if metric == "prevalence_susceptible" and len(vals) != len(seed_runs):
+            continue
         if vals:
             out[metric] = {
                 "mean": round(float(np.mean(vals)), 6),
@@ -499,16 +508,13 @@ def _aggregate_seed_runs(seed_runs: Sequence[dict[str, Any]]) -> dict[str, Any]:
             }
     # Aggregate sensitivity at each alert rate across seeds.
     alert_summary: dict[str, dict[str, dict[str, float]]] = {}
-    rate_keys = sorted(seed_runs[0]["resistance_alert_metrics"].keys())
-    for rk in rate_keys:
+    by_seed = [r["resistance_alert_metrics"] for r in seed_runs]
+    for rk in sorted(by_seed[0]):
+        if any(rk not in rates or rates[rk].get("suppressed") for rates in by_seed):
+            continue
         alert_summary[rk] = {}
         for sub in ("sensitivity", "ppv"):
-            vals = [
-                r["resistance_alert_metrics"][rk][sub]
-                for r in seed_runs
-                if sub in r["resistance_alert_metrics"].get(rk, {})
-                and math.isfinite(r["resistance_alert_metrics"][rk][sub])
-            ]
+            vals = [rates[rk][sub] for rates in by_seed if math.isfinite(rates[rk][sub])]
             if vals:
                 alert_summary[rk][sub] = {
                     "mean": round(float(np.mean(vals)), 6),
@@ -516,6 +522,17 @@ def _aggregate_seed_runs(seed_runs: Sequence[dict[str, Any]]) -> dict[str, Any]:
                 }
     out["resistance_alert_metrics"] = alert_summary
     return out
+
+
+def _json_scores(value: Any) -> Any:
+    """Keep undefined scores and unbounded intervals out of JSON numeric fields."""
+    if isinstance(value, dict):
+        return {k: _json_scores(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_json_scores(v) for v in value]
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return value
 
 
 def _report_fields(
@@ -531,10 +548,7 @@ def _report_fields(
         }
         for run in runs
     }
-    seeds = {
-        seed: {"metrics": {k: v if math.isfinite(v) else None for k, v in row.items()}}
-        for seed, row in scores.items()
-    }
+    seeds = {seed: {"metrics": _json_scores(row)} for seed, row in scores.items()}
     synthetic = dataset_label == "mimic4_synthetic"
     return {
         "version": f"synthetic-{commit}" if synthetic else commit,
@@ -551,7 +565,8 @@ def run_antibiotic_susceptibility_benchmark(
     seeds: Sequence[int] = RQ7_SEEDS,
     epochs: int = 8,
     batch_size: int = 32,
-    dataset_label: str = "mimic4_synthetic",
+    *,
+    dataset_label: str,
     command: str = "",
 ) -> dict[str, Any]:
     """Run per-antibiotic susceptibility benchmark and write aggregate result.json files.
@@ -560,13 +575,14 @@ def run_antibiotic_susceptibility_benchmark(
     Trainer.evaluate metrics, this protocol needs aligned test predictions
     and patient IDs for cluster CIs and resistance alerts. It also compares
     a scikit-learn pipeline with Trainer models using different input views.
-    Only aggregate metrics are written to disk.
+    Only aggregate metrics are written to disk. Only the synthetic fixture
+    (``dataset_label="mimic4_synthetic"``) disables small-cell suppression.
 
     Examples:
         >>> import tempfile
         >>> with tempfile.TemporaryDirectory() as tmp:  # doctest: +SKIP
         ...     root = generate_synthetic_mimic4_microbiology(f"{tmp}/data", n_patients=30, antibiotics=("CEFEPIME",))
-        ...     res = run_antibiotic_susceptibility_benchmark(root, f"{tmp}/out", antibiotics=("CEFEPIME",), models=("LogisticRegression",), seeds=(42,))
+        ...     res = run_antibiotic_susceptibility_benchmark(root, f"{tmp}/out", antibiotics=("CEFEPIME",), models=("LogisticRegression",), seeds=(42,), dataset_label="mimic4_synthetic")
         ...     "CEFEPIME" in res["antibiotics"]
         True
     """
@@ -657,7 +673,8 @@ def run_antibiotic_susceptibility_benchmark(
                     {
                         "seed": int(seed),
                         **_score_predictions(
-                            y_true, y_prob, patient_ids=test_pids, seed=seed
+                            y_true, y_prob, patient_ids=test_pids, seed=seed,
+                            min_count=0 if dataset_label == "mimic4_synthetic" else MIN_CELL,
                         ),
                     }
                 )
@@ -675,7 +692,7 @@ def run_antibiotic_susceptibility_benchmark(
                 "command": command,
                 "seeds": list(seeds),
                 "summary": agg,
-                "per_seed": seed_results,
+                "per_seed": _json_scores(seed_results),
                 **_report_fields(seed_results, dataset_label, commit_sha),
             }
             out_file = (
