@@ -11,6 +11,26 @@ from .base_processor import (
 )
 
 
+def _first_non_empty_element(
+    samples: Iterable[dict[str, Any]], field: str, scalar_type: Any
+) -> Any:
+    """Return the first element that shows whether the values are nested.
+
+    That is a scalar of ``scalar_type``, or a list that starts with one. Other
+    elements, such as an empty visit, are skipped. Returns None if there is none.
+    """
+    for sample in samples:
+        if field in sample and sample[field] is not None:
+            _, value_data = sample[field]
+            if not isinstance(value_data, list):
+                continue
+            for elem in value_data:
+                first = elem[0] if isinstance(elem, list) and elem else elem
+                if isinstance(first, scalar_type):
+                    return elem
+    return None
+
+
 @register_processor("stagenet")
 class StageNetProcessor(TemporalFeatureProcessor, TokenProcessorInterface):
     """
@@ -76,24 +96,10 @@ class StageNetProcessor(TemporalFeatureProcessor, TokenProcessorInterface):
             samples: List of sample dictionaries
             key: The key in samples that contains tuple (time, values)
         """
-        # Examine first non-None sample to determine structure
-        for sample in samples:
-            if field in sample and sample[field] is not None:
-                # Unpack tuple: (time, values)
-                time_data, value_data = sample[field]
-
-                # Determine nesting level for codes
-                if isinstance(value_data, list) and len(value_data) > 0:
-                    first_elem = value_data[0]
-
-                    if isinstance(first_elem, str):
-                        # Case 1: ["code1", "code2", ...]
-                        self._is_nested = False
-                    elif isinstance(first_elem, list):
-                        if len(first_elem) > 0 and isinstance(first_elem[0], str):
-                            # Case 2: [["A", "B"], ["C"], ...]
-                            self._is_nested = True
-                break
+        # The first non-empty element shows whether the codes are nested
+        first_elem = _first_non_empty_element(samples, field, str)
+        if first_elem is not None:
+            self._is_nested = isinstance(first_elem, list)
 
         # Build vocabulary for codes and find max nested length
         max_inner_len = 0
@@ -370,27 +376,11 @@ class StageNetTensorProcessor(TemporalFeatureProcessor):
             samples: List of sample dictionaries
             key: The key in samples that contains tuple (time, values)
         """
-        # Examine first non-None sample to determine structure
-        for sample in samples:
-            if field in sample and sample[field] is not None:
-                # Unpack tuple: (time, values)
-                time_data, value_data = sample[field]
-
-                # Determine nesting level for numerics
-                if isinstance(value_data, list) and len(value_data) > 0:
-                    first_elem = value_data[0]
-
-                    if isinstance(first_elem, (int, float)):
-                        # Flat numeric: [1.5, 2.0, ...]
-                        self._is_nested = False
-                        self._size = 1
-                    elif isinstance(first_elem, list):
-                        if len(first_elem) > 0:
-                            if isinstance(first_elem[0], (int, float)):
-                                # Nested numerics: [[1.0, 2.0], [3.0, 4.0]]
-                                self._is_nested = True
-                                self._size = len(first_elem)
-                break
+        # The first non-empty element shows the nesting and the feature dimension
+        first_elem = _first_non_empty_element(samples, field, (int, float))
+        if first_elem is not None:
+            self._is_nested = isinstance(first_elem, list)
+            self._size = len(first_elem) if self._is_nested else 1
 
     def process(
         self, value: Tuple[Optional[List], List]
