@@ -467,6 +467,47 @@ class TestTrajSurvModel(unittest.TestCase):
                           num_components=2)
         self.assertTrue(torch.isfinite(mdn(**batch)["loss"]))
 
+    def test_time_channel_holds_the_series_own_times(self):
+        def build(times):
+            samples = [
+                {
+                    "patient_id": f"p{i}",
+                    "dynamic": {
+                        "time": list(times[: 4 - i % 2]),
+                        "values": np.random.default_rng(i).normal(size=(4 - i % 2, 48)),
+                    },
+                    "static": [60.0, 1.0, 170.0, 70.0],
+                    "summary": [0.0] * 52,
+                    "duration": [1.0 + i],
+                    "event": [float(i % 2)],
+                }
+                for i in range(4)
+            ]
+            dataset = create_sample_dataset(
+                samples=samples,
+                input_schema=InHospitalSurvivalMIMIC4.input_schema,
+                output_schema=InHospitalSurvivalMIMIC4.output_schema,
+                dataset_name="irregular",
+            )
+            torch.manual_seed(0)
+            model = TrajSurv(dataset, hidden_dim=8).eval()
+            return model, next(iter(get_dataloader(dataset, batch_size=4)))
+
+        model, batch = build([0.0, 5.0, 6.0, 30.0])
+        path, _ = model._path(batch["dynamic"])
+        hours = path[..., 0] * model.time_scale
+        torch.testing.assert_close(hours[0], torch.tensor([0.0, 5.0, 6.0, 30.0]))
+        # The shorter series holds its last time.
+        torch.testing.assert_close(hours[1], torch.tensor([0.0, 5.0, 6.0, 6.0]))
+        with torch.no_grad():
+            irregular = model(**batch)["risk"]
+            hourly_model, hourly_batch = build([0.0, 1.0, 2.0, 3.0])
+            hourly = hourly_model(**hourly_batch)["risk"]
+        self.assertFalse(torch.allclose(irregular, hourly))
+        # Hourly series get the step number, as before.
+        path, _ = hourly_model._path(hourly_batch["dynamic"])
+        torch.testing.assert_close(path[0, :, 0] * 36, torch.arange(4.0))
+
 
 # ------------------------------------------------------------------ the task
 def _event(event_type, timestamp, **attrs):

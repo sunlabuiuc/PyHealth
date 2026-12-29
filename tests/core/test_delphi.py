@@ -4,6 +4,7 @@ Synthetic patients and a tiny MEDS parquet fixture only. No UK Biobank or
 PhysioNet download.
 """
 
+import math
 import shutil
 import tempfile
 import unittest
@@ -281,9 +282,10 @@ class TestDelphiModel(unittest.TestCase):
         tied_out = self.model(**tied)
         attn = tied_out["attn"].detach()
         self.assertTrue(torch.isfinite(attn).all())
-        # Co-occurring age 0.0 cannot see the other visit token.
-        self.assertEqual(float(attn[0, 1, 0]), 0.0)
-        self.assertAlmostEqual(float(attn[0, 1, 1]), 1.0, places=5)
+        # Predictions see every real token, including one at the same age.
+        self.assertGreater(float(attn[0, 1, 0]), 0.0)
+        self.assertGreater(float(attn[0, 1, 1]), 0.0)
+        self.assertEqual(float(attn[0, 1, 2]), 0.0)
         # A real birth-age token does not attend to a padded age of 0.0.
         self.assertEqual(float(attn[0, 0, 2]), 0.0)
         self.assertAlmostEqual(float(attn[0, 0, 0]), 1.0, places=5)
@@ -304,6 +306,106 @@ class TestDelphiModel(unittest.TestCase):
         untied = _model(self.dataset, mask_ties=False).eval()
         untied_attn = untied(**tied)["attn"].detach()
         self.assertGreater(float(untied_attn[0, 1, 0]), 0.0)
+
+    def test_prediction_uses_every_code_of_the_last_visit(self):
+        a, b, c = (self.vocab[code] for code in "ABC")
+        ages = torch.tensor([[0.0, 100.0, 100.0]])
+        self.model.eval()
+        first = self.model(codes=torch.tensor([[a, b, c]]), ages=ages)
+        swapped = self.model(codes=torch.tensor([[a, a, c]]), ages=ages)
+        gap = (first["logit"] - swapped["logit"]).abs().max().detach()
+        self.assertGreater(float(gap), 1e-5)
+
+    def test_labels_do_not_change_predictions(self):
+        a, b, c = (self.vocab[code] for code in "ABC")
+        self.model.eval()
+        for wait in (0.0, 50.0):
+            with self.subTest(wait=wait):
+                batch = self._labeled_batch(
+                    [[a, b, c]], [[0.0, 100.0, 100.0]], ["A"], [wait]
+                )
+                labeled = self.model(**batch)
+                free = self.model(codes=batch["codes"], ages=batch["ages"])
+                for key in ("logit", "y_prob", "attn"):
+                    self.assertTrue(torch.equal(labeled[key], free[key]), key)
+                hazard = self._full_hazard(self.model, batch)
+                expected = torch.exp(-torch.logsumexp(hazard, dim=-1))
+                self.assertTrue(torch.allclose(labeled["dt_pred"], expected))
+
+    # Ages, wait to the labeled event, tokens each step can see in the loss,
+    # and the wait each step is scored on. As in the Delphi reference, tokens
+    # at the target's age are hidden and the wait counts from the last token
+    # left. A step with no tokens left sees itself.
+    TIED_HISTORIES = (
+        (
+            [0.0, 100.0, 100.0, 100.0],
+            50.0,
+            [[1, 0, 0, 0], [1, 0, 0, 0], [1, 0, 0, 0], [1, 1, 1, 1]],
+            [100.0, 100.0, 100.0, 50.0],
+        ),
+        (
+            [0.0, 100.0, 100.0],
+            0.0,
+            [[1, 0, 0], [1, 0, 0], [1, 0, 0]],
+            [100.0, 100.0, 100.0],
+        ),
+        ([0.0, 0.0], 5.0, [[1, 0], [1, 1]], [0.0, 5.0]),
+    )
+
+    def _tied_batch(self, ages, wait):
+        tokens = [self.vocab["ABC"[index % 3]] for index in range(len(ages))]
+        return self._labeled_batch([tokens + [0]], [ages + [0.0]], ["B"], [wait])
+
+    def test_losses_hide_tokens_on_the_target_date(self):
+        masks = []
+        self.model.transformer.h[0].attn.register_forward_pre_hook(
+            lambda _module, inputs: masks.append(inputs[1])
+        )
+        for ages, wait, visible, _ in self.TIED_HISTORIES:
+            with self.subTest(ages=ages, wait=wait):
+                self.model(**self._tied_batch(ages, wait))
+                steps = len(ages)
+                loss_mask = masks[-1][0, 0]
+                self.assertEqual(loss_mask[:steps, :steps].int().tolist(), visible)
+                self.assertFalse(bool(loss_mask[:steps, steps].any()))
+
+    def test_waits_count_from_the_last_visible_token(self):
+        # Equal logits make the total rate the number of tokens except padding.
+        self.model.lm_head.register_forward_hook(
+            lambda _module, _inputs, output: torch.zeros_like(output)
+        )
+        t_min = self.model.t_min
+        rate = 1.0 / (1.0 / (self.model.vocab_size - 1) + t_min)
+
+        def expected(waits):
+            losses = [rate * (max(w, 1.0) + t_min) - math.log(rate) for w in waits]
+            return sum(losses) / len(losses)
+
+        for ages, wait, _, waits in self.TIED_HISTORIES:
+            with self.subTest(ages=ages, wait=wait):
+                loss = float(self.model(**self._tied_batch(ages, wait))["loss_dt"])
+                self.assertAlmostEqual(loss, expected(waits), places=3)
+        self.model.mask_ties = False
+        loss = float(self.model(**self._tied_batch([0.0, 100.0, 100.0], 50.0))["loss_dt"])
+        self.assertAlmostEqual(loss, expected([100.0, 0.0, 50.0]), places=3)
+
+    def test_matches_reference_values(self):
+        # Expected numbers come from model.py in gerstung-lab/Delphi at fb72166,
+        # run with these weights and with padding left out of the rate.
+        model = _model(self.dataset, n_embd=8).eval()
+        with torch.no_grad():
+            for param in model.parameters():
+                steps = torch.arange(1.0, param.numel() + 1)
+                param.copy_(torch.sin(steps).view_as(param))
+            model.lm_head.weight[0].zero_()
+        a, b, c = (self.vocab[code] for code in "ABC")
+        batch = self._labeled_batch(
+            [[a, b, c, a]], [[0.0, 100.0, 100.0, 100.0]], ["B"], [50.0]
+        )
+        output = model(**batch)
+        logit = torch.tensor([[-0.873613, -1.042816, 1.177072, 0.700287]])
+        self.assertTrue(torch.allclose(output["logit"], logit, atol=1e-4))
+        self.assertAlmostEqual(float(output["loss_dt"]), 79.39341, places=2)
 
     def test_single_step_loss_without_prefix(self):
         model = _model(self.dataset, causal_sequence_loss=False)

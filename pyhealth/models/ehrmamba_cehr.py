@@ -128,14 +128,15 @@ class EHRMambaCEHR(BaseModel):
             x = blk(x)
         pooled = get_rightmost_masked_timestep(x, mask)
         logits = self.fc(self.dropout(pooled))
-        y_true = kwargs[self.label_key].to(self.device).float()
-        if y_true.dim() == 1:
-            y_true = y_true.unsqueeze(-1)
-        loss = self.label_processor.loss(logits, y_true)
-        y_prob = self.label_processor.activation(logits)
-        return {
-            "loss": loss,
-            "y_prob": y_prob,
-            "y_true": y_true,
+        results = {
+            "y_prob": self.label_processor.activation(logits),
             "logit": logits,
         }
+        # Inference batches may come without labels; loss needs them.
+        if self.label_key in kwargs:
+            y_true = kwargs[self.label_key].to(self.device).float()
+            if y_true.dim() == 1:
+                y_true = y_true.unsqueeze(-1)
+            results["loss"] = self.label_processor.loss(logits, y_true)
+            results["y_true"] = y_true
+        return results
