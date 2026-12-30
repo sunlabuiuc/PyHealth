@@ -5,15 +5,16 @@ diagnosis prediction and medication recommendation tasks across MIMIC-III,
 MIMIC-IV, and eICU following UDC (WWW 2025).
 
 Paper:
-    "Unveiling Discrete Clues: A Disentangled Representation Learning
-    Framework for Rare Disease Prediction" (WWW 2025).
+    Chuang Zhao, Hui Tang, Jiheng Zhang, Xiaomeng Li. "Unveiling Discrete
+    Clues: Superior Healthcare Predictions for Rare Diseases." The Web
+    Conference (WWW 2025). https://arxiv.org/abs/2501.16373
     Official reference code: https://github.com/Data-Designer/UDCHealth
 """
 
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, ClassVar
 
 import numpy as np
@@ -103,7 +104,14 @@ def split_common_rare_codes(
 def _topk_acc_and_pres(
     y_true: np.ndarray, y_prob: np.ndarray, k: int
 ) -> tuple[float, float]:
-    """Computes sample-averaged Acc@K (recall@K) and Pres@K (precision@K)."""
+    """Computes sample-averaged Acc@K (recall@K) and UDC Pres@K.
+
+    Note:
+        Matches the official UDC evaluation script by normalizing Pres@K by
+        ``min(|Y_i|, K)`` rather than ``K``, so samples with fewer than ``K``
+        ground-truth codes can still achieve 1.0 precision when all true codes
+        appear in the top-K predictions.
+    """
     n_samples, n_classes = y_true.shape
     k_eff = max(1, min(k, n_classes))
     accs: list[float] = []
@@ -198,12 +206,83 @@ def _nonempty_codes(events: Iterable[Any], attr: str) -> list[str]:
     return out
 
 
-class RareDiseaseDiagnosisMIMIC3(BaseTask):
+def _build_cumulative_visit_samples(
+    patient_id: str,
+    visits_data: Sequence[tuple[str, list[str], list[str], list[str]]],
+) -> list[dict[str, Any]]:
+    """Builds cumulative multi-modal next-visit diagnosis samples from visit tuples."""
+    samples: list[dict[str, Any]] = []
+    hist_conds: list[str] = []
+    hist_procs: list[str] = []
+    hist_drugs: list[str] = []
+    for idx in range(len(visits_data) - 1):
+        visit_id, conds, procs, drugs = visits_data[idx]
+        next_conds = visits_data[idx + 1][1]
+        hist_conds.extend(conds)
+        hist_procs.extend(procs)
+        hist_drugs.extend(drugs)
+        samples.append(
+            {
+                "patient_id": patient_id,
+                "visit_id": visit_id,
+                "conditions": list(hist_conds),
+                "procedures": list(hist_procs) or ["<none>"],
+                "drugs": list(hist_drugs) or ["<none>"],
+                "labels": list(next_conds),
+            }
+        )
+    return samples
+
+
+class _RareDiseaseSplitMixin:
+    """Shared ``eta`` rare/common partitioning and evaluation protocol for UDC tasks."""
+
+    default_label_key: ClassVar[str] = "labels"
+    eta: float
+
+    def _validate_eta(self, eta: float) -> float:
+        if not (0.0 < float(eta) < 1.0):
+            raise ValueError(f"eta must be in (0, 1), got {eta}.")
+        return float(eta)
+
+    def partition_codes(
+        self,
+        samples: Iterable[dict[str, Any]],
+        label_key: str | None = None,
+    ) -> dict[str, Any]:
+        """Partitions ``samples`` into rare (bottom ``self.eta``) and common code sets."""
+        return split_common_rare_codes(
+            samples,
+            label_key=label_key or self.default_label_key,
+            eta=self.eta,
+        )
+
+    def evaluate_rare_common(
+        self,
+        y_true: np.ndarray,
+        y_prob: np.ndarray,
+        train_samples: Iterable[dict[str, Any]],
+        label_vocab: Mapping[str, int],
+        k_values: Sequence[int] = (10, 20),
+        label_key: str | None = None,
+    ) -> dict[str, float]:
+        """Computes overall, rare, and common metrics using ``self.eta`` on ``train_samples``."""
+        split = self.partition_codes(train_samples, label_key=label_key)
+        rare_mask = np.zeros(len(label_vocab), dtype=bool)
+        for code, idx in label_vocab.items():
+            if code in split["rare_codes"]:
+                rare_mask[idx] = True
+        return compute_rare_disease_metrics(
+            y_true, y_prob, rare_mask=rare_mask, k_values=k_values
+        )
+
+
+class RareDiseaseDiagnosisMIMIC3(_RareDiseaseSplitMixin, BaseTask):
     """Next-visit rare-disease diagnosis prediction on MIMIC-III (UDC, WWW 2025).
 
-    Uses historical visits' diagnoses, procedures, and prescriptions to predict
-    the next admission's diagnosis set, paired with ``eta = 0.20`` rare/common
-    partitioning via :func:`split_common_rare_codes`.
+    Uses cumulative historical visits' diagnoses, procedures, and prescriptions
+    to predict the next admission's diagnosis set, paired with ``eta``
+    rare/common partitioning via :meth:`partition_codes`.
 
     Examples:
         >>> task = RareDiseaseDiagnosisMIMIC3(eta=0.20)
@@ -212,6 +291,7 @@ class RareDiseaseDiagnosisMIMIC3(BaseTask):
     """
 
     task_name: str = "RareDiseaseDiagnosisMIMIC3"
+    default_label_key: ClassVar[str] = "labels"
     input_schema: ClassVar[dict[str, str]] = {
         "conditions": "sequence",
         "procedures": "sequence",
@@ -221,7 +301,7 @@ class RareDiseaseDiagnosisMIMIC3(BaseTask):
 
     def __init__(self, eta: float = 0.20, **kwargs: Any) -> None:
         super().__init__(**kwargs)
-        self.eta = eta
+        self.eta = self._validate_eta(eta)
 
     def __call__(self, patient: Patient) -> list[dict[str, Any]]:
         admissions = patient.get_events(event_type="admissions")
@@ -254,39 +334,25 @@ class RareDiseaseDiagnosisMIMIC3(BaseTask):
             if conds:
                 visits_data.append((str(hadm_id), conds, procs, drugs))
 
-        samples: list[dict[str, Any]] = []
-        hist_conds: list[str] = []
-        hist_procs: list[str] = []
-        hist_drugs: list[str] = []
-        for idx in range(len(visits_data) - 1):
-            visit_id, conds, procs, drugs = visits_data[idx]
-            next_conds = visits_data[idx + 1][1]
-            hist_conds.extend(conds)
-            hist_procs.extend(procs)
-            hist_drugs.extend(drugs)
-            samples.append(
-                {
-                    "patient_id": patient.patient_id,
-                    "visit_id": visit_id,
-                    "conditions": list(hist_conds),
-                    "procedures": list(hist_procs) or ["<none>"],
-                    "drugs": list(hist_drugs) or ["<none>"],
-                    "labels": list(next_conds),
-                }
-            )
-        return samples
+        return _build_cumulative_visit_samples(patient.patient_id, visits_data)
 
 
-class RareDiseaseDiagnosisMIMIC4(BaseTask):
+class RareDiseaseDiagnosisMIMIC4(_RareDiseaseSplitMixin, BaseTask):
     """Next-visit rare-disease diagnosis prediction on MIMIC-IV (UDC, WWW 2025).
 
+    Args:
+        eta: Fraction of least-frequent training codes treated as rare.
+        icd_version: Optional ICD coding version filter (``9`` or ``10``) to
+            avoid mixing ICD-9 and ICD-10 codes; ``None`` keeps all versions.
+
     Examples:
-        >>> task = RareDiseaseDiagnosisMIMIC4(eta=0.20)
-        >>> task.eta
-        0.2
+        >>> task = RareDiseaseDiagnosisMIMIC4(eta=0.20, icd_version=10)
+        >>> (task.eta, task.icd_version)
+        (0.2, 10)
     """
 
     task_name: str = "RareDiseaseDiagnosisMIMIC4"
+    default_label_key: ClassVar[str] = "labels"
     input_schema: ClassVar[dict[str, str]] = {
         "conditions": "sequence",
         "procedures": "sequence",
@@ -294,9 +360,26 @@ class RareDiseaseDiagnosisMIMIC4(BaseTask):
     }
     output_schema: ClassVar[dict[str, str]] = {"labels": "multilabel"}
 
-    def __init__(self, eta: float = 0.20, **kwargs: Any) -> None:
+    def __init__(
+        self,
+        eta: float = 0.20,
+        icd_version: int | None = None,
+        **kwargs: Any,
+    ) -> None:
         super().__init__(**kwargs)
-        self.eta = eta
+        self.eta = self._validate_eta(eta)
+        self.icd_version = icd_version
+
+    def _filter_icd(self, events: Iterable[Any]) -> list[Any]:
+        if self.icd_version is None:
+            return list(events)
+        target = str(self.icd_version)
+        return [
+            ev
+            for ev in events
+            if getattr(ev, "icd_version", None) is None
+            or str(getattr(ev, "icd_version", "")).strip() == target
+        ]
 
     def __call__(self, patient: Patient) -> list[dict[str, Any]]:
         admissions = patient.get_events(event_type="admissions")
@@ -309,14 +392,18 @@ class RareDiseaseDiagnosisMIMIC4(BaseTask):
             if hadm_id is None:
                 continue
             conds = _nonempty_codes(
-                patient.get_events(
-                    event_type="diagnoses_icd", filters=[("hadm_id", "==", hadm_id)]
+                self._filter_icd(
+                    patient.get_events(
+                        event_type="diagnoses_icd", filters=[("hadm_id", "==", hadm_id)]
+                    )
                 ),
                 "icd_code",
             )
             procs = _nonempty_codes(
-                patient.get_events(
-                    event_type="procedures_icd", filters=[("hadm_id", "==", hadm_id)]
+                self._filter_icd(
+                    patient.get_events(
+                        event_type="procedures_icd", filters=[("hadm_id", "==", hadm_id)]
+                    )
                 ),
                 "icd_code",
             )
@@ -329,30 +416,10 @@ class RareDiseaseDiagnosisMIMIC4(BaseTask):
             if conds:
                 visits_data.append((str(hadm_id), conds, procs, drugs))
 
-        samples: list[dict[str, Any]] = []
-        hist_conds: list[str] = []
-        hist_procs: list[str] = []
-        hist_drugs: list[str] = []
-        for idx in range(len(visits_data) - 1):
-            visit_id, conds, procs, drugs = visits_data[idx]
-            next_conds = visits_data[idx + 1][1]
-            hist_conds.extend(conds)
-            hist_procs.extend(procs)
-            hist_drugs.extend(drugs)
-            samples.append(
-                {
-                    "patient_id": patient.patient_id,
-                    "visit_id": visit_id,
-                    "conditions": list(hist_conds),
-                    "procedures": list(hist_procs) or ["<none>"],
-                    "drugs": list(hist_drugs) or ["<none>"],
-                    "labels": list(next_conds),
-                }
-            )
-        return samples
+        return _build_cumulative_visit_samples(patient.patient_id, visits_data)
 
 
-class RareDiseaseDiagnosisEICU(BaseTask):
+class RareDiseaseDiagnosisEICU(_RareDiseaseSplitMixin, BaseTask):
     """Next-stay rare-disease diagnosis prediction on eICU (UDC, WWW 2025).
 
     Examples:
@@ -362,6 +429,7 @@ class RareDiseaseDiagnosisEICU(BaseTask):
     """
 
     task_name: str = "RareDiseaseDiagnosisEICU"
+    default_label_key: ClassVar[str] = "labels"
     input_schema: ClassVar[dict[str, str]] = {
         "conditions": "sequence",
         "procedures": "sequence",
@@ -371,7 +439,7 @@ class RareDiseaseDiagnosisEICU(BaseTask):
 
     def __init__(self, eta: float = 0.20, **kwargs: Any) -> None:
         super().__init__(**kwargs)
-        self.eta = eta
+        self.eta = self._validate_eta(eta)
 
     def __call__(self, patient: Patient) -> list[dict[str, Any]]:
         stays = patient.get_events(event_type="patient")
@@ -407,31 +475,18 @@ class RareDiseaseDiagnosisEICU(BaseTask):
             if conds:
                 visits_data.append((str(stay_id), conds, procs, drugs))
 
-        samples: list[dict[str, Any]] = []
-        hist_conds: list[str] = []
-        hist_procs: list[str] = []
-        hist_drugs: list[str] = []
-        for idx in range(len(visits_data) - 1):
-            visit_id, conds, procs, drugs = visits_data[idx]
-            next_conds = visits_data[idx + 1][1]
-            hist_conds.extend(conds)
-            hist_procs.extend(procs)
-            hist_drugs.extend(drugs)
-            samples.append(
-                {
-                    "patient_id": patient.patient_id,
-                    "visit_id": visit_id,
-                    "conditions": list(hist_conds),
-                    "procedures": list(hist_procs) or ["<none>"],
-                    "drugs": list(hist_drugs) or ["<none>"],
-                    "labels": list(next_conds),
-                }
-            )
-        return samples
+        return _build_cumulative_visit_samples(patient.patient_id, visits_data)
 
 
-class RareDiseaseDrugRecommendationMIMIC3(DrugRecommendationMIMIC3):
+class RareDiseaseDrugRecommendationMIMIC3(
+    _RareDiseaseSplitMixin, DrugRecommendationMIMIC3
+):
     """Rare-disease medication recommendation on MIMIC-III with ``eta = 20%`` split.
+
+    Subclasses :class:`~pyhealth.tasks.DrugRecommendationMIMIC3` to reuse
+    canonical MIMIC-III medication cohort construction while binding UDC's
+    ``eta`` rare/common partitioning (:meth:`partition_codes`) and stratified
+    evaluation (:meth:`evaluate_rare_common`).
 
     Examples:
         >>> task = RareDiseaseDrugRecommendationMIMIC3(eta=0.20)
@@ -440,14 +495,20 @@ class RareDiseaseDrugRecommendationMIMIC3(DrugRecommendationMIMIC3):
     """
 
     task_name: str = "RareDiseaseDrugRecommendationMIMIC3"
+    default_label_key: ClassVar[str] = "drugs"
 
     def __init__(self, eta: float = 0.20, **kwargs: Any) -> None:
         super().__init__(**kwargs)
-        self.eta = eta
+        self.eta = self._validate_eta(eta)
 
 
-class RareDiseaseDrugRecommendationMIMIC4(DrugRecommendationMIMIC4):
+class RareDiseaseDrugRecommendationMIMIC4(
+    _RareDiseaseSplitMixin, DrugRecommendationMIMIC4
+):
     """Rare-disease medication recommendation on MIMIC-IV with ``eta = 20%`` split.
+
+    Subclasses :class:`~pyhealth.tasks.DrugRecommendationMIMIC4` with UDC's
+    ``eta`` rare/common partitioning and stratified evaluation protocol.
 
     Examples:
         >>> task = RareDiseaseDrugRecommendationMIMIC4(eta=0.20)
@@ -456,14 +517,20 @@ class RareDiseaseDrugRecommendationMIMIC4(DrugRecommendationMIMIC4):
     """
 
     task_name: str = "RareDiseaseDrugRecommendationMIMIC4"
+    default_label_key: ClassVar[str] = "drugs"
 
     def __init__(self, eta: float = 0.20, **kwargs: Any) -> None:
         super().__init__(**kwargs)
-        self.eta = eta
+        self.eta = self._validate_eta(eta)
 
 
-class RareDiseaseDrugRecommendationEICU(DrugRecommendationEICU):
+class RareDiseaseDrugRecommendationEICU(
+    _RareDiseaseSplitMixin, DrugRecommendationEICU
+):
     """Rare-disease medication recommendation on eICU with ``eta = 20%`` split.
+
+    Subclasses :class:`~pyhealth.tasks.DrugRecommendationEICU` with UDC's
+    ``eta`` rare/common partitioning and stratified evaluation protocol.
 
     Examples:
         >>> task = RareDiseaseDrugRecommendationEICU(eta=0.20)
@@ -472,7 +539,8 @@ class RareDiseaseDrugRecommendationEICU(DrugRecommendationEICU):
     """
 
     task_name: str = "RareDiseaseDrugRecommendationEICU"
+    default_label_key: ClassVar[str] = "drugs"
 
     def __init__(self, eta: float = 0.20, **kwargs: Any) -> None:
         super().__init__(**kwargs)
-        self.eta = eta
+        self.eta = self._validate_eta(eta)

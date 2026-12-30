@@ -545,11 +545,15 @@ class UDCDisentangledAligner(nn.Module):
             pcf_ref_pos=pcf_ref_pos,
             plm_ref_pos=plm_ref_pos,
         )
+        vq_to_pcf_loss = 0.5 * (
+            F.mse_loss(self.vq_to_pcf(vq["pcf_quantized"]), pcf_emb)
+            + F.mse_loss(self.vq_to_pcf(vq["plm_quantized"]), pcf_emb)
+        )
         total_loss = (
             vq["pcf_commit_loss"]
             + vq["plm_commit_loss"]
             + cmcm_weight * vq["cmcm_loss"]
-            + recon_weight * (cal["pcf_recon_loss"] + cal["plm_recon_loss"])
+            + recon_weight * (cal["pcf_recon_loss"] + cal["plm_recon_loss"] + vq_to_pcf_loss)
             + contrastive_weight * nce_loss
         )
         return {
@@ -559,6 +563,7 @@ class UDCDisentangledAligner(nn.Module):
             "cmcm_loss": vq["cmcm_loss"],
             "pcf_recon_loss": cal["pcf_recon_loss"],
             "plm_recon_loss": cal["plm_recon_loss"],
+            "vq_to_pcf_loss": vq_to_pcf_loss,
             "contrastive_loss": nce_loss,
             "pcf_quantized": vq["pcf_quantized"],
             "plm_quantized": vq["plm_quantized"],

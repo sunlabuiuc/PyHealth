@@ -9,12 +9,14 @@ hyperparameters (``DIM=128``, ``HIDDEN=128``, ``DROPOUT=0.1``, ``LR=1e-3``,
 
 Usage:
     python examples/rare_disease/udc_rare_disease.py --dataset synthetic
+    python examples/rare_disease/udc_rare_disease.py --dataset synthetic --use-sapbert
     python examples/rare_disease/udc_rare_disease.py --dataset mimic3 --root /path/to/mimic3
 """
 
 from __future__ import annotations
 
 import argparse
+from collections.abc import Mapping
 from typing import Any
 
 import numpy as np
@@ -28,7 +30,7 @@ from pyhealth.datasets import (
     get_dataloader,
     split_by_patient,
 )
-from pyhealth.models import UDC, UDCDisentangledAligner
+from pyhealth.models import UDC, UDCDisentangledAligner, extract_sapbert_embeddings
 from pyhealth.tasks import (
     RareDiseaseDiagnosisEICU,
     RareDiseaseDiagnosisMIMIC3,
@@ -41,7 +43,45 @@ from pyhealth.tasks import (
 )
 
 
-def _build_synthetic_dataset(n_patients: int = 80) -> tuple[Any, list[dict[str, Any]]]:
+def _decode_raw_code_samples(
+    subset: Any,
+    key: str,
+    vocab: Mapping[str, int],
+    is_multihot: bool = False,
+) -> list[dict[str, list[str]]]:
+    """Recovers raw string codes per sample from a PyHealth SampleDataset subset.
+
+    Works on both synthetic and real MIMIC/eICU subsets where ``subset[i][key]``
+    contains processed token index tensors or multi-hot label vectors.
+    """
+    inv_vocab = {idx: code for code, idx in vocab.items()}
+    special = {"<pad>", "<unk>", "<none>"}
+    decoded: list[dict[str, list[str]]] = []
+    for i in range(len(subset)):
+        val = subset[i][key]
+        codes: list[str] = []
+        if isinstance(val, torch.Tensor):
+            if is_multihot:
+                indices = torch.nonzero(val > 0, as_tuple=False).flatten().tolist()
+            else:
+                indices = val.flatten().tolist()
+            for idx in indices:
+                code = inv_vocab.get(int(idx))
+                if code is not None and code not in special:
+                    codes.append(code)
+        elif isinstance(val, (list, tuple)):
+            for item in val:
+                if isinstance(item, (int, np.integer)):
+                    code = inv_vocab.get(int(item))
+                else:
+                    code = str(item)
+                if code is not None and code not in special:
+                    codes.append(code)
+        decoded.append({key: codes})
+    return decoded
+
+
+def _build_synthetic_dataset(n_patients: int = 80) -> Any:
     rng = np.random.default_rng(42)
     common_codes = [f"C{i:02d}" for i in range(16)]
     rare_codes = [f"R{i:02d}" for i in range(4)]
@@ -67,7 +107,7 @@ def _build_synthetic_dataset(n_patients: int = 80) -> tuple[Any, list[dict[str, 
                 "labels": y_list,
             }
         )
-    ds = create_sample_dataset(
+    return create_sample_dataset(
         samples=samples,
         input_schema={
             "conditions": "sequence",
@@ -77,7 +117,6 @@ def _build_synthetic_dataset(n_patients: int = 80) -> tuple[Any, list[dict[str, 
         output_schema={"labels": "multilabel"},
         dataset_name="udc_synthetic_rare",
     )
-    return ds, samples
 
 
 def main() -> None:
@@ -89,6 +128,7 @@ def main() -> None:
     )
     parser.add_argument("--task", choices=["diag", "rec"], default="diag")
     parser.add_argument("--root", type=str, default="")
+    parser.add_argument("--use-sapbert", action="store_true")
     parser.add_argument("--epochs", type=int, default=30)
     parser.add_argument("--drl-epochs", type=int, default=15)
     parser.add_argument("--fine-epochs", type=int, default=50)
@@ -100,8 +140,9 @@ def main() -> None:
     parser.add_argument("--topk", type=int, default=20)
     args = parser.parse_args()
 
+    task = None
     if args.dataset == "synthetic":
-        sample_ds, raw_samples = _build_synthetic_dataset()
+        sample_ds = _build_synthetic_dataset()
         label_key = "labels"
         if args.epochs == 30:
             args.epochs = 3
@@ -142,7 +183,6 @@ def main() -> None:
             )
         sample_ds = base_ds.set_task(task)
         label_key = "labels" if args.task == "diag" else "drugs"
-        raw_samples = [sample_ds[i] for i in range(len(sample_ds))]
 
     train_ds, _, test_ds = split_by_patient(sample_ds, [0.7, 0.1, 0.2], seed=42)
     train_loader = get_dataloader(train_ds, batch_size=args.batch_size, shuffle=True)
@@ -159,9 +199,21 @@ def main() -> None:
         num_layers=2,
         dropout=0.1,
     ).to(device)
+
+    cond_vocab = sample_ds.input_processors["conditions"].code_vocab
+    cond_emb = UDCDisentangledAligner._find_embedding_layer(model, "conditions")
+    n_codes = cond_emb.num_embeddings
+    if args.use_sapbert:
+        inv_cond = {idx: code for code, idx in cond_vocab.items()}
+        code_names = [inv_cond.get(i, "blank") for i in range(n_codes)]
+        plm_table = extract_sapbert_embeddings(code_names, device=device).to(device)
+    else:
+        torch.manual_seed(42)
+        plm_table = torch.randn(n_codes, 768, device=device)
+
     aligner = UDCDisentangledAligner(
         pcf_dim=args.dim,
-        plm_dim=768,
+        plm_dim=plm_table.shape[1],
         hidden_dim=args.dim,
         n_codebook=3,
         n_embeddings=64,
@@ -178,11 +230,7 @@ def main() -> None:
             out["loss"].backward()
             opt1.step()
 
-    # Stage 2: Shared EMA codebook + condition calibration + task-aware contrastive DRL
-    cond_emb = UDCDisentangledAligner._find_embedding_layer(model, "conditions")
-    n_codes = cond_emb.num_embeddings
-    torch.manual_seed(42)
-    plm_table = torch.randn(n_codes, aligner.plm_dim, device=device)
+    # Stage 2: Shared EMA codebook + condition calibration + vq_to_pcf + contrastive DRL
     opt2 = torch.optim.AdamW(aligner.parameters(), lr=args.lr)
     aligner.train()
     for _ in range(args.drl_epochs):
@@ -191,9 +239,11 @@ def main() -> None:
         drl_out["loss"].backward()
         opt2.step()
 
-    # Stage 3: Replace rare-disease embeddings (bottom eta = 20%) and fine-tune
-    split_info = split_common_rare_codes(raw_samples, label_key="conditions", eta=args.eta)
-    cond_vocab = sample_ds.input_processors["conditions"].code_vocab
+    # Stage 3: Compute rare condition split strictly on training samples only and replace
+    train_cond_samples = _decode_raw_code_samples(
+        train_ds, "conditions", cond_vocab, is_multihot=False
+    )
+    split_info = split_common_rare_codes(train_cond_samples, label_key="conditions", eta=args.eta)
     rare_ids = [cond_vocab[c] for c in split_info["rare_codes"] if c in cond_vocab]
     if rare_ids:
         aligner.replace_rare_embeddings(model, "conditions", rare_ids, plm_table[rare_ids])
@@ -207,7 +257,7 @@ def main() -> None:
             out["loss"].backward()
             opt3.step()
 
-    # Evaluate Acc@K, Pres@K, AUPRC, AUROC overall and across rare/common subsets
+    # Evaluate Acc@K, Pres@K, AUPRC, AUROC using rare/common partition from training split only
     model.eval()
     ys, ps = [], []
     with torch.no_grad():
@@ -218,15 +268,26 @@ def main() -> None:
     y_true = np.concatenate(ys, axis=0)
     y_prob = np.concatenate(ps, axis=0)
 
-    label_split = split_common_rare_codes(raw_samples, label_key=label_key, eta=args.eta)
     label_vocab = sample_ds.output_processors[label_key].label_vocab
-    rare_mask = np.zeros(len(label_vocab), dtype=bool)
-    for code, idx in label_vocab.items():
-        if code in label_split["rare_codes"]:
-            rare_mask[idx] = True
-
+    train_label_samples = _decode_raw_code_samples(
+        train_ds, label_key, label_vocab, is_multihot=True
+    )
     k_cutoffs = tuple(sorted({min(10, y_true.shape[1]), min(args.topk, y_true.shape[1])}))
-    metrics = compute_rare_disease_metrics(y_true, y_prob, rare_mask=rare_mask, k_values=k_cutoffs)
+    if task is not None:
+        metrics = task.evaluate_rare_common(
+            y_true, y_prob, train_label_samples, label_vocab, k_values=k_cutoffs
+        )
+    else:
+        label_split = split_common_rare_codes(
+            train_label_samples, label_key=label_key, eta=args.eta
+        )
+        rare_mask = np.zeros(len(label_vocab), dtype=bool)
+        for code, idx in label_vocab.items():
+            if code in label_split["rare_codes"]:
+                rare_mask[idx] = True
+        metrics = compute_rare_disease_metrics(
+            y_true, y_prob, rare_mask=rare_mask, k_values=k_cutoffs
+        )
     for k, v in sorted(metrics.items()):
         print(f"{k}: {v:.4f}")
 

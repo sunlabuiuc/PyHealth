@@ -1,5 +1,7 @@
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
+import sys
 
 import numpy as np
 import torch
@@ -11,6 +13,7 @@ from pyhealth.models import (
     SharedEMACodebook,
     TaskAwareContrastiveLoss,
     UDCDisentangledAligner,
+    extract_sapbert_embeddings,
 )
 from pyhealth.tasks import (
     RareDiseaseDiagnosisEICU,
@@ -165,7 +168,10 @@ class TestUDCRareDiseaseFramework(unittest.TestCase):
             cond_mask=torch.ones(n_codes, 2, dtype=torch.bool),
         )
         self.assertTrue(torch.isfinite(drl["loss"]))
+        self.assertTrue(torch.isfinite(drl["vq_to_pcf_loss"]))
         drl["loss"].backward()
+        self.assertIsNotNone(self.aligner.vq_to_pcf.weight.grad)
+        self.assertGreater(float(self.aligner.vq_to_pcf.weight.grad.abs().sum()), 0.0)
 
         # Stage 3: Replace rare-disease embeddings in UDC
         rare_idx = [n_codes - 1]
@@ -175,6 +181,55 @@ class TestUDCRareDiseaseFramework(unittest.TestCase):
         )
         self.assertEqual(n_updated, 1)
         self.assertFalse(torch.allclose(before_row, cond_emb.weight.data[rare_idx]))
+
+    def test_extract_sapbert_embeddings_mocked(self):
+        class _FakeTokenizer:
+            @classmethod
+            def from_pretrained(cls, name):
+                return cls()
+
+            def __call__(self, texts, **kwargs):
+                class _Batch(dict):
+                    def to(self, dev):
+                        return self
+
+                return _Batch({"input_ids": torch.ones(len(texts), 4, dtype=torch.long)})
+
+        class _FakeEncoder:
+            @classmethod
+            def from_pretrained(cls, name):
+                return cls()
+
+            def to(self, dev):
+                return self
+
+            def eval(self):
+                return self
+
+            def __call__(self, **kwargs):
+                bsz = kwargs["input_ids"].shape[0]
+                return SimpleNamespace(last_hidden_state=torch.ones(bsz, 4, 12))
+
+        fake_tf = SimpleNamespace(AutoTokenizer=_FakeTokenizer, AutoModel=_FakeEncoder)
+        with patch.dict(sys.modules, {"transformers": fake_tf}):
+            embs = extract_sapbert_embeddings(["sepsis", "heart failure", ""], batch_size=2)
+        self.assertEqual(embs.shape, torch.Size([3, 12]))
+
+    def test_task_partition_and_evaluate_helpers(self):
+        task = RareDiseaseDiagnosisMIMIC3(eta=0.20)
+        split = task.partition_codes(self.samples)
+        self.assertEqual(len(split["rare_codes"]), 1)
+        label_vocab = self.dataset.output_processors["labels"].label_vocab
+        n_cls = len(label_vocab)
+        y_true = np.eye(n_cls, dtype=np.float32)
+        y_prob = y_true * 0.8 + 0.1
+        metrics = task.evaluate_rare_common(
+            y_true, y_prob, self.samples, label_vocab, k_values=(2,)
+        )
+        self.assertIn("rare_acc@2", metrics)
+        self.assertIn("common_acc@2", metrics)
+        with self.assertRaises(ValueError):
+            RareDiseaseDiagnosisMIMIC3(eta=1.5)
 
     def test_common_rare_split_and_metrics(self):
         split = split_common_rare_codes(self.samples, label_key="labels", eta=0.20)
