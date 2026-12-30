@@ -99,6 +99,30 @@ class TestUKBiobankDataset(unittest.TestCase):
                     self._events(self._dataset(header, rows), "7"), expected
                 )
 
+    def test_later_assessments_give_no_event(self):
+        rows = ("1,1950,6,2001-03-04,2012-01-01,25,1",)
+        for header in (
+            "eid,p34,p52,p131286,p53_i1,p21001_i0,p1239_i0",
+            "eid,p34,p52,p131286,p53_i0,p21001_i1,p1239_i1",
+        ):
+            with self.subTest(header=header):
+                self.assertEqual(
+                    self._events(self._dataset(header, rows), "1"),
+                    [("1950-06-15", "UKB_BIRTH"), ("2001-03-04", "I10")],
+                )
+
+    def test_cancer_columns_do_not_add_scans(self):
+        def scans(instances):
+            columns = [f"p40005_i{i},p40006_i{i}" for i in range(instances)]
+            header = ",".join(["eid,p34,p52", *columns])
+            row = "1,1950,6" + ",2010-01-01,C61" * instances
+            table = self._dataset(header, (row,)).load_table("ukb")
+            return table.explain().count("SCAN")
+
+        # Each scan of the full table takes memory, and field 40005 has 22 instances.
+        self.assertGreater(scans(1), 0)
+        self.assertEqual(scans(22), scans(1))
+
     def test_missing_columns(self):
         with self.assertRaisesRegex(ValueError, "eid, field 52"):
             _ = self._dataset("p31,p34,p131286", ("1,1950,2001-03-04",)).global_event_df

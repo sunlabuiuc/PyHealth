@@ -86,10 +86,16 @@ def _age_days(when: datetime, birth: datetime) -> float:
 
 
 @cache
+def _icd9_to_icd10_map() -> CrossMap:
+    """Load the ICD-9 to ICD-10 mapping once, because every load logs a warning."""
+    return CrossMap.load("ICD9CM", "ICD10CM")
+
+
+@cache
 def _paper_category(code: str, version: str) -> str | None:
     """Return the ICD-10 category (A00 to Q99) of a MIMIC-IV diagnosis."""
     if version == "9":
-        mapped = CrossMap.load("ICD9CM", "ICD10CM").map(code)
+        mapped = _icd9_to_icd10_map().map(code)
         if not mapped:
             return None
         code = mapped[0]
