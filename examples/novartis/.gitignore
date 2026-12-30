@@ -1,0 +1,14 @@
+# Keep data and derived artifacts out of this code-only example.
+data/
+cache/
+output/
+.ipynb_checkpoints/
+*_executed.ipynb
+*.csv
+*.zip
+*.parquet
+*.pkl
+*.npz
+*.pt
+*.pth
+*.ckpt

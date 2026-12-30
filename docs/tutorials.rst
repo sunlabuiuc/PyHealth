@@ -38,6 +38,17 @@ on a CPU (04 and 07 with smaller settings). The same notebooks are listed on
    * - `09. AutoImprove: letting agents improve your pipeline <https://colab.research.google.com/github/sunlabuiuc/PyHealth/blob/master/examples/tutorials/series/09_autoimprove.ipynb>`_
      - Agents propose models and settings from your starting pipeline, and new input features from the patients' event history; patient-grouped cross-validation, the one-SE selection rule, what each change contributed, a single test comparison, the run's report, a null-label control, and features as checked JSON specs with a future-blind test. Installs PyHealth from GitHub; about 6 minutes on a CPU.
 
+Competition examples
+--------------------
+
+`Novartis breast-cancer progression exploration <https://github.com/sunlabuiuc/PyHealth/tree/master/examples/novartis>`_
+maps baseline and longitudinal tables to a custom dataset and survival task,
+then compares three PyHealth survival models with XGBoost using registry-only
+cross-validation. It targets PyHealth 2.2.0. Participants must sign in to Kaggle,
+accept the competition rules themselves and obtain the data through the official
+competition page. The example contains code and access instructions with cleared
+outputs; it does not redistribute data or provide an offline submission pipeline.
+
 What's new in PyHealth 2.1
 --------------------------
 
