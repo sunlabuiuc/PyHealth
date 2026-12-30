@@ -38,6 +38,12 @@ The paper
 - **Main table**: AUROC, AUPRC and sensitivity at a fixed alert rate per model family on existing and new tasks, and Kendall tau between the rankings.
 - **Main figure**: Each model family's rank on the existing tasks against its rank on each new task.
 
+``examples/clinical_tasks/rq7_report.py`` builds both from the saved
+``result.json`` files; see *RQ7 Translation Analysis* in
+:doc:`../api/benchmarks` for the command, for how seeds, tasks and model
+families are combined, and for ``TranslationBenchmark``, which saves what the
+confidence intervals need.
+
 Every number in the paper comes from code merged into PyHealth, so the paper
 and its benchmark ship together.
 
