@@ -66,7 +66,10 @@ def _project_to_max_norm(weight: torch.Tensor, max_norm: float) -> None:
         max_norm: Maximum L2 norm of each slice.
     """
     with torch.no_grad():
-        if bool((weight.flatten(1).norm(dim=1) > max_norm).any()):
+        # renorm can leave a norm one float step above max_norm; without a tolerance the
+        # next forward pass would rewrite the weights in place again, which breaks
+        # backward when several forward passes precede it.
+        if bool((weight.flatten(1).norm(dim=1) > max_norm * (1 + 1e-5)).any()):
             weight.copy_(torch.renorm(weight, p=2, dim=0, maxnorm=max_norm))
 
 

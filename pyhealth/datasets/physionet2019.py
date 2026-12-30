@@ -135,10 +135,11 @@ def download_physionet2019(
 ) -> None:
     """Downloads PhysioNet 2019 ``.psv`` stay files into ``root``.
 
-    Reads the official ``SHA256SUMS.txt`` manifest to enumerate every
-    ``training/training_setA/p*.psv`` and ``training/training_setB/p*.psv``
-    file for the requested hospital ``sets``, skips files already present,
-    and writes each new file atomically.
+    Reads the ``training/training_setA/`` and ``training/training_setB/``
+    directory listings to enumerate every ``p*.psv`` file for the requested
+    hospital ``sets``, skips files already present, and writes each new file
+    atomically. The project's ``SHA256SUMS.txt`` does not list the ``.psv``
+    files, so it cannot be used for this.
 
     Args:
         root: Directory to download into; ``training_setA/`` and/or
@@ -147,9 +148,12 @@ def download_physionet2019(
         retries: Retry attempts per file when using the default fetcher.
         timeout: Per-request socket timeout in seconds (default ``60.0``).
         max_workers: Concurrent download threads (default ``8``).
-        base_url: Base URL hosting ``SHA256SUMS.txt`` and ``training/``.
+        base_url: Base URL hosting the ``training/`` directory listings.
         fetcher: Optional ``(url, dest) -> None`` callable used in place of
             the built-in HTTP downloader (handy for offline tests).
+
+    Raises:
+        RuntimeError: If a requested set's listing names no ``.psv`` files.
 
     Examples:
         >>> download_physionet2019("data/physionet2019")  # doctest: +SKIP
@@ -174,23 +178,27 @@ def download_physionet2019(
         else:
             _fetch_atomic(url, dest, retries=retries, timeout=timeout)
 
-    manifest_path = root_path / "SHA256SUMS.txt"
-    _run_fetch(base + "SHA256SUMS.txt", manifest_path)
-
-    set_pattern = "|".join(selected_sets)
-    rel_re = re.compile(rf"^training/(training_set(?:{set_pattern})/p\d+\.psv)$")
+    name_re = re.compile(r'href="(p\d+\.psv)"')
     tasks: list[tuple[str, Path]] = []
-    for line in manifest_path.read_text(encoding="utf-8").splitlines():
-        parts = line.strip().split()
-        if len(parts) < 2:
-            continue
-        rel = parts[-1]
-        match = rel_re.match(rel)
-        if not match:
-            continue
-        dest = root_path / match.group(1)
-        if not dest.exists():
-            tasks.append((base + rel, dest))
+    for hospital in selected_sets:
+        folder = f"training_set{hospital}"
+        listing_url = f"{base}training/{folder}/"
+        listing_path = root_path / f".{folder}-listing.html"
+        listing_path.unlink(missing_ok=True)
+        _run_fetch(listing_url, listing_path)
+        try:
+            listing = listing_path.read_text(encoding="utf-8")
+        finally:
+            listing_path.unlink(missing_ok=True)
+        names = sorted(set(name_re.findall(listing)))
+        if not names:
+            raise RuntimeError(
+                f"No .psv files listed at {listing_url}; cannot download {folder}."
+            )
+        for name in names:
+            dest = root_path / folder / name
+            if not dest.exists():
+                tasks.append((listing_url + name, dest))
 
     if not tasks:
         return
