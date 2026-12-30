@@ -1,8 +1,11 @@
+import itertools
+import math
 import unittest
 from typing import Dict
 import tempfile
 import pickle
 import shutil
+import warnings
 
 import torch
 import torch.nn as nn
@@ -585,6 +588,23 @@ class TestShapExplainerMultiFeature(unittest.TestCase):
         self.assertTrue(torch.isfinite(attributions["x1"]).all())
         self.assertTrue(torch.isfinite(attributions["x2"]).all())
 
+    def test_attributions_go_to_the_right_input(self):
+        """An input the model ignores gets zero, the other one its exact values."""
+        with torch.no_grad():
+            self.model.linear1.weight.zero_()
+            self.model.linear2.bias.fill_(1.0)  # keeps the ReLU linear here
+
+        attributions = self.explainer.attribute(
+            baseline={"x1": torch.zeros(1, 2), "x2": torch.zeros(1, 2)},
+            x1=torch.tensor([[1.0, 0.5]]),
+            x2=torch.tensor([[-0.3, 0.8]]),
+        )
+
+        for key, expected in (("x1", [[0.0, 0.0]]), ("x2", [[-0.033, -0.128]])):
+            torch.testing.assert_close(
+                attributions[key], torch.tensor(expected), atol=1e-4, rtol=0
+            )
+
 
 class TestShapExplainerMLP(unittest.TestCase):
     """Test cases for SHAP with MLP model on real dataset."""
@@ -1011,11 +1031,11 @@ class TestShapExplainerEdgeCases(unittest.TestCase):
         """Test kernel weight computation for edge cases."""
         # Empty coalition (size = 0)
         weight_empty = ShapExplainer._compute_kernel_weight(0, 5)
-        self.assertEqual(weight_empty.item(), 1000.0)
+        self.assertEqual(weight_empty.item(), math.inf)
         
         # Full coalition (size = n_features)
         weight_full = ShapExplainer._compute_kernel_weight(5, 5)
-        self.assertEqual(weight_full.item(), 1000.0)
+        self.assertEqual(weight_full.item(), math.inf)
         
         # Partial coalition
         weight_partial = ShapExplainer._compute_kernel_weight(2, 5)
@@ -1088,6 +1108,290 @@ class TestShapExplainerEdgeCases(unittest.TestCase):
         
         # For 3 features, 2^3 = 8 < 50, so it should use 8
         # For 10 features, 2^10 = 1024 > 50, so it should use 50
+
+
+class _CoalitionGame(BaseModel):
+    """Model whose logit is an arbitrary function of the present features.
+
+    With ``x`` all ones and an all-zero baseline, a perturbed input *is* its
+    coalition vector, so ``value`` is directly the game being explained.
+    """
+
+    def __init__(self, value):
+        super().__init__(
+            dataset=_MockDataset(
+                input_schema={"x": "tensor"}, output_schema={"y": "binary"}
+            )
+        )
+        self.value = value
+        self.evaluated = []
+
+    def forward(self, **kwargs) -> dict:
+        x = kwargs["x"][0]
+        self.evaluated.append(x)
+        return {"logit": self.value(x).reshape(-1, 1)}
+
+
+def _explain(value, x, device="cpu", **kwargs):
+    """Attributions of the game ``value`` against an all-zero baseline."""
+    model = _CoalitionGame(value).to(device)
+    explainer = ShapExplainer(model, use_embeddings=False, **kwargs)
+    x = x.to(device)
+    return explainer.attribute(baseline={"x": torch.zeros_like(x)}, x=x)["x"].cpu()
+
+
+def _exact_shapley(value, x):
+    """Shapley values of one sample from their definition, over all subsets."""
+    m = x.shape[1]
+    phi = torch.zeros(1, m, dtype=torch.float64)
+    for i in range(m):
+        others = [j for j in range(m) if j != i]
+        for size in range(m):
+            weight = 1 / (m * math.comb(m - 1, size))
+            for subset in itertools.combinations(others, size):
+                without = torch.zeros_like(x)
+                without[:, list(subset)] = x[:, list(subset)]
+                with_i = without.clone()
+                with_i[:, i] = x[:, i]
+                phi[0, i] += weight * (value(with_i) - value(without)).item()
+    return phi.float()
+
+
+def _interacting_game(x):
+    """Baseline output -4; features 0 and 1 are symmetric, feature 3 is a dummy."""
+    return (
+        -4.0
+        + 4.0 * x[:, 0] * x[:, 1]
+        - 3.0 * x[:, 0] * x[:, 1] * x[:, 2]
+        + 5.0 * x[:, 2]
+        + 0.0 * x[:, 3]
+    )
+
+
+class TestShapExplainerCorrectness(unittest.TestCase):
+    """Attributions must satisfy the defining properties of Shapley values."""
+
+    device = "cpu"
+
+    def explain(self, value, x, **kwargs):
+        return _explain(value, x, device=self.device, **kwargs)
+
+    def assert_close(self, actual, expected, atol=1e-4):
+        torch.testing.assert_close(actual, expected, atol=atol, rtol=0)
+
+    def test_constant_model_has_zero_attributions(self):
+        """A model that ignores its input attributes nothing to any feature."""
+        for m in (1, 4, 30):
+            phi = self.explain(lambda x: 0.0 * x.sum(1) + 7.0, torch.ones(1, m))
+            self.assert_close(phi, torch.zeros(1, m))
+
+    def test_additive_model_recovers_coefficients(self):
+        """f(x) = 10 + 2 x1 + 3 x2 + 5 x3 has Shapley values 2, 3 and 5."""
+        coef = torch.tensor([2.0, 3.0, 5.0], device=self.device)
+        phi = self.explain(lambda x: 10.0 + x @ coef, torch.ones(1, 3))
+        self.assert_close(phi, coef.cpu().unsqueeze(0))
+
+    def test_constant_shift_leaves_attributions_unchanged(self):
+        """Adding a constant to the output changes no Shapley value."""
+        x = torch.ones(1, 4)
+        original = self.explain(_interacting_game, x)
+        shifted = self.explain(lambda x: _interacting_game(x) + 10.0, x)
+        self.assert_close(shifted, original)
+
+    def test_many_distinct_features_are_recovered(self):
+        """Additive models are recovered feature by feature at any size."""
+        for m in (30, 50, 200):
+            coef = torch.linspace(-1.0, 2.0, m, device=self.device)
+            for bias in (0.0, 5.0):
+                with self.subTest(n_features=m, bias=bias):
+                    with warnings.catch_warnings():
+                        # This budget determines all features: no warning is due.
+                        warnings.filterwarnings("error", ".*max_coalitions")
+                        phi = self.explain(
+                            lambda x, b=bias, c=coef: b + x @ c, torch.ones(1, m)
+                        )
+                    self.assert_close(phi, coef.cpu().unsqueeze(0), atol=1e-3)
+
+    def test_sum_equals_difference_from_baseline(self):
+        """Also when the model is far from additive and has many features."""
+        for m in (4, 200):
+            half = m // 2
+            phi = self.explain(
+                lambda x, h=half: 5.0 + x[:, :h].sum(1) * x[:, h:].sum(1) / h,
+                torch.ones(1, m),
+            )
+            self.assert_close(phi.sum(), torch.tensor(float(half)), atol=1e-2)
+
+    def test_single_feature_gets_the_whole_difference(self):
+        phi = self.explain(lambda x: 3.0 + 4.0 * x[:, 0], torch.ones(1, 1))
+        self.assert_close(phi, torch.tensor([[4.0]]))
+
+    def test_no_features(self):
+        """An input without any feature gives an empty attribution."""
+        phi = self.explain(lambda x: x.sum(1) + 1.0, torch.ones(2, 0))
+        self.assertEqual(phi.shape, (2, 0))
+
+    def test_interacting_model_matches_exact_shapley_values(self):
+        """Exact when the budget covers all coalitions, dummy and symmetry too."""
+        x = torch.ones(1, 4)
+        phi = self.explain(_interacting_game, x)
+        self.assert_close(phi, _exact_shapley(_interacting_game, x))
+        self.assert_close(phi, torch.tensor([[1.0, 1.0, 4.0, 0.0]]))
+
+    def test_batch_items_are_explained_independently(self):
+        """Every item of a batch gets its own exact values."""
+        x = torch.tensor([[1.0, 2.0, -1.0, 3.0], [0.5, -1.0, 2.0, 1.0]])
+        phi = self.explain(_interacting_game, x)
+        for i in range(len(x)):
+            expected = _exact_shapley(_interacting_game, x[i : i + 1])
+            self.assert_close(phi[i : i + 1], expected)
+
+    def test_all_coalitions_are_evaluated_once_when_affordable(self):
+        """2^M coalitions within the budget are enumerated, not sampled."""
+        model = _CoalitionGame(_interacting_game).to(self.device)
+        explainer = ShapExplainer(model, use_embeddings=False, max_coalitions=16)
+        x = torch.ones(1, 4, device=self.device)
+        explainer.attribute(baseline={"x": torch.zeros_like(x)}, x=x)
+        # The first call is the original prediction, made before any coalition.
+        coalitions = [tuple(z[0].tolist()) for z in model.evaluated[1:]]
+        self.assertEqual(len(coalitions), 16)
+        self.assertEqual(len(set(coalitions)), 16)
+
+    def test_sampled_sizes_follow_the_shapley_kernel(self):
+        """A size s must be drawn in proportion to 1 / (s * (M - s))."""
+        m = 20
+        model = _CoalitionGame(lambda x: x.sum(1)).to(self.device)
+        explainer = ShapExplainer(model, use_embeddings=False, max_coalitions=20002)
+        x = torch.ones(1, m, device=self.device)
+        explainer.attribute(baseline={"x": torch.zeros_like(x)}, x=x)
+        # Skip the original prediction and the empty and full coalitions.
+        drawn = torch.cat(model.evaluated[3:]).sum(1).long().cpu()
+        observed = torch.bincount(drawn, minlength=m + 1)[1:m] / len(drawn)
+        sizes = torch.arange(1, m)
+        expected = 1 / (sizes * (m - sizes))
+        self.assert_close(observed, expected / expected.sum(), atol=0.02)
+
+    def test_sampling_approximates_exact_shapley_values(self):
+        """Sampled coalitions must follow the Shapley kernel.
+
+        The tolerance is about twice the sampling error. Uniform coalitions, or
+        kernel weights on top of kernel sampling, miss by 0.7 or more.
+        """
+
+        def value(x):
+            return 5.0 + 8.0 * x[:, :4].prod(1) + x[:, 4:].sum(1)
+
+        phi = self.explain(value, torch.ones(1, 12), max_coalitions=4000)
+        expected = torch.tensor([[2.0] * 4 + [1.0] * 8])
+        self.assert_close(phi, expected, atol=0.5)
+
+    def test_model_calls_stay_within_budget(self):
+        for m, budget in ((3, 1000), (30, 50), (30, 2)):
+            model = _CoalitionGame(lambda x: x.sum(1)).to(self.device)
+            explainer = ShapExplainer(
+                model, use_embeddings=False, max_coalitions=budget
+            )
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                explainer.attribute(x=torch.ones(1, m, device=self.device))
+            self.assertEqual(len(model.evaluated), 1 + min(2**m, budget))
+
+    def test_same_seed_gives_same_attributions(self):
+        def value(x):
+            return x[:, :10].prod(1) + x[:, 5:].amax(1)
+
+        x = torch.ones(1, 20)
+        first, second, other = (
+            self.explain(value, x, max_coalitions=100, random_seed=seed)
+            for seed in (1, 1, 2)
+        )
+        self.assertTrue(torch.equal(first, second))
+        self.assertFalse(torch.equal(first, other))
+
+    def test_insufficient_budget_warns_and_keeps_the_sum(self):
+        """Too few coalitions: finite values, exact total, and a warning."""
+        coef = torch.linspace(-1.0, 2.0, 50, device=self.device)
+        for regularization in (1e-6, 0.0):
+            with self.assertWarnsRegex(UserWarning, "max_coalitions"):
+                phi = self.explain(
+                    lambda x: 5.0 + x @ coef,
+                    torch.ones(1, 50),
+                    max_coalitions=20,
+                    regularization=regularization,
+                )
+            self.assertTrue(torch.isfinite(phi).all())
+            self.assert_close(phi.sum(), coef.sum().cpu())
+            self.assertLess(phi.norm(), coef.norm().cpu())
+
+    def test_solver_finds_what_the_coalitions_determine(self):
+        """M - 1 independent coalitions suffice, even if one weighs little."""
+        coef = torch.tensor([[1.0], [2.0], [3.0], [6.0]], device=self.device)
+        explainer = ShapExplainer(
+            _CoalitionGame(None), use_embeddings=False, regularization=0.0
+        )
+
+        def solve(n_coalitions):
+            coalitions = torch.eye(4, device=self.device)[:n_coalitions]
+            weights = torch.tensor([1e-8, 1.0, 1.0], device=self.device)
+            return explainer._solve_weighted_least_squares(
+                coalitions,
+                5.0 + coalitions @ coef,
+                weights[:n_coalitions],
+                empty_pred=torch.tensor([5.0], device=self.device),
+                full_pred=5.0 + coef.sum(0),
+            )
+
+        with warnings.catch_warnings():
+            warnings.filterwarnings("error", ".*max_coalitions")
+            phi = solve(3)
+        self.assert_close(phi, coef.T, atol=0.05)
+        with self.assertWarnsRegex(UserWarning, "only 2 of the 3"):
+            solve(2)
+
+    def test_no_budget_splits_the_difference_evenly(self):
+        """With only the two required coalitions no feature can be told apart."""
+        with self.assertWarnsRegex(UserWarning, "max_coalitions"):
+            phi = self.explain(
+                lambda x: 5.0 + 8.0 * x[:, 0], torch.ones(1, 4), max_coalitions=2
+            )
+        self.assert_close(phi, torch.full((1, 4), 2.0))
+
+    def test_regularization_shrinks_symmetrically_to_the_even_split(self):
+        """The penalty covers every feature alike and never breaks the sum.
+
+        With all coalitions of 3 features the centered design has the single
+        squared singular value 1/3, so an additive model's deviations from the
+        even split shrink by (1/3) / (1/3 + regularization).
+        """
+        coef = torch.tensor([2.0, 3.0, 7.0], device=self.device)
+        phi = self.explain(
+            lambda x: 10.0 + x @ coef, torch.ones(1, 3), regularization=1 / 3
+        )
+        self.assert_close(phi, torch.tensor([[3.0, 3.5, 5.5]]))
+
+
+@unittest.skipIf(not torch.cuda.is_available(), "CUDA not available")
+class TestShapExplainerCorrectnessCuda(TestShapExplainerCorrectness):
+    """The same properties on CUDA, and agreement with the CPU."""
+
+    device = "cuda"
+
+    def test_matches_cpu(self):
+        """One seed gives one answer on both devices, full rank or not."""
+        x = torch.ones(1, 30)
+        coef = torch.linspace(-1.0, 2.0, 30)
+
+        def value(x):
+            return 5.0 + x @ coef.to(x.device) + x[:, :3].prod(1)
+
+        for budget in (1000, 20):
+            for regularization in (1e-6, 0.0):
+                kwargs = {"max_coalitions": budget, "regularization": regularization}
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    on_cpu = _explain(value, x, **kwargs)
+                    on_cuda = _explain(value, x, device="cuda", **kwargs)
+                self.assert_close(on_cuda, on_cpu)
 
 
 class TestShapExplainerStateManagement(unittest.TestCase):

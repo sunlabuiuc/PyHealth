@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import warnings
 from typing import Dict, Optional, Tuple
 
 import torch
@@ -32,7 +33,8 @@ class Shap(BaseInterpreter):
     1. Generate background samples to establish baseline predictions
     2. Create feature coalitions (subsets of features) using weighted sampling
     3. Compute model predictions for each coalition
-    4. Solve a weighted least squares problem to estimate Shapley values
+    4. Solve a weighted least squares problem to estimate Shapley values, with
+       their sum constrained to the model output minus the baseline output
     
     Mathematical Foundation:
     The Shapley value for feature i is computed as:
@@ -60,9 +62,17 @@ class Shap(BaseInterpreter):
             estimating feature contributions. More samples give better
             estimates but increase computation time. Default is 100.
         max_coalitions: Maximum number of feature coalitions to sample for
-            Kernel SHAP approximation. Default is 1000.
-        regularization: L2 regularization strength for the weighted least
-            squares problem. Default is 1e-6.
+            Kernel SHAP approximation. If all 2^M coalitions of the M features
+            fit, each is evaluated once and the Shapley values are exact up to
+            regularization. Otherwise use several times M: with a budget close
+            to M, the values can be far too large. A warning is raised only if
+            the sampled coalitions cannot tell all features apart, so its
+            absence does not mean that the budget is large enough.
+            Default is 1000.
+        regularization: L2 penalty on the SHAP values, relative to the
+            weighted mean squared error of the regression. It shrinks all
+            features alike towards an even split of the total and does not
+            change their sum. Default is 1e-6.
 
     Examples:
         >>> import torch
@@ -289,9 +299,10 @@ class Shap(BaseInterpreter):
         This implements the Kernel SHAP algorithm that approximates Shapley values
         through a weighted least squares regression. The key steps are:
 
-        1. Feature Coalitions: Generate random subsets of features
+        1. Feature Coalitions: Enumerate or sample subsets of features
         2. Model Evaluation: Evaluate mixed samples (background + coalition)
-        3. Weighted Least Squares: Solve for SHAP values using kernel weights
+        3. Weighted Least Squares: Solve for SHAP values under the constraint
+           that they sum to the full minus the empty coalition's prediction
 
         Args:
             inputs: Dictionary of input tuples from the dataloader.
@@ -307,62 +318,72 @@ class Shap(BaseInterpreter):
         batch_size = next(iter(xs.values())).shape[0]
         keys = sorted(xs.keys())  # Ensure consistent key order
         total_features = sum(n_features[k] for k in keys)
-        n_coalitions = min(2 ** total_features, self.max_coalitions)
 
-        # Storage for coalition sampling
-        coalition_vectors = []
-        coalition_weights = []
-        coalition_preds = []
+        interior, weights = self._select_coalitions(total_features)
+        # The empty and the full coalition define the sum of the SHAP values.
+        coalitions = torch.cat(
+            [torch.zeros(1, total_features), torch.ones(1, total_features), interior]
+        ).to(device)
 
-        # Add edge case coalitions explicitly (empty and full)
-        # These are crucial for the local accuracy property of SHAP
-        edge_coalitions = [
-            torch.zeros(total_features, device=device),  # Empty coalition (baseline)
-            torch.ones(total_features, device=device),   # Full coalition (actual input)
-        ]
-
-        for coalition in edge_coalitions:
+        preds = []
+        for coalition in coalitions:
             gates = self._split_coalition_to_gates(
                 coalition, keys, n_features, batch_size
             )
             perturb = self._create_perturbed_sample(xs, bs, gates)
             pred = self._evaluate_sample(inputs, perturb, target_indices)
+            preds.append(pred.detach())
+        preds = torch.stack(preds).float()  # (n_coalitions, batch_size)
 
-            coalition_vectors.append(coalition.float())
-            coalition_preds.append(pred.detach())
-            coalition_weights.append(
-                self._compute_kernel_weight(
-                    int(coalition.sum().item()), total_features
-                )
-            )
-
-        # Sample remaining coalitions randomly (excluding edge cases already added)
-        n_random_coalitions = max(0, n_coalitions - 2)
-        for _ in range(n_random_coalitions):
-            coalition = torch.randint(
-                2, (total_features,), device=device
-            ).float()
-
-            gates = self._split_coalition_to_gates(
-                coalition, keys, n_features, batch_size
-            )
-            perturb = self._create_perturbed_sample(xs, bs, gates)
-            pred = self._evaluate_sample(inputs, perturb, target_indices)
-
-            coalition_vectors.append(coalition.float())
-            coalition_preds.append(pred.detach())
-            coalition_weights.append(
-                self._compute_kernel_weight(
-                    int(coalition.sum().item()), total_features
-                )
-            )
-
-        # Solve weighted least squares
         shap_values = self._solve_weighted_least_squares(
-            coalition_vectors, coalition_preds, coalition_weights, device
+            coalitions[2:],
+            preds[2:],
+            weights.to(device),
+            empty_pred=preds[0],
+            full_pred=preds[1],
         )
 
         return self.split_feature_keys(shap_values, keys, n_features)
+
+    def _select_coalitions(self, n_features: int) -> tuple[torch.Tensor, torch.Tensor]:
+        """Choose the coalitions to evaluate besides the empty and the full one.
+
+        All of them are used if they fit in ``max_coalitions``, weighted by the
+        Shapley kernel. Otherwise they are drawn from the distribution
+        proportional to that kernel, and then all count equally: a size s has
+        C(M, s) coalitions, hence a total probability proportional to
+        1 / (s * (M - s)).
+
+        They are drawn on the CPU, so that a seed selects the same coalitions
+        whatever device the model is on.
+
+        Args:
+            n_features: Total number of features (M).
+
+        Returns:
+            Binary coalition vectors (n_coalitions, n_features) and their
+            regression weights (n_coalitions,).
+        """
+        n_coalitions = min(2**n_features, self.max_coalitions) - 2
+        if n_coalitions <= 0:
+            return torch.zeros(0, n_features), torch.zeros(0)
+
+        if n_coalitions == 2**n_features - 2:
+            codes = torch.arange(1, 2**n_features - 1).unsqueeze(1)
+            coalitions = (codes >> torch.arange(n_features)) & 1
+            weights = [
+                self._compute_kernel_weight(size, n_features)
+                for size in coalitions.sum(dim=1).tolist()
+            ]
+            return coalitions.float(), torch.stack(weights)
+
+        sizes = torch.arange(1, n_features)
+        size_probs = 1.0 / (sizes * (n_features - sizes))
+        drawn = torch.multinomial(size_probs, n_coalitions, replacement=True)
+        # In a random permutation of 0..M-1, exactly s entries are below s.
+        order = torch.rand(n_coalitions, n_features).argsort(dim=1)
+        coalitions = order < sizes[drawn].unsqueeze(1)
+        return coalitions.float(), torch.ones(n_coalitions)
 
     def _split_coalition_to_gates(
         self,
@@ -517,51 +538,63 @@ class Shap(BaseInterpreter):
     # ------------------------------------------------------------------
     def _solve_weighted_least_squares(
         self,
-        coalition_vectors: list,
-        coalition_preds: list,
-        coalition_weights: list,
-        device: torch.device,
+        coalitions: torch.Tensor,
+        preds: torch.Tensor,
+        weights: torch.Tensor,
+        empty_pred: torch.Tensor,
+        full_pred: torch.Tensor,
     ) -> torch.Tensor:
         """Solve weighted least squares to estimate SHAP values.
 
-        Uses Tikhonov regularization for numerical stability.
+        With v(S) the prediction for coalition S, z_S its binary vector and
+        weights w_S scaled to sum to 1, the SHAP values phi minimize
+
+            sum_S w_S (v(S) - v(empty) - z_S . phi)^2 + regularization * |phi|^2
+
+        subject to sum(phi) = v(full) - v(empty).
+
+        Writing phi as an even split of that total plus deviations that sum to
+        zero turns this into an unconstrained problem that treats all features
+        alike: only the rows' deviations from their mean matter. If the
+        coalitions do not determine all deviations, the smallest ones are
+        returned.
 
         Args:
-            coalition_vectors: List of coalition binary vectors.
-            coalition_preds: List of prediction tensors per coalition.
-            coalition_weights: List of kernel weights per coalition.
-            device: Device for computation.
+            coalitions: Binary coalition vectors (n_coalitions, n_features),
+                without the empty and the full coalition.
+            preds: Predictions per coalition (n_coalitions, batch_size).
+            weights: Regression weight per coalition (n_coalitions,).
+            empty_pred: Prediction for the empty coalition (batch_size,).
+            full_pred: Prediction for the full coalition (batch_size,).
 
         Returns:
             SHAP values with shape (batch_size, n_features).
         """
-        # Stack collected data
-        X = torch.stack(coalition_vectors, dim=0).to(device)  # (n_coalitions, n_features)
-        Y = torch.stack(coalition_preds, dim=0).to(device)    # (n_coalitions, batch_size)
-        W = torch.stack(coalition_weights, dim=0).to(device)  # (n_coalitions,)
+        n_features = coalitions.shape[1]
+        total = full_pred - empty_pred
 
-        # Apply sqrt weights for weighted least squares
-        sqrtW = torch.sqrt(W).unsqueeze(1)  # (n_coalitions, 1)
-        Xw = sqrtW * X  # (n_coalitions, n_features)
-        Yw = sqrtW * Y  # (n_coalitions, batch_size)
+        # An even split predicts each coalition's share of the total.
+        share = coalitions.mean(dim=1, keepdim=True)
+        sqrt_w = (weights / weights.sum()).sqrt().unsqueeze(1)
+        X = sqrt_w * (coalitions - share)
+        Y = sqrt_w * (preds - empty_pred - share * total)
 
-        # Add Tikhonov regularization
-        n_features = X.shape[1]
-        reg_scale = torch.sqrt(torch.tensor(self.regularization, device=device))
-        reg_mat = reg_scale * torch.eye(n_features, device=device)
+        # X never has full column rank (its rows sum to zero), which
+        # torch.linalg.lstsq does not support on CUDA. Singular values below the
+        # usual numerical rank tolerance are zero up to rounding.
+        U, S, Vh = torch.linalg.svd(X, full_matrices=False)
+        keep = S > S[:1] * max(X.shape) * torch.finfo(S.dtype).eps
+        U, S, Vh = U[:, keep], S[keep], Vh[keep]
+        if len(S) < n_features - 1:
+            warnings.warn(
+                f"The sampled coalitions determine only {len(S)} of the "
+                f"{n_features - 1} independent SHAP values, so the result is "
+                "a minimum-norm estimate. Increase max_coalitions."
+            )
+        shrunk_inverse = (S / (S**2 + self.regularization)).unsqueeze(1)
+        deviations = Vh.T @ (shrunk_inverse * (U.T @ Y))
 
-        # Augment for regularized least squares: [Xw; reg_mat] phi = [Yw; 0]
-        Xw_aug = torch.cat([Xw, reg_mat], dim=0)
-        Yw_aug = torch.cat(
-            [Yw, torch.zeros((n_features, Y.shape[1]), device=device)], dim=0
-        )
-
-        # Solve using torch.linalg.lstsq
-        res = torch.linalg.lstsq(Xw_aug, Yw_aug)
-        phi_sol = getattr(res, 'solution', res[0])  # (n_features, batch_size)
-
-        # Return per-sample attributions: (batch_size, n_features)
-        return phi_sol.transpose(0, 1)
+        return (total / n_features + deviations).transpose(0, 1)
 
     # ------------------------------------------------------------------
     # Background sample generation
@@ -645,10 +678,10 @@ class Shap(BaseInterpreter):
         M = n_features
         z = coalition_size
 
-        # Edge cases (empty or full coalition)
+        # The empty and full coalitions have infinite weight. The regression
+        # imposes them as exact constraints instead of weighting them.
         if z == 0 or z == M:
-            # Assign infinite weight; we approximate with a large number.
-            return torch.tensor(1000, dtype=torch.float32)
+            return torch.tensor(float("inf"), dtype=torch.float32)
 
         # Compute binomial coefficient C(M, z)
         comb_val = math.comb(M, z)
