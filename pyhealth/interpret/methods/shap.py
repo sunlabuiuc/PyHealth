@@ -68,7 +68,8 @@ class Shap(BaseInterpreter):
             to M, the values can be far too large. A warning is raised only if
             the sampled coalitions cannot tell all features apart, so its
             absence does not mean that the budget is large enough.
-            Default is 1000.
+            Default is 1000, which is too small for several hundred
+            interacting features.
         regularization: L2 penalty on the SHAP values, relative to the
             weighted mean squared error of the regression. It shrinks all
             features alike towards an even split of the total and does not

@@ -1359,9 +1359,9 @@ class TestShapExplainerCorrectness(unittest.TestCase):
     def test_regularization_shrinks_symmetrically_to_the_even_split(self):
         """The penalty covers every feature alike and never breaks the sum.
 
-        With all coalitions of 3 features the centered design has the single
-        squared singular value 1/3, so an additive model's deviations from the
-        even split shrink by (1/3) / (1/3 + regularization).
+        With all coalitions of 3 features, both nonzero squared singular values
+        of the centered design are 1/3, so an additive model's deviations from
+        the even split shrink by (1/3) / (1/3 + regularization).
         """
         coef = torch.tensor([2.0, 3.0, 7.0], device=self.device)
         phi = self.explain(
