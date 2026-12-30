@@ -48,7 +48,7 @@ class RecurrentPromptGenerator(nn.Module):
                 marks valid (non-padded) positions. When provided, padded steps are
                 skipped via packed sequence execution.
         """
-        bsz, seq_len, feat_dim = ehr_seq.shape
+        bsz, _, feat_dim = ehr_seq.shape
         if mask is None or mask.all():
             _, h_last = self.gru(ehr_seq)  # [1, B, prompt_dim]
             last_ctx = h_last[-1]
