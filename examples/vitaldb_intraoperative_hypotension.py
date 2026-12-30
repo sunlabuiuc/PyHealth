@@ -26,7 +26,7 @@ How to run:
 Notes:
     Reading recordings needs the optional dependency::
 
-        pip install "pyhealth[vitaldb]"
+        pip install vitaldb
 
     Cases without an arterial line produce no samples, so a small ``--dev`` run
     can return nothing. The split is by subject, because one case's windows

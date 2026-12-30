@@ -252,9 +252,12 @@ class IntraoperativeHypotensionPrediction(BaseTask):
             recording = VitalFile(event["vital_file"], tracks)
         except Exception as exc:  # noqa: BLE001 - the parser's errors vary
             # One damaged download should not stop a run over thousands of
-            # cases. A truncated file reaches the reader as an OSError,
-            # EOFError or zlib.error, but the parser raises its own errors on
+            # cases. A damaged file can reach the reader as an OSError,
+            # EOFError or zlib.error, and the parser raises its own errors on
             # malformed headers, so anything it throws is treated as damage.
+            # Truncation often raises nothing at all: the reader returns the
+            # records it could read, and the checks below drop the windows it
+            # cannot fill.
             logger.warning(
                 f"Skipping unreadable recording {event['vital_file']}: {exc}"
             )
