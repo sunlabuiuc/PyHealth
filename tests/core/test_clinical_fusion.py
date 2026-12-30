@@ -1,14 +1,30 @@
 import unittest
+
 import torch
+
 from pyhealth.datasets import create_sample_dataset, get_dataloader
-from pyhealth.models import ClinicalFusion
+from pyhealth.models import ClinicalFusion, GatedModalityFusion
 
 
 class TestClinicalFusion(unittest.TestCase):
     def setUp(self):
         self.samples = [
-            {"patient_id": "p0", "visit_id": "v0", "codes": ["I50", "E11"], "notes": ["shortness", "of", "breath", "edema"], "labs": [[1.0, 2.0], [1.2, 2.3]], "label": 1},
-            {"patient_id": "p1", "visit_id": "v1", "codes": ["J06"], "notes": ["stable", "discharge", "home"], "labs": [[0.1, 0.2], [0.2, 0.3]], "label": 0},
+            {
+                "patient_id": "p0",
+                "visit_id": "v0",
+                "codes": ["I50", "E11"],
+                "notes": ["shortness", "of", "breath", "edema"],
+                "labs": [[1.0, 2.0], [1.2, 2.3]],
+                "label": 1,
+            },
+            {
+                "patient_id": "p1",
+                "visit_id": "v1",
+                "codes": ["J06"],
+                "notes": ["stable", "discharge", "home"],
+                "labs": [[0.1, 0.2], [0.2, 0.3]],
+                "label": 0,
+            },
         ]
         self.dataset = create_sample_dataset(
             samples=self.samples,
@@ -17,15 +33,79 @@ class TestClinicalFusion(unittest.TestCase):
             dataset_name="test_clinical_fusion",
         )
 
-    def test_all_three_fusion_modes(self):
+    def test_gated_fusion_module(self):
+        fusion = GatedModalityFusion(num_modalities=2, hidden_dim=16)
+        out = fusion([torch.randn(2, 16), torch.randn(2, 16)])
+        self.assertEqual(out.shape, torch.Size([2, 16]))
+
+    def test_all_three_fusion_modes_and_label_processor_outputs(self):
         loader = get_dataloader(self.dataset, batch_size=2, shuffle=False)
         batch = next(iter(loader))
         for mode in ("early", "late", "gated"):
-            model = ClinicalFusion(dataset=self.dataset, embedding_dim=24, hidden_dim=24, fusion_mode=mode)
+            model = ClinicalFusion(
+                dataset=self.dataset, embedding_dim=24, hidden_dim=24, fusion_mode=mode
+            )
             out = model(**batch, embed=True)
             self.assertIn("loss", out)
-            self.assertEqual(out["y_prob"].shape[0], 2)
+            self.assertIn("y_prob", out)
+            self.assertIn("y_true", out)
+            self.assertIn("embed", out)
+            self.assertEqual(out["y_prob"].shape, torch.Size([2, 1]))
+            self.assertTrue(torch.all((out["y_prob"] >= 0.0) & (out["y_prob"] <= 1.0)))
+            self.assertTrue(torch.isfinite(out["loss"]))
             out["loss"].backward()
+
+    def test_forward_from_embedding_keyword_parity(self):
+        loader = get_dataloader(self.dataset, batch_size=2, shuffle=False)
+        batch = next(iter(loader))
+        for mode in ("early", "late", "gated"):
+            model = ClinicalFusion(
+                dataset=self.dataset,
+                embedding_dim=24,
+                hidden_dim=24,
+                fusion_mode=mode,
+                dropout=0.0,
+            )
+            model.eval()
+            with torch.no_grad():
+                o1 = model(**batch, embed=True)
+                embs = model.embedding_model({k: batch[k] for k in model.feature_keys})
+                o2 = model.forward_from_embedding(**embs, label=batch["label"], embed=True)
+                o3 = model.forward_from_embedding(
+                    **{k: (v,) for k, v in embs.items()}, label=batch["label"], embed=True
+                )
+            self.assertTrue(torch.allclose(o1["logit"], o2["logit"], atol=1e-5))
+            self.assertTrue(torch.allclose(o1["logit"], o3["logit"], atol=1e-5))
+            self.assertTrue(torch.allclose(o1["embed"], o2["embed"], atol=1e-5))
+
+    def test_padding_invariance_packed_gru(self):
+        model = ClinicalFusion(
+            dataset=self.dataset,
+            embedding_dim=16,
+            hidden_dim=16,
+            fusion_mode="gated",
+            dropout=0.0,
+        )
+        model.eval()
+        codes_short = torch.randn(1, 2, 16)
+        notes_short = torch.randn(1, 3, 16)
+        labs_short = torch.randn(1, 2, 16)
+
+        codes_pad = torch.zeros(1, 6, 16)
+        codes_pad[:, :2, :] = codes_short
+        notes_pad = torch.zeros(1, 8, 16)
+        notes_pad[:, :3, :] = notes_short
+        labs_pad = torch.zeros(1, 5, 16)
+        labs_pad[:, :2, :] = labs_short
+
+        with torch.no_grad():
+            o_short = model.forward_from_embedding(
+                codes=codes_short, notes=notes_short, labs=labs_short
+            )["logit"]
+            o_pad = model.forward_from_embedding(
+                codes=codes_pad, notes=notes_pad, labs=labs_pad
+            )["logit"]
+        self.assertTrue(torch.allclose(o_short, o_pad, atol=1e-5))
 
     def test_invalid_mode_raises(self):
         with self.assertRaises(ValueError):

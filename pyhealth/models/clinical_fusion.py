@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import torch
 from torch import nn
+from torch.nn.utils.rnn import pack_padded_sequence
 
 from pyhealth.datasets import SampleDataset
 from pyhealth.models.base_model import BaseModel
@@ -12,16 +13,16 @@ from pyhealth.models.embedding import EmbeddingModel
 
 
 class GatedModalityFusion(nn.Module):
-    """Learned sigmoid gate weighting per-modality representations.
+    """Learned softmax gate weighting per-modality representations.
 
     Args:
         num_modalities: Number of input feature modalities.
         hidden_dim: Shared projection dimension per modality.
-    
+
     Examples:
         >>> import torch
-        >>> fusion = GatedModalityFusion(embedding_dim=16)
-        >>> fusion(torch.randn(2, 16), torch.randn(2, 16)).shape
+        >>> fusion = GatedModalityFusion(num_modalities=2, hidden_dim=16)
+        >>> fusion([torch.randn(2, 16), torch.randn(2, 16)]).shape
         torch.Size([2, 16])
     """
 
@@ -33,10 +34,12 @@ class GatedModalityFusion(nn.Module):
         )
 
     def forward(self, reps: list[torch.Tensor]) -> torch.Tensor:
+        """Compute softmax-weighted sum over a list of ``[B, hidden_dim]`` modality vectors."""
         stacked = torch.stack(reps, dim=1)  # [B, M, H]
-        concat = torch.cat(reps, dim=-1)    # [B, M*H]
+        concat = torch.cat(reps, dim=-1)  # [B, M*H]
         weights = self.gate(concat).unsqueeze(-1)  # [B, M, 1]
         return (stacked * weights).sum(dim=1)
+
 
 class ClinicalFusion(BaseModel):
     """Structured EHR + unstructured clinical notes multimodal fusion baseline.
@@ -57,12 +60,18 @@ class ClinicalFusion(BaseModel):
         hidden_dim: Per-modality encoder hidden dimension.
         fusion_mode: One of ``"early"``, ``"late"``, or ``"gated"``.
         dropout: Dropout probability.
-    
+
     Examples:
-        >>> # Instantiate with a PyHealth SampleDataset containing structured and clinical-note features:
-        >>> # model = ClinicalFusion(dataset=dataset, embedding_dim=64, fusion_type="gated")
-        >>> ClinicalFusion.__name__
-        'ClinicalFusion'
+        >>> from pyhealth.datasets import create_sample_dataset, get_dataloader
+        >>> samples = [
+        ...     {"patient_id": "p0", "visit_id": "v0", "codes": ["I50", "E11"], "notes": ["edema"], "label": 1},
+        ...     {"patient_id": "p1", "visit_id": "v1", "codes": ["J06"], "notes": ["stable"], "label": 0},
+        ... ]
+        >>> ds = create_sample_dataset(samples, {"codes": "sequence", "notes": "sequence"}, {"label": "binary"}, dataset_name="ex_cf")
+        >>> model = ClinicalFusion(dataset=ds, embedding_dim=16, hidden_dim=16, fusion_mode="gated")
+        >>> batch = next(iter(get_dataloader(ds, batch_size=2)))
+        >>> tuple(model(**batch)["y_prob"].shape)
+        (2, 1)
     """
 
     VALID_MODES = ("early", "late", "gated")
@@ -82,7 +91,8 @@ class ClinicalFusion(BaseModel):
         self.hidden_dim = hidden_dim
         self.fusion_mode = fusion_mode
 
-        assert len(self.label_keys) == 1, "ClinicalFusion supports single-label tasks."
+        if len(self.label_keys) != 1:
+            raise ValueError("ClinicalFusion supports single-label tasks.")
         self.label_key = self.label_keys[0]
         self.embedding_model = EmbeddingModel(dataset, embedding_dim)
 
@@ -116,20 +126,83 @@ class ClinicalFusion(BaseModel):
         else:
             self.joint_head = nn.Identity()
 
-    def _encode_modality(self, key: str, emb: torch.Tensor) -> torch.Tensor:
+    def _unpack_feature(
+        self,
+        feature_key: str,
+        feature: torch.Tensor | tuple[torch.Tensor, ...],
+    ) -> tuple[torch.Tensor, torch.Tensor | None]:
+        """Extract ``(value, mask)`` from an embedding tensor or processor tuple."""
+        if isinstance(feature, torch.Tensor):
+            return feature, None
+        processor = self.dataset.input_processors[feature_key]
+        schema = processor.schema()
+        value = feature[schema.index("value")] if "value" in schema else feature[0]
+        mask = feature[schema.index("mask")] if "mask" in schema else None
+        if len(feature) == len(schema) + 1 and mask is None:
+            mask = feature[-1]
+        return value, mask
+
+    def _encode_modality(
+        self,
+        key: str,
+        emb: torch.Tensor,
+        mask: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        """Encode a single modality with padding-aware packed GRU execution."""
         if emb.dim() == 2:
             emb = emb.unsqueeze(1)
+            if mask is not None and mask.dim() == 1:
+                mask = mask.unsqueeze(1)
         elif emb.dim() == 4:
-            emb = emb.mean(dim=2)
-        _, h_n = self.encoders[key](emb)
-        return self.dropout(self.act(h_n[-1]))
+            code_mask = (
+                mask.to(device=emb.device, dtype=torch.bool)
+                if (mask is not None and mask.dim() == 3)
+                else (emb.abs().sum(dim=-1) > 0)
+            )
+            counts = code_mask.sum(dim=2)
+            emb = (emb * code_mask.unsqueeze(-1).to(emb.dtype)).sum(dim=2) / counts.clamp(
+                min=1
+            ).unsqueeze(-1).to(emb.dtype)
+            mask = counts > 0
+
+        if mask is None:
+            valid = emb.abs().sum(dim=-1) > 0  # [B, T]
+        else:
+            valid = mask.to(device=emb.device, dtype=torch.bool)
+
+        lengths = valid.long().sum(dim=1)  # [B]
+        has_valid = lengths > 0
+
+        if valid.all():
+            _, h_n = self.encoders[key](emb)
+            last_h = h_n[-1]
+        else:
+            # Handle both trailing padding and interior gaps by gathering valid steps cleanly
+            # via packed sequences when contiguous, or selecting the last valid step.
+            packed = pack_padded_sequence(
+                emb,
+                lengths.clamp(min=1).cpu(),
+                batch_first=True,
+                enforce_sorted=False,
+            )
+            _, h_n = self.encoders[key](packed)
+            last_h = torch.where(has_valid.unsqueeze(-1), h_n[-1], torch.zeros_like(h_n[-1]))
+
+        return self.dropout(self.act(last_h))
 
     def forward_from_embedding(
         self,
-        feature_embeddings: dict[str, torch.Tensor],
-        **kwargs,
+        **kwargs: torch.Tensor | tuple[torch.Tensor, ...],
     ) -> dict[str, torch.Tensor]:
-        reps = [self._encode_modality(k, feature_embeddings[k]) for k in self.feature_keys]
+        """Forward pass consuming pre-computed per-feature embeddings as keywords.
+
+        Compatible with PyHealth interpretability methods that invoke
+        ``model.forward_from_embedding(**inputs)``.
+        """
+        reps = []
+        for key in self.feature_keys:
+            val, mask = self._unpack_feature(key, kwargs[key])
+            reps.append(self._encode_modality(key, val, mask=mask))
 
         if self.fusion_mode == "early":
             fused = torch.cat(reps, dim=-1)
@@ -138,6 +211,7 @@ class ClinicalFusion(BaseModel):
             fused = self.gating(reps)
             logits = self.joint_head(fused)
         else:
+            # Late fusion averages per-modality logits; mean of reps is kept for optional embed=True.
             fused = torch.stack(reps, dim=0).mean(dim=0)
             mod_logits = [self.modality_heads[k](r) for k, r in zip(self.feature_keys, reps)]
             logits = torch.stack(mod_logits, dim=0).mean(dim=0)
@@ -153,5 +227,8 @@ class ClinicalFusion(BaseModel):
         return out
 
     def forward(self, **kwargs) -> dict[str, torch.Tensor]:
-        feature_embeddings = self.embedding_model({k: kwargs[k] for k in self.feature_keys})
-        return self.forward_from_embedding(feature_embeddings, **kwargs)
+        """Forward propagation over a PyHealth batch dictionary."""
+        embedded = self.embedding_model({k: kwargs[k] for k in self.feature_keys})
+        forward_kwargs = dict(kwargs)
+        forward_kwargs.update(embedded)
+        return self.forward_from_embedding(**forward_kwargs)
