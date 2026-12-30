@@ -211,7 +211,6 @@ class Trainer:
         load_best_model_at_last: bool = True,
         patience=None,
         keep_best_in_memory: bool = True,
-        stage: str | None = None,
     ):
         """Trains the model.
 
@@ -239,20 +238,11 @@ class Trainer:
                 last epoch's weights are kept (with a warning). With an output
                 directory the best weights are saved to ``best.ckpt`` instead.
                 Default is True.
-            stage: Training stage, for models trained in stages, e.g.
-                ``"pretrain"`` and then ``"finetune"``. It is passed to the
-                model's ``set_stage``, which defines the valid names. While
-                pretraining, a model has no label to predict, so validation
-                reports the loss only. Checkpoints are named after the stage
-                (``pretrain_best.ckpt``), so that one stage never restores the
-                weights of another. Default is None, which leaves the model's
-                stage as it is.
 
         Raises:
             TypeError: If the model is fit outside the trainer (it sets
                 ``fit_outside_trainer``, e.g. ``XGBoostModel``); call
-                ``model.fit(...)`` instead. Also if ``stage`` is given and the
-                model has no ``set_stage``.
+                ``model.fit(...)`` instead.
         """
         if getattr(self.model, "fit_outside_trainer", False):
             name = type(self.model).__name__
@@ -261,19 +251,11 @@ class Trainer:
                 f"with model.fit(train_dataloader, val_dataloader), then use "
                 f"Trainer.evaluate / inference / save_ckpt as usual."
             )
-        if stage is not None:
-            if not hasattr(self.model, "set_stage"):
-                name = type(self.model).__name__
-                raise TypeError(f"{name} has no set_stage; it has no training stages.")
-            self.model.set_stage(stage)
-        prefix = "" if stage is None else f"{stage}_"
-        last_ckpt, best_ckpt = f"{prefix}last.ckpt", f"{prefix}best.ckpt"
         if optimizer_params is None:
             optimizer_params = {"lr": 1e-3}
 
         # logging
         logger.info("Training:")
-        logger.info(f"Stage: {stage}")
         logger.info(f"Batch size: {train_dataloader.batch_size}")
         logger.info(f"Optimizer: {optimizer_class}")
         logger.info(f"Optimizer params: {optimizer_params}")
@@ -356,7 +338,7 @@ class Trainer:
             logger.info(f"--- Train epoch-{epoch}, step-{global_step} ---")
             logger.info(f"loss: {sum(training_loss) / len(training_loss):.4f}")
             if self.exp_path is not None:
-                self.save_ckpt(os.path.join(self.exp_path, last_ckpt))
+                self.save_ckpt(os.path.join(self.exp_path, "last.ckpt"))
 
             # validation
             if val_dataloader is not None:
@@ -375,7 +357,7 @@ class Trainer:
                         best_score = score
                         patience_counter = 0
                         if self.exp_path is not None:
-                            self.save_ckpt(os.path.join(self.exp_path, best_ckpt))
+                            self.save_ckpt(os.path.join(self.exp_path, "best.ckpt"))
                         elif restore_from_memory:
                             best_state = _cpu_state_dict(self.model)
                     else:
@@ -389,9 +371,9 @@ class Trainer:
 
         # load best model
         if load_best_model_at_last and self.exp_path is not None and os.path.isfile(
-            os.path.join(self.exp_path, best_ckpt)):
+            os.path.join(self.exp_path, "best.ckpt")):
             logger.info("Loaded best model")
-            self.load_ckpt(os.path.join(self.exp_path, best_ckpt))
+            self.load_ckpt(os.path.join(self.exp_path, "best.ckpt"))
         elif restore_from_memory and best_state is not None:
             logger.info("Loaded best model (kept in memory)")
             self.model.load_state_dict(best_state)
@@ -418,8 +400,7 @@ class Trainer:
             y_true_all: True labels, as the label processor's
                 :meth:`~pyhealth.processors.LabelProcessor.gather` gives them:
                 one array, or for the per-step ``timeseries_*`` labels a list
-                with one array per sample, over its label records. None if
-                the model makes no predictions, as in a pretraining stage.
+                with one array per sample, over its label records.
             y_prob_all: Predictions, in the same layout.
             loss_mean: Mean loss over batches.
             additional_outputs (only if requested): Dict of additional results.
@@ -442,7 +423,7 @@ class Trainer:
                     y_true, y_prob = label.to_numpy(output["y_true"], output["y_prob"])
                     y_true_all.extend(y_true)
                     y_prob_all.extend(y_prob)
-                elif "y_true" in output and "y_prob" in output:
+                else:
                     y_true_all.append(output["y_true"].cpu().numpy())
                     y_prob_all.append(output["y_prob"].cpu().numpy())
                 if additional_outputs is not None:
@@ -453,11 +434,9 @@ class Trainer:
         loss_mean = sum(loss_all) / len(loss_all)
         if label is not None:
             y_true_all, y_prob_all = label.gather(y_true_all, y_prob_all)
-        elif y_true_all:
+        else:
             y_true_all = np.concatenate(y_true_all, axis=0)
             y_prob_all = np.concatenate(y_prob_all, axis=0)
-        else:
-            y_true_all = y_prob_all = None
         outputs = [y_true_all, y_prob_all, loss_mean]
         if additional_outputs is not None:
             additional_outputs = {key: np.concatenate(val)

@@ -1,6 +1,9 @@
 import io
+import logging
 import math
+import tempfile
 import unittest
+from pathlib import Path
 
 import torch
 from torch import nn
@@ -10,6 +13,7 @@ from pyhealth.models import (
     MultiViewContrastiveModel,
     MultiViewContrastiveTimeSeriesModel,
 )
+from pyhealth.trainer import Trainer
 
 VIEWS = ("xt", "xd", "xf")
 
@@ -187,6 +191,54 @@ class TestMultiViewContrastiveModel(_ModelTests, unittest.TestCase):
                 projectors=nn.ModuleDict({"xd": nn.Linear(1, 16)}),
                 augmentations={"xt": lambda x: x},
             )
+
+
+class TestStagesWithTrainer(unittest.TestCase):
+    """``set_stage`` is all that ``Trainer`` needs to run both stages."""
+
+    def setUp(self):
+        torch.manual_seed(0)
+        self.loader = get_dataloader(_dataset([0, 1, 0, 1]), batch_size=2)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        # Trainer adds file handlers; close them so the folder can be removed.
+        self.addCleanup(self._close_log_handlers)
+
+    @staticmethod
+    def _close_log_handlers():
+        logger = logging.getLogger("pyhealth.trainer")
+        for handler in list(logger.handlers):
+            if isinstance(handler, logging.FileHandler):
+                handler.close()
+                logger.removeHandler(handler)
+
+    def _train(self, model, stage):
+        model.set_stage(stage)
+        trainer = Trainer(
+            model=model,
+            device="cpu",
+            output_path=self.tmp.name,
+            exp_name=stage,
+            metrics=["accuracy"],
+        )
+        trainer.train(
+            self.loader,
+            val_dataloader=self.loader,
+            epochs=1,
+            monitor="loss",
+            monitor_criterion="min",
+        )
+        self.assertTrue((Path(self.tmp.name) / stage / "best.ckpt").exists())
+        return trainer.evaluate(self.loader)
+
+    def test_pretrain_then_finetune(self):
+        for build in (_time_series, _generic):
+            source = build(_dataset([0, 1, 0, 1]))
+            self.assertEqual(set(self._train(source, "pretrain")), {"loss"})
+            target = build(_dataset([0, 1, 0, 1]))
+            target.load_pretrained_encoder(source)
+            scores = self._train(target, "finetune")
+            self.assertEqual(set(scores), {"accuracy", "loss"})
 
 
 class TestNTXentLoss(unittest.TestCase):

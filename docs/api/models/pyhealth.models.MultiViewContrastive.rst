@@ -19,7 +19,12 @@ code, whose shared attention layer attends over the time steps of each view.
 The generic model follows the paper's text (Section 3.4) and attends across the
 views at each time step.
 
-Both have two stages (see :doc:`../trainer`): ``"pretrain"`` optimizes the
+Use the time-series model for the time, derivative and frequency views of one
+signal. Use the generic model for signals recorded together, such as ECG and PPG,
+where a position is the same moment in every view. In ``xt`` and ``xf`` it is not:
+one is indexed by time, the other by frequency.
+
+Both have two stages, chosen with ``set_stage``: ``"pretrain"`` optimizes the
 NT-Xent loss between each sample and its augmented copy, and ``"finetune"`` adds
 the label loss and a prediction head.
 
@@ -41,10 +46,10 @@ the prediction head is copied.
     sleep = SleepEDFDataset(root="/path/to/sleep-edf")
     source = sleep.set_task(MVCLTrainingSleepEEG(subjects=range(20)))
     source_model = MultiViewContrastiveTimeSeriesModel(source)
-    Trainer(model=source_model).train(
+    source_model.set_stage("pretrain")
+    Trainer(model=source_model, exp_name="pretrain").train(
         get_dataloader(source, batch_size=128, shuffle=True),
         epochs=2,
-        stage="pretrain",
     )
 
     # target domain: seizure detection, TF-C ``.pt`` files
@@ -55,13 +60,15 @@ the prediction head is copied.
     )
     model = MultiViewContrastiveTimeSeriesModel(train)
     model.load_pretrained_encoder(source_model)
-    trainer = Trainer(model=model, metrics=["accuracy", "f1_macro"])
+    model.set_stage("finetune")
+    trainer = Trainer(
+        model=model, metrics=["accuracy", "f1_macro"], exp_name="finetune"
+    )
     trainer.train(
         get_dataloader(train, batch_size=16, shuffle=True),
         epochs=100,
         optimizer_params={"lr": 1e-3},
         weight_decay=1e-5,
-        stage="finetune",
     )
     print(trainer.evaluate(get_dataloader(test, batch_size=128)))
 

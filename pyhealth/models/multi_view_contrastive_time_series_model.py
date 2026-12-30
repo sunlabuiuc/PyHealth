@@ -48,9 +48,13 @@ class MultiViewContrastiveTimeSeriesModel(_MultiViewContrastiveBase):
     attention across the views instead; :class:`MultiViewContrastiveModel`
     does that. In both, the prediction head attends across the views.
 
-    Training has two stages, chosen with :meth:`set_stage` or with
-    ``Trainer.train(..., stage=...)``: ``"pretrain"`` (contrastive, on the
-    source domain, labels unused) and ``"finetune"`` (label loss plus
+    Use this model for the time, derivative and frequency views of one signal,
+    or to follow the authors' code. For several signals recorded together, use
+    :class:`MultiViewContrastiveModel`.
+
+    Training has two stages, chosen with :meth:`set_stage` before
+    ``Trainer.train``: ``"pretrain"`` (contrastive, on the source domain,
+    labels unused) and ``"finetune"`` (label loss plus
     ``lambda_cl`` times the contrastive loss, on the target domain; the
     paper's fine-tuning). To change domain, build a second model on the target
     dataset and call :meth:`load_pretrained_encoder`.

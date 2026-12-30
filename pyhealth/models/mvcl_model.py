@@ -65,7 +65,8 @@ class _MultiViewContrastiveBase(BaseModel):
     def set_stage(self, stage: str) -> None:
         """Selects the objective.
 
-        ``Trainer.train(..., stage=...)`` calls this.
+        Call it before ``Trainer.train``. Use one ``Trainer`` per stage, each
+        with its own ``exp_name``, so that their checkpoints stay apart.
 
         Args:
             stage: ``"pretrain"`` for the contrastive objective, or
@@ -205,8 +206,13 @@ class MultiViewContrastiveModel(_MultiViewContrastiveBase):
     pooled over time, and mapped to one embedding. The number of views is
     free; all encoders must return the same sequence length.
 
-    Training has two stages, chosen with :meth:`set_stage` or with
-    ``Trainer.train(..., stage=...)``:
+    Use this model for signals recorded together, such as ECG and PPG, where a
+    position is the same moment in every view. That does not hold for a signal
+    and its spectrum: for the time, derivative and frequency views of one signal,
+    use :class:`MultiViewContrastiveTimeSeriesModel`.
+
+    Training has two stages, chosen with :meth:`set_stage` before
+    ``Trainer.train``:
 
     - ``"pretrain"``: NT-Xent loss between each view's embedding and that of
       its augmented copy. Labels are not used.
