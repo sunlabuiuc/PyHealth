@@ -40,6 +40,8 @@ def _portable_command(args: argparse.Namespace, variant_name: str | None = None)
         command += f" --exclude-paper-gap {shlex.quote(key)}"
     for key in args.reinstate_paper_gap:
         command += f" --reinstate-paper-gap {shlex.quote(key)}"
+    for old, new in args.correct_deviation.items():
+        command += f" --correct-deviation {old} {new if new is not None else 'remove'}"
     if args.correction_reason is not None:
         command += ' --correction-reason "$CORRECTION_REASON"'
     return command + (" --export" if args.export else "")
@@ -74,6 +76,7 @@ def _execute(args: argparse.Namespace, reproduction: Reproduction) -> None:
         on_start=_announce,
         require_clean_source=args.export,
         reinstate_paper_gap=args.reinstate_paper_gap,
+        correct_deviations=args.correct_deviation,
         correction_reason=args.correction_reason,
     )
     if args.evaluate_from is not None:
@@ -154,6 +157,14 @@ def main(argv: list[str] | None = None) -> None:
         help="Explicitly compare a previously withheld paper gap on replay.",
     )
     parser.add_argument(
+        "--correct-deviation",
+        nargs=2,
+        action="append",
+        default=[],
+        metavar=("TRAINING", "EVALUATION"),
+        help="Replace a training deviation with an evaluation entry (one-based positions), or use 'remove' to withdraw it. Repeat as needed.",
+    )
+    parser.add_argument(
         "--correction-reason",
         help="Public explanation for a paper correction or reinstatement on replay.",
     )
@@ -165,9 +176,24 @@ def main(argv: list[str] | None = None) -> None:
     if args.variants and args.evaluate_from and args.variant is None:
         parser.error("Select one --variant when rescoring with --variants.")
     if (
-        args.reinstate_paper_gap or args.correction_reason is not None
+        args.reinstate_paper_gap
+        or args.correct_deviation
+        or args.correction_reason is not None
     ) and args.evaluate_from is None:
         parser.error("Corrections and reinstatement require --evaluate-from.")
+    corrections = {}
+    for old, new in args.correct_deviation:
+        try:
+            source = int(old)
+            target = None if new == "remove" else int(new)
+        except ValueError:
+            parser.error(
+                "--correct-deviation expects two indices or an index and 'remove'."
+            )
+        if source in corrections:
+            parser.error(f"Duplicate correction for training deviation {source}.")
+        corrections[source] = target
+    args.correct_deviation = corrections
     args.exclude_paper_gap = list(dict.fromkeys(args.exclude_paper_gap))
     args.reinstate_paper_gap = list(dict.fromkeys(args.reinstate_paper_gap))
     if args.validate_only and (

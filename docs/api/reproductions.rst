@@ -79,7 +79,12 @@ cited metrics and pass the original directory as ``evaluate_from`` in place of
 ``data_root``. Only open trusted saved runs because processors use pickle.
 Rescoring preserves the original training settings and requires matching
 dataset, task, models, seeds, splits and per-role training settings. It does
-not resume training. Original deviations and withheld gaps carry forward.
+not resume training. Omitted training deviations trigger a warning and
+remain in the effective list. The evaluation's ``deviation_changes`` records
+inherited, omitted, added and corrected notes. Pass ``correct_deviations={1: 2}``
+to replace the first training entry with the second evaluation entry or
+``{1: None}`` to withdraw it. Both require a nonblank ``correction_reason``.
+A note correction leaves withheld gaps unchanged.
 An explicit ``reinstate_paper_gap`` iterable and ``correction_reason`` argument
 to ``run()`` allow a previously withheld paper comparison to be reinstated.
 A corrected paper value or metadata also requires a reason. Each evaluation

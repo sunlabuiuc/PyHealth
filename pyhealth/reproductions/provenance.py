@@ -2,6 +2,8 @@
 
 import hashlib
 import json
+import warnings
+from collections.abc import Mapping
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from pydantic import TypeAdapter
@@ -145,15 +147,88 @@ class TrainingProvenance:
             else None,
         }
 
+    def _deviation_changes(
+        self, notes: Documentation, corrections: Mapping[int, int | None]
+    ) -> tuple[list[str], dict]:
+        """Match full notes across reordered lists and preserve unmatched training facts."""
+        original = self.deviations or []
+        current = notes.deviation_summaries
+        # Match each note once. Legacy reports only have text, so accept
+        # an unchanged reason when the YAML adds a scope to a legacy note.
+        saved = (
+            self.documentation["deviations"]
+            if self.documentation is not None
+            else original
+        )
+        retained = set()
+        repeated = set()
+        for j, note in enumerate(notes.deviations, 1):
+            candidates = (
+                (note.model_dump(exclude_none=True),)
+                if self.documentation is not None
+                else (current[j - 1], note.reason)
+            )
+            for i, entry in enumerate(saved, 1):
+                if i not in retained and entry in candidates:
+                    retained.add(i)
+                    repeated.add(j)
+                    break
+        replacements = set()
+        corrected = []
+        for source, target in corrections.items():
+            if (
+                type(source) is not int
+                or not 1 <= source <= len(original)
+                or source in retained
+            ):
+                raise ValueError(
+                    "Correct only a training deviation omitted from the evaluation"
+                )
+            if target is not None:
+                if (
+                    type(target) is not int
+                    or not 1 <= target <= len(current)
+                    or target in repeated
+                    or target in replacements
+                ):
+                    raise ValueError(
+                        "Each replacement must name a distinct new evaluation deviation"
+                    )
+                replacements.add(target)
+            corrected.append({"training_index": source, "evaluation_index": target})
+
+        inherited = [text for i, text in enumerate(original, 1) if i not in corrections]
+        omitted = [
+            text
+            for i, text in enumerate(original, 1)
+            if i not in corrections and i not in retained
+        ]
+        added = [
+            text
+            for j, text in enumerate(current, 1)
+            if j not in repeated and j not in replacements
+        ]
+        effective = inherited + [
+            text for j, text in enumerate(current, 1) if j not in repeated
+        ]
+        return list(dict.fromkeys(effective)), {
+            "inherited": inherited,
+            "omitted": omitted,
+            "added": added,
+            "corrected": corrected,
+        }
+
     def evaluation_disclosures(
         self,
         paper: dict,
-        deviations: list[str],
+        notes: Documentation,
         excluded: set[str],
         reinstated: set[str],
         reason: str | None,
-    ) -> tuple[list[str], set[str], dict | None]:
-        """Inherit withheld gaps and deviations; require reasons for corrections."""
+        correct_deviations: Mapping[int, int | None] | None = None,
+    ) -> tuple[list[str], set[str], dict | None, dict]:
+        """Resolve effective disclosures and record changes separately from the fit."""
+        deviations, changes = self._deviation_changes(notes, correct_deviations or {})
         # Missing legacy evidence withholds original metrics by default. An
         # explicit empty exclusion list instead confirms every gap was eligible.
         inherited = self.metrics if self.excluded is None else self.excluded
@@ -176,13 +251,14 @@ class TrainingProvenance:
                 for key in metrics.keys() & original.keys()
                 if metrics[key] != original[key]
             )
-        if (changed or reinstated) and not reason:
+        correcting = bool(changed or reinstated or changes["corrected"])
+        if correcting and (not reason or not reason.strip()):
             raise ValueError(
-                "Paper corrections and reinstated gaps require a correction reason"
+                "Paper changes, deviation corrections and reinstated gaps require a correction reason"
             )
-        if reason and not (changed or reinstated):
+        if reason and not correcting:
             raise ValueError(
-                "A correction reason requires a paper change or an explicit "
+                "A correction reason requires a paper change, deviation correction or explicit "
                 "reinstatement (--reinstate-paper-gap)"
             )
         correction = (
@@ -194,9 +270,22 @@ class TrainingProvenance:
             if reason
             else None
         )
-        effective = excluded | ((inherited & metrics.keys()) - reinstated)
-        return (
-            list(dict.fromkeys((self.deviations or []) + deviations)),
-            effective,
-            correction,
-        )
+        effective = {
+            key
+            for key in metrics
+            if key in excluded or (key in inherited and key not in reinstated)
+        }
+        if changes["omitted"]:
+            count = len(changes["omitted"])
+            warnings.warn(
+                f"Evaluation omitted {count} training deviation{'s' if count != 1 else ''}. "
+                "See deviation_changes.omitted for the retained entries.",
+                stacklevel=3,
+            )
+        if reinstated:
+            warnings.warn(
+                "Reinstated paper comparisons for this evaluation: "
+                + ", ".join(sorted(reinstated)),
+                stacklevel=3,
+            )
+        return deviations, effective, correction, changes

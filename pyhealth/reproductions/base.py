@@ -4,7 +4,7 @@ import copy
 import json
 import subprocess
 import tempfile
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 
 from pyhealth.benchmarks.model import _write_json
@@ -161,6 +161,7 @@ class Reproduction:
         on_start: Callable[[Path], None] | None = None,
         require_clean_source: bool = False,
         reinstate_paper_gap: Iterable[str] = (),
+        correct_deviations: Mapping[int, int | None] | None = None,
         correction_reason: str | None = None,
     ) -> dict:
         """Train or rescore both models and write a private aggregate report.
@@ -174,7 +175,9 @@ class Reproduction:
             require_clean_source: Reject local source changes and saved runs
                 without a clean training revision before starting an export.
             reinstate_paper_gap: Previously withheld metrics to compare on replay.
-            correction_reason: Explanation for corrected paper metadata or reinstated gaps.
+            correct_deviations: Map one-based training deviation positions to
+                evaluation positions, or None to withdraw a specific deviation.
+            correction_reason: Explanation for corrections or reinstated gaps.
 
         Returns:
             Report with configuration, provenance, per-seed scores and summary.
@@ -219,12 +222,24 @@ class Reproduction:
             if not isinstance(correction_reason, str) or not correction_reason.strip():
                 raise ValueError("Correction reason must be nonblank text")
             correction_reason = correction_reason.strip()
-        correction = None
-        if saved:
-            deviations, excluded, correction = saved.provenance.evaluation_disclosures(
-                paper, deviations, excluded, reinstated, correction_reason
+        if correct_deviations is not None and not isinstance(
+            correct_deviations, Mapping
+        ):
+            raise ValueError(
+                "Deviation corrections must map training to evaluation indices"
             )
-        elif reinstated or correction_reason is not None:
+        if saved:
+            deviations, excluded, correction, changes = (
+                saved.provenance.evaluation_disclosures(
+                    paper,
+                    notes,
+                    excluded,
+                    reinstated,
+                    correction_reason,
+                    correct_deviations,
+                )
+            )
+        elif reinstated or correct_deviations or correction_reason is not None:
             raise ValueError("Corrections and reinstatement require evaluate_from")
         task = self._scoring_plan(saved.training_commit) if saved else self.plan(commit)
         parent = output_dir.expanduser().resolve()
@@ -307,6 +322,7 @@ class Reproduction:
         if variant:
             report["variant"] = variant.model_dump(exclude_unset=True)
         if saved:
+            report["deviation_changes"] = changes
             report["training_provenance"] = saved.provenance.snapshot()
             report["training_report_sha256"] = saved.provenance.digest
             if correction is not None:

@@ -109,16 +109,119 @@ class TestReproduction(unittest.TestCase):
                 self.assertRaises(ValueError),
             ):
                 provenance.evaluation_disclosures(
-                    paper, [], excluded, reinstated, reason
+                    paper, self.load().documentation, excluded, reinstated, reason
                 )
         with self.assertRaisesRegex(ValueError, "Invalid saved withheld"):
             TrainingProvenance({**original, "excluded_paper_gaps": []}, metrics)
         unknown = TrainingProvenance({}, metrics)
         self.assertIsNone(unknown.snapshot()["excluded_paper_gaps"])
         self.assertEqual(
-            unknown.evaluation_disclosures(paper, [], set(), set(), None)[1],
+            unknown.evaluation_disclosures(
+                paper, self.load().documentation, set(), set(), None
+            )[1],
             set(metrics),
         )
+
+    def test_replay_deviation_changes(self):
+        first = {
+            "scope": "paper",
+            "parameter": "metrics",
+            "reason": "Different PR definition",
+        }
+        second = {
+            "scope": "controls",
+            "parameter": "training.batch_size",
+            "reason": "Reduced batch size",
+        }
+        extra = {"scope": "baseline", "reason": "Different baseline"}
+        self.config["deviations"] = [first, second]
+        experiment = self.load()
+        original = experiment.deviation_summaries
+        report = {
+            "documentation": experiment.documentation.model_dump(exclude_none=True),
+            "deviations": original,
+            "excluded_paper_gaps": ["pr_auc"],
+        }
+        saved = TrainingProvenance(report, experiment.metric_names)
+
+        def evaluate(entries, corrections=None, reason=None):
+            self.config["deviations"] = entries
+            return saved.evaluation_disclosures(
+                experiment.paper.model_dump(),
+                self.load().documentation,
+                set(),
+                set(),
+                reason,
+                corrections,
+            )
+
+        effective, gaps, correction, changes = evaluate([second, first])
+        self.assertEqual(effective, original)
+        self.assertEqual(gaps, {"pr_auc"})
+        self.assertIsNone(correction)
+        self.assertEqual(
+            changes,
+            {"inherited": original, "omitted": [], "added": [], "corrected": []},
+        )
+        effective, _, _, changes = evaluate([first, second, extra])
+        self.assertEqual(changes["added"], ["baseline: Different baseline"])
+        self.assertEqual(effective, original + changes["added"])
+        with self.assertWarnsRegex(UserWarning, "omitted 1"):
+            effective, _, _, changes = evaluate([second])
+        self.assertEqual(changes["omitted"], [original[0]])
+        self.assertEqual(effective, original)
+
+        replacement = {**first, "reason": "Different interpolation"}
+        for mapping, reason in (
+            ({1: 1}, None),
+            ({1: 1}, " "),
+            ({0: 1}, "bad"),
+            ({1: 4}, "bad"),
+            ({2: 1}, "still present"),
+            ({1: 2}, "existing"),
+        ):
+            with (
+                self.subTest(mapping=mapping, reason=reason),
+                self.assertRaises(ValueError),
+            ):
+                evaluate([replacement, second], mapping, reason)
+        effective, gaps, correction, changes = evaluate(
+            [extra, replacement, second], {1: 2}, "Checked the original scoring code"
+        )
+        self.assertEqual(
+            effective,
+            [
+                original[1],
+                "baseline: Different baseline",
+                "paper.metrics: Different interpolation",
+            ],
+        )
+        self.assertEqual(gaps, {"pr_auc"})
+        self.assertEqual(correction["reason"], "Checked the original scoring code")
+        self.assertEqual(
+            changes,
+            {
+                "inherited": [original[1]],
+                "added": ["baseline: Different baseline"],
+                "omitted": [],
+                "corrected": [{"training_index": 1, "evaluation_index": 2}],
+            },
+        )
+        self.assertEqual(saved.snapshot()["deviations"], original)
+        self.assertEqual(saved.snapshot()["documentation"], report["documentation"])
+
+    def test_legacy_deviation_matches_scoped_reason(self):
+        self.config["deviations"] = [{"scope": "controls", "reason": "Other cohort"}]
+        experiment = self.load()
+        saved = TrainingProvenance(
+            {"deviations": ["Other cohort"]}, experiment.metric_names
+        )
+        effective, _, _, changes = saved.evaluation_disclosures(
+            experiment.paper.model_dump(), experiment.documentation, set(), set(), None
+        )
+        self.assertEqual(effective, ["Other cohort"])
+        self.assertEqual(changes["added"], [])
+        self.assertEqual(changes["omitted"], [])
 
     def test_legacy_reinstatement_eligibility(self):
         paper = self.load().paper.model_dump()
@@ -135,7 +238,7 @@ class TestReproduction(unittest.TestCase):
         ):
             with self.subTest(reason=reason), self.assertRaises(ValueError):
                 TrainingProvenance(report, metrics).evaluation_disclosures(
-                    paper, [], set(), {requested}, reason
+                    paper, self.load().documentation, set(), {requested}, reason
                 )
 
     def test_saved_paper_rejects_unrecognized_fields(self):
@@ -1951,6 +2054,7 @@ class TestRun(unittest.TestCase):
             path.write_text(yaml.safe_dump(config))
             with (
                 synthetic_classes(),
+                self.assertWarnsRegex(UserWarning, "omitted 1 training deviation"),
                 patch.dict(DEFAULT_TRAINING, batch_size=99),
                 patch.object(
                     Trainer, "train", side_effect=AssertionError("unexpected training")
@@ -2040,12 +2144,25 @@ class TestRun(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "correction reason"):
                     runner.run(evaluate_from=run, output_dir=root / "rejected")
                 self.assertFalse((root / "rejected").exists())
-                corrected = runner.run(
-                    evaluate_from=run,
-                    output_dir=root / "corrected",
-                    reinstate_paper_gap=["pr_auc"],
-                    correction_reason="Verified average precision",
-                )
+                with self.assertWarnsRegex(
+                    UserWarning, "Reinstated paper comparisons.*pr_auc"
+                ):
+                    corrected = runner.run(
+                        evaluate_from=run,
+                        output_dir=root / "corrected",
+                        correct_deviations={1: 1},
+                        reinstate_paper_gap=["pr_auc"],
+                        correction_reason="Verified average precision",
+                    )
+            self.assertEqual(
+                corrected["deviations"], ["paper.metrics: Additional scoring note"]
+            )
+            self.assertEqual(
+                corrected["deviation_changes"]["corrected"],
+                [{"training_index": 1, "evaluation_index": 1}],
+            )
+            self.assertEqual(corrected["deviation_changes"]["added"], [])
+            self.assertEqual(corrected["deviation_changes"]["omitted"], [])
             self.assertEqual(corrected["experiment_id"], replay["experiment_id"])
             self.assertEqual(corrected["training_run_id"], replay["training_run_id"])
             self.assertNotEqual(corrected["run_id"], replay["run_id"])
@@ -2138,8 +2255,12 @@ class TestRun(unittest.TestCase):
             ):
                 del report[key]
             (run / "result.json").write_text(json.dumps(report))
-            replay = Reproduction(load_experiment(path)).run(
-                evaluate_from=run, output_dir=root / "rescored"
+            with self.assertWarnsRegex(UserWarning, "omitted 1"):
+                replay = Reproduction(load_experiment(path)).run(
+                    evaluate_from=run, output_dir=root / "rescored"
+                )
+            self.assertEqual(
+                replay["deviation_changes"]["omitted"], ["Originally disclosed"]
             )
             (rescored,) = (root / "rescored").iterdir()
             with self.assertRaisesRegex(ValueError, "Select the original training run"):
@@ -2177,11 +2298,38 @@ class TestRun(unittest.TestCase):
             ):
                 cli.main(args)
             self.assertIn("--reinstate-paper-gap", errors.getvalue())
+            for invalid in (
+                ["1", "remove"],
+                ["1", "remove", "--correct-deviation", "1", "remove"],
+                ["1", "invalid"],
+            ):
+                with (
+                    self.subTest(invalid=invalid),
+                    redirect_stderr(io.StringIO()),
+                    self.assertRaises(SystemExit),
+                ):
+                    cli.main(args[:-2] + ["--correct-deviation", *invalid])
             self.assertFalse(output.exists())
-            cli.main(args + ["--reinstate-paper-gap", "pr_auc"] * 2)
+            with self.assertWarnsRegex(
+                UserWarning, "Reinstated paper comparisons.*pr_auc"
+            ):
+                cli.main(
+                    args
+                    + ["--correct-deviation", "1", "remove"]
+                    + ["--reinstate-paper-gap", "pr_auc"] * 2
+                )
             (result,) = output.glob("*/result.json")
             restored = json.loads(result.read_text())
             self.assertIsNone(restored["training_provenance"]["excluded_paper_gaps"])
+            self.assertEqual(restored["deviations"], [])
+            self.assertEqual(
+                restored["training_provenance"]["deviations"], ["Originally disclosed"]
+            )
+            self.assertEqual(
+                restored["deviation_changes"]["corrected"],
+                [{"training_index": 1, "evaluation_index": None}],
+            )
+            self.assertIn("--correct-deviation 1 remove", restored["command"])
             self.assertEqual(restored["excluded_paper_gaps"], ["roc_auc"])
             self.assertIsNone(restored["summary"]["roc_auc"]["port_minus_paper"])
             self.assertIsNotNone(restored["summary"]["pr_auc"]["port_minus_paper"])

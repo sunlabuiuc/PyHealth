@@ -134,7 +134,7 @@ private report and any aggregate export include the following fields.
 | --- | --- |
 | `documentation` | This invocation's structured `assumptions`, `deviations` and `changelog`, including references. Omitted lists become empty lists. |
 | `training_provenance.documentation` | On replay, the original training snapshot. A value of `null` means the older report did not record structured notes. |
-| `deviations` | Text summaries for the comparison table, such as `controls.dataset: Different study cohort`. Replay retains original summaries and appends new ones. |
+| `deviations` | Text summaries for the comparison table, such as `controls.dataset: Different study cohort`. Replay keeps inherited summaries and adds new ones unless explicitly corrected. |
 
 For example, if an author later confirms the learning rate, remove the
 assumption from the current YAML and record the finding in the changelog.
@@ -349,26 +349,48 @@ refitting processors or training. Missing or inconsistent artifacts stop the
 comparison. Use a compatible checkout and dependencies. The runner does not
 verify code equivalence across revisions or restore optimizer state.
 
-The report preserves training disclosures even if the evaluation YAML omits
-them. Its `deviations` list includes the original entries followed by new
-entries, and `excluded_paper_gaps` lists the effective withheld comparisons.
-To correct previously reported paper metadata or reinstate a withheld gap,
-record an explicit reason. For example:
+### Review changes to disclosures
+
+Replay leaves the training directory untouched. In the new report,
+`training_provenance` holds the original disclosures, `documentation` holds
+the evaluation YAML notes, and `deviations` lists the effective summaries.
+The `deviation_changes` record explains the difference.
+
+| Field | Meaning |
+| --- | --- |
+| `inherited` | Training summaries that still apply, including omissions. |
+| `omitted` | Inherited entries missing from the evaluation YAML. Replay warns and retains them. |
+| `added` | New evaluation notes that do not replace a training entry. |
+| `corrected` | One-based links from the training list to replacement entries in the evaluation list. A null evaluation index records a withdrawal. |
+
+Reordering entries has no effect. Matching uses the full note, including
+its reference. For older text-only reports, an identical reason or scoped
+summary counts as a match. Editing a note without declaring a correction
+keeps the original and records the edit as an addition.
+
+To replace a note, omit its old wording from the evaluation YAML and add the
+replacement. For example, if the first training deviation misidentified the
+metric definition and the second evaluation entry explains the correction,
+run the following after checking that the paper comparison is valid.
 
 ```sh
 python -m pyhealth.reproductions "$EXPERIMENT" \
   --evaluate-from "$SAVED_RUN" --output-dir "$OUTPUT_DIR" \
-  --reinstate-paper-gap pr_auc \
+  --correct-deviation 1 2 --reinstate-paper-gap pr_auc \
   --correction-reason "Confirmed the paper uses average precision."
 ```
 
-A reason alone is rejected. Adding or removing scoring keys alone does
-not count as a correction.
-Changing a previously cited value or other paper metadata does. The original
-paper record, deviations and exclusions remain in `training_provenance`;
-the correction is recorded separately. Deviations are append-only on replay:
-explain a correction in a new deviation rather than silently deleting one.
-Review correction reasons for private information before export.
+Count from one in the saved report's `deviations` and the evaluation YAML's
+`deviations`, respectively. Use `--correct-deviation 1 remove` to withdraw
+an incorrect entry without a replacement. Repeat the flag for other changes
+covered by the same reason. The reason is recorded under `correction.reason`.
+
+A deviation correction alone leaves withheld gaps in place. Only an explicit
+`--reinstate-paper-gap` can restore a withheld comparison. Replay warns and
+records restored metrics in `correction.reinstated_paper_gaps`. Other withheld
+metrics stay excluded when scored. A reason is required for corrections,
+including changes to previously cited paper values. Adding or dropping scoring
+keys alone does not justify a correction reason. Review free text before export.
 
 Replay validates the original paper record against the current `paper` schema.
 Unrecognized top-level paper fields stop replay. Keep extra reported training
