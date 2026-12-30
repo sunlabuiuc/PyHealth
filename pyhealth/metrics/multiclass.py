@@ -41,10 +41,13 @@ def multiclass_metrics_fn(
         - cwECEt_adapt: classwise adaptive ECE with threshold=min(0.01,1/K). Check :func:`pyhealth.metrics.calibration.ece_classwise`.
         - hits@K: fraction of samples whose true class is among the K
             highest-probability classes, for any positive integer K
-            (e.g. "hits@3" returns the key "HITS@3")
+            (e.g. "hits@3" returns the key "HITS@3"). Classes tied with
+            the true class share its average rank, so a tie does not count as
+            a hit unless that average rank is within K.
         - hits@n: shorthand that returns HITS@1, HITS@5 and HITS@10 together
         - mean_rank: mean rank of the true class (1 is best); also returns
-            mean_reciprocal_rank
+            mean_reciprocal_rank. Tied classes share their average rank, and a
+            non-finite true-class probability ranks last.
 
     The following metrics related to the prediction sets are accepted as well, but will be ignored if y_predset is None:
 
@@ -225,9 +228,11 @@ def multiclass_metrics_fn(
 def _true_label_ranks(y_true: np.ndarray, y_prob: np.ndarray) -> np.ndarray:
     """Returns the 1-based rank of the true class in each row of ``y_prob``.
 
-    A class tied with another for the same probability shares the better rank:
-    the rank counts only classes with a strictly higher probability, so the
-    result depends on the model's scores and not on the order of the columns.
+    Classes tied with the true class share their average rank (the mid-rank
+    convention used by ``scipy.stats.rankdata``), so the result depends on the
+    model's scores and not on the order of the columns. A row whose true-class
+    probability is not finite ranks last, which is where ``np.argsort`` placed
+    it when ranks were read off a sort.
     """
     y_true = np.asarray(y_true)
     num_classes = y_prob.shape[1]
@@ -239,9 +244,14 @@ def _true_label_ranks(y_true: np.ndarray, y_prob: np.ndarray) -> np.ndarray:
             f"[0, {num_classes - 1}] for y_prob with {num_classes} classes."
         )
     if len(y_true) == 0:
-        return np.empty(0, dtype=int)
+        return np.empty(0, dtype=float)
     true_prob = y_prob[np.arange(len(y_true)), y_true]
-    return (y_prob > true_prob[:, None]).sum(axis=1) + 1
+    higher = (y_prob > true_prob[:, None]).sum(axis=1)
+    tied = (y_prob == true_prob[:, None]).sum(axis=1)
+    ranks = higher + (tied + 1) / 2.0
+    # NaN compares false against every probability, so it would otherwise
+    # collect the best possible rank.
+    return np.where(np.isnan(true_prob), float(num_classes), ranks)
 
 
 def _hits_at_k(ranking: np.ndarray, k: int) -> float:

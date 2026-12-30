@@ -72,24 +72,43 @@ class TestMulticlassRankingMetrics(unittest.TestCase):
         for value in result.values():
             self.assertTrue(math.isnan(value))
 
-    def test_ties_share_the_better_rank(self):
-        # Equal probabilities: every class ties for first, whichever column the
-        # true label sits in.
+    def test_tied_classes_share_their_average_rank(self):
+        # Every class ties for first, so the true class takes the average of
+        # ranks 1 to 4 wherever its column sits.
         y_prob = np.array([[0.25, 0.25, 0.25, 0.25]] * 4)
         for label in range(4):
             with self.subTest(label=label):
                 result = multiclass_metrics_fn(
                     np.array([label] * 4), y_prob, metrics=["mean_rank", "hits@1"]
                 )
-                self.assertAlmostEqual(result["mean_rank"], 1.0)
-                self.assertAlmostEqual(result["HITS@1"], 1.0)
+                self.assertAlmostEqual(result["mean_rank"], 2.5)
+                self.assertAlmostEqual(result["HITS@1"], 0.0)
+
+    def test_two_way_tie_at_the_top_averages_both_ranks(self):
+        # Two classes share the top probability, so the true class ranks 1.5
+        # and is outside the top 1.
+        y_true = np.array([1])
+        y_prob = np.array([[0.5, 0.5, 0.0]])
+        result = multiclass_metrics_fn(y_true, y_prob, metrics=["mean_rank", "hits@1"])
+        self.assertAlmostEqual(result["mean_rank"], 1.5)
+        self.assertAlmostEqual(result["HITS@1"], 0.0)
+
+    def test_non_finite_true_probability_ranks_last(self):
+        # A diverged model that emits NaN for the true class must not collect
+        # the best rank.
+        y_true = np.array([1])
+        y_prob = np.array([[0.6, np.nan, 0.3]])
+        result = multiclass_metrics_fn(y_true, y_prob, metrics=["mean_rank", "hits@1"])
+        self.assertAlmostEqual(result["mean_rank"], 3.0)
+        self.assertAlmostEqual(result["HITS@1"], 0.0)
 
     def test_tied_class_ranks_below_strictly_higher_classes(self):
-        # Two classes score strictly higher, so the tie at 0.05 ranks third.
+        # Two classes score strictly higher, and the tie at 0.05 takes the
+        # average of ranks 3 and 4.
         y_true = np.array([2])
         y_prob = np.array([[0.6, 0.3, 0.05, 0.05]])
         result = multiclass_metrics_fn(y_true, y_prob, metrics=["mean_rank"])
-        self.assertAlmostEqual(result["mean_rank"], 3.0)
+        self.assertAlmostEqual(result["mean_rank"], 3.5)
 
     def test_out_of_range_label_raises(self):
         y_true = np.array([2])
