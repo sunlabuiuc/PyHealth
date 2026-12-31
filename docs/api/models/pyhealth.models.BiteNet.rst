@@ -8,19 +8,32 @@ IEEE International Conference on Data Mining (ICDM 2020): 412-421.
 Paper link: https://doi.org/10.1109/ICDM50108.2020.00050
 Official implementation: https://github.com/Xueping/BiteNet
 
-Temporal interval features
---------------------------
+Breaking changes and migration
+------------------------------
 
 By default, BiteNet learns a lookup table for elapsed days (Section IV-B).
 Declare ``"interval": "tensor"`` in the task schema. Both forward paths
 require an aligned ``interval`` tensor. Set ``max_interval`` to at least one
-more than the largest ID in the dataset. The default table has 365 rows.
+more than the largest ID in the dataset. The default table has 365 rows. You can also pass IDs directly as a
+batch keyword without declaring a schema field. The model checks for
+missing IDs when you supply the batch.
 
 To restore the previous temporal input and encoding defaults, use
 ``BiteNet(dataset, interval_key=None, pos_encoding="sinusoidal")``.
 With ``interval_key=None``, the model tries ``interval``, then ``time``, then
 sequence positions. Legacy inputs accept ``[batch_size, seq_len]`` or
 ``[batch_size]``.
+
+These settings restore the previous temporal behavior. The directional
+masks now exclude self-attention, so predictions can change. Old checkpoints
+may contain unused code projections for ``interval`` or ``time``. Those keys
+are no longer registered and can cause strict checkpoint loading to fail.
+
+Temporal interval features
+--------------------------
+
+Set ``pos_encoding="none"`` to disable temporal encoding. Both forward
+paths then ignore interval inputs and can run without them.
 
 To use another field name, declare ``"day_ids": "tensor"`` in the input
 schema and construct ``BiteNet(dataset, interval_key="day_ids")``. Both forward
@@ -30,9 +43,11 @@ values with vocabulary indices.
 
 For the authors' convention, count days from the first retained admission
 and add one in the task. Visits on days 0, 7 and 40 become ``[1, 8, 41]``.
-Use 0 for padding. The model applies no additional shift. With a named field,
-learned embeddings require ``max_interval`` greater than the largest ID.
-Sinusoidal encoding has no such limit.
+Use 0 for padding. The model applies no additional shift. Both named and
+legacy inputs accept integer-valued numeric tensors, including integral
+floats. Boolean masks, complex numbers and nonfinite values are invalid.
+Learned lookups reject IDs and generated positions outside the table
+instead of clipping them. Sinusoidal encoding has no upper table bound.
 
 Reference embeddings in the authors' TensorFlow implementation
 --------------------------------------------------------------
@@ -93,9 +108,6 @@ PyHealth lets softmax run on a temporary unmasked row, then discards the
 entire projected contribution, including its bias, before adding the residual.
 The visit's own representation still reaches layer normalization. This applies
 to both stacks for a single visit. Padded visits produce zero output.
-
-Existing checkpoints have the same directional layer shapes, but predictions
-can change because earlier versions allowed self-attention within each stack.
 
 Sequence Pooling
 ----------------

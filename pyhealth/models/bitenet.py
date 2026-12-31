@@ -66,6 +66,7 @@ class AttentionPooling(nn.Module):
     ) -> None:
         super().__init__()
         self.embedding_dim = embedding_dim
+        self.feature_wise = feature_wise
         self.net = nn.Sequential(
             nn.Linear(embedding_dim, embedding_dim),
             nn.ReLU(),
@@ -155,6 +156,8 @@ class BiteNetTemporalEncoding(nn.Module):
         self.dropout = nn.Dropout(dropout)
 
         if pos_encoding == "embedding":
+            if max_interval < 1:
+                raise ValueError("max_interval must be positive for learned embeddings.")
             self.interval_embeddings = nn.Embedding(max_interval, embedding_dim)
         else:
             self.interval_embeddings = None
@@ -181,6 +184,14 @@ class BiteNetTemporalEncoding(nn.Module):
         ids: torch.Tensor, target_len: int, max_val: int | None = None
     ) -> torch.Tensor:
         """Pads or truncates temporal sequence IDs to match target sequence length."""
+        if ids.dtype == torch.bool or ids.is_complex():
+            raise TypeError("Interval IDs must be real numeric values, excluding booleans.")
+        if ids.dim() not in (1, 2):
+            raise ValueError("Expected interval IDs with shape [batch] or [batch, visits].")
+        if not torch.equal(ids, ids.clamp_min(0).long()):
+            raise ValueError("Interval IDs must be nonnegative integers.")
+        if max_val is not None and (ids >= max_val).any():
+            raise ValueError(f"Interval IDs must be less than max_interval={max_val}.")
         if ids.dim() == 1:
             ids = ids.unsqueeze(1).expand(-1, target_len)
         elif ids.size(1) > target_len:
@@ -194,8 +205,6 @@ class BiteNetTemporalEncoding(nn.Module):
             )
             pad = last_val.expand(-1, pad_len)
             ids = torch.cat([ids, pad], dim=1)
-        if max_val is not None:
-            ids = torch.clamp(ids, 0, max_val - 1)
         return ids
 
     def forward(
@@ -240,13 +249,13 @@ class BiteNetTemporalEncoding(nn.Module):
             positions = positions.unsqueeze(0).expand(batch_size, -1)
             if self.pos_encoding == "embedding":
                 assert self.interval_embeddings is not None
-                # When zero is padding, the first implicit visit uses ID one.
-                if self.interval_embeddings.padding_idx == 0:
-                    if seq_len >= self.max_interval:
-                        raise ValueError("One-based positions must be below max_interval.")
-                    positions = positions + 1
-                clamped_pos = torch.clamp(positions.long(), 0, self.max_interval - 1)
-                enc = self.interval_embeddings(clamped_pos)
+                start = int(self.interval_embeddings.padding_idx == 0)
+                if seq_len + start > self.max_interval:
+                    raise ValueError(
+                        f"seq_len={seq_len} with positions starting at {start} "
+                        f"exceeds max_interval={self.max_interval}."
+                    )
+                enc = self.interval_embeddings(positions.long() + start)
             else:
                 enc = self._sinusoidal_encoding(positions, self.embedding_dim)
 
@@ -445,7 +454,9 @@ class BiteNet(BaseModel):
             when pooling codes and when using attention to pool visits.
             The default shares one scalar weight per token (Eqs. 6–10).
             Set True to match the authors’ released pooling layer.
-        interval_key: Required batch field when set. Supply a numeric tensor
+        interval_key: Required batch field when set and temporal encoding
+            is enabled. May be supplied directly at forward time. Set to
+            None for legacy lookup and fallback. Supply a numeric tensor
             of nonnegative integer IDs shaped ``[batch_size, seq_len]``, aligned
             to visits. Use a tensor processor to preserve IDs. Learned IDs
             must be smaller than ``max_interval``. Defaults to ``"interval"``.
@@ -525,9 +536,11 @@ class BiteNet(BaseModel):
         self.pos_encoding = pos_encoding
         self.max_interval = max_interval
         self.pooling = pooling
+        self.feature_wise_pooling = feature_wise_pooling
+        self.reference_embeddings = reference_embeddings
 
         self.interval_key = interval_key
-        if interval_key is not None:
+        if pos_encoding != "none" and interval_key is not None:
             processor = dataset.input_processors.get(interval_key)
             if hasattr(processor, "code_vocab"):
                 raise ValueError(
@@ -536,9 +549,10 @@ class BiteNet(BaseModel):
                 )
 
         # Protect auxiliary temporal inputs from being treated as code tokens
-        self.code_feature_keys = [
-            k for k in self.feature_keys if k not in ("interval", "time", interval_key)
-        ]
+        temporal_keys = {"interval", "time"}
+        if interval_key is not None:
+            temporal_keys.add(interval_key)
+        self.code_feature_keys = [k for k in self.feature_keys if k not in temporal_keys]
         if not self.code_feature_keys:
             raise ValueError(
                 "BiteNet requires at least one code feature stream in dataset "
@@ -547,11 +561,12 @@ class BiteNet(BaseModel):
 
         self.embedding_model = EmbeddingModel(dataset, embedding_dim)
 
-        # EmbeddingModel builds layers for every schema field. The named
-        # interval field bypasses code embedding and has no trainable projection.
+        # Processors supply the padded time tensors. Only the temporal encoder
+        # consumes them, so keep their projections out of the optimizer.
         layers = self.embedding_model.embedding_layers
-        if interval_key is not None and interval_key in layers:
-            del layers[interval_key]
+        for key in temporal_keys:
+            if key in layers:
+                del layers[key]
 
         # Temporal position / interval encoding
         self.temporal_encoding = BiteNetTemporalEncoding(
@@ -637,21 +652,26 @@ class BiteNet(BaseModel):
 
     def _interval_ids(self, batch: dict[str, Any]) -> torch.Tensor | None:
         """Resolve the same temporal input for raw and pre-embedded features."""
-        if self.interval_key is None:
-            ids = batch.get("interval", batch.get("time"))
-            return ids[0] if isinstance(ids, tuple) else ids
-
-        ids = batch.get(self.interval_key)
+        if self.pos_encoding == "none":
+            return None
+        key = self.interval_key
+        if key is None:
+            key = "interval" if "interval" in batch else "time"
+        ids = batch.get(key)
         if isinstance(ids, tuple):
+            if not ids:
+                raise ValueError(f"Empty interval tuple for '{key}'.")
             ids = ids[0]
         if ids is None:
-            raise ValueError(f"Missing interval tensor '{self.interval_key}'.")
+            if self.interval_key is None:
+                return None
+            raise ValueError(
+                f"Missing interval tensor '{key}'. Supply it in the batch, declare "
+                f"'{key}': 'tensor' in the input schema or use interval_key=None "
+                "for positional fallback."
+            )
         if not isinstance(ids, torch.Tensor):
-            raise TypeError(f"Expected interval tensor '{self.interval_key}'.")
-        if not torch.equal(ids, ids.clamp_min(0).long()):
-            raise ValueError("Interval IDs must be nonnegative integers.")
-        if self.pos_encoding == "embedding" and (ids >= self.max_interval).any():
-            raise ValueError("Interval IDs must be less than max_interval.")
+            raise TypeError(f"Expected interval tensor '{key}'.")
         return ids
 
     def forward_from_embedding(self, **kwargs) -> dict[str, Any]:
@@ -659,7 +679,7 @@ class BiteNet(BaseModel):
 
         Args:
             **kwargs: Embedded features, true label tensors, and optional
-                temporal IDs (required when ``interval_key`` is set).
+                temporal IDs (required for named fields when encoding is enabled).
 
         Returns:
             Dictionary containing ``"logit"``, ``"y_prob"``, and optionally
@@ -780,7 +800,7 @@ class BiteNet(BaseModel):
 
         Args:
             **kwargs: Inputs matching dataset processor schemas and optional
-                temporal IDs (required when ``interval_key`` is set).
+                temporal IDs (required for named fields when encoding is enabled).
 
         Returns:
             Dictionary containing ``"logit"``, ``"y_prob"``, and optionally
