@@ -110,6 +110,38 @@ def _to_datetime(value: Any) -> datetime | None:
         return None
 
 
+def fill_gaps(values: np.ndarray) -> np.ndarray | None:
+    """Fills the empty steps of one series.
+
+    Each NaN takes the last earlier measured value, and the NaNs before the
+    first measurement take the first measured value.
+
+    Args:
+        values: a 1-D series with NaN where nothing was measured.
+
+    Returns:
+        A filled copy, or None when nothing was measured.
+
+    Examples:
+        >>> import numpy as np
+        >>> nan = float("nan")
+        >>> fill_gaps(np.array([nan, 2.0, nan, 5.0, nan])).tolist()
+        [2.0, 2.0, 2.0, 5.0, 5.0]
+        >>> fill_gaps(np.array([nan, nan])) is None
+        True
+    """
+    measured = ~np.isnan(values)
+    if not measured.any():
+        return None
+    first = int(np.argmax(measured))
+    # Index of the last measured step at or before each step (0 before the
+    # first one, overwritten just below).
+    last = np.maximum.accumulate(np.where(measured, np.arange(len(values)), 0))
+    filled = values[last]
+    filled[:first] = filled[first]
+    return filled
+
+
 def hourly_vitals(
     readings: Sequence[tuple[datetime, int, float]],
     start: datetime,
@@ -174,15 +206,10 @@ def hourly_vitals(
         for tier in (1, 0):  # fallback first, so preferred readings overwrite
             seen = counts[name][tier] > 0
             series[row, seen] = sums[name][tier, seen] / counts[name][tier, seen]
-        measured = ~np.isnan(series[row])
-        if not measured.any():
+        filled = fill_gaps(series[row])
+        if filled is None:
             return None
-        first = int(np.argmax(measured))
-        # Index of the last measured hour at or before each hour (0 before
-        # the first one, fixed just below).
-        last = np.maximum.accumulate(np.where(measured, np.arange(time_len), 0))
-        series[row] = series[row][last]
-        series[row, :first] = series[row, first]
+        series[row] = filled
     return series
 
 

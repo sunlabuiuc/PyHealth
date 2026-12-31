@@ -548,6 +548,10 @@ from .tardiff_mimic3 import (
     TarDiffICUStayMIMIC3 as TarDiffICUStayMIMIC3,
     TarDiffMortalityMIMIC3 as TarDiffMortalityMIMIC3,
 )
+from .tardiff_eicu import (
+    TarDiffICUStayEICU as TarDiffICUStayEICU,
+    TarDiffMortalityEICU as TarDiffMortalityEICU,
+)
 from .short_term_survival import (
     ShortTermSurvivalMIMIC3 as ShortTermSurvivalMIMIC3,
 )
