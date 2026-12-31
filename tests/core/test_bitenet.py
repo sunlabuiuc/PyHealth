@@ -9,6 +9,7 @@ import torch
 
 from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.models import BiteNet
+from tests.core.bitenet_fixtures import pooling_reference, set_pooling_weights
 from pyhealth.models.bitenet import (
     AttentionPooling,
     BiteNetEncoder,
@@ -95,6 +96,50 @@ class TestBiteNet(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             BiteNet(dataset=dummy_ds)
+
+    def test_feature_wise_pooling_reference(self):
+        """Each column selects a different code, at all three pooling sites."""
+        model = BiteNet(
+            dataset=self.dataset, embedding_dim=2, heads=1,
+            feature_wise_pooling=True,
+        ).double().eval()
+        codes, weights, expected = pooling_reference()
+        x = torch.from_numpy(codes).unsqueeze(0)
+        target = torch.from_numpy(expected).unsqueeze(0)
+        torch.testing.assert_close(target, x.new_tensor([[1.5, 25.0]]))
+        for name in ("intra_visit_pool", "forward_pool", "backward_pool"):
+            with self.subTest(site=name):
+                self.assertEqual(getattr(self.model, name).net[-1].out_features, 1)
+                pool = getattr(model, name)
+                set_pooling_weights(pool)
+                torch.testing.assert_close(
+                    pool.net(x).softmax(dim=1)[0], torch.from_numpy(weights)
+                )
+                torch.testing.assert_close(pool(x), target)
+                torch.testing.assert_close(pool(x.flip(1)), target)
+        # Within visits, pool codes independently and retain the visit axis.
+        visits = torch.stack((x, x.flip(1)), dim=1)
+        torch.testing.assert_close(
+            model._pool_embedding(visits), target.unsqueeze(1).expand(-1, 2, -1)
+        )
+
+    def test_feature_wise_pooling_padding_and_gradients(self):
+        """Padded codes contribute neither values nor gradients."""
+        pool = AttentionPooling(2, dropout=0, feature_wise=True)
+        set_pooling_weights(pool)
+        x = torch.tensor(
+            [[[1., 10.], [3., 30.], [99., 99.]],
+             [[4., 40.], [5., 50.], [6., 60.]]], requires_grad=True
+        )
+        mask = torch.tensor([[True, True, False], [False, False, False]])
+        out = pool(x, mask)
+        torch.testing.assert_close(out, x.new_tensor([[1.5, 25.], [0., 0.]]))
+        out.sum().backward()
+        for tensor in (x, *pool.parameters()):
+            self.assertIsNotNone(tensor.grad)
+            self.assertTrue(torch.isfinite(tensor.grad).all())
+        self.assertTrue(x.grad[mask].abs().sum() > 0)
+        self.assertTrue((x.grad[~mask] == 0).all())
 
     def test_attention_pooling_standalone(self):
         """Verifies AttentionPooling forward pass and output shapes."""

@@ -33,6 +33,8 @@ class AttentionPooling(nn.Module):
     Args:
         embedding_dim: Dimensionality of inputs and projected representations.
         dropout: Dropout rate applied to intermediate activations. Default is 0.1.
+        feature_wise: Score each feature independently across tokens. By
+            default, all features share one attention weight per token.
 
     Examples:
         >>> import torch
@@ -45,14 +47,16 @@ class AttentionPooling(nn.Module):
         torch.Size([2, 32])
     """
 
-    def __init__(self, embedding_dim: int, dropout: float = 0.1) -> None:
+    def __init__(
+        self, embedding_dim: int, dropout: float = 0.1, feature_wise: bool = False
+    ) -> None:
         super().__init__()
         self.embedding_dim = embedding_dim
         self.net = nn.Sequential(
             nn.Linear(embedding_dim, embedding_dim),
             nn.ReLU(),
             nn.Dropout(dropout),
-            nn.Linear(embedding_dim, 1),
+            nn.Linear(embedding_dim, embedding_dim if feature_wise else 1),
         )
 
     def forward(
@@ -68,7 +72,7 @@ class AttentionPooling(nn.Module):
         Returns:
             Pooled representation tensor of shape ``[batch_size, embedding_dim]``.
         """
-        scores = self.net(x)  # [batch_size, seq_len, 1]
+        scores = self.net(x)  # [batch, tokens, features] or [batch, tokens, 1]
         if mask is not None:
             # Guard against all-padded sequences to prevent NaNs in softmax
             all_pad = ~mask.any(dim=1)
@@ -428,6 +432,9 @@ class BiteNet(BaseModel):
         max_interval: Maximum inter-visit interval index. Default is 365.
         pooling: Sequence pooling method: ``"attention"``, ``"mean"``, or
             ``"cls"``. Default is ``"attention"``.
+        feature_wise_pooling: Learn separate weights per embedding feature
+            when pooling codes and when using attention to pool visits.
+            Defaults to False for compatibility with scalar checkpoints.
 
     Examples:
         >>> import torch
@@ -473,6 +480,7 @@ class BiteNet(BaseModel):
         pos_encoding: str = "sinusoidal",
         max_interval: int = 365,
         pooling: str = "attention",
+        feature_wise_pooling: bool = False,
     ) -> None:
         super().__init__(dataset=dataset)
         if pooling not in ("attention", "mean", "cls"):
@@ -516,7 +524,9 @@ class BiteNet(BaseModel):
         )
 
         # Intra-visit pooling for hierarchical code inputs
-        self.intra_visit_pool = AttentionPooling(embedding_dim, dropout=dropout)
+        self.intra_visit_pool = AttentionPooling(
+            embedding_dim, dropout=dropout, feature_wise=feature_wise_pooling
+        )
 
         # Inter-visit bidirectional encoders
         self.forward_encoder = BiteNetEncoder(
@@ -535,8 +545,12 @@ class BiteNet(BaseModel):
         )
 
         # Attention pooling for inter-visit forward and backward representations
-        self.forward_pool = AttentionPooling(embedding_dim, dropout=dropout)
-        self.backward_pool = AttentionPooling(embedding_dim, dropout=dropout)
+        self.forward_pool = AttentionPooling(
+            embedding_dim, dropout=dropout, feature_wise=feature_wise_pooling
+        )
+        self.backward_pool = AttentionPooling(
+            embedding_dim, dropout=dropout, feature_wise=feature_wise_pooling
+        )
 
         # Bidirectional fusion feed-forward network
         self.fusion = nn.Sequential(
