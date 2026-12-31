@@ -55,6 +55,20 @@ Pass the output of ``model.embedding_model`` directly to
 When reloading a checkpoint, retain the same ``reference_embeddings``
 setting because the weight shapes are identical in both modes.
 
+Within-visit code attention
+---------------------------
+
+Set ``code_attention=True`` to apply the masked encoder in Equations 16–17
+before pooling hierarchical inputs shaped ``[batch, visits, codes]``.
+Both forward paths use the same encoder. Each code can attend to every
+other valid code in its visit. For example, in ``[A, B, pad]``, A sees only B
+and B sees only A. A singleton keeps its residual with zero attention
+contribution, and a fully padded visit pools to zero.
+
+The code encoder uses the configured ``heads``, ``num_layers`` and ``dropout``
+with its own weights. Flat sequences bypass it. Leave ``code_attention=False``
+(the default) for direct pooling when loading earlier checkpoints.
+
 Feature-wise attention
 ----------------------
 

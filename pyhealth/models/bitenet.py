@@ -312,13 +312,14 @@ class BiteNetEncoder(nn.Module):
     implementation, forward queries attend only to earlier observed visits
     and backward queries only to later observed visits. With no eligible key,
     the residual carries the query forward without an attention contribution.
+    Direction ``"code"`` permits every other valid code in the same visit.
     Direction ``"none"`` permits all valid keys, including the query itself.
 
     Args:
         d_model: Dimensionality of inputs and outputs.
         heads: Number of attention heads. Default is 4.
         num_layers: Number of stacked encoder layers. Default is 1.
-        direction: Temporal masking direction: ``"forward"``, ``"backward"``,
+        direction: Masking mode: ``"forward"``, ``"backward"``, ``"code"``,
             or ``"none"``. Default is ``"forward"``.
         dropout: Dropout rate. Default is 0.1.
 
@@ -341,9 +342,10 @@ class BiteNetEncoder(nn.Module):
         dropout: float = 0.1,
     ) -> None:
         super().__init__()
-        if direction not in ("forward", "backward", "none"):
+        if direction not in ("forward", "backward", "code", "none"):
             raise ValueError(
-                f"direction must be 'forward', 'backward', or 'none', got {direction!r}"
+                "direction must be 'forward', 'backward', 'code', or 'none', "
+                f"got {direction!r}"
             )
         self.d_model = d_model
         self.heads = heads
@@ -375,6 +377,8 @@ class BiteNetEncoder(nn.Module):
             blocked = key >= query
         elif self.direction == "backward":
             blocked = key <= query
+        elif self.direction == "code":
+            blocked = key == query
         else:
             blocked = x.new_zeros((x.size(1), x.size(1)), dtype=torch.bool)
 
@@ -408,7 +412,7 @@ class BiteNet(BaseModel):
     BiteNet models longitudinal patient EHR journeys through a bidirectional
     temporal architecture:
         1. Intra-visit representation: Encodes medical codes within each visit
-           into a visit representation using attention pooling.
+           with optional masked code attention followed by attention pooling.
         2. Temporal interval encoding: Injects inter-visit time intervals
            or sequence positions.
         3. Inter-visit bidirectional encoding: Evaluates forward (past-to-present)
@@ -454,6 +458,9 @@ class BiteNet(BaseModel):
             The paper leaves initialization and output scaling unspecified.
             Defaults to False. When enabled, supply precomputed embeddings
             with the TensorFlow scaling already applied.
+        code_attention: Apply masked self-attention to hierarchical codes
+            before pooling (Eqs. 16–17). Defaults to False for compatibility
+            with checkpoints trained using direct pooling.
 
     Examples:
         >>> import torch
@@ -504,6 +511,7 @@ class BiteNet(BaseModel):
         feature_wise_pooling: bool = False,
         interval_key: str | None = "interval",
         reference_embeddings: bool = False,
+        code_attention: bool = False,
     ) -> None:
         super().__init__(dataset=dataset)
         if pooling not in ("attention", "mean", "cls"):
@@ -573,6 +581,13 @@ class BiteNet(BaseModel):
                 )
 
         # Intra-visit pooling for hierarchical code inputs
+        self.code_encoder = (
+            BiteNetEncoder(
+                embedding_dim, heads, num_layers, direction="code", dropout=dropout
+            )
+            if code_attention
+            else None
+        )
         self.intra_visit_pool = AttentionPooling(
             embedding_dim, dropout=dropout, feature_wise=feature_wise_pooling
         )
@@ -617,14 +632,16 @@ class BiteNet(BaseModel):
         """Flattens or pools hierarchical code sequences into ``[batch, seq_len, hidden]``."""
         if x.dim() == 4:
             batch_size, num_visits, num_codes, dim = x.shape
-            x_flat = x.view(batch_size * num_visits, num_codes, dim)
+            x_flat = x.reshape(batch_size * num_visits, num_codes, dim)
             code_mask = None
             if mask is not None and mask.dim() >= 3:
-                code_mask = mask.view(batch_size * num_visits, num_codes)
-            elif mask is None:
-                code_mask = (x != 0).any(dim=-1).view(
-                    batch_size * num_visits, num_codes
-                )
+                code_mask = mask.reshape(batch_size * num_visits, num_codes)
+            elif mask is None or self.code_encoder is not None:
+                code_mask = (x_flat != 0).any(dim=-1)
+                if mask is not None:
+                    code_mask = code_mask & mask.reshape(-1, 1)
+            if self.code_encoder is not None:
+                x_flat = self.code_encoder(x_flat, mask=code_mask)
             pooled = self.intra_visit_pool(x_flat, mask=code_mask)
             return pooled.view(batch_size, num_visits, dim)
         if x.dim() == 2:

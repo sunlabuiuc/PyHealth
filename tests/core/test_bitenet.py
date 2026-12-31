@@ -10,6 +10,7 @@ import torch
 from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.models import BiteNet
 from tests.core.bitenet_fixtures import (
+    code_attention_example,
     embedding_reference,
     interval_dataset,
     pooling_reference,
@@ -255,6 +256,37 @@ class TestBiteNet(unittest.TestCase):
         with self.assertRaises(ValueError):
             BiteNetEncoder(d_model=32, direction="invalid_dir")
 
+    def test_code_attention_before_pooling(self):
+        """Only the two valid peers exchange values, including projection bias."""
+        model = BiteNet(
+            interval_dataset(), embedding_dim=4, heads=2,
+            interval_key="day_ids", code_attention=True,
+        ).eval()
+        contribution, pooled = code_attention_example(model)
+        expected = torch.zeros(3, 3, 4)
+        expected[0, 0] = torch.tensor([1., 2., 1., 1.])
+        expected[0, 1] = torch.tensor([2., 1., 1., 1.])
+        torch.testing.assert_close(contribution, expected)
+        torch.testing.assert_close(pooled[0, 2], torch.zeros(4))
+
+    def test_code_attention_forward_paths(self):
+        """Both entry points use the encoder independently within each visit."""
+        dataset = interval_dataset(key="interval")
+        batch = next(iter(get_dataloader(dataset, batch_size=2, shuffle=False)))
+        model = BiteNet(dataset, embedding_dim=8, code_attention=True).eval()
+        out = model(**batch)
+        embedded = model.embedding_model({"conditions": batch["conditions"]})
+        direct = model.forward_from_embedding(**embedded, interval=batch["interval"])
+        torch.testing.assert_close(out["logit"], direct["logit"])
+        x = embedded["conditions"]
+        pooled = model._pool_embedding(x)
+        torch.testing.assert_close(model._pool_embedding(x.flip(2)), pooled)
+        torch.testing.assert_close(model._pool_embedding(x[:, :1]), pooled[:, :1])
+        out["loss"].backward()
+        grad = model.code_encoder.layers[0].self_attn.out_proj.weight.grad
+        self.assertTrue(torch.isfinite(grad).all())
+        self.assertGreater(grad.abs().sum().item(), 0)
+
     def test_strict_visit_attention(self):
         """Measure attention before normalization, separately from the residual."""
         x = torch.eye(4)[:3].unsqueeze(0)
@@ -293,7 +325,7 @@ class TestBiteNet(unittest.TestCase):
     def test_directional_boundary_gradients(self):
         """Singleton, padded and empty histories must have finite gradients."""
         mask = torch.tensor([[True, True, False], [False, True, False], [False] * 3])
-        for direction in ("forward", "backward"):
+        for direction in ("forward", "backward", "code"):
             with self.subTest(direction=direction):
                 encoder = BiteNetEncoder(4, heads=2, direction=direction, num_layers=2)
                 x = torch.randn(3, 3, 4, requires_grad=True)

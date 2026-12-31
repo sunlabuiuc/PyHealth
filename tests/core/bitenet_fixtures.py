@@ -25,6 +25,32 @@ def interval_dataset(key="day_ids"):
     )
 
 
+@torch.no_grad()
+def code_attention_example(model):
+    """Measure the attention term before normalization on three visits.
+
+    Identity values and output projection expose the selected peer. A unit
+    bias makes leakage through a fully masked projection visible.
+    """
+    layer = model.code_encoder.layers[0]
+    attn = layer.self_attn
+    attn.in_proj_weight.zero_()
+    attn.in_proj_weight[8:].copy_(torch.eye(4))
+    attn.out_proj.weight.copy_(torch.eye(4))
+    attn.out_proj.bias.fill_(1)
+    codes = torch.eye(4)[:3].repeat(3, 1, 1)
+    mask = torch.tensor([[True, True, False], [True, False, False], [False] * 3])
+    inputs = []
+    hook = layer.norm1.register_forward_pre_hook(
+        lambda module, args: inputs.append(args[0])
+    )
+    try:
+        pooled = model._pool_embedding(codes.unsqueeze(0), mask.unsqueeze(0))
+    finally:
+        hook.remove()
+    return inputs[0] - codes, pooled
+
+
 def embedding_reference():
     """Fixed D=4 lookup verified with EmbeddingSharedWeights at f9760e5.
 
@@ -92,6 +118,11 @@ def main():
     print("Embedding IDs", ids)
     print("TensorFlow reference", reference)
     dataset = interval_dataset()
+    model = BiteNet(dataset, embedding_dim=4, heads=2, interval_key="day_ids",
+                    code_attention=True).eval()
+    contribution, _ = code_attention_example(model)
+    print("Attention before residual addition (pair, singleton, padding)")
+    print(contribution)
     for enabled in (False, True):
         model = BiteNet(
             dataset, embedding_dim=4, interval_key="day_ids",
