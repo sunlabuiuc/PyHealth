@@ -608,6 +608,8 @@ class TestBiteNet(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "max_interval"):
             model(**batch)
         ids = batch.pop("day_ids")
+        with self.assertRaisesRegex(TypeError, "day_ids"):
+            model(**batch, day_ids=ids.tolist())
         with self.assertRaisesRegex(ValueError, "day_ids"):
             model(**batch, time=ids)
         with self.assertRaisesRegex(ValueError, "day_ids"):

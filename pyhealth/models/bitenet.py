@@ -644,8 +644,10 @@ class BiteNet(BaseModel):
         ids = batch.get(self.interval_key)
         if isinstance(ids, tuple):
             ids = ids[0]
+        if ids is None:
+            raise ValueError(f"Missing interval tensor '{self.interval_key}'.")
         if not isinstance(ids, torch.Tensor):
-            raise ValueError(f"Expected interval tensor '{self.interval_key}'.")
+            raise TypeError(f"Expected interval tensor '{self.interval_key}'.")
         if not torch.equal(ids, ids.clamp_min(0).long()):
             raise ValueError("Interval IDs must be nonnegative integers.")
         if self.pos_encoding == "embedding" and (ids >= self.max_interval).any():
@@ -709,12 +711,15 @@ class BiteNet(BaseModel):
             else:
                 mask = self._mask_from_embeddings(value).to(self.device)
 
-            if self.interval_key is not None and interval_ids is not None:
-                if interval_ids.shape != (batch_size, seq_len):
-                    raise ValueError(
-                        f"'{self.interval_key}' must have shape {(batch_size, seq_len)} "
-                        f"to align with '{feature_key}'."
-                    )
+            if (
+                self.interval_key is not None
+                and interval_ids is not None
+                and interval_ids.shape != (batch_size, seq_len)
+            ):
+                raise ValueError(
+                    f"'{self.interval_key}' must have shape {(batch_size, seq_len)} "
+                    f"to align with '{feature_key}'."
+                )
 
             # Temporal interval / position encoding
             temporal_enc = self.temporal_encoding(
