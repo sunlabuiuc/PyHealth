@@ -1,8 +1,9 @@
 # Contributor: Ibrahim Rabiu (GitHub: @alhibb, alhibb01@gmail.com)
-# Paper: Chen, Xueping, et al. "BiteNet: Bidirectional Temporal Encoder Network
+# Paper: Peng, Xueping, et al. "BiteNet: Bidirectional Temporal Encoder Network
 # to Predict Medical Outcomes."
 # IEEE International Conference on Data Mining (ICDM 2020): 412-421.
-# Paper link: https://ieeexplore.ieee.org/document/9378278
+# Official implementation: https://github.com/Xueping/BiteNet
+# Paper link: https://doi.org/10.1109/ICDM50108.2020.00050
 
 import math
 from typing import Any, cast
@@ -19,7 +20,7 @@ from pyhealth.models.utils import get_last_visit
 class AttentionPooling(nn.Module):
     """Attention pooling layer.
 
-    Paper: Chen et al. "BiteNet: Bidirectional Temporal Encoder Network to
+    Paper: Peng et al. "BiteNet: Bidirectional Temporal Encoder Network to
     Predict Medical Outcomes." IEEE ICDM 2020.
 
     Computes an attention-weighted sum over a sequence of feature representations:
@@ -93,7 +94,7 @@ class AttentionPooling(nn.Module):
 class BiteNetTemporalEncoding(nn.Module):
     """Temporal interval and position encoding for BiteNet.
 
-    Paper: Chen et al. "BiteNet: Bidirectional Temporal Encoder Network to
+    Paper: Peng et al. "BiteNet: Bidirectional Temporal Encoder Network to
     Predict Medical Outcomes." IEEE ICDM 2020.
 
     Encodes inter-visit time intervals or sequence positions using sinusoidal
@@ -278,7 +279,7 @@ class BiteNetEncoderLayer(nn.Module):
 class BiteNetEncoder(nn.Module):
     """Directional Transformer encoder stack for BiteNet.
 
-    Paper: Chen et al. "BiteNet: Bidirectional Temporal Encoder Network to
+    Paper: Peng et al. "BiteNet: Bidirectional Temporal Encoder Network to
     Predict Medical Outcomes." IEEE ICDM 2020.
 
     Applies multi-head self-attention with directional temporal causal masking:
@@ -382,10 +383,11 @@ class BiteNetEncoder(nn.Module):
 class BiteNet(BaseModel):
     """BiteNet model for electronic health records.
 
-    Paper: Chen, Xueping, et al. "BiteNet: Bidirectional Temporal Encoder Network
+    Paper: Peng, Xueping, et al. "BiteNet: Bidirectional Temporal Encoder Network
     to Predict Medical Outcomes."
     IEEE International Conference on Data Mining (ICDM 2020): 412-421.
-    Paper link: https://ieeexplore.ieee.org/document/9378278
+    Official implementation: https://github.com/Xueping/BiteNet
+    Paper link: https://doi.org/10.1109/ICDM50108.2020.00050
 
     BiteNet models longitudinal patient EHR journeys through a bidirectional
     temporal architecture:

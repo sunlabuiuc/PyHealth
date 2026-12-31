@@ -3,9 +3,9 @@ pyhealth.models.BiteNet
 
 The AttentionPooling, BiteNetTemporalEncoding, BiteNetEncoder, and BiteNet model for electronic health records.
 
-Paper: Chen, Xueping, et al. "BiteNet: Bidirectional Temporal Encoder Network to Predict Medical Outcomes."
+Paper: Peng, Xueping, et al. "BiteNet: Bidirectional Temporal Encoder Network to Predict Medical Outcomes."
 IEEE International Conference on Data Mining (ICDM 2020): 412-421.
-Paper link: https://ieeexplore.ieee.org/document/9378278
+Paper link: https://doi.org/10.1109/ICDM50108.2020.00050
 Official implementation: https://github.com/Xueping/BiteNet
 
 Temporal Interval Features:

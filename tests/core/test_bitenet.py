@@ -1,5 +1,5 @@
 # Contributor: Ibrahim Rabiu (GitHub: @alhibb, alhibb01@gmail.com)
-# Paper: Chen, Xueping, et al. "BiteNet: Bidirectional Temporal Encoder Network
+# Paper: Peng, Xueping, et al. "BiteNet: Bidirectional Temporal Encoder Network
 # to Predict Medical Outcomes."
 # IEEE International Conference on Data Mining (ICDM 2020): 412-421.
 
