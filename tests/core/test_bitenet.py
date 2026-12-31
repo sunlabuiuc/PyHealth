@@ -1,5 +1,5 @@
 # Contributor: Ibrahim Rabiu (GitHub: @alhibb, alhibb01@gmail.com)
-# Paper: Chen, Xueping, et al. "BiteNet: Bidirectional Temporal Encoder Network
+# Paper: Peng, Xueping, et al. "BiteNet: Bidirectional Temporal Encoder Network
 # to Predict Medical Outcomes."
 # IEEE International Conference on Data Mining (ICDM 2020): 412-421.
 
@@ -9,6 +9,12 @@ import torch
 
 from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.models import BiteNet
+from tests.core.bitenet_fixtures import (
+    embedding_reference,
+    interval_dataset,
+    pooling_reference,
+    set_pooling_weights,
+)
 from pyhealth.models.bitenet import (
     AttentionPooling,
     BiteNetEncoder,
@@ -62,6 +68,8 @@ class TestBiteNet(unittest.TestCase):
             heads=2,
             num_layers=1,
             pooling="attention",
+            interval_key=None,
+            pos_encoding="sinusoidal",
         )
 
     def test_init(self):
@@ -89,12 +97,66 @@ class TestBiteNet(unittest.TestCase):
                 {"patient_id": "p0", "interval": [5], "label": 1},
                 {"patient_id": "p1", "interval": [10], "label": 0},
             ],
-            input_schema={"interval": "sequence"},
+            input_schema={"interval": "tensor"},
             output_schema={"label": "binary"},
             dataset_name="test_empty_bitenet",
         )
         with self.assertRaises(ValueError):
             BiteNet(dataset=dummy_ds)
+
+    def test_scalar_pooling_default(self):
+        """Equations 6–10 share each token's weight across features."""
+        model = BiteNet(self.dataset, embedding_dim=2, heads=1).eval()
+        x = torch.tensor([[[1., 10.], [3., 30.]]])
+        for name in ("intra_visit_pool", "forward_pool", "backward_pool"):
+            with self.subTest(site=name), torch.no_grad():
+                pool = getattr(model, name)
+                self.assertEqual(pool.net[-1].out_features, 1)
+                pool.net[-1].weight.zero_()
+                torch.testing.assert_close(pool(x), torch.tensor([[2., 20.]]))
+
+    def test_feature_wise_pooling_reference(self):
+        """Each column selects a different code, at all three pooling sites."""
+        model = BiteNet(
+            dataset=self.dataset, embedding_dim=2, heads=1,
+            feature_wise_pooling=True,
+        ).double().eval()
+        codes, weights, expected = pooling_reference()
+        x = torch.from_numpy(codes).unsqueeze(0)
+        target = torch.from_numpy(expected).unsqueeze(0)
+        torch.testing.assert_close(target, x.new_tensor([[1.5, 25.0]]))
+        for name in ("intra_visit_pool", "forward_pool", "backward_pool"):
+            with self.subTest(site=name):
+                pool = getattr(model, name)
+                set_pooling_weights(pool)
+                torch.testing.assert_close(
+                    pool.net(x).softmax(dim=1)[0], torch.from_numpy(weights)
+                )
+                torch.testing.assert_close(pool(x), target)
+                torch.testing.assert_close(pool(x.flip(1)), target)
+        # Within visits, pool codes independently and retain the visit axis.
+        visits = torch.stack((x, x.flip(1)), dim=1)
+        torch.testing.assert_close(
+            model._pool_embedding(visits), target.unsqueeze(1).expand(-1, 2, -1)
+        )
+
+    def test_feature_wise_pooling_padding_and_gradients(self):
+        """Padded codes contribute neither values nor gradients."""
+        pool = AttentionPooling(2, dropout=0, feature_wise=True)
+        set_pooling_weights(pool)
+        x = torch.tensor(
+            [[[1., 10.], [3., 30.], [99., 99.]],
+             [[4., 40.], [5., 50.], [6., 60.]]], requires_grad=True
+        )
+        mask = torch.tensor([[True, True, False], [False, False, False]])
+        out = pool(x, mask)
+        torch.testing.assert_close(out, x.new_tensor([[1.5, 25.], [0., 0.]]))
+        out.sum().backward()
+        for tensor in (x, *pool.parameters()):
+            self.assertIsNotNone(tensor.grad)
+            self.assertTrue(torch.isfinite(tensor.grad).all())
+        self.assertTrue(x.grad[mask].abs().sum() > 0)
+        self.assertTrue((x.grad[~mask] == 0).all())
 
     def test_attention_pooling_standalone(self):
         """Verifies AttentionPooling forward pass and output shapes."""
@@ -192,6 +254,56 @@ class TestBiteNet(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             BiteNetEncoder(d_model=32, direction="invalid_dir")
+
+    def test_strict_visit_attention(self):
+        """Measure attention before normalization, separately from the residual."""
+        x = torch.eye(4)[:3].unsqueeze(0)
+        # Zero queries and keys give equal weights to exactly the permitted keys.
+        expected = {
+            "forward": [[0, 0, 0], [1, 0, 0], [0.5, 0.5, 0]],
+            "backward": [[0, 0.5, 0.5], [0, 0, 1], [0, 0, 0]],
+        }
+        for direction, weights in expected.items():
+            with self.subTest(direction=direction), torch.no_grad():
+                encoder = BiteNetEncoder(4, heads=2, direction=direction).eval()
+                layer = encoder.layers[0]
+                attn = layer.self_attn
+                attn.in_proj_weight.zero_()
+                attn.in_proj_weight[8:].copy_(torch.eye(4))
+                attn.out_proj.weight.copy_(torch.eye(4))
+                attn.out_proj.bias.fill_(1)
+                inputs = []
+                hook = layer.norm1.register_forward_pre_hook(
+                    lambda module, args: inputs.append(args[0])
+                )
+                try:
+                    encoder(x)
+                    encoder(x, mask=torch.tensor([[True, False, True]]))
+                    encoder(x[:, :1])
+                finally:
+                    hook.remove()
+                w = x.new_tensor(weights)
+                # The projection bias must also disappear for an empty row.
+                torch.testing.assert_close(inputs[0] - x, w @ x + w.sum(-1, keepdim=True))
+                query, key = (2, 0) if direction == "forward" else (0, 2)
+                torch.testing.assert_close(inputs[1][:, query], x[:, query] + x[:, key] + 1)
+                torch.testing.assert_close(inputs[1][:, key], x[:, key])
+                torch.testing.assert_close(inputs[2], x[:, :1])
+
+    def test_directional_boundary_gradients(self):
+        """Singleton, padded and empty histories must have finite gradients."""
+        mask = torch.tensor([[True, True, False], [False, True, False], [False] * 3])
+        for direction in ("forward", "backward"):
+            with self.subTest(direction=direction):
+                encoder = BiteNetEncoder(4, heads=2, direction=direction, num_layers=2)
+                x = torch.randn(3, 3, 4, requires_grad=True)
+                out = encoder(x, mask)
+                self.assertTrue(torch.isfinite(out).all())
+                self.assertTrue((out[~mask] == 0).all())
+                out[..., 0].sum().backward()
+                for tensor in (x, *encoder.parameters()):
+                    self.assertTrue(torch.isfinite(tensor.grad).all())
+                self.assertTrue((x.grad[~mask] == 0).all())
 
     def test_multilayer_backward_encoder_padded_input(self):
         """Verifies backward encoder with num_layers>=2 handles padded rows without NaN."""
@@ -296,6 +408,7 @@ class TestBiteNet(unittest.TestCase):
             dataset_name="test_mc_bitenet",
         )
         mc_model = BiteNet(
+            interval_key=None,
             dataset=mc_dataset,
             embedding_dim=32,
             heads=2,
@@ -323,6 +436,7 @@ class TestBiteNet(unittest.TestCase):
             dataset_name="test_ml_bitenet",
         )
         ml_model = BiteNet(
+            interval_key=None,
             dataset=ml_dataset,
             embedding_dim=32,
             heads=2,
@@ -335,6 +449,187 @@ class TestBiteNet(unittest.TestCase):
         self.assertEqual(out["y_prob"].shape[0], 2)
         self.assertTrue(torch.all(out["y_prob"] >= 0.0))
         self.assertTrue(torch.all(out["y_prob"] <= 1.0))
+
+    def test_reference_embedding_initialization(self):
+        """D=16 gives a reference standard deviation of 1/4 for both tables."""
+        model = BiteNet(
+            interval_dataset(key="interval"), embedding_dim=16, reference_embeddings=True
+        )
+        codes = model.embedding_model.embedding_layers["conditions"]
+        for layer in (codes, model.temporal_encoding.interval_embeddings):
+            with torch.random.fork_rng(devices=[]):
+                torch.random.default_generator.manual_seed(42)
+                layer.reset_parameters()
+                torch.random.default_generator.manual_seed(42)
+                expected = torch.empty_like(layer.weight).normal_(0, 0.25)
+            torch.testing.assert_close(layer.weight, expected)
+
+    def test_reference_embeddings(self):
+        """Check code and interval values and gradients against fixed TF results."""
+        ids, weights, expected, gradient = embedding_reference()
+        model = BiteNet(
+            interval_dataset(key="interval"), embedding_dim=4, reference_embeddings=True
+        ).eval()
+        codes = model.embedding_model.embedding_layers["conditions"]
+        temporal = model.temporal_encoding
+        with torch.no_grad():
+            codes.weight[:3].copy_(weights)
+            temporal.interval_embeddings.weight[:3].copy_(weights)
+        embedded = model.embedding_model({"conditions": ids.unsqueeze(1)})
+        days = temporal(seq_len=3, interval_ids=ids)
+        torch.testing.assert_close(embedded["conditions"], expected.unsqueeze(1))
+        torch.testing.assert_close(days, expected)
+        (embedded["conditions"].sum() + days.sum()).backward()
+        for layer in (codes, temporal.interval_embeddings):
+            torch.testing.assert_close(layer.weight.grad[:3], gradient)
+
+    def test_reference_position_fallback(self):
+        """Only the opt-in learned positions reserve index zero for padding."""
+        dataset = interval_dataset(key="interval")
+        for enabled in (False, True):
+            temporal = BiteNet(
+                dataset, embedding_dim=4, interval_key=None, max_interval=3,
+                reference_embeddings=enabled,
+            ).temporal_encoding.eval()
+            positions = torch.tensor([[1, 2] if enabled else [0, 1]])
+            torch.testing.assert_close(
+                temporal(seq_len=2, batch_size=1),
+                temporal(seq_len=2, interval_ids=positions),
+            )
+            if enabled:
+                with self.assertRaisesRegex(ValueError, "max_interval"):
+                    temporal(seq_len=3, batch_size=1)
+
+    def test_embedding_compatibility(self):
+        """Default lookup is unscaled. Precomputed embeddings are never scaled twice."""
+        dataset = interval_dataset()
+        batch = next(iter(get_dataloader(dataset, batch_size=2, shuffle=False)))
+        model = BiteNet(dataset, embedding_dim=4, interval_key="day_ids").eval()
+        codes = model.embedding_model.embedding_layers["conditions"]
+        torch.testing.assert_close(
+            codes(batch["conditions"]), codes.weight[batch["conditions"]]
+        )
+        temporal = model.temporal_encoding
+        days = batch["day_ids"]
+        torch.testing.assert_close(
+            temporal(seq_len=3, interval_ids=days),
+            temporal.interval_embeddings.weight[days.long()],
+        )
+        scaled = BiteNet(
+            dataset, embedding_dim=4, interval_key="day_ids", reference_embeddings=True
+        ).eval()
+        scaled.load_state_dict(model.state_dict())
+        embedded = scaled.embedding_model({"conditions": batch["conditions"]})
+        torch.testing.assert_close(embedded["conditions"], 2 * codes(batch["conditions"]))
+        direct = scaled.forward_from_embedding(**embedded, day_ids=batch["day_ids"])
+        torch.testing.assert_close(scaled(**batch)["logit"], direct["logit"])
+
+    def test_default_interval_lookup(self):
+        """Default execution requires aligned IDs and trains the selected rows."""
+        dataset = interval_dataset(key="interval")
+        batch = next(iter(get_dataloader(dataset, batch_size=2, shuffle=False)))
+        model = BiteNet(dataset, embedding_dim=8).eval()
+        table = model.temporal_encoding.interval_embeddings
+        ids = batch.pop("interval")
+        with self.assertRaisesRegex(ValueError, "interval"):
+            model(**batch, time=ids)
+        with self.assertRaisesRegex(ValueError, "shape"):
+            model(**batch, interval=ids[:, :2])
+        # Differentiate the visit inputs directly so classifier initialization
+        # cannot suppress gradients through the output activation.
+        visits = []
+        hook = model.forward_encoder.register_forward_pre_hook(
+            lambda module, args: visits.append(args[0])
+        )
+        try:
+            model(**batch, interval=ids)
+        finally:
+            hook.remove()
+        visits[0][ids != 0].sum().backward()
+        expected = torch.zeros_like(table.weight)
+        expected[1] = 2
+        expected[8] = expected[41] = 1
+        torch.testing.assert_close(table.weight.grad, expected)
+
+    def test_custom_interval_lookup(self):
+        """Trace IDs from task samples to the actual embedding table on both paths."""
+        dataset = interval_dataset()
+        batch = next(iter(get_dataloader(dataset, batch_size=2, shuffle=False)))
+        model = BiteNet(
+            dataset, embedding_dim=8, interval_key="day_ids", pos_encoding="embedding"
+        ).eval()
+        self.assertEqual(model.code_feature_keys, ["conditions"])
+        self.assertNotIn("day_ids", model.embedding_model.embedding_layers)
+        expected = torch.tensor([[1, 8, 41], [1, 0, 0]])
+        seen = []
+        table = model.temporal_encoding.interval_embeddings
+        hook = table.register_forward_pre_hook(
+            lambda module, args: seen.append(args[0].clone())
+        )
+        try:
+            # The explicitly named field takes priority over legacy aliases.
+            output = model(**batch, interval=torch.zeros_like(expected))
+            embedded = model.embedding_model({"conditions": batch["conditions"]})
+            direct = model.forward_from_embedding(
+                **embedded, day_ids=(batch["day_ids"], expected != 0)
+            )
+        finally:
+            hook.remove()
+        self.assertEqual(len(seen), 2)
+        for ids in seen:
+            torch.testing.assert_close(ids, expected)
+        torch.testing.assert_close(output["logit"], direct["logit"])
+
+    def test_custom_sinusoidal_intervals(self):
+        """The first sine coordinate uses the supplied day ID even above 365."""
+        dataset = interval_dataset()
+        batch = next(iter(get_dataloader(dataset, batch_size=2, shuffle=False)))
+        batch["day_ids"][0, 2] = 1000
+        model = BiteNet(
+            dataset, embedding_dim=8, interval_key="day_ids", pos_encoding="sinusoidal"
+        ).eval()
+        encoded = []
+        hook = model.temporal_encoding.register_forward_hook(
+            lambda module, args, output: encoded.append(output)
+        )
+        try:
+            model(**batch)
+        finally:
+            hook.remove()
+        torch.testing.assert_close(encoded[0][..., 0], batch["day_ids"].sin())
+
+    def test_custom_interval_errors(self):
+        """A configured field must not silently fall back, truncate or clip."""
+        dataset = interval_dataset()
+        batch = next(iter(get_dataloader(dataset, batch_size=2, shuffle=False)))
+        model = BiteNet(
+            dataset, interval_key="day_ids", pos_encoding="embedding", max_interval=41
+        )
+        with self.assertRaisesRegex(ValueError, "max_interval"):
+            model(**batch)
+        ids = batch.pop("day_ids")
+        with self.assertRaisesRegex(TypeError, "day_ids"):
+            model(**batch, day_ids=ids.tolist())
+        with self.assertRaisesRegex(ValueError, "day_ids"):
+            model(**batch, time=ids)
+        with self.assertRaisesRegex(ValueError, "day_ids"):
+            model.forward_from_embedding(**batch)
+        with self.assertRaisesRegex(ValueError, "shape"):
+            model(**batch, day_ids=ids[:, :2])
+        with self.assertRaisesRegex(ValueError, "integer"):
+            model(**batch, day_ids=ids + 0.5)
+        with self.assertRaisesRegex(ValueError, "vocabulary"):
+            BiteNet(self.dataset, interval_key="procedures")
+
+    def test_legacy_interval_precedence(self):
+        """Legacy lookup prefers interval, then time, then sequence positions."""
+        model = BiteNet(self.dataset, embedding_dim=8, interval_key=None).eval()
+        batch = next(iter(get_dataloader(self.dataset, batch_size=2, shuffle=False)))
+        ids = torch.tensor([[1, 8, 41], [1, 5, 0]])
+        expected = model(**batch, interval=ids)["logit"]
+        for inputs in ({"time": (ids,)}, {"interval": ids, "time": ids + 1}):
+            torch.testing.assert_close(model(**batch, **inputs)["logit"], expected)
+        self.assertEqual(model(**batch)["logit"].shape, expected.shape)
 
     def test_with_explicit_intervals_and_time(self):
         """Tests BiteNet with explicit interval and time kwargs."""
@@ -363,7 +658,7 @@ class TestBiteNet(unittest.TestCase):
             output_schema={"label": "binary"},
             dataset_name="test_aux_bitenet",
         )
-        model = BiteNet(dataset=ds, embedding_dim=32, heads=1, num_layers=1)
+        model = BiteNet(dataset=ds, embedding_dim=32, heads=1, interval_key=None)
         self.assertEqual(model.code_feature_keys, ["conditions"])
         self.assertEqual(model.fc.in_features, 32)
 
@@ -388,6 +683,7 @@ class TestBiteNet(unittest.TestCase):
         """Verifies attention, mean, and cls pooling strategies."""
         for mode in ("attention", "mean", "cls"):
             m = BiteNet(
+                interval_key=None,
                 dataset=self.dataset,
                 embedding_dim=32,
                 heads=2,
@@ -427,6 +723,7 @@ class TestBiteNet(unittest.TestCase):
     def test_cls_pooling_with_padded_sequence(self):
         """Verifies cls pooling correctly selects last valid visit for fw and index 0 for bw."""
         cls_model = BiteNet(
+            interval_key=None,
             dataset=self.dataset,
             embedding_dim=32,
             heads=2,
@@ -447,6 +744,7 @@ class TestBiteNet(unittest.TestCase):
         self.assertEqual(out.shape, (2, 4, 63))
 
         odd_model = BiteNet(
+            interval_key=None,
             dataset=self.dataset,
             embedding_dim=63,
             heads=1,
