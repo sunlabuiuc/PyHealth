@@ -5,4 +5,3 @@ pyhealth.tasks.MAESTROMortalityMIMIC4
     :members:
     :undoc-members:
     :show-inheritance:
-
