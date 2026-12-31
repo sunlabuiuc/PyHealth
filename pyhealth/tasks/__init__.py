@@ -544,6 +544,10 @@ from .diagnosis_evidence_retrieval import (
 )
 from .vasopressor_onset_mimic3 import VasopressorOnsetMIMIC3 as VasopressorOnsetMIMIC3
 from .vasopressor_onset_mimic4 import VasopressorOnsetMIMIC4 as VasopressorOnsetMIMIC4
+from .tardiff_mimic3 import (
+    TarDiffICUStayMIMIC3 as TarDiffICUStayMIMIC3,
+    TarDiffMortalityMIMIC3 as TarDiffMortalityMIMIC3,
+)
 from .short_term_survival import (
     ShortTermSurvivalMIMIC3 as ShortTermSurvivalMIMIC3,
 )
