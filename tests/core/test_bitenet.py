@@ -11,6 +11,7 @@ from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.models import BiteNet
 from tests.core.bitenet_fixtures import (
     code_attention_example,
+    combined_code_example,
     embedding_reference,
     encoder_reference,
     interval_dataset,
@@ -287,6 +288,21 @@ class TestBiteNet(unittest.TestCase):
         grad = model.code_encoder.layers[0].self_attn.out_proj.weight.grad
         self.assertTrue(torch.isfinite(grad).all())
         self.assertGreater(grad.abs().sum().item(), 0)
+
+    def test_combined_code_attention(self):
+        """The same raw code in two modalities must receive distinct IDs."""
+        for reference in (False, True):
+            with self.subTest(reference_encoder=reference):
+                ids, contribution = combined_code_example(reference)
+                dx, tx = ids[0, 0].tolist()
+                self.assertNotEqual(dx, tx)
+                self.assertGreater(min(dx, tx), 1)  # Neither padding nor unknown.
+                expected_ids = [[[dx, tx], [dx, 0]], [[dx, 0], [0, 0]]]
+                self.assertEqual(ids.tolist(), expected_ids)
+                expected = torch.zeros(2, 2, 2, 4)
+                expected[0, 0, 0] = torch.tensor([4., 3., 2., 1.])
+                expected[0, 0, 1] = torch.tensor([1., 2., 3., 4.])
+                torch.testing.assert_close(contribution, expected)
 
     def test_reference_encoder_values(self):
         """Compare a complete post-norm block with the pinned TensorFlow run."""

@@ -26,6 +26,49 @@ def interval_dataset(key="day_ids"):
 
 
 @torch.no_grad()
+def combined_code_example(reference_encoder):
+    """Trace a synthetic Dx&Tx visit, a Dx-only visit and visit padding."""
+    from pyhealth.datasets import create_sample_dataset, get_dataloader
+    from pyhealth.models import BiteNet
+
+    dataset = create_sample_dataset(
+        samples=[
+            {"patient_id": "p0", "codes": [["DX:123", "TX:123"], ["DX:123"]],
+             "interval": [1, 8], "label": 1},
+            {"patient_id": "p1", "codes": [["DX:123"]], "interval": [1], "label": 0},
+        ],
+        input_schema={"codes": "nested_sequence", "interval": "tensor"},
+        output_schema={"label": "binary"},
+        dataset_name="test_bitenet_combined_codes",
+    )
+    batch = next(iter(get_dataloader(dataset, batch_size=2, shuffle=False)))
+    model = BiteNet(
+        dataset, embedding_dim=4, heads=2, code_attention=True,
+        reference_encoder=reference_encoder,
+    ).eval()
+    ids = batch["codes"]
+    table = model.embedding_model.embedding_layers["codes"]
+    table.weight[ids[0, 0]] = torch.tensor([[1., 2., 3., 4.], [4., 3., 2., 1.]])
+    layer = model.code_encoder.layers[0]
+    # With identity projections each query receives exactly its sole peer.
+    if reference_encoder:
+        layer.qkv.weight.copy_(torch.eye(4).repeat(3, 1))
+    else:
+        layer.self_attn.in_proj_weight.copy_(torch.eye(4).repeat(3, 1))
+        layer.self_attn.out_proj.weight.copy_(torch.eye(4))
+    inputs = []
+    hook = layer.norm1.register_forward_pre_hook(
+        lambda module, args: inputs.append(args[0])
+    )
+    try:
+        model(**batch)
+    finally:
+        hook.remove()
+    embedded = table(ids)
+    return ids, inputs[0].reshape_as(embedded) - embedded
+
+
+@torch.no_grad()
 def code_attention_example(model):
     """Measure the attention term before normalization on three visits.
 
@@ -157,6 +200,10 @@ def main():
     contribution, _ = code_attention_example(model)
     print("Attention before residual addition (pair, singleton, padding)")
     print(contribution)
+    for use_reference in (False, True):
+        code_ids, contribution = combined_code_example(use_reference)
+        print("Combined Dx&Tx IDs", code_ids)
+        print("Peer contributions, reference_encoder =", use_reference, contribution)
     encoder, x, expected, gradient = encoder_reference()
     with torch.enable_grad():
         y = encoder(x.requires_grad_())

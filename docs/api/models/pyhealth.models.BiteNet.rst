@@ -65,6 +65,14 @@ other valid code in its visit. For example, in ``[A, B, pad]``, A sees only B
 and B sees only A. A singleton keeps its residual with zero attention
 contribution, and a fully padded visit pools to zero.
 
+For diagnoses and procedures (Dx&Tx), set ``code_attention=True`` and declare
+one ``"codes": "nested_sequence"`` field. Prefix each code with its modality
+so that identical diagnosis and procedure numbers get distinct vocabulary IDs.
+For example, ``[["DX:123", "TX:123"], ["DX:123"]]`` represents a combined
+visit followed by a diagnosis-only visit. Separate feature fields are
+encoded independently and meet only after visit aggregation. Enabling
+code attention alone therefore cannot connect codes in separate fields.
+
 The code encoder uses the configured ``heads``, ``num_layers`` and ``dropout``
 with its own weights. Flat sequences bypass it. Leave ``code_attention=False``
 (the default) for direct pooling when loading earlier checkpoints.
