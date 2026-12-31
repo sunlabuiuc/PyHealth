@@ -9,7 +9,11 @@ import torch
 
 from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.models import BiteNet
-from tests.core.bitenet_fixtures import pooling_reference, set_pooling_weights
+from tests.core.bitenet_fixtures import (
+    interval_dataset,
+    pooling_reference,
+    set_pooling_weights,
+)
 from pyhealth.models.bitenet import (
     AttentionPooling,
     BiteNetEncoder,
@@ -380,6 +384,82 @@ class TestBiteNet(unittest.TestCase):
         self.assertEqual(out["y_prob"].shape[0], 2)
         self.assertTrue(torch.all(out["y_prob"] >= 0.0))
         self.assertTrue(torch.all(out["y_prob"] <= 1.0))
+
+    def test_custom_interval_lookup(self):
+        """Trace IDs from task samples to the actual embedding table on both paths."""
+        dataset = interval_dataset()
+        batch = next(iter(get_dataloader(dataset, batch_size=2, shuffle=False)))
+        model = BiteNet(
+            dataset, embedding_dim=8, interval_key="day_ids", pos_encoding="embedding"
+        ).eval()
+        self.assertEqual(model.code_feature_keys, ["conditions"])
+        self.assertNotIn("day_ids", model.embedding_model.embedding_layers)
+        expected = torch.tensor([[1, 8, 41], [1, 0, 0]])
+        seen = []
+        table = model.temporal_encoding.interval_embeddings
+        hook = table.register_forward_pre_hook(
+            lambda module, args: seen.append(args[0].clone())
+        )
+        try:
+            # The explicitly named field takes priority over legacy aliases.
+            output = model(**batch, interval=torch.zeros_like(expected))
+            embedded = model.embedding_model({"conditions": batch["conditions"]})
+            direct = model.forward_from_embedding(
+                **embedded, day_ids=(batch["day_ids"], expected != 0)
+            )
+        finally:
+            hook.remove()
+        self.assertEqual(len(seen), 2)
+        for ids in seen:
+            torch.testing.assert_close(ids, expected)
+        torch.testing.assert_close(output["logit"], direct["logit"])
+
+    def test_custom_sinusoidal_intervals(self):
+        """The first sine coordinate uses the supplied day ID even above 365."""
+        dataset = interval_dataset()
+        batch = next(iter(get_dataloader(dataset, batch_size=2, shuffle=False)))
+        batch["day_ids"][0, 2] = 1000
+        model = BiteNet(dataset, embedding_dim=8, interval_key="day_ids").eval()
+        encoded = []
+        hook = model.temporal_encoding.register_forward_hook(
+            lambda module, args, output: encoded.append(output)
+        )
+        try:
+            model(**batch)
+        finally:
+            hook.remove()
+        torch.testing.assert_close(encoded[0][..., 0], batch["day_ids"].sin())
+
+    def test_custom_interval_errors(self):
+        """A configured field must not silently fall back, truncate or clip."""
+        dataset = interval_dataset()
+        batch = next(iter(get_dataloader(dataset, batch_size=2, shuffle=False)))
+        model = BiteNet(
+            dataset, interval_key="day_ids", pos_encoding="embedding", max_interval=41
+        )
+        with self.assertRaisesRegex(ValueError, "max_interval"):
+            model(**batch)
+        ids = batch.pop("day_ids")
+        with self.assertRaisesRegex(ValueError, "day_ids"):
+            model(**batch, time=ids)
+        with self.assertRaisesRegex(ValueError, "day_ids"):
+            model.forward_from_embedding(**batch)
+        with self.assertRaisesRegex(ValueError, "shape"):
+            model(**batch, day_ids=ids[:, :2])
+        with self.assertRaisesRegex(ValueError, "integer"):
+            model(**batch, day_ids=ids + 0.5)
+        with self.assertRaisesRegex(ValueError, "vocabulary"):
+            BiteNet(self.dataset, interval_key="procedures")
+
+    def test_legacy_interval_precedence(self):
+        """Default lookup prefers interval, then time, then sequence positions."""
+        model = BiteNet(self.dataset, embedding_dim=8, pos_encoding="embedding").eval()
+        batch = next(iter(get_dataloader(self.dataset, batch_size=2, shuffle=False)))
+        ids = torch.tensor([[1, 8, 41], [1, 5, 0]])
+        expected = model(**batch, interval=ids)["logit"]
+        for inputs in ({"time": (ids,)}, {"interval": ids, "time": ids + 1}):
+            torch.testing.assert_close(model(**batch, **inputs)["logit"], expected)
+        self.assertEqual(model(**batch)["logit"].shape, expected.shape)
 
     def test_with_explicit_intervals_and_time(self):
         """Tests BiteNet with explicit interval and time kwargs."""
