@@ -84,11 +84,13 @@ class GroupConditionalConformal(SetPredictor):
               probability and the label ranking.
             - ``"topk"``: the top-k sets of Angelopoulos et al. (2021), which
               only use the rank of each class.
+            - ``"margin"``: Papadopoulos, Vovk, and Gammerman (2007), the
+              amount by which the strongest competing class beats the class.
         group_key: Key in the sample/batch dictionary identifying the demographic
             or sensitive subgroup. Default is ``"subgroup"``.
         random_state: Optional seed for the random number generator used by the
             ``"aps"``, ``"raps"``, ``"saps"``, and ``"topk"`` scores. Ignored for
-            ``"threshold"``.
+            ``"threshold"`` and ``"margin"``.
         debug: Whether to run in debug mode (evaluating fewer batches during
             calibration). Default is False.
         raps_lambda: Penalty weight for score_type="raps" (Angelopoulos

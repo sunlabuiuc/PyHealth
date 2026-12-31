@@ -102,8 +102,9 @@ class ClusterLabel(SetPredictor):
             or "aps" (Adaptive Prediction Sets, Romano, Sesia, and Candes
             2020), "raps" (Regularized Adaptive Prediction Sets,
             Angelopoulos et al. 2021), "saps" (Sorted Adaptive
-            Prediction Sets, Huang et al. 2024), or "topk" (top-k sets,
-            Angelopoulos et al. 2021). See
+            Prediction Sets, Huang et al. 2024), "topk" (top-k sets,
+            Angelopoulos et al. 2021), or "margin" (Papadopoulos, Vovk, and
+            Gammerman 2007). See
             :mod:`pyhealth.calib.predictionset.scores`.
         raps_lambda: Penalty weight for score_type="raps"
             (Angelopoulos et al. 2021); default 0.1. Ignored for other
