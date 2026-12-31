@@ -38,3 +38,22 @@ def load_actigraph(path) -> pd.DataFrame:
         }
     )
     return result.sort_values("timestamp").reset_index(drop=True)
+
+
+def load_sleep(path) -> dict:
+    """Summarizes one participant's sleep.csv into a single record.
+
+    Returns None if the file has no sleep rows.
+    """
+    df = pd.read_csv(path)
+    if df.empty:
+        return None
+    # Onset times are HH:MM, so add seconds before parsing.
+    onset = build_timestamps(df["Onset Date"], df["Onset Time"] + ":00")
+    in_bed = df["Total Minutes in Bed"].sum()
+    asleep = df["Total Sleep Time (TST)"].sum()
+    return {
+        "onset": onset.min(),
+        "sleep_minutes": int(asleep),
+        "efficiency": float(100 * asleep / in_bed),
+    }
