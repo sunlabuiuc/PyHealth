@@ -1,4 +1,8 @@
 from .base_task import BaseTask
+from .bitenet_mimic3 import (
+    BiteNetOriginalReadmissionMIMIC3 as BiteNetOriginalReadmissionMIMIC3,
+    BiteNetPaperReadmissionMIMIC3 as BiteNetPaperReadmissionMIMIC3,
+)
 from .ad_progression import ADProgressionPrediction as ADProgressionPrediction
 from .labtop import LabTOPHiRIDTask as LabTOPHiRIDTask
 from .cdc_covid_mortality import (
