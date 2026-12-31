@@ -19,3 +19,22 @@ def build_timestamps(day: pd.Series, time: pd.Series) -> pd.Series:
         + pd.to_timedelta(offsets, unit="D")
         + pd.to_timedelta(time)
     )
+
+
+# Heart rates outside this range are treated as sensor errors.
+HR_MIN, HR_MAX = 30, 220
+
+
+def load_actigraph(path) -> pd.DataFrame:
+    """Loads and cleans one participant's Actigraph.csv."""
+    df = pd.read_csv(path)
+    heart_rate = df["HR"].where(df["HR"].between(HR_MIN, HR_MAX))
+    result = pd.DataFrame(
+        {
+            "timestamp": build_timestamps(df["day"], df["time"]),
+            "heart_rate": heart_rate,
+            "steps": df["Steps"],
+            "vector_magnitude": df["Vector Magnitude"],
+        }
+    )
+    return result.sort_values("timestamp").reset_index(drop=True)
