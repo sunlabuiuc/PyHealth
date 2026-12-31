@@ -25,6 +25,27 @@ def interval_dataset(key="day_ids"):
     )
 
 
+def embedding_reference():
+    """Fixed D=4 lookup verified with EmbeddingSharedWeights at f9760e5.
+
+    ID zero deliberately has nonzero weights. Mask it before multiplying
+    by sqrt(4). The loss for the gradient check sums all output elements.
+    """
+    ids = torch.tensor([[1, 0, 2]])
+    weights = torch.tensor([
+        [9., 9., 9., 9.],
+        [1., -2., 0.5, 0.],
+        [-0.25, 1., 2., 3.],
+    ])
+    expected = torch.tensor([[
+        [2., -4., 1., 0.],
+        [0., 0., 0., 0.],
+        [-0.5, 2., 4., 6.],
+    ]])
+    gradient = torch.tensor([[0.] * 4, [2.] * 4, [2.] * 4])
+    return ids, weights, expected, gradient
+
+
 def pooling_reference():
     """Compute the two-feature example independently of the PyTorch scorer."""
     codes = np.array([[1., 10.], [3., 30.]])
@@ -51,6 +72,7 @@ def set_pooling_weights(pool):
 
 @torch.no_grad()
 def main():
+    from pyhealth.models import BiteNet
     from pyhealth.models.bitenet import AttentionPooling
 
     codes, weights, expected = pooling_reference()
@@ -65,6 +87,23 @@ def main():
     print("Hand calculation: (0.75*1 + 0.25*3, 0.25*10 + 0.75*30)")
     print("NumPy pooled", expected)
     print("PyTorch pooled", pool(x)[0])
+
+    ids, table, reference, _ = embedding_reference()
+    print("Embedding IDs", ids)
+    print("TensorFlow reference", reference)
+    dataset = interval_dataset()
+    for enabled in (False, True):
+        model = BiteNet(
+            dataset, embedding_dim=4, interval_key="day_ids",
+            pos_encoding="embedding", reference_embeddings=enabled,
+        ).eval()
+        codes = model.embedding_model.embedding_layers["conditions"]
+        temporal = model.temporal_encoding
+        codes.weight[:3].copy_(table)
+        temporal.interval_embeddings.weight[:3].copy_(table)
+        print("Reference embeddings enabled", enabled)
+        print("Code lookup", codes(ids))
+        print("Day lookup", temporal(seq_len=3, interval_ids=ids))
     print("For pass/fail checks run python -m pytest -q tests/core/test_bitenet.py")
 
 

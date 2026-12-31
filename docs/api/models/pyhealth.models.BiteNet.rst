@@ -34,6 +34,27 @@ Use 0 for padding. The model applies no additional shift. With a named field,
 learned embeddings require ``max_interval`` greater than the largest ID.
 Sinusoidal encoding has no such limit.
 
+Reference embeddings in the authors' TensorFlow implementation
+--------------------------------------------------------------
+
+The paper (Sections III-B and IV-B) specifies trainable code and interval
+lookups but leaves weight initialization and output scaling unspecified.
+By default, PyHealth returns the learned vectors directly.
+
+``reference_embeddings=True`` follows the authors'
+`TensorFlow EmbeddingSharedWeights layer <https://github.com/Xueping/BiteNet/blob/f9760e58adc3b5c36e934f482a3759533c4c80e9/model_utils/embedding_layer.py>`_.
+For dimension D, weights start from a zero-mean
+normal distribution with standard deviation 1/√D. Each lookup masks ID 0
+and multiplies the remaining vectors by √D. Supply one-based day IDs for
+learned intervals. Only ``interval_key=None`` enables fallback to positions
+when intervals are missing. Those learned positions start at 1 in reference
+mode. Sinusoidal encoding is unchanged.
+
+Pass the output of ``model.embedding_model`` directly to
+``forward_from_embedding``. Reference scaling happens once at lookup.
+When reloading a checkpoint, retain the same ``reference_embeddings``
+setting because the weight shapes are identical in both modes.
+
 Feature-wise attention
 ----------------------
 

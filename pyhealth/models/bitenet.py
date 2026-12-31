@@ -17,6 +17,20 @@ from pyhealth.models.embedding import EmbeddingModel
 from pyhealth.models.utils import get_last_visit
 
 
+class _BiteNetEmbedding(nn.Embedding):
+    """Match the authors' EmbeddingSharedWeights for code and interval IDs."""
+
+    def reset_parameters(self) -> None:
+        nn.init.normal_(self.weight, std=self.embedding_dim ** -0.5)
+
+    def forward(self, input: torch.Tensor) -> torch.Tensor:
+        # Mask after lookup so even a nonzero padding row in a loaded
+        # checkpoint contributes neither activations nor gradients.
+        values = super().forward(input)
+        values = values.masked_fill(input.unsqueeze(-1) == 0, 0.0)
+        return values * math.sqrt(self.embedding_dim)
+
+
 class AttentionPooling(nn.Module):
     """Attention pooling layer.
 
@@ -226,6 +240,11 @@ class BiteNetTemporalEncoding(nn.Module):
             positions = positions.unsqueeze(0).expand(batch_size, -1)
             if self.pos_encoding == "embedding":
                 assert self.interval_embeddings is not None
+                # When zero is padding, the first implicit visit uses ID one.
+                if self.interval_embeddings.padding_idx == 0:
+                    if seq_len >= self.max_interval:
+                        raise ValueError("One-based positions must be below max_interval.")
+                    positions = positions + 1
                 clamped_pos = torch.clamp(positions.long(), 0, self.max_interval - 1)
                 enc = self.interval_embeddings(clamped_pos)
             else:
@@ -437,6 +456,11 @@ class BiteNet(BaseModel):
             of nonnegative integer IDs shaped ``[batch_size, seq_len]``, aligned
             to visits. Use a tensor processor to preserve IDs. Learned IDs
             must be smaller than ``max_interval``. Defaults to ``"interval"``.
+        reference_embeddings: Match the authors' TensorFlow implementation
+            for code and learned interval lookups, including zero-ID masking.
+            The paper leaves initialization and output scaling unspecified.
+            Defaults to False. When enabled, supply precomputed embeddings
+            with the TensorFlow scaling already applied.
 
     Examples:
         >>> import torch
@@ -486,6 +510,7 @@ class BiteNet(BaseModel):
         pooling: str = "attention",
         feature_wise_pooling: bool = False,
         interval_key: str | None = "interval",
+        reference_embeddings: bool = False,
     ) -> None:
         super().__init__(dataset=dataset)
         if pooling not in ("attention", "mean", "cls"):
@@ -542,6 +567,17 @@ class BiteNet(BaseModel):
             max_interval=max_interval,
             dropout=dropout,
         )
+
+        if reference_embeddings:
+            for key in self.code_feature_keys:
+                if key in layers and isinstance(layers[key], nn.Embedding):
+                    layers[key] = _BiteNetEmbedding(
+                        layers[key].num_embeddings, embedding_dim, padding_idx=0
+                    )
+            if pos_encoding == "embedding":
+                self.temporal_encoding.interval_embeddings = _BiteNetEmbedding(
+                    max_interval, embedding_dim, padding_idx=0
+                )
 
         # Intra-visit pooling for hierarchical code inputs
         self.intra_visit_pool = AttentionPooling(

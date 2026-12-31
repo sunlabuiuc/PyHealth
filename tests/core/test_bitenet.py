@@ -10,6 +10,7 @@ import torch
 from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.models import BiteNet
 from tests.core.bitenet_fixtures import (
+    embedding_reference,
     interval_dataset,
     pooling_reference,
     set_pooling_weights,
@@ -398,6 +399,80 @@ class TestBiteNet(unittest.TestCase):
         self.assertEqual(out["y_prob"].shape[0], 2)
         self.assertTrue(torch.all(out["y_prob"] >= 0.0))
         self.assertTrue(torch.all(out["y_prob"] <= 1.0))
+
+    def test_reference_embedding_initialization(self):
+        """D=16 gives a reference standard deviation of 1/4 for both tables."""
+        model = BiteNet(
+            interval_dataset(key="interval"), embedding_dim=16, reference_embeddings=True
+        )
+        codes = model.embedding_model.embedding_layers["conditions"]
+        for layer in (codes, model.temporal_encoding.interval_embeddings):
+            with torch.random.fork_rng(devices=[]):
+                torch.random.default_generator.manual_seed(42)
+                layer.reset_parameters()
+                torch.random.default_generator.manual_seed(42)
+                expected = torch.empty_like(layer.weight).normal_(0, 0.25)
+            torch.testing.assert_close(layer.weight, expected)
+
+    def test_reference_embeddings(self):
+        """Check code and interval values and gradients against fixed TF results."""
+        ids, weights, expected, gradient = embedding_reference()
+        model = BiteNet(
+            interval_dataset(key="interval"), embedding_dim=4, reference_embeddings=True
+        ).eval()
+        codes = model.embedding_model.embedding_layers["conditions"]
+        temporal = model.temporal_encoding
+        with torch.no_grad():
+            codes.weight[:3].copy_(weights)
+            temporal.interval_embeddings.weight[:3].copy_(weights)
+        embedded = model.embedding_model({"conditions": ids.unsqueeze(1)})
+        days = temporal(seq_len=3, interval_ids=ids)
+        torch.testing.assert_close(embedded["conditions"], expected.unsqueeze(1))
+        torch.testing.assert_close(days, expected)
+        (embedded["conditions"].sum() + days.sum()).backward()
+        for layer in (codes, temporal.interval_embeddings):
+            torch.testing.assert_close(layer.weight.grad[:3], gradient)
+
+    def test_reference_position_fallback(self):
+        """Only the opt-in learned positions reserve index zero for padding."""
+        dataset = interval_dataset(key="interval")
+        for enabled in (False, True):
+            temporal = BiteNet(
+                dataset, embedding_dim=4, interval_key=None, max_interval=3,
+                reference_embeddings=enabled,
+            ).temporal_encoding.eval()
+            positions = torch.tensor([[1, 2] if enabled else [0, 1]])
+            torch.testing.assert_close(
+                temporal(seq_len=2, batch_size=1),
+                temporal(seq_len=2, interval_ids=positions),
+            )
+            if enabled:
+                with self.assertRaisesRegex(ValueError, "max_interval"):
+                    temporal(seq_len=3, batch_size=1)
+
+    def test_embedding_compatibility(self):
+        """Default lookup is unscaled. Precomputed embeddings are never scaled twice."""
+        dataset = interval_dataset()
+        batch = next(iter(get_dataloader(dataset, batch_size=2, shuffle=False)))
+        model = BiteNet(dataset, embedding_dim=4, interval_key="day_ids").eval()
+        codes = model.embedding_model.embedding_layers["conditions"]
+        torch.testing.assert_close(
+            codes(batch["conditions"]), codes.weight[batch["conditions"]]
+        )
+        temporal = model.temporal_encoding
+        days = batch["day_ids"]
+        torch.testing.assert_close(
+            temporal(seq_len=3, interval_ids=days),
+            temporal.interval_embeddings.weight[days.long()],
+        )
+        scaled = BiteNet(
+            dataset, embedding_dim=4, interval_key="day_ids", reference_embeddings=True
+        ).eval()
+        scaled.load_state_dict(model.state_dict())
+        embedded = scaled.embedding_model({"conditions": batch["conditions"]})
+        torch.testing.assert_close(embedded["conditions"], 2 * codes(batch["conditions"]))
+        direct = scaled.forward_from_embedding(**embedded, day_ids=batch["day_ids"])
+        torch.testing.assert_close(scaled(**batch)["logit"], direct["logit"])
 
     def test_default_interval_lookup(self):
         """Default execution requires aligned IDs and trains the selected rows."""
