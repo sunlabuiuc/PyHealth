@@ -9,7 +9,7 @@ from pyhealth.metrics._timeseries import _pool_steps
 
 
 def _logit(y_prob: np.ndarray) -> np.ndarray:
-    p = np.clip(np.asarray(y_prob, dtype=float), 1e-12, 1 - 1e-12)
+    p = np.clip(np.asarray(y_prob, dtype=float).ravel(), 1e-12, 1 - 1e-12)
     return np.log(p / (1 - p))
 
 
@@ -102,7 +102,7 @@ def _calibration_slope(y_true: np.ndarray, y_prob: np.ndarray) -> float:
     return float(
         _fit_logistic(
             x,
-            np.asarray(y_true, dtype=float),
+            np.asarray(y_true, dtype=float).ravel(),
             np.zeros_like(z),
             separation_column=1,
         )[1]
@@ -114,7 +114,7 @@ def _calibration_intercept(y_true: np.ndarray, y_prob: np.ndarray) -> float:
     """Calibration-in-the-large: a in y ~ a + offset(logit(p)). Ideal: 0."""
     lp = _logit(y_prob)
     x = np.ones((lp.size, 1))
-    return float(_fit_logistic(x, np.asarray(y_true, dtype=float), lp)[0])
+    return float(_fit_logistic(x, np.asarray(y_true, dtype=float).ravel(), lp)[0])
 
 
 def binary_metrics_fn(
