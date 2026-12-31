@@ -255,6 +255,56 @@ class TestBiteNet(unittest.TestCase):
         with self.assertRaises(ValueError):
             BiteNetEncoder(d_model=32, direction="invalid_dir")
 
+    def test_strict_visit_attention(self):
+        """Measure attention before normalization, separately from the residual."""
+        x = torch.eye(4)[:3].unsqueeze(0)
+        # Zero queries and keys give equal weights to exactly the permitted keys.
+        expected = {
+            "forward": [[0, 0, 0], [1, 0, 0], [0.5, 0.5, 0]],
+            "backward": [[0, 0.5, 0.5], [0, 0, 1], [0, 0, 0]],
+        }
+        for direction, weights in expected.items():
+            with self.subTest(direction=direction), torch.no_grad():
+                encoder = BiteNetEncoder(4, heads=2, direction=direction).eval()
+                layer = encoder.layers[0]
+                attn = layer.self_attn
+                attn.in_proj_weight.zero_()
+                attn.in_proj_weight[8:].copy_(torch.eye(4))
+                attn.out_proj.weight.copy_(torch.eye(4))
+                attn.out_proj.bias.fill_(1)
+                inputs = []
+                hook = layer.norm1.register_forward_pre_hook(
+                    lambda module, args: inputs.append(args[0])
+                )
+                try:
+                    encoder(x)
+                    encoder(x, mask=torch.tensor([[True, False, True]]))
+                    encoder(x[:, :1])
+                finally:
+                    hook.remove()
+                w = x.new_tensor(weights)
+                # The projection bias must also disappear for an empty row.
+                torch.testing.assert_close(inputs[0] - x, w @ x + w.sum(-1, keepdim=True))
+                query, key = (2, 0) if direction == "forward" else (0, 2)
+                torch.testing.assert_close(inputs[1][:, query], x[:, query] + x[:, key] + 1)
+                torch.testing.assert_close(inputs[1][:, key], x[:, key])
+                torch.testing.assert_close(inputs[2], x[:, :1])
+
+    def test_directional_boundary_gradients(self):
+        """Singleton, padded and empty histories must have finite gradients."""
+        mask = torch.tensor([[True, True, False], [False, True, False], [False] * 3])
+        for direction in ("forward", "backward"):
+            with self.subTest(direction=direction):
+                encoder = BiteNetEncoder(4, heads=2, direction=direction, num_layers=2)
+                x = torch.randn(3, 3, 4, requires_grad=True)
+                out = encoder(x, mask)
+                self.assertTrue(torch.isfinite(out).all())
+                self.assertTrue((out[~mask] == 0).all())
+                out[..., 0].sum().backward()
+                for tensor in (x, *encoder.parameters()):
+                    self.assertTrue(torch.isfinite(tensor.grad).all())
+                self.assertTrue((x.grad[~mask] == 0).all())
+
     def test_multilayer_backward_encoder_padded_input(self):
         """Verifies backward encoder with num_layers>=2 handles padded rows without NaN."""
         for layers in (2, 3):

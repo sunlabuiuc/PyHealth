@@ -16,7 +16,7 @@ Declare ``"interval": "tensor"`` in the task schema. Both forward paths
 require an aligned ``interval`` tensor. Set ``max_interval`` to at least one
 more than the largest ID in the dataset. The default table has 365 rows.
 
-To restore the previous PyHealth defaults for an existing checkpoint, use
+To restore the previous temporal input and encoding defaults, use
 ``BiteNet(dataset, interval_key=None, pos_encoding="sinusoidal")``.
 With ``interval_key=None``, the model tries ``interval``, then ``time``, then
 sequence positions. Legacy inputs accept ``[batch_size, seq_len]`` or
@@ -64,6 +64,38 @@ The authors' released code uses feature-wise attention instead. Set
 over codes for each embedding feature within a visit. With ``pooling="attention"``,
 the forward and backward pools also learn feature-specific weights over visits.
 With ``"mean"`` or ``"cls"``, only code pooling changes.
+
+Directional visit attention
+---------------------------
+
+Supply only the observed history. Exclude the prediction target and its time.
+Number visits chronologically. In the attention matrix, row ``i`` is the
+query and column ``j`` is the key. PyHealth follows the direction names in
+the authors' `TensorFlow masks <https://github.com/Xueping/BiteNet/blob/f9760e58adc3b5c36e934f482a3759533c4c80e9/model_utils/mh_layer.py#L56-L77>`_.
+Forward attention carries information from earlier visits to later visits
+(``j < i``). Backward attention carries it in reverse (``j > i``).
+Reading the first index in Equations 18–19 as the query gives the opposite
+names. Both stacks exclude the query itself and all padded keys.
+
+For three observed visits, the eligible keys are as follows.
+
+=====  ============  =============
+Query  Forward keys  Backward keys
+=====  ============  =============
+V1     None          V2, V3
+V2     V1            V3
+V3     V1, V2        None
+=====  ============  =============
+
+An all-masked row has no defined softmax distribution. The TensorFlow code
+uses a finite penalty, which can leave attention mass on excluded keys.
+PyHealth lets softmax run on a temporary unmasked row, then discards the
+entire projected contribution, including its bias, before adding the residual.
+The visit's own representation still reaches layer normalization. This applies
+to both stacks for a single visit. Padded visits produce zero output.
+
+Existing checkpoints have the same directional layer shapes, but predictions
+can change because earlier versions allowed self-attention within each stack.
 
 Sequence Pooling
 ----------------

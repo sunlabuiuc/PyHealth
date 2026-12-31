@@ -288,11 +288,14 @@ class BiteNetEncoderLayer(nn.Module):
         x: torch.Tensor,
         attn_mask: torch.Tensor | None = None,
         key_padding_mask: torch.Tensor | None = None,
+        empty_rows: torch.Tensor | None = None,
     ) -> torch.Tensor:
-        """Forward pass for encoder layer."""
+        """Zero attention after projection for queries with no eligible keys."""
         attn_out, _ = self.self_attn(
             x, x, x, attn_mask=attn_mask, key_padding_mask=key_padding_mask
         )
+        if empty_rows is not None:
+            attn_out = attn_out.masked_fill(empty_rows.unsqueeze(-1), 0.0)
         x = self.norm1(x + self.dropout(attn_out))
         ff_out = self.linear2(self.dropout(self.activation(self.linear1(x))))
         x = self.norm2(x + self.dropout(ff_out))
@@ -305,10 +308,11 @@ class BiteNetEncoder(nn.Module):
     Paper: Peng et al. "BiteNet: Bidirectional Temporal Encoder Network to
     Predict Medical Outcomes." IEEE ICDM 2020.
 
-    Applies multi-head self-attention with directional temporal causal masking:
-        - ``"forward"``: Causal attention (each visit attends to past visits :math:`j \\le i`).
-        - ``"backward"``: Anti-causal attention (each visit attends to future visits :math:`j \\ge i`).
-        - ``"none"``: Bidirectional attention (unconstrained attention across all visits).
+    Rows are queries and columns are keys. Following the authors' TensorFlow
+    implementation, forward queries attend only to earlier observed visits
+    and backward queries only to later observed visits. With no eligible key,
+    the residual carries the query forward without an attention contribution.
+    Direction ``"none"`` permits all valid keys, including the query itself.
 
     Args:
         d_model: Dimensionality of inputs and outputs.
@@ -365,38 +369,27 @@ class BiteNetEncoder(nn.Module):
         Returns:
             Encoded representation tensor of shape ``[batch_size, seq_len, d_model]``.
         """
-        _, seq_len, _ = x.shape
-        device = x.device
-
+        positions = torch.arange(x.size(1), device=x.device)
+        query, key = positions[:, None], positions[None, :]
         if self.direction == "forward":
-            directional = torch.triu(
-                torch.ones(seq_len, seq_len, dtype=torch.bool, device=device),
-                diagonal=1,
-            )
+            blocked = key >= query
         elif self.direction == "backward":
-            directional = torch.tril(
-                torch.ones(seq_len, seq_len, dtype=torch.bool, device=device),
-                diagonal=-1,
-            )
+            blocked = key <= query
         else:
-            directional = torch.zeros(
-                seq_len, seq_len, dtype=torch.bool, device=device
-            )
+            blocked = x.new_zeros((x.size(1), x.size(1)), dtype=torch.bool)
 
         if mask is not None:
-            # Combine directional mask and key padding mask
-            combined = directional.unsqueeze(0) | (~mask).unsqueeze(1)
-            # Guard against all-masked rows to prevent NaNs in softmax forward and backward
-            all_masked = combined.all(dim=-1)
-            if all_masked.any():
-                combined = combined.clone()
-                combined[all_masked, 0] = False
-            attn_mask = combined.repeat_interleave(self.heads, dim=0)
-        else:
-            attn_mask = directional
+            blocked = blocked | ~mask[:, None, :] | ~mask[:, :, None]
+
+        # Softmax needs a finite row. Discard the entire projected result
+        # (including its bias) for these rows before the residual addition.
+        empty_rows = blocked.all(dim=-1)
+        attn_mask = blocked & ~empty_rows.unsqueeze(-1)
+        if mask is not None:
+            attn_mask = attn_mask.repeat_interleave(self.heads, dim=0)
 
         for layer in self.layers:
-            x = layer(x, attn_mask=attn_mask)
+            x = layer(x, attn_mask=attn_mask, empty_rows=empty_rows)
             if mask is not None:
                 x = x.masked_fill(~mask.unsqueeze(-1), 0.0)
 
