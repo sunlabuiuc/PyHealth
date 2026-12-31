@@ -240,7 +240,6 @@ Available Tasks
     Delphi Trajectory (UK Biobank) <tasks/pyhealth.tasks.DelphiTrajectoryUKB>
     MIMIC-III ICD-9 Coding <tasks/pyhealth.tasks.MIMIC3ICD9Coding>
     MIMIC-III ICD-9 Category Classification <tasks/pyhealth.tasks.MIMIC3ICD9CategoryClassification>
-    
     Patient Summarization (MIMIC-IV-Note) <tasks/pyhealth.tasks.PatientSummarizationMIMIC4>
     Unsupported-Fact Filter <tasks/pyhealth.tasks.patient_summarization_filter>
     BMD-HS Disease Classification <tasks/pyhealth.tasks.bmd_hs_disease_classification>
@@ -341,7 +340,7 @@ Available Tasks
     Polyp Detection <tasks/pyhealth.tasks.PolypDetection>
     MSD Segmentation <tasks/pyhealth.tasks.MSDSegmentationTask>
     CHAOS Segmentation Tasks <tasks/pyhealth.tasks.CHAOSSegmentation>
-     RSNA Pneumonia Classification <tasks/pyhealth.tasks.RSNAPneumoniaClassification>
+    RSNA Pneumonia Classification <tasks/pyhealth.tasks.RSNAPneumoniaClassification>
     PAD-UFES-20 Skin Lesion Classification <tasks/pyhealth.tasks.PADUFES20Classification>
     ISIC 2020 Melanoma Classification <tasks/pyhealth.tasks.ISIC2020MelanomaClassification>
     ISIC 2020 Embeddings <tasks/pyhealth.tasks.ISIC2020Embeddings>
