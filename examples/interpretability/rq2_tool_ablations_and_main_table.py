@@ -195,11 +195,27 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--ablations",
         type=str,
-        default=",".join(RQ2_TOOL_ABLATIONS.keys()),
+        default=None,
         help=(
             "Comma-separated ablation IDs "
-            f"(default: {','.join(RQ2_TOOL_ABLATIONS.keys())}; optional: no_tools)."
+            f"(default: {','.join(RQ2_TOOL_ABLATIONS.keys())} for --llm-backend stub, "
+            "plus full_repeat for live LLM backends; optional: full_repeat, no_tools)."
         ),
+    )
+    repeat_group = parser.add_mutually_exclusive_group()
+    repeat_group.add_argument(
+        "--include-full-repeat",
+        action="store_true",
+        help=(
+            "Run a second independent full-agent pass per seed (ablation_id='full_repeat') "
+            "to measure run-to-run variance when no tool is removed (enabled by default "
+            "for live --llm-backend models)."
+        ),
+    )
+    repeat_group.add_argument(
+        "--no-full-repeat",
+        action="store_true",
+        help="Skip the default full_repeat retest pass when using a live --llm-backend.",
     )
     parser.add_argument(
         "--seeds",
@@ -352,6 +368,23 @@ def build_arg_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _resolve_cli_ablations(args: argparse.Namespace) -> list[str]:
+    """Resolves CLI ablation IDs, enabling ``full_repeat`` by default on live LLMs."""
+    if args.ablations is not None:
+        ablations = _parse_csv(args.ablations)
+    else:
+        ablations = list(RQ2_TOOL_ABLATIONS.keys())
+    is_live = args.llm_backend.strip().lower() != "stub"
+    want_repeat = bool(
+        args.include_full_repeat
+        or (is_live and args.ablations is None and not args.no_full_repeat)
+    )
+    if want_repeat and "full_repeat" not in ablations:
+        insert_at = ablations.index("full") + 1 if "full" in ablations else 0
+        ablations.insert(insert_at, "full_repeat")
+    return ablations
+
+
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point."""
     parser = build_arg_parser()
@@ -395,7 +428,7 @@ def main(argv: list[str] | None = None) -> int:
     ):
         parser.error("--split-ratios must be three positive floats summing to 1.0.")
 
-    ablations = _parse_csv(args.ablations)
+    ablations = _resolve_cli_ablations(args)
     try:
         agent_llm = _build_llm_backend(args)
     except ValueError as exc:

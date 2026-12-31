@@ -76,15 +76,19 @@ RQ2_TOOL_ABLATIONS: dict[str, tuple[str, ...]] = {
     "no_run_python": ("perturb_inputs", "read_gradients", "call_interpreter"),
 }
 
-#: All supported RQ2 tool-ablation variants, including the optional zero-tool ablation.
+#: All supported RQ2 tool-ablation variants, including the optional zero-removal
+#: ``full_repeat`` retest row (live-LLM run-to-run variance control) and ``no_tools``.
 RQ2_ALL_TOOL_ABLATIONS: dict[str, tuple[str, ...]] = {
-    **RQ2_TOOL_ABLATIONS,
+    "full": RQ2_CANONICAL_TOOLS,
+    "full_repeat": RQ2_CANONICAL_TOOLS,
+    **{k: v for k, v in RQ2_TOOL_ABLATIONS.items() if k != "full"},
     "no_tools": (),
 }
 
-#: Tool removed by each ablation variant (``None`` for ``full``, ``"all"`` for ``no_tools``).
+#: Tool removed by each ablation variant (``None`` for ``full``/``full_repeat``, ``"all"`` for ``no_tools``).
 RQ2_TOOL_REMOVED: dict[str, str | None] = {
     "full": None,
+    "full_repeat": None,
     "no_perturb_inputs": "perturb_inputs",
     "no_read_gradients": "read_gradients",
     "no_call_interpreter": "call_interpreter",
@@ -95,6 +99,7 @@ RQ2_TOOL_REMOVED: dict[str, str | None] = {
 #: Paper-ready display labels for each agent tool-ablation variant.
 RQ2_TOOL_ABLATION_LABELS: dict[str, str] = {
     "full": "LLM Agent (all tools)",
+    "full_repeat": "LLM Agent (all tools, repeat)",
     "no_perturb_inputs": "LLM Agent (-perturb_inputs)",
     "no_read_gradients": "LLM Agent (-read_gradients)",
     "no_call_interpreter": "LLM Agent (-call_interpreter)",
@@ -149,18 +154,30 @@ def resolve_rq2_ablation_tools(ablation_id: str) -> tuple[str, ...]:
     return RQ2_ALL_TOOL_ABLATIONS[key]
 
 
-def _normalize_ablation_list(raw: Any) -> list[str]:
+def _normalize_ablation_list(
+    raw: Any, *, include_full_repeat: bool = False
+) -> list[str]:
+    if not isinstance(include_full_repeat, bool):
+        raise TypeError("protocol.include_full_repeat must be a bool.")
     if raw is None:
-        return list(RQ2_TOOL_ABLATIONS.keys())
-    if isinstance(raw, (str, bytes)) or not isinstance(raw, Sequence):
-        raise TypeError("protocol.ablations must be a sequence of ablation ID strings.")
-    parsed = [str(item).strip().lower() for item in raw]
-    if not parsed:
-        raise ValueError("protocol.ablations must not be empty.")
-    for item in parsed:
-        resolve_rq2_ablation_tools(item)
-    if len(set(parsed)) != len(parsed):
-        raise ValueError(f"protocol.ablations contains duplicate entries: {parsed}.")
+        parsed = list(RQ2_TOOL_ABLATIONS.keys())
+    else:
+        if isinstance(raw, (str, bytes)) or not isinstance(raw, Sequence):
+            raise TypeError(
+                "protocol.ablations must be a sequence of ablation ID strings."
+            )
+        parsed = [str(item).strip().lower() for item in raw]
+        if not parsed:
+            raise ValueError("protocol.ablations must not be empty.")
+        for item in parsed:
+            resolve_rq2_ablation_tools(item)
+        if len(set(parsed)) != len(parsed):
+            raise ValueError(
+                f"protocol.ablations contains duplicate entries: {parsed}."
+            )
+    if include_full_repeat and "full_repeat" not in parsed:
+        insert_at = parsed.index("full") + 1 if "full" in parsed else 0
+        parsed.insert(insert_at, "full_repeat")
     return parsed
 
 
@@ -310,7 +327,10 @@ class StageNetToolAblationBenchmark(Benchmark):
                     f"runs[{idx}] split.seeds contains duplicate seeds: {parsed_seeds}."
                 )
             protocol = cfg.get("protocol", {})
-            _normalize_ablation_list(protocol.get("ablations"))
+            _normalize_ablation_list(
+                protocol.get("ablations"),
+                include_full_repeat=protocol.get("include_full_repeat", False),
+            )
             _validate_percentages(protocol.get("percentages", RQ2_PERCENTAGES))
             make_attribution_sample_filter(
                 mode=protocol.get("sample_filter_mode", "predicted"),
@@ -326,8 +346,10 @@ class StageNetToolAblationBenchmark(Benchmark):
         built: dict[Evaluation, tuple[int, Mapping[str, Any], str]] = {}
         for group_idx, cfg in enumerate(runs):
             model_cfg = cfg["model"]
+            proto = cfg.get("protocol", {})
             ablations = _normalize_ablation_list(
-                cfg.get("protocol", {}).get("ablations")
+                proto.get("ablations"),
+                include_full_repeat=proto.get("include_full_repeat", False),
             )
             for ablation_id in ablations:
                 ev = Evaluation(

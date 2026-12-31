@@ -110,7 +110,9 @@ admission IDs, splits, checkpoints, or per-sample predictions are written.
   `synthetic_stagenet/mortality_stagenet/stagenet/main_table.{md,tex,csv}`, combining the
   non-agent baselines from `result.json` with all five agent tool-ablation
   variants (with `make_scripted_probing_llm(use_python=True)` exercising all
-  four tools—including sandboxed `run_python`—in offline credential-free runs).
+  four tools—including sandboxed `run_python`—in offline credential-free runs;
+  live `--llm-backend` runs automatically include `full_repeat` as a
+  zero-removal retest baseline row unless `--no-full-repeat` is passed).
 
 1. **Run all 5 synthetic tool ablations and build the main table in one command:**
 

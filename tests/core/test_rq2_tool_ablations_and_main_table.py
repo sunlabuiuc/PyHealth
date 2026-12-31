@@ -39,6 +39,9 @@ class TestRQ2ToolAblationContracts(unittest.TestCase):
     def test_resolve_ablation_tools_and_errors(self) -> None:
         self.assertEqual(resolve_rq2_ablation_tools("full"), RQ2_CANONICAL_TOOLS)
         self.assertEqual(
+            resolve_rq2_ablation_tools("full_repeat"), RQ2_CANONICAL_TOOLS
+        )
+        self.assertEqual(
             resolve_rq2_ablation_tools("no_perturb_inputs"),
             ("read_gradients", "call_interpreter", "run_python"),
         )
@@ -56,7 +59,7 @@ class TestRQ2ToolAblationContracts(unittest.TestCase):
         )
         self.assertEqual(resolve_rq2_ablation_tools("no_tools"), ())
         self.assertEqual(len(RQ2_TOOL_ABLATIONS), 5)
-        self.assertEqual(len(RQ2_ALL_TOOL_ABLATIONS), 6)
+        self.assertEqual(len(RQ2_ALL_TOOL_ABLATIONS), 7)
         with self.assertRaises(ValueError):
             resolve_rq2_ablation_tools("unknown_variant")
 
@@ -149,6 +152,12 @@ class TestRQ2ToolAblationContracts(unittest.TestCase):
                 [{**valid, "protocol": {"ablations": ["full", "full"]}}],
                 agent_llm=stub,
             )
+        with self.assertRaises(TypeError):
+            StageNetToolAblationBenchmark(
+                {},
+                [{**valid, "protocol": {"include_full_repeat": "yes"}}],
+                agent_llm=stub,
+            )
         with self.assertRaises(ValueError):
             StageNetToolAblationBenchmark(
                 {}, [valid, valid], agent_llm=stub
@@ -210,7 +219,7 @@ class TestRQ2ToolAblationsEndToEndAndMainTable(unittest.TestCase):
             }
             ab_bench = StageNetToolAblationBenchmark(env, [ab_cfg], agent_llm=stub)
             ab_results = ab_bench.run()
-            self.assertEqual(len(ab_results), 6)
+            self.assertEqual(len(ab_results), 7)
 
             by_ablation = {ev.params["ablation_id"]: res for ev, res in ab_results.items()}
             for ab_id, res in by_ablation.items():
@@ -226,15 +235,19 @@ class TestRQ2ToolAblationsEndToEndAndMainTable(unittest.TestCase):
                     msg=f"{ab_id} did not reuse identical StageNet weights",
                 )
 
-            # Verify exact tool-usage counts: full invokes ALL 4 tools including run_python;
+            # Verify exact tool-usage counts: full and full_repeat invoke ALL 4 tools;
             # each single-tool ablation records 0 for the removed tool and >0 for the other 3.
-            full_tc = by_ablation["full"].metadata["methods"]["llm_agent"]["tool_calls"]
-            for tool_name in RQ2_CANONICAL_TOOLS:
-                self.assertGreater(
-                    full_tc[tool_name],
-                    0,
-                    msg=f"full agent failed to invoke {tool_name}: {full_tc}",
-                )
+            for full_key in ("full", "full_repeat"):
+                full_tc = by_ablation[full_key].metadata["methods"]["llm_agent"][
+                    "tool_calls"
+                ]
+                self.assertIsNone(by_ablation[full_key].metadata["removed_tool"])
+                for tool_name in RQ2_CANONICAL_TOOLS:
+                    self.assertGreater(
+                        full_tc[tool_name],
+                        0,
+                        msg=f"{full_key} agent failed to invoke {tool_name}: {full_tc}",
+                    )
 
             single_removals = {
                 "no_perturb_inputs": "perturb_inputs",
@@ -288,6 +301,7 @@ class TestRQ2ToolAblationsEndToEndAndMainTable(unittest.TestCase):
                     "ig",
                     "deeplift",
                     "llm_agent:full",
+                    "llm_agent:full_repeat",
                     "llm_agent:no_perturb_inputs",
                     "llm_agent:no_read_gradients",
                     "llm_agent:no_call_interpreter",
@@ -295,7 +309,7 @@ class TestRQ2ToolAblationsEndToEndAndMainTable(unittest.TestCase):
                     "llm_agent:no_tools",
                 ],
             )
-            # Deltas computed for every ablation row relative to full.
+            # Deltas computed for every ablation row (including full_repeat) relative to full.
             for row in td["rows"]:
                 if row["category"] == "agent_ablation":
                     self.assertIsNotNone(row["delta_comp_vs_full"])
@@ -308,19 +322,25 @@ class TestRQ2ToolAblationsEndToEndAndMainTable(unittest.TestCase):
             self.assertTrue((model_dir / "main_table.tex").is_file())
             self.assertTrue((model_dir / "main_table.csv").is_file())
             self.assertIn("Agent Tool-Usage Audit", built["markdown"])
+            self.assertIn("LLM Agent (all tools, repeat)", built["markdown"])
             self.assertIn(r"\begin{table}", built["latex"])
             self.assertIn(r"\textbf{LLM Agent (all tools)}", built["latex"])
 
             csv_rows = list(csv.DictReader(io.StringIO(built["csv"])))
-            self.assertEqual(len(csv_rows), 9)
+            self.assertEqual(len(csv_rows), 10)
             full_csv = next(r for r in csv_rows if r["key"] == "llm_agent:full")
             self.assertGreater(int(full_csv["calls_run_python"]), 0)
+            repeat_csv = next(
+                r for r in csv_rows if r["key"] == "llm_agent:full_repeat"
+            )
+            self.assertEqual(repeat_csv["removed_tool"], "")
+            self.assertGreater(int(repeat_csv["calls_run_python"]), 0)
             no_py_csv = next(r for r in csv_rows if r["key"] == "llm_agent:no_run_python")
             self.assertEqual(int(no_py_csv["calls_run_python"]), 0)
 
             # Ablation-only and base-only loading modes both work.
             ab_only = load_rq2_main_table_rows(ablation_dir=model_dir / "ablations")
-            self.assertEqual(len(ab_only["rows"]), 6)
+            self.assertEqual(len(ab_only["rows"]), 7)
             self.assertIn("LLM Agent (-run_python)", format_rq2_main_table_markdown(ab_only))
             self.assertIn("LLM Agent", format_rq2_main_table_latex(ab_only))
             self.assertIn("llm_agent:full", format_rq2_main_table_csv(ab_only))
@@ -678,6 +698,129 @@ class TestRQ2ToolAblationsEndToEndAndMainTable(unittest.TestCase):
                 self.assertRaises(ValueError),
             ):
                 _build_llm_backend(args)
+
+    def test_stochastic_live_llm_full_repeat_retest_row_and_cli_defaults(
+        self,
+    ) -> None:
+        from examples.interpretability.rq2_tool_ablations_and_main_table import (
+            _resolve_cli_ablations,
+            build_arg_parser,
+        )
+
+        # CLI defaults: stub runs 5 ablations (6 with --include-full-repeat);
+        # live LLM backends include full_repeat automatically unless --no-full-repeat.
+        parser = build_arg_parser()
+        stub_default = _resolve_cli_ablations(parser.parse_args(["--synthetic"]))
+        self.assertEqual(stub_default, list(RQ2_TOOL_ABLATIONS.keys()))
+        stub_with_rep = _resolve_cli_ablations(
+            parser.parse_args(["--synthetic", "--include-full-repeat"])
+        )
+        self.assertEqual(stub_with_rep[:2], ["full", "full_repeat"])
+        live_default = _resolve_cli_ablations(
+            parser.parse_args(["--synthetic", "--llm-backend", "claude"])
+        )
+        self.assertEqual(
+            live_default,
+            ["full", "full_repeat"] + [k for k in RQ2_TOOL_ABLATIONS if k != "full"],
+        )
+        live_no_rep = _resolve_cli_ablations(
+            parser.parse_args(
+                ["--synthetic", "--llm-backend", "claude", "--no-full-repeat"]
+            )
+        )
+        self.assertEqual(live_no_rep, list(RQ2_TOOL_ABLATIONS.keys()))
+
+        # Stochastic live LLM backend: two full-tool passes on the identical
+        # checkpoint and split produce a non-zero retest delta on full_repeat.
+        class _StochasticLiveBackend:
+            def __init__(self) -> None:
+                self.model = "stochastic-mock-v1"
+                self.max_tokens = 1024
+                self.calls = 0
+
+            def __call__(self, system: str, prompt: str) -> str:
+                self.calls += 1
+                state = json.loads(prompt)
+                flip = (self.calls % 3 == 0) or (self.calls > 6)
+                out: dict[str, dict[str, float]] = {}
+                for feat_key, meta in state.get("features", {}).items():
+                    entries = list(meta.get("entries", []))
+                    scores: dict[str, float] = {}
+                    for rank, item in enumerate(entries):
+                        coord = item["index"]
+                        ck = (
+                            ",".join(str(int(c)) for c in coord)
+                            if isinstance(coord, list)
+                            else str(int(coord))
+                        )
+                        scores[ck] = float(
+                            (len(entries) - rank) if not flip else (rank + 1)
+                        )
+                    out[feat_key] = scores
+                return json.dumps({"action": "final", "attributions": out})
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "stochastic_rq2"
+            env = {
+                "compute": {"device": "cpu"},
+                "paths": {"output_dir": str(out_dir)},
+            }
+            cfg: dict[str, Any] = {
+                "dataset_id": "synthetic_stagenet",
+                "task_id": "mortality_stagenet",
+                "data": {"mode": "synthetic", "n_patients": 24, "cohort_seed": 77},
+                "split": {"ratios": [0.7, 0.15, 0.15], "seeds": [42]},
+                "model": {
+                    "id": "stagenet",
+                    "version": "retest-v1",
+                    "params": {
+                        "embedding_dim": 16,
+                        "chunk_size": 8,
+                        "levels": 2,
+                        "dropout": 0.1,
+                    },
+                },
+                "training": {"batch_size": 8, "epochs": 2},
+                "protocol": {
+                    "ablations": ["full", "full_repeat"],
+                    "percentages": [10.0, 50.0],
+                    "agent_max_steps": 2,
+                },
+            }
+            live_llm = _StochasticLiveBackend()
+            bench = StageNetToolAblationBenchmark(env, [cfg], agent_llm=live_llm)
+            self.assertNotEqual(
+                bench._config_hash_for_variant(cfg, "full"),
+                bench._config_hash_for_variant(cfg, "full_repeat"),
+            )
+            res_map = bench.run()
+            self.assertEqual(len(res_map), 2)
+            self.assertTrue(all(r.status == "success" for r in res_map.values()))
+
+            ab_dir = (
+                out_dir
+                / "synthetic_stagenet"
+                / "mortality_stagenet"
+                / "stagenet"
+                / "ablations"
+            )
+            td = load_rq2_main_table_rows(ablation_dir=ab_dir)
+            self.assertTrue(td["shared_checkpoint_verified"])
+            self.assertTrue(td["shared_split_verified"])
+            self.assertEqual(
+                [r["key"] for r in td["rows"]],
+                ["llm_agent:full", "llm_agent:full_repeat"],
+            )
+            rep_row = td["rows"][1]
+            self.assertEqual(rep_row["display_name"], "LLM Agent (all tools, repeat)")
+            self.assertIsNone(rep_row["removed_tool"])
+            self.assertIsNotNone(rep_row["delta_comp_vs_full"])
+            self.assertIsNotNone(rep_row["delta_suff_vs_full"])
+            self.assertTrue(
+                abs(rep_row["delta_comp_vs_full"]) > 0.0
+                or abs(rep_row["delta_suff_vs_full"]) > 0.0,
+                msg=f"Expected non-zero retest delta from stochastic LLM, got {rep_row}",
+            )
 
 
 if __name__ == "__main__":
