@@ -107,8 +107,8 @@ class BiteNetTemporalEncoding(nn.Module):
     Args:
         embedding_dim: Dimensionality of embeddings.
         pos_encoding: Encoding strategy: ``"sinusoidal"``, ``"embedding"``,
-            or ``"none"``. Default is ``"sinusoidal"``.
-        max_interval: Maximum supported time interval index when
+            or ``"none"``. Default is ``"embedding"``.
+        max_interval: Number of lookup rows when
             ``pos_encoding="embedding"``. Default is 365.
         dropout: Dropout rate applied to temporal encodings. Default is 0.1.
 
@@ -125,7 +125,7 @@ class BiteNetTemporalEncoding(nn.Module):
     def __init__(
         self,
         embedding_dim: int,
-        pos_encoding: str = "sinusoidal",
+        pos_encoding: str = "embedding",
         max_interval: int = 365,
         dropout: float = 0.1,
     ) -> None:
@@ -405,8 +405,9 @@ class BiteNet(BaseModel):
            via attention pooling and a feed-forward projection.
 
     Temporal interval feature sources:
-        With ``interval_key=None``, the model looks for ``interval``, then
-        ``time``, then falls back to sequence positions. Legacy tensors have
+        By default, supply elapsed-day IDs in ``interval`` for the learned
+        lookup in Section IV-B. With ``interval_key=None``, the model
+        tries ``interval``, then ``time``, then sequence positions. Legacy tensors have
         shape ``[batch_size, seq_len]`` or ``[batch_size]``. A named field
         supplies per-visit IDs directly, without a vocabulary or offset.
 
@@ -424,17 +425,18 @@ class BiteNet(BaseModel):
         dropout: Dropout rate. Default is 0.1.
         num_layers: Number of transformer encoder layers per direction. Default is 1.
         pos_encoding: Temporal interval encoding mode: ``"sinusoidal"``,
-            ``"embedding"``, or ``"none"``. Default is ``"sinusoidal"``.
-        max_interval: Maximum inter-visit interval index. Default is 365.
+            ``"embedding"``, or ``"none"``. Default is ``"embedding"``.
+        max_interval: Number of rows in the learned lookup table. Default is 365.
         pooling: Sequence pooling method: ``"attention"``, ``"mean"``, or
             ``"cls"``. Default is ``"attention"``.
         feature_wise_pooling: Learn separate weights per embedding feature
             when pooling codes and when using attention to pool visits.
-            Defaults to False for compatibility with scalar checkpoints.
+            The default shares one scalar weight per token (Eqs. 6–10).
+            Set True to match the authors’ released pooling layer.
         interval_key: Required batch field when set. Supply a numeric tensor
             of nonnegative integer IDs shaped ``[batch_size, seq_len]``, aligned
             to visits. Use a tensor processor to preserve IDs. Learned IDs
-            must be smaller than ``max_interval``. Defaults to legacy lookup.
+            must be smaller than ``max_interval``. Defaults to ``"interval"``.
 
     Examples:
         >>> import torch
@@ -444,19 +446,21 @@ class BiteNet(BaseModel):
         ...     {
         ...         "patient_id": "p0",
         ...         "visit_id": "v0",
-        ...         "conditions": ["c1", "c2", "c3"],
+        ...         "conditions": [["c1", "c2"], ["c3"]],
+        ...         "interval": [1, 8],
         ...         "label": 1,
         ...     },
         ...     {
         ...         "patient_id": "p1",
         ...         "visit_id": "v0",
-        ...         "conditions": ["c2", "c4"],
+        ...         "conditions": [["c2"], ["c4"]],
+        ...         "interval": [1, 41],
         ...         "label": 0,
         ...     },
         ... ]
         >>> dataset = create_sample_dataset(
         ...     samples,
-        ...     input_schema={"conditions": "sequence"},
+        ...     input_schema={"conditions": "nested_sequence", "interval": "tensor"},
         ...     output_schema={"label": "binary"},
         ...     dataset_name="demo_bitenet",
         ... )
@@ -477,11 +481,11 @@ class BiteNet(BaseModel):
         heads: int = 4,
         dropout: float = 0.1,
         num_layers: int = 1,
-        pos_encoding: str = "sinusoidal",
+        pos_encoding: str = "embedding",
         max_interval: int = 365,
         pooling: str = "attention",
         feature_wise_pooling: bool = False,
-        interval_key: str | None = None,
+        interval_key: str | None = "interval",
     ) -> None:
         super().__init__(dataset=dataset)
         if pooling not in ("attention", "mean", "cls"):

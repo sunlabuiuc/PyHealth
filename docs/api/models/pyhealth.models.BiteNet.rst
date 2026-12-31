@@ -11,10 +11,18 @@ Official implementation: https://github.com/Xueping/BiteNet
 Temporal interval features
 --------------------------
 
-By default, BiteNet uses ``interval``, then ``time``, then sequence positions.
-These legacy inputs accept ``[batch_size, seq_len]`` or ``[batch_size]``.
+By default, BiteNet learns a lookup table for elapsed days (Section IV-B).
+Declare ``"interval": "tensor"`` in the task schema. Both forward paths
+require an aligned ``interval`` tensor. Set ``max_interval`` to at least one
+more than the largest ID in the dataset. The default table has 365 rows.
 
-To supply visit IDs from a task, declare ``"day_ids": "tensor"`` in the input
+To restore the previous PyHealth defaults for an existing checkpoint, use
+``BiteNet(dataset, interval_key=None, pos_encoding="sinusoidal")``.
+With ``interval_key=None``, the model tries ``interval``, then ``time``, then
+sequence positions. Legacy inputs accept ``[batch_size, seq_len]`` or
+``[batch_size]``.
+
+To use another field name, declare ``"day_ids": "tensor"`` in the input
 schema and construct ``BiteNet(dataset, interval_key="day_ids")``. Both forward
 paths then require that field, with one nonnegative integer per visit in
 a ``[batch_size, seq_len]`` tensor. A sequence processor would replace day
@@ -29,11 +37,12 @@ Sinusoidal encoding has no such limit.
 Feature-wise attention
 ----------------------
 
-Set ``feature_wise_pooling=True`` on ``BiteNet`` to learn a separate distribution
+Equations 6–10 use a scalar attention score per token. This is the default.
+The authors' released code uses feature-wise attention instead. Set
+``feature_wise_pooling=True`` to learn a separate distribution
 over codes for each embedding feature within a visit. With ``pooling="attention"``,
 the forward and backward pools also learn feature-specific weights over visits.
-With ``"mean"`` or ``"cls"``, only code pooling changes. The default shares one
-weight per token across features and preserves scalar checkpoint shapes.
+With ``"mean"`` or ``"cls"``, only code pooling changes.
 
 Sequence Pooling
 ----------------

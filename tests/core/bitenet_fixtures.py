@@ -8,18 +8,18 @@ import numpy as np
 import torch
 
 
-def interval_dataset():
+def interval_dataset(key="day_ids"):
     """Histories on days [0, 7, 40] and [0] with one-based elapsed day IDs."""
     from pyhealth.datasets import create_sample_dataset
 
     return create_sample_dataset(
         samples=[
             {"patient_id": "p0", "conditions": [["a", "b"], ["b"], ["c"]],
-             "day_ids": [1, 8, 41], "label": 1},
+             key: [1, 8, 41], "label": 1},
             {"patient_id": "p1", "conditions": [["c"]],
-             "day_ids": [1], "label": 0},
+             key: [1], "label": 0},
         ],
-        input_schema={"conditions": "nested_sequence", "day_ids": "tensor"},
+        input_schema={"conditions": "nested_sequence", key: "tensor"},
         output_schema={"label": "binary"},
         dataset_name="test_bitenet_day_ids",
     )
