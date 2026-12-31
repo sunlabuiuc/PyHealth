@@ -12,6 +12,7 @@ from pyhealth.models import BiteNet
 from tests.core.bitenet_fixtures import (
     code_attention_example,
     embedding_reference,
+    encoder_reference,
     interval_dataset,
     pooling_reference,
     set_pooling_weights,
@@ -286,6 +287,45 @@ class TestBiteNet(unittest.TestCase):
         grad = model.code_encoder.layers[0].self_attn.out_proj.weight.grad
         self.assertTrue(torch.isfinite(grad).all())
         self.assertGreater(grad.abs().sum().item(), 0)
+
+    def test_reference_encoder_values(self):
+        """Compare a complete post-norm block with the pinned TensorFlow run."""
+        encoder, x, expected, gradient = encoder_reference()
+        y = encoder(x.requires_grad_())
+        y[..., 0].sum().backward()
+        torch.testing.assert_close(y, expected, atol=1e-6, rtol=1e-6)
+        torch.testing.assert_close(x.grad, gradient, atol=1e-6, rtol=1e-6)
+
+    def test_reference_encoder_stacks(self):
+        """All stacks retain explicit padding and residual-only empty rows."""
+        dataset = interval_dataset(key="interval")
+        model = BiteNet(
+            dataset, embedding_dim=8, heads=2, code_attention=True,
+            reference_encoder=True, num_layers=2,
+        ).eval()
+        mask = torch.tensor([[True, True, True], [True, False, False], [False] * 3])
+        for stack in (model.code_encoder, model.forward_encoder, model.backward_encoder):
+            x = torch.randn(3, 3, 8, requires_grad=True)
+            y = stack(x, mask)
+            torch.testing.assert_close(y[~mask], torch.zeros_like(y[~mask]))
+            torch.testing.assert_close(y[:1], stack(x[:1]))
+            if stack.direction == "code":
+                torch.testing.assert_close(y[:1].flip(1), stack(x[:1].flip(1)))
+            else:
+                changed = x[:1].detach().clone()
+                changed[:, 2 if stack.direction == "forward" else 0, 0] += 10
+                torch.testing.assert_close(y[:1, 1], stack(changed)[:, 1])
+            singleton = x[1, 0]
+            for layer in stack.layers:
+                self.assertEqual(layer.qkv.weight.shape, (24, 8))
+                self.assertEqual(layer.linear1.out_features, 8)
+                singleton = layer.norm1(singleton)
+                ff = layer.linear2(layer.linear1(singleton).relu())
+                singleton = layer.norm2(singleton + ff)
+            torch.testing.assert_close(y[1, 0], singleton)
+            y[..., 0].sum().backward()
+            self.assertTrue(torch.isfinite(x.grad).all())
+            self.assertTrue((x.grad[~mask] == 0).all())
 
     def test_strict_visit_attention(self):
         """Measure attention before normalization, separately from the residual."""

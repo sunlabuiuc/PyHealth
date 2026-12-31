@@ -302,6 +302,49 @@ class BiteNetEncoderLayer(nn.Module):
         return x
 
 
+class _ReferenceMaskedEncoderLayer(nn.Module):
+    """One post-norm block from the authors' original TensorFlow encoder.
+
+    Code and visit stacks supply the same blocked-pair mask as for
+    BiteNetEncoderLayer. The reference concatenates heads directly and
+    applies dropout only to attention weights and hidden ReLU activations.
+    """
+
+    def __init__(self, d_model: int, heads: int, dropout: float) -> None:
+        super().__init__()
+        if d_model % heads:
+            raise ValueError("d_model must be divisible by heads")
+        self.heads = heads
+        self.qkv = nn.Linear(d_model, 3 * d_model, bias=False)
+        self.linear1 = nn.Linear(d_model, d_model)
+        self.linear2 = nn.Linear(d_model, d_model)
+        self.norm1 = nn.LayerNorm(d_model, eps=1e-6)
+        self.norm2 = nn.LayerNorm(d_model, eps=1e-6)
+        self.dropout = nn.Dropout(dropout)
+
+    def forward(
+        self, x: torch.Tensor, attn_mask: torch.Tensor, empty_rows: torch.Tensor
+    ) -> torch.Tensor:
+        """Attend to eligible peers, then apply both residual sublayers."""
+        q, k, v = (
+            t.unflatten(-1, (self.heads, -1)).transpose(1, 2)
+            for t in self.qkv(x).chunk(3, dim=-1)
+        )
+        # SDPA uses True for allowed pairs, opposite to MultiheadAttention.
+        allowed = ~attn_mask
+        if allowed.ndim == 3:
+            allowed = allowed.unflatten(0, (-1, self.heads))
+        heads = nn.functional.scaled_dot_product_attention(
+            q, k, v, attn_mask=allowed,
+            dropout_p=self.dropout.p if self.training else 0.0,
+        )
+        attention = heads.transpose(1, 2).flatten(2)
+        attention = attention.masked_fill(empty_rows.unsqueeze(-1), 0.0)
+        x = self.norm1(x + attention)
+        ff_out = self.linear2(self.dropout(self.linear1(x).relu()))
+        return self.norm2(x + ff_out)
+
+
 class BiteNetEncoder(nn.Module):
     """Directional Transformer encoder stack for BiteNet.
 
@@ -322,6 +365,7 @@ class BiteNetEncoder(nn.Module):
         direction: Masking mode: ``"forward"``, ``"backward"``, ``"code"``,
             or ``"none"``. Default is ``"forward"``.
         dropout: Dropout rate. Default is 0.1.
+        reference_encoder: Use the authors' original TensorFlow block layout.
 
     Examples:
         >>> import torch
@@ -340,6 +384,7 @@ class BiteNetEncoder(nn.Module):
         num_layers: int = 1,
         direction: str = "forward",
         dropout: float = 0.1,
+        reference_encoder: bool = False,
     ) -> None:
         super().__init__()
         if direction not in ("forward", "backward", "code", "none"):
@@ -351,11 +396,11 @@ class BiteNetEncoder(nn.Module):
         self.heads = heads
         self.num_layers = num_layers
         self.direction = direction
+        layer_type = (
+            _ReferenceMaskedEncoderLayer if reference_encoder else BiteNetEncoderLayer
+        )
         self.layers = nn.ModuleList(
-            [
-                BiteNetEncoderLayer(d_model, heads, dropout=dropout)
-                for _ in range(num_layers)
-            ]
+            layer_type(d_model, heads, dropout) for _ in range(num_layers)
         )
 
     def forward(
@@ -461,6 +506,9 @@ class BiteNet(BaseModel):
         code_attention: Apply masked self-attention to hierarchical codes
             before pooling (Eqs. 16–17). Defaults to False for compatibility
             with checkpoints trained using direct pooling.
+        reference_encoder: Use the released TensorFlow post-normalization
+            layout for every enabled encoder. Set ``code_attention=True`` to
+            include the code stack. Defaults to False.
 
     Examples:
         >>> import torch
@@ -512,6 +560,7 @@ class BiteNet(BaseModel):
         interval_key: str | None = "interval",
         reference_embeddings: bool = False,
         code_attention: bool = False,
+        reference_encoder: bool = False,
     ) -> None:
         super().__init__(dataset=dataset)
         if pooling not in ("attention", "mean", "cls"):
@@ -583,7 +632,8 @@ class BiteNet(BaseModel):
         # Intra-visit pooling for hierarchical code inputs
         self.code_encoder = (
             BiteNetEncoder(
-                embedding_dim, heads, num_layers, direction="code", dropout=dropout
+                embedding_dim, heads, num_layers, direction="code", dropout=dropout,
+                reference_encoder=reference_encoder,
             )
             if code_attention
             else None
@@ -599,6 +649,7 @@ class BiteNet(BaseModel):
             num_layers=num_layers,
             direction="forward",
             dropout=dropout,
+            reference_encoder=reference_encoder,
         )
         self.backward_encoder = BiteNetEncoder(
             d_model=embedding_dim,
@@ -606,6 +657,7 @@ class BiteNet(BaseModel):
             num_layers=num_layers,
             direction="backward",
             dropout=dropout,
+            reference_encoder=reference_encoder,
         )
 
         # Attention pooling for inter-visit forward and backward representations

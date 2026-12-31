@@ -69,6 +69,27 @@ The code encoder uses the configured ``heads``, ``num_layers`` and ``dropout``
 with its own weights. Flat sequences bypass it. Leave ``code_attention=False``
 (the default) for direct pooling when loading earlier checkpoints.
 
+Reference encoder architecture
+------------------------------
+
+Both variants normalize after each residual addition (Section IV-A).
+The default keeps the learned output projection in Equation 15 and the
+existing PyHealth feed-forward width of four times the embedding dimension.
+
+Set ``reference_encoder=True`` to use the authors'
+`original TensorFlow encoder <https://github.com/Xueping/BiteNet/blob/f9760e58adc3b5c36e934f482a3759533c4c80e9/model_utils/common_layer.py#L54-L143>`_
+layout in both visit stacks and, with ``code_attention=True``, the code stack.
+This uses bias-free query, key and value projections, concatenates heads
+directly, and sets the feed-forward width to the embedding dimension.
+Layer normalization uses epsilon 1e-6. Dropout applies to attention weights
+and the ReLU activations only. Keep the same encoder settings when loading
+a checkpoint because the parameter names and shapes differ.
+
+PyHealth retains explicit validity masks. The released implementation
+infers validity per head from projected queries and keys and uses finite
+mask penalties. For a singleton code this can include the code's own value.
+PyHealth always suppresses attention when no peer exists.
+
 Feature-wise attention
 ----------------------
 

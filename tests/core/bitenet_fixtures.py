@@ -51,6 +51,40 @@ def code_attention_example(model):
     return inputs[0] - codes, pooled
 
 
+def encoder_reference():
+    """TensorFlow 2.18.1, legacy Keras, Xueping/BiteNet f9760e5.
+
+    EncoderStack(version='original', train=False), one diagonal block,
+    two heads, width four, all codes valid. The five Keras kernels are
+    roll(I, i, axis=1) * (i+1)/5 in Q, K, V, hidden, output order.
+    Differentiate the sum of the first feature over all three codes.
+    """
+    from pyhealth.models.bitenet import BiteNetEncoder
+
+    encoder = BiteNetEncoder(
+        4, heads=2, direction="code", reference_encoder=True
+    ).eval()
+    layer = encoder.layers[0]
+    kernels = [torch.eye(4).roll(i, 1).T * (i + 1) / 5 for i in range(5)]
+    with torch.no_grad():
+        layer.qkv.weight.copy_(torch.cat(kernels[:3]))
+        for linear, kernel in zip((layer.linear1, layer.linear2), kernels[3:]):
+            linear.weight.copy_(kernel)
+            linear.bias.copy_(torch.tensor([.1, -.2, .3, -.4]))
+    x = torch.tensor([[[1., 2., 3., 4.], [2., -1., 1., 3.], [-1., 3., 2., 1.]]])
+    output = torch.tensor([[
+        [-1.3653176, -.52714276, 1.1296992, .76276106],
+        [.49925563, -1.7229966, .48292992, .740811],
+        [-.16283147, 1.2871726, .35559693, -1.4799383],
+    ]])
+    gradient = torch.tensor([[
+        [-.01803835, -.47573698, .252123, .17606686],
+        [.29365334, -.01647831, .02127001, -.27012196],
+        [.3604881, .20384595, -.14494129, -.40634063],
+    ]])
+    return encoder, x, output, gradient
+
+
 def embedding_reference():
     """Fixed D=4 lookup verified with EmbeddingSharedWeights at f9760e5.
 
@@ -123,6 +157,13 @@ def main():
     contribution, _ = code_attention_example(model)
     print("Attention before residual addition (pair, singleton, padding)")
     print(contribution)
+    encoder, x, expected, gradient = encoder_reference()
+    with torch.enable_grad():
+        y = encoder(x.requires_grad_())
+        grad = torch.autograd.grad(y[..., 0].sum(), x)[0]
+    print("TensorFlow vs PyTorch encoder max absolute error")
+    print("Output", (y - expected).abs().max().item())
+    print("Input gradient", (grad - gradient).abs().max().item())
     for enabled in (False, True):
         model = BiteNet(
             dataset, embedding_dim=4, interval_key="day_ids",
