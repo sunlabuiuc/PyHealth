@@ -107,6 +107,42 @@ class TestClinicalFusion(unittest.TestCase):
             )["logit"]
         self.assertTrue(torch.allclose(o_short, o_pad, atol=1e-5))
 
+    def test_interior_gap_compaction_packed_gru(self):
+        model = ClinicalFusion(
+            dataset=self.dataset,
+            embedding_dim=16,
+            hidden_dim=16,
+            fusion_mode="early",
+            dropout=0.0,
+        )
+        model.eval()
+        codes_clean = torch.randn(1, 3, 16)
+        notes_clean = torch.randn(1, 2, 16)
+        labs_clean = torch.randn(1, 2, 16)
+
+        # Insert zero (invalid) interior timesteps between valid timesteps
+        codes_gapped = torch.zeros(1, 5, 16)
+        codes_gapped[:, 0, :] = codes_clean[:, 0, :]
+        codes_gapped[:, 2, :] = codes_clean[:, 1, :]
+        codes_gapped[:, 4, :] = codes_clean[:, 2, :]
+
+        notes_gapped = torch.zeros(1, 4, 16)
+        notes_gapped[:, 1, :] = notes_clean[:, 0, :]
+        notes_gapped[:, 3, :] = notes_clean[:, 1, :]
+
+        labs_gapped = torch.zeros(1, 4, 16)
+        labs_gapped[:, 0, :] = labs_clean[:, 0, :]
+        labs_gapped[:, 2, :] = labs_clean[:, 1, :]
+
+        with torch.no_grad():
+            o_clean = model.forward_from_embedding(
+                codes=codes_clean, notes=notes_clean, labs=labs_clean
+            )["logit"]
+            o_gapped = model.forward_from_embedding(
+                codes=codes_gapped, notes=notes_gapped, labs=labs_gapped
+            )["logit"]
+        self.assertTrue(torch.allclose(o_clean, o_gapped, atol=1e-5))
+
     def test_invalid_mode_raises(self):
         with self.assertRaises(ValueError):
             ClinicalFusion(dataset=self.dataset, fusion_mode="invalid")

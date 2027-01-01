@@ -10,6 +10,7 @@ from torch.nn.utils.rnn import pack_padded_sequence
 from pyhealth.datasets import SampleDataset
 from pyhealth.models.base_model import BaseModel
 from pyhealth.models.embedding import EmbeddingModel
+from pyhealth.models.utils import get_step_mask
 
 
 class GatedModalityFusion(nn.Module):
@@ -177,16 +178,28 @@ class ClinicalFusion(BaseModel):
             _, h_n = self.encoders[key](emb)
             last_h = h_n[-1]
         else:
-            # Handle both trailing padding and interior gaps by gathering valid steps cleanly
-            # via packed sequences when contiguous, or selecting the last valid step.
-            packed = pack_padded_sequence(
-                emb,
-                lengths.clamp(min=1).cpu(),
-                batch_first=True,
-                enforce_sorted=False,
-            )
-            _, h_n = self.encoders[key](packed)
-            last_h = torch.where(has_valid.unsqueeze(-1), h_n[-1], torch.zeros_like(h_n[-1]))
+            max_len = int(lengths.max().item())
+            if max_len == 0:
+                last_h = torch.zeros(
+                    emb.size(0), self.hidden_dim, device=emb.device, dtype=emb.dtype
+                )
+            else:
+                # Compact valid timesteps to the left via stable sort so both
+                # trailing padding and interior gaps are skipped by the GRU.
+                order = (~valid).long().argsort(dim=1, stable=True)[:, :max_len]
+                compact = torch.gather(
+                    emb, 1, order.unsqueeze(-1).expand(-1, -1, emb.size(-1))
+                )
+                packed = pack_padded_sequence(
+                    compact,
+                    lengths.clamp(min=1).cpu(),
+                    batch_first=True,
+                    enforce_sorted=False,
+                )
+                _, h_n = self.encoders[key](packed)
+                last_h = torch.where(
+                    has_valid.unsqueeze(-1), h_n[-1], torch.zeros_like(h_n[-1])
+                )
 
         return self.dropout(self.act(last_h))
 
@@ -197,7 +210,9 @@ class ClinicalFusion(BaseModel):
         """Forward pass consuming pre-computed per-feature embeddings as keywords.
 
         Compatible with PyHealth interpretability methods that invoke
-        ``model.forward_from_embedding(**inputs)``.
+        ``model.forward_from_embedding(**inputs)``. In ``late`` fusion mode,
+        ``logit`` is the mean of per-modality classifier logits, while
+        ``embed=True`` returns the mean of per-modality hidden representations.
         """
         reps = []
         for key in self.feature_keys:
@@ -228,7 +243,28 @@ class ClinicalFusion(BaseModel):
 
     def forward(self, **kwargs) -> dict[str, torch.Tensor]:
         """Forward propagation over a PyHealth batch dictionary."""
-        embedded = self.embedding_model({k: kwargs[k] for k in self.feature_keys})
+        raw_feats = {k: kwargs[k] for k in self.feature_keys}
+        layers = self.embedding_model.embedding_layers
+        step_masks: dict[str, torch.Tensor] = {}
+        for key, raw_feat in raw_feats.items():
+            raw_val, raw_mask = self._unpack_feature(key, raw_feat)
+            if (
+                raw_mask is None
+                and raw_val.dim() == 3
+                and key in layers
+                and isinstance(layers[key], nn.Linear)
+            ):
+                step_masks[key] = get_step_mask(raw_val.to(self.device))
+
+        embedded = self.embedding_model(raw_feats)
         forward_kwargs = dict(kwargs)
-        forward_kwargs.update(embedded)
+        for key in self.feature_keys:
+            emb = embedded[key]
+            if key in step_masks:
+                if isinstance(emb, torch.Tensor):
+                    forward_kwargs[key] = (emb, step_masks[key])
+                else:
+                    forward_kwargs[key] = (*emb, step_masks[key])
+            else:
+                forward_kwargs[key] = emb
         return self.forward_from_embedding(**forward_kwargs)
