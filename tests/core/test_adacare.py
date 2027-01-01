@@ -2,7 +2,7 @@ import unittest
 import torch
 
 from pyhealth.datasets import create_sample_dataset, get_dataloader
-from pyhealth.models import AdaCare
+from pyhealth.models import AdaCare, AdaCareLayer
 
 
 class TestAdaCare(unittest.TestCase):
@@ -142,6 +142,19 @@ class TestAdaCare(unittest.TestCase):
         self.assertEqual(ret["y_prob"].shape, (batch_size, num_labels))
         self.assertEqual(ret["y_true"].shape, (batch_size, num_labels))
         self.assertEqual(ret["logit"].shape, (batch_size, num_labels))
+
+    def test_layer_treats_patients_independently(self):
+        """The recurrent layer runs over time, not over the batch."""
+        for rnn_type in ("gru", "lstm"):
+            with self.subTest(rnn_type=rnn_type):
+                torch.manual_seed(0)
+                layer = AdaCareLayer(input_dim=8, hidden_dim=16, rnn_type=rnn_type)
+                layer.eval()
+                x = torch.randn(4, 6, 8)
+                with torch.no_grad():
+                    batched = layer(x)[0]
+                    alone = torch.cat([layer(x[i : i + 1])[0] for i in range(4)])
+                torch.testing.assert_close(batched, alone, atol=1e-5, rtol=1e-5)
 
     def test_model_with_embedding(self):
         """Test that the AdaCare model returns embeddings when requested."""
