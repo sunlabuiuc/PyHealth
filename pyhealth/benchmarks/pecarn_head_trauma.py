@@ -325,6 +325,13 @@ def compute_catch_tier(items: Mapping[str, Any]) -> float:
         use of computed tomography in children with minor head injury.
         *CMAJ*, 182(4), 341-348. https://doi.org/10.1503/cmaj.091421
 
+    Note:
+        CATCH was derived on children aged 0 to 16 years with GCS 13 to 15 who
+        presented within 24 hours with specific minor-injury inclusion criteria.
+        In this benchmark, ``compute_catch_tier`` and :class:`CATCHRuleModel`
+        score all PECARN encounters (under 18 years) without an age or clinical
+        entry gate so all rules are evaluated on the exact same cohort.
+
     Variable mapping on PECARN PUD fields (documented proxies):
         - High-risk factors (tier ``2.0``, need for neurological intervention):
           1. ``GCSTotal < 15`` (ED arrival GCS proxy for GCS < 15 at 2 hours)

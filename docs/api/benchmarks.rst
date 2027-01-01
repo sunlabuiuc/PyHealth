@@ -152,6 +152,7 @@ from saved ``result.json`` files:
 .. autofunction:: pyhealth.benchmarks.format_port_report
 
 .. autofunction:: pyhealth.benchmarks.plot_port_report
+
 Pediatric Head Trauma Decision-Rule Benchmark
 ---------------------------------------------
 
