@@ -275,7 +275,11 @@ class TestBiteNet(unittest.TestCase):
         """Both entry points use the encoder independently within each visit."""
         dataset = interval_dataset(key="interval")
         batch = next(iter(get_dataloader(dataset, batch_size=2, shuffle=False)))
-        model = BiteNet(dataset, embedding_dim=8, code_attention=True).eval()
+        # Fix the initialization so the fusion ReLU has an active path from
+        # the two-code visit. Otherwise a zero loss gradient can be valid.
+        with torch.random.fork_rng(devices=[]):
+            torch.random.default_generator.manual_seed(0)
+            model = BiteNet(dataset, embedding_dim=8, code_attention=True).eval()
         out = model(**batch)
         embedded = model.embedding_model({"conditions": batch["conditions"]})
         direct = model.forward_from_embedding(**embedded, interval=batch["interval"])
