@@ -220,6 +220,12 @@ class TestBiteNetDiagnosis(unittest.TestCase):
         self.assertEqual(sample["interval"], [1, 8])
         self.assertEqual(sample["visit_id"], "2")
         self.assertEqual(sample["diagnoses"], ["249-259"])
+        dataset = create_sample_dataset(
+            samples=[sample], input_schema=task.input_schema,
+            output_schema=task.output_schema, dataset_name="test_bitenet_filtered",
+        )
+        batch = next(iter(get_dataloader(dataset, batch_size=1, shuffle=False)))
+        self.assertEqual(batch["diagnoses"].tolist(), [[1, 0]])
         self.assertEqual(BiteNetOriginalReadmissionMIMIC3(schema=schema)(p)[0]["readmission"], 0)
         self.assertEqual(task(patient([0, 1], diagnoses=[["042"], ["042"]])), [])
 
@@ -261,7 +267,29 @@ class TestBiteNetDiagnosis(unittest.TestCase):
         self.assertEqual(dx["diagnoses"], sample["diagnoses"])
         self.assertEqual(dx["codes"], [["DX:25000"], ["DX:V010"]])
 
+    def test_prefix_boundaries_and_history_isolation(self):
+        history = ["001.0", "250.01", "V01.0", "E810.1"]
+        first, = self.task(patient([0, 7], procedures=2, diagnoses=[
+            history, ["001", "009.9", "042", "042", "E810", "E819.0", "V09.0"],
+        ]))
+        second, = self.task(patient([0, 90], diagnoses=[history, ["25000", "250.01"]]))
+        self.assertEqual(first.pop("diagnoses"), ["001-009", "042", "E810-E819", "V01-V09"])
+        self.assertEqual(second.pop("diagnoses"), ["249-259"])
+        self.assertEqual(first, second)
+        self.assertEqual(first["codes"], [["DX:" + code for code in history]])
+
+    def test_invalid_hierarchy(self):
+        for codes in (["009-001"], ["001-V09"], ["01-09"], ["042-"], ["001-009", "009"]):
+            paths = [[{"depth": 1}, {"depth": 2, "code": code}] for code in codes]
+            self.path.write_text(json.dumps(paths), encoding="utf-8")
+            with self.subTest(codes=codes), self.assertRaises(ValueError):
+                BiteNetDiagnosisMIMIC3(self.path)
+
     def test_missing_and_unmapped_targets(self):
+        for code in ("42", "042.", "250.x", "E81.01", "V01000"):
+            with self.subTest(code=code), self.assertRaisesRegex(ValueError, "Malformed"):
+                self.task(patient([0, 7], diagnoses=[["042"], [code]]))
+        self.assertEqual(self.task(patient([0, 7], diagnoses=[["042"], [" "]])), [])
         self.assertEqual(self.task(patient([0, 7], diagnoses=[["042"], []])), [])
         with self.assertRaisesRegex(ValueError, "Unmapped"):
             self.task(patient([0, 7], diagnoses=[["042"], ["042", "9999"]]))

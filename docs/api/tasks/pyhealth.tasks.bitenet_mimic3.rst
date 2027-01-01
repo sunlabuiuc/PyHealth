@@ -32,6 +32,9 @@ Next-visit diagnosis
 
 Pass a local copy of the authors'
 `two-level ICD-9 hierarchy <https://github.com/Xueping/BiteNet/blob/f9760e58adc3b5c36e934f482a3759533c4c80e9/utils/ontologies/codes_2L.json>`_.
+The file is external. The pinned BiteNet tree provides no explicit
+redistribution license. For the exact file at revision ``f9760e5``, verify
+SHA-256 ``c8c6f6beb8e3c0a50b644cec94f30cd23e5d1f54f10b7a5f41a6de174da10e63``.
 Passing the path directly prepares an unfiltered schema at construction.
 
 .. code-block:: python
@@ -43,13 +46,25 @@ Passing the path directly prepares an unfiltered schema at construction.
         include_procedures=True,
     )
 
-History retains full codes. For the held-out diagnoses, take four characters
-for E codes and three otherwise, then resolve the prefix to a second-level
-category. For example, ``25000`` and ``25001`` both set the same ``249-259``
-label. An unmapped target raises an error to prevent partial labels.
+The task follows
+`Peng et al.'s prefix rules <https://github.com/Xueping/BiteNet/blob/f9760e58adc3b5c36e934f482a3759533c4c80e9/utils/icd9_ontology.py#L19-L38>`_.
+Use strings to preserve leading zeros. Keep four characters for E codes
+and three for numeric and V codes. Each second-level range includes both
+endpoints. Singletons such as ``042`` match exactly at the prefix level.
 
-Without frequency filtering, the output follows file order and includes
-all 184 categories in the linked hierarchy.
+History and frequency counts retain the original code strings. For the
+held-out visit, ``25000``, ``250.00`` and ``25001`` set a single ``249-259``
+label. Avoid mixing formats when counting occurrences. A visit with no
+retained diagnoses cannot supply a target. Malformed or unmapped codes
+raise an error during label vocabulary construction or target mapping.
+This is stricter than the release's prefix slicing. Matching a prefix
+does not validate the complete code against a clinical dictionary.
+
+The unfiltered file contains 184 categories in source order. With events,
+the output width is the number of categories represented by retained
+diagnoses. For example, if ``042`` occurs three times and ``25000`` and
+``25001`` each occur twice, a minimum count of two gives columns
+``[249-259, 042]``. At three only ``042`` remains.
 
 Configure vocabulary and visit selection
 ----------------------------------------

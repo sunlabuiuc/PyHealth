@@ -5,8 +5,10 @@ Reference https://github.com/Xueping/BiteNet/blob/f9760e5/dataset/dataset_full.p
 """
 
 import json
+import re
 from abc import abstractmethod
 from collections import Counter, defaultdict
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
@@ -53,9 +55,13 @@ class _BiteNetSchema:
 
     def category(self, code: str) -> str:
         """Match the authors' four-character E and three-character other prefixes."""
-        # TODO: Delegate prefix resolution to the prepared mapping and verify
-        # identical categories and label order for both storage paths.
-        prefix = code[:4] if code.startswith("E") else code[:3]
+        match = re.fullmatch(
+            r"([0-9]{3}|V[0-9]{2})(?:\.?[0-9]{1,2})?|(E[0-9]{3})(?:\.?[0-9])?",
+            code,
+        )
+        if match is None:
+            raise ValueError("Malformed ICD-9 diagnosis. Preserve leading zeros.")
+        prefix = match[1] or match[2]
         if prefix not in self.mapping:
             raise ValueError("Unmapped ICD-9 target. Check the hierarchy and input codes.")
         return self.mapping[prefix]
@@ -100,25 +106,52 @@ class BiteNetProcessor(Processor):
 
     @staticmethod
     def _hierarchy(hierarchy_path):
-        # TODO: Consume the hierarchy processor's prepared output here. That
-        # output should handle loading from disk or reusing an in-memory index.
+        """Index the inclusive second-level ranges in Peng et al.'s codes_2L.json."""
         with Path(hierarchy_path).open(encoding="utf-8") as source:
-            categories = [path[1]["code"] for path in json.load(source)]
-        if not categories:
+            paths = json.load(source)
+        if not isinstance(paths, list) or not paths:
             raise ValueError("Expected second-level ICD-9 categories")
+        categories = []
         mapping = {}
-        for category in categories:
-            start, _, end = category.partition("-")
-            letter = start[0] if start[0] in "EV" else ""
-            width = len(start) - len(letter)
-            low = int(start.removeprefix(letter))
-            high = int((end or start).removeprefix(letter))
-            for number in range(low, high + 1):
-                prefix = f"{letter}{number:0{width}d}"
+        for path in paths:
+            if not (
+                isinstance(path, list) and len(path) == 2
+                and isinstance(path[1], dict) and path[1].get("depth") == 2
+                and isinstance(path[1].get("code"), str)
+            ):
+                raise ValueError("Expected a second-level ICD-9 code in each path")
+            category = path[1]["code"]
+            categories.append(category)
+            for prefix in BiteNetProcessor._category_prefixes(category):
                 if prefix in mapping:
                     raise ValueError(f"Overlapping ICD-9 categories at {prefix}")
                 mapping[prefix] = category
         return mapping, categories
+
+    @staticmethod
+    def _category_prefixes(category: str) -> Iterator[str]:
+        """Expand a BiteNet singleton or inclusive range into fixed-width prefixes.
+
+        Peng et al. define the categories in utils/ontologies/codes_2L.json
+        and compare prefixes against their endpoints in SecondLevelCodes.
+        This implementation validates and expands each range once for lookup.
+
+        https://github.com/Xueping/BiteNet/blob/f9760e5/utils/icd9_ontology.py#L19-L38
+        """
+        endpoint = re.compile(r"[0-9]{3}|V[0-9]{2}|E[0-9]{3}")
+        start, separator, end = category.partition("-")
+        if not separator:
+            end = start
+        if not endpoint.fullmatch(start) or not endpoint.fullmatch(end):
+            raise ValueError(f"Invalid ICD-9 category: {category}")
+        letter = start.rstrip("0123456789")
+        if end.rstrip("0123456789") != letter or start > end:
+            raise ValueError(f"Invalid ICD-9 range: {category}")
+        width = len(start) - len(letter)
+        low = int(start.removeprefix(letter))
+        high = int(end.removeprefix(letter))
+        for number in range(low, high + 1):
+            yield f"{letter}{number:0{width}d}"
 
     @staticmethod
     def _counts(events, visit_threshold, min_frequency, include_procedures):
