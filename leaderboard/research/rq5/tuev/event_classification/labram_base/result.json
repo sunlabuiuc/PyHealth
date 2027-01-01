@@ -1,0 +1,458 @@
+{
+  "paper": {
+    "title": "Large Brain Model for Learning Generic Representations with Tremendous EEG Data in BCI",
+    "citation": "Jiang, Zhao and Lu. ICLR 2024. https://proceedings.iclr.cc/paper_files/paper/2024/file/47393e8594c82ce8fd83adc672cf9872-Paper-Conference.pdf",
+    "locator": "Table 2, LaBraM-Base",
+    "dataset": "TUEV v2.0.1",
+    "task": "six-class EEG event classification",
+    "metrics": [
+      {
+        "name": "cohen_kappa",
+        "reported_value": 0.6637
+      },
+      {
+        "name": "balanced_accuracy",
+        "reported_value": 0.6409
+      },
+      {
+        "name": "f1_weighted",
+        "reported_value": 0.8312
+      }
+    ]
+  },
+  "controls": {
+    "dataset": {
+      "name": "TUEVDataset",
+      "params": {}
+    },
+    "task": {
+      "name": "EEGEventsTUEVReferential",
+      "params": {
+        "resample_rate": 200,
+        "notch_filter": 50,
+        "bandpass_filter": [
+          0.1,
+          75
+        ]
+      }
+    },
+    "normalize": "divide_microvolts_by_100_once_in_port",
+    "split": {
+      "strategy": "patient_holdout",
+      "pool": "official_train",
+      "train": 0.8,
+      "validation": 0.2,
+      "test": "official_eval",
+      "splitter": "PatientSplit"
+    },
+    "seeds": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "deviations": [
+      "PatientSplit varies across seeds instead of using the authors' validation list.",
+      "Validation kappa follows paper section 3.2. The authors' script uses accuracy and the port example uses balanced accuracy.",
+      "One GPU in FP32 with accumulation. Cosine decay reaches its minimum on the final update.",
+      "One eval recording lacks the required montage. All remaining annotation rows are scored including coincident events.",
+      "Patient overlap with other TUH pretraining corpora cannot be excluded.",
+      "Before exclusions, 83,932 training and 29,421 evaluation rows totaled 113,353, or 862 more than the reported 112,491. The source of this difference is unknown. Removing 1,116 GPED rows from one evaluation recording missing T1/T2 left 112,237 rows, 254 fewer than reported.",
+      "Evaluation counts 28,305 rows at 3,151 distinct recording/start pairs. We kept all labels at the 133 pairs with conflicting labels.",
+      "We used one GPU instead of eight and discarded incomplete batches of 512 for LaBraM.",
+      "The GRU used 20 steps of 50 samples across 23 leads with per-lead training statistics and last-step prediction."
+    ]
+  },
+  "training": {
+    "optimizer": "AdamW",
+    "learning_rate": 0.0005,
+    "min_lr": 1e-06,
+    "weight_decay": 0.05,
+    "layer_decay": 0.65,
+    "batch_size": 64,
+    "accumulation": 8,
+    "epochs": 50,
+    "warmup_epochs": 5,
+    "label_smoothing": 0.1,
+    "monitor": "cohen_kappa",
+    "source": "ICLR 2024 Section 3.2, official LaBraM TUH fine-tuning recipe and PyHealth labram_tuh_finetuning.py",
+    "precision": "FP32",
+    "tf32": false
+  },
+  "commit": "096cc89cf797c07516db2f0982b226aa30185e88",
+  "samples": {
+    "train": [
+      63929,
+      68221,
+      71800,
+      67505,
+      65916
+    ],
+    "validation": [
+      20003,
+      15711,
+      12132,
+      16427,
+      18016
+    ],
+    "test": 28305
+  },
+  "patients": {
+    "train": 232,
+    "validation": 58,
+    "test": 80
+  },
+  "classes": 6,
+  "classes_scored": 6,
+  "metric": "cohen_kappa",
+  "reported": 0.6637,
+  "reproduction": {
+    "mean": 0.587165,
+    "std": 0.038178,
+    "per_seed": [
+      0.525517,
+      0.582592,
+      0.609623,
+      0.640704,
+      0.577389
+    ],
+    "validation": {
+      "mean": 0.669832,
+      "std": 0.067098,
+      "per_seed": [
+        0.607027,
+        0.597097,
+        0.716844,
+        0.773876,
+        0.654317
+      ],
+      "metric": "cohen_kappa"
+    },
+    "best_epochs": [
+      27,
+      45,
+      24,
+      13,
+      7
+    ]
+  },
+  "baseline": {
+    "mean": 0.281435,
+    "std": 0.021523,
+    "per_seed": [
+      0.266918,
+      0.298946,
+      0.254201,
+      0.313092,
+      0.274018
+    ],
+    "model": "pyhealth.models.RNN (GRU)",
+    "learning_rate": 0.003,
+    "learning_rate_validation": {
+      "0.0003": 0.376259,
+      "0.001": 0.401122,
+      "0.003": 0.424254
+    },
+    "validation": {
+      "mean": 0.476217,
+      "std": 0.04874,
+      "per_seed": [
+        0.424254,
+        0.446869,
+        0.47294,
+        0.567132,
+        0.46989
+      ],
+      "metric": "cohen_kappa"
+    }
+  },
+  "gap_to_reported": -0.076535,
+  "gap_to_baseline": 0.30573,
+  "bootstrap_95": {
+    "draws": 1000,
+    "unit": "patient",
+    "reproduction": [
+      0.510872,
+      0.649322
+    ],
+    "baseline": [
+      0.223571,
+      0.332665
+    ],
+    "reproduction_minus_reported": [
+      -0.152828,
+      -0.014378
+    ],
+    "reproduction_minus_baseline": [
+      0.235355,
+      0.373379
+    ]
+  },
+  "all_metrics": {
+    "balanced_accuracy": {
+      "metric": "balanced_accuracy",
+      "reported": 0.6409,
+      "reproduction": {
+        "mean": 0.612952,
+        "std": 0.018508,
+        "per_seed": [
+          0.594764,
+          0.611153,
+          0.638202,
+          0.629391,
+          0.591251
+        ],
+        "validation": {
+          "mean": 0.669832,
+          "std": 0.067098,
+          "per_seed": [
+            0.607027,
+            0.597097,
+            0.716844,
+            0.773876,
+            0.654317
+          ],
+          "metric": "cohen_kappa"
+        },
+        "best_epochs": [
+          27,
+          45,
+          24,
+          13,
+          7
+        ]
+      },
+      "baseline": {
+        "mean": 0.312893,
+        "std": 0.014458,
+        "per_seed": [
+          0.324797,
+          0.308421,
+          0.286804,
+          0.326013,
+          0.318429
+        ],
+        "model": "pyhealth.models.RNN (GRU)",
+        "learning_rate": 0.003,
+        "learning_rate_validation": {
+          "0.0003": 0.376259,
+          "0.001": 0.401122,
+          "0.003": 0.424254
+        },
+        "validation": {
+          "mean": 0.476217,
+          "std": 0.04874,
+          "per_seed": [
+            0.424254,
+            0.446869,
+            0.47294,
+            0.567132,
+            0.46989
+          ],
+          "metric": "cohen_kappa"
+        }
+      },
+      "gap_to_reported": -0.027948,
+      "gap_to_baseline": 0.300059,
+      "bootstrap_95": {
+        "draws": 1000,
+        "unit": "patient",
+        "reproduction": [
+          0.560511,
+          0.673446
+        ],
+        "baseline": [
+          0.284772,
+          0.342147
+        ],
+        "reproduction_minus_reported": [
+          -0.080389,
+          0.032546
+        ],
+        "reproduction_minus_baseline": [
+          0.248795,
+          0.358092
+        ]
+      },
+      "validation_metric": "cohen_kappa"
+    },
+    "cohen_kappa": {
+      "metric": "cohen_kappa",
+      "reported": 0.6637,
+      "reproduction": {
+        "mean": 0.587165,
+        "std": 0.038178,
+        "per_seed": [
+          0.525517,
+          0.582592,
+          0.609623,
+          0.640704,
+          0.577389
+        ],
+        "validation": {
+          "mean": 0.669832,
+          "std": 0.067098,
+          "per_seed": [
+            0.607027,
+            0.597097,
+            0.716844,
+            0.773876,
+            0.654317
+          ],
+          "metric": "cohen_kappa"
+        },
+        "best_epochs": [
+          27,
+          45,
+          24,
+          13,
+          7
+        ]
+      },
+      "baseline": {
+        "mean": 0.281435,
+        "std": 0.021523,
+        "per_seed": [
+          0.266918,
+          0.298946,
+          0.254201,
+          0.313092,
+          0.274018
+        ],
+        "model": "pyhealth.models.RNN (GRU)",
+        "learning_rate": 0.003,
+        "learning_rate_validation": {
+          "0.0003": 0.376259,
+          "0.001": 0.401122,
+          "0.003": 0.424254
+        },
+        "validation": {
+          "mean": 0.476217,
+          "std": 0.04874,
+          "per_seed": [
+            0.424254,
+            0.446869,
+            0.47294,
+            0.567132,
+            0.46989
+          ],
+          "metric": "cohen_kappa"
+        }
+      },
+      "gap_to_reported": -0.076535,
+      "gap_to_baseline": 0.30573,
+      "bootstrap_95": {
+        "draws": 1000,
+        "unit": "patient",
+        "reproduction": [
+          0.510872,
+          0.649322
+        ],
+        "baseline": [
+          0.223571,
+          0.332665
+        ],
+        "reproduction_minus_reported": [
+          -0.152828,
+          -0.014378
+        ],
+        "reproduction_minus_baseline": [
+          0.235355,
+          0.373379
+        ]
+      },
+      "validation_metric": "cohen_kappa"
+    },
+    "f1_weighted": {
+      "metric": "f1_weighted",
+      "reported": 0.8312,
+      "reproduction": {
+        "mean": 0.797779,
+        "std": 0.018374,
+        "per_seed": [
+          0.767087,
+          0.797431,
+          0.809452,
+          0.821988,
+          0.792936
+        ],
+        "validation": {
+          "mean": 0.669832,
+          "std": 0.067098,
+          "per_seed": [
+            0.607027,
+            0.597097,
+            0.716844,
+            0.773876,
+            0.654317
+          ],
+          "metric": "cohen_kappa"
+        },
+        "best_epochs": [
+          27,
+          45,
+          24,
+          13,
+          7
+        ]
+      },
+      "baseline": {
+        "mean": 0.656966,
+        "std": 0.011569,
+        "per_seed": [
+          0.641487,
+          0.666832,
+          0.649047,
+          0.673164,
+          0.654299
+        ],
+        "model": "pyhealth.models.RNN (GRU)",
+        "learning_rate": 0.003,
+        "learning_rate_validation": {
+          "0.0003": 0.376259,
+          "0.001": 0.401122,
+          "0.003": 0.424254
+        },
+        "validation": {
+          "mean": 0.476217,
+          "std": 0.04874,
+          "per_seed": [
+            0.424254,
+            0.446869,
+            0.47294,
+            0.567132,
+            0.46989
+          ],
+          "metric": "cohen_kappa"
+        }
+      },
+      "gap_to_reported": -0.033421,
+      "gap_to_baseline": 0.140813,
+      "bootstrap_95": {
+        "draws": 1000,
+        "unit": "patient",
+        "reproduction": [
+          0.75485,
+          0.836858
+        ],
+        "baseline": [
+          0.594727,
+          0.714996
+        ],
+        "reproduction_minus_reported": [
+          -0.07635,
+          0.005658
+        ],
+        "reproduction_minus_baseline": [
+          0.096256,
+          0.183306
+        ]
+      },
+      "validation_metric": "cohen_kappa"
+    }
+  },
+  "public_port_commit": "780871213d65b0a6d11adf4c9bda99f86698fe6e",
+  "provenance": "commit records the local PyHealth checkout used for execution. public_port_commit identifies identical pyhealth/ and examples/ sources only. Separate tuev_formal/build.py, train.py and recompute.py scripts outside both revisions prepared, trained and scored these runs.",
+  "validation_metric": "cohen_kappa"
+}

@@ -1,0 +1,393 @@
+{
+  "paper": {
+    "title": "Teacher Assistant-Based Knowledge Distillation Extracting Multi-level Features on Single Channel Sleep EEG",
+    "citation": "Liang H, Liu Y, Wang H, Jia Z. IJCAI 2023. https://doi.org/10.24963/ijcai.2023/439",
+    "locator": "Table 3, SleepKD, ISRUC-III",
+    "dataset": "ISRUC-Sleep subgroup III",
+    "task": "5-stage sleep staging, DeepSleepNet student distilled through a teacher assistant",
+    "metrics": [
+      {
+        "name": "accuracy",
+        "reported_value": 0.8329
+      },
+      {
+        "name": "f1_macro",
+        "reported_value": 0.7729
+      }
+    ]
+  },
+  "controls": {
+    "dataset": {
+      "name": "ISRUCDataset"
+    },
+    "task": {
+      "name": "SleepStagingSequenceISRUC",
+      "params": {
+        "seq_len": 20,
+        "channel": "F3",
+        "sfreq": 100,
+        "annotator": 1
+      }
+    },
+    "split": {
+      "strategy": "subject_folds",
+      "subjects": 10,
+      "folds": 10,
+      "pooled": true
+    },
+    "seeds": [
+      0,
+      1,
+      2
+    ],
+    "deviations": [
+      "The paper gives an 8:1:1 split without its unit. This spec cross-validates over the 10 subjects.",
+      "The paper does not say which expert's scoring it uses. This spec uses the first expert's.",
+      "The authors' code pre-trains the CNN on single epochs, which the paper does not describe. The port trains end to end.",
+      "The authors' ISRUC code trains the sequence model for 200 epochs. This spec uses the 300 of the paper.",
+      "The student trained without distillation is reported as a second reference. The paper does not report it.",
+      "Each fold tests one subject and validates on the next. Checkpoints are selected by validation macro-F1.",
+      "The GRU uses the same 20-epoch windows. Validation macro-F1 selects raw or spectral input and the learning rate.",
+      "Windows do not overlap. The last scored epochs of a recording that do not fill a window of 20 are left out (89 of 8,889).",
+      "The authors' ISRUC-III student training script loads fold 4 in every repeat. This spec tests on every subject."
+    ]
+  },
+  "reproduction": {
+    "model": "pyhealth.models.SleepKD",
+    "params": {
+      "network": "DeepSleepNet",
+      "shared": {
+        "layout": "sleepkd",
+        "n_rnn_layers": 1
+      },
+      "sizes": {
+        "teacher": {
+          "n_conv": 4,
+          "hidden_dim": 512
+        },
+        "assistant": {
+          "n_conv": 2,
+          "hidden_dim": 256
+        },
+        "student": {
+          "n_conv": 1,
+          "hidden_dim": 128
+        }
+      },
+      "loss": {
+        "alpha": 1.0,
+        "beta": 0.1,
+        "gamma": 1.0,
+        "delta": 1.0
+      }
+    }
+  },
+  "baseline": {
+    "model": "gru",
+    "training": {
+      "inputs": [
+        "raw",
+        "spectrum"
+      ],
+      "learning_rates": [
+        0.0003,
+        0.001,
+        0.003
+      ],
+      "batch_size": 16,
+      "max_epochs": 60,
+      "patience": 10,
+      "max_grad_norm": 5.0,
+      "monitor": "f1_macro"
+    }
+  },
+  "training": {
+    "source": "paper, Section 5.3 and Table 1",
+    "student": "DeepSleepNet",
+    "optimizer": "Adam",
+    "learning_rate": 1e-05,
+    "batch_size": 20,
+    "epochs": 300,
+    "monitor": "f1_macro"
+  },
+  "commit": "780871213d65b0a6d11adf4c9bda99f86698fe6e",
+  "subjects": 10,
+  "test_epochs": 8800,
+  "stage_epochs": [
+    1743,
+    1245,
+    2675,
+    2035,
+    1102
+  ],
+  "metrics": {
+    "accuracy": {
+      "reported": 0.8329,
+      "teacher": {
+        "mean": 0.683826,
+        "std": 0.018535,
+        "per_seed": [
+          0.665455,
+          0.709205,
+          0.676818
+        ],
+        "ci_95": [
+          0.654236,
+          0.714023
+        ]
+      },
+      "student_alone": {
+        "mean": 0.661326,
+        "std": 0.003291,
+        "per_seed": [
+          0.665682,
+          0.657727,
+          0.660568
+        ],
+        "ci_95": [
+          0.631108,
+          0.688027
+        ]
+      },
+      "assistant": {
+        "mean": 0.675189,
+        "std": 0.011941,
+        "per_seed": [
+          0.670909,
+          0.691477,
+          0.663182
+        ],
+        "ci_95": [
+          0.644642,
+          0.704357
+        ]
+      },
+      "port": {
+        "mean": 0.655606,
+        "std": 0.000862,
+        "per_seed": [
+          0.656477,
+          0.655909,
+          0.654432
+        ],
+        "ci_95": [
+          0.627113,
+          0.682615
+        ]
+      },
+      "gru": {
+        "mean": 0.717121,
+        "std": 0.016289,
+        "per_seed": [
+          0.73375,
+          0.695,
+          0.722614
+        ],
+        "ci_95": [
+          0.674419,
+          0.756483
+        ]
+      },
+      "gap_to_reported": {
+        "value": -0.177294,
+        "ci_95": [
+          -0.205787,
+          -0.150285
+        ]
+      },
+      "gap_to_teacher": {
+        "value": -0.02822,
+        "ci_95": [
+          -0.047649,
+          -0.006249
+        ]
+      },
+      "gap_to_student_alone": {
+        "value": -0.00572,
+        "ci_95": [
+          -0.018329,
+          0.004617
+        ]
+      },
+      "gap_to_assistant": {
+        "value": -0.019583,
+        "ci_95": [
+          -0.032714,
+          -0.005417
+        ]
+      },
+      "gap_to_gru": {
+        "value": -0.061515,
+        "ci_95": [
+          -0.090031,
+          -0.030219
+        ]
+      }
+    },
+    "f1_macro": {
+      "reported": 0.7729,
+      "teacher": {
+        "mean": 0.65363,
+        "std": 0.017209,
+        "per_seed": [
+          0.640467,
+          0.677939,
+          0.642483
+        ],
+        "ci_95": [
+          0.630198,
+          0.67794
+        ]
+      },
+      "student_alone": {
+        "mean": 0.629781,
+        "std": 0.005713,
+        "per_seed": [
+          0.636201,
+          0.63082,
+          0.622322
+        ],
+        "ci_95": [
+          0.606706,
+          0.64534
+        ]
+      },
+      "assistant": {
+        "mean": 0.639689,
+        "std": 0.011466,
+        "per_seed": [
+          0.642197,
+          0.652309,
+          0.62456
+        ],
+        "ci_95": [
+          0.608275,
+          0.66314
+        ]
+      },
+      "port": {
+        "mean": 0.62409,
+        "std": 0.005135,
+        "per_seed": [
+          0.629212,
+          0.625988,
+          0.617071
+        ],
+        "ci_95": [
+          0.596391,
+          0.643008
+        ]
+      },
+      "gru": {
+        "mean": 0.694664,
+        "std": 0.017754,
+        "per_seed": [
+          0.711006,
+          0.669985,
+          0.703002
+        ],
+        "ci_95": [
+          0.659471,
+          0.726361
+        ]
+      },
+      "gap_to_reported": {
+        "value": -0.14881,
+        "ci_95": [
+          -0.176509,
+          -0.129892
+        ]
+      },
+      "gap_to_teacher": {
+        "value": -0.02954,
+        "ci_95": [
+          -0.053497,
+          -0.00622
+        ]
+      },
+      "gap_to_student_alone": {
+        "value": -0.005691,
+        "ci_95": [
+          -0.019596,
+          0.005701
+        ]
+      },
+      "gap_to_assistant": {
+        "value": -0.015598,
+        "ci_95": [
+          -0.032343,
+          0.001536
+        ]
+      },
+      "gap_to_gru": {
+        "value": -0.070574,
+        "ci_95": [
+          -0.100467,
+          -0.041785
+        ]
+      }
+    }
+  },
+  "stage_f1": {
+    "teacher": [
+      0.815579,
+      0.407258,
+      0.698869,
+      0.795249,
+      0.551195
+    ],
+    "student_alone": [
+      0.778121,
+      0.389865,
+      0.68163,
+      0.765123,
+      0.534166
+    ],
+    "assistant": [
+      0.786489,
+      0.395021,
+      0.704257,
+      0.799229,
+      0.513448
+    ],
+    "port": [
+      0.769166,
+      0.399801,
+      0.686663,
+      0.763724,
+      0.501098
+    ],
+    "gru": [
+      0.834141,
+      0.472918,
+      0.703947,
+      0.828161,
+      0.634155
+    ]
+  },
+  "bootstrap": {
+    "draws": 1000,
+    "unit": "subject"
+  },
+  "mean_validation_f1": {
+    "teacher": 0.676832,
+    "student_alone": 0.653651,
+    "assistant": 0.678392,
+    "port": 0.659546,
+    "gru": 0.760888
+  },
+  "mean_best_epoch": {
+    "teacher": 46.2,
+    "student_alone": 169.1,
+    "assistant": 66.8,
+    "port": 195.4,
+    "gru": 17.2
+  },
+  "gru_settings": {
+    "spectrum, 0.003": 16,
+    "spectrum, 0.001": 6,
+    "raw, 0.0003": 3,
+    "spectrum, 0.0003": 3,
+    "raw, 0.003": 2
+  }
+}

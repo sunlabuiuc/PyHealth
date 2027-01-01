@@ -29,6 +29,7 @@ controls:
     - "The student trained without distillation is reported as a second reference. The paper does not report it."
     - "Each fold tests one subject and validates on the next. Checkpoints are selected by validation macro-F1."
     - "The GRU uses the same 20-epoch windows. Validation macro-F1 selects raw or spectral input and the learning rate."
+    - "Windows do not overlap. The last scored epochs of a recording that do not fill a window of 20 are left out (89 of 8,889)."
 
 reproduction:
   model: pyhealth.models.SleepKD

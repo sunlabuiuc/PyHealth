@@ -1,0 +1,96 @@
+paper:
+  title: Large Brain Model for Learning Generic Representations with Tremendous EEG Data in BCI
+  citation: Jiang, Zhao and Lu. ICLR 2024. https://proceedings.iclr.cc/paper_files/paper/2024/file/47393e8594c82ce8fd83adc672cf9872-Paper-Conference.pdf
+  locator: Table 2, LaBraM-Base
+  dataset: TUEV v2.0.1
+  task: six-class EEG event classification
+  metrics:
+  - name: cohen_kappa
+    reported_value: 0.6637
+  - name: balanced_accuracy
+    reported_value: 0.6409
+  - name: f1_weighted
+    reported_value: 0.8312
+controls:
+  dataset:
+    name: TUEVDataset
+    params: {}
+  task:
+    name: EEGEventsTUEVReferential
+    params:
+      resample_rate: 200
+      notch_filter: 50
+      bandpass_filter:
+      - 0.1
+      - 75
+  normalize: divide_microvolts_by_100_once_in_port
+  split:
+    strategy: patient_holdout
+    pool: official_train
+    train: 0.8
+    validation: 0.2
+    test: official_eval
+    splitter: PatientSplit
+  seeds:
+  - 0
+  - 1
+  - 2
+  - 3
+  - 4
+  deviations:
+  - PatientSplit varies across seeds instead of using the authors' validation list.
+  - Validation kappa follows paper section 3.2. The authors' script uses accuracy and the port example
+    uses balanced accuracy.
+  - One GPU in FP32 with accumulation. Cosine decay reaches its minimum on the final update.
+  - One eval recording lacks the required montage. All remaining annotation rows are scored including
+    coincident events.
+  - Patient overlap with other TUH pretraining corpora cannot be excluded.
+  - Before exclusions, 83,932 training and 29,421 evaluation rows totaled 113,353, or 862 more than the
+    reported 112,491. The source of this difference is unknown. Removing 1,116 GPED rows from one evaluation
+    recording missing T1/T2 left 112,237 rows, 254 fewer than reported.
+  - Evaluation counts 28,305 rows at 3,151 distinct recording/start pairs. We kept all labels at the 133
+    pairs with conflicting labels.
+  - We used one GPU instead of eight and discarded incomplete batches of 512 for LaBraM.
+  - The GRU used 20 steps of 50 samples across 23 leads with per-lead training statistics and last-step
+    prediction.
+reproduction:
+  model: pyhealth.models.LaBraM
+  params:
+    drop_path_rate: 0.1
+    signal_scale: 100
+  checkpoint: https://github.com/935963004/LaBraM/blob/main/checkpoints/labram-base.pth
+baseline:
+  model: gru
+  training:
+    learning_rates:
+    - 0.0003
+    - 0.001
+    - 0.003
+    batch_size: 64
+    max_epochs: 50
+    patience: 10
+    weight_decay: 0.0
+    max_grad_norm: 5.0
+    monitor: cohen_kappa
+    samples_per_step: 50
+    normalize: train_per_lead
+    embedding_dim: 128
+    hidden_dim: 128
+    num_layers: 1
+    bidirectional: false
+    dropout: 0.5
+training:
+  optimizer: AdamW
+  learning_rate: 0.0005
+  min_lr: 1.0e-06
+  weight_decay: 0.05
+  layer_decay: 0.65
+  batch_size: 64
+  accumulation: 8
+  epochs: 50
+  warmup_epochs: 5
+  label_smoothing: 0.1
+  monitor: cohen_kappa
+  source: ICLR 2024 Section 3.2, official LaBraM TUH fine-tuning recipe and PyHealth labram_tuh_finetuning.py
+  precision: FP32
+  tf32: false

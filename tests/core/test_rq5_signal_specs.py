@@ -10,7 +10,7 @@ import pyhealth.datasets
 import pyhealth.tasks
 
 SPEC_DIR = Path(__file__).parents[2] / "leaderboard" / "research" / "rq5" / "signal"
-SPLITS = {"official_folds", "official_test_fold", "subject_folds"}
+SPLITS = {"official_folds", "official_test_fold", "subject_folds", "patient_holdout"}
 
 
 def _load() -> dict[str, dict]:
@@ -63,6 +63,19 @@ class TestRQ5SignalSpecs(unittest.TestCase):
                 )
                 self.assertTrue(controls["deviations"])
                 self.assertTrue(spec["training"]["source"])
+
+    def test_patient_holdout(self):
+        for name, spec in self.specs.items():
+            split = spec["controls"]["split"]
+            if split["strategy"] != "patient_holdout":
+                continue
+            with self.subTest(name):
+                self.assertEqual(split["splitter"], "PatientSplit")
+                self.assertEqual(split["pool"], "official_train")
+                self.assertEqual(split["test"], "official_eval")
+                self.assertGreater(split["train"], 0)
+                self.assertGreater(split["validation"], 0)
+                self.assertAlmostEqual(split["train"] + split["validation"], 1)
 
     def test_official_folds_are_disjoint(self):
         for name, spec in self.specs.items():
