@@ -1,0 +1,43 @@
+paper:
+  title: "Synthetic binary study"
+  citation: "Example A. Synthetic binary study. Example Journal. 2025;1:1–5."
+  locator: "Table 1"
+  dataset: "Synthetic cohort"
+  task: "Binary outcome prediction"
+  metrics:
+    - name: roc_auc
+      reported_value: 0.84
+    - name: pr_auc
+      reported_value: 0.52
+
+controls:
+  dataset: PhysioNet2012Dataset
+  task: PhysioNet2012Mortality
+  split:
+    strategy: patient
+    ratios: [0.8, 0.1, 0.1]
+  seeds: [42, 1337]
+
+reproduction:
+  model: pyhealth.models.rnn.RNN
+
+baseline:
+  model: logistic_regression
+
+assumptions:
+  - scope: controls
+    parameter: training.optimizer.params.lr
+    availability: unreported
+    reference: "Fictional study, Methods and example script"
+    reason: Neither source gives a learning rate. Both roles use the runner default.
+
+deviations:
+  - scope: controls
+    parameter: dataset
+    reason: The configured cohort differs from the fictional study cohort.
+
+changelog:
+  - scope: controls
+    parameter: dataset
+    finding: The fictional cohort cannot be used for a runnable example.
+    decision: Use PhysioNet2012 to demonstrate the configuration only.
