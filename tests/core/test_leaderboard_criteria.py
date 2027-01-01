@@ -11,10 +11,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import numpy as np
 import yaml
 
 from pyhealth.benchmarks import ModelBenchmark
 from pyhealth.benchmarks.leaderboard_criteria import add_criteria, check_criteria
+from pyhealth.metrics.bootstrap import bootstrap_ci
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -106,10 +108,17 @@ class TestLeaderboardCriteria(unittest.TestCase):
                 "ece": _stat(0.05),
                 "worst_sex": _stat(0.6),
                 "half": _stat(0.6),
-                "gain": {"gain": 0.1, "baseline": "len"},
+                "gain": {"gain": 0.1, "baseline": "len", "compared": ["len", "demo"]},
             },
         )
-        self.assertEqual(self.values("len")["gain"], {"gain": 0.0, "baseline": "len"})
+        self.assertEqual(self.values("len")["gain"], {"gain": 0.0, "baseline": "len", "compared": ["len", "demo"]})
+
+    def test_interval_as_bootstrap_ci_returns_it(self):
+        y_true, y_prob = np.tile([0, 1], 20), np.linspace(0, 1, 40)
+        saved = bootstrap_ci(y_true, y_prob, metric="roc_auc", n_boot=20)
+        self.write("rnn", {}, {"42": {"bootstrap_ci": {"roc_auc": saved}}})
+        interval = {"lower": saved["lower"], "upper": saved["upper"]}
+        self.assertEqual(self.values()["ci"], {"seeds": {"42": interval}})
 
     def test_gain_is_positive_when_better_for_errors_too(self):
         self.config["criteria"][-1].update(path=["metrics", "mae"])
@@ -117,7 +126,7 @@ class TestLeaderboardCriteria(unittest.TestCase):
         self.write("rnn", {"mae": _stat(3.0)})
         self.write("len", {"mae": _stat(4.0)})
         self.write("demo", {"mae": _stat(5.0)})
-        self.assertEqual(self.values()["gain"], {"gain": 1.0, "baseline": "len"})
+        self.assertEqual(self.values()["gain"], {"gain": 1.0, "baseline": "len", "compared": ["len", "demo"]})
         # So the published column is "higher is better", unlike the metric.
         column = add_criteria(self.built, self.config, self.out)[0]["criteria"][-1]
         self.assertTrue(column["higher_is_better"])
@@ -129,7 +138,8 @@ class TestLeaderboardCriteria(unittest.TestCase):
         with self.assertLogs(
             "pyhealth.benchmarks.leaderboard_criteria", "WARNING"
         ) as logs:
-            self.assertEqual(self.values()["gain"], {"gain": 0.1, "baseline": "len"})
+            gain = self.values()["gain"]
+        self.assertEqual(gain, {"gain": 0.1, "baseline": "len", "compared": ["len"]})
         self.assertEqual(len(logs.output), 1)
         self.assertIn("['lenn']", logs.output[0])
 
@@ -153,7 +163,11 @@ class TestLeaderboardCriteria(unittest.TestCase):
                 "mae_ci": {"seeds": {"42": interval}},
                 "mae_half_history": _stat(3.5),
                 "mae_history_drop": _stat(0.2),
-                "mae_over_baseline": {"gain": 2.0, "baseline": "sequence_length"},
+                "mae_over_baseline": {
+                    "gain": 2.0,
+                    "baseline": "sequence_length",
+                    "compared": ["sequence_length"],
+                },
             },
         )
         self.assertEqual(

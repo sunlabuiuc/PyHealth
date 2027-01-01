@@ -25,6 +25,8 @@ criteria:
     source: "model"
     path: ["metadata", "seeds", "*", "bootstrap_ci", "roc_auc"]
     higher_is_better: true
+  # Null until BTY-96 part 2 saves ECE and brier: no task file lists them in
+  # training.metrics.
   - id: "ece"
     label: "Expected calibration error"
     kind: "calibration"

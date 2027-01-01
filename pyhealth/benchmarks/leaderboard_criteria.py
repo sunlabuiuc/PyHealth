@@ -158,9 +158,10 @@ def read_criterion(
 
     Returns:
         ``{"mean", "std"}`` over the seeds. For kind ``"ci"``, ``{"seeds":
-        {seed: {"lower", "upper", "alpha"}}}``: each seed has its own test
-        split, so its interval is reported as is and never averaged. None if
-        the result does not hold the value.
+        {seed: {"lower", "upper", "alpha"}}}``, without ``"alpha"`` if the
+        result did not save it: each seed has its own test split, so its
+        interval is reported as is and never averaged. None if the result
+        does not hold the value.
 
     Examples:
         >>> criterion = {"kind": "calibration", "path": ["metrics", "ECE"]}
@@ -176,11 +177,16 @@ def read_criterion(
     seeds = _follow(result, path[:star])
     if not isinstance(seeds, Mapping):
         return None
-    intervals = {
-        str(seed): _numbers(_follow(entry, path[star + 1 :]), ("lower", "upper", "alpha"))
-        for seed, entry in seeds.items()
-        if str(seed).isdecimal()  # the keys are published too: seeds only
-    }
+    intervals = {}
+    for seed, entry in seeds.items():
+        if not str(seed).isdecimal():  # the keys are published too: seeds only
+            continue
+        saved = _follow(entry, path[star + 1 :])
+        interval = _numbers(saved, ("lower", "upper"))
+        # bootstrap_ci does not return its alpha.
+        if interval and (alpha := _numbers(saved, ("alpha",))):
+            interval |= alpha
+        intervals[str(seed)] = interval
     # A seed without an interval stays visible as None.
     return {"seeds": intervals} if any(intervals.values()) else None
 
@@ -216,6 +222,7 @@ def _gains(
         and {
             "gain": round(sign * (value["mean"] - scored[best]), 10),
             "baseline": best,
+            "compared": list(scored),
         }
         for model, value in values.items()
     }
@@ -235,11 +242,12 @@ def add_criteria(
 
     A value is used only if its ``result.json`` has the ``version`` shown on
     the board, so one row never mixes two versions of a model. For kind
-    ``"baseline"`` the value is ``{"gain", "baseline"}``: the model's mean
-    minus the best trivial baseline's on the same task, positive when the
-    model is better, whatever the metric's direction, so the column itself is
-    published with ``higher_is_better`` true. Baselines are ordinary
-    models of the task, so only those with a result on the board count.
+    ``"baseline"`` the value is ``{"gain", "baseline", "compared"}``: the
+    model's mean minus the best trivial baseline's on the same task, positive
+    when the model is better, whatever the metric's direction, so the column
+    itself is published with ``higher_is_better`` true. Baselines are ordinary
+    models of the task, so only those with a result on the board count;
+    ``"compared"`` lists the ones that have this metric.
 
     Args:
         built: The leaderboards, as written to ``leaderboard.json``.
