@@ -466,8 +466,8 @@ class StageAttentionNet(BaseModel, CheferInterpretable):
                       tuple. If not provided, masks will be generated from
                       the embedded values (non-zero entries are treated as
                       valid). The embedding bias makes the padding of a
-                      numeric series nonzero, so pass ``series_mask`` of
-                      its raw values.
+                      numeric series nonzero, so pass
+                      ``model.series_mask(raw_values)``.
 
                 The label key should contain the true labels for loss
                 computation.

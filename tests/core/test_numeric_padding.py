@@ -13,7 +13,7 @@ import torch
 from pyhealth import models
 from pyhealth.datasets import create_sample_dataset
 from pyhealth.datasets.utils import collate_fn_dict_with_padding
-from pyhealth.interpret.methods import DeepLift, IntegratedGradients
+from pyhealth.interpret.methods import GIM, DeepLift, IntegratedGradients
 from pyhealth.models.utils import get_series_mask
 
 # The first step is a real one without measurements.
@@ -110,7 +110,10 @@ class TestNumericPadding(unittest.TestCase):
         cut = collate_fn_dict_with_padding([dataset[2], dataset[3]])
         with torch.no_grad():
             torch.testing.assert_close(model(**batch)["logit"], model(**cut)["logit"])
-        IntegratedGradients(model, use_embeddings=True).attribute(**batch, steps=2)
+        explainer = IntegratedGradients(model, use_embeddings=True)
+        attributions = explainer.attribute(**batch, steps=2)["labs"]
+        self.assertGreater(attributions[:, :2].abs().max().item(), 0.0)
+        self.assertEqual(attributions[:, 2:].abs().max().item(), 0.0)
 
     def test_relevance_is_read_at_the_last_step(self):
         dataset = make_dataset(SHORT, LONG)
@@ -137,6 +140,20 @@ class TestNumericPadding(unittest.TestCase):
                 )
                 torch.testing.assert_close(actual[: len(SHORT)], expected)
                 self.assertEqual(actual[len(SHORT):].abs().max().item(), 0.0)
+
+    def test_gim_does_not_depend_on_the_batch(self):
+        dataset = make_dataset(SHORT, LONG)
+        torch.manual_seed(0)
+        model = models.StageNet(dataset=dataset).eval()
+        expected, actual = (
+            GIM(model).attribute(
+                **collate_fn_dict_with_padding(rows), target_class_idx=0
+            )["labs"][0]
+            for rows in ([dataset[0]], [dataset[0], dataset[1]])
+        )
+        self.assertGreater(expected.abs().max().item(), 0.0)
+        torch.testing.assert_close(actual[: len(SHORT)], expected)
+        self.assertEqual(actual[len(SHORT):].abs().max().item(), 0.0)
 
 
 if __name__ == "__main__":
