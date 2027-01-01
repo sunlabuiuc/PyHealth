@@ -243,7 +243,7 @@ ranking with those of other metrics, and leaves the trivial baselines out.
 .. code-block:: bash
 
     python examples/rq4_report.py --results leaderboard/research/rq4 \
-        --baselines sequence_length --output rq4_report
+        --baselines sequence_length time_since_admission --output rq4_report
 
 .. autofunction:: pyhealth.benchmarks.trust_report.load_results
 

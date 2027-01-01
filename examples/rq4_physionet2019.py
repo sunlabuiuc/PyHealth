@@ -216,10 +216,13 @@ def main() -> None:
     parser.add_argument("--n-boot", type=int, default=1000)
     parser.add_argument("--device", default="cpu")
     parser.add_argument(
-        "--dev", action="store_true", help="a small subset, for a trial"
+        "--dev",
+        action="store_true",
+        help="a small subset, for a trial; its results go to the folder dev in --results",
     )
     args = parser.parse_args()
-    target = args.results / DATASET_ID / TASK_ID
+    results_dir = args.results / "dev" if args.dev else args.results
+    target = results_dir / DATASET_ID / TASK_ID
     if target.exists():
         parser.error(f"{target} holds an earlier run; remove it first")
 
