@@ -4,7 +4,12 @@ from pathlib import Path
 
 import pandas as pd
 
-from pyhealth.datasets.mmash import build_timestamps, load_actigraph, load_sleep
+from pyhealth.datasets.mmash import (
+    MMASHDataset,
+    build_timestamps,
+    load_actigraph,
+    load_sleep,
+)
 
 
 class TestMMASHTimestamps(unittest.TestCase):
@@ -51,6 +56,32 @@ class TestMMASHSleep(unittest.TestCase):
         self.assertEqual(result["onset"], pd.Timestamp("2000-01-02 00:30:00"))
         self.assertEqual(result["sleep_minutes"], 170)
         self.assertAlmostEqual(result["efficiency"], 85.0)
+class TestMMASHDataset(unittest.TestCase):
+    def test_loads_events(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            user = Path(tmp) / "user_1"
+            user.mkdir()
+            pd.DataFrame(
+                {
+                    "HR": [70, 72],
+                    "Steps": [0, 1],
+                    "Vector Magnitude": [0.0, 1.0],
+                    "day": [1, 1],
+                    "time": ["10:00:00", "10:00:01"],
+                }
+            ).to_csv(user / "Actigraph.csv", index=False)
+            pd.DataFrame(
+                {
+                    "Onset Date": [2],
+                    "Onset Time": ["00:30"],
+                    "Total Minutes in Bed": [100],
+                    "Total Sleep Time (TST)": [90],
+                }
+            ).to_csv(user / "sleep.csv", index=False)
+            dataset = MMASHDataset(root=tmp, cache_dir=Path(tmp) / "cache")
+            patient = dataset.get_patient("user_1")
+            self.assertEqual(len(patient.get_events(event_type="actigraph")), 2)
+            self.assertEqual(len(patient.get_events(event_type="sleep")), 1)
 
 if __name__ == "__main__":
     unittest.main()

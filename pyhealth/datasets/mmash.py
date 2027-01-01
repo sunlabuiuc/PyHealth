@@ -1,6 +1,10 @@
 """MMASH wearable dataset (PhysioNet, ODbL v1.0)."""
 
+from pathlib import Path
+
 import pandas as pd
+
+from .base_dataset import BaseDataset
 
 # MMASH has no calendar dates, so day 1 is anchored to a placeholder.
 BASE_DATE = pd.Timestamp("2000-01-01")
@@ -57,3 +61,50 @@ def load_sleep(path) -> dict:
         "sleep_minutes": int(asleep),
         "efficiency": float(100 * asleep / in_bed),
     }
+
+
+
+class MMASHDataset(BaseDataset):
+    """MMASH: 24 hours of wearable data for 22 healthy young men.
+
+    Args:
+        root: The ``DataPaper`` folder that holds ``user_1`` ... ``user_22``.
+        **kwargs: Passed on to BaseDataset.
+    """
+
+    def __init__(self, root: str, **kwargs) -> None:
+        self.prepare_metadata(root)
+        config_path = Path(__file__).parent / "configs" / "mmash.yaml"
+        super().__init__(
+            root=root,
+            tables=["actigraph", "sleep"],
+            dataset_name="mmash",
+            config_path=str(config_path),
+            **kwargs,
+        )
+
+    @staticmethod
+    def prepare_metadata(root: str) -> None:
+        """Combines the per-participant files into one CSV per table."""
+        users = sorted(p for p in Path(root).glob("user_*") if p.is_dir())
+        if not users:
+            raise FileNotFoundError(f"No user_* folders found in {root}")
+        actigraph, sleep = [], []
+        for user in users:
+            frame = load_actigraph(user / "Actigraph.csv")
+            frame.insert(0, "patient_id", user.name)
+            actigraph.append(frame)
+            record = load_sleep(user / "sleep.csv")
+            if record is not None:
+                sleep.append({"patient_id": user.name, **record})
+        columns = ["patient_id", "onset", "sleep_minutes", "efficiency"]
+        pd.concat(actigraph).to_csv(
+            Path(root) / "mmash-actigraph.csv",
+            index=False,
+            date_format="%Y-%m-%d %H:%M:%S",
+        )
+        pd.DataFrame(sleep, columns=columns).to_csv(
+            Path(root) / "mmash-sleep.csv",
+            index=False,
+            date_format="%Y-%m-%d %H:%M:%S",
+        )
