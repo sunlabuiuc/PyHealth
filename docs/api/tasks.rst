@@ -234,6 +234,10 @@ Available Tasks
     CEHR-GPT Timelines (OMOP) <tasks/pyhealth.tasks.CEHRGPTTimelineOMOP>
     FedWeight ICU Mortality (eICU) <tasks/pyhealth.tasks.FedWeightMortalityEICU>
     FedWeight ICU Mortality (MIMIC-III) <tasks/pyhealth.tasks.FedWeightMortalityMIMIC3>
+    TarDiff Mortality (MIMIC-III) <tasks/pyhealth.tasks.TarDiffMortalityMIMIC3>
+    TarDiff ICU Stay > 3 Days (MIMIC-III) <tasks/pyhealth.tasks.TarDiffICUStayMIMIC3>
+    TarDiff Mortality (eICU) <tasks/pyhealth.tasks.TarDiffMortalityEICU>
+    TarDiff ICU Stay > 3 Days (eICU) <tasks/pyhealth.tasks.TarDiffICUStayEICU>
     Survival Tabular <tasks/pyhealth.tasks.survival_tabular>
     Delphi Trajectory (MEDS) <tasks/pyhealth.tasks.DelphiTrajectoryMEDS>
     Delphi Trajectory (MIMIC-IV) <tasks/pyhealth.tasks.DelphiTrajectoryMIMIC4>
