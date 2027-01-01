@@ -1,0 +1,108 @@
+{
+  "status": "CPU pilot only, excluded from RQ5 leaderboard and paper gaps",
+  "code_commit": "a515639ff86505cb308525c8954d9bd4c4f82569",
+  "pyhealth_commit": "14ee8994cf2b2d16e4883ae5921a7ab31be86fbb",
+  "command": "PYTHONPATH=\"$PROTOCOL_CHECKOUT\" HF_HUB_OFFLINE=1 OMP_NUM_THREADS=2 python leaderboard/research/rq5/paired_p12.py \"$P12_ROOT\"",
+  "environment": "macOS arm64, Python 3.12, torch 2.16.0, scikit-learn 1.10.0, numpy 2.5.5",
+  "dataset": "PhysioNet 2012",
+  "task": "mortality",
+  "port": "JointSeqImage, one epoch, single pass, tiny random Swin",
+  "logistic": "sklearn LogisticRegression, observed means and coverage",
+  "ci95": "port minus logistic, 1000 paired bootstrap draws per split",
+  "runs": [
+    {
+      "split": 1,
+      "seed": 42,
+      "sizes": [
+        9590,
+        1199,
+        1199
+      ],
+      "metrics": {
+        "valid_draws": 1000,
+        "roc_auc": {
+          "port": 0.7251304125779741,
+          "logistic": 0.8319957684310364,
+          "difference": -0.10686535585306234,
+          "ci95": [
+            -0.14739409236279197,
+            -0.06944070318542965
+          ]
+        },
+        "average_precision": {
+          "port": 0.30174324947086195,
+          "logistic": 0.44452415807198387,
+          "difference": -0.14278090860112191,
+          "ci95": [
+            -0.21340735450422152,
+            -0.07090511154186606
+          ]
+        }
+      }
+    },
+    {
+      "split": 2,
+      "seed": 1337,
+      "sizes": [
+        9590,
+        1199,
+        1199
+      ],
+      "metrics": {
+        "valid_draws": 1000,
+        "roc_auc": {
+          "port": 0.6805943369778525,
+          "logistic": 0.8222091393327726,
+          "difference": -0.14161480235492008,
+          "ci95": [
+            -0.17951540908995062,
+            -0.10395519173610444
+          ]
+        },
+        "average_precision": {
+          "port": 0.2660715946539507,
+          "logistic": 0.5005897528315838,
+          "difference": -0.2345181581776331,
+          "ci95": [
+            -0.29499816822319946,
+            -0.1641598614504
+          ]
+        }
+      }
+    }
+  ],
+  "descriptive_summary": {
+    "roc_auc": {
+      "port": [
+        0.7028623747779132,
+        0.03149176106428266
+      ],
+      "logistic": [
+        0.8271024538819045,
+        0.006920191800339904
+      ],
+      "difference": [
+        -0.12424007910399121,
+        0.024571569263942758
+      ]
+    },
+    "average_precision": {
+      "port": [
+        0.2839074220624063,
+        0.025223669017183724
+      ],
+      "logistic": [
+        0.47255695545178383,
+        0.03964436224577007
+      ],
+      "difference": [
+        -0.1886495333893775,
+        0.0648680312629538
+      ]
+    }
+  },
+  "summary_order": [
+    "mean",
+    "sample standard deviation"
+  ]
+}

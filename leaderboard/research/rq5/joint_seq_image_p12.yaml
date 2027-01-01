@@ -1,0 +1,35 @@
+# BTY-109 | @sravan7 | Reference targets only, not reproduced results.
+paper:
+  title: >-
+    Integrating Sequence and Image Modeling in Irregular Medical Time Series
+    Through Self-Supervised Learning
+  citation: >-
+    Liuqing Chen, Shuhong Xiao, Shixian Ding, Shanhai Hu and Lingyun Sun.
+    AAAI 2025. https://arxiv.org/abs/2502.06134
+  locator: "Table 2, Ours row, P12 columns (percentages divided by 100)"
+  dataset: "PhysioNet 2012 (P12)"
+  task: "In-hospital mortality"
+  metrics:
+    - name: roc_auc
+      reported_value: 0.860
+    - name: pr_auc
+      reported_value: 0.504
+
+controls:
+  dataset: PhysioNet2012Dataset
+  task: PhysioNet2012Mortality
+  split:
+    strategy: patient
+    ratios: [0.8, 0.1, 0.1]
+  seeds: [42, 1337]
+  deviations:
+    - "Shared protocol seeds are used because the paper does not identify its split seeds."
+    - "PyHealth reimplements the architecture with inferred hyperparameters."
+
+reproduction:
+  model: pyhealth.models.joint_seq_image.JointSeqImage
+  params:
+    time_range: [0.0, 48.0]
+
+baseline:
+  model: logistic_regression
