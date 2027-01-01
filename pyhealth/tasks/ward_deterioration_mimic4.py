@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Any, ClassVar, Literal
@@ -184,7 +185,8 @@ _NON_WARD_CAREUNIT_TOKENS: tuple[str, ...] = (
     "unknown",
 )
 
-_ROOM_AIR_TOKENS: tuple[str, ...] = ("none", "room air", "ra")
+_ROOM_AIR_EXACT_TOKENS: frozenset[str] = frozenset({"none", "room air", "ra"})
+_ROOM_AIR_WORD_RE = re.compile(r"\b(?:room\s+air|ra)\b")
 
 _TIME_FORMATS: tuple[str, ...] = (
     "%Y-%m-%d %H:%M:%S",
@@ -350,7 +352,7 @@ _LAB_ID_TO_NAME = _build_itemid_lookup(_LAB_ITEMIDS)
 
 
 class WardDeteriorationMIMIC4(BaseTask):
-    """Unplanned ICU transfer or in-hospital death within 24 h on general wards (MIMIC-IV).
+    """ICU transfer or in-hospital death within 24 h on general wards (MIMIC-IV).
 
     Works with :class:`~pyhealth.datasets.MIMIC4EHRDataset` (with tables
     ``["transfers", "labevents", "chartevents"]``) or unified
@@ -362,8 +364,9 @@ class WardDeteriorationMIMIC4(BaseTask):
           at least one general-ward transfer segment (non-ICU, non-ED, non-PACU
           careunit in ``transfers``).
         - Deterioration event time ``t_event`` is the earliest of:
-          (a) unplanned ICU transfer (first ICU transfer or ``icustays.intime``
-          strictly after general-ward entry), or
+          (a) ICU transfer (first ICU transfer or ``icustays.intime`` strictly
+          after general-ward entry; MIMIC-IV ``transfers`` has no planned vs.
+          unplanned flag, so all ward-to-ICU transfers are counted), or
           (b) in-hospital death (``admissions.deathtime`` when
           ``hospital_expire_flag == 1``).
         - Prediction times ``t`` are placed along each general-ward segment at
@@ -386,8 +389,10 @@ class WardDeteriorationMIMIC4(BaseTask):
         lookback_hours: Lookback window in hours for the most recent vital sign
             or laboratory measurement at or before ``t``.
         min_age: Minimum patient age in years (default 18).
-        max_samples_per_admission: Optional cap on prediction times per
-            admission to keep long ward stays balanced (``None`` keeps all).
+        max_samples_per_admission: Optional cap on chronological prediction times
+            per admission (default ``12``, which at 6-hour spacing retains the
+            first 72 hours of ward stay; set ``None`` to keep all prediction
+            times across longer stays).
         require_any_vital: When ``True`` (default), skip prediction times with
             zero observed vital signs in the lookback window.
 
@@ -678,7 +683,10 @@ class WardDeteriorationMIMIC4(BaseTask):
             elif cname == "o2_device":
                 raw_txt = str(_extract_attr(ev, "value") or "").strip().lower()
                 if raw_txt:
-                    is_ra = any(raw_txt == tok or tok in raw_txt for tok in _ROOM_AIR_TOKENS)
+                    is_ra = (
+                        raw_txt in _ROOM_AIR_EXACT_TOKENS
+                        or _ROOM_AIR_WORD_RE.search(raw_txt) is not None
+                    )
                     obs.append((ts, "supplemental_o2", 0.0 if is_ra else 1.0))
             elif cname == "gcs_total" and val is not None:
                 avpu = _gcs_to_avpu(val)

@@ -273,6 +273,39 @@ class TestTaskHelpersAndLeakage:
         assert age_group_bucket(85) == "80+"
         assert age_group_bucket(None) == "unknown"
 
+    def test_o2_device_room_air_exact_matching(self):
+        """Ensure devices containing 'ra' (Endotracheal tube, Trach mask) count as supplemental O2."""
+        task = WardDeteriorationMIMIC4()
+        t0 = datetime(2150, 5, 1, 8, 0, 0)
+
+        class _Ev:
+            def __init__(self, ts, itemid, value):
+                self.timestamp = ts
+                self.itemid = itemid
+                self.value = value
+                self.valuenum = None
+                self.valueuom = ""
+
+        cases = [
+            ("Endotracheal tube", 1.0),
+            ("Trach mask", 1.0),
+            ("Tracheostomy tube", 1.0),
+            ("Nasal cannula", 1.0),
+            ("Non-rebreather", 1.0),
+            ("None", 0.0),
+            ("Room air", 0.0),
+            ("RA", 0.0),
+        ]
+        for idx, (label, expected) in enumerate(cases):
+            ts = t0 + timedelta(minutes=idx)
+            obs = task._collect_observations(
+                chartevents=[_Ev(ts, 226732, label)],
+                labevents=[],
+                ed_vitals=[],
+                ed_triage=[],
+            )
+            assert obs == [(ts, "supplemental_o2", expected)], f"Failed for {label!r}: {obs}"
+
     def test_task_validation_and_schemas(self):
         with pytest.raises(ValueError, match="feature_set"):
             WardDeteriorationMIMIC4(feature_set="invalid")  # type: ignore[arg-type]
