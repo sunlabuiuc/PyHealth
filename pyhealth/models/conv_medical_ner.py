@@ -11,6 +11,7 @@ from torch import nn
 from pyhealth.datasets import SampleDataset
 from pyhealth.models.base_model import BaseModel
 from pyhealth.models.embedding import EmbeddingModel
+from pyhealth.models.utils import get_step_mask
 
 
 class MultiScaleEntityCNN(nn.Module):
@@ -121,6 +122,26 @@ class TemporalConvEncoder(nn.Module):
         self.dropout = nn.Dropout(dropout)
         self.out_dim = hidden_dim
 
+    def _masked_batch_norm(
+        self,
+        bn: nn.BatchNorm1d,
+        h: torch.Tensor,
+        mask: torch.Tensor,
+    ) -> torch.Tensor:
+        """Apply BatchNorm1d strictly over valid timesteps and zero padded steps."""
+        if mask.all():
+            use_bn = (not self.training) or (h.size(0) * h.size(2) > 1)
+            return bn(h) if use_bn else h
+        h_t = h.transpose(1, 2)  # [B, T, C]
+        valid_vals = h_t[mask]  # [N_valid, C]
+        out_t = torch.zeros_like(h_t)
+        if valid_vals.size(0) > 0:
+            if (not self.training) or (valid_vals.size(0) > 1):
+                out_t[mask] = bn(valid_vals)
+            else:
+                out_t[mask] = valid_vals
+        return out_t.transpose(1, 2)
+
     def forward(
         self,
         x: torch.Tensor,
@@ -135,20 +156,23 @@ class TemporalConvEncoder(nn.Module):
             mask = x.abs().sum(dim=-1) > 0
         else:
             mask = mask.to(device=x.device, dtype=torch.bool)
-        x_masked = x * mask.unsqueeze(-1).to(x.dtype)
+            if mask.dim() == x.dim():
+                mask = mask.any(dim=-1)
+        m_in = mask.unsqueeze(-1).to(x.dtype)
+        m_ch = mask.unsqueeze(1).to(x.dtype)
+        x_masked = x * m_in
         xt = x_masked.transpose(1, 2)
-        use_bn = (not self.training) or (xt.size(0) * xt.size(2) > 1)
         h = self.conv1(xt)
-        h = self.act1(self.bn1(h) if use_bn else h)
+        h = self.act1(self._masked_batch_norm(self.bn1, h, mask)) * m_ch
         h = self.conv2(h)
-        h = self.bn2(h) if use_bn else h
-        h = self.act2(h + self.proj(xt))
+        h = self._masked_batch_norm(self.bn2, h, mask)
+        proj = self.proj(xt) * m_ch
+        h = self.act2(h + proj) * m_ch
         if mask.all():
             out = h.mean(dim=-1)
         else:
-            m = mask.unsqueeze(1).to(h.dtype)
-            denom = m.sum(dim=-1).clamp(min=1.0)
-            out = (h * m).sum(dim=-1) / denom
+            denom = m_ch.sum(dim=-1).clamp(min=1.0)
+            out = (h * m_ch).sum(dim=-1) / denom
         return self.dropout(out)
 
 
@@ -338,9 +362,32 @@ class ConvolutionMedicalNer(BaseModel):
 
     def forward(self, **kwargs) -> dict[str, torch.Tensor]:
         """Forward propagation over a PyHealth batch dictionary."""
-        present = {k: kwargs[k] for k in self.feature_keys if k in kwargs and kwargs[k] is not None}
+        present = {
+            k: kwargs[k]
+            for k in self.feature_keys
+            if k in kwargs and kwargs[k] is not None
+        }
+        layers = self.embedding_model.embedding_layers
+        step_masks: dict[str, torch.Tensor] = {}
+        for key, raw_feat in present.items():
+            raw_val, raw_mask = self._unpack_feature(key, raw_feat)
+            if (
+                raw_mask is None
+                and raw_val.dim() == 3
+                and key in layers
+                and isinstance(layers[key], nn.Linear)
+            ):
+                step_masks[key] = get_step_mask(raw_val.to(self.device))
+
         embedded = self.embedding_model(present) if present else {}
         forward_kwargs = dict(kwargs)
         for key in self.feature_keys:
-            forward_kwargs[key] = embedded.get(key)
+            emb = embedded.get(key)
+            if emb is not None and key in step_masks:
+                if isinstance(emb, torch.Tensor):
+                    forward_kwargs[key] = (emb, step_masks[key])
+                else:
+                    forward_kwargs[key] = (*emb, step_masks[key])
+            else:
+                forward_kwargs[key] = emb
         return self.forward_from_embedding(**forward_kwargs)

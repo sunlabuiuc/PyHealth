@@ -156,6 +156,49 @@ class TestConvolutionMedicalNer(unittest.TestCase):
             o_pad = model.forward_from_embedding(codes=x_padded)["logit"]
         self.assertTrue(torch.allclose(o_base, o_pad, atol=1e-5))
 
+    def test_padded_timeseries_invariance(self):
+        from datetime import datetime, timedelta
+
+        t0 = datetime(2020, 1, 1)
+        ts_samples = [
+            {
+                "patient_id": "p0",
+                "visit_id": "v0",
+                "entities": ["sepsis", "fever"],
+                "vitals": (
+                    [t0 + timedelta(hours=i) for i in range(2)],
+                    [[1.0, 2.0], [1.5, 2.5]],
+                ),
+                "label": 1,
+            },
+            {
+                "patient_id": "p1",
+                "visit_id": "v1",
+                "entities": ["stable"],
+                "vitals": (
+                    [t0 + timedelta(hours=i) for i in range(5)],
+                    [[0.2, 0.4], [0.3, 0.5], [0.4, 0.6], [0.5, 0.7], [0.6, 0.8]],
+                ),
+                "label": 0,
+            },
+        ]
+        ds = create_sample_dataset(
+            samples=ts_samples,
+            input_schema={"entities": "sequence", "vitals": "timeseries"},
+            output_schema={"label": "binary"},
+            dataset_name="test_conv_ner_ts_pad",
+        )
+        model = ConvolutionMedicalNer(
+            dataset=ds, embedding_dim=16, num_filters=8, ts_hidden_dim=16, dropout=0.0
+        )
+        model.eval()
+        single_batch = next(iter(get_dataloader(ds, batch_size=1, shuffle=False)))
+        full_batch = next(iter(get_dataloader(ds, batch_size=2, shuffle=False)))
+        with torch.no_grad():
+            o_single = model(**single_batch)["logit"]
+            o_batched = model(**full_batch)["logit"][:1]
+        self.assertTrue(torch.allclose(o_single, o_batched, atol=1e-5))
+
 
 if __name__ == "__main__":
     unittest.main()
