@@ -149,7 +149,7 @@ class SharedEMACodebook(nn.Module):
         )
         self.register_buffer("codebooks", codebooks)
         self.register_buffer("ema_count", torch.zeros(n_codebook, n_embeddings))
-        self.register_buffer("ema_weight", codebooks.clone())
+        self.register_buffer("ema_weight", torch.zeros_like(codebooks))
 
     def quantize(
         self, x: torch.Tensor
@@ -212,15 +212,12 @@ class SharedEMACodebook(nn.Module):
             self.ema_count[stage].mul_(self.decay).add_(counts, alpha=1.0 - self.decay)
             self.ema_weight[stage].mul_(self.decay).add_(dw, alpha=1.0 - self.decay)
 
-            n_total = self.ema_count[stage].sum()
-            smoothed = (
-                (self.ema_count[stage] + self.epsilon)
-                / (n_total + self.n_embeddings * self.epsilon)
-                * n_total
-            )
-            self.codebooks[stage].copy_(
-                self.ema_weight[stage] / smoothed.unsqueeze(1).clamp_min(self.epsilon)
-            )
+            active = self.ema_count[stage] > self.epsilon
+            if active.any():
+                self.codebooks[stage, active] = (
+                    self.ema_weight[stage, active]
+                    / self.ema_count[stage, active].unsqueeze(1)
+                )
 
     def forward(
         self, pcf_feat: torch.Tensor, plm_feat: torch.Tensor
@@ -417,7 +414,13 @@ class TaskAwareContrastiveLoss(nn.Module):
         pcf_ref_pos: torch.Tensor | None = None,
         plm_ref_pos: torch.Tensor | None = None,
     ) -> torch.Tensor:
-        """Computes inner + outer task-aware contrastive loss."""
+        """Computes inner + outer task-aware contrastive loss.
+
+        When ``pcf_ref_pos`` or ``plm_ref_pos`` is omitted, each view falls back
+        to its own detached quantized output, providing feature decorrelation
+        and cross-view alignment without external task-label references. Pass
+        task-conditioned reference representations to add explicit task signal.
+        """
         p_ref = pcf_vq.detach() if pcf_ref_pos is None else pcf_ref_pos
         t_ref = plm_vq.detach() if plm_ref_pos is None else plm_ref_pos
 

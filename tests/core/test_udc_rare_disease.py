@@ -114,6 +114,21 @@ class TestUDCRareDiseaseFramework(unittest.TestCase):
         self.assertGreater(float(out["pcf_perplexity"]), 0.0)
         self.assertFalse(torch.allclose(before, cb.codebooks))
 
+    def test_shared_ema_codebook_unused_entries_stay_bounded(self):
+        torch.manual_seed(0)
+        cb = SharedEMACodebook(n_embeddings=16, n_codebook=2, embedding_dim=8)
+        initial = cb.codebooks.clone()
+        # Feed repeated identical inputs so most codebook entries remain unassigned
+        fixed_pcf = torch.ones(4, 8) * 0.5
+        fixed_plm = torch.ones(4, 8) * 0.5
+        for _ in range(10):
+            cb(fixed_pcf, fixed_plm)
+        self.assertTrue(torch.isfinite(cb.codebooks).all())
+        self.assertLess(float(cb.codebooks.abs().max()), 5.0)
+        unused_mask = cb.ema_count <= cb.epsilon
+        self.assertTrue(unused_mask.any())
+        self.assertTrue(torch.allclose(cb.codebooks[unused_mask], initial[unused_mask]))
+
     def test_condition_aware_calibration_handles_empty_mask(self):
         cal = ConditionAwareCalibration(pcf_dim=16, plm_dim=32, hidden_dim=16, num_heads=2)
         mask = torch.tensor(
@@ -301,6 +316,53 @@ class TestUDCRareDiseaseFramework(unittest.TestCase):
         self.assertEqual(RareDiseaseDrugRecommendationMIMIC3(eta=0.20).eta, 0.20)
         self.assertEqual(RareDiseaseDrugRecommendationMIMIC4(eta=0.20).eta, 0.20)
         self.assertEqual(RareDiseaseDrugRecommendationEICU(eta=0.20).eta, 0.20)
+
+    def test_mimic4_icd_version_filter(self):
+        m4_mixed = _DummyPatient(
+            "p_v10",
+            {
+                "admissions": [SimpleNamespace(hadm_id="1"), SimpleNamespace(hadm_id="2")],
+                "diagnoses_icd": [
+                    SimpleNamespace(hadm_id="1", icd_code="4019", icd_version=9),
+                    SimpleNamespace(hadm_id="1", icd_code="I10", icd_version=10),
+                    SimpleNamespace(hadm_id="1", icd_code="NOVERSION", icd_version=None),
+                    SimpleNamespace(hadm_id="2", icd_code="4280", icd_version=9),
+                    SimpleNamespace(hadm_id="2", icd_code="I50", icd_version=10),
+                ],
+                "procedures_icd": [
+                    SimpleNamespace(hadm_id="1", icd_code="3893", icd_version=9),
+                    SimpleNamespace(hadm_id="1", icd_code="02HV", icd_version=10),
+                ],
+                "prescriptions": [SimpleNamespace(hadm_id="1", ndc="0001")],
+            },
+        )
+        samples = RareDiseaseDiagnosisMIMIC4(eta=0.20, icd_version=10)(m4_mixed)
+        self.assertEqual(len(samples), 1)
+        self.assertEqual(samples[0]["conditions"], ["I10", "NOVERSION"])
+        self.assertEqual(samples[0]["procedures"], ["02HV"])
+        self.assertEqual(samples[0]["labels"], ["I50"])
+
+    def test_eicu_comma_separated_icd9code_splitting(self):
+        eicu_multi = _DummyPatient(
+            "p_eicu_multi",
+            {
+                "patient": [
+                    SimpleNamespace(patientunitstayid="10"),
+                    SimpleNamespace(patientunitstayid="20"),
+                ],
+                "diagnosis": [
+                    SimpleNamespace(patientunitstayid="10", icd9code="038.9, A41.9"),
+                    SimpleNamespace(patientunitstayid="10", icd9code="401.9, 250.00"),
+                    SimpleNamespace(patientunitstayid="20", icd9code="I10, E11.9"),
+                ],
+                "treatment": [SimpleNamespace(patientunitstayid="10", treatmentstring="vent")],
+                "medication": [SimpleNamespace(patientunitstayid="10", drugname="heparin")],
+            },
+        )
+        samples = RareDiseaseDiagnosisEICU(eta=0.20)(eicu_multi)
+        self.assertEqual(len(samples), 1)
+        self.assertEqual(samples[0]["conditions"], ["038.9", "401.9", "250.00"])
+        self.assertEqual(samples[0]["labels"], ["I10", "E11.9"])
 
 
 if __name__ == "__main__":

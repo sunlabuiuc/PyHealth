@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
+import re
 from typing import Any, ClassVar
 
 import numpy as np
@@ -419,6 +420,41 @@ class RareDiseaseDiagnosisMIMIC4(_RareDiseaseSplitMixin, BaseTask):
         return _build_cumulative_visit_samples(patient.patient_id, visits_data)
 
 
+_EICU_ICD9_RE = re.compile(
+    r"^(?:\d{3}(?:\.\d{1,2})?|V\d{2}(?:\.\d{1,2})?|E\d{3}(?:\.\d)?)$",
+    re.IGNORECASE,
+)
+
+
+def _split_eicu_icd_codes(events: Iterable[Any], attr: str = "icd9code") -> list[str]:
+    """Splits comma-separated eICU diagnosis ``icd9code`` cells into single codes.
+
+    In eICU-CRD, ``diagnosis.icd9code`` frequently stores paired ICD-9 and ICD-10
+    translations (for example ``"038.9, A41.9"``) or multiple comma-separated
+    codes. When a cell contains both ICD-9 and non-ICD-9 tokens, ICD-9 tokens are
+    retained so translated pairs are not double-counted; otherwise all distinct
+    non-empty tokens in the cell are preserved.
+    """
+    codes: list[str] = []
+    for ev in events:
+        val = getattr(ev, attr, None)
+        if val is None:
+            continue
+        raw_tokens = [
+            tok.strip()
+            for tok in str(val).split(",")
+            if tok.strip() and tok.strip().lower() not in {"nan", "none"}
+        ]
+        if not raw_tokens:
+            continue
+        icd9_tokens = [tok for tok in raw_tokens if _EICU_ICD9_RE.fullmatch(tok)]
+        chosen = icd9_tokens if icd9_tokens else raw_tokens
+        for tok in chosen:
+            if tok not in codes:
+                codes.append(tok)
+    return codes
+
+
 class RareDiseaseDiagnosisEICU(_RareDiseaseSplitMixin, BaseTask):
     """Next-stay rare-disease diagnosis prediction on eICU (UDC, WWW 2025).
 
@@ -451,7 +487,7 @@ class RareDiseaseDiagnosisEICU(_RareDiseaseSplitMixin, BaseTask):
             stay_id = getattr(stay, "patientunitstayid", None)
             if stay_id is None:
                 continue
-            conds = _nonempty_codes(
+            conds = _split_eicu_icd_codes(
                 patient.get_events(
                     event_type="diagnosis",
                     filters=[("patientunitstayid", "==", stay_id)],

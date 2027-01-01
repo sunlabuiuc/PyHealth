@@ -208,6 +208,8 @@ def main() -> None:
         code_names = [inv_cond.get(i, "blank") for i in range(n_codes)]
         plm_table = extract_sapbert_embeddings(code_names, device=device).to(device)
     else:
+        # Offline fallback: deterministic random normal vectors stand in for PLM embeddings.
+        # Pass --use-sapbert to extract real SapBERT text embeddings.
         torch.manual_seed(42)
         plm_table = torch.randn(n_codes, 768, device=device)
 
