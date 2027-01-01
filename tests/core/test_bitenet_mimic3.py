@@ -239,6 +239,21 @@ class TestBiteNetDiagnosis(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "include_procedures"):
             BiteNetPaperReadmissionMIMIC3(include_procedures=True, schema=schema)
 
+    def test_procedure_ties_follow_diagnosis_visits_then_source_rows(self):
+        p = patient([0, 5], procedures=3, diagnoses=[["042", "042"], ["042"]])
+        # The last procedure row belongs to the first diagnosis visit.
+        events = p.data_source.with_row_index("_source_row").with_columns(
+            pl.when(pl.col("procedures_icd/icd9_code") == "0002")
+            .then(pl.lit("0"))
+            .otherwise(pl.col("procedures_icd/hadm_id"))
+            .alias("procedures_icd/hadm_id")
+        )
+        for frame in (events, events.reverse()):
+            schema = BiteNetProcessor.process(
+                frame.lazy(), include_procedures=True, config=BiteNetConfig(min_frequency=1)
+            )
+            self.assertEqual(list(schema.procedures.items()), [("0002", 1), ("0000", 1), ("0001", 1)])
+
     def test_procedures_filtered_before_cap(self):
         p = patient([0, 5, 9], procedures=11, diagnoses=[["042"]] * 3)
         other = p.data_source.filter(

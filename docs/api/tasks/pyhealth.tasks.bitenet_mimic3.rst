@@ -185,3 +185,46 @@ until reporting.
   because their denominator is zero. When k reaches or exceeds the filtered
   vocabulary size, every category is selected and every valid target scores
   1. Report the vocabulary size alongside these scores.
+
+Run the supervised example
+--------------------------
+
+From a PyHealth checkout, set ``MIMIC3_ROOT`` to the authorized MIMIC-III 1.4
+directory containing PATIENTS, ADMISSIONS, ICUSTAYS, DIAGNOSES_ICD and
+PROCEDURES_ICD as compressed CSV files. Set ``HIERARCHY`` to the local
+``codes_2L.json`` file. Use a private directory for the PyHealth cache
+with ``--cache-dir`` if the default location is unsuitable.
+
+.. code-block:: bash
+
+    python -m examples.bitenet_mimic3 "$MIMIC3_ROOT" --task diagnosis --hierarchy "$HIERARCHY"
+    python -m examples.bitenet_mimic3 "$MIMIC3_ROOT" --task diagnosis --hierarchy "$HIERARCHY" --procedures
+    python -m examples.bitenet_mimic3 "$MIMIC3_ROOT" --task original
+    python -m examples.bitenet_mimic3 "$MIMIC3_ROOT" --task original --procedures
+    python -m examples.bitenet_mimic3 "$MIMIC3_ROOT" --task paper
+    python -m examples.bitenet_mimic3 "$MIMIC3_ROOT" --task paper --procedures
+
+The final JSON line reports aggregate test metrics and train, validation
+and test sizes in that order. A single-class readmission test set yields
+a null PR-AUC with a reason. Validation is reserved. The example scores
+the final epoch once and writes no predictions or checkpoints.
+
+The task option selects the outcome definition. Both readmission tasks
+use the same training settings. The
+`paper (Section V-B) <https://arxiv.org/abs/2009.13252>`_ specifies ten
+epochs with RMSprop. This example follows the
+`release README <https://github.com/Xueping/BiteNet/blob/f9760e58adc3b5c36e934f482a3759533c4c80e9/README.md>`_
+for five epochs, one layer and sinusoidal day encoding. It uses the
+`released model's optimizers <https://github.com/Xueping/BiteNet/blob/f9760e58adc3b5c36e934f482a3759533c4c80e9/BiteNet/model_mh.py>`_
+with learning rate 0.001, RMSprop for diagnosis and Adam for readmission.
+The model uses 128 embedding dimensions, dropout 0.1, batch size 32,
+code attention, feature-wise pooling and the reference encoder and
+embeddings. Four heads divide the embedding width evenly. The release
+argument parser's default of five heads does not.
+
+Use ``--epochs``, ``--visit-threshold`` and ``--seed`` to change the defaults
+of 5, 2 and 42. The seed controls the patient split and PyTorch RNG.
+The release orders same-day admissions by first diagnosis row. PyHealth
+uses admission timestamps so that earlier visits precede later targets.
+For tied procedure counts, vocabulary order follows the first diagnosis
+row of each patient and visit, then procedure row order within the visit.

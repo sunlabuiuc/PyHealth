@@ -188,7 +188,16 @@ class BiteNetProcessor(Processor):
 
         procedures = None
         if include_procedures:
-            tx = rows("procedures_icd").join(dx.select(keys), on=keys, how="semi")
+            # Follow diagnosis visit order, then procedure source order within
+            # each visit. An unordered join can change tied embedding IDs.
+            visits = (
+                ordered.select(keys).unique(maintain_order=True)
+                .with_row_index("visit_order")
+            )
+            tx = (
+                rows("procedures_icd").join(visits, on=keys, how="inner")
+                .sort("visit_order", "_source_row")
+            )
             procedures = counts(tx)
         diagnoses = counts(ordered)
         width = (
