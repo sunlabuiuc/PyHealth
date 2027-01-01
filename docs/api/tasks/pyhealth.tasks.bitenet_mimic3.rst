@@ -32,7 +32,7 @@ Next-visit diagnosis
 
 Pass a local copy of the authors'
 `two-level ICD-9 hierarchy <https://github.com/Xueping/BiteNet/blob/f9760e58adc3b5c36e934f482a3759533c4c80e9/utils/ontologies/codes_2L.json>`_.
-The task reads this file once at construction.
+Passing the path directly prepares an unfiltered schema at construction.
 
 .. code-block:: python
 
@@ -48,16 +48,97 @@ for E codes and three otherwise, then resolve the prefix to a second-level
 category. For example, ``25000`` and ``25001`` both set the same ``249-259``
 label. An unmapped target raises an error to prevent partial labels.
 
-The multilabel output follows file order and includes all 184 categories
-in the linked hierarchy. The released training pipeline builds its label
-vocabulary from frequency-filtered diagnoses. Align the category sets and
-column order before comparing predictions.
+Without frequency filtering, the output follows file order and includes
+all 184 categories in the linked hierarchy.
+
+Configure vocabulary and visit selection
+----------------------------------------
+
+.. autoclass:: pyhealth.tasks.bitenet_mimic3.BiteNetConfig
+
+Supply the dataset's raw event frame at construction. All three tasks
+run the same preparation before creating patient samples. For example,
+load admissions, diagnoses_icd and procedures_icd for Dx&Tx and use
+
+.. code-block:: python
+
+    from pyhealth.datasets import PatientSplit
+    from pyhealth.tasks import BiteNetConfig, BiteNetDiagnosisMIMIC3
+
+    config = BiteNetConfig(
+        visit_threshold=2, min_frequency=5, min_valid_visits=2,
+        max_history=10, max_procedures=10,
+    )
+    task = BiteNetDiagnosisMIMIC3(
+        hierarchy_path="utils/ontologies/codes_2L.json",
+        events=dataset.global_event_df,
+        config=config,
+        include_procedures=True,
+    )
+    train, validation, test = dataset.set_task(
+        task, split=PatientSplit(ratios=(0.8, 0.1, 0.1), seed=42)
+    )
+
+For readmission, pass the same event frame and configuration without
+a hierarchy. If preparing several variants, pass the prepared
+``schema=task.schema`` instead of events, configuration and hierarchy.
+A schema prepared with procedures can also serve diagnosis-only inputs.
+
+.. autoclass:: pyhealth.tasks.bitenet_mimic3.BiteNetProcessor
+    :members: process, holdout
+
+Section V-A and the README specify at least two visits. The released
+argument parser defaults to four. Both use a frequency threshold of five.
+Apply the visit threshold to distinct admissions in diagnoses_icd.
+Count occurrences separately for diagnoses and procedures before truncation.
+Drop visits with no retained diagnosis and require at least
+``min_valid_visits`` remaining visits (two by default).
+Only then select the target and cap procedures in each history visit.
+
+The released implementation counts codes before splitting patients, including
+target visits. This determines cohort eligibility and vocabulary. The target
+visit itself stays out of the history. Section V-A describes the thresholds
+without specifying the exact counting population. Diagnosis columns rank
+categories by the number of distinct retained codes. Ties follow first
+appearance among frequency-ranked codes, using source row order when
+available. Verify column alignment before comparing saved predictions.
+
+Patient partitions and the held-out visit
+-----------------------------------------
+
+The processor holds out the final eligible visit within each patient.
+PyHealth partitions the resulting samples by patient through ``set_task``.
+The example follows the paper's 80/10/10 proportions. PyHealth sorts
+patient IDs and shuffles once. The release uses two successive scikit-learn
+splits. A matching seed does not guarantee identical membership.
+
+Why the vocabulary comes first
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+With ``PatientSplit``, PyHealth normally fits the nested sequence vocabulary
+and visit width on training histories. BiteNet's released preprocessing
+reverses that order. The vocabulary determines which visits survive, so
+changing it can change the prediction target or exclude a patient entirely.
+The paper describes the thresholds in Section V-A. The
+`released implementation <https://github.com/Xueping/BiteNet/blob/f9760e58adc3b5c36e934f482a3759533c4c80e9/dataset/dataset.py#L55-L119>`_
+establishes the counting order used here.
+
+With event-based preparation, each retained code keeps a distinct embedding
+row across partitions. Refitting on training histories could collapse
+distinct evaluation codes into the same unknown token or truncate a longer
+visit. Reserving a row does not train it. A code absent from training inputs
+receives no code-specific learning signal from those inputs.
+
+Report this as cohort-wide preprocessing when comparing results. Evaluation
+patients contribute to code counts and visit width. Each patient's final
+visit supplies the outcome, and its codes and timestamp stay out of that
+patient's history features.
 
 Shared history
 --------------
 
 Load admissions and diagnoses_icd, plus procedures_icd for Dx&Tx.
-All three tasks assume any cohort-wide frequency filtering has already run.
+For unfiltered examples omit both events and config.
 The final diagnosis-bearing admission supplies the outcome only. Keep up
 to ten preceding diagnosis-bearing admissions. The last of these supplies
 the sample's visit ID. Patients without a qualifying pair yield no sample.

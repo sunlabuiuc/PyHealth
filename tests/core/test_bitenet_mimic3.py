@@ -10,9 +10,12 @@ import polars as pl
 import torch
 
 from pyhealth.data import Patient
-from pyhealth.datasets import create_sample_dataset, get_dataloader
+from pyhealth.datasets import PatientSplit, create_sample_dataset, get_dataloader
+from pyhealth.datasets.sample_dataset import SampleBuilder
 from pyhealth.models import BiteNet
 from pyhealth.tasks import (
+    BiteNetConfig,
+    BiteNetProcessor,
     BiteNetDiagnosisMIMIC3,
     BiteNetOriginalReadmissionMIMIC3,
     BiteNetPaperReadmissionMIMIC3,
@@ -127,6 +130,123 @@ class TestBiteNetDiagnosis(unittest.TestCase):
         paths = [[{"depth": 1}, {"depth": 2, "code": c}] for c in categories]
         self.path.write_text(json.dumps(paths), encoding="utf-8")
         self.task = BiteNetDiagnosisMIMIC3(self.path, include_procedures=True)
+
+    def test_prepared_schema_reuse(self):
+        p = patient([0, 7, 40], procedures=1, diagnoses=[["042"], ["25000"], ["042"]])
+        events = p.data_source.lazy()
+        schema = BiteNetProcessor.process(
+            events, config=BiteNetConfig(min_frequency=1), include_procedures=True, hierarchy_path=self.path
+        )
+        # A second preparation must leave the first schema usable without file I/O.
+        other = BiteNetProcessor.process(events, config=BiteNetConfig(min_frequency=2))
+        self.path.unlink()
+        with self.assertRaisesRegex(ValueError, "hierarchy"):
+            BiteNetDiagnosisMIMIC3(schema=other)
+        for task_type in (
+            BiteNetDiagnosisMIMIC3, BiteNetOriginalReadmissionMIMIC3,
+            BiteNetPaperReadmissionMIMIC3,
+        ):
+            sample, = task_type(schema=schema, include_procedures=True)(p)
+            self.assertEqual(sample["codes"], [["DX:042"], ["DX:25000", "TX:0000"]])
+        filtered, = BiteNetOriginalReadmissionMIMIC3(schema=other)(p)
+        self.assertEqual(filtered["codes"], [["DX:042"]])
+
+    def test_configured_holdout(self):
+        p = patient([0, 7, 15, 20], procedures=3, diagnoses=[
+            ["042"], ["042"], ["25000", "25000"], ["0010"],
+        ])
+        events = p.data_source.lazy()
+        config = BiteNetConfig(min_frequency=2, max_history=1, max_procedures=1)
+        task = BiteNetDiagnosisMIMIC3(self.path, events=events, config=config)
+        sample, = task(p)
+        self.assertEqual(sample["visit_id"], "1")
+        self.assertEqual(sample["interval"], [1])
+        self.assertEqual(sample["codes"], [["DX:042"]])
+        self.assertEqual(sample["diagnoses"], ["249-259"])
+        strict = BiteNetConfig(min_frequency=2, min_valid_visits=4)
+        self.assertEqual(BiteNetOriginalReadmissionMIMIC3(events=events, config=strict)(p), [])
+        combined = BiteNetPaperReadmissionMIMIC3(
+            events=events, config=BiteNetConfig(min_frequency=1, max_procedures=1),
+            include_procedures=True,
+        )
+        self.assertEqual(combined(p)[0]["codes"][1], ["DX:042", "TX:0000"])
+        with self.assertRaisesRegex(ValueError, "events"):
+            BiteNetOriginalReadmissionMIMIC3(config=config)
+
+    def test_patient_split_preserves_reference_vocabulary(self):
+        split = PatientSplit(ratios=(0.8, 0.1, 0.1), seed=42)
+        ids = [str(i) for i in range(10)]
+        parts = split.split_indices({pid: [i] for i, pid in enumerate(ids)})
+        held = parts[2][0]
+        patients = []
+        for i, pid in enumerate(ids):
+            codes = ["042", "25000"] if i == held else ["042"]
+            p = patient([0, 7], diagnoses=[codes, ["0010"]])
+            frame = p.data_source.with_columns(patient_id=pl.lit(pid))
+            patients.append(Patient(pid, frame))
+        events = pl.concat([p.data_source for p in patients]).lazy()
+        task = BiteNetDiagnosisMIMIC3(
+            self.path, events=events, config=BiteNetConfig(min_frequency=1),
+        )
+        samples = [task(p)[0] for p in patients]
+        builder = SampleBuilder(task.input_schema, task.output_schema)
+        builder.fit(samples, split=split)
+        self.assertEqual([len(part) for part in builder.split_indices], [8, 1, 1])
+        self.assertEqual(sorted(i for part in builder.split_indices for i in part), list(range(10)))
+        processor = builder.input_processors["codes"]
+        tokens = processor.process(samples[held]["codes"])
+        self.assertEqual(tokens.shape, (1, 2))
+        self.assertGreater(tokens[0, 1].item(), 1)
+        self.assertEqual(tokens[0, 1].item(), processor.code_vocab["DX:25000"])
+
+    def test_schema_filter_order(self):
+        # 042 occurs most often, but two distinct retained codes map to 249-259.
+        p = patient([0, 3, 10, 45, 50], diagnoses=[
+            ["0010"], ["042", "042", "25000"], ["042", "25001"],
+            ["25000", "25001"], ["V010"],
+        ])
+        # One-visit patients cannot push either rare code over the cutoff.
+        other = patient([0], diagnoses=[["0010", "V010"]])
+        events = pl.concat([
+            p.data_source, other.data_source.with_columns(patient_id=pl.lit("other"))
+        ]).lazy()
+        schema = BiteNetProcessor.process(
+            events, config=BiteNetConfig(visit_threshold=4, min_frequency=2), hierarchy_path=self.path
+        )
+        self.assertEqual(schema.diagnoses, {"042": 3, "25000": 2, "25001": 2})
+        task = BiteNetDiagnosisMIMIC3(schema=schema)
+        self.assertEqual(task.output_schema["diagnoses"][1]["labels"], ["249-259", "042"])
+        sample, = task(p)
+        self.assertEqual(sample["interval"], [1, 8])
+        self.assertEqual(sample["visit_id"], "2")
+        self.assertEqual(sample["diagnoses"], ["249-259"])
+        self.assertEqual(BiteNetOriginalReadmissionMIMIC3(schema=schema)(p)[0]["readmission"], 0)
+        self.assertEqual(task(patient([0, 1], diagnoses=[["042"], ["042"]])), [])
+
+    def test_schema_ties_follow_source_order(self):
+        p = patient([0, 1], diagnoses=[["042"] * 5, ["25000"] * 5])
+        events = p.data_source.with_row_index("_source_row").reverse().lazy()
+        schema = BiteNetProcessor.process(events, hierarchy_path=self.path)
+        task = BiteNetDiagnosisMIMIC3(schema=schema)
+        self.assertEqual(task.output_schema["diagnoses"][1]["labels"], ["042", "249-259"])
+        self.assertEqual(task(p)[0]["diagnoses"], ["249-259"])
+        with self.assertRaisesRegex(ValueError, "include_procedures"):
+            BiteNetPaperReadmissionMIMIC3(include_procedures=True, schema=schema)
+
+    def test_procedures_filtered_before_cap(self):
+        p = patient([0, 5, 9], procedures=11, diagnoses=[["042"]] * 3)
+        other = p.data_source.filter(
+            (pl.col("event_type") != "procedures_icd")
+            | (pl.col("procedures_icd/icd9_code") == "0010")
+        ).with_columns(patient_id=pl.lit("other"))
+        events = pl.concat([p.data_source, other]).lazy()
+        schema = BiteNetProcessor.process(events, include_procedures=True)
+        self.assertEqual(schema.diagnoses, {"042": 6})
+        self.assertEqual(schema.procedures, {})
+        schema = BiteNetProcessor.process(events, include_procedures=True, config=BiteNetConfig(min_frequency=2))
+        self.assertEqual(schema.procedures, {"0010": 2})
+        sample, = BiteNetPaperReadmissionMIMIC3(True, schema=schema)(p)
+        self.assertEqual(sample["codes"], [["DX:042"], ["DX:042", "TX:0010"]])
 
     def test_held_out_categories(self):
         p = patient([0, 7, 40], procedures=2, diagnoses=[

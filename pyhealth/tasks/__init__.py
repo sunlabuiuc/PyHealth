@@ -1,5 +1,7 @@
 from .base_task import BaseTask
 from .bitenet_mimic3 import (
+    BiteNetConfig as BiteNetConfig,
+    BiteNetProcessor as BiteNetProcessor,
     BiteNetDiagnosisMIMIC3 as BiteNetDiagnosisMIMIC3,
     BiteNetOriginalReadmissionMIMIC3 as BiteNetOriginalReadmissionMIMIC3,
     BiteNetPaperReadmissionMIMIC3 as BiteNetPaperReadmissionMIMIC3,

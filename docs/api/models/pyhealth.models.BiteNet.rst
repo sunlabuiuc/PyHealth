@@ -55,6 +55,11 @@ Pass the output of ``model.embedding_model`` directly to
 When reloading a checkpoint, retain the same ``reference_embeddings``
 setting because the weight shapes are identical in both modes.
 
+For MIMIC-III reproduction, see
+:doc:`why vocabulary construction precedes splitting <../tasks/pyhealth.tasks.bitenet_mimic3>`.
+The task reserves distinct embedding rows even for retained codes absent
+from training histories.
+
 Within-visit code attention
 ---------------------------
 
