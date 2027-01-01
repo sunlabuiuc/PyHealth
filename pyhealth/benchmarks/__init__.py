@@ -1,5 +1,11 @@
 """Base abstractions for defining and executing PyHealth benchmarks."""
 
+from .antibiotic_susceptibility import (
+    DEFAULT_SYNTHETIC_ANTIBIOTICS,
+    RQ7_SEEDS,
+    generate_synthetic_mimic4_microbiology,
+    run_antibiotic_susceptibility_benchmark,
+)
 from .autoimprove import (
     AUTOIMPROVE_TARGET,
     autoimprove_model_entry,
@@ -74,6 +80,10 @@ from .translation_report import (
 
 __all__ = [
     "APPENDICITIS_BENCHMARK_SEEDS",
+    "DEFAULT_SYNTHETIC_ANTIBIOTICS",
+    "RQ7_SEEDS",
+    "generate_synthetic_mimic4_microbiology",
+    "run_antibiotic_susceptibility_benchmark",
     "AUTOIMPROVE_TARGET",
     "DEFAULT_APPENDICITIS_MODELS",
     "DEFAULT_INTERPRETER_SPECS",

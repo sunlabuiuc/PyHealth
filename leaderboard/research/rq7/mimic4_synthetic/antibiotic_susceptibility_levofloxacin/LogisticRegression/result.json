@@ -1,0 +1,254 @@
+{
+  "bounty": "BTY-122",
+  "rq": "RQ7",
+  "dataset": "mimic4_synthetic",
+  "task": "AntibioticSusceptibilityMIMIC4_levofloxacin",
+  "antibiotic": "LEVOFLOXACIN",
+  "model": "LogisticRegression",
+  "view": "tabular",
+  "commit": "f66b12d",
+  "command": "python examples/antibiotic_susceptibility_benchmark.py --output-dir leaderboard/research/rq7",
+  "seeds": [
+    42,
+    1337,
+    2024
+  ],
+  "summary": {
+    "roc_auc": {
+      "mean": 0.705605,
+      "std": 0.013405
+    },
+    "pr_auc": {
+      "mean": 0.546565,
+      "std": 0.078958
+    },
+    "f1": {
+      "mean": 0.506536,
+      "std": 0.128161
+    },
+    "ece": {
+      "mean": 0.212215,
+      "std": 0.036613
+    },
+    "prevalence_susceptible": {
+      "mean": 0.290323,
+      "std": 0.026339
+    },
+    "resistance_alert_metrics": {
+      "top 10%": {
+        "sensitivity": {
+          "mean": 0.167576,
+          "std": 0.0265
+        },
+        "ppv": {
+          "mean": 0.916667,
+          "std": 0.117851
+        }
+      },
+      "top 20%": {
+        "sensitivity": {
+          "mean": 0.273762,
+          "std": 0.042006
+        },
+        "ppv": {
+          "mean": 0.857143,
+          "std": 0.116642
+        }
+      },
+      "top 30%": {
+        "sensitivity": {
+          "mean": 0.395163,
+          "std": 0.034404
+        },
+        "ppv": {
+          "mean": 0.866667,
+          "std": 0.04714
+        }
+      }
+    }
+  },
+  "per_seed": [
+    {
+      "seed": 42,
+      "roc_auc": 0.6919191919191919,
+      "roc_auc_ci95": [
+        0.47960030165912515,
+        0.8696798284531205
+      ],
+      "pr_auc": 0.4538319704986372,
+      "pr_auc_ci95": [
+        0.2301858167509428,
+        0.806011865549909
+      ],
+      "ci_resampling": "patient",
+      "f1": 0.35294117647058826,
+      "ece": 0.2532912250952127,
+      "prevalence_susceptible": 0.2903225806451613,
+      "n_test": 31,
+      "n_test_patients": 27,
+      "resistance_alert_metrics": {
+        "top 10%": {
+          "rate": 0.1,
+          "n_flagged": 4,
+          "threshold": 0.9632218119243479,
+          "sensitivity": 0.18181818181818182,
+          "ppv": 1.0,
+          "nne": 1.0
+        },
+        "top 20%": {
+          "rate": 0.2,
+          "n_flagged": 7,
+          "threshold": 0.904346028265769,
+          "sensitivity": 0.3181818181818182,
+          "ppv": 1.0,
+          "nne": 1.0
+        },
+        "top 30%": {
+          "rate": 0.3,
+          "n_flagged": 10,
+          "threshold": 0.8752866232586083,
+          "sensitivity": 0.4090909090909091,
+          "ppv": 0.9,
+          "nne": 1.1111111111111112
+        }
+      }
+    },
+    {
+      "seed": 1337,
+      "roc_auc": 0.7238095238095238,
+      "roc_auc_ci95": [
+        0.5344539473684211,
+        0.908050903774588
+      ],
+      "pr_auc": 0.5390608465608465,
+      "pr_auc_ci95": [
+        0.34848912198912196,
+        0.8710236960396808
+      ],
+      "ci_resampling": "patient",
+      "f1": 0.5,
+      "ece": 0.16437556280204504,
+      "prevalence_susceptible": 0.3225806451612903,
+      "n_test": 31,
+      "n_test_patients": 27,
+      "resistance_alert_metrics": {
+        "top 10%": {
+          "rate": 0.1,
+          "n_flagged": 4,
+          "threshold": 0.9653354317617927,
+          "sensitivity": 0.19047619047619047,
+          "ppv": 1.0,
+          "nne": 1.0
+        },
+        "top 20%": {
+          "rate": 0.2,
+          "n_flagged": 7,
+          "threshold": 0.9453850174631643,
+          "sensitivity": 0.2857142857142857,
+          "ppv": 0.8571428571428571,
+          "nne": 1.1666666666666667
+        },
+        "top 30%": {
+          "rate": 0.3,
+          "n_flagged": 10,
+          "threshold": 0.8470222219478836,
+          "sensitivity": 0.42857142857142855,
+          "ppv": 0.9,
+          "nne": 1.1111111111111112
+        }
+      }
+    },
+    {
+      "seed": 2024,
+      "roc_auc": 0.7010869565217391,
+      "roc_auc_ci95": [
+        0.3790289750957854,
+        0.9616250000000001
+      ],
+      "pr_auc": 0.6468008803138113,
+      "pr_auc_ci95": [
+        0.2944927757427757,
+        0.9057554713804714
+      ],
+      "ci_resampling": "patient",
+      "f1": 0.6666666666666666,
+      "ece": 0.2189778315212688,
+      "prevalence_susceptible": 0.25806451612903225,
+      "n_test": 31,
+      "n_test_patients": 27,
+      "resistance_alert_metrics": {
+        "top 10%": {
+          "rate": 0.1,
+          "n_flagged": 4,
+          "threshold": 0.8872615558172422,
+          "sensitivity": 0.13043478260869565,
+          "ppv": 0.75,
+          "nne": 1.3333333333333333
+        },
+        "top 20%": {
+          "rate": 0.2,
+          "n_flagged": 7,
+          "threshold": 0.8520178777914846,
+          "sensitivity": 0.21739130434782608,
+          "ppv": 0.7142857142857143,
+          "nne": 1.4
+        },
+        "top 30%": {
+          "rate": 0.3,
+          "n_flagged": 10,
+          "threshold": 0.8067371351131385,
+          "sensitivity": 0.34782608695652173,
+          "ppv": 0.8,
+          "nne": 1.25
+        }
+      }
+    }
+  ],
+  "version": "synthetic-f66b12d",
+  "metrics": {
+    "ECE": {
+      "mean": 0.2122148731,
+      "std": 0.0366133123
+    },
+    "f1": {
+      "mean": 0.5065359477,
+      "std": 0.128161252
+    },
+    "pr_auc": {
+      "mean": 0.5465645658,
+      "std": 0.0789577076
+    },
+    "roc_auc": {
+      "mean": 0.7056052241,
+      "std": 0.0134054559
+    }
+  },
+  "metadata": {
+    "seeds": {
+      "42": {
+        "metrics": {
+          "roc_auc": 0.6919191919191919,
+          "pr_auc": 0.4538319704986372,
+          "f1": 0.35294117647058826,
+          "ECE": 0.2532912250952127
+        }
+      },
+      "1337": {
+        "metrics": {
+          "roc_auc": 0.7238095238095238,
+          "pr_auc": 0.5390608465608465,
+          "f1": 0.5,
+          "ECE": 0.16437556280204504
+        }
+      },
+      "2024": {
+        "metrics": {
+          "roc_auc": 0.7010869565217391,
+          "pr_auc": 0.6468008803138113,
+          "f1": 0.6666666666666666,
+          "ECE": 0.2189778315212688
+        }
+      }
+    }
+  }
+}

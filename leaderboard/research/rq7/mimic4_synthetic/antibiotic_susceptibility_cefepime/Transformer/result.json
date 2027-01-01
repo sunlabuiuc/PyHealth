@@ -1,0 +1,254 @@
+{
+  "bounty": "BTY-122",
+  "rq": "RQ7",
+  "dataset": "mimic4_synthetic",
+  "task": "AntibioticSusceptibilityMIMIC4_cefepime",
+  "antibiotic": "CEFEPIME",
+  "model": "Transformer",
+  "view": "all",
+  "commit": "f66b12d",
+  "command": "python examples/antibiotic_susceptibility_benchmark.py --output-dir leaderboard/research/rq7",
+  "seeds": [
+    42,
+    1337,
+    2024
+  ],
+  "summary": {
+    "roc_auc": {
+      "mean": 0.653091,
+      "std": 0.186677
+    },
+    "pr_auc": {
+      "mean": 0.563712,
+      "std": 0.21434
+    },
+    "f1": {
+      "mean": 0.177778,
+      "std": 0.251416
+    },
+    "ece": {
+      "mean": 0.228323,
+      "std": 0.035569
+    },
+    "prevalence_susceptible": {
+      "mean": 0.349951,
+      "std": 0.031413
+    },
+    "resistance_alert_metrics": {
+      "top 10%": {
+        "sensitivity": {
+          "mean": 0.158225,
+          "std": 0.016936
+        },
+        "ppv": {
+          "mean": 0.833333,
+          "std": 0.117851
+        }
+      },
+      "top 20%": {
+        "sensitivity": {
+          "mean": 0.268759,
+          "std": 0.035284
+        },
+        "ppv": {
+          "mean": 0.809524,
+          "std": 0.134687
+        }
+      },
+      "top 30%": {
+        "sensitivity": {
+          "mean": 0.330087,
+          "std": 0.089205
+        },
+        "ppv": {
+          "mean": 0.7,
+          "std": 0.216025
+        }
+      }
+    }
+  },
+  "per_seed": [
+    {
+      "seed": 42,
+      "roc_auc": 0.9090909090909092,
+      "roc_auc_ci95": [
+        0.825781102955016,
+        0.9837461180124224
+      ],
+      "pr_auc": 0.8663304087217131,
+      "pr_auc_ci95": [
+        0.702790404040404,
+        0.9765500356125356
+      ],
+      "ci_resampling": "patient",
+      "f1": 0.5333333333333333,
+      "ece": 0.19737297908939194,
+      "prevalence_susceptible": 0.3333333333333333,
+      "n_test": 33,
+      "n_test_patients": 27,
+      "resistance_alert_metrics": {
+        "top 10%": {
+          "rate": 0.1,
+          "n_flagged": 4,
+          "threshold": 0.949959971010685,
+          "sensitivity": 0.18181818181818182,
+          "ppv": 1.0,
+          "nne": 1.0
+        },
+        "top 20%": {
+          "rate": 0.2,
+          "n_flagged": 7,
+          "threshold": 0.9045411087572575,
+          "sensitivity": 0.3181818181818182,
+          "ppv": 1.0,
+          "nne": 1.0
+        },
+        "top 30%": {
+          "rate": 0.3,
+          "n_flagged": 10,
+          "threshold": 0.886341717094183,
+          "sensitivity": 0.45454545454545453,
+          "ppv": 1.0,
+          "nne": 1.0
+        }
+      }
+    },
+    {
+      "seed": 1337,
+      "roc_auc": 0.5809523809523809,
+      "roc_auc_ci95": [
+        0.33086013645224177,
+        0.8138954545454546
+      ],
+      "pr_auc": 0.42754597559695007,
+      "pr_auc_ci95": [
+        0.20924468505350857,
+        0.7575616044235403
+      ],
+      "ci_resampling": "patient",
+      "f1": 0.0,
+      "ece": 0.20945583824669167,
+      "prevalence_susceptible": 0.3225806451612903,
+      "n_test": 31,
+      "n_test_patients": 27,
+      "resistance_alert_metrics": {
+        "top 10%": {
+          "rate": 0.1,
+          "n_flagged": 4,
+          "threshold": 0.9492048490792513,
+          "sensitivity": 0.14285714285714285,
+          "ppv": 0.75,
+          "nne": 1.3333333333333333
+        },
+        "top 20%": {
+          "rate": 0.2,
+          "n_flagged": 7,
+          "threshold": 0.9233582802116871,
+          "sensitivity": 0.23809523809523808,
+          "ppv": 0.7142857142857143,
+          "nne": 1.4
+        },
+        "top 30%": {
+          "rate": 0.3,
+          "n_flagged": 10,
+          "threshold": 0.880264163017273,
+          "sensitivity": 0.2857142857142857,
+          "ppv": 0.6,
+          "nne": 1.6666666666666667
+        }
+      }
+    },
+    {
+      "seed": 2024,
+      "roc_auc": 0.4692307692307693,
+      "roc_auc_ci95": [
+        0.26666102756892235,
+        0.6985134297520662
+      ],
+      "pr_auc": 0.397259462871811,
+      "pr_auc_ci95": [
+        0.2584267334305136,
+        0.6503200291681522
+      ],
+      "ci_resampling": "patient",
+      "f1": 0.0,
+      "ece": 0.2781392654234713,
+      "prevalence_susceptible": 0.3939393939393939,
+      "n_test": 33,
+      "n_test_patients": 27,
+      "resistance_alert_metrics": {
+        "top 10%": {
+          "rate": 0.1,
+          "n_flagged": 4,
+          "threshold": 0.9587720576673746,
+          "sensitivity": 0.15,
+          "ppv": 0.75,
+          "nne": 1.3333333333333333
+        },
+        "top 20%": {
+          "rate": 0.2,
+          "n_flagged": 7,
+          "threshold": 0.9437333829700947,
+          "sensitivity": 0.25,
+          "ppv": 0.7142857142857143,
+          "nne": 1.4
+        },
+        "top 30%": {
+          "rate": 0.3,
+          "n_flagged": 10,
+          "threshold": 0.9405493475496769,
+          "sensitivity": 0.25,
+          "ppv": 0.5,
+          "nne": 2.0
+        }
+      }
+    }
+  ],
+  "version": "synthetic-f66b12d",
+  "metrics": {
+    "ECE": {
+      "mean": 0.2283226943,
+      "std": 0.0355693402
+    },
+    "f1": {
+      "mean": 0.1777777778,
+      "std": 0.2514157444
+    },
+    "pr_auc": {
+      "mean": 0.5637119491,
+      "std": 0.2143404882
+    },
+    "roc_auc": {
+      "mean": 0.6530913531,
+      "std": 0.186676653
+    }
+  },
+  "metadata": {
+    "seeds": {
+      "42": {
+        "metrics": {
+          "roc_auc": 0.9090909090909092,
+          "pr_auc": 0.8663304087217131,
+          "f1": 0.5333333333333333,
+          "ECE": 0.19737297908939194
+        }
+      },
+      "1337": {
+        "metrics": {
+          "roc_auc": 0.5809523809523809,
+          "pr_auc": 0.42754597559695007,
+          "f1": 0.0,
+          "ECE": 0.20945583824669167
+        }
+      },
+      "2024": {
+        "metrics": {
+          "roc_auc": 0.4692307692307693,
+          "pr_auc": 0.397259462871811,
+          "f1": 0.0,
+          "ECE": 0.2781392654234713
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,254 @@
+{
+  "bounty": "BTY-122",
+  "rq": "RQ7",
+  "dataset": "mimic4_synthetic",
+  "task": "AntibioticSusceptibilityMIMIC4_piperacillin_tazo",
+  "antibiotic": "PIPERACILLIN/TAZO",
+  "model": "MLP",
+  "view": "all",
+  "commit": "f66b12d",
+  "command": "python examples/antibiotic_susceptibility_benchmark.py --output-dir leaderboard/research/rq7",
+  "seeds": [
+    42,
+    1337,
+    2024
+  ],
+  "summary": {
+    "roc_auc": {
+      "mean": 0.653014,
+      "std": 0.04786
+    },
+    "pr_auc": {
+      "mean": 0.494873,
+      "std": 0.090988
+    },
+    "f1": {
+      "mean": 0.441799,
+      "std": 0.048637
+    },
+    "ece": {
+      "mean": 0.198095,
+      "std": 0.048158
+    },
+    "prevalence_susceptible": {
+      "mean": 0.337938,
+      "std": 0.055788
+    },
+    "resistance_alert_metrics": {
+      "top 10%": {
+        "sensitivity": {
+          "mean": 0.177019,
+          "std": 0.009965
+        },
+        "ppv": {
+          "mean": 1.0,
+          "std": 0.0
+        }
+      },
+      "top 20%": {
+        "sensitivity": {
+          "mean": 0.281401,
+          "std": 0.036989
+        },
+        "ppv": {
+          "mean": 0.863095,
+          "std": 0.008418
+        }
+      },
+      "top 30%": {
+        "sensitivity": {
+          "mean": 0.383799,
+          "std": 0.033546
+        },
+        "ppv": {
+          "mean": 0.812121,
+          "std": 0.008571
+        }
+      }
+    }
+  },
+  "per_seed": [
+    {
+      "seed": 42,
+      "roc_auc": 0.6166666666666667,
+      "roc_auc_ci95": [
+        0.4126153846153846,
+        0.8644444444444446
+      ],
+      "pr_auc": 0.3970769809900244,
+      "pr_auc_ci95": [
+        0.23984130584235772,
+        0.7307741947538859
+      ],
+      "ci_resampling": "patient",
+      "f1": 0.4444444444444444,
+      "ece": 0.24645535319167028,
+      "prevalence_susceptible": 0.29411764705882354,
+      "n_test": 34,
+      "n_test_patients": 27,
+      "resistance_alert_metrics": {
+        "top 10%": {
+          "rate": 0.1,
+          "n_flagged": 4,
+          "threshold": 0.8172515407204628,
+          "sensitivity": 0.16666666666666666,
+          "ppv": 1.0,
+          "nne": 1.0
+        },
+        "top 20%": {
+          "rate": 0.2,
+          "n_flagged": 7,
+          "threshold": 0.7965891361236572,
+          "sensitivity": 0.25,
+          "ppv": 0.8571428571428571,
+          "nne": 1.1666666666666667
+        },
+        "top 30%": {
+          "rate": 0.3,
+          "n_flagged": 11,
+          "threshold": 0.7452600002288818,
+          "sensitivity": 0.375,
+          "ppv": 0.8181818181818182,
+          "nne": 1.222222222222222
+        }
+      }
+    },
+    {
+      "seed": 1337,
+      "roc_auc": 0.6217391304347826,
+      "roc_auc_ci95": [
+        0.3687320574162679,
+        0.8071256038647343
+      ],
+      "pr_auc": 0.4713473217603652,
+      "pr_auc_ci95": [
+        0.16537115782767955,
+        0.7527703515480642
+      ],
+      "ci_resampling": "patient",
+      "f1": 0.38095238095238093,
+      "ece": 0.2154439102971193,
+      "prevalence_susceptible": 0.30303030303030304,
+      "n_test": 33,
+      "n_test_patients": 27,
+      "resistance_alert_metrics": {
+        "top 10%": {
+          "rate": 0.1,
+          "n_flagged": 4,
+          "threshold": 0.8809882327914238,
+          "sensitivity": 0.17391304347826086,
+          "ppv": 1.0,
+          "nne": 1.0
+        },
+        "top 20%": {
+          "rate": 0.2,
+          "n_flagged": 7,
+          "threshold": 0.8016530126333237,
+          "sensitivity": 0.2608695652173913,
+          "ppv": 0.8571428571428571,
+          "nne": 1.1666666666666667
+        },
+        "top 30%": {
+          "rate": 0.3,
+          "n_flagged": 10,
+          "threshold": 0.778007872402668,
+          "sensitivity": 0.34782608695652173,
+          "ppv": 0.8,
+          "nne": 1.25
+        }
+      }
+    },
+    {
+      "seed": 2024,
+      "roc_auc": 0.7206349206349207,
+      "roc_auc_ci95": [
+        0.5725620039682541,
+        0.868654970760234
+      ],
+      "pr_auc": 0.6161949749596808,
+      "pr_auc_ci95": [
+        0.4181177133644217,
+        0.8696345101610026
+      ],
+      "ci_resampling": "patient",
+      "f1": 0.5,
+      "ece": 0.13238519968258006,
+      "prevalence_susceptible": 0.4166666666666667,
+      "n_test": 36,
+      "n_test_patients": 27,
+      "resistance_alert_metrics": {
+        "top 10%": {
+          "rate": 0.1,
+          "n_flagged": 4,
+          "threshold": 0.8457875624299049,
+          "sensitivity": 0.19047619047619047,
+          "ppv": 1.0,
+          "nne": 1.0
+        },
+        "top 20%": {
+          "rate": 0.2,
+          "n_flagged": 8,
+          "threshold": 0.79493048787117,
+          "sensitivity": 0.3333333333333333,
+          "ppv": 0.875,
+          "nne": 1.1428571428571428
+        },
+        "top 30%": {
+          "rate": 0.3,
+          "n_flagged": 11,
+          "threshold": 0.7623059302568436,
+          "sensitivity": 0.42857142857142855,
+          "ppv": 0.8181818181818182,
+          "nne": 1.222222222222222
+        }
+      }
+    }
+  ],
+  "version": "synthetic-f66b12d",
+  "metrics": {
+    "ECE": {
+      "mean": 0.1980948211,
+      "std": 0.0481576796
+    },
+    "f1": {
+      "mean": 0.4417989418,
+      "std": 0.0486369744
+    },
+    "pr_auc": {
+      "mean": 0.4948730926,
+      "std": 0.0909881686
+    },
+    "roc_auc": {
+      "mean": 0.6530135726,
+      "std": 0.0478603351
+    }
+  },
+  "metadata": {
+    "seeds": {
+      "42": {
+        "metrics": {
+          "roc_auc": 0.6166666666666667,
+          "pr_auc": 0.3970769809900244,
+          "f1": 0.4444444444444444,
+          "ECE": 0.24645535319167028
+        }
+      },
+      "1337": {
+        "metrics": {
+          "roc_auc": 0.6217391304347826,
+          "pr_auc": 0.4713473217603652,
+          "f1": 0.38095238095238093,
+          "ECE": 0.2154439102971193
+        }
+      },
+      "2024": {
+        "metrics": {
+          "roc_auc": 0.7206349206349207,
+          "pr_auc": 0.6161949749596808,
+          "f1": 0.5,
+          "ECE": 0.13238519968258006
+        }
+      }
+    }
+  }
+}
