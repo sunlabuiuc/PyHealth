@@ -92,6 +92,8 @@ class TestRecalibrationCurve:
             train_dataloader=get_dataloader(src, batch_size=64, shuffle=True),
             epochs=8,
         )
+        # Base model weights, training mode, and requires_grad flags are preserved
+        model.train()
         weight_snapshot = [p.detach().clone() for p in model.parameters()]
 
         report = evaluate_recalibration_curve(
@@ -126,11 +128,11 @@ class TestRecalibrationCurve:
         int_auc = int_entry["metrics"]["roc_auc"]["mean"]
         assert abs(uncal_auc - int_auc) < 1e-4
 
-        # Base model weights are unchanged and frozen in eval mode after post-hoc wrapping
-        assert not model.training
+        # Base model weights, training mode, and requires_grad flags are restored
+        assert model.training
         for prev, curr in zip(weight_snapshot, model.parameters()):
             assert torch.allclose(prev, curr.detach())
-            assert not curr.requires_grad
+            assert curr.requires_grad
 
     def test_handles_single_class_tiny_budget_gracefully(self):
         torch.manual_seed(0)
@@ -221,3 +223,28 @@ class TestRecalibrationCurve:
         entry = report.curves["logistic_intercept_slope"]["40"]
         assert entry["n_seeds_evaluated"] == 1
         assert entry["n_negative_slope_fits"] == 1
+
+    def test_bootstrap_clusters_by_patient_id(self):
+        import numpy as np
+
+        from pyhealth.benchmarks.recalibration import _compute_binary_calibration_metrics
+
+        # Repeat 20 patients 10 times each (200 rows) with identical per-patient outcomes.
+        # Patient-clustered bootstrap resamples 20 clusters and yields wider CIs than
+        # unclustered row-level resampling over 200 independent rows.
+        base_y = np.array([0, 1] * 10, dtype=float)
+        base_p = np.linspace(0.1, 0.9, 20)
+        y_true = np.repeat(base_y, 10)
+        y_prob = np.repeat(base_p, 10)
+        clustered_groups = np.repeat(np.arange(20), 10)
+        row_groups = np.arange(len(y_true))
+
+        _, ci_clustered = _compute_binary_calibration_metrics(
+            y_true, y_prob, groups=clustered_groups, n_bootstrap=200, seed=42, ece_bins=10
+        )
+        _, ci_rows = _compute_binary_calibration_metrics(
+            y_true, y_prob, groups=row_groups, n_bootstrap=200, seed=42, ece_bins=10
+        )
+        clustered_width = ci_clustered["brier"]["upper"] - ci_clustered["brier"]["lower"]
+        row_width = ci_rows["brier"]["upper"] - ci_rows["brier"]["lower"]
+        assert clustered_width > row_width * 1.5

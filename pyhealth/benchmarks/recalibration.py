@@ -344,6 +344,14 @@ def evaluate_recalibration_curve(
     scores ECE, Brier, NLL, calibration-in-the-large, AUROC and AUPRC on the
     patient-disjoint target test set.
 
+    Note:
+        The caller's ``model`` training mode and parameter ``requires_grad``
+        flags are restored before returning, so post-hoc calibration wrappers do
+        not leave the base model mutated. In ``report.summary``, ``best_ece``
+        records the minimum mean ECE across evaluated budgets on the target test
+        set (optimistic across budget selection); prefer ``final_budget_ece`` or
+        per-budget curve entries for single-budget deployment comparisons.
+
     Examples:
         >>> report = evaluate_recalibration_curve(model, target_dataset, budgets=(25, 100))  # doctest: +SKIP
         >>> report.summary["logistic_intercept"]["best_ece"] >= 0.0  # doctest: +SKIP
@@ -382,70 +390,77 @@ def evaluate_recalibration_curve(
     target_test_sizes: list[int] = []
     target_prevalences: list[float] = []
 
-    for seed in clean_seeds:
-        cal_pool, test_pids = split_target_patients(
-            target_dataset, test_ratio=test_ratio, seed=seed
-        )
-        # Strict disjointness guard
-        overlap = set(cal_pool) & set(test_pids)
-        if overlap:
-            raise ValueError(
-                f"Calibration and test patients overlap ({len(overlap)} patient(s))."
+    was_training = model.training
+    orig_requires_grad = [p.requires_grad for p in model.parameters()]
+    try:
+        for seed in clean_seeds:
+            cal_pool, test_pids = split_target_patients(
+                target_dataset, test_ratio=test_ratio, seed=seed
             )
-        test_subset, test_sample_pids = _subset_by_patients(target_dataset, test_pids)
-        test_groups = np.asarray(test_sample_pids)
-        target_test_sizes.append(len(test_subset))
-
-        # Evaluate uncalibrated once per seed (independent of budget)
-        y_true_raw, y_prob_raw = _predict_binary_probs(model, test_subset, batch_size=batch_size)
-        target_prevalences.append(float(np.mean(y_true_raw)))
-        uncal_metrics, uncal_cis = _compute_binary_calibration_metrics(
-            y_true_raw,
-            y_prob_raw,
-            groups=test_groups,
-            n_bootstrap=n_bootstrap,
-            seed=seed,
-            ece_bins=ece_bins,
-        )
-
-        for budget in clean_budgets:
-            cal_pids = subsample_target_calibration_patients(cal_pool, budget)
-            cal_subset, _ = _subset_by_patients(target_dataset, cal_pids)
-            effective_budgets[budget].append(len(cal_pids))
-            cal_y_true, _ = _predict_binary_probs(model, cal_subset, batch_size=batch_size)
-            cal_has_two_classes = len(np.unique(cal_y_true)) >= 2
-
-            for method in method_list:
-                if method == "uncalibrated":
-                    records[(method, budget)].append(uncal_metrics)
-                    if uncal_cis:
-                        ci_records[(method, budget)].append(uncal_cis)
-                    continue
-                if not cal_has_two_classes:
-                    logger.debug(
-                        "Skipped %s at n=%d seed=%d: single-class calibration draw",
-                        method,
-                        budget,
-                        seed,
-                    )
-                    skipped_counts[(method, budget)] += 1
-                    continue
-                cal_model = _fit_recalibrator(model, cal_subset, method)
-                slope_param = getattr(cal_model, "slope", None)
-                if slope_param is not None and float(slope_param.detach().min().item()) < 0.0:
-                    negative_slope_counts[(method, budget)] += 1
-                yt, yp = _predict_binary_probs(cal_model, test_subset, batch_size=batch_size)
-                m_dict, c_dict = _compute_binary_calibration_metrics(
-                    yt,
-                    yp,
-                    groups=test_groups,
-                    n_bootstrap=n_bootstrap,
-                    seed=seed,
-                    ece_bins=ece_bins,
+            # Strict disjointness guard
+            overlap = set(cal_pool) & set(test_pids)
+            if overlap:
+                raise ValueError(
+                    f"Calibration and test patients overlap ({len(overlap)} patient(s))."
                 )
-                records[(method, budget)].append(m_dict)
-                if c_dict:
-                    ci_records[(method, budget)].append(c_dict)
+            test_subset, test_sample_pids = _subset_by_patients(target_dataset, test_pids)
+            test_groups = np.asarray(test_sample_pids)
+            target_test_sizes.append(len(test_subset))
+
+            # Evaluate uncalibrated once per seed (independent of budget)
+            y_true_raw, y_prob_raw = _predict_binary_probs(model, test_subset, batch_size=batch_size)
+            target_prevalences.append(float(np.mean(y_true_raw)))
+            uncal_metrics, uncal_cis = _compute_binary_calibration_metrics(
+                y_true_raw,
+                y_prob_raw,
+                groups=test_groups,
+                n_bootstrap=n_bootstrap,
+                seed=seed,
+                ece_bins=ece_bins,
+            )
+
+            for budget in clean_budgets:
+                cal_pids = subsample_target_calibration_patients(cal_pool, budget)
+                cal_subset, _ = _subset_by_patients(target_dataset, cal_pids)
+                effective_budgets[budget].append(len(cal_pids))
+                cal_y_true, _ = _predict_binary_probs(model, cal_subset, batch_size=batch_size)
+                cal_has_two_classes = len(np.unique(cal_y_true)) >= 2
+
+                for method in method_list:
+                    if method == "uncalibrated":
+                        records[(method, budget)].append(uncal_metrics)
+                        if uncal_cis:
+                            ci_records[(method, budget)].append(uncal_cis)
+                        continue
+                    if not cal_has_two_classes:
+                        logger.debug(
+                            "Skipped %s at n=%d seed=%d: single-class calibration draw",
+                            method,
+                            budget,
+                            seed,
+                        )
+                        skipped_counts[(method, budget)] += 1
+                        continue
+                    cal_model = _fit_recalibrator(model, cal_subset, method)
+                    slope_param = getattr(cal_model, "slope", None)
+                    if slope_param is not None and float(slope_param.detach().min().item()) < 0.0:
+                        negative_slope_counts[(method, budget)] += 1
+                    yt, yp = _predict_binary_probs(cal_model, test_subset, batch_size=batch_size)
+                    m_dict, c_dict = _compute_binary_calibration_metrics(
+                        yt,
+                        yp,
+                        groups=test_groups,
+                        n_bootstrap=n_bootstrap,
+                        seed=seed,
+                        ece_bins=ece_bins,
+                    )
+                    records[(method, budget)].append(m_dict)
+                    if c_dict:
+                        ci_records[(method, budget)].append(c_dict)
+    finally:
+        model.train(was_training)
+        for p, req_grad in zip(model.parameters(), orig_requires_grad):
+            p.requires_grad_(req_grad)
 
     # Assemble structured curves and summary
     uncal_ece_by_budget: dict[int, float] = {}

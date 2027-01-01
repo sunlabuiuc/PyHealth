@@ -296,6 +296,7 @@ share only the ``result.json`` files.
     :members:
 
 .. autofunction:: pyhealth.benchmarks.plot_translation_report
+
 Target-Site Recalibration Protocol (RQ3)
 ----------------------------------------
 
