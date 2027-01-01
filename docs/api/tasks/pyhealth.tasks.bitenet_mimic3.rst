@@ -164,3 +164,24 @@ for padding. Set the model's ``max_interval`` above the largest day ID.
 For Dx&Tx, use ``include_procedures=True`` and enable ``code_attention=True``
 in :class:`~pyhealth.models.BiteNet`. All three tasks combine diagnoses and
 procedures in the same visit with distinct ``DX:`` and ``TX:`` prefixes.
+
+Reproduction metrics
+--------------------
+
+Use the functions in ``examples/bitenet_mimic3.py`` on the complete held-out
+set. Keep diagnosis label and prediction columns in the same order. The
+`released evaluator <https://github.com/Xueping/BiteNet/blob/f9760e58adc3b5c36e934f482a3759533c4c80e9/utils/evaluation.py#L53-L83>`_
+rounds results to four decimal places. The example retains full precision
+until reporting.
+
+* Readmission uses trapezoidal area under the precision–recall curve.
+  PyHealth's binary ``pr_auc`` uses average precision. Report these separately.
+  The example requires both outcome classes.
+* Diagnosis uses the mean of each patient's hits divided by the smaller of
+  k and the number of true categories. One hit among two true categories at
+  k = 5 scores 0.5. PyHealth's standard precision@5 divides by five for a
+  vocabulary of at least five categories. The example also reports the
+  population standard deviation across patients. It rejects empty targets
+  because their denominator is zero. When k reaches or exceeds the filtered
+  vocabulary size, every category is selected and every valid target scores
+  1. Report the vocabulary size alongside these scores.
