@@ -10,12 +10,14 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
+from unittest import mock
 
 import polars as pl
 import torch
 
 from pyhealth.data import Patient
 from pyhealth.datasets import MEDSDataset, create_sample_dataset, get_dataloader
+from pyhealth.medcode import CrossMap
 from pyhealth.models import Delphi
 from pyhealth.models.delphi import DelphiAgeEncoding, _competing_nll
 from pyhealth.processors import LabelProcessor
@@ -24,6 +26,7 @@ from pyhealth.tasks import (
     DelphiTrajectoryMIMIC4,
     DelphiTrajectoryUKB,
 )
+from pyhealth.tasks.delphi_trajectory import _paper_category
 from pyhealth.trainer import Trainer
 
 torch.set_num_threads(1)
@@ -669,6 +672,14 @@ class TestDelphiTrajectoryTasks(unittest.TestCase):
 
         rows[0] = _event("patients", None, gender=None, anchor_age=60, anchor_year=2150)
         self.assertEqual(task(_patient("p1", rows))[0]["codes"], ["I10"])
+
+    def test_paper_tokens_load_the_icd9_map_once(self):
+        _paper_category.cache_clear()
+        with mock.patch.object(CrossMap, "load", wraps=CrossMap.load) as load:
+            found = [_paper_category(code, "9") for code in ("4019", "25000", "41401")]
+        self.assertEqual(found, ["I10", "E11", "I25"])
+        # Zero loads if another test has already loaded the map.
+        self.assertLessEqual(load.call_count, 1)
 
     def test_delphi_trajectory_mimic4_task(self):
         early = T0

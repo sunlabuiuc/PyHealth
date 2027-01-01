@@ -1,5 +1,7 @@
 """Tests for the Delphi MIMIC-IV example. Made-up data and the bundled demo rows."""
 
+import contextlib
+import io
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,6 +15,7 @@ from examples.delphi_mimic4_disease_auc import (
     disease_auc,
     full_histories,
     main,
+    parse_args,
     prediction_points,
 )
 from pyhealth.datasets import create_sample_dataset
@@ -66,6 +69,17 @@ class TestDelphiMimic4Example(unittest.TestCase):
         np.testing.assert_allclose(
             rates, [0.0, 0.5, 1.0, 0.868198, 0.55, 0.231802, 0.1, 0.1], atol=1e-6
         )
+
+    def test_steps_must_be_a_multiple_of_eval_every(self):
+        self.assertEqual(parse_args(["--root", "x"]).steps, 200_000)
+        for steps in ("500", "1500"):
+            with (
+                self.subTest(steps=steps),
+                contextlib.redirect_stderr(io.StringIO()) as error,
+            ):
+                with self.assertRaises(SystemExit):
+                    parse_args(["--root", "x", "--steps", steps])
+                self.assertIn("multiple of --eval-every", error.getvalue())
 
     def test_points_group_the_codes_of_a_visit(self):
         samples = _samples()

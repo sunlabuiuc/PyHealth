@@ -23,7 +23,8 @@ from .base_dataset import SOURCE_ROW, BaseDataset
 # first field, the ICD-10 letter, and the codes; field numbers go up by two. Taken
 # from data/ukb_simulated_data/icd10_codes_mod.tsv in
 # https://github.com/gerstung-lab/Delphi (MIT License, Copyright (c) 2024
-# Gerstung Lab), which leaves out some fields.
+# Gerstung Lab). UK Biobank has 36 more of these fields. In December 2026 its
+# showcase had data on one participant each for E40 and P77 and none for the rest.
 _FIRST_OCCURRENCE_TABLE = """
 130000 A 00 01 02 03 04 05 06 07 08 09 15 16 17 18 19 20
 130034 A 22 23 24 25 26 27 28 30 31 32 33
@@ -199,7 +200,8 @@ class UKBiobankDataset(BaseDataset):
 
     The three lifestyle codes come from the first assessment. Fields 34 and 52
     are required, along with at least one diagnosis, cancer or death field.
-    Any other missing column only leaves out its events.
+    Any other missing column only leaves out its events. The loader skips 36
+    first-occurrence fields that hold data on one participant or none.
 
     A code is kept once per person, at its earliest date. Events before birth or
     after death are dropped, and so are the placeholder dates of `Data-Coding 819
@@ -215,7 +217,9 @@ class UKBiobankDataset(BaseDataset):
         entity with Table Exporter, using raw coding values and field names as
         headers, and save the result as ``participant.csv``. Work inside the
         platform if your data may not leave it. Column names from older
-        downloads (``f.31.0.0`` and ``31-0.0``) work too.
+        downloads (``f.31.0.0`` and ``31-0.0``) work too. A made-up table of
+        500,000 people with all of these fields loaded in about 4 GB of memory
+        on a laptop with 16 threads.
 
     Args:
         root: Folder holding ``participant.csv`` or ``participant.csv.gz``.
@@ -270,13 +274,15 @@ class UKBiobankDataset(BaseDataset):
         wide = df.to_native()
         names = wide.collect_schema().names()
         fields = _field_columns(names)
+        # Each field's column for the first assessment, or its only column.
+        first = {field: columns[0] for field, columns in fields.items() if 0 in columns}
         eid = next((name for name in _ID_HEADERS if name in names), None)
         missing = [
             label
             for label, found in (
                 ("eid", eid),
-                ("field 34 (year of birth)", _BIRTH_YEAR in fields),
-                ("field 52 (month of birth)", _BIRTH_MONTH in fields),
+                ("field 34 (year of birth)", _BIRTH_YEAR in first),
+                ("field 52 (month of birth)", _BIRTH_MONTH in first),
             )
             if not found
         ]
@@ -285,24 +291,21 @@ class UKBiobankDataset(BaseDataset):
 
         wide = wide.rename({eid: "eid"}).with_columns(
             birth=pl.date(
-                pl.col(fields[_BIRTH_YEAR][0]).cast(pl.Int32),
-                pl.col(fields[_BIRTH_MONTH][0]).cast(pl.Int32),
+                pl.col(first[_BIRTH_YEAR]).cast(pl.Int32),
+                pl.col(first[_BIRTH_MONTH]).cast(pl.Int32),
                 15,
             )
         )
         wide = wide.filter(pl.col("birth").is_not_null())
         keys = ["eid", SOURCE_ROW, "birth"]
 
-        def events(when: pl.Expr, code: pl.Expr) -> pl.LazyFrame:
-            return wide.select(*keys, date=when, code=code)
-
         def day(name: str) -> pl.Expr:
             return pl.col(name).str.slice(0, 10).str.to_date("%Y-%m-%d")
 
         dated = {
-            fields[field][0]: code
+            first[field]: code
             for field, code in _FIRST_OCCURRENCE.items()
-            if 0 in fields.get(field, {})
+            if field in first
         }
         dated.update((name, "Death") for name in fields.get(_DEATH, {}).values())
         cancer_types = fields.get(_CANCER_TYPE, {})
@@ -316,9 +319,7 @@ class UKBiobankDataset(BaseDataset):
                 "UK Biobank table has no diagnosis, cancer or death field."
             )
 
-        frames = [
-            events(day(when), pl.col(kind).str.slice(0, 3)) for when, kind in cancers
-        ]
+        frames = []
         if dated:
             frames.append(
                 wide.unpivot(
@@ -331,10 +332,11 @@ class UKBiobankDataset(BaseDataset):
                     code=pl.col("name").replace_strict(dated, return_dtype=pl.String),
                 )
             )
-        if _ASSESSMENT in fields:
-            visit = day(fields[_ASSESSMENT][0])
-            if _BMI in fields:
-                bmi = pl.col(fields[_BMI][0]).cast(pl.Float64)
+        events = [(day(when), pl.col(kind).str.slice(0, 3)) for when, kind in cancers]
+        if _ASSESSMENT in first:
+            visit = day(first[_ASSESSMENT])
+            if _BMI in first:
+                bmi = pl.col(first[_BMI]).cast(pl.Float64)
                 level = (
                     pl.when(bmi > 28)
                     .then(pl.lit("BMI_high"))
@@ -343,14 +345,19 @@ class UKBiobankDataset(BaseDataset):
                     .when(bmi.is_not_null())
                     .then(pl.lit("BMI_low"))
                 )
-                frames.append(events(visit, level))
+                events.append((visit, level))
             for field, answers in (
                 (_SMOKING, _SMOKING_CODES),
                 (_ALCOHOL, _ALCOHOL_CODES),
             ):
-                if field in fields:
-                    answer = pl.col(fields[field][0])
-                    frames.append(events(visit, _decode(answer, answers)))
+                if field in first:
+                    events.append((visit, _decode(pl.col(first[field]), answers)))
+        if events:
+            # One frame for all of these, because each frame scans the whole table.
+            pairs = pl.concat_list(pl.struct(date=d, code=c) for d, c in events)
+            frames.append(
+                wide.select(*keys, event=pairs).explode("event").unnest("event")
+            )
 
         rows = (
             pl.concat(frames)
@@ -370,8 +377,8 @@ class UKBiobankDataset(BaseDataset):
         )
 
         at_birth = [pl.lit("UKB_BIRTH")]
-        if _SEX in fields:
-            at_birth.append(_decode(pl.col(fields[_SEX][0]), _SEX_CODES))
+        if _SEX in first:
+            at_birth.append(_decode(pl.col(first[_SEX]), _SEX_CODES))
         births = [
             wide.select("eid", date="birth", code=code, **{SOURCE_ROW: SOURCE_ROW})
             for code in at_birth

@@ -19,6 +19,8 @@ What differs from the paper:
   event" tokens are left out: a gap between admissions does not mean that the
   person was healthy.
 - MIMIC-IV has no BMI, smoking or alcohol answers at a fixed assessment date.
+- A history longer than ``--max-seq-len`` keeps its last tokens. The reference
+  code keeps the first ones.
 - Diagnoses are dated at admission but coded at discharge, so ``DEATH`` after the
   last admission is easier to predict than it would be in practice.
 
@@ -87,8 +89,8 @@ class WarmupCosineAdamW(torch.optim.AdamW):
 def full_histories(samples):
     """Keep each patient's longest sample.
 
-    ``causal_sequence_loss`` already trains on every step of a history, so one
-    sample per patient gives the same batches of whole trajectories as the paper.
+    ``causal_sequence_loss`` already trains on every step of a sample, so one per
+    patient is enough, as in the paper.
     """
     return samples.subset([max(rows) for rows in samples.patient_to_index.values()])
 
@@ -205,7 +207,10 @@ def parse_args(argv=None):
     parser.add_argument("--min-cases", type=int, default=2)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--device", default=None)
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.steps % args.eval_every:
+        parser.error("--steps must be a multiple of --eval-every")
+    return args
 
 
 def main(argv=None):
@@ -229,7 +234,7 @@ def main(argv=None):
     trainer.train(
         get_dataloader(full_histories(train), args.batch_size, shuffle=True),
         get_dataloader(full_histories(val), args.batch_size),
-        epochs=max(1, args.steps // args.eval_every),
+        epochs=args.steps // args.eval_every,
         steps_per_epoch=args.eval_every,
         optimizer_class=WarmupCosineAdamW,
         optimizer_params={
