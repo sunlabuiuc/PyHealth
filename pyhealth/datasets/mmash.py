@@ -13,7 +13,11 @@ DAY_OFFSETS = {1: 0, 2: 1, -29: 1}
 
 
 def build_timestamps(day: pd.Series, time: pd.Series) -> pd.Series:
-    """Combines MMASH day numbers and clock times into timestamps."""
+    """Combines MMASH day numbers and clock times into timestamps.
+
+    Examples:
+        >>> build_timestamps(df["day"], df["time"])  # doctest: +SKIP
+    """
     offsets = day.map(DAY_OFFSETS)
     if offsets.isna().any():
         bad = day[offsets.isna()].unique().tolist()
@@ -30,7 +34,11 @@ HR_MIN, HR_MAX = 30, 220
 
 
 def load_actigraph(path) -> pd.DataFrame:
-    """Loads and cleans one participant's Actigraph.csv."""
+    """Loads and cleans one participant's Actigraph.csv.
+
+    Examples:
+        >>> load_actigraph("user_1/Actigraph.csv")  # doctest: +SKIP
+    """
     df = pd.read_csv(path)
     heart_rate = df["HR"].where(df["HR"].between(HR_MIN, HR_MAX))
     result = pd.DataFrame(
@@ -48,6 +56,9 @@ def load_sleep(path) -> dict:
     """Summarizes one participant's sleep.csv into a single record.
 
     Returns None if the file has no sleep rows.
+
+    Examples:
+        >>> load_sleep("user_1/sleep.csv")  # doctest: +SKIP
     """
     df = pd.read_csv(path)
     if df.empty:
@@ -70,6 +81,9 @@ class MMASHDataset(BaseDataset):
     Args:
         root: The ``DataPaper`` folder that holds ``user_1`` ... ``user_22``.
         **kwargs: Passed on to BaseDataset.
+
+    Examples:
+        >>> dataset = MMASHDataset(root="DataPaper")  # doctest: +SKIP
     """
 
     def __init__(self, root: str, **kwargs) -> None:

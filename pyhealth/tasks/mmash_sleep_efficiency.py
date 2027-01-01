@@ -1,6 +1,7 @@
 """Sleep efficiency regression on MMASH."""
 
 from statistics import mean
+from typing import ClassVar
 
 from .base_task import BaseTask
 
@@ -9,11 +10,14 @@ class MMASHSleepEfficiency(BaseTask):
     """Predicts sleep efficiency from wearable data before sleep onset.
 
     Features are mean heart rate, total steps and mean vector magnitude.
+
+    Examples:
+        >>> samples = dataset.set_task(MMASHSleepEfficiency())  # doctest: +SKIP
     """
 
     task_name: str = "MMASHSleepEfficiency"
-    input_schema = {"features": "tensor"}
-    output_schema = {"efficiency": "regression"}
+    input_schema: ClassVar[dict] = {"features": "tensor"}
+    output_schema: ClassVar[dict] = {"efficiency": "regression"}
 
     def __call__(self, patient) -> list:
         sleep = patient.get_events(event_type="sleep")
