@@ -53,7 +53,8 @@ class LengthOfStayPredictionMIMIC3(BaseTask):
 
     Note that we define the task as a multi-class classification task with 10 categories.
     Prescriptions with missing (``None`` or empty) NDC codes are filtered out before
-    dropping admissions without drug codes.
+    dropping admissions without drug codes; :class:`LengthOfStayRegressionMIMIC3`
+    inherits this filter as well.
 
     Examples:
         >>> from pyhealth.datasets import MIMIC3Dataset
@@ -155,7 +156,8 @@ class LengthOfStayPredictionMIMIC4(BaseTask):
 
     Note that we define the task as a multi-class classification task with 10 categories.
     Prescriptions with missing (``None`` or empty) NDC codes are filtered out before
-    dropping admissions without drug codes.
+    dropping admissions without drug codes; :class:`LengthOfStayRegressionMIMIC4`
+    inherits this filter as well.
 
     Examples:
         >>> from pyhealth.datasets import MIMIC4Dataset
@@ -252,7 +254,11 @@ class LengthOfStayRegressionMIMIC4(LengthOfStayPredictionMIMIC4):
     Note:
         As in the classification task, the inputs include the visit's own diagnosis
         and procedure codes, which are assigned at discharge. Results therefore
-        describe retrospective prediction, not prediction at admission.
+        describe retrospective prediction, not prediction at admission. This
+        subclass intentionally inherits the ``if event.ndc`` filter from
+        :class:`LengthOfStayPredictionMIMIC4`, removing prescriptions with missing
+        NDC codes and excluding admissions that have no valid drug codes remaining
+        (for example, 21 to 18 visits on ``mimic4demo``).
 
     Attributes:
         output_schema (Dict): ``los`` as a z-scored regression label, with the
@@ -572,7 +578,10 @@ class LengthOfStayRegressionMIMIC3(LengthOfStayPredictionMIMIC3):
     Note:
         As in the classification task, the inputs include the visit's own diagnosis
         and procedure codes, which are assigned at discharge. Results therefore
-        describe retrospective prediction, not prediction at admission.
+        describe retrospective prediction, not prediction at admission. This
+        subclass intentionally inherits the ``if event.ndc`` filter from
+        :class:`LengthOfStayPredictionMIMIC3`, removing prescriptions with missing
+        NDC codes and excluding admissions that have no valid drug codes remaining.
 
     Attributes:
         output_schema (Dict): ``los`` as a z-scored regression label, with the

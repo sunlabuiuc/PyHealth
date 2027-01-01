@@ -210,6 +210,10 @@ class TestCheckInputFixedLabels:
 
 class TestDemoAuditAndLOSFix:
     def test_los_mimic3_filters_none_ndc(self, tmp_path):
+        from pyhealth.tasks.length_of_stay_prediction import (
+            LengthOfStayRegressionMIMIC3,
+        )
+
         ds = MIMIC3Dataset(
             root=str(DEMO_RESOURCES / "mimic3demo"),
             tables=["diagnoses_icd", "procedures_icd", "prescriptions"],
@@ -223,7 +227,23 @@ class TestDemoAuditAndLOSFix:
         # Length shortcut on full-visit LOS inputs should be detected
         assert any(f.check == "length_shortcut" and f.status == "flag" for f in report.findings)
 
+        # Regression subclass intentionally inherits the same null-NDC filter
+        reg_task = LengthOfStayRegressionMIMIC3()
+        reg_samples = [
+            s
+            for pid in ds.unique_patient_ids
+            if pid is not None
+            for s in reg_task(ds.get_patient(pid))
+        ]
+        assert len(reg_samples) > 0
+        assert all(all(drug is not None for drug in s["drugs"]) for s in reg_samples)
+        assert len(reg_samples) <= report.n_samples
+
     def test_los_mimic4_filters_none_ndc(self, tmp_path):
+        from pyhealth.tasks.length_of_stay_prediction import (
+            LengthOfStayRegressionMIMIC4,
+        )
+
         ds = MIMIC4EHRDataset(
             root=str(DEMO_RESOURCES / "mimic4demo"),
             tables=["diagnoses_icd", "procedures_icd", "prescriptions"],
@@ -241,6 +261,17 @@ class TestDemoAuditAndLOSFix:
         assert all(all(drug is not None for drug in s["drugs"]) for s in samples)
         report = audit_task_labels(ds, task, expected_classes=tuple(range(10)))
         assert not any(f.check == "null_inputs" for f in report.findings)
+
+        # Regression subclass intentionally inherits the same null-NDC filter (21 -> 18)
+        reg_task = LengthOfStayRegressionMIMIC4()
+        reg_samples = [
+            s
+            for pid in ds.unique_patient_ids
+            if pid is not None
+            for s in reg_task(ds.get_patient(pid))
+        ]
+        assert len(reg_samples) == 18
+        assert all(all(drug is not None for drug in s["drugs"]) for s in reg_samples)
 
     def test_run_demo_label_audits_is_aggregate_only(self, tmp_path):
         result = run_demo_label_audits(DEMO_RESOURCES, cache_dir=tmp_path / "cache")
