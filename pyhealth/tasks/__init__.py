@@ -273,6 +273,10 @@ from .next_visit_diagnosis_prediction import (
     NextVisitHeartFailurePredictionMIMIC3 as NextVisitHeartFailurePredictionMIMIC3,
     NextVisitHeartFailurePredictionMIMIC4 as NextVisitHeartFailurePredictionMIMIC4,
 )
+from .behrt_next_visit_diagnosis import (
+    BEHRTNextVisitDiagnosisMIMIC3 as BEHRTNextVisitDiagnosisMIMIC3,
+    BEHRTNextVisitDiagnosisMIMIC4 as BEHRTNextVisitDiagnosisMIMIC4,
+)
 from .medical_transcriptions_classification import MedicalTranscriptionsClassification
 from .medical_transcriptions_classification import MedicalTranscriptionsSpecialty as MedicalTranscriptionsSpecialty
 from .clinical_jargon_expansion import (
