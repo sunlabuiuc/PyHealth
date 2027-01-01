@@ -1,7 +1,10 @@
 """Synthetic MIMIC-III histories for the supervised BiteNet tasks."""
 
-from datetime import datetime, timedelta
+import json
 import unittest
+from datetime import datetime, timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import polars as pl
 import torch
@@ -9,10 +12,16 @@ import torch
 from pyhealth.data import Patient
 from pyhealth.datasets import create_sample_dataset, get_dataloader
 from pyhealth.models import BiteNet
-from pyhealth.tasks import BiteNetOriginalReadmissionMIMIC3, BiteNetPaperReadmissionMIMIC3
+from pyhealth.tasks import (
+    BiteNetDiagnosisMIMIC3,
+    BiteNetOriginalReadmissionMIMIC3,
+    BiteNetPaperReadmissionMIMIC3,
+)
 
 
-def patient(days, stay=1, kind="EMERGENCY", procedures=0, missing_dx=()):
+def patient(
+    days, stay=1, kind="EMERGENCY", procedures=0, missing_dx=(), diagnoses=None
+):
     """Build real PyHealth events, including a distinct code for each visit."""
     rows = []
     for i, day in enumerate(days):
@@ -24,10 +33,12 @@ def patient(days, stay=1, kind="EMERGENCY", procedures=0, missing_dx=()):
             "admissions/admission_type": kind if i == len(days) - 1 else "EMERGENCY",
             "admissions/dischtime": str(end) if end else None,
         })
-        if i not in missing_dx:
+        if i in missing_dx:
+            continue
+        for code in (diagnoses[i] if diagnoses is not None else [f"{i:04}"]):
             rows.append({
                 "event_type": "diagnoses_icd", "timestamp": end,
-                "diagnoses_icd/hadm_id": str(i), "diagnoses_icd/icd9_code": f"{i:04}",
+                "diagnoses_icd/hadm_id": str(i), "diagnoses_icd/icd9_code": code,
             })
         if i == 1:
             for j in range(procedures):
@@ -105,3 +116,46 @@ class TestBiteNetReadmission(unittest.TestCase):
         self.assertEqual(both["codes"][0], ["DX:0001"] + [f"TX:{i:04}" for i in range(10)])
         self.assertEqual(both["codes"][1:], dx["codes"][1:])
         self.assertEqual(both["readmission"], 0)
+
+
+class TestBiteNetDiagnosis(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = Path(directory.name) / "codes_2L.json"
+        categories = ["001-009", "042", "249-259", "V01-V09", "E810-E819"]
+        paths = [[{"depth": 1}, {"depth": 2, "code": c}] for c in categories]
+        self.path.write_text(json.dumps(paths), encoding="utf-8")
+        self.task = BiteNetDiagnosisMIMIC3(self.path, include_procedures=True)
+
+    def test_held_out_categories(self):
+        p = patient([0, 7, 40], procedures=2, diagnoses=[
+            ["25000"], ["V010"], ["0010", "0099", "042", "042", "V090", "E8190"],
+        ])
+        sample, = self.task(p)
+        self.assertEqual(sample["diagnoses"], ["001-009", "042", "E810-E819", "V01-V09"])
+        self.assertEqual(sample["codes"], [["DX:25000"], ["DX:V010", "TX:0000", "TX:0001"]])
+        self.assertEqual(sample["interval"], [1, 8])
+        self.assertEqual(sample["visit_id"], "1")
+        dx, = BiteNetDiagnosisMIMIC3(self.path)(p)
+        self.assertEqual(dx["diagnoses"], sample["diagnoses"])
+        self.assertEqual(dx["codes"], [["DX:25000"], ["DX:V010"]])
+
+    def test_missing_and_unmapped_targets(self):
+        self.assertEqual(self.task(patient([0, 7], diagnoses=[["042"], []])), [])
+        with self.assertRaisesRegex(ValueError, "Unmapped"):
+            self.task(patient([0, 7], diagnoses=[["042"], ["042", "9999"]]))
+
+    def test_multilabel_batch(self):
+        # The fixed category order includes classes absent from this batch.
+        samples = self.task(patient([0, 7], procedures=1, diagnoses=[["042"], ["25000", "E8101"]]))
+        dataset = create_sample_dataset(
+            samples=samples, input_schema=self.task.input_schema,
+            output_schema=self.task.output_schema, dataset_name="test_bitenet_diagnosis",
+        )
+        batch = next(iter(get_dataloader(dataset, batch_size=1, shuffle=False)))
+        self.assertEqual(batch["diagnoses"].tolist(), [[0, 0, 1, 0, 1]])
+        model = BiteNet(dataset, embedding_dim=8, code_attention=True).eval()
+        result = model(**batch)
+        self.assertEqual(result["logit"].shape, (1, 5))
+        self.assertTrue(torch.isfinite(result["loss"]))

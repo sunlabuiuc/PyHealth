@@ -4,9 +4,11 @@ Paper https://arxiv.org/abs/2009.13252
 Reference https://github.com/Xueping/BiteNet/blob/f9760e5/dataset/dataset_full.py
 """
 
+import json
 from abc import abstractmethod
 from collections import defaultdict
 from datetime import datetime
+from pathlib import Path
 
 from pyhealth.data import Event, Patient
 from pyhealth.tasks.base_task import BaseTask
@@ -21,19 +23,18 @@ def _codes(patient, table, prefix):
     return grouped
 
 
-class _BiteNetReadmissionMIMIC3(BaseTask):
+class _BiteNetMIMIC3(BaseTask):
     """Share visit selection and input construction across label definitions."""
 
     input_schema = {"codes": "nested_sequence", "interval": "tensor"}
-    output_schema = {"readmission": "binary"}
 
     def __init__(self, include_procedures: bool = False) -> None:
         super().__init__()
         self.include_procedures = include_procedures
 
     @abstractmethod
-    def _label(self, index: Event, target: Event) -> int | None:
-        """Return the protocol's binary label or None for an ineligible pair."""
+    def _target(self, index: Event, target: Event, diagnoses: list[str]) -> dict | None:
+        """Build the held-out outcome or skip an ineligible pair."""
 
     def __call__(self, patient: Patient) -> list[dict]:
         """Withhold the last eligible visit. Missing follow-up yields no sample."""
@@ -46,7 +47,7 @@ class _BiteNetReadmissionMIMIC3(BaseTask):
             return []
         history, target = visits[-11:-1], visits[-1]
         index = history[-1]
-        label = self._label(index, target)
+        label = self._target(index, target, dx[target.hadm_id])
         if label is None:
             return []
 
@@ -60,8 +61,20 @@ class _BiteNetReadmissionMIMIC3(BaseTask):
             "visit_id": index.hadm_id,
             "codes": codes,
             "interval": [(v.timestamp.date() - first).days + 1 for v in history],
-            "readmission": label,
+            **label,
         }]
+
+
+class _BiteNetReadmissionMIMIC3(_BiteNetMIMIC3):
+    output_schema = {"readmission": "binary"}
+
+    def _target(self, index, target, diagnoses):
+        label = self._label(index, target)
+        return None if label is None else {"readmission": label}
+
+    @abstractmethod
+    def _label(self, index: Event, target: Event) -> int | None:
+        """Return the protocol's binary label or None for an ineligible pair."""
 
 
 class BiteNetOriginalReadmissionMIMIC3(_BiteNetReadmissionMIMIC3):
@@ -109,3 +122,50 @@ class BiteNetPaperReadmissionMIMIC3(_BiteNetReadmissionMIMIC3):
         if kind == "ELECTIVE":
             return 0
         return None
+
+
+class BiteNetDiagnosisMIMIC3(_BiteNetMIMIC3):
+    """Predict distinct second-level ICD-9 categories at the final visit.
+
+    Args:
+        hierarchy_path: Path to the authors' utils/ontologies/codes_2L.json.
+        include_procedures: Append up to ten procedures per history visit.
+            Procedures never contribute to diagnosis labels.
+    """
+
+    task_name = "BiteNetDiagnosisMIMIC3"
+
+    def __init__(self, hierarchy_path: str | Path, include_procedures: bool = False):
+        super().__init__(include_procedures)
+        # TODO: Consume the hierarchy processor's prepared output here. That
+        # output should handle loading from disk or reusing an in-memory index.
+        with Path(hierarchy_path).open(encoding="utf-8") as source:
+            categories = [path[1]["code"] for path in json.load(source)]
+        if not categories:
+            raise ValueError("Expected second-level ICD-9 categories")
+        self.output_schema = {"diagnoses": ("multilabel", {"labels": categories})}
+        self._categories = {}
+        for category in categories:
+            start, _, end = category.partition("-")
+            letter = start[0] if start[0] in "EV" else ""
+            width = len(start) - len(letter)
+            low = int(start.removeprefix(letter))
+            high = int((end or start).removeprefix(letter))
+            for number in range(low, high + 1):
+                prefix = f"{letter}{number:0{width}d}"
+                if prefix in self._categories:
+                    raise ValueError(f"Overlapping ICD-9 categories at {prefix}")
+                self._categories[prefix] = category
+
+    def _category(self, code: str) -> str:
+        """Match the authors' four-character E and three-character other prefixes."""
+        # TODO: Delegate prefix resolution to the prepared mapping and verify
+        # identical categories and label order for both storage paths.
+        prefix = code[:4] if code.startswith("E") else code[:3]
+        if prefix not in self._categories:
+            raise ValueError("Unmapped ICD-9 target. Check the hierarchy and input codes.")
+        return self._categories[prefix]
+
+    def _target(self, index, target, diagnoses):
+        categories = {self._category(code.removeprefix("DX:")) for code in diagnoses}
+        return {"diagnoses": sorted(categories)}
