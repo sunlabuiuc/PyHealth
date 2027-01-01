@@ -236,16 +236,25 @@ def _true_label_ranks(y_true: np.ndarray, y_prob: np.ndarray) -> np.ndarray:
     """
     y_true = np.asarray(y_true)
     num_classes = y_prob.shape[1]
-    invalid = (y_true < 0) | (y_true >= num_classes)
+    invalid = ~np.isfinite(y_true) | (y_true < 0) | (y_true >= num_classes)
     if np.any(invalid):
         bad = np.unique(y_true[invalid]).tolist()
         raise ValueError(
             f"y_true contains label {bad} outside the valid range "
             f"[0, {num_classes - 1}] for y_prob with {num_classes} classes."
         )
-    if len(y_true) == 0:
+    # Float labels are accepted, as the other metrics here accept them, but
+    # they have to be whole numbers to index the columns.
+    labels = y_true.astype(np.intp)
+    if np.any(labels != y_true):
+        bad = np.unique(y_true[labels != y_true]).tolist()
+        raise ValueError(
+            f"y_true contains the non-integer label {bad}; class labels must be "
+            "whole numbers."
+        )
+    if len(labels) == 0:
         return np.empty(0, dtype=float)
-    true_prob = y_prob[np.arange(len(y_true)), y_true]
+    true_prob = y_prob[np.arange(len(labels)), labels]
     higher = (y_prob > true_prob[:, None]).sum(axis=1)
     tied = (y_prob == true_prob[:, None]).sum(axis=1)
     ranks = higher + (tied + 1) / 2.0

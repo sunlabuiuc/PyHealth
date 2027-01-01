@@ -110,6 +110,30 @@ class TestMulticlassRankingMetrics(unittest.TestCase):
         result = multiclass_metrics_fn(y_true, y_prob, metrics=["mean_rank"])
         self.assertAlmostEqual(result["mean_rank"], 3.5)
 
+    def test_float_labels_are_accepted(self):
+        # The other metrics in this function accept float labels, so the rank
+        # helpers must not be the one place that rejects them.
+        y_true = np.array([0.0, 1.0, 2.0, 3.0])
+        y_prob = np.array(
+            [
+                [0.7, 0.1, 0.1, 0.1],
+                [0.1, 0.6, 0.2, 0.1],
+                [0.1, 0.2, 0.5, 0.2],
+                [0.1, 0.1, 0.2, 0.6],
+            ]
+        )
+        result = multiclass_metrics_fn(
+            y_true, y_prob, metrics=["mean_rank", "hits@1"]
+        )
+        self.assertAlmostEqual(result["mean_rank"], 1.0)
+        self.assertAlmostEqual(result["HITS@1"], 1.0)
+
+    def test_non_integer_label_raises(self):
+        with self.assertRaises(ValueError):
+            multiclass_metrics_fn(
+                np.array([0.5]), np.array([[0.6, 0.4]]), metrics=["mean_rank"]
+            )
+
     def test_out_of_range_label_raises(self):
         y_true = np.array([2])
         y_prob = np.array([[0.6, 0.4]])
