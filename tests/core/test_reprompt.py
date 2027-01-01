@@ -107,6 +107,46 @@ class TestRePrompT(unittest.TestCase):
         self.assertTrue(torch.allclose(o_short["logit"], o_pad["logit"], atol=1e-5))
         self.assertTrue(torch.allclose(o_short["embed"], o_pad["embed"], atol=1e-5))
 
+    def test_end_to_end_forward_padded_tensor_invariance(self):
+        var_samples = [
+            {
+                "patient_id": "p0",
+                "visit_id": "v0",
+                "conditions": ["I50", "E11"],
+                "labs": [[1.2, 0.8], [1.4, 0.9]],
+                "label": 1,
+            },
+            {
+                "patient_id": "p1",
+                "visit_id": "v1",
+                "conditions": ["J06", "R51", "N18", "I50"],
+                "labs": [[0.2, 0.3], [0.25, 0.35], [0.3, 0.4], [0.35, 0.45], [0.4, 0.5]],
+                "label": 0,
+            },
+        ]
+        ds = create_sample_dataset(
+            samples=var_samples,
+            input_schema={"conditions": "sequence", "labs": "tensor"},
+            output_schema={"label": "binary"},
+            dataset_name="test_reprompt_varlen",
+        )
+        model = RePrompT(
+            dataset=ds,
+            embedding_dim=16,
+            hidden_dim=16,
+            num_prompts=4,
+            num_heads=4,
+            dropout=0.0,
+        )
+        model.eval()
+        single_batch = next(iter(get_dataloader(ds, batch_size=1, shuffle=False)))
+        full_batch = next(iter(get_dataloader(ds, batch_size=2, shuffle=False)))
+        with torch.no_grad():
+            o_single = model(**single_batch, embed=True)
+            o_batched = model(**full_batch, embed=True)
+        self.assertTrue(torch.allclose(o_single["logit"], o_batched["logit"][:1], atol=1e-5))
+        self.assertTrue(torch.allclose(o_single["embed"], o_batched["embed"][:1], atol=1e-5))
+
 
 if __name__ == "__main__":
     unittest.main()

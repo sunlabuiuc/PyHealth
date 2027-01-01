@@ -10,6 +10,7 @@ from torch.nn.utils.rnn import pack_padded_sequence
 from pyhealth.datasets import SampleDataset
 from pyhealth.models.base_model import BaseModel
 from pyhealth.models.embedding import EmbeddingModel
+from pyhealth.models.utils import get_step_mask
 
 
 class RecurrentPromptGenerator(nn.Module):
@@ -64,15 +65,12 @@ class RecurrentPromptGenerator(nn.Module):
                     dtype=ehr_seq.dtype,
                 )
             else:
-                # Compact valid tokens to the left so interior padding between
-                # concatenated feature blocks is completely skipped by the GRU.
-                compact = torch.zeros(
-                    bsz, max_len, feat_dim, device=ehr_seq.device, dtype=ehr_seq.dtype
+                # Compact valid tokens to the left via vectorized stable sort so
+                # interior padding between concatenated feature blocks is skipped.
+                order = (~valid).long().argsort(dim=1, stable=True)[:, :max_len]
+                compact = torch.gather(
+                    ehr_seq, 1, order.unsqueeze(-1).expand(-1, -1, feat_dim)
                 )
-                for b in range(bsz):
-                    k = int(lengths[b].item())
-                    if k > 0:
-                        compact[b, :k] = ehr_seq[b, valid[b]]
                 packed = pack_padded_sequence(
                     compact,
                     lengths.clamp(min=1).cpu(),
@@ -214,11 +212,12 @@ class RePrompT(BaseModel):
                 ).unsqueeze(-1).to(e.dtype)
                 mask = counts > 0
 
-            valid = (
-                mask.to(device=e.device, dtype=torch.bool)
-                if mask is not None
-                else (e.abs().sum(dim=-1) > 0)
-            )
+            if mask is not None:
+                valid = mask.to(device=e.device, dtype=torch.bool)
+                if valid.dim() == e.dim():
+                    valid = valid.any(dim=-1)
+            else:
+                valid = e.abs().sum(dim=-1) > 0
             ehr_tokens.append(self.in_proj(e))
             valid_masks.append(valid)
 
@@ -250,7 +249,28 @@ class RePrompT(BaseModel):
 
     def forward(self, **kwargs) -> dict[str, torch.Tensor]:
         """Forward propagation over a PyHealth batch dictionary."""
-        embedded = self.embedding_model({k: kwargs[k] for k in self.feature_keys})
+        raw_feats = {k: kwargs[k] for k in self.feature_keys}
+        layers = self.embedding_model.embedding_layers
+        step_masks: dict[str, torch.Tensor] = {}
+        for key, raw_feat in raw_feats.items():
+            raw_val, raw_mask = self._unpack_feature(key, raw_feat)
+            if (
+                raw_mask is None
+                and raw_val.dim() == 3
+                and key in layers
+                and isinstance(layers[key], nn.Linear)
+            ):
+                step_masks[key] = get_step_mask(raw_val.to(self.device))
+
+        embedded = self.embedding_model(raw_feats)
         forward_kwargs = dict(kwargs)
-        forward_kwargs.update(embedded)
+        for key in self.feature_keys:
+            emb = embedded[key]
+            if key in step_masks:
+                if isinstance(emb, torch.Tensor):
+                    forward_kwargs[key] = (emb, step_masks[key])
+                else:
+                    forward_kwargs[key] = (*emb, step_masks[key])
+            else:
+                forward_kwargs[key] = emb
         return self.forward_from_embedding(**forward_kwargs)
