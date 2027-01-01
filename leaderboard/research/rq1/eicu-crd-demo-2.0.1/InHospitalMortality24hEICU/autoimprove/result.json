@@ -1,0 +1,139 @@
+{
+  "version": "1",
+  "metrics": {
+    "ECE": {
+      "mean": 0.0699007877,
+      "std": 0.0208318954
+    },
+    "pr_auc": {
+      "mean": 0.1422971679,
+      "std": 0.0225905295
+    },
+    "roc_auc": {
+      "mean": 0.5828399304,
+      "std": 0.0319676371
+    }
+  },
+  "metadata": {
+    "seeds": {
+      "42": {
+        "metrics": {
+          "roc_auc": 0.5437430786267996,
+          "pr_auc": 0.11291660962289396,
+          "ECE": 0.07908971149187823
+        },
+        "selected_config": {
+          "trial_id": 5,
+          "model": "RNN",
+          "model_params": {
+            "bidirectional": true,
+            "dropout": 0.6198162235557647,
+            "embedding_dim": 91,
+            "hidden_dim": 228,
+            "num_layers": 3,
+            "rnn_type": "RNN"
+          },
+          "train_params": {
+            "batch_size": 32,
+            "epochs": 37,
+            "lr": 5.876982006303739e-05,
+            "patience": 5,
+            "weight_decay": 2.227284753153201e-06
+          },
+          "features": [],
+          "selection_metric": "roc_auc",
+          "selection_score": 0.7245590230664858,
+          "selection_rule": "The selection is the trial with the best score.",
+          "n_trials": 6,
+          "test_summary": {
+            "metric": "roc_auc",
+            "held_back": [],
+            "estimate": 0.5437430786267996,
+            "lower": 0.4170771144278607,
+            "upper": 0.6709666666666666,
+            "n_boot": 1000,
+            "n_skipped": 0,
+            "n_nonfinite": 0
+          }
+        }
+      },
+      "1337": {
+        "metrics": {
+          "roc_auc": 0.5827294685990339,
+          "pr_auc": 0.14612074883345527,
+          "ECE": 0.08954729437828063
+        },
+        "selected_config": {
+          "trial_id": 0,
+          "model": "RNN",
+          "model_params": {
+            "bidirectional": false,
+            "dropout": 0.39968528680541465,
+            "embedding_dim": 252,
+            "hidden_dim": 152,
+            "num_layers": 2,
+            "rnn_type": "RNN"
+          },
+          "train_params": {
+            "batch_size": 64,
+            "epochs": 50,
+            "lr": 0.019837867610135118,
+            "patience": 5,
+            "weight_decay": 8.289418062300253e-05
+          },
+          "features": [],
+          "selection_metric": "roc_auc",
+          "selection_score": 0.7637690776376908,
+          "selection_rule": "The selection is the trial with the best score.",
+          "n_trials": 6,
+          "test_summary": {
+            "metric": "roc_auc",
+            "held_back": [],
+            "estimate": 0.5827294685990339,
+            "lower": 0.39577387747336373,
+            "upper": 0.7664841849148417,
+            "n_boot": 1000,
+            "n_skipped": 0,
+            "n_nonfinite": 0
+          }
+        }
+      },
+      "2024": {
+        "metrics": {
+          "roc_auc": 0.6220472440944882,
+          "pr_auc": 0.16785414536998639,
+          "ECE": 0.04106535725036843
+        },
+        "selected_config": {
+          "trial_id": 1,
+          "model": "LogisticRegression",
+          "model_params": {
+            "embedding_dim": 178
+          },
+          "train_params": {
+            "batch_size": 256,
+            "epochs": 48,
+            "lr": 0.0009844768951962645,
+            "patience": 4,
+            "weight_decay": 0.00012004954122559116
+          },
+          "features": [],
+          "selection_metric": "roc_auc",
+          "selection_score": 0.7525641025641027,
+          "selection_rule": "The selection is the trial with the best score.",
+          "n_trials": 6,
+          "test_summary": {
+            "metric": "roc_auc",
+            "held_back": [],
+            "estimate": 0.6220472440944882,
+            "lower": 0.48484727272727274,
+            "upper": 0.7551756739433009,
+            "n_boot": 1000,
+            "n_skipped": 0,
+            "n_nonfinite": 0
+          }
+        }
+      }
+    }
+  }
+}

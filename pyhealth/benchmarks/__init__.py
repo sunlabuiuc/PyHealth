@@ -1,5 +1,6 @@
 """Base abstractions for defining and executing PyHealth benchmarks."""
 
+from .arm_report import build_arm_report, load_arms
 from .autoimprove import (
     AUTOIMPROVE_TARGET,
     autoimprove_model_entry,
@@ -108,6 +109,7 @@ __all__ = [
     "TranslationBenchmark",
     "TranslationReport",
     "autoimprove_model_entry",
+    "build_arm_report",
     "build_interpreter",
     "build_translation_report",
     "check_future_inputs",
@@ -123,6 +125,7 @@ __all__ = [
     "historical_feature_keys",
     "is_autoimprove_target",
     "kendall_tau_b",
+    "load_arms",
     "load_port_results",
     "load_report_config",
     "load_results",

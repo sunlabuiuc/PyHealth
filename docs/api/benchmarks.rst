@@ -65,6 +65,83 @@ fitting feature processors strictly on the subsampled training patients.
 
 .. autofunction:: pyhealth.benchmarks.format_fraction_tag
 
+RQ1 Main Table and Figure
+-------------------------
+
+:func:`~pyhealth.benchmarks.build_arm_report` turns saved
+:class:`~pyhealth.benchmarks.ModelBenchmark` and
+:class:`~pyhealth.benchmarks.LabelEfficiencyBenchmark` results into the main
+table and figure of :doc:`../research/rq1_foundation_models`:
+
+.. code-block:: console
+
+    python examples/rq1_report.py --results output/rq1 --output output/report
+
+``examples/rq1_arms.yaml`` says which arm each model belongs to (``--arms`` takes
+another file), and ``examples/rq1_eicu_demo.py`` makes a first results folder from
+the open eICU demo.
+
+**Input.** ``<results>/<dataset>/<task>/<model>/result.json``, so give
+``ModelBenchmark`` the output folder ``<results>/<dataset>``. The label-efficiency
+folders ``<task>/fraction_<tag>/<model>/`` go next to them. List ``roc_auc``,
+``pr_auc`` and ``ECE`` in the task's ``training.metrics``; results without an AUROC
+aren't used.
+
+**Paired tests need predictions.** Set ``"save_predictions": True`` in the
+benchmark's ``env`` (at the top level of ``env.yaml``). Models trained from then
+on save each seed's validation and test predictions next to the checkpoints (an
+AutoImprover arm only those of the test part). The labels must be 0 or 1, for each
+sample or, as in the YAIB AKI and sepsis tasks, for each hour. A finished run is
+reused as it is: to add seeds or get its predictions, train it again with another
+``version``. All models of a task must have their predictions in one results
+folder. If you collect them there, copy whole model folders, also the empty ones
+that failed runs leave.
+
+The report compares the arms on them and writes ``comparisons.json`` next to the
+model folders. This can take minutes, or much longer with a label per hour, so the
+file is reused until something changes or you ask for more resamples. An outdated
+file is never used, and only replaced where all that it was made from is. To leave
+out a failed model, delete its folder and this file.
+
+**Sharing results.** The ``seed<N>/`` folders hold patient ids and predictions, so
+keep results in a folder that git ignores, such as ``output/``.
+``comparisons.json`` holds neither, but model ids, results, intervals, the numbers
+of test patients and a checksum. A number of patients from 1 to 10, or one that
+would reveal it, is left out, but exact scores of a very small test part can still
+hint at it. Run the report, then copy only the aggregate files, and all of a task
+at once. Its folder shouldn't exist there yet, so that no older model or file is
+mixed in:
+
+.. code-block:: console
+
+    mkdir -p leaderboard/research/rq1/<dataset>
+    rsync -amL --include='*/' --include=result.json --include=comparisons.json \
+        --exclude='*' output/rq1/<dataset>/<task> leaderboard/research/rq1/<dataset>/
+
+**How a winner is marked**
+
+- Each arm is represented by its model with the best validation AUROC over the
+  seeds its models share, also for AUPRC. With several models but no usable
+  validation predictions for the same seeds and samples, the best test AUROC
+  decides, and the arm can't be marked as winner. So an arm with an AutoImprover
+  model can only win if it has no other model. A model with fewer than 3 seeds is
+  only chosen if no model of its arm has 3.
+- An arm is "not tested" while it isn't clear which of its models is the best: if
+  they have different test samples or share fewer than 3 seeds, or if one has no
+  usable ``result.json``, fewer than 3 seeds or no test predictions that match it.
+- One arm beats another on AUROC or AUPRC if the 95% bootstrap interval of the
+  paired difference excludes 0 on the same side in every seed, with at least 3
+  seeds, the same for both, and, in each test part, at least 20 patients with and
+  20 without the outcome (a patient with samples of both kinds counts as both).
+  Whole patients are resampled. This is stricter than a test of the mean over the
+  seeds, so it misses more of the small differences.
+- The winning arm on a metric must beat both other arms.
+- ECE has no interval, because bootstrap intervals of ECE are biased.
+
+.. autofunction:: pyhealth.benchmarks.build_arm_report
+
+.. autofunction:: pyhealth.benchmarks.load_arms
+
 Planted-Signal Attribution Benchmark
 ------------------------------------
 

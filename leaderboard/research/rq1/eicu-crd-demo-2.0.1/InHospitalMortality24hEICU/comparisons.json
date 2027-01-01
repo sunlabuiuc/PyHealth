@@ -1,0 +1,260 @@
+{
+  "n_boot": 1000,
+  "best": {
+    "foundation": {
+      "model": "llm_ehr_encoder",
+      "chosen_by": "only usable model",
+      "roc_auc": {
+        "estimate": 0.6086930138,
+        "lower": 0.5187823119,
+        "upper": 0.7099246516
+      },
+      "pr_auc": {
+        "estimate": 0.2175367874,
+        "lower": 0.149733615,
+        "upper": 0.3377606289
+      }
+    },
+    "specialized": {
+      "model": "transformer",
+      "chosen_by": "validation",
+      "roc_auc": {
+        "estimate": 0.5635067514,
+        "lower": 0.4800599083,
+        "upper": 0.6503808495
+      },
+      "pr_auc": {
+        "estimate": 0.1281214143,
+        "lower": 0.0944125782,
+        "upper": 0.2132535222
+      }
+    },
+    "feature_engineered": {
+      "model": "autoimprove",
+      "chosen_by": "only usable model",
+      "roc_auc": {
+        "estimate": 0.5828399304,
+        "lower": 0.5021125135,
+        "upper": 0.6708104627
+      },
+      "pr_auc": {
+        "estimate": 0.1422971664,
+        "lower": 0.1039424746,
+        "upper": 0.2488256667
+      }
+    }
+  },
+  "test_parts": {
+    "42": {
+      "patients": 125,
+      "with_outcome": 14
+    },
+    "1337": {
+      "patients": 125,
+      "with_outcome": 12
+    },
+    "2024": {
+      "patients": 125,
+      "with_outcome": 17
+    }
+  },
+  "pairs": [
+    {
+      "arms": [
+        "foundation",
+        "specialized"
+      ],
+      "metric": "roc_auc",
+      "difference": {
+        "estimate": 0.0451862624,
+        "lower": -0.0726694582,
+        "upper": 0.1604625105
+      },
+      "seeds": {
+        "42": {
+          "estimate": 0.0592469546,
+          "lower": -0.2013810804,
+          "upper": 0.2799811744
+        },
+        "1337": {
+          "estimate": 0.0253623188,
+          "lower": -0.2009654042,
+          "upper": 0.2296994808
+        },
+        "2024": {
+          "estimate": 0.0509495137,
+          "lower": -0.1428896104,
+          "upper": 0.2160656159
+        }
+      },
+      "winner": null,
+      "result": "not tested: a test part has fewer than 20 patients with or without the outcome"
+    },
+    {
+      "arms": [
+        "foundation",
+        "feature_engineered"
+      ],
+      "metric": "roc_auc",
+      "difference": {
+        "estimate": 0.0258530834,
+        "lower": -0.0713998982,
+        "upper": 0.1288453466
+      },
+      "seeds": {
+        "42": {
+          "estimate": 0.0088593577,
+          "lower": -0.147335983,
+          "upper": 0.1531341912
+        },
+        "1337": {
+          "estimate": 0.068236715,
+          "lower": -0.1581018622,
+          "upper": 0.2843346342
+        },
+        "2024": {
+          "estimate": 0.0004631774,
+          "lower": -0.2034471416,
+          "upper": 0.1642686229
+        }
+      },
+      "winner": null,
+      "result": "not tested: a test part has fewer than 20 patients with or without the outcome"
+    },
+    {
+      "arms": [
+        "specialized",
+        "feature_engineered"
+      ],
+      "metric": "roc_auc",
+      "difference": {
+        "estimate": -0.019333179,
+        "lower": -0.0992545161,
+        "upper": 0.0631105334
+      },
+      "seeds": {
+        "42": {
+          "estimate": -0.0503875969,
+          "lower": -0.2279889157,
+          "upper": 0.125230838
+        },
+        "1337": {
+          "estimate": 0.0428743961,
+          "lower": -0.0956375538,
+          "upper": 0.1765059389
+        },
+        "2024": {
+          "estimate": -0.0504863363,
+          "lower": -0.1478263482,
+          "upper": 0.0429661425
+        }
+      },
+      "winner": null,
+      "result": "not tested: a test part has fewer than 20 patients with or without the outcome"
+    },
+    {
+      "arms": [
+        "foundation",
+        "specialized"
+      ],
+      "metric": "pr_auc",
+      "difference": {
+        "estimate": 0.0894153731,
+        "lower": -0.0011283215,
+        "upper": 0.1984372767
+      },
+      "seeds": {
+        "42": {
+          "estimate": 0.0358684467,
+          "lower": -0.0669424565,
+          "upper": 0.2019777423
+        },
+        "1337": {
+          "estimate": -0.0001928345,
+          "lower": -0.1668941399,
+          "upper": 0.1553283156
+        },
+        "2024": {
+          "estimate": 0.2325705071,
+          "lower": 0.0292179194,
+          "upper": 0.4320878423
+        }
+      },
+      "winner": null,
+      "result": "not tested: a test part has fewer than 20 patients with or without the outcome"
+    },
+    {
+      "arms": [
+        "foundation",
+        "feature_engineered"
+      ],
+      "metric": "pr_auc",
+      "difference": {
+        "estimate": 0.075239621,
+        "lower": -0.0273103563,
+        "upper": 0.1662540427
+      },
+      "seeds": {
+        "42": {
+          "estimate": 0.0261673518,
+          "lower": -0.025110865,
+          "upper": 0.1348255713
+        },
+        "1337": {
+          "estimate": -0.0042216626,
+          "lower": -0.2018117229,
+          "upper": 0.1496427957
+        },
+        "2024": {
+          "estimate": 0.2037731739,
+          "lower": -0.0342310498,
+          "upper": 0.4039753761
+        }
+      },
+      "winner": null,
+      "result": "not tested: a test part has fewer than 20 patients with or without the outcome"
+    },
+    {
+      "arms": [
+        "specialized",
+        "feature_engineered"
+      ],
+      "metric": "pr_auc",
+      "difference": {
+        "estimate": -0.0141757521,
+        "lower": -0.0703309421,
+        "upper": 0.025004695
+      },
+      "seeds": {
+        "42": {
+          "estimate": -0.009701095,
+          "lower": -0.1244481989,
+          "upper": 0.0737489195
+        },
+        "1337": {
+          "estimate": -0.0040288282,
+          "lower": -0.112307341,
+          "upper": 0.0687703886
+        },
+        "2024": {
+          "estimate": -0.0287973332,
+          "lower": -0.1323034411,
+          "upper": 0.0134822723
+        }
+      },
+      "winner": null,
+      "result": "not tested: a test part has fewer than 20 patients with or without the outcome"
+    }
+  ],
+  "predictions": [
+    "autoimprove/test",
+    "llm_ehr_encoder/test",
+    "llm_ehr_encoder/val",
+    "rnn/test",
+    "rnn/val",
+    "transformer/test",
+    "transformer/val"
+  ],
+  "unusable": {},
+  "digest": "8825d0334c6546754182b5e6414d58f2d3e256d158dc7f14a8abb07db00e4a89"
+}

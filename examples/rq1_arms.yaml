@@ -1,0 +1,20 @@
+# RQ1: which arm each model id (its folder name in the results) belongs to.
+# Add your model here; the report stops at an id it doesn't find.
+# This is the list for the full RQ1 protocol. The eICU demo (rq1_eicu_demo.py) runs
+# only llm_ehr_encoder, rnn, transformer and autoimprove.
+foundation:
+  - clmbr_frozen
+  - clmbr_finetuned
+  - hf_ehr_frozen
+  - hf_ehr_finetuned
+  - llm_ehr_encoder
+specialized:
+  - rnn
+  - rnn_gru
+  - rnn_lstm
+  - rnn_rnn
+  - transformer
+  - retain
+  - stagenet
+feature_engineered:
+  - autoimprove

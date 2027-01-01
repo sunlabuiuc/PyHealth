@@ -465,6 +465,7 @@ def run_autoimprove_seed(
     device: str | None = "cpu",
     seed_dir: Path | None = None,
     improver_cls: type[Any] | None = None,
+    save_predictions: bool = False,
 ) -> tuple[dict[str, float], dict[str, Any]]:
     """Runs :class:`~pyhealth.autoimprove.AutoImprover` on one benchmark split seed.
 
@@ -512,6 +513,8 @@ def run_autoimprove_seed(
         seed_dir: Optional per-seed output directory (``.../seed<N>``).
         improver_cls: Optional ``AutoImprover`` class (or subclass). Resolved
             from ``model["target"]`` when omitted.
+        save_predictions: Whether to save the test predictions to
+            ``seed_dir / "predictions.npz"``, if the labels are 0 or 1.
 
     Returns:
         A ``(test_metrics, selected_config)`` tuple where ``test_metrics`` maps
@@ -533,7 +536,7 @@ def run_autoimprove_seed(
     from pyhealth.trainer import get_metrics_fn
     from pyhealth.utils import set_seed
 
-    from .model import deep_merge
+    from .model import _can_save_predictions, _save_predictions, deep_merge
 
     if len(parts) != 3:
         raise ValueError(
@@ -634,5 +637,9 @@ def run_autoimprove_seed(
     selected_config = _build_selected_config(improver, improve_result, holdout_out)
     if seed_dir is not None:
         _write_json_strict(seed_dir / "selected_config.json", selected_config)
+        if save_predictions and _can_save_predictions(mode):
+            _save_predictions(
+                seed_dir, test=(y_true, y_prob, predictions["patient_ids"])
+            )
 
     return test_metrics, selected_config

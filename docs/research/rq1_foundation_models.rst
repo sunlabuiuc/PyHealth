@@ -38,6 +38,9 @@ The paper
 - **Main table**: AUROC and AUPRC (95% CI) per task for the best model of each arm, with the winning arm marked where the paired difference is significant.
 - **Main figure**: Gap between the best foundation model and the best specialized model, against the number of training labels.
 
+``python examples/rq1_report.py --results <folder> --output <folder>`` builds both
+from saved results (see "RQ1 Main Table and Figure" in :doc:`../api/benchmarks`).
+
 Every number in the paper comes from code merged into PyHealth, so the paper
 and its benchmark ship together.
 
