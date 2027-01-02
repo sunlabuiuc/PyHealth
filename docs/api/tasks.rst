@@ -283,6 +283,7 @@ Available Tasks
     Cross-Site Chest X-Ray (binary) <tasks/pyhealth.tasks.CrossSiteChestXrayBinary>
     MedNLI Classification <tasks/pyhealth.tasks.MedNLIClassification>
     MPF Clinical Prediction (FHIR) <tasks/pyhealth.tasks.mpf_clinical_prediction>
+    MAESTRO Mortality (MIMIC-IV) <tasks/pyhealth.tasks.MAESTROMortalityMIMIC4>
     Mortality Prediction (Next Visit) <tasks/pyhealth.tasks.mortality_prediction>
     Diagnosis Evidence Retrieval (MIMIC-III) <tasks/pyhealth.tasks.diagnosis_evidence_retrieval>
     Mortality Prediction (StageNet MIMIC-IV) <tasks/pyhealth.tasks.mortality_prediction_stagenet_mimic4>
