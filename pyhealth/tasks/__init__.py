@@ -82,6 +82,7 @@ from .cross_site_mortality import CrossSiteNextAdmissionMortality as CrossSiteNe
 from .covid19_cxr_generation import (
     COVID19CXRImageGeneration as COVID19CXRImageGeneration,
 )
+from .cxr_report_generation import CXRReportGeneration as CXRReportGeneration
 from .ptbxl_multilabel_classification import PTBXLMultilabelClassification as PTBXLMultilabelClassification
 from .ptbxl_label_group_classification import (
     PTBXLLabelGroupClassification as PTBXLLabelGroupClassification,
