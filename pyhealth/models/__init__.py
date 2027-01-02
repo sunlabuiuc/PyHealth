@@ -353,3 +353,8 @@ from .clinical_fusion import (
     ClinicalFusion as ClinicalFusion,
     GatedModalityFusion as GatedModalityFusion,
 )
+
+from .reprompt import (
+    RePrompT as RePrompT,
+    RecurrentPromptGenerator as RecurrentPromptGenerator,
+)

@@ -480,3 +480,4 @@ API Reference
     models/pyhealth.models.FLAME
     models/pyhealth.models.ConvolutionMedicalNer
     models/pyhealth.models.ClinicalFusion
+    models/pyhealth.models.RePrompT
