@@ -29,7 +29,8 @@ class TemporalTimeseriesProcessor(TemporalFeatureProcessor):
     ``UnifiedMultimodalEmbeddingModel``.
 
     Input tuple format:
-        ``(timestamps: List[datetime], values: np.ndarray[T, F])``
+        ``(timestamps: List[datetime], values: np.ndarray[T, F])``;
+        timestamps may be supplied in any order.
 
     Output dict:
         ``{"value": FloatTensor (S, F), "time": FloatTensor (S,)}``
@@ -77,6 +78,20 @@ class TemporalTimeseriesProcessor(TemporalFeatureProcessor):
                     self.n_features = 1
                 break
 
+    def _sample(
+        self, timestamps: List[datetime], values: np.ndarray
+    ) -> np.ndarray:
+        """Resample readings chronologically without separating times and values.
+
+        Python's sort is stable, so readings with equal timestamps keep their
+        original order and retain the existing last-observed-value behaviour.
+        """
+        order = sorted(range(len(timestamps)), key=lambda i: timestamps[i])
+        if order != list(range(len(timestamps))):
+            timestamps = [timestamps[i] for i in order]
+            values = np.asarray(values)[order]
+        return sample_on_grid(timestamps, values, self.sampling_rate)
+
     def process(self, value: Tuple[List[datetime], np.ndarray]) -> dict:
         """Process and return a dict compatible with TemporalFeatureProcessor.
 
@@ -93,7 +108,7 @@ class TemporalTimeseriesProcessor(TemporalFeatureProcessor):
         if len(timestamps) == 0:
             raise ValueError("Timestamps list is empty.")
 
-        sampled_values = sample_on_grid(timestamps, values, self.sampling_rate)
+        sampled_values = self._sample(timestamps, values)
         total_steps, num_features = sampled_values.shape
 
         # Forward-fill imputation
