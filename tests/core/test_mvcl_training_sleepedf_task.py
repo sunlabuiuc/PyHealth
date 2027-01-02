@@ -11,11 +11,10 @@ from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
-import torch
 from mne import Annotations, create_info, io
 
 from pyhealth.datasets import SleepEDFDataset
-from pyhealth.tasks import MVCLTrainingSleepEEG, pt_dict_to_pyhealth_samples
+from pyhealth.tasks import MVCLTrainingSleepEEG, preprocess_mvcl_views_numpy
 
 
 class TestMVCLTrainingSleepEEGTask(unittest.TestCase):
@@ -170,13 +169,11 @@ class TestMVCLTrainingSleepEEGTask(unittest.TestCase):
 
     def test_pickled_samples_hold_one_window_only(self):
         for time_as_feature in (False, True):
-            tensors = {"samples": torch.randn(500, 1, 178), "labels": torch.zeros(500)}
             self.assert_views_own_their_memory(
-                pt_dict_to_pyhealth_samples(tensors, time_as_feature=time_as_feature)
+                self._run_on_one_night(
+                    ["Sleep stage W", "Sleep stage R"], time_as_feature=time_as_feature
+                )
             )
-        self.assert_views_own_their_memory(
-            self._run_on_one_night(["Sleep stage W", "Sleep stage R"])
-        )
 
     def test_wake_around_sleep_is_trimmed(self):
         night = ["Sleep stage W", "Sleep stage R"]
@@ -188,6 +185,17 @@ class TestMVCLTrainingSleepEEGTask(unittest.TestCase):
             self.assertEqual([s["start"] for s in samples], [0.0] * 15 + [30.0] * 15)
         # a night without sleep has no sleep period to keep
         self.assertEqual(self._run_on_one_night(["Sleep stage W"] * 2), [])
+
+    def test_invalid_arguments_raise(self):
+        for kwargs in (
+            {"window_size": 0},
+            {"crop_length": 0},
+            {"window_size": 100, "crop_length": 178},
+        ):
+            with self.assertRaises(ValueError):
+                MVCLTrainingSleepEEG(**kwargs)
+        with self.assertRaises(TypeError):
+            MVCLTrainingSleepEEG(subjects="12")
 
     def test_import_from_pyhealth_tasks(self):
         """Matches notebook usage: from pyhealth.tasks import MVCLTrainingSleepEEG."""
@@ -251,24 +259,24 @@ class TestMVCLTrainingSleepEEGTask(unittest.TestCase):
         self.assertEqual(len(label_counts), 4)
         self.assertTrue(all(count == 15 for count in label_counts.values()))
 
-    def test_pt_dict_to_pyhealth_samples(self):
-        signals = torch.randn(3, 1, 178)
-        tensors = {"samples": signals, "labels": torch.tensor([0, 1, 1])}
+    def test_views(self):
+        signals = np.random.default_rng(0).normal(size=(3, 178, 1)).astype(np.float32)
+        views = preprocess_mvcl_views_numpy(signals)
+        for view in views:
+            self.assertEqual(view.shape, (3, 178, 1))
+            self.assertEqual(view.dtype, np.float32)
+        # the time view is the signal, standardized over all windows
+        expected = (signals - signals.mean()) / signals.std()
+        np.testing.assert_allclose(views[0], expected, atol=1e-5)
 
-        samples = pt_dict_to_pyhealth_samples(tensors)
+        for view, timed in zip(
+            views, preprocess_mvcl_views_numpy(signals, time_as_feature=True)
+        ):
+            np.testing.assert_array_equal(timed[..., 1:], view)
+            np.testing.assert_allclose(timed[0, [0, -1], 0], [0.0, 1.0])
 
-        self.assertEqual([s["label"] for s in samples], [0, 1, 1])
-        self.assertEqual(len({s["patient_id"] for s in samples}), 3)
-        for key in ("xt", "xd", "xf"):
-            self.assertEqual(samples[0][key].shape, (178, 1))
-            self.assertEqual(samples[0][key].dtype, torch.float32)
-        # the time view is the signal, standardized over the whole file
-        expected = (signals - signals.mean()) / signals.numpy().std()
-        xt = torch.stack([s["xt"][:, 0] for s in samples])
-        torch.testing.assert_close(xt, expected[:, 0], atol=1e-5, rtol=1e-5)
-
-        with_time = pt_dict_to_pyhealth_samples(tensors, time_as_feature=True)
-        self.assertEqual(with_time[0]["xt"].shape, (178, 2))
+        with self.assertRaises(ValueError):
+            preprocess_mvcl_views_numpy(signals[..., 0])
 
     def test_tasks_can_be_imported_before_datasets(self):
         # A fresh interpreter: here pyhealth.datasets is already loaded.
@@ -281,36 +289,20 @@ class TestMVCLTrainingSleepEEGTask(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_normalize_like_uses_the_training_statistics(self):
-        train = {"samples": torch.randn(6, 1, 32), "labels": torch.zeros(6)}
-        test = {"samples": 3 * torch.randn(4, 1, 32) + 2, "labels": torch.zeros(4)}
+    def test_reference_gives_the_statistics(self):
+        rng = np.random.default_rng(0)
+        train = rng.normal(size=(6, 32, 1)).astype(np.float32)
+        test = (3 * rng.normal(size=(4, 32, 1)) + 2).astype(np.float32)
+        own = preprocess_mvcl_views_numpy(test)
+        like_train = preprocess_mvcl_views_numpy(test, reference=train)
 
-        def view(name, **kwargs):
-            samples = pt_dict_to_pyhealth_samples(test, **kwargs)
-            return torch.stack([s[name] for s in samples])
-
-        mean, std = train["samples"].mean(), train["samples"].std(correction=0)
-        expected = (test["samples"].transpose(1, 2) - mean) / std
-        torch.testing.assert_close(
-            view("xt", normalize_like=train), expected, rtol=1e-4, atol=1e-4
-        )
-        for name in ("xt", "xd", "xf"):
-            torch.testing.assert_close(view(name), view(name, normalize_like=test))
-            self.assertFalse(
-                torch.allclose(view(name), view(name, normalize_like=train), atol=0.1)
-            )
-
-    def test_pt_dict_to_pyhealth_samples_rejects_bad_input(self):
-        with self.assertRaises(KeyError):
-            pt_dict_to_pyhealth_samples({"samples": torch.randn(2, 1, 8)})
-        with self.assertRaises(ValueError):
-            pt_dict_to_pyhealth_samples(
-                {"samples": torch.randn(2, 1, 8), "labels": torch.zeros(3)}
-            )
-        with self.assertRaises(ValueError):
-            pt_dict_to_pyhealth_samples(
-                {"samples": torch.randn(2, 3, 8), "labels": torch.zeros(2)}
-            )
+        expected = (test - train.mean()) / train.std()
+        np.testing.assert_allclose(like_train[0], expected, rtol=1e-4, atol=1e-4)
+        for view, same, other in zip(
+            own, preprocess_mvcl_views_numpy(test, reference=test), like_train
+        ):
+            np.testing.assert_allclose(view, same)
+            self.assertFalse(np.allclose(view, other, atol=0.1))
 
 
 if __name__ == "__main__":

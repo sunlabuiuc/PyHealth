@@ -5,14 +5,13 @@ Paper: Multi-View Contrastive Learning for Robust Domain Adaptation in Medical
     Time Series Analysis (Oh and Bui, 2025), https://arxiv.org/abs/2506.22393
 
 The windows have the length used by TF-C
-(https://github.com/mims-harvard/TFC-pretraining): 200 points cropped to 178. The
-module also loads TF-C's own ``.pt`` files, the paper's target domains.
+(https://github.com/mims-harvard/TFC-pretraining): 200 points cropped to 178.
 """
 
 from __future__ import annotations
 
 import os
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, ClassVar
@@ -47,8 +46,7 @@ class MVCLTrainingSleepEEG(BaseTask):
     the windows are wake. The defaults follow the data that the paper pretrains on,
     distributed by TF-C as ``.pt`` files (569,100 windows, 10% wake): its stage
     counts are those of subjects 0 to 19 without the wake around sleep. Select
-    these with ``subjects=range(20)``. The files themselves are loaded by
-    :func:`~pyhealth.tasks.pt_file_to_sample_dataset`.
+    these with ``subjects=range(20)``.
 
     Attributes:
         task_name (str): The name of the task.
@@ -87,7 +85,8 @@ class MVCLTrainingSleepEEG(BaseTask):
 
         Args:
             window_size: Number of samples per window. Defaults to 200.
-            crop_length: Optional length to crop the windows to. Defaults to 178.
+            crop_length: Optional length to crop the windows to, at most
+                ``window_size``. Defaults to 178.
             eeg_channel: Which EEG channel to pick. Defaults to "EEG Fpz-Cz".
             wake_edge_minutes: Wake kept before the first and after the last sleep
                 epoch of a night, in minutes. None keeps the whole recording.
@@ -97,7 +96,21 @@ class MVCLTrainingSleepEEG(BaseTask):
             time_as_feature: Whether to add a time feature channel. Defaults to False.
             root_path: Dataset root, needed only if the metadata CSV holds paths
                 relative to it. Defaults to None.
+
+        Raises:
+            ValueError: If ``window_size`` is not positive, or ``crop_length`` is
+                not between 1 and ``window_size``.
+            TypeError: If ``subjects`` is a string instead of a list of subjects.
         """
+        if window_size < 1:
+            raise ValueError(f"window_size must be positive, got {window_size}.")
+        if crop_length is not None and not 1 <= crop_length <= window_size:
+            raise ValueError(
+                f"crop_length must be between 1 and window_size ({window_size}), "
+                f"got {crop_length}."
+            )
+        if isinstance(subjects, str):
+            raise TypeError(f"subjects must be a list, e.g. [{subjects!r}].")
         self.window_size = int(window_size)
         self.crop_length = int(crop_length) if crop_length is not None else None
         self.eeg_channel = eeg_channel
@@ -268,9 +281,7 @@ def preprocess_mvcl_views_numpy(
 
     Examples:
         >>> import numpy as np
-        >>> from pyhealth.tasks.mvcl_training_sleepedf_task import (
-        ...     preprocess_mvcl_views_numpy,
-        ... )
+        >>> from pyhealth.tasks import preprocess_mvcl_views_numpy
         >>> signal = np.random.randn(4, 178, 1).astype(np.float32)
         >>> [view.shape for view in preprocess_mvcl_views_numpy(signal)]
         [(4, 178, 1), (4, 178, 1), (4, 178, 1)]
@@ -291,173 +302,3 @@ def preprocess_mvcl_views_numpy(
         xf = _add_time_feature_numpy(xf)
 
     return xt, dx, xf
-
-
-def _to_tensor(data: Any, key_name: str) -> torch.Tensor:
-    """Convert input payloads to a detached CPU tensor for validation."""
-    if isinstance(data, torch.Tensor):
-        return data.detach().cpu()
-    try:
-        return torch.as_tensor(data).detach().cpu()
-    except Exception as err:  # pragma: no cover - defensive branch
-        raise TypeError(f"Could not convert `{key_name}` to tensor: {err}") from err
-
-
-def _normalize_signal_array(samples_obj: Any) -> np.ndarray:
-    """Normalize `.pt` sample tensor to [N, L] float32."""
-    signal_tensor = _to_tensor(samples_obj, "samples").float().contiguous()
-    if signal_tensor.ndim == 2:
-        return signal_tensor.numpy().astype(np.float32, copy=False)
-    if signal_tensor.ndim != 3:
-        raise ValueError(
-            "Expected `samples` shape [N, L], [N, 1, L], or [N, L, 1], "
-            f"got {tuple(signal_tensor.shape)}"
-        )
-
-    if signal_tensor.shape[1] == 1:
-        signal_tensor = signal_tensor[:, 0, :]
-    elif signal_tensor.shape[2] == 1:
-        signal_tensor = signal_tensor[:, :, 0]
-    else:
-        raise ValueError(
-            "Expected a single-channel tensor for `samples` when rank is 3; "
-            f"got {tuple(signal_tensor.shape)}"
-        )
-    return signal_tensor.numpy().astype(np.float32, copy=False)
-
-
-def _normalize_label_array(labels_obj: Any) -> np.ndarray:
-    """Normalize labels to [N] int64."""
-    label_tensor = _to_tensor(labels_obj, "labels").long().contiguous()
-    if label_tensor.ndim == 1:
-        return label_tensor.numpy().astype(np.int64, copy=False)
-    if label_tensor.ndim == 2 and 1 in label_tensor.shape:
-        return label_tensor.reshape(-1).numpy().astype(np.int64, copy=False)
-    raise ValueError(
-        f"Expected `labels` shape [N] or [N, 1], got {tuple(label_tensor.shape)}"
-    )
-
-
-def pt_dict_to_pyhealth_samples(
-    tensor_dict: Mapping[str, Any],
-    *,
-    patient_id_prefix: str = "epilepsy_patient",
-    record_id_prefix: str = "epilepsy_record",
-    time_as_feature: bool = False,
-    normalize_like: Mapping[str, Any] | None = None,
-) -> list[dict[str, Any]]:
-    """Converts `{samples, labels}` tensors into PyHealth raw sample dicts.
-
-    For a validation or test split, pass the training split's tensors as
-    ``normalize_like``, so that the views are normalized with the training
-    statistics. By default a split is normalized with its own, which shifts
-    its inputs whenever its class balance differs from the training split's.
-
-    Examples:
-        >>> import torch
-        >>> from pyhealth.tasks import pt_dict_to_pyhealth_samples
-        >>> tensors = {"samples": torch.randn(3, 1, 178), "labels": torch.arange(3)}
-        >>> samples = pt_dict_to_pyhealth_samples(tensors)
-        >>> len(samples), samples[0]["xt"].shape
-        (3, torch.Size([178, 1]))
-    """
-    if "samples" not in tensor_dict or "labels" not in tensor_dict:
-        keys = sorted(tensor_dict.keys())
-        raise KeyError(
-            "Expected keys `samples` and `labels` in tensor dict, "
-            f"but found keys: {keys}"
-        )
-
-    signal_array = _normalize_signal_array(tensor_dict["samples"])
-    label_array = _normalize_label_array(tensor_dict["labels"])
-
-    if signal_array.shape[0] != label_array.shape[0]:
-        raise ValueError(
-            "`samples` and `labels` length mismatch: "
-            f"{signal_array.shape[0]} vs {label_array.shape[0]}"
-        )
-
-    # preprocess_mvcl_views_numpy expects [N, L, D], use D=1 for single-channel EEG.
-    signal_np = np.ascontiguousarray(signal_array)[..., np.newaxis]
-    reference = None
-    if normalize_like is not None:
-        reference = _normalize_signal_array(normalize_like["samples"])[..., np.newaxis]
-    xt_np, dx_np, xf_np = preprocess_mvcl_views_numpy(
-        signal_np, time_as_feature=time_as_feature, reference=reference
-    )
-
-    samples: list[dict[str, Any]] = []
-    for i in range(signal_array.shape[0]):
-        samples.append(
-            {
-                "patient_id": f"{patient_id_prefix}_{i}",
-                "record_id": f"{record_id_prefix}_{i}",
-                "xt": torch.tensor(xt_np[i]),  # a copy, not a view of the file
-                "xd": torch.tensor(dx_np[i]),
-                "xf": torch.tensor(xf_np[i]),
-                "label": int(label_array[i]),
-            }
-        )
-    return samples
-
-
-def pt_file_to_sample_dataset(
-    pt_path: str | Path,
-    *,
-    dataset_name: str = "epilepsy_pt",
-    task_name: str = "MVCLTrainingEpilepsyPT",
-    in_memory: bool = True,
-    patient_id_prefix: str = "epilepsy_patient",
-    record_id_prefix: str = "epilepsy_record",
-    time_as_feature: bool = False,
-    normalize_like: str | Path | None = None,
-):
-    """Loads one TF-C `.pt` file (`{samples, labels}` tensors) as a SampleDataset.
-
-    For a validation or test file, pass the path of the training file as
-    ``normalize_like``, so that the views are normalized with the training
-    statistics (see :func:`pt_dict_to_pyhealth_samples`).
-
-    Examples:
-        >>> from pyhealth.tasks import pt_file_to_sample_dataset
-        >>> dataset = pt_file_to_sample_dataset(
-        ...     "/path/to/TFC-pretraining/datasets/Epilepsy/train.pt"
-        ... )  # doctest: +SKIP
-        >>> test = pt_file_to_sample_dataset(
-        ...     "/path/to/TFC-pretraining/datasets/Epilepsy/test.pt",
-        ...     normalize_like="/path/to/TFC-pretraining/datasets/Epilepsy/train.pt",
-        ... )  # doctest: +SKIP
-    """
-    # pyhealth.datasets imports pyhealth.tasks, so import it only when called
-    from pyhealth.datasets.sample_dataset import create_sample_dataset
-
-    tensor_dict = torch.load(pt_path, map_location="cpu", weights_only=True)
-
-    if not isinstance(tensor_dict, Mapping):
-        raise TypeError(
-            f"Expected `{pt_path}` to load as a mapping, got {type(tensor_dict)}"
-        )
-
-    samples = pt_dict_to_pyhealth_samples(
-        tensor_dict,
-        patient_id_prefix=patient_id_prefix,
-        record_id_prefix=record_id_prefix,
-        time_as_feature=time_as_feature,
-        normalize_like=(
-            None
-            if normalize_like is None
-            else torch.load(normalize_like, map_location="cpu", weights_only=True)
-        ),
-    )
-    return create_sample_dataset(
-        samples=samples,
-        input_schema={
-            "xt": "tensor",
-            "xd": "tensor",
-            "xf": "tensor",
-        },
-        output_schema={"label": "multiclass"},
-        dataset_name=dataset_name,
-        task_name=task_name,
-        in_memory=in_memory,
-    )

@@ -57,6 +57,7 @@ class _MultiViewContrastiveBase(BaseModel):
 
         Pretraining does not predict the dataset's label, so ``mode`` is
         ``None`` in that stage and ``Trainer.evaluate`` reports the loss only.
+        ``Trainer.inference`` needs predictions, so use it after fine-tuning.
         """
         if self.__dict__.get("training_stage") == "pretrain":
             return {}

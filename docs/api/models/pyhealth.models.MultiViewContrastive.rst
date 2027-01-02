@@ -10,7 +10,7 @@ smaller labeled target domain.
   model: Transformer encoders for the time (``xt``), derivative (``xd``) and
   frequency (``xf``) views of a signal.
   :class:`~pyhealth.tasks.MVCLTrainingSleepEEG` and
-  :func:`~pyhealth.tasks.pt_file_to_sample_dataset` produce these views.
+  :func:`~pyhealth.tasks.preprocess_mvcl_views_numpy` produce these views.
 - :class:`~pyhealth.models.MultiViewContrastiveModel` takes any number of
   views with your own encoders, projections and augmentations.
 
@@ -39,7 +39,7 @@ the prediction head is copied.
 
     from pyhealth.datasets import SleepEDFDataset, get_dataloader
     from pyhealth.models import MultiViewContrastiveTimeSeriesModel
-    from pyhealth.tasks import MVCLTrainingSleepEEG, pt_file_to_sample_dataset
+    from pyhealth.tasks import MVCLTrainingSleepEEG
     from pyhealth.trainer import Trainer
 
     # source domain: sleep EEG, labels unused
@@ -52,12 +52,8 @@ the prediction head is copied.
         epochs=2,
     )
 
-    # target domain: seizure detection, TF-C ``.pt`` files
-    train = pt_file_to_sample_dataset("/path/to/Epilepsy/train.pt")
-    test = pt_file_to_sample_dataset(
-        "/path/to/Epilepsy/test.pt",
-        normalize_like="/path/to/Epilepsy/train.pt",  # use training statistics
-    )
+    # target domain: ``train`` and ``test`` are labeled datasets with the same
+    # views, e.g. Epilepsy, loaded in examples/mvcl_training_sleepedf.ipynb
     model = MultiViewContrastiveTimeSeriesModel(train)
     model.load_pretrained_encoder(source_model)
     model.set_stage("finetune")

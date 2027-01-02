@@ -6,14 +6,10 @@ pyhealth.tasks.MVCLTrainingSleepEEG
     :undoc-members:
     :show-inheritance:
 
-Loading TF-C tensor files
--------------------------
+Views of other signals
+----------------------
 
-The target domains of the MVCL paper are distributed as ``.pt`` files holding
-``samples`` and ``labels`` tensors (see `TF-C
-<https://github.com/mims-harvard/TFC-pretraining>`_). These functions give them
-the same three views as the task.
+The target domain needs the same three views. This function computes them from
+an array of windows, normalized with the statistics of the training windows:
 
-.. autofunction:: pyhealth.tasks.pt_file_to_sample_dataset
-
-.. autofunction:: pyhealth.tasks.pt_dict_to_pyhealth_samples
+.. autofunction:: pyhealth.tasks.preprocess_mvcl_views_numpy
