@@ -282,6 +282,12 @@ class EmbeddingModel(BaseModel):
                     field_name,
                 )
 
+    def is_linear(self, field_name: str) -> bool:
+        """Whether a field has a linear embedding, whose bias makes zero padding nonzero."""
+        return field_name in self.embedding_layers and isinstance(
+            self.embedding_layers[field_name], nn.Linear
+        )
+
     def forward(
         self,
         inputs: Dict[str, torch.Tensor],

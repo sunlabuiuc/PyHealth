@@ -5,7 +5,7 @@ import torch.nn as nn
 
 from pyhealth.datasets import SampleDataset
 from pyhealth.models import BaseModel
-from pyhealth.models.utils import get_last_visit
+from pyhealth.models.utils import get_last_visit, get_series_mask, mask_lengths
 from .transformer import MultiHeadedAttention
 from pyhealth.interpret.api import CheferInterpretable
 
@@ -392,6 +392,9 @@ class StageAttentionNet(BaseModel, CheferInterpretable):
 
     """
 
+    # The interpretability methods build their masks with it too.
+    series_mask = staticmethod(get_series_mask)
+
     def __init__(
         self,
         dataset: SampleDataset,
@@ -462,7 +465,9 @@ class StageAttentionNet(BaseModel, CheferInterpretable):
                       can be provided as the last element of the feature
                       tuple. If not provided, masks will be generated from
                       the embedded values (non-zero entries are treated as
-                      valid).
+                      valid). The embedding bias makes the padding of a
+                      numeric series nonzero, so pass
+                      ``model.series_mask(raw_values)``.
 
                 The label key should contain the true labels for loss
                 computation.
@@ -621,6 +626,15 @@ class StageAttentionNet(BaseModel, CheferInterpretable):
             else:
                 value = value.to(self.device)
 
+            if (
+                value.dim() == 3
+                and len(feature) == len(schema)
+                and self.embedding_model.is_linear(feature_key)
+            ):
+                # The embedding bias makes padded steps nonzero, so take the mask
+                # from the raw values.
+                feature = feature + (self.series_mask(value),)
+
             value = self.embedding_model({feature_key: value})[feature_key]
 
             i = schema.index("value")
@@ -699,7 +713,9 @@ class StageAttentionNet(BaseModel, CheferInterpretable):
             if mask is None:
                 if value is not None:
                     v = value.to(device)
-                    if has_inner_axis:
+                    if v.dim() == 3 and self.embedding_model.is_linear(key):
+                        mask = self.series_mask(v)
+                    elif has_inner_axis:
                         # 0.0 is a valid measurement; only an all-zero
                         # feature vector is padding.
                         mask = (v.abs().sum(dim=-1) != 0).int()
@@ -727,7 +743,7 @@ class StageAttentionNet(BaseModel, CheferInterpretable):
                 # Nested sequences: collapse inner dimension
                 mask = mask.any(dim=2).int()
 
-            last_idx = mask.sum(dim=1).long() - 1
+            last_idx = mask_lengths(mask) - 1
             last_idx = last_idx.clamp(min=0)
             attn = r[
                 torch.arange(batch_size, device=device), last_idx

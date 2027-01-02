@@ -247,6 +247,21 @@ class BaseInterpreter(ABC):
             )
         return logits.argmax(dim=-1)
 
+    def _step_mask(self, key: str, val: torch.Tensor) -> torch.Tensor:
+        """Marks the steps of a raw numeric series that the model reads as data.
+
+        Models that keep all-zero steps inside a series define ``series_mask``;
+        for the others every all-zero step is padding.
+        """
+        series_mask = getattr(self.model, "series_mask", None)
+        if (
+            series_mask is not None
+            and val.dim() == 3
+            and self.model.get_embedding_model().is_linear(key)
+        ):
+            return series_mask(val).int()
+        return (val.abs().sum(dim=-1) != 0).int()
+
     def _prediction_mode(self) -> str:
         """Resolve the prediction mode from the model. 
         

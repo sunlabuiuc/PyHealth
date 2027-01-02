@@ -12,6 +12,7 @@ from torch import nn
 from pyhealth.datasets import SampleDataset
 from pyhealth.models import BaseModel
 from pyhealth.models.embedding import EmbeddingModel
+from pyhealth.models.utils import get_series_mask
 from pyhealth.interpret.api import CheferInterpretable
 
 # VALID_OPERATION_LEVEL = ["visit", "event"]
@@ -369,6 +370,9 @@ class Transformer(BaseModel, CheferInterpretable):
         ['logit', 'loss', 'y_prob', 'y_true']
     """
 
+    # The interpretability methods build their masks with it too.
+    series_mask = staticmethod(get_series_mask)
+
     def __init__(
         self,
         dataset: SampleDataset,
@@ -466,7 +470,9 @@ class Transformer(BaseModel, CheferInterpretable):
                       it can be provided as the last element of the
                       feature tuple. If not provided, masks will be
                       generated from the embedded values (non-zero
-                      entries are treated as valid).
+                      entries are treated as valid). The embedding bias
+                      makes the padding of a numeric series nonzero, so
+                      pass ``model.series_mask(raw_values)``.
 
                 The label key should contain the true labels for loss
                 computation.
@@ -511,6 +517,7 @@ class Transformer(BaseModel, CheferInterpretable):
                 mask = mask.to(self.device).bool()
                 while mask.dim() > 2:
                     mask = mask.any(dim=-1)
+                mask = mask[:, : self.max_seq_len]
             else:
                 mask = self._mask_from_embeddings(value).to(self.device)
 
@@ -579,6 +586,15 @@ class Transformer(BaseModel, CheferInterpretable):
                 )
             else:
                 value = value.to(self.device)
+
+            if (
+                value.dim() == 3
+                and len(feature) == len(schema)
+                and self.embedding_model.is_linear(feature_key)
+            ):
+                # The embedding bias makes padded steps nonzero, so take the mask
+                # from the raw values.
+                feature = feature + (self.series_mask(value),)
 
             if mask is not None:
                 mask = mask.to(self.device)
