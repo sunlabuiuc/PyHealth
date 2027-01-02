@@ -20,7 +20,7 @@ def _removed_1x_class(name: str, replacement: str) -> type:
         cls = type(self).__name__
         if cls != name:
             # An in-tree or user dataset still built on the 1.x base class
-            # (e.g. SHHSDataset, MIMICExtractDataset). It never worked on 2.x: the stub set no
+            # (e.g. MIMICExtractDataset). It never worked on 2.x: the stub set no
             # attributes and provided no set_task.
             raise NotImplementedError(
                 f"{cls} is built on {name}, which was removed in PyHealth "
@@ -144,6 +144,7 @@ from .bmd_hs import BMDHSDataset
 from .support2 import Support2Dataset
 from .tadpole import TADPOLEDataset as TADPOLEDataset
 from .synthea_csv import SyntheaCSVDataset as SyntheaCSVDataset
+from .ukbiobank import UKBiobankDataset as UKBiobankDataset
 from .tcga_prad import TCGAPRADDataset
 from .vsac import VSACDataset as VSACDataset
 from .splitter import (

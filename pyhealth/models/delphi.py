@@ -12,6 +12,12 @@ reference model (https://github.com/gerstung-lab/Delphi). This module is
 self-contained: it subclasses :class:`~pyhealth.models.BaseModel` and does
 not import other concrete models or tasks.
 
+As in the reference, ``mask_ties`` hides tokens at the same age as the event
+being predicted and counts the wait from the last token left. Only the losses
+do this. Predictions use the full history, because
+:class:`~pyhealth.trainer.Trainer` passes labels during evaluation too and
+masking by the label's date would leak it.
+
 Two changes adapt that model to PyHealth's :class:`~pyhealth.trainer.Trainer`:
 
 * ``codes`` and ``next_code`` can use different index spaces. Embeddings and
@@ -46,29 +52,25 @@ def _new_gelu(x: torch.Tensor) -> torch.Tensor:
 
 
 def _attention_mask(
-    codes: torch.Tensor, ages: torch.Tensor, mask_ties: bool
+    codes: torch.Tensor,
+    ages: torch.Tensor,
+    target_ages: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """Causal mask of shape ``[B, 1, T, T]`` (query, key).
 
     Query ``i`` attends to key ``j <= i`` when both tokens are real
-    (``codes != 0``). With ``mask_ties``, an earlier token at the same age
-    is hidden. The diagonal stays on, so a tied or padded row still has a
-    finite softmax.
+    (``codes != 0``). With ``target_ages``, the age of the event each query
+    predicts, keys at that age are hidden, the query itself included. A row
+    with nothing left keeps its diagonal, so the softmax stays finite.
     """
-    batch, length = codes.shape
+    length = codes.size(1)
     valid = codes != 0
-    causal = torch.tril(torch.ones(length, length, device=codes.device, dtype=torch.bool))
-    allow = valid.view(batch, length, 1) & valid.view(batch, 1, length) & causal
-    if mask_ties:
-        same_age = ages.unsqueeze(2) == ages.unsqueeze(1)
-        earlier = torch.tril(
-            torch.ones(length, length, device=codes.device, dtype=torch.bool),
-            diagonal=-1,
-        )
-        tied = same_age & earlier & valid.view(batch, length, 1) & valid.view(batch, 1, length)
-        allow = allow & ~tied
+    ones = torch.ones(length, length, device=codes.device, dtype=torch.bool)
+    allow = valid.unsqueeze(2) & valid.unsqueeze(1) & torch.tril(ones)
+    if target_ages is not None:
+        allow = allow & (ages.unsqueeze(1) != target_ages.unsqueeze(2))
     eye = torch.eye(length, device=codes.device, dtype=torch.bool)
-    return (allow | eye).view(batch, 1, length, length)
+    return (allow | (eye & ~allow.any(dim=-1, keepdim=True))).unsqueeze(1)
 
 
 def _competing_nll(
@@ -197,9 +199,10 @@ class Delphi(BaseModel):
     metrics) and ``time_to_next`` (days until that event). The loss is
     next-event cross-entropy plus the exponential competing-risks
     log-likelihood of the wait. Cross-entropy uses the label vocabulary.
-    The time loss and ``dt_pred`` use every token except padding, which is
-    the rate ``generate_trajectory`` samples before ``no_repeat`` or
-    ``top_k``.
+    The time loss, ``dt_pred`` and ``generate_trajectory`` all sum the rate
+    over every token except padding. ``dt_pred`` and
+    ``generate_trajectory`` compute it from the full history. With
+    ``mask_ties`` the losses first hide tokens at the target event's age.
 
     Args:
         dataset: Sample dataset whose processors supply the code and label
@@ -215,8 +218,13 @@ class Delphi(BaseModel):
             the reference configuration.
         bias: Bias on linear layers and layer norms. Default False. The
             age projection is always bias-free.
-        mask_ties: Hide earlier tokens that share the query's age.
-            Default True.
+        mask_ties: In the losses, hide tokens at the same age as the event
+            being predicted and count the wait from the last token left.
+            The model then learns to predict the next event on a later
+            date, so leave samples with ``time_to_next == 0`` out of an
+            evaluation: ``test.subset([i for i, sample in enumerate(test)
+            if float(sample["time_to_next"]) > 0])``. Predictions always
+            use the full history. Default True.
         causal_sequence_loss: Add teacher-forced next-token losses on
             prefix steps, as well as the labeled next event. Default True.
 
@@ -331,11 +339,15 @@ class Delphi(BaseModel):
         return codes, ages
 
     def _hidden(
-        self, codes: torch.Tensor, ages: torch.Tensor
+        self,
+        codes: torch.Tensor,
+        ages: torch.Tensor,
+        mask: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
+        if mask is None:
+            mask = _attention_mask(codes, ages)
         token = self.transformer.token_drop(self.transformer.wte(codes))
         hidden = self.transformer.drop(token + self.transformer.wae(ages))
-        mask = _attention_mask(codes, ages, self.mask_ties)
         weights = []
         for block in self.transformer.h:
             hidden, layer_weights = block(hidden, mask)
@@ -359,10 +371,15 @@ class Delphi(BaseModel):
             and ``dt_pred`` when labels are present. ``dt_pred`` is the
             expected waiting time in days. It is ``exp(-logsumexp)`` over
             the full vocabulary at the last real token, with padding
-            removed, the same rate as the time loss. ``t_min`` shifts only
-            that loss, so it is not included. Class logits stay on the
-            label vocabulary for cross-entropy. ``attn`` is the attention
-            averaged over layers and heads.
+            removed. The time loss sums the same tokens, but with
+            ``mask_ties`` it can come from the masked pass below. ``t_min``
+            shifts only that loss, so it is not included. Class logits
+            stay on the label vocabulary for cross-entropy. ``attn`` is the
+            attention averaged over layers and heads. Everything except the
+            losses uses the full history and is the same with or without
+            labels. With ``mask_ties``, a batch that has tokens to hide
+            gets a second pass for the losses, so ``loss_ce`` may not
+            equal the cross-entropy of ``logit``.
         """
         codes, ages = self._codes_and_ages(kwargs["codes"], kwargs["ages"])
         hidden, attn = self._hidden(codes, ages)
@@ -378,6 +395,27 @@ class Delphi(BaseModel):
             return output
         y_true = kwargs["next_code"].to(self.device).long().view(-1)
         waits = kwargs["time_to_next"].to(self.device).float().view(-1)
+        free_hazard = last_logit.clone()
+        free_hazard[..., 0] = float("-inf")
+        # Age of the event each step predicts: the next token, or the label.
+        last = (codes != 0).sum(dim=1, keepdim=True).clamp(min=1) - 1
+        target_ages = torch.cat([ages[:, 1:], ages[:, -1:]], dim=1)
+        target_ages = target_ages.scatter(
+            1, last, ages.gather(1, last) + waits.unsqueeze(1)
+        )
+        step_waits = (target_ages - ages).clamp(min=0)
+        if self.mask_ties:
+            mask = _attention_mask(codes, ages, target_ages)
+            if not torch.equal(mask, _attention_mask(codes, ages)):
+                hidden, _ = self._hidden(codes, ages, mask)
+                full_logit = self.lm_head(hidden)
+                last_logit = self._last_logits(full_logit, codes)
+                class_logit = last_logit.index_select(-1, self.label_to_token_idx)
+                steps = torch.arange(codes.size(1), device=codes.device)
+                last_seen = (mask[:, 0] * steps).argmax(dim=-1)
+                seen_ages = ages.gather(1, last_seen)
+                step_waits = (target_ages - seen_ages).clamp(min=0)
+                waits = step_waits.gather(1, last).squeeze(1)
         target_hazard = last_logit.clone()
         target_hazard[..., 0] = float("-inf")
         target_nll, _ = _competing_nll(target_hazard, waits, self.t_min)
@@ -394,9 +432,8 @@ class Delphi(BaseModel):
                 prefix_ce = F.cross_entropy(prefix_logit, codes[:, 1:][step])
                 prefix_hazard = full_logit[:, :-1].clone()
                 prefix_hazard[..., 0] = float("-inf")
-                prefix_dt = (ages[:, 1:] - ages[:, :-1]).clamp(min=0)
                 prefix_nll, _ = _competing_nll(
-                    prefix_hazard[step], prefix_dt[step], self.t_min
+                    prefix_hazard[step], step_waits[:, :-1][step], self.t_min
                 )
                 n_prefix = int(step.sum())
                 loss_ce = (loss_ce * n_target + prefix_ce * n_prefix) / (
@@ -411,7 +448,7 @@ class Delphi(BaseModel):
                 "loss_ce": loss_ce,
                 "loss_dt": loss_dt,
                 "loss": loss_ce + loss_dt,
-                "dt_pred": torch.exp(-torch.logsumexp(target_hazard, dim=-1)),
+                "dt_pred": torch.exp(-torch.logsumexp(free_hazard, dim=-1)),
             }
         )
         return output
@@ -430,8 +467,10 @@ class Delphi(BaseModel):
         """Sample a continuation of each trajectory.
 
         Waiting time is the minimum of independent exponential races, one
-        per token except padding. That total rate is the same one the time
-        loss and ``dt_pred`` use. The sampled disease is which race wins.
+        per token except padding. Each step takes its rates from the full
+        history, like ``dt_pred``, including every code of the last visit.
+        A model trained with ``mask_ties`` has learned those rates for the
+        next event on a later date. The sampled disease is which race wins.
         Padding (index 0) is never sampled. Tokens already in the history
         are blocked when ``no_repeat`` is set, except ``<unk>`` (index 1),
         and ``top_k`` can drop further tokens before the draw. Generation

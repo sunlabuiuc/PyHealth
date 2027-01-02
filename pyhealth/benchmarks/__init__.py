@@ -1,5 +1,15 @@
 """Base abstractions for defining and executing PyHealth benchmarks."""
 
+from .apn_forecasting import (
+    APN_PHYSIONET2012_REPORTED,
+    APN_PHYSIONET2012_REPORTED_STD,
+    APN_PHYSIONET2012_SEEDS,
+    ForecastPredictions,
+    aggregate_multiseed_forecasts,
+    build_apn_rq5_report,
+    compare_apn_forecasts,
+    run_apn_physionet2012_benchmark,
+)
 from .autoimprove import (
     AUTOIMPROVE_TARGET,
     autoimprove_model_entry,
@@ -68,8 +78,19 @@ from .robustness import (
     masked_history_batches,
     rank_stability_report,
 )
+from .translation import TranslationBenchmark, translation_details
+from .translation_report import (
+    TranslationReport,
+    build_translation_report,
+    load_report_config,
+    load_results,
+    plot_translation_report,
+)
 
 __all__ = [
+    "APN_PHYSIONET2012_REPORTED",
+    "APN_PHYSIONET2012_REPORTED_STD",
+    "APN_PHYSIONET2012_SEEDS",
     "APPENDICITIS_BENCHMARK_SEEDS",
     "AUTOIMPROVE_TARGET",
     "DEFAULT_APPENDICITIS_MODELS",
@@ -88,6 +109,7 @@ __all__ = [
     "Benchmark",
     "ClinicalScore",
     "Evaluation",
+    "ForecastPredictions",
     "InputXGradient",
     "LabelEfficiencyBenchmark",
     "LabelEfficiencySplit",
@@ -105,12 +127,18 @@ __all__ = [
     "ScoreItem",
     "TabularHistGBM",
     "TabularUltrasoundFusion",
+    "TranslationBenchmark",
+    "TranslationReport",
+    "aggregate_multiseed_forecasts",
     "autoimprove_model_entry",
+    "build_apn_rq5_report",
     "build_interpreter",
+    "build_translation_report",
     "check_future_inputs",
     "check_patient_overlap",
     "check_processor_fit",
     "check_task",
+    "compare_apn_forecasts",
     "compute_alvarado_score",
     "compute_pas_score",
     "evaluate_missing_history",
@@ -121,11 +149,16 @@ __all__ = [
     "is_autoimprove_target",
     "kendall_tau_b",
     "load_port_results",
+    "load_report_config",
+    "load_results",
     "masked_history_batches",
     "plot_port_report",
+    "plot_translation_report",
     "rank_stability_report",
+    "run_apn_physionet2012_benchmark",
     "run_autoimprove_seed",
     "subsample_patient_count",
     "subsample_training_patients",
+    "translation_details",
     "yaib_mimic4_predictions",
 ]
