@@ -464,6 +464,18 @@ class TestTaskHelpersAndLeakage:
         assert s1["raw_items"]["avpu_level"] == 1.0
         assert s1["raw_items"]["hypercapnic_scale2"] == 1.0
 
+        # Disabling infer_hypercapnic_scale2 keeps NEWS2 strictly on Scale 1
+        task_scale1 = WardDeteriorationMIMIC4(
+            feature_set="vitals_labs",
+            horizon_hours=24.0,
+            sample_every_hours=12.0,
+            min_ward_hours=0.0,
+            lookback_hours=24.0,
+            infer_hypercapnic_scale2=False,
+        )
+        sd_scale1 = dataset.set_task(task_scale1)
+        assert sd_scale1[1]["raw_items"]["hypercapnic_scale2"] == 0.0
+
 
 class TestWardDeteriorationBenchmark:
     """End-to-end RQ6 benchmark verification on synthetic MIMIC-IV ward cohorts."""

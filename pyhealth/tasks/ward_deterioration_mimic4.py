@@ -354,15 +354,18 @@ _LAB_ID_TO_NAME = _build_itemid_lookup(_LAB_ITEMIDS)
 class WardDeteriorationMIMIC4(BaseTask):
     """ICU transfer or in-hospital death within 24 h on general wards (MIMIC-IV).
 
-    Works with :class:`~pyhealth.datasets.MIMIC4EHRDataset` (with tables
-    ``["transfers", "labevents", "chartevents"]``) or unified
-    :class:`~pyhealth.datasets.MIMIC4Dataset` (optionally adding ``ed_root``
-    with ``ed_tables=["triage", "vitalsign"]`` to capture pre-ward ED vitals).
+    Works with :class:`~pyhealth.datasets.MIMIC4EHRDataset` (passing
+    ``tables=["transfers", "labevents", "chartevents"]``; ``patients``,
+    ``admissions``, and ``icustays`` are loaded automatically by
+    ``MIMIC4EHRDataset``) or unified :class:`~pyhealth.datasets.MIMIC4Dataset`
+    (optionally adding ``ed_root`` with ``ed_tables=["triage", "vitalsign"]``
+    to capture pre-ward ED vitals).
 
     Cohort & temporal protocol:
         - Adult inpatient admissions (``age >= min_age``, default 18) containing
           at least one general-ward transfer segment (non-ICU, non-ED, non-PACU
-          careunit in ``transfers``).
+          careunit in ``transfers``; ``"Neuro Stepdown"`` is treated as a
+          step-down ward rather than an ICU careunit).
         - Deterioration event time ``t_event`` is the earliest of:
           (a) ICU transfer (first ICU transfer or ``icustays.intime`` strictly
           after general-ward entry; MIMIC-IV ``transfers`` has no planned vs.
@@ -379,6 +382,18 @@ class WardDeteriorationMIMIC4(BaseTask):
           ``t`` enter a sample. Laboratory observations use ``storetime``
           (when results are clinically posted), falling back to ``charttime``
           only when ``storetime`` is missing.
+        - NEWS2 Scale 2 heuristic proxy: clinical NEWS2 Scale 2 requires a
+          clinician-prescribed 88-92% SpO2 target, which is not stored as a
+          structured order in MIMIC-IV. When ``infer_hypercapnic_scale2=True``
+          (default), ``hypercapnic_scale2`` is heuristically set to ``1.0``
+          whenever the latest blood gas in the lookback window has
+          ``pco2 > 45 mmHg`` and either ``ph >= 7.35`` (compensated chronic
+          hypercapnia) or missing ``ph``. Set ``infer_hypercapnic_scale2=False``
+          to disable this proxy and evaluate NEWS2 strictly on Scale 1.
+        - Default bedside imputations: when at least one core vital sign is
+          observed in the lookback window, missing oxygen-delivery records
+          default to room air (``supplemental_o2 = 0.0``) and missing GCS
+          records default to Alert (``avpu_level = 0.0``).
 
     Args:
         feature_set: ``"score_inputs"`` (8 NEWS2/MEWS bedside inputs) or
@@ -397,6 +412,10 @@ class WardDeteriorationMIMIC4(BaseTask):
             pass an integer to cap early-stay samples).
         require_any_vital: When ``True`` (default), skip prediction times with
             zero observed vital signs in the lookback window.
+        infer_hypercapnic_scale2: When ``True`` (default), heuristically set
+            ``hypercapnic_scale2 = 1.0`` when ``pco2 > 45`` and
+            ``ph >= 7.35`` (or ``ph`` is missing). Set to ``False`` to keep
+            ``hypercapnic_scale2 = 0.0`` and run NEWS2 on Scale 1 only.
 
     Examples:
         >>> from pyhealth.tasks import WardDeteriorationMIMIC4
@@ -430,6 +449,7 @@ class WardDeteriorationMIMIC4(BaseTask):
         min_age: float = 18.0,
         max_samples_per_admission: int | None = None,
         require_any_vital: bool = True,
+        infer_hypercapnic_scale2: bool = True,
     ) -> None:
         if feature_set not in WARD_DETERIORATION_FEATURE_SETS:
             raise ValueError(
@@ -452,6 +472,7 @@ class WardDeteriorationMIMIC4(BaseTask):
         self.min_age = float(min_age)
         self.max_samples_per_admission = max_samples_per_admission
         self.require_any_vital = bool(require_any_vital)
+        self.infer_hypercapnic_scale2 = bool(infer_hypercapnic_scale2)
 
     @property
     def feature_names(self) -> tuple[str, ...]:
@@ -577,7 +598,12 @@ class WardDeteriorationMIMIC4(BaseTask):
                         break
 
                     win_start = pred_time - lookback_td
-                    snapshot = self._snapshot_at(obs, win_start=win_start, pred_time=pred_time)
+                    snapshot = self._snapshot_at(
+                        obs,
+                        win_start=win_start,
+                        pred_time=pred_time,
+                        infer_hypercapnic_scale2=self.infer_hypercapnic_scale2,
+                    )
                     if self.require_any_vital and not snapshot["has_vital"]:
                         pred_time += step_td
                         continue
@@ -737,6 +763,7 @@ class WardDeteriorationMIMIC4(BaseTask):
         obs: list[tuple[datetime, str, float]],
         win_start: datetime,
         pred_time: datetime,
+        infer_hypercapnic_scale2: bool = True,
     ) -> dict[str, Any]:
         """Take the last observation of each variable inside ``[win_start, pred_time]``."""
         latest: dict[str, float] = {}
@@ -747,10 +774,15 @@ class WardDeteriorationMIMIC4(BaseTask):
                 continue
             latest[name] = val
 
-        # Derive hypercapnic respiratory failure indicator (NEWS2 Scale 2)
+        # Derive hypercapnic respiratory failure proxy (NEWS2 Scale 2)
         pco2 = latest.get("pco2")
         ph = latest.get("ph")
-        if pco2 is not None and pco2 > 45.0 and (ph is None or ph >= 7.35):
+        if (
+            infer_hypercapnic_scale2
+            and pco2 is not None
+            and pco2 > 45.0
+            and (ph is None or ph >= 7.35)
+        ):
             latest["hypercapnic_scale2"] = 1.0
         else:
             latest.setdefault("hypercapnic_scale2", 0.0)

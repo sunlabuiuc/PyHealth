@@ -848,6 +848,7 @@ class WardDeteriorationBenchmark(Benchmark):
                             min_age=self.task.min_age,
                             max_samples_per_admission=self.task.max_samples_per_admission,
                             require_any_vital=self.task.require_any_vital,
+                            infer_hypercapnic_scale2=self.task.infer_hypercapnic_scale2,
                         )
                     out[ev] = self.run()
                 except (RuntimeError, ValueError, TypeError, KeyError, OSError) as exc:
