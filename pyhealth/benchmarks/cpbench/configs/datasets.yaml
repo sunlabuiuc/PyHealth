@@ -91,7 +91,7 @@ datasets:
     root_marker: mimic-cxr-2.0.0-metadata.csv.gz
     tables_kwarg: tables
     tables: [metadata, chexpert]
-    description: MIMIC-CXR-JPG labels and metadata (CheXpert labeler); the root holds mimic-cxr-2.0.0-metadata.csv.gz and mimic-cxr-2.0.0-chexpert.csv.gz. The class writes a metadata file into the root, so give a folder of links.
+    description: MIMIC-CXR-JPG labels and metadata (CheXpert labeler); the root holds mimic-cxr-2.0.0-metadata.csv.gz and mimic-cxr-2.0.0-chexpert.csv.gz.
 
   chestxray14_mimic_cxr:
     dataset_class: PooledDataset

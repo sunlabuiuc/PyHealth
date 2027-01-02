@@ -1,4 +1,7 @@
 version: "2.1.0"
+# No file named mimic-cxr-2.0.0-metadata-pyhealth.csv is read or written. The name
+# stands for mimic-cxr-2.0.0-metadata.csv.gz with a padded StudyTime and an
+# image_path column, which MIMIC4CXRDataset adds while loading.
 tables:
   metadata:
     file_path: "mimic-cxr-2.0.0-metadata-pyhealth.csv"

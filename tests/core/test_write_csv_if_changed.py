@@ -1,7 +1,7 @@
-"""Tests for how :class:`~pyhealth.datasets.MIMIC4CXRDataset` writes its index.
+"""Tests for how ``write_csv_if_changed`` writes a dataset index.
 
-Several processes may load one MIMIC-CXR folder at once, so the index must never
-be visible half-written. The metadata here is synthetic: invented IDs, no images.
+Several processes may load one data folder at once, so the index must never
+be visible half-written. The rows here are synthetic: invented IDs.
 """
 
 import os
@@ -13,13 +13,12 @@ from unittest.mock import patch
 
 import pandas as pd
 
-from pyhealth.datasets import MIMIC4CXRDataset
+from pyhealth.datasets.metadata_csv import write_csv_if_changed
 
-SOURCE = "mimic-cxr-2.0.0-metadata.csv.gz"
 INDEX = "mimic-cxr-2.0.0-metadata-pyhealth.csv"
 
 
-class TestMIMIC4CXRMetadataIndex(unittest.TestCase):
+class TestWriteCsvIfChanged(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -28,7 +27,7 @@ class TestMIMIC4CXRMetadataIndex(unittest.TestCase):
         self._write_source(["a1"])
 
     def _write_source(self, dicom_ids):
-        pd.DataFrame(
+        self.source = pd.DataFrame(
             {
                 "dicom_id": dicom_ids,
                 "subject_id": "10000001",
@@ -36,29 +35,20 @@ class TestMIMIC4CXRMetadataIndex(unittest.TestCase):
                 "StudyDate": "21800101",
                 "StudyTime": "123.002",
             }
-        ).to_csv(self.root / SOURCE, index=False)
+        )
 
     def _prepare(self):
-        # prepare_metadata alone: building the whole dataset is tested elsewhere
-        dataset = MIMIC4CXRDataset.__new__(MIMIC4CXRDataset)
-        dataset.prepare_metadata(str(self.root))
+        write_csv_if_changed(self.source, self.index)
 
     def _dicom_ids(self):
         return pd.read_csv(self.index)["dicom_id"].tolist()
 
     def _leftovers(self):
-        return sorted(set(os.listdir(self.root)) - {SOURCE, INDEX})
+        return sorted(set(os.listdir(self.root)) - {INDEX})
 
     def test_writes_the_index(self):
         self._prepare()
-        row = pd.read_csv(self.index, dtype=str).iloc[0]
-        self.assertEqual(row["StudyTime"], "000123")
-        self.assertEqual(
-            row["image_path"],
-            os.path.join(
-                str(self.root), "files", "p10", "p10000001", "s50000001", "a1.jpg"
-            ),
-        )
+        self.assertEqual(self._dicom_ids(), ["a1"])
         self.assertEqual(self._leftovers(), [])
 
     def test_an_up_to_date_index_is_not_rewritten(self):

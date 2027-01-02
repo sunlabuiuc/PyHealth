@@ -499,6 +499,15 @@ class BaseDataset(ABC):
         self._global_event_df = None
         self._unique_patient_ids = None
 
+    def _source_path(self, file_path: str) -> str:
+        """Returns the file whose contents a config's ``file_path`` stands for.
+
+        The cache key covers the size and modification time of this file. A subclass
+        whose ``_scan_table`` reads another file for some ``file_path`` must return
+        that file here, so that changing it gives a new cache.
+        """
+        return clean_path(f"{self.root}/{file_path}")
+
     def _init_cache_dir(self, cache_dir: str | Path | None) -> Path:
         """Returns the cache directory path.
 
@@ -546,7 +555,7 @@ class BaseDataset(ABC):
             key["config"] = hashlib.sha256(config_json.encode()).hexdigest()
             key["sources"] = {
                 table: [
-                    _source_fingerprint(clean_path(f"{self.root}/{file_path}"))
+                    _source_fingerprint(self._source_path(file_path))
                     for file_path in [cfg.file_path, *(j.file_path for j in cfg.join)]
                 ]
                 for table in sorted(self.tables)
