@@ -292,6 +292,7 @@ Available Tasks
     Patient Linkage (MIMIC-III) <tasks/pyhealth.tasks.patient_linkage_mimic3>
     Readmission Prediction <tasks/pyhealth.tasks.readmission_prediction>
     Stress Detection (PMData) <tasks/pyhealth.tasks.PMDataStressDetection>
+    MMASH Sleep Efficiency <tasks/pyhealth.tasks.MMASHSleepEfficiency>
     Sleep Staging <tasks/pyhealth.tasks.sleep_staging>
     Sleep Staging (SleepEDF) <tasks/pyhealth.tasks.SleepStagingSleepEDF>
     Sleep-EDF Forecasting <tasks/pyhealth.tasks.SleepEDFForecasting>
