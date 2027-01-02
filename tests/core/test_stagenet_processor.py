@@ -382,6 +382,80 @@ class TestStageNetTensorProcessor(unittest.TestCase):
         self.assertIn("feature_dim=3", repr_str)
 
 
+class TestNestingDetection(unittest.TestCase):
+    """fit() reads the nesting from the first non-empty element."""
+
+    def test_codes_first_visit_empty(self):
+        """An empty first visit does not hide the nesting."""
+        processor = StageNetProcessor()
+        processor.fit([{"data": (None, [[], ["a", "b"]])}], "data")
+
+        self.assertTrue(processor._is_nested)
+        self.assertEqual(processor.dim(), (1, 2))
+        _, values = processor.process((None, [[], ["a", "b"]]))
+        a, b = processor.code_vocab["a"], processor.code_vocab["b"]
+        self.assertEqual(values.tolist(), [[0, 0], [a, b]])
+
+    def test_codes_first_samples_uninformative(self):
+        """Samples with only empty visits, or no visits, are skipped."""
+        for first in ([[], []], []):
+            with self.subTest(first=first):
+                processor = StageNetProcessor()
+                samples = [{"data": (None, first)}, {"data": (None, [[], ["a"]])}]
+                processor.fit(samples, "data")
+
+                self.assertTrue(processor._is_nested)
+                self.assertIn("a", processor.code_vocab)
+
+    def test_flat_codes_after_empty_sample(self):
+        """Flat codes are still detected as flat."""
+        processor = StageNetProcessor()
+        samples = [{"data": (None, [])}, {"data": (None, ["a", "b"])}]
+        processor.fit(samples, "data")
+
+        self.assertEqual(processor.dim(), (1, 1))
+
+    def test_tensor_first_element_empty(self):
+        """An empty first vector does not hide the nesting or the size."""
+        rows = [[1.0, 2.0], [3.0, 4.0]]
+        for samples in (
+            [{"data": (None, [[], [1.0, 2.0]])}],
+            [{"data": (None, [[]])}, {"data": (None, rows)}],
+            [{"data": (None, [])}, {"data": (None, rows)}],
+        ):
+            with self.subTest(samples=samples):
+                processor = StageNetTensorProcessor()
+                processor.fit(samples, "data")
+
+                self.assertTrue(processor._is_nested)
+                self.assertEqual(processor.size(), 2)
+                self.assertEqual(processor.dim(), (1, 2))
+                _, values = processor.process((None, rows))
+                self.assertEqual(values.tolist(), rows)
+
+    def test_tensor_flat_after_empty_sample(self):
+        """Flat numerics are still detected as flat."""
+        processor = StageNetTensorProcessor()
+        samples = [{"data": (None, [])}, {"data": (None, [1.0, 2.0])}]
+        processor.fit(samples, "data")
+
+        self.assertEqual(processor.dim(), (1, 1))
+        self.assertEqual(processor.size(), 1)
+
+    def test_no_informative_sample(self):
+        """The nesting stays unknown when no sample shows it."""
+        for cls, value in (
+            (StageNetProcessor, []),
+            (StageNetTensorProcessor, []),
+            (StageNetTensorProcessor, [[], []]),
+        ):
+            with self.subTest(cls=cls.__name__, value=value):
+                processor = cls()
+                processor.fit([{"data": (None, value)}, {"data": None}], "data")
+
+                self.assertIsNone(processor._is_nested)
+
+
 class TestStageNetProcessorIntegration(unittest.TestCase):
     """Integration tests for realistic scenarios."""
 
