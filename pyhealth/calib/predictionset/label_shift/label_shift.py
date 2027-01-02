@@ -238,7 +238,7 @@ class LabelShift(BaseConformal):
             a single float in (0, 1): P(Y not in C(X)) <= alpha for
             (X, Y) drawn from Q.
         score_type: Type of nonconformity score to use: "threshold"
-            (default), "aps", "raps", "saps", or "topk". See
+            (default), "aps", "raps", "saps", "topk", or "margin". See
             :mod:`pyhealth.calib.predictionset.scores` for the exact
             formulas.
         raps_lambda: Penalty weight for score_type="raps"
@@ -251,7 +251,7 @@ class LabelShift(BaseConformal):
             types.
         random_state: Optional int seed for the RNG used by
             score_type="aps", "raps", "saps" and "topk".
-            Ignored for score_type="threshold".
+            Ignored for score_type="threshold" and "margin".
         debug: Whether to use debug mode (processes fewer samples).
 
     Examples:

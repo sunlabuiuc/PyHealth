@@ -1,0 +1,35 @@
+# Tasks and model families of the RQ7 report (rq7_report.py).
+#
+# Results are read from <results>/<dataset>/<task>/<model>/result.json.
+# Tasks are keyed by <dataset>/<task>, with the name shown in the table.
+# The new tasks and the MIMIC-IV mortality and readmission tasks are not in the
+# benchmark suite yet: their ids, and the model ids below, must be matched to
+# the suite (BTY-117) once it exists. Regression tasks (YAIB length of stay
+# and kidney function) have no AUROC and cannot be ranked here.
+
+rank_metrics: [roc_auc, pr_auc]   # the figure uses the first
+
+tasks:
+  existing:
+    mimic4/yaib_mimic4_mortality: "YAIB ICU mortality"
+    mimic4/yaib_mimic4_aki: "YAIB acute kidney injury"
+    mimic4/yaib_mimic4_sepsis: "YAIB sepsis"
+    mimic4/mortality: "In-hospital mortality"
+    mimic4/readmission: "Readmission"
+  new:
+    mimic4/dka: "Diabetic ketoacidosis"
+    mimic4/cauti: "Catheter-associated UTI"
+    mimic4/cardiac_arrest: "In-hospital cardiac arrest"
+    mimic4/unplanned_intubation: "Unplanned intubation"
+    mimic4/asthma_exacerbation: "Asthma exacerbation"
+    mimic4/antibiotic_susceptibility: "Antibiotic susceptibility"
+
+# A family is represented on a task by the first model listed here that has a
+# result there. Order the models before looking at any test result.
+families:
+  Logistic regression: [logistic_regression]
+  Gradient boosting: [gradient_boosting]
+  RNN: [rnn_gru, rnn_lstm]
+  Transformer: [transformer]
+  StageNet: [stagenet]
+  Foundation model: [ehr_foundation_model]

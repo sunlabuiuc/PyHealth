@@ -101,43 +101,37 @@ class ContraWR(BaseModel):
         n_fft: the number of FFT points for STFT. Default is 128.
 
     Examples:
-        >>> from pyhealth.datasets import SampleSignalDataset
-        >>> samples = [
-        ...         {
-        ...             "record_id": "SC4001-0",
-        ...             "patient_id": "SC4001",
-        ...             "epoch_path": "/home/chaoqiy2/.cache/pyhealth/datasets/2f06a9232e54254cbcb4b62624294d71/SC4001-0.pkl",
-        ...             "label": "W",
-        ...         },
-        ...         {
-        ...             "record_id": "SC4001-1",
-        ...             "patient_id": "SC4001",
-        ...             "epoch_path": "/home/chaoqiy2/.cache/pyhealth/datasets/2f06a9232e54254cbcb4b62624294d71/SC4001-1.pkl",
-        ...             "label": "R",
-        ...         }
-        ...     ]
-        >>> dataset = SampleSignalDataset(samples=samples, dataset_name="test")
-        >>>
+        >>> import numpy as np
+        >>> from pyhealth.datasets import create_sample_dataset, get_dataloader
         >>> from pyhealth.models import ContraWR
-        >>> model = ContraWR(
-        ...         dataset=dataset,
-        ...     )
-        >>>
-        >>> from pyhealth.datasets import get_dataloader
+        >>> samples = [
+        ...     {
+        ...         "patient_id": f"p{i}",
+        ...         "visit_id": "v0",
+        ...         "signal": np.random.randn(2, 1000).astype(np.float32),
+        ...         "label": i,
+        ...     }
+        ...     for i in range(2)
+        ... ]
+        >>> dataset = create_sample_dataset(
+        ...     samples=samples,
+        ...     input_schema={"signal": "tensor"},
+        ...     output_schema={"label": "multiclass"},
+        ...     dataset_name="test",
+        ... )
+        >>> model = ContraWR(dataset=dataset)  # doctest: +ELLIPSIS
+        <BLANKLINE>
+        === Input data dimensions ===
+        n_channels: 2
+        length: 1000
+        ...
         >>> train_loader = get_dataloader(dataset, batch_size=2, shuffle=True)
         >>> data_batch = next(iter(train_loader))
-        >>>
         >>> ret = model(**data_batch)
-        >>> print(ret)
-        {
-            'loss': tensor(2.8425, device='cuda:0', grad_fn=<NllLossBackward0>),
-            'y_prob': tensor([[0.9345, 0.0655],
-                            [0.9482, 0.0518]], device='cuda:0', grad_fn=<SoftmaxBackward0>),
-            'y_true': tensor([1, 1], device='cuda:0'),
-            'logit': tensor([[ 0.1472, -2.5104],
-                            [2.1584, -0.7481]], device='cuda:0', grad_fn=<AddmmBackward0>)
-        }
-        >>>
+        >>> sorted(ret)
+        ['logit', 'loss', 'y_prob', 'y_true']
+        >>> ret["y_prob"].shape
+        torch.Size([2, 2])
     """
 
     def __init__(

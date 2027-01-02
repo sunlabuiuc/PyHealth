@@ -144,6 +144,7 @@ from .bmd_hs import BMDHSDataset
 from .support2 import Support2Dataset
 from .tadpole import TADPOLEDataset as TADPOLEDataset
 from .synthea_csv import SyntheaCSVDataset as SyntheaCSVDataset
+from .ukbiobank import UKBiobankDataset as UKBiobankDataset
 from .tcga_prad import TCGAPRADDataset
 from .vsac import VSACDataset as VSACDataset
 from .splitter import (

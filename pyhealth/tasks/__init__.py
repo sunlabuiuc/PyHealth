@@ -270,6 +270,8 @@ from .msd_segmentation import MSDSegmentationTask as MSDSegmentationTask
 from .next_visit_diagnosis_prediction import (
     NextVisitDiagnosisPredictionMIMIC3 as NextVisitDiagnosisPredictionMIMIC3,
     NextVisitDiagnosisPredictionMIMIC4 as NextVisitDiagnosisPredictionMIMIC4,
+    NextVisitHeartFailurePredictionMIMIC3 as NextVisitHeartFailurePredictionMIMIC3,
+    NextVisitHeartFailurePredictionMIMIC4 as NextVisitHeartFailurePredictionMIMIC4,
 )
 from .medical_transcriptions_classification import MedicalTranscriptionsClassification
 from .medical_transcriptions_classification import MedicalTranscriptionsSpecialty as MedicalTranscriptionsSpecialty
@@ -289,10 +291,13 @@ from .mortality_prediction import (
 from .survival_metabric import (
     MetabricSurvivalPrediction as MetabricSurvivalPrediction,
 )
+from .survival_eicu import InHospitalSurvivalEICU as InHospitalSurvivalEICU
+from .survival_mimic3 import InHospitalSurvivalMIMIC3 as InHospitalSurvivalMIMIC3
 from .survival_mimic4 import InHospitalSurvivalMIMIC4 as InHospitalSurvivalMIMIC4
 from .survival_first_day_mimic4 import (
     FirstDayICUSurvivalMIMIC4 as FirstDayICUSurvivalMIMIC4,
 )
+from .acuity_eicu import ICUAcuityEICU as ICUAcuityEICU
 from .acuity_mimic4 import ICUAcuityMIMIC4 as ICUAcuityMIMIC4
 from .ptbxl_age_regression import PTBXLAgeRegression as PTBXLAgeRegression
 from .survival_preprocess_support2 import SurvivalPreprocessSupport2
