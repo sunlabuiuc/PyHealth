@@ -83,9 +83,26 @@ class TestGrid(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "greater than zero"):
                     sample_on_grid([T0], [1.0], rate)
 
+        for rate in (1, 1.0):
+            with self.subTest(sampling_rate=rate):
+                with self.assertRaisesRegex(TypeError, "datetime.timedelta"):
+                    sample_on_grid([T0], [1.0], rate)
+
     def test_sample_on_grid_rejects_unsupported_value_dimensions(self):
         with self.assertRaisesRegex(ValueError, r"shape \(T,\) or \(T, F\)"):
             sample_on_grid([T0], np.zeros((1, 2, 3)), timedelta(hours=1))
+
+    def test_timeseries_processor_rejects_mismatched_timestamp_and_value_counts(self):
+        processor = TimeseriesProcessor()
+        with self.assertRaisesRegex(ValueError, "one value row per timestamp"):
+            processor.process(([T0], [[1.0], [2.0]]))
+
+    def test_temporal_timeseries_processor_rejects_extra_rows_before_sorting(self):
+        timestamps = [T0 + timedelta(hours=2), T0]
+        values = np.array([[2.0], [1.0], [3.0]])
+
+        with self.assertRaisesRegex(ValueError, "one value row per timestamp"):
+            TemporalTimeseriesProcessor().process((timestamps, values))
 
     def test_timeseries_processor_does_not_mark_observed_values_missing(self):
         times = [T0, T0 + timedelta(minutes=45), T0 + timedelta(hours=1)]
