@@ -391,6 +391,10 @@ from .covid_blues_severity import (
     COVIDBLUESSeverityClassification as COVIDBLUESSeverityClassification,
 )
 from .sleep_staging_v2 import SleepStagingSleepEDF
+from .mvcl_training_sleepedf_task import (
+    MVCLTrainingSleepEEG as MVCLTrainingSleepEEG,
+    preprocess_mvcl_views_numpy as preprocess_mvcl_views_numpy,
+)
 from .sleep_staging_nsrr import SleepStagingCardioRespiratory  # noqa: F401
 from .multi_signal_sleep_staging import (
     MultiSignalSleepStaging as MultiSignalSleepStaging,

@@ -366,3 +366,7 @@ from .udc_drl import (
     UDCDisentangledAligner as UDCDisentangledAligner,
     extract_sapbert_embeddings as extract_sapbert_embeddings,
 )
+from .mvcl_model import MultiViewContrastiveModel as MultiViewContrastiveModel
+from .multi_view_contrastive_time_series_model import (
+    MultiViewContrastiveTimeSeriesModel as MultiViewContrastiveTimeSeriesModel,
+)
