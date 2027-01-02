@@ -28,6 +28,7 @@ from typing import List, Optional
 import pandas as pd
 
 from pyhealth.datasets import BaseDataset
+from pyhealth.datasets.metadata_csv import write_csv_if_changed
 from pyhealth.processors import ImageProcessor
 from pyhealth.tasks import ChestXray14MultilabelClassification
 from pyhealth.utils import download_file
@@ -360,15 +361,6 @@ class ChestXray14Dataset(BaseDataset):
                            'OriginalImagePixelSpacing[x': 'original_image_pixel_spacing_x',
                            'y]': 'original_image_pixel_spacing_y'}, inplace=True)
         df['path'] = df['path'].apply(lambda p: os.path.join(self._image_path, p))
-        # leave an up-to-date index alone: the root may be a shared copy of the data
-        index_path = os.path.join(root, "chestxray14-metadata-pyhealth.csv")
-        text = df.to_csv(index=False)
-        current = None
-        if os.path.exists(index_path):
-            with open(index_path, newline="") as file:
-                current = file.read()
-        if current != text:
-            with open(index_path, "w", newline="") as file:
-                file.write(text)
+        write_csv_if_changed(df, os.path.join(root, "chestxray14-metadata-pyhealth.csv"))
 
         return df
