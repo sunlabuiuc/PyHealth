@@ -80,6 +80,7 @@ from .ancestor_rollup_processor import (
     RollupResult,
     UnmappedCodeError,
 )
+from .kg_triple_processor import KGTripleProcessor
 from .audio_processor import AudioProcessor
 from .ignore_processor import IgnoreProcessor
 from .temporal_timeseries_processor import TemporalTimeseriesProcessor
@@ -153,6 +154,7 @@ __all__ = [
     "AncestorRollupProcessor",
     "RollupResult",
     "UnmappedCodeError",
+    "KGTripleProcessor",
     "AudioProcessor",
     "IgnoreProcessor",
     "TupleTimeTextProcessor",
