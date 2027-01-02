@@ -82,6 +82,10 @@ class MMASHDataset(BaseDataset):
     (ODbL v1.0, open access, no account needed).
     Paper: Rossi et al. (2020), https://doi.org/10.3390/data5040091
 
+    Note:
+        Every load rewrites ``mmash-actigraph.csv`` and
+        ``mmash-sleep.csv`` in ``root``, so ``root`` must be writable.
+
     Args:
         root: The ``DataPaper`` folder that holds ``user_1`` ... ``user_22``.
         **kwargs: Passed on to BaseDataset.

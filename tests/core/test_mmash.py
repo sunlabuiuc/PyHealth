@@ -24,6 +24,7 @@ class TestMMASHTimestamps(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_timestamps(pd.Series([5]), pd.Series(["10:00:00"]))
 
+
 class TestMMASHActigraph(unittest.TestCase):
     def test_bad_heart_rate_becomes_missing(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -40,6 +41,8 @@ class TestMMASHActigraph(unittest.TestCase):
             result = load_actigraph(path)
         self.assertEqual(result["heart_rate"].isna().tolist(), [True, False, True])
         self.assertEqual(result["steps"].tolist(), [0, 1, 2])
+
+
 class TestMMASHSleep(unittest.TestCase):
     def test_multiple_sleep_periods_are_combined(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -56,6 +59,8 @@ class TestMMASHSleep(unittest.TestCase):
         self.assertEqual(result["onset"], pd.Timestamp("2000-01-02 00:30:00"))
         self.assertEqual(result["sleep_minutes"], 170)
         self.assertAlmostEqual(result["efficiency"], 85.0)
+
+
 class TestMMASHDataset(unittest.TestCase):
     def test_loads_events(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -82,6 +87,7 @@ class TestMMASHDataset(unittest.TestCase):
             patient = dataset.get_patient("user_1")
             self.assertEqual(len(patient.get_events(event_type="actigraph")), 2)
             self.assertEqual(len(patient.get_events(event_type="sleep")), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
