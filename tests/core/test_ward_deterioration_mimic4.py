@@ -610,3 +610,110 @@ class TestWardDeteriorationBenchmark:
         res_map = bench.evaluate([ev], output_dir=tmp_path / "ev_out")
         assert res_map[ev].status == "success"
         assert "news2_raw" in res_map[ev].metrics
+
+        bad_ev = Evaluation({"feature_set": "nonexistent_feature_set"})
+        bad_map = bench.evaluate([bad_ev], output_dir=tmp_path / "ev_out_bad")
+        assert bad_map[bad_ev].status == "failed"
+        assert "error" in bad_map[bad_ev].metadata
+
+    def test_lab_storetime_and_sample_cap(self, tmp_path: Path):
+        root = tmp_path / "mimic4_storetime"
+        t0 = datetime(2150, 5, 1, 0, 0, 0)
+        t_icu = t0 + timedelta(hours=96)
+        t_disch = t_icu + timedelta(hours=12)
+        t_icu2 = t0 + timedelta(hours=18)
+        t_disch2 = t_icu2 + timedelta(hours=12)
+
+        _write_csv_gz(
+            root / "hosp/patients.csv.gz",
+            ["subject_id", "gender", "anchor_age", "anchor_year", "anchor_year_group", "dod"],
+            [
+                {"subject_id": 1, "gender": "M", "anchor_age": 65, "anchor_year": 2150, "anchor_year_group": "2017 - 2019", "dod": ""},
+                {"subject_id": 2, "gender": "F", "anchor_age": 70, "anchor_year": 2150, "anchor_year_group": "2017 - 2019", "dod": ""},
+            ],
+        )
+        _write_csv_gz(
+            root / "hosp/admissions.csv.gz",
+            [
+                "subject_id", "hadm_id", "admittime", "dischtime", "deathtime",
+                "admission_type", "admission_location", "discharge_location",
+                "insurance", "language", "marital_status", "race", "hospital_expire_flag",
+            ],
+            [
+                {
+                    "subject_id": 1, "hadm_id": 101,
+                    "admittime": t0.strftime("%Y-%m-%d %H:%M:%S"),
+                    "dischtime": t_disch.strftime("%Y-%m-%d %H:%M:%S"),
+                    "deathtime": "", "admission_type": "EW EMER.", "admission_location": "EMERGENCY ROOM",
+                    "discharge_location": "HOME", "insurance": "Medicare", "language": "ENGLISH",
+                    "marital_status": "MARRIED", "race": "WHITE", "hospital_expire_flag": 0,
+                },
+                {
+                    "subject_id": 2, "hadm_id": 102,
+                    "admittime": t0.strftime("%Y-%m-%d %H:%M:%S"),
+                    "dischtime": t_disch2.strftime("%Y-%m-%d %H:%M:%S"),
+                    "deathtime": "", "admission_type": "EW EMER.", "admission_location": "EMERGENCY ROOM",
+                    "discharge_location": "HOME", "insurance": "Medicare", "language": "ENGLISH",
+                    "marital_status": "SINGLE", "race": "WHITE", "hospital_expire_flag": 0,
+                },
+            ],
+        )
+        _write_csv_gz(
+            root / "hosp/transfers.csv.gz",
+            ["subject_id", "hadm_id", "transfer_id", "eventtype", "careunit", "intime", "outtime"],
+            [
+                {"subject_id": 1, "hadm_id": 101, "transfer_id": 1, "eventtype": "admit", "careunit": "Medicine", "intime": t0.strftime("%Y-%m-%d %H:%M:%S"), "outtime": t_icu.strftime("%Y-%m-%d %H:%M:%S")},
+                {"subject_id": 1, "hadm_id": 101, "transfer_id": 2, "eventtype": "transfer", "careunit": "Medical Intensive Care Unit (MICU)", "intime": t_icu.strftime("%Y-%m-%d %H:%M:%S"), "outtime": t_disch.strftime("%Y-%m-%d %H:%M:%S")},
+                {"subject_id": 2, "hadm_id": 102, "transfer_id": 3, "eventtype": "admit", "careunit": "Medicine", "intime": t0.strftime("%Y-%m-%d %H:%M:%S"), "outtime": t_icu2.strftime("%Y-%m-%d %H:%M:%S")},
+                {"subject_id": 2, "hadm_id": 102, "transfer_id": 4, "eventtype": "transfer", "careunit": "Medical Intensive Care Unit (MICU)", "intime": t_icu2.strftime("%Y-%m-%d %H:%M:%S"), "outtime": t_disch2.strftime("%Y-%m-%d %H:%M:%S")},
+            ],
+        )
+        _write_csv_gz(
+            root / "icu/icustays.csv.gz",
+            ["subject_id", "hadm_id", "stay_id", "first_careunit", "last_careunit", "intime", "outtime"],
+            [
+                {"subject_id": 1, "hadm_id": 101, "stay_id": 501, "first_careunit": "MICU", "last_careunit": "MICU", "intime": t_icu.strftime("%Y-%m-%d %H:%M:%S"), "outtime": t_disch.strftime("%Y-%m-%d %H:%M:%S")},
+                {"subject_id": 2, "hadm_id": 102, "stay_id": 502, "first_careunit": "MICU", "last_careunit": "MICU", "intime": t_icu2.strftime("%Y-%m-%d %H:%M:%S"), "outtime": t_disch2.strftime("%Y-%m-%d %H:%M:%S")},
+            ],
+        )
+        chart_rows = [
+            {"subject_id": 1, "hadm_id": 101, "stay_id": "", "charttime": (t0 + timedelta(hours=h)).strftime("%Y-%m-%d %H:%M:%S"), "itemid": 220045, "value": "80", "valuenum": 80, "valueuom": "bpm"}
+            for h in range(2, 96, 6)
+        ] + [
+            {"subject_id": 2, "hadm_id": 102, "stay_id": "", "charttime": (t0 + timedelta(hours=2)).strftime("%Y-%m-%d %H:%M:%S"), "itemid": 220045, "value": "110", "valuenum": 110, "valueuom": "bpm"},
+        ]
+        _write_csv_gz(
+            root / "icu/chartevents.csv.gz",
+            ["subject_id", "hadm_id", "stay_id", "charttime", "itemid", "value", "valuenum", "valueuom"],
+            chart_rows,
+        )
+        _write_csv_gz(
+            root / "hosp/d_labitems.csv.gz",
+            ["itemid", "label", "fluid", "category"],
+            [
+                {"itemid": 50813, "label": "Lactate", "fluid": "Blood", "category": "Blood Gas"},
+            ],
+        )
+        # Lab drawn at +5h (charttime <= +6h) but stored/posted at +8h (storetime > +6h) -> must NOT leak at +6h!
+        _write_csv_gz(
+            root / "hosp/labevents.csv.gz",
+            ["subject_id", "hadm_id", "itemid", "charttime", "storetime", "value", "valuenum", "valueuom", "ref_range_lower", "ref_range_upper", "flag"],
+            [
+                {"subject_id": 1, "hadm_id": 101, "itemid": 50813, "charttime": (t0 + timedelta(hours=5)).strftime("%Y-%m-%d %H:%M:%S"), "storetime": (t0 + timedelta(hours=8)).strftime("%Y-%m-%d %H:%M:%S"), "value": "7.5", "valuenum": 7.5, "valueuom": "mmol/L", "ref_range_lower": "", "ref_range_upper": "", "flag": ""},
+            ],
+        )
+
+        ds = MIMIC4EHRDataset(root=str(root), tables=["transfers", "labevents", "chartevents"])
+        t_uncapped = WardDeteriorationMIMIC4(feature_set="vitals_labs")
+        assert t_uncapped.max_samples_per_admission is None
+        samples_all = list(ds.set_task(t_uncapped))
+        p1_all = [s for s in samples_all if s["patient_id"] == "1"]
+        assert len(p1_all) == 15  # +6h, +12h, ..., +90h across 96h stay (not truncated at 12!)
+        # At +6h (before storetime +8h), lactate must be missing; at +12h (after +8h), lactate == 7.5
+        assert p1_all[0]["raw_items"].get("lactate") is None
+        assert p1_all[1]["raw_items"].get("lactate") == 7.5
+
+        t_capped = WardDeteriorationMIMIC4(feature_set="vitals_labs", max_samples_per_admission=3)
+        samples_cap = list(ds.set_task(t_capped))
+        p1_cap = [s for s in samples_cap if s["patient_id"] == "1"]
+        assert len(p1_cap) == 3

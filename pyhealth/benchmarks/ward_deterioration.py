@@ -1,7 +1,7 @@
 """RQ6 general-ward deterioration benchmark: NEWS2 & MEWS vs. learned models (BTY-114).
 
 Implements the RQ6 protocol (:doc:`/research/rq6_clinical_scores`) for general-ward
-clinical deterioration (unplanned ICU transfer or in-hospital death within 24 h)
+clinical deterioration (any ward-to-ICU transfer or in-hospital death within 24 h)
 on MIMIC-IV (:class:`~pyhealth.tasks.WardDeteriorationMIMIC4`).
 
 Compares two validated bedside early warning scores — NEWS2 (Royal College of
@@ -129,7 +129,7 @@ def compute_news2_score(items: Mapping[str, Any]) -> dict[str, Any]:
     - **SpO2 Scale 1 (%)**: ``<=91`` (3), ``92-93`` (2), ``94-95`` (1),
       ``>=96`` (0).
     - **SpO2 Scale 2 (%)**: ``<=83`` (3), ``84-85`` (2), ``86-87`` (1),
-      ``88-92`` (0), ``>=93`` on air (0); on supplemental O2: ``93-94`` (1),
+      ``88-92`` (0); on room air: ``>=93`` (0); on supplemental O2: ``93-94`` (1),
       ``95-96`` (2), ``>=97`` (3).
     - **Air or oxygen**: supplemental O2 (2), room air (0).
     - **Systolic BP (mmHg)**: ``<=90`` (3), ``91-100`` (2), ``101-110`` (1),
@@ -837,18 +837,18 @@ class WardDeteriorationBenchmark(Benchmark):
             for ev in evaluations:
                 fset = ev.params.get("feature_set", self.task.feature_set)
                 prev_task = self.task
-                if fset != self.task.feature_set:
-                    self.task = WardDeteriorationMIMIC4(
-                        feature_set=fset,
-                        horizon_hours=self.task.horizon_hours,
-                        sample_every_hours=self.task.sample_every_hours,
-                        min_ward_hours=self.task.min_ward_hours,
-                        lookback_hours=self.task.lookback_hours,
-                        min_age=self.task.min_age,
-                        max_samples_per_admission=self.task.max_samples_per_admission,
-                        require_any_vital=self.task.require_any_vital,
-                    )
                 try:
+                    if fset != self.task.feature_set:
+                        self.task = WardDeteriorationMIMIC4(
+                            feature_set=fset,
+                            horizon_hours=self.task.horizon_hours,
+                            sample_every_hours=self.task.sample_every_hours,
+                            min_ward_hours=self.task.min_ward_hours,
+                            lookback_hours=self.task.lookback_hours,
+                            min_age=self.task.min_age,
+                            max_samples_per_admission=self.task.max_samples_per_admission,
+                            require_any_vital=self.task.require_any_vital,
+                        )
                     out[ev] = self.run()
                 except (RuntimeError, ValueError, TypeError, KeyError, OSError) as exc:
                     out[ev] = Result(

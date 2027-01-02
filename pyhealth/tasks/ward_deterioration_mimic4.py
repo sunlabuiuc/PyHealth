@@ -1,6 +1,6 @@
 """General-ward clinical deterioration task on MIMIC-IV (RQ6, BTY-114).
 
-Predicts unplanned ICU transfer or in-hospital death within a configurable
+Predicts any ward-to-ICU transfer or in-hospital death within a configurable
 horizon (default 24 hours) during general-ward care using vital signs, mental
 status, oxygen support, and routine laboratory values available strictly at or
 before each prediction time ``t``.
@@ -374,9 +374,11 @@ class WardDeteriorationMIMIC4(BaseTask):
           strictly before ``min(ward_outtime, t_event, dischtime)``.
         - Label ``deterioration_24h`` is ``1`` when ``t_event`` exists and
           ``0 < (t_event - t) <= horizon_hours`` (default 24 h), else ``0``.
-        - Strictly zero future leakage: only measurements with
+        - Strictly zero future leakage: only measurements available with
           ``timestamp <= t`` and within ``lookback_hours`` (default 24 h) of
-          ``t`` enter a sample.
+          ``t`` enter a sample. Laboratory observations use ``storetime``
+          (when results are clinically posted), falling back to ``charttime``
+          only when ``storetime`` is missing.
 
     Args:
         feature_set: ``"score_inputs"`` (8 NEWS2/MEWS bedside inputs) or
@@ -390,9 +392,9 @@ class WardDeteriorationMIMIC4(BaseTask):
             or laboratory measurement at or before ``t``.
         min_age: Minimum patient age in years (default 18).
         max_samples_per_admission: Optional cap on chronological prediction times
-            per admission (default ``12``, which at 6-hour spacing retains the
-            first 72 hours of ward stay; set ``None`` to keep all prediction
-            times across longer stays).
+            per admission (default ``None``, retaining all prediction times across
+            the entire general-ward stay so late deteriorators are not dropped;
+            pass an integer to cap early-stay samples).
         require_any_vital: When ``True`` (default), skip prediction times with
             zero observed vital signs in the lookback window.
 
@@ -426,7 +428,7 @@ class WardDeteriorationMIMIC4(BaseTask):
         min_ward_hours: float = 0.0,
         lookback_hours: float = 24.0,
         min_age: float = 18.0,
-        max_samples_per_admission: int | None = 12,
+        max_samples_per_admission: int | None = None,
         require_any_vital: bool = True,
     ) -> None:
         if feature_set not in WARD_DETERIORATION_FEATURE_SETS:
@@ -701,9 +703,11 @@ class WardDeteriorationMIMIC4(BaseTask):
                 if avpu is not None:
                     obs.append((ts, "avpu_level", float(avpu)))
 
-        # 3. Hospital labevents
+        # 3. Hospital labevents (use storetime when present for clinical availability)
         for ev in labevents:
-            ts = _parse_time(getattr(ev, "timestamp", None))
+            ts = _parse_time(_extract_attr(ev, "storetime"))
+            if ts is None:
+                ts = _parse_time(getattr(ev, "timestamp", None))
             iid = _to_int(_extract_attr(ev, "itemid"))
             if ts is None or iid is None:
                 continue
