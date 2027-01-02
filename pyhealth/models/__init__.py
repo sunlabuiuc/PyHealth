@@ -348,3 +348,8 @@ from .conv_medical_ner import (
     MultiScaleEntityCNN as MultiScaleEntityCNN,
     TemporalConvEncoder as TemporalConvEncoder,
 )
+
+from .clinical_fusion import (
+    ClinicalFusion as ClinicalFusion,
+    GatedModalityFusion as GatedModalityFusion,
+)
