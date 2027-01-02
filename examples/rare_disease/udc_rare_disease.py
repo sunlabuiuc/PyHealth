@@ -7,6 +7,12 @@ or a self-contained synthetic cohort with the paper's Transformer
 hyperparameters (``DIM=128``, ``HIDDEN=128``, ``DROPOUT=0.1``, ``LR=1e-3``,
 ``FINE_LR=1e-4``, ``BATCH=16``, ``ETA=0.20``, ``TOPK=20``).
 
+Note:
+    For simplicity this standalone script calls Stage 2 alignment without
+    optional ``pcf_cond``, ``plm_cond``, or reference tensors, so the
+    condition-aware calibration and task-aware alignment terms remain inactive
+    unless those tensors are provided.
+
 Usage:
     python examples/rare_disease/udc_rare_disease.py --dataset synthetic
     python examples/rare_disease/udc_rare_disease.py --dataset synthetic --use-sapbert

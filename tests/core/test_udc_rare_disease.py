@@ -364,6 +364,76 @@ class TestUDCRareDiseaseFramework(unittest.TestCase):
         self.assertEqual(samples[0]["conditions"], ["038.9", "401.9", "250.00"])
         self.assertEqual(samples[0]["labels"], ["I10", "E11.9"])
 
+    def test_eicu_out_of_order_stays_chronological(self):
+        """Verifies out-of-order eICU stays are sorted chronologically."""
+        eicu_unordered = _DummyPatient(
+            "p_eicu_order",
+            {
+                "patient": [
+                    SimpleNamespace(
+                        patientunitstayid="300",
+                        hospitaldischargeyear=2015,
+                        patienthealthsystemstayid=20,
+                        unitvisitnumber=2,
+                    ),
+                    SimpleNamespace(
+                        patientunitstayid="100",
+                        hospitaldischargeyear=2014,
+                        patienthealthsystemstayid=10,
+                        unitvisitnumber=1,
+                    ),
+                    SimpleNamespace(
+                        patientunitstayid="200",
+                        hospitaldischargeyear=2015,
+                        patienthealthsystemstayid=20,
+                        unitvisitnumber=1,
+                    ),
+                ],
+                "diagnosis": [
+                    SimpleNamespace(patientunitstayid="100", icd9code="401.9"),
+                    SimpleNamespace(patientunitstayid="200", icd9code="428.0"),
+                    SimpleNamespace(patientunitstayid="300", icd9code="584.9"),
+                ],
+                "treatment": [
+                    SimpleNamespace(patientunitstayid="100", treatmentstring="t1"),
+                    SimpleNamespace(patientunitstayid="200", treatmentstring="t2"),
+                ],
+                "medication": [
+                    SimpleNamespace(patientunitstayid="100", drugname="d1"),
+                    SimpleNamespace(patientunitstayid="200", drugname="d2"),
+                ],
+            },
+        )
+        samples = RareDiseaseDiagnosisEICU(eta=0.20)(eicu_unordered)
+        self.assertEqual(len(samples), 2)
+        self.assertEqual(samples[0]["visit_id"], "100")
+        self.assertEqual(samples[0]["conditions"], ["401.9"])
+        self.assertEqual(samples[0]["labels"], ["428.0"])
+        self.assertEqual(samples[1]["visit_id"], "200")
+        self.assertEqual(samples[1]["conditions"], ["401.9", "428.0"])
+        self.assertEqual(samples[1]["labels"], ["584.9"])
+
+    def test_drug_recommendation_subclass_partition_and_evaluate(self):
+        """Verifies partition_codes and evaluate_rare_common on drug subclasses."""
+        drug_samples = [
+            {"drugs": ["D1", "D2"]},
+            {"drugs": ["D1", "D2"]},
+            {"drugs": ["D1", "D3"]},
+            {"drugs": ["D1", "D4"]},
+            {"drugs": ["D1", "D5"]},
+        ]
+        task = RareDiseaseDrugRecommendationMIMIC4(eta=0.20)
+        split = task.partition_codes(drug_samples)
+        self.assertEqual(len(split["rare_codes"]), 1)
+        vocab = {"D1": 0, "D2": 1, "D3": 2, "D4": 3, "D5": 4}
+        y_true = np.eye(5, dtype=np.float32)
+        y_prob = y_true * 0.8 + 0.1
+        metrics = task.evaluate_rare_common(
+            y_true, y_prob, drug_samples, vocab, k_values=(2,)
+        )
+        self.assertIn("rare_acc@2", metrics)
+        self.assertIn("common_acc@2", metrics)
+
 
 if __name__ == "__main__":
     unittest.main()

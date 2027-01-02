@@ -27,6 +27,7 @@ from pyhealth.tasks.drug_recommendation import (
     DrugRecommendationEICU,
     DrugRecommendationMIMIC3,
     DrugRecommendationMIMIC4,
+    _eicu_stay_order,
 )
 
 __all__ = [
@@ -481,6 +482,8 @@ class RareDiseaseDiagnosisEICU(_RareDiseaseSplitMixin, BaseTask):
         stays = patient.get_events(event_type="patient")
         if len(stays) < 2:
             return []
+
+        stays = sorted(stays, key=_eicu_stay_order)
 
         visits_data: list[tuple[str, list[str], list[str], list[str]]] = []
         for stay in stays:
