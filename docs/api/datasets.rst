@@ -754,6 +754,7 @@ Available Datasets
     datasets/pyhealth.datasets.UKBiobankDataset
     datasets/pyhealth.datasets.DREAMTDataset
     datasets/pyhealth.datasets.PMDataDataset
+    datasets/pyhealth.datasets.MMASHDataset
     datasets/pyhealth.datasets.SHHSDataset
     datasets/pyhealth.datasets.NCHSleepDataset
     datasets/pyhealth.datasets.CHATDataset

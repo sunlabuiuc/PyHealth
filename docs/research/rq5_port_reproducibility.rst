@@ -4,6 +4,7 @@ RQ5: Do PyHealth's paper ports reproduce their papers?
 :Owner: John Wu (`@jhnwu3 <https://github.com/jhnwu3>`_)
 :Target venue: set by the owner from the research terms (see :doc:`../research_initiative`)
 :Status: open for claims
+:Implementation: :doc:`Reproduction workflow and API <../api/reproductions>`
 
 Question
 --------
