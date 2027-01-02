@@ -153,6 +153,37 @@ from saved ``result.json`` files:
 
 .. autofunction:: pyhealth.benchmarks.plot_port_report
 
+APN on PhysioNet 2012 (RQ5)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+:mod:`pyhealth.benchmarks.apn_forecasting` pairs :class:`~pyhealth.models.APN`
+with :class:`~pyhealth.models.GRUForecaster` (plus linear and persistence
+baselines) on :class:`~pyhealth.datasets.PhysioNet2012Dataset` and
+:class:`~pyhealth.tasks.PhysioNet2012Forecasting`, computing paired
+patient-level bootstrap 95% intervals and writing aggregate ``result.json``
+files readable by :func:`~pyhealth.benchmarks.load_port_results`.
+
+.. code-block:: bash
+
+    python examples/rq5/run_apn_physionet2012.py \
+        --root data/physionet2012 --download \
+        --output examples/rq5/physionet2012/forecasting/apn/result.json
+
+.. autoclass:: pyhealth.benchmarks.ForecastPredictions
+    :members:
+
+.. autofunction:: pyhealth.benchmarks.compare_apn_forecasts
+
+.. autofunction:: pyhealth.benchmarks.aggregate_multiseed_forecasts
+
+.. autofunction:: pyhealth.benchmarks.build_apn_rq5_report
+
+.. autofunction:: pyhealth.benchmarks.run_apn_physionet2012_benchmark
+
+.. autodata:: pyhealth.benchmarks.APN_PHYSIONET2012_REPORTED
+.. autodata:: pyhealth.benchmarks.APN_PHYSIONET2012_REPORTED_STD
+.. autodata:: pyhealth.benchmarks.APN_PHYSIONET2012_SEEDS
+
 General-Ward Deterioration Clinical-Score Benchmark
 ---------------------------------------------------
 

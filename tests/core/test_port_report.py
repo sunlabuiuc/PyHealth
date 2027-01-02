@@ -60,6 +60,28 @@ SINGLE = {
     },
 }
 
+# The layout of the sleep ports: several metrics, each with its own intervals.
+SLEEP = {
+    "paper": {"citation": "Example C. 2023."},
+    "controls": {"deviations": ["Folds by subject."]},
+    "metrics": {
+        "accuracy": {
+            "reported": 0.86,
+            "port": {"mean": 0.8, "per_seed": [0.8], "ci_95": [0.77, 0.83]},
+            "gru": {"mean": 0.84, "per_seed": [0.84], "ci_95": [0.81, 0.86]},
+            "gap_to_reported": {"value": -0.06, "ci_95": [-0.09, -0.03]},
+            "gap_to_gru": {"value": -0.04, "ci_95": [-0.05, -0.02]},
+        },
+        "f1_macro": {
+            "reported": 0.69,
+            "port": {"mean": 0.72, "per_seed": [0.72], "ci_95": [0.69, 0.75]},
+            "gru": {"mean": 0.78, "per_seed": [0.78], "ci_95": [0.75, 0.81]},
+            "gap_to_reported": {"value": 0.03, "ci_95": [0.0, 0.06]},
+            "gap_to_gru": {"value": -0.06, "ci_95": [-0.07, -0.04]},
+        },
+    },
+}
+
 
 class TestPortReport(unittest.TestCase):
     def setUp(self):
@@ -86,6 +108,17 @@ class TestPortReport(unittest.TestCase):
         self.assertEqual(mae["direction"], "lower")
         self.assertEqual(signal["gap_to_paper_ci"], [-0.002, 0.03])
         self.assertEqual((signal["baseline"], signal["seeds"]), (0.9, 2))
+
+    def test_reads_the_sleep_layout(self):
+        self.save("sleepedf20/sleep_staging/sleepkd", SLEEP)
+        accuracy, f1 = load_port_results(self.root)
+        self.assertEqual((accuracy["metric"], f1["metric"]), ("accuracy", "f1_macro"))
+        self.assertEqual((accuracy["reproduced"], accuracy["baseline"]), (0.8, 0.84))
+        self.assertEqual((accuracy["gap_to_paper"], accuracy["seeds"]), (-0.06, 1))
+        self.assertEqual(accuracy["gap_to_baseline_ci"], [-0.05, -0.02])
+        self.assertEqual((accuracy["vs_paper"], f1["vs_paper"]), ("worse", "unclear"))
+        self.assertEqual(f1["vs_baseline"], "worse")
+        self.assertEqual(f1["deviations"], ["Folds by subject."])
 
     def test_verdict_needs_an_interval_and_follows_the_direction(self):
         self.save_both()
@@ -127,6 +160,7 @@ class TestPortReport(unittest.TestCase):
     def test_rejects_unknown_layouts_and_invalid_values(self):
         for name, change, message in (
             ("layout", {"metric": "roc_auc"}, "not an RQ5 result"),
+            ("benchmark run", {"metrics": {"roc_auc": 0.8}}, "not an RQ5 result"),
             ("value", {**SINGLE, "reported": float("nan")}, "reported is not finite"),
             (
                 "interval",

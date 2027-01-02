@@ -1,5 +1,15 @@
 """Base abstractions for defining and executing PyHealth benchmarks."""
 
+from .apn_forecasting import (
+    APN_PHYSIONET2012_REPORTED,
+    APN_PHYSIONET2012_REPORTED_STD,
+    APN_PHYSIONET2012_SEEDS,
+    ForecastPredictions,
+    aggregate_multiseed_forecasts,
+    build_apn_rq5_report,
+    compare_apn_forecasts,
+    run_apn_physionet2012_benchmark,
+)
 from .autoimprove import (
     AUTOIMPROVE_TARGET,
     autoimprove_model_entry,
@@ -86,6 +96,9 @@ from .ward_deterioration import (
 )
 
 __all__ = [
+    "APN_PHYSIONET2012_REPORTED",
+    "APN_PHYSIONET2012_REPORTED_STD",
+    "APN_PHYSIONET2012_SEEDS",
     "APPENDICITIS_BENCHMARK_SEEDS",
     "AUTOIMPROVE_TARGET",
     "AlvaradoScoreModel",
@@ -95,6 +108,7 @@ __all__ = [
     "DEFAULT_MODEL_SPECS",
     "DEFAULT_WARD_DETERIORATION_MODELS",
     "Evaluation",
+    "ForecastPredictions",
     "InputXGradient",
     "LABEL_EFFICIENCY_FRACTIONS",
     "LABEL_EFFICIENCY_SEEDS",
@@ -124,16 +138,19 @@ __all__ = [
     "TabularUltrasoundFusion",
     "TranslationBenchmark",
     "TranslationReport",
+    "aggregate_multiseed_forecasts",
     "WARD_BENCHMARK_SEEDS",
     "WardDeteriorationBenchmark",
     "YAIB_VALUE_COLUMNS",
     "autoimprove_model_entry",
+    "build_apn_rq5_report",
     "build_interpreter",
     "build_translation_report",
     "check_future_inputs",
     "check_patient_overlap",
     "check_processor_fit",
     "check_task",
+    "compare_apn_forecasts",
     "compare_deterioration_models",
     "compute_alvarado_score",
     "compute_mews_score",
@@ -154,6 +171,7 @@ __all__ = [
     "plot_port_report",
     "plot_translation_report",
     "rank_stability_report",
+    "run_apn_physionet2012_benchmark",
     "run_autoimprove_seed",
     "subsample_patient_count",
     "subsample_training_patients",

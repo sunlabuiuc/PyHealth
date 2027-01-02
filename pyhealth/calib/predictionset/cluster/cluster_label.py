@@ -41,7 +41,11 @@ from pyhealth.calib.predictionset.scores import (
     all_class_nc_scores,
     true_class_nc_scores,
 )
-from pyhealth.calib.utils import extract_embeddings, prepare_numpy_dataset
+from pyhealth.calib.utils import (
+    extract_embeddings,
+    normalize_alpha,
+    prepare_numpy_dataset,
+)
 from pyhealth.models import BaseModel
 
 __all__ = ["ClusterLabel"]
@@ -102,8 +106,9 @@ class ClusterLabel(SetPredictor):
             or "aps" (Adaptive Prediction Sets, Romano, Sesia, and Candes
             2020), "raps" (Regularized Adaptive Prediction Sets,
             Angelopoulos et al. 2021), "saps" (Sorted Adaptive
-            Prediction Sets, Huang et al. 2024), or "topk" (top-k sets,
-            Angelopoulos et al. 2021). See
+            Prediction Sets, Huang et al. 2024), "topk" (top-k sets,
+            Angelopoulos et al. 2021), or "margin" (Papadopoulos, Vovk, and
+            Gammerman 2007). See
             :mod:`pyhealth.calib.predictionset.scores`.
         raps_lambda: Penalty weight for score_type="raps"
             (Angelopoulos et al. 2021); default 0.1. Ignored for other
@@ -181,6 +186,7 @@ class ClusterLabel(SetPredictor):
         saps_lambda: float = 0.1,
         **kwargs,
     ) -> None:
+        alpha = normalize_alpha(alpha)  # refuse a bad level before the model is touched
         super().__init__(model, **kwargs)
 
         if self.model.mode != "multiclass":
@@ -206,8 +212,6 @@ class ClusterLabel(SetPredictor):
         self.saps_lambda = saps_lambda
 
         # Store alpha
-        if not isinstance(alpha, float):
-            alpha = np.asarray(alpha)
         self.alpha = alpha
 
         # Store clustering parameters

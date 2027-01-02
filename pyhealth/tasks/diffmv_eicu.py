@@ -18,7 +18,7 @@ from collections.abc import Callable
 from typing import Any, ClassVar
 
 from .base_task import BaseTask
-from .length_of_stay_prediction import categorize_los
+from .length_of_stay_prediction import _LOS_CATEGORY_CACHE_VERSION, categorize_los
 
 MINUTES_PER_DAY = 24 * 60
 
@@ -92,6 +92,10 @@ class DiffmvLengthOfStayEICU(BaseTask):
         "drugs": "nested_sequence",
     }
     output_schema: ClassVar[dict[str, str]] = {"los": "multiclass"}
+
+    def __init__(self, code_mapping: dict[str, tuple[str, str]] | None = None):
+        super().__init__(code_mapping=code_mapping)
+        self.cache_version = _LOS_CATEGORY_CACHE_VERSION
 
     def __call__(self, patient: Any) -> list[dict[str, Any]]:
         """Builds one sample per ICU stay with at least one code.

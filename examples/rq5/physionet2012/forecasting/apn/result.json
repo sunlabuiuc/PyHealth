@@ -1,0 +1,360 @@
+{
+  "paper": {
+    "title": "Rethinking Irregular Time Series Forecasting: A Simple yet Effective Baseline",
+    "citation": "Liu X, Qiu X, Wu X, Li Z, Guo C, Hu J, Yang B. AAAI 2026. https://arxiv.org/abs/2505.11250",
+    "locator": "Table 2, PhysioNet, APN (Ours), mean over 5 runs",
+    "dataset": "PhysioNet 2012",
+    "task": "Irregular multivariate forecasting (36h context -> next 3 observed hours, 36 ICU variables)",
+    "metrics": [
+      {
+        "name": "mse",
+        "reported_value": 0.3093
+      },
+      {
+        "name": "mae",
+        "reported_value": 0.365
+      }
+    ]
+  },
+  "controls": {
+    "dataset": {
+      "name": "PhysioNet2012Dataset",
+      "params": {
+        "sets": [
+          "a",
+          "b",
+          "c"
+        ]
+      }
+    },
+    "task": {
+      "name": "PhysioNet2012Forecasting",
+      "params": {
+        "observation_hours": 36,
+        "prediction_steps": 3,
+        "outlier_sd": 5.0,
+        "total_hours": 48.0,
+        "standardization": "paper"
+      }
+    },
+    "split": {
+      "strategy": "physionet2012_benchmark_split",
+      "ratios": {
+        "train": 0.81,
+        "validation": 0.09,
+        "test": 0.1
+      },
+      "ordering": "RecordID ascending"
+    },
+    "seeds": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ]
+  },
+  "training": {
+    "source": "APN paper Table 2 / Section 4.1 PhysioNet 2012 protocol",
+    "model": "pyhealth.models.APN",
+    "model_params": {
+      "hidden_dim": 24,
+      "num_patches": 20,
+      "time_dim": 8,
+      "dropout": 0.1
+    },
+    "optimizer": "Adam",
+    "learning_rate": 0.03,
+    "lr_decay": 0.8,
+    "warmup_constant_epochs": 2,
+    "batch_size": 32,
+    "max_epochs": 200,
+    "patience": 10,
+    "monitor": "val_mse",
+    "validation_mse_per_seed": [
+      0.312822,
+      0.311913,
+      0.311382,
+      0.311394,
+      0.310932
+    ],
+    "best_epochs": [
+      20,
+      31,
+      30,
+      35,
+      32
+    ]
+  },
+  "baseline": {
+    "model": "pyhealth.models.GRUForecaster",
+    "hidden_dim": 64,
+    "num_layers": 1,
+    "optimizer": "Adam",
+    "learning_rate": 0.001,
+    "learning_rate_validation_mse": {
+      "0.0003": 0.326848,
+      "0.001": 0.326187,
+      "0.003": 0.326817
+    },
+    "batch_size": 32,
+    "max_epochs": 200,
+    "patience": 10,
+    "validation_mse_per_seed": [
+      0.326187,
+      0.326961,
+      0.327928,
+      0.326883,
+      0.325687
+    ],
+    "best_epochs": [
+      7,
+      8,
+      9,
+      6,
+      8
+    ]
+  },
+  "commit": "e9655feeb9e7265006db8388bd15105d4cecfb52",
+  "samples": {
+    "train": 9652,
+    "validation": 1073,
+    "test": 1192
+  },
+  "patients": {
+    "train": 9652,
+    "validation": 1073,
+    "test": 1192
+  },
+  "n_observed_test_targets": 24978,
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "deviations": [
+    "PyHealth's PhysioNet2012Forecasting bins hours 0-35 and scales times by hour/48, whereas the upstream tsdm loader scales by hour/47 with a 35.5/48 cutoff (~hour 34.8) and drops each record's final hourly bin.",
+    "PhysioNet2012Forecasting yields 11,917 stays after filtering empty contexts/targets vs. 11,981 reported in Table 1 of Liu et al. (AAAI 2026).",
+    "Standardization follows the paper's all-record z-score convention in the primary run; a leakage-free train-only standardization check is reported separately when run via the CLI."
+  ],
+  "scores": {
+    "reproduction": {
+      "0": {
+        "mse": 0.303269,
+        "mae": 0.372687
+      },
+      "1": {
+        "mse": 0.302466,
+        "mae": 0.37015
+      },
+      "2": {
+        "mse": 0.302336,
+        "mae": 0.370672
+      },
+      "3": {
+        "mse": 0.302555,
+        "mae": 0.36974
+      },
+      "4": {
+        "mse": 0.302039,
+        "mae": 0.370055
+      }
+    },
+    "baseline": {
+      "0": {
+        "mse": 0.322193,
+        "mae": 0.375836
+      },
+      "1": {
+        "mse": 0.321665,
+        "mae": 0.376245
+      },
+      "2": {
+        "mse": 0.320806,
+        "mae": 0.376836
+      },
+      "3": {
+        "mse": 0.320942,
+        "mae": 0.374966
+      },
+      "4": {
+        "mse": 0.320104,
+        "mae": 0.376032
+      }
+    }
+  },
+  "summary": {
+    "mse": {
+      "reported": 0.3093,
+      "reproduction": 0.302533,
+      "reproduction_std": 0.000407,
+      "baseline": 0.321142,
+      "baseline_std": 0.000722,
+      "port_minus_paper": -0.006767,
+      "port_minus_baseline": -0.018609,
+      "direction": "lower",
+      "winner": "reproduction"
+    },
+    "mae": {
+      "reported": 0.365,
+      "reproduction": 0.370661,
+      "reproduction_std": 0.001057,
+      "baseline": 0.375983,
+      "baseline_std": 0.000609,
+      "port_minus_paper": 0.005661,
+      "port_minus_baseline": -0.005323,
+      "direction": "lower",
+      "winner": "reproduction"
+    }
+  },
+  "bootstrap_95": {
+    "mse": {
+      "draws": 2000,
+      "unit": "patient",
+      "reproduction": [
+        0.28572,
+        0.320121
+      ],
+      "baseline": [
+        0.301947,
+        0.341563
+      ],
+      "reproduction_minus_reported": [
+        -0.02358,
+        0.010821
+      ],
+      "reproduction_minus_baseline": [
+        -0.025524,
+        -0.012245
+      ]
+    },
+    "mae": {
+      "draws": 2000,
+      "unit": "patient",
+      "reproduction": [
+        0.361895,
+        0.379534
+      ],
+      "baseline": [
+        0.366778,
+        0.385555
+      ],
+      "reproduction_minus_reported": [
+        -0.003105,
+        0.014534
+      ],
+      "reproduction_minus_baseline": [
+        -0.008432,
+        -0.002147
+      ]
+    }
+  },
+  "extra_baselines": {
+    "linear_forecaster": {
+      "model": "pyhealth.models.LinearForecaster",
+      "learning_rate": 0.01,
+      "mse_mean": 0.32114,
+      "mse_std": 0.000881,
+      "mae_mean": 0.381091,
+      "mae_std": 0.00343
+    },
+    "last_value_forecaster": {
+      "model": "pyhealth.models.LastValueForecaster",
+      "mse": 0.413591,
+      "mae": 0.410954
+    }
+  },
+  "sensitivity_checks": {
+    "train_only_standardization": {
+      "samples": {
+        "train": 9652,
+        "validation": 1073,
+        "test": 1192
+      },
+      "n_observed_test_targets": 24977,
+      "summary": {
+        "mse": {
+          "reported": 0.3093,
+          "reproduction": 0.302413,
+          "reproduction_std": 0.000485,
+          "baseline": 0.320763,
+          "baseline_std": 0.000798,
+          "port_minus_paper": -0.006887,
+          "port_minus_baseline": -0.01835,
+          "direction": "lower",
+          "winner": "reproduction"
+        },
+        "mae": {
+          "reported": 0.365,
+          "reproduction": 0.370423,
+          "reproduction_std": 0.001069,
+          "baseline": 0.375805,
+          "baseline_std": 0.000545,
+          "port_minus_paper": 0.005423,
+          "port_minus_baseline": -0.005382,
+          "direction": "lower",
+          "winner": "reproduction"
+        }
+      },
+      "bootstrap_95": {
+        "mse": {
+          "draws": 2000,
+          "unit": "patient",
+          "reproduction": [
+            0.285756,
+            0.319595
+          ],
+          "baseline": [
+            0.301548,
+            0.340922
+          ],
+          "reproduction_minus_reported": [
+            -0.023544,
+            0.010295
+          ],
+          "reproduction_minus_baseline": [
+            -0.025322,
+            -0.011969
+          ]
+        },
+        "mae": {
+          "draws": 2000,
+          "unit": "patient",
+          "reproduction": [
+            0.361623,
+            0.379359
+          ],
+          "baseline": [
+            0.366749,
+            0.38531
+          ],
+          "reproduction_minus_reported": [
+            -0.003377,
+            0.014359
+          ],
+          "reproduction_minus_baseline": [
+            -0.008433,
+            -0.002236
+          ]
+        }
+      },
+      "extra_baselines": {
+        "linear_forecaster": {
+          "model": "pyhealth.models.LinearForecaster",
+          "learning_rate": 0.01,
+          "mse_mean": 0.320933,
+          "mse_std": 0.000861,
+          "mae_mean": 0.381278,
+          "mae_std": 0.003491
+        },
+        "last_value_forecaster": {
+          "model": "pyhealth.models.LastValueForecaster",
+          "mse": 0.413799,
+          "mae": 0.411007
+        }
+      }
+    }
+  }
+}

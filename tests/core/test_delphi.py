@@ -10,12 +10,14 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
+from unittest import mock
 
 import polars as pl
 import torch
 
 from pyhealth.data import Patient
 from pyhealth.datasets import MEDSDataset, create_sample_dataset, get_dataloader
+from pyhealth.medcode import CrossMap
 from pyhealth.models import Delphi
 from pyhealth.models.delphi import DelphiAgeEncoding, _competing_nll
 from pyhealth.processors import LabelProcessor
@@ -24,6 +26,7 @@ from pyhealth.tasks import (
     DelphiTrajectoryMIMIC4,
     DelphiTrajectoryUKB,
 )
+from pyhealth.tasks.delphi_trajectory import _paper_category
 from pyhealth.trainer import Trainer
 
 torch.set_num_threads(1)
@@ -617,6 +620,66 @@ class TestDelphiTrajectoryTasks(unittest.TestCase):
             sample_dataset.output_processors["next_code"], LabelProcessor
         )
         sample_dataset.close()
+
+    def test_mimic4_paper_tokens(self):
+        def visit(hadm, when, *codes):
+            rows = [_event("admissions", when, hadm_id=hadm, deathtime=None)]
+            for seq, (version, code) in enumerate(codes, start=1):
+                rows.append(
+                    _event(
+                        "diagnoses_icd",
+                        when,
+                        hadm_id=hadm,
+                        icd_code=code,
+                        icd_version=version,
+                        seq_num=seq,
+                    )
+                )
+            return rows
+
+        later = T0 + timedelta(days=400)
+        rows = [
+            _event(
+                "patients",
+                None,
+                gender="F",
+                anchor_age=60,
+                anchor_year=2150,
+                dod="2152-01-01",
+            ),
+            # 4019 is I10 and 25000 is E11. V5861 becomes Z79, a symptom code
+            # stays R07 and 99999 has no match, so those three are dropped.
+            *visit(1, T0, (9, "4019"), (9, "V5861"), (10, "R079"), (9, "99999")),
+            *visit(2, later, (10, "I10"), (9, "25000"), (10, "N183"), (10, "N184")),
+        ]
+        task = DelphiTrajectoryMIMIC4(paper_tokens=True)
+        samples = task(_patient("p1", rows))
+        codes = samples[0]["codes"] + [s["next_code"] for s in samples]
+        self.assertEqual(codes[:2], ["Female", "I10"])
+        self.assertEqual(sorted(codes[2:4]), ["E11", "N18"])
+        self.assertEqual(codes[4:], ["DEATH"])
+        self.assertEqual(samples[0]["ages"], [0.0])
+        self.assertGreater(samples[0]["time_to_next"], 60 * 365)
+        self.assertEqual(samples[1]["time_to_next"], 400.0)
+        self.assertEqual(samples[2]["time_to_next"], 0.0)
+
+        # The order inside a visit is random across patients, fixed for each one.
+        orders = {
+            tuple(s["next_code"] for s in task(_patient(f"p{n}", rows))) for n in range(20)
+        }
+        self.assertEqual(len(orders), 2)
+        self.assertEqual(task(_patient("p1", rows)), samples)
+
+        rows[0] = _event("patients", None, gender=None, anchor_age=60, anchor_year=2150)
+        self.assertEqual(task(_patient("p1", rows))[0]["codes"], ["I10"])
+
+    def test_paper_tokens_load_the_icd9_map_once(self):
+        _paper_category.cache_clear()
+        with mock.patch.object(CrossMap, "load", wraps=CrossMap.load) as load:
+            found = [_paper_category(code, "9") for code in ("4019", "25000", "41401")]
+        self.assertEqual(found, ["I10", "E11", "I25"])
+        # Zero loads if another test has already loaded the map.
+        self.assertLessEqual(load.call_count, 1)
 
     def test_delphi_trajectory_mimic4_task(self):
         early = T0

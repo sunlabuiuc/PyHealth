@@ -18,7 +18,11 @@ from pyhealth.calib.predictionset.scores import (
     all_class_conformity_scores,
     true_class_conformity_scores,
 )
-from pyhealth.calib.utils import extract_embeddings, prepare_numpy_dataset
+from pyhealth.calib.utils import (
+    extract_embeddings,
+    normalize_alpha,
+    prepare_numpy_dataset,
+)
 from pyhealth.models import BaseModel
 
 __all__ = ["NeighborhoodLabel"]
@@ -71,8 +75,10 @@ class NeighborhoodLabel(SetPredictor):
             2019) or "aps" (Adaptive Prediction Sets, Romano, Sesia, and
             Candes 2020), "raps" (Regularized Adaptive Prediction Sets,
             Angelopoulos et al. 2021), "saps" (Sorted Adaptive
-            Prediction Sets, Huang et al. 2024), or "topk" (top-k sets,
-            Angelopoulos et al. 2021). See
+            Prediction Sets, Huang et al. 2024), "topk" (top-k sets,
+            Angelopoulos et al. 2021), or "margin" (Papadopoulos, Vovk, and
+            Gammerman 2007; conformity is one minus its nonconformity score).
+            See
             :mod:`pyhealth.calib.predictionset.scores`.
         raps_lambda: Penalty weight for score_type="raps"
             (Angelopoulos et al. 2021); default 0.1. Ignored for other
@@ -84,7 +90,7 @@ class NeighborhoodLabel(SetPredictor):
             types.
         random_state: Optional int seed for the RNG used by
             score_type="aps", "raps", "saps" and "topk".
-            Ignored for score_type="threshold".
+            Ignored for score_type="threshold" and "margin".
         debug: If True, process fewer samples for faster iteration.
 
     Examples:
@@ -134,6 +140,9 @@ class NeighborhoodLabel(SetPredictor):
         saps_lambda: float = 0.1,
         **kwargs,
     ) -> None:
+        alpha = normalize_alpha(alpha)  # refuse a bad level before the model is touched
+        if not isinstance(alpha, float):
+            raise TypeError("NeighborhoodLabel takes one alpha, not one per class")
         super().__init__(model, **kwargs)
 
         if self.model.mode != "multiclass":
@@ -158,9 +167,7 @@ class NeighborhoodLabel(SetPredictor):
         self.saps_lambda = saps_lambda
         self.rng = np.random.default_rng(random_state)
 
-        if not (0.0 < alpha < 1.0):
-            raise ValueError(f"alpha must be in (0, 1), got {alpha!r}")
-        self.alpha = float(alpha)
+        self.alpha = alpha
 
         if not isinstance(k_neighbors, int) or k_neighbors <= 0:
             raise ValueError(
