@@ -116,6 +116,18 @@ class TestInHospitalMortalityMIMIC4(unittest.TestCase):
         self.assertTrue(np.isnan(values[1, idx_na]))
         self.assertTrue(np.isnan(values[:, idx_mg]).all())
 
+    def test_serum_bicarbonate_gets_its_own_column(self):
+        drawn = datetime(2150, 1, 1, 6, 0, 0)
+        stored = "2150-01-01 07:00:00"
+        patient = _make_patient(
+            labs=[(drawn, "50882", "8.0", stored), (drawn, "50803", "10.0", stored)]
+        )
+        task = InHospitalMortalityMIMIC4()
+        _, values = task(patient)[0]["labs"]
+        self.assertEqual(values.shape, (1, len(task.LABITEMS)))
+        self.assertAlmostEqual(values[0, task.LABITEMS.index("50882")], 8.0)
+        self.assertAlmostEqual(values[0, task.LABITEMS.index("50803")], 10.0)
+
     def test_excludes_minors_and_short_stays(self):
         task = InHospitalMortalityMIMIC4()
         minor = _make_patient(
