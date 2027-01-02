@@ -342,3 +342,9 @@ from .flame import (
     FLAME as FLAME,
     ListwiseDrugScorer as ListwiseDrugScorer,
 )
+
+from .conv_medical_ner import (
+    ConvolutionMedicalNer as ConvolutionMedicalNer,
+    MultiScaleEntityCNN as MultiScaleEntityCNN,
+    TemporalConvEncoder as TemporalConvEncoder,
+)
