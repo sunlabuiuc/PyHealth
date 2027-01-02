@@ -349,6 +349,11 @@ from .conv_medical_ner import (
     TemporalConvEncoder as TemporalConvEncoder,
 )
 
+from .clinical_fusion import (
+    ClinicalFusion as ClinicalFusion,
+    GatedModalityFusion as GatedModalityFusion,
+)
+
 from .udc_drl import (
     ConditionAwareCalibration as ConditionAwareCalibration,
     SharedEMACodebook as SharedEMACodebook,
