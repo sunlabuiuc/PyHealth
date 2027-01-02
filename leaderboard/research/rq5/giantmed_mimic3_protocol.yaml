@@ -1,0 +1,36 @@
+# Draft BTY-107 study contract. This is not yet a BTY-104 runner config.
+protocol: giantmed_mimic3
+status: draft
+paper:
+  citation: https://doi.org/10.1145/3770854.3780297
+  reference: Table 2, MIMIC-III, GiantMed_SD and SafeDrug
+  dataset: MIMIC-III
+  task: medication recommendation
+  reported:
+    giantmed:
+      jaccard: 0.5326
+      f1: 0.6871
+      pr_auc: 0.7550
+      ddi_rate: 0.0652
+      mean_medications: 18.09
+    safedrug:
+      jaccard: 0.5062
+      f1: 0.6671
+      pr_auc: 0.7496
+      ddi_rate: 0.0675
+      mean_medications: 19.23
+planned:
+  port: GiantMed with validation-selected SafeDrug
+  baseline: GRU
+  diagnostic: same-checkpoint SafeDrug without refinement
+  patient_split: [0.6666666666666666, 0.16666666666666666, 0.16666666666666666]
+  threshold: 0.5
+  boundary: [0.3, 0.7]
+  boundary_upper_inclusive: true
+  retrieval_top_k: 3
+  metrics: [jaccard, f1, pr_auc, ddi_rate, mean_medications]
+  pr_auc_definition: per-visit average precision, averaged within patient then across patients
+  ddi_definition: pooled interacting unordered pairs divided by all predicted pairs
+  uncertainty: paired patient-cluster bootstrap for each seed
+  seed_warning: random seeds are not the paper's five-fold cross-validation
+  comparison_warning: withhold paper-gap claims until comparability is established
