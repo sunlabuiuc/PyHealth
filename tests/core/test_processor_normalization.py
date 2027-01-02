@@ -82,6 +82,57 @@ class TestGrid(unittest.TestCase):
         np.testing.assert_array_equal(out["time"].numpy(), [0.0, 1.0, 2.0])
 
 
+class TestTemporalTimeseriesProcessorUnsorted(unittest.TestCase):
+    """Temporal time series retain every row when input timestamps are unsorted."""
+
+    HOURS = (2, 0, 1)
+    ROWS = ([3.0, NAN], [1.0, 10.0], [NAN, 20.0])
+
+    def _value(self, order, as_array=False):
+        times = [T0 + timedelta(hours=self.HOURS[i]) for i in order]
+        values = [self.ROWS[i] for i in order]
+        if as_array:
+            return times, np.asarray(values)
+        return times, values
+
+    def test_process_matches_chronologically_sorted_input(self):
+        p = TemporalTimeseriesProcessor()
+        expected = p.process(self._value((1, 2, 0)))
+        actual = p.process(self._value((0, 1, 2)))
+
+        self.assertEqual(tuple(actual["value"].shape), (3, 2))
+        torch.testing.assert_close(actual["value"], expected["value"])
+        torch.testing.assert_close(
+            actual["time"], torch.tensor([0.0, 1.0, 2.0])
+        )
+
+    def test_one_dimensional_values_are_sorted_with_timestamps(self):
+        times = [T0 + timedelta(hours=h) for h in (2, 0, 1)]
+        out = TemporalTimeseriesProcessor().process((times, [3.0, 1.0, 2.0]))
+
+        self.assertEqual(out["value"][:, 0].tolist(), [1.0, 2.0, 3.0])
+        self.assertEqual(out["time"].tolist(), [0.0, 1.0, 2.0])
+
+    def test_equal_timestamps_keep_their_input_order(self):
+        times = [T0 + timedelta(hours=h) for h in (1, 0, 1, 0)]
+        out = TemporalTimeseriesProcessor().process(
+            (times, [4.0, 9.0, 3.0, 2.0])
+        )
+
+        self.assertEqual(out["value"][:, 0].tolist(), [2.0, 3.0])
+        self.assertEqual(out["time"].tolist(), [0.0, 1.0])
+
+    def test_inputs_are_not_mutated(self):
+        times, values = self._value((0, 1, 2), as_array=True)
+        times_before = list(times)
+        values_before = values.copy()
+
+        TemporalTimeseriesProcessor().process((times, values))
+
+        self.assertEqual(times, times_before)
+        np.testing.assert_array_equal(values, values_before)
+
+
 class TestTimeseriesProcessorOptions(unittest.TestCase):
     def test_defaults_are_unchanged(self):
         p = TimeseriesProcessor()
