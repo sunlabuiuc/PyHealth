@@ -352,6 +352,7 @@ API Reference
     models/pyhealth.models.LLMEHREncoder
     models/pyhealth.models.HFEHRFoundationModel
     models/pyhealth.models.CLMBR
+    models/pyhealth.models.MOTOR
     models/pyhealth.models.MEME
     models/pyhealth.models.MotionAge
     models/pyhealth.models.TransformerDeID

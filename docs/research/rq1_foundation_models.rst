@@ -18,7 +18,7 @@ Foundation models win when labels are scarce and the task resembles their pretra
 What is compared
 ----------------
 
-- **Foundation models**: ``CLMBR`` (``pyhealth/models/clmbr.py``) and ``HFEHRFoundationModel`` (``pyhealth/models/ehr_fm.py``), frozen and finetuned; ``LLMEHREncoder`` (``pyhealth/models/llm_ehr_encoder.py``), a linear head on a frozen LLM, so frozen only.
+- **Foundation models**: ``CLMBR`` (``pyhealth/models/clmbr.py``), ``MOTOR`` (``pyhealth/models/motor.py``) and ``HFEHRFoundationModel`` (``pyhealth/models/ehr_fm.py``), frozen and finetuned; ``LLMEHREncoder`` (``pyhealth/models/llm_ehr_encoder.py``), a linear head on a frozen LLM, so frozen only.
 - **Specialized models**: ``RNN_V2``, ``Transformer``, ``RETAIN``, ``StageNet``.
 - **Feature-engineered models**: the configuration ``AutoImprover`` selects (``pyhealth/autoimprove``).
 

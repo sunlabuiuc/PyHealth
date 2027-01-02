@@ -151,6 +151,15 @@ from .clmbr import (
     CLMBRTokenizer as CLMBRTokenizer,
     CLMBRTransformer as CLMBRTransformer,
 )
+from .motor import (
+    MOTOR as MOTOR,
+    MOTORConfig as MOTORConfig,
+    MOTORTaskConfig as MOTORTaskConfig,
+    MOTORTaskHead as MOTORTaskHead,
+    MOTORTimeline as MOTORTimeline,
+    MOTORTokenizer as MOTORTokenizer,
+    MOTORTransformer as MOTORTransformer,
+)
 from .medtsllm_anomaly import MedTsLLMAnomaly as MedTsLLMAnomaly
 from .ehrmamba import EHRMamba, MambaBlock
 from .ehrmamba_cehr import EHRMambaCEHR
