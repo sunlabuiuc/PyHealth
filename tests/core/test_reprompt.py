@@ -200,6 +200,35 @@ class TestRePrompT(unittest.TestCase):
         self.assertTrue(torch.allclose(o_5d["logit"], o_5d_pad["logit"], atol=1e-5))
         self.assertTrue(torch.allclose(o_5d["embed"], o_5d_pad["embed"], atol=1e-5))
 
+    def test_2d_static_feature_path(self):
+        static_samples = [
+            {"patient_id": "p0", "visit_id": "v0", "demographics": [65.0, 1.0], "label": 1},
+            {"patient_id": "p1", "visit_id": "v1", "demographics": [42.0, 0.0], "label": 0},
+        ]
+        ds = create_sample_dataset(
+            samples=static_samples,
+            input_schema={"demographics": "tensor"},
+            output_schema={"label": "binary"},
+            dataset_name="test_reprompt_2d_static",
+        )
+        model = RePrompT(
+            dataset=ds,
+            embedding_dim=16,
+            hidden_dim=16,
+            num_prompts=4,
+            num_heads=4,
+            dropout=0.0,
+        )
+        model.eval()
+        batch = next(iter(get_dataloader(ds, batch_size=2, shuffle=False)))
+        with torch.no_grad():
+            out = model(**batch, embed=True)
+            embs = model.embedding_model({"demographics": batch["demographics"]})
+            out_emb = model.forward_from_embedding(**embs, label=batch["label"], embed=True)
+        self.assertEqual(tuple(out["y_prob"].shape), (2, 1))
+        self.assertTrue(torch.allclose(out["logit"], out_emb["logit"], atol=1e-5))
+        self.assertTrue(torch.allclose(out["embed"], out_emb["embed"], atol=1e-5))
+
 
 if __name__ == "__main__":
     unittest.main()

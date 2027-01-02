@@ -90,17 +90,26 @@ class RecurrentPromptGenerator(nn.Module):
 
 
 class RePrompT(BaseModel):
-    """Recurrent Prompt Tuning integrating structured EHR encoders with a Transformer backbone.
+    """Simplified recurrent soft-prompt Transformer variant inspired by RePrompT.
+
+    Note:
+        This is a self-contained PyHealth variant that replaces the pretrained
+        language model in the ACL 2026 paper with a small, randomly initialized
+        ``nn.TransformerEncoder`` backbone. No pretrained LLM weights are loaded
+        by default, so setting ``freeze_backbone=True`` freezes the randomly
+        initialized Transformer weights unless custom weights are loaded into
+        ``self.backbone`` via ``load_state_dict``.
 
     Each input modality in ``dataset.feature_keys`` is projected to ``hidden_dim``
-    and concatenated along a single sequence axis while preserving per-token
-    padding masks. Supports 2-D static features ``[B, D]``, 3-D sequences
-    ``[B, T, D]``, 4-D nested sequences/floats ``[B, V, C, D]``, and 5-D deep
-    nested sequences ``[B, V, G, C, D]`` (reduced to ``[B, V, D]`` via masked
-    mean pooling). ``RecurrentPromptGenerator`` summarizes valid EHR tokens into
-    ``num_prompts`` soft prompt tokens prepended before the EHR sequence, which
-    are jointly attended over by a Transformer encoder backbone (optionally
-    frozen via ``freeze_backbone=True``).
+    and concatenated along a single sequence axis in ``feature_keys`` order while
+    preserving per-token padding masks. Supports 2-D static features ``[B, D]``,
+    3-D sequences ``[B, T, D]``, 4-D nested sequences/floats ``[B, V, C, D]``,
+    and 5-D deep nested sequences ``[B, V, G, C, D]`` (reduced to ``[B, V, D]``
+    via masked mean pooling). ``RecurrentPromptGenerator`` runs a GRU across the
+    concatenated valid EHR tokens (so generated prompts depend on
+    ``feature_keys`` order) to produce ``num_prompts`` soft prompt tokens
+    prepended before the EHR sequence, which are jointly attended over by the
+    Transformer encoder backbone.
 
     Paper:
         RePrompT: Recurrent Prompt Tuning Integrating Structured EHR Encoders
@@ -113,8 +122,9 @@ class RePrompT(BaseModel):
         num_prompts: Number of recurrent soft prompt tokens prepended to the backbone.
         num_heads: Attention heads in the reasoning Transformer backbone.
         num_layers: Number of Transformer layers in the reasoning backbone.
-        freeze_backbone: If ``True``, freeze the Transformer backbone parameters so
-            only embeddings, projection, recurrent prompt generator, and classifier
+        freeze_backbone: If ``True``, freeze the Transformer backbone parameters
+            (randomly initialized unless loaded via ``load_state_dict``) so only
+            embeddings, projection, recurrent prompt generator, and classifier
             are updated during prompt tuning.
         dropout: Dropout rate.
 
