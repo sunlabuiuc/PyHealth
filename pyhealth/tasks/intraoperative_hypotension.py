@@ -115,7 +115,9 @@ class IntraoperativeHypotensionPrediction(BaseTask):
       ``max_gap`` seconds;
     - more than ``1 - min_coverage`` of a waveform in the window is missing;
     - a waveform is constant (disconnected sensor);
-    - more than ``1 - min_map_coverage`` of the MAP in the horizon is missing.
+    - more than ``1 - min_map_coverage`` of the horizon's time is not covered by
+      MAP readings. Gaps of up to ``max_gap`` seconds between readings count as
+      covered; longer gaps do not.
 
     The first three use only what is known at ``t``. The last one does not: it
     reads the MAP after ``t``, which is what the label is made from. Readings
@@ -153,8 +155,9 @@ class IntraoperativeHypotensionPrediction(BaseTask):
             near 300, and zeroing it gives negative ones.
         max_gap: Longest time a MAP reading stays valid, in seconds.
         min_coverage: Fraction of each waveform window that must be present.
-        min_map_coverage: Fraction of the MAP in the horizon that must be
-            present. This looks after ``t``; 0 turns it off. See above.
+        min_map_coverage: Fraction of the horizon's time that MAP readings
+            must cover, where gaps of up to ``max_gap`` seconds count as
+            covered. This looks after ``t``; 0 turns it off. See above.
 
     Raises:
         ValueError: If a duration or frequency is not positive, no signal track

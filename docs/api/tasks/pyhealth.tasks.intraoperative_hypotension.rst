@@ -14,8 +14,9 @@ next, which limits the selection bias described by `Enevoldsen and Vistisen
 its input is unusable or the patient is already hypotensive.
 
 One more rule does depend on what happens next. A window is also skipped if more
-than 10% of the pressure readings in its horizon are missing, because the label
-is made from them. Readings can go missing during an event, so this may drop
+than 10% of the time in its horizon is not covered by pressure readings, because
+the label is made from them. Gaps of up to 10 seconds between readings count as
+covered; longer gaps do not. Readings can go missing during an event, so this may drop
 positive windows more often than negative ones. Set ``min_map_coverage=0`` to
 turn the rule off; events hidden by missing readings are then labeled 0.
 
