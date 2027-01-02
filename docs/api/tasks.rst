@@ -212,6 +212,7 @@ Available Tasks
     :maxdepth: 3
 
     Base Task <tasks/pyhealth.tasks.BaseTask>
+    RQ7 prediction windows <tasks/pyhealth.tasks.rq7_windows>
     Retinamnist Grading <tasks/pyhealth.tasks.retinamnist_grading>
     Task Card <tasks/pyhealth.tasks.TaskCard>
     CDC COVID-19 Mortality <tasks/pyhealth.tasks.CDCCOVIDMortalityPrediction>
