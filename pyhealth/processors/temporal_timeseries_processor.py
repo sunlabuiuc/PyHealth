@@ -9,7 +9,8 @@ resampling.  This wrapper exposes those resampled timestamps so that
 on a shared timeline.
 """
 from datetime import datetime, timedelta
-from typing import Any, Iterable
+from collections.abc import Iterable
+from typing import Any
 
 import numpy as np
 import torch
@@ -79,7 +80,7 @@ class TemporalTimeseriesProcessor(TemporalFeatureProcessor):
                 break
 
     def _sample(
-        self, timestamps: List[datetime], values: np.ndarray
+        self, timestamps: list[datetime], values: np.ndarray
     ) -> np.ndarray:
         """Resample readings chronologically without separating times and values.
 
