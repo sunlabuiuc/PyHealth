@@ -358,3 +358,11 @@ from .reprompt import (
     RePrompT as RePrompT,
     RecurrentPromptGenerator as RecurrentPromptGenerator,
 )
+
+from .udc_drl import (
+    ConditionAwareCalibration as ConditionAwareCalibration,
+    SharedEMACodebook as SharedEMACodebook,
+    TaskAwareContrastiveLoss as TaskAwareContrastiveLoss,
+    UDCDisentangledAligner as UDCDisentangledAligner,
+    extract_sapbert_embeddings as extract_sapbert_embeddings,
+)

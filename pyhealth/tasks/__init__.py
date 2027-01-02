@@ -565,6 +565,17 @@ from .regensburg_pediatric_appendicitis import (
     PediatricAppendicitisTask as PediatricAppendicitisTask,
 )
 
+from .rare_disease_prediction import (
+    RareDiseaseDiagnosisEICU as RareDiseaseDiagnosisEICU,
+    RareDiseaseDiagnosisMIMIC3 as RareDiseaseDiagnosisMIMIC3,
+    RareDiseaseDiagnosisMIMIC4 as RareDiseaseDiagnosisMIMIC4,
+    RareDiseaseDrugRecommendationEICU as RareDiseaseDrugRecommendationEICU,
+    RareDiseaseDrugRecommendationMIMIC3 as RareDiseaseDrugRecommendationMIMIC3,
+    RareDiseaseDrugRecommendationMIMIC4 as RareDiseaseDrugRecommendationMIMIC4,
+    compute_rare_disease_metrics as compute_rare_disease_metrics,
+    split_common_rare_codes as split_common_rare_codes,
+)
+
 # Imported last: this task imports pyhealth.datasets, which imports the tasks
 # above, so they must already be defined.
 from .medmod_mortality_mimic4 import (
