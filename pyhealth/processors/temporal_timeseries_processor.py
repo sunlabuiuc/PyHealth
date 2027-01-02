@@ -29,11 +29,11 @@ class TemporalTimeseriesProcessor(TemporalFeatureProcessor):
     ``UnifiedMultimodalEmbeddingModel``.
 
     Input tuple format:
-        ``(timestamps: List[datetime], values: np.ndarray[T, F])``;
+        ``(timestamps: list[datetime], values: np.ndarray[T, F])``;
         timestamps may be supplied in any order.
 
     Output dict:
-        ``{"value": FloatTensor (S, F), "time": FloatTensor (S,) }``
+        ``{"value": FloatTensor (S, F), "time": FloatTensor (S,)}``
         — ``S`` is determined by ``sampling_rate`` and the observation window.
         — ``time`` contains hours elapsed from the first observation.
 
@@ -79,7 +79,7 @@ class TemporalTimeseriesProcessor(TemporalFeatureProcessor):
                 break
 
     def _sample(
-        self, timestamps: list[datetime], values: np.ndarray
+        self, timestamps: List[datetime], values: np.ndarray
     ) -> np.ndarray:
         """Resample readings chronologically without separating times and values.
 
@@ -101,7 +101,7 @@ class TemporalTimeseriesProcessor(TemporalFeatureProcessor):
                 ``(T, F)`` or ``(T,)``.
 
         Returns:
-            ``{"value": FloatTensor (S, F), "time": FloatTensor (S,) }``
+            ``{"value": FloatTensor (S, F), "time": FloatTensor (S,)}``
         """
         timestamps, values = value
 
