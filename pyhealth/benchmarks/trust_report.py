@@ -146,8 +146,14 @@ def _significant_gaps(
     significant = counted = 0
     pairs = list(combinations(sorted(models), 2))
     for a, b in pairs:
+        if any(math.isnan(_score(results[m], metric)) for m in (a, b)):
+            continue  # the runner computes no gaps for such a model
         found = [by_seed[seed].get((a, b)) for seed in seeds]
-        if any(g is None or g["lower"] is None for g in found):
+        if None in found:
+            raise ValueError(
+                f"The gap of {a} and {b} is missing in a seed; compute the gaps again."
+            )
+        if any(g["lower"] is None for g in found):
             continue
         for seed, gap in zip(seeds, found):
             score_a, score_b = (
@@ -204,7 +210,7 @@ def task_trust_report(
 
     Raises:
         ValueError: If the results do not all cover the same seeds, or a gap
-            does not match the scores of its two models.
+            is missing or does not match the scores of its two models.
 
     Examples:
         >>> def result(auroc, ece):

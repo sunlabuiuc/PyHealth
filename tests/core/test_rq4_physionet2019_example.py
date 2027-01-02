@@ -14,7 +14,10 @@ import numpy as np
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "examples"))
-from rq4_physionet2019 import _filled, _unhide, compare, main
+from rq4_physionet2019 import PairedBenchmark, _filled, _unhide, compare, main
+
+from pyhealth.datasets import create_sample_dataset
+from pyhealth.metrics import binary_metrics_fn
 
 
 class Inputs(torch.nn.Module):
@@ -75,6 +78,38 @@ class TestRQ4PhysioNet2019(unittest.TestCase):
         missing = torch.isnan(_unhide(x))
         self.assertEqual(missing.any(-1).tolist(), [[False, True, False]])
         self.assertTrue(missing[0, 1].all())
+
+    def test_saved_predictions_are_those_of_the_reported_model(self):
+        samples = [
+            {"patient_id": f"p{i}", "codes": ["a", f"c{i % 5}"], "label": i % 2}
+            for i in range(20)
+        ]
+        dataset = create_sample_dataset(
+            samples, {"codes": "sequence"}, {"label": "binary"}, dataset_name="paired"
+        )
+        training = {
+            "batch_size": 8,
+            "epochs": 1,
+            "metrics": ["roc_auc"],
+            "optimizer": {"target": "torch.optim.Adam", "params": {"lr": 0.01}},
+            "trainer": {"monitor": "loss", "monitor_criterion": "min"},
+        }
+        task = {"task": {"id": "t"}, "training": training}
+        model = {"id": "mlp", "version": "v", "target": "pyhealth.models.MLP"}
+        model["params"] = {}
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {"compute": {"device": "cpu"}, "paths": {"output_dir": tmp}}
+            bench = PairedBenchmark(env, [{**task, "models": [model]}])
+            bench.predictions = Path(tmp) / "predictions"
+            test = dataset.subset(range(12, 20))
+            parts = (dataset.subset(range(12)), dataset.subset(range(12)), test)
+            report = bench._train_and_evaluate_seed(task, model, 42, parts, Path(tmp))
+            with np.load(bench.predictions / "mlp" / "seed42.npz") as saved:
+                rows = {key: saved[key] for key in saved}
+        labels = dict(zip(rows["patient_ids"].tolist(), rows["y_true"].tolist()))
+        self.assertEqual(labels, {f"p{i}": i % 2 for i in range(12, 20)})
+        scores = binary_metrics_fn(rows["y_true"], rows["y_prob"], metrics=["roc_auc"])
+        self.assertAlmostEqual(scores["roc_auc"], report.clean_scores["roc_auc"])
 
     def test_models_must_share_their_test_rows(self):
         y_true = np.array([0, 1] * 5)

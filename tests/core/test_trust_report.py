@@ -102,11 +102,18 @@ class TestTrustReport(unittest.TestCase):
             self.report(gaps=gaps)["significant_gaps"],
             {"significant": 1, "counted": 2, "undefined": 1, "share": 0.5},
         )
+        missing = {"metric": "roc_auc", "seeds": {"42": first, "1337": second[1:]}}
+        with self.assertRaisesRegex(ValueError, "mlp and retain is missing"):
+            self.report(gaps=missing)
         # AUROC gaps say nothing about another primary metric.
         self.assertIsNone(self.report(metric="ECE", gaps=gaps)["significant_gaps"])
         self.results["mlp"] = result(roc_auc=0.75, ECE=0.20)
         with self.assertRaisesRegex(ValueError, "compute the gaps again"):
             self.report(gaps=gaps)
+        # A model without a score in some seed has no gaps, which is no error.
+        self.results["mlp"] = result(roc_auc=(0.80, None), ECE=0.20)
+        gaps["seeds"] = {"42": first[2:], "1337": second[2:]}
+        self.assertEqual(self.report(gaps=gaps)["significant_gaps"]["undefined"], 3)
 
     def test_gaps_from_predictions(self):
         rng = np.random.default_rng(0)

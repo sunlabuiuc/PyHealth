@@ -42,6 +42,8 @@ the seed's `metrics`.
   tau-b of 1.00 between that column and the AUROC ranking has the same limit.
 - All ECE values of the six models are small (about 0.015 at most in any seed, and
   0.024 with hours hidden), so their ECE ranking rests on small differences.
+- An AUROC gap between two models counts as significant when its paired 95% interval
+  excludes 0 on the same side in all three seeds. There is no correction for the number of pairs.
 - The report ranks the means of three seeds. Within a single seed, tau-b with the
   AUROC ranking is 0.73 to 0.87 for the last column and 0.20 to 0.33 for ECE.
 
