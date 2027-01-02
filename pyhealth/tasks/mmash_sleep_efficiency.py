@@ -28,6 +28,8 @@ class MMASHSleepEfficiency(BaseTask):
             e
             for e in patient.get_events(event_type="actigraph", end=onset)
             if e.timestamp < onset
+            and e.steps is not None
+            and e.vector_magnitude is not None
         ]
         heart_rates = [
             float(e.heart_rate) for e in events if e.heart_rate is not None
