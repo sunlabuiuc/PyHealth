@@ -390,6 +390,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `Redivis <https://redivis.com/datasets/53gc-8rhx41kgt>`__
      - No
      - —
+   * - :doc:`PPMI / PDBP <datasets/pyhealth.datasets.PPMIDataset>`
+     - Restricted (DUA)
+     - `PPMI LONI <https://www.ppmi-info.org/access-data-specimens/download-data>`__, `AMP-PD <https://amp-pd.org/>`__
+     - No
+     - ``generate_synthetic_ppmi()`` offline fixture
    * - :doc:`SHHS <datasets/pyhealth.datasets.SHHSDataset>`
      - Restricted (request)
      - `NSRR <https://sleepdata.org/datasets/shhs>`__
@@ -804,3 +809,4 @@ Available Datasets
     datasets/pyhealth.datasets.utils
     datasets/pyhealth.datasets.TCGARNASeqDataset
     datasets/pyhealth.datasets.RegensburgPediatricAppendicitisDataset
+    datasets/pyhealth.datasets.PPMIDataset

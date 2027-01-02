@@ -75,6 +75,9 @@ routes each feature type automatically.
    * - :doc:`models/pyhealth.models.LightGBMModel`
      - Same uses as XGBoost, or you are reproducing the RASC value set completion baselines
      - LightGBM gradient-boosted trees on the same base class; fit with ``model.fit``; needs ``pip install lightgbm``
+   * - :doc:`models/pyhealth.models.GenoMLClassifier`
+     - Multimodal tabular + genetic (SNPs/PRS) + transcriptomic (RNA-seq) binary classification (e.g. Parkinson's disease on PPMI/PDBP)
+     - GenoML AutoML pipeline (Makarious et al., npj Parkinson's Disease 2022) with selective Z-scaling, OLS confounder adjustment, ExtraTrees selection, optional VIF pruning, and 12-algorithm competition; fit with ``model.fit``
    * - :doc:`models/pyhealth.models.cnn2d_lstm`
      - You are classifying multichannel EEG windows, such as seizure vs. non-seizure activity
      - Three-stage CNN2D encoder followed by a configurable LSTM for temporal EEG classification
@@ -477,3 +480,4 @@ API Reference
     models/pyhealth.models.MultimodalMIMIC
     models/pyhealth.models.ECGResNet
     models/pyhealth.models.TimeDeltaGRU
+    models/pyhealth.models.GenoMLClassifier

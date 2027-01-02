@@ -403,4 +403,5 @@ Available Tasks
     ICU Readmission Prediction (MIMIC-III) <tasks/pyhealth.tasks.ICUReadmissionMIMIC3>
     Planted-Signal Attribution Benchmark <tasks/pyhealth.tasks.planted_signal>
     Pediatric Appendicitis Prediction (UCI 938) <tasks/pyhealth.tasks.PediatricAppendicitisTask>
+    Parkinson's Disease Prediction (PPMI / PDBP) <tasks/pyhealth.tasks.ParkinsonsPredictionPPMI>
     Novel-class tasks <tasks/pyhealth.tasks.novelty>
