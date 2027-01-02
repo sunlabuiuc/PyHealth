@@ -1,0 +1,50 @@
+{
+  "version": "dfa5e53c6728bce0570c1979353c87c94869f61d",
+  "metrics": {
+    "degradation_mae": {
+      "mean": -0.0068100496,
+      "std": 0.0023542965
+    },
+    "degradation_rmse": {
+      "mean": -0.0036181623,
+      "std": 0.0338286446
+    },
+    "source_test_mae": {
+      "mean": 0.3134662407,
+      "std": 0.0018336928
+    },
+    "source_test_rmse": {
+      "mean": 0.5288850066,
+      "std": 0.0327805893
+    },
+    "target_test_mae": {
+      "mean": 0.306656191,
+      "std": 0.0007499061
+    },
+    "target_test_rmse": {
+      "mean": 0.5252668444,
+      "std": 0.001134158
+    }
+  },
+  "metadata": {
+    "seeds": [
+      42,
+      1337,
+      2024
+    ],
+    "paired_seeds": {
+      "mae": [
+        42,
+        1337,
+        2024
+      ],
+      "rmse": [
+        42,
+        1337,
+        2024
+      ]
+    },
+    "mode": "demo",
+    "commit": "dfa5e53c6728bce0570c1979353c87c94869f61d"
+  }
+}
