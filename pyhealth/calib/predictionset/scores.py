@@ -2,10 +2,11 @@
 
 This module separates the *score* used by a conformal-prediction-set method
 from the *calibration/thresholding procedure* it's plugged into. These are
-two independent axes: the choice of score ("threshold"/LAC vs "aps") does
-not depend on how the resulting scores get turned into a threshold (marginal
-quantile, per-class quantile, per-cluster quantile, weighted quantile for
-covariate shift, or localized weighted quantile for neighborhood methods).
+two independent axes: the choice of score ("threshold"/LAC vs "aps" vs
+"margin") does not depend on how the resulting scores get turned into a
+threshold (marginal quantile, per-class quantile, per-cluster quantile,
+weighted quantile for covariate shift, or localized weighted quantile for
+neighborhood methods).
 
 Supported score types:
 
@@ -30,6 +31,22 @@ Supported score types:
       classes sorted by decreasing probability). This adapts the set size
       to the model's confidence for each individual input, which the
       "threshold" score does not.
+
+    - "margin" (Papadopoulos, Vovk, and Gammerman, "Conformal Prediction
+      with Neural Networks," 19th IEEE ICTAI 2007, vol. 2, pp. 388-395;
+      restated in Section 4.2 of Papadopoulos, "Inductive Conformal
+      Prediction: Theory and Application to Neural Networks," Tools in
+      Artificial Intelligence, InTech, 2008, as the "natural nonconformity
+      measure" for neural-network classifiers): the score for class k is
+      how much the best *other* class beats k::
+
+          alpha(x, k) = max_{j != k} pi(x, j) - pi(x, k)
+
+      Unlike "threshold" (which only looks at k's own probability), this
+      measure the margin between k and its strongest competitor, so it is
+      more nonconforming for an example whose true class is only narrowly
+      ahead of a rival than for one that's ahead by a landslide, even at
+      the same raw probability for k.
 
     - "raps" (Regularized Adaptive Prediction Sets, Angelopoulos, Bates,
       Malik, and Jordan 2021, "Uncertainty Sets for Image Classifiers
@@ -68,9 +85,27 @@ Supported score types:
       ``saps_lambda`` argument of the score functions (and of the
       predictors that accept ``score_type``).
 
+    - "topk" (the top-k sets of Angelopoulos, Bates, Malik, and Jordan 2021,
+      "Uncertainty Sets for Image Classifiers using Conformal Prediction",
+      Section 2.4 and Appendix B, https://arxiv.org/abs/2009.14193): only the
+      rank of a class counts. With rank(x, k) the 1-indexed rank of class k in
+      descending probability order and U ~ Uniform(0,1) drawn once per
+      example::
+
+          S(x, k) = rank(x, k) - 1 + U
+
+      Without randomization (U = 1) the score is the rank itself, the threshold
+      is the paper's k* (the smallest k whose top-k sets cover enough
+      calibration examples) and every set holds k* classes. With randomization a
+      set holds k* - 1 or k* classes, mixed so that coverage is not rounded up
+      to the next whole k (Appendix B).
+
 All scores are computed here in *nonconformity* convention (higher = less
-conforming, i.e. 1 minus a probability-like quantity) since that's the
-convention BaseConformal/LABEL/ClusterLabel use internally. A *conformity*
+conforming) since that's the convention BaseConformal/LABEL/ClusterLabel use
+internally. "threshold", "aps", "raps" and "saps" are 1 minus a
+probability-like quantity; "topk" is a randomized rank, so it lies in [0, K];
+"margin" is a difference of probabilities, so it lies in [-1, 1] and is
+negative for a class that is the clear winner. A *conformity*
 (higher = more conforming) variant is also provided for CovariateLabel/
 NeighborhoodLabel, which use the opposite sign convention internally; it is
 simply `1 - nonconformity`, preserving the same ranking of examples either
@@ -87,7 +122,7 @@ __all__ = [
     "true_class_nc_scores",
 ]
 
-SUPPORTED_SCORE_TYPES = ("threshold", "aps", "raps", "saps")
+SUPPORTED_SCORE_TYPES = ("threshold", "aps", "raps", "saps", "topk", "margin")
 
 
 def _validate_score_type(score_type: str) -> None:
@@ -334,6 +369,66 @@ def _saps_all_class_nc_scores(
     return scores
 
 
+def _topk_all_class_nc_scores(
+    y_prob: np.ndarray,
+    rng: np.random.Generator,
+    randomize: bool,
+) -> np.ndarray:
+    """Computes the top-k nonconformity score for every class, every row.
+
+    S(x, k) = rank(x, k) - 1 + U (Angelopoulos et al. 2021; see the module
+    docstring). Tied probabilities are ranked in random order, as for APS,
+    RAPS and SAPS.
+
+    Args:
+        y_prob: Predicted probabilities, shape (N, K).
+        rng: Random generator for the tie-breaking and the per-row U draws.
+        randomize: If False, uses U=1 for every row, so the score is the rank.
+
+    Returns:
+        Nonconformity scores of shape (N, K) in original class order.
+    """
+    n, k = y_prob.shape
+    tie_break = rng.uniform(0.0, 1e-12, size=y_prob.shape)
+    order = np.argsort(-(y_prob + tie_break), axis=1)  # descending, per row
+    u = rng.uniform(0.0, 1.0, size=(n, 1)) if randomize else np.ones((n, 1))
+    sorted_scores = np.arange(k) + u  # rank - 1 + U, most probable first
+    inverse_order = np.argsort(order, axis=1)
+    return np.take_along_axis(sorted_scores, inverse_order, axis=1)
+
+
+def _margin_all_class_nc_scores(y_prob: np.ndarray) -> np.ndarray:
+    """Computes the margin nonconformity score for every class, every row.
+
+    alpha(x, k) = max_{j != k} pi(x, j) - pi(x, k)
+
+    (Papadopoulos, Vovk, and Gammerman 2007, Eq. for the "natural
+    nonconformity measure"; see module docstring.) Vectorized via each
+    row's top-2 probabilities, with ties at the row max handled so that a
+    class tied for the top spot still has another class achieving that same
+    max value as its "best other class."
+
+    Args:
+        y_prob: Predicted probabilities, shape (N, K).
+
+    Returns:
+        Nonconformity scores of shape (N, K); higher means less conforming.
+    """
+    n, k = y_prob.shape
+    order = np.argsort(-y_prob, axis=1)
+    sorted_probs = np.take_along_axis(y_prob, order, axis=1)
+    top1 = sorted_probs[:, 0]
+    top2 = sorted_probs[:, 1] if k >= 2 else np.full(n, -np.inf)
+    is_top = y_prob == top1[:, None]
+    num_top = is_top.sum(axis=1, keepdims=True)
+    max_others = np.where(
+        is_top,
+        np.where(num_top > 1, top1[:, None], top2[:, None]),
+        top1[:, None],
+    )
+    return max_others - y_prob
+
+
 def all_class_nc_scores(
     y_prob: np.ndarray,
     score_type: str = "threshold",
@@ -349,11 +444,14 @@ def all_class_nc_scores(
         y_prob: Predicted probabilities, shape (N, K).
         score_type: "threshold" (Sadinle, Lei, and Wasserman 2019), "aps"
             (Romano, Sesia, and Candes 2020), "raps" (Angelopoulos et
-            al. 2021), or "saps" (Huang et al. 2024). Default "threshold".
-        rng: Random generator, required (and only used) if score_type is
-            "aps", "raps", or "saps" and randomize=True.
+            al. 2021), "saps" (Huang et al. 2024), "topk" (Angelopoulos et
+            al. 2021), or "margin" (Papadopoulos, Vovk, and Gammerman 2007).
+            Default "threshold".
+        rng: Random generator for the "aps", "raps", "saps" and "topk"
+            draws and tie-breaking. A fresh one is made if not given.
         randomize: Whether to use the randomized ("exact coverage") variant
-            of APS/RAPS/SAPS. Ignored for score_type="threshold".
+            of APS/RAPS/SAPS/top-k. Ignored for score_type="threshold" and
+            "margin".
         raps_lambda: Penalty weight for score_type="raps" (default 0.1, a
             convenience default; the paper tunes it on a validation
             split). Ignored for other score types.
@@ -379,6 +477,9 @@ def all_class_nc_scores(
         >>> np.round(scores, 2)
         array([[0.42, 0.82, 0.96],
                [0.72, 0.36, 0.95]])
+        >>> all_class_nc_scores(y_prob, score_type="margin")
+        array([[-0.5,  0.5,  0.6],
+               [ 0.2, -0.2,  0.3]])
         >>> all_class_nc_scores(
         ...     np.array([[0.7, 0.2, 0.1]]), score_type="raps",
         ...     randomize=False, raps_lambda=0.1, raps_kreg=1)
@@ -387,10 +488,15 @@ def all_class_nc_scores(
         ...     np.array([[0.7, 0.2, 0.1]]), score_type="saps",
         ...     randomize=False, saps_lambda=0.1)
         array([[0.7, 0.8, 0.9]])
+        >>> all_class_nc_scores(
+        ...     np.array([[0.2, 0.7, 0.1]]), score_type="topk", randomize=False)
+        array([[2., 1., 3.]])
     """
     _validate_score_type(score_type)
     if score_type == "threshold":
         return 1.0 - y_prob
+    if score_type == "margin":
+        return _margin_all_class_nc_scores(y_prob)
     if rng is None:
         rng = np.random.default_rng()
     if score_type == "aps":
@@ -399,6 +505,8 @@ def all_class_nc_scores(
         return _saps_all_class_nc_scores(
             y_prob, rng, randomize, _validate_saps_lambda(saps_lambda)
         )
+    if score_type == "topk":
+        return _topk_all_class_nc_scores(y_prob, rng, randomize)
     # score_type == "raps"
     return _raps_all_class_nc_scores(
         y_prob,

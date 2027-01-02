@@ -283,14 +283,16 @@ Available Tasks
     Cross-Site Chest X-Ray (binary) <tasks/pyhealth.tasks.CrossSiteChestXrayBinary>
     MedNLI Classification <tasks/pyhealth.tasks.MedNLIClassification>
     MPF Clinical Prediction (FHIR) <tasks/pyhealth.tasks.mpf_clinical_prediction>
+    MAESTRO Mortality (MIMIC-IV) <tasks/pyhealth.tasks.MAESTROMortalityMIMIC4>
     Mortality Prediction (Next Visit) <tasks/pyhealth.tasks.mortality_prediction>
     Diagnosis Evidence Retrieval (MIMIC-III) <tasks/pyhealth.tasks.diagnosis_evidence_retrieval>
     Mortality Prediction (StageNet MIMIC-IV) <tasks/pyhealth.tasks.mortality_prediction_stagenet_mimic4>
-    Next-Visit Diagnosis Prediction <tasks/pyhealth.tasks.next_visit_diagnosis_prediction>
+    Next-Visit Diagnosis and Heart Failure Prediction <tasks/pyhealth.tasks.next_visit_diagnosis_prediction>
     Patient Linkage (MIMIC-III, legacy) <tasks/pyhealth.tasks.patient_linkage_mimic3_fn>
     Patient Linkage (MIMIC-III) <tasks/pyhealth.tasks.patient_linkage_mimic3>
     Readmission Prediction <tasks/pyhealth.tasks.readmission_prediction>
     Stress Detection (PMData) <tasks/pyhealth.tasks.PMDataStressDetection>
+    MMASH Sleep Efficiency <tasks/pyhealth.tasks.MMASHSleepEfficiency>
     Sleep Staging <tasks/pyhealth.tasks.sleep_staging>
     Sleep Staging (SleepEDF) <tasks/pyhealth.tasks.SleepStagingSleepEDF>
     MVCL Views (SleepEDF EEG) <tasks/pyhealth.tasks.MVCLTrainingSleepEEG>
@@ -358,7 +360,9 @@ Available Tasks
     Cancer Survival Prediction (TCGA) <tasks/pyhealth.tasks.CancerSurvivalPrediction>
     CMMD Malignancy Classification <tasks/pyhealth.tasks.CMMDMalignancyClassification>
     CMMD Molecular Subtype Classification <tasks/pyhealth.tasks.CMMDSubtypeClassification>
+    In-Hospital Survival (MIMIC-III) <tasks/pyhealth.tasks.InHospitalSurvivalMIMIC3>
     In-Hospital Survival (MIMIC-IV) <tasks/pyhealth.tasks.InHospitalSurvivalMIMIC4>
+    In-Hospital Survival (eICU) <tasks/pyhealth.tasks.InHospitalSurvivalEICU>
     First-Day ICU Survival (MIMIC-IV) <tasks/pyhealth.tasks.FirstDayICUSurvivalMIMIC4>
     BCSS Tile Classification <tasks/pyhealth.tasks.BCSSTileClassification>
     BCSS Tissue Segmentation <tasks/pyhealth.tasks.BCSSTissueSegmentation>
@@ -375,6 +379,7 @@ Available Tasks
     COVID-BLUES Severity Classification <tasks/pyhealth.tasks.COVIDBLUESSeverityClassification>
     TMED-2 Aortic Stenosis Severity <tasks/pyhealth.tasks.tmed2_as>
     ICU Acuity and Therapies (MIMIC-IV) <tasks/pyhealth.tasks.ICUAcuityMIMIC4>
+    ICU Acuity and Therapies (eICU) <tasks/pyhealth.tasks.ICUAcuityEICU>
     Brain Tumor MRI Classification <tasks/pyhealth.tasks.BrainTumorMRIClassification>
     Cancer Mutation Burden (TCGA) <tasks/pyhealth.tasks.CancerMutationBurden>
     Alzheimer's Disease Progression (TADPOLE) <tasks/pyhealth.tasks.ADProgressionPrediction>
@@ -402,3 +407,4 @@ Available Tasks
     Planted-Signal Attribution Benchmark <tasks/pyhealth.tasks.planted_signal>
     Pediatric Appendicitis Prediction (UCI 938) <tasks/pyhealth.tasks.PediatricAppendicitisTask>
     Novel-class tasks <tasks/pyhealth.tasks.novelty>
+    Rare-Disease Prediction (UDC, MIMIC-III/IV & eICU) <tasks/pyhealth.tasks.RareDiseasePrediction>

@@ -8,6 +8,10 @@ Paper:
 Official repository:
     https://github.com/mkirchler/grasp
 
+Notes on deviations from the paper: classification objective via
+PyHealth's label processor; no fixed-size token sampling. All
+non-padding tokens in a sample are used.
+
 Adapted ``PositionalEncoding1D``, ``PositionalEncoding2D``, and Pre-LN Set
 Transformer components from ``mkirchler/grasp`` (MIT License):
 

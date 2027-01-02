@@ -270,6 +270,8 @@ from .msd_segmentation import MSDSegmentationTask as MSDSegmentationTask
 from .next_visit_diagnosis_prediction import (
     NextVisitDiagnosisPredictionMIMIC3 as NextVisitDiagnosisPredictionMIMIC3,
     NextVisitDiagnosisPredictionMIMIC4 as NextVisitDiagnosisPredictionMIMIC4,
+    NextVisitHeartFailurePredictionMIMIC3 as NextVisitHeartFailurePredictionMIMIC3,
+    NextVisitHeartFailurePredictionMIMIC4 as NextVisitHeartFailurePredictionMIMIC4,
 )
 from .medical_transcriptions_classification import MedicalTranscriptionsClassification
 from .medical_transcriptions_classification import MedicalTranscriptionsSpecialty as MedicalTranscriptionsSpecialty
@@ -289,10 +291,13 @@ from .mortality_prediction import (
 from .survival_metabric import (
     MetabricSurvivalPrediction as MetabricSurvivalPrediction,
 )
+from .survival_eicu import InHospitalSurvivalEICU as InHospitalSurvivalEICU
+from .survival_mimic3 import InHospitalSurvivalMIMIC3 as InHospitalSurvivalMIMIC3
 from .survival_mimic4 import InHospitalSurvivalMIMIC4 as InHospitalSurvivalMIMIC4
 from .survival_first_day_mimic4 import (
     FirstDayICUSurvivalMIMIC4 as FirstDayICUSurvivalMIMIC4,
 )
+from .acuity_eicu import ICUAcuityEICU as ICUAcuityEICU
 from .acuity_mimic4 import ICUAcuityMIMIC4 as ICUAcuityMIMIC4
 from .ptbxl_age_regression import PTBXLAgeRegression as PTBXLAgeRegression
 from .survival_preprocess_support2 import SurvivalPreprocessSupport2
@@ -565,6 +570,17 @@ from .regensburg_pediatric_appendicitis import (
     PediatricAppendicitisTask as PediatricAppendicitisTask,
 )
 
+from .rare_disease_prediction import (
+    RareDiseaseDiagnosisEICU as RareDiseaseDiagnosisEICU,
+    RareDiseaseDiagnosisMIMIC3 as RareDiseaseDiagnosisMIMIC3,
+    RareDiseaseDiagnosisMIMIC4 as RareDiseaseDiagnosisMIMIC4,
+    RareDiseaseDrugRecommendationEICU as RareDiseaseDrugRecommendationEICU,
+    RareDiseaseDrugRecommendationMIMIC3 as RareDiseaseDrugRecommendationMIMIC3,
+    RareDiseaseDrugRecommendationMIMIC4 as RareDiseaseDrugRecommendationMIMIC4,
+    compute_rare_disease_metrics as compute_rare_disease_metrics,
+    split_common_rare_codes as split_common_rare_codes,
+)
+
 # Imported last: this task imports pyhealth.datasets, which imports the tasks
 # above, so they must already be defined.
 from .medmod_mortality_mimic4 import (
@@ -592,3 +608,4 @@ from .temporal_outcome_prediction_mimic4 import (
 )
 from .diffmv_eicu import DiffmvLengthOfStayEICU as DiffmvLengthOfStayEICU
 from .icu_readmission import ICUReadmissionMIMIC3 as ICUReadmissionMIMIC3
+from .mmash_sleep_efficiency import MMASHSleepEfficiency as MMASHSleepEfficiency

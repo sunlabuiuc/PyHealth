@@ -235,8 +235,11 @@ class NestedFloatsProcessor(LegacyFeatureProcessor):
 
     Args:
         forward_fill: If True, applies forward fill for NaN values across
-            time steps and empty visits. If False, sets null values to 0.
-            Default is True.
+            time steps and empty visits, per feature. A missing value with
+            no earlier value for that feature becomes 0.0; it is never filled
+            from another feature in the same visit. If False, sets null values
+            to 0. Default is True. An entirely empty input still returns NaN
+            padding when forward_fill=True.
         padding: Additional padding to add on top of the observed maximum inner
             sequence length. The actual padding length will be observed_max + padding.
             Inner sequences longer than this are truncated to it (keeping the first
@@ -266,6 +269,19 @@ class NestedFloatsProcessor(LegacyFeatureProcessor):
         self.forward_fill = forward_fill
         self._padding = padding  # Additional padding beyond observed max
         self._saw_values = False
+        # Bumped to 2 when the row-wise fill pass was removed (#1467).
+        # vars(processor) is part of the processed-sample cache key, so
+        # this makes caches built with the old behaviour rebuild instead
+        # of silently reusing cross-feature-filled values. Processors
+        # unpickled from before this attribute existed lack it; __setstate__
+        # below defaults them to version 1 so they key differently from new
+        # ones and do not silently reuse stale caches. process() never reads it.
+        self._forward_fill_version = 2
+
+    def __setstate__(self, state):
+        """Restore current or legacy pickles, assigning legacy cache keys version 1."""
+        self.__dict__.update(state)
+        self.__dict__.setdefault("_forward_fill_version", 1)
 
     def fit(self, samples: Iterable[Dict[str, Any]], field: str) -> None:
         """Determine maximum inner sequence length.
@@ -299,6 +315,7 @@ class NestedFloatsProcessor(LegacyFeatureProcessor):
         For missing values (None or empty visits):
         - If forward_fill=True: uses forward fill from last valid visit
         - If forward_fill=False: sets null values to 0.0 (for masking)
+        An entirely empty input returns NaN padding when forward_fill=True.
 
         Args:
             value: Nested list of floats [[1.0, 2.0], [3.0], ...]
@@ -327,11 +344,14 @@ class NestedFloatsProcessor(LegacyFeatureProcessor):
                     # Forward fill: use last valid visit's values
                     encoded_sequences.append(last_valid_values.copy())
                 elif self.forward_fill:
-                    # No prior visit to fill from yet: use NaN, like every other
-                    # unresolved slot in forward_fill mode, so the column-wise and
-                    # within-visit fill passes below can still resolve it from a
-                    # later visit. A literal 0.0 here would look like a real
-                    # observation to those passes and get propagated forward.
+                    # No prior visit to fill from yet: use NaN. A NaN in the
+                    # first visit has no earlier visit for that feature, so the
+                    # column-wise forward-fill pass below leaves it as NaN and
+                    # nan_to_num converts it to 0.0. A later visit cannot
+                    # resolve it because forward fill only copies backwards in
+                    # time. A literal 0.0 here would look like a real
+                    # observation but is harmless since there is no
+                    # within-visit pass to propagate it (#1467).
                     encoded_sequences.append([float("nan")] * self._max_inner_len)
                 else:
                     # No forward fill, use zeros
@@ -373,13 +393,13 @@ class NestedFloatsProcessor(LegacyFeatureProcessor):
         # Convert to numpy array
         values_array = np.array(encoded_sequences, dtype=float)
 
-        # Apply forward fill for NaN values if enabled
-        # Forward fill happens in two passes:
-        # 1. Across visits (column-wise): missing values get previous visit
-        # 2. Within each visit (row-wise): pad positions get last valid value
+        # Apply forward fill for NaN values if enabled.
+        # Fill happens across visits, one feature at a time: a missing
+        # value takes the previous visit's value for the same feature.
+        # It is never filled from a neighbouring feature in the same
+        # visit, because positions in a visit are distinct measurements
+        # (e.g. sodium vs. potassium in a lab vector) (#1467).
         if self.forward_fill:
-            # First: forward fill across visits (column-wise)
-            # For each feature dimension, fill NaN with previous visit's value
             for feature_idx in range(values_array.shape[1]):
                 last_value = None
                 for visit_idx in range(values_array.shape[0]):
@@ -388,18 +408,8 @@ class NestedFloatsProcessor(LegacyFeatureProcessor):
                     elif last_value is not None:
                         values_array[visit_idx, feature_idx] = last_value
 
-            # Second: forward fill within each visit (row-wise)
-            # For padding positions, fill with last valid value in that visit
-            for visit_idx in range(values_array.shape[0]):
-                last_value = None
-                for feature_idx in range(values_array.shape[1]):
-                    if not np.isnan(values_array[visit_idx, feature_idx]):
-                        last_value = values_array[visit_idx, feature_idx]
-                    elif last_value is not None:
-                        values_array[visit_idx, feature_idx] = last_value
-
-            # Third: any remaining NaN values (first visit with no prior)
-            # are set to 0.0
+            # Any remaining NaN values (no earlier visit for that
+            # feature, including padding positions) are set to 0.0
             values_array = np.nan_to_num(values_array, nan=0.0)
 
         return torch.tensor(values_array, dtype=torch.float)

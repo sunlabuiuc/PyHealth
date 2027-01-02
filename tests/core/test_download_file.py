@@ -2,10 +2,14 @@
 
 import inspect
 import os
+import shutil
 import tempfile
 import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from unittest import mock
 
 from pyhealth.medcode import utils as medcode_utils
 from pyhealth.utils import download_file
@@ -59,7 +63,7 @@ class TestDownloadFile(unittest.TestCase):
         self.assertEqual(download_file(f"{self.base}/ok.csv", self.dest), self.dest)
         with open(self.dest, "rb") as f:
             self.assertEqual(f.read(), PAYLOAD)
-        self.assertFalse(os.path.exists(self.dest + ".part"))
+        self.assertEqual(os.listdir(self.tmp.name), ["data.csv"])
 
     def test_http_error_leaves_no_file(self):
         with self.assertRaises(Exception):
@@ -78,6 +82,32 @@ class TestDownloadFile(unittest.TestCase):
             download_file(f"{self.base}/truncated.csv", self.dest)
         with open(self.dest, "rb") as f:
             self.assertEqual(f.read(), b"old")
+
+    def test_concurrent_downloads_of_one_file_all_succeed(self):
+        writers = 4
+        all_writing = threading.Barrier(writers, timeout=30)
+        copy = shutil.copyfileobj
+
+        def copy_together(source, destination):
+            all_writing.wait()  # every writer has opened its file before any finishes
+            copy(source, destination)
+
+        url = f"{self.base}/ok.csv"
+        with mock.patch("pyhealth.utils.shutil.copyfileobj", copy_together):
+            with ThreadPoolExecutor(writers) as pool:
+                results = list(pool.map(
+                    lambda _: download_file(url, self.dest), range(writers)))
+
+        self.assertEqual(results, [self.dest] * writers)
+        with open(self.dest, "rb") as f:
+            self.assertEqual(f.read(), PAYLOAD)
+        self.assertEqual(os.listdir(self.tmp.name), ["data.csv"])
+
+    def test_the_file_gets_the_usual_permissions(self):
+        ordinary = Path(self.tmp.name) / "ordinary"
+        ordinary.write_bytes(b"")
+        download_file(f"{self.base}/ok.csv", self.dest)
+        self.assertEqual(os.stat(self.dest).st_mode, ordinary.stat().st_mode)
 
     def test_medcode_json_uses_cache_by_default(self):
         default = inspect.signature(

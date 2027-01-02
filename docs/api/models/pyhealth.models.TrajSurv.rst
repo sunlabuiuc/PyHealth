@@ -23,7 +23,10 @@ Inputs and outputs
 
 The input is an hourly series: the ``dynamic`` field of
 :class:`~pyhealth.tasks.InHospitalSurvivalMIMIC4`, or any dense ``[T, F]``
-tensor field. Labels follow :class:`~pyhealth.models.SurvivalMDN`:
+tensor field. The records of a series may also be irregular in time, as in
+:class:`~pyhealth.tasks.InHospitalSurvivalMIMIC3` and
+:class:`~pyhealth.tasks.InHospitalSurvivalEICU`; the time channel holds their
+own times. Labels follow :class:`~pyhealth.models.SurvivalMDN`:
 ``duration`` and ``event`` tensor outputs. The model returns ``risk`` (log
 hazard ratio; higher means earlier death), ``loss`` (Cox partial likelihood,
 plus the alignment loss when enabled), ``y_true`` (duration, event) and
@@ -34,7 +37,8 @@ Evaluate with :mod:`pyhealth.metrics.survival`. ``mode`` is ``None``, as for
 SurvivalMDN, so use a survival training loop and these metrics rather than
 the classification metric dispatcher. The example notebook
 ``examples/trajsurv_mimic4_survival.ipynb`` trains TrajSurv, SurvivalMDN and a
-linear Cox baseline on MIMIC-IV.
+linear Cox baseline on MIMIC-IV. ``examples/trajsurv_mimic3_eicu_survival.py``
+trains TrajSurv and SurvivalMDN on MIMIC-III and eICU, the paper's datasets.
 
 API
 ---

@@ -159,7 +159,6 @@ from .vision_embedding import VisionEmbeddingModel
 from .text_embedding import TextEmbedding
 from .sdoh import SdohClassifier
 from .jargon_expansion_llm import JargonExpansionLLM as JargonExpansionLLM
-from .medlink import MedLink
 from .unified_embedding import UnifiedMultimodalEmbeddingModel, SinusoidalTimeEmbedding
 from .califorest import CaliForest
 from .unetr import UNETR as UNETR
@@ -337,6 +336,35 @@ from .time_delta_gru import (
     TimeDeltaGRU as TimeDeltaGRU,
     TimeDeltaGRULayer as TimeDeltaGRULayer,
     elapsed_time_to_delta as elapsed_time_to_delta,
+)
+
+from .flame import (
+    FLAME as FLAME,
+    ListwiseDrugScorer as ListwiseDrugScorer,
+)
+
+from .conv_medical_ner import (
+    ConvolutionMedicalNer as ConvolutionMedicalNer,
+    MultiScaleEntityCNN as MultiScaleEntityCNN,
+    TemporalConvEncoder as TemporalConvEncoder,
+)
+
+from .clinical_fusion import (
+    ClinicalFusion as ClinicalFusion,
+    GatedModalityFusion as GatedModalityFusion,
+)
+
+from .reprompt import (
+    RePrompT as RePrompT,
+    RecurrentPromptGenerator as RecurrentPromptGenerator,
+)
+
+from .udc_drl import (
+    ConditionAwareCalibration as ConditionAwareCalibration,
+    SharedEMACodebook as SharedEMACodebook,
+    TaskAwareContrastiveLoss as TaskAwareContrastiveLoss,
+    UDCDisentangledAligner as UDCDisentangledAligner,
+    extract_sapbert_embeddings as extract_sapbert_embeddings,
 )
 from .mvcl_model import MultiViewContrastiveModel as MultiViewContrastiveModel
 from .multi_view_contrastive_time_series_model import (

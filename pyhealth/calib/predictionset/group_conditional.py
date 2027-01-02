@@ -82,11 +82,15 @@ class GroupConditionalConformal(SetPredictor):
             - ``"saps"``: Sorted Adaptive Prediction Sets from Huang
               et al. (2024), which only uses each row's maximum
               probability and the label ranking.
+            - ``"topk"``: the top-k sets of Angelopoulos et al. (2021), which
+              only use the rank of each class.
+            - ``"margin"``: Papadopoulos, Vovk, and Gammerman (2007), the
+              amount by which the strongest competing class beats the class.
         group_key: Key in the sample/batch dictionary identifying the demographic
             or sensitive subgroup. Default is ``"subgroup"``.
         random_state: Optional seed for the random number generator used by the
-            ``"aps"``, ``"raps"``, and ``"saps"`` scores. Ignored for
-            ``"threshold"``.
+            ``"aps"``, ``"raps"``, ``"saps"``, and ``"topk"`` scores. Ignored for
+            ``"threshold"`` and ``"margin"``.
         debug: Whether to run in debug mode (evaluating fewer batches during
             calibration). Default is False.
         raps_lambda: Penalty weight for score_type="raps" (Angelopoulos
@@ -138,16 +142,12 @@ class GroupConditionalConformal(SetPredictor):
                 "GroupConditionalConformal supports multiclass and binary "
                 f"classification, got {self.mode}"
             )
-        # Freeze model parameters and set eval mode
-        if hasattr(self.model, "parameters"):
-            for param in self.model.parameters():
-                param.requires_grad = False
-        if hasattr(self.model, "eval"):
-            self.model.eval()
-
-        if isinstance(alpha, (int, float)):
+        if isinstance(alpha, np.ndarray) and alpha.ndim == 0:
+            alpha = alpha.item()
+        if isinstance(alpha, (int, float, np.floating)):
             if not 0.0 < float(alpha) < 1.0:
                 raise ValueError(f"alpha must be in (0, 1), got {alpha}")
+            alpha = float(alpha)
         elif isinstance(alpha, dict):
             if not alpha:
                 raise ValueError("alpha dict must not be empty.")
@@ -161,6 +161,13 @@ class GroupConditionalConformal(SetPredictor):
             raise ValueError(
                 f"Unknown score_type: {score_type!r}. Supported: {SUPPORTED_SCORE_TYPES}."
             )
+
+        # Freeze model parameters and set eval mode
+        if hasattr(self.model, "parameters"):
+            for param in self.model.parameters():
+                param.requires_grad = False
+        if hasattr(self.model, "eval"):
+            self.model.eval()
 
         self.alpha = alpha
         self.score_type = score_type

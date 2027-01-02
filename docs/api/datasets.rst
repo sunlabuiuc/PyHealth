@@ -645,6 +645,11 @@ PyHealth does not ship any data: you download each dataset from its source and p
      - `Synthea <https://synthea.mitre.org/downloads>`__
      - Generate locally
      - —
+   * - :doc:`UK Biobank (diagnoses and lifestyle) <datasets/pyhealth.datasets.UKBiobankDataset>`
+     - Approved application, access fee
+     - `UK Biobank <https://www.ukbiobank.ac.uk/use-our-data/apply-for-access/>`__
+     - No (Table Exporter on the Research Analysis Platform)
+     - —
    * - :doc:`CMMD <datasets/pyhealth.datasets.CMMDDataset>`
      - Open
      - `TCIA <https://www.cancerimagingarchive.net/collection/cmmd/>`__
@@ -746,8 +751,10 @@ Available Datasets
     datasets/pyhealth.datasets.MIMICExtractDataset
     datasets/pyhealth.datasets.OMOPDataset
     datasets/pyhealth.datasets.SyntheaCSVDataset
+    datasets/pyhealth.datasets.UKBiobankDataset
     datasets/pyhealth.datasets.DREAMTDataset
     datasets/pyhealth.datasets.PMDataDataset
+    datasets/pyhealth.datasets.MMASHDataset
     datasets/pyhealth.datasets.SHHSDataset
     datasets/pyhealth.datasets.NCHSleepDataset
     datasets/pyhealth.datasets.CHATDataset

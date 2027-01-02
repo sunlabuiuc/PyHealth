@@ -1,6 +1,14 @@
 """Rolling underfeeding targets for the NutriSighT research benchmark.
 
 Reference: https://doi.org/10.1038/s41467-025-66200-1
+Paper: Jangda, Patel, Vaid, et al. "NutriSighT: Interpretable Transformer
+Model for Dynamic Prediction of Underfeeding Enteral Nutrition in
+Mechanically Ventilated Patients." Nature Communications 16, 11189 (2025).
+Upstream code: https://github.com/mjangda3/NutriSighT
+
+Note: this module currently provides the rolling underfeeding target
+helper only. It does not yet include the NutriSighT transformer model or
+the MIMIC-IV and AmsterdamUMCdb task wiring described in the paper.
 """
 
 from collections.abc import Mapping

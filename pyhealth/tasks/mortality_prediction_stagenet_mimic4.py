@@ -102,7 +102,7 @@ class MortalityPredictionStageNetMIMIC4(BaseTask):
         "Sodium": ["50824", "52455", "50983", "52623"],
         "Potassium": ["50822", "52452", "50971", "52610"],
         "Chloride": ["50806", "52434", "50902", "52535"],
-        "Bicarbonate": ["50803", "50804"],
+        "Bicarbonate": ["50803", "50804", "50882"],
         "Glucose": ["50809", "52027", "50931", "52569"],
         "Calcium": ["50808", "51624"],
         "Magnesium": ["50960"],

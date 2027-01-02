@@ -4,7 +4,7 @@ from typing import Any, ClassVar, Dict, List, Tuple
 import polars as pl
 
 from .base_task import BaseTask
-from .length_of_stay_prediction import categorize_los
+from .length_of_stay_prediction import _LOS_CATEGORY_CACHE_VERSION, categorize_los
 
 
 class LengthOfStayStageNetMIMIC4(BaseTask):
@@ -71,13 +71,14 @@ class LengthOfStayStageNetMIMIC4(BaseTask):
             "labs": ("stagenet_tensor", {}),
         }
         self.output_schema: Dict[str, str] = {"los": "multiclass"}
+        self.cache_version = _LOS_CATEGORY_CACHE_VERSION
 
     # Lab item categories reused from the StageNet mortality task
     LAB_CATEGORIES: ClassVar[Dict[str, List[str]]] = {
         "Sodium": ["50824", "52455", "50983", "52623"],
         "Potassium": ["50822", "52452", "50971", "52610"],
         "Chloride": ["50806", "52434", "50902", "52535"],
-        "Bicarbonate": ["50803", "50804"],
+        "Bicarbonate": ["50803", "50804", "50882"],
         "Glucose": ["50809", "52027", "50931", "52569"],
         "Calcium": ["50808", "51624"],
         "Magnesium": ["50960"],
