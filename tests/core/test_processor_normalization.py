@@ -84,7 +84,7 @@ class TestGrid(unittest.TestCase):
                     sample_on_grid([T0], [1.0], rate)
 
     def test_sample_on_grid_rejects_unsupported_value_dimensions(self):
-        with self.assertRaisesRegex(ValueError, r"shape \\(T,\\) or \\(T, F\\)"):
+        with self.assertRaisesRegex(ValueError, r"shape \(T,\) or \(T, F\)"):
             sample_on_grid([T0], np.zeros((1, 2, 3)), timedelta(hours=1))
 
     def test_timeseries_processor_does_not_mark_observed_values_missing(self):
