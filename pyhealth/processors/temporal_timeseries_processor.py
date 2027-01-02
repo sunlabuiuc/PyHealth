@@ -1,4 +1,4 @@
-""""TemporalTimeseriesProcessor — a TemporalFeatureProcessor that wraps the
+"""TemporalTimeseriesProcessor — a TemporalFeatureProcessor that wraps the
 existing TimeseriesProcessor but **preserves** timestamps in the output dict
 instead of discarding them after resampling.
 
