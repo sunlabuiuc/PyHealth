@@ -1,5 +1,15 @@
 """Base abstractions for defining and executing PyHealth benchmarks."""
 
+from .apn_forecasting import (
+    APN_PHYSIONET2012_REPORTED,
+    APN_PHYSIONET2012_REPORTED_STD,
+    APN_PHYSIONET2012_SEEDS,
+    ForecastPredictions,
+    aggregate_multiseed_forecasts,
+    build_apn_rq5_report,
+    compare_apn_forecasts,
+    run_apn_physionet2012_benchmark,
+)
 from .autoimprove import (
     AUTOIMPROVE_TARGET,
     autoimprove_model_entry,
@@ -73,6 +83,9 @@ from .translation_report import (
 )
 
 __all__ = [
+    "APN_PHYSIONET2012_REPORTED",
+    "APN_PHYSIONET2012_REPORTED_STD",
+    "APN_PHYSIONET2012_SEEDS",
     "APPENDICITIS_BENCHMARK_SEEDS",
     "AUTOIMPROVE_TARGET",
     "DEFAULT_APPENDICITIS_MODELS",
@@ -90,6 +103,7 @@ __all__ = [
     "AlvaradoScoreModel",
     "Benchmark",
     "Evaluation",
+    "ForecastPredictions",
     "InputXGradient",
     "LabelEfficiencyBenchmark",
     "LabelEfficiencySplit",
@@ -107,13 +121,16 @@ __all__ = [
     "TabularUltrasoundFusion",
     "TranslationBenchmark",
     "TranslationReport",
+    "aggregate_multiseed_forecasts",
     "autoimprove_model_entry",
+    "build_apn_rq5_report",
     "build_interpreter",
     "build_translation_report",
     "check_future_inputs",
     "check_patient_overlap",
     "check_processor_fit",
     "check_task",
+    "compare_apn_forecasts",
     "compute_alvarado_score",
     "compute_pas_score",
     "evaluate_missing_history",
@@ -130,6 +147,7 @@ __all__ = [
     "plot_port_report",
     "plot_translation_report",
     "rank_stability_report",
+    "run_apn_physionet2012_benchmark",
     "run_autoimprove_seed",
     "subsample_patient_count",
     "subsample_training_patients",
