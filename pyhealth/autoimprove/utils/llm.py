@@ -116,7 +116,7 @@ class OpenAILLM:
     records are sent.
 
     Args:
-        model: Model id (defaults to ``OPENAI_MODEL`` or ``"gpt-4o"``).
+        model: Model id (defaults to ``OPENAI_MODEL`` or ``"gpt-6-luna"``).
         max_tokens: Upper bound on the reply length.
         base_url: Optional API root, e.g. ``"http://localhost:8000/v1"``.
         api_key: Optional API key.
@@ -172,7 +172,7 @@ class OpenAILLM:
         )
         self._token_key = "max_completion_tokens" if is_openai else "max_tokens"
         self.client = client
-        self.model = model or os.environ.get("OPENAI_MODEL", "gpt-4o")
+        self.model = model or os.environ.get("OPENAI_MODEL", "gpt-6-luna")
         self.max_tokens = max_tokens
         self.extra_body = dict(extra_body) if extra_body else None
 

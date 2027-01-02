@@ -18,11 +18,14 @@ shape as MEDS; it only changes the event type and the birth codes.
 from __future__ import annotations
 
 import math
+import random
 from datetime import date, datetime, timedelta
+from functools import cache
 from typing import Any, ClassVar
 
 import polars as pl
 
+from ..medcode import CrossMap
 from .base_task import BaseTask
 
 _DAY_SECONDS = 86400.0
@@ -80,6 +83,24 @@ def _coerce_float(value: Any) -> float | None:
 
 def _age_days(when: datetime, birth: datetime) -> float:
     return max(0.0, (when - birth).total_seconds() / _DAY_SECONDS)
+
+
+@cache
+def _icd9_to_icd10_map() -> CrossMap:
+    """Load the ICD-9 to ICD-10 mapping once, because every load logs a warning."""
+    return CrossMap.load("ICD9CM", "ICD10CM")
+
+
+@cache
+def _paper_category(code: str, version: str) -> str | None:
+    """Return the ICD-10 category (A00 to Q99) of a MIMIC-IV diagnosis."""
+    if version == "9":
+        mapped = _icd9_to_icd10_map().map(code)
+        if not mapped:
+            return None
+        code = mapped[0]
+    category = code[:3].upper()
+    return category if "A" <= category[:1] <= "Q" else None
 
 
 def _trajectory_samples(
@@ -233,11 +254,20 @@ class DelphiTrajectoryMIMIC4(BaseTask):
     ``deathtime`` or ``dod``, is moved forward to that diagnosis.
     ``icd_code`` is used as the token and ``icd_version`` is not, so an
     ICD-9 code and an ICD-10 code for the same condition stay different
-    tokens.
+    tokens, unless ``paper_tokens`` is set.
 
     Args:
         min_events: Shortest history that yields a sample. Default 1.
         max_seq_len: Tokens kept from the end of each prefix. Default 128.
+        paper_tokens: Build tokens the way the paper does for UK Biobank.
+            Diagnoses become three-character ICD-10 categories from A00 to
+            Q99, each kept only at its first date, and ``Female`` or
+            ``Male`` is added at age 0. ICD-9 codes are mapped to ICD-10
+            first, and codes without a match are dropped. Codes of one
+            admission come in a random order that is fixed per patient. In
+            ``seq_num`` order, the last code of an admission would only
+            learn to predict the first-listed diagnosis of the next one.
+            Default False.
         code_mapping: Optional vocabulary map forwarded to
             :class:`~pyhealth.tasks.BaseTask`.
 
@@ -245,6 +275,9 @@ class DelphiTrajectoryMIMIC4(BaseTask):
         >>> from pyhealth.tasks import DelphiTrajectoryMIMIC4
         >>> DelphiTrajectoryMIMIC4(min_events=1).task_name
         'DelphiTrajectoryMIMIC4'
+        >>> task = DelphiTrajectoryMIMIC4(max_seq_len=96, paper_tokens=True)
+        >>> task.paper_tokens
+        True
     """
 
     task_name: str = "DelphiTrajectoryMIMIC4"
@@ -259,6 +292,7 @@ class DelphiTrajectoryMIMIC4(BaseTask):
         min_events: int = 1,
         max_seq_len: int = 128,
         code_mapping: dict[str, tuple[str, str]] | None = None,
+        paper_tokens: bool = False,
     ) -> None:
         if min_events < 1:
             raise ValueError(f"min_events must be >= 1, got {min_events}.")
@@ -267,6 +301,7 @@ class DelphiTrajectoryMIMIC4(BaseTask):
         super().__init__(code_mapping=code_mapping)
         self.min_events = min_events
         self.max_seq_len = max_seq_len
+        self.paper_tokens = paper_tokens
 
     def pre_filter(self, df: pl.LazyFrame) -> pl.LazyFrame:
         """Keep the patients, admissions and diagnoses tables."""
@@ -301,6 +336,12 @@ class DelphiTrajectoryMIMIC4(BaseTask):
             code = event.attr_dict.get("icd_code")
             if code is None or str(code).strip() == "":
                 continue
+            code = str(code).strip()
+            if self.paper_tokens:
+                version = str(event.attr_dict.get("icd_version")).strip()
+                code = _paper_category(code, version)
+                if code is None:
+                    continue
             hadm = event.attr_dict.get("hadm_id")
             when = admit_at.get(str(hadm)) if hadm is not None else None
             if when is None:
@@ -308,7 +349,7 @@ class DelphiTrajectoryMIMIC4(BaseTask):
             if when is None:
                 continue
             seq = _coerce_float(event.attr_dict.get("seq_num"))
-            records.append((when, int(seq) if seq is not None else 0, str(code).strip()))
+            records.append((when, int(seq) if seq is not None else 0, code))
 
         if death_times:
             death = max(death_times)
@@ -318,9 +359,18 @@ class DelphiTrajectoryMIMIC4(BaseTask):
             last = max(when for when, _, _ in records)
             death = max(death, last)
             records.append((death, 10**9, "DEATH"))
+        records.sort(key=lambda row: (row[0], row[1], row[2]))
+        if self.paper_tokens and records:
+            rng = random.Random(str(patient.patient_id))
+            first: dict[str, tuple[datetime, int, str]] = {}
+            for when, _, code in records:
+                order = 10**9 if code == "DEATH" else rng.randrange(10**9)
+                first.setdefault(code, (when, order, code))
+            sex = {"F": "Female", "M": "Male"}.get(person.attr_dict.get("gender"))
+            records = [(birth, 0, sex)] if sex else []
+            records.extend(sorted(first.values()))
         if len(records) <= self.min_events:
             return []
-        records.sort(key=lambda row: (row[0], row[1], row[2]))
         codes = [code for _, _, code in records]
         ages = [_age_days(when, birth) for when, _, _ in records]
         return _trajectory_samples(
@@ -335,8 +385,9 @@ class DelphiTrajectoryUKB(DelphiTrajectoryMEDS):
     Biobank table has the same shape as MEDS. Build one event per code with
     ``event_type="ukb"``, a timestamp, and a ``code`` attribute (stored as
     ``ukb/code``). This class only sets that event type and adds
-    ``UKB_BIRTH`` to the MEDS and SNOMED birth codes. No dataset loader
-    produces these rows. UK Biobank access is credentialed and is not
+    ``UKB_BIRTH`` to the MEDS and SNOMED birth codes.
+    :class:`~pyhealth.datasets.UKBiobankDataset` builds these events from a
+    participant table. UK Biobank access is credentialed and is not
     downloaded here.
 
     Examples:
