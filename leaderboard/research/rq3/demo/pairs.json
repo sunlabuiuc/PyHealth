@@ -1,0 +1,29 @@
+[
+  {
+    "dataset": "synthetic",
+    "task": "binary",
+    "shift": "site-A-to-B",
+    "model": "synthetic-1",
+    "family": "specialized",
+    "id": "synthetic-1-id.json",
+    "shifted": "synthetic-1-shifted.json"
+  },
+  {
+    "dataset": "synthetic",
+    "task": "binary",
+    "shift": "site-A-to-B",
+    "model": "synthetic-2",
+    "family": "foundation",
+    "id": "synthetic-2-id.json",
+    "shifted": "synthetic-2-shifted.json"
+  },
+  {
+    "dataset": "synthetic",
+    "task": "binary",
+    "shift": "site-A-to-B",
+    "model": "synthetic-3",
+    "family": "feature-engineered",
+    "id": "synthetic-3-id.json",
+    "shifted": "synthetic-3-shifted.json"
+  }
+]
