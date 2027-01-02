@@ -13,9 +13,9 @@ Paper:
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-import re
 from typing import Any, ClassVar
 
 import numpy as np
