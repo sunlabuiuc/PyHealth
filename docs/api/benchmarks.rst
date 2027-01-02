@@ -184,6 +184,38 @@ files readable by :func:`~pyhealth.benchmarks.load_port_results`.
 .. autodata:: pyhealth.benchmarks.APN_PHYSIONET2012_REPORTED_STD
 .. autodata:: pyhealth.benchmarks.APN_PHYSIONET2012_SEEDS
 
+General-Ward Deterioration Clinical-Score Benchmark
+---------------------------------------------------
+
+:class:`~pyhealth.benchmarks.WardDeteriorationBenchmark` implements the RQ6
+general-ward deterioration protocol (:doc:`../research/rq6_clinical_scores`,
+``examples/clinical_scores/ward_deterioration_benchmark.py``) on
+:class:`~pyhealth.tasks.WardDeteriorationMIMIC4`, comparing Royal College of
+Physicians (2017) NEWS2 (Scale 1 and hypercapnic Scale 2) and Subbe et al.
+(2001) MEWS against logistic regression, histogram gradient boosting, and MLP
+models across shared ``(0.7, 0.1, 0.2)`` :class:`~pyhealth.datasets.PatientSplit`
+seeds ``(42, 1337, 2024)``.
+
+.. autoclass:: pyhealth.benchmarks.WardDeteriorationBenchmark
+    :members:
+
+.. autoclass:: pyhealth.benchmarks.NEWS2ScoreModel
+    :members:
+
+.. autoclass:: pyhealth.benchmarks.MEWSScoreModel
+    :members:
+
+.. autofunction:: pyhealth.benchmarks.compute_news2_score
+
+.. autofunction:: pyhealth.benchmarks.compute_mews_score
+
+.. autofunction:: pyhealth.benchmarks.cutoff_operating_metrics
+
+.. autofunction:: pyhealth.benchmarks.compare_deterioration_models
+
+.. autodata:: pyhealth.benchmarks.DEFAULT_WARD_DETERIORATION_MODELS
+.. autodata:: pyhealth.benchmarks.WARD_BENCHMARK_SEEDS
+
 Leakage checks
 --------------
 

@@ -564,6 +564,9 @@ from .regensburg_pediatric_appendicitis import (
     MultiViewUltrasoundProcessor as MultiViewUltrasoundProcessor,
     PediatricAppendicitisTask as PediatricAppendicitisTask,
 )
+from .ward_deterioration_mimic4 import (
+    WardDeteriorationMIMIC4 as WardDeteriorationMIMIC4,
+)
 
 from .rare_disease_prediction import (
     RareDiseaseDiagnosisEICU as RareDiseaseDiagnosisEICU,
