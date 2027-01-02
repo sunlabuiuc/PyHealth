@@ -172,9 +172,7 @@ def main() -> None:
                 else RareDiseaseDrugRecommendationMIMIC3(eta=args.eta)
             )
         elif args.dataset == "mimic4":
-            base_ds = MIMIC4Dataset(
-                root=args.root,
-                tables=["diagnoses_icd", "procedures_icd", "prescriptions"],
+            base_ds = MIMIC4Dataset(ehr_root=args.root, ehr_tables=["diagnoses_icd", "procedures_icd", "prescriptions"],
             )
             task = (
                 RareDiseaseDiagnosisMIMIC4(eta=args.eta)
