@@ -32,6 +32,10 @@ Protocol
 
 ``ModelBenchmark`` (``pyhealth/benchmarks/model.py``) with ``PatientSplit`` 0.8/0.1/0.1 and seeds 42, 1337 and 2024. AUROC and AUPRC with bootstrap CIs (``pyhealth/metrics/bootstrap.py``), ECE and Brier score, and paired win/loss tests between arms. Label efficiency at 1, 5, 10, 25 and 100% of training patients.
 
+The task files are in ``leaderboard/model/rq1/``, and in
+``leaderboard/model/yaib_mimic4_*.yaml`` for YAIB on MIMIC-IV. The README there
+shows how to run them and which models can't run yet.
+
 The paper
 ---------
 

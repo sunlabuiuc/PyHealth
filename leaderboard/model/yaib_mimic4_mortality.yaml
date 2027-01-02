@@ -51,11 +51,13 @@ training:
 models:
   - id: "rnn_gru"
     name: "RNN (GRU)"
-    version: "ec90e675a09ac5a9ed0ed29c05b951f07892092d"   # master commit this branch is based on
+    version: "bc9721a3abb52ee4530c40fe2a9e8989983368e4"
     target: "pyhealth.models.RNN_V2"
     params:
       embedding_dim:
         dynamic:
+          - values: 64
+        static:
           - values: 64
       hidden_dim: 128
       rnn_type: "GRU"
@@ -65,12 +67,14 @@ models:
 
   - id: "rnn_lstm"
     name: "RNN (LSTM)"
-    version: "ec90e675a09ac5a9ed0ed29c05b951f07892092d"   # master commit this branch is based on
+    version: "bc9721a3abb52ee4530c40fe2a9e8989983368e4"
     target: "pyhealth.models.RNN_V2"
     # Same as the GRU but the cell, so the two compare like for like.
     params:
       embedding_dim:
         dynamic:
+          - values: 64
+        static:
           - values: 64
       hidden_dim: 128
       rnn_type: "LSTM"
@@ -80,11 +84,13 @@ models:
 
   - id: "rnn_rnn"
     name: "RNN"
-    version: "ec90e675a09ac5a9ed0ed29c05b951f07892092d"   # master commit this branch is based on
+    version: "bc9721a3abb52ee4530c40fe2a9e8989983368e4"
     target: "pyhealth.models.RNN_V2"
     params:
       embedding_dim:
         dynamic:
+          - values: 64
+        static:
           - values: 64
       hidden_dim: 128
       rnn_type: "RNN"

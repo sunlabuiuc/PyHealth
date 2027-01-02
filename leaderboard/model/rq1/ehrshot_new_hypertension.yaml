@@ -1,0 +1,80 @@
+# ==============================================================================
+# Benchmark: EHRSHOT new_hypertension
+# ==============================================================================
+version: "1.0"
+
+task:
+  id: "ehrshot_new_hypertension"
+  name: "EHRSHOT new_hypertension"
+  description: "The EHRSHOT task new_hypertension, from the codes before the prediction time."
+  tags: ["ehrshot", "new_diagnoses", "binary"]
+  target: "pyhealth.tasks.BenchmarkEHRShot"
+  params:
+    task: "new_hypertension"
+  dataset:
+    target: "pyhealth.datasets.EHRShotDataset"
+    root: "EHRSHOT_ASSETS"   # relative to env.yaml paths.input_dir
+    tables:
+      - "ehrshot"
+      - "splits"
+      - "new_hypertension"
+    num_workers: 4
+
+split:
+  target: "pyhealth.datasets.PatientSplit"
+  params:
+    ratios: [0.8, 0.1, 0.1]   # train, val, test
+    seeds: [42, 1337, 2024]   # one evaluation per seed; mean/std reported
+
+training:
+  batch_size: 64
+  epochs: 10
+  metrics: ["roc_auc", "pr_auc", "ECE", "brier"]
+  optimizer:
+    target: "torch.optim.AdamW"
+    params:
+      lr: 0.001
+  trainer:
+    weight_decay: 0.0
+    max_grad_norm: 5.0
+    monitor: "loss"
+    monitor_criterion: "min"
+    load_best_model_at_last: true
+
+models:
+  - id: "rnn"
+    name: "RNN (GRU)"
+    version: "bc9721a3abb52ee4530c40fe2a9e8989983368e4"
+    target: "pyhealth.models.RNN_V2"
+    params:
+      embedding_dim:
+        feature:
+          - tokens: [128]
+      hidden_dim: 128
+
+  - id: "transformer"
+    name: "Transformer"
+    version: "bc9721a3abb52ee4530c40fe2a9e8989983368e4"
+    target: "pyhealth.models.Transformer"
+    params:
+      embedding_dim: 128
+
+  - id: "retain"
+    name: "RETAIN"
+    version: "bc9721a3abb52ee4530c40fe2a9e8989983368e4"
+    target: "pyhealth.models.RETAIN"
+    params:
+      embedding_dim: 128
+
+  - id: "stagenet"
+    name: "StageNet"
+    version: "bc9721a3abb52ee4530c40fe2a9e8989983368e4"
+    target: "pyhealth.models.StageNet"
+    params:
+      embedding_dim: 128
+
+  - id: "autoimprove"
+    name: "AutoImprover"
+    version: "bc9721a3abb52ee4530c40fe2a9e8989983368e4"
+    target: "pyhealth.autoimprove.AutoImprover"
+    params: {}
