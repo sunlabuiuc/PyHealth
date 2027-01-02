@@ -1,4 +1,4 @@
-"""TemporalTimeseriesProcessor — a TemporalFeatureProcessor that wraps the
+""""TemporalTimeseriesProcessor — a TemporalFeatureProcessor that wraps the
 existing TimeseriesProcessor but **preserves** timestamps in the output dict
 instead of discarding them after resampling.
 
@@ -9,7 +9,7 @@ resampling.  This wrapper exposes those resampled timestamps so that
 on a shared timeline.
 """
 from datetime import datetime, timedelta
-from typing import Any, Iterable, Dict, List, Tuple
+from typing import Any, Iterable
 
 import numpy as np
 import torch
@@ -33,7 +33,7 @@ class TemporalTimeseriesProcessor(TemporalFeatureProcessor):
         timestamps may be supplied in any order.
 
     Output dict:
-        ``{"value": FloatTensor (S, F), "time": FloatTensor (S,)}``
+        ``{"value": FloatTensor (S, F), "time": FloatTensor (S,) }``
         — ``S`` is determined by ``sampling_rate`` and the observation window.
         — ``time`` contains hours elapsed from the first observation.
 
@@ -66,7 +66,7 @@ class TemporalTimeseriesProcessor(TemporalFeatureProcessor):
 
     # ── FeatureProcessor interface ─────────────────────────────────────────
 
-    def fit(self, samples: Iterable[Dict[str, Any]], field: str) -> None:
+    def fit(self, samples: Iterable[dict[str, Any]], field: str) -> None:
         """Infer feature dimension from the first valid sample."""
         for sample in samples:
             if field in sample and sample[field] is not None:
@@ -79,7 +79,7 @@ class TemporalTimeseriesProcessor(TemporalFeatureProcessor):
                 break
 
     def _sample(
-        self, timestamps: List[datetime], values: np.ndarray
+        self, timestamps: list[datetime], values: np.ndarray
     ) -> np.ndarray:
         """Resample readings chronologically without separating times and values.
 
@@ -92,7 +92,7 @@ class TemporalTimeseriesProcessor(TemporalFeatureProcessor):
             values = np.asarray(values)[order]
         return sample_on_grid(timestamps, values, self.sampling_rate)
 
-    def process(self, value: Tuple[List[datetime], np.ndarray]) -> dict:
+    def process(self, value: tuple[list[datetime], np.ndarray]) -> dict:
         """Process and return a dict compatible with TemporalFeatureProcessor.
 
         Args:
@@ -101,7 +101,7 @@ class TemporalTimeseriesProcessor(TemporalFeatureProcessor):
                 ``(T, F)`` or ``(T,)``.
 
         Returns:
-            ``{"value": FloatTensor (S, F), "time": FloatTensor (S,)}``
+            ``{"value": FloatTensor (S, F), "time": FloatTensor (S,) }``
         """
         timestamps, values = value
 
