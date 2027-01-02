@@ -159,7 +159,6 @@ from .vision_embedding import VisionEmbeddingModel
 from .text_embedding import TextEmbedding
 from .sdoh import SdohClassifier
 from .jargon_expansion_llm import JargonExpansionLLM as JargonExpansionLLM
-from .medlink import MedLink
 from .unified_embedding import UnifiedMultimodalEmbeddingModel, SinusoidalTimeEmbedding
 from .califorest import CaliForest
 from .unetr import UNETR as UNETR
@@ -338,6 +337,12 @@ from .time_delta_gru import (
     TimeDeltaGRULayer as TimeDeltaGRULayer,
     elapsed_time_to_delta as elapsed_time_to_delta,
 )
+
+from .flame import (
+    FLAME as FLAME,
+    ListwiseDrugScorer as ListwiseDrugScorer,
+)
+
 from .udc_drl import (
     ConditionAwareCalibration as ConditionAwareCalibration,
     SharedEMACodebook as SharedEMACodebook,

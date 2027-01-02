@@ -32,6 +32,10 @@ class LogisticRegression(BaseModel):
     ``tuple_time_text``'s attention mask) is pooled over the steps that
     mask keeps.
 
+    Each feature processor must implement ``schema()``. For raw image or
+    text fields without that interface, construct numeric feature vectors
+    and register them with the ``tensor`` processor before using this model.
+
     Args:
         dataset: the dataset to train the model. It is used to query certain
             information such as the set of all tokens.
@@ -97,6 +101,18 @@ class LogisticRegression(BaseModel):
 
         assert len(self.label_keys) == 1, "Only one label key is supported"
         self.label_key = self.label_keys[0]
+
+        missing_schema = [
+            key
+            for key in self.feature_keys
+            if not callable(getattr(dataset.input_processors[key], "schema", None))
+        ]
+        if missing_schema:
+            raise ValueError(
+                "LogisticRegression needs schema() on feature processors. "
+                f"Missing for: {', '.join(missing_schema)}. "
+                "Convert these inputs to numeric vectors with the 'tensor' processor."
+            )
 
         # Use the EmbeddingModel to handle embedding logic
         self.embedding_model = EmbeddingModel(dataset, embedding_dim)

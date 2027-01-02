@@ -4,17 +4,20 @@ Synthetic patients and a tiny MEDS parquet fixture only. No UK Biobank or
 PhysioNet download.
 """
 
+import math
 import shutil
 import tempfile
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
+from unittest import mock
 
 import polars as pl
 import torch
 
 from pyhealth.data import Patient
 from pyhealth.datasets import MEDSDataset, create_sample_dataset, get_dataloader
+from pyhealth.medcode import CrossMap
 from pyhealth.models import Delphi
 from pyhealth.models.delphi import DelphiAgeEncoding, _competing_nll
 from pyhealth.processors import LabelProcessor
@@ -23,6 +26,7 @@ from pyhealth.tasks import (
     DelphiTrajectoryMIMIC4,
     DelphiTrajectoryUKB,
 )
+from pyhealth.tasks.delphi_trajectory import _paper_category
 from pyhealth.trainer import Trainer
 
 torch.set_num_threads(1)
@@ -281,9 +285,10 @@ class TestDelphiModel(unittest.TestCase):
         tied_out = self.model(**tied)
         attn = tied_out["attn"].detach()
         self.assertTrue(torch.isfinite(attn).all())
-        # Co-occurring age 0.0 cannot see the other visit token.
-        self.assertEqual(float(attn[0, 1, 0]), 0.0)
-        self.assertAlmostEqual(float(attn[0, 1, 1]), 1.0, places=5)
+        # Predictions see every real token, including one at the same age.
+        self.assertGreater(float(attn[0, 1, 0]), 0.0)
+        self.assertGreater(float(attn[0, 1, 1]), 0.0)
+        self.assertEqual(float(attn[0, 1, 2]), 0.0)
         # A real birth-age token does not attend to a padded age of 0.0.
         self.assertEqual(float(attn[0, 0, 2]), 0.0)
         self.assertAlmostEqual(float(attn[0, 0, 0]), 1.0, places=5)
@@ -304,6 +309,106 @@ class TestDelphiModel(unittest.TestCase):
         untied = _model(self.dataset, mask_ties=False).eval()
         untied_attn = untied(**tied)["attn"].detach()
         self.assertGreater(float(untied_attn[0, 1, 0]), 0.0)
+
+    def test_prediction_uses_every_code_of_the_last_visit(self):
+        a, b, c = (self.vocab[code] for code in "ABC")
+        ages = torch.tensor([[0.0, 100.0, 100.0]])
+        self.model.eval()
+        first = self.model(codes=torch.tensor([[a, b, c]]), ages=ages)
+        swapped = self.model(codes=torch.tensor([[a, a, c]]), ages=ages)
+        gap = (first["logit"] - swapped["logit"]).abs().max().detach()
+        self.assertGreater(float(gap), 1e-5)
+
+    def test_labels_do_not_change_predictions(self):
+        a, b, c = (self.vocab[code] for code in "ABC")
+        self.model.eval()
+        for wait in (0.0, 50.0):
+            with self.subTest(wait=wait):
+                batch = self._labeled_batch(
+                    [[a, b, c]], [[0.0, 100.0, 100.0]], ["A"], [wait]
+                )
+                labeled = self.model(**batch)
+                free = self.model(codes=batch["codes"], ages=batch["ages"])
+                for key in ("logit", "y_prob", "attn"):
+                    self.assertTrue(torch.equal(labeled[key], free[key]), key)
+                hazard = self._full_hazard(self.model, batch)
+                expected = torch.exp(-torch.logsumexp(hazard, dim=-1))
+                self.assertTrue(torch.allclose(labeled["dt_pred"], expected))
+
+    # Ages, wait to the labeled event, tokens each step can see in the loss,
+    # and the wait each step is scored on. As in the Delphi reference, tokens
+    # at the target's age are hidden and the wait counts from the last token
+    # left. A step with no tokens left sees itself.
+    TIED_HISTORIES = (
+        (
+            [0.0, 100.0, 100.0, 100.0],
+            50.0,
+            [[1, 0, 0, 0], [1, 0, 0, 0], [1, 0, 0, 0], [1, 1, 1, 1]],
+            [100.0, 100.0, 100.0, 50.0],
+        ),
+        (
+            [0.0, 100.0, 100.0],
+            0.0,
+            [[1, 0, 0], [1, 0, 0], [1, 0, 0]],
+            [100.0, 100.0, 100.0],
+        ),
+        ([0.0, 0.0], 5.0, [[1, 0], [1, 1]], [0.0, 5.0]),
+    )
+
+    def _tied_batch(self, ages, wait):
+        tokens = [self.vocab["ABC"[index % 3]] for index in range(len(ages))]
+        return self._labeled_batch([tokens + [0]], [ages + [0.0]], ["B"], [wait])
+
+    def test_losses_hide_tokens_on_the_target_date(self):
+        masks = []
+        self.model.transformer.h[0].attn.register_forward_pre_hook(
+            lambda _module, inputs: masks.append(inputs[1])
+        )
+        for ages, wait, visible, _ in self.TIED_HISTORIES:
+            with self.subTest(ages=ages, wait=wait):
+                self.model(**self._tied_batch(ages, wait))
+                steps = len(ages)
+                loss_mask = masks[-1][0, 0]
+                self.assertEqual(loss_mask[:steps, :steps].int().tolist(), visible)
+                self.assertFalse(bool(loss_mask[:steps, steps].any()))
+
+    def test_waits_count_from_the_last_visible_token(self):
+        # Equal logits make the total rate the number of tokens except padding.
+        self.model.lm_head.register_forward_hook(
+            lambda _module, _inputs, output: torch.zeros_like(output)
+        )
+        t_min = self.model.t_min
+        rate = 1.0 / (1.0 / (self.model.vocab_size - 1) + t_min)
+
+        def expected(waits):
+            losses = [rate * (max(w, 1.0) + t_min) - math.log(rate) for w in waits]
+            return sum(losses) / len(losses)
+
+        for ages, wait, _, waits in self.TIED_HISTORIES:
+            with self.subTest(ages=ages, wait=wait):
+                loss = float(self.model(**self._tied_batch(ages, wait))["loss_dt"])
+                self.assertAlmostEqual(loss, expected(waits), places=3)
+        self.model.mask_ties = False
+        loss = float(self.model(**self._tied_batch([0.0, 100.0, 100.0], 50.0))["loss_dt"])
+        self.assertAlmostEqual(loss, expected([100.0, 0.0, 50.0]), places=3)
+
+    def test_matches_reference_values(self):
+        # Expected numbers come from model.py in gerstung-lab/Delphi at fb72166,
+        # run with these weights and with padding left out of the rate.
+        model = _model(self.dataset, n_embd=8).eval()
+        with torch.no_grad():
+            for param in model.parameters():
+                steps = torch.arange(1.0, param.numel() + 1)
+                param.copy_(torch.sin(steps).view_as(param))
+            model.lm_head.weight[0].zero_()
+        a, b, c = (self.vocab[code] for code in "ABC")
+        batch = self._labeled_batch(
+            [[a, b, c, a]], [[0.0, 100.0, 100.0, 100.0]], ["B"], [50.0]
+        )
+        output = model(**batch)
+        logit = torch.tensor([[-0.873613, -1.042816, 1.177072, 0.700287]])
+        self.assertTrue(torch.allclose(output["logit"], logit, atol=1e-4))
+        self.assertAlmostEqual(float(output["loss_dt"]), 79.39341, places=2)
 
     def test_single_step_loss_without_prefix(self):
         model = _model(self.dataset, causal_sequence_loss=False)
@@ -515,6 +620,66 @@ class TestDelphiTrajectoryTasks(unittest.TestCase):
             sample_dataset.output_processors["next_code"], LabelProcessor
         )
         sample_dataset.close()
+
+    def test_mimic4_paper_tokens(self):
+        def visit(hadm, when, *codes):
+            rows = [_event("admissions", when, hadm_id=hadm, deathtime=None)]
+            for seq, (version, code) in enumerate(codes, start=1):
+                rows.append(
+                    _event(
+                        "diagnoses_icd",
+                        when,
+                        hadm_id=hadm,
+                        icd_code=code,
+                        icd_version=version,
+                        seq_num=seq,
+                    )
+                )
+            return rows
+
+        later = T0 + timedelta(days=400)
+        rows = [
+            _event(
+                "patients",
+                None,
+                gender="F",
+                anchor_age=60,
+                anchor_year=2150,
+                dod="2152-01-01",
+            ),
+            # 4019 is I10 and 25000 is E11. V5861 becomes Z79, a symptom code
+            # stays R07 and 99999 has no match, so those three are dropped.
+            *visit(1, T0, (9, "4019"), (9, "V5861"), (10, "R079"), (9, "99999")),
+            *visit(2, later, (10, "I10"), (9, "25000"), (10, "N183"), (10, "N184")),
+        ]
+        task = DelphiTrajectoryMIMIC4(paper_tokens=True)
+        samples = task(_patient("p1", rows))
+        codes = samples[0]["codes"] + [s["next_code"] for s in samples]
+        self.assertEqual(codes[:2], ["Female", "I10"])
+        self.assertEqual(sorted(codes[2:4]), ["E11", "N18"])
+        self.assertEqual(codes[4:], ["DEATH"])
+        self.assertEqual(samples[0]["ages"], [0.0])
+        self.assertGreater(samples[0]["time_to_next"], 60 * 365)
+        self.assertEqual(samples[1]["time_to_next"], 400.0)
+        self.assertEqual(samples[2]["time_to_next"], 0.0)
+
+        # The order inside a visit is random across patients, fixed for each one.
+        orders = {
+            tuple(s["next_code"] for s in task(_patient(f"p{n}", rows))) for n in range(20)
+        }
+        self.assertEqual(len(orders), 2)
+        self.assertEqual(task(_patient("p1", rows)), samples)
+
+        rows[0] = _event("patients", None, gender=None, anchor_age=60, anchor_year=2150)
+        self.assertEqual(task(_patient("p1", rows))[0]["codes"], ["I10"])
+
+    def test_paper_tokens_load_the_icd9_map_once(self):
+        _paper_category.cache_clear()
+        with mock.patch.object(CrossMap, "load", wraps=CrossMap.load) as load:
+            found = [_paper_category(code, "9") for code in ("4019", "25000", "41401")]
+        self.assertEqual(found, ["I10", "E11", "I25"])
+        # Zero loads if another test has already loaded the map.
+        self.assertLessEqual(load.call_count, 1)
 
     def test_delphi_trajectory_mimic4_task(self):
         early = T0

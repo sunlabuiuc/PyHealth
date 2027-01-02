@@ -477,4 +477,5 @@ API Reference
     models/pyhealth.models.MultimodalMIMIC
     models/pyhealth.models.ECGResNet
     models/pyhealth.models.TimeDeltaGRU
+    models/pyhealth.models.FLAME
     models/pyhealth.models.UDCDisentangledAligner

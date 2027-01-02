@@ -13,6 +13,7 @@ except ImportError:
     HAS_PSUTIL = False
 
 from .base_dataset import BaseDataset
+from .metadata_csv import write_csv_if_changed
 from pyhealth.utils import _warn_user
 
 logger = logging.getLogger(__name__)
@@ -250,10 +251,9 @@ class MIMIC4CXRDataset(BaseDataset):
 
         metadata["image_path"] = metadata.apply(process_image_path, axis=1)
 
-        metadata.to_csv(
-            os.path.join(root, "mimic-cxr-2.0.0-metadata-pyhealth.csv"), index=False
+        write_csv_if_changed(
+            metadata, os.path.join(root, "mimic-cxr-2.0.0-metadata-pyhealth.csv")
         )
-        return
 
 
 class MIMIC4EDDataset(BaseDataset):

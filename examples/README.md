@@ -99,6 +99,7 @@ Older examples that no longer run, or that duplicated a maintained one, are in
 | `patient_linkage_mimic3_medlink.py` | MedLink record linkage (needs `pytrec_eval`) |
 | `physionet_deid_ner_transformer_deid.py` | Transformer de-identification (PhysioNet, credentialed) |
 | `mimic4_mortality_medfuse.py` | MedFuse ablation (synthetic data) |
+| `delphi_mimic4_disease_auc.py` | Delphi-2M with the paper's settings and one AUC per disease (runs on the open demo) |
 | `mimic4_medmod_ihm_early_fusion.py` | MedMod Early Fusion for in-hospital mortality |
 | `mimic4_medmod_convirt.py` | MedMod ConVIRT pretraining + linear probe for in-hospital mortality |
 | `mimic4_decompensation_daft.py` | DAFT on MedMod decompensation and mortality, with ablations (synthetic data by default) |
