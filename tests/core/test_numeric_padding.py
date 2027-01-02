@@ -7,13 +7,20 @@ patient became nonzero vectors that the models read as data.
 import unittest
 import warnings
 from itertools import product
+from unittest import mock
 
 import torch
 
 from pyhealth import models
 from pyhealth.datasets import create_sample_dataset
 from pyhealth.datasets.utils import collate_fn_dict_with_padding
-from pyhealth.interpret.methods import GIM, DeepLift, IntegratedGradients
+from pyhealth.interpret.methods import (
+    GIM,
+    DeepLift,
+    IntegratedGradients,
+    LimeExplainer,
+    ShapExplainer,
+)
 from pyhealth.models.utils import get_series_mask
 
 # The first step is a real one without measurements.
@@ -154,6 +161,23 @@ class TestNumericPadding(unittest.TestCase):
         self.assertGreater(expected.abs().max().item(), 0.0)
         torch.testing.assert_close(actual[: len(SHORT)], expected)
         self.assertEqual(actual[len(SHORT):].abs().max().item(), 0.0)
+
+    def test_lime_and_shap_mask_only_the_padding(self):
+        # Their samples depend on the padded length, so compare the mask they pass on.
+        dataset = make_dataset(SHORT, LONG)
+        batch = collate_fn_dict_with_padding([dataset[0], dataset[1]])
+        model = models.StageNet(dataset=dataset).eval()
+        for explainer in (
+            LimeExplainer(model, n_samples=10),
+            ShapExplainer(model, n_background_samples=2, max_coalitions=10),
+        ):
+            with (
+                self.subTest(method=type(explainer).__name__),
+                mock.patch.object(model, "forward", wraps=model.forward) as forward,
+            ):
+                explainer.attribute(**batch, target_class_idx=0)
+                mask = forward.call_args_list[0].kwargs["labs"][-1]
+                self.assertEqual(mask.tolist(), [[1, 1, 1, 0, 0], [1] * 5])
 
 
 if __name__ == "__main__":
