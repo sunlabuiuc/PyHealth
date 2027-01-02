@@ -1,8 +1,9 @@
 # Contributor: Ibrahim Rabiu (GitHub: @alhibb, alhibb01@gmail.com)
-# Paper: Chen, Xueping, et al. "BiteNet: Bidirectional Temporal Encoder Network
+# Paper: Peng, Xueping, et al. "BiteNet: Bidirectional Temporal Encoder Network
 # to Predict Medical Outcomes."
 # IEEE International Conference on Data Mining (ICDM 2020): 412-421.
-# Paper link: https://ieeexplore.ieee.org/document/9378278
+# Official implementation: https://github.com/Xueping/BiteNet
+# Paper link: https://doi.org/10.1109/ICDM50108.2020.00050
 
 import math
 from typing import Any, cast
@@ -16,10 +17,24 @@ from pyhealth.models.embedding import EmbeddingModel
 from pyhealth.models.utils import get_last_visit
 
 
+class _BiteNetEmbedding(nn.Embedding):
+    """Match the authors' EmbeddingSharedWeights for code and interval IDs."""
+
+    def reset_parameters(self) -> None:
+        nn.init.normal_(self.weight, std=self.embedding_dim ** -0.5)
+
+    def forward(self, input: torch.Tensor) -> torch.Tensor:
+        # Mask after lookup so even a nonzero padding row in a loaded
+        # checkpoint contributes neither activations nor gradients.
+        values = super().forward(input)
+        values = values.masked_fill(input.unsqueeze(-1) == 0, 0.0)
+        return values * math.sqrt(self.embedding_dim)
+
+
 class AttentionPooling(nn.Module):
     """Attention pooling layer.
 
-    Paper: Chen et al. "BiteNet: Bidirectional Temporal Encoder Network to
+    Paper: Peng et al. "BiteNet: Bidirectional Temporal Encoder Network to
     Predict Medical Outcomes." IEEE ICDM 2020.
 
     Computes an attention-weighted sum over a sequence of feature representations:
@@ -32,6 +47,8 @@ class AttentionPooling(nn.Module):
     Args:
         embedding_dim: Dimensionality of inputs and projected representations.
         dropout: Dropout rate applied to intermediate activations. Default is 0.1.
+        feature_wise: Score each feature independently across tokens. By
+            default, all features share one attention weight per token.
 
     Examples:
         >>> import torch
@@ -44,14 +61,17 @@ class AttentionPooling(nn.Module):
         torch.Size([2, 32])
     """
 
-    def __init__(self, embedding_dim: int, dropout: float = 0.1) -> None:
+    def __init__(
+        self, embedding_dim: int, dropout: float = 0.1, feature_wise: bool = False
+    ) -> None:
         super().__init__()
         self.embedding_dim = embedding_dim
+        self.feature_wise = feature_wise
         self.net = nn.Sequential(
             nn.Linear(embedding_dim, embedding_dim),
             nn.ReLU(),
             nn.Dropout(dropout),
-            nn.Linear(embedding_dim, 1),
+            nn.Linear(embedding_dim, embedding_dim if feature_wise else 1),
         )
 
     def forward(
@@ -67,7 +87,7 @@ class AttentionPooling(nn.Module):
         Returns:
             Pooled representation tensor of shape ``[batch_size, embedding_dim]``.
         """
-        scores = self.net(x)  # [batch_size, seq_len, 1]
+        scores = self.net(x)  # [batch, tokens, features] or [batch, tokens, 1]
         if mask is not None:
             # Guard against all-padded sequences to prevent NaNs in softmax
             all_pad = ~mask.any(dim=1)
@@ -93,7 +113,7 @@ class AttentionPooling(nn.Module):
 class BiteNetTemporalEncoding(nn.Module):
     """Temporal interval and position encoding for BiteNet.
 
-    Paper: Chen et al. "BiteNet: Bidirectional Temporal Encoder Network to
+    Paper: Peng et al. "BiteNet: Bidirectional Temporal Encoder Network to
     Predict Medical Outcomes." IEEE ICDM 2020.
 
     Encodes inter-visit time intervals or sequence positions using sinusoidal
@@ -102,8 +122,8 @@ class BiteNetTemporalEncoding(nn.Module):
     Args:
         embedding_dim: Dimensionality of embeddings.
         pos_encoding: Encoding strategy: ``"sinusoidal"``, ``"embedding"``,
-            or ``"none"``. Default is ``"sinusoidal"``.
-        max_interval: Maximum supported time interval index when
+            or ``"none"``. Default is ``"embedding"``.
+        max_interval: Number of lookup rows when
             ``pos_encoding="embedding"``. Default is 365.
         dropout: Dropout rate applied to temporal encodings. Default is 0.1.
 
@@ -120,7 +140,7 @@ class BiteNetTemporalEncoding(nn.Module):
     def __init__(
         self,
         embedding_dim: int,
-        pos_encoding: str = "sinusoidal",
+        pos_encoding: str = "embedding",
         max_interval: int = 365,
         dropout: float = 0.1,
     ) -> None:
@@ -136,6 +156,8 @@ class BiteNetTemporalEncoding(nn.Module):
         self.dropout = nn.Dropout(dropout)
 
         if pos_encoding == "embedding":
+            if max_interval < 1:
+                raise ValueError("max_interval must be positive for learned embeddings.")
             self.interval_embeddings = nn.Embedding(max_interval, embedding_dim)
         else:
             self.interval_embeddings = None
@@ -162,6 +184,14 @@ class BiteNetTemporalEncoding(nn.Module):
         ids: torch.Tensor, target_len: int, max_val: int | None = None
     ) -> torch.Tensor:
         """Pads or truncates temporal sequence IDs to match target sequence length."""
+        if ids.dtype == torch.bool or ids.is_complex():
+            raise TypeError("Interval IDs must be real numeric values, excluding booleans.")
+        if ids.dim() not in (1, 2):
+            raise ValueError("Expected interval IDs with shape [batch] or [batch, visits].")
+        if not torch.equal(ids, ids.clamp_min(0).long()):
+            raise ValueError("Interval IDs must be nonnegative integers.")
+        if max_val is not None and (ids >= max_val).any():
+            raise ValueError(f"Interval IDs must be less than max_interval={max_val}.")
         if ids.dim() == 1:
             ids = ids.unsqueeze(1).expand(-1, target_len)
         elif ids.size(1) > target_len:
@@ -175,8 +205,6 @@ class BiteNetTemporalEncoding(nn.Module):
             )
             pad = last_val.expand(-1, pad_len)
             ids = torch.cat([ids, pad], dim=1)
-        if max_val is not None:
-            ids = torch.clamp(ids, 0, max_val - 1)
         return ids
 
     def forward(
@@ -221,8 +249,13 @@ class BiteNetTemporalEncoding(nn.Module):
             positions = positions.unsqueeze(0).expand(batch_size, -1)
             if self.pos_encoding == "embedding":
                 assert self.interval_embeddings is not None
-                clamped_pos = torch.clamp(positions.long(), 0, self.max_interval - 1)
-                enc = self.interval_embeddings(clamped_pos)
+                start = int(self.interval_embeddings.padding_idx == 0)
+                if seq_len + start > self.max_interval:
+                    raise ValueError(
+                        f"seq_len={seq_len} with positions starting at {start} "
+                        f"exceeds max_interval={self.max_interval}."
+                    )
+                enc = self.interval_embeddings(positions.long() + start)
             else:
                 enc = self._sinusoidal_encoding(positions, self.embedding_dim)
 
@@ -264,11 +297,14 @@ class BiteNetEncoderLayer(nn.Module):
         x: torch.Tensor,
         attn_mask: torch.Tensor | None = None,
         key_padding_mask: torch.Tensor | None = None,
+        empty_rows: torch.Tensor | None = None,
     ) -> torch.Tensor:
-        """Forward pass for encoder layer."""
+        """Zero attention after projection for queries with no eligible keys."""
         attn_out, _ = self.self_attn(
             x, x, x, attn_mask=attn_mask, key_padding_mask=key_padding_mask
         )
+        if empty_rows is not None:
+            attn_out = attn_out.masked_fill(empty_rows.unsqueeze(-1), 0.0)
         x = self.norm1(x + self.dropout(attn_out))
         ff_out = self.linear2(self.dropout(self.activation(self.linear1(x))))
         x = self.norm2(x + self.dropout(ff_out))
@@ -278,13 +314,14 @@ class BiteNetEncoderLayer(nn.Module):
 class BiteNetEncoder(nn.Module):
     """Directional Transformer encoder stack for BiteNet.
 
-    Paper: Chen et al. "BiteNet: Bidirectional Temporal Encoder Network to
+    Paper: Peng et al. "BiteNet: Bidirectional Temporal Encoder Network to
     Predict Medical Outcomes." IEEE ICDM 2020.
 
-    Applies multi-head self-attention with directional temporal causal masking:
-        - ``"forward"``: Causal attention (each visit attends to past visits :math:`j \\le i`).
-        - ``"backward"``: Anti-causal attention (each visit attends to future visits :math:`j \\ge i`).
-        - ``"none"``: Bidirectional attention (unconstrained attention across all visits).
+    Rows are queries and columns are keys. Following the authors' TensorFlow
+    implementation, forward queries attend only to earlier observed visits
+    and backward queries only to later observed visits. With no eligible key,
+    the residual carries the query forward without an attention contribution.
+    Direction ``"none"`` permits all valid keys, including the query itself.
 
     Args:
         d_model: Dimensionality of inputs and outputs.
@@ -341,38 +378,27 @@ class BiteNetEncoder(nn.Module):
         Returns:
             Encoded representation tensor of shape ``[batch_size, seq_len, d_model]``.
         """
-        _, seq_len, _ = x.shape
-        device = x.device
-
+        positions = torch.arange(x.size(1), device=x.device)
+        query, key = positions[:, None], positions[None, :]
         if self.direction == "forward":
-            directional = torch.triu(
-                torch.ones(seq_len, seq_len, dtype=torch.bool, device=device),
-                diagonal=1,
-            )
+            blocked = key >= query
         elif self.direction == "backward":
-            directional = torch.tril(
-                torch.ones(seq_len, seq_len, dtype=torch.bool, device=device),
-                diagonal=-1,
-            )
+            blocked = key <= query
         else:
-            directional = torch.zeros(
-                seq_len, seq_len, dtype=torch.bool, device=device
-            )
+            blocked = x.new_zeros((x.size(1), x.size(1)), dtype=torch.bool)
 
         if mask is not None:
-            # Combine directional mask and key padding mask
-            combined = directional.unsqueeze(0) | (~mask).unsqueeze(1)
-            # Guard against all-masked rows to prevent NaNs in softmax forward and backward
-            all_masked = combined.all(dim=-1)
-            if all_masked.any():
-                combined = combined.clone()
-                combined[all_masked, 0] = False
-            attn_mask = combined.repeat_interleave(self.heads, dim=0)
-        else:
-            attn_mask = directional
+            blocked = blocked | ~mask[:, None, :] | ~mask[:, :, None]
+
+        # Softmax needs a finite row. Discard the entire projected result
+        # (including its bias) for these rows before the residual addition.
+        empty_rows = blocked.all(dim=-1)
+        attn_mask = blocked & ~empty_rows.unsqueeze(-1)
+        if mask is not None:
+            attn_mask = attn_mask.repeat_interleave(self.heads, dim=0)
 
         for layer in self.layers:
-            x = layer(x, attn_mask=attn_mask)
+            x = layer(x, attn_mask=attn_mask, empty_rows=empty_rows)
             if mask is not None:
                 x = x.masked_fill(~mask.unsqueeze(-1), 0.0)
 
@@ -382,10 +408,11 @@ class BiteNetEncoder(nn.Module):
 class BiteNet(BaseModel):
     """BiteNet model for electronic health records.
 
-    Paper: Chen, Xueping, et al. "BiteNet: Bidirectional Temporal Encoder Network
+    Paper: Peng, Xueping, et al. "BiteNet: Bidirectional Temporal Encoder Network
     to Predict Medical Outcomes."
     IEEE International Conference on Data Mining (ICDM 2020): 412-421.
-    Paper link: https://ieeexplore.ieee.org/document/9378278
+    Official implementation: https://github.com/Xueping/BiteNet
+    Paper link: https://doi.org/10.1109/ICDM50108.2020.00050
 
     BiteNet models longitudinal patient EHR journeys through a bidirectional
     temporal architecture:
@@ -399,14 +426,11 @@ class BiteNet(BaseModel):
            via attention pooling and a feed-forward projection.
 
     Temporal interval feature sources:
-        - ``interval`` or ``time``: Inter-visit time intervals in days or integer
-          timestamps (tensor of shape ``[batch_size, seq_len]`` or ``[batch_size]``)
-          passed directly in batch kwargs (e.g. ``kwargs["interval"] = torch.tensor(...)``).
-          Supplying raw integer tensors allows exact day intervals to directly index
-          learned interval embeddings or sinusoidal encodings. If declared in
-          ``dataset.input_schema`` with a sequence processor, intervals are converted
-          to token vocabulary indices. If omitted from inputs, BiteNet operates as
-          a position-aware bidirectional encoder using sequence positional encodings.
+        By default, supply elapsed-day IDs in ``interval`` for the learned
+        lookup in Section IV-B. With ``interval_key=None``, the model
+        tries ``interval``, then ``time``, then sequence positions. Legacy tensors have
+        shape ``[batch_size, seq_len]`` or ``[batch_size]``. A named field
+        supplies per-visit IDs directly, without a vocabulary or offset.
 
     Sequence pooling:
         - ``"attention"`` (default): Uses attention pooling over forward and backward
@@ -422,10 +446,25 @@ class BiteNet(BaseModel):
         dropout: Dropout rate. Default is 0.1.
         num_layers: Number of transformer encoder layers per direction. Default is 1.
         pos_encoding: Temporal interval encoding mode: ``"sinusoidal"``,
-            ``"embedding"``, or ``"none"``. Default is ``"sinusoidal"``.
-        max_interval: Maximum inter-visit interval index. Default is 365.
+            ``"embedding"``, or ``"none"``. Default is ``"embedding"``.
+        max_interval: Number of rows in the learned lookup table. Default is 365.
         pooling: Sequence pooling method: ``"attention"``, ``"mean"``, or
             ``"cls"``. Default is ``"attention"``.
+        feature_wise_pooling: Learn separate weights per embedding feature
+            when pooling codes and when using attention to pool visits.
+            The default shares one scalar weight per token (Eqs. 6–10).
+            Set True to match the authors’ released pooling layer.
+        interval_key: Required batch field when set and temporal encoding
+            is enabled. May be supplied directly at forward time. Set to
+            None for legacy lookup and fallback. Supply a numeric tensor
+            of nonnegative integer IDs shaped ``[batch_size, seq_len]``, aligned
+            to visits. Use a tensor processor to preserve IDs. Learned IDs
+            must be smaller than ``max_interval``. Defaults to ``"interval"``.
+        reference_embeddings: Match the authors' TensorFlow implementation
+            for code and learned interval lookups, including zero-ID masking.
+            The paper leaves initialization and output scaling unspecified.
+            Defaults to False. When enabled, supply precomputed embeddings
+            with the TensorFlow scaling already applied.
 
     Examples:
         >>> import torch
@@ -435,19 +474,21 @@ class BiteNet(BaseModel):
         ...     {
         ...         "patient_id": "p0",
         ...         "visit_id": "v0",
-        ...         "conditions": ["c1", "c2", "c3"],
+        ...         "conditions": [["c1", "c2"], ["c3"]],
+        ...         "interval": [1, 8],
         ...         "label": 1,
         ...     },
         ...     {
         ...         "patient_id": "p1",
         ...         "visit_id": "v0",
-        ...         "conditions": ["c2", "c4"],
+        ...         "conditions": [["c2"], ["c4"]],
+        ...         "interval": [1, 41],
         ...         "label": 0,
         ...     },
         ... ]
         >>> dataset = create_sample_dataset(
         ...     samples,
-        ...     input_schema={"conditions": "sequence"},
+        ...     input_schema={"conditions": "nested_sequence", "interval": "tensor"},
         ...     output_schema={"label": "binary"},
         ...     dataset_name="demo_bitenet",
         ... )
@@ -468,9 +509,12 @@ class BiteNet(BaseModel):
         heads: int = 4,
         dropout: float = 0.1,
         num_layers: int = 1,
-        pos_encoding: str = "sinusoidal",
+        pos_encoding: str = "embedding",
         max_interval: int = 365,
         pooling: str = "attention",
+        feature_wise_pooling: bool = False,
+        interval_key: str | None = "interval",
+        reference_embeddings: bool = False,
     ) -> None:
         super().__init__(dataset=dataset)
         if pooling not in ("attention", "mean", "cls"):
@@ -492,11 +536,23 @@ class BiteNet(BaseModel):
         self.pos_encoding = pos_encoding
         self.max_interval = max_interval
         self.pooling = pooling
+        self.feature_wise_pooling = feature_wise_pooling
+        self.reference_embeddings = reference_embeddings
+
+        self.interval_key = interval_key
+        if pos_encoding != "none" and interval_key is not None:
+            processor = dataset.input_processors.get(interval_key)
+            if hasattr(processor, "code_vocab"):
+                raise ValueError(
+                    f"Use a tensor processor for '{interval_key}' to preserve "
+                    "interval IDs instead of vocabulary indices."
+                )
 
         # Protect auxiliary temporal inputs from being treated as code tokens
-        self.code_feature_keys = [
-            k for k in self.feature_keys if k not in ("interval", "time")
-        ]
+        temporal_keys = {"interval", "time"}
+        if interval_key is not None:
+            temporal_keys.add(interval_key)
+        self.code_feature_keys = [k for k in self.feature_keys if k not in temporal_keys]
         if not self.code_feature_keys:
             raise ValueError(
                 "BiteNet requires at least one code feature stream in dataset "
@@ -504,6 +560,13 @@ class BiteNet(BaseModel):
             )
 
         self.embedding_model = EmbeddingModel(dataset, embedding_dim)
+
+        # Processors supply the padded time tensors. Only the temporal encoder
+        # consumes them, so keep their projections out of the optimizer.
+        layers = self.embedding_model.embedding_layers
+        for key in temporal_keys:
+            if key in layers:
+                del layers[key]
 
         # Temporal position / interval encoding
         self.temporal_encoding = BiteNetTemporalEncoding(
@@ -513,8 +576,21 @@ class BiteNet(BaseModel):
             dropout=dropout,
         )
 
+        if reference_embeddings:
+            for key in self.code_feature_keys:
+                if key in layers and isinstance(layers[key], nn.Embedding):
+                    layers[key] = _BiteNetEmbedding(
+                        layers[key].num_embeddings, embedding_dim, padding_idx=0
+                    )
+            if pos_encoding == "embedding":
+                self.temporal_encoding.interval_embeddings = _BiteNetEmbedding(
+                    max_interval, embedding_dim, padding_idx=0
+                )
+
         # Intra-visit pooling for hierarchical code inputs
-        self.intra_visit_pool = AttentionPooling(embedding_dim, dropout=dropout)
+        self.intra_visit_pool = AttentionPooling(
+            embedding_dim, dropout=dropout, feature_wise=feature_wise_pooling
+        )
 
         # Inter-visit bidirectional encoders
         self.forward_encoder = BiteNetEncoder(
@@ -533,8 +609,12 @@ class BiteNet(BaseModel):
         )
 
         # Attention pooling for inter-visit forward and backward representations
-        self.forward_pool = AttentionPooling(embedding_dim, dropout=dropout)
-        self.backward_pool = AttentionPooling(embedding_dim, dropout=dropout)
+        self.forward_pool = AttentionPooling(
+            embedding_dim, dropout=dropout, feature_wise=feature_wise_pooling
+        )
+        self.backward_pool = AttentionPooling(
+            embedding_dim, dropout=dropout, feature_wise=feature_wise_pooling
+        )
 
         # Bidirectional fusion feed-forward network
         self.fusion = nn.Sequential(
@@ -570,20 +650,42 @@ class BiteNet(BaseModel):
         """Infers sequence padding mask from non-zero embedding vectors."""
         return (x != 0).any(dim=-1)
 
+    def _interval_ids(self, batch: dict[str, Any]) -> torch.Tensor | None:
+        """Resolve the same temporal input for raw and pre-embedded features."""
+        if self.pos_encoding == "none":
+            return None
+        key = self.interval_key
+        if key is None:
+            key = "interval" if "interval" in batch else "time"
+        ids = batch.get(key)
+        if isinstance(ids, tuple):
+            if not ids:
+                raise ValueError(f"Empty interval tuple for '{key}'.")
+            ids = ids[0]
+        if ids is None:
+            if self.interval_key is None:
+                return None
+            raise ValueError(
+                f"Missing interval tensor '{key}'. Supply it in the batch, declare "
+                f"'{key}': 'tensor' in the input schema or use interval_key=None "
+                "for positional fallback."
+            )
+        if not isinstance(ids, torch.Tensor):
+            raise TypeError(f"Expected interval tensor '{key}'.")
+        return ids
+
     def forward_from_embedding(self, **kwargs) -> dict[str, Any]:
         """Forward propagation using pre-computed embeddings.
 
         Args:
             **kwargs: Embedded features, true label tensors, and optional
-                ``interval`` or ``time`` tensors.
+                temporal IDs (required for named fields when encoding is enabled).
 
         Returns:
             Dictionary containing ``"logit"``, ``"y_prob"``, and optionally
             ``"loss"``, ``"y_true"``, and ``"embed"``.
         """
-        interval_ids = kwargs.get("interval", kwargs.get("time", None))
-        if isinstance(interval_ids, tuple):
-            interval_ids = interval_ids[0]
+        interval_ids = self._interval_ids(kwargs)
         patient_embeddings: list[torch.Tensor] = []
 
         for feature_key in self.code_feature_keys:
@@ -628,6 +730,16 @@ class BiteNet(BaseModel):
                         mask = torch.cat([mask, pad], dim=1)
             else:
                 mask = self._mask_from_embeddings(value).to(self.device)
+
+            if (
+                self.interval_key is not None
+                and interval_ids is not None
+                and interval_ids.shape != (batch_size, seq_len)
+            ):
+                raise ValueError(
+                    f"'{self.interval_key}' must have shape {(batch_size, seq_len)} "
+                    f"to align with '{feature_key}'."
+                )
 
             # Temporal interval / position encoding
             temporal_enc = self.temporal_encoding(
@@ -688,17 +800,13 @@ class BiteNet(BaseModel):
 
         Args:
             **kwargs: Inputs matching dataset processor schemas and optional
-                ``interval`` or ``time`` tensors.
+                temporal IDs (required for named fields when encoding is enabled).
 
         Returns:
             Dictionary containing ``"logit"``, ``"y_prob"``, and optionally
             ``"loss"``, ``"y_true"``, and ``"embed"``.
         """
         forward_kwargs = dict(kwargs)
-
-        # Protect auxiliary inputs from being overwritten by EmbeddingModel
-        raw_interval = kwargs.get("interval", None)
-        raw_time = kwargs.get("time", None)
 
         for feature_key in self.code_feature_keys:
             feature = kwargs[feature_key]
@@ -728,15 +836,6 @@ class BiteNet(BaseModel):
             idx = schema.index("value")
             forward_kwargs[feature_key] = (
                 feature[:idx] + (embedded_val,) + feature[idx + 1 :]
-            )
-
-        if raw_interval is not None:
-            forward_kwargs["interval"] = (
-                raw_interval[0] if isinstance(raw_interval, tuple) else raw_interval
-            )
-        if raw_time is not None:
-            forward_kwargs["time"] = (
-                raw_time[0] if isinstance(raw_time, tuple) else raw_time
             )
 
         return self.forward_from_embedding(**forward_kwargs)
