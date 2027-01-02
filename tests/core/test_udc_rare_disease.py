@@ -261,6 +261,29 @@ class TestUDCRareDiseaseFramework(unittest.TestCase):
         self.assertIn("rare_acc@2", m)
         self.assertIn("common_auprc", m)
 
+        # Full-vocabulary top-K ranking ensures rare_acc@K / rare_pres@K are
+        # non-trivial even when n_rare <= K (here 2 rare codes, K=2).
+        y_nontriv = np.array(
+            [
+                [0, 0, 0, 0, 1, 1],  # both rare codes true; only 1 lands in full top-2 -> 0.5
+                [0, 0, 0, 0, 1, 0],  # 1 rare code true; neither lands in full top-2 -> 0.0
+            ],
+            dtype=np.float32,
+        )
+        p_nontriv = np.array(
+            [
+                [0.95, 0.20, 0.10, 0.05, 0.85, 0.30],  # full top-2 = {0, 4} -> 1/2 rare hit
+                [0.95, 0.90, 0.20, 0.10, 0.40, 0.05],  # full top-2 = {0, 1} -> 0/1 rare hit
+            ],
+            dtype=np.float32,
+        )
+        rm_nontriv = np.array([False, False, False, False, True, True])
+        m_nt = compute_rare_disease_metrics(
+            y_nontriv, p_nontriv, rare_mask=rm_nontriv, k_values=(2,)
+        )
+        self.assertAlmostEqual(m_nt["rare_acc@2"], 0.25, places=5)
+        self.assertAlmostEqual(m_nt["rare_pres@2"], 0.25, places=5)
+
     def test_mimic3_mimic4_eicu_tasks(self):
         m3_patient = _DummyPatient(
             "p1",

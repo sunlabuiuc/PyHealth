@@ -104,22 +104,31 @@ def split_common_rare_codes(
 
 
 def _topk_acc_and_pres(
-    y_true: np.ndarray, y_prob: np.ndarray, k: int
+    y_true: np.ndarray,
+    y_prob: np.ndarray,
+    k: int,
+    subset_mask: np.ndarray | None = None,
 ) -> tuple[float, float]:
     """Computes sample-averaged Acc@K (recall@K) and UDC Pres@K.
 
     Note:
-        Matches the official UDC evaluation script by normalizing Pres@K by
-        ``min(|Y_i|, K)`` rather than ``K``, so samples with fewer than ``K``
-        ground-truth codes can still achieve 1.0 precision when all true codes
-        appear in the top-K predictions.
+        Top-K predictions are always ranked over the full label set so
+        rare/common subset metrics do not saturate at 1.0 when a subset has
+        ``K`` or fewer codes. Matches the official UDC evaluation script by
+        normalizing Pres@K by ``min(|Y_i|, K)`` rather than ``K``, so samples
+        with fewer than ``K`` ground-truth codes can still achieve 1.0
+        precision when all true codes appear in the full-vocabulary top-K
+        predictions.
     """
     n_samples, n_classes = y_true.shape
     k_eff = max(1, min(k, n_classes))
     accs: list[float] = []
     press: list[float] = []
     for i in range(n_samples):
-        true_idx = np.flatnonzero(y_true[i] > 0)
+        if subset_mask is None:
+            true_idx = np.flatnonzero(y_true[i] > 0)
+        else:
+            true_idx = np.flatnonzero((y_true[i] > 0) & subset_mask)
         if true_idx.size == 0:
             continue
         top_idx = np.argpartition(y_prob[i], -k_eff)[-k_eff:]
@@ -139,6 +148,10 @@ def compute_rare_disease_metrics(
     k_values: Sequence[int] = (10, 20),
 ) -> dict[str, float]:
     """Computes Acc@K, Pres@K, AUPRC, and AUROC overall and on rare/common splits.
+
+    For rare and common subsets, Acc@K and Pres@K rank predictions over the
+    full label vocabulary and evaluate hits on the subset's ground-truth codes
+    so small subsets (``|subset| <= K``) do not trivially score 1.0.
 
     Args:
         y_true: Binary ground-truth matrix of shape ``[N, C]``.
@@ -161,7 +174,9 @@ def compute_rare_disease_metrics(
     y_prob_arr = np.asarray(y_prob, dtype=np.float32)
     results: dict[str, float] = {}
 
-    def _subset_scores(yt: np.ndarray, yp: np.ndarray, prefix: str) -> None:
+    def _subset_scores(mask: np.ndarray | None, prefix: str) -> None:
+        yt = y_true_arr if mask is None else y_true_arr[:, mask]
+        yp = y_prob_arr if mask is None else y_prob_arr[:, mask]
         valid_rows = (yt.sum(axis=1) > 0) & (yt.sum(axis=1) < yt.shape[1])
         if valid_rows.any():
             results[f"{prefix}auprc"] = float(
@@ -178,18 +193,20 @@ def compute_rare_disease_metrics(
             results[f"{prefix}auprc"] = 0.0
             results[f"{prefix}auroc"] = 0.0
         for k in k_values:
-            acc_k, pres_k = _topk_acc_and_pres(yt, yp, k)
+            acc_k, pres_k = _topk_acc_and_pres(
+                y_true_arr, y_prob_arr, k, subset_mask=mask
+            )
             results[f"{prefix}acc@{k}"] = acc_k
             results[f"{prefix}pres@{k}"] = pres_k
 
-    _subset_scores(y_true_arr, y_prob_arr, prefix="")
+    _subset_scores(None, prefix="")
     if rare_mask is not None:
         rm = np.asarray(rare_mask, dtype=bool)
         if rm.any():
-            _subset_scores(y_true_arr[:, rm], y_prob_arr[:, rm], prefix="rare_")
+            _subset_scores(rm, prefix="rare_")
         cm = ~rm
         if cm.any():
-            _subset_scores(y_true_arr[:, cm], y_prob_arr[:, cm], prefix="common_")
+            _subset_scores(cm, prefix="common_")
     return results
 
 

@@ -9,9 +9,13 @@ hyperparameters (``DIM=128``, ``HIDDEN=128``, ``DROPOUT=0.1``, ``LR=1e-3``,
 
 Note:
     For simplicity this standalone script calls Stage 2 alignment without
-    optional ``pcf_cond``, ``plm_cond``, or reference tensors, so the
-    condition-aware calibration and task-aware alignment terms remain inactive
-    unless those tensors are provided.
+    optional ``pcf_cond``, ``plm_cond``, or external reference tensors, so
+    condition-aware calibration remains inactive while
+    ``TaskAwareContrastiveLoss`` runs in self-referential mode against each
+    view's detached quantized output. Without ``--use-sapbert``, random
+    placeholder vectors are used in place of SapBERT PLM embeddings for smoke
+    testing only, and the Stage 3 rare/common split is computed directly from
+    training samples.
 
 Usage:
     python examples/rare_disease/udc_rare_disease.py --dataset synthetic
