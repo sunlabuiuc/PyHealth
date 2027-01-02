@@ -172,7 +172,9 @@ def main() -> None:
                 else RareDiseaseDrugRecommendationMIMIC3(eta=args.eta)
             )
         elif args.dataset == "mimic4":
-            base_ds = MIMIC4Dataset(ehr_root=args.root, ehr_tables=["diagnoses_icd", "procedures_icd", "prescriptions"],
+            base_ds = MIMIC4Dataset(
+                ehr_root=args.root,
+                ehr_tables=["diagnoses_icd", "procedures_icd", "prescriptions"],
             )
             task = (
                 RareDiseaseDiagnosisMIMIC4(eta=args.eta)
@@ -216,6 +218,11 @@ def main() -> None:
         code_names = [inv_cond.get(i, "blank") for i in range(n_codes)]
         plm_table = extract_sapbert_embeddings(code_names, device=device).to(device)
     else:
+        if args.dataset != "synthetic":
+            print(
+                "Warning: running without --use-sapbert uses random placeholder "
+                "vectors in place of SapBERT PLM embeddings."
+            )
         # Offline fallback: deterministic random normal vectors stand in for PLM embeddings.
         # Pass --use-sapbert to extract real SapBERT text embeddings.
         torch.manual_seed(42)
@@ -289,7 +296,10 @@ def main() -> None:
         )
     else:
         label_split = split_common_rare_codes(
-            train_label_samples, label_key=label_key, eta=args.eta
+            train_label_samples,
+            label_key=label_key,
+            eta=args.eta,
+            vocab=label_vocab.keys(),
         )
         rare_mask = np.zeros(len(label_vocab), dtype=bool)
         for code, idx in label_vocab.items():

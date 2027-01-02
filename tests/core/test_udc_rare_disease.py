@@ -243,6 +243,24 @@ class TestUDCRareDiseaseFramework(unittest.TestCase):
         )
         self.assertIn("rare_acc@2", metrics)
         self.assertIn("common_acc@2", metrics)
+
+        # Unseen vocabulary codes (0 training occurrences) must fall into rare_codes
+        vocab_with_unseen = {"A": 0, "B": 1, "C": 2, "D": 3, "UNSEEN": 4}
+        train_only = [
+            {"labels": ["A", "B"]},
+            {"labels": ["A", "B"]},
+            {"labels": ["A", "C"]},
+            {"labels": ["A", "D"]},
+        ]
+        split_unseen = task.partition_codes(train_only, vocab=vocab_with_unseen.keys())
+        self.assertIn("UNSEEN", split_unseen["rare_codes"])
+        self.assertEqual(split_unseen["counts"]["UNSEEN"], 0)
+        y_t = np.array([[0, 0, 0, 0, 1]], dtype=np.float32)
+        y_p = np.array([[0.9, 0.8, 0.3, 0.2, 0.1]], dtype=np.float32)
+        m_unseen = task.evaluate_rare_common(
+            y_t, y_p, train_only, vocab_with_unseen, k_values=(2,)
+        )
+        self.assertEqual(m_unseen["rare_acc@2"], 0.0)
         with self.assertRaises(ValueError):
             RareDiseaseDiagnosisMIMIC3(eta=1.5)
 

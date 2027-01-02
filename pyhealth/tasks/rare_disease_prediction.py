@@ -46,17 +46,23 @@ def split_common_rare_codes(
     samples: Iterable[dict[str, Any]],
     label_key: str = "labels",
     eta: float = 0.20,
+    vocab: Iterable[str] | None = None,
 ) -> dict[str, Any]:
     """Partitions target medical codes into rare (bottom ``eta``) and common sets.
 
     Following UDC (WWW 2025), codes are sorted in ascending order of training
     frequency and the least frequent ``eta`` fraction (default ``20%``) forms
-    the rare-disease set while the remaining codes form the common set.
+    the rare-disease set while the remaining codes form the common set. When
+    ``vocab`` is provided, vocabulary codes with zero training occurrences are
+    initialized with count ``0`` so unseen codes fall into the rare set rather
+    than being omitted and treated as common.
 
     Args:
         samples: Iterable of sample dictionaries containing ``label_key``.
         label_key: Sample field storing multi-label target codes.
         eta: Fraction of least-frequent codes designated as rare (in ``(0, 1)``).
+        vocab: Optional full label vocabulary to include unseen codes with
+            count ``0``.
 
     Returns:
         Dictionary with keys ``"rare_codes"`` (set of rare codes),
@@ -78,6 +84,12 @@ def split_common_rare_codes(
         raise ValueError(f"eta must be in (0, 1), got {eta}.")
 
     counts: Counter[str] = Counter()
+    if vocab is not None:
+        special = {"<pad>", "<unk>", "<none>"}
+        for code in vocab:
+            c = str(code)
+            if c not in special:
+                counts.setdefault(c, 0)
     for sample in samples:
         raw = sample.get(label_key, [])
         if isinstance(raw, str):
@@ -268,12 +280,14 @@ class _RareDiseaseSplitMixin:
         self,
         samples: Iterable[dict[str, Any]],
         label_key: str | None = None,
+        vocab: Iterable[str] | None = None,
     ) -> dict[str, Any]:
         """Partitions ``samples`` into rare (bottom ``self.eta``) and common code sets."""
         return split_common_rare_codes(
             samples,
             label_key=label_key or self.default_label_key,
             eta=self.eta,
+            vocab=vocab,
         )
 
     def evaluate_rare_common(
@@ -285,8 +299,17 @@ class _RareDiseaseSplitMixin:
         k_values: Sequence[int] = (10, 20),
         label_key: str | None = None,
     ) -> dict[str, float]:
-        """Computes overall, rare, and common metrics using ``self.eta`` on ``train_samples``."""
-        split = self.partition_codes(train_samples, label_key=label_key)
+        """Computes overall, rare, and common metrics using ``self.eta`` on ``train_samples``.
+
+        Includes every code in ``label_vocab`` (with count ``0`` if unseen in
+        ``train_samples``) so zero-frequency vocabulary codes are assigned to
+        the rare set rather than defaulting to common.
+        """
+        split = self.partition_codes(
+            train_samples,
+            label_key=label_key,
+            vocab=label_vocab.keys(),
+        )
         rare_mask = np.zeros(len(label_vocab), dtype=bool)
         for code, idx in label_vocab.items():
             if code in split["rare_codes"]:
@@ -299,9 +322,13 @@ class _RareDiseaseSplitMixin:
 class RareDiseaseDiagnosisMIMIC3(_RareDiseaseSplitMixin, BaseTask):
     """Next-visit rare-disease diagnosis prediction on MIMIC-III (UDC, WWW 2025).
 
-    Uses cumulative historical visits' diagnoses, procedures, and prescriptions
-    to predict the next admission's diagnosis set, paired with ``eta``
-    rare/common partitioning via :meth:`partition_codes`.
+    Uses flat cumulative ``"sequence"`` histories aggregating diagnoses,
+    procedures, and prescriptions across prior visits to predict the next
+    admission's diagnosis set, paired with ``eta`` rare/common partitioning via
+    :meth:`partition_codes`. Because each modality is emitted as a flat
+    ``"sequence"`` rather than a nested visit-by-visit tensor, :class:`UDC`
+    encodes the history as a single visit without visit-level temporal
+    recurrence.
 
     Examples:
         >>> task = RareDiseaseDiagnosisMIMIC3(eta=0.20)
@@ -358,6 +385,10 @@ class RareDiseaseDiagnosisMIMIC3(_RareDiseaseSplitMixin, BaseTask):
 
 class RareDiseaseDiagnosisMIMIC4(_RareDiseaseSplitMixin, BaseTask):
     """Next-visit rare-disease diagnosis prediction on MIMIC-IV (UDC, WWW 2025).
+
+    Emits flat cumulative ``"sequence"`` histories per modality (which
+    :class:`UDC` encodes as a single visit without visit-level temporal
+    recurrence).
 
     Args:
         eta: Fraction of least-frequent training codes treated as rare.
@@ -475,6 +506,10 @@ def _split_eicu_icd_codes(events: Iterable[Any], attr: str = "icd9code") -> list
 
 class RareDiseaseDiagnosisEICU(_RareDiseaseSplitMixin, BaseTask):
     """Next-stay rare-disease diagnosis prediction on eICU (UDC, WWW 2025).
+
+    Sorts ICU stays chronologically via ``_eicu_stay_order`` and emits flat
+    cumulative ``"sequence"`` histories per modality (which :class:`UDC`
+    encodes as a single visit without visit-level temporal recurrence).
 
     Examples:
         >>> task = RareDiseaseDiagnosisEICU(eta=0.20)
