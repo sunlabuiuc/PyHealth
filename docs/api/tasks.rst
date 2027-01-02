@@ -266,6 +266,7 @@ Available Tasks
     PhysioNet 2019 Sepsis <tasks/pyhealth.tasks.PhysioNet2019Sepsis>
     Disease Progression (MIMIC-IV + Chest ImaGenome) <tasks/pyhealth.tasks.DiseaseProgressionMIMIC4>
     DKA Prediction (MIMIC-IV) <tasks/pyhealth.tasks.dka>
+    CAUTI Proxy Prediction (MIMIC-IV) <tasks/pyhealth.tasks.cauti>
     Drug Recommendation <tasks/pyhealth.tasks.drug_recommendation>
     EHR + CXR In-Hospital Mortality (MIMIC-IV) <tasks/pyhealth.tasks.EHRCXRMortalityMIMIC4>
     EHR + CXR Phenotyping (MIMIC-IV) <tasks/pyhealth.tasks.EHRCXRPhenotypingMIMIC4>
