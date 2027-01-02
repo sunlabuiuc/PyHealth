@@ -70,6 +70,17 @@ class TestCalibrationMetrics(unittest.TestCase):
         out = binary_metrics_fn(y, noisy, metrics=["calibration_slope"])
         self.assertAlmostEqual(out["calibration_slope"], lr.coef_[0][0], places=4)
 
+    def test_column_inputs_match_flat_inputs(self):
+        # Trainer.evaluate passes binary labels and probabilities as (N, 1).
+        y, p = _calibrated(n=500, seed=2)
+        names = ["calibration_slope", "calibration_intercept"]
+        flat = binary_metrics_fn(y, p, metrics=names)
+        column = binary_metrics_fn(y[:, None], p[:, None], metrics=names)
+        for name in names:
+            with self.subTest(metric=name):
+                self.assertTrue(np.isfinite(flat[name]))
+                self.assertAlmostEqual(column[name], flat[name], places=10)
+
     def test_calibration_intercept_extreme_constant_probabilities(self):
         for y, p, expected in (
             (np.array([0, 1]), np.full(2, 0.01), np.log(99)),
