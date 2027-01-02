@@ -23,8 +23,7 @@ Run from the PyHealth checkout with the local package installed:
 
 Synthetic mode uses invented images and labels to check that the pipeline runs.
 Its scores are not evidence of model performance. The authorized real data
-root must be writable because the PyHealth loader creates a metadata CSV there.
-Keep that file and the processed caches in private storage.
+root is only read. Keep the processed caches in private storage.
 """
 
 import argparse

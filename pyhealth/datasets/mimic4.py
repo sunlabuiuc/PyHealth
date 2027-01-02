@@ -2,7 +2,6 @@ import logging
 import os
 from typing import List, Optional
 
-import pandas as pd
 import polars as pl
 
 try:
@@ -13,10 +12,19 @@ except ImportError:
     HAS_PSUTIL = False
 
 from .base_dataset import BaseDataset
-from .metadata_csv import write_csv_if_changed
 from pyhealth.utils import _warn_user
 
 logger = logging.getLogger(__name__)
+
+_CXR_METADATA = "mimic-cxr-2.0.0-metadata.csv.gz"
+# What configs call the metadata with StudyTime padded and image_path added. Earlier
+# versions wrote it into the root under this name; now it is computed while loading.
+_CXR_DERIVED_METADATA = "mimic-cxr-2.0.0-metadata-pyhealth.csv"
+# Text that earlier versions, which read the metadata with pandas, took as missing.
+_CXR_MISSING = [
+    "#N/A", "#N/A N/A", "#NA", "-1.#IND", "-1.#QNAN", "-NaN", "-nan", "1.#IND",
+    "1.#QNAN", "<NA>", "N/A", "NA", "NULL", "NaN", "None", "n/a", "nan", "null",
+]
 
 
 def log_memory_usage(tag=""):
@@ -180,7 +188,29 @@ class MIMIC4CXRDataset(BaseDataset):
         - Download: ``wget -r -N -c -np --user <username> --ask-password
           https://physionet.org/files/mimic-cxr-jpg/2.1.0/`` (about 570 GB).
         - ``root``: the folder holding ``files/`` and
-          ``mimic-cxr-2.0.0-metadata.csv.gz``.
+          ``mimic-cxr-2.0.0-metadata.csv.gz``. The folder is only read and may
+          be read-only. Earlier versions wrote
+          ``mimic-cxr-2.0.0-metadata-pyhealth.csv`` there; that file is no
+          longer used and can be deleted.
+
+    Two values are derived from the metadata file while tables are loaded:
+    ``studytime`` is padded to six digits (``123.002`` becomes ``000123``, that is
+    00:01:23), and ``image_path`` is the path of the JPG under ``root``.
+
+    Earlier versions did this in a ``prepare_metadata`` method, which is removed; a
+    subclass that still defines it gets a warning. To change the ``metadata`` table,
+    define ``preprocess_metadata(self, df)`` instead. That hook does not change the
+    metadata joined into the other tables, such as the times of ``chexpert``.
+
+    The event table and task samples are reused between runs. The cache does not
+    notice images replaced in place or a task's edited code: call
+    ``dataset.clear_task_cache(task)`` after such a change.
+
+    A :class:`MIMIC4Dataset` cache built by an earlier version may hold image
+    paths written by another job that reached ``cxr_root`` through a different
+    path before the event table was built. That cache is still reused: call
+    ``dataset.clear_cache()`` once to rebuild it. This also deletes its task
+    caches, so close any ``SampleDataset`` built from the dataset first.
 
     Attributes:
         root (str): The root directory where the dataset is stored.
@@ -212,7 +242,13 @@ class MIMIC4CXRDataset(BaseDataset):
                 os.path.dirname(__file__), "configs", "mimic4_cxr.yaml"
             )
             logger.info(f"Using default CXR config: {config_path}")
-        self.prepare_metadata(root)
+        if hasattr(self, "prepare_metadata"):
+            _warn_user(
+                f"{type(self).__name__}.prepare_metadata has no effect: "
+                "MIMIC4CXRDataset no longer writes a metadata CSV. To change the "
+                "metadata table, define preprocess_metadata(self, df). It does not "
+                "change the metadata joined into the other tables."
+            )
         log_memory_usage(f"Before initializing {dataset_name}")
         super().__init__(
             root=root,
@@ -224,35 +260,69 @@ class MIMIC4CXRDataset(BaseDataset):
         )
         log_memory_usage(f"After initializing {dataset_name}")
 
-    def prepare_metadata(self, root: str) -> None:
-        metadata = pd.read_csv(
-            os.path.join(root, "mimic-cxr-2.0.0-metadata.csv.gz"), dtype=str
-        )
+    def _is_derived_metadata(self, path: str) -> bool:
+        """Whether ``path`` stands for the derived metadata, not for a real file."""
+        derived = super()._source_path(_CXR_DERIVED_METADATA)
+        # PyHealth looks for a CSV with and without .gz, so a config may add it. It
+        # never wrote a .gz itself: an existing one is the user's own file.
+        return path == derived or (path == f"{derived}.gz" and not os.path.exists(path))
 
-        def process_studytime(x):
-            # reformat studytime to be 6 digits (e.g. 123.002 -> 000123 which is 12:30:00)
-            try:
-                x = float(x)
-                return f"{int(x):06d}"
-            except Exception:
-                return x
+    def _source_path(self, file_path: str) -> str:
+        """Returns the original metadata file for the name of its derived form."""
+        path = super()._source_path(file_path)
+        if self._is_derived_metadata(path):
+            return super()._source_path(_CXR_METADATA)
+        return path
 
-        metadata["StudyTime"] = metadata["StudyTime"].apply(process_studytime)
+    def _scan_table(self, source_path: str) -> pl.LazyFrame:
+        """Scans a table; the derived metadata is computed from the original file.
 
-        def process_image_path(x):
-            # files/p10/p10000032/s50414267/02aa804e-bde0afdd-112c0b34-7bc16630-4e384014.jpg
-            subject_id = "p" + x["subject_id"]
-            folder = subject_id[:3]
-            study_id = "s" + x["study_id"]
-            dicom_id = x["dicom_id"]
-            return os.path.join(
-                root, "files", folder, subject_id, study_id, f"{dicom_id}.jpg"
+        Args:
+            source_path: Path to the table source.
+
+        Returns:
+            The table. For the derived metadata, ``StudyTime`` is padded to six
+            digits (a value that is not a number is kept) and ``image_path`` is
+            added.
+
+        Raises:
+            ValueError: When the frame is collected, if a metadata row lacks a
+                ``subject_id`` or ``study_id`` that the table being loaded uses.
+        """
+        if not self._is_derived_metadata(source_path):
+            return super()._scan_table(source_path)
+        metadata_path = self._source_path(_CXR_DERIVED_METADATA)
+
+        def check_no_missing(ids: pl.Series) -> pl.Series:
+            if ids.null_count():
+                raise ValueError(f"{metadata_path} has a row without {ids.name}.")
+            return ids
+
+        frame = super()._scan_table(metadata_path)
+        # pandas skipped blank lines; Polars gives a row without any text for each.
+        frame = frame.filter(pl.any_horizontal(pl.all().str.strip_chars() != ""))
+        frame = frame.with_columns(pl.all().replace(_CXR_MISSING, None))
+        # Otherwise the image would silently belong to a patient None or to no study.
+        frame = frame.with_columns(
+            pl.col("subject_id", "study_id").map_batches(
+                check_no_missing, return_dtype=pl.String, is_elementwise=True
             )
-
-        metadata["image_path"] = metadata.apply(process_image_path, axis=1)
-
-        write_csv_if_changed(
-            metadata, os.path.join(root, "mimic-cxr-2.0.0-metadata-pyhealth.csv")
+        )
+        time = pl.col("StudyTime")
+        number = time.str.strip_chars().cast(pl.Float64, strict=False)
+        hhmmss = number.cast(pl.Int64, strict=False).cast(pl.String).str.zfill(6)
+        subject = pl.format("p{}", "subject_id")
+        return frame.with_columns(
+            StudyTime=pl.coalesce(hhmmss, time),
+            # files/p10/p10000032/s50414267/<dicom_id>.jpg
+            image_path=pl.concat_str(
+                pl.lit(os.path.join(self.root, "files")),
+                subject.str.head(3),
+                subject,
+                pl.format("s{}", "study_id"),
+                pl.format("{}.jpg", "dicom_id"),
+                separator=os.sep,
+            ),
         )
 
 
