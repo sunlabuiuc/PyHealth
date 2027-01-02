@@ -34,6 +34,7 @@ from pyhealth.benchmarks import Evaluation
 from pyhealth.calib.predictionset import (
     SCRIB,
     BaseConformal,
+    CovariateLabel,
     GroupConditionalConformal,
     LabelShift,
 )
@@ -44,6 +45,7 @@ from .adapters import ADAPTERS, required_model_outputs, supported_kinds
 from .protocol import parse_suite, resolve
 from .protocol.grid import accepted_parameters
 from .registry.datasets import PROFILES, dataset_block, load_specs
+from .shared.label_shift import SOURCES
 
 __all__ = [
     "Selection",
@@ -60,13 +62,14 @@ DEFAULT_METRICS = {
     "multiclass": ("accuracy", "miscoverage_overall_ps", "miscoverage_ps", "set_size", "rejection_rate"),
     "multilabel": ("tp", "fp", "fp_cost", "set_size", "miscoverage_overall_ps", "fp_cost_violation_rate"),
 }
+DEFAULT_METRICS["binary"] = DEFAULT_METRICS["multiclass"]  # scored as two classes
 
 #: Flags that describe a run, by argparse destination. ``--data`` also goes with ``--suite``.
 _FLAGS = (
     "dataset", "task", "model", "method", "profile", "task_arg", "dataset_arg", "model_arg",
     "method_arg", "method_option", "alpha", "seed", "ratios", "splitter", "split_arg",
     "batch_size", "device", "epochs", "train_arg", "metrics", "risk", "target_label_dist",
-    "group_key",
+    "group_key", "weights",
 )
 
 _LABELS = {
@@ -140,8 +143,11 @@ def add_selection_flags(parser: argparse.ArgumentParser) -> None:
 
     method = parser.add_argument_group("options of particular methods")
     method.add_argument("--risk", nargs="+", type=float, help="SCRIB: target risk (required)")
-    method.add_argument("--target-label-dist", nargs="+", type=float,
-                        help="LabelShift: target label distribution, one value per class (required)")
+    method.add_argument("--target-label-dist", nargs="+",
+                        help="LabelShift: bbse or oracle to estimate the target label distribution, "
+                        "or one value per class (required)")
+    method.add_argument("--weights", nargs="+", choices=("kde", "kmm", "logistic", "forest"),
+                        help="CovariateLabel: how covariate-shift weights are estimated (default kde)")
     method.add_argument("--group-key", help="GroupConditionalConformal: sample field that defines the groups")
 
     other = parser.add_argument_group(
@@ -342,30 +348,52 @@ def _methods(arguments) -> tuple[list[dict[str, Any]], dict[str, type]]:
     if arguments.group_key is not None:
         for name in users("--group-key", GroupConditionalConformal):
             params[name]["group_key"] = arguments.group_key
-    if arguments.target_label_dist is not None:
-        distribution = list(arguments.target_label_dist)
-        if min(distribution) < 0 or not math.isclose(sum(distribution), 1.0, abs_tol=1e-6):
-            raise ValueError(f"--target-label-dist must be non-negative values summing to 1, got {distribution}")
-        for name in users("--target-label-dist", LabelShift):
-            calibration = dict(options[name].get("calibration_kwargs") or {})
-            options[name]["calibration_kwargs"] = {**calibration, "target_label_dist": distribution}
 
-    # Several risks run one variant of SCRIB per value.
-    risks: dict[str, list] = {}
+    # A flag with several values runs one variant of its method per value:
+    # name -> [(label, extra params, extra options)]
+    variants: dict[str, list[tuple[str, dict, dict]]] = {}
     if arguments.risk is not None:
         for name in users("--risk", SCRIB):
-            risks[name] = list(arguments.risk)
+            variants[name] = [(f"risk={risk}", {"risk": risk}, {}) for risk in arguments.risk]
+    if arguments.weights is not None:
+        for name in users("--weights", CovariateLabel):
+            variants[name] = [
+                (f"weights={kind}", {}, {} if kind == "kde" else {"weights": kind}) for kind in arguments.weights]
+    if arguments.target_label_dist is not None:
+        given = list(arguments.target_label_dist)
+        names = users("--target-label-dist", LabelShift)
+        if set(given) <= set(SOURCES):
+            for name in names:
+                variants[name] = [(f"target={source}", {}, {"target_label_dist": source}) for source in given]
+        else:
+            distribution = _distribution(given)
+            for name in names:
+                calibration = dict(options[name].get("calibration_kwargs") or {})
+                options[name]["calibration_kwargs"] = {**calibration, "target_label_dist": distribution}
 
     entries = []
     for name, cls in selected.items():
-        for risk in risks.get(name, [None]):
-            label = f"[risk={risk}]" if len(risks.get(name, ())) > 1 else ""
-            entry = {"name": name + label, "class": _path(cls),
-                     "params": {**params[name], **({} if risk is None else {"risk": risk})},
-                     "options": options[name]}
+        several = variants.get(name, [("", {}, {})])
+        for label, extra_params, extra_options in several:
+            entry = {"name": name + (f"[{label}]" if len(several) > 1 else ""), "class": _path(cls),
+                     "params": {**params[name], **extra_params},
+                     "options": {**options[name], **extra_options}}
             _check_required(name, cls, entry)
             entries.append({key: value for key, value in entry.items() if value or key in ("name", "class")})
     return entries, selected
+
+
+def _distribution(values) -> list[float]:
+    """The label distribution written as ``--target-label-dist`` values."""
+    try:
+        distribution = [float(value) for value in values]
+    except ValueError:
+        raise ValueError(
+            f"--target-label-dist takes {' or '.join(SOURCES)}, or one number per class, got {values}"
+        ) from None
+    if min(distribution) < 0 or not math.isclose(sum(distribution), 1.0, abs_tol=1e-6):
+        raise ValueError(f"--target-label-dist must be non-negative values summing to 1, got {distribution}")
+    return distribution
 
 
 def _check_required(name: str, cls: type, entry: Mapping[str, Any]) -> None:
@@ -376,10 +404,13 @@ def _check_required(name: str, cls: type, entry: Mapping[str, Any]) -> None:
         if parameter.default is parameter.empty:
             flag = f"--{parameter.name}" if parameter.name in _FLAGS else f"--method-arg {name}.{parameter.name}=..."
             raise ValueError(f"{name} needs {parameter.name}: add {flag}")
-    if cls is LabelShift and "target_label_dist" not in (entry["options"].get("calibration_kwargs") or {}):
+    options = entry["options"]
+    if cls is LabelShift and not (
+        "target_label_dist" in options or "target_label_dist" in (options.get("calibration_kwargs") or {})
+    ):
         raise ValueError(
-            f"{name} needs the target label distribution, one value per class: add "
-            "--target-label-dist, for example --target-label-dist 0.2 0.3 0.5")
+            f"{name} needs the target label distribution: add --target-label-dist bbse (or oracle), "
+            "or one value per class")
 
 
 def _check_kind(selected: Mapping[str, type], kind: str | None, task_name: str) -> None:
@@ -608,9 +639,10 @@ def preflight(selection: Selection, runs, cache_dir) -> None:
                 raise ValueError(
                     f"{', '.join(embedding_users)} need embeddings, which model {model_spec.name} does not return")
             for name, (cls, spec) in methods.items():
-                if cls is LabelShift:
-                    given = len(spec.options["calibration_kwargs"]["target_label_dist"])
-                    classes = output["y_prob"].shape[-1]
+                distribution = (spec.options.get("calibration_kwargs") or {}).get("target_label_dist")
+                if cls is LabelShift and distribution is not None:
+                    given = len(distribution)
+                    classes = max(2, output["y_prob"].shape[-1])  # a binary model has one column
                     if given != classes:
                         raise ValueError(
                             f"{name}: --target-label-dist has {given} values, but {task_name} has "

@@ -17,7 +17,7 @@ from pyhealth.datasets import (
     Split,
     get_dataloader,
 )
-from pyhealth.models import BaseModel
+from pyhealth.models import BaseModel, GradientBoostedTreeModel
 from pyhealth.trainer import Trainer
 from pyhealth.utils import preserve_rng_state
 
@@ -275,6 +275,16 @@ def _prepare_model_and_splits(
     return params, splits, model
 
 
+def _same_vocabularies(samples, processors):
+    """Whether ``samples`` assigns every code and label the index ``processors`` does."""
+    return all(
+        getattr(getattr(samples, kind)[name], table, None) == getattr(saved, table, None)
+        for kind, group in processors.items()
+        for name, saved in group.items()
+        for table in ("code_vocab", "label_vocab")
+    )
+
+
 def _prediction_metadata(model, splits):
     if len(model.label_keys) != 1:
         raise ValueError("base-output collection requires one label key")
@@ -315,7 +325,48 @@ def require_protocol(protocol, *, order, feedback):
 # --- Datasets and models ---
 
 
-def load_splits(dataset_spec, task_spec, split_spec, *, schema=None, cache_dir=None):
+DATASET_REF_PREFIX = "@dataset."
+
+
+def resolve_dataset_refs(params, dataset):
+    """Replace ``"@dataset.<attribute>"`` values with that attribute of the dataset.
+
+    Some tasks need a file that belongs to the dataset (PTB-XL tasks take the path of
+    ``scp_statements.csv``). A suite cannot hold that path, since it differs between
+    machines and would change the evaluation's identity. It writes the reference
+    instead, and the harness reads the attribute once the dataset exists. Only whole
+    string values are references; the evaluation keeps the reference, not its value.
+
+    Examples:
+        >>> from types import SimpleNamespace
+        >>> dataset = SimpleNamespace(scp_statements_path="/data/scp.csv")
+        >>> resolve_dataset_refs(
+        ...     {"scp_statements_path": "@dataset.scp_statements_path", "length": 288},
+        ...     dataset,
+        ... )
+        {'scp_statements_path': '/data/scp.csv', 'length': 288}
+        >>> resolve_dataset_refs({"path": "@dataset.missing"}, dataset)
+        Traceback (most recent call last):
+            ...
+        ValueError: task parameter 'path' refers to dataset attribute 'missing', which SimpleNamespace does not have
+    """
+    resolved = {}
+    for name, value in params.items():
+        if isinstance(value, str) and value.startswith(DATASET_REF_PREFIX):
+            attribute = value[len(DATASET_REF_PREFIX) :]
+            if attribute.startswith("_") or not hasattr(dataset, attribute):
+                raise ValueError(
+                    f"task parameter {name!r} refers to dataset attribute "
+                    f"{attribute!r}, which {type(dataset).__name__} does not have"
+                )
+            value = getattr(dataset, attribute)
+        resolved[name] = value
+
+    return resolved
+
+
+def load_splits(
+    dataset_spec, task_spec, split_spec, *, schema=None, cache_dir=None):
     """Name three split outputs train/calibration/test, or four with validation second.
 
     set_task fits preprocessing on the first (training) partition only.
@@ -333,7 +384,19 @@ def load_splits(dataset_spec, task_spec, split_spec, *, schema=None, cache_dir=N
         >>> sorted(splits)
         ['calibration', 'test', 'train']
     """
-    task = task_spec["class"](**task_spec.get("params", {}))
+    dataset_params = dict(dataset_spec.get("params", {}))
+    dataset_class = dataset_spec["class"]
+    if (
+        cache_dir is not None
+        and isinstance(dataset_class, type)
+        and issubclass(dataset_class, BaseDataset)
+    ):
+        dataset_params["cache_dir"] = str(cache_dir)
+
+    dataset = dataset_class(**dataset_params)
+    task = task_spec["class"](
+        **resolve_dataset_refs(task_spec.get("params", {}), dataset)
+    )
     processors = {}
     if schema is not None:
         if (
@@ -356,21 +419,14 @@ def load_splits(dataset_spec, task_spec, split_spec, *, schema=None, cache_dir=N
     if not isinstance(splitter, Split):
         raise TypeError("protocol.split must construct a PyHealth Split")
 
-    dataset_params = dict(dataset_spec.get("params", {}))
-    dataset_class = dataset_spec["class"]
-    if (
-        cache_dir is not None
-        and isinstance(dataset_class, type)
-        and issubclass(dataset_class, BaseDataset)
-    ):
-        dataset_params["cache_dir"] = str(cache_dir)
-
-    dataset = dataset_class(**dataset_params)
-    if cache_dir is not None and isinstance(dataset, BaseDataset):
-        # Native caches already identify preprocessing by task and training split.
-        # Supplying those same processors explicitly would create a second cache.
-        processors = {}
-    parts = dataset.set_task(task, split=splitter, **processors)
+    # With a native dataset cache, preprocessing is identified by task and training split, so
+    # it is reused. A rebuilt cache need not give every code the same index, though, and a
+    # checkpoint read with other indices silently reads the wrong codes: if the vocabularies
+    # differ from the checkpoint's, its own processors are applied instead.
+    native = cache_dir is not None and isinstance(dataset, BaseDataset)
+    parts = dataset.set_task(task, split=splitter, **({} if native else processors))
+    if native and processors and not _same_vocabularies(parts[0], processors):
+        parts = dataset.set_task(task, split=splitter, **processors)
 
     if not isinstance(parts, (list, tuple)) or len(parts) not in (3, 4):
         raise ValueError("splitter must return three or four partitions")
@@ -465,6 +521,20 @@ def train_model(
     trainer = Trainer(model, device=device, enable_logging=False)
     if train_kwargs.get("monitor") is not None and validation_dataset is None:
         raise ValueError("training monitor requires a separate validation split")
+
+    if isinstance(model, GradientBoostedTreeModel):
+        # Boosted trees are fitted in one call, on an unshuffled loader (early stopping
+        # uses the validation split); the Trainer's gradient loop does not apply to them.
+        # the trees' own randomness follows the run's seed, as every other model's does
+        for name in ("xgb_params", "lgb_params"):  # XGBoost and LightGBM
+            params = getattr(model, name, None)
+            if isinstance(params, dict):
+                params.setdefault("random_state", int(seed))
+        model.fit(
+            get_dataloader(train_dataset, batch_size),
+            None if validation_dataset is None else get_dataloader(validation_dataset, batch_size),
+        )
+        return
 
     train_loader = get_dataloader(train_dataset, batch_size, shuffle=True, seed=seed)
     validation_loader = None

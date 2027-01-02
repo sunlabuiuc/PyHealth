@@ -6,7 +6,9 @@ from pathlib import Path
 
 from pyhealth.benchmarks import Evaluation, Result
 from pyhealth.benchmarks.cpbench.shared.classification import (
+    CLASSIFICATION_MODES,
     predict_classification_sets,
+    require_classification_model,
     score_multiclass_predictions,
     validate_label_encodings,
     validate_multiclass_predictions,
@@ -20,7 +22,7 @@ from pyhealth.benchmarks.cpbench.shared.model_outputs import save_predictions
 from pyhealth.calib.utils import extract_embeddings
 
 #: Task modes this adapter accepts; the command line checks choices against it.
-TASK_MODES = ("multiclass",)
+TASK_MODES = CLASSIFICATION_MODES
 
 
 def required_model_outputs(evaluation):
@@ -50,7 +52,7 @@ def required_model_outputs(evaluation):
 def run(evaluation: Evaluation, cache_dir: Path | None) -> Result:
     """Calibrate ClusterLabel using reference embeddings from the train partition.
 
-    Requires a multiclass model supporting ``embed=True``. Calibration arguments
+    Requires a multiclass or binary model supporting ``embed=True``. Calibration arguments
     come from ``method.options.calibration_kwargs``; omit ``train_embeddings``
     because CPBench computes them. Execution uses dataset order without feedback.
     See :ref:`cpbench-cluster-label` for configuration and a complete example.
@@ -122,8 +124,7 @@ def run(evaluation: Evaluation, cache_dir: Path | None) -> Result:
         cache_dir=cache_dir,
     )
 
-    if model.mode not in TASK_MODES:
-        raise ValueError("multiclass prediction requires a multiclass model")
+    require_classification_model(model)
 
     vocabulary = validate_label_encodings(model, splits)
     batch_size = params["protocol"].get("batch_size", 32)
@@ -153,6 +154,7 @@ def run(evaluation: Evaluation, cache_dir: Path | None) -> Result:
         params["metrics"],
         vocabulary,
         model_predictions=getattr(model, "predictions_path", None),
+        n_calibration=len(splits["calibration"]),
     )
 
     if cache_dir is not None:

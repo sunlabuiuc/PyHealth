@@ -26,7 +26,6 @@ def collect_predictions(dataset, batch_size, predict_batch):
 
     def batches():
         remaining = len(dataset)
-
         for batch in get_dataloader(dataset, batch_size, shuffle=False):
             predictions = predict_batch(batch)
             count = _row_count(predictions)

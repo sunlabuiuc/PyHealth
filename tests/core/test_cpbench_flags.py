@@ -49,6 +49,19 @@ class GroupedLengthOfStay(LengthOfStayPredictionMIMIC4):
         return samples
 
 
+class LongStay(LengthOfStayPredictionMIMIC4):
+    """A binary task with enough rows on the demo data, which mortality lacks."""
+
+    task_name = "LongStay"
+    output_schema = {"los": "binary"}
+
+    def __call__(self, patient):
+        samples = super().__call__(patient)
+        for sample in samples:
+            sample["los"] = int(sample["los"] > 3)
+        return samples
+
+
 class NoEmbedding(BaseModel):
     """A classifier that never returns embeddings."""
 
@@ -131,6 +144,16 @@ class TestFlags(unittest.TestCase):
                          {"calibration_kwargs": {"target_label_dist": [0.1] * 10}})
         self.assertEqual((suite.seeds, suite.alphas), ((1, 2), (0.1, 0.05)))
 
+    def test_estimated_targets_and_weights_are_options(self):
+        suite = select(*MORTALITY, "--method", "LabelShift", "CovariateLabel",
+                       "--target-label-dist", "bbse", "oracle", "--weights", "kde", "kmm").suite
+        self.assertEqual(
+            [(m.name, m.options) for m in suite.methods],
+            [("LabelShift[target=bbse]", {"target_label_dist": "bbse"}),
+             ("LabelShift[target=oracle]", {"target_label_dist": "oracle"}),
+             ("CovariateLabel[weights=kde]", {}),
+             ("CovariateLabel[weights=kmm]", {"weights": "kmm"})])
+
     def test_settings_reach_their_model_or_method(self):
         suite = select(*LOS, "MLP", "--method", "NeighborhoodLabel", "LABEL",
                        "--model-arg", "RNN.hidden_dim=32", "--model-arg", "embedding_dim=16",
@@ -147,7 +170,9 @@ class TestFlags(unittest.TestCase):
 
     def test_choices_that_cannot_work_are_rejected(self):
         cases = [
-            (MORTALITY + ["--method", "LABEL"], "LABEL cannot be used with .* a binary task.*no method"),
+            (MORTALITY + ["--method", "FavMac"], "FavMac cannot be used with .* a binary task.*LABEL"),
+            (LOS + ["--method", "LabelShift", "--target-label-dist", "bbsee"], "takes oracle or bbse"),
+            (LOS + ["--method", "LABEL", "--weights", "kmm"], "--weights applies only to CovariateLabel"),
             (LOS + ["--method", "FavMac"], "FavMac cannot be used with .* a multiclass task"),
             (LOS + ["--method", "EnbPI"], "unknown method 'EnbPI'"),
             (LOS + ["--method", "LABLE"], "unknown method 'LABLE'. Did you mean: LABEL"),
@@ -202,9 +227,9 @@ class TestCommandLine(unittest.TestCase):
     def test_list_methods(self):
         code, out, _ = cli("list-methods")
         self.assertEqual(code, 0)
-        self.assertRegex(out, r"LabelShift\s+multiclass\s+needs --target-label-dist")
+        self.assertRegex(out, r"LabelShift\s+multiclass, binary\s+needs --target-label-dist")
         self.assertRegex(out, r"FavMac\s+multilabel")
-        self.assertRegex(out, r"aps\s+multiclass\s+BaseConformal with the aps score")
+        self.assertRegex(out, r"aps\s+multiclass, binary\s+BaseConformal with the aps score")
 
     def test_run_report_and_the_saved_suite(self):
         saved = str(self.root / "suite.yaml")
@@ -238,6 +263,15 @@ class TestCommandLine(unittest.TestCase):
         names = sorted(cls.__name__ for cls in ADAPTERS if "multiclass" in supported_kinds(cls))
         flags = self.flags(f"{__name__}.GroupedLengthOfStay") + [
             "--method", *names, "--risk", "0.3", "--target-label-dist", *DEMO_DIST]
+        code, out, err = cli("run", *flags, "--out", self.out, "--show-errors")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn(f"{len(names)} ran ({len(names)} succeeded, 0 failed)", out)
+
+    def test_every_binary_method_runs(self):
+        names = sorted(cls.__name__ for cls in ADAPTERS if "binary" in supported_kinds(cls))
+        names.remove("GroupConditionalConformal")  # needs a group field; run above
+        flags = self.flags(f"{__name__}.LongStay") + [
+            "--method", *names, "--risk", "0.3", "--target-label-dist", "0.5", "0.5"]
         code, out, err = cli("run", *flags, "--out", self.out, "--show-errors")
         self.assertEqual(code, 0, out + err)
         self.assertIn(f"{len(names)} ran ({len(names)} succeeded, 0 failed)", out)

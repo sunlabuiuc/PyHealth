@@ -35,9 +35,9 @@ file.
             params: {embedding_dim: 128, hidden_dim: 128}
             training: {epochs: 20}
 
-The classification adapters take multiclass tasks (FavMac takes multilabel ones);
-binary tasks are not supported yet. A suite that asks for one records a failed run;
-flags reject it before anything runs.
+The classification adapters take multiclass and binary tasks; FavMac takes multilabel
+ones. A suite that asks for another combination records a failed run; flags reject it
+before anything runs.
 
 ``split.ratios`` takes three parts (training, calibration, test) or four (training,
 validation, calibration, test).
@@ -105,7 +105,10 @@ combination.
     * - ``--risk``
       - ``SCRIB``: target risk (required). Several values run several variants.
     * - ``--target-label-dist``
-      - ``LabelShift``: target label distribution, one value per class (required).
+      - ``LabelShift`` (required): ``bbse`` or ``oracle`` to estimate the target label
+        distribution, or one value per class.
+    * - ``--weights``
+      - ``CovariateLabel``: ``kde`` (default), ``kmm``, ``logistic`` or ``forest`` weights.
     * - ``--group-key``
       - ``GroupConditionalConformal``: the sample field that defines the groups.
     * - ``--model-arg``, ``--method-arg``, ``--method-option``, ``--task-arg``, ``--dataset-arg``

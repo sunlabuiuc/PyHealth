@@ -119,6 +119,29 @@ complete evaluation, use four ratios in train/validation/calibration/test order:
     result = CPBench().evaluate([validation_evaluation])[validation_evaluation]
     assert result.status == "success", result.metadata
 
+Options Across Adapters
+-----------------------
+
+Prediction-set adapters take multiclass and binary models. A binary model is scored
+as two classes, with columns for labels 0 and 1. A multiclass task whose training
+split holds a single class is rejected.
+
+``method.options`` accepts:
+
+- ``per_class_alpha: true`` (fixed calibration): a scalar ``alpha`` becomes one level
+  per class, so methods such as LABEL calibrate each class separately.
+- ``target_label_dist: bbse`` or ``oracle`` (LabelShift): estimate the test class
+  frequencies from unlabeled test predictions (BBSE-soft, Lipton et al. 2018), or take
+  them from the test labels as a reference.
+- ``weights: kmm``, ``logistic`` or ``forest`` (covariate adapter), with settings in
+  ``weight_params``: density ratios from kernel mean matching, or from a classifier
+  that tells calibration from test inputs (``weight_params.clip`` bounds its output).
+
+Gradient boosted tree models are fitted in one call on the training split (the
+validation split stops them early), with their randomness set by ``protocol.seed``.
+A task parameter written ``"@dataset.<attribute>"`` is replaced by that attribute of
+the dataset, for tasks that need a file which belongs to the dataset.
+
 Adapters
 --------
 

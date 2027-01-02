@@ -20,7 +20,7 @@ or a suite: ``--suite S``, the path of a suite YAML or the name of a packaged su
 (for example ``smoke``). Flags accept any dataset, task and model of PyHealth and
 every CP method CPBench has an adapter for (``list-methods``); ``--save-suite``
 writes them out as a suite. A choice that cannot work, such as a multiclass method
-on a binary task, is reported before anything is trained.
+on a multilabel task, is reported before anything is trained.
 
 Data roots come from ``--data DIR`` (a suite with one dataset), ``--roots FILE`` (a
 YAML mapping dataset names to paths) or the ``CPBENCH_ROOT_<NAME>`` /
@@ -144,7 +144,7 @@ def _command_methods(arguments) -> int:
         else:
             required = _REQUIRED_FLAGS.get(name)
             note = f"needs {required}" if required else ""
-        print(f"{name:<28} {kinds:<12} {note}".rstrip())
+        print(f"{name:<28} {kinds:<20} {note}".rstrip())
     return 0
 
 
