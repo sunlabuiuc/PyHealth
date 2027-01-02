@@ -195,6 +195,8 @@ class TestTaskConfig(unittest.TestCase):
             {"horizon": -1},
             {"min_coverage": 0},
             {"min_coverage": 1.1},
+            {"min_map_coverage": -0.1},
+            {"min_map_coverage": 1.1},
         ):
             with self.subTest(**kwargs), self.assertRaises(ValueError):
                 IntraoperativeHypotensionPrediction(**kwargs)
@@ -318,6 +320,49 @@ class _DatasetAndTaskTests:
         # Skipped: horizons that overlap the gap by more than 12 s, and
         # prediction times inside the gap.
         self.assertEqual(times, {40, 70, 310, 340, 370, 400, 430, 460, 490})
+
+    def test_horizon_coverage_rule_can_be_turned_off(self):
+        pressure = _pressure()
+        pressure[165:310] = 0.0  # the event is cut off at 330 s, then no MAP
+        # The rule drops windows with over 12 s of the gap in their horizon.
+        self.assertEqual(
+            self._samples_for(pressure, min_duration=20),
+            {40: 0, 70: 0, 100: 0, 130: 0, 160: 0, 190: 1, 220: 1},
+        )
+        self.assertEqual(
+            self._samples_for(pressure, min_duration=20, min_map_coverage=0),
+            {40: 0, 70: 0, 100: 0, 130: 0, 160: 0, 190: 1, 220: 1, 250: 1, 280: 1},
+        )
+        # Too short to count once it is cut off, so the event is labeled 0.
+        hidden = self._samples_for(pressure, min_map_coverage=0)
+        self.assertEqual(hidden[280], 0)
+
+    def test_events_after_the_operation_count(self):
+        event = {
+            "vital_file": str(self.root / "vital_files" / "0001.vital"),
+            "caseid": "1",
+            "opstart": 0,
+            "opend": 250,
+        }
+        task = IntraoperativeHypotensionPrediction(**TASK_ARGS)
+        labels = {s["prediction_time"]: s["label"] for s in task._process_case(event)}
+        # The event starts at 300 s, 50 s after the end of the operation.
+        self.assertEqual(max(labels), 220)
+        self.assertEqual(labels[220], 1)
+
+    def test_no_pressure_during_the_operation_warns(self):
+        event = {
+            "vital_file": str(self.root / "vital_files" / "0001.vital"),
+            "caseid": "1",
+            "opstart": DURATION + 1000,
+            "opend": DURATION + 2000,
+        }
+        task = IntraoperativeHypotensionPrediction(**TASK_ARGS)
+        with self.assertLogs(
+            "pyhealth.tasks.intraoperative_hypotension", "WARNING"
+        ) as logs:
+            self.assertEqual(task._process_case(event), [])
+        self.assertIn("CASE_START", logs.output[0])
 
     def test_unreadable_recording_is_skipped_with_a_warning(self):
         if self.reader is not None:

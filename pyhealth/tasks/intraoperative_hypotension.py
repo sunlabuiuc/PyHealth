@@ -100,6 +100,9 @@ class IntraoperativeHypotensionPrediction(BaseTask):
     the label comes from the invasive arterial pressure. Cases without an
     arterial line have no label and give no samples.
 
+    Windows end before ``opend``, but the horizon may pass it: an event that
+    starts up to ``horizon`` seconds after the operation still counts.
+
     Windows are taken every ``stride`` seconds between the start and end of
     surgery, whatever happens next. Earlier work often leaves out the
     windows followed by a MAP between 65 and 75 mmHg, or takes negatives only
@@ -110,17 +113,17 @@ class IntraoperativeHypotensionPrediction(BaseTask):
 
     - the last MAP reading is already below ``threshold``, or is older than
       ``max_gap`` seconds;
-    - more than ``1 - min_coverage`` of the MAP in the horizon, or of a
-      waveform in the window, is missing;
-    - a waveform is constant (disconnected sensor).
+    - more than ``1 - min_coverage`` of a waveform in the window is missing;
+    - a waveform is constant (disconnected sensor);
+    - more than ``1 - min_map_coverage`` of the MAP in the horizon is missing.
 
-    The first and last of those do not depend on the window's label, but the
-    horizon-coverage rule does: it reads the MAP after ``t``, which is what the
-    label is made from. Readings go missing when the arterial line is flushed
-    or disturbed, which can happen during an event, so this rule may drop
-    positive windows more often than negative ones. Set ``min_coverage`` to 0
-    to keep every window whose input is usable, at the cost of labelling some
-    windows 0 on sparse MAP.
+    The first three use only what is known at ``t``. The last one does not: it
+    reads the MAP after ``t``, which is what the label is made from. Readings
+    go missing when the arterial line is flushed or disturbed, which can happen
+    during an event, so this rule may drop positive windows more often than
+    negative ones. Set ``min_map_coverage`` to 0 to turn it off. Every window
+    with a usable input is then kept, but an event hidden by missing MAP is
+    labeled 0.
 
     Each sample also has ``current_map``, the last MAP reading at ``t``. It is
     not a model input. Use it to score the baseline that a model has to beat:
@@ -149,12 +152,14 @@ class IntraoperativeHypotensionPrediction(BaseTask):
             as missing; flushing the arterial line, for example, gives values
             near 300, and zeroing it gives negative ones.
         max_gap: Longest time a MAP reading stays valid, in seconds.
-        min_coverage: Fraction of the MAP and waveforms that must be present.
-            The MAP part of this test looks after ``t``; see above.
+        min_coverage: Fraction of each waveform window that must be present.
+        min_map_coverage: Fraction of the MAP in the horizon that must be
+            present. This looks after ``t``; 0 turns it off. See above.
 
     Raises:
         ValueError: If a duration or frequency is not positive, no signal track
-            is given, or ``min_coverage`` is not in ``(0, 1]``.
+            is given, ``min_coverage`` is not in ``(0, 1]``, or
+            ``min_map_coverage`` is not in ``[0, 1]``.
 
     Examples:
         >>> from pyhealth.datasets import VitalDBDataset  # doctest: +SKIP
@@ -185,6 +190,7 @@ class IntraoperativeHypotensionPrediction(BaseTask):
         map_range: tuple[float, float] = (20.0, 200.0),
         max_gap: float = 10.0,
         min_coverage: float = 0.9,
+        min_map_coverage: float = 0.9,
     ) -> None:
         if isinstance(signal_tracks, str) or not signal_tracks:
             raise ValueError("signal_tracks must be a non-empty list of track names.")
@@ -192,6 +198,8 @@ class IntraoperativeHypotensionPrediction(BaseTask):
             raise ValueError("Durations and target_fs must be positive.")
         if not 0 < min_coverage <= 1:
             raise ValueError("min_coverage must be in (0, 1].")
+        if not 0 <= min_map_coverage <= 1:
+            raise ValueError("min_map_coverage must be in [0, 1].")
         super().__init__()
         self.signal_tracks = list(signal_tracks)
         self.map_track = map_track
@@ -204,6 +212,7 @@ class IntraoperativeHypotensionPrediction(BaseTask):
         self.map_range = tuple(map_range)
         self.max_gap = float(max_gap)
         self.min_coverage = float(min_coverage)
+        self.min_map_coverage = float(min_map_coverage)
 
     def _read_map(self, recording: Any) -> tuple[np.ndarray, np.ndarray]:
         """Returns the times and values of the plausible MAP readings."""
@@ -291,6 +300,15 @@ class IntraoperativeHypotensionPrediction(BaseTask):
         op_start, op_end = _seconds(event["opstart"]), _seconds(event["opend"])
         if op_start is None or op_end is None:
             return []
+        if not ((times >= op_start) & (times <= op_end)).any():
+            # Expected now and then, but if every case does this, CASE_START
+            # does not match the recordings.
+            logger.warning(
+                f"Skipping case {event['caseid']}: no MAP reading between "
+                f"opstart and opend. If most cases are skipped, check that the "
+                f"recordings start at CASE_START ({CASE_START})."
+            )
+            return []
         first_end = max(op_start, 0.0) + self.window
         for end in np.arange(first_end, op_end, self.stride):
             last = np.searchsorted(times, end, side="right") - 1
@@ -300,7 +318,7 @@ class IntraoperativeHypotensionPrediction(BaseTask):
                 continue
             horizon_end = end + self.horizon
             seconds = np.diff(np.interp([end, horizon_end], times, covered))[0]
-            if seconds < self.min_coverage * self.horizon:
+            if seconds < self.min_map_coverage * self.horizon:
                 continue
             channels = [self._cut_window(wave, fs, end) for wave, fs in waves]
             if any(channel is None for channel in channels):
