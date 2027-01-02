@@ -1,0 +1,64 @@
+paper:
+  title: "ProtoECGNet: Case-Based Interpretable Deep Learning for Multi-Label ECG Classification with Contrastive Learning"
+  citation: "Sethi S, et al. MLHC 2025. https://arxiv.org/abs/2504.08713"
+  locator: "Table 1, Rhythm Branch (16 labels), w/ Contrastive"
+  dataset: "PTB-XL"
+  task: "rhythm branch, 16 labels"
+  metrics:
+    - name: roc_auc_macro
+      reported_value: 0.9064
+
+controls:
+  dataset:
+    name: PTBXLDataset
+    params: {sampling_rate: 100}
+  task:
+    name: PTBXLLabelGroupClassification
+    params: {group: rhythm, standardize: null}
+  split:
+    strategy: official_folds
+    field: strat_fold
+    train: [1, 2, 3, 4, 5, 6, 7, 8]
+    validation: [9]
+    test: [10]
+  seeds: [0, 1, 2, 3, 4]
+  deviations:
+    - "Only ECGs with at least one of the branch's 16 labels are kept, as in the branch rows of Table 1."
+    - "The paper does not give its tuned values for this branch. Learning rate, weight decay and scheduler are those of its loss-weight search, and the loss weights and prototype count are its final ones."
+    - "The port has no dropout. The paper's loss-weight search used 0.3."
+    - "The backbone is pre-trained on the branch's 16 labels. The paper pre-trained it on all 71."
+    - "Joint training and projection run once. The paper repeats them until validation AUROC stops improving."
+    - "The GRU reads the 12 leads in steps of 0.1 s, scaled per lead with training statistics."
+
+reproduction:
+  model: pyhealth.models.ProtoECGNet
+  params:
+    branch: rhythm
+    fusion: average
+    proto_dim: 512
+    lam_cnrst: 300.0
+    lam_l1: 0.0001
+
+baseline:
+  model: gru
+  training:
+    learning_rates: [0.0003, 0.001, 0.003]
+    batch_size: 64
+    max_epochs: 50
+    patience: 10
+    weight_decay: 0.0
+    max_grad_norm: 5.0
+    monitor: roc_auc_macro
+    samples_per_step: 10
+
+training:
+  source: "paper, Appendices E and F, and https://github.com/bbj-lab/protoecgnet"
+  optimizer: Adam
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  lr_factor: 0.5
+  lr_patience: 5
+  batch_size: 32
+  stages: {feature_extractor: 200, prototypes: 15, joint: 200, classifier: 200}
+  patience: 10
+  monitor: roc_auc_macro

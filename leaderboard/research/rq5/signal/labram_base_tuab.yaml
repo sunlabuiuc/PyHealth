@@ -1,0 +1,94 @@
+paper:
+  title: Large Brain Model for Learning Generic Representations with Tremendous EEG Data in BCI
+  citation: Jiang, Zhao and Lu. ICLR 2024. https://proceedings.iclr.cc/paper_files/paper/2024/file/47393e8594c82ce8fd83adc672cf9872-Paper-Conference.pdf
+  locator: Table 1, LaBraM-Base
+  dataset: TUAB v3.0.1
+  task: binary EEG abnormality detection
+  metrics:
+  - name: auroc
+    reported_value: 0.9022
+  - name: pr_auc
+    reported_value: 0.8965
+  - name: balanced_accuracy
+    reported_value: 0.814
+controls:
+  dataset:
+    name: TUABDataset
+    params: {}
+  task:
+    name: EEGAbnormalTUABReferential
+    params:
+      resample_rate: 200
+      notch_filter: 50
+      bandpass_filter:
+      - 0.1
+      - 75
+  normalize: divide_microvolts_by_100_once_in_port
+  split:
+    strategy: patient_holdout
+    pool: official_train
+    train: 0.8
+    validation: 0.2
+    test: official_eval
+    splitter: PatientSplit
+  seeds:
+  - 0
+  - 1
+  - 2
+  - 3
+  - 4
+  deviations:
+  - PatientSplit groups each patient across both labels in official train. The authors split labels independently.
+    Validation patients vary by seed.
+  - Validation AUROC follows paper section 3.2. The authors' code uses accuracy and the PyHealth example
+    uses balanced accuracy.
+  - Three recordings missing required electrodes exclude 372 windows. We retain 409083 windows versus
+    409455 reported.
+  - Two logits and cross entropy replace a single logit and binary cross entropy. Average precision and
+    AUROC use abnormal probability only.
+  - One GPU in FP32 replaces eight GPUs. We accumulate eight batches of 64 and discard incomplete 512-window
+    training batches for LaBraM. Cosine decay reaches 1e-6 at the final update.
+  - The GRU uses all training windows, training-only per-lead sample standardization, 40 steps of 50 samples
+    across 23 channels, and a final-step prediction.
+  - Pretraining on other TUH corpora may include patients in the downstream test set.
+reproduction:
+  model: pyhealth.models.LaBraM
+  params:
+    drop_path_rate: 0.1
+    signal_scale: 100
+  checkpoint: https://github.com/935963004/LaBraM/blob/main/checkpoints/labram-base.pth
+baseline:
+  model: gru
+  training:
+    learning_rates:
+    - 0.0003
+    - 0.001
+    - 0.003
+    batch_size: 64
+    max_epochs: 50
+    patience: 10
+    weight_decay: 0.0
+    max_grad_norm: 5.0
+    monitor: auroc
+    samples_per_step: 50
+    normalize: train_per_lead
+    embedding_dim: 128
+    hidden_dim: 128
+    num_layers: 1
+    bidirectional: false
+    dropout: 0.5
+training:
+  source: ICLR 2024 Section 3.2, official LaBraM TUH fine-tuning recipe and PyHealth labram_tuh_finetuning.py
+  optimizer: AdamW
+  learning_rate: 0.0005
+  min_lr: 1.0e-06
+  weight_decay: 0.05
+  layer_decay: 0.65
+  batch_size: 64
+  accumulation: 8
+  epochs: 50
+  warmup_epochs: 5
+  label_smoothing: 0.0
+  monitor: auroc
+  precision: FP32
+  tf32: false

@@ -1,0 +1,217 @@
+{
+  "paper": {
+    "title": "SalientSleepNet: Multimodal Salient Wave Detection Network for Sleep Staging",
+    "citation": "Jia Z, Lin Y, Wang J, Wang X, Xie P, Zhang Y. IJCAI 2021. https://arxiv.org/abs/2105.13864",
+    "locator": "Table 1, Sleep-EDF-39",
+    "dataset": "Sleep-EDF-39",
+    "task": "5-stage sleep staging, 20-epoch sequences of EEG Fpz-Cz and horizontal EOG",
+    "metrics": [
+      {
+        "name": "accuracy",
+        "reported_value": 0.875
+      },
+      {
+        "name": "f1_macro",
+        "reported_value": 0.83
+      }
+    ]
+  },
+  "controls": {
+    "dataset": {
+      "name": "SleepEDFDataset",
+      "params": {
+        "subset": "cassette"
+      }
+    },
+    "task": {
+      "name": "SleepStagingSequenceSleepEDF",
+      "params": {
+        "seq_len": 20,
+        "channel": [
+          "EEG Fpz-Cz",
+          "EOG horizontal"
+        ]
+      }
+    },
+    "split": {
+      "strategy": "subject_folds",
+      "subjects": 20,
+      "folds": 20,
+      "pooled": true
+    },
+    "seeds": [
+      0
+    ],
+    "deviations": [
+      "The paper does not state what early stopping monitors. The port monitors validation macro-F1.",
+      "One further subject per fold is held out for validation.",
+      "Windows do not overlap. The end of a run of scored epochs that is shorter than 20 is left out.",
+      "The GRU reads the same windows, as raw 0.5 s steps or as log power up to 30 Hz of every 2 s, whichever validates better in the fold."
+    ]
+  },
+  "reproduction": {
+    "model": "pyhealth.models.SalientSleepNet",
+    "params": {
+      "two_stream": true,
+      "class_weights": [
+        1.0,
+        1.8,
+        1.0,
+        1.2,
+        1.25
+      ]
+    }
+  },
+  "baseline": {
+    "model": "gru",
+    "training": {
+      "inputs": [
+        "raw",
+        "spectrum"
+      ],
+      "learning_rates": [
+        0.0003,
+        0.001,
+        0.003
+      ],
+      "batch_size": 16,
+      "max_epochs": 60,
+      "patience": 10,
+      "max_grad_norm": 5.0,
+      "monitor": "f1_macro"
+    }
+  },
+  "training": {
+    "source": "paper, Section 5.3 and Table A.3",
+    "optimizer": "Adam",
+    "learning_rate": 0.001,
+    "batch_size": 8,
+    "max_epochs": 60,
+    "patience": 5,
+    "monitor": "f1_macro"
+  },
+  "commit": "29c365f5bdae968f203dc9876fb78f1b2f1ea424",
+  "subjects": 20,
+  "test_epochs": 41400,
+  "stage_epochs": [
+    7943,
+    2797,
+    17541,
+    5602,
+    7517
+  ],
+  "metrics": {
+    "accuracy": {
+      "reported": 0.875,
+      "port": {
+        "mean": 0.821232,
+        "std": 0.0,
+        "per_seed": [
+          0.821232
+        ],
+        "ci_95": [
+          0.793243,
+          0.846463
+        ]
+      },
+      "gru": {
+        "mean": 0.835531,
+        "std": 0.0,
+        "per_seed": [
+          0.835531
+        ],
+        "ci_95": [
+          0.811149,
+          0.859781
+        ]
+      },
+      "gap_to_reported": {
+        "value": -0.053768,
+        "ci_95": [
+          -0.081757,
+          -0.028537
+        ]
+      },
+      "gap_to_gru": {
+        "value": -0.0143,
+        "ci_95": [
+          -0.033393,
+          0.002135
+        ]
+      }
+    },
+    "f1_macro": {
+      "reported": 0.83,
+      "port": {
+        "mean": 0.769522,
+        "std": 0.0,
+        "per_seed": [
+          0.769522
+        ],
+        "ci_95": [
+          0.735478,
+          0.799021
+        ]
+      },
+      "gru": {
+        "mean": 0.77659,
+        "std": 0.0,
+        "per_seed": [
+          0.77659
+        ],
+        "ci_95": [
+          0.743726,
+          0.808039
+        ]
+      },
+      "gap_to_reported": {
+        "value": -0.060478,
+        "ci_95": [
+          -0.094522,
+          -0.030979
+        ]
+      },
+      "gap_to_gru": {
+        "value": -0.007068,
+        "ci_95": [
+          -0.029357,
+          0.011704
+        ]
+      }
+    }
+  },
+  "stage_f1": {
+    "port": [
+      0.844352,
+      0.480339,
+      0.862526,
+      0.832396,
+      0.827998
+    ],
+    "gru": [
+      0.87228,
+      0.444528,
+      0.870325,
+      0.861321,
+      0.834497
+    ]
+  },
+  "bootstrap": {
+    "draws": 1000,
+    "unit": "subject"
+  },
+  "mean_validation_f1": {
+    "port": 0.800908,
+    "gru": 0.819832
+  },
+  "mean_best_epoch": {
+    "port": 8.6,
+    "gru": 14.8
+  },
+  "gru_settings": {
+    "spectrum, 0.001": 9,
+    "spectrum, 0.003": 6,
+    "spectrum, 0.0003": 3,
+    "raw, 0.003": 2
+  }
+}

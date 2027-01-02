@@ -1,0 +1,60 @@
+paper:
+  title: "Teacher Assistant-Based Knowledge Distillation Extracting Multi-level Features on Single Channel Sleep EEG"
+  citation: "Liang H, Liu Y, Wang H, Jia Z. IJCAI 2023. https://doi.org/10.24963/ijcai.2023/439"
+  locator: "Table 2, SleepKD, ISRUC-III"
+  dataset: "ISRUC-Sleep subgroup III"
+  task: "5-stage sleep staging, SalientSleepNet student distilled through a teacher assistant"
+  metrics:
+    - name: accuracy
+      reported_value: 0.7966
+    - name: f1_macro
+      reported_value: 0.7857
+
+controls:
+  dataset:
+    name: ISRUCDataset
+  task:
+    name: SleepStagingSequenceISRUC
+    params: {seq_len: 20, channel: F3, sfreq: 100, annotator: 1}
+  split:
+    strategy: subject_folds
+    subjects: 10
+    folds: 10
+    pooled: true
+  seeds: [0, 1, 2]
+  deviations:
+    - "The paper gives an 8:1:1 split without its unit. This spec cross-validates over the 10 subjects."
+    - "The paper does not say which expert's scoring it uses. This spec uses the first expert's."
+    - "The paper does not say how the student was made smaller. The port keeps the first 2 levels and has 55,165 parameters, against 120,181 in Table 4."
+    - "The student trained without distillation is reported as a second reference. The paper does not report it."
+    - "Each fold tests one subject and validates on the next. Checkpoints are selected by validation macro-F1."
+    - "The GRU uses the same 20-epoch windows. Validation macro-F1 selects raw or spectral input and the learning rate."
+    - "Windows do not overlap. The last scored epochs of a recording that do not fill a window of 20 are left out (89 of 8,889)."
+
+reproduction:
+  model: pyhealth.models.SleepKD
+  params:
+    network: SalientSleepNet
+    shared: {}
+    sizes: {teacher: {n_units: 5}, assistant: {n_units: 3}, student: {n_units: 2}}
+    loss: {alpha: 0.3, beta: 0.2, gamma: 0.4, delta: 0.1}
+
+baseline:
+  model: gru
+  training:
+    inputs: [raw, spectrum]
+    learning_rates: [0.0003, 0.001, 0.003]
+    batch_size: 16
+    max_epochs: 60
+    patience: 10
+    max_grad_norm: 5.0
+    monitor: f1_macro
+
+training:
+  source: "paper, Section 5.3 and Table 1"
+  student: SalientSleepNet
+  optimizer: Adam
+  learning_rate: 0.001
+  batch_size: 8
+  epochs: 60
+  monitor: f1_macro

@@ -1,0 +1,456 @@
+{
+  "paper": {
+    "title": "Large Brain Model for Learning Generic Representations with Tremendous EEG Data in BCI",
+    "citation": "Jiang, Zhao and Lu. ICLR 2024. https://proceedings.iclr.cc/paper_files/paper/2024/file/47393e8594c82ce8fd83adc672cf9872-Paper-Conference.pdf",
+    "locator": "Table 1, LaBraM-Base",
+    "dataset": "TUAB v3.0.1",
+    "task": "binary EEG abnormality detection",
+    "metrics": [
+      {
+        "name": "auroc",
+        "reported_value": 0.9022
+      },
+      {
+        "name": "pr_auc",
+        "reported_value": 0.8965
+      },
+      {
+        "name": "balanced_accuracy",
+        "reported_value": 0.814
+      }
+    ]
+  },
+  "controls": {
+    "dataset": {
+      "name": "TUABDataset",
+      "params": {}
+    },
+    "task": {
+      "name": "EEGAbnormalTUABReferential",
+      "params": {
+        "resample_rate": 200,
+        "notch_filter": 50,
+        "bandpass_filter": [
+          0.1,
+          75
+        ]
+      }
+    },
+    "normalize": "divide_microvolts_by_100_once_in_port",
+    "split": {
+      "strategy": "patient_holdout",
+      "pool": "official_train",
+      "train": 0.8,
+      "validation": 0.2,
+      "test": "official_eval",
+      "splitter": "PatientSplit"
+    },
+    "seeds": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "deviations": [
+      "PatientSplit groups each patient across both labels in official train. The authors split labels independently. Validation patients vary by seed.",
+      "Validation AUROC follows paper section 3.2. The authors' code uses accuracy and the PyHealth example uses balanced accuracy.",
+      "Three recordings missing required electrodes exclude 372 windows. We retain 409083 windows versus 409455 reported.",
+      "Two logits and cross entropy replace a single logit and binary cross entropy. Average precision and AUROC use abnormal probability only.",
+      "One GPU in FP32 replaces eight GPUs. We accumulate eight batches of 64 and discard incomplete 512-window training batches for LaBraM. Cosine decay reaches 1e-6 at the final update.",
+      "The GRU uses all training windows, training-only per-lead sample standardization, 40 steps of 50 samples across 23 channels, and a final-step prediction.",
+      "Pretraining on other TUH corpora may include patients in the downstream test set."
+    ]
+  },
+  "training": {
+    "source": "ICLR 2024 Section 3.2, official LaBraM TUH fine-tuning recipe and PyHealth labram_tuh_finetuning.py",
+    "optimizer": "AdamW",
+    "learning_rate": 0.0005,
+    "min_lr": 1e-06,
+    "weight_decay": 0.05,
+    "layer_decay": 0.65,
+    "batch_size": 64,
+    "accumulation": 8,
+    "epochs": 50,
+    "warmup_epochs": 5,
+    "label_smoothing": 0.0,
+    "monitor": "auroc",
+    "precision": "FP32",
+    "tf32": false
+  },
+  "commit": "096cc89cf797c07516db2f0982b226aa30185e88",
+  "samples": {
+    "train": [
+      300878,
+      297367,
+      294902,
+      296280,
+      296826
+    ],
+    "validation": [
+      71260,
+      74771,
+      77236,
+      75858,
+      75312
+    ],
+    "test": 36945
+  },
+  "patients": {
+    "train": 1660,
+    "validation": 415,
+    "test": 253
+  },
+  "classes": 2,
+  "classes_scored": 2,
+  "metric": "auroc",
+  "validation_metric": "auroc",
+  "reported": 0.9022,
+  "reproduction": {
+    "mean": 0.889747,
+    "std": 0.020361,
+    "per_seed": [
+      0.893975,
+      0.90234,
+      0.903105,
+      0.89978,
+      0.849533
+    ],
+    "validation": {
+      "mean": 0.906392,
+      "std": 0.005426,
+      "per_seed": [
+        0.902245,
+        0.902848,
+        0.912576,
+        0.913395,
+        0.900898
+      ],
+      "metric": "auroc"
+    },
+    "best_epochs": [
+      35,
+      1,
+      1,
+      2,
+      44
+    ]
+  },
+  "baseline": {
+    "mean": 0.882593,
+    "std": 0.004224,
+    "per_seed": [
+      0.884685,
+      0.876684,
+      0.889229,
+      0.880204,
+      0.882165
+    ],
+    "model": "pyhealth.models.RNN (GRU)",
+    "learning_rate": 0.0003,
+    "learning_rate_validation": {
+      "0.0003": 0.883752,
+      "0.001": 0.879437,
+      "0.003": 0.838945
+    },
+    "validation": {
+      "mean": 0.888811,
+      "std": 0.004453,
+      "per_seed": [
+        0.883752,
+        0.891579,
+        0.886838,
+        0.896085,
+        0.885799
+      ],
+      "metric": "auroc"
+    }
+  },
+  "gap_to_reported": -0.012453,
+  "gap_to_baseline": 0.007153,
+  "bootstrap_95": {
+    "draws": 1000,
+    "unit": "patient",
+    "reproduction": [
+      0.854403,
+      0.920799
+    ],
+    "baseline": [
+      0.845614,
+      0.916238
+    ],
+    "reproduction_minus_reported": [
+      -0.047797,
+      0.018599
+    ],
+    "reproduction_minus_baseline": [
+      -0.009972,
+      0.022898
+    ]
+  },
+  "all_metrics": {
+    "balanced_accuracy": {
+      "metric": "balanced_accuracy",
+      "validation_metric": "auroc",
+      "reported": 0.814,
+      "reproduction": {
+        "mean": 0.807973,
+        "std": 0.017328,
+        "per_seed": [
+          0.809991,
+          0.814936,
+          0.815663,
+          0.824645,
+          0.774633
+        ],
+        "validation": {
+          "mean": 0.906392,
+          "std": 0.005426,
+          "per_seed": [
+            0.902245,
+            0.902848,
+            0.912576,
+            0.913395,
+            0.900898
+          ],
+          "metric": "auroc"
+        },
+        "best_epochs": [
+          35,
+          1,
+          1,
+          2,
+          44
+        ]
+      },
+      "baseline": {
+        "mean": 0.809025,
+        "std": 0.00378,
+        "per_seed": [
+          0.814205,
+          0.803644,
+          0.812321,
+          0.807541,
+          0.807413
+        ],
+        "model": "pyhealth.models.RNN (GRU)",
+        "learning_rate": 0.0003,
+        "learning_rate_validation": {
+          "0.0003": 0.883752,
+          "0.001": 0.879437,
+          "0.003": 0.838945
+        },
+        "validation": {
+          "mean": 0.888811,
+          "std": 0.004453,
+          "per_seed": [
+            0.883752,
+            0.891579,
+            0.886838,
+            0.896085,
+            0.885799
+          ],
+          "metric": "auroc"
+        }
+      },
+      "gap_to_reported": -0.006027,
+      "gap_to_baseline": -0.001052,
+      "bootstrap_95": {
+        "draws": 1000,
+        "unit": "patient",
+        "reproduction": [
+          0.770661,
+          0.843395
+        ],
+        "baseline": [
+          0.771913,
+          0.844898
+        ],
+        "reproduction_minus_reported": [
+          -0.043339,
+          0.029395
+        ],
+        "reproduction_minus_baseline": [
+          -0.017713,
+          0.013329
+        ]
+      }
+    },
+    "pr_auc": {
+      "metric": "pr_auc",
+      "validation_metric": "auroc",
+      "reported": 0.8965,
+      "reproduction": {
+        "mean": 0.88705,
+        "std": 0.025513,
+        "per_seed": [
+          0.897159,
+          0.89486,
+          0.898295,
+          0.908104,
+          0.836834
+        ],
+        "validation": {
+          "mean": 0.906392,
+          "std": 0.005426,
+          "per_seed": [
+            0.902245,
+            0.902848,
+            0.912576,
+            0.913395,
+            0.900898
+          ],
+          "metric": "auroc"
+        },
+        "best_epochs": [
+          35,
+          1,
+          1,
+          2,
+          44
+        ]
+      },
+      "baseline": {
+        "mean": 0.884528,
+        "std": 0.005313,
+        "per_seed": [
+          0.881566,
+          0.876611,
+          0.892642,
+          0.886036,
+          0.885784
+        ],
+        "model": "pyhealth.models.RNN (GRU)",
+        "learning_rate": 0.0003,
+        "learning_rate_validation": {
+          "0.0003": 0.883752,
+          "0.001": 0.879437,
+          "0.003": 0.838945
+        },
+        "validation": {
+          "mean": 0.888811,
+          "std": 0.004453,
+          "per_seed": [
+            0.883752,
+            0.891579,
+            0.886838,
+            0.896085,
+            0.885799
+          ],
+          "metric": "auroc"
+        }
+      },
+      "gap_to_reported": -0.00945,
+      "gap_to_baseline": 0.002522,
+      "bootstrap_95": {
+        "draws": 1000,
+        "unit": "patient",
+        "reproduction": [
+          0.840263,
+          0.923178
+        ],
+        "baseline": [
+          0.840494,
+          0.920496
+        ],
+        "reproduction_minus_reported": [
+          -0.056237,
+          0.026678
+        ],
+        "reproduction_minus_baseline": [
+          -0.014106,
+          0.019332
+        ]
+      }
+    },
+    "auroc": {
+      "metric": "auroc",
+      "validation_metric": "auroc",
+      "reported": 0.9022,
+      "reproduction": {
+        "mean": 0.889747,
+        "std": 0.020361,
+        "per_seed": [
+          0.893975,
+          0.90234,
+          0.903105,
+          0.89978,
+          0.849533
+        ],
+        "validation": {
+          "mean": 0.906392,
+          "std": 0.005426,
+          "per_seed": [
+            0.902245,
+            0.902848,
+            0.912576,
+            0.913395,
+            0.900898
+          ],
+          "metric": "auroc"
+        },
+        "best_epochs": [
+          35,
+          1,
+          1,
+          2,
+          44
+        ]
+      },
+      "baseline": {
+        "mean": 0.882593,
+        "std": 0.004224,
+        "per_seed": [
+          0.884685,
+          0.876684,
+          0.889229,
+          0.880204,
+          0.882165
+        ],
+        "model": "pyhealth.models.RNN (GRU)",
+        "learning_rate": 0.0003,
+        "learning_rate_validation": {
+          "0.0003": 0.883752,
+          "0.001": 0.879437,
+          "0.003": 0.838945
+        },
+        "validation": {
+          "mean": 0.888811,
+          "std": 0.004453,
+          "per_seed": [
+            0.883752,
+            0.891579,
+            0.886838,
+            0.896085,
+            0.885799
+          ],
+          "metric": "auroc"
+        }
+      },
+      "gap_to_reported": -0.012453,
+      "gap_to_baseline": 0.007153,
+      "bootstrap_95": {
+        "draws": 1000,
+        "unit": "patient",
+        "reproduction": [
+          0.854403,
+          0.920799
+        ],
+        "baseline": [
+          0.845614,
+          0.916238
+        ],
+        "reproduction_minus_reported": [
+          -0.047797,
+          0.018599
+        ],
+        "reproduction_minus_baseline": [
+          -0.009972,
+          0.022898
+        ]
+      }
+    }
+  },
+  "public_port_commit": "780871213d65b0a6d11adf4c9bda99f86698fe6e",
+  "provenance": "commit records the local PyHealth checkout used for execution. public_port_commit identifies identical pyhealth/ and examples/ sources only. Separate tuab_formal/build.py, train.py and recompute.py scripts outside both revisions prepared, trained and scored these runs. Seed 4 reached 0.900898 validation AUROC and 0.849533 test AUROC. All five seeds contribute equally."
+}
