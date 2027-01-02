@@ -407,3 +407,4 @@ Available Tasks
     Pediatric Appendicitis Prediction (UCI 938) <tasks/pyhealth.tasks.PediatricAppendicitisTask>
     Novel-class tasks <tasks/pyhealth.tasks.novelty>
     Rare-Disease Prediction (UDC, MIMIC-III/IV & eICU) <tasks/pyhealth.tasks.RareDiseasePrediction>
+    Pediatric Head Trauma ciTBI Prediction (PECARN Schema) <tasks/pyhealth.tasks.PECARNHeadTraumaTask>

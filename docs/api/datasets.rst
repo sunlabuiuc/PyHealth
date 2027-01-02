@@ -805,3 +805,4 @@ Available Datasets
     datasets/pyhealth.datasets.utils
     datasets/pyhealth.datasets.TCGARNASeqDataset
     datasets/pyhealth.datasets.RegensburgPediatricAppendicitisDataset
+    datasets/pyhealth.datasets.PECARNHeadTraumaDataset

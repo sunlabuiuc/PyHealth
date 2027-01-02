@@ -184,6 +184,47 @@ files readable by :func:`~pyhealth.benchmarks.load_port_results`.
 .. autodata:: pyhealth.benchmarks.APN_PHYSIONET2012_REPORTED_STD
 .. autodata:: pyhealth.benchmarks.APN_PHYSIONET2012_SEEDS
 
+Pediatric Head Trauma Decision-Rule Benchmark
+---------------------------------------------
+
+:class:`~pyhealth.benchmarks.PECARNHeadTraumaBenchmark` implements the RQ6
+pediatric head-trauma protocol (:doc:`../research/rq6_clinical_scores`,
+``examples/clinical_scores/pecarn_head_trauma_benchmark.py``) on
+:class:`~pyhealth.datasets.PECARNHeadTraumaDataset`, comparing the
+age-stratified `PECARN rules (Kuppermann et al., 2009)
+<https://doi.org/10.1016/S0140-6736(09)61558-0>`_, `CATCH (Osmond et al., 2010)
+<https://doi.org/10.1503/cmaj.091421>`_, and `CHALICE (Dunning et al., 2006)
+<https://doi.org/10.1136/adc.2005.083980>`_ against logistic regression,
+histogram gradient boosting, and MLP models across shared ``(0.7, 0.1, 0.2)``
+:class:`~pyhealth.datasets.PatientSplit` seeds ``(42, 1337, 2024)``.
+
+.. autoclass:: pyhealth.benchmarks.PECARNHeadTraumaBenchmark
+    :members:
+
+.. autoclass:: pyhealth.benchmarks.PECARNRuleModel
+    :members:
+
+.. autoclass:: pyhealth.benchmarks.CATCHRuleModel
+    :members:
+
+.. autoclass:: pyhealth.benchmarks.CHALICERuleModel
+    :members:
+
+.. autofunction:: pyhealth.benchmarks.compute_pecarn_risk
+
+.. autofunction:: pyhealth.benchmarks.compute_pecarn_tier
+
+.. autofunction:: pyhealth.benchmarks.compute_catch_tier
+
+.. autofunction:: pyhealth.benchmarks.compute_chalice_flag
+
+.. autofunction:: pyhealth.benchmarks.pecarn_head_trauma.compare_head_trauma_models
+
+.. autofunction:: pyhealth.benchmarks.pecarn_head_trauma.evaluate_head_trauma_predictions
+
+.. autodata:: pyhealth.benchmarks.DEFAULT_HEAD_TRAUMA_MODELS
+.. autodata:: pyhealth.benchmarks.HEAD_TRAUMA_BENCHMARK_SEEDS
+
 Leakage checks
 --------------
 
