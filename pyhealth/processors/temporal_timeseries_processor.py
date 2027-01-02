@@ -87,10 +87,22 @@ class TemporalTimeseriesProcessor(TemporalFeatureProcessor):
         Python's sort is stable, so readings with equal timestamps keep their
         original order and retain the existing last-observed-value behaviour.
         """
+        values = np.asarray(values)
+        if values.ndim not in (1, 2):
+            raise ValueError(
+                "values must have shape (T,) or (T, F); "
+                f"got an array with shape {values.shape}."
+            )
+        if values.shape[0] != len(timestamps):
+            raise ValueError(
+                "Expected one value row per timestamp, got "
+                f"{len(timestamps)} timestamps and {values.shape[0]} value rows."
+            )
+
         order = sorted(range(len(timestamps)), key=lambda i: timestamps[i])
         if order != list(range(len(timestamps))):
             timestamps = [timestamps[i] for i in order]
-            values = np.asarray(values)[order]
+            values = values[order]
         return sample_on_grid(timestamps, values, self.sampling_rate)
 
     def process(self, value: tuple[list[datetime], np.ndarray]) -> dict:
