@@ -34,6 +34,12 @@
                 "mean": 2294.6392415365,
                 "std": 14.325059367
               }
+            },
+            "criteria": {
+              "mae_ci": null,
+              "mae_half_history": null,
+              "mae_history_drop": null,
+              "mae_over_baseline": null
             }
           }
         }
@@ -53,6 +59,12 @@
                 "mean": 2288.8854980469,
                 "std": 30.3383724248
               }
+            },
+            "criteria": {
+              "mae_ci": null,
+              "mae_half_history": null,
+              "mae_history_drop": null,
+              "mae_over_baseline": null
             }
           }
         }
@@ -72,9 +84,41 @@
                 "mean": 2585.0467122396,
                 "std": 78.2962076556
               }
+            },
+            "criteria": {
+              "mae_ci": null,
+              "mae_half_history": null,
+              "mae_history_drop": null,
+              "mae_over_baseline": null
             }
           }
         }
+      }
+    ],
+    "criteria": [
+      {
+        "id": "mae_ci",
+        "label": "MAE, bootstrap CI per seed",
+        "kind": "ci",
+        "higher_is_better": false
+      },
+      {
+        "id": "mae_half_history",
+        "label": "MAE, 50% of history removed",
+        "kind": "robustness",
+        "higher_is_better": false
+      },
+      {
+        "id": "mae_history_drop",
+        "label": "Mean MAE increase over the tested history-removal rates",
+        "kind": "robustness",
+        "higher_is_better": false
+      },
+      {
+        "id": "mae_over_baseline",
+        "label": "MAE gain over the best trivial baseline",
+        "kind": "baseline",
+        "higher_is_better": true
       }
     ]
   },
@@ -123,6 +167,15 @@
                 "mean": 0.3218796177,
                 "std": 0.0291968761
               }
+            },
+            "criteria": {
+              "roc_auc_ci": null,
+              "ece": null,
+              "brier": null,
+              "roc_auc_worst_sex": null,
+              "roc_auc_half_history": null,
+              "roc_auc_history_drop": null,
+              "roc_auc_over_baseline": null
             }
           }
         }
@@ -150,6 +203,15 @@
                 "mean": 0.2894096874,
                 "std": 0.0222518129
               }
+            },
+            "criteria": {
+              "roc_auc_ci": null,
+              "ece": null,
+              "brier": null,
+              "roc_auc_worst_sex": null,
+              "roc_auc_half_history": null,
+              "roc_auc_history_drop": null,
+              "roc_auc_over_baseline": null
             }
           }
         }
@@ -177,9 +239,62 @@
                 "mean": 0.2599113571,
                 "std": 0.0293578606
               }
+            },
+            "criteria": {
+              "roc_auc_ci": null,
+              "ece": null,
+              "brier": null,
+              "roc_auc_worst_sex": null,
+              "roc_auc_half_history": null,
+              "roc_auc_history_drop": null,
+              "roc_auc_over_baseline": null
             }
           }
         }
+      }
+    ],
+    "criteria": [
+      {
+        "id": "roc_auc_ci",
+        "label": "AUROC, bootstrap CI per seed",
+        "kind": "ci",
+        "higher_is_better": true
+      },
+      {
+        "id": "ece",
+        "label": "Expected calibration error",
+        "kind": "calibration",
+        "higher_is_better": false
+      },
+      {
+        "id": "brier",
+        "label": "Brier score",
+        "kind": "calibration",
+        "higher_is_better": false
+      },
+      {
+        "id": "roc_auc_worst_sex",
+        "label": "AUROC of the worst sex subgroup",
+        "kind": "fairness",
+        "higher_is_better": true
+      },
+      {
+        "id": "roc_auc_half_history",
+        "label": "AUROC, 50% of history removed",
+        "kind": "robustness",
+        "higher_is_better": true
+      },
+      {
+        "id": "roc_auc_history_drop",
+        "label": "Mean AUROC drop over the tested history-removal rates",
+        "kind": "robustness",
+        "higher_is_better": false
+      },
+      {
+        "id": "roc_auc_over_baseline",
+        "label": "AUROC gain over the best trivial baseline",
+        "kind": "baseline",
+        "higher_is_better": true
       }
     ]
   },
@@ -218,6 +333,15 @@
                 "mean": 0.7243279391,
                 "std": 0.0015294215
               }
+            },
+            "criteria": {
+              "roc_auc_ci": null,
+              "ece": null,
+              "brier": null,
+              "roc_auc_worst_sex": null,
+              "roc_auc_half_history": null,
+              "roc_auc_history_drop": null,
+              "roc_auc_over_baseline": null
             }
           }
         }
@@ -237,6 +361,15 @@
                 "mean": 0.7217431007,
                 "std": 0.0035157891
               }
+            },
+            "criteria": {
+              "roc_auc_ci": null,
+              "ece": null,
+              "brier": null,
+              "roc_auc_worst_sex": null,
+              "roc_auc_half_history": null,
+              "roc_auc_history_drop": null,
+              "roc_auc_over_baseline": null
             }
           }
         }
@@ -256,9 +389,62 @@
                 "mean": 0.6666308372,
                 "std": 0.0021627058
               }
+            },
+            "criteria": {
+              "roc_auc_ci": null,
+              "ece": null,
+              "brier": null,
+              "roc_auc_worst_sex": null,
+              "roc_auc_half_history": null,
+              "roc_auc_history_drop": null,
+              "roc_auc_over_baseline": null
             }
           }
         }
+      }
+    ],
+    "criteria": [
+      {
+        "id": "roc_auc_ci",
+        "label": "AUROC, bootstrap CI per seed",
+        "kind": "ci",
+        "higher_is_better": true
+      },
+      {
+        "id": "ece",
+        "label": "Expected calibration error",
+        "kind": "calibration",
+        "higher_is_better": false
+      },
+      {
+        "id": "brier",
+        "label": "Brier score",
+        "kind": "calibration",
+        "higher_is_better": false
+      },
+      {
+        "id": "roc_auc_worst_sex",
+        "label": "AUROC of the worst sex subgroup",
+        "kind": "fairness",
+        "higher_is_better": true
+      },
+      {
+        "id": "roc_auc_half_history",
+        "label": "AUROC, 50% of history removed",
+        "kind": "robustness",
+        "higher_is_better": true
+      },
+      {
+        "id": "roc_auc_history_drop",
+        "label": "Mean AUROC drop over the tested history-removal rates",
+        "kind": "robustness",
+        "higher_is_better": false
+      },
+      {
+        "id": "roc_auc_over_baseline",
+        "label": "AUROC gain over the best trivial baseline",
+        "kind": "baseline",
+        "higher_is_better": true
       }
     ]
   },
@@ -297,6 +483,15 @@
                 "mean": 0.0976827188,
                 "std": 0.0089329103
               }
+            },
+            "criteria": {
+              "roc_auc_ci": null,
+              "ece": null,
+              "brier": null,
+              "roc_auc_worst_sex": null,
+              "roc_auc_half_history": null,
+              "roc_auc_history_drop": null,
+              "roc_auc_over_baseline": null
             }
           }
         }
@@ -316,6 +511,15 @@
                 "mean": 0.0895524846,
                 "std": 0.0119675401
               }
+            },
+            "criteria": {
+              "roc_auc_ci": null,
+              "ece": null,
+              "brier": null,
+              "roc_auc_worst_sex": null,
+              "roc_auc_half_history": null,
+              "roc_auc_history_drop": null,
+              "roc_auc_over_baseline": null
             }
           }
         }
@@ -335,9 +539,62 @@
                 "mean": 0.0509490071,
                 "std": 0.0091679957
               }
+            },
+            "criteria": {
+              "roc_auc_ci": null,
+              "ece": null,
+              "brier": null,
+              "roc_auc_worst_sex": null,
+              "roc_auc_half_history": null,
+              "roc_auc_history_drop": null,
+              "roc_auc_over_baseline": null
             }
           }
         }
+      }
+    ],
+    "criteria": [
+      {
+        "id": "roc_auc_ci",
+        "label": "AUROC, bootstrap CI per seed",
+        "kind": "ci",
+        "higher_is_better": true
+      },
+      {
+        "id": "ece",
+        "label": "Expected calibration error",
+        "kind": "calibration",
+        "higher_is_better": false
+      },
+      {
+        "id": "brier",
+        "label": "Brier score",
+        "kind": "calibration",
+        "higher_is_better": false
+      },
+      {
+        "id": "roc_auc_worst_sex",
+        "label": "AUROC of the worst sex subgroup",
+        "kind": "fairness",
+        "higher_is_better": true
+      },
+      {
+        "id": "roc_auc_half_history",
+        "label": "AUROC, 50% of history removed",
+        "kind": "robustness",
+        "higher_is_better": true
+      },
+      {
+        "id": "roc_auc_history_drop",
+        "label": "Mean AUROC drop over the tested history-removal rates",
+        "kind": "robustness",
+        "higher_is_better": false
+      },
+      {
+        "id": "roc_auc_over_baseline",
+        "label": "AUROC gain over the best trivial baseline",
+        "kind": "baseline",
+        "higher_is_better": true
       }
     ]
   },
@@ -376,6 +633,12 @@
                 "mean": 0.2103220274,
                 "std": 0.0161307638
               }
+            },
+            "criteria": {
+              "mae_ci": null,
+              "mae_half_history": null,
+              "mae_history_drop": null,
+              "mae_over_baseline": null
             }
           }
         }
@@ -395,6 +658,12 @@
                 "mean": 0.2220720202,
                 "std": 0.0223668609
               }
+            },
+            "criteria": {
+              "mae_ci": null,
+              "mae_half_history": null,
+              "mae_history_drop": null,
+              "mae_over_baseline": null
             }
           }
         }
@@ -414,9 +683,41 @@
                 "mean": 0.2295418183,
                 "std": 0.0298145966
               }
+            },
+            "criteria": {
+              "mae_ci": null,
+              "mae_half_history": null,
+              "mae_history_drop": null,
+              "mae_over_baseline": null
             }
           }
         }
+      }
+    ],
+    "criteria": [
+      {
+        "id": "mae_ci",
+        "label": "MAE, bootstrap CI per seed",
+        "kind": "ci",
+        "higher_is_better": false
+      },
+      {
+        "id": "mae_half_history",
+        "label": "MAE, 50% of history removed",
+        "kind": "robustness",
+        "higher_is_better": false
+      },
+      {
+        "id": "mae_history_drop",
+        "label": "Mean MAE increase over the tested history-removal rates",
+        "kind": "robustness",
+        "higher_is_better": false
+      },
+      {
+        "id": "mae_over_baseline",
+        "label": "MAE gain over the best trivial baseline",
+        "kind": "baseline",
+        "higher_is_better": true
       }
     ]
   }

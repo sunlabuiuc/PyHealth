@@ -100,7 +100,8 @@ def main() -> int:
 
     # Every task file here, so a partial run still writes complete leaderboards.
     all_tasks = {t["task"]["id"]: t for t in here_tasks}
-    leaderboards = load_yaml(LEADERBOARD_YAML)["leaderboards"]
+    leaderboard_config = load_yaml(LEADERBOARD_YAML)
+    leaderboards = leaderboard_config["leaderboards"]
     check_leaderboards(leaderboards, all_tasks)
 
     # Before PyHealth: Polars and torch read their thread counts when imported.
@@ -108,8 +109,9 @@ def main() -> int:
         os.environ[name] = str(value)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
-    from pyhealth.benchmarks import ModelBenchmark
+    from pyhealth.benchmarks import ModelBenchmark, add_criteria, check_criteria
 
+    check_criteria(leaderboard_config)  # before any training
     results = ModelBenchmark(env, tasks).run()
 
     failed = 0
@@ -128,8 +130,10 @@ def main() -> int:
         print(f"dev mode: {LEADERBOARD_JSON.name} not written")
     else:
         output_dir = env.get("paths", {}).get("output_dir")
+        output_dir = Path(output_dir) if output_dir else None
         board_benchmark = ModelBenchmark(env, list(all_tasks.values()))  # only reads saved results
-        built = build_leaderboards(leaderboards, all_tasks, board_benchmark, Path(output_dir) if output_dir else None)
+        built = build_leaderboards(leaderboards, all_tasks, board_benchmark, output_dir)
+        built = add_criteria(built, leaderboard_config, output_dir)
         with open(LEADERBOARD_JSON, "w", encoding="utf-8") as f:
             json.dump(built, f, indent=2)
             f.write("\n")

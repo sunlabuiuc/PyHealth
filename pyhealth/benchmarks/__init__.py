@@ -26,6 +26,12 @@ from .label_efficiency import (
     subsample_patient_count,
     subsample_training_patients,
 )
+from .leaderboard_criteria import (
+    CRITERION_KINDS,
+    add_criteria,
+    check_criteria,
+    read_criterion,
+)
 from .leakage import (
     YAIB_VALUE_COLUMNS,
     LeakageFinding,
@@ -88,6 +94,7 @@ __all__ = [
     "APN_PHYSIONET2012_SEEDS",
     "APPENDICITIS_BENCHMARK_SEEDS",
     "AUTOIMPROVE_TARGET",
+    "CRITERION_KINDS",
     "DEFAULT_APPENDICITIS_MODELS",
     "DEFAULT_INTERPRETER_SPECS",
     "DEFAULT_MODEL_SPECS",
@@ -121,11 +128,13 @@ __all__ = [
     "TabularUltrasoundFusion",
     "TranslationBenchmark",
     "TranslationReport",
+    "add_criteria",
     "aggregate_multiseed_forecasts",
     "autoimprove_model_entry",
     "build_apn_rq5_report",
     "build_interpreter",
     "build_translation_report",
+    "check_criteria",
     "check_future_inputs",
     "check_patient_overlap",
     "check_processor_fit",
@@ -147,6 +156,7 @@ __all__ = [
     "plot_port_report",
     "plot_translation_report",
     "rank_stability_report",
+    "read_criterion",
     "run_apn_physionet2012_benchmark",
     "run_autoimprove_seed",
     "subsample_patient_count",
