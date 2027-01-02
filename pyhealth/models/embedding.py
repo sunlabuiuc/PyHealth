@@ -8,18 +8,74 @@ import torch.nn as nn
 
 from ..datasets import SampleDataset
 from ..processors import (
+    AncestorRollupProcessor,
+    AudioProcessor,
+    BandPowerProcessor,
+    DeepNestedFloatsProcessor,
+    DeepNestedSequenceProcessor,
+    DicomSeriesProcessor,
+    GraphProcessor,
+    ImageMaskDirectoryProcessor,
+    ImageProcessor,
+    IgnoreProcessor,
+    JaggedFeatureProcessor,
     MultiHotProcessor,
     NestedFloatsProcessor,
+    NestedMultiHotProcessor,
     NestedSequenceProcessor,
+    NiftiProcessor,
+    RawProcessor,
     SequenceProcessor,
+    SignalProcessor,
     StageNetProcessor,
     StageNetTensorProcessor,
     TensorProcessor,
+    TimeRegionImageProcessor,
     TimeseriesProcessor,
-    DeepNestedSequenceProcessor,
-    DeepNestedFloatsProcessor,
+    ViTEmbeddingProcessor,
 )
+from ..processors.medmod_ehr_processor import MedModEHRProcessor
 from .base_model import BaseModel
+
+# Processors EmbeddingModel deliberately does not embed: their fields are
+# passed through unchanged in forward() (see the "no embedding layer"
+# passthrough there). This covers raw/ignore fields and non-token modality
+# or feature processors: image processors (ImageProcessor and subclasses
+# such as DicomProcessor, NiftiProcessor, DicomSeriesProcessor,
+# TimeRegionImageProcessor and ImageMaskDirectoryProcessor), signal/audio,
+# graph/jagged fields (including SequenceProcessorV2 and UnifiedBridge),
+# NestedMultiHotProcessor (consumed at vocabulary width by ConCare/GRASP),
+# and computed feature processors (BandPowerProcessor, MedModEHRProcessor
+# and MedModEHRSequenceProcessor, ViTEmbeddingProcessor and
+# AncestorRollupProcessor). Every other processor that reaches the final
+# else-branch in __init__ is unsupported and raises.
+_PASSTHROUGH_PROCESSORS = (
+    RawProcessor,
+    IgnoreProcessor,
+    ImageProcessor,
+    SignalProcessor,
+    AudioProcessor,
+    GraphProcessor,
+    JaggedFeatureProcessor,
+    NestedMultiHotProcessor,
+    NiftiProcessor,
+    DicomSeriesProcessor,
+    TimeRegionImageProcessor,
+    ImageMaskDirectoryProcessor,
+    BandPowerProcessor,
+    MedModEHRProcessor,
+    ViTEmbeddingProcessor,
+    AncestorRollupProcessor,
+)
+
+
+def _is_token_processor(processor: Any) -> bool:
+    if not hasattr(processor, "is_token"):
+        return False
+    try:
+        return bool(processor.is_token())
+    except NotImplementedError:
+        return False
 
 
 def _iter_text_vectors(
@@ -138,6 +194,17 @@ class EmbeddingModel(BaseModel):
 
     - MultiHotProcessor: nn.Linear over multi-hot vector
 
+    Fields whose processor is RawProcessor or IgnoreProcessor, a modality
+    or feature processor listed in ``_PASSTHROUGH_PROCESSORS`` (image,
+    signal, audio, graph, jagged, NIfTI/DICOM, time-region image, image
+    mask, band power, MedMod EHR, ViT embedding, ancestor rollup, or a
+    subclass of one of these), or NestedMultiHotProcessor get no embedding
+    layer and are passed through unchanged; models built for those fields
+    read them directly. Any other processor, including one that does not
+    implement ``is_token()``, raises a ValueError at construction naming
+    the field and processor, instead of failing later inside a downstream
+    model with a shape or type error.
+
     Examples:
         >>> from pyhealth.datasets import create_sample_dataset
         >>> from pyhealth.models import EmbeddingModel
@@ -253,7 +320,7 @@ class EmbeddingModel(BaseModel):
                 )
 
             # Smart Processor (Token-based) -> Transformers
-            elif hasattr(processor, "is_token") and processor.is_token():
+            elif _is_token_processor(processor):
                 try:
                     from transformers import AutoModel
                 except ImportError:
@@ -277,9 +344,23 @@ class EmbeddingModel(BaseModel):
                     )
 
             else:
-                print(
-                    "Warning: No embedding created for field due to lack of compatible processor:",
-                    field_name,
+                if isinstance(processor, _PASSTHROUGH_PROCESSORS):
+                    # Intentionally unembedded: forward() passes the
+                    # field through unchanged (see _PASSTHROUGH_PROCESSORS).
+                    continue
+                raise ValueError(
+                    f"EmbeddingModel cannot build an embedding layer for "
+                    f"field {field_name!r}: processor "
+                    f"{type(processor).__name__} is not supported. "
+                    f"Supported processors are the categorical sequence "
+                    f"processors (nn.Embedding), the numeric/feature "
+                    f"processors (nn.Linear), MultiHotProcessor and token "
+                    f"processors (is_token(), backed by a transformer). "
+                    f"To pass a field through unembedded for a model that "
+                    f"reads it directly, use RawProcessor; to drop the "
+                    f"field, use IgnoreProcessor. See "
+                    f"docs/api/processors/compatibility.rst for the "
+                    f"processor/model compatibility table."
                 )
 
     def forward(

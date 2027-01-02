@@ -26,6 +26,8 @@ Notes:
   :class:`~pyhealth.processors.JaggedFeatureProcessor` fields, are read
   by the models built for them and are not listed. ``raw`` and
   ``ignore`` fields are not embedded, so they are not listed either.
+  ``RawProcessor`` is the escape hatch: use it to pass a field through
+  unembedded so a model built for that modality reads it directly.
 
 .. list-table::
    :header-rows: 1
@@ -182,7 +184,7 @@ Notes:
      - ✓
      - ✓
    * - ``temporal_timeseries``
-     - none (passed through)
+     - error: ValueError
      - ✗
      - ✗
      - ✗
@@ -227,7 +229,7 @@ Notes:
      - ✗
      - ✓
    * - ``text``
-     - none (passed through)
+     - error: ValueError
      - ✗
      - ✗
      - ✗
@@ -242,7 +244,7 @@ Notes:
      - ✗
      - ✗
    * - ``tuple_time_text``
-     - none (passed through)
+     - error: ValueError
      - ✗
      - ✗
      - ✗
