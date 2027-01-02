@@ -200,6 +200,17 @@ class RePrompT(BaseModel):
             mask = feature[-1]
         return value, mask
 
+    def _infer_valid_mask(self, key: str, tensor: torch.Tensor) -> torch.Tensor:
+        """Infer non-padding positions, handling Linear bias on zero-padded steps."""
+        valid = tensor.abs().sum(dim=-1) > 0
+        layers = self.embedding_model.embedding_layers
+        if key in layers:
+            layer = layers[key]
+            if isinstance(layer, nn.Linear) and layer.bias is not None:
+                bias = layer.bias.to(device=tensor.device, dtype=tensor.dtype)
+                valid = valid & ((tensor - bias).abs().sum(dim=-1) > 1e-6)
+        return valid
+
     def forward_from_embedding(
         self,
         **kwargs: torch.Tensor | tuple[torch.Tensor, ...],
@@ -221,7 +232,7 @@ class RePrompT(BaseModel):
                 if mask is not None and mask.dim() == e.dim() - 1:
                     item_mask = mask.to(device=e.device, dtype=torch.bool)
                 else:
-                    item_mask = e.abs().sum(dim=-1) > 0
+                    item_mask = self._infer_valid_mask(k, e)
                 counts = item_mask.sum(dim=-1)
                 e = (e * item_mask.unsqueeze(-1).to(e.dtype)).sum(dim=-2) / counts.clamp(
                     min=1
@@ -233,7 +244,7 @@ class RePrompT(BaseModel):
                 if valid.dim() == e.dim():
                     valid = valid.any(dim=-1)
             else:
-                valid = e.abs().sum(dim=-1) > 0
+                valid = self._infer_valid_mask(k, e)
             ehr_tokens.append(self.in_proj(e))
             valid_masks.append(valid)
 

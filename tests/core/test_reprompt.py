@@ -144,8 +144,12 @@ class TestRePrompT(unittest.TestCase):
         with torch.no_grad():
             o_single = model(**single_batch, embed=True)
             o_batched = model(**full_batch, embed=True)
+            embs = model.embedding_model({k: full_batch[k] for k in model.feature_keys})
+            o_emb = model.forward_from_embedding(**embs, label=full_batch["label"], embed=True)
         self.assertTrue(torch.allclose(o_single["logit"], o_batched["logit"][:1], atol=1e-5))
         self.assertTrue(torch.allclose(o_single["embed"], o_batched["embed"][:1], atol=1e-5))
+        self.assertTrue(torch.allclose(o_batched["logit"], o_emb["logit"], atol=1e-5))
+        self.assertTrue(torch.allclose(o_batched["embed"], o_emb["embed"], atol=1e-5))
 
     def test_4d_padded_nested_float_invariance_and_5d_deep_nested(self):
         nested_samples = [
@@ -184,8 +188,12 @@ class TestRePrompT(unittest.TestCase):
         with torch.no_grad():
             o_single = model(**single_batch, embed=True)
             o_batched = model(**full_batch, embed=True)
+            embs = model.embedding_model({k: full_batch[k] for k in model.feature_keys})
+            o_emb = model.forward_from_embedding(**embs, label=full_batch["label"], embed=True)
         self.assertTrue(torch.allclose(o_single["logit"], o_batched["logit"][:1], atol=1e-5))
         self.assertTrue(torch.allclose(o_single["embed"], o_batched["embed"][:1], atol=1e-5))
+        self.assertTrue(torch.allclose(o_batched["logit"], o_emb["logit"], atol=1e-5))
+        self.assertTrue(torch.allclose(o_batched["embed"], o_emb["embed"], atol=1e-5))
 
         # 5-D deep nested embedding tensor [B, V, G, C, D] reduces cleanly with padding invariance
         c_5d = torch.randn(1, 2, 2, 2, 16)
