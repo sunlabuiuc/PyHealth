@@ -17,6 +17,11 @@ from .autoimprove import (
     run_autoimprove_seed,
 )
 from .base import Benchmark, Evaluation, Result
+from .clinical_scores import (
+    ClinicalScore,
+    ScoreItem,
+)
+from .critical_care_scores import QSOFAScore
 from .label_efficiency import (
     LABEL_EFFICIENCY_FRACTIONS,
     LABEL_EFFICIENCY_SEEDS,
@@ -102,6 +107,7 @@ __all__ = [
     "YAIB_VALUE_COLUMNS",
     "AlvaradoScoreModel",
     "Benchmark",
+    "ClinicalScore",
     "Evaluation",
     "ForecastPredictions",
     "InputXGradient",
@@ -116,7 +122,9 @@ __all__ = [
     "PediatricAppendicitisScoreModel",
     "PlantedSignalBenchmark",
     "Prediction",
+    "QSOFAScore",
     "Result",
+    "ScoreItem",
     "TabularHistGBM",
     "TabularUltrasoundFusion",
     "TranslationBenchmark",

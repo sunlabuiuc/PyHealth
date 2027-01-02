@@ -137,6 +137,40 @@ seeds ``(42, 1337, 2024)``.
 .. autodata:: pyhealth.benchmarks.DEFAULT_APPENDICITIS_MODELS
 .. autodata:: pyhealth.benchmarks.APPENDICITIS_BENCHMARK_SEEDS
 
+Clinical scores
+---------------
+
+Published bedside scores run in :class:`~pyhealth.benchmarks.ModelBenchmark`
+as rule-based models (:doc:`../research/rq6_clinical_scores`), on the same
+splits, seeds and metrics as learned models. They have nothing to train, so the
+benchmark calls their own ``fit`` and training settings such as ``epochs`` do
+not apply. ``feature_keys`` maps a field the score reads to the task's input
+field when the two names differ:
+
+.. code-block:: yaml
+
+    models:
+      - id: qsofa
+        name: qSOFA
+        version: <commit SHA>
+        target: pyhealth.benchmarks.QSOFAScore
+        params:
+          feature_keys: {systolic_bp: sbp, respiratory_rate: resp}
+
+.. autoclass:: pyhealth.benchmarks.ClinicalScore
+    :members:
+
+.. autoclass:: pyhealth.benchmarks.ScoreItem
+    :members:
+
+An item reads one input field, or adds several together through ``sum_of``
+where a finding is recorded in parts, as the Glasgow Coma Scale is. Its cutoff
+may run in either direction: ``above`` and ``at_least`` upwards, ``below`` and
+``at_most`` downwards.
+
+.. autoclass:: pyhealth.benchmarks.QSOFAScore
+    :members:
+
 Paper ports against their papers
 --------------------------------
 

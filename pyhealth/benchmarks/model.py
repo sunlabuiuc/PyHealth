@@ -141,8 +141,10 @@ class ModelBenchmark(Benchmark):
             ``dataset``), ``split`` (``target``, ``params`` with ``seeds``),
             ``training`` (``batch_size``, ``epochs``, ``metrics``,
             ``optimizer``, ``trainer``: :meth:`~pyhealth.trainer.Trainer.train`
-            kwargs) and ``models`` (``id``, ``version``, ``target``,
-            ``params``, optional ``training`` overrides).
+            kwargs; a model with ``fit_outside_trainer`` is fitted by its own
+            ``fit`` and uses only ``batch_size`` and ``metrics``) and
+            ``models`` (``id``, ``version``, ``target``, ``params``, optional
+            ``training`` overrides).
 
     Examples:
         >>> task = {
@@ -363,18 +365,24 @@ class ModelBenchmark(Benchmark):
                 output_path=str(output_dir) if output_dir else None,
                 exp_name=f"seed{seed}",
             )
-            trainer.train(
-                train_dataloader=get_dataloader(
-                    train, batch_size, shuffle=True, seed=seed
-                ),
-                val_dataloader=get_dataloader(val, batch_size),
-                epochs=training["epochs"],
-                optimizer_class=_resolve_or_callable(
-                    optimizer.get("target", "torch.optim.Adam")
-                ),
-                optimizer_params=optimizer.get("params"),
-                **training.get("trainer", {}),
-            )
+            train_loader = get_dataloader(train, batch_size, shuffle=True, seed=seed)
+            val_loader = get_dataloader(val, batch_size)
+            if getattr(trainer.model, "fit_outside_trainer", False):
+                # Gradient-boosted trees, CaliForest and rule-based scores have
+                # no parameters for an optimizer, and Trainer.train refuses them
+                # by design. They carry their own fit instead.
+                trainer.model.fit(train_loader, val_loader)
+            else:
+                trainer.train(
+                    train_dataloader=train_loader,
+                    val_dataloader=val_loader,
+                    epochs=training["epochs"],
+                    optimizer_class=_resolve_or_callable(
+                        optimizer.get("target", "torch.optim.Adam")
+                    ),
+                    optimizer_params=optimizer.get("params"),
+                    **training.get("trainer", {}),
+                )
             scores = trainer.evaluate(get_dataloader(test, batch_size))
         finally:
             for handler in trainer_logger.handlers:
