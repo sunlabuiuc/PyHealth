@@ -170,10 +170,11 @@ class ClinicalFusion(BaseModel):
         if mask is None:
             valid = emb.abs().sum(dim=-1) > 0  # [B, T]
             layers = self.embedding_model.embedding_layers
-            layer = layers[key] if key in layers else None
-            if isinstance(layer, nn.Linear) and layer.bias is not None:
-                bias = layer.bias.to(device=emb.device, dtype=emb.dtype)
-                valid = valid & ((emb - bias).abs().sum(dim=-1) > 1e-6)
+            if key in layers:
+                layer = layers[key]
+                if isinstance(layer, nn.Linear) and layer.bias is not None:
+                    bias = layer.bias.to(device=emb.device, dtype=emb.dtype)
+                    valid = valid & ((emb - bias).abs().sum(dim=-1) > 1e-6)
         else:
             valid = mask.to(device=emb.device, dtype=torch.bool)
 
