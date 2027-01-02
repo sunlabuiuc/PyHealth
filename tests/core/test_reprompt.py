@@ -147,6 +147,59 @@ class TestRePrompT(unittest.TestCase):
         self.assertTrue(torch.allclose(o_single["logit"], o_batched["logit"][:1], atol=1e-5))
         self.assertTrue(torch.allclose(o_single["embed"], o_batched["embed"][:1], atol=1e-5))
 
+    def test_4d_padded_nested_float_invariance_and_5d_deep_nested(self):
+        nested_samples = [
+            {
+                "patient_id": "p0",
+                "visit_id": "v0",
+                "conditions": [["I50", "E11"]],
+                "labs": [[[1.2, 0.8], [1.4, 0.9]]],
+                "label": 1,
+            },
+            {
+                "patient_id": "p1",
+                "visit_id": "v1",
+                "conditions": [["J06"], ["R51", "N18", "I50"]],
+                "labs": [[[0.2, 0.3], [0.22, 0.32]], [[0.25, 0.35], [0.3, 0.4]]],
+                "label": 0,
+            },
+        ]
+        ds = create_sample_dataset(
+            samples=nested_samples,
+            input_schema={"conditions": "nested_sequence", "labs": "tensor"},
+            output_schema={"label": "binary"},
+            dataset_name="test_reprompt_4d_nested",
+        )
+        model = RePrompT(
+            dataset=ds,
+            embedding_dim=16,
+            hidden_dim=16,
+            num_prompts=4,
+            num_heads=4,
+            dropout=0.0,
+        )
+        model.eval()
+        single_batch = next(iter(get_dataloader(ds, batch_size=1, shuffle=False)))
+        full_batch = next(iter(get_dataloader(ds, batch_size=2, shuffle=False)))
+        with torch.no_grad():
+            o_single = model(**single_batch, embed=True)
+            o_batched = model(**full_batch, embed=True)
+        self.assertTrue(torch.allclose(o_single["logit"], o_batched["logit"][:1], atol=1e-5))
+        self.assertTrue(torch.allclose(o_single["embed"], o_batched["embed"][:1], atol=1e-5))
+
+        # 5-D deep nested embedding tensor [B, V, G, C, D] reduces cleanly with padding invariance
+        c_5d = torch.randn(1, 2, 2, 2, 16)
+        c_5d_pad = torch.zeros(1, 4, 3, 3, 16)
+        c_5d_pad[:, :2, :2, :2, :] = c_5d
+        l_4d = torch.randn(1, 2, 2, 16)
+        l_4d_pad = torch.zeros(1, 4, 3, 16)
+        l_4d_pad[:, :2, :2, :] = l_4d
+        with torch.no_grad():
+            o_5d = model.forward_from_embedding(conditions=c_5d, labs=l_4d, embed=True)
+            o_5d_pad = model.forward_from_embedding(conditions=c_5d_pad, labs=l_4d_pad, embed=True)
+        self.assertTrue(torch.allclose(o_5d["logit"], o_5d_pad["logit"], atol=1e-5))
+        self.assertTrue(torch.allclose(o_5d["embed"], o_5d_pad["embed"], atol=1e-5))
+
 
 if __name__ == "__main__":
     unittest.main()

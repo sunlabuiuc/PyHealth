@@ -94,7 +94,10 @@ class RePrompT(BaseModel):
 
     Each input modality in ``dataset.feature_keys`` is projected to ``hidden_dim``
     and concatenated along a single sequence axis while preserving per-token
-    padding masks. ``RecurrentPromptGenerator`` summarizes valid EHR tokens into
+    padding masks. Supports 2-D static features ``[B, D]``, 3-D sequences
+    ``[B, T, D]``, 4-D nested sequences/floats ``[B, V, C, D]``, and 5-D deep
+    nested sequences ``[B, V, G, C, D]`` (reduced to ``[B, V, D]`` via masked
+    mean pooling). ``RecurrentPromptGenerator`` summarizes valid EHR tokens into
     ``num_prompts`` soft prompt tokens prepended before the EHR sequence, which
     are jointly attended over by a Transformer encoder backbone (optionally
     frozen via ``freeze_backbone=True``).
@@ -196,18 +199,21 @@ class RePrompT(BaseModel):
         valid_masks = []
         for k in self.feature_keys:
             e, mask = self._unpack_feature(k, kwargs[k])
+            if e.dim() < 2:
+                raise ValueError(
+                    f"RePrompT expects feature '{k}' embeddings with rank >= 2, got shape {tuple(e.shape)}."
+                )
             if e.dim() == 2:
                 e = e.unsqueeze(1)
                 if mask is not None and mask.dim() == 1:
                     mask = mask.unsqueeze(1)
-            elif e.dim() == 4:
-                code_mask = (
-                    mask.to(device=e.device, dtype=torch.bool)
-                    if (mask is not None and mask.dim() == 3)
-                    else (e.abs().sum(dim=-1) > 0)
-                )
-                counts = code_mask.sum(dim=2)
-                e = (e * code_mask.unsqueeze(-1).to(e.dtype)).sum(dim=2) / counts.clamp(
+            while e.dim() > 3:
+                if mask is not None and mask.dim() == e.dim() - 1:
+                    item_mask = mask.to(device=e.device, dtype=torch.bool)
+                else:
+                    item_mask = e.abs().sum(dim=-1) > 0
+                counts = item_mask.sum(dim=-1)
+                e = (e * item_mask.unsqueeze(-1).to(e.dtype)).sum(dim=-2) / counts.clamp(
                     min=1
                 ).unsqueeze(-1).to(e.dtype)
                 mask = counts > 0
@@ -256,11 +262,16 @@ class RePrompT(BaseModel):
             raw_val, raw_mask = self._unpack_feature(key, raw_feat)
             if (
                 raw_mask is None
-                and raw_val.dim() == 3
+                and raw_val.dim() >= 3
                 and key in layers
                 and isinstance(layers[key], nn.Linear)
             ):
-                step_masks[key] = get_step_mask(raw_val.to(self.device))
+                raw_dev = raw_val.to(self.device)
+                step_masks[key] = (
+                    get_step_mask(raw_dev)
+                    if raw_dev.dim() == 3
+                    else (raw_dev.abs().sum(dim=-1) > 0)
+                )
 
         embedded = self.embedding_model(raw_feats)
         forward_kwargs = dict(kwargs)
