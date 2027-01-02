@@ -246,21 +246,30 @@ It reads ``<results>/<dataset>/<task>/<model>/result.json`` and writes
   each new task.
 
 ``examples/clinical_tasks/rq7_report.yaml`` says which tasks are existing or
-new, and which models form a family. Its task and model ids are placeholders
-until the RQ7 benchmark suite exists. With ``--synthetic`` instead of
-``--results``, the command reports on simulated results, marked as such.
+new, and which models form a family. Its task and model ids match the unified
+RQ7 benchmark suite (:mod:`pyhealth.benchmarks.rq7`) and its leaderboard
+configurations under ``leaderboard/model/rq7/``. With ``--synthetic`` instead
+of ``--results``, ``rq7_report.py`` reports on simulated results, while
+``examples/clinical_tasks/rq7_benchmark.py --synthetic`` trains and evaluates
+all six RQ1 model families end-to-end on synthetic cohorts.
 
 A plain :class:`~pyhealth.benchmarks.ModelBenchmark` result has only metric
-values. For the intervals and the alert rates, run the models with
-:class:`~pyhealth.benchmarks.TranslationBenchmark`, which takes the same configs
-and adds aggregates to each seed's entry, never patient ids or predictions:
+values. For the intervals, alert rates, per-model task-view dispatch, and
+tree/foundation-model support, run the suite with
+:class:`~pyhealth.benchmarks.RQ7BenchmarkSuite` (or
+:class:`~pyhealth.benchmarks.TranslationBenchmark` directly), which writes the
+exact ``result.json`` schema expected by ``rq7_report.py``:
+
+.. code-block:: console
+
+    python examples/clinical_tasks/rq7_benchmark.py --config-dir leaderboard/model/rq7 --report-output rq7_report
 
 .. code-block:: python
 
-    from pyhealth.benchmarks import TranslationBenchmark
+    from pyhealth.benchmarks import RQ7BenchmarkSuite, load_rq7_suite_configs
 
-    env = {"paths": {"output_dir": "leaderboard/research/rq7/mimic4"}}
-    TranslationBenchmark(env, tasks).run()
+    env, tasks = load_rq7_suite_configs("leaderboard/model/rq7")
+    RQ7BenchmarkSuite(env, tasks).run()
 
 If the folder already holds plain ``ModelBenchmark`` results of the same model
 versions, those of binary tasks are run again to add the aggregates. A run
@@ -283,6 +292,39 @@ share only the ``result.json`` files.
 
 .. autoclass:: pyhealth.benchmarks.TranslationBenchmark
     :members:
+
+.. autoclass:: pyhealth.benchmarks.RQ7BenchmarkSuite
+    :members:
+
+.. autoclass:: pyhealth.benchmarks.RQ7TaskSpec
+    :members:
+
+.. autoclass:: pyhealth.benchmarks.RQ7TaskViewAdapter
+    :members:
+
+.. autoclass:: pyhealth.benchmarks.HistGradientBoostingModel
+    :members:
+
+.. autoclass:: pyhealth.benchmarks.RQ7FoundationModel
+    :members:
+
+.. autofunction:: pyhealth.benchmarks.get_rq7_task_registry
+
+.. autofunction:: pyhealth.benchmarks.register_rq7_task
+
+.. autofunction:: pyhealth.benchmarks.list_rq7_tasks
+
+.. autofunction:: pyhealth.benchmarks.adapt_task_for_view
+
+.. autofunction:: pyhealth.benchmarks.build_clmbr_dictionary
+
+.. autofunction:: pyhealth.benchmarks.build_rq7_task_config
+
+.. autofunction:: pyhealth.benchmarks.load_rq7_suite_configs
+
+.. autofunction:: pyhealth.benchmarks.validate_rq7_suite_config
+
+.. autofunction:: pyhealth.benchmarks.run_rq7_synthetic_suite
 
 .. autofunction:: pyhealth.benchmarks.translation_details
 
