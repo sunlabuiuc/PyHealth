@@ -338,6 +338,11 @@ from .time_delta_gru import (
     elapsed_time_to_delta as elapsed_time_to_delta,
 )
 
+from .flame import (
+    FLAME as FLAME,
+    ListwiseDrugScorer as ListwiseDrugScorer,
+)
+
 from .clinical_fusion import (
     ClinicalFusion as ClinicalFusion,
     GatedModalityFusion as GatedModalityFusion,

@@ -53,6 +53,8 @@ class eICUDataset(BaseDataset):
             and ventilation start and end times.
         - nursecharting: nurse-charted vital signs and scores (e.g. GCS).
         - infusiondrug: continuous infusions with their rates.
+        - careplangeneral: care plan entries (e.g. airway and ventilation
+            status).
 
     Attributes:
         root (str): The root directory where the dataset is stored.

@@ -10,6 +10,8 @@ competing-risks model of the waiting time. Reference implementation:
 
 Train it on :class:`~pyhealth.tasks.DelphiTrajectoryMEDS` or
 :class:`~pyhealth.tasks.DelphiTrajectoryMIMIC4`.
+``examples/delphi_mimic4_disease_auc.py`` trains it on MIMIC-IV with the paper's
+settings and reports one AUC per disease.
 
 .. autoclass:: pyhealth.models.Delphi
     :members:
