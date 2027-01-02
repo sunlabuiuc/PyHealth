@@ -20,7 +20,7 @@ class TimeseriesProcessor(LegacyFeatureProcessor):
     Feature processor for irregular time series with missing values.
 
     Input:
-        - timestamps: List[datetime]
+        - timestamps: List[datetime], in any order
         - values: np.ndarray of shape (T, F)
 
     Processing:
@@ -117,6 +117,12 @@ class TimeseriesProcessor(LegacyFeatureProcessor):
     def _sample(
         self, timestamps: list[datetime], values: np.ndarray
     ) -> np.ndarray:
+        # The grid runs from the first to the last timestamp, so they must be in
+        # order. The sort is stable: in a step, the last observed value wins.
+        order = sorted(range(len(timestamps)), key=lambda i: timestamps[i])
+        if order != list(range(len(timestamps))):
+            timestamps = [timestamps[i] for i in order]
+            values = np.asarray(values)[order]
         return sample_on_grid(timestamps, values, self.sampling_rate)
 
     def process(self, value: Tuple[List[datetime], np.ndarray]) -> torch.Tensor:

@@ -162,6 +162,59 @@ class TestTimeseriesProcessorOptions(unittest.TestCase):
             TimeseriesProcessor(normalization="robust")
 
 
+class TestTimeseriesProcessorUnsorted(unittest.TestCase):
+    """Readings in any order give the same result as sorted readings."""
+
+    HOURS = (2, 0, 1)
+    ROWS = ([3.0, NAN], [1.0, 10.0], [NAN, 20.0])
+
+    def _value(self, order, as_array=False):
+        times = [T0 + timedelta(hours=self.HOURS[i]) for i in order]
+        values = [self.ROWS[i] for i in order]
+        if as_array:
+            return np.array(times, dtype="datetime64[us]"), np.array(values)
+        return times, values
+
+    def test_process_matches_sorted_input(self):
+        for as_array in (False, True):
+            with self.subTest(as_array=as_array):
+                p = TimeseriesProcessor(missing_indicators=True)
+                out = p.process(self._value((0, 1, 2), as_array))
+                expected = p.process(self._value((1, 2, 0), as_array))
+                self.assertEqual(out.shape, (3, 4))
+                torch.testing.assert_close(out, expected)
+
+    def test_one_dimensional_values(self):
+        times = [T0 + timedelta(hours=h) for h in self.HOURS]
+        out = TimeseriesProcessor().process((times, [3.0, 1.0, None]))
+        self.assertEqual(out[:, 0].tolist(), [1.0, 1.0, 3.0])
+
+    def test_equal_timestamps_keep_their_input_order(self):
+        times = [T0 + timedelta(hours=h) for h in (1, 0, 1, 0)]
+        out = TimeseriesProcessor().process((times, [4.0, 9.0, 3.0, 2.0]))
+        self.assertEqual(out[:, 0].tolist(), [2.0, 3.0])
+
+    def test_fit_statistics_match_sorted_input(self):
+        for normalization in ("zscore", "minmax"):
+            with self.subTest(normalization=normalization):
+                p = TimeseriesProcessor(normalization=normalization)
+                p.fit([{"x": self._value((0, 1, 2))}], "x")
+                expected = TimeseriesProcessor(normalization=normalization)
+                expected.fit([{"x": self._value((1, 2, 0))}], "x")
+                self.assertEqual(p.center, expected.center)
+                self.assertEqual(p.scale, expected.scale)
+
+    def test_inputs_are_not_mutated(self):
+        times, values = self._value((0, 1, 2), as_array=True)
+        times_before, values_before = times.copy(), values.copy()
+        p = TimeseriesProcessor(normalization="zscore")
+        p.fit([{"x": (times, values)}], "x")
+        out = p.process((times, values))
+        self.assertEqual(out.shape, (3, 2))
+        np.testing.assert_array_equal(times, times_before)
+        np.testing.assert_array_equal(values, values_before)
+
+
 class TestTensorProcessorOptions(unittest.TestCase):
     def test_defaults_are_unchanged(self):
         p = TensorProcessor()
