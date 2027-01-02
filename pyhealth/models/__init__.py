@@ -354,6 +354,11 @@ from .clinical_fusion import (
     GatedModalityFusion as GatedModalityFusion,
 )
 
+from .reprompt import (
+    RePrompT as RePrompT,
+    RecurrentPromptGenerator as RecurrentPromptGenerator,
+)
+
 from .udc_drl import (
     ConditionAwareCalibration as ConditionAwareCalibration,
     SharedEMACodebook as SharedEMACodebook,
