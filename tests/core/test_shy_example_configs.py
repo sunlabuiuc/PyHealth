@@ -72,3 +72,40 @@ def test_epochs_or_quick_override_the_per_run_cap(epochs):
     )
 
     assert (batch_size, used) == (12, epochs)
+
+
+@pytest.mark.parametrize(
+    "flags, batches_and_epochs, dev",
+    [
+        (["retain_tuned"], [(23, 500), (12, 500)], False),
+        (["retain_tuned", "--epochs", "50"], [(23, 50), (12, 50)], False),
+        (["retain_tuned", "--quick"], [(23, 2), (12, 2)], True),
+        (["baseline", "--batch-size", "64"], [(64, 300), (64, 300)], False),
+    ],
+)
+def test_main_passes_quick_and_epochs_through_to_each_run(
+    flags, batches_and_epochs, dev, tmp_path, monkeypatch
+):
+    """``main()`` end to end, with the dataset and the training replaced."""
+    seen = []
+    datasets = []
+
+    def fake_dataset(**kwargs):
+        datasets.append(kwargs)
+        return object()
+
+    def fake_run(dataset, config, args, cache, experiment):
+        seen.append(example.run_settings(config[3], args)[2:])
+        return {"configuration": config[0]}
+
+    monkeypatch.setattr(example, "MIMIC3Dataset", fake_dataset)
+    monkeypatch.setattr(example, "run", fake_run)
+    argv = ["shy_example", "--experiments", *flags, "--output", str(tmp_path)]
+    monkeypatch.setattr("sys.argv", argv)
+
+    example.main()
+
+    assert seen == batches_and_epochs
+    assert datasets[0]["dev"] is dev
+    rows = (tmp_path / "results.csv").read_text().strip().splitlines()
+    assert len(rows) == 1 + len(batches_and_epochs)
