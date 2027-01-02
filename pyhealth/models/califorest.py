@@ -154,16 +154,21 @@ class CaliForest(BaseModel):
     def fit(
         self,
         train_loader: Iterable[dict[str, Any]],
+        val_loader: Iterable[dict[str, Any]] | None = None,
     ) -> CaliForest:
         """Fit CaliForest on the complete training dataloader.
 
         Args:
             train_loader: Iterable containing training batches.
+            val_loader: Ignored; calibration uses the out-of-bag samples. It is
+                accepted because models fitted outside the Trainer are called
+                as ``fit(train_loader, val_loader)``.
 
         Returns:
             The fitted CaliForest model.
         """
 
+        del val_loader
         X_list = []
         y_list = []
 

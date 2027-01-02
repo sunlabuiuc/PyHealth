@@ -40,9 +40,9 @@ class QSOFAScore(ClinicalScore):
     scores no point for mentation, as for any missing value.
 
     qSOFA was published to flag patients at risk of a poor outcome outside the
-    intensive care unit, not to diagnose sepsis, and the consensus paper is
-    explicit that it is not part of the definition of sepsis. Read a comparison
-    against a learned model with that in mind.
+    intensive care unit. The paper says it is not intended to be a stand-alone
+    definition of sepsis. Read a comparison against a learned model with that in
+    mind.
 
     Examples:
         >>> from pyhealth.benchmarks import QSOFAScore

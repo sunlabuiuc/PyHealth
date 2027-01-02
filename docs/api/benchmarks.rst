@@ -142,19 +142,20 @@ Clinical scores
 
 Published bedside scores run in :class:`~pyhealth.benchmarks.ModelBenchmark`
 as rule-based models (:doc:`../research/rq6_clinical_scores`), on the same
-splits, seeds and metrics as learned models. They have nothing to train, so
-give them ``epochs: 0``:
+splits, seeds and metrics as learned models. They have nothing to train, so the
+benchmark calls their own ``fit`` and training settings such as ``epochs`` do
+not apply. ``feature_keys`` maps a field the score reads to the task's input
+field when the two names differ:
 
 .. code-block:: yaml
 
     models:
-      - id: alvarado
-        name: Alvarado score
+      - id: qsofa
+        name: qSOFA
         version: <commit SHA>
-        target: pyhealth.benchmarks.AlvaradoScoreModel
+        target: pyhealth.benchmarks.QSOFAScore
         params:
-          feature_keys: {wbc_count: WBC_Count}
-        training: {epochs: 0}
+          feature_keys: {systolic_bp: sbp, respiratory_rate: resp}
 
 .. autoclass:: pyhealth.benchmarks.ClinicalScore
     :members:

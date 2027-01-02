@@ -141,8 +141,10 @@ class ModelBenchmark(Benchmark):
             ``dataset``), ``split`` (``target``, ``params`` with ``seeds``),
             ``training`` (``batch_size``, ``epochs``, ``metrics``,
             ``optimizer``, ``trainer``: :meth:`~pyhealth.trainer.Trainer.train`
-            kwargs) and ``models`` (``id``, ``version``, ``target``,
-            ``params``, optional ``training`` overrides).
+            kwargs; a model with ``fit_outside_trainer`` is fitted by its own
+            ``fit`` and uses only ``batch_size`` and ``metrics``) and
+            ``models`` (``id``, ``version``, ``target``, ``params``, optional
+            ``training`` overrides).
 
     Examples:
         >>> task = {

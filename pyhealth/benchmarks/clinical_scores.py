@@ -1,19 +1,25 @@
 # Author: Aditya Kumar
 # Description: Machinery for running published bedside scores as rule-based
 #     ModelBenchmark models (BTY-110, research question RQ6). The scores
-#     themselves live with the benchmark that uses them; see
-#     pyhealth.benchmarks.pediatric_appendicitis for Alvarado and PAS.
+#     built on it live in their own modules, such as critical_care_scores.
 """Published clinical scores that run as models in ``ModelBenchmark``.
 
 A clinical score adds fixed points for findings a clinician already records.
 :class:`ClinicalScore` evaluates one on raw inputs, so it shares the splits,
 seeds and metrics of the learned models it is compared with. It has nothing to
-train: list it in a task file with ``training: {epochs: 0}``.
+train, so training settings such as ``epochs`` do not apply to it.
 
 This module holds only the machinery. A subclass declares its own items and
-cutoffs and cites its source; :class:`~pyhealth.benchmarks.AlvaradoScoreModel`
-and :class:`~pyhealth.benchmarks.PediatricAppendicitisScoreModel` are the
-worked examples, and live with the appendicitis benchmark that uses them.
+cutoffs and cites its source; :class:`~pyhealth.benchmarks.QSOFAScore` is the
+worked example.
+
+:class:`~pyhealth.benchmarks.AlvaradoScoreModel` and
+:class:`~pyhealth.benchmarks.PediatricAppendicitisScoreModel` do not use this
+class. They belong to the appendicitis benchmark and its data: they read a
+clinician-recorded total or a ``score_items`` mapping, are fixed at 10 points,
+give a patient with no score the training median, and can be Platt-calibrated.
+:class:`ClinicalScore` reads each finding from its own input field and takes
+any maximum.
 
 A score ranks patients and is not a probability. ``y_prob`` is the total
 divided by the maximum, which suits ranking metrics (``roc_auc``, ``pr_auc``)
@@ -120,14 +126,16 @@ class ClinicalScore(BaseModel):
 
     A subclass sets :attr:`items` and :attr:`cutoffs` and cites its source.
 
-    Every item reads one input field, which holds a single raw number in the
+    An item reads one input field, or several added together through
+    :attr:`ScoreItem.sum_of`. Each field holds a single raw number in the
     item's unit and uses the ``"tensor"`` processor. A missing value is NaN
     and adds no points.
 
     Args:
         dataset: The dataset of the task; its label must be binary.
-        feature_keys: Maps item names to input fields, for the items whose
-            field has another name.
+        feature_keys: Maps the fields the items read to the task's input
+            fields, for those with another name. The key is the item's name or,
+            for an item with ``sum_of``, the name of one of its parts.
 
     Examples:
         >>> from typing import ClassVar

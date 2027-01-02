@@ -7,12 +7,15 @@ import unittest
 from collections.abc import Mapping
 from pathlib import Path
 from typing import ClassVar
+from unittest.mock import patch
 
 import torch
 
 from pyhealth.benchmarks import ClinicalScore, ModelBenchmark, ScoreItem
 from pyhealth.datasets import create_sample_dataset, get_dataloader
+from pyhealth.models import CaliForest
 from pyhealth.tasks import BaseTask
+from pyhealth.trainer import Trainer
 
 # Every item absent: yes/no findings 0, and each measurement just short of
 # scoring: temperature and neutrophils below their inclusive cutoffs, WBC at its
@@ -211,46 +214,61 @@ class TestClinicalScore(unittest.TestCase):
             ScoreItem("gcs", 1, sum_of=("egcs",))
 
 
+def run_benchmark(root, models):
+    """Runs ``models`` on 40 synthetic patients and returns results by model id."""
+    columns = [*ABSENT, "label"]
+    lines = [",".join(["patient_id", "timestamp", *columns])]
+    for i in range(40):
+        # The score separates the classes, so its AUROC must be 1.
+        row = ALL_PRESENT if i % 2 else ABSENT
+        values = [*(str(v) for v in row.values()), str(i % 2)]
+        lines.append(",".join([f"p{i}", "2024-01-01 00:00:00", *values]))
+    (root / "visits.csv").write_text("\n".join(lines) + "\n")
+    (root / "config.yaml").write_text(CONFIG.format(columns=", ".join(columns)))
+    task = {
+        "task": {
+            "id": "appendicitis",
+            "target": f"{__name__}.AppendicitisTask",
+            "dataset": {
+                "target": "pyhealth.datasets.BaseDataset",
+                "root": str(root),
+                "tables": ["visits"],
+                "dataset_name": "synthetic",
+                "config_path": str(root / "config.yaml"),
+            },
+        },
+        "split": {
+            "target": "pyhealth.datasets.PatientSplit",
+            "params": {"ratios": [0.6, 0.2, 0.2], "seeds": [42, 1337]},
+        },
+        "training": {
+            "batch_size": 8,
+            "epochs": 1,
+            "metrics": ["roc_auc", "pr_auc"],
+        },
+        "models": models,
+    }
+    env = {
+        "compute": {"device": "cpu"},
+        "paths": {"cache_dir": str(root / "cache"), "output_dir": str(root / "out")},
+    }
+    return {
+        ev.params["model_id"]: result
+        for ev, result in ModelBenchmark(env, [task]).run().items()
+    }
+
+
 class TestModelBenchmark(unittest.TestCase):
     def test_runs_beside_a_learned_model_on_the_same_splits(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            columns = [*ABSENT, "label"]
-            lines = [",".join(["patient_id", "timestamp", *columns])]
-            for i in range(40):
-                # The score separates the classes, so its AUROC must be 1.
-                row = ALL_PRESENT if i % 2 else ABSENT
-                values = [*(str(v) for v in row.values()), str(i % 2)]
-                lines.append(",".join([f"p{i}", "2024-01-01 00:00:00", *values]))
-            (root / "visits.csv").write_text("\n".join(lines) + "\n")
-            (root / "config.yaml").write_text(CONFIG.format(columns=", ".join(columns)))
-            task = {
-                "task": {
-                    "id": "appendicitis",
-                    "target": f"{__name__}.AppendicitisTask",
-                    "dataset": {
-                        "target": "pyhealth.datasets.BaseDataset",
-                        "root": str(root),
-                        "tables": ["visits"],
-                        "dataset_name": "synthetic",
-                        "config_path": str(root / "config.yaml"),
-                    },
-                },
-                "split": {
-                    "target": "pyhealth.datasets.PatientSplit",
-                    "params": {"ratios": [0.6, 0.2, 0.2], "seeds": [42, 1337]},
-                },
-                "training": {
-                    "batch_size": 8,
-                    "epochs": 1,
-                    "metrics": ["roc_auc", "pr_auc"],
-                },
-                "models": [
+            results = run_benchmark(
+                root,
+                [
                     {
                         "id": "demo_score",
                         "version": "1",
                         "target": f"{__name__}.DemoScore",
-                        "training": {"epochs": 0},
                     },
                     {
                         "id": "logistic_regression",
@@ -259,18 +277,7 @@ class TestModelBenchmark(unittest.TestCase):
                         "params": {"embedding_dim": 4},
                     },
                 ],
-            }
-            env = {
-                "compute": {"device": "cpu"},
-                "paths": {
-                    "cache_dir": str(root / "cache"),
-                    "output_dir": str(root / "out"),
-                },
-            }
-            results = {
-                ev.params["model_id"]: result
-                for ev, result in ModelBenchmark(env, [task]).run().items()
-            }
+            )
             for model_id, result in results.items():
                 self.assertEqual(result.status, "success", (model_id, result.metadata))
             metrics = results["demo_score"].metrics
@@ -283,6 +290,39 @@ class TestModelBenchmark(unittest.TestCase):
                     for m in results
                 ]
                 self.assertEqual(splits[0], splits[1])
+
+    def test_fits_an_existing_model_outside_the_trainer(self):
+        # CaliForest sets fit_outside_trainer, so Trainer.train refuses it. The
+        # benchmark must fit it once per seed through its own fit, on the
+        # training split alone, and never through Trainer.train.
+        fitted = []
+        fit_model = CaliForest.fit_model
+
+        def record(model, **kwargs):
+            fitted.append(len(kwargs["labels"]))
+            return fit_model(model, **kwargs)
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(CaliForest, "fit_model", record),
+            patch.object(Trainer, "train") as train,
+        ):
+            results = run_benchmark(
+                Path(tmp),
+                [
+                    {
+                        "id": "califorest",
+                        "version": "1",
+                        "target": "pyhealth.models.CaliForest",
+                        "params": {"n_estimators": 20},
+                    }
+                ],
+            )
+        result = results["califorest"]
+        self.assertEqual(result.status, "success", result.metadata)
+        self.assertEqual(result.metrics["roc_auc"], {"mean": 1.0, "std": 0.0})
+        self.assertEqual(fitted, [24, 24])
+        train.assert_not_called()
 
 
 if __name__ == "__main__":
