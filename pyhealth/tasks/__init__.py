@@ -537,6 +537,9 @@ from .tpc_day_one import TPCDayOne as TPCDayOne
 from .cross_site_chestxray import CrossSiteChestXrayBinary as CrossSiteChestXrayBinary
 
 from .tcga_survival_prediction import TCGASurvivalPrediction as TCGASurvivalPrediction
+from .tcga_pancancer_survival import (
+    TCGAPanCancerSurvivalPrediction as TCGAPanCancerSurvivalPrediction,
+)
 from .query_focused_ehr import QueryFocusedEHRTask as QueryFocusedEHRTask
 
 from .diagnosis_evidence_retrieval import (
