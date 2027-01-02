@@ -78,6 +78,18 @@ def fit_normalization(
     return center.tolist(), scale.tolist()
 
 
+def _validate_grid_inputs(
+    timestamps: list[datetime], sampling_rate: timedelta
+) -> None:
+    """Validate the shared assumptions used by the uniform-grid helpers."""
+    if len(timestamps) == 0:
+        raise ValueError("timestamps must contain at least one timestamp.")
+    if not isinstance(sampling_rate, timedelta):
+        raise TypeError("sampling_rate must be a datetime.timedelta.")
+    if sampling_rate <= timedelta(0):
+        raise ValueError("sampling_rate must be greater than zero.")
+
+
 def grid_steps(timestamps: list[datetime], sampling_rate: timedelta) -> np.ndarray:
     """Step of each timestamp on a uniform grid starting at the first one.
 
@@ -98,6 +110,7 @@ def grid_steps(timestamps: list[datetime], sampling_rate: timedelta) -> np.ndarr
         >>> grid_steps(times, timedelta(hours=1)).tolist()
         [0, 1, 3]
     """
+    _validate_grid_inputs(timestamps, sampling_rate)
     start_time = timestamps[0]
     return np.array(
         [int((t - start_time) / sampling_rate) for t in timestamps], dtype=int
@@ -115,9 +128,10 @@ def sample_on_grid(
     erase an earlier value of it in the same step.
 
     Args:
-        timestamps: Time of each row of ``values``.
-        values: Array of shape ``(T,)`` or ``(T, F)``.
-        sampling_rate: Interval of the grid.
+        timestamps: Sorted times, one for each row of ``values``.
+        values: Array of shape ``(T,)`` or ``(T, F)``, with exactly
+            one row per timestamp.
+        sampling_rate: Positive interval of the grid.
 
     Returns:
         Array of shape ``(S, F)``, NaN where the grid has no value.
@@ -131,7 +145,18 @@ def sample_on_grid(
                [nan],
                [ 3.]])
     """
+    _validate_grid_inputs(timestamps, sampling_rate)
     values = np.asarray(values, dtype=float)
+    if values.ndim not in (1, 2):
+        raise ValueError(
+            "values must have shape (T,) or (T, F); "
+            f"got an array with shape {values.shape}."
+        )
+    if values.shape[0] != len(timestamps):
+        raise ValueError(
+            "Expected one value row per timestamp, got "
+            f"{len(timestamps)} timestamps and {values.shape[0]} value rows."
+        )
     if values.ndim == 1:
         values = values[:, None]
     steps = grid_steps(timestamps, sampling_rate)
