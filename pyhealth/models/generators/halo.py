@@ -672,9 +672,10 @@ class HALO(BaseModel):
     ) -> List[Dict]:
         """Generate synthetic patients using the trained HALO model.
 
-        Autoregressive sampling: feed a start token and repeatedly call
-        ``halo_model.sample`` until an end token is produced or ``n_ctx`` steps
-        are reached, then decode code indices back to code strings.
+        Autoregressive sampling: feed a start token and the empty position 1,
+        then repeatedly call ``halo_model.sample`` until an end token is produced
+        or ``n_ctx`` positions are filled, then decode code indices back to code
+        strings.
 
         Args:
             num_samples: Number of synthetic patients to generate.
@@ -709,13 +710,15 @@ class HALO(BaseModel):
                     cfg.total_vocab_size, device=self.device, dtype=torch.float32
                 )
                 stoken[start_token_idx] = 1
-                prev = stoken.unsqueeze(0).unsqueeze(0).repeat(bs, 1, 1)
                 empty = torch.zeros(
                     bs, 1, cfg.total_vocab_size,
                     device=self.device, dtype=torch.float32,
                 )
+                # Position 1 is always empty in training and the loss skips it, so
+                # the model never learns to predict it. Supply it, don't sample it.
+                prev = torch.cat((stoken.expand(bs, 1, -1), empty), dim=1)
 
-                for _ in range(cfg.n_ctx - 1):
+                for _ in range(cfg.n_ctx - 2):
                     prev = self.halo_model.sample(
                         torch.cat((prev, empty), dim=1), random_sampling
                     )
@@ -727,8 +730,8 @@ class HALO(BaseModel):
                 for i in range(bs):
                     ehr = batch_ehrs[i]  # (seq_len, total_vocab_size)
                     visits_out: List[List[str]] = []
-                    # Position 0 is the start token; visits occupy positions 1+.
-                    for j in range(1, len(ehr)):
+                    # Visits occupy positions 2+, as in _encode_visits.
+                    for j in range(2, len(ehr)):
                         indices = np.nonzero(ehr[j])[0]
                         visit_codes: List[str] = []
                         hit_end = False

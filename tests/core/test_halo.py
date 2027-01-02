@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import torch
 
@@ -128,6 +129,46 @@ class TestHALO(unittest.TestCase):
                 for code in visit:
                     self.assertIsInstance(code, str)
                     self.assertNotIn(code, ("<pad>", "<unk>"))
+
+    def test_generate_matches_training_layout(self):
+        """A model that memorized one patient generates exactly that patient."""
+        visits = [["A05B", "A05C"], ["A11D"], ["C129"]]
+        dataset = create_sample_dataset(
+            samples=[{"patient_id": f"p{i}", "visits": visits} for i in range(4)],
+            input_schema=self.input_schema,
+            output_schema=self.output_schema,
+            dataset_name="test_halo_layout",
+        )
+        torch.manual_seed(0)
+        with tempfile.TemporaryDirectory() as tmp:
+            model = HALO(
+                dataset=dataset,
+                embed_dim=16,
+                n_heads=2,
+                n_layers=1,
+                n_ctx=8,
+                batch_size=4,
+                epochs=150,
+                lr=1e-2,
+                save_dir=tmp,
+            )
+            model.train_model(dataset, device="cpu")
+            synthetic = model.generate(2, random_sampling=False, device="cpu")
+
+        for patient in synthetic:
+            self.assertEqual([sorted(v) for v in patient["visits"]], visits)
+
+    def test_generate_stops_at_context_limit(self):
+        """Without an end token, a patient gets the n_ctx - 2 visits that fit."""
+
+        def sample_one_code(ehr, random_sampling):
+            ehr[:, -1, 2] = 1
+            return ehr
+
+        with patch.object(self.model.halo_model, "sample", sample_one_code):
+            synthetic = self.model.generate(num_samples=1, device="cpu")
+
+        self.assertEqual(len(synthetic[0]["visits"]), self.model.config.n_ctx - 2)
 
     def _build_model(self, save_dir):
         return HALO(
