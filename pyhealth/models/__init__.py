@@ -343,6 +343,12 @@ from .flame import (
     ListwiseDrugScorer as ListwiseDrugScorer,
 )
 
+from .conv_medical_ner import (
+    ConvolutionMedicalNer as ConvolutionMedicalNer,
+    MultiScaleEntityCNN as MultiScaleEntityCNN,
+    TemporalConvEncoder as TemporalConvEncoder,
+)
+
 from .reprompt import (
     RePrompT as RePrompT,
     RecurrentPromptGenerator as RecurrentPromptGenerator,
