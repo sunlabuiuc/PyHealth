@@ -34,6 +34,19 @@ STORAGE_FORMAT = 2
 # Record key holding one pickled payload with every non-tensor field.
 _OBJECTS_KEY = "_pyhealth_objects"
 _PICKLE_PROTOCOL = 5
+# Keyword arguments for every litdata reader PyHealth opens on its own caches.
+# litdata pickles values it has no serializer for (such as a ``None`` in a
+# record written from ``SampleBuilder.transform``), and from 0.2.77 a reader
+# unpickles them only with ``allow_pickle=True`` (Lightning-AI/litData#979).
+# Reading these caches already unpickles ``schema.pkl`` and each record's
+# objects payload, so opting in trusts nothing new. Older litdata has no
+# such option and always unpickles.
+_LITDATA_READER_KWARGS: dict[str, Any] = (
+    {"allow_pickle": True}
+    if "allow_pickle"
+    in inspect.signature(litdata.StreamingDataset.__init__).parameters
+    else {}
+)
 
 
 def _decode_record(item: Any) -> Any:
@@ -534,8 +547,11 @@ class SampleDataset(litdata.StreamingDataset):
                 reserved for temporary datasets owned by PyHealth.
             **kwargs: Extra keyword arguments forwarded to
                 `litdata.StreamingDataset` (such as streaming options).
+                ``allow_pickle`` defaults to True on litdata versions that
+                have it (0.2.77 and later), since ``path`` is a PyHealth
+                cache whose ``schema.pkl`` is unpickled anyway.
         """
-        super().__init__(path, **kwargs)
+        super().__init__(path, **{**_LITDATA_READER_KWARGS, **kwargs})
 
         self.path = path
         self.dataset_name = "" if dataset_name is None else dataset_name

@@ -38,6 +38,7 @@ from .sample_dataset import (
     STORAGE_FORMAT,
     SampleBuilder,
     SampleDataset,
+    _LITDATA_READER_KWARGS,
     _litdata_add,
     _litdata_merge,
 )
@@ -399,7 +400,7 @@ def _proc_transform_fn(args: tuple[int, Path, int, int, Path]) -> None:
     ):
         writer = BinaryWriter(cache_dir=str(output_dir), chunk_bytes="64MB")
 
-        dataset = litdata.StreamingDataset(str(task_df))
+        dataset = litdata.StreamingDataset(str(task_df), **_LITDATA_READER_KWARGS)
         builder = SampleBuilder.load(f"{output_dir}/schema.pkl")
 
         complete = 0
@@ -1212,7 +1213,9 @@ class BaseDataset(ABC):
         self._main_guard(self._proc_transform.__name__)
 
         logger.info(f"Applying processors on data with {num_workers} workers...")
-        num_samples = len(litdata.StreamingDataset(str(task_df)))
+        num_samples = len(
+            litdata.StreamingDataset(str(task_df), **_LITDATA_READER_KWARGS)
+        )
 
         if in_notebook():
             logger.info(
@@ -1415,6 +1418,7 @@ class BaseDataset(ABC):
                     dataset = litdata.StreamingDataset(
                         str(task_df_path),
                         transform=lambda x: pickle.loads(x["sample"]),
+                        **_LITDATA_READER_KWARGS,
                     )
                     builder = SampleBuilder(
                         input_schema=task.input_schema,  # type: ignore

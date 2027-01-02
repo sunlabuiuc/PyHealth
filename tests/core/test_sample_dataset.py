@@ -1,9 +1,20 @@
+import json
+import pickle
+import shutil
+import tempfile
 import unittest
 from pathlib import Path
 
+import torch
+from litdata.streaming.writer import BinaryWriter
 from torch.utils.data import IterableDataset
 
-from pyhealth.datasets.sample_dataset import SampleDataset, create_sample_dataset
+from pyhealth.datasets.sample_dataset import (
+    SampleBuilder,
+    SampleDataset,
+    _litdata_merge,
+    create_sample_dataset,
+)
 from pyhealth.datasets.utils import get_dataloader
 
 
@@ -235,6 +246,61 @@ class TestSampleDatasetParity(unittest.TestCase):
                 )
         finally:
             dataset.close()
+
+
+class TestSampleDatasetReadsLitdataPickledValues(unittest.TestCase):
+    """Values that litdata pickles on write must read back.
+
+    Records written from ``SampleBuilder.transform`` output (the layout before
+    ``STORAGE_FORMAT`` 2, still written by several tests) keep each value as
+    its own litdata field, and litdata pickles the ones it has no serializer
+    for, such as the ``None`` time of a ``stagenet_tensor`` field. From
+    litdata 0.2.77 a reader unpickles them only when opened with
+    ``allow_pickle=True``.
+    """
+
+    def setUp(self):
+        self.samples = [
+            {"patient_id": "p0", "labs": (None, [[1.0, 2.5], [4.1, 5.5]]), "label": 1},
+            {"patient_id": "p1", "labs": (None, [[1.4, 3.2]]), "label": 0},
+        ]
+        builder = SampleBuilder({"labs": "stagenet_tensor"}, {"label": "binary"})
+        builder.fit(self.samples)
+        self.expected = [
+            builder.transform({"sample": pickle.dumps(s)}) for s in self.samples
+        ]
+        self.path = tempfile.mkdtemp()
+        # On Windows the reader's memory map keeps the chunk file open.
+        self.addCleanup(shutil.rmtree, self.path, ignore_errors=True)
+        builder.save(f"{self.path}/schema.pkl")
+        writer = BinaryWriter(cache_dir=self.path, chunk_bytes="64MB")
+        for i, record in enumerate(self.expected):
+            writer.add_item(i, record)
+        writer.done()
+        _litdata_merge(Path(self.path))
+
+    def assertSameSample(self, got, expected):
+        self.assertEqual(got["patient_id"], expected["patient_id"])
+        self.assertIsNone(got["labs"][0])
+        self.assertTrue(torch.equal(got["labs"][1], expected["labs"][1]))
+        self.assertTrue(torch.equal(got["label"], expected["label"]))
+
+    def test_pickled_values_read_back(self):
+        with open(f"{self.path}/index.json") as f:
+            data_format = json.load(f)["config"]["data_format"]
+        self.assertIn("pickle", data_format)  # else this test checks nothing
+
+        dataset = SampleDataset(path=self.path)
+        for i, expected in enumerate(self.expected):
+            with self.subTest(read="index", i=i):
+                self.assertSameSample(dataset[i], expected)
+        with self.subTest(read="iteration"):
+            got = list(dataset)
+            self.assertEqual(len(got), len(self.expected))
+            for sample, expected in zip(got, self.expected):
+                self.assertSameSample(sample, expected)
+        with self.subTest(read="subset"):
+            self.assertSameSample(dataset.subset([1])[0], self.expected[1])
 
 
 if __name__ == "__main__":
