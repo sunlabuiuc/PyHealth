@@ -14,13 +14,14 @@ import os
 import shutil
 import time
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 
 import pandas as pd
 
 logger = logging.getLogger(__name__)
 
-# how many times write_csv_if_changed tries os.replace before giving up
+# how many times the atomic writers try os.replace before giving up
 _REPLACE_ATTEMPTS = 10
 
 
@@ -132,10 +133,57 @@ def resolve_metadata_root(root: str | Path, dataset_key: str, csv_name: str) -> 
     return str(root)
 
 
+def _move_into_place(
+    tmp_path: Path, path: Path, already_there: Callable[[], bool] = lambda: False
+) -> None:
+    """Move ``tmp_path`` over ``path``, retrying while the move is refused.
+
+    Args:
+        tmp_path: Finished file in the same directory as ``path``.
+        path: File to create or replace.
+        already_there: Asked after a refused move; True ends the retries.
+
+    Raises:
+        PermissionError: If ``path`` still cannot be replaced.
+    """
+    with contextlib.suppress(FileNotFoundError):
+        shutil.copymode(path, tmp_path)  # keep a shared file's permissions
+    for attempt in range(1, _REPLACE_ATTEMPTS + 1):
+        try:
+            os.replace(tmp_path, path)
+            return
+        except PermissionError:
+            if already_there():
+                return
+            if attempt == _REPLACE_ATTEMPTS:
+                raise
+            time.sleep(0.1 * attempt)
+
+
+def _replace_csv(df: pd.DataFrame, path: Path) -> None:
+    """Rewrite ``path`` with ``df`` without exposing a half-written file.
+
+    Unlike ``write_csv_if_changed`` this replaces the file even when the rows
+    are the same, so its modification time, part of the dataset cache key,
+    moves on with every write.
+    """
+    # the file name goes last: pandas picks the compression from the suffix
+    tmp_path = path.with_name(f".{uuid.uuid4().hex}.tmp.{path.name}")
+    try:
+        df.to_csv(tmp_path, index=False)
+        _move_into_place(tmp_path, path)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
 def write_metadata_csv(
     df: pd.DataFrame, root: str | Path, dataset_key: str, csv_name: str
 ) -> Path:
     """Write the metadata CSV to ``root``, or to the home cache on failure.
+
+    The rows go to a temporary file that is then moved over the CSV, so a
+    process reading the same root never sees a half-written table. A symlinked
+    CSV is replaced by a regular file and its target is left as it was.
 
     Args:
         df: Metadata rows.
@@ -157,14 +205,14 @@ def write_metadata_csv(
     shared_csv = root / csv_name
     try:
         shared_csv.parent.mkdir(parents=True, exist_ok=True)
-        df.to_csv(shared_csv, index=False)
+        _replace_csv(df, shared_csv)
         logger.info("Wrote metadata to %s", shared_csv)
         return shared_csv
     except (PermissionError, OSError):
         cache_dir = metadata_cache_dir(root, dataset_key)
         cache_dir.mkdir(parents=True, exist_ok=True)
         cache_csv = cache_dir / csv_name
-        df.to_csv(cache_csv, index=False)
+        _replace_csv(df, cache_csv)
         logger.info("Wrote metadata to cache: %s", cache_csv)
         return cache_csv
 
@@ -214,17 +262,7 @@ def write_csv_if_changed(df: pd.DataFrame, path: str | Path) -> None:
     tmp_path = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
     try:
         tmp_path.write_bytes(data)
-        with contextlib.suppress(FileNotFoundError):
-            shutil.copymode(path, tmp_path)  # keep a shared file's permissions
-        for attempt in range(1, _REPLACE_ATTEMPTS + 1):
-            try:
-                os.replace(tmp_path, path)
-                break
-            except PermissionError:
-                if up_to_date():  # another writer got there first
-                    break
-                if attempt == _REPLACE_ATTEMPTS:
-                    raise
-                time.sleep(0.1 * attempt)
+        # up_to_date: another writer may have got these rows there first
+        _move_into_place(tmp_path, path, already_there=up_to_date)
     finally:
         tmp_path.unlink(missing_ok=True)
