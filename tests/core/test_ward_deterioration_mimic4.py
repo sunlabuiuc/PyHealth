@@ -729,3 +729,81 @@ class TestWardDeteriorationBenchmark:
         samples_cap = list(ds.set_task(t_capped))
         p1_cap = [s for s in samples_cap if s["patient_id"] == "1"]
         assert len(p1_cap) == 3
+
+    def test_in_hospital_death_label_path(self, tmp_path: Path):
+        """Verify in-hospital death without ICU stay labels samples within 24h as 1."""
+        root = tmp_path / "mimic4_death"
+        t0 = datetime(2150, 6, 1, 0, 0, 0)
+        t_death = t0 + timedelta(hours=36)
+
+        _write_csv_gz(
+            root / "hosp/patients.csv.gz",
+            ["subject_id", "gender", "anchor_age", "anchor_year", "anchor_year_group", "dod"],
+            [
+                {"subject_id": 1, "gender": "M", "anchor_age": 72, "anchor_year": 2150, "anchor_year_group": "2017 - 2019", "dod": t_death.strftime("%Y-%m-%d")},
+            ],
+        )
+        _write_csv_gz(
+            root / "hosp/admissions.csv.gz",
+            [
+                "subject_id", "hadm_id", "admittime", "dischtime", "deathtime",
+                "admission_type", "admission_location", "discharge_location",
+                "insurance", "language", "marital_status", "race", "hospital_expire_flag",
+            ],
+            [
+                {
+                    "subject_id": 1, "hadm_id": 201,
+                    "admittime": t0.strftime("%Y-%m-%d %H:%M:%S"),
+                    "dischtime": t_death.strftime("%Y-%m-%d %H:%M:%S"),
+                    "deathtime": t_death.strftime("%Y-%m-%d %H:%M:%S"),
+                    "admission_type": "EW EMER.", "admission_location": "EMERGENCY ROOM",
+                    "discharge_location": "DIED", "insurance": "Medicare", "language": "ENGLISH",
+                    "marital_status": "MARRIED", "race": "WHITE", "hospital_expire_flag": 1,
+                },
+            ],
+        )
+        _write_csv_gz(
+            root / "hosp/transfers.csv.gz",
+            ["subject_id", "hadm_id", "transfer_id", "eventtype", "careunit", "intime", "outtime"],
+            [
+                {"subject_id": 1, "hadm_id": 201, "transfer_id": 1, "eventtype": "admit", "careunit": "Medicine", "intime": t0.strftime("%Y-%m-%d %H:%M:%S"), "outtime": t_death.strftime("%Y-%m-%d %H:%M:%S")},
+            ],
+        )
+        _write_csv_gz(
+            root / "icu/icustays.csv.gz",
+            ["subject_id", "hadm_id", "stay_id", "first_careunit", "last_careunit", "intime", "outtime"],
+            [],
+        )
+        chart_rows = [
+            {"subject_id": 1, "hadm_id": 201, "stay_id": "", "charttime": (t0 + timedelta(hours=h)).strftime("%Y-%m-%d %H:%M:%S"), "itemid": 220045, "value": "88", "valuenum": 88, "valueuom": "bpm"}
+            for h in (0, 12, 24)
+        ]
+        _write_csv_gz(
+            root / "icu/chartevents.csv.gz",
+            ["subject_id", "hadm_id", "stay_id", "charttime", "itemid", "value", "valuenum", "valueuom"],
+            chart_rows,
+        )
+        _write_csv_gz(
+            root / "hosp/d_labitems.csv.gz",
+            ["itemid", "label", "fluid", "category"],
+            [],
+        )
+        _write_csv_gz(
+            root / "hosp/labevents.csv.gz",
+            ["subject_id", "hadm_id", "itemid", "charttime", "storetime", "value", "valuenum", "valueuom", "ref_range_lower", "ref_range_upper", "flag"],
+            [],
+        )
+
+        ds = MIMIC4EHRDataset(root=str(root), tables=["transfers", "labevents", "chartevents"])
+        task = WardDeteriorationMIMIC4(
+            feature_set="score_inputs",
+            horizon_hours=24.0,
+            sample_every_hours=12.0,
+            min_ward_hours=0.0,
+            lookback_hours=24.0,
+        )
+        samples = list(ds.set_task(task))
+        # Prediction times at +0h (36h before death -> 0), +12h (24h -> 1), +24h (12h -> 1)
+        assert len(samples) == 3
+        labels = [int(s["deterioration_24h"].item()) for s in samples]
+        assert labels == [0, 1, 1]

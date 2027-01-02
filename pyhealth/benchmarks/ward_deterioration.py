@@ -314,6 +314,9 @@ def compute_mews_score(items: Mapping[str, Any]) -> dict[str, Any]:
       Pain ``3`` (2), Unresponsive ``4`` (3). New confusion ``1`` maps to ``0``
       under classic AVPU unless Voice/Pain/Unresponsive is present.
 
+    Missing vital parameters contribute ``0`` points (standard EHR imputation
+    to normal baseline when unmeasured) and are counted in ``n_observed``.
+
     Args:
         items: Mapping containing vital signs and AVPU level.
 
@@ -641,7 +644,7 @@ DEFAULT_WARD_DETERIORATION_MODELS: dict[str, dict[str, Any]] = {
     },
     "mlp": {
         "model": "pyhealth.models.MLP",
-        "model_kwargs": {"hidden_dim": 64, "n_layers": 2, "dropout": 0.2},
+        "model_kwargs": {"hidden_dim": 64, "n_layers": 2},
     },
 }
 

@@ -23,6 +23,7 @@ from __future__ import annotations
 import logging
 import math
 import re
+from bisect import bisect_left
 from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Any, ClassVar, Literal
@@ -367,9 +368,11 @@ class WardDeteriorationMIMIC4(BaseTask):
           careunit in ``transfers``; ``"Neuro Stepdown"`` is treated as a
           step-down ward rather than an ICU careunit).
         - Deterioration event time ``t_event`` is the earliest of:
-          (a) ICU transfer (first ICU transfer or ``icustays.intime`` strictly
-          after general-ward entry; MIMIC-IV ``transfers`` has no planned vs.
-          unplanned flag, so all ward-to-ICU transfers are counted), or
+          (a) subsequent ICU entry (first ICU transfer or ``icustays.intime``
+          strictly after general-ward entry within the same admission; because
+          MIMIC-IV ``transfers`` has no planned vs. unplanned flag, this
+          includes all subsequent ICU entries, whether directly from the ward
+          or via an intermediate unit such as OR or PACU), or
           (b) in-hospital death (``admissions.deathtime`` when
           ``hospital_expire_flag == 1``).
         - Prediction times ``t`` are placed along each general-ward segment at
@@ -767,11 +770,10 @@ class WardDeteriorationMIMIC4(BaseTask):
     ) -> dict[str, Any]:
         """Take the last observation of each variable inside ``[win_start, pred_time]``."""
         latest: dict[str, float] = {}
-        for ts, name, val in obs:
+        start_idx = bisect_left(obs, (win_start, "", float("-inf")))
+        for ts, name, val in obs[start_idx:]:
             if ts > pred_time:
                 break
-            if ts < win_start:
-                continue
             latest[name] = val
 
         # Derive hypercapnic respiratory failure proxy (NEWS2 Scale 2)
