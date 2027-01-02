@@ -1,0 +1,46 @@
+{
+  "dataset": "timkovic_rop",
+  "task": "ROPOnsetPrediction",
+  "window_weeks": 4,
+  "model": "resnet18_scratch",
+  "unit": "index exam",
+  "split": "cross-validation by infant, stratified by ever positive",
+  "n_images": 1379,
+  "n_exams": 133,
+  "n_exams_positive": 11,
+  "n_infants": 74,
+  "n_infants_positive": 8,
+  "prevalence": 0.0827,
+  "metrics_mean": {
+    "roc_auc": 0.6001,
+    "pr_auc": 0.1266
+  },
+  "metrics_std": {
+    "roc_auc": 0.0297,
+    "pr_auc": 0.0084
+  },
+  "ci95_infant_bootstrap": {
+    "roc_auc": [
+      0.4307,
+      0.7471
+    ],
+    "pr_auc": [
+      0.0552,
+      0.2732
+    ]
+  },
+  "config": {
+    "folds": 5,
+    "seeds": [
+      0,
+      1,
+      2
+    ],
+    "image_size": 128,
+    "epochs": 5,
+    "batch_size": 32,
+    "lr": 0.001,
+    "pretrained": false
+  },
+  "commit": "46cbbfb10a93cf58eeaa9c2e5f9509d9c0b0c9da"
+}
