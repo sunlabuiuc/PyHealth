@@ -377,12 +377,21 @@ merging releases the bounty, and so does {lapse} days with no activity on an \
 open PR (commits, comments or edits). Any update renews it.
 - Build from the paper's official code, use datasets PyHealth already loads \
 where possible, and aim to reproduce the paper's results.
+- Bounty PRs are held to a stricter bar: cite the paper (the one this board \
+links), describe its method in your docs, account for everything the bounty \
+names, add an `examples/` script, list deviations from the paper, and fill in \
+the Bounty section of the PR description. See \
+[bounty pull requests]({guide}#bounty-pull-requests).
 - Every bounty needs an implementation that follows the \
 [contribution guide]({guide}).
 - *Research* bounties pose an open research question instead of a paper to \
 port. You build the code that answers it and test it on demo or synthetic data; \
 maintainers run the full experiments on credentialed data.
-- When it's ready, comment `/review` on your PR for an AI review, or ask in Discord.
+- When it's ready, ask a maintainer for a review in Discord. Bounty PRs are \
+reviewed by a maintainer, with an AI review that checks the code against the paper \
+(for a research bounty, against its documented protocol).
+- After your PR merges, a maintainer records the bounty as complete, or as \
+partial with what's left (listed here as open for remaining work).
 
 **Why contribute**
 Students in the DL4H course can earn extra credit. Contributors who complete a \

@@ -1,0 +1,365 @@
+name: Bounty Status
+
+# Turns merged bounty PRs into bounty.yaml updates that a maintainer approves.
+#
+# 1. A PR whose title claims a bounty ([BTY-<id>] / [Bounty-<id>]) is always
+#    reviewed by a maintainer: "label" gives it "status: manual" (and removes
+#    "status: automatic") whenever Bounty Claim Trigger sees it.
+# 2. Its AI review (/review, see ai-review.yml) checks it against the bounty
+#    and the paper, and records a bounty status (complete, partial, not
+#    delivered) plus the work still missing.
+# 3. When the PR merges, "record" takes that status and adds it to one open
+#    "Record bounty status" PR (branch bot/bounty-status) that edits
+#    bounty.yaml with tools/record_bounty_status.py: `complete: "@a (#1)"`, or
+#    `remaining:` with what's left. With no usable AI status (none, or "not
+#    delivered"), it asks on the merged PR instead.
+# 4. A maintainer can decide or override on the merged bounty PR:
+#        /bounty complete
+#        /bounty partial          (then one "- item" per line, or none to keep
+#                                  the AI review's list)
+#        /bounty skip             (drop it from the status PR)
+# 5. Merging the status PR is the one manual approval. The push to master
+#    rebuilds the bounty board (bounty_board.yml), and the website's nightly
+#    sync picks the day's changes up in one batch.
+#
+# The status PR is rebuilt from master on every run, from the decisions kept
+# (base64 JSON) in its description, so commits pushed to its branch by hand are
+# lost; use /bounty instead. GitHub starts no workflows for a PR the
+# GITHUB_TOKEN opens, so this dispatches the two required checks on its branch.
+#
+# Runs in the base repository's context and never runs PR code: the only
+# checkout is master.
+on:
+  push:
+    branches: [master]
+  issue_comment:
+    types: [created]
+  workflow_run:
+    workflows: [Bounty Claim Trigger]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: 'Merged bounty PR to record'
+        required: true
+        type: string
+
+permissions: {}
+
+env:
+  BRANCH: bot/bounty-status
+  LABEL_AUTO: 'status: automatic'
+  LABEL_MANUAL: 'status: manual'
+
+jobs:
+  # Every open bounty PR is reviewed by a maintainer.
+  label:
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const repo = context.repo;
+            const { LABEL_AUTO, LABEL_MANUAL } = process.env;
+            const TAG = /\[\s*(?:bounty|bty)\s*-\s*(\d+)\s*\]/i;
+            const prs = await github.paginate(github.rest.pulls.list, { ...repo, state: 'open', per_page: 100 });
+            for (const pr of prs.filter((p) => TAG.test(p.title))) {
+              const labels = pr.labels.map((l) => l.name);
+              if (labels.includes(LABEL_AUTO)) {
+                await github.rest.issues.removeLabel({ ...repo, issue_number: pr.number, name: LABEL_AUTO })
+                  .catch((e) => { if (e.status !== 404) throw e; });
+              }
+              if (!labels.includes(LABEL_MANUAL)) {
+                await github.rest.issues.addLabels({ ...repo, issue_number: pr.number, labels: [LABEL_MANUAL] });
+                core.info(`#${pr.number}: labeled ${LABEL_MANUAL}`);
+              }
+            }
+
+  record:
+    if: >-
+      github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+       github.event.comment.user.type != 'Bot' && startsWith(github.event.comment.body, '/bounty'))
+    # One at a time, on this job only: GitHub keeps a single waiting run per
+    # group, so ordinary comments must not join it. A push run that is still
+    # replaced while waiting is covered by the next one (see the push range).
+    concurrency:
+      group: bounty-status
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: write
+      issues: write
+      pull-requests: write
+    steps:
+      # Finds the merged bounty PRs this run is about and their decisions, and
+      # merges them into the decisions the open status PR already carries.
+      - name: Collect decisions
+        id: collect
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const repo = context.repo;
+            const { BRANCH } = process.env;
+            const work = `${process.env.RUNNER_TEMP}/bounty-status`;
+            fs.mkdirSync(work, { recursive: true });
+            const TAG = /\[\s*(?:bounty|bty)\s*-\s*(\d+)\s*\]/gi;
+            const PENDING = /<!-- bounty-status:pending=([A-Za-z0-9+/=]*) -->/;
+            const ASKED = (id) => `<!-- bounty-status:asked=${id} -->`;
+            const BOT = 'github-actions[bot]';
+            const ids = (title) => [...new Set([...(title ?? '').matchAll(TAG)].map((m) => Number(m[1])))];
+
+            // the PRs this run is about
+            const targets = [];
+            if (context.eventName === 'push') {
+              // the push payload lists at most 20 commits, so read the full range
+              const { after } = context.payload;
+              let { before } = context.payload;
+              // start from the last push this workflow finished, so merges whose
+              // run failed, or was replaced while waiting, are read again
+              try {
+                const { data } = await github.rest.actions.listWorkflowRuns({
+                  ...repo, workflow_id: 'bounty_status.yml', event: 'push', status: 'success',
+                  branch: context.payload.repository.default_branch, per_page: 1 });
+                before = data.workflow_runs[0]?.head_sha ?? before;
+              } catch (e) { core.warning(`using this push's own range: ${e.message}`); }
+              let shas = (context.payload.commits ?? []).map((c) => c.id);
+              if (before && !/^0+$/.test(before)) {
+                shas = [];
+                for (let page = 1; ; page++) {
+                  const { data } = await github.rest.repos.compareCommitsWithBasehead({
+                    ...repo, basehead: `${before}...${after}`, per_page: 100, page });
+                  shas.push(...data.commits.map((c) => c.sha));
+                  if (data.commits.length < 100) break;
+                }
+              }
+              for (const sha of shas) {
+                const { data } = await github.rest.repos.listPullRequestsAssociatedWithCommit({ ...repo, commit_sha: sha });
+                for (const pr of data) if (pr.merged_at) targets.push({ number: pr.number });
+              }
+            } else if (context.eventName === 'issue_comment') {
+              const comment = context.payload.comment;
+              const lines = (comment.body ?? '').replace(/\r\n/g, '\n').split('\n');
+              const m = /^\/bounty\s+(complete|partial|skip)\s*$/i.exec(lines[0].trim());
+              if (!m) return core.info('not a /bounty command');
+              let writer = false;
+              try {
+                const { data } = await github.rest.repos.getCollaboratorPermissionLevel({ ...repo, username: comment.user.login });
+                writer = ['admin', 'write'].includes(data.permission);
+              } catch {}
+              if (!writer) return core.info(`${comment.user.login} may not record bounty status`);
+              const items = lines.slice(1).map((l) => /^\s*[-*]\s+(.+)$/.exec(l)?.[1]?.trim()).filter(Boolean);
+              targets.push({ number: context.payload.issue.number, comment, actor: comment.user.login,
+                             command: { status: m[1].toLowerCase(), items } });
+            } else {
+              targets.push({ number: Number(context.payload.inputs.pr) });
+            }
+            const seen = new Set();
+            const todo = targets.filter((t) => !seen.has(t.number) && seen.add(t.number));
+            if (!todo.length) return core.info('no merged PRs in this run');
+
+            // decisions already waiting in the status PR
+            const { data: open } = await github.rest.pulls.list({ ...repo, state: 'open', head: `${repo.owner}:${BRANCH}` });
+            const botPr = open[0] ?? null;
+            let pending = [];
+            const pm = botPr && PENDING.exec(botPr.body ?? '');
+            if (pm) try { pending = JSON.parse(Buffer.from(pm[1], 'base64').toString('utf8')); } catch {}
+
+            // the latest AI review's bounty status and remaining list for `id`
+            const aiStatus = async (number, id) => {
+              const reviews = await github.paginate(github.rest.pulls.listReviews, { ...repo, pull_number: number, per_page: 100 });
+              const mine = reviews.filter((r) => r.user?.login === BOT &&
+                new RegExp(`<!-- ai-review:bounty=${id}:([a-z-]+) -->`).test(r.body ?? ''));
+              const last = mine[mine.length - 1];
+              if (!last) return null;
+              const status = new RegExp(`<!-- ai-review:bounty=${id}:([a-z-]+) -->`).exec(last.body)[1].replace('-', ' ');
+              let remaining = [];
+              const rm = /<!-- ai-review:bounty-remaining=([A-Za-z0-9+/=]*) -->/.exec(last.body);
+              if (rm) try { remaining = JSON.parse(Buffer.from(rm[1], 'base64').toString('utf8')); } catch {}
+              return { status, remaining: Array.isArray(remaining) ? remaining.map(String) : [], commit: last.commit_id };
+            };
+
+            // master's bounty.yaml, read once: a partial entry's `remaining`
+            // items name the PRs without a [BTY] tag that delivered the rest
+            let yamlText = null;
+            const entryText = async (id) => {
+              if (yamlText === null) {
+                // a failed read fails the run, and the next push reads this range again
+                const { data } = await github.rest.repos.getContent({ ...repo, path: 'bounty.yaml', ref: context.payload.repository.default_branch });
+                yamlText = Buffer.from(data.content, 'base64').toString('utf8');
+              }
+              return yamlText.split(/\n(?=  - id:)/).find((b) => new RegExp(`^\\s*- id:\\s*${id}\\s*$`, 'm').test(b)) ?? '';
+            };
+
+            // `pr`'s author (search can lag a fresh merge) and everyone else
+            // whose merged PR claims `id`, in PR order, plus the merged
+            // PRs the entry's `remaining` items name (credit given by hand)
+            const credit = async (id, pr) => {
+              const found = new Map([[pr.number, pr.user?.login ?? 'ghost']]);
+              for (const term of [`BTY-${id}`, `Bounty-${id}`]) {
+                const items = await github.paginate(github.rest.search.issuesAndPullRequests, {
+                  q: `repo:${repo.owner}/${repo.repo} is:pr is:merged in:title "${term}"`, per_page: 100,
+                });
+                for (const it of items) if (ids(it.title).includes(id)) found.set(it.number, it.user?.login ?? 'ghost');
+              }
+              const remainingBlock = /\n    remaining:\n((?:      .*\n?)*)/.exec(await entryText(id))?.[1] ?? '';
+              const named = [...new Set([...remainingBlock.matchAll(/#(\d+)/g)].map((m) => Number(m[1])))].slice(0, 20);
+              for (const n of named) {
+                if (found.has(n)) continue;
+                try {
+                  const { data: p } = await github.rest.pulls.get({ ...repo, pull_number: n });
+                  if (p.merged_at) found.set(n, p.user?.login ?? 'ghost');
+                } catch {}  // an issue number or a deleted PR
+              }
+              const by = new Map();
+              for (const n of [...found.keys()].sort((a, b) => a - b)) {
+                const login = found.get(n);
+                by.set(login, [...(by.get(login) ?? []), n]);
+              }
+              return [...by].map(([login, prs]) => ({ login, prs }));
+            };
+
+            let touched = false;
+            const reply = (t, text) => github.rest.issues.createComment({ ...repo, issue_number: t.number, body: text });
+            // ask about `id` on the merged PR, once unless a maintainer is deciding now
+            const askOnce = async (t, pr, id, text) => {
+              const comments = await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: pr.number, per_page: 100 });
+              if (t.command || !comments.some((c) => (c.body ?? '').includes(ASKED(id)))) await reply(t, `${ASKED(id)}\n${text}`);
+            };
+            for (const t of todo) {
+              const { data: pr } = await github.rest.pulls.get({ ...repo, pull_number: t.number });
+              const bountyIds = ids(pr.title);
+              if (!bountyIds.length) { if (t.command) await reply(t, 'This PR claims no bounty, so there is nothing to record.'); continue; }
+              if (!pr.merged_at) { if (t.command) await reply(t, 'Bounty status is recorded once the PR merges.'); continue; }
+              touched = true;
+              for (const id of bountyIds) {
+                // an earlier decision for this bounty stays unless this run replaces it
+                if (t.command?.status === 'skip') { pending = pending.filter((d) => d.id !== id); continue; }
+                if (!(await entryText(id))) {
+                  // a mistyped id must not stop the other bounties from being recorded
+                  await askOnce(t, pr, id, `bounty.yaml has no BTY-${id}, so nothing was recorded for it. ` +
+                    'If the id in the title is a typo, a maintainer can correct the title and comment `/bounty complete` or `/bounty partial`.');
+                  continue;
+                }
+                const ai = await aiStatus(pr.number, id);
+                let status = t.command?.status ?? ai?.status;
+                let remaining = t.command?.items?.length ? t.command.items : (ai?.remaining ?? []);
+                if (status === 'partial' && !remaining.length) {
+                  await askOnce(t, pr, id, `BTY-${id} is partial, but nothing says what is left. A maintainer can list it: ` +
+                    'comment `/bounty partial`, then one `- item` line for each thing still needed.');
+                  continue;
+                }
+                if (status !== 'complete' && status !== 'partial') {
+                  // no usable AI status
+                  await askOnce(t, pr, id, `This PR merged, but its AI review gave BTY-${id} no status to record ` +
+                    `(${ai ? `"${ai.status}"` : 'no review'}). A maintainer can record it by commenting ` +
+                    '`/bounty complete`, or `/bounty partial` followed by a `- item` line for each thing still needed.');
+                  continue;
+                }
+                const decision = { id, status, source_pr: pr.number };
+                if (status === 'complete') decision.credit = await credit(id, pr);
+                else decision.remaining = remaining;
+                if (t.command) decision.decided_by = `set by \`${t.actor}\``;
+                else if (ai.commit !== pr.head.sha) decision.note = "The AI status comes from a review of an earlier commit than the one merged.";
+                // an AI "partial" from a later PR never replaces a pending
+                // "complete" (or its credit); a maintainer's command does
+                if (!t.command && status === 'partial' && pending.some((d) => d.id === id && d.status === 'complete')) continue;
+                pending = pending.filter((d) => d.id !== id);
+                pending.push(decision);
+              }
+              if (t.comment) {
+                await github.rest.reactions.createForIssueComment({ ...repo, comment_id: t.comment.id, content: '+1' });
+              }
+            }
+            if (!touched) return core.info('no merged bounty PRs in this run');
+            fs.writeFileSync(`${work}/pending.json`, JSON.stringify(pending));
+            core.setOutput('proceed', 'true');
+            core.setOutput('bot_pr', botPr ? String(botPr.number) : '');
+
+      - name: Check out master
+        if: steps.collect.outputs.proceed == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Set up Python
+        if: steps.collect.outputs.proceed == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      # Applies every decision to master's bounty.yaml; only those that change
+      # it stay in pending.json. Pushes the result to the status branch.
+      - name: Apply to bounty.yaml
+        id: apply
+        if: steps.collect.outputs.proceed == 'true'
+        run: |
+          pip install -q 'pyyaml~=6.0'
+          work="$RUNNER_TEMP/bounty-status"
+          python tools/record_bounty_status.py --decisions "$work/pending.json" --summary "$work/summary.md"
+          if git diff --quiet -- bounty.yaml; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -q -B "$BRANCH"
+          git commit -q -m "Record bounty status" -- bounty.yaml
+          git push -q --force origin "$BRANCH"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Open, update or close the status PR
+        if: steps.collect.outputs.proceed == 'true'
+        uses: actions/github-script@v7
+        env:
+          CHANGED: ${{ steps.apply.outputs.changed }}
+          BOT_PR: ${{ steps.collect.outputs.bot_pr }}
+        with:
+          script: |
+            const fs = require('fs');
+            const repo = context.repo;
+            const { BRANCH, CHANGED, BOT_PR } = process.env;
+            const work = `${process.env.RUNNER_TEMP}/bounty-status`;
+            if (CHANGED !== 'true') {
+              if (BOT_PR) {
+                await github.rest.issues.createComment({ ...repo, issue_number: Number(BOT_PR),
+                  body: 'Nothing left to record: bounty.yaml already matches every decision.' });
+                await github.rest.pulls.update({ ...repo, pull_number: Number(BOT_PR), state: 'closed' });
+              }
+              return;
+            }
+            const pending = JSON.parse(fs.readFileSync(`${work}/pending.json`, 'utf8'));
+            const summary = fs.readFileSync(`${work}/summary.md`, 'utf8');
+            const ids = pending.map((d) => `BTY-${d.id}`).join(', ');
+            const title = `Record bounty status: ${ids}`.slice(0, 250);
+            const body = [
+              `<!-- bounty-status:pending=${Buffer.from(JSON.stringify(pending)).toString('base64')} -->`,
+              'Records the status of merged bounty PRs in `bounty.yaml`, from their AI reviews or a maintainer\'s `/bounty` command.',
+              'Merging this updates the bounty board right away and the website overnight.',
+              '',
+              summary.trim(),
+              '',
+              'To change one, comment on the merged bounty PR: `/bounty complete`, `/bounty partial` (then a `- item` line per',
+              'thing still needed) or `/bounty skip`. This branch is rebuilt on every change, so don\'t push to it.',
+            ].join('\n');
+            let number = Number(BOT_PR) || null;
+            if (number) {
+              await github.rest.pulls.update({ ...repo, pull_number: number, title, body });
+            } else {
+              const { data } = await github.rest.pulls.create({
+                ...repo, head: BRANCH, base: context.payload.repository.default_branch, title, body,
+              });
+              number = data.number;
+            }
+            // GitHub starts no workflows for this token's pushes: run the
+            // required checks on the branch so the PR can merge
+            for (const workflow_id of ['test.yml', 'pr_contribution_rules.yml']) {
+              await github.rest.actions.createWorkflowDispatch({ ...repo, workflow_id, ref: BRANCH });
+            }
+            core.notice(`status PR #${number}: ${ids}`);
