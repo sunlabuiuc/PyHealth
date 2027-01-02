@@ -56,6 +56,7 @@ from ..metrics.clinical import (
     MIN_CELL,
     alert_rate_metrics,
     calibration_bins,
+    confusion_cells_too_small,
     net_benefit,
     subgroup_metrics,
 )
@@ -382,8 +383,11 @@ def cutoff_operating_metrics(
 
     For 10-point scores scaled to ``s / 10.0``, probability cutoffs
     ``0.5, 0.6, 0.7`` correspond directly to integer cutoffs ``>= 5``, ``>= 6``
-    and ``>= 7``. Raw confusion cell counts are never emitted; when distinct
-    positives or negatives fall below ``min_count``, metrics are suppressed.
+    and ``>= 7``. Raw confusion cell counts are never emitted, and a cutoff is
+    suppressed whenever any of the four cells of its 2x2 table falls below
+    ``min_count``. Checking the cells rather than the class totals matters at
+    an extreme cutoff, where both classes can be large while only a handful of
+    patients are flagged and a positive predictive value would disclose them.
 
     Examples:
         >>> from pyhealth.benchmarks.pediatric_appendicitis import (
@@ -405,9 +409,6 @@ def cutoff_operating_metrics(
 
     pos_mask = yt == 1
     neg_mask = ~pos_mask
-    n_pos = int(pos_mask.sum()) if ids is None else len(set(ids[pos_mask].tolist()))
-    n_neg = int(neg_mask.sum()) if ids is None else len(set(ids[neg_mask].tolist()))
-    enough = min(n_pos, n_neg) >= int(min_count)
 
     out: dict[str, dict[str, Any]] = {}
     for raw_c in cutoffs:
@@ -415,10 +416,10 @@ def cutoff_operating_metrics(
         if not 0.0 <= c <= 1.0:
             raise ValueError(f"cutoff must lie in [0, 1], got {c}.")
         key = f"{c:g}"
-        if not enough:
+        act = yp >= c
+        if confusion_cells_too_small(yt, act, min_count=min_count, groups=ids):
             out[key] = {"cutoff": c, "suppressed": True}
             continue
-        act = yp >= c
         tp = float((act & pos_mask).sum())
         fp = float((act & neg_mask).sum())
         tn = float((~act & neg_mask).sum())
