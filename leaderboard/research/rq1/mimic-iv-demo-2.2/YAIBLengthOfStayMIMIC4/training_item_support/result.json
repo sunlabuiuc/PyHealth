@@ -1,0 +1,194 @@
+{
+  "version": "3c5e41094c800366c6b7c0ee0c97480d5f80c44ac186706e2310066bf7e9523e",
+  "metrics": {
+    "test.pct001.distinct_codes": {
+      "mean": 0.6483243365,
+      "std": 0.0598486759
+    },
+    "test.pct001.events": {
+      "mean": 0.8592482083,
+      "std": 0.0414581193
+    },
+    "test.pct001.patients_with_hit": {
+      "mean": 1.0,
+      "std": 0.0
+    },
+    "test.pct005.distinct_codes": {
+      "mean": 0.8096941071,
+      "std": 0.1090131086
+    },
+    "test.pct005.events": {
+      "mean": 0.9327531885,
+      "std": 0.0520985394
+    },
+    "test.pct005.patients_with_hit": {
+      "mean": 1.0,
+      "std": 0.0
+    },
+    "test.pct010.distinct_codes": {
+      "mean": 0.9743477283,
+      "std": 0.0005372277
+    },
+    "test.pct010.events": {
+      "mean": 0.9937916342,
+      "std": 0.0058092611
+    },
+    "test.pct010.patients_with_hit": {
+      "mean": 1.0,
+      "std": 0.0
+    },
+    "test.pct025.distinct_codes": {
+      "mean": 0.9916666667,
+      "std": 0.011785113
+    },
+    "test.pct025.events": {
+      "mean": 0.9995670996,
+      "std": 0.0006122137
+    },
+    "test.pct025.patients_with_hit": {
+      "mean": 1.0,
+      "std": 0.0
+    },
+    "test.pct100.distinct_codes": {
+      "mean": 0.9916666667,
+      "std": 0.011785113
+    },
+    "test.pct100.events": {
+      "mean": 0.9995670996,
+      "std": 0.0006122137
+    },
+    "test.pct100.patients_with_hit": {
+      "mean": 1.0,
+      "std": 0.0
+    },
+    "validation.pct001.distinct_codes": {
+      "mean": 0.6333333333,
+      "std": 0.0716860439
+    },
+    "validation.pct001.events": {
+      "mean": 0.8409905122,
+      "std": 0.044399401
+    },
+    "validation.pct001.patients_with_hit": {
+      "mean": 1.0,
+      "std": 0.0
+    },
+    "validation.pct005.distinct_codes": {
+      "mean": 0.7916666667,
+      "std": 0.1230401922
+    },
+    "validation.pct005.events": {
+      "mean": 0.9094085562,
+      "std": 0.0674329563
+    },
+    "validation.pct005.patients_with_hit": {
+      "mean": 1.0,
+      "std": 0.0
+    },
+    "validation.pct010.distinct_codes": {
+      "mean": 0.9583333333,
+      "std": 0.011785113
+    },
+    "validation.pct010.events": {
+      "mean": 0.9950186694,
+      "std": 0.0041423034
+    },
+    "validation.pct010.patients_with_hit": {
+      "mean": 1.0,
+      "std": 0.0
+    },
+    "validation.pct025.distinct_codes": {
+      "mean": 0.9833333333,
+      "std": 0.011785113
+    },
+    "validation.pct025.events": {
+      "mean": 0.9988490788,
+      "std": 0.000973628
+    },
+    "validation.pct025.patients_with_hit": {
+      "mean": 1.0,
+      "std": 0.0
+    },
+    "validation.pct100.distinct_codes": {
+      "mean": 0.9916666667,
+      "std": 0.011785113
+    },
+    "validation.pct100.events": {
+      "mean": 0.9996427295,
+      "std": 0.0005052567
+    },
+    "validation.pct100.patients_with_hit": {
+      "mean": 1.0,
+      "std": 0.0
+    }
+  },
+  "metadata": {
+    "estimand": "Training-item membership only, without value bins or weights",
+    "clinical_scores": false,
+    "pretrained_coverage": null,
+    "pretrained_reason": "No pretrained dictionary evaluated",
+    "measurement": "training_item_support",
+    "dataset": "MIMIC-IV demo 2.2",
+    "view": "Lab subset at ICU hour 24, native YAIB filters",
+    "task": "YAIBLengthOfStayMIMIC4",
+    "split": "PatientSplit with nested LabelEfficiencySplit training prefixes",
+    "ratios": [
+      0.8,
+      0.1,
+      0.1
+    ],
+    "fractions": [
+      0.01,
+      0.05,
+      0.1,
+      0.25,
+      1.0
+    ],
+    "seed_schedule": [
+      42,
+      1337,
+      2024
+    ],
+    "aggregation": "equal seed mean and population SD (ddof=0)",
+    "seed_details": "withheld before save",
+    "support": {
+      "landmarks": 117,
+      "windows": 117,
+      "people": 88,
+      "observations": 7377
+    },
+    "pooled_opportunities": {
+      "test.pct001.distinct_codes": 117,
+      "test.pct001.events": 2142,
+      "test.pct001.patients_with_hit": 27,
+      "test.pct005.distinct_codes": 117,
+      "test.pct005.events": 2142,
+      "test.pct005.patients_with_hit": 27,
+      "test.pct010.distinct_codes": 117,
+      "test.pct010.events": 2142,
+      "test.pct010.patients_with_hit": 27,
+      "test.pct025.distinct_codes": 117,
+      "test.pct025.events": 2142,
+      "test.pct025.patients_with_hit": 27,
+      "test.pct100.distinct_codes": 117,
+      "test.pct100.events": 2142,
+      "test.pct100.patients_with_hit": 27,
+      "validation.pct001.distinct_codes": 120,
+      "validation.pct001.events": 2723,
+      "validation.pct001.patients_with_hit": 27,
+      "validation.pct005.distinct_codes": 120,
+      "validation.pct005.events": 2723,
+      "validation.pct005.patients_with_hit": 27,
+      "validation.pct010.distinct_codes": 120,
+      "validation.pct010.events": 2723,
+      "validation.pct010.patients_with_hit": 27,
+      "validation.pct025.distinct_codes": 120,
+      "validation.pct025.events": 2723,
+      "validation.pct025.patients_with_hit": 27,
+      "validation.pct100.distinct_codes": 120,
+      "validation.pct100.events": 2723,
+      "validation.pct100.patients_with_hit": 27
+    },
+    "support_rule": "at least 11 pooled opportunities and 11 union patients"
+  }
+}
