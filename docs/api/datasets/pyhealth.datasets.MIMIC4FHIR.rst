@@ -48,6 +48,13 @@ FHIR resourceType           Output table                  Key columns
 ``Procedure``               ``procedure.parquet``         ``patient_id``, ``encounter_id``, ``event_time``, ``concept_key``
 ==========================  ============================  ===============================
 
+The ``Medication`` files (``MimicMedication`` and ``MimicMedicationMix``) are read
+as a lookup only. A ``MedicationRequest`` that references a coded ``Medication``
+gets its code as ``concept_key``, in MIMIC's own code systems. Mixes have no code
+in this export, so requests for them keep a ``"MedicationRequest/reference|<id>"``
+key; their ingredients are not expanded. See "Medication references" in
+:doc:`pyhealth.datasets.FHIRDataset`.
+
 PhysioNet shards that contain only other resource types
 (``MedicationAdministration``, ``Specimen``, ``Organization``, …) are skipped
 at the file level by the bundled ``glob_patterns``. To include them, override

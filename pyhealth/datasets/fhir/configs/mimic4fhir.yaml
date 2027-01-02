@@ -30,6 +30,11 @@ version: "fhir_r4_flattened"
 # at the file level avoids decompressing ~10% of the export that contains only
 # unconfigured resource types (MedicationAdministration, Specimen, Organization).
 #
+# The two Medication files are read only to look up the codes that
+# MedicationRequest references; they produce no table and no events. Their
+# patterns are exact because ``MimicMedication*`` would also open the
+# administration, dispense and statement files.
+#
 # For a generic export where everything lives in ``bundles.ndjson.gz`` /
 # ``**/*.ndjson.gz``, leave this commented out and the streamer will filter
 # resources by ``resourceType`` after parsing — correct, just slower.
@@ -43,6 +48,8 @@ glob_patterns:
   - "**/MimicCondition*.ndjson.gz"
   - "**/MimicObservation*.ndjson.gz"
   - "**/MimicMedicationRequest*.ndjson.gz"
+  - "**/MimicMedication.ndjson.gz"
+  - "**/MimicMedicationMix.ndjson.gz"
   - "**/MimicProcedure*.ndjson.gz"
 
 
@@ -67,8 +74,10 @@ glob_patterns:
 #   ref_id         "{ "reference": "Patient/p1" }" -> "p1".
 #   coding_key     CodeableConcept -> "system|code" of its first coding.
 #   bool_norm      JSON boolean / "true"/"false" string -> "true"/"false"/None.
-#   med_concept    MedicationRequest.medication[x] -> codeable-concept or
-#                  "MedicationRequest/reference|<id>" fallback.
+#   med_concept    MedicationRequest.medication[x] -> "system|code", inline or
+#                  from the referenced Medication; otherwise
+#                  "MedicationRequest/reference|<id>", e.g. for mixes, which
+#                  have no code in this export. See the FHIRDataset docs page.
 #
 # Adding a new transform: register it in TRANSFORMS in utils.py; reference it
 # by name here.

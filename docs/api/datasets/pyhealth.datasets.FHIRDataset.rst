@@ -161,12 +161,54 @@ Available transforms (defined in
 ``ref_id``          Reference object or ``"Patient/p1"`` -> ``"p1"``.
 ``coding_key``      CodeableConcept -> ``"system|code"`` of its first coding.
 ``bool_norm``       JSON boolean / ``"true"``/``"false"`` -> ``"true"``/``"false"``/None.
-``med_concept``     MedicationRequest medication[x] -> codeable-concept or
-                    ``"MedicationRequest/reference|<id>"`` fallback.
+``med_concept``     MedicationRequest medication[x] -> ``"system|code"``, inline or
+                    from the referenced Medication; otherwise
+                    ``"MedicationRequest/reference|<id>"``. See below.
 ==================  ===========================================================
 
 Adding a new transform is a one-liner: register a callable in ``TRANSFORMS``
-in ``utils.py`` and reference it by name from the YAML.
+in ``utils.py`` and reference it by name from the YAML. It must return a string
+or ``None``.
+
+Medication references
+^^^^^^^^^^^^^^^^^^^^^
+
+A ``MedicationRequest`` either carries its code inline or points to a separate
+``Medication`` resource. For a relative reference, ``Medication/<id>``, a
+``med_concept`` column gets the ``"system|code"`` of the first coding of that
+``Medication``. It may be in any file that ``glob_patterns`` matches, and it
+needs no ``resource_specs:`` entry: it is used as a lookup and adds no events.
+
+The request and the ``Medication`` must have the same FHIR base URL, since servers
+can use the same id for different medications. The base URL is the part of the
+``fullUrl`` before ``<resourceType>/<id>``, in a Bundle entry or a
+``{"fullUrl": ..., "resource": ...}`` line. Resources without a ``fullUrl`` match
+each other, so do not combine such exports from different servers in one dataset.
+
+The key stays ``"MedicationRequest/reference|<id>"`` when
+
+* the ``Medication`` is not in the files read, or not for the same FHIR base
+  URL (a warning gives the count);
+* the system or code of its first coding is missing or blank, or it has no coding,
+  such as a mix that only lists ingredients;
+* several copies of it for one base URL disagree on the code (a warning gives the
+  count);
+* the reference has any other form, for example absolute, versioned, contained,
+  ``urn:uuid``, nested in another object or with an invalid FHIR id; or
+* the ``fullUrl`` of the request or of the ``Medication`` is not an HTTP(S) URL
+  that ends in its own resource type and id, for example a ``urn:uuid``.
+
+Such a key has no clinical meaning, and different medications can share one when
+their references are versioned or contained, or come from different servers.
+
+Codes are taken as they are in the source, without mapping to another terminology.
+
+Every table with a ``med_concept`` column is held whole in a temporary file until
+the last input file has been read. Allow disk space for it in the cache directory.
+
+The cache does not track the source files. After adding ``Medication`` files to
+an export that has already been loaded with the same patterns, call
+:meth:`~pyhealth.datasets.BaseDataset.clear_cache`.
 
 Section 3: ``tables:`` (how rows are exposed as events)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
