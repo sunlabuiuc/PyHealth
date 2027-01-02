@@ -50,6 +50,12 @@ class ClinicalFusion(BaseModel):
       - ``late``: averages modality-specific classifier logits.
       - ``gated``: learns adaptive softmax attention weights over modality representations.
 
+    Supported input processors are tensor-valued PyHealth processors such as
+    ``sequence``, ``tensor``, and ``nested_sequence``. Unlike ``MultimodalRNN``,
+    each modality GRU compacts out both trailing padding and interior all-zero
+    timesteps before ``pack_padded_sequence`` so zero-filled gaps do not alter
+    recurrent states.
+
     Paper:
         Zhang, D., Yin, C., Zeng, J., Yuan, X., & Zhang, P. (2020).
         Combining structured and unstructured data for predictive models: a deep
@@ -128,22 +134,6 @@ class ClinicalFusion(BaseModel):
         else:
             self.joint_head = nn.Identity()
 
-    def _unpack_feature(
-        self,
-        feature_key: str,
-        feature: torch.Tensor | tuple[torch.Tensor, ...],
-    ) -> tuple[torch.Tensor, torch.Tensor | None]:
-        """Extract ``(value, mask)`` from an embedding tensor or processor tuple."""
-        if isinstance(feature, torch.Tensor):
-            return feature, None
-        processor = self.dataset.input_processors[feature_key]
-        schema = processor.schema()
-        value = feature[schema.index("value")] if "value" in schema else feature[0]
-        mask = feature[schema.index("mask")] if "mask" in schema else None
-        if len(feature) == len(schema) + 1 and mask is None:
-            mask = feature[-1]
-        return value, mask
-
     def _encode_modality(
         self,
         key: str,
@@ -210,21 +200,20 @@ class ClinicalFusion(BaseModel):
 
         return self.dropout(self.act(last_h))
 
-    def forward_from_embedding(
+    def _forward_with_embeddings(
         self,
-        **kwargs: torch.Tensor | tuple[torch.Tensor, ...],
+        embeddings: dict[str, torch.Tensor],
+        step_masks: dict[str, torch.Tensor] | None = None,
+        **kwargs: torch.Tensor,
     ) -> dict[str, torch.Tensor]:
-        """Forward pass consuming pre-computed per-feature embeddings as keywords.
-
-        Compatible with PyHealth interpretability methods that invoke
-        ``model.forward_from_embedding(**inputs)``. In ``late`` fusion mode,
-        ``logit`` is the mean of per-modality classifier logits, while
-        ``embed=True`` returns the mean of per-modality hidden representations.
-        """
-        reps = []
-        for key in self.feature_keys:
-            val, mask = self._unpack_feature(key, kwargs[key])
-            reps.append(self._encode_modality(key, val, mask=mask))
+        reps = [
+            self._encode_modality(
+                key,
+                embeddings[key],
+                mask=step_masks.get(key) if step_masks else None,
+            )
+            for key in self.feature_keys
+        ]
 
         if self.fusion_mode == "early":
             fused = torch.cat(reps, dim=-1)
@@ -248,15 +237,28 @@ class ClinicalFusion(BaseModel):
             out["embed"] = fused
         return out
 
+    def forward_from_embedding(
+        self,
+        **kwargs: torch.Tensor,
+    ) -> dict[str, torch.Tensor]:
+        """Forward pass consuming pre-computed per-feature embedding tensors.
+
+        Compatible with PyHealth interpretability methods that invoke
+        ``model.forward_from_embedding(**inputs)``. In ``late`` fusion mode,
+        ``logit`` is the mean of per-modality classifier logits, while
+        ``embed=True`` returns the mean of per-modality hidden representations.
+        """
+        embeddings = {key: kwargs[key] for key in self.feature_keys}
+        return self._forward_with_embeddings(embeddings, step_masks=None, **kwargs)
+
     def forward(self, **kwargs) -> dict[str, torch.Tensor]:
         """Forward propagation over a PyHealth batch dictionary."""
         raw_feats = {k: kwargs[k] for k in self.feature_keys}
         layers = self.embedding_model.embedding_layers
         step_masks: dict[str, torch.Tensor] = {}
-        for key, raw_feat in raw_feats.items():
-            raw_val, raw_mask = self._unpack_feature(key, raw_feat)
+        for key, raw_val in raw_feats.items():
             if (
-                raw_mask is None
+                isinstance(raw_val, torch.Tensor)
                 and raw_val.dim() == 3
                 and key in layers
                 and isinstance(layers[key], nn.Linear)
@@ -264,14 +266,4 @@ class ClinicalFusion(BaseModel):
                 step_masks[key] = get_step_mask(raw_val.to(self.device))
 
         embedded = self.embedding_model(raw_feats)
-        forward_kwargs = dict(kwargs)
-        for key in self.feature_keys:
-            emb = embedded[key]
-            if key in step_masks:
-                if isinstance(emb, torch.Tensor):
-                    forward_kwargs[key] = (emb, step_masks[key])
-                else:
-                    forward_kwargs[key] = (*emb, step_masks[key])
-            else:
-                forward_kwargs[key] = emb
-        return self.forward_from_embedding(**forward_kwargs)
+        return self._forward_with_embeddings(embedded, step_masks=step_masks, **kwargs)

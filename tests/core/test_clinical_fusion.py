@@ -71,11 +71,7 @@ class TestClinicalFusion(unittest.TestCase):
                 o1 = model(**batch, embed=True)
                 embs = model.embedding_model({k: batch[k] for k in model.feature_keys})
                 o2 = model.forward_from_embedding(**embs, label=batch["label"], embed=True)
-                o3 = model.forward_from_embedding(
-                    **{k: (v,) for k, v in embs.items()}, label=batch["label"], embed=True
-                )
             self.assertTrue(torch.allclose(o1["logit"], o2["logit"], atol=1e-5))
-            self.assertTrue(torch.allclose(o1["logit"], o3["logit"], atol=1e-5))
             self.assertTrue(torch.allclose(o1["embed"], o2["embed"], atol=1e-5))
 
     def test_padding_invariance_packed_gru(self):
@@ -187,6 +183,28 @@ class TestClinicalFusion(unittest.TestCase):
             self.assertTrue(torch.allclose(o_fwd["logit"], o_emb["logit"], atol=1e-5))
             self.assertTrue(torch.allclose(o_fwd["embed"], o_emb["embed"], atol=1e-5))
             self.assertTrue(torch.allclose(o_single["logit"], o_emb["logit"][:1], atol=1e-5))
+
+    def test_late_mode_averages_per_modality_logits(self):
+        model = ClinicalFusion(
+            dataset=self.dataset,
+            embedding_dim=16,
+            hidden_dim=16,
+            fusion_mode="late",
+            dropout=0.0,
+        )
+        model.eval()
+        batch = next(iter(get_dataloader(self.dataset, batch_size=2, shuffle=False)))
+        with torch.no_grad():
+            out = model(**batch)
+            embs = model.embedding_model({k: batch[k] for k in model.feature_keys})
+            expected_logits = torch.stack(
+                [
+                    model.modality_heads[k](model._encode_modality(k, embs[k]))
+                    for k in model.feature_keys
+                ],
+                dim=0,
+            ).mean(dim=0)
+        self.assertTrue(torch.allclose(out["logit"], expected_logits, atol=1e-6))
 
     def test_invalid_mode_raises(self):
         with self.assertRaises(ValueError):
