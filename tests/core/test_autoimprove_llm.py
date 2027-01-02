@@ -43,7 +43,7 @@ class TestOpenAILLM(unittest.TestCase):
                 OpenAILLM(client=client, extra_body=extra)("sys", "hi"),
                 "hello",
             )
-            self.assertEqual(calls[0]["model"], "gpt-4o")
+            self.assertEqual(calls[0]["model"], "gpt-6-luna")
             self.assertEqual(calls[0]["max_completion_tokens"], 16000)
             self.assertNotIn("max_tokens", calls[0])
             self.assertEqual(calls[0]["extra_body"], extra)
