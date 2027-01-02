@@ -1,7 +1,8 @@
 """FHIR NDJSON parsing, generic flattening, and tabular table writing.
 
 This module is the **stateless engine** behind FHIR-to-tabular conversion. It
-knows nothing about any specific FHIR source or resource type: the per-resource
+knows nothing about any specific FHIR source or resource type (except
+``Medication``, to resolve references to it): the per-resource
 projection is supplied as a declarative registry of :class:`ResourceSpec` objects
 (see ``MIMIC4FHIR.RESOURCE_SPECS`` for an example) and applied generically by
 :func:`flatten_resource`.
@@ -29,8 +30,12 @@ Authors:
 
 from __future__ import annotations
 
+import contextlib
 import gzip
 import logging
+import pickle
+import re
+import tempfile
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
@@ -79,7 +84,7 @@ __all__ = [
 
 # Bump when the flattening engine or its output layout changes; folded into the
 # dataset cache identity so stale caches rebuild automatically.
-FHIR_SCHEMA_VERSION = 4
+FHIR_SCHEMA_VERSION = 5
 
 SUPPORTED_OUTPUT_FORMATS = ("parquet", "csv", "tsv")
 
@@ -313,12 +318,18 @@ def _coding_key(coding: Dict[str, Any]) -> str:
 
 def _first_coding(obj: Optional[Dict[str, Any]]) -> Optional[str]:
     """CodeableConcept -> ``"system|code"`` for its first coding (or None)."""
+    codings = _codings(obj)
+    return _coding_key(codings[0]) if codings else None
+
+
+def _codings(obj: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Codings of a CodeableConcept, which may be wrapped in ``concept``."""
     if not isinstance(obj, dict):
-        return None
+        return []
     codings = obj.get("coding") or []
     if not codings and "concept" in obj:
         codings = (obj.get("concept") or {}).get("coding") or []
-    return _coding_key(codings[0]) if codings else None
+    return codings
 
 
 def _ref_id(ref: Optional[Any]) -> Optional[str]:
@@ -363,6 +374,8 @@ def _medication_concept_key(value: Any) -> Optional[str]:
 
     Accepts either a ``medicationCodeableConcept`` (-> ``"system|code"``) or a
     ``medicationReference`` (-> ``"MedicationRequest/reference|<id>"``).
+    :func:`stream_fhir_ndjson_to_flat_tables` later replaces the reference key
+    with the code of the Medication where it can.
     """
     if not isinstance(value, dict):
         return None
@@ -376,13 +389,66 @@ def _medication_concept_key(value: Any) -> Optional[str]:
     return None
 
 
+# The FHIR R4 ``id`` type.
+_FHIR_ID = r"[A-Za-z0-9.-]{1,64}"
+_MEDICATION_REFERENCE = re.compile(f"Medication/{_FHIR_ID}")
+_RESTFUL_URL = re.compile(f"(https?://.+/)([A-Za-z]+)/({_FHIR_ID})")
+
+
+def _medication_reference(value: dict[str, Any]) -> str | None:
+    """``{"reference": "Medication/m1"}`` -> ``"Medication/m1"``.
+
+    None unless the reference is relative and its id is a valid FHIR id.
+    """
+    ref = value.get("reference")
+    if isinstance(ref, str) and _MEDICATION_REFERENCE.fullmatch(ref):
+        return ref
+    return None
+
+
+def _server_root(full_url: Any, resource: dict[str, Any]) -> str | None:
+    """FHIR base URL that relative references in *resource* resolve against.
+
+    ``"http://a/fhir/Patient/p1"`` -> ``"http://a/fhir/"``. Empty if there is no
+    ``fullUrl``. None if the ``fullUrl`` is not an HTTP(S) URL that ends in the
+    type and id of *resource*, because the base URL is then unknown.
+    See https://hl7.org/fhir/R4/bundle.html#references.
+    """
+    if full_url is None:
+        return ""
+    match = _RESTFUL_URL.fullmatch(full_url) if isinstance(full_url, str) else None
+    if match is None:
+        return None
+    root, *identity = match.groups()
+    if identity != [resource.get("resourceType"), resource.get("id")]:
+        return None
+    return root
+
+
+def _medication_code_key(medication: dict[str, Any]) -> str | None:
+    """Medication -> ``"system|code"`` of its first coding.
+
+    None if the system or code is missing or blank, or if the resource's ``code``
+    is malformed, so that one bad Medication does not abort the ingest.
+    """
+    try:
+        codings = _codings(medication.get("code"))
+        coding = codings[0] if codings else {}
+        parts = (coding.get("system"), coding.get("code"))
+    except (AttributeError, KeyError, TypeError):
+        return None
+    if not all(isinstance(part, str) and part.strip() for part in parts):
+        return None
+    return _coding_key(coding)
+
+
 def _identity(value: Any) -> Optional[str]:
     if value is None or isinstance(value, str):
         return value
     return str(value)
 
 
-# Transform registry: how a located leaf becomes a flat scalar string.
+# Transform registry: how a located leaf becomes a flat scalar string or None.
 TRANSFORMS = {
     "identity": _identity,
     "ref_id": _ref_id,
@@ -406,6 +472,14 @@ def iter_resources_from_ndjson_obj(obj: Dict[str, Any]) -> Iterator[Dict[str, An
         >>> list(iter_resources_from_ndjson_obj({"resourceType": "Patient", "id": "p1"}))
         [{'resourceType': 'Patient', 'id': 'p1'}]
     """
+    for _, resource in _iter_resources_with_full_url(obj):
+        yield resource
+
+
+def _iter_resources_with_full_url(
+    obj: dict[str, Any],
+) -> Iterator[tuple[Any, dict[str, Any]]]:
+    """Yield ``(fullUrl, resource)`` pairs; ``fullUrl`` is None where absent."""
     if "entry" in obj:
         entries = obj.get("entry")
         if not isinstance(entries, list):
@@ -415,11 +489,11 @@ def iter_resources_from_ndjson_obj(obj: Dict[str, Any]) -> Iterator[Dict[str, An
                 continue
             resource = entry.get("resource")
             if isinstance(resource, dict):
-                yield resource
+                yield entry.get("fullUrl"), resource
         return
     resource = _unwrap_resource_dict(obj)
     if resource is not None:
-        yield resource
+        yield obj.get("fullUrl"), resource
 
 
 def iter_ndjson_objects(path: Path) -> Iterator[Dict[str, Any]]:
@@ -575,6 +649,152 @@ class _BufferedTableWriter:
 
 
 # ---------------------------------------------------------------------------
+# Medication reference resolution
+# ---------------------------------------------------------------------------
+
+
+class _MedicationReferenceResolver:
+    """Replaces ``med_concept`` reference keys with the code of the Medication.
+
+    A Medication may come after the rows that reference it, so the rows of every
+    table with a ``med_concept`` column are held in a temporary file (the spool)
+    and written to their table after the last input file. Without such a column
+    the resolver does nothing.
+
+    Medications are identified by FHIR base URL and id, as in
+    ``"http://a/fhir/Medication/m1"``, because servers can use the same id for
+    different medications. Without a ``fullUrl`` this is just ``"Medication/m1"``.
+
+    Args:
+        specs: The spec registry of the ingest.
+        columns: Output table name -> its column names.
+        out_dir: Output directory of the flat tables; also holds the spool.
+    """
+
+    def __init__(
+        self,
+        specs: Mapping[str, ResourceSpec],
+        columns: Mapping[str, Sequence[str]],
+        out_dir: Path,
+    ) -> None:
+        # resourceType -> its med_concept columns that are in the output table.
+        self._columns: dict[str, dict[str, Col]] = {}
+        # Tables whose rows go through the spool.
+        self.tables: set[str] = set()
+        for resource_type, spec in specs.items():
+            self._columns[resource_type] = {
+                name: col
+                for name, col in spec.columns.items()
+                if col.transform == "med_concept" and name in columns[spec.table]
+            }
+            if self._columns[resource_type]:
+                self.tables.add(spec.table)
+        # Medication -> "system|code", or None if it has no usable code.
+        self._keys: dict[str, str | None] = {}
+        self._conflicting: set[str] = set()
+        self._outcomes: Counter = Counter()
+        # Temporary file of pickled rows, read only by this process.
+        self._spool = None
+        self._spooled = 0
+        if self.tables:
+            self._spool = tempfile.TemporaryFile(dir=out_dir)  # noqa: SIM115
+
+    def index(self, full_url: Any, medication: dict[str, Any]) -> None:
+        """Remember the code of one Medication resource."""
+        root = _server_root(full_url, medication)
+        med_id = medication.get("id")
+        if root is None or not isinstance(med_id, str):
+            return
+        target = f"{root}Medication/{med_id}"
+        key = _medication_code_key(medication)
+        if self._keys.setdefault(target, key) != key:
+            self._conflicting.add(target)
+
+    def add(
+        self,
+        table: str,
+        full_url: Any,
+        resource: dict[str, Any],
+        row: dict[str, str | None],
+    ) -> None:
+        """Spool one *row* of *table* with the Medications *resource* references."""
+        targets: dict[str, str] = {}
+        for name, col in self._columns[resource["resourceType"]].items():
+            value = _first_located(resource, col.locate)
+            # As in _medication_concept_key, an inline code wins over a reference.
+            if not isinstance(value, dict) or _first_coding(value):
+                continue
+            if not value.get("reference"):
+                continue
+            root = _server_root(full_url, resource)
+            reference = _medication_reference(value)
+            if root is None or reference is None:
+                self._outcomes["unsupported"] += 1
+            else:
+                targets[name] = root + reference
+        pickle.dump((table, row, targets), self._spool, pickle.HIGHEST_PROTOCOL)
+        self._spooled += 1
+
+    def write_to(self, writers: Mapping[str, _BufferedTableWriter]) -> None:
+        """Send the spooled rows, resolved and in input order, to *writers*."""
+        if self._spool is None:
+            return
+        self._spool.seek(0)
+        # Counted, so that a truncated spool raises instead of losing rows.
+        for _ in range(self._spooled):
+            table, row, targets = pickle.load(self._spool)
+            for name, target in targets.items():
+                row[name] = self._resolve(target) or row[name]
+            writers[table].add(row)
+
+    def _resolve(self, target: str) -> str | None:
+        """The code of a Medication, or None to keep the reference."""
+        key = None
+        if target not in self._keys:
+            outcome = "missing"
+        elif target in self._conflicting:
+            outcome = "conflicting"
+        else:
+            key = self._keys[target]
+            outcome = "resolved" if key else "uncoded"
+        self._outcomes[outcome] += 1
+        return key
+
+    def close(self) -> None:
+        """Delete the spool."""
+        if self._spool is not None:
+            # The spool is discarded, so an error while flushing it is harmless.
+            with contextlib.suppress(OSError):
+                self._spool.close()
+
+    def log_summary(self) -> None:
+        """Log how many references were resolved, and why others were not."""
+        if not self._outcomes:
+            return
+        logger.info(
+            "FHIR flatten: medication references: %d resolved to a code; kept "
+            "unresolved: %d to a Medication without a usable code, %d in an "
+            "unsupported form or with an unknown FHIR base URL.",
+            self._outcomes["resolved"],
+            self._outcomes["uncoded"],
+            self._outcomes["unsupported"],
+        )
+        if self._outcomes["missing"]:
+            logger.warning(
+                "FHIR flatten: kept %d medication reference(s) unresolved because "
+                "the Medication is not in the input, or not for the same FHIR base "
+                "URL. Check that glob_patterns covers the Medication files.",
+                self._outcomes["missing"],
+            )
+        if self._outcomes["conflicting"]:
+            logger.warning(
+                "FHIR flatten: kept %d medication reference(s) unresolved because "
+                "copies of the Medication disagree on its code.",
+                self._outcomes["conflicting"],
+            )
+
+
+# ---------------------------------------------------------------------------
 # Pipeline
 # ---------------------------------------------------------------------------
 
@@ -609,12 +829,27 @@ def stream_fhir_ndjson_to_flat_tables(
     *specs*, or which is missing a ``required`` field, is dropped and counted; a
     summary is logged at the end so corruption is visible rather than silent.
 
+    In a ``med_concept`` column, a relative ``Medication/<id>`` reference becomes
+    the ``"system|code"`` of that Medication, which may be in any input file but
+    must have the same FHIR base URL (taken from ``fullUrl``). If the Medication is
+    missing, has no usable code, or has copies that disagree on the code, the
+    ``"MedicationRequest/reference|<id>"`` key is kept. Medications used for this
+    lookup add no rows and are not counted, unless *specs* includes ``Medication``.
+    The rows of a table with such a column are held in a temporary file in
+    *out_dir* until the last input file is read.
+
     Args:
         root: Root directory containing NDJSON/NDJSON.GZ files.
         glob_pattern: Single glob string or sequence of glob strings.
         out_dir: Output directory for per-resource-type tables.
         specs: Registry mapping FHIR resourceType -> :class:`ResourceSpec`.
         output_format: One of :data:`SUPPORTED_OUTPUT_FORMATS`.
+
+    Examples:
+        >>> specs = {"Patient": ResourceSpec("patient", {"patient_id": Col(("id",))})}
+        >>> stream_fhir_ndjson_to_flat_tables(
+        ...     Path("/data/fhir"), "**/*.ndjson.gz", Path("/data/flat"), specs
+        ... )  # doctest: +SKIP
     """
     if output_format not in SUPPORTED_OUTPUT_FORMATS:
         raise ValueError(
@@ -632,6 +867,7 @@ def stream_fhir_ndjson_to_flat_tables(
         )
         for name in tables
     }
+    references = _MedicationReferenceResolver(specs, columns, out_dir)
 
     ingested: Counter = Counter()
     dropped: Counter = Counter()
@@ -639,8 +875,12 @@ def stream_fhir_ndjson_to_flat_tables(
     try:
         for file_path in sorted_ndjson_files(root, glob_pattern):
             for ndjson_obj in iter_ndjson_objects(file_path):
-                for resource in iter_resources_from_ndjson_obj(ndjson_obj):
+                for full_url, resource in _iter_resources_with_full_url(ndjson_obj):
                     resource_type = resource.get("resourceType")
+                    if references.tables and resource_type == "Medication":
+                        references.index(full_url, resource)
+                        if resource_type not in specs:
+                            continue
                     result = flatten_resource(resource, specs)
                     if result is None:
                         if resource_type in specs:
@@ -649,9 +889,14 @@ def stream_fhir_ndjson_to_flat_tables(
                             skipped_unconfigured[resource_type] += 1
                         continue
                     table_name, row = result
-                    writers[table_name].add(row)
+                    if table_name in references.tables:
+                        references.add(table_name, full_url, resource, row)
+                    else:
+                        writers[table_name].add(row)
                     ingested[table_name] += 1
+        references.write_to(writers)
     finally:
+        references.close()
         for writer in writers.values():
             writer.close()
 
@@ -675,6 +920,7 @@ def stream_fhir_ndjson_to_flat_tables(
             len(skipped_unconfigured),
             dict(skipped_unconfigured),
         )
+    references.log_summary()
 
 
 def _scan_flat_table(path: Path, output_format: str) -> pl.LazyFrame:
