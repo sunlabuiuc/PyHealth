@@ -16,6 +16,7 @@ import yaml
 
 from pyhealth.benchmarks import ModelBenchmark
 from pyhealth.benchmarks.leaderboard_criteria import add_criteria, check_criteria
+from pyhealth.benchmarks.robustness import _build_missing_history_report
 from pyhealth.metrics.bootstrap import bootstrap_ci
 
 REPO = Path(__file__).resolve().parents[2]
@@ -179,6 +180,17 @@ class TestLeaderboardCriteria(unittest.TestCase):
                 "mae_over_baseline": True,
             },
         )
+
+    def test_robustness_paths_are_keys_of_the_missing_history_benchmark(self):
+        config = yaml.safe_load(
+            (REPO / "leaderboard/model/leaderboard.yaml").read_text("utf-8")
+        )
+        scores = {"roc_auc": 0.8, "mae": 3.0}
+        report = _build_missing_history_report(scores, {0.5: scores}, (0.5,), ("x",))
+        paths = [c["path"] for c in config["criteria"] if c["kind"] == "robustness"]
+        self.assertEqual(len(paths), 4)
+        for path in paths:
+            self.assertIn(path, [["metrics", key] for key in report.flat_metrics()])
 
     def test_unreadable_result_is_null_and_logged(self):
         self.write("rnn", {"ECE": _stat(0.1)})

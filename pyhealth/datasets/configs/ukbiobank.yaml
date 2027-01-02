@@ -1,0 +1,10 @@
+# One wide UK Biobank participant table. UKBiobankDataset.preprocess_ukb turns
+# it into one row per event before these columns are read.
+version: "1.0"
+tables:
+  ukb:
+    file_path: "participant.csv"
+    patient_id: "eid"
+    timestamp: "date"
+    attributes:
+      - "code"

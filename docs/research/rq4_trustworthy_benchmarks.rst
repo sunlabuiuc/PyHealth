@@ -190,10 +190,13 @@ names a source folder under ``env.yaml``'s ``output_dir`` and a key path inside
 ``<task id>/<model id>/result.json``:
 
 - **Confidence intervals and calibration**: per-seed bootstrap intervals, ECE
-  and Brier score, once ``ModelBenchmark`` saves them (BTY-96).
+  and Brier score, once ``ModelBenchmark`` saves them (BTY-96). ECE and Brier
+  score must also be listed in the task file's ``training.metrics``.
 - **Robustness**: performance with 50% of the history removed and the mean drop
-  over the rates that were run (10--50% by default), from ``MissingHistoryBenchmark`` run on the leaderboard task
-  files with ``<output_dir>/missing_history`` as its output directory.
+  over the rates that were run (10--50% by default), from
+  ``MissingHistoryBenchmark`` run on the leaderboard task files with
+  ``<output_dir>/missing_history`` as its output directory. Only the version is
+  compared with the board, so run it with the seeds of the task file.
 - **Trivial baselines**: the gain over the best trivial baseline of the same
   task, once the baselines are models of the task files (BTY-97).
 - **Fairness**: the AUROC of the worst sex subgroup, once the model's

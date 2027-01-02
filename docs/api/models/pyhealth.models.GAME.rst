@@ -4,11 +4,17 @@ pyhealth.models.GAME
 Overview
 --------
 
-GAME (Han et al., "Representation learning to advance multi-institutional
+GAME (Zhou, Tong, et al., "Representation learning to advance multi-institutional
 studies with electronic health record data from US and France", `Nature
 Communications 2025 <https://doi.org/10.1038/s41467-025-56837-1>`_) provides
 globally aligned medical embeddings across multi-institutional EHR coding
 systems.
+
+Source: Zhou, Tong, et al., `Nature Communications 2025 <https://doi.org/10.1038/s41467-025-56837-1>`_; official code: `celehs/GAME <https://github.com/celehs/GAME>`_.
+
+Note: The sequence classifier in :class:`~pyhealth.models.GAME` (the temporal GRU, LSTM, or
+Transformer backbone with visit pooling) is a PyHealth addition for downstream
+prediction; it is not part of the original GAME embedding method.
 
 Traditional electronic health record (EHR) studies across diverse hospitals
 (such as MIMIC-IV and OMOP systems) encounter severe vocabulary heterogeneity:

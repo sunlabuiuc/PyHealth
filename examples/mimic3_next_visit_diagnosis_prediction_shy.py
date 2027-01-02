@@ -93,12 +93,12 @@ Usage:
         --root /path/to/mimic-iii/1.4 --experiments baseline recovery
     python examples/mimic3_next_visit_diagnosis_prediction_shy.py \\
         --root /path/to/mimic-iii/1.4 --experiments baseline retain_tuned
-
-    The ``retain_hparams`` grid, one seed per call (repeat with ``--seed 1``
-    and ``--seed 2``, changing the output folder to match):
     python examples/mimic3_next_visit_diagnosis_prediction_shy.py \\
         --root /path/to/mimic-iii/1.4 --experiments retain_hparams \\
         --seed 0 --output ./output/retain_grid_seed0
+
+The last command runs the ``retain_hparams`` grid for one seed. Repeat it with
+``--seed 1`` and ``--seed 2``, changing the output folder to match.
 """
 
 import argparse

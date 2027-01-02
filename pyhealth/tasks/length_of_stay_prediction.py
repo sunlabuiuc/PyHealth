@@ -5,6 +5,10 @@ from pyhealth.data.data import Patient
 
 from .base_task import BaseTask
 
+# Part of the cache key of the tasks that label stays with categorize_los, so that
+# samples cached while day 14 was still in category 8 are rebuilt.
+_LOS_CATEGORY_CACHE_VERSION = "two_week_boundary_v1"
+
 
 def categorize_los(days: int):
     """Categorizes length of stay into 10 categories.
@@ -13,11 +17,20 @@ def categorize_los(days: int):
     the first week, one for stays of over one week but less than two,
     and one for stays of over two weeks.
 
+    These are the bins of the MIMIC-III benchmark of Harutyunyan et al. (2019):
+    0-1, 1-2, ..., 7-8, 8-14 and 14+ days, each including its lower bound. A stay
+    of exactly two weeks is therefore in the last category.
+
     Args:
-        days: int, length of stay in days
+        days: int, length of stay in whole days (a partial day is dropped)
 
     Returns:
         category: int, category of length of stay
+
+    Examples:
+        >>> from pyhealth.tasks.length_of_stay_prediction import categorize_los
+        >>> [categorize_los(days) for days in (0, 1, 7, 8, 13, 14, 30)]
+        [0, 1, 7, 8, 8, 9, 9]
     """
     # ICU stays shorter than a day
     if days < 1:
@@ -26,9 +39,9 @@ def categorize_los(days: int):
     elif 1 <= days <= 7:
         return days
     # stays of over one week but less than two
-    elif 7 < days <= 14:
+    elif 7 < days < 14:
         return 8
-    # stays of over two weeks
+    # stays of two weeks or more
     else:
         return 9
 
@@ -74,6 +87,10 @@ class LengthOfStayPredictionMIMIC3(BaseTask):
         "drugs": "sequence",
     }
     output_schema: ClassVar[dict[str, str]] = {"los": "multiclass"}
+
+    def __init__(self, code_mapping: dict[str, tuple[str, str]] | None = None):
+        super().__init__(code_mapping=code_mapping)
+        self.cache_version = _LOS_CATEGORY_CACHE_VERSION
 
     def __call__(self, patient: Patient) -> list[dict]:
         samples = []
@@ -174,6 +191,10 @@ class LengthOfStayPredictionMIMIC4(BaseTask):
         "drugs": "sequence",
     }
     output_schema: ClassVar[dict[str, str]] = {"los": "multiclass"}
+
+    def __init__(self, code_mapping: dict[str, tuple[str, str]] | None = None):
+        super().__init__(code_mapping=code_mapping)
+        self.cache_version = _LOS_CATEGORY_CACHE_VERSION
 
     def __call__(self, patient: Patient) -> list[dict]:
         samples = []
@@ -322,6 +343,10 @@ class LengthOfStayPredictioneICU(BaseTask):
     }
     output_schema: ClassVar[dict[str, str]] = {"los": "multiclass"}
 
+    def __init__(self, code_mapping: dict[str, tuple[str, str]] | None = None):
+        super().__init__(code_mapping=code_mapping)
+        self.cache_version = _LOS_CATEGORY_CACHE_VERSION
+
     def __call__(self, patient: Patient) -> list[dict]:
         samples = []
 
@@ -447,6 +472,10 @@ class LengthOfStayPredictionOMOP(BaseTask):
         "drugs": "sequence",
     }
     output_schema: ClassVar[dict[str, str]] = {"los": "multiclass"}
+
+    def __init__(self, code_mapping: dict[str, tuple[str, str]] | None = None):
+        super().__init__(code_mapping=code_mapping)
+        self.cache_version = _LOS_CATEGORY_CACHE_VERSION
 
     def __call__(self, patient: Patient) -> list[dict]:
         samples = []
