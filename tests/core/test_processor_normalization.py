@@ -71,7 +71,9 @@ class TestGrid(unittest.TestCase):
         )
         for timestamps, values in cases:
             with self.subTest(timestamps=len(timestamps), values=len(values)):
-                with self.assertRaisesRegex(ValueError, "one value row per timestamp"):
+                with self.assertRaisesRegex(
+                    ValueError, "one value row per timestamp"
+                ):
                     sample_on_grid(timestamps, values, timedelta(hours=1))
 
     def test_sample_on_grid_rejects_invalid_grid_inputs(self):
@@ -94,14 +96,18 @@ class TestGrid(unittest.TestCase):
 
     def test_timeseries_processor_rejects_mismatched_timestamp_and_value_counts(self):
         processor = TimeseriesProcessor()
-        with self.assertRaisesRegex(ValueError, "one value row per timestamp"):
+        with self.assertRaisesRegex(
+            ValueError, "one value row per timestamp"
+        ):
             processor.process(([T0], [[1.0], [2.0]]))
 
     def test_temporal_timeseries_processor_rejects_extra_rows_before_sorting(self):
         timestamps = [T0 + timedelta(hours=2), T0]
         values = np.array([[2.0], [1.0], [3.0]])
 
-        with self.assertRaisesRegex(ValueError, "one value row per timestamp"):
+        with self.assertRaisesRegex(
+            ValueError, "one value row per timestamp"
+        ):
             TemporalTimeseriesProcessor().process((timestamps, values))
 
     def test_timeseries_processor_does_not_mark_observed_values_missing(self):
