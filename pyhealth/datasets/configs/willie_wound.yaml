@@ -1,0 +1,13 @@
+version: "1.0"
+tables:
+  willie_wound:
+    file_path: "willie-wound-metadata-pyhealth.csv"
+    patient_id: "patient_id"
+    timestamp: null
+    attributes:
+      - "record_id"
+      - "path"
+      - "label"
+      - "split"
+      - "source"
+      - "mask_path"
