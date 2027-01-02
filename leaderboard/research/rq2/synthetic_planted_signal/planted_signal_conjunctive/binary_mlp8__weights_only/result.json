@@ -1,0 +1,103 @@
+{
+  "version": "rq2_neurons_v1",
+  "git_commit": "0d9f92edeb4818f9e98ccde391c1fea68a9cfe1d",
+  "status": "success",
+  "cacheable": false,
+  "config_hash": "41f5d67b3254e59191a70977775996e469f45b3a2b251491f4e5db83f52564f9",
+  "metrics": {
+    "fit_and_export_seconds": {
+      "n": 3,
+      "mean": 0.0787412475,
+      "std": 0.0018470182
+    },
+    "model_accuracy": {
+      "n": 3,
+      "mean": 0.9666666667,
+      "std": 0.0272165527
+    },
+    "model_errors": {
+      "n": 3,
+      "mean": 1.0,
+      "std": 0.8164965809
+    },
+    "completion_tokens": {
+      "n": 3,
+      "mean": 0.0,
+      "std": 0.0
+    },
+    "failed": {
+      "n": 3,
+      "mean": 0.0,
+      "std": 0.0
+    },
+    "guessed_arity": {
+      "n": 3,
+      "mean": 2.0,
+      "std": 0.0
+    },
+    "permuted_target_mae": {
+      "n": 3,
+      "mean": 0.4590654294,
+      "std": 0.0327610834
+    },
+    "prompt_tokens": {
+      "n": 3,
+      "mean": 0.0,
+      "std": 0.0
+    },
+    "recovered": {
+      "n": 3,
+      "mean": 1.0,
+      "std": 0.0
+    },
+    "recovered_per_attempt": {
+      "n": 3,
+      "mean": 1.0,
+      "std": 0.0
+    },
+    "rule_accuracy": {
+      "n": 3,
+      "mean": 1.0,
+      "std": 0.0
+    },
+    "rule_model_agreement": {
+      "n": 3,
+      "mean": 0.9666666667,
+      "std": 0.0272165527
+    },
+    "simulation_mae": {
+      "n": 3,
+      "mean": 0.3630480769,
+      "std": 0.0582308415
+    },
+    "total_tokens": {
+      "n": 3,
+      "mean": 0.0,
+      "std": 0.0
+    },
+    "wall_seconds": {
+      "n": 3,
+      "mean": 0.0003582202,
+      "std": 4.2739e-06
+    }
+  },
+  "metadata": {
+    "dataset": "synthetic_planted_signal",
+    "task_id": "planted_signal_conjunctive",
+    "model_id": "binary_mlp8__weights_only",
+    "method_id": "weights_only",
+    "dataset_seed": 42,
+    "run_seeds": [
+      42,
+      1337,
+      2024
+    ],
+    "split_sizes": [
+      140,
+      30,
+      30
+    ],
+    "std": "population",
+    "version": "rq2_neurons_v1"
+  }
+}

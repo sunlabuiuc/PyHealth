@@ -1,0 +1,103 @@
+{
+  "version": "rq2_neurons_v1",
+  "git_commit": "0d9f92edeb4818f9e98ccde391c1fea68a9cfe1d",
+  "status": "success",
+  "cacheable": false,
+  "config_hash": "1b7a782c15d2ef371335fbac78efcfcb538b74806ad7a56e32c80ef254f46c6c",
+  "metrics": {
+    "fit_and_export_seconds": {
+      "n": 3,
+      "mean": 0.1687135932,
+      "std": 0.1260540977
+    },
+    "model_accuracy": {
+      "n": 3,
+      "mean": 1.0,
+      "std": 0.0
+    },
+    "model_errors": {
+      "n": 3,
+      "mean": 0.0,
+      "std": 0.0
+    },
+    "completion_tokens": {
+      "n": 3,
+      "mean": 0.0,
+      "std": 0.0
+    },
+    "failed": {
+      "n": 3,
+      "mean": 0.0,
+      "std": 0.0
+    },
+    "guessed_arity": {
+      "n": 3,
+      "mean": 1.0,
+      "std": 0.0
+    },
+    "permuted_target_mae": {
+      "n": 3,
+      "mean": 0.4929384044,
+      "std": 0.0799941581
+    },
+    "prompt_tokens": {
+      "n": 3,
+      "mean": 0.0,
+      "std": 0.0
+    },
+    "recovered": {
+      "n": 3,
+      "mean": 1.0,
+      "std": 0.0
+    },
+    "recovered_per_attempt": {
+      "n": 3,
+      "mean": 1.0,
+      "std": 0.0
+    },
+    "rule_accuracy": {
+      "n": 3,
+      "mean": 1.0,
+      "std": 0.0
+    },
+    "rule_model_agreement": {
+      "n": 3,
+      "mean": 1.0,
+      "std": 0.0
+    },
+    "simulation_mae": {
+      "n": 3,
+      "mean": 0.2704817312,
+      "std": 0.0734237169
+    },
+    "total_tokens": {
+      "n": 3,
+      "mean": 0.0,
+      "std": 0.0
+    },
+    "wall_seconds": {
+      "n": 3,
+      "mean": 0.0003643471,
+      "std": 6.3499e-06
+    }
+  },
+  "metadata": {
+    "dataset": "synthetic_planted_signal",
+    "task_id": "planted_signal_single",
+    "model_id": "binary_mlp8__weights_only",
+    "method_id": "weights_only",
+    "dataset_seed": 42,
+    "run_seeds": [
+      42,
+      1337,
+      2024
+    ],
+    "split_sizes": [
+      140,
+      30,
+      30
+    ],
+    "std": "population",
+    "version": "rq2_neurons_v1"
+  }
+}
