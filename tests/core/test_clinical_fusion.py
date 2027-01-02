@@ -143,6 +143,51 @@ class TestClinicalFusion(unittest.TestCase):
             )["logit"]
         self.assertTrue(torch.allclose(o_clean, o_gapped, atol=1e-5))
 
+    def test_unequal_length_continuous_labs_forward_vs_embedding_parity(self):
+        var_samples = [
+            {
+                "patient_id": "p0",
+                "visit_id": "v0",
+                "codes": ["I50", "E11"],
+                "notes": ["shortness", "edema"],
+                "labs": [[1.0, 2.0], [1.2, 2.3]],
+                "label": 1,
+            },
+            {
+                "patient_id": "p1",
+                "visit_id": "v1",
+                "codes": ["J06", "R51", "N18"],
+                "notes": ["stable", "discharge", "home", "followup"],
+                "labs": [[0.1, 0.2], [0.2, 0.3], [0.3, 0.4], [0.4, 0.5], [0.5, 0.6]],
+                "label": 0,
+            },
+        ]
+        ds = create_sample_dataset(
+            samples=var_samples,
+            input_schema={"codes": "sequence", "notes": "sequence", "labs": "tensor"},
+            output_schema={"label": "binary"},
+            dataset_name="test_cf_varlen_labs",
+        )
+        single_batch = next(iter(get_dataloader(ds, batch_size=1, shuffle=False)))
+        full_batch = next(iter(get_dataloader(ds, batch_size=2, shuffle=False)))
+        for mode in ("early", "late", "gated"):
+            model = ClinicalFusion(
+                dataset=ds,
+                embedding_dim=16,
+                hidden_dim=16,
+                fusion_mode=mode,
+                dropout=0.0,
+            )
+            model.eval()
+            with torch.no_grad():
+                o_single = model(**single_batch, embed=True)
+                o_fwd = model(**full_batch, embed=True)
+                embs = model.embedding_model({k: full_batch[k] for k in model.feature_keys})
+                o_emb = model.forward_from_embedding(**embs, label=full_batch["label"], embed=True)
+            self.assertTrue(torch.allclose(o_fwd["logit"], o_emb["logit"], atol=1e-5))
+            self.assertTrue(torch.allclose(o_fwd["embed"], o_emb["embed"], atol=1e-5))
+            self.assertTrue(torch.allclose(o_single["logit"], o_emb["logit"][:1], atol=1e-5))
+
     def test_invalid_mode_raises(self):
         with self.assertRaises(ValueError):
             ClinicalFusion(dataset=self.dataset, fusion_mode="invalid")
