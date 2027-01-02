@@ -342,3 +342,27 @@ from .flame import (
     FLAME as FLAME,
     ListwiseDrugScorer as ListwiseDrugScorer,
 )
+
+from .conv_medical_ner import (
+    ConvolutionMedicalNer as ConvolutionMedicalNer,
+    MultiScaleEntityCNN as MultiScaleEntityCNN,
+    TemporalConvEncoder as TemporalConvEncoder,
+)
+
+from .clinical_fusion import (
+    ClinicalFusion as ClinicalFusion,
+    GatedModalityFusion as GatedModalityFusion,
+)
+
+from .reprompt import (
+    RePrompT as RePrompT,
+    RecurrentPromptGenerator as RecurrentPromptGenerator,
+)
+
+from .udc_drl import (
+    ConditionAwareCalibration as ConditionAwareCalibration,
+    SharedEMACodebook as SharedEMACodebook,
+    TaskAwareContrastiveLoss as TaskAwareContrastiveLoss,
+    UDCDisentangledAligner as UDCDisentangledAligner,
+    extract_sapbert_embeddings as extract_sapbert_embeddings,
+)

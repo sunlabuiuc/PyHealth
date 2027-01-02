@@ -1,0 +1,19 @@
+version: "1.0"
+tables:
+  actigraph:
+    file_path: "mmash-actigraph.csv"
+    patient_id: "patient_id"
+    timestamp: "timestamp"
+    timestamp_format: "%Y-%m-%d %H:%M:%S"
+    attributes:
+      - "heart_rate"
+      - "steps"
+      - "vector_magnitude"
+  sleep:
+    file_path: "mmash-sleep.csv"
+    patient_id: "patient_id"
+    timestamp: "onset"
+    timestamp_format: "%Y-%m-%d %H:%M:%S"
+    attributes:
+      - "sleep_minutes"
+      - "efficiency"

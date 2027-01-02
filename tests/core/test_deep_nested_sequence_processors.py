@@ -210,11 +210,11 @@ class TestDeepNestedFloatsProcessor(unittest.TestCase):
         # Check values
         self.assertEqual(result[0, 0, 0].item(), 1.0)
         self.assertEqual(result[0, 0, 1].item(), 2.0)
-        # Padding at position 2 is forward-filled to 2.0
-        self.assertEqual(result[0, 0, 2].item(), 2.0)
+        # Padding at position 2 has no earlier visit: 0.0 (#1467)
+        self.assertEqual(result[0, 0, 2].item(), 0.0)
 
-    def test_forward_fill_within_features(self):
-        """Test forward fill for NaN values within feature dimensions."""
+    def test_forward_fill_does_not_cross_features(self):
+        """Missing values are only filled from earlier visits, per feature (#1467)."""
         processor = DeepNestedFloatsProcessor()
         samples = [{"values": [[[1.0, 2.0, 3.0]]]}]
         processor.fit(samples, "values")
@@ -222,15 +222,36 @@ class TestDeepNestedFloatsProcessor(unittest.TestCase):
         # One group, two visits
         result = processor.process([[[1.0, None, 3.0], [None, 5.0, 6.0]]])
 
-        # First visit: None at position 1 -> forward-filled to 1.0
+        # First visit: None at position 1 has no earlier value for that
+        # feature, so it is 0.0 -- not filled from position 0 (1.0)
         self.assertEqual(result[0, 0, 0].item(), 1.0)
-        self.assertEqual(result[0, 0, 1].item(), 1.0)
+        self.assertEqual(result[0, 0, 1].item(), 0.0)
         self.assertEqual(result[0, 0, 2].item(), 3.0)
 
-        # Second visit: None at position 0 -> forward-filled from previous visit
+        # Second visit: None at position 0 -> filled from previous visit
         self.assertEqual(result[0, 1, 0].item(), 1.0)
         self.assertEqual(result[0, 1, 1].item(), 5.0)
         self.assertEqual(result[0, 1, 2].item(), 6.0)
+
+    def test_missing_feature_not_filled_from_neighbour(self):
+        """Regression test for #1467 using the reported lab-vector example."""
+        processor = DeepNestedFloatsProcessor()
+        # sodium, potassium, chloride
+        processor.fit([{"labs": [[[140.0, 4.0, 100.0]]]}], "labs")
+
+        result = processor.process([[[140.0, None, 100.0]]])
+
+        # Potassium is missing and has no earlier visit: 0.0, not 140.0
+        self.assertEqual(result.tolist(), [[[140.0, 0.0, 100.0]]])
+
+    def test_temporal_fill_still_applies_per_feature(self):
+        """Forward fill across visits still works after removing pass 2."""
+        processor = DeepNestedFloatsProcessor()
+        processor.fit([{"values": [[[1.0, 2.0, 3.0]]]}], "values")
+
+        result = processor.process([[[1.0, 2.0, 3.0], [None, 5.0, None]]])
+
+        self.assertEqual(result.tolist(), [[[1.0, 2.0, 3.0], [1.0, 5.0, 3.0]]])
 
     def test_forward_fill_empty_visits(self):
         """Test forward fill for empty visits within a group."""
@@ -307,8 +328,8 @@ class TestDeepNestedFloatsProcessor(unittest.TestCase):
         self.assertEqual(result.shape, (1, 1, 3))
         self.assertEqual(result[0, 0, 0].item(), 1.0)
         self.assertEqual(result[0, 0, 1].item(), 2.0)
-        # Position 2 is padded NaN, then forward-filled to 2.0
-        self.assertEqual(result[0, 0, 2].item(), 2.0)
+        # Position 2 is padded and has no earlier visit: 0.0 (#1467)
+        self.assertEqual(result[0, 0, 2].item(), 0.0)
 
     def test_all_none_values(self):
         """Test handling when all values in the first visit are None."""
@@ -338,8 +359,8 @@ class TestDeepNestedFloatsProcessor(unittest.TestCase):
 
         # First visit
         self.assertEqual(result[0, 0, 0].item(), 1.0)
-        # "invalid" -> NaN -> forward-filled to 1.0
-        self.assertEqual(result[0, 0, 1].item(), 1.0)
+        # "invalid" -> NaN; no earlier visit for feature 1, so 0.0 (#1467)
+        self.assertEqual(result[0, 0, 1].item(), 0.0)
 
         # Second visit
         # None at position 0 should be forward-filled from previous visit

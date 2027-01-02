@@ -292,6 +292,7 @@ Available Tasks
     Patient Linkage (MIMIC-III) <tasks/pyhealth.tasks.patient_linkage_mimic3>
     Readmission Prediction <tasks/pyhealth.tasks.readmission_prediction>
     Stress Detection (PMData) <tasks/pyhealth.tasks.PMDataStressDetection>
+    MMASH Sleep Efficiency <tasks/pyhealth.tasks.MMASHSleepEfficiency>
     Sleep Staging <tasks/pyhealth.tasks.sleep_staging>
     Sleep Staging (SleepEDF) <tasks/pyhealth.tasks.SleepStagingSleepEDF>
     Sleep-EDF Forecasting <tasks/pyhealth.tasks.SleepEDFForecasting>
@@ -405,4 +406,5 @@ Available Tasks
     Planted-Signal Attribution Benchmark <tasks/pyhealth.tasks.planted_signal>
     Pediatric Appendicitis Prediction (UCI 938) <tasks/pyhealth.tasks.PediatricAppendicitisTask>
     Novel-class tasks <tasks/pyhealth.tasks.novelty>
+    Rare-Disease Prediction (UDC, MIMIC-III/IV & eICU) <tasks/pyhealth.tasks.RareDiseasePrediction>
     General-Ward Deterioration (MIMIC-IV) <tasks/pyhealth.tasks.WardDeteriorationMIMIC4>
