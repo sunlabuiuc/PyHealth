@@ -1,0 +1,171 @@
+{
+  "paper": {
+    "title": "In-depth Benchmarking of Deep Neural Network Architectures for ECG Diagnosis",
+    "citation": "Nonaka N, Seita J. MLHC 2021, PMLR 149. https://proceedings.mlr.press/v149/nonaka21a.html",
+    "locator": "Table 12, ResNet-18",
+    "dataset": "PTB-XL",
+    "task": "superdiagnostic multi-label classification",
+    "metrics": [
+      {
+        "name": "roc_auc_macro",
+        "reported_value": 0.933
+      }
+    ]
+  },
+  "controls": {
+    "dataset": {
+      "name": "PTBXLDataset",
+      "params": {
+        "sampling_rate": 500
+      }
+    },
+    "task": {
+      "name": "PTBXLMultilabelClassification",
+      "params": {
+        "label_set": "superdiagnostic",
+        "standardize": null
+      }
+    },
+    "normalize": "train_per_lead",
+    "split": {
+      "strategy": "official_folds",
+      "field": "strat_fold",
+      "train": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "validation": [
+        9
+      ],
+      "test": [
+        10
+      ]
+    },
+    "seeds": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "deviations": [
+      "The paper averages five trials with different data splits. This spec keeps the official folds and varies the training seed.",
+      "The paper picked batch size and learning rate by test AUROC. This spec uses the values it picked.",
+      "The paper gives a patience of 5 and validates every 5 epochs. This spec stops after 5 validations without a gain.",
+      "The GRU reads the 12 leads in steps of 0.1 s, scaled per lead with training statistics."
+    ]
+  },
+  "training": {
+    "source": "paper, Section 4 and Table 3",
+    "optimizer": "Adam",
+    "learning_rate": 0.001,
+    "batch_size": 64,
+    "max_epochs": 250,
+    "validate_every": 5,
+    "patience": 5,
+    "ecg_seconds": 10,
+    "crop_seconds": 2.5,
+    "monitor": "roc_auc_macro"
+  },
+  "commit": "516eb96d5ff6e079f3451616ef29e35da02d6479",
+  "samples": {
+    "train": 17084,
+    "validation": 2146,
+    "test": 2158
+  },
+  "patients": {
+    "train": 14823,
+    "validation": 1917,
+    "test": 1877
+  },
+  "classes": 5,
+  "classes_scored": 5,
+  "metric": "roc_auc_macro",
+  "reported": 0.933,
+  "reproduction": {
+    "mean": 0.925818,
+    "std": 0.00139,
+    "per_seed": [
+      0.927821,
+      0.92624,
+      0.924958,
+      0.923711,
+      0.926362
+    ],
+    "validation": {
+      "mean": 0.931504,
+      "std": 0.000749,
+      "per_seed": [
+        0.931887,
+        0.932633,
+        0.931428,
+        0.930366,
+        0.931208
+      ]
+    },
+    "best_epochs": [
+      35,
+      25,
+      45,
+      25,
+      45
+    ]
+  },
+  "baseline": {
+    "mean": 0.900347,
+    "std": 0.001387,
+    "per_seed": [
+      0.89793,
+      0.901982,
+      0.900466,
+      0.900022,
+      0.901337
+    ],
+    "model": "pyhealth.models.RNN (GRU)",
+    "learning_rate": 0.0003,
+    "learning_rate_validation": {
+      "0.0003": 0.909308,
+      "0.001": 0.899602,
+      "0.003": 0.819552
+    },
+    "validation": {
+      "mean": 0.908124,
+      "std": 0.000863,
+      "per_seed": [
+        0.909308,
+        0.908149,
+        0.908823,
+        0.907273,
+        0.90707
+      ]
+    }
+  },
+  "gap_to_reported": -0.007182,
+  "gap_to_baseline": 0.025471,
+  "bootstrap_95": {
+    "draws": 1000,
+    "unit": "patient",
+    "reproduction": [
+      0.919287,
+      0.932688
+    ],
+    "baseline": [
+      0.892277,
+      0.908638
+    ],
+    "reproduction_minus_reported": [
+      -0.013713,
+      -0.000312
+    ],
+    "reproduction_minus_baseline": [
+      0.020868,
+      0.030485
+    ]
+  }
+}
