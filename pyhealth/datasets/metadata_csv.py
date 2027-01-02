@@ -12,12 +12,16 @@ import hashlib
 import logging
 import os
 import shutil
+import time
 import uuid
 from pathlib import Path
 
 import pandas as pd
 
 logger = logging.getLogger(__name__)
+
+# how many times write_csv_if_changed tries os.replace before giving up
+_REPLACE_ATTEMPTS = 10
 
 
 def metadata_cache_dir(root: str | Path, dataset_key: str) -> Path:
@@ -138,9 +142,20 @@ def write_csv_if_changed(df: pd.DataFrame, path: str | Path) -> None:
     A file that already holds them is not touched, so its modification time,
     which is part of the dataset cache key, stays the same.
 
+    If ``path`` is a symlink and the content differs, the link itself is
+    replaced by a regular file and its target is left as it was.
+
+    On Windows, a file cannot be replaced while another process has it open.
+    The move is then retried for a few seconds, unless another writer has put
+    the same rows there in the meantime.
+
     Args:
         df: Rows to write, without the index.
         path: CSV file to create or replace.
+
+    Raises:
+        PermissionError: If the file still cannot be replaced after the
+            retries. The old file is left in place.
 
     Examples:
         >>> import tempfile
@@ -153,7 +168,11 @@ def write_csv_if_changed(df: pd.DataFrame, path: str | Path) -> None:
     """
     path = Path(path)
     data = df.to_csv(index=False).encode("utf-8")
-    if path.is_file() and path.read_bytes() == data:
+
+    def up_to_date() -> bool:
+        return path.is_file() and path.read_bytes() == data
+
+    if up_to_date():
         return
     # unique per writer, so that two of them never fill the same temporary file
     tmp_path = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
@@ -161,6 +180,15 @@ def write_csv_if_changed(df: pd.DataFrame, path: str | Path) -> None:
         tmp_path.write_bytes(data)
         with contextlib.suppress(FileNotFoundError):
             shutil.copymode(path, tmp_path)  # keep a shared file's permissions
-        os.replace(tmp_path, path)
+        for attempt in range(1, _REPLACE_ATTEMPTS + 1):
+            try:
+                os.replace(tmp_path, path)
+                break
+            except PermissionError:
+                if up_to_date():  # another writer got there first
+                    break
+                if attempt == _REPLACE_ATTEMPTS:
+                    raise
+                time.sleep(0.1 * attempt)
     finally:
         tmp_path.unlink(missing_ok=True)

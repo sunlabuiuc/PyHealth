@@ -114,6 +114,71 @@ class TestMIMIC4CXRMetadataIndex(unittest.TestCase):
         self.assertEqual(self.index.read_bytes(), old)
         self.assertEqual(self._leftovers(), [])
 
+    def test_a_busy_index_is_retried(self):
+        # Windows raises PermissionError while another process has the file open
+        self._prepare()
+        self._write_source(["a1", "a2"])
+        real_replace = os.replace
+        calls = []
+
+        def busy_twice(src, dst):
+            calls.append(src)
+            if len(calls) < 3:
+                raise PermissionError("file in use")
+            real_replace(src, dst)
+
+        with patch("os.replace", busy_twice), patch("time.sleep"):
+            self._prepare()
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(self._dicom_ids(), ["a1", "a2"])
+        self.assertEqual(self._leftovers(), [])
+
+    def test_an_index_that_stays_busy_is_left_in_place(self):
+        self._prepare()
+        old = self.index.read_bytes()
+        self._write_source(["a1", "a2"])
+        busy = patch("os.replace", side_effect=PermissionError("file in use"))
+        raises = self.assertRaises(PermissionError)
+        with busy as replace, patch("time.sleep"), raises:
+            self._prepare()
+        self.assertEqual(replace.call_count, 10)
+        self.assertEqual(self.index.read_bytes(), old)
+        self.assertEqual(self._leftovers(), [])
+
+    def test_another_writer_finishing_first_is_enough(self):
+        self._prepare()
+        self._write_source(["a1", "a2"])
+
+        def beaten_to_it(src, dst):
+            Path(dst).write_bytes(Path(src).read_bytes())
+            raise PermissionError("file in use")
+
+        with patch("os.replace", beaten_to_it), patch("time.sleep") as sleep:
+            self._prepare()
+        sleep.assert_not_called()
+        self.assertEqual(self._dicom_ids(), ["a1", "a2"])
+        self.assertEqual(self._leftovers(), [])
+
+    @unittest.skipIf(os.name == "nt", "creating symlinks needs extra rights")
+    def test_a_changed_symlinked_index_replaces_the_link(self):
+        self._prepare()
+        elsewhere = tempfile.TemporaryDirectory()
+        self.addCleanup(elsewhere.cleanup)
+        target = Path(elsewhere.name) / INDEX
+        target.write_bytes(self.index.read_bytes())
+        self.index.unlink()
+        self.index.symlink_to(target)
+        old = target.read_bytes()
+
+        self._prepare()
+        self.assertTrue(self.index.is_symlink())  # nothing to change yet
+
+        self._write_source(["a1", "a2"])
+        self._prepare()
+        self.assertFalse(self.index.is_symlink())
+        self.assertEqual(self._dicom_ids(), ["a1", "a2"])
+        self.assertEqual(target.read_bytes(), old)
+
     @unittest.skipIf(os.name == "nt", "Windows has no group permission bits")
     def test_a_replaced_index_keeps_its_permissions(self):
         self._prepare()
