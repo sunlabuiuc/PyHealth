@@ -178,6 +178,19 @@ class TestAtomicMetadataWrite(unittest.TestCase):
         pd.testing.assert_frame_equal(pd.read_csv(self.csv), self.old)
         self.assertEqual(self.names_in_root(), ["demo.csv"])
 
+    @unittest.skipIf(os.name == "nt", "creating symlinks needs extra rights")
+    def test_symlinked_file_is_replaced_and_its_target_kept(self):
+        target = self.root.parent / "elsewhere.csv"
+        self.old.to_csv(target, index=False)
+        self.csv.symlink_to(target)
+
+        path = self.write(self.new)
+
+        self.assertEqual(path, self.csv)
+        self.assertFalse(self.csv.is_symlink())
+        pd.testing.assert_frame_equal(pd.read_csv(self.csv), self.new)
+        pd.testing.assert_frame_equal(pd.read_csv(target), self.old)
+
     @unittest.skipIf(os.name == "nt", "POSIX permission bits")
     def test_permissions_are_kept(self):
         self.write(self.old)

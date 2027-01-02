@@ -183,7 +183,9 @@ def write_metadata_csv(
 
     The rows go to a temporary file that is then moved over the CSV, so a
     process reading the same root never sees a half-written table. A symlinked
-    CSV is replaced by a regular file and its target is left as it was.
+    CSV is replaced by a regular file and its target is left as it was. A
+    writable CSV in a directory that is not writable cannot be replaced either:
+    it stays as it was and the rows go to the cache, so read the returned path.
 
     Args:
         df: Metadata rows.
